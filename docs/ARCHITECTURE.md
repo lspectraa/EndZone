@@ -47,19 +47,29 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   snapshot is the whole UI state: games, tiles, caption, dwell, leverage list, toasts, news and
   clips. Live mode, demo mode and replay all drive this same type (ADR-009).
 - **Director** (ADR-006). Leverage combines these weighted signals:
-  - red zone 45
-  - close and late 35
-  - win-probability swing 30
-  - upset 30
-  - just scored 25
+  - red zone 55
+  - scoring threat 50 (field-goal range, 3rd/4th down there, two-minute drive past midfield;
+    adds leverage but never names the reason)
+  - close and late 25
+  - win-probability swing 20
+  - upset 20
+  - just scored 10
   - rank 6
   - favourite 10
 
+  Red-zone and scoring-threat signals are off on the dead ball after a score or try.
+
   Behaviour rules:
   - Switching uses hysteresis: the margin comes from sensitivity 1–7 (default 4 gives 12
-    points).
-  - Minimum dwell is 20 s, and the red-zone lock keeps a drive on screen.
-  - A tile in BREAK or LIKELY break is never featured.
+    points), plus a switch cost of 20 points that fades over 3 minutes after each cut
+    (red-zone challengers skip it).
+  - Minimum dwell is 20 s, and the red-zone lock keeps a drive on screen. An imminent score
+    elsewhere (goal to go, or 4th down in field-goal range) needs half the margin and can break
+    the lock on a drive that isn't itself imminent.
+  - A score in the data stays on screen until the featured stream has shown it.
+  - A tile in BREAK is never featured, and the director never cuts to a tile in LIKELY break.
+    A featured decoded tile stays through a weak LIKELY (punt, kickoff, timeout, score + PAT,
+    quarter end) while its scorebug is on screen, and leaves the moment the bug goes.
   - Switches account for stream delay.
   - Captions are deterministic, use numbers from data only, and keep the headline to 70
     characters or fewer.
@@ -69,7 +79,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - optional scorebug template matching (normalised cross-correlation), black-frame and
     silence checks
 
-  It mutes only at confidence ≥ 0.6, and an unknown cause never mutes. Countdowns use pod
+  It mutes only at confidence ≥ 0.6, and an unknown cause never mutes. On a decoded tile the
+  scorebug decides: 3 missing samples confirm a break after a strong stoppage, and 7 after a
+  weak one (prior below 0.75), so replays don't mute. Countdowns use pod
   lengths: 2:00, 2:30 after a score or at the 2:00 mark, 2:45 at a quarter end, 18:00 at
   halftime. They show "Back any moment" instead of going negative. User overrides (B "It's
   back", N "Not a break") are recorded as labelled examples.

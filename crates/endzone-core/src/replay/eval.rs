@@ -119,7 +119,7 @@ pub const METRICS: &[MetricDef] = &[
     },
     MetricDef {
         key: "featuredLikelyShare",
-        label: "Share of live time featured while LIKELY_BREAK",
+        label: "Share of live time featured while LIKELY_BREAK, no scorebug on screen",
         unit: "share",
         better: Better::Lower,
         tolerance: 0.01,

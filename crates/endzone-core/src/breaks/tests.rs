@@ -119,7 +119,8 @@ fn long_gap_without_stoppage_never_mutes() {
 #[test]
 fn scorebug_missing_confirms_break_and_back_returns_early() {
     let (mut d, g) = setup();
-    d.on_event(T, &play(1, PlayType::Kickoff, 0), 0);
+    // End of quarter: a strong stoppage, so 3 missing samples confirm the break.
+    d.on_event(T, &play(1, PlayType::EndPeriod, 0), 0);
     tick(&mut d, &g, 5_000);
     for (i, at) in [10_000, 11_000].iter().enumerate() {
         d.on_bug_sample(T, *at, false);
@@ -145,6 +146,49 @@ fn visible_scorebug_blocks_data_only_break() {
     d.on_bug_sample(T, 1_000, true);
     d.on_bug_sample(T, 2_000, true);
     assert_eq!(tick(&mut d, &g, 60_000).state, BreakState::LikelyBreak);
+}
+
+#[test]
+fn weak_stoppage_needs_a_longer_bug_run_before_muting() {
+    // A replay after a punt hides the bug for 3-6 s; that alone must not mute the tile.
+    let (mut d, g) = setup();
+    d.on_event(T, &play(1, PlayType::Punt, 0), 0);
+    d.on_bug_sample(T, 1_000, true);
+    assert!(d.bug_on_screen(T));
+    for i in 0..6 {
+        d.on_bug_sample(T, 2_000 + i * 1_000, false);
+        assert_eq!(d.state(T), BreakState::LikelyBreak, "sample {i}");
+        assert!(
+            d.bug_on_screen(T),
+            "a short dropout still counts as on screen"
+        );
+    }
+    d.on_bug_sample(T, 8_000, false);
+    let v = tick(&mut d, &g, 8_000);
+    assert_eq!(v.state, BreakState::Break);
+    assert!(v.evidence.contains("scorebug gone 7/7"), "{}", v.evidence);
+    assert!(!d.bug_on_screen(T));
+    assert_eq!(d.cause(T), Some(Stoppage::ChangeOfPossession));
+    // Strong stoppages keep the quick 3-sample rule.
+    assert!(Stoppage::ScorePat.prior() >= WEAK_PRIOR);
+    assert!(Stoppage::Kickoff.prior() < WEAK_PRIOR);
+}
+
+#[test]
+fn one_sample_dropout_does_not_fire_the_no_snap_rule() {
+    let (mut d, g) = setup();
+    d.on_event(T, &play(1, PlayType::Punt, 0), 0);
+    for i in 0..49 {
+        d.on_bug_sample(T, 1_000 + i * 1_000, true);
+    }
+    // A one-second replay right as the 45 s no-snap mark passes.
+    d.on_bug_sample(T, 50_000, false);
+    assert_eq!(tick(&mut d, &g, 50_000).state, BreakState::LikelyBreak);
+    // Unsampled (data-only) tiles have no scorebug on screen.
+    let mut other = BreakDetector::new(BreakConfig::default());
+    other.bind(1, "g", 0);
+    assert!(!other.bug_on_screen(1));
+    assert_eq!(other.cause(1), None);
 }
 
 #[test]

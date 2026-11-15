@@ -7,10 +7,15 @@
 //! 3. **Never feature a break** — a featured tile that enters LIKELY_BREAK/BREAK is left (after
 //!    its stream delay for LIKELY, immediately for BREAK). This is how the director moves off a
 //!    game at the score/PAT before the kickoff break.
+//!    On a decoded tile a weak stoppage (punt, kickoff, timeout…) with the scorebug still on
+//!    screen is held until the bug actually goes, instead of guessing.
 //! 4. **Minimum dwell** (default 20 s), **red-zone lock** (no cutting away mid-drive in the red
 //!    zone), **hysteresis** (the challenger must beat the featured game by a margin set by
-//!    sensitivity 1–7), and a **stream-delay hold** (a cut waits until the target stream has had
-//!    time to show the play that made it interesting).
+//!    sensitivity 1–7, plus a **switch cost** that fades over 3 minutes after each cut), a
+//!    **score-in-flight hold** (a score in the data stays on screen until the stream has shown
+//!    it), and a **stream-delay hold** (a cut waits until the target stream has had time to show
+//!    the play that made it interesting). An imminent score elsewhere (goal to go, or 4th down
+//!    in field-goal range) halves the margin and can break the lock.
 
 pub mod caption;
 pub mod signals;
@@ -95,9 +100,10 @@ pub struct DirectorConfig {
     pub favorites: Vec<String>,
     /// Minimum gap between repeated suggestion toasts for the same tile and reason.
     pub suggestion_cooldown_ms: u64,
-    /// A LIKELY_BREAK tile whose scorebug is still on screen, from a stoppage whose break prior
-    /// is at most this, still counts as watchable: the featured tile stays until the bug goes
-    /// (BREAK) or the next snap, and it may be cut to. 0 turns this off.
+    /// The featured tile stays through a LIKELY_BREAK while its scorebug is still on screen, if
+    /// the stoppage's break prior is at most this: it leaves when the bug goes (BREAK) instead of
+    /// guessing, so a punt or kickoff with no commercial doesn't cost a cut. Tiles in LIKELY are
+    /// still never cut *to*. Data-only tiles have no scorebug and always leave. 0 turns this off.
     #[serde(default = "default_likely_hold_max_prior")]
     pub likely_hold_max_prior: f32,
     /// Switch cost: extra leverage a challenger needs right after a cut, fading linearly to 0
@@ -130,9 +136,9 @@ impl Default for DirectorConfig {
             weights: Weights::default(),
             favorites: vec![],
             suggestion_cooldown_ms: 30_000,
-            likely_hold_max_prior: 0.0,
-            switch_cost: 0.0,
-            switch_cost_fade_ms: 0,
+            likely_hold_max_prior: 0.85,
+            switch_cost: 20.0,
+            switch_cost_fade_ms: 180_000,
             imminent_cut: true,
         }
     }
@@ -427,7 +433,8 @@ impl Director {
             };
             let sig = signals::compute(g, slate, now, &self.cfg.favorites);
             let sc = signals::score(sig, &self.cfg.weights);
-            let eligible = (c.break_state.is_live() || self.watchable_likely(c))
+            let eligible = (c.break_state.is_live()
+                || (self.featured == Some(c.tile) && self.watchable_likely(c)))
                 && g.status == GameStatus::InProgress;
             let entry = self.signal_since.entry(c.tile).or_insert((sc.reason, now));
             if entry.0 != sc.reason {
@@ -533,9 +540,14 @@ impl Director {
                     }
                 }
             } else if let Some((bc, bs)) = best.clone() {
-                let cost = self
-                    .cfg
-                    .switch_cost_at(now.saturating_sub(self.featured_since), bs.reason);
+                // The switch cost is about pacing cuts; with the director off nothing cuts, so
+                // suggestions don't pay it.
+                let cost = if self.cfg.enabled {
+                    self.cfg
+                        .switch_cost_at(now.saturating_sub(self.featured_since), bs.reason)
+                } else {
+                    0.0
+                };
                 let imminent = self.cfg.imminent_cut
                     && signals::imminent(&bs.signals)
                     && !signals::imminent(&fs.signals);
@@ -659,7 +671,7 @@ impl Director {
         }
     }
 
-    /// A LIKELY_BREAK tile that is visibly still showing the game (see
+    /// The featured tile is in LIKELY_BREAK but visibly still showing the game (see
     /// [`DirectorConfig::likely_hold_max_prior`]).
     fn watchable_likely(&self, c: &Candidate) -> bool {
         c.break_state == BreakState::LikelyBreak

@@ -117,6 +117,7 @@ fn hysteresis_depends_on_sensitivity() {
         let mut d = Director::new(DirectorConfig {
             sensitivity,
             favorites: vec!["ab".into()],
+            switch_cost: 0.0, // margin only (the cost has its own tests)
             ..Default::default()
         });
         d.tick(0, &s, &[cand(0, "a")]); // initial onto a
@@ -537,4 +538,113 @@ fn likely_break_leave_waits_for_a_field_goal_to_reach_the_stream() {
     let ready = 16_000 + SCORE_ON_STREAM_GRACE_MS;
     assert_eq!(out.pending.unwrap().ready_at, ready);
     assert_eq!(d.tick(ready, &s, &cands).featured, Some(1));
+}
+
+fn likely(c: &mut Candidate, cause: crate::breaks::Stoppage, bug: bool, since: Millis) {
+    c.break_state = BreakState::LikelyBreak;
+    c.cause = Some(cause);
+    c.bug_on_screen = bug;
+    c.break_since = since;
+}
+
+#[test]
+fn featured_tile_holds_a_weak_likely_while_the_scorebug_is_on_screen() {
+    use crate::breaks::Stoppage;
+    let s = slate_of(vec![close_late("a"), close_late("b")]);
+    let mut cands = vec![cand(0, "a"), cand(1, "b")];
+    cands[0].delay_ms = 6_000;
+    let mut d = Director::new(DirectorConfig::default());
+    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+    // A punt: weak stoppage, bug still on screen. Stay past the delay hold.
+    likely(&mut cands[0], Stoppage::ChangeOfPossession, true, 10_000);
+    for t in [16_000, 30_000, 50_000] {
+        let out = d.tick(t, &s, &cands);
+        assert_eq!(out.featured, Some(0), "t={t}");
+        assert!(!out.leverage.iter().find(|x| x.tile == 0).unwrap().excluded);
+    }
+    // The bug goes (the detector mutes it): leave at once.
+    cands[0].break_state = BreakState::Break;
+    cands[0].bug_on_screen = false;
+    let out = d.tick(51_000, &s, &cands);
+    assert_eq!(out.featured, Some(1));
+    assert_eq!(d.decisions().last().unwrap().kind, DecisionKind::LeaveBreak);
+}
+
+#[test]
+fn strong_likely_or_no_scorebug_still_leaves_after_the_delay() {
+    use crate::breaks::Stoppage;
+    for (cause, bug, prior_cap) in [
+        (Stoppage::TwoMinuteMark, true, 0.85),
+        (Stoppage::ChangeOfPossession, false, 0.85),
+        (Stoppage::ChangeOfPossession, true, 0.0),
+    ] {
+        let s = slate_of(vec![close_late("a"), close_late("b")]);
+        let mut cands = vec![cand(0, "a"), cand(1, "b")];
+        cands[0].delay_ms = 6_000;
+        let mut d = Director::new(DirectorConfig {
+            likely_hold_max_prior: prior_cap,
+            ..Default::default()
+        });
+        assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+        likely(&mut cands[0], cause, bug, 10_000);
+        assert_eq!(d.tick(15_999, &s, &cands).featured, Some(0), "{cause:?}");
+        assert_eq!(d.tick(16_000, &s, &cands).featured, Some(1), "{cause:?}");
+    }
+}
+
+#[test]
+fn never_cuts_to_a_likely_tile_even_with_the_scorebug_on_screen() {
+    use crate::breaks::Stoppage;
+    let s = slate_of(vec![red_zone("a"), close_late("b")]);
+    let mut cands = vec![cand(0, "a"), cand(1, "b")];
+    likely(&mut cands[0], Stoppage::ChangeOfPossession, true, 0);
+    let mut d = Director::new(DirectorConfig::default());
+    for t in (0..120_000).step_by(5_000) {
+        assert_eq!(d.tick(t, &s, &cands).featured, Some(1));
+    }
+}
+
+#[test]
+fn switch_cost_fades_and_red_zone_challengers_skip_it() {
+    let cfg = DirectorConfig::default();
+    assert_eq!(cfg.switch_cost_at(0, Reason::CloseLate), 20.0);
+    assert_eq!(cfg.switch_cost_at(90_000, Reason::WpSwing), 10.0);
+    assert_eq!(cfg.switch_cost_at(180_000, Reason::Upset), 0.0);
+    assert_eq!(cfg.switch_cost_at(400_000, Reason::Upset), 0.0);
+    assert_eq!(cfg.switch_cost_at(0, Reason::RedZone), 0.0);
+    let off = DirectorConfig {
+        switch_cost_fade_ms: 0,
+        ..Default::default()
+    };
+    assert_eq!(off.switch_cost_at(0, Reason::CloseLate), 0.0);
+}
+
+#[test]
+fn switch_cost_delays_a_marginal_cut() {
+    // b beats a by the sensitivity margin but not by margin + cost: the cut waits for the cost
+    // to fade.
+    let mut s = slate_of(vec![close_late("a"), blowout("b")]);
+    let cands = vec![cand(0, "a"), cand(1, "b")];
+    let mut d = Director::new(DirectorConfig {
+        min_dwell_ms: 0,
+        favorites: vec!["ab".into()],
+        ..Default::default()
+    });
+    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+    let mut b = close_late("b");
+    b.away.rank = Some(1); // +6 ranked, +10 favourite = 16 over a, margin 12
+    update(&mut s, 1_000, b);
+    let out = d.tick(1_000, &s, &cands);
+    assert_eq!(out.featured, Some(0), "cost 20 not yet faded");
+    let free = DirectorConfig {
+        switch_cost: 0.0,
+        min_dwell_ms: 0,
+        favorites: vec!["ab".into()],
+        ..Default::default()
+    };
+    let mut d2 = Director::new(free);
+    d2.tick(0, &slate_of(vec![close_late("a"), blowout("b")]), &cands);
+    assert_eq!(d2.tick(1_000, &s, &cands).featured, Some(1));
+    // Once the cost has faded below 4 points the cut goes through.
+    assert_eq!(d.tick(150_000, &s, &cands).featured, Some(1));
 }

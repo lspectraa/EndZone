@@ -380,8 +380,13 @@ pub struct Metrics {
     pub median_dwell_s: f32,
     /// Hard rule: seconds a muted (BREAK) tile was featured while a live alternative existed.
     pub featured_in_break_s: u64,
-    /// Seconds featured while LIKELY_BREAK (only during the stream-delay hold before leaving).
+    /// Seconds featured while LIKELY_BREAK with no scorebug on screen (the stream-delay hold
+    /// before leaving, or a data-only tile): the viewer can't tell whether it's a break.
     pub featured_in_likely_s: u64,
+    /// Seconds featured while LIKELY_BREAK with the scorebug still on screen (the director
+    /// holding through a punt or kickoff): the game is visibly on. Not gated.
+    #[serde(default)]
+    pub featured_in_likely_watchable_s: u64,
     /// Seconds the featured stream really showed a commercial (quality metric).
     pub featured_in_true_break_s: u64,
     /// Seconds with no live alternative at all (everything in break or final).
@@ -623,6 +628,9 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
             match f.brk.state {
                 BreakState::Break if alt && snap.pinned.is_none() => m.featured_in_break_s += secs,
                 BreakState::Break if !alt => m.no_live_alternative_s += secs,
+                BreakState::LikelyBreak if e.detector.bug_on_screen(f.index) => {
+                    m.featured_in_likely_watchable_s += secs;
+                }
                 BreakState::LikelyBreak => m.featured_in_likely_s += secs,
                 _ => {}
             }
@@ -944,8 +952,8 @@ impl ReplayReport {
             m.featured_in_break_s
         ));
         s.push_str(&format!(
-            "| Time featured while LIKELY (stream-delay hold) | {} s |\n| Time the featured stream really showed a break | {} s |\n| Time with no live alternative | {} s |\n\n",
-            m.featured_in_likely_s, m.featured_in_true_break_s, m.no_live_alternative_s
+            "| Time featured while LIKELY, no scorebug on screen | {} s |\n| Time featured while LIKELY, scorebug on screen (held) | {} s |\n| Time the featured stream really showed a break | {} s |\n| Time with no live alternative | {} s |\n\n",
+            m.featured_in_likely_s, m.featured_in_likely_watchable_s, m.featured_in_true_break_s, m.no_live_alternative_s
         ));
         s.push_str("## Break detector\n\n| Mode | Tiles | Precision | Recall | Breaks detected | False episodes | Detect lag | Return lag |\n|---|---|---|---|---|---|---|---|\n");
         for b in &m.breaks {

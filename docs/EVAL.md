@@ -74,10 +74,10 @@ game is in progress.
 | `scoringCaughtLive` | Scoring plays caught live | higher | ±2 pp | Share of scoring plays (TD, FG, safety) where that game was the featured tile at the moment the play reached the stream (data time + the tile's stream delay). This is the headline number. |
 | `scoringSeen` | Scoring plays seen | higher | ±2 pp | As above, but also counting a "look-in": the game became featured within 60 s after the play reached the stream. |
 | `redZoneFeatured` | Red-zone trips featured | higher | ±2 pp | Share of red-zone possessions (offense inside the 20, not a try) during which that game was featured at some point before the trip ended on the stream. A trip ends with a scoring play, a change of possession or leaving the red zone. (Before pass 2 a touchdown didn't end the trip, because the feed keeps the drive's down and distance until the try; a look-in after the score counted. Under the stricter rule the pass 1 director scores 84.8%, not 87.5%.) |
-| `switchesPerHour` | Switches per live hour | lower | ±1.5 | Director switches (including leaving a break) per hour of live time. High means frantic. |
+| `switchesPerHour` | Switches per live hour | lower | ±1.5 | Director switches (including leaving a break) per hour of live time. High means frantic. The reports split them into forced leaves (the featured game went to break) and leverage cuts. |
 | `medianDwellS` | Median dwell | higher | ±3 s | Median length of a run where one game stayed featured. The last run is skipped because the end of the slate cuts it short. |
 | `featuredInBreakS` | Featured while muted in a break | **0** | hard rule | Seconds a BREAK (muted) tile was featured while a live alternative existed and nothing was pinned. Must be 0 on every seed. |
-| `featuredLikelyShare` | Featured while LIKELY_BREAK | lower | ±1 pp | Share of live time the featured tile sat in LIKELY_BREAK, mostly the stream-delay hold before the director leaves a game. This is dead air in practice. |
+| `featuredLikelyShare` | Featured while LIKELY_BREAK, no scorebug on screen | lower | ±1 pp | Share of live time the featured tile sat in LIKELY_BREAK with no scorebug on screen: the stream-delay hold before the director leaves, or a data-only tile. The viewer can't tell whether it's a break. Since pass 2 the director holds a decoded tile through a weak stoppage while its scorebug is still showing (the game is visibly on); that time is reported separately and not gated. Under the pass 1 definition, which counted all LIKELY time, the pass 2 director would score 18.2% (2.6% without the scorebug + 15.6% held with it on screen), against 8.0% before. |
 | `featuredTrueBreakShare` | Featured stream really in a break | lower | ±1 pp | Share of live time the featured stream really showed a commercial (from ground truth), whatever the detector said. It covers detector lag and stream-delay holds. |
 
 ### Break detector
@@ -151,6 +151,55 @@ still cap the rate near 88%. Another 52 happen while the scoring tile is in a (l
 mostly data-only tiles after a change of possession. Red-zone trips that go unfeatured are
 nearly all overlapping trips, where two games are in the red zone at once.
 
+## Pass 2, item 5: cutting switch churn
+
+The switch breakdown showed where the churn came from: 2,579 of 3,780 switches (68%) were
+forced leaves, where the featured game went to (likely) break. Many of those were false alarms:
+a punt or kickoff with no commercial, or a replay that hid the scorebug for 3–6 s and muted the
+tile.
+
+- **Scorebug-aware LIKELY hold** (`likely_hold_max_prior`, default 0.85). On a decoded tile, the
+  featured game stays through a LIKELY_BREAK from a stoppage with a break prior of 0.85 or less
+  (punt, turnover, kickoff, timeout, score + PAT, quarter end) while the scorebug is still on
+  screen, and leaves the moment the bug goes and the tile mutes. The 2:00 mark and halftime
+  still leave on the delay hold. Tiles in LIKELY are still never cut *to*, and data-only tiles,
+  which have no scorebug, leave as before.
+- **Weak stoppages need a longer scorebug run** (detector `bug_missing_weak`, 7 samples). After a
+  punt, turnover, kickoff, timeout or unknown gap, 3 missing samples used to confirm a break, so
+  a replay muted the tile. Those now need 7. Strong stoppages keep 3. The 45 s no-snap rule also
+  defers to the scorebug on decoded tiles: a one-sample dropout no longer mutes.
+- **Switch cost** (20 points, fading to 0 over 3 minutes after each cut, red-zone challengers
+  exempt) on top of the sensitivity margin.
+
+| Metric | Pass 1 | Item 4 | Item 5 |
+|---|---|---|---|
+| Switches per live hour | 35.3 | 35.3 | 24.6 |
+| … forced leaves / leverage cuts (sweep totals) | 2,672 / 1,109 | 2,579 / 1,201 | 1,525 / 1,115 |
+| Median dwell | 76.7 s | 77.2 s | 113.7 s |
+| Scoring plays caught live | 64.8% | 74.5% | 74.3% |
+| Scoring plays seen | 75.5% | 78.8% | 77.6% |
+| Red-zone trips featured | 84.8% | 90.5% | 89.7% |
+| Featured stream really in a break | 4.0% | 4.1% | 4.4% |
+| Featured while LIKELY, no scorebug on screen | — | 2.8% | 2.5% |
+| Short false mute episodes, data + scorebug | 43.7% | 43.4% | 14.6% |
+| Break precision / recall, data + scorebug | 97.3% / 99.3% | 97.5% / 99.3% | 98.6% / 99.0% |
+| Detect lag, data + scorebug | 1.8 s | 1.8 s | 2.5 s |
+
+Median dwell meets the 90 s target, and catch rate holds within the gate's tolerance (−0.2 pp
+live, −0.8 pp red-zone). **Switches per hour misses the 20/h target.** Forced leaves alone are
+1,525 over about 107 live hours, roughly 14.2 per hour, and they follow from the hard rule plus
+catching scores: a caught touchdown is followed by a PAT break about a minute later, so every
+catch costs a forced leave. With about 7.5 caught scores per hour, getting to 20/h would leave
+fewer than 6 leverage cuts per hour. That is less than one cut per caught score, so the item 4
+catch rate would fall. Calmer settings show the trade-off: sensitivity 3 on top of the defaults
+gives 23.7/h at 73.0% caught live.
+
+The costs: on a held tile that really goes to break, the viewer sees the 2–3 s before the
+scorebug test confirms it, so the featured stream shows a real break 0.3 pp more of the time.
+Weak-stoppage breaks without a black frame are detected about 4 s later, so the scorebug
+detect lag rises from 1.8 s to 2.5 s. That is past its 0.5 s tolerance, so the baseline is
+refreshed with this commit.
+
 ## Baseline (24 seeds, default config)
 
 From `fixtures/replay/baseline.json`. Each seed is 8 fictional games, about 4.4 live hours.
@@ -158,18 +207,18 @@ Across the sweep that is 1,078 scoring plays and 991 red-zone trips.
 
 | Metric | Mean ± sd | Range (worst–best seed) |
 |---|---|---|
-| Scoring plays caught live | 74.5% ± 7.0 pp | 63.8% – 91.7% |
-| Scoring plays seen (live or look-in) | 78.8% ± 6.6 pp | 67.5% – 92.1% |
-| Red-zone trips featured | 90.5% ± 4.3 pp | 83.9% – 100.0% |
-| Switches per live hour | 35.3 ± 2.6 | 40.5 – 29.3 |
-| Median dwell | 77.2 s ± 6.0 | 66.0 s – 89.0 s |
+| Scoring plays caught live | 74.3% ± 6.2 pp | 62.5% – 86.8% |
+| Scoring plays seen (live or look-in) | 77.6% ± 6.1 pp | 62.5% – 89.5% |
+| Red-zone trips featured | 89.7% ± 4.8 pp | 79.0% – 100.0% |
+| Switches per live hour | 24.6 ± 2.2 | 30.8 – 21.1 |
+| Median dwell | 113.7 s ± 12.0 | 88.0 s – 134.0 s |
 | Featured while muted in a break | 0 s on every seed | — |
-| Featured while LIKELY_BREAK | 8.0% ± 1.0 pp | 9.5% – 6.2% |
-| Featured stream really in a break | 4.1% ± 1.3 pp | 7.3% – 1.6% |
-| Precision, data + scorebug | 97.5% ± 0.1 pp | 97.2% – 97.8% |
-| Recall, data + scorebug | 99.3% ± 0.1 pp | 99.1% – 99.5% |
-| Short false episodes, data + scorebug | 43.4% ± 2.6 pp | 48.8% – 37.9% |
-| Detect / return lag, data + scorebug | 1.8 s / 2.1 s | — |
+| Featured while LIKELY_BREAK | 2.5% ± 0.8 pp | 4.6% – 1.1% |
+| Featured stream really in a break | 4.4% ± 1.3 pp | 7.3% – 1.5% |
+| Precision, data + scorebug | 98.6% ± 0.1 pp | 98.5% – 98.8% |
+| Recall, data + scorebug | 99.0% ± 0.1 pp | 98.7% – 99.2% |
+| Short false episodes, data + scorebug | 14.6% ± 2.6 pp | 20.9% – 10.3% |
+| Detect / return lag, data + scorebug | 2.5 s / 2.1 s | — |
 | Precision, data only | 66.4% ± 6.1 pp | 38.7% – 72.5% |
 | Recall, data only | 82.1% ± 2.0 pp | 77.9% – 86.1% |
 | Detect lag, data only | 30.1 s ± 0.7 | 31.6 s – 28.3 s |
@@ -177,10 +226,12 @@ Across the sweep that is 1,078 scoring plays and 991 red-zone trips.
 
 ### What the baseline says
 
-- **Scoring caught live is 74.5%** (pass 1: 64.8%). Nearly half of the remaining misses are
-  `no_warning` plays. See "Pass 2, item 4" above.
-- **Churn is still high:** about 35 switches per hour with a median dwell of 77 s. Two thirds of
-  those switches are forced: the featured game went to (likely) break. This is backlog item 5.
+- **Scoring caught live is 74.3%** (pass 1: 64.8%). Nearly half of the remaining misses are
+  `no_warning` plays. See "Pass 2, item 4".
+- **Churn is 24.6 switches per hour with a median dwell of 114 s** (pass 1: 35.3 and 77 s).
+  58% of the switches are forced leaves. See "Pass 2, item 5".
+- **The scorebug detector rarely false-mutes now:** 14.6% of mute episodes are short false ones
+  (pass 1: 43.7%).
 - **The data-only return lag has one outlier.** Seed 6 averages 213.5 s, with precision at
   38.7%, because a data-only tile stayed muted long after a stoppage. Backlog item 20 targets
   the data-only return.

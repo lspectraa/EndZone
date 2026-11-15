@@ -106,7 +106,7 @@ impl Default for BreakConfig {
             gap_to_likely_ms: 60_000,
             mute_confidence: 0.6,
             bug_missing_likely: 3,
-            bug_missing_weak: 3,
+            bug_missing_weak: 7,
             bug_missing_live: 8,
             bug_back: 2,
             try_wait_ms: 75_000,
