@@ -4,5 +4,10 @@
 //! a decision (director, break detector, source parsing, polling budget) lives
 //! here so it can be unit tested and replayed deterministically.
 
+pub mod data;
+pub mod http;
+pub mod model;
+pub mod secret;
+
 /// Crate version, surfaced in the UI "about" line.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

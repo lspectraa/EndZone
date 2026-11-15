@@ -1,0 +1,346 @@
+//! Polling budget (research §2.1).
+//!
+//! Polling 8 games' play-by-play every 15 s for 4 hours is ~7,680 calls, most of a monthly paid
+//! tier. So: one scoreboard call per interval covers every game; play-by-play (and win
+//! probability) are fetched only for high-leverage games, capped per cycle; when the remaining
+//! monthly budget can't sustain the plan, intervals stretch and the per-cycle cap shrinks.
+
+use crate::model::{GameId, Millis};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetConfig {
+    pub scoreboard_interval_ms: u64,
+    pub plays_interval_ms: u64,
+    /// Fetch win probability every N play polls of a game (1 = every time).
+    pub wp_every_n: u32,
+    /// Max games whose play-by-play is fetched per cycle.
+    pub max_play_games: usize,
+    /// Calls available this month (shared plan quota).
+    pub monthly_call_budget: u32,
+    /// Fraction of the budget held back for later slates.
+    pub reserve_fraction: f32,
+    /// Whether play-by-play is available at all (e.g. the user's tier).
+    pub plays_enabled: bool,
+}
+
+impl Default for BudgetConfig {
+    fn default() -> Self {
+        Self {
+            scoreboard_interval_ms: 15_000,
+            plays_interval_ms: 15_000,
+            wp_every_n: 2,
+            max_play_games: 3,
+            monthly_call_budget: 30_000,
+            reserve_fraction: 0.10,
+            plays_enabled: true,
+        }
+    }
+}
+
+/// What the planner needs to know about each game.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GamePriority {
+    pub game_id: GameId,
+    /// Director leverage 0..100.
+    pub leverage: f32,
+    pub in_red_zone: bool,
+    pub close_and_late: bool,
+    pub just_scored: bool,
+    pub featured: bool,
+    pub in_break: bool,
+    pub live: bool,
+}
+
+impl GamePriority {
+    /// Worth spending play-by-play calls on.
+    pub fn is_high_leverage(&self) -> bool {
+        self.live
+            && (self.featured
+                || self.in_red_zone
+                || self.close_and_late
+                || self.just_scored
+                || self.leverage >= 60.0)
+    }
+
+    fn rank_key(&self) -> (u8, i64) {
+        let tier = if self.featured {
+            0
+        } else if self.in_red_zone && !self.in_break {
+            1
+        } else if self.just_scored {
+            2
+        } else if self.close_and_late && !self.in_break {
+            3
+        } else if !self.in_break {
+            4
+        } else {
+            5
+        };
+        (tier, -(self.leverage * 100.0) as i64)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PollPlan {
+    pub scoreboard: bool,
+    pub plays: Vec<GameId>,
+    pub win_prob: Vec<GameId>,
+    /// Interval stretch factor applied because of the budget (1.0 = none).
+    pub stretch: f32,
+}
+
+impl PollPlan {
+    pub fn calls(&self) -> u32 {
+        u32::from(self.scoreboard) + self.plays.len() as u32 + self.win_prob.len() as u32
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PollPlanner {
+    pub cfg: BudgetConfig,
+    used_this_month: u32,
+    last_scoreboard: Option<Millis>,
+    last_plays: HashMap<GameId, Millis>,
+    play_polls: HashMap<GameId, u32>,
+}
+
+impl PollPlanner {
+    pub fn new(cfg: BudgetConfig, used_this_month: u32) -> Self {
+        Self {
+            cfg,
+            used_this_month,
+            last_scoreboard: None,
+            last_plays: HashMap::new(),
+            play_polls: HashMap::new(),
+        }
+    }
+
+    pub fn used_this_month(&self) -> u32 {
+        self.used_this_month
+    }
+
+    /// Calls still spendable (after the reserve).
+    pub fn spendable(&self) -> u32 {
+        let reserve = (self.cfg.monthly_call_budget as f32 * self.cfg.reserve_fraction) as u32;
+        self.cfg
+            .monthly_call_budget
+            .saturating_sub(reserve)
+            .saturating_sub(self.used_this_month)
+    }
+
+    /// Calls per hour of the unstretched plan with `play_games` games on play-by-play.
+    pub fn base_calls_per_hour(&self, play_games: usize) -> f32 {
+        let sb = 3_600_000.0 / self.cfg.scoreboard_interval_ms.max(1) as f32;
+        if !self.cfg.plays_enabled {
+            return sb;
+        }
+        let per_game = 3_600_000.0 / self.cfg.plays_interval_ms.max(1) as f32;
+        let wp = per_game / self.cfg.wp_every_n.max(1) as f32;
+        sb + play_games as f32 * (per_game + wp)
+    }
+
+    /// Stretch factor so the plan fits `spendable()` over `hours_left` of live football.
+    pub fn stretch_for(&self, hours_left: f32) -> f32 {
+        if hours_left <= 0.0 {
+            return 1.0;
+        }
+        let allowed_per_hour = self.spendable() as f32 / hours_left;
+        if allowed_per_hour <= 0.0 {
+            return f32::INFINITY;
+        }
+        let need = self.base_calls_per_hour(self.cfg.max_play_games);
+        (need / allowed_per_hour).max(1.0)
+    }
+
+    /// Decide which calls to make at `now`. `hours_left` is the expected live time remaining.
+    pub fn plan(&mut self, now: Millis, games: &[GamePriority], hours_left: f32) -> PollPlan {
+        let stretch = self.stretch_for(hours_left);
+        if !stretch.is_finite() {
+            return PollPlan {
+                stretch,
+                ..Default::default()
+            };
+        }
+        let sb_every = (self.cfg.scoreboard_interval_ms as f32 * stretch) as Millis;
+        let pl_every = (self.cfg.plays_interval_ms as f32 * stretch) as Millis;
+        // Under budget pressure, also shrink the cap (at least 1 game).
+        let cap = if stretch > 1.0 {
+            ((self.cfg.max_play_games as f32 / stretch).ceil() as usize).max(1)
+        } else {
+            self.cfg.max_play_games
+        };
+
+        let scoreboard = self
+            .last_scoreboard
+            .is_none_or(|t| now.saturating_sub(t) >= sb_every);
+        if scoreboard {
+            self.last_scoreboard = Some(now);
+        }
+
+        let mut plays = Vec::new();
+        let mut win_prob = Vec::new();
+        if self.cfg.plays_enabled {
+            let mut cands: Vec<&GamePriority> =
+                games.iter().filter(|g| g.is_high_leverage()).collect();
+            cands.sort_by_key(|g| (g.rank_key(), g.game_id.clone()));
+            for g in cands.into_iter().take(cap) {
+                let due = self
+                    .last_plays
+                    .get(&g.game_id)
+                    .is_none_or(|t| now.saturating_sub(*t) >= pl_every);
+                if !due {
+                    continue;
+                }
+                self.last_plays.insert(g.game_id.clone(), now);
+                let n = self.play_polls.entry(g.game_id.clone()).or_insert(0);
+                if (*n).is_multiple_of(self.cfg.wp_every_n.max(1)) {
+                    win_prob.push(g.game_id.clone());
+                }
+                *n += 1;
+                plays.push(g.game_id.clone());
+            }
+        }
+        let plan = PollPlan {
+            scoreboard,
+            plays,
+            win_prob,
+            stretch,
+        };
+        self.used_this_month += plan.calls();
+        plan
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gp(id: &str, lev: f32) -> GamePriority {
+        GamePriority {
+            game_id: id.into(),
+            leverage: lev,
+            in_red_zone: false,
+            close_and_late: false,
+            just_scored: false,
+            featured: false,
+            in_break: false,
+            live: true,
+        }
+    }
+
+    fn slate() -> Vec<GamePriority> {
+        let mut v: Vec<GamePriority> = (0..8).map(|i| gp(&format!("g{i}"), 20.0)).collect();
+        v[0].featured = true;
+        v[3].in_red_zone = true;
+        v[5].close_and_late = true;
+        v[6].leverage = 75.0;
+        v
+    }
+
+    #[test]
+    fn one_scoreboard_call_covers_all_games() {
+        let mut p = PollPlanner::new(BudgetConfig::default(), 0);
+        let plan = p.plan(0, &slate(), 4.0);
+        assert!(plan.scoreboard);
+        // Only high-leverage games, capped at 3, ranked featured > red zone > close&late > leverage.
+        assert_eq!(plan.plays, vec!["g0", "g3", "g5"]);
+        assert_eq!(plan.calls(), 1 + 3 + 3);
+    }
+
+    #[test]
+    fn low_leverage_games_never_get_play_by_play() {
+        let mut p = PollPlanner::new(BudgetConfig::default(), 0);
+        let games: Vec<GamePriority> = (0..8).map(|i| gp(&format!("g{i}"), 10.0)).collect();
+        let plan = p.plan(0, &games, 4.0);
+        assert!(plan.scoreboard);
+        assert!(plan.plays.is_empty());
+    }
+
+    #[test]
+    fn respects_intervals() {
+        let mut p = PollPlanner::new(BudgetConfig::default(), 0);
+        let s = slate();
+        p.plan(0, &s, 4.0);
+        let mid = p.plan(5_000, &s, 4.0);
+        assert!(!mid.scoreboard && mid.plays.is_empty());
+        let next = p.plan(15_000, &s, 4.0);
+        assert!(next.scoreboard);
+        assert_eq!(next.plays.len(), 3);
+        // wp every 2nd play poll
+        assert!(next.win_prob.is_empty());
+    }
+
+    #[test]
+    fn saturday_fits_far_below_naive_polling() {
+        // Naive: 8 games every 15 s for 4 h = 7,680 calls (research §2.1).
+        let naive = 8 * 4 * 240;
+        assert_eq!(naive, 7_680);
+        let mut p = PollPlanner::new(BudgetConfig::default(), 0);
+        let s = slate();
+        let mut t = 0;
+        while t < 4 * 3_600_000 {
+            p.plan(t, &s, 4.0 - t as f32 / 3_600_000.0);
+            t += 5_000;
+        }
+        let used = p.used_this_month();
+        // scoreboard 960 + 3 games × 960 plays + 3 × 480 wp = 5,280 max.
+        assert!(used <= 5_280, "used {used}");
+        assert!(used < naive);
+    }
+
+    #[test]
+    fn stretches_when_budget_is_low() {
+        let cfg = BudgetConfig {
+            monthly_call_budget: 5_000,
+            ..Default::default()
+        };
+        // 4,000 already used: spendable = 5,000 - 500 reserve - 4,000 = 500 for 4 h.
+        let mut p = PollPlanner::new(cfg, 4_000);
+        assert_eq!(p.spendable(), 500);
+        let stretch = p.stretch_for(4.0);
+        assert!(stretch > 1.0);
+        let plan = p.plan(0, &slate(), 4.0);
+        assert!(plan.stretch > 1.0);
+        assert!(plan.plays.len() < 3, "cap shrinks under pressure");
+        let mut t = 0;
+        let start = p.used_this_month();
+        while t < 4 * 3_600_000 {
+            p.plan(t, &slate(), (4.0 - t as f32 / 3_600_000.0).max(0.01));
+            t += 5_000;
+        }
+        // Stays near the spendable budget (allow slack for the first-cycle burst).
+        assert!(
+            p.used_this_month() - start <= 700,
+            "{}",
+            p.used_this_month() - start
+        );
+    }
+
+    #[test]
+    fn exhausted_budget_stops_polling() {
+        let cfg = BudgetConfig {
+            monthly_call_budget: 1_000,
+            ..Default::default()
+        };
+        let mut p = PollPlanner::new(cfg, 1_000);
+        let plan = p.plan(0, &slate(), 2.0);
+        assert_eq!(plan.calls(), 0);
+    }
+
+    #[test]
+    fn plays_disabled_tier_polls_scoreboard_only() {
+        let cfg = BudgetConfig {
+            plays_enabled: false,
+            ..Default::default()
+        };
+        let mut p = PollPlanner::new(cfg, 0);
+        let plan = p.plan(0, &slate(), 4.0);
+        assert!(plan.scoreboard);
+        assert!(plan.plays.is_empty());
+    }
+}

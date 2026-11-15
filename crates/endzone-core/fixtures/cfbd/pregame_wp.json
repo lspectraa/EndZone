@@ -1,0 +1,4 @@
+[
+  { "season": 2026, "seasonType": "regular", "week": 12, "gameId": 903, "homeTeam": "Lakeshire", "awayTeam": "Ember Ridge", "spread": 24.0, "homeWinProbability": 0.09 },
+  { "season": 2026, "seasonType": "regular", "week": 12, "gameId": 901, "homeTeam": "Ironwood State", "awayTeam": "Coldwater Tech", "spread": 6.5, "homeWinProbability": 0.31 }
+]

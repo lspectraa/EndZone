@@ -1,0 +1,369 @@
+//! Slate state: merges scoreboard polls, play-by-play and win probability into one view and emits
+//! [`SlateEvent`]s that drive the break detector and the director.
+
+use super::PlaysUpdate;
+use crate::model::{Game, GameId, Millis, Play, PlayType, Pregame, Side, WinProbPoint};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+
+/// Something that happened on the slate, observed at engine time `at`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SlateEvent {
+    /// A new play from play-by-play.
+    Play { at: Millis, play: Play },
+    /// The scoreboard changed in a way that implies a snap happened (down/distance/spot/clock),
+    /// for games without play-by-play.
+    ScoreboardSnap { at: Millis, game_id: GameId },
+    /// Score changed on the scoreboard.
+    Score {
+        at: Millis,
+        game_id: GameId,
+        side: Side,
+        points: u16,
+    },
+    /// Quarter ended (period advanced) or halftime/final reached.
+    PeriodEnd {
+        at: Millis,
+        game_id: GameId,
+        period: u8,
+    },
+    /// Status changed (e.g. halftime → in progress).
+    Status {
+        at: Millis,
+        game_id: GameId,
+        status: crate::model::GameStatus,
+    },
+}
+
+impl SlateEvent {
+    pub fn game_id(&self) -> &str {
+        match self {
+            SlateEvent::Play { play, .. } => &play.game_id,
+            SlateEvent::ScoreboardSnap { game_id, .. }
+            | SlateEvent::Score { game_id, .. }
+            | SlateEvent::PeriodEnd { game_id, .. }
+            | SlateEvent::Status { game_id, .. } => game_id,
+        }
+    }
+
+    pub fn at(&self) -> Millis {
+        match self {
+            SlateEvent::Play { at, .. }
+            | SlateEvent::ScoreboardSnap { at, .. }
+            | SlateEvent::Score { at, .. }
+            | SlateEvent::PeriodEnd { at, .. }
+            | SlateEvent::Status { at, .. } => *at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct GameTrack {
+    plays: Vec<Play>,
+    /// Home WP after each play, in order.
+    wp: Vec<f32>,
+    last_score_at: Option<Millis>,
+    last_scoring_side: Option<Side>,
+    last_scoring_type: Option<PlayType>,
+    last_scoring_wp: Option<(f32, f32)>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Slate {
+    games: BTreeMap<GameId, Game>,
+    order: Vec<GameId>,
+    tracks: HashMap<GameId, GameTrack>,
+}
+
+/// Summary of the most recent score in a game, for "Just scored" captions.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LastScore {
+    pub at: Millis,
+    pub side: Side,
+    pub play_type: Option<PlayType>,
+    /// Scoring team's WP before → after, when known.
+    pub wp: Option<(f32, f32)>,
+}
+
+impl Slate {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn games(&self) -> impl Iterator<Item = &Game> {
+        self.order.iter().filter_map(|id| self.games.get(id))
+    }
+
+    pub fn game(&self, id: &str) -> Option<&Game> {
+        self.games.get(id)
+    }
+
+    pub fn plays(&self, id: &str) -> &[Play] {
+        self.tracks
+            .get(id)
+            .map(|t| t.plays.as_slice())
+            .unwrap_or(&[])
+    }
+
+    /// Home win-probability history (oldest first).
+    pub fn wp_history(&self, id: &str) -> &[f32] {
+        self.tracks.get(id).map(|t| t.wp.as_slice()).unwrap_or(&[])
+    }
+
+    pub fn last_score(&self, id: &str) -> Option<LastScore> {
+        let t = self.tracks.get(id)?;
+        Some(LastScore {
+            at: t.last_score_at?,
+            side: t.last_scoring_side?,
+            play_type: t.last_scoring_type,
+            wp: t.last_scoring_wp,
+        })
+    }
+
+    pub fn apply_pregame(&mut self, rows: &[Pregame]) {
+        for r in rows {
+            if let Some(g) = self.games.get_mut(&r.game_id) {
+                g.pregame = Some(r.clone());
+            }
+        }
+    }
+
+    /// Merge a scoreboard poll. Returns events derived from differences with the last poll.
+    pub fn apply_scoreboard(&mut self, now: Millis, games: Vec<Game>) -> Vec<SlateEvent> {
+        let mut ev = Vec::new();
+        for mut g in games {
+            let id = g.id.clone();
+            if let Some(prev) = self.games.get(&id) {
+                // Keep fresher fields the scoreboard may lack.
+                if g.pregame.is_none() {
+                    g.pregame = prev.pregame.clone();
+                }
+                if g.win_prob.is_none() {
+                    g.win_prob = prev.win_prob;
+                }
+                for side in [Side::Home, Side::Away] {
+                    if g.score(side) > prev.score(side) {
+                        let points = g.score(side) - prev.score(side);
+                        ev.push(SlateEvent::Score {
+                            at: now,
+                            game_id: id.clone(),
+                            side,
+                            points,
+                        });
+                        let t = self.tracks.entry(id.clone()).or_default();
+                        // Only record if play-by-play didn't already (avoid double counting).
+                        if t.last_score_at
+                            .is_none_or(|a| now.saturating_sub(a) > 60_000)
+                        {
+                            t.last_score_at = Some(now);
+                            t.last_scoring_side = Some(side);
+                            t.last_scoring_type = None;
+                            t.last_scoring_wp = None;
+                        }
+                    }
+                }
+                if g.period > prev.period && prev.period > 0 {
+                    ev.push(SlateEvent::PeriodEnd {
+                        at: now,
+                        game_id: id.clone(),
+                        period: prev.period,
+                    });
+                }
+                if g.status != prev.status {
+                    ev.push(SlateEvent::Status {
+                        at: now,
+                        game_id: id.clone(),
+                        status: g.status,
+                    });
+                }
+                let moved = g.situation.down != prev.situation.down
+                    || g.situation.distance != prev.situation.distance
+                    || g.situation.yards_to_goal != prev.situation.yards_to_goal
+                    || g.situation.possession != prev.situation.possession;
+                let clock_ran = g.period == prev.period && g.clock_secs < prev.clock_secs;
+                if g.status == crate::model::GameStatus::InProgress && (moved || clock_ran) {
+                    ev.push(SlateEvent::ScoreboardSnap {
+                        at: now,
+                        game_id: id.clone(),
+                    });
+                }
+            } else {
+                self.order.push(id.clone());
+            }
+            self.games.insert(id, g);
+        }
+        ev
+    }
+
+    /// Merge a play-by-play update. Returns one event per new play.
+    pub fn apply_plays(&mut self, now: Millis, game_id: &str, up: PlaysUpdate) -> Vec<SlateEvent> {
+        let mut ev = Vec::new();
+        let t = self.tracks.entry(game_id.to_string()).or_default();
+        let last_seq = t.plays.last().map(|p| p.seq);
+        let known: std::collections::HashSet<String> =
+            t.plays.iter().map(|p| p.id.clone()).collect();
+        for p in up.plays {
+            if known.contains(&p.id) || last_seq.is_some_and(|s| p.seq <= s) {
+                continue;
+            }
+            let at = p.wallclock.map(|w| w.min(now)).unwrap_or(now);
+            if p.is_scoring() {
+                t.last_score_at = Some(at);
+                t.last_scoring_side = p.offense.or_else(|| scoring_side(t.plays.last(), &p));
+                t.last_scoring_type = Some(p.play_type);
+                t.last_scoring_wp = None;
+            }
+            t.plays.push(p.clone());
+            ev.push(SlateEvent::Play { at, play: p });
+        }
+        if let (Some(sit), Some(g)) = (up.situation, self.games.get_mut(game_id)) {
+            g.situation = sit;
+        }
+        if !up.win_probs.is_empty() {
+            self.apply_win_probs(game_id, &up.win_probs);
+        }
+        ev
+    }
+
+    /// Replace the WP history for a game (points sorted by play number).
+    pub fn apply_win_probs(&mut self, game_id: &str, points: &[WinProbPoint]) {
+        let t = self.tracks.entry(game_id.to_string()).or_default();
+        t.wp = points.iter().map(|p| p.home).collect();
+        if let (Some(last), Some(g)) = (t.wp.last(), self.games.get_mut(game_id)) {
+            g.win_prob = Some(crate::model::WinProb::new(*last));
+        }
+        // Attach before/after WP to the last scoring play if we can find it.
+        if let (Some(side), Some(scoring)) = (
+            t.last_scoring_side,
+            t.plays.iter().rev().find(|p| p.is_scoring()),
+        ) {
+            if let Some(i) = points.iter().position(|p| p.play_id == scoring.id) {
+                let after = points[i].home;
+                let before = if i > 0 { points[i - 1].home } else { after };
+                let f = |h: f32| if side == Side::Home { h } else { 1.0 - h };
+                t.last_scoring_wp = Some((f(before), f(after)));
+            }
+        }
+    }
+
+    /// Push a single WP value (demo/replay drivers that produce WP per play).
+    pub fn push_win_prob(&mut self, game_id: &str, home: f32) {
+        let t = self.tracks.entry(game_id.to_string()).or_default();
+        t.wp.push(home);
+        if let Some(g) = self.games.get_mut(game_id) {
+            g.win_prob = Some(crate::model::WinProb::new(home));
+        }
+    }
+
+    /// Record before/after WP for the latest score (used by drivers that know it directly).
+    pub fn set_last_score_wp(&mut self, game_id: &str, before: f32, after: f32) {
+        if let Some(t) = self.tracks.get_mut(game_id) {
+            t.last_scoring_wp = Some((before, after));
+        }
+    }
+
+    /// Mutable access for drivers (demo/replay) that update games directly.
+    pub fn game_mut(&mut self, id: &str) -> Option<&mut Game> {
+        self.games.get_mut(id)
+    }
+}
+
+fn scoring_side(prev: Option<&Play>, p: &Play) -> Option<Side> {
+    let prev = prev?;
+    if p.home_score > prev.home_score {
+        Some(Side::Home)
+    } else if p.away_score > prev.away_score {
+        Some(Side::Away)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::cfbd::CfbdAdapter;
+    use crate::data::DataAdapter;
+    use crate::model::test_support::game;
+    use crate::model::GameStatus;
+    use crate::secret::Secret;
+
+    #[test]
+    fn scoreboard_diffs_produce_events() {
+        let mut s = Slate::new();
+        let mut g = game("g1");
+        g.period = 1;
+        g.clock_secs = 500;
+        assert!(s.apply_scoreboard(0, vec![g.clone()]).is_empty());
+
+        let mut g2 = g.clone();
+        g2.away_score = 7;
+        g2.clock_secs = 470;
+        let ev = s.apply_scoreboard(15_000, vec![g2.clone()]);
+        assert!(ev.iter().any(|e| matches!(
+            e,
+            SlateEvent::Score {
+                side: Side::Away,
+                points: 7,
+                ..
+            }
+        )));
+        assert!(ev
+            .iter()
+            .any(|e| matches!(e, SlateEvent::ScoreboardSnap { .. })));
+        assert_eq!(s.last_score("g1").unwrap().side, Side::Away);
+
+        let mut g3 = g2.clone();
+        g3.period = 2;
+        g3.clock_secs = 900;
+        let ev = s.apply_scoreboard(30_000, vec![g3.clone()]);
+        assert!(ev
+            .iter()
+            .any(|e| matches!(e, SlateEvent::PeriodEnd { period: 1, .. })));
+
+        let mut g4 = g3.clone();
+        g4.status = GameStatus::Halftime;
+        let ev = s.apply_scoreboard(45_000, vec![g4]);
+        assert!(ev.iter().any(|e| matches!(
+            e,
+            SlateEvent::Status {
+                status: GameStatus::Halftime,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn plays_dedupe_and_track_scores() {
+        let a = CfbdAdapter::new(Secret::new("k"));
+        let sb = a
+            .parse_scoreboard(include_str!("../../fixtures/cfbd/scoreboard.json"))
+            .unwrap();
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, sb);
+        let body = include_str!("../../fixtures/cfbd/live_plays.json");
+        let now = crate::data::parse::parse_iso8601_ms("2026-11-14T23:50:00Z").unwrap();
+        let ev = s.apply_plays(now, "901", a.parse_plays("901", body).unwrap());
+        assert_eq!(ev.len(), 6);
+        // Second identical poll yields nothing new.
+        assert!(s
+            .apply_plays(now, "901", a.parse_plays("901", body).unwrap())
+            .is_empty());
+        let ls = s.last_score("901").unwrap();
+        assert_eq!(ls.side, Side::Away);
+        assert_eq!(ls.play_type, Some(PlayType::Touchdown));
+
+        let wp = a
+            .parse_win_prob("901", include_str!("../../fixtures/cfbd/wp.json"))
+            .unwrap();
+        s.apply_win_probs("901", &wp);
+        assert_eq!(s.wp_history("901").len(), 4);
+        let (before, after) = s.last_score("901").unwrap().wp.unwrap();
+        // Away (CWT) WP: 1 - 0.35 = 0.65 → 1 - 0.12 = 0.88
+        assert!((before - 0.65).abs() < 1e-5 && (after - 0.88).abs() < 1e-5);
+        assert!((s.game("901").unwrap().win_prob.unwrap().home - 0.12).abs() < 1e-6);
+        // The play feed's situation replaced the scoreboard's.
+        assert_eq!(s.game("901").unwrap().situation.yards_to_goal, Some(75));
+    }
+}

@@ -1,0 +1,11 @@
+# Fixtures
+
+Synthetic, hand-written responses shaped like the public data APIs the adapters read.
+**Every team, score, channel label and play is fictional.** No fixture was recorded from a live
+endpoint, and tests never call the network.
+
+- `cfbd/` — CollegeFootballData-shaped: `scoreboard.json`, `live_plays.json`, `wp.json`,
+  `pregame_wp.json`.
+- `espn/` — ESPN site API-shaped: `scoreboard.json`, `summary.json` (opt-in adapter).
+- `addon/`, `tuner/`, `m3u/` — source fixtures using `example.org`/`example.com` hosts.
+- `replay/` — the synthetic Saturday slate used by the replay harness.
