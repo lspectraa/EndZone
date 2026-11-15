@@ -4,6 +4,7 @@
 //! a decision (director, break detector, source parsing, polling budget) lives
 //! here so it can be unit tested and replayed deterministically.
 
+pub mod breaks;
 pub mod data;
 pub mod director;
 pub mod http;
