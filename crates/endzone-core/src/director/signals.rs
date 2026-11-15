@@ -1,0 +1,372 @@
+//! Director signals (research §2.2) and the weighted, explainable scorer.
+//!
+//! Every signal is a number in `0.0..=1.0` computed from data only. The leverage score is a
+//! weighted sum clamped to 0..100; the dominant weighted contribution names the [`Reason`].
+
+use super::Reason;
+use crate::data::slate::Slate;
+use crate::model::{Game, GameStatus, Millis, Side};
+use serde::{Deserialize, Serialize};
+
+/// How long after a score the "Just scored" signal stays on (covers the try).
+pub const JUST_SCORED_WINDOW_MS: Millis = 120_000;
+/// WP swings older than this (no new plays) count half.
+pub const SWING_STALE_MS: Millis = 150_000;
+/// Number of plays looked back for a win-probability swing.
+pub const SWING_WINDOW_PLAYS: usize = 3;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Weights {
+    pub red_zone: f32,
+    pub close_late: f32,
+    pub wp_swing: f32,
+    pub upset: f32,
+    pub just_scored: f32,
+    /// Static boost when either team is ranked (scaled by rank).
+    pub ranked: f32,
+    /// Static boost for the user's favourite teams.
+    pub favorite: f32,
+}
+
+impl Default for Weights {
+    fn default() -> Self {
+        Self {
+            red_zone: 45.0,
+            close_late: 35.0,
+            wp_swing: 30.0,
+            upset: 30.0,
+            just_scored: 25.0,
+            ranked: 6.0,
+            favorite: 10.0,
+        }
+    }
+}
+
+/// Raw signals for one game.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Signals {
+    pub red_zone: f32,
+    pub close_late: f32,
+    pub wp_swing: f32,
+    pub upset: f32,
+    pub just_scored: f32,
+    pub ranked: f32,
+    pub favorite: f32,
+    /// Largest WP change (0..1) in the swing window, for captions.
+    pub swing_abs: f32,
+    /// Signed home-WP change behind `swing_abs` (positive = home rose).
+    pub swing_home_delta: f32,
+    /// "Close & late" per the caption rule (Q4/OT within ~10 pts of 50%, or one score late).
+    pub is_close_and_late: bool,
+    /// Underdog leading in the second half (or WP past 50%).
+    pub is_upset: bool,
+}
+
+/// Score for one game: leverage 0..100 and the dominant reason.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Score {
+    pub leverage: f32,
+    pub reason: Reason,
+    pub signals: Signals,
+}
+
+fn clamp01(x: f32) -> f32 {
+    x.clamp(0.0, 1.0)
+}
+
+/// Home WP now, from the feed or estimated from the margin and time left.
+pub fn current_home_wp(g: &Game) -> f32 {
+    if let Some(wp) = g.win_prob {
+        return wp.home;
+    }
+    // Crude logistic-ish fallback: each point of margin is worth more as time runs out.
+    let margin = g.margin(Side::Home) as f32;
+    let frac_left = g.regulation_secs_left() as f32 / 3600.0;
+    let k = 0.04 + 0.12 * (1.0 - frac_left);
+    clamp01(0.5 + margin * k / 2.0)
+}
+
+fn underdog(g: &Game) -> Option<(Side, f32)> {
+    let pg = g.pregame.as_ref()?;
+    if pg.home_wp < 0.5 {
+        Some((Side::Home, pg.home_wp))
+    } else if pg.home_wp > 0.5 {
+        Some((Side::Away, 1.0 - pg.home_wp))
+    } else {
+        None
+    }
+}
+
+/// Compute all signals for a game at engine time `now`.
+pub fn compute(g: &Game, slate: &Slate, now: Millis, favorites: &[String]) -> Signals {
+    let mut s = Signals::default();
+    let live = g.status == GameStatus::InProgress;
+    if !live {
+        return s;
+    }
+    let sit = &g.situation;
+    let home_wp = current_home_wp(g);
+
+    // Red zone / goal-to-go.
+    if sit.in_red_zone() && sit.possession.is_some() && !sit.is_try {
+        s.red_zone = match sit.yards_to_goal {
+            _ if sit.goal_to_go => 1.0,
+            Some(y) => 0.6 + 0.4 * (20.0 - f32::from(y.min(20))) / 20.0,
+            None => 0.7,
+        };
+    }
+
+    // Closeness × time left.
+    let closeness = if g.win_prob.is_some() {
+        1.0 - (home_wp - 0.5).abs() * 2.0
+    } else {
+        1.0 - (g.margin(Side::Home).unsigned_abs().min(17) as f32) / 17.0
+    };
+    let time_factor = match g.period {
+        p if p > 4 => 1.0,
+        4 => 0.5 + 0.5 * (1.0 - g.clock_secs as f32 / 900.0),
+        3 => 0.25,
+        _ => 0.1,
+    };
+    s.close_late = clamp01(closeness * time_factor);
+    let one_score = g.margin(Side::Home).abs() <= 8;
+    s.is_close_and_late = (g.period > 4)
+        || (g.period == 4 && ((home_wp - 0.5).abs() <= 0.10 || (one_score && g.clock_secs <= 300)));
+
+    // Win-probability swing over the last N plays.
+    let h = slate.wp_history(&g.id);
+    if h.len() >= 2 {
+        let last = h[h.len() - 1];
+        let delta = h
+            .iter()
+            .rev()
+            .skip(1)
+            .take(SWING_WINDOW_PLAYS)
+            .map(|p| last - p)
+            .fold(0.0f32, |acc, d| if d.abs() > acc.abs() { d } else { acc });
+        let swing = delta.abs();
+        s.swing_home_delta = delta;
+        let stale = slate
+            .last_activity(&g.id)
+            .is_none_or(|a| now.saturating_sub(a) > SWING_STALE_MS);
+        s.swing_abs = swing;
+        s.wp_swing = clamp01(swing / 0.30) * if stale { 0.5 } else { 1.0 };
+    }
+
+    // Upset watch: pregame underdog leading / favoured in the second half.
+    if let Some((dog, p0)) = underdog(g) {
+        let dog_wp = if dog == Side::Home {
+            home_wp
+        } else {
+            1.0 - home_wp
+        };
+        let second_half = g.period >= 3;
+        let leading = g.margin(dog) > 0;
+        if second_half && (leading || dog_wp >= 0.5) && p0 <= 0.35 {
+            s.is_upset = true;
+            let size = if p0 <= 0.20 { 1.0 } else { 0.6 };
+            s.upset = clamp01((dog_wp - p0) / 0.45) * size;
+        }
+    }
+
+    // Just scored.
+    if let Some(ls) = slate.last_score(&g.id) {
+        let age = now.saturating_sub(ls.at);
+        if age <= JUST_SCORED_WINDOW_MS {
+            s.just_scored = 1.0 - (age as f32 / JUST_SCORED_WINDOW_MS as f32) * 0.5;
+        }
+    }
+
+    // Static boosts.
+    let rank_boost = |r: Option<u8>| r.map_or(0.0, |r| 1.0 - f32::from(r.saturating_sub(1)) / 25.0);
+    s.ranked = rank_boost(g.home.rank).max(rank_boost(g.away.rank));
+    if favorites.iter().any(|f| f == &g.home.id || f == &g.away.id) {
+        s.favorite = 1.0;
+    }
+    s
+}
+
+/// Weighted leverage and dominant reason.
+pub fn score(signals: Signals, w: &Weights) -> Score {
+    let parts = [
+        (Reason::RedZone, w.red_zone * signals.red_zone),
+        (Reason::CloseLate, w.close_late * signals.close_late),
+        (Reason::WpSwing, w.wp_swing * signals.wp_swing),
+        (Reason::Upset, w.upset * signals.upset),
+        (Reason::JustScored, w.just_scored * signals.just_scored),
+    ];
+    let base: f32 = parts.iter().map(|(_, v)| v).sum();
+    let leverage =
+        (base + w.ranked * signals.ranked + w.favorite * signals.favorite).clamp(0.0, 100.0);
+    // Ties resolve in taxonomy order (array order) for determinism.
+    let mut reason = Reason::CloseLate;
+    let mut best = f32::MIN;
+    for (r, v) in parts {
+        if v > best + 1e-6 {
+            best = v;
+            reason = r;
+        }
+    }
+    Score {
+        leverage,
+        reason,
+        signals,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::test_support::game;
+    use crate::model::{Play, PlayType, Pregame, WinProb};
+
+    fn red_zone_game() -> Game {
+        let mut g = game("rz");
+        g.period = 4;
+        g.clock_secs = 131;
+        g.home_score = 20;
+        g.away_score = 17;
+        g.win_prob = Some(WinProb::new(0.35));
+        g.situation.possession = Some(Side::Away);
+        g.situation.down = Some(1);
+        g.situation.goal_to_go = true;
+        g.situation.yards_to_goal = Some(4);
+        g
+    }
+
+    #[test]
+    fn red_zone_late_and_close_scores_high_with_red_zone_reason() {
+        let mut slate = Slate::new();
+        let g = red_zone_game();
+        slate.apply_scoreboard(0, vec![g.clone()]);
+        let sig = compute(&g, &slate, 0, &[]);
+        assert_eq!(sig.red_zone, 1.0);
+        assert!(sig.is_close_and_late);
+        let sc = score(sig, &Weights::default());
+        assert_eq!(sc.reason, Reason::RedZone);
+        assert!(sc.leverage > 60.0, "{}", sc.leverage);
+    }
+
+    #[test]
+    fn blowout_scores_low() {
+        let mut g = game("bo");
+        g.period = 3;
+        g.home_score = 7;
+        g.away_score = 38;
+        g.win_prob = Some(WinProb::new(0.02));
+        let slate = Slate::new();
+        let sc = score(compute(&g, &slate, 0, &[]), &Weights::default());
+        assert!(sc.leverage < 10.0, "{}", sc.leverage);
+    }
+
+    #[test]
+    fn not_live_means_no_signal() {
+        let mut g = red_zone_game();
+        g.status = GameStatus::Final;
+        let sc = score(compute(&g, &Slate::new(), 0, &[]), &Weights::default());
+        assert_eq!(sc.leverage, 0.0);
+    }
+
+    #[test]
+    fn upset_alert_for_big_underdog_leading_second_half() {
+        let mut g = game("up");
+        g.period = 3;
+        g.clock_secs = 500;
+        g.home_score = 17;
+        g.away_score = 10;
+        g.win_prob = Some(WinProb::new(0.59));
+        g.pregame = Some(Pregame {
+            game_id: "up".into(),
+            home_wp: 0.09,
+            spread: Some(24.0),
+        });
+        let sig = compute(&g, &Slate::new(), 0, &[]);
+        assert!(sig.is_upset);
+        let sc = score(sig, &Weights::default());
+        assert_eq!(sc.reason, Reason::Upset);
+        // First half: no upset yet.
+        g.period = 2;
+        assert!(!compute(&g, &Slate::new(), 0, &[]).is_upset);
+    }
+
+    #[test]
+    fn wp_swing_and_staleness() {
+        let mut slate = Slate::new();
+        let mut g = game("sw");
+        g.period = 3;
+        slate.apply_scoreboard(0, vec![g.clone()]);
+        for wp in [0.70, 0.69, 0.45] {
+            slate.push_win_prob("sw", wp);
+        }
+        let play = Play {
+            id: "p".into(),
+            game_id: "sw".into(),
+            seq: 1,
+            period: 3,
+            clock_secs: 200,
+            play_type: PlayType::Turnover,
+            offense: Some(Side::Home),
+            down: Some(2),
+            distance: Some(6),
+            yards_to_goal: Some(67),
+            home_score: 24,
+            away_score: 17,
+            text: "pick".into(),
+            wallclock: Some(10_000),
+            change_of_possession: true,
+        };
+        slate.apply_plays(
+            10_000,
+            "sw",
+            crate::data::PlaysUpdate {
+                plays: vec![play],
+                ..Default::default()
+            },
+        );
+        g.win_prob = Some(WinProb::new(0.45));
+        let fresh = compute(&g, &slate, 20_000, &[]);
+        assert!((fresh.swing_abs - 0.25).abs() < 1e-5);
+        assert!(fresh.wp_swing > 0.8);
+        let stale = compute(&g, &slate, 10_000 + SWING_STALE_MS + 1, &[]);
+        assert!((stale.wp_swing - fresh.wp_swing / 2.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn just_scored_decays_and_expires() {
+        let mut slate = Slate::new();
+        let g = game("js");
+        slate.apply_scoreboard(0, vec![g.clone()]);
+        let mut g2 = g.clone();
+        g2.away_score = 7;
+        slate.apply_scoreboard(1_000, vec![g2.clone()]);
+        assert_eq!(compute(&g2, &slate, 1_000, &[]).just_scored, 1.0);
+        assert!(compute(&g2, &slate, 61_000, &[]).just_scored < 1.0);
+        assert_eq!(
+            compute(&g2, &slate, 1_000 + JUST_SCORED_WINDOW_MS + 1, &[]).just_scored,
+            0.0
+        );
+    }
+
+    #[test]
+    fn favorites_and_rank_boost() {
+        let mut g = game("fv");
+        g.home.rank = Some(1);
+        let sig = compute(&g, &Slate::new(), 0, &["cwt".to_string()]);
+        assert_eq!(sig.favorite, 1.0);
+        assert_eq!(sig.ranked, 1.0);
+    }
+
+    #[test]
+    fn wp_fallback_from_margin() {
+        let mut g = game("fb");
+        g.win_prob = None;
+        g.period = 4;
+        g.clock_secs = 60;
+        g.home_score = 21;
+        g.away_score = 7;
+        assert!(current_home_wp(&g) > 0.9);
+    }
+}

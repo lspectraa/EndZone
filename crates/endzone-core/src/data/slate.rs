@@ -64,6 +64,8 @@ struct GameTrack {
     /// Home WP after each play, in order.
     wp: Vec<f32>,
     last_score_at: Option<Millis>,
+    /// Engine time of the latest play or scoreboard-implied snap.
+    last_activity_at: Option<Millis>,
     last_scoring_side: Option<Side>,
     last_scoring_type: Option<PlayType>,
     last_scoring_wp: Option<(f32, f32)>,
@@ -119,6 +121,11 @@ impl Slate {
             play_type: t.last_scoring_type,
             wp: t.last_scoring_wp,
         })
+    }
+
+    /// Engine time of the latest play / snap seen for a game.
+    pub fn last_activity(&self, id: &str) -> Option<Millis> {
+        self.tracks.get(id).and_then(|t| t.last_activity_at)
     }
 
     pub fn apply_pregame(&mut self, rows: &[Pregame]) {
@@ -183,6 +190,7 @@ impl Slate {
                     || g.situation.possession != prev.situation.possession;
                 let clock_ran = g.period == prev.period && g.clock_secs < prev.clock_secs;
                 if g.status == crate::model::GameStatus::InProgress && (moved || clock_ran) {
+                    self.tracks.entry(id.clone()).or_default().last_activity_at = Some(now);
                     ev.push(SlateEvent::ScoreboardSnap {
                         at: now,
                         game_id: id.clone(),
@@ -214,6 +222,7 @@ impl Slate {
                 t.last_scoring_type = Some(p.play_type);
                 t.last_scoring_wp = None;
             }
+            t.last_activity_at = Some(t.last_activity_at.map_or(at, |a| a.max(at)));
             t.plays.push(p.clone());
             ev.push(SlateEvent::Play { at, play: p });
         }
@@ -250,7 +259,10 @@ impl Slate {
     /// Push a single WP value (demo/replay drivers that produce WP per play).
     pub fn push_win_prob(&mut self, game_id: &str, home: f32) {
         let t = self.tracks.entry(game_id.to_string()).or_default();
-        t.wp.push(home);
+        // Keep history free of consecutive duplicates.
+        if t.wp.last() != Some(&home) {
+            t.wp.push(home);
+        }
         if let Some(g) = self.games.get_mut(game_id) {
             g.win_prob = Some(crate::model::WinProb::new(home));
         }

@@ -1,0 +1,708 @@
+//! The director (research §2.7, UI NOTES "The director caption").
+//!
+//! Deterministic and explainable: every tick it scores each tile's game from data signals, then
+//! decides whether to cut, applying (in order):
+//! 1. **Pin** — a pinned tile stays featured; suggestions become toasts.
+//! 2. **Director off** — the grid stays put; suggestions become toasts.
+//! 3. **Never feature a break** — a featured tile that enters LIKELY_BREAK/BREAK is left (after
+//!    its stream delay for LIKELY, immediately for BREAK). This is how the director moves off a
+//!    game at the score/PAT before the kickoff break.
+//! 4. **Minimum dwell** (default 20 s), **red-zone lock** (no cutting away mid-drive in the red
+//!    zone), **hysteresis** (the challenger must beat the featured game by a margin set by
+//!    sensitivity 1–7), and a **stream-delay hold** (a cut waits until the target stream has had
+//!    time to show the play that made it interesting).
+
+pub mod caption;
+pub mod signals;
+
+use crate::data::slate::Slate;
+use crate::model::{BreakState, GameId, GameStatus, Millis, PlayType, Side};
+use caption::{Caption, CaptionFacts, CaptionWriter};
+use serde::{Deserialize, Serialize};
+use signals::{Score, Weights};
+use std::collections::HashMap;
+
+/// Why the featured game is featured. Each has a colour and an icon in the UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    RedZone,
+    WpSwing,
+    CloseLate,
+    Upset,
+    JustScored,
+    Pinned,
+}
+
+impl Reason {
+    pub const ALL: [Reason; 6] = [
+        Reason::RedZone,
+        Reason::WpSwing,
+        Reason::CloseLate,
+        Reason::Upset,
+        Reason::JustScored,
+        Reason::Pinned,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Reason::RedZone => "Red zone",
+            Reason::WpSwing => "Win-prob swing",
+            Reason::CloseLate => "Close & late",
+            Reason::Upset => "Upset alert",
+            Reason::JustScored => "Just scored",
+            Reason::Pinned => "Pinned by you",
+        }
+    }
+}
+
+/// What to do when the featured game goes to break (open question 3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FeaturedBreakPolicy {
+    /// Swap in the next-best live game (mockup behaviour, default).
+    #[default]
+    SwapToNextBest,
+    /// Keep the big tile on the game and show a "back after break" slate.
+    HoldSlate,
+}
+
+/// What pinning pauses (open question 4).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PinMode {
+    /// Pinning pauses the director for that tile only; unpinning resumes (default).
+    #[default]
+    PauseForTile,
+    /// Pinning turns the director off until it is switched back on.
+    TurnDirectorOff,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectorConfig {
+    pub enabled: bool,
+    /// 1 (calm) ..= 7 (twitchy). Sets the hysteresis margin.
+    pub sensitivity: u8,
+    pub min_dwell_ms: u64,
+    pub red_zone_lock: bool,
+    pub hold_for_stream_delay: bool,
+    pub on_featured_break: FeaturedBreakPolicy,
+    pub pin_mode: PinMode,
+    pub weights: Weights,
+    /// Team ids that get the favourite boost.
+    pub favorites: Vec<String>,
+    /// Minimum gap between repeated suggestion toasts for the same tile and reason.
+    pub suggestion_cooldown_ms: u64,
+}
+
+impl Default for DirectorConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            sensitivity: 4,
+            min_dwell_ms: 20_000,
+            red_zone_lock: true,
+            hold_for_stream_delay: true,
+            on_featured_break: FeaturedBreakPolicy::default(),
+            pin_mode: PinMode::default(),
+            weights: Weights::default(),
+            favorites: vec![],
+            suggestion_cooldown_ms: 30_000,
+        }
+    }
+}
+
+impl DirectorConfig {
+    /// Leverage points a challenger needs over the featured game.
+    pub fn switch_margin(&self) -> f32 {
+        const MARGINS: [f32; 7] = [30.0, 24.0, 18.0, 12.0, 9.0, 6.0, 4.0];
+        MARGINS[usize::from(self.sensitivity.clamp(1, 7) - 1)]
+    }
+}
+
+/// A tile the director may feature.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Candidate {
+    pub tile: u8,
+    pub game_id: GameId,
+    pub break_state: BreakState,
+    /// When the tile entered its current break state.
+    pub break_since: Millis,
+    /// How far the stream lags the data (ms).
+    pub delay_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TileScore {
+    pub tile: u8,
+    pub game_id: GameId,
+    pub matchup: String,
+    pub leverage: f32,
+    pub reason: Reason,
+    /// Not eligible (break / not live).
+    pub excluded: bool,
+    pub break_state: BreakState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToastKind {
+    /// The director cut (quiet).
+    Switch,
+    /// A suggestion that didn't move the grid (director off or pinned).
+    Suggestion,
+    Info,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Toast {
+    pub kind: ToastKind,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionKind {
+    /// First pick when the stage starts.
+    Initial,
+    /// Normal leverage-driven cut.
+    Switch,
+    /// Left a featured tile because it went to break / ended.
+    LeaveBreak,
+    Pin,
+    Unpin,
+}
+
+/// One logged decision, for the replay harness.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Decision {
+    pub at: Millis,
+    pub kind: DecisionKind,
+    pub from: Option<u8>,
+    pub to: u8,
+    pub game_id: GameId,
+    pub reason: Reason,
+    pub leverage: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Dwell {
+    pub since: Millis,
+    pub min_ms: u64,
+    pub remaining_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pending {
+    pub tile: u8,
+    pub ready_at: Millis,
+    pub reason: Reason,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectorOutput {
+    pub enabled: bool,
+    pub featured: Option<u8>,
+    pub featured_game: Option<GameId>,
+    pub switched: bool,
+    pub caption: Option<Caption>,
+    pub leverage: Vec<TileScore>,
+    pub dwell: Option<Dwell>,
+    pub lock_on: bool,
+    pub pinned: Option<u8>,
+    pub pending: Option<Pending>,
+    pub toasts: Vec<Toast>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PinError {
+    #[error("tile {0} has no game")]
+    NoGame(u8),
+    #[error("{0} is in break · press B if it's back")]
+    InBreak(String),
+}
+
+#[derive(Debug, Clone)]
+struct Lock {
+    game_id: GameId,
+    possession: Option<Side>,
+    score_total: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct Director {
+    pub cfg: DirectorConfig,
+    featured: Option<u8>,
+    featured_since: Millis,
+    reason: Reason,
+    pinned: Option<u8>,
+    lock: Option<Lock>,
+    /// tile → (dominant reason, since)
+    signal_since: HashMap<u8, (Reason, Millis)>,
+    last_suggestion: Option<(u8, Reason, Millis)>,
+    log: Vec<Decision>,
+    pending_toasts: Vec<Toast>,
+}
+
+impl Director {
+    pub fn new(cfg: DirectorConfig) -> Self {
+        Self {
+            cfg,
+            featured: None,
+            featured_since: 0,
+            reason: Reason::CloseLate,
+            pinned: None,
+            lock: None,
+            signal_since: HashMap::new(),
+            last_suggestion: None,
+            log: vec![],
+            pending_toasts: vec![],
+        }
+    }
+
+    pub fn featured(&self) -> Option<u8> {
+        self.featured
+    }
+
+    pub fn pinned(&self) -> Option<u8> {
+        self.pinned
+    }
+
+    pub fn decisions(&self) -> &[Decision] {
+        &self.log
+    }
+
+    pub fn set_enabled(&mut self, on: bool) {
+        self.cfg.enabled = on;
+        self.pending_toasts.push(Toast {
+            kind: ToastKind::Info,
+            text: if on {
+                "Director on".into()
+            } else {
+                "Director off · grid stays put, suggestions show as toasts".into()
+            },
+        });
+    }
+
+    /// Pin a tile (or unpin if it's already pinned).
+    pub fn toggle_pin(
+        &mut self,
+        tile: u8,
+        now: Millis,
+        slate: &Slate,
+        cands: &[Candidate],
+    ) -> Result<(), PinError> {
+        if self.pinned == Some(tile) {
+            self.unpin(now);
+            return Ok(());
+        }
+        let c = cands
+            .iter()
+            .find(|c| c.tile == tile)
+            .ok_or(PinError::NoGame(tile))?;
+        let matchup = slate
+            .game(&c.game_id)
+            .map(|g| g.matchup())
+            .unwrap_or_default();
+        if !c.break_state.is_live() {
+            return Err(PinError::InBreak(matchup));
+        }
+        let from = self.featured;
+        self.pinned = Some(tile);
+        self.featured = Some(tile);
+        self.featured_since = now;
+        self.reason = Reason::Pinned;
+        self.lock = None;
+        if self.cfg.pin_mode == PinMode::TurnDirectorOff {
+            self.cfg.enabled = false;
+        }
+        self.log.push(Decision {
+            at: now,
+            kind: DecisionKind::Pin,
+            from,
+            to: tile,
+            game_id: c.game_id.clone(),
+            reason: Reason::Pinned,
+            leverage: 0.0,
+        });
+        self.pending_toasts.push(Toast {
+            kind: ToastKind::Info,
+            text: format!("Pinned {matchup} · director paused for this tile"),
+        });
+        Ok(())
+    }
+
+    pub fn unpin(&mut self, now: Millis) {
+        let Some(tile) = self.pinned.take() else {
+            return;
+        };
+        self.featured_since = now;
+        self.reason = Reason::CloseLate; // recomputed next tick
+        self.log.push(Decision {
+            at: now,
+            kind: DecisionKind::Unpin,
+            from: Some(tile),
+            to: tile,
+            game_id: String::new(),
+            reason: Reason::Pinned,
+            leverage: 0.0,
+        });
+        self.pending_toasts.push(Toast {
+            kind: ToastKind::Info,
+            text: if self.cfg.enabled {
+                "Unpinned · director resumes".into()
+            } else {
+                "Unpinned · director is off (press D to turn it on)".into()
+            },
+        });
+    }
+
+    /// Run one decision step.
+    pub fn tick(&mut self, now: Millis, slate: &Slate, cands: &[Candidate]) -> DirectorOutput {
+        self.tick_with_writer(now, slate, cands, None)
+    }
+
+    pub fn tick_with_writer(
+        &mut self,
+        now: Millis,
+        slate: &Slate,
+        cands: &[Candidate],
+        writer: Option<&dyn CaptionWriter>,
+    ) -> DirectorOutput {
+        let mut toasts = std::mem::take(&mut self.pending_toasts);
+
+        // 1. Score every tile.
+        let mut scored: Vec<(Candidate, Score, bool)> = Vec::new();
+        for c in cands {
+            let Some(g) = slate.game(&c.game_id) else {
+                continue;
+            };
+            let sig = signals::compute(g, slate, now, &self.cfg.favorites);
+            let sc = signals::score(sig, &self.cfg.weights);
+            let eligible = c.break_state.is_live() && g.status == GameStatus::InProgress;
+            let entry = self.signal_since.entry(c.tile).or_insert((sc.reason, now));
+            if entry.0 != sc.reason {
+                *entry = (sc.reason, now);
+            }
+            scored.push((c.clone(), sc, eligible));
+        }
+        let lev_of = |tile: u8| {
+            scored
+                .iter()
+                .find(|(c, _, _)| c.tile == tile)
+                .map(|(_, s, _)| s.leverage)
+                .unwrap_or(0.0)
+        };
+        let best = scored
+            .iter()
+            .filter(|(_, _, e)| *e)
+            .max_by(|a, b| {
+                a.1.leverage
+                    .partial_cmp(&b.1.leverage)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(b.0.tile.cmp(&a.0.tile))
+            })
+            .map(|(c, s, _)| (c.clone(), s.clone()));
+        let hold_ready = |this: &Self, c: &Candidate| -> Millis {
+            if !this.cfg.hold_for_stream_delay {
+                return now;
+            }
+            let since = this.signal_since.get(&c.tile).map_or(now, |(_, t)| *t);
+            since + c.delay_ms
+        };
+
+        // 2. Red-zone lock bookkeeping for the featured game.
+        self.update_lock(slate, &scored);
+
+        let mut switched = false;
+        let mut pending = None;
+        let featured_entry = self
+            .featured
+            .and_then(|f| scored.iter().find(|(c, _, _)| c.tile == f).cloned());
+
+        if let Some(p) = self.pinned {
+            // Pinned: grid stays; suggestions become toasts.
+            if let Some((bc, bs)) = &best {
+                if bc.tile != p && bs.leverage >= lev_of(p) + self.cfg.switch_margin() {
+                    self.suggest(now, bc, bs, slate, "you've pinned a game", &mut toasts);
+                }
+            }
+        } else if self.featured.is_none() || featured_entry.is_none() {
+            // Initial pick (not a cut): best eligible, or the first tile.
+            let pick = best
+                .clone()
+                .or_else(|| scored.first().map(|(c, s, _)| (c.clone(), s.clone())));
+            if let Some((c, s)) = pick {
+                self.cut(now, None, &c, &s, DecisionKind::Initial);
+            }
+        } else if let Some((fc, fs, f_ok)) = featured_entry {
+            if !f_ok {
+                // Featured tile is in (likely) break or the game ended.
+                let ready_at = match fc.break_state {
+                    BreakState::LikelyBreak if self.cfg.hold_for_stream_delay => {
+                        fc.break_since + fc.delay_ms
+                    }
+                    _ => now,
+                };
+                let hold_slate = self.cfg.on_featured_break == FeaturedBreakPolicy::HoldSlate
+                    && fc.break_state != BreakState::Live;
+                if self.cfg.enabled && !hold_slate {
+                    if now >= ready_at {
+                        // Prefer a target whose delay hold is satisfied.
+                        let target = scored
+                            .iter()
+                            .filter(|(c, _, e)| *e && hold_ready(self, c) <= now)
+                            .max_by(|a, b| {
+                                a.1.leverage
+                                    .partial_cmp(&b.1.leverage)
+                                    .unwrap_or(std::cmp::Ordering::Equal)
+                                    .then(b.0.tile.cmp(&a.0.tile))
+                            })
+                            .map(|(c, s, _)| (c.clone(), s.clone()))
+                            .or(best.clone());
+                        if let Some((c, s)) = target {
+                            self.cut(now, Some(fc.tile), &c, &s, DecisionKind::LeaveBreak);
+                            switched = true;
+                            toasts.push(self.switch_toast(slate, &c, s.reason));
+                        }
+                    } else {
+                        pending = best.as_ref().map(|(c, s)| Pending {
+                            tile: c.tile,
+                            ready_at,
+                            reason: s.reason,
+                        });
+                    }
+                } else if !self.cfg.enabled {
+                    if let Some((bc, bs)) = &best {
+                        self.suggest(now, bc, bs, slate, "director off", &mut toasts);
+                    }
+                }
+            } else if let Some((bc, bs)) = best.clone() {
+                if bc.tile != fc.tile && bs.leverage >= fs.leverage + self.cfg.switch_margin() {
+                    if !self.cfg.enabled {
+                        self.suggest(now, &bc, &bs, slate, "director off", &mut toasts);
+                    } else {
+                        let dwell_ok =
+                            now.saturating_sub(self.featured_since) >= self.cfg.min_dwell_ms;
+                        let lock_on = self.lock.is_some();
+                        let ready_at = hold_ready(self, &bc);
+                        if dwell_ok && !lock_on && now >= ready_at {
+                            self.cut(now, Some(fc.tile), &bc, &bs, DecisionKind::Switch);
+                            switched = true;
+                            toasts.push(self.switch_toast(slate, &bc, bs.reason));
+                        } else {
+                            pending = Some(Pending {
+                                tile: bc.tile,
+                                ready_at: ready_at.max(self.featured_since + self.cfg.min_dwell_ms),
+                                reason: bs.reason,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Caption reason for the featured game.
+        let featured_score = self
+            .featured
+            .and_then(|f| scored.iter().find(|(c, _, _)| c.tile == f));
+        if let (Some((fc, fs, _)), None) = (featured_score, self.pinned) {
+            let sig = &fs.signals;
+            let just_scored_since_featured = slate
+                .last_score(&fc.game_id)
+                .is_some_and(|ls| ls.at + fc.delay_ms <= now && sig.just_scored > 0.0);
+            if just_scored_since_featured {
+                self.reason = Reason::JustScored;
+            } else if self.reason == Reason::JustScored || !reason_still_holds(self.reason, sig) {
+                self.reason = fs.reason;
+            }
+        }
+        self.update_lock(slate, &scored);
+
+        // 4. Output.
+        let caption = featured_score.and_then(|(fc, fs, _)| {
+            let g = slate.game(&fc.game_id)?;
+            let ls = slate.last_score(&fc.game_id);
+            let max_swing = scored
+                .iter()
+                .map(|(_, s, _)| s.signals.swing_abs)
+                .fold(0.0f32, f32::max);
+            let facts = CaptionFacts {
+                game: g,
+                signals: &fs.signals,
+                lock_on: self.lock.is_some(),
+                biggest_swing: fs.signals.swing_abs >= max_swing && max_swing >= 0.10,
+                score_wp: ls.and_then(|l| l.wp),
+                scoring_side: ls.map(|l| l.side),
+                score_kind: ls.and_then(|l| l.play_type).map(|t| match t {
+                    PlayType::Touchdown => "Touchdown",
+                    PlayType::FieldGoalGood => "Field goal",
+                    PlayType::Safety => "Safety",
+                    _ => "Score",
+                }),
+            };
+            let base = caption::build(self.reason, &facts);
+            Some(caption::with_writer(base, writer, &facts))
+        });
+
+        let mut leverage: Vec<TileScore> = scored
+            .iter()
+            .map(|(c, s, e)| TileScore {
+                tile: c.tile,
+                game_id: c.game_id.clone(),
+                matchup: slate
+                    .game(&c.game_id)
+                    .map(|g| g.matchup())
+                    .unwrap_or_default(),
+                leverage: (s.leverage * 10.0).round() / 10.0,
+                reason: s.reason,
+                excluded: !e,
+                break_state: c.break_state,
+            })
+            .collect();
+        leverage.sort_by(|a, b| {
+            a.excluded
+                .cmp(&b.excluded)
+                .then(
+                    b.leverage
+                        .partial_cmp(&a.leverage)
+                        .unwrap_or(std::cmp::Ordering::Equal),
+                )
+                .then(a.tile.cmp(&b.tile))
+        });
+
+        DirectorOutput {
+            enabled: self.cfg.enabled,
+            featured: self.featured,
+            featured_game: featured_score.map(|(c, _, _)| c.game_id.clone()),
+            switched,
+            caption,
+            leverage,
+            dwell: self.featured.map(|_| Dwell {
+                since: self.featured_since,
+                min_ms: self.cfg.min_dwell_ms,
+                remaining_ms: (self.featured_since + self.cfg.min_dwell_ms).saturating_sub(now),
+            }),
+            lock_on: self.lock.is_some(),
+            pinned: self.pinned,
+            pending,
+            toasts,
+        }
+    }
+
+    fn update_lock(&mut self, slate: &Slate, scored: &[(Candidate, Score, bool)]) {
+        if !self.cfg.red_zone_lock || self.pinned.is_some() {
+            self.lock = None;
+            return;
+        }
+        let Some(f) = self.featured else {
+            self.lock = None;
+            return;
+        };
+        let Some((c, s, eligible)) = scored.iter().find(|(c, _, _)| c.tile == f) else {
+            self.lock = None;
+            return;
+        };
+        let Some(g) = slate.game(&c.game_id) else {
+            self.lock = None;
+            return;
+        };
+        let total = u32::from(g.home_score) + u32::from(g.away_score);
+        let in_rz = s.signals.red_zone > 0.0 && *eligible;
+        match &self.lock {
+            Some(l)
+                if l.game_id == c.game_id
+                    && in_rz
+                    && l.possession == g.situation.possession
+                    && l.score_total == total => {}
+            _ if in_rz => {
+                self.lock = Some(Lock {
+                    game_id: c.game_id.clone(),
+                    possession: g.situation.possession,
+                    score_total: total,
+                });
+                // A score (total changed) or turnover while locked ends that drive; the new
+                // lock above only re-engages if the new possession is itself in the red zone.
+                if self.reason == Reason::JustScored {
+                    self.lock = None;
+                }
+            }
+            _ => self.lock = None,
+        }
+    }
+
+    fn cut(&mut self, now: Millis, from: Option<u8>, c: &Candidate, s: &Score, kind: DecisionKind) {
+        self.featured = Some(c.tile);
+        self.featured_since = now;
+        self.reason = s.reason;
+        self.lock = None;
+        self.log.push(Decision {
+            at: now,
+            kind,
+            from,
+            to: c.tile,
+            game_id: c.game_id.clone(),
+            reason: s.reason,
+            leverage: s.leverage,
+        });
+    }
+
+    fn switch_toast(&self, slate: &Slate, c: &Candidate, reason: Reason) -> Toast {
+        let who = slate
+            .game(&c.game_id)
+            .map(|g| format!("{} at {}", g.away.name, g.home.name))
+            .unwrap_or_default();
+        Toast {
+            kind: ToastKind::Switch,
+            text: format!("Switched to {who} — {}", reason.label()),
+        }
+    }
+
+    fn suggest(
+        &mut self,
+        now: Millis,
+        c: &Candidate,
+        s: &Score,
+        slate: &Slate,
+        why: &str,
+        toasts: &mut Vec<Toast>,
+    ) {
+        let repeat = self.last_suggestion.is_some_and(|(t, r, at)| {
+            t == c.tile && r == s.reason && now.saturating_sub(at) < self.cfg.suggestion_cooldown_ms
+        });
+        if repeat {
+            return;
+        }
+        self.last_suggestion = Some((c.tile, s.reason, now));
+        let m = slate
+            .game(&c.game_id)
+            .map(|g| g.matchup())
+            .unwrap_or_default();
+        toasts.push(Toast {
+            kind: ToastKind::Suggestion,
+            text: format!("Director suggests {m} ({}) · {why}", s.reason.label()),
+        });
+    }
+}
+
+fn reason_still_holds(r: Reason, s: &signals::Signals) -> bool {
+    match r {
+        Reason::RedZone => s.red_zone > 0.0,
+        Reason::WpSwing => s.wp_swing > 0.2,
+        Reason::CloseLate => s.close_late > 0.2 || s.is_close_and_late,
+        Reason::Upset => s.is_upset,
+        Reason::JustScored => s.just_scored > 0.0,
+        Reason::Pinned => false,
+    }
+}
+
+#[cfg(test)]
+mod tests;

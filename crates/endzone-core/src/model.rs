@@ -261,6 +261,23 @@ impl Game {
     }
 }
 
+/// Per-tile commercial-break state (research §6.6).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BreakState {
+    #[default]
+    Live,
+    LikelyBreak,
+    Break,
+}
+
+impl BreakState {
+    /// The director may only feature LIVE tiles.
+    pub fn is_live(self) -> bool {
+        self == BreakState::Live
+    }
+}
+
 /// How a tile's break state is detected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

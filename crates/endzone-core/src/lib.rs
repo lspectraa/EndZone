@@ -5,6 +5,7 @@
 //! here so it can be unit tested and replayed deterministically.
 
 pub mod data;
+pub mod director;
 pub mod http;
 pub mod model;
 pub mod secret;
