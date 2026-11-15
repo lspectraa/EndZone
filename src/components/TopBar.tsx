@@ -1,4 +1,5 @@
-import type { EngineMode } from '../types';
+import type { DataStatus, EngineMode } from '../types';
+import { FeedStatus } from './FeedStatus';
 import { GearIcon, PlugIcon } from './icons';
 
 interface Props {
@@ -7,6 +8,8 @@ interface Props {
   audioFollow: boolean;
   pinnedLabel: string | null;
   sourceCount: number;
+  dataStatus?: DataStatus | null;
+  onRetryData?: () => void;
   onDirector: () => void;
   onAudio: () => void;
   onSources: () => void;
@@ -26,6 +29,9 @@ export function TopBar(p: Props) {
         <span className="mode-chip" title="No sources or data key yet: showing a fictional demo slate">
           Demo
         </span>
+      )}
+      {p.dataStatus && (
+        <FeedStatus status={p.dataStatus} onRetry={() => p.onRetryData?.()} onSettings={p.onSettings} />
       )}
       <div className="ctrls">
         <span className="pinstate" aria-live="polite">

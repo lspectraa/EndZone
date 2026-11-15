@@ -137,6 +137,23 @@ export interface Clip {
   at: number;
 }
 
+/** Data-feed problem or empty-state line (core `health::DataStatus`). Plain words, hosts only. */
+export type DataStatusKind =
+  'offline' | 'rate_limited' | 'bad_key' | 'adapter_error' | 'no_games' | 'no_adapter';
+export type DataRecovery = 'retry_now' | 'open_settings';
+
+export interface DataStatus {
+  kind: DataStatusKind;
+  severity: 'info' | 'warning' | 'error';
+  title: string;
+  message: string;
+  /** Milliseconds until the next automatic try; null waits for the user. */
+  retryInMs: number | null;
+  /** Age of the newest data on screen; null when nothing has loaded yet. */
+  dataAgeMs: number | null;
+  actions: DataRecovery[];
+}
+
 export interface UiSnapshot {
   now: number;
   mode: EngineMode;
@@ -154,6 +171,8 @@ export interface UiSnapshot {
   toasts: ToastView[];
   news: NewsItem[];
   clips: Clip[];
+  /** Absent when the data feed is healthy (and always in demo mode). */
+  dataStatus?: DataStatus | null;
 }
 
 export type Command =

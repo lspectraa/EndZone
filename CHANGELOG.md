@@ -2,7 +2,38 @@
 
 All notable changes to EndZone. Dates are UTC.
 
-## [Unreleased] — hardening pass 1 (2026-11-15)
+## [Unreleased] — hardening pass 2 (2026-11-15)
+
+### Added
+
+- **Miss log.** Every scoring play that isn't caught live gets a reason: no warning, outranked,
+  tile in break, lock, dwell, delay hold, margin, or cut away. The reasons show in the replay
+  and sweep reports, alongside a split of switches into forced leaves and leverage cuts.
+- **Data-feed status line** (`health.rs`, `FeedStatus`). Covers offline, rate limited, refused
+  API key, data error, no games today, and streams only. Each line shows the age of the data,
+  a retry countdown, and Retry now / Open settings buttons. Polling backs off on failures.
+  There's a new `retry_data` command.
+- **"Stream won't play" tile state.** Shows Retry and Sources buttons and never shows the URL.
+
+### Changed
+
+- **Director catches more scores.** Caught live rose from 64.8% to 74.3% on the 24-seed sweep,
+  and red-zone trips featured from 84.8% to 89.7%. Changes:
+  - a scoring-threat signal
+  - imminent-score cuts
+  - no red-zone signal on the dead ball after a score
+  - a score-in-flight hold
+  - retuned weights
+- **Less churn.** Switches dropped from 35.3 to 24.6 per hour, and median dwell rose from 77 s
+  to 114 s. Changes:
+  - a scorebug-aware LIKELY hold
+  - a fading switch cost
+  - the detector needs 7 missing scorebug samples after a weak stoppage, so scorebug false
+    mute episodes fell from 43% to 15%
+- **Red-zone trip metric:** a trip now ends at the scoring play.
+- **`featuredLikelyShare`** now counts LIKELY time without the scorebug on screen.
+
+## Hardening pass 1 (2026-11-15)
 
 ### Added
 

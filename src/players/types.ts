@@ -14,6 +14,8 @@ export interface Player {
   setMuted(muted: boolean): void;
   /** Featured tiles may use full quality; small tiles request ≈720p. */
   setQuality(q: 'featured' | 'small'): void;
+  /** Called once when playback fails for good, with a short message that never includes the URL. */
+  onError?(cb: (message: string) => void): void;
   destroy(): void;
 }
 

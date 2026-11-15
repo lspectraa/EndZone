@@ -8,6 +8,7 @@ use crate::data::budget::{BudgetConfig, PollPlanner};
 use crate::data::{AdapterKind, DataAdapter, DataError, SlateQuery};
 use crate::director::{FeaturedBreakPolicy, PinMode};
 use crate::engine::{Engine, EngineConfig, TileSource};
+use crate::health::{DataHealth, FetchFailure};
 use crate::http::HttpRequest;
 use crate::model::{DetectionMode, Game, GameId, GameStatus, Millis, Source, Tile};
 use crate::sources::{self, SourceList, MAX_TILES};
@@ -433,16 +434,27 @@ pub struct LivePoller {
     pub query: SlateQuery,
     pregame_due: bool,
     last_scoreboard_games: usize,
+    /// Feed health: backoff and the status line (backlog item 6).
+    pub health: DataHealth,
 }
 
 impl LivePoller {
     pub fn new(adapter: Box<dyn DataAdapter>, query: SlateQuery, used_this_month: u32) -> Self {
+        let kind = adapter.kind();
+        let health = DataHealth::new(
+            match kind {
+                AdapterKind::Cfbd => "CollegeFootballData",
+                AdapterKind::Espn => "ESPN site API",
+            },
+            kind == AdapterKind::Cfbd,
+        );
         Self {
             adapter,
             planner: PollPlanner::new(BudgetConfig::default(), used_this_month),
             query,
             pregame_due: true,
             last_scoreboard_games: 0,
+            health,
         }
     }
 
@@ -456,7 +468,7 @@ impl LivePoller {
 
     /// Requests to make now.
     pub fn due(&mut self, now: Millis, engine: &Engine) -> Vec<PollJob> {
-        if !self.adapter.is_configured() {
+        if !self.adapter.is_configured() || !self.health.can_poll(now) {
             return vec![];
         }
         let prios = engine.poll_priorities(now);
@@ -496,6 +508,43 @@ impl LivePoller {
             }
         }
         jobs
+    }
+
+    /// Feed a finished request back in: a body is parsed and applied, a failure goes to the feed
+    /// health (which backs off polling and sets the status line). Returns a short, non-secret
+    /// error for anything that went wrong.
+    pub fn ingest_response(
+        &mut self,
+        engine: &mut Engine,
+        now: Millis,
+        target: &PollTarget,
+        host: &str,
+        response: Result<&str, &FetchFailure>,
+    ) -> Result<(), String> {
+        let primary = matches!(target, PollTarget::Scoreboard);
+        match response {
+            Err(f) => {
+                self.health.record_failure(now, f, primary);
+                Err(f.to_string())
+            }
+            Ok(body) => match self.ingest(engine, now, target, body) {
+                Ok(()) => {
+                    self.health.record_ok(now);
+                    if primary {
+                        self.health.set_empty_slate(self.last_scoreboard_games == 0);
+                    }
+                    Ok(())
+                }
+                Err(e) => {
+                    if primary {
+                        self.health.record_parse_failure(now, host);
+                    }
+                    // The parse error can quote the body; keep it out of messages.
+                    let _ = e;
+                    Err(format!("{host} sent a response EndZone couldn't read"))
+                }
+            },
+        }
     }
 
     /// Parse a response body and feed it to the engine.
@@ -728,6 +777,71 @@ mod tests {
         assert_eq!(tiles[1].game_id, None, "finals are not auto-filled");
         assert_eq!(tiles[2].game_id.as_deref(), Some("g3"));
         assert_eq!(tiles[2].matched_by.as_deref(), Some("manual"));
+    }
+
+    #[test]
+    fn live_poller_backs_off_on_failures_and_reports_health() {
+        use crate::health::{DataStatusKind, FetchFailure, Recovery};
+        let fx = include_str!("../fixtures/cfbd/scoreboard.json");
+        let host = "api.example.org";
+        let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
+        let adapter = CfbdAdapter::new(Secret::new("test-key-not-real"));
+        let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0), 0);
+        let sb = PollTarget::Scoreboard;
+        assert_eq!(p.due(1_000, &engine).len(), 1);
+        // Offline: no requests until the backoff passes, then the next scoreboard goes out.
+        let off = FetchFailure::Offline { host: host.into() };
+        let err = p
+            .ingest_response(&mut engine, 1_000, &sb, host, Err(&off))
+            .unwrap_err();
+        assert!(err.contains(host));
+        assert!(p.due(2_000, &engine).is_empty());
+        let st = p.health.status(2_000).unwrap();
+        assert_eq!(st.kind, DataStatusKind::Offline);
+        assert!(p
+            .due(16_000, &engine)
+            .iter()
+            .any(|j| j.target == PollTarget::Scoreboard));
+        // A good scoreboard clears it.
+        p.ingest_response(&mut engine, 16_000, &sb, host, Ok(fx))
+            .unwrap();
+        assert_eq!(p.health.status(16_000), None);
+        // A body the adapter can't read: data error, and the message doesn't quote the body.
+        let err = p
+            .ingest_response(
+                &mut engine,
+                31_000,
+                &sb,
+                host,
+                Ok("{\"oops\": \"body-text\"}"),
+            )
+            .unwrap_err();
+        assert!(!err.contains("body-text"), "{err}");
+        let st = p.health.status(31_000).unwrap();
+        assert_eq!(st.kind, DataStatusKind::AdapterError);
+        assert!(!st.message.contains("body-text"));
+        assert_eq!(st.data_age_ms, Some(15_000));
+        // Refused key: polling stops until the user retries; the key never shows up.
+        p.health.retry_now();
+        let bad = FetchFailure::Unauthorized {
+            host: host.into(),
+            status: 401,
+        };
+        let _ = p.ingest_response(&mut engine, 40_000, &sb, host, Err(&bad));
+        assert!(p.due(10_000_000, &engine).is_empty());
+        let st = p.health.status(40_000).unwrap();
+        assert_eq!(st.kind, DataStatusKind::BadKey);
+        assert!(st.actions.contains(&Recovery::OpenSettings));
+        assert!(!format!("{st:?}").contains("test-key-not-real"));
+        p.health.retry_now();
+        assert!(!p.due(10_000_000, &engine).is_empty());
+        // An empty slate is an info line.
+        p.ingest_response(&mut engine, 10_000_000, &sb, host, Ok("[]"))
+            .unwrap();
+        assert_eq!(
+            p.health.status(10_000_000).map(|s| s.kind),
+            Some(DataStatusKind::NoGames)
+        );
     }
 
     #[test]

@@ -7,6 +7,7 @@
 //! a second client whose redirects must stay on the same host, so a key header is never sent
 //! to another server (reqwest only strips `Authorization` on its own, not `X-Goog-Api-Key`).
 
+use endzone_core::health::FetchFailure;
 use endzone_core::http::HttpRequest;
 use endzone_core::sources::url::redirect_allowed;
 use std::io::Read;
@@ -62,54 +63,87 @@ fn client(keyed: bool) -> &'static reqwest::blocking::Client {
 }
 
 /// Host part of a URL for messages (no credentials, path or query, which may carry ids).
-fn host_of(url: &str) -> &str {
+pub(crate) fn host_of(url: &str) -> &str {
     let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
     authority.rsplit('@').next().unwrap_or(authority)
 }
 
+/// Fetch for commands that show the error as text (manifest, tuner and playlist reads).
 pub fn fetch(req: &HttpRequest) -> Result<String, String> {
+    fetch_classified(req).map_err(|e| e.to_string())
+}
+
+/// Fetch with the failure classified for the data-feed health (offline, rate limited, refused
+/// key, server error…). Failures carry the host only.
+pub fn fetch_classified(req: &HttpRequest) -> Result<String, FetchFailure> {
     let host = host_of(&req.url).to_string();
     let keyed = req.headers.iter().any(|h| h.is_sensitive());
     let mut rb = client(keyed).get(&req.url);
     for h in &req.headers {
-        let mut value = reqwest::header::HeaderValue::from_str(h.value())
-            .map_err(|_| format!("Couldn't build the request to {host}"))?;
+        let mut value =
+            reqwest::header::HeaderValue::from_str(h.value()).map_err(|_| FetchFailure::Other {
+                host: host.clone(),
+                why: "couldn't build the request".into(),
+            })?;
         // Keeps the value out of reqwest's own Debug output.
         value.set_sensitive(h.is_sensitive());
         rb = rb.header(h.name.as_str(), value);
     }
-    let resp = rb
-        .send()
-        .map_err(|e| format!("Couldn't reach {host} ({})", short_reason(&e)))?;
+    let resp = rb.send().map_err(|e| send_failure(&host, &e))?;
     let status = resp.status();
     if status.is_redirection() {
         // The policy stopped at a hop it didn't allow.
-        return Err(format!("{host} redirected somewhere EndZone won't follow"));
+        return Err(FetchFailure::Other {
+            host,
+            why: "redirected somewhere EndZone won't follow".into(),
+        });
     }
     if !status.is_success() {
-        return Err(match status.as_u16() {
-            401 | 403 => format!("{host} refused the request ({status}); check your API key"),
-            429 => format!("{host} is rate limiting ({status}); polling will slow down"),
-            _ => format!("{host} answered {status}"),
-        });
+        let retry_after = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok());
+        return Err(status_failure(host, status.as_u16(), retry_after));
     }
     let mut body = String::new();
     resp.take(MAX_BODY)
         .read_to_string(&mut body)
-        .map_err(|_| format!("{host} sent an unreadable response"))?;
+        .map_err(|_| FetchFailure::Other {
+            host,
+            why: "sent an unreadable response".into(),
+        })?;
     Ok(body)
 }
 
-fn short_reason(e: &reqwest::Error) -> &'static str {
+/// Classify a non-success status. Pure so it can be tested without a network.
+fn status_failure(host: String, status: u16, retry_after: Option<&str>) -> FetchFailure {
+    match status {
+        401 | 403 => FetchFailure::Unauthorized { host, status },
+        429 => FetchFailure::RateLimited {
+            host,
+            // Seconds only; an HTTP date falls back to the default wait.
+            retry_after_s: retry_after.and_then(|v| v.trim().parse().ok()),
+        },
+        500..=599 => FetchFailure::Server { host, status },
+        _ => FetchFailure::Http { host, status },
+    }
+}
+
+fn send_failure(host: &str, e: &reqwest::Error) -> FetchFailure {
+    let host = host.to_string();
     if e.is_timeout() {
-        "timed out"
+        FetchFailure::Timeout { host }
     } else if e.is_connect() {
-        "connection failed"
+        FetchFailure::Offline { host }
     } else if e.is_redirect() {
-        "too many redirects"
+        FetchFailure::Other {
+            host,
+            why: "too many redirects".into(),
+        }
     } else {
-        "request failed"
+        // DNS failures and dropped connections surface here on some platforms.
+        FetchFailure::Offline { host }
     }
 }
 
@@ -183,6 +217,49 @@ mod tests {
             "https://other.example.org/",
             true
         ));
+    }
+
+    #[test]
+    fn statuses_are_classified_for_the_feed_health() {
+        let h = || "api.example.org".to_string();
+        assert_eq!(
+            status_failure(h(), 401, None),
+            FetchFailure::Unauthorized {
+                host: h(),
+                status: 401
+            }
+        );
+        assert!(matches!(
+            status_failure(h(), 403, None),
+            FetchFailure::Unauthorized { status: 403, .. }
+        ));
+        assert_eq!(
+            status_failure(h(), 429, Some(" 90 ")),
+            FetchFailure::RateLimited {
+                host: h(),
+                retry_after_s: Some(90)
+            }
+        );
+        assert_eq!(
+            status_failure(h(), 429, Some("Wed, 21 Oct 2026 07:28:00 GMT")),
+            FetchFailure::RateLimited {
+                host: h(),
+                retry_after_s: None
+            }
+        );
+        assert!(matches!(
+            status_failure(h(), 503, None),
+            FetchFailure::Server { status: 503, .. }
+        ));
+        assert!(matches!(
+            status_failure(h(), 404, None),
+            FetchFailure::Http { status: 404, .. }
+        ));
+        // Text messages keep the pass 1 wording.
+        assert_eq!(
+            status_failure(h(), 401, None).to_string(),
+            "api.example.org refused the request (401); check your API key"
+        );
     }
 
     #[test]

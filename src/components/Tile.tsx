@@ -11,6 +11,8 @@ export interface TileActions {
   onNotBreak: (tile: number) => void;
   onOpenProvider: (tile: number, url: string) => void;
   onFocusTile: (tile: number) => void;
+  /** Open the sources panel (recovery for a stream that won't play). */
+  onOpenSources?: () => void;
 }
 
 interface Props extends TileActions {
@@ -66,12 +68,16 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   const compact = width < 300;
   const narrow = width < 240;
   const key = sourceKey(t);
+  const [playError, setPlayError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
-  // Player lifecycle follows the source.
+  // Player lifecycle follows the source (and "Retry" after a playback error).
   useEffect(() => {
     const el = host.current;
     if (!el || !t.source) return;
+    setPlayError(null);
     const pl = createPlayer(t.source.kind, t.index, { useMpvForTuners: p.useMpvForTuners });
+    pl.onError?.((msg) => setPlayError(msg));
     pl.attach(el);
     player.current = pl;
     return () => {
@@ -79,7 +85,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       player.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, t.index, p.useMpvForTuners]);
+  }, [key, t.index, p.useMpvForTuners, attempt]);
 
   useEffect(() => {
     const pl = player.current;
@@ -170,6 +176,23 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
               This MPEG-TS stream can’t play in the built-in player. Enable mpv in Settings.
             </div>
           )}
+        </div>
+      )}
+      {playError && (
+        <div className="player-note play-error" role="status">
+          <div>
+            <b>Stream won’t play</b>
+            {playError}
+            <br />
+            <button className="btn" onClick={() => setAttempt((n) => n + 1)}>
+              Retry
+            </button>
+            {p.onOpenSources && (
+              <button className="btn" onClick={() => p.onOpenSources?.()}>
+                Sources
+              </button>
+            )}
+          </div>
         </div>
       )}
       {!t.source && (

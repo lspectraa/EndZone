@@ -9,6 +9,7 @@ pub mod data;
 pub mod demo;
 pub mod director;
 pub mod engine;
+pub mod health;
 pub mod http;
 pub mod media;
 pub mod model;

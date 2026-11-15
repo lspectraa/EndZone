@@ -204,6 +204,7 @@ export function mockBridge(snap: UiSnapshot = snapshot(), settings: Settings = D
     getSettings: vi.fn(async () => settings),
     saveSettings: vi.fn(async (p: Partial<Settings>) => ({ ...settings, ...p })),
     setSecret: vi.fn(async () => ({ ...settings, cfbdKeyHint: 'set (…abcd)' })),
+    retryData: vi.fn(async () => undefined),
     listSources: vi.fn(async () => sources),
     addStreamUrl: vi.fn(async (url: string) => ({
       ...sources,

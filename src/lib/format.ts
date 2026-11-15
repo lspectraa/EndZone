@@ -14,6 +14,11 @@ export function mmss(secs: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+/** Data age in words: under a minute is "just now", then "2:15 ago". */
+export function ageWords(ms: number): string {
+  return ms < 60_000 ? 'just now' : `${mmss(ms / 1000)} ago`;
+}
+
 /** Away/home win probability as integer percents. */
 export function wpPercents(g: GameView): { away: number; home: number } | null {
   if (g.homeWp == null) return null;

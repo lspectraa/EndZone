@@ -1,6 +1,20 @@
 import type Hls from 'hls.js';
 import type { Player } from './types';
 
+/** Plain-words playback errors. Never include the URL: it can carry access tokens. */
+export const STREAM_ERRORS = {
+  network: "Couldn't load the stream. Check the URL, or whether the server is up and reachable.",
+  media: 'The stream loaded but its video couldn’t be decoded.',
+  other: 'This stream can’t play in the built-in player.',
+} as const;
+
+/** Map an hls.js fatal error type (or a media element error code) to a message. */
+export function streamErrorMessage(kind: string | number | undefined): string {
+  if (kind === 'networkError' || kind === 2 || kind === 4) return STREAM_ERRORS.network;
+  if (kind === 'mediaError' || kind === 3) return STREAM_ERRORS.media;
+  return STREAM_ERRORS.other;
+}
+
 /**
  * Built-in player for HLS/HTTP URLs: hls.js (MSE) where available, native HLS otherwise
  * (WebKit). Small tiles cap the level at ≈720p (GameDay-TV pattern, research §2.5).
@@ -15,6 +29,8 @@ export class HlsPlayer implements Player {
   private hls: Hls | null = null;
   private quality: 'featured' | 'small' = 'small';
   private destroyed = false;
+  private errorCb: ((message: string) => void) | null = null;
+  private failed = false;
 
   constructor(
     private url: string,
@@ -25,6 +41,18 @@ export class HlsPlayer implements Player {
     this.video.playsInline = true;
     this.video.autoplay = true;
     this.video.setAttribute('aria-hidden', 'true');
+    // Native playback (and hls.js when the media element itself gives up).
+    this.video.addEventListener('error', () => this.fail(this.video.error?.code));
+  }
+
+  onError(cb: (message: string) => void): void {
+    this.errorCb = cb;
+  }
+
+  private fail(kind: string | number | undefined) {
+    if (this.destroyed || this.failed) return;
+    this.failed = true;
+    this.errorCb?.(streamErrorMessage(kind));
   }
 
   attach(container: HTMLElement): void {
@@ -45,6 +73,10 @@ export class HlsPlayer implements Player {
           // Browsers forbid Referer/User-Agent here; other headers are passed through.
           for (const [k, v] of safeHeaders) xhr.setRequestHeader(k, v);
         },
+      });
+      // hls.js retries recoverable errors itself; only fatal ones end playback.
+      this.hls.on(HlsCtor.Events.ERROR, (_e, data) => {
+        if (data.fatal) this.fail(data.type);
       });
       this.hls.loadSource(this.url);
       this.hls.attachMedia(this.video);

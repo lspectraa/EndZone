@@ -129,6 +129,10 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         audioFollow={snap?.audioFollow ?? true}
         pinnedLabel={pinnedGame ? matchup(pinnedGame) : null}
         sourceCount={sourceCount}
+        dataStatus={snap?.dataStatus ?? null}
+        onRetryData={() =>
+          void bridge.retryData().catch((e) => toast(e instanceof Error ? e.message : String(e)))
+        }
         onDirector={() => snap && void send({ type: 'set_director', on: !snap.directorOn })}
         onAudio={() => snap && void send({ type: 'set_audio_follow', on: !snap.audioFollow })}
         onSources={() => setPanel('sources')}
@@ -152,6 +156,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
             void bridge.openProviderWindow(tile, url).catch((e) => toast(String(e)))
           }
           onFocusTile={(t) => (focused.current = t)}
+          onOpenSources={() => setPanel('sources')}
         />
       ) : (
         <main id="stage" className="stage" aria-label="Multiview grid" aria-busy="true" tabIndex={-1}>

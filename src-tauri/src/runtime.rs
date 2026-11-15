@@ -7,6 +7,7 @@ use endzone_core::data::espn::EspnAdapter;
 use endzone_core::data::{AdapterKind, DataAdapter};
 use endzone_core::demo::{DemoDriver, DEMO_SEED};
 use endzone_core::engine::{Command, CommandResult, Engine, EngineMode, UiSnapshot};
+use endzone_core::health::{self, DataStatus, FetchFailure};
 use endzone_core::http::HttpRequest;
 use endzone_core::media;
 use endzone_core::model::{DetectionMode, Millis};
@@ -126,12 +127,8 @@ impl Runtime {
             let used = self.stored.used_this_month(&month_of(now));
             Box::new(LivePoller::new(adapter, slate_query_for(now), used))
         });
-        if poller.is_none() {
-            engine.info(
-                now,
-                "Streams only: pick a data adapter in Settings for scores and the director",
-            );
-        } else if self.live_adapter() == Some(AdapterKind::Espn) {
+        // Streams only (no adapter) is explained by the status line in the snapshot.
+        if self.live_adapter() == Some(AdapterKind::Espn) {
             engine.info(now, endzone_core::data::espn::PERSONAL_USE_NOTICE);
         }
         self.mode = Mode::Live {
@@ -192,6 +189,8 @@ impl Runtime {
             }
             Mode::Live { engine, .. } => engine.tick(now),
         };
+        let mut snap = snap;
+        snap.data_status = self.data_status(now);
         self.last = Some(snap.clone());
         snap
     }
@@ -451,34 +450,46 @@ impl Runtime {
         jobs
     }
 
-    /// Feed a finished request back in. Errors become a rate-limited toast (never with keys).
-    pub fn ingest(&mut self, now: Millis, job: &JobKind, body: Result<String, String>) {
+    /// Feed a finished request back in. Data-feed failures go to the poller's health (backoff
+    /// and the status line in the snapshot); other errors become a rate-limited toast. Nothing
+    /// shown ever includes a key.
+    pub fn ingest(&mut self, now: Millis, job: &Job, body: Result<String, FetchFailure>) {
         let Mode::Live { engine, poller } = &mut self.mode else {
             return;
         };
-        let result: Result<(), String> = body.and_then(|b| match job {
-            JobKind::Data(t) => {
-                let p = poller.as_mut().ok_or("no adapter")?;
-                p.ingest(engine, now, t, &b).map_err(|e| e.to_string())
-            }
-            JobKind::News { label } => {
+        let host = crate::net::host_of(&job.request.url).to_string();
+        let mut feed_reported = false;
+        let result: Result<(), String> = match &job.kind {
+            JobKind::Data(t) => match poller.as_mut() {
+                Some(p) => {
+                    let r = p.ingest_response(engine, now, t, &host, body.as_deref());
+                    // Scoreboard failures and feed-wide ones (offline, rate limit, refused key)
+                    // are on the status line; a single play-by-play page failing is not.
+                    feed_reported = r.is_err()
+                        && (matches!(t, PollTarget::Scoreboard)
+                            || body.as_ref().err().is_some_and(FetchFailure::is_global));
+                    r
+                }
+                None => Err("no adapter".into()),
+            },
+            JobKind::News { label } => body.map_err(|e| e.to_string()).map(|b| {
                 for item in media::parse_feed(&b, label, now, 6).into_iter().rev() {
                     engine.add_news(item);
                 }
-                Ok(())
-            }
-            JobKind::Clips => {
+            }),
+            JobKind::Clips => body.map_err(|e| e.to_string()).and_then(|b| {
                 let clips = media::parse_playlist_items(&b, now).map_err(|e| e.to_string())?;
                 for c in clips.into_iter().rev() {
                     engine.add_clip(c);
                 }
                 Ok(())
-            }
-        });
+            }),
+        };
         if let Err(e) = result {
-            if now.saturating_sub(self.last_error_toast) >= ERROR_TOAST_EVERY_MS {
+            // The status line already explains feed-wide problems; toast the rest.
+            if !feed_reported && now.saturating_sub(self.last_error_toast) >= ERROR_TOAST_EVERY_MS {
                 self.last_error_toast = now;
-                let what = match job {
+                let what = match job.kind {
                     JobKind::Data(_) => "Data",
                     JobKind::News { .. } => "News feed",
                     JobKind::Clips => "Clips",
@@ -490,10 +501,38 @@ impl Runtime {
                 engine.info(now, msg);
             }
         }
-        if matches!(job, JobKind::Data(PollTarget::Scoreboard)) {
+        if matches!(job.kind, JobKind::Data(PollTarget::Scoreboard)) {
             self.remap_if_needed();
         }
         self.note_budget(now);
+    }
+
+    /// "Retry now" on the data status line: poll on the next tick.
+    pub fn retry_data(&mut self) -> Result<(), String> {
+        match &mut self.mode {
+            Mode::Live {
+                poller: Some(p), ..
+            } => {
+                p.health.retry_now();
+                Ok(())
+            }
+            _ => Err("No data adapter to retry".into()),
+        }
+    }
+
+    /// The status line for the snapshot (live mode only).
+    fn data_status(&self, now: Millis) -> Option<DataStatus> {
+        let Mode::Live { poller, .. } = &self.mode else {
+            return None;
+        };
+        match poller {
+            Some(p) => p.health.status(now).map(|mut s| {
+                s.message =
+                    endzone_core::secret::scrub(&s.message, &self.stored.secret(SecretKind::Cfbd));
+                s
+            }),
+            None => Some(health::no_adapter_status()),
+        }
     }
 
     fn note_budget(&mut self, now: Millis) {
@@ -562,8 +601,12 @@ mod tests {
             snap.tiles[0].source.as_ref().unwrap().type_label,
             "HLS stream URL"
         );
-        // Streams only: no data adapter, so nothing is polled.
+        // Streams only: no data adapter, so nothing is polled, and the status line says why.
         assert!(r.due_jobs(NOW + 2_000).is_empty());
+        let st = snap.data_status.as_ref().expect("streams-only status line");
+        assert_eq!(st.kind, health::DataStatusKind::NoAdapter);
+        assert_eq!(st.actions, vec![health::Recovery::OpenSettings]);
+        assert!(r.retry_data().is_err());
         assert!(r
             .add_stream_url(NOW, "magnet:?xt=urn:btih:0", None)
             .is_err());
@@ -590,18 +633,52 @@ mod tests {
         ));
         assert!(!jobs[0].request.url.contains("cfbd-key-not-real"));
         let body = include_str!("../../crates/endzone-core/fixtures/cfbd/scoreboard.json");
-        r.ingest(NOW, &jobs[0].kind, Ok(body.into()));
+        let sb = jobs[0].clone();
+        r.ingest(NOW, &sb, Ok(body.into()));
         let snap = r.tick(NOW + 1_000);
         assert!(!snap.games.is_empty());
         assert_eq!(snap.tiles.len(), session::DATA_ONLY_TILES);
         assert!(snap.tiles.iter().any(|t| t.game_id.is_some()));
-        // Errors become a toast with the key scrubbed.
+        assert_eq!(snap.data_status, None, "healthy feed: no status line");
+        // A feed-wide failure becomes the status line (not a toast), with the key nowhere.
         r.ingest(
             NOW + 2_000,
-            &JobKind::Data(PollTarget::Scoreboard),
-            Err("bad cfbd-key-not-real-1234".into()),
+            &sb,
+            Err(FetchFailure::Unauthorized {
+                host: "api.example.org".into(),
+                status: 401,
+            }),
         );
         let snap = r.tick(NOW + 3_000);
+        let st = snap.data_status.clone().expect("status line");
+        assert_eq!(st.kind, health::DataStatusKind::BadKey);
+        assert!(st.actions.contains(&health::Recovery::OpenSettings));
+        let json = serde_json::to_string(&snap).unwrap();
+        assert!(!json.contains("cfbd-key-not-real"));
+        assert!(snap.toasts.iter().all(|t| !t.text.starts_with("Data:")));
+        assert!(
+            r.due_jobs(NOW + 600_000).is_empty(),
+            "refused key: no polling"
+        );
+        r.retry_data().unwrap();
+        assert!(
+            !r.due_jobs(NOW + 600_000).is_empty(),
+            "retry now polls again"
+        );
+        // A non-feed-wide failure (one play-by-play page) still toasts, scrubbed.
+        let plays = Job {
+            kind: JobKind::Data(PollTarget::Plays("g1".into())),
+            request: sb.request.clone(),
+        };
+        r.ingest(
+            NOW + 700_000,
+            &plays,
+            Err(FetchFailure::Other {
+                host: "api.example.org".into(),
+                why: "bad cfbd-key-not-real-1234".into(),
+            }),
+        );
+        let snap = r.tick(NOW + 700_001);
         assert!(snap
             .toasts
             .iter()
@@ -681,7 +758,7 @@ mod tests {
         let jobs = r.due_jobs(NOW);
         assert_eq!(jobs.len(), 1);
         let rss = r#"<rss><channel><item><title>Lakeshire wins</title><link>https://news.example.org/a</link><description>body</description></item></channel></rss>"#;
-        r.ingest(NOW, &jobs[0].kind, Ok(rss.into()));
+        r.ingest(NOW, &jobs[0], Ok(rss.into()));
         let snap = r.tick(NOW + 1);
         assert_eq!(snap.news[0].headline, "Lakeshire wins");
         assert!(

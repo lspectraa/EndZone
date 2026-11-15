@@ -20,11 +20,13 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 ## IPC surface
 
-The shell exposes **17 commands**, and the UI calls every one of them (a test checks this
-against `src/bridge/tauri.ts`):
+The shell exposes **18 commands** (17 in pass 1; pass 2 added `retry_data`, which takes no
+arguments and only clears the data-feed backoff), and the UI calls every one of them (a test
+checks this against `src/bridge/tauri.ts`):
 
 - **Engine:** `get_snapshot`, `engine_command`
 - **Settings:** `get_settings`, `save_settings`, `set_secret`
+- **Data feed:** `retry_data`
 - **Sources:** `list_sources`, `add_stream_url`, `read_manifest`, `read_channel_streams`,
   `add_addon_stream`, `read_tuner`, `import_m3u`, `add_channel`, `remove_source`,
   `assign_source`
@@ -208,3 +210,15 @@ They check invariants, not just "no panic":
   moderate advisories, all in dev-only tooling.
 - **Rust advisories.** `cargo audit` isn't installed in this environment, so Rust
   dependencies haven't been scanned. Run it before release.
+
+## Pass 2: data-feed errors
+
+Data-feed failures reach the UI as a status line (`health::DataStatus`), not raw error
+strings. The shell's HTTP client reports a `FetchFailure` that holds only the host and the
+status code. The status message is built in the core from those two fields and run through the
+key scrubber again before it goes into the snapshot. Parse errors aren't echoed, because a JSON
+error can quote the response body. Player errors in the UI use fixed messages and never show
+the stream URL, since stream URLs can carry access tokens. Tests: `health::tests::messages_hold_hosts_only`,
+`session::tests::live_poller_backs_off_on_failures_and_reports_health`,
+`runtime::tests::cfbd_key_and_adapter_start_live_polling_without_leaking_the_key`,
+`src/components/FeedStatus.test.tsx` and `src/components/Tile.test.tsx`.

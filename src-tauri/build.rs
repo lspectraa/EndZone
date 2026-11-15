@@ -10,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "get_settings",
     "save_settings",
     "set_secret",
+    "retry_data",
     "list_sources",
     "add_stream_url",
     "read_manifest",

@@ -255,6 +255,9 @@ export class BrowserBridge implements Bridge {
     window.open(url, '_blank', 'noopener,noreferrer');
   }
 
+  /** The browser preview has no data feed; nothing to retry. */
+  async retryData(): Promise<void> {}
+
   async openProviderWindow(_tile: number, url: string): Promise<void> {
     return this.openExternal(url);
   }

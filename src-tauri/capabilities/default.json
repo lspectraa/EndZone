@@ -11,6 +11,7 @@
     "allow-get-settings",
     "allow-save-settings",
     "allow-set-secret",
+    "allow-retry-data",
     "allow-list-sources",
     "allow-add-stream-url",
     "allow-read-manifest",

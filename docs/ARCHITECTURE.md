@@ -85,6 +85,14 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   lengths: 2:00, 2:30 after a score or at the 2:00 mark, 2:45 at a quarter end, 18:00 at
   halftime. They show "Back any moment" instead of going negative. User overrides (B "It's
   back", N "Not a break") are recorded as labelled examples.
+- **Health** (`health.rs`): data-feed health. It classifies failed requests (offline,
+  timeout, rate limited, refused key, server or parse error) and backs off polling: 15 s
+  doubling to 5 min for outages, `Retry-After` or 1 min doubling to 10 min for rate limits, and
+  no polling after a refused key until the user retries or changes it. It also produces the
+  status line in the snapshot (`dataStatus`), which says what happened, how old the scores on
+  screen are, when the next try is, and the recovery (Retry now / Open settings). Empty states
+  get a line too: "No games today" and "Streams only". Bad stream URLs show a "Stream won't
+  play" overlay on the tile, with Retry and Sources buttons.
 - **Session** (`session.rs`): preferences in the UI's `Settings` shape. They are sanitised, and
   the ESPN adapter stays off until its personal-use notice is acknowledged. This module also
   handles:

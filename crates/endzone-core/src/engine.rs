@@ -129,6 +129,10 @@ pub struct UiSnapshot {
     pub toasts: Vec<ToastView>,
     pub news: Vec<NewsItem>,
     pub clips: Vec<Clip>,
+    /// Data-feed problem or empty-state line (live mode; set by the shell from the poller's
+    /// health). Absent when everything is fine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_status: Option<crate::health::DataStatus>,
 }
 
 /// User commands from the UI (keyboard map in the NOTES).
@@ -621,6 +625,7 @@ impl Engine {
             toasts: self.toasts.iter().cloned().collect(),
             news: self.news.iter().cloned().collect(),
             clips: self.clips.iter().cloned().collect(),
+            data_status: None,
         };
         self.last = Some(out);
         snap

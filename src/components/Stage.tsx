@@ -112,6 +112,7 @@ export function Stage(p: Props) {
     onNotBreak: p.onNotBreak,
     onOpenProvider: p.onOpenProvider,
     onFocusTile: p.onFocusTile,
+    onOpenSources: p.onOpenSources,
     ref: (el: HTMLDivElement | null) => {
       if (el) els.current.set(t.index, el);
       else els.current.delete(t.index);

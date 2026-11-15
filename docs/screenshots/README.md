@@ -10,6 +10,13 @@ fields.
 | `layout-report.json` | Layout audit for both sizes: region boxes, type scale, clipped text, overlaps, offscreen regions |
 | `comparison.md` | Region and type-scale comparison with the 01 Control Room mockup |
 | `endzone-demo-control-room.png` | The real Tauri shell under Xvfb (hardening pass 1 build: strict CSP + command ACL) |
+| `endzone-live-streams-only-status.png` | The real shell under Xvfb (pass 2) in live mode, with one placeholder stream and no data adapter. It shows the data-feed status line ("Streams only" · Open settings) in the top bar |
+
+The browser-preview timeline (`src/demo/timeline.json`) is still the pass 1 export
+(`replay --export-timeline src/demo/timeline.json --seconds 120`). It's kept as a curated UI
+fixture because its frame 36 matches the mockup. The pass 2 director features a different game
+at that point, so a fresh export would lose this moment. The desktop demo always runs the
+current engine.
 
 Frame 36 is the mockup's moment:
 

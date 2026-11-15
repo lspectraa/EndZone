@@ -136,6 +136,62 @@ kbd {
   border: 1px solid var(--likely-line);
   color: var(--likely-ink);
 }
+/* Data-feed status line (offline, rate limited, refused key, data error, empty states). */
+.feed-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 640px;
+  padding: 3px 4px 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.feed-status .fs-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mut);
+}
+.feed-status .fs-title {
+  flex: none;
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.feed-status .fs-msg {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.feed-status .fs-meta {
+  font-family: var(--f-num);
+  font-size: 11px;
+  color: var(--mut);
+}
+.feed-status .fs-btn {
+  flex: none;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+.feed-status.sev-warning {
+  border-color: var(--likely-line);
+}
+.feed-status.sev-warning .fs-dot {
+  background: var(--likely);
+}
+.feed-status.sev-error {
+  border-color: var(--acc);
+}
+.feed-status.sev-error .fs-dot {
+  background: var(--acc);
+}
 .ctrls {
   display: flex;
   align-items: center;
@@ -481,6 +537,12 @@ sup {
 }
 .player-note .btn {
   margin-top: 8px;
+}
+.player-note .btn + .btn {
+  margin-left: 6px;
+}
+.play-error {
+  z-index: 3;
 }
 .bug {
   position: absolute;

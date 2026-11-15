@@ -50,6 +50,9 @@ export class TauriBridge implements Bridge {
   setSecret(kind: 'cfbd' | 'youtube', value: string): Promise<Settings> {
     return call('set_secret', { kind, value });
   }
+  retryData(): Promise<void> {
+    return call('retry_data');
+  }
   listSources(): Promise<SourcesState> {
     return call('list_sources');
   }

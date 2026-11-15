@@ -119,6 +119,15 @@ fn set_secret(
     state.lock().set_secret(now_ms(), kind, &value)
 }
 
+/// "Retry now" on the data status line.
+#[tauri::command]
+fn retry_data(state: State<'_, AppState>) -> Result<(), String> {
+    let mut rt = state.lock();
+    rt.retry_data()?;
+    rt.tick(now_ms());
+    Ok(())
+}
+
 // ---- sources ----
 
 #[tauri::command]
@@ -338,8 +347,8 @@ fn spawn_loop(app: AppHandle, state: AppState) {
                 let _ = std::thread::Builder::new()
                     .name("endzone-fetch".into())
                     .spawn(move || {
-                        let body = net::fetch(&job.request);
-                        st.lock().ingest(now_ms(), &job.kind, body);
+                        let body = net::fetch_classified(&job.request);
+                        st.lock().ingest(now_ms(), &job, body);
                     });
             }
             let snap = state.lock().tick(now_ms());
@@ -405,6 +414,7 @@ pub fn run() {
             get_settings,
             save_settings,
             set_secret,
+            retry_data,
             list_sources,
             add_stream_url,
             read_manifest,

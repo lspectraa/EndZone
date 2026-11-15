@@ -20,6 +20,8 @@ export interface Bridge {
   saveSettings(patch: Partial<Settings>): Promise<Settings>;
   /** Store a secret (API key) in the local settings file. The UI never reads it back. */
   setSecret(kind: 'cfbd' | 'youtube', value: string): Promise<Settings>;
+  /** "Retry now" on the data status line: poll the data adapter on the next tick. */
+  retryData(): Promise<void>;
   listSources(): Promise<SourcesState>;
   addStreamUrl(url: string, hint: string | null): Promise<SourcesState>;
   readManifest(url: string): Promise<ManifestRead>;
