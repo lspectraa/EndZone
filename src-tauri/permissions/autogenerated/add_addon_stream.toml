@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-addon-stream"
+description = "Enables the add_addon_stream command without any pre-configured scope."
+commands.allow = ["add_addon_stream"]
+
+[[permission]]
+identifier = "deny-add-addon-stream"
+description = "Denies the add_addon_stream command without any pre-configured scope."
+commands.deny = ["add_addon_stream"]

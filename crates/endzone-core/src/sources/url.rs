@@ -16,7 +16,20 @@ pub enum UrlError {
     NotManifest,
     #[error("Local streaming servers aren't supported")]
     LocalStreamingServer,
+    #[error("URLs can't contain control characters")]
+    ControlChar,
+    #[error("That URL is too long")]
+    TooLong,
+    #[error("Put the user name and password somewhere else; URLs with credentials aren't stored")]
+    Credentials,
+    #[error("The URL has an invalid port")]
+    BadPort,
+    #[error("The URL has an invalid host name")]
+    BadHost,
 }
+
+/// Longest URL accepted (stream URLs with tokens are long, but never this long).
+pub const MAX_URL_LEN: usize = 4096;
 
 /// What the URL looks like it serves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,18 +70,78 @@ impl ParsedUrl {
 }
 
 fn is_local_host(host: &str) -> bool {
-    let h = host.trim_start_matches('[').trim_end_matches(']');
-    if h == "localhost" || h == "::1" || h.ends_with(".local") {
+    let h = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if h == "localhost" || h.ends_with(".localhost") || h.ends_with(".local") {
         return true;
+    }
+    if h.contains(':') {
+        // IPv6: loopback, unspecified, unique-local (fc00::/7), link-local (fe80::/10), and
+        // IPv4-mapped addresses (judged by their IPv4 part).
+        if h == "::1" || h == "::" {
+            return true;
+        }
+        if let Some(v4) = h.strip_prefix("::ffff:") {
+            return is_local_host(v4);
+        }
+        let first = h.split(':').next().unwrap_or("");
+        let first = u16::from_str_radix(first, 16).unwrap_or(0xffff);
+        return (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80;
     }
     let octets: Vec<u8> = h.split('.').filter_map(|p| p.parse().ok()).collect();
     if octets.len() == 4 && h.split('.').count() == 4 {
         return matches!(
             (octets[0], octets[1]),
-            (10, _) | (127, _) | (192, 168) | (169, 254)
+            (0, _) | (10, _) | (127, _) | (192, 168) | (169, 254)
         ) || (octets[0] == 172 && (16..=31).contains(&octets[1]));
     }
     false
+}
+
+/// A host name or IP literal we're willing to connect to. Rejects odd forms that URL parsers
+/// resolve differently (`2130706433`, `0x7f.1`, `127.1`), non-ASCII names (use punycode) and
+/// anything with characters that don't belong in a host.
+fn host_ok(host: &str) -> bool {
+    if let Some(inner) = host.strip_prefix('[') {
+        let Some(inner) = inner.strip_suffix(']') else {
+            return false;
+        };
+        return !inner.is_empty()
+            && inner.contains(':')
+            && inner
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.');
+    }
+    let h = host.strip_suffix('.').unwrap_or(host);
+    if h.is_empty() || h.len() > 253 {
+        return false;
+    }
+    let labels: Vec<&str> = h.split('.').collect();
+    let label_ok = |l: &&str| {
+        !l.is_empty()
+            && l.len() <= 63
+            && !l.starts_with('-')
+            && !l.ends_with('-')
+            && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    };
+    if !labels.iter().all(label_ok) {
+        return false;
+    }
+    // A numeric last label means an IP address: then it must be a plain dotted quad.
+    let last = labels[labels.len() - 1].to_ascii_lowercase();
+    let numeric = last.chars().all(|c| c.is_ascii_digit()) || last.starts_with("0x");
+    if numeric {
+        return labels.len() == 4
+            && labels.iter().all(|l| {
+                l.chars().all(|c| c.is_ascii_digit())
+                    && (l.len() == 1 || !l.starts_with('0'))
+                    && l.parse::<u8>().is_ok()
+            });
+    }
+    true
 }
 
 /// Parse and validate an http(s) URL.
@@ -77,8 +150,14 @@ pub fn parse_http_url(input: &str) -> Result<ParsedUrl, UrlError> {
     if s.is_empty() {
         return Err(UrlError::Empty);
     }
+    if s.len() > MAX_URL_LEN {
+        return Err(UrlError::TooLong);
+    }
     if s.chars().any(char::is_whitespace) {
         return Err(UrlError::Whitespace);
+    }
+    if s.chars().any(char::is_control) {
+        return Err(UrlError::ControlChar);
     }
     let (scheme, rest) = s
         .split_once("://")
@@ -90,26 +169,37 @@ pub fn parse_http_url(input: &str) -> Result<ParsedUrl, UrlError> {
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..end];
     let tail = &rest[end..];
-    // Drop userinfo if present.
-    let hostport = authority.rsplit('@').next().unwrap_or("");
+    // Credentials in a URL would be stored in plain text and shown in the sources list.
+    if authority.contains('@') {
+        return Err(UrlError::Credentials);
+    }
+    let hostport = authority;
     let (host, port) = if let Some(stripped) = hostport.strip_prefix('[') {
         // IPv6 literal
         let close = stripped.find(']').ok_or(UrlError::NoHost)?;
         let host = &hostport[..close + 2];
-        let port = hostport[close + 2..]
-            .strip_prefix(':')
-            .and_then(|p| p.parse().ok());
+        let port = match &hostport[close + 2..] {
+            "" => None,
+            rest => Some(parse_port(
+                rest.strip_prefix(':').ok_or(UrlError::BadPort)?,
+            )?),
+        };
         (host.to_string(), port)
     } else {
         match hostport.rsplit_once(':') {
-            Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !p.is_empty() => {
-                (h.to_string(), p.parse().ok())
-            }
-            _ => (hostport.to_string(), None),
+            Some((h, p)) => (h.to_string(), Some(parse_port(p)?)),
+            None => (hostport.to_string(), None),
         }
     };
     if host.is_empty() || host.starts_with('.') || host.contains("..") {
         return Err(UrlError::NoHost);
+    }
+    if !host_ok(&host) {
+        return Err(UrlError::BadHost);
+    }
+    let is_local = is_local_host(&host);
+    if is_local && port == Some(LOCAL_STREAMING_SERVER_PORT) {
+        return Err(UrlError::LocalStreamingServer);
     }
     let path_end = tail.find(['?', '#']).unwrap_or(tail.len());
     let path = if tail[..path_end].is_empty() {
@@ -127,7 +217,6 @@ pub fn parse_http_url(input: &str) -> Result<ParsedUrl, UrlError> {
     } else {
         StreamHint::Unknown
     };
-    let is_local = is_local_host(&host.to_ascii_lowercase());
     Ok(ParsedUrl {
         url: s.to_string(),
         scheme,
@@ -137,6 +226,34 @@ pub fn parse_http_url(input: &str) -> Result<ParsedUrl, UrlError> {
         hint,
         is_local,
     })
+}
+
+fn parse_port(p: &str) -> Result<u16, UrlError> {
+    if p.is_empty() || p.len() > 5 || !p.chars().all(|c| c.is_ascii_digit()) {
+        return Err(UrlError::BadPort);
+    }
+    match p.parse::<u16>() {
+        Ok(0) | Err(_) => Err(UrlError::BadPort),
+        Ok(n) => Ok(n),
+    }
+}
+
+/// Whether the HTTP client may follow a redirect from `from` to `to`.
+///
+/// Every hop has to pass the same rules as a URL the user typed (http/https, a sane host, no
+/// credentials, never the local streaming-server port). An https page may not redirect to
+/// plain http. When the request carries an API key (`keyed`), the redirect must stay on the
+/// same host so the key is never sent anywhere else.
+pub fn redirect_allowed(from: &str, to: &str, keyed: bool) -> Result<(), UrlError> {
+    let t = parse_http_url(to)?;
+    let f = parse_http_url(from)?;
+    if f.scheme == "https" && t.scheme != "https" {
+        return Err(UrlError::Scheme(t.scheme));
+    }
+    if keyed && (f.host != t.host || f.port != t.port) {
+        return Err(UrlError::BadHost);
+    }
+    Ok(())
 }
 
 /// Validate a stream URL for the "HLS stream URL" tab.
@@ -152,9 +269,6 @@ pub fn validate_manifest_url(input: &str) -> Result<(ParsedUrl, String), UrlErro
     let p = parse_http_url(input)?;
     if !p.path.ends_with("/manifest.json") {
         return Err(UrlError::NotManifest);
-    }
-    if p.is_local && p.port == Some(LOCAL_STREAMING_SERVER_PORT) {
-        return Err(UrlError::LocalStreamingServer);
     }
     let cut = p.url.find("/manifest.json").unwrap_or(p.url.len());
     let base = p.url[..cut].to_string();
@@ -252,5 +366,80 @@ mod tests {
         for h in ["172.32.0.1", "8.8.8.8", "example.org", "10.example.org"] {
             assert!(!is_local_host(h), "{h}");
         }
+        for h in [
+            "0.0.0.0",
+            "[fd00::1]",
+            "[fe80::1]",
+            "[::ffff:127.0.0.1]",
+            "localhost.",
+            "app.localhost",
+        ] {
+            assert!(is_local_host(h), "{h}");
+        }
+        assert!(!is_local_host("[2001:db8::1]"));
+    }
+
+    #[test]
+    fn rejects_credentials_control_chars_ports_and_odd_hosts() {
+        use UrlError::*;
+        let cases = [
+            ("https://user:pw@example.org/a.m3u8", Credentials),
+            ("https://@example.org/", Credentials),
+            ("https://example.org/a\u{0}b", ControlChar),
+            ("https://example.org/\u{7f}", ControlChar),
+            ("https://example.org:0/", BadPort),
+            ("https://example.org:99999/", BadPort),
+            ("https://example.org:/", BadPort),
+            ("https://example.org:8a/", BadPort),
+            ("http://[::1]x/", BadPort),
+            ("http://2130706433/", BadHost),
+            ("http://0x7f000001/", BadHost),
+            ("http://127.1/", BadHost),
+            ("http://127.000.000.001/", BadHost),
+            ("http://256.1.1.1/", BadHost),
+            ("http://exa_mple.org/", BadHost),
+            ("http://exa<mple.org/", BadHost),
+            ("http://-example.org/", BadHost),
+            ("http://ex\u{e4}mple.org/", BadHost),
+            ("http://[zz::1]/", BadHost),
+            ("http://localhost:11470/x.m3u8", LocalStreamingServer),
+            ("http://[::1]:11470/", LocalStreamingServer),
+        ];
+        for (u, want) in cases {
+            assert_eq!(parse_http_url(u), Err(want), "{u}");
+        }
+        let long = format!("https://example.org/{}", "a".repeat(MAX_URL_LEN));
+        assert_eq!(parse_http_url(&long), Err(TooLong));
+        // Still fine:
+        for u in [
+            "http://192.168.1.50:5004/auto/v4.1",
+            "https://cdn.example.com:443/live/a.m3u8?t=1&x=%20",
+            "http://[2001:db8::1]:8080/x.m3u8",
+            "https://example.org./x",
+            "https://xn--exmple-cua.example.net/a.m3u8",
+            "https://stream.example.org:11470/remote-port-is-fine.m3u8",
+        ] {
+            assert!(parse_http_url(u).is_ok(), "{u}");
+        }
+    }
+
+    #[test]
+    fn redirects_follow_the_same_rules() {
+        let a = "https://api.example.org/v1/games";
+        assert!(redirect_allowed(a, "https://api.example.org/v2/games", true).is_ok());
+        assert!(redirect_allowed(a, "https://cdn.example.net/x", false).is_ok());
+        // Keyed requests stay on the same host.
+        assert!(redirect_allowed(a, "https://cdn.example.net/x", true).is_err());
+        assert!(redirect_allowed(a, "https://api.example.org:8443/x", true).is_err());
+        // No https -> http downgrade, no local streaming server, no odd schemes.
+        assert!(redirect_allowed(a, "http://api.example.org/v1/games", false).is_err());
+        assert!(redirect_allowed(
+            "http://addons.example.net/manifest.json",
+            "http://127.0.0.1:11470/stream",
+            false
+        )
+        .is_err());
+        assert!(redirect_allowed(a, "file:///etc/hosts", false).is_err());
+        assert!(redirect_allowed(a, "https://u:p@example.org/", false).is_err());
     }
 }

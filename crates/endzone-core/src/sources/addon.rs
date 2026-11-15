@@ -254,6 +254,15 @@ pub struct AddonClient {
     pub base: String,
 }
 
+/// A video-embed id: 1–64 characters of `A-Z a-z 0-9 - _`.
+pub fn video_id_ok(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
 /// Percent-encode a path segment (ids can contain ':' and spaces).
 fn seg(s: &str) -> String {
     let mut out = String::new();
@@ -333,8 +342,9 @@ pub fn parse_streams(body: &str) -> Result<StreamTriage, AddonError> {
         .unwrap_or("Stream")
         .lines()
         .next()
-        .unwrap_or("Stream")
-        .to_string();
+        .map(|l| super::clean_label(l, super::MAX_LABEL))
+        .filter(|l| !l.is_empty())
+        .unwrap_or_else(|| "Stream".into());
         // Refuse anything carrying a peer-to-peer or usenet source, even alongside a URL.
         if s.info_hash.is_some() {
             out.ignored.push((label, IgnoredReason::PeerToPeer));
@@ -354,7 +364,7 @@ pub fn parse_streams(body: &str) -> Result<StreamTriage, AddonError> {
                 Ok(p) => {
                     let headers: Vec<(String, String)> = hints
                         .proxy_headers
-                        .map(|h| h.request.into_iter().collect())
+                        .map(|h| super::clean_headers(&h.request.into_iter().collect::<Vec<_>>()))
                         .unwrap_or_default();
                     let not_web_ready = hints.not_web_ready || p.hint == StreamHint::MpegTs;
                     out.accepted.push(AcceptedStream {
@@ -366,11 +376,7 @@ pub fn parse_streams(body: &str) -> Result<StreamTriage, AddonError> {
                 }
                 Err(_) => out.ignored.push((label, IgnoredReason::BadUrl)),
             }
-        } else if let Some(id) = s.yt_id.filter(|i| {
-            !i.is_empty()
-                && i.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-        }) {
+        } else if let Some(id) = s.yt_id.filter(|i| video_id_ok(i)) {
             out.accepted.push(AcceptedStream {
                 label,
                 kind: SourceKind::VideoEmbed { video_id: id },

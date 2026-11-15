@@ -12,6 +12,26 @@ All notable changes to EndZone. Dates are UTC.
   `tests/eval_gate.rs` fails `cargo test` on a regression, a hard-rule breach, or a stale
   baseline. Metrics are explained in `docs/EVAL.md`.
 
+### Security
+
+- **IPC is now ACL-controlled.** `build.rs` declares the app's 17 commands, and the one
+  capability grants exactly those plus event listen/unlisten to the main window. The unused
+  `core_version` command and `core:default` are gone.
+- **Stricter URL rules everywhere a URL enters.** Credentials, control characters, bad ports,
+  odd numeric hosts and non-ASCII hosts are rejected. The local streaming-server port is
+  refused for every URL.
+- **Redirects are checked hop by hop.** API keys never follow a redirect to another host.
+- **Untrusted headers and labels from add-ons, playlists and tuners are cleaned.**
+- **`add_channel` accepts only channels the shell itself read**, so the webview can't forge
+  the DRM flag.
+- **Tighter CSP**, with no inline styles and no remote images, plus a separate `devCsp`.
+  Video embeds are sandboxed, and provider windows navigate to http(s) only.
+- **Keys stay out of output.** Settings `Debug` output is redacted, and toasts scrub both
+  keys.
+- **Settings are re-validated on load.**
+- **New tests:** property/fuzz tests (`tests/input_fuzz.rs`) and config tests
+  (`src-tauri/src/security_tests.rs`). Findings and fixes are in `docs/SECURITY.md`.
+
 ## [0.1.0] — 2026-11-15 (MVP, unreleased)
 
 First working build: a local, ad-free whiparound multiview for college football with a

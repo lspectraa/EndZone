@@ -45,12 +45,18 @@ pub struct Job {
     pub request: HttpRequest,
 }
 
+/// Most tuner/playlist channels remembered for `add_channel`.
+const MAX_OFFERED: usize = 2_000;
+
 pub struct Runtime {
     store: Store,
     pub stored: Stored,
     mode: Mode,
     last: Option<UiSnapshot>,
     triage: Option<((String, String), StreamTriage)>,
+    /// Channels the shell itself read from a tuner or an M3U playlist. `add_channel` only takes
+    /// one of these, so the webview can't invent a URL or clear a channel's DRM flag.
+    offered: Vec<Channel>,
     next_news: Millis,
     next_clips: Millis,
     last_error_toast: Millis,
@@ -74,6 +80,7 @@ impl Runtime {
             },
             last: None,
             triage: None,
+            offered: Vec::new(),
             next_news: 0,
             next_clips: 0,
             last_error_toast: 0,
@@ -344,17 +351,29 @@ impl Runtime {
         self.after_sources_change(now)
     }
 
+    /// Remember the channels last read from a tuner or playlist (capped).
+    pub fn offer_channels(&mut self, channels: &[Channel]) {
+        self.offered = channels.iter().take(MAX_OFFERED).cloned().collect();
+    }
+
     pub fn add_channel(
         &mut self,
         now: Millis,
         channel: &Channel,
     ) -> Result<session::SourcesState, String> {
-        endzone_core::sources::url::parse_http_url(&channel.url).map_err(|e| e.to_string())?;
+        // Use the shell's own copy (URL, DRM flag and headers as read), never the UI's.
+        let offered = self
+            .offered
+            .iter()
+            .find(|c| c.url == channel.url)
+            .cloned()
+            .ok_or("Read the tuner or playlist again, then pick the channel")?;
+        endzone_core::sources::url::parse_http_url(&offered.url).map_err(|e| e.to_string())?;
         let id = self
             .stored
             .session
             .sources
-            .add_channel(channel)
+            .add_channel(&offered)
             .ok_or("That channel is copy-protected and can't be played")?
             .id
             .clone();
@@ -464,11 +483,11 @@ impl Runtime {
                     JobKind::News { .. } => "News feed",
                     JobKind::Clips => "Clips",
                 };
-                let key = self.stored.secret(SecretKind::Cfbd);
-                engine.info(
-                    now,
-                    endzone_core::secret::scrub(&format!("{what}: {e}"), &key),
-                );
+                let msg = format!("{what}: {e}");
+                let msg = endzone_core::secret::scrub(&msg, &self.stored.secret(SecretKind::Cfbd));
+                let msg =
+                    endzone_core::secret::scrub(&msg, &self.stored.secret(SecretKind::Youtube));
+                engine.info(now, msg);
             }
         }
         if matches!(job, JobKind::Data(PollTarget::Scoreboard)) {
@@ -622,8 +641,27 @@ mod tests {
             group: None,
             headers: vec![],
         };
+        let ok = Channel {
+            drm: false,
+            url: "http://192.168.1.50:5004/auto/v4.2".into(),
+            ..ch.clone()
+        };
+        // Nothing offered yet: the UI can't add a channel the shell never read.
+        assert!(r.add_channel(NOW, &ok).is_err());
+        r.offer_channels(&[ch.clone(), ok.clone()]);
         assert!(r.add_channel(NOW, &ch).is_err());
-        let ok = Channel { drm: false, ..ch };
+        // Forging drm=false in the UI copy doesn't help: the shell's copy wins.
+        let forged = Channel {
+            drm: false,
+            ..ch.clone()
+        };
+        assert!(r.add_channel(NOW, &forged).is_err());
+        // A URL that was never offered is refused.
+        let invented = Channel {
+            url: "http://192.168.1.99/auto/v9.1".into(),
+            ..ok.clone()
+        };
+        assert!(r.add_channel(NOW, &invented).is_err());
         let st = r.add_channel(NOW, &ok).unwrap();
         assert_eq!(st.sources[0].label, "Antenna tuner · ch 4.1");
         let _ = std::fs::remove_dir_all(d);

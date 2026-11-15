@@ -154,6 +154,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(kind.video_id)}?mute=1&controls=1`}
           allow="encrypted-media; picture-in-picture"
           referrerPolicy="strict-origin-when-cross-origin"
+          sandbox="allow-scripts allow-same-origin allow-presentation"
         />
       )}
       {tsStream && (

@@ -1,3 +1,33 @@
+//! Declares the app's own IPC commands so Tauri's ACL covers them: a command is callable only
+//! from a window whose capability grants its `allow-<command>` permission
+//! (see `capabilities/default.json`, which grants them to the main window only).
+//! Keep this list, `generate_handler!` in `src/lib.rs` and the capability in sync; the
+//! `security` tests in `src/lib.rs` fail when they drift.
+
+const COMMANDS: &[&str] = &[
+    "get_snapshot",
+    "engine_command",
+    "get_settings",
+    "save_settings",
+    "set_secret",
+    "list_sources",
+    "add_stream_url",
+    "read_manifest",
+    "read_channel_streams",
+    "add_addon_stream",
+    "read_tuner",
+    "import_m3u",
+    "add_channel",
+    "remove_source",
+    "assign_source",
+    "open_external",
+    "open_provider_window",
+];
+
 fn main() {
-    tauri_build::build()
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),
+    )
+    .expect("failed to run tauri-build");
 }

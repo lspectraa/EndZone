@@ -288,6 +288,26 @@ impl Session {
         Ok(())
     }
 
+    /// Re-check a session loaded from disk: drop sources that no longer validate (and free their
+    /// tiles), cap the tile list, and keep tile indices in order. Returns sources dropped.
+    pub fn sanitize(&mut self) -> usize {
+        let dropped = self.sources.sanitize();
+        self.tiles.truncate(MAX_TILES);
+        for (i, t) in self.tiles.iter_mut().enumerate() {
+            t.index = i as u8;
+            t.delay_ms = t.delay_ms.min(120_000);
+            if t.source_id
+                .as_deref()
+                .is_some_and(|id| self.sources.get(id).is_none())
+            {
+                t.source_id = None;
+                t.detection = DetectionMode::DataOnly;
+            }
+        }
+        self.trim();
+        dropped
+    }
+
     /// Remove a source and free any tile showing it.
     pub fn remove_source(&mut self, id: &str) -> bool {
         if !self.sources.remove(id) {

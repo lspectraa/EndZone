@@ -108,10 +108,15 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **Provider windows** are separate webview windows that load the service's own page. The
   capability file grants IPC to the `main` window only, so remote pages can't call commands. No
   frames are captured from them.
+- **ACL.** `build.rs` declares the commands above, so Tauri's ACL covers them. The one
+  capability grants exactly those commands plus event listen/unlisten, for `main` only.
 - **CSP**:
-  - scripts: self only
+  - scripts and styles: self only
+  - images: self, `data:` and `blob:` only
   - media and connect: http(s), for the user's own streams
   - frames: the privacy-enhanced video embed host only
+  - `base-uri`, `form-action` and `frame-ancestors`: `'none'`
+  - Full policy and audit: [`SECURITY.md`](SECURITY.md).
 
 ## The UI
 
@@ -163,6 +168,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   synthetic Saturday, or on a CFBD-format slate you download yourself. It exits non-zero if the
   featured tile was ever shown during a muted break. A sample report is in
   [`replay/sample-report.md`](replay/sample-report.md).
+- Security: `docs/SECURITY.md` lists the IPC surface, CSP and input rules.
+  `src-tauri/src/security_tests.rs` checks the config, and
+  `crates/endzone-core/tests/input_fuzz.rs` property-tests every parser of untrusted input.
 - Eval gate: `replay --sweep 24` replays 24 seeds and reports the mean and spread per metric.
   `crates/endzone-core/tests/eval_gate.rs` compares that sweep with
   `crates/endzone-core/fixtures/replay/baseline.json` on every `cargo test`. See

@@ -20,8 +20,8 @@ pub fn ipc_path(tile: u8, windows: bool, tmp_dir: &str) -> String {
     }
 }
 
-/// Build the mpv command for a tile. Header values containing commas are dropped (mpv's
-/// `--http-header-fields` is comma-separated).
+/// Build the mpv command for a tile. Headers go through [`super::clean_headers`] (token names,
+/// no commas or control characters, since mpv's `--http-header-fields` is comma-separated).
 pub fn launch(
     tile: u8,
     url: &str,
@@ -45,9 +45,8 @@ pub fn launch(
         args.push("--ytdl-format=bestvideo[height<=720]+bestaudio/best[height<=720]".into());
         args.push("--hls-bitrate=min".into());
     }
-    let fields: Vec<String> = headers
+    let fields: Vec<String> = super::clean_headers(headers)
         .iter()
-        .filter(|(k, v)| !k.contains([',', ':', '\n']) && !v.contains([',', '\n']))
         .map(|(k, v)| format!("{k}: {v}"))
         .collect();
     if !fields.is_empty() {

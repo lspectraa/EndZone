@@ -2,6 +2,7 @@
 //! `lineup.json`) and extended M3U playlists the user supplies.
 
 use super::url::parse_http_url;
+use super::{clean_headers, clean_label, MAX_LABEL};
 use crate::http::{CallKind, HttpRequest};
 use serde::{Deserialize, Serialize};
 
@@ -77,9 +78,13 @@ pub fn parse_lineup_json(body: &str) -> Result<Vec<Channel>, serde_json::Error> 
         .filter_map(|r| {
             let url = r.url?;
             parse_http_url(&url).ok()?;
-            let number = r.guide_number.filter(|n| !n.is_empty());
+            let number = r
+                .guide_number
+                .map(|n| clean_label(&n, 16))
+                .filter(|n| !n.is_empty());
             let name = r
                 .guide_name
+                .map(|n| clean_label(&n, MAX_LABEL))
                 .filter(|n| !n.is_empty())
                 .or_else(|| number.as_ref().map(|n| format!("Ch {n}")))
                 .unwrap_or_else(|| "Channel".into());
@@ -154,14 +159,23 @@ pub fn parse_m3u(text: &str) -> M3u {
         }
         let (name, group, number) = pending.take().unwrap_or(("Channel".into(), None, None));
         if parse_http_url(line).is_ok() {
+            let name = clean_label(&name, MAX_LABEL);
             out.channels.push(Channel {
-                number,
-                name,
+                number: number
+                    .map(|n| clean_label(&n, 16))
+                    .filter(|n| !n.is_empty()),
+                name: if name.is_empty() {
+                    "Channel".into()
+                } else {
+                    name
+                },
                 url: line.to_string(),
                 hd: false,
                 drm: false,
-                group,
-                headers: std::mem::take(&mut headers),
+                group: group
+                    .map(|g| clean_label(&g, MAX_LABEL))
+                    .filter(|g| !g.is_empty()),
+                headers: clean_headers(&std::mem::take(&mut headers)),
             });
         } else {
             out.skipped += 1;

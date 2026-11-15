@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-tuner"
+description = "Enables the read_tuner command without any pre-configured scope."
+commands.allow = ["read_tuner"]
+
+[[permission]]
+identifier = "deny-read-tuner"
+description = "Denies the read_tuner command without any pre-configured scope."
+commands.deny = ["read_tuner"]

@@ -16,6 +16,7 @@ use endzone_core::sources::url::parse_http_url;
 use runtime::Runtime;
 use serde::Serialize;
 use settings::{SecretKind, SettingsView, Store};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
@@ -25,6 +26,17 @@ use tauri_plugin_opener::OpenerExt;
 const TICK: Duration = Duration::from_millis(1_000);
 /// Largest M3U text accepted from the UI.
 const MAX_M3U: usize = 2 * 1024 * 1024;
+/// Longest id / name string accepted from the UI (ids are short; names are capped again later).
+const MAX_ARG: usize = 256;
+
+/// Reject oversized string arguments from the webview before doing any work.
+fn arg(s: &str, what: &str) -> Result<(), String> {
+    if s.len() > MAX_ARG {
+        Err(format!("That {what} is too long"))
+    } else {
+        Ok(())
+    }
+}
 
 #[derive(Clone)]
 struct AppState(Arc<Mutex<Runtime>>);
@@ -53,18 +65,30 @@ async fn blocking<T: Send + 'static>(
 
 // ---- engine ----
 
-#[tauri::command]
-fn core_version() -> &'static str {
-    endzone_core::VERSION
-}
+/// How often the webview asked for a snapshot (the smoke test checks the IPC path works under
+/// the capability ACL and the CSP).
+static UI_SNAPSHOT_CALLS: AtomicU64 = AtomicU64::new(0);
 
 #[tauri::command]
 fn get_snapshot(state: State<'_, AppState>) -> UiSnapshot {
+    UI_SNAPSHOT_CALLS.fetch_add(1, Ordering::Relaxed);
     state.lock().snapshot(now_ms())
 }
 
 #[tauri::command]
 fn engine_command(app: AppHandle, state: State<'_, AppState>, cmd: Command) -> CommandResult {
+    if let Command::MapTile {
+        game_id: Some(g), ..
+    } = &cmd
+    {
+        if let Err(e) = arg(g, "game id") {
+            return CommandResult {
+                ok: false,
+                message: Some(e),
+                label: None,
+            };
+        }
+    }
     let mut rt = state.lock();
     let res = rt.command(now_ms(), cmd);
     let _ = app.emit("snapshot", rt.snapshot(now_ms()));
@@ -108,6 +132,7 @@ fn add_stream_url(
     url: String,
     hint: Option<String>,
 ) -> Result<SourcesState, String> {
+    arg(hint.as_deref().unwrap_or(""), "channel hint")?;
     state.lock().add_stream_url(now_ms(), &url, hint)
 }
 
@@ -166,6 +191,7 @@ async fn read_channel_streams(
     manifest_url: String,
     channel_id: String,
 ) -> Result<StreamTriage, String> {
+    arg(&channel_id, "channel id")?;
     let (m, c) = (manifest_url.clone(), channel_id.clone());
     let t = blocking(move || fetch_triage(&m, &c)).await?;
     state
@@ -182,6 +208,8 @@ async fn add_addon_stream(
     channel_name: String,
     index: usize,
 ) -> Result<SourcesState, String> {
+    arg(&channel_id, "channel id")?;
+    arg(&channel_name, "channel name")?;
     let cached = state
         .lock()
         .cached_stream(&manifest_url, &channel_id, index);
@@ -202,8 +230,9 @@ async fn add_addon_stream(
 }
 
 #[tauri::command]
-async fn read_tuner(host: String) -> Result<Vec<Channel>, String> {
-    blocking(move || {
+async fn read_tuner(state: State<'_, AppState>, host: String) -> Result<Vec<Channel>, String> {
+    arg(&host, "address")?;
+    let channels = blocking(move || {
         let bare = host
             .trim()
             .trim_start_matches("http://")
@@ -222,15 +251,19 @@ async fn read_tuner(host: String) -> Result<Vec<Channel>, String> {
         let body = net::fetch(&lineup::lineup_request(&lineup_url))?;
         lineup::parse_lineup_json(&body).map_err(|_| "The tuner sent an unreadable lineup".into())
     })
-    .await
+    .await?;
+    state.lock().offer_channels(&channels);
+    Ok(channels)
 }
 
 #[tauri::command]
-fn import_m3u(text: String) -> Result<Vec<Channel>, String> {
+fn import_m3u(state: State<'_, AppState>, text: String) -> Result<Vec<Channel>, String> {
     if text.len() > MAX_M3U {
         return Err("That playlist is too large".into());
     }
-    Ok(lineup::parse_m3u(&text).channels)
+    let channels = lineup::parse_m3u(&text).channels;
+    state.lock().offer_channels(&channels);
+    Ok(channels)
 }
 
 #[tauri::command]
@@ -240,6 +273,7 @@ fn add_channel(state: State<'_, AppState>, channel: Channel) -> Result<SourcesSt
 
 #[tauri::command]
 fn remove_source(state: State<'_, AppState>, id: String) -> Result<SourcesState, String> {
+    arg(&id, "source id")?;
     state.lock().remove_source(now_ms(), &id)
 }
 
@@ -249,6 +283,7 @@ fn assign_source(
     tile: u8,
     source_id: Option<String>,
 ) -> Result<SourcesState, String> {
+    arg(source_id.as_deref().unwrap_or(""), "source id")?;
     state
         .lock()
         .assign_source(now_ms(), tile, source_id.as_deref())
@@ -266,11 +301,15 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
 }
 
 /// Provider window: the service's own page in a separate window (remote-control mode). It has
-/// no IPC access (capabilities cover the main window only) and is never frame-captured.
+/// no IPC access (capabilities cover the main window only), can only navigate to http(s)
+/// pages, and is never frame-captured.
 #[tauri::command]
 async fn open_provider_window(app: AppHandle, tile: u8, url: String) -> Result<(), String> {
     let p = parse_http_url(&url).map_err(|e| e.to_string())?;
     let target: tauri::Url = p.url.parse().map_err(|_| "Invalid URL".to_string())?;
+    if usize::from(tile) >= endzone_core::sources::MAX_TILES {
+        return Err("No such tile".into());
+    }
     let label = format!("provider-{tile}");
     if let Some(w) = app.get_webview_window(&label) {
         w.navigate(target).map_err(|e| e.to_string())?;
@@ -280,6 +319,7 @@ async fn open_provider_window(app: AppHandle, tile: u8, url: String) -> Result<(
     WebviewWindowBuilder::new(&app, label, WebviewUrl::External(target))
         .title(format!("Provider window · Tile {}", u16::from(tile) + 1))
         .inner_size(960.0, 540.0)
+        .on_navigation(|u| matches!(u.scheme(), "http" | "https"))
         .build()
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -323,11 +363,12 @@ fn smoke_exit(app: &AppHandle) {
         if let Some(st) = app.try_state::<AppState>() {
             let snap = st.lock().snapshot(now_ms());
             println!(
-                "endzone smoke: mode={:?} tiles={} games={} featured={:?}",
+                "endzone smoke: mode={:?} tiles={} games={} featured={:?} ui_ipc_calls={}",
                 snap.mode,
                 snap.tiles.len(),
                 snap.games.len(),
-                snap.featured
+                snap.featured,
+                UI_SNAPSHOT_CALLS.load(Ordering::Relaxed)
             );
         }
         app.exit(0);
@@ -359,7 +400,6 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            core_version,
             get_snapshot,
             engine_command,
             get_settings,
@@ -381,3 +421,6 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running EndZone");
 }
+
+#[cfg(test)]
+mod security_tests;

@@ -14,11 +14,22 @@ use std::path::{Path, PathBuf};
 
 pub const FILE_NAME: &str = "settings.json";
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Secrets {
     cfbd_key: Option<String>,
     youtube_key: Option<String>,
+}
+
+/// Redacted on purpose: `Stored` derives `Debug`, and a stray `{:?}` must never print a key.
+impl std::fmt::Debug for Secrets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let state = |v: &Option<String>| if v.is_some() { "<redacted>" } else { "None" };
+        f.debug_struct("Secrets")
+            .field("cfbd_key", &state(&self.cfbd_key))
+            .field("youtube_key", &state(&self.youtube_key))
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -133,6 +144,9 @@ impl Store {
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
         s.prefs.sanitize();
+        // Sources are re-checked against the current URL/header rules (the file may have been
+        // written by an older build or edited by hand).
+        s.session.sanitize();
         s
     }
 
@@ -205,6 +219,57 @@ mod tests {
         cleared.set_secret(SecretKind::Cfbd, " ").unwrap();
         assert!(cleared.secret(SecretKind::Cfbd).is_empty());
         assert!(cleared.set_secret(SecretKind::Cfbd, "a\nb").is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn debug_output_never_contains_keys() {
+        let mut s = Stored::default();
+        s.set_secret(SecretKind::Cfbd, "cfbdsecret0123456789")
+            .unwrap();
+        s.set_secret(SecretKind::Youtube, "ytsecret0123456789")
+            .unwrap();
+        let dbg = format!("{s:?} {:?}", s.view());
+        assert!(!dbg.contains("cfbdsecret"), "{dbg}");
+        assert!(!dbg.contains("ytsecret"), "{dbg}");
+        assert!(dbg.contains("<redacted>"));
+    }
+
+    #[test]
+    fn hand_edited_settings_are_sanitized_on_load() {
+        let dir = tmp_dir("edited");
+        fs::create_dir_all(&dir).unwrap();
+        let body = serde_json::json!({
+            "prefs": { "sensitivity": 99, "minDwellS": 1, "dataAdapter": "espn" },
+            "session": {
+                "sources": {
+                    "sources": [
+                        { "id": "src-1", "label": "ok", "origin": "HLS stream URL",
+                          "broadcastHint": null,
+                          "kind": { "kind": "stream_url", "url": "https://stream.example.org/a.m3u8",
+                                    "headers": [["Cookie", "a=b"], ["Referer", "https://example.org/"]] } },
+                        { "id": "src-2", "label": "bad", "origin": "HLS stream URL",
+                          "broadcastHint": null,
+                          "kind": { "kind": "stream_url", "url": "http://127.0.0.1:11470/x", "headers": [] } }
+                    ],
+                    "nextId": 2
+                },
+                "tiles": []
+            }
+        });
+        fs::write(dir.join(FILE_NAME), body.to_string()).unwrap();
+        let s = Store::new(&dir).load();
+        assert_eq!(s.prefs.sensitivity, 7);
+        assert_eq!(s.prefs.min_dwell_s, 5);
+        assert_eq!(
+            serde_json::to_value(s.view()).unwrap()["dataAdapter"],
+            "demo",
+            "ESPN needs the acknowledgement"
+        );
+        let srcs = &s.session.sources.sources;
+        assert_eq!(srcs.len(), 1, "the streaming-server URL is dropped");
+        let json = serde_json::to_string(&srcs[0]).unwrap();
+        assert!(!json.contains("Cookie"), "{json}");
         let _ = fs::remove_dir_all(dir);
     }
 

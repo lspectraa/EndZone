@@ -62,6 +62,7 @@ export function ClipStrip({ clips, games, onOpen, onToast }: Props) {
             src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(playing.videoId)}?autoplay=1`}
             allow="autoplay; encrypted-media; picture-in-picture"
             referrerPolicy="strict-origin-when-cross-origin"
+            sandbox="allow-scripts allow-same-origin allow-presentation"
             allowFullScreen
           />
           {playing.url && (

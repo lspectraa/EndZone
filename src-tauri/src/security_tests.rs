@@ -1,0 +1,230 @@
+//! Security configuration tests (backlog item 2, docs/SECURITY.md).
+//!
+//! Checks the shipped CSP, the capability file and the command list against each other, so a
+//! loosened directive, a new plugin permission or a command added in one place but not the
+//! others fails `cargo test`.
+
+use serde_json::Value;
+use std::collections::BTreeSet;
+
+const CONF: &str = include_str!("../tauri.conf.json");
+const CAPABILITY: &str = include_str!("../capabilities/default.json");
+const LIB_RS: &str = include_str!("lib.rs");
+const BUILD_RS: &str = include_str!("../build.rs");
+const CARGO_TOML: &str = include_str!("../Cargo.toml");
+
+fn conf() -> Value {
+    serde_json::from_str(CONF).unwrap()
+}
+
+/// `directive -> sources` from a CSP string.
+fn directives(csp: &str) -> Vec<(String, Vec<String>)> {
+    csp.split(';')
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+        .map(|d| {
+            let mut it = d.split_whitespace();
+            let name = it.next().unwrap().to_string();
+            (name, it.map(str::to_string).collect())
+        })
+        .collect()
+}
+
+fn get<'a>(d: &'a [(String, Vec<String>)], name: &str) -> &'a [String] {
+    d.iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, v)| v.as_slice())
+        .unwrap_or_else(|| panic!("CSP is missing {name}"))
+}
+
+fn csp(key: &str) -> String {
+    conf()["app"]["security"][key]
+        .as_str()
+        .unwrap_or_else(|| panic!("{key} missing"))
+        .to_string()
+}
+
+#[test]
+fn production_csp_is_tight() {
+    let c = csp("csp");
+    let d = directives(&c);
+    let names: Vec<&str> = d.iter().map(|(n, _)| n.as_str()).collect();
+    let unique: BTreeSet<&str> = names.iter().copied().collect();
+    assert_eq!(names.len(), unique.len(), "duplicate directive in {c}");
+    assert!(!c.contains("unsafe-eval"), "{c}");
+    assert!(!c.contains("unsafe-inline"), "{c}");
+    assert!(!c.contains("'wasm-unsafe-eval'"), "{c}");
+    assert!(
+        d.iter()
+            .all(|(_, v)| !v.iter().any(|s| s == "*" || s == "data:*")),
+        "no wildcards: {c}"
+    );
+    assert_eq!(get(&d, "script-src"), ["'self'"]);
+    assert_eq!(get(&d, "style-src"), ["'self'"]);
+    assert_eq!(get(&d, "object-src"), ["'none'"]);
+    assert_eq!(get(&d, "base-uri"), ["'none'"]);
+    assert_eq!(get(&d, "form-action"), ["'none'"]);
+    assert_eq!(get(&d, "frame-ancestors"), ["'none'"]);
+    assert_eq!(get(&d, "font-src"), ["'self'"]);
+    // Only the privacy-enhanced video embed may be framed.
+    assert_eq!(get(&d, "frame-src"), ["https://www.youtube-nocookie.com"]);
+    // No remote images (the UI uses none).
+    assert!(get(&d, "img-src")
+        .iter()
+        .all(|s| ["'self'", "data:", "blob:"].contains(&s.as_str())));
+    // default-src never allows the network at large.
+    assert!(get(&d, "default-src")
+        .iter()
+        .all(|s| s != "http:" && s != "https:"));
+    // Workers only from the app or blob: (hls.js).
+    assert_eq!(get(&d, "worker-src"), ["'self'", "blob:"]);
+    // User streams are arbitrary hosts, so media and fetch (hls.js) need http(s): that's the
+    // one broad allowance, and it's documented in docs/SECURITY.md.
+    for s in ["http:", "https:"] {
+        assert!(get(&d, "media-src").iter().any(|x| x == s));
+        assert!(get(&d, "connect-src").iter().any(|x| x == s));
+    }
+}
+
+#[test]
+fn dev_csp_only_relaxes_what_vite_dev_needs() {
+    let prod = directives(&csp("csp"));
+    let dev = directives(&csp("devCsp"));
+    assert_eq!(prod.len(), dev.len());
+    for ((pn, pv), (dn, dv)) in prod.iter().zip(&dev) {
+        assert_eq!(pn, dn);
+        let extra: Vec<&String> = dv.iter().filter(|s| !pv.contains(s)).collect();
+        match pn.as_str() {
+            "style-src" => assert_eq!(extra, ["'unsafe-inline'"]),
+            "connect-src" => assert_eq!(extra, ["ws://localhost:1420"]),
+            _ => assert!(extra.is_empty(), "{pn} differs in devCsp: {extra:?}"),
+        }
+        assert!(pv.iter().all(|s| dv.contains(s)), "{pn}");
+    }
+    assert!(!csp("devCsp").contains("unsafe-eval"));
+}
+
+#[test]
+fn no_dangerous_security_switches() {
+    let c = conf();
+    let sec = &c["app"]["security"];
+    for key in [
+        "dangerousDisableAssetCspModification",
+        "assetProtocol",
+        "dangerousRemoteDomainIpcAccess",
+        "capabilities",
+    ] {
+        assert!(sec.get(key).is_none(), "{key} must stay unset");
+    }
+    assert_ne!(c["app"]["withGlobalTauri"], Value::Bool(true));
+    // No extra tauri features (e.g. the asset protocol or devtools in release).
+    let tauri_line = CARGO_TOML
+        .lines()
+        .find(|l| l.starts_with("tauri ="))
+        .unwrap();
+    assert!(tauri_line.contains("features = []"), "{tauri_line}");
+    assert!(!CARGO_TOML.contains("tauri-plugin-shell"));
+    assert!(!CARGO_TOML.contains("tauri-plugin-fs"));
+    assert!(!CARGO_TOML.contains("tauri-plugin-http"));
+}
+
+/// Names inside `generate_handler![...]` in lib.rs.
+fn handler_commands() -> BTreeSet<String> {
+    let start = LIB_RS.find("generate_handler![").unwrap() + "generate_handler![".len();
+    let end = start + LIB_RS[start..].find(']').unwrap();
+    LIB_RS[start..end]
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// Names in `COMMANDS` in build.rs.
+fn build_commands() -> BTreeSet<String> {
+    let start = BUILD_RS.find("const COMMANDS").unwrap();
+    let body = &BUILD_RS[start..];
+    let body = &body[body.find("= &[").unwrap() + 4..body.find("];").unwrap()];
+    body.split(',')
+        .map(|s| s.trim().trim_matches('"').to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+#[test]
+fn every_command_is_declared_and_granted_to_the_main_window_only() {
+    let cap: Value = serde_json::from_str(CAPABILITY).unwrap();
+    assert_eq!(cap["windows"], serde_json::json!(["main"]));
+    assert!(cap.get("remote").is_none(), "no remote origins get IPC");
+    assert!(cap.get("webviews").is_none());
+
+    let handlers = handler_commands();
+    assert_eq!(
+        handlers,
+        build_commands(),
+        "build.rs COMMANDS vs generate_handler!"
+    );
+    let granted: BTreeSet<String> = cap["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p.as_str().expect("plain permission ids only").to_string())
+        .collect();
+    let mut expected: BTreeSet<String> = handlers
+        .iter()
+        .map(|c| format!("allow-{}", c.replace('_', "-")))
+        .collect();
+    expected.insert("core:event:allow-listen".into());
+    expected.insert("core:event:allow-unlisten".into());
+    assert_eq!(granted, expected);
+}
+
+#[test]
+fn only_one_capability_file_exists() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+    let files: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(files, ["default.json"]);
+}
+
+#[test]
+fn ui_uses_only_granted_commands() {
+    let bridge = include_str!("../../src/bridge/tauri.ts");
+    let handlers = handler_commands();
+    let mut used = BTreeSet::new();
+    // Every `call('name', …)` / `call<T>('name')` in the bridge.
+    for (i, _) in bridge.match_indices("call") {
+        let rest = &bridge[i + 4..];
+        let rest = match rest.strip_prefix('<') {
+            Some(r) => &r[r.find('>').unwrap() + 1..],
+            None => rest,
+        };
+        if let Some(r) = rest.strip_prefix("('") {
+            let name = &r[..r.find('\'').unwrap()];
+            used.insert(name.to_string());
+        }
+    }
+    assert!(used.len() >= 10, "{used:?}");
+    assert!(used.is_subset(&handlers), "{used:?} vs {handlers:?}");
+    // Nothing exposed that the UI never calls.
+    assert_eq!(used, handlers, "unused commands widen the IPC surface");
+}
+
+#[test]
+fn smoke_hook_and_logs_print_no_secrets() {
+    // The only println! in the shell is the smoke line, which prints counts and the mode.
+    let prints: Vec<&str> = LIB_RS
+        .lines()
+        .chain(include_str!("runtime.rs").lines())
+        .chain(include_str!("net.rs").lines())
+        .chain(include_str!("settings.rs").lines())
+        .filter(|l| {
+            let t = l.trim_start();
+            !t.starts_with("//")
+                && (t.contains("println!") || t.contains("eprintln!") || t.contains("dbg!"))
+        })
+        .collect();
+    assert_eq!(prints.len(), 1, "{prints:?}");
+    assert!(prints[0].contains("println!("));
+}

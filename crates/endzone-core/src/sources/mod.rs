@@ -23,6 +23,66 @@ pub const ACCOUNT_IMPORT_AVAILABLE: bool = false;
 /// Maximum tiles on the stage.
 pub const MAX_TILES: usize = 8;
 
+/// Most extra request headers kept per stream.
+pub const MAX_HEADERS: usize = 8;
+/// Longest header value kept.
+pub const MAX_HEADER_VALUE: usize = 512;
+/// Longest label/name kept from an add-on, tuner or playlist.
+pub const MAX_LABEL: usize = 80;
+
+/// Headers a stream source may never set: they control the connection, carry credentials or
+/// identify the origin. Everything that isn't a plain RFC 7230 token name is dropped too.
+const FORBIDDEN_HEADERS: [&str; 14] = [
+    "host",
+    "cookie",
+    "authorization",
+    "proxy-authorization",
+    "connection",
+    "content-length",
+    "transfer-encoding",
+    "te",
+    "trailer",
+    "upgrade",
+    "keep-alive",
+    "expect",
+    "origin",
+    "x-goog-api-key",
+];
+
+/// Clean extra request headers that came from an add-on or a playlist (untrusted input):
+/// token-only names, no control characters or commas in values (mpv joins fields with commas),
+/// no connection/credential headers, at most [`MAX_HEADERS`].
+pub fn clean_headers(headers: &[(String, String)]) -> Vec<(String, String)> {
+    let token = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
+    headers
+        .iter()
+        .map(|(k, v)| (k.trim(), v.trim()))
+        .filter(|(k, v)| {
+            !k.is_empty()
+                && k.len() <= 64
+                && k.chars().all(token)
+                && !FORBIDDEN_HEADERS.contains(&k.to_ascii_lowercase().as_str())
+                && !k.to_ascii_lowercase().starts_with("proxy-")
+                && !k.to_ascii_lowercase().starts_with("sec-")
+                && v.len() <= MAX_HEADER_VALUE
+                && !v.chars().any(|c| c.is_control() || c == ',')
+        })
+        .take(MAX_HEADERS)
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+/// Trim, drop control characters and cap the length of a label from untrusted input.
+pub fn clean_label(s: &str, max: usize) -> String {
+    s.chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(max)
+        .collect()
+}
+
 /// The user's sources. Empty on first run.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,6 +132,9 @@ impl SourceList {
     ) -> Result<&Source, url::UrlError> {
         let p = url::validate_stream_url(input)?;
         let label = format!("HLS stream URL · {}", p.host);
+        let hint = hint
+            .map(|h| clean_label(&h, MAX_LABEL))
+            .filter(|h| !h.is_empty());
         Ok(self.add(
             label,
             SourceKind::StreamUrl {
@@ -85,6 +148,7 @@ impl SourceList {
 
     /// Add a stream accepted from an add-on.
     pub fn add_addon_stream(&mut self, s: &addon::AcceptedStream, channel_name: &str) -> &Source {
+        let channel_name = clean_label(channel_name, MAX_LABEL);
         let kind_label = match s.kind {
             SourceKind::ProviderWindow { .. } => "Provider window",
             SourceKind::VideoEmbed { .. } => "Video embed",
@@ -93,16 +157,26 @@ impl SourceList {
         self.add(
             format!("{kind_label} · {channel_name}"),
             s.kind.clone(),
-            Some(channel_name.to_string()),
+            Some(channel_name),
             "Add-on manifest",
         )
     }
 
-    /// Add a tuner/M3U channel. Copy-protected channels are refused.
+    /// Add a tuner/M3U channel. Copy-protected channels and bad URLs are refused.
     pub fn add_channel(&mut self, c: &lineup::Channel) -> Option<&Source> {
-        if c.drm {
+        if c.drm || url::parse_http_url(&c.url).is_err() {
             return None;
         }
+        let c = &lineup::Channel {
+            number: c
+                .number
+                .as_deref()
+                .map(|n| clean_label(n, 16))
+                .filter(|n| !n.is_empty()),
+            name: clean_label(&c.name, MAX_LABEL),
+            headers: clean_headers(&c.headers),
+            ..c.clone()
+        };
         let label = match &c.number {
             Some(n) => format!("Antenna tuner · ch {n}"),
             None => format!("Local tuner · {}", c.name),
@@ -120,6 +194,26 @@ impl SourceList {
             }
         };
         Some(self.add(label, kind, Some(c.name.clone()), "Local tuner"))
+    }
+
+    /// Re-check sources loaded from disk against the current rules: drop any whose URL no
+    /// longer validates and clean their headers. Returns how many were dropped.
+    pub fn sanitize(&mut self) -> usize {
+        let n = self.sources.len();
+        self.sources.retain(|s| match &s.kind {
+            SourceKind::StreamUrl { url, .. }
+            | SourceKind::Tuner { url, .. }
+            | SourceKind::ProviderWindow { external_url: url } => url::parse_http_url(url).is_ok(),
+            SourceKind::VideoEmbed { video_id } => addon::video_id_ok(video_id),
+            SourceKind::Demo => true,
+        });
+        for s in &mut self.sources {
+            s.label = clean_label(&s.label, MAX_LABEL + 32);
+            if let SourceKind::StreamUrl { headers, .. } = &mut s.kind {
+                *headers = clean_headers(headers);
+            }
+        }
+        n - self.sources.len()
     }
 
     pub fn remove(&mut self, id: &str) -> bool {
@@ -158,6 +252,125 @@ mod tests {
             "Only add sources you're authorized to use."
         );
         const { assert!(!ACCOUNT_IMPORT_AVAILABLE) };
+    }
+
+    fn h(k: &str, v: &str) -> (String, String) {
+        (k.to_string(), v.to_string())
+    }
+
+    #[test]
+    fn untrusted_headers_are_cleaned() {
+        let got = clean_headers(&[
+            h("Referer", "https://example.org/"),
+            h(" User-Agent ", " EndZoneTest/1.0 "),
+            h("Host", "evil.example.net"),
+            h("cookie", "a=b"),
+            h("Authorization", "Bearer x"),
+            h("Proxy-Foo", "x"),
+            h("Sec-Fetch-Mode", "cors"),
+            h("X-Split", "a,b"),
+            h("X-Inject", "a\r\nHost: evil.example.net"),
+            h("Bad Name", "x"),
+            h("Bad:Name", "x"),
+            h("", "x"),
+            h("X-Long", &"v".repeat(MAX_HEADER_VALUE + 1)),
+        ]);
+        assert_eq!(
+            got,
+            vec![
+                h("Referer", "https://example.org/"),
+                h("User-Agent", "EndZoneTest/1.0")
+            ]
+        );
+        let many: Vec<_> = (0..20).map(|i| h(&format!("X-H{i}"), "v")).collect();
+        assert_eq!(clean_headers(&many).len(), MAX_HEADERS);
+    }
+
+    #[test]
+    fn labels_are_trimmed_and_capped() {
+        assert_eq!(clean_label("  Ch\u{0} 4.1\n ", 80), "Ch 4.1");
+        assert_eq!(clean_label(&"x".repeat(500), MAX_LABEL).len(), MAX_LABEL);
+    }
+
+    #[test]
+    fn channels_are_revalidated_when_added() {
+        let base = lineup::Channel {
+            number: Some("4.1".into()),
+            name: "Ch 4.1".into(),
+            url: "http://192.168.1.50:5004/auto/v4.1".into(),
+            hd: true,
+            drm: false,
+            group: None,
+            headers: vec![],
+        };
+        let mut l = SourceList::default();
+        for url in [
+            "file:///etc/passwd",
+            "http://127.0.0.1:11470/stream",
+            "http://u:p@192.168.1.50/auto/v4.1",
+        ] {
+            let c = lineup::Channel {
+                url: url.into(),
+                ..base.clone()
+            };
+            assert!(l.add_channel(&c).is_none(), "{url}");
+        }
+        let c = lineup::Channel {
+            name: "x".repeat(300),
+            headers: vec![
+                h("Host", "evil.example.net"),
+                h("Referer", "https://example.org/"),
+            ],
+            ..base.clone()
+        };
+        let src = l.add_channel(&c).unwrap();
+        match &src.kind {
+            SourceKind::StreamUrl { headers, .. } => {
+                assert_eq!(headers, &vec![h("Referer", "https://example.org/")])
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(src.broadcast_hint.as_ref().unwrap().len() <= MAX_LABEL);
+    }
+
+    #[test]
+    fn sources_loaded_from_disk_are_rechecked() {
+        let mut l = SourceList::default();
+        l.add_stream_url("https://stream.example.org/a.m3u8", None)
+            .unwrap();
+        // Simulate entries written by an older build or edited by hand.
+        l.add(
+            "old".into(),
+            SourceKind::StreamUrl {
+                url: "https://u:p@stream.example.org/a.m3u8".into(),
+                headers: vec![],
+            },
+            None,
+            "HLS stream URL",
+        );
+        l.add(
+            "hdr".into(),
+            SourceKind::StreamUrl {
+                url: "https://stream.example.org/b.m3u8".into(),
+                headers: vec![h("Cookie", "a=b"), h("Referer", "https://example.org/")],
+            },
+            None,
+            "HLS stream URL",
+        );
+        l.add(
+            "vid".into(),
+            SourceKind::VideoEmbed {
+                video_id: "bad id/..".into(),
+            },
+            None,
+            "Add-on manifest",
+        );
+        assert_eq!(l.sanitize(), 2);
+        assert_eq!(l.len(), 2);
+        match &l.sources[1].kind {
+            SourceKind::StreamUrl { headers, .. } => assert_eq!(headers.len(), 1),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

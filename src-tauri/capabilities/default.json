@@ -1,7 +1,27 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capabilities for the main EndZone window.",
+  "description": "Main EndZone window only: event listen/unlisten plus the app's own commands. No plugin permissions (the opener is used from Rust only), no window/app/path APIs, no remote origins.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-get-snapshot",
+    "allow-engine-command",
+    "allow-get-settings",
+    "allow-save-settings",
+    "allow-set-secret",
+    "allow-list-sources",
+    "allow-add-stream-url",
+    "allow-read-manifest",
+    "allow-read-channel-streams",
+    "allow-add-addon-stream",
+    "allow-read-tuner",
+    "allow-import-m3u",
+    "allow-add-channel",
+    "allow-remove-source",
+    "allow-assign-source",
+    "allow-open-external",
+    "allow-open-provider-window"
+  ]
 }
