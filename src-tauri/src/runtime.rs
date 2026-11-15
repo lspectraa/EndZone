@@ -9,7 +9,7 @@ use endzone_core::demo::{DemoDriver, DEMO_SEED};
 use endzone_core::engine::{Command, CommandResult, Engine, EngineMode, UiSnapshot};
 use endzone_core::http::HttpRequest;
 use endzone_core::media;
-use endzone_core::model::Millis;
+use endzone_core::model::{DetectionMode, Millis};
 use endzone_core::session::{self, civil_date, slate_query_for, LivePoller, PollTarget};
 use endzone_core::sources::addon::{AcceptedStream, StreamTriage};
 use endzone_core::sources::lineup::Channel;
@@ -156,6 +156,11 @@ impl Runtime {
         }
         let games: Vec<_> = engine.slate.games().cloned().collect();
         session::auto_map(&mut tiles, &session.sources.sources, &games);
+        // The scorebug matcher is in the core, but sampling frames from the players isn't wired
+        // in this MVP, so live tiles run data-only detection (and say so in the sources table).
+        for t in &mut tiles {
+            t.detection = DetectionMode::DataOnly;
+        }
         engine.set_tiles(tiles, session.tile_sources());
     }
 
@@ -533,6 +538,7 @@ mod tests {
         let snap = r.tick(NOW + 1_000);
         assert_eq!(snap.mode, EngineMode::Live);
         assert_eq!(snap.tiles.len(), 1);
+        assert_eq!(snap.tiles[0].detection, DetectionMode::DataOnly);
         assert_eq!(
             snap.tiles[0].source.as_ref().unwrap().type_label,
             "HLS stream URL"
