@@ -1,1 +1,75 @@
 # EndZone
+
+A local, ad-free **whiparound multiview for college football** on the desktop.
+
+You add your own streams. EndZone shows 4–8 of them at once, and a deterministic **director**
+picks the featured game, enlarges it, moves the audio to it and tells you *why we're here*
+("Red zone · CWT 1st & Goal at the IWS 4 · down 3 · 2:11 left"). When a game goes to a commercial
+break, its tile dims and mutes with a "back in ~2:08" countdown, and the director never features it.
+Around the stage: a score ticker with win-probability bars, a news rail (headlines, link-out), a
+highlight clip strip (embedded player, link-out) and a sources panel.
+
+> **Placeholder data.** Every school, score, headline and clip in this repo, its screenshots and
+> its demo mode is fictional.
+
+## The no-sources stance
+
+EndZone is **a player, not a content provider.**
+
+- It ships with **no** stream lists, add-ons, catalogs, playlists or scrapers. The sources list is
+  empty on first run, with the notice *"Only add sources you're authorized to use."*
+- You can add: an **HLS stream URL**, an **add-on manifest URL** you paste (only direct URLs, video
+  embeds and external links are used; peer-to-peer and usenet results are ignored), or a
+  **local tuner** lineup (antenna tuner / M3U).
+- EndZone **never plays or bypasses DRM**. Protected services open as **provider windows**; the
+  director only uses score data for them.
+
+## Demo mode
+
+With no sources and no data key, EndZone runs a fully animated **demo**: a fictional Saturday slate
+replayed on a simulated clock with canvas-drawn field graphics. The director, break detection,
+ticker, captions, news and clips all run with no network.
+
+## Data
+
+- **CollegeFootballData (default):** bring your own API key (Settings → Data). It is stored
+  locally and never logged. Live play-by-play needs a paid tier; the polling budget calls the
+  scoreboard once for all games and fetches plays only for high-leverage games.
+- **ESPN site API (opt-in, off by default, personal use only):** undocumented and subject to the
+  provider's terms of use.
+
+## Run it
+
+Prerequisites: Rust stable, Node 24, and the Tauri 2 system dependencies for your OS
+(Linux: webkit2gtk-4.1, libsoup3, gtk3).
+
+```sh
+npm install
+npm run tauri dev          # desktop app (demo mode by default)
+npm run dev                # UI only, in a browser, with the in-browser demo driver
+```
+
+Checks:
+
+```sh
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+npm run lint && npx tsc --noEmit && npx vitest run && npm run build
+```
+
+Replay / eval harness (scores the director and break detector against a recorded slate):
+
+```sh
+cargo run -p endzone-core --bin replay -- --out replay-out
+cargo run -p endzone-core --bin replay -- --cfbd-dir path/to/your/local/slate --out replay-out
+```
+
+## Keyboard
+
+`1`–`8` focus a tile · `Enter`/`Space` pin or unpin · `Esc` unpin / close · `B` it's back ·
+`N` not a break · `D` director on/off · `A` audio follows · `S` sources
+
+## Docs
+
+- [Architecture](docs/ARCHITECTURE.md) and [ADRs](docs/adr/)
+- [Open questions](docs/OPEN_QUESTIONS.md)
+- [Project rules for contributors and agents](AGENTS.md)

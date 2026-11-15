@@ -1,0 +1,13 @@
+# Architecture Decision Records
+
+| # | Decision | Status |
+|---|---|---|
+| [001](ADR-001-stack.md) | Tauri 2 + React 19 + TypeScript + Vite | Accepted |
+| [002](ADR-002-core-shell-split.md) | Pure Rust core crate, thin Tauri shell | Accepted |
+| [003](ADR-003-no-sources-stance.md) | Ship no sources; portfolio-safe rails | Accepted |
+| [004](ADR-004-player-abstraction.md) | Player abstraction: hls.js first, mpv as subprocess backend, provider windows, no DRM | Accepted |
+| [005](ADR-005-data-adapters.md) | CFBD default adapter, ESPN opt-in, polling budget | Accepted |
+| [006](ADR-006-director.md) | Deterministic, explainable director | Accepted |
+| [007](ADR-007-break-detector.md) | Hybrid break detector (data prior + scorebug confirmation) | Accepted |
+| [008](ADR-008-theming.md) | Design tokens; Control Room is the default theme | Accepted |
+| [009](ADR-009-demo-and-replay.md) | One engine for live, demo and replay | Accepted |

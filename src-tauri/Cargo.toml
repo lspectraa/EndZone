@@ -1,0 +1,18 @@
+[package]
+name = "endzone"
+description = "EndZone desktop shell (Tauri 2). Thin layer over endzone-core."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "endzone_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+endzone-core = { path = "../crates/endzone-core" }
+tauri = { version = "2", features = [] }

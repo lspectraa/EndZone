@@ -1,0 +1,33 @@
+# Rust
+/target
+**/target
+
+# Node / Vite
+node_modules
+dist
+dist-ssr
+*.local
+coverage
+
+# Tauri generated
+src-tauri/gen/schemas
+
+# Secrets and local settings (never commit)
+.env
+.env.*
+!.env.example
+settings.local.json
+endzone-settings.json
+*.local.json
+
+# Replay outputs written locally
+/replay-out
+/fixtures-local
+
+# Editors / OS
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.swp
+*.tsbuildinfo
