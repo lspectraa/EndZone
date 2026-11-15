@@ -1,9 +1,202 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
 import { App } from './App';
+import { mockBridge, snapshot } from './test/fixtures';
 
-describe('App', () => {
-  it('renders the product name', () => {
-    render(<App />);
-    expect(screen.getByRole('heading', { name: 'EndZone' })).toBeInTheDocument();
+async function setup(snap = snapshot()) {
+  const bridge = mockBridge(snap);
+  const user = userEvent.setup();
+  render(<App bridge={bridge} />);
+  await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
+  return { bridge, user };
+}
+
+describe('App shell', () => {
+  it('renders the common regions with placeholder data', async () => {
+    await setup();
+    expect(screen.getByText('EndZone')).toBeInTheDocument();
+    expect(screen.getByText('Demo')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Live scores' })).toBeInTheDocument();
+    expect(screen.getByRole('main', { name: 'Multiview grid' })).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Highlights/ })).toBeInTheDocument();
+    expect(screen.getByText(/Placeholder data — fictional schools/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Skip to games' })).toHaveAttribute('href', '#stage');
+  });
+
+  it('exposes switches with aria-checked and the sources count', async () => {
+    await setup();
+    expect(screen.getByRole('switch', { name: /Director/ })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: /Audio follows/ })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('button', { name: /Sources/ })).toHaveTextContent('0');
+  });
+
+  it('labels tiles for screen readers and marks pinned with aria-pressed', async () => {
+    await setup();
+    const t1 = screen.getByRole('button', { name: /^Tile 1:/ });
+    expect(t1).toHaveAccessibleName('Tile 1: Coldwater Tech 17, Ironwood State 20, live, featured, audio on');
+    expect(t1).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: /^Tile 3:/ })).toHaveAccessibleName(
+      'Tile 3: Saltmarsh A&M 10, Harbor Point 14, in commercial break, muted',
+    );
+    expect(screen.getByRole('button', { name: /^Tile 4:/ })).toHaveAccessibleName(/likely going to break/);
+  });
+
+  it('shows the caption with reason chip, kicker, headline, context and dwell meter', async () => {
+    await setup();
+    const featured = screen.getByRole('button', { name: /^Tile 1:/ });
+    expect(within(featured).getByText('Red zone')).toBeInTheDocument();
+    expect(within(featured).getByText("Why we're here")).toBeInTheDocument();
+    expect(
+      within(featured).getByText('CWT 1st & Goal at the IWS 4 · down 3 · 2:11 left'),
+    ).toBeInTheDocument();
+    expect(within(featured).getByText(/Red-zone lock on/)).toBeInTheDocument();
+    expect(within(featured).getByRole('progressbar', { name: 'Minimum dwell' })).toHaveAttribute(
+      'aria-valuenow',
+      '10',
+    );
+    expect(within(featured).getByText('Min dwell · 0:18 more')).toBeInTheDocument();
+  });
+
+  it('renders win-probability bars as labelled images with numbers', async () => {
+    await setup();
+    expect(screen.getAllByRole('img', { name: 'Win probability CWT 65%, IWS 35%' }).length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it('shows break and likely-break overlays with their overrides', async () => {
+    const { bridge, user } = await setup();
+    const brk = screen.getByRole('button', { name: /^Tile 3:/ });
+    expect(within(brk).getByText('In break')).toBeInTheDocument();
+    expect(within(brk).getByText('Back in ~2:00')).toBeInTheDocument();
+    expect(within(brk).getByText(/94% sure · scorebug gone 3\/3/)).toBeInTheDocument();
+    await user.click(within(brk).getByRole('button', { name: /It’s back/ }));
+    expect(bridge.command).toHaveBeenCalledWith({ type: 'its_back', tile: 2 });
+
+    const likely = screen.getByRole('button', { name: /^Tile 4:/ });
+    expect(within(likely).getByText('Likely break · kickoff · no snap 12s')).toBeInTheDocument();
+    await user.click(within(likely).getByRole('button', { name: /Not a break/ }));
+    expect(bridge.command).toHaveBeenCalledWith({ type: 'not_a_break', tile: 3 });
+  });
+
+  it('applies spoiler-free mode as a class', async () => {
+    const bridge = mockBridge(snapshot(), { ...(await mockBridge().getSettings()), spoilerFree: true });
+    const { container } = render(<App bridge={bridge} />);
+    await waitFor(() => expect(container.querySelector('.app')).toHaveClass('spoiler-free'));
+  });
+
+  it('links news out only when a URL exists', async () => {
+    const snap = snapshot({
+      news: [
+        {
+          id: 'n',
+          headline: 'Quarry Hill wins',
+          source: 'My feed',
+          at: 0,
+          url: 'https://news.example.org/q',
+        },
+      ],
+    });
+    const { bridge, user } = await setup(snap);
+    await user.click(screen.getByRole('button', { name: /Quarry Hill wins/ }));
+    expect(bridge.openExternal).toHaveBeenCalledWith('https://news.example.org/q');
+  });
+});
+
+describe('keyboard map', () => {
+  it('1–8 focus tiles; Enter and Space pin the focused tile', async () => {
+    const { bridge, user } = await setup();
+    await user.keyboard('2');
+    expect(screen.getByRole('button', { name: /^Tile 2:/ })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(bridge.command).toHaveBeenCalledWith({ type: 'toggle_pin', tile: 1 });
+    await user.keyboard(' ');
+    expect(bridge.command).toHaveBeenCalledTimes(2);
+  });
+
+  it('D toggles the director and A toggles audio-follow', async () => {
+    const { bridge, user } = await setup();
+    await user.keyboard('d');
+    expect(bridge.command).toHaveBeenCalledWith({ type: 'set_director', on: false });
+    await user.keyboard('a');
+    expect(bridge.command).toHaveBeenCalledWith({ type: 'set_audio_follow', on: false });
+  });
+
+  it('B and N act on the focused tile', async () => {
+    const { bridge, user } = await setup();
+    await user.keyboard('3');
+    await user.keyboard('b');
+    expect(bridge.command).toHaveBeenCalledWith({ type: 'its_back', tile: 2 });
+    await user.keyboard('4');
+    await user.keyboard('n');
+    expect(bridge.command).toHaveBeenCalledWith({ type: 'not_a_break', tile: 3 });
+  });
+
+  it('B with no focused tile asks the user to focus one', async () => {
+    const { bridge, user } = await setup();
+    await user.keyboard('b');
+    expect(bridge.command).not.toHaveBeenCalled();
+    expect(await screen.findByText('Focus a tile first (1–8)')).toBeInTheDocument();
+  });
+
+  it('Esc unpins when a tile is pinned', async () => {
+    const snap = snapshot({
+      pinned: 0,
+      tiles: snapshot().tiles.map((t) => (t.index === 0 ? { ...t, pinned: true } : t)),
+    });
+    const { bridge, user } = await setup(snap);
+    expect(screen.getByRole('button', { name: /^Tile 1:/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Pinned: CWT–IWS')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(bridge.command).toHaveBeenCalledWith({ type: 'unpin' });
+  });
+
+  it('S opens the sources dialog with focus in the URL field; Esc closes and returns focus', async () => {
+    const { user } = await setup();
+    const sourcesBtn = screen.getByRole('button', { name: /Sources/ });
+    sourcesBtn.focus();
+    await user.keyboard('s');
+    const dialog = await screen.findByRole('dialog', { name: 'Sources' });
+    expect(within(dialog).getByRole('textbox', { name: /Stream URL/ })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(sourcesBtn).toHaveFocus();
+  });
+
+  it('ignores shortcuts while typing in a field', async () => {
+    const { bridge, user } = await setup();
+    await user.keyboard('s');
+    const input = await screen.findByRole('textbox', { name: /Stream URL/ });
+    await user.type(input, 'dab');
+    expect(bridge.command).not.toHaveBeenCalled();
+    expect(input).toHaveValue('dab');
+  });
+
+  it('traps focus inside the dialog', async () => {
+    const { user } = await setup();
+    await user.keyboard('s');
+    const dialog = await screen.findByRole('dialog', { name: 'Sources' });
+    for (let i = 0; i < 40; i++) await user.tab();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+});
+
+describe('reduced motion', () => {
+  it('adds the rm class when the user prefers reduced motion', async () => {
+    const mm = vi.fn().mockImplementation((q: string) => ({
+      matches: q.includes('reduce'),
+      media: q,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    vi.stubGlobal('matchMedia', mm);
+    Object.defineProperty(window, 'matchMedia', { value: mm, configurable: true });
+    const { container } = render(<App bridge={mockBridge()} />);
+    await act(async () => undefined);
+    expect(container.querySelector('.app')).toHaveClass('rm');
+    vi.unstubAllGlobals();
+    Object.defineProperty(window, 'matchMedia', { value: undefined, configurable: true });
   });
 });

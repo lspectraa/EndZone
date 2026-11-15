@@ -1,0 +1,241 @@
+import type { Command, CommandResult, Settings, SourcesState, UiSnapshot } from '../types';
+import { BridgeError, DEFAULT_SETTINGS, validateHttpUrl, type Bridge } from './types';
+
+const DESKTOP_ONLY = 'Available in the desktop app (the browser preview runs the demo only).';
+const SETTINGS_KEY = 'endzone.preview.settings';
+
+/** Local, approximate overrides so controls respond in the browser preview. */
+interface Overrides {
+  directorOn: boolean;
+  frozenFeatured: number | null;
+  pinned: number | null;
+  audioFollow: boolean;
+  audioTile: number | null;
+  forcedLive: Set<number>;
+}
+
+function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
+  let featured = s.featured;
+  if (o.pinned != null) featured = o.pinned;
+  else if (!o.directorOn && o.frozenFeatured != null) featured = o.frozenFeatured;
+  const audioTile = o.audioFollow ? featured : o.audioTile;
+  const tiles = s.tiles.map((t) => {
+    const forced = o.forcedLive.has(t.index) && t.brk.state !== 'live';
+    const brk = forced
+      ? { ...t.brk, state: 'live' as const, muted: false, countdown: null, chip: '' }
+      : t.brk;
+    return {
+      ...t,
+      brk,
+      featured: t.index === featured,
+      pinned: t.index === o.pinned,
+      audible: t.index === audioTile && !brk.muted,
+    };
+  });
+  const caption =
+    o.pinned != null && s.caption
+      ? {
+          ...s.caption,
+          reason: 'pinned' as const,
+          reasonLabel: 'Pinned by you',
+          headline: 'You pinned this game',
+          context: 'Director paused for this tile · press Enter again or Esc to resume',
+        }
+      : s.caption;
+  return {
+    ...s,
+    tiles,
+    featured,
+    pinned: o.pinned,
+    directorOn: o.directorOn,
+    audioFollow: o.audioFollow,
+    audioTile,
+    caption,
+  };
+}
+
+/** Browser preview bridge: plays the engine-exported demo timeline (src/demo/timeline.json). */
+export class BrowserBridge implements Bridge {
+  readonly kind = 'browser' as const;
+  private frames: UiSnapshot[] = [];
+  private i = 0;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private listeners = new Set<(s: UiSnapshot) => void>();
+  private o: Overrides = {
+    directorOn: true,
+    frozenFeatured: null,
+    pinned: null,
+    audioFollow: true,
+    audioTile: null,
+    forcedLive: new Set(),
+  };
+  private sources: SourcesState = { sources: [], tiles: [] };
+  private loading: Promise<void> | null = null;
+
+  constructor(private stepMs = 2000) {}
+
+  private async load() {
+    if (!this.loading) {
+      this.loading = import('../demo/timeline.json').then((m) => {
+        this.frames = (m.default as unknown as UiSnapshot[]) ?? [];
+      });
+    }
+    return this.loading;
+  }
+
+  private current(): UiSnapshot | null {
+    const f = this.frames[this.i];
+    return f ? applyOverrides(f, this.o) : null;
+  }
+
+  private emit() {
+    const s = this.current();
+    if (s) this.listeners.forEach((l) => l(s));
+  }
+
+  subscribe(onSnapshot: (s: UiSnapshot) => void): () => void {
+    this.listeners.add(onSnapshot);
+    void this.load().then(() => {
+      this.emit();
+      if (!this.timer && this.frames.length > 1) {
+        this.timer = setInterval(() => {
+          this.i = (this.i + 1) % this.frames.length;
+          // Clear forced-live once the recording itself is live again.
+          const f = this.frames[this.i];
+          f?.tiles.forEach((t) => t.brk.state === 'live' && this.o.forcedLive.delete(t.index));
+          this.emit();
+        }, this.stepMs);
+      }
+    });
+    return () => {
+      this.listeners.delete(onSnapshot);
+      if (!this.listeners.size && this.timer) {
+        clearInterval(this.timer);
+        this.timer = null;
+      }
+    };
+  }
+
+  async command(cmd: Command): Promise<CommandResult> {
+    const cur = this.current();
+    const ok = (message: string | null = null): CommandResult => ({ ok: true, message });
+    switch (cmd.type) {
+      case 'toggle_pin': {
+        const t = cur?.tiles.find((x) => x.index === cmd.tile);
+        if (this.o.pinned === cmd.tile) this.o.pinned = null;
+        else if (t?.brk.state === 'break') {
+          return { ok: false, message: 'That game is in break · press B if it’s back' };
+        } else this.o.pinned = cmd.tile;
+        break;
+      }
+      case 'unpin':
+        this.o.pinned = null;
+        break;
+      case 'set_director':
+        this.o.directorOn = cmd.on;
+        this.o.frozenFeatured = cmd.on ? null : (cur?.featured ?? null);
+        break;
+      case 'set_audio_follow':
+        this.o.audioFollow = cmd.on;
+        this.o.audioTile = cur?.audioTile ?? null;
+        break;
+      case 'set_audio_tile':
+        this.o.audioFollow = false;
+        this.o.audioTile = cmd.tile;
+        break;
+      case 'its_back':
+      case 'not_a_break':
+        this.o.forcedLive.add(cmd.tile);
+        break;
+      default:
+        return { ok: false, message: DESKTOP_ONLY };
+    }
+    this.emit();
+    return ok();
+  }
+
+  async getSettings(): Promise<Settings> {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      return raw ? { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) } : DEFAULT_SETTINGS;
+    } catch {
+      return DEFAULT_SETTINGS;
+    }
+  }
+
+  async saveSettings(patch: Partial<Settings>): Promise<Settings> {
+    const next = { ...(await this.getSettings()), ...patch, dataAdapter: 'demo' as const };
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+    } catch {
+      /* storage unavailable */
+    }
+    return next;
+  }
+
+  async setSecret(): Promise<Settings> {
+    throw new BridgeError(DESKTOP_ONLY);
+  }
+
+  async listSources(): Promise<SourcesState> {
+    return this.sources;
+  }
+
+  async addStreamUrl(url: string, hint: string | null): Promise<SourcesState> {
+    const err = validateHttpUrl(url);
+    if (err) throw new BridgeError(err);
+    const id = `src-${this.sources.sources.length + 1}`;
+    const host = new URL(url.trim()).hostname;
+    this.sources = {
+      ...this.sources,
+      sources: [
+        ...this.sources.sources,
+        {
+          id,
+          label: `HLS stream URL · ${host}`,
+          kind: { kind: 'stream_url', url: url.trim(), headers: [] },
+          broadcastHint: hint,
+          origin: 'HLS stream URL',
+        },
+      ],
+    };
+    return this.sources;
+  }
+
+  async readManifest(): Promise<never> {
+    throw new BridgeError(DESKTOP_ONLY);
+  }
+  async readChannelStreams(): Promise<never> {
+    throw new BridgeError(DESKTOP_ONLY);
+  }
+  async addAddonStream(): Promise<never> {
+    throw new BridgeError(DESKTOP_ONLY);
+  }
+  async readTuner(): Promise<never> {
+    throw new BridgeError(DESKTOP_ONLY);
+  }
+  async importM3u(): Promise<never> {
+    throw new BridgeError(DESKTOP_ONLY);
+  }
+  async addChannel(): Promise<never> {
+    throw new BridgeError(DESKTOP_ONLY);
+  }
+
+  async removeSource(id: string): Promise<SourcesState> {
+    this.sources = { ...this.sources, sources: this.sources.sources.filter((s) => s.id !== id) };
+    return this.sources;
+  }
+
+  async assignSource(): Promise<never> {
+    throw new BridgeError(DESKTOP_ONLY);
+  }
+
+  async openExternal(url: string): Promise<void> {
+    if (validateHttpUrl(url)) return;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  async openProviderWindow(_tile: number, url: string): Promise<void> {
+    return this.openExternal(url);
+  }
+}

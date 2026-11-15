@@ -1,0 +1,251 @@
+// TypeScript mirror of the engine's serde types (crates/endzone-core/src/engine.rs and friends).
+// Keep in sync with the Rust structs: field names are camelCase, enum values snake_case.
+
+export type Side = 'home' | 'away';
+export type GameStatus = 'scheduled' | 'in_progress' | 'halftime' | 'final';
+export type BreakState = 'live' | 'likely_break' | 'break';
+export type DetectionMode = 'data_and_scorebug' | 'data_only';
+export type ReasonId = 'red_zone' | 'wp_swing' | 'close_late' | 'upset' | 'just_scored' | 'pinned';
+export type Stoppage =
+  | 'kickoff'
+  | 'score_pat'
+  | 'change_of_possession'
+  | 'quarter_end'
+  | 'team_timeout'
+  | 'two_minute_mark'
+  | 'halftime'
+  | 'unknown';
+export type EngineMode = 'demo' | 'live' | 'replay';
+export type ToastKind = 'switch' | 'suggestion' | 'info';
+
+export interface Team {
+  id: string;
+  abbr: string;
+  name: string;
+  color: string;
+  rank: number | null;
+}
+
+export interface GameView {
+  id: string;
+  home: Team;
+  away: Team;
+  homeScore: number;
+  awayScore: number;
+  status: GameStatus;
+  period: number;
+  clockSecs: number;
+  clockLabel: string;
+  situationLabel: string;
+  possession: Side | null;
+  homeWp: number | null;
+  redZone: boolean;
+  breakState: BreakState;
+}
+
+export interface TileBreakView {
+  state: BreakState;
+  since: number;
+  confidence: number;
+  cause: Stoppage | null;
+  evidence: string;
+  chip: string;
+  countdown: string | null;
+  countdownMs: number | null;
+  muted: boolean;
+  halftime: boolean;
+  mode: DetectionMode;
+  backFlash: string | null;
+}
+
+export type SourceKind =
+  | { kind: 'stream_url'; url: string; headers?: [string, string][] }
+  | { kind: 'video_embed'; video_id: string }
+  | { kind: 'provider_window'; external_url: string }
+  | { kind: 'tuner'; url: string; channel: string; name: string }
+  | { kind: 'demo' };
+
+export interface TileSource {
+  label: string;
+  typeLabel: string;
+  detail: string;
+  kind: SourceKind;
+}
+
+export interface TileView {
+  index: number;
+  gameId: string | null;
+  featured: boolean;
+  audible: boolean;
+  pinned: boolean;
+  redZone: boolean;
+  brk: TileBreakView;
+  source: TileSource | null;
+  detection: DetectionMode;
+  delayMs: number;
+  matchedBy: string | null;
+}
+
+export interface Caption {
+  reason: ReasonId;
+  reasonLabel: string;
+  kicker: string;
+  headline: string;
+  context: string;
+}
+
+export interface DwellView {
+  remainingMs: number;
+  minMs: number;
+  progressPermille: number;
+  label: string;
+}
+
+export interface TileScore {
+  tile: number;
+  gameId: string;
+  matchup: string;
+  leverage: number;
+  reason: ReasonId;
+  excluded: boolean;
+  breakState: BreakState;
+}
+
+export interface ToastView {
+  id: number;
+  kind: ToastKind;
+  text: string;
+  at: number;
+}
+
+export interface NewsItem {
+  id: string;
+  headline: string;
+  source: string;
+  at: number;
+  url: string | null;
+}
+
+export interface Clip {
+  id: string;
+  title: string;
+  durationSecs: number;
+  gameId: string | null;
+  channel: string;
+  videoId: string | null;
+  url: string | null;
+  at: number;
+}
+
+export interface UiSnapshot {
+  now: number;
+  mode: EngineMode;
+  games: GameView[];
+  tiles: TileView[];
+  featured: number | null;
+  pinned: number | null;
+  directorOn: boolean;
+  audioFollow: boolean;
+  audioTile: number | null;
+  caption: Caption | null;
+  dwell: DwellView | null;
+  lockOn: boolean;
+  leverage: TileScore[];
+  toasts: ToastView[];
+  news: NewsItem[];
+  clips: Clip[];
+}
+
+export type Command =
+  | { type: 'toggle_pin'; tile: number }
+  | { type: 'unpin' }
+  | { type: 'its_back'; tile: number }
+  | { type: 'not_a_break'; tile: number }
+  | { type: 'set_director'; on: boolean }
+  | { type: 'set_audio_follow'; on: boolean }
+  | { type: 'set_audio_tile'; tile: number }
+  | { type: 'nudge_delay'; tile: number; delta_ms: number }
+  | { type: 'map_tile'; tile: number; game_id: string | null };
+
+export interface CommandResult {
+  ok: boolean;
+  message: string | null;
+}
+
+// ---- settings & sources (src-tauri/src/settings.rs, sources commands) ----
+
+export type BreakPresentation = 'dim' | 'collapse';
+export type DataAdapterId = 'demo' | 'cfbd' | 'espn';
+
+export interface Settings {
+  dataAdapter: DataAdapterId;
+  /** Never the key itself: "not set" / "set (…7f2a)". */
+  cfbdKeyHint: string;
+  /** User acknowledged the personal-use-only notice for the ESPN adapter. */
+  espnPersonalUseAck: boolean;
+  sensitivity: number;
+  minDwellS: number;
+  redZoneLock: boolean;
+  breakPresentation: BreakPresentation;
+  featuredBreakPolicy: 'swap_to_next_best' | 'hold_slate';
+  pinMode: 'pause_for_tile' | 'turn_director_off';
+  spoilerFree: boolean;
+  audioFollow: boolean;
+  newsFeeds: { label: string; url: string }[];
+  /** Video-platform playlist ids for the clip strip (user-supplied; none bundled). */
+  clipPlaylists: string[];
+  youtubeKeyHint: string;
+  useMpvForTuners: boolean;
+}
+
+export interface UserSource {
+  id: string;
+  label: string;
+  kind: SourceKind;
+  broadcastHint: string | null;
+  origin: string;
+}
+
+export interface TileAssignment {
+  index: number;
+  sourceId: string | null;
+  gameId: string | null;
+  matchedBy: string | null;
+  delayMs: number;
+  detection: DetectionMode;
+}
+
+export interface SourcesState {
+  sources: UserSource[];
+  tiles: TileAssignment[];
+}
+
+export interface HandlingLine {
+  text: string;
+  supported: boolean;
+}
+
+export interface ManifestRead {
+  name: string;
+  version: string;
+  supportsTv: boolean;
+  hasStreams: boolean;
+  tvCatalogs: { type: string; id: string; name: string | null }[];
+  handling: HandlingLine[];
+  channels: { id: string; name: string; description?: string | null }[];
+}
+
+export interface StreamTriage {
+  accepted: { label: string; kind: SourceKind; notWebReady: boolean; handledAs: string }[];
+  ignored: [string, string][];
+}
+
+export interface TunerChannel {
+  number: string | null;
+  name: string;
+  url: string;
+  hd: boolean;
+  drm: boolean;
+  group: string | null;
+  headers: [string, string][];
+}

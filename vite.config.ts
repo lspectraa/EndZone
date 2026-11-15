@@ -18,6 +18,8 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
+    // The browser-preview demo timeline is a lazily loaded ~650 KB JSON chunk (≈28 KB gzipped).
+    chunkSizeWarningLimit: 800,
   },
   test: {
     environment: 'jsdom',

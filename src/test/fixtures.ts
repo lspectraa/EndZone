@@ -1,0 +1,232 @@
+import { vi } from 'vitest';
+import type { Bridge } from '../bridge';
+import { DEFAULT_SETTINGS } from '../bridge';
+import type { GameView, Settings, SourcesState, TileBreakView, TileView, UiSnapshot } from '../types';
+
+// Fictional placeholder data only.
+const team = (abbr: string, name: string, color: string, rank: number | null = null) => ({
+  id: abbr.toLowerCase(),
+  abbr,
+  name,
+  color,
+  rank,
+});
+
+export function game(id: string, over: Partial<GameView> = {}): GameView {
+  return {
+    id,
+    away: team('CWT', 'Coldwater Tech', '#36b3a8', 9),
+    home: team('IWS', 'Ironwood State', '#c9473f'),
+    awayScore: 17,
+    homeScore: 20,
+    status: 'in_progress',
+    period: 4,
+    clockSecs: 131,
+    clockLabel: 'Q4 2:11',
+    situationLabel: '1st & Goal · IWS 4',
+    possession: 'away',
+    homeWp: 0.35,
+    redZone: true,
+    breakState: 'live',
+    ...over,
+  };
+}
+
+export const liveBrk: TileBreakView = {
+  state: 'live',
+  since: 0,
+  confidence: 1,
+  cause: null,
+  evidence: '',
+  chip: '',
+  countdown: null,
+  countdownMs: null,
+  muted: false,
+  halftime: false,
+  mode: 'data_and_scorebug',
+  backFlash: null,
+};
+
+export function tile(index: number, gameId: string, over: Partial<TileView> = {}): TileView {
+  return {
+    index,
+    gameId,
+    featured: false,
+    audible: false,
+    pinned: false,
+    redZone: false,
+    brk: liveBrk,
+    source: { label: 'Demo', typeLabel: 'Demo graphics', detail: '', kind: { kind: 'demo' } },
+    detection: 'data_and_scorebug',
+    delayMs: 6000,
+    matchedBy: 'schedule',
+    ...over,
+  };
+}
+
+export function snapshot(over: Partial<UiSnapshot> = {}): UiSnapshot {
+  const g2 = game('g2', {
+    away: team('ERU', 'Ember Ridge', '#e05a7a', 6),
+    home: team('LKS', 'Lakeshire', '#5aa0e0'),
+    awayScore: 10,
+    homeScore: 17,
+    period: 3,
+    clockLabel: 'Q3 8:15',
+    situationLabel: '3rd & 2 · ERU 41',
+    possession: 'home',
+    homeWp: 0.59,
+    redZone: false,
+  });
+  const g3 = game('g3', {
+    away: team('SAM', 'Saltmarsh A&M', '#8a6fe0'),
+    home: team('HPU', 'Harbor Point', '#e07a3f'),
+    awayScore: 10,
+    homeScore: 14,
+    period: 2,
+    clockLabel: 'Q2 4:39',
+    situationLabel: '1st & 10 · HPU 25',
+    redZone: false,
+    breakState: 'break',
+  });
+  const g4 = game('g4', {
+    away: team('GBU', 'Granite Bluff', '#3f7fe0'),
+    home: team('MVU', 'Marrow Valley', '#e0a43f', 14),
+    breakState: 'likely_break',
+    redZone: false,
+  });
+  return {
+    now: 1_000_000,
+    mode: 'demo',
+    games: [game('g1'), g2, g3, g4],
+    tiles: [
+      tile(0, 'g1', { featured: true, audible: true, redZone: true }),
+      tile(1, 'g2'),
+      tile(2, 'g3', {
+        brk: {
+          ...liveBrk,
+          state: 'break',
+          muted: true,
+          confidence: 0.94,
+          cause: 'kickoff',
+          evidence: '94% sure · scorebug gone 3/3 · no snap 47s',
+          countdown: 'Back in ~2:00',
+          countdownMs: 120000,
+        },
+      }),
+      tile(3, 'g4', {
+        brk: {
+          ...liveBrk,
+          state: 'likely_break',
+          confidence: 0.53,
+          cause: 'kickoff',
+          chip: 'Likely break · kickoff · no snap 12s',
+        },
+      }),
+    ],
+    featured: 0,
+    pinned: null,
+    directorOn: true,
+    audioFollow: true,
+    audioTile: 0,
+    caption: {
+      reason: 'red_zone',
+      reasonLabel: 'Red zone',
+      kicker: "Why we're here",
+      headline: 'CWT 1st & Goal at the IWS 4 · down 3 · 2:11 left',
+      context: "Red-zone lock on: director won't cut away mid-drive",
+    },
+    dwell: { remainingMs: 18000, minMs: 20000, progressPermille: 100, label: 'Min dwell · 0:18 more' },
+    lockOn: true,
+    leverage: [
+      {
+        tile: 0,
+        gameId: 'g1',
+        matchup: 'CWT–IWS',
+        leverage: 93,
+        reason: 'red_zone',
+        excluded: false,
+        breakState: 'live',
+      },
+      {
+        tile: 1,
+        gameId: 'g2',
+        matchup: 'ERU–LKS',
+        leverage: 70,
+        reason: 'upset',
+        excluded: false,
+        breakState: 'live',
+      },
+      {
+        tile: 2,
+        gameId: 'g3',
+        matchup: 'SAM–HPU',
+        leverage: 12,
+        reason: 'close_late',
+        excluded: true,
+        breakState: 'break',
+      },
+    ],
+    toasts: [],
+    news: [
+      {
+        id: 'n1',
+        headline: 'Ember Ridge’s walk-on QB has three total TDs',
+        source: 'placeholder',
+        at: 640_000,
+        url: null,
+      },
+    ],
+    clips: [
+      {
+        id: 'c1',
+        title: 'ERU 61-yd catch-and-run',
+        durationSecs: 38,
+        gameId: 'g2',
+        channel: 'Placeholder channel',
+        videoId: null,
+        url: null,
+        at: 0,
+      },
+    ],
+    ...over,
+  };
+}
+
+export function mockBridge(snap: UiSnapshot = snapshot(), settings: Settings = DEFAULT_SETTINGS): Bridge {
+  const sources: SourcesState = { sources: [], tiles: [] };
+  const b = {
+    kind: 'static' as const,
+    subscribe: vi.fn((cb: (s: UiSnapshot) => void) => {
+      cb(snap);
+      return () => undefined;
+    }),
+    command: vi.fn(async () => ({ ok: true, message: null })),
+    getSettings: vi.fn(async () => settings),
+    saveSettings: vi.fn(async (p: Partial<Settings>) => ({ ...settings, ...p })),
+    setSecret: vi.fn(async () => ({ ...settings, cfbdKeyHint: 'set (…abcd)' })),
+    listSources: vi.fn(async () => sources),
+    addStreamUrl: vi.fn(async (url: string) => ({
+      ...sources,
+      sources: [
+        {
+          id: 'src-1',
+          label: 'HLS stream URL · stream.example.org',
+          kind: { kind: 'stream_url' as const, url },
+          broadcastHint: null,
+          origin: 'HLS stream URL',
+        },
+      ],
+    })),
+    readManifest: vi.fn(),
+    readChannelStreams: vi.fn(),
+    addAddonStream: vi.fn(),
+    readTuner: vi.fn(),
+    importM3u: vi.fn(),
+    addChannel: vi.fn(),
+    removeSource: vi.fn(async () => sources),
+    assignSource: vi.fn(),
+    openExternal: vi.fn(async () => undefined),
+    openProviderWindow: vi.fn(async () => undefined),
+  };
+  return b as unknown as Bridge;
+}

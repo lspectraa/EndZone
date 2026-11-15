@@ -1,0 +1,102 @@
+import type { ReasonId } from '../types';
+
+// Inline icons (aria-hidden; every icon is paired with a text label).
+const P = { fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const };
+
+export function SpeakerIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
+      <path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" {...P} />
+    </svg>
+  );
+}
+
+export function MuteIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
+      <path d="M16.5 9.5l5 5m0-5l-5 5" {...P} />
+    </svg>
+  );
+}
+
+export function PinIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8" {...P} strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function PlugIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" {...P} />
+    </svg>
+  );
+}
+
+export function GearIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" {...P} />
+      <path
+        d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"
+        {...P}
+      />
+    </svg>
+  );
+}
+
+export function PlayIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M8 5v14l11-7z" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function ReasonIcon({ reason }: { reason: ReasonId }) {
+  switch (reason) {
+    case 'red_zone':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="8.5" {...P} />
+          <circle cx="12" cy="12" r="4" fill="currentColor" />
+        </svg>
+      );
+    case 'wp_swing':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 16l5-5 4 4 8-9" {...P} strokeWidth={2.4} strokeLinejoin="round" />
+          <path d="M15 6h5v5" {...P} strokeWidth={2.4} />
+        </svg>
+      );
+    case 'close_late':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="13" r="8" {...P} />
+          <path d="M12 9v4l3 2M9 2h6" {...P} />
+        </svg>
+      );
+    case 'upset':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3l10 18H2z" {...P} strokeLinejoin="round" />
+          <path d="M12 10v5M12 18v.5" {...P} strokeWidth={2.4} />
+        </svg>
+      );
+    case 'just_scored':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"
+            fill="currentColor"
+          />
+        </svg>
+      );
+    case 'pinned':
+      return <PinIcon />;
+  }
+}

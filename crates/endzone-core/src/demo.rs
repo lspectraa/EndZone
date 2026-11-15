@@ -282,12 +282,13 @@ impl DemoDriver {
             t += 1_000;
         }
         self.last_t = self.start;
-        for (i, h) in NEWS.iter().enumerate() {
+        // Newest first: NEWS[0] is the most recent headline.
+        for (i, h) in NEWS.iter().enumerate().rev() {
             self.engine.add_news(NewsItem {
                 id: format!("seed-news-{i}"),
                 headline: (*h).into(),
                 source: "placeholder".into(),
-                at: self.start - (NEWS.len() - i) as u64 * 6 * MIN,
+                at: self.start - (i as u64 + 1) * 6 * MIN,
                 url: None,
             });
         }

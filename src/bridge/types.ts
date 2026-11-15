@@ -1,0 +1,85 @@
+import type {
+  Command,
+  CommandResult,
+  ManifestRead,
+  Settings,
+  SourcesState,
+  StreamTriage,
+  TunerChannel,
+  UiSnapshot,
+} from '../types';
+
+/** Everything the UI needs from the shell. Tauri implements it for real; the browser fallback
+ * plays an engine-exported demo timeline so `npm run dev` and tests work without Rust. */
+export interface Bridge {
+  readonly kind: 'tauri' | 'browser' | 'static';
+  /** Subscribe to engine snapshots. Returns an unsubscribe function. */
+  subscribe(onSnapshot: (s: UiSnapshot) => void): () => void;
+  command(cmd: Command): Promise<CommandResult>;
+  getSettings(): Promise<Settings>;
+  saveSettings(patch: Partial<Settings>): Promise<Settings>;
+  /** Store a secret (API key) in the local settings file. The UI never reads it back. */
+  setSecret(kind: 'cfbd' | 'youtube', value: string): Promise<Settings>;
+  listSources(): Promise<SourcesState>;
+  addStreamUrl(url: string, hint: string | null): Promise<SourcesState>;
+  readManifest(url: string): Promise<ManifestRead>;
+  readChannelStreams(manifestUrl: string, channelId: string): Promise<StreamTriage>;
+  addAddonStream(
+    manifestUrl: string,
+    channelId: string,
+    channelName: string,
+    index: number,
+  ): Promise<SourcesState>;
+  readTuner(host: string): Promise<TunerChannel[]>;
+  importM3u(text: string): Promise<TunerChannel[]>;
+  addChannel(channel: TunerChannel): Promise<SourcesState>;
+  removeSource(id: string): Promise<SourcesState>;
+  assignSource(tile: number, sourceId: string | null): Promise<SourcesState>;
+  openExternal(url: string): Promise<void>;
+  openProviderWindow(tile: number, url: string): Promise<void>;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  dataAdapter: 'demo',
+  cfbdKeyHint: 'not set',
+  espnPersonalUseAck: false,
+  sensitivity: 4,
+  minDwellS: 20,
+  redZoneLock: true,
+  breakPresentation: 'dim',
+  featuredBreakPolicy: 'swap_to_next_best',
+  pinMode: 'pause_for_tile',
+  spoilerFree: false,
+  audioFollow: true,
+  newsFeeds: [],
+  clipPlaylists: [],
+  youtubeKeyHint: 'not set',
+  useMpvForTuners: false,
+};
+
+export class BridgeError extends Error {}
+
+/** Client-side mirror of the core's http(s) URL check (the shell re-validates). */
+export function validateHttpUrl(input: string): string | null {
+  const s = input.trim();
+  if (!s) return 'Enter a URL';
+  if (/\s/.test(s)) return "URLs can't contain spaces";
+  let u: URL;
+  try {
+    u = new URL(s);
+  } catch {
+    return 'That is not a valid URL';
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:')
+    return 'Only http:// and https:// URLs are supported here';
+  if (!u.hostname) return 'The URL is missing a host';
+  return null;
+}
+
+export function validateManifestUrl(input: string): string | null {
+  const e = validateHttpUrl(input);
+  if (e) return e;
+  const u = new URL(input.trim());
+  if (!u.pathname.endsWith('/manifest.json')) return 'Add-on manifest URLs end in /manifest.json';
+  return null;
+}

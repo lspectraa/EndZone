@@ -576,13 +576,13 @@ impl Engine {
                 "Pinned · director paused".to_string()
             } else if !out.enabled {
                 "Director off · suggestions only".to_string()
-            } else if out.lock_on {
-                "Red-zone lock · won't cut away mid-drive".to_string()
             } else if d.remaining_ms > 0 {
                 format!(
                     "Min dwell · {} more",
                     clock(d.remaining_ms.div_ceil(1000) as u32)
                 )
+            } else if out.lock_on {
+                "Dwell met · red-zone lock holds".to_string()
             } else {
                 "Dwell met · free to switch".to_string()
             };
@@ -668,7 +668,7 @@ mod tests {
         assert_eq!(s.games[0].situation_label, "1st & Goal · IWS 4");
         assert!(s.games[0].red_zone);
         assert_eq!(s.caption.as_ref().unwrap().reason_label, "Red zone");
-        assert!(s.dwell.as_ref().unwrap().label.starts_with("Red-zone lock"));
+        assert_eq!(s.dwell.as_ref().unwrap().label, "Min dwell · 0:20 more");
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"clockLabel\":\"Q4 5:00\""));
     }
