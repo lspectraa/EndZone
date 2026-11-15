@@ -14,6 +14,7 @@ pub mod media;
 pub mod model;
 pub mod replay;
 pub mod secret;
+pub mod session;
 pub mod sim;
 pub mod sources;
 

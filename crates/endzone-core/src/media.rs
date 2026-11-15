@@ -1,7 +1,9 @@
 //! News headlines and highlight clips. Link-out only: headlines (never article bodies) and
 //! embedded-player clip ids (never downloaded or rehosted).
 
+use crate::http::{CallKind, Header, HttpRequest};
 use crate::model::{GameId, Millis};
+use crate::secret::Secret;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,6 +72,12 @@ fn unescape(s: &str) -> String {
         .to_string()
 }
 
+fn fnv1a(s: &str) -> u64 {
+    s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
 /// Parse RSS 2.0 `<item>` or Atom `<entry>` elements into headlines + links.
 /// Descriptions and article bodies are intentionally ignored.
 pub fn parse_feed(xml: &str, source: &str, at: Millis, max: usize) -> Vec<NewsItem> {
@@ -94,7 +102,8 @@ pub fn parse_feed(xml: &str, source: &str, at: Millis, max: usize) -> Vec<NewsIt
             .or_else(|| between(item, "<link href=\"", "\"").map(unescape));
         let url = link.filter(|l| l.starts_with("https://") || l.starts_with("http://"));
         out.push(NewsItem {
-            id: format!("{source}:{}", out.len()),
+            // Stable across refreshes so re-polling a feed doesn't duplicate headlines.
+            id: format!("{source}:{:016x}", fnv1a(url.as_deref().unwrap_or(&title))),
             headline: title,
             source: source.to_string(),
             at,
@@ -134,6 +143,31 @@ struct ResourceId {
     video_id: Option<String>,
 }
 
+/// Request for a user-supplied RSS/Atom feed (validated http/https URL).
+pub fn feed_request(url: &str) -> Result<HttpRequest, crate::sources::url::UrlError> {
+    let p = crate::sources::url::parse_http_url(url)?;
+    let mut r = HttpRequest::get(CallKind::News, p.url);
+    r.headers = vec![Header::plain(
+        "Accept",
+        "application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.5",
+    )];
+    Ok(r)
+}
+
+/// Video-platform base URL for playlist polling (one quota unit per call).
+pub const PLAYLIST_API: &str = "https://www.googleapis.com/youtube/v3/playlistItems";
+
+/// Request for the newest items in a user-supplied playlist. The API key travels in a
+/// sensitive header (never in the URL, so it can't leak into logs).
+pub fn playlist_request(playlist_id: &str, api_key: &Secret) -> HttpRequest {
+    let url = format!(
+        "{PLAYLIST_API}?part=snippet&maxResults=10&playlistId={}",
+        crate::http::encode_query(playlist_id)
+    );
+    HttpRequest::get(CallKind::Clips, url)
+        .with_header(Header::sensitive("X-Goog-Api-Key", api_key.clone()))
+}
+
 /// Uploads playlist id for a channel id (`UC…` → `UU…`), the 1-unit polling route.
 pub fn uploads_playlist_id(channel_id: &str) -> Option<String> {
     channel_id
@@ -165,6 +199,16 @@ pub fn parse_playlist_items(body: &str, at: Millis) -> Result<Vec<Clip>, serde_j
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn request_builders_validate_and_keep_keys_out_of_urls() {
+        assert!(feed_request("https://news.example.org/rss.xml").is_ok());
+        assert!(feed_request("file:///etc/hosts").is_err());
+        let r = playlist_request("UUabc", &Secret::new("yt-key-not-real"));
+        assert!(!r.url.contains("yt-key-not-real"));
+        assert!(r.headers.iter().any(|h| h.is_sensitive()));
+        assert!(!format!("{r:?}").contains("yt-key-not-real"));
+    }
 
     #[test]
     fn rss_headlines_only() {

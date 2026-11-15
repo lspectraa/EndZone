@@ -355,6 +355,11 @@ impl Engine {
         self.clips.clear();
     }
 
+    /// Informational toast from the shell (data errors, mode changes).
+    pub fn info(&mut self, now: Millis, text: impl Into<String>) {
+        self.toast(now, ToastKind::Info, text.into());
+    }
+
     fn toast(&mut self, now: Millis, kind: ToastKind, text: String) {
         self.toasts.push_front(ToastView {
             id: self.next_toast,
@@ -621,6 +626,64 @@ impl Engine {
 
     pub fn last_output(&self) -> Option<&DirectorOutput> {
         self.last.as_ref()
+    }
+
+    /// Re-apply settings without losing slate, break or director state. The director's on/off
+    /// switch is runtime state (D key) and is kept.
+    pub fn apply_config(&mut self, cfg: &EngineConfig) {
+        let enabled = self.director.cfg.enabled;
+        self.director.cfg = DirectorConfig {
+            enabled,
+            ..cfg.director.clone()
+        };
+        self.detector.cfg = cfg.breaks.clone();
+        if self.audio_follow != cfg.audio_follow {
+            self.audio_follow = cfg.audio_follow;
+            if cfg.audio_follow {
+                self.audio_tile = self.director.featured();
+            }
+        }
+    }
+
+    /// Mode label for the top bar (demo vs live).
+    pub fn set_mode(&mut self, mode: EngineMode) {
+        self.mode = mode;
+    }
+
+    /// Polling priorities for every game on the slate (feeds [`crate::data::budget`]). Tiled
+    /// games use the director's last leverage; others are scored from their signals.
+    pub fn poll_priorities(&self, now: Millis) -> Vec<crate::data::budget::GamePriority> {
+        use crate::director::signals;
+        let featured_game = self.last.as_ref().and_then(|o| o.featured_game.clone());
+        let fav = &self.director.cfg.favorites;
+        self.slate
+            .games()
+            .map(|g| {
+                let sig = signals::compute(g, &self.slate, now, fav);
+                let tiled = self.last.as_ref().and_then(|o| {
+                    o.leverage
+                        .iter()
+                        .find(|l| l.game_id == g.id)
+                        .map(|l| (l.leverage, l.break_state))
+                });
+                let (leverage, brk) = tiled.unwrap_or_else(|| {
+                    (
+                        signals::score(sig.clone(), &self.director.cfg.weights).leverage,
+                        BreakState::Live,
+                    )
+                });
+                crate::data::budget::GamePriority {
+                    game_id: g.id.clone(),
+                    leverage,
+                    in_red_zone: g.situation.in_red_zone(),
+                    close_and_late: sig.is_close_and_late,
+                    just_scored: sig.just_scored > 0.0,
+                    featured: featured_game.as_deref() == Some(g.id.as_str()),
+                    in_break: brk == BreakState::Break,
+                    live: g.status.is_live(),
+                }
+            })
+            .collect()
     }
 }
 

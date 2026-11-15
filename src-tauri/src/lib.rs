@@ -1,15 +1,383 @@
 //! EndZone Tauri shell. Commands, events, settings store and the polling loop.
-//! All decision logic lives in `endzone-core`.
+//! All decision logic lives in `endzone-core`; this file only wires it to the webview.
+
+mod net;
+mod runtime;
+mod settings;
+
+use endzone_core::engine::{Command, CommandResult, UiSnapshot};
+use endzone_core::model::Millis;
+use endzone_core::session::SourcesState;
+use endzone_core::sources::addon::{
+    self, AddonClient, CatalogDecl, HandlingLine, MetaPreview, StreamTriage,
+};
+use endzone_core::sources::lineup::{self, Channel};
+use endzone_core::sources::url::parse_http_url;
+use runtime::Runtime;
+use serde::Serialize;
+use settings::{SecretKind, SettingsView, Store};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_opener::OpenerExt;
+
+/// Snapshot cadence for the UI (the engine itself is time-driven, not tick-driven).
+const TICK: Duration = Duration::from_millis(1_000);
+/// Largest M3U text accepted from the UI.
+const MAX_M3U: usize = 2 * 1024 * 1024;
+
+#[derive(Clone)]
+struct AppState(Arc<Mutex<Runtime>>);
+
+impl AppState {
+    fn lock(&self) -> MutexGuard<'_, Runtime> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+fn now_ms() -> Millis {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as Millis)
+        .unwrap_or(0)
+}
+
+/// Run blocking network work off the main thread.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|_| "Background task failed".to_string())?
+}
+
+// ---- engine ----
 
 #[tauri::command]
 fn core_version() -> &'static str {
     endzone_core::VERSION
 }
 
+#[tauri::command]
+fn get_snapshot(state: State<'_, AppState>) -> UiSnapshot {
+    state.lock().snapshot(now_ms())
+}
+
+#[tauri::command]
+fn engine_command(app: AppHandle, state: State<'_, AppState>, cmd: Command) -> CommandResult {
+    let mut rt = state.lock();
+    let res = rt.command(now_ms(), cmd);
+    let _ = app.emit("snapshot", rt.snapshot(now_ms()));
+    res
+}
+
+// ---- settings ----
+
+#[tauri::command]
+fn get_settings(state: State<'_, AppState>) -> SettingsView {
+    state.lock().settings()
+}
+
+#[tauri::command]
+fn save_settings(
+    state: State<'_, AppState>,
+    patch: serde_json::Value,
+) -> Result<SettingsView, String> {
+    state.lock().save_settings(now_ms(), &patch)
+}
+
+#[tauri::command]
+fn set_secret(
+    state: State<'_, AppState>,
+    kind: SecretKind,
+    value: String,
+) -> Result<SettingsView, String> {
+    state.lock().set_secret(now_ms(), kind, &value)
+}
+
+// ---- sources ----
+
+#[tauri::command]
+fn list_sources(state: State<'_, AppState>) -> SourcesState {
+    state.lock().sources()
+}
+
+#[tauri::command]
+fn add_stream_url(
+    state: State<'_, AppState>,
+    url: String,
+    hint: Option<String>,
+) -> Result<SourcesState, String> {
+    state.lock().add_stream_url(now_ms(), &url, hint)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ManifestRead {
+    name: String,
+    version: String,
+    supports_tv: bool,
+    has_streams: bool,
+    tv_catalogs: Vec<CatalogDecl>,
+    handling: Vec<HandlingLine>,
+    channels: Vec<MetaPreview>,
+}
+
+#[tauri::command]
+async fn read_manifest(url: String) -> Result<ManifestRead, String> {
+    blocking(move || {
+        let client = AddonClient::from_manifest_url(&url).map_err(|e| e.to_string())?;
+        let body = net::fetch(&client.manifest_request())?;
+        let m = addon::parse_manifest(&body).map_err(|_| "That isn't an add-on manifest")?;
+        let s = m.summary();
+        // List channels from the first live-TV catalog, if any.
+        let channels = match s.tv_catalogs.first() {
+            Some(c) => net::fetch(&client.catalog_request(&c.id))
+                .ok()
+                .and_then(|b| addon::parse_catalog(&b).ok())
+                .unwrap_or_default()
+                .into_iter()
+                .take(200)
+                .collect(),
+            None => vec![],
+        };
+        Ok(ManifestRead {
+            name: s.name,
+            version: s.version,
+            supports_tv: s.supports_tv,
+            has_streams: s.has_streams,
+            tv_catalogs: s.tv_catalogs,
+            handling: s.handling,
+            channels,
+        })
+    })
+    .await
+}
+
+fn fetch_triage(manifest_url: &str, channel_id: &str) -> Result<StreamTriage, String> {
+    let client = AddonClient::from_manifest_url(manifest_url).map_err(|e| e.to_string())?;
+    let body = net::fetch(&client.stream_request(channel_id))?;
+    addon::parse_streams(&body).map_err(|_| "The add-on sent an unreadable stream list".into())
+}
+
+#[tauri::command]
+async fn read_channel_streams(
+    state: State<'_, AppState>,
+    manifest_url: String,
+    channel_id: String,
+) -> Result<StreamTriage, String> {
+    let (m, c) = (manifest_url.clone(), channel_id.clone());
+    let t = blocking(move || fetch_triage(&m, &c)).await?;
+    state
+        .lock()
+        .cache_triage(&manifest_url, &channel_id, t.clone());
+    Ok(t)
+}
+
+#[tauri::command]
+async fn add_addon_stream(
+    state: State<'_, AppState>,
+    manifest_url: String,
+    channel_id: String,
+    channel_name: String,
+    index: usize,
+) -> Result<SourcesState, String> {
+    let cached = state
+        .lock()
+        .cached_stream(&manifest_url, &channel_id, index);
+    let stream = match cached {
+        Some(s) => s,
+        None => {
+            let (m, c) = (manifest_url.clone(), channel_id.clone());
+            let t = blocking(move || fetch_triage(&m, &c)).await?;
+            t.accepted
+                .get(index)
+                .cloned()
+                .ok_or("That stream is no longer offered")?
+        }
+    };
+    state
+        .lock()
+        .add_addon_stream(now_ms(), &stream, &channel_name)
+}
+
+#[tauri::command]
+async fn read_tuner(host: String) -> Result<Vec<Channel>, String> {
+    blocking(move || {
+        let bare = host
+            .trim()
+            .trim_start_matches("http://")
+            .trim_end_matches('/')
+            .to_string();
+        if bare.is_empty()
+            || bare.contains(['/', '?', '#', '@'])
+            || bare.contains(char::is_whitespace)
+        {
+            return Err("Enter the tuner's address, e.g. 192.168.1.50".into());
+        }
+        let body = net::fetch(&lineup::discover_request(&bare))?;
+        let (lineup_url, _name) =
+            lineup::parse_discover(&body).map_err(|_| "No tuner answered at that address")?;
+        parse_http_url(&lineup_url).map_err(|_| "The tuner didn't report a lineup")?;
+        let body = net::fetch(&lineup::lineup_request(&lineup_url))?;
+        lineup::parse_lineup_json(&body).map_err(|_| "The tuner sent an unreadable lineup".into())
+    })
+    .await
+}
+
+#[tauri::command]
+fn import_m3u(text: String) -> Result<Vec<Channel>, String> {
+    if text.len() > MAX_M3U {
+        return Err("That playlist is too large".into());
+    }
+    Ok(lineup::parse_m3u(&text).channels)
+}
+
+#[tauri::command]
+fn add_channel(state: State<'_, AppState>, channel: Channel) -> Result<SourcesState, String> {
+    state.lock().add_channel(now_ms(), &channel)
+}
+
+#[tauri::command]
+fn remove_source(state: State<'_, AppState>, id: String) -> Result<SourcesState, String> {
+    state.lock().remove_source(now_ms(), &id)
+}
+
+#[tauri::command]
+fn assign_source(
+    state: State<'_, AppState>,
+    tile: u8,
+    source_id: Option<String>,
+) -> Result<SourcesState, String> {
+    state
+        .lock()
+        .assign_source(now_ms(), tile, source_id.as_deref())
+}
+
+// ---- outside the app ----
+
+/// Open a news/clip link in the system browser (http/https only).
+#[tauri::command]
+fn open_external(app: AppHandle, url: String) -> Result<(), String> {
+    let p = parse_http_url(&url).map_err(|e| e.to_string())?;
+    app.opener()
+        .open_url(p.url, None::<&str>)
+        .map_err(|_| "Couldn't open the browser".to_string())
+}
+
+/// Provider window: the service's own page in a separate window (remote-control mode). It has
+/// no IPC access (capabilities cover the main window only) and is never frame-captured.
+#[tauri::command]
+async fn open_provider_window(app: AppHandle, tile: u8, url: String) -> Result<(), String> {
+    let p = parse_http_url(&url).map_err(|e| e.to_string())?;
+    let target: tauri::Url = p.url.parse().map_err(|_| "Invalid URL".to_string())?;
+    let label = format!("provider-{tile}");
+    if let Some(w) = app.get_webview_window(&label) {
+        w.navigate(target).map_err(|e| e.to_string())?;
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(target))
+        .title(format!("Provider window · Tile {}", u16::from(tile) + 1))
+        .inner_size(960.0, 540.0)
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+// ---- polling loop ----
+
+fn spawn_loop(app: AppHandle, state: AppState) {
+    std::thread::Builder::new()
+        .name("endzone-poll".into())
+        .spawn(move || loop {
+            let jobs = state.lock().due_jobs(now_ms());
+            for job in jobs {
+                let st = state.clone();
+                // One short-lived thread per request so a slow host can't stall the tick.
+                let _ = std::thread::Builder::new()
+                    .name("endzone-fetch".into())
+                    .spawn(move || {
+                        let body = net::fetch(&job.request);
+                        st.lock().ingest(now_ms(), &job.kind, body);
+                    });
+            }
+            let snap = state.lock().tick(now_ms());
+            let _ = app.emit("snapshot", &snap);
+            std::thread::sleep(TICK);
+        })
+        .expect("polling thread");
+}
+
+/// `ENDZONE_SMOKE_EXIT_MS=<ms>`: exit cleanly after a delay (headless smoke test).
+fn smoke_exit(app: &AppHandle) {
+    let Some(ms) = std::env::var("ENDZONE_SMOKE_EXIT_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    else {
+        return;
+    };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(ms));
+        if let Some(st) = app.try_state::<AppState>() {
+            let snap = st.lock().snapshot(now_ms());
+            println!(
+                "endzone smoke: mode={:?} tiles={} games={} featured={:?}",
+                snap.mode,
+                snap.tiles.len(),
+                snap.games.len(),
+                snap.featured
+            );
+        }
+        app.exit(0);
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![core_version])
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let dir = app.path().app_config_dir()?;
+            let state = AppState(Arc::new(Mutex::new(Runtime::new(
+                Store::new(&dir),
+                now_ms(),
+            ))));
+            app.manage(state.clone());
+            spawn_loop(app.handle().clone(), state);
+            smoke_exit(app.handle());
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                if window.label() == "main" {
+                    if let Some(st) = window.app_handle().try_state::<AppState>() {
+                        st.lock().persist();
+                    }
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            core_version,
+            get_snapshot,
+            engine_command,
+            get_settings,
+            save_settings,
+            set_secret,
+            list_sources,
+            add_stream_url,
+            read_manifest,
+            read_channel_streams,
+            add_addon_stream,
+            read_tuner,
+            import_m3u,
+            add_channel,
+            remove_source,
+            assign_source,
+            open_external,
+            open_provider_window,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running EndZone");
 }

@@ -1,0 +1,769 @@
+//! Desktop session state: user preferences, the user's sources and tile layout, and the live
+//! polling loop expressed as pure "what to fetch" / "here is the body" steps.
+//!
+//! The Tauri shell owns persistence, secrets and HTTP; everything it decides with lives here so
+//! it can be unit-tested without a webview or a network.
+
+use crate::data::budget::{BudgetConfig, PollPlanner};
+use crate::data::{AdapterKind, DataAdapter, DataError, SlateQuery};
+use crate::director::{FeaturedBreakPolicy, PinMode};
+use crate::engine::{Engine, EngineConfig, TileSource};
+use crate::http::HttpRequest;
+use crate::model::{DetectionMode, Game, GameId, GameStatus, Millis, Source, Tile};
+use crate::sources::{self, SourceList, MAX_TILES};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Which data adapter the user picked. Demo needs nothing; CFBD needs the user's key; ESPN
+/// needs the personal-use acknowledgement.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DataAdapterId {
+    #[default]
+    Demo,
+    Cfbd,
+    Espn,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BreakPresentation {
+    /// Dim and mute in place (Control Room mockup, default).
+    #[default]
+    Dim,
+    /// Collapse break tiles to a bar.
+    Collapse,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewsFeed {
+    pub label: String,
+    pub url: String,
+}
+
+/// Non-secret preferences, persisted as JSON in the OS app-config dir. Field names match the
+/// UI's `Settings` type. Secrets are stored next to these by the shell, never in this struct.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Prefs {
+    pub data_adapter: DataAdapterId,
+    pub espn_personal_use_ack: bool,
+    pub sensitivity: u8,
+    pub min_dwell_s: u32,
+    pub red_zone_lock: bool,
+    pub break_presentation: BreakPresentation,
+    pub featured_break_policy: FeaturedBreakPolicy,
+    pub pin_mode: PinMode,
+    pub spoiler_free: bool,
+    pub audio_follow: bool,
+    pub news_feeds: Vec<NewsFeed>,
+    pub clip_playlists: Vec<String>,
+    pub use_mpv_for_tuners: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            data_adapter: DataAdapterId::Demo,
+            espn_personal_use_ack: false,
+            sensitivity: 4,
+            min_dwell_s: 20,
+            red_zone_lock: true,
+            break_presentation: BreakPresentation::Dim,
+            featured_break_policy: FeaturedBreakPolicy::SwapToNextBest,
+            pin_mode: PinMode::PauseForTile,
+            spoiler_free: false,
+            audio_follow: true,
+            news_feeds: vec![],
+            clip_playlists: vec![],
+            use_mpv_for_tuners: false,
+        }
+    }
+}
+
+const MAX_FEEDS: usize = 20;
+const MAX_PLAYLISTS: usize = 10;
+/// Keys the UI may send that are display-only (computed by the shell).
+const READ_ONLY_KEYS: [&str; 2] = ["cfbdKeyHint", "youtubeKeyHint"];
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PrefsError {
+    #[error("Acknowledge the personal-use notice before turning on the ESPN adapter")]
+    EspnNotAcknowledged,
+    #[error("Settings were not understood: {0}")]
+    Invalid(String),
+}
+
+impl Prefs {
+    /// Clamp ranges and drop feeds/playlists that aren't usable.
+    pub fn sanitize(&mut self) {
+        self.sensitivity = self.sensitivity.clamp(1, 7);
+        self.min_dwell_s = self.min_dwell_s.clamp(5, 120);
+        self.news_feeds
+            .retain(|f| sources::url::parse_http_url(&f.url).is_ok());
+        for f in &mut self.news_feeds {
+            f.label = f.label.trim().chars().take(40).collect();
+            if f.label.is_empty() {
+                f.label = "My feed".into();
+            }
+        }
+        self.news_feeds.truncate(MAX_FEEDS);
+        self.clip_playlists = self
+            .clip_playlists
+            .iter()
+            .map(|p| p.trim().to_string())
+            .filter(|p| {
+                !p.is_empty()
+                    && p.len() <= 64
+                    && p.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            })
+            .take(MAX_PLAYLISTS)
+            .collect();
+        if !self.espn_personal_use_ack && self.data_adapter == DataAdapterId::Espn {
+            self.data_adapter = DataAdapterId::Demo;
+        }
+    }
+
+    /// Merge a partial update from the UI (a JSON object with `Settings` keys).
+    pub fn patched(&self, patch: &serde_json::Value) -> Result<Prefs, PrefsError> {
+        let serde_json::Value::Object(patch) = patch else {
+            return Err(PrefsError::Invalid("expected an object".into()));
+        };
+        let mut base =
+            serde_json::to_value(self).map_err(|e| PrefsError::Invalid(e.to_string()))?;
+        let obj = base.as_object_mut().expect("Prefs serializes to an object");
+        for (k, v) in patch {
+            if READ_ONLY_KEYS.contains(&k.as_str()) {
+                continue;
+            }
+            if obj.contains_key(k) {
+                obj.insert(k.clone(), v.clone());
+            }
+        }
+        let mut next: Prefs =
+            serde_json::from_value(base).map_err(|e| PrefsError::Invalid(e.to_string()))?;
+        if next.data_adapter == DataAdapterId::Espn && !next.espn_personal_use_ack {
+            return Err(PrefsError::EspnNotAcknowledged);
+        }
+        next.sanitize();
+        Ok(next)
+    }
+
+    pub fn engine_config(&self) -> EngineConfig {
+        let mut cfg = EngineConfig::default();
+        cfg.director.sensitivity = self.sensitivity.clamp(1, 7);
+        cfg.director.min_dwell_ms = u64::from(self.min_dwell_s.clamp(5, 120)) * 1_000;
+        cfg.director.red_zone_lock = self.red_zone_lock;
+        cfg.director.on_featured_break = self.featured_break_policy;
+        cfg.director.pin_mode = self.pin_mode;
+        cfg.audio_follow = self.audio_follow;
+        cfg
+    }
+
+    /// The live adapter to run, if any. `None` means demo data.
+    pub fn live_adapter(&self, has_cfbd_key: bool) -> Option<AdapterKind> {
+        match self.data_adapter {
+            DataAdapterId::Cfbd if has_cfbd_key => Some(AdapterKind::Cfbd),
+            DataAdapterId::Espn if self.espn_personal_use_ack => Some(AdapterKind::Espn),
+            _ => None,
+        }
+    }
+}
+
+/// One row of the per-tile table in the sources panel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TileAssignment {
+    pub index: u8,
+    pub source_id: Option<String>,
+    pub game_id: Option<GameId>,
+    pub matched_by: Option<String>,
+    pub delay_ms: u64,
+    pub detection: DetectionMode,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourcesState {
+    pub sources: Vec<Source>,
+    pub tiles: Vec<TileAssignment>,
+}
+
+/// How many data-only tiles to show when live data runs without any user sources.
+pub const DATA_ONLY_TILES: usize = 4;
+
+/// The user's sources and the tile layout. Persisted by the shell (sources only; tile game
+/// mapping is rebuilt from the slate).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Session {
+    pub sources: SourceList,
+    pub tiles: Vec<Tile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SessionError {
+    #[error("No such source")]
+    NoSource,
+    #[error("All {MAX_TILES} tiles are in use")]
+    Full,
+    #[error("Tile {0} doesn't exist")]
+    NoTile(u8),
+}
+
+impl Session {
+    pub fn state(&self) -> SourcesState {
+        SourcesState {
+            sources: self.sources.sources.clone(),
+            tiles: self
+                .tiles
+                .iter()
+                .map(|t| TileAssignment {
+                    index: t.index,
+                    source_id: t.source_id.clone(),
+                    game_id: t.game_id.clone(),
+                    matched_by: t.matched_by.clone(),
+                    delay_ms: t.delay_ms,
+                    detection: t.detection,
+                })
+                .collect(),
+        }
+    }
+
+    /// Whether any tile has a user source.
+    pub fn has_streams(&self) -> bool {
+        self.tiles.iter().any(|t| t.source_id.is_some())
+    }
+
+    fn bind(t: &mut Tile, src: &Source) {
+        t.source_id = Some(src.id.clone());
+        t.detection = src.detection_mode();
+        if t.matched_by.as_deref() != Some("manual") {
+            t.game_id = None;
+            t.matched_by = None;
+        }
+    }
+
+    /// Put a source on the first free tile (adding a tile if there is room).
+    pub fn assign_next(&mut self, source_id: &str) -> Result<u8, SessionError> {
+        let src = self
+            .sources
+            .get(source_id)
+            .ok_or(SessionError::NoSource)?
+            .clone();
+        if let Some(t) = self.tiles.iter_mut().find(|t| t.source_id.is_none()) {
+            Self::bind(t, &src);
+            return Ok(t.index);
+        }
+        if self.tiles.len() >= MAX_TILES {
+            return Err(SessionError::Full);
+        }
+        let mut t = Tile::new(self.tiles.len() as u8);
+        Self::bind(&mut t, &src);
+        let i = t.index;
+        self.tiles.push(t);
+        Ok(i)
+    }
+
+    /// Assign (or clear, with `None`) a tile's source. `tile == len` appends a tile.
+    pub fn assign(&mut self, tile: u8, source_id: Option<&str>) -> Result<(), SessionError> {
+        let src = match source_id {
+            Some(id) => Some(self.sources.get(id).ok_or(SessionError::NoSource)?.clone()),
+            None => None,
+        };
+        let idx = usize::from(tile);
+        if idx == self.tiles.len() && idx < MAX_TILES {
+            self.tiles.push(Tile::new(tile));
+        }
+        let t = self.tiles.get_mut(idx).ok_or(SessionError::NoTile(tile))?;
+        match src {
+            Some(s) => Self::bind(t, &s),
+            None => {
+                t.source_id = None;
+                t.detection = DetectionMode::DataOnly;
+            }
+        }
+        self.trim();
+        Ok(())
+    }
+
+    /// Remove a source and free any tile showing it.
+    pub fn remove_source(&mut self, id: &str) -> bool {
+        if !self.sources.remove(id) {
+            return false;
+        }
+        for t in &mut self.tiles {
+            if t.source_id.as_deref() == Some(id) {
+                t.source_id = None;
+                t.detection = DetectionMode::DataOnly;
+            }
+        }
+        self.trim();
+        true
+    }
+
+    /// Drop trailing tiles with neither a source nor a manual game.
+    fn trim(&mut self) {
+        while self
+            .tiles
+            .last()
+            .is_some_and(|t| t.source_id.is_none() && t.matched_by.as_deref() != Some("manual"))
+        {
+            self.tiles.pop();
+        }
+    }
+
+    /// Player/label info per tile for the engine snapshot.
+    pub fn tile_sources(&self) -> BTreeMap<u8, TileSource> {
+        self.tiles
+            .iter()
+            .filter_map(|t| {
+                let s = self.sources.get(t.source_id.as_deref()?)?;
+                let detail = s
+                    .label
+                    .split_once(" · ")
+                    .map(|(_, b)| b.to_string())
+                    .unwrap_or_default();
+                Some((
+                    t.index,
+                    TileSource {
+                        label: s.label.clone(),
+                        type_label: sources::type_label(&s.kind).into(),
+                        detail,
+                        kind: s.kind.clone(),
+                    },
+                ))
+            })
+            .collect()
+    }
+
+    /// Tiles to hand the engine in live mode. With live data but no streams, show a few
+    /// data-only tiles so scores and the director still work.
+    pub fn engine_tiles(&self, live_data: bool) -> Vec<Tile> {
+        if self.tiles.is_empty() && live_data {
+            return (0..DATA_ONLY_TILES as u8).map(Tile::new).collect();
+        }
+        self.tiles.clone()
+    }
+
+    /// Keep game mapping and delay edits the engine made (manual map, −/+ delay).
+    pub fn sync_from_engine(&mut self, engine_tiles: &[Tile]) {
+        for t in &mut self.tiles {
+            if let Some(e) = engine_tiles.iter().find(|e| e.index == t.index) {
+                t.game_id = e.game_id.clone();
+                t.matched_by = e.matched_by.clone();
+                t.delay_ms = e.delay_ms;
+            }
+        }
+    }
+}
+
+/// Auto-map tiles to games: manual picks stay, sources match by broadcast hint, and tiles
+/// without a match fill with the remaining games (live first, then upcoming).
+pub fn auto_map(tiles: &mut [Tile], sources: &[Source], games: &[Game]) {
+    let manual: BTreeMap<u8, GameId> = tiles
+        .iter()
+        .filter(|t| t.matched_by.as_deref() == Some("manual"))
+        .filter_map(|t| Some((t.index, t.game_id.clone()?)))
+        .collect();
+    for t in tiles.iter_mut() {
+        if t.matched_by.as_deref() == Some("schedule") {
+            t.game_id = None;
+            t.matched_by = None;
+        }
+    }
+    sources::matching::assign_games(tiles, sources, games, &manual);
+    let mut taken: Vec<GameId> = tiles.iter().filter_map(|t| t.game_id.clone()).collect();
+    let mut pool: Vec<&Game> = games
+        .iter()
+        .filter(|g| g.status != GameStatus::Final)
+        .collect();
+    pool.sort_by_key(|g| (!g.status.is_live(), g.id.clone()));
+    for t in tiles.iter_mut().filter(|t| t.game_id.is_none()) {
+        if let Some(g) = pool.iter().find(|g| !taken.contains(&g.id)) {
+            t.game_id = Some(g.id.clone());
+            t.matched_by = Some("schedule".into());
+            taken.push(g.id.clone());
+        }
+    }
+}
+
+/// What a poll job is for, so the body goes to the right parser.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PollTarget {
+    Scoreboard,
+    Pregame,
+    Plays(GameId),
+    WinProb(GameId),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PollJob {
+    pub target: PollTarget,
+    pub request: HttpRequest,
+}
+
+/// Live data loop: the shell calls [`LivePoller::due`] about once a second, executes the
+/// requests, and passes bodies to [`LivePoller::ingest`]. Call volume follows the polling
+/// budget (scoreboard every 15 s, play-by-play only for high-leverage games).
+pub struct LivePoller {
+    adapter: Box<dyn DataAdapter>,
+    planner: PollPlanner,
+    pub query: SlateQuery,
+    pregame_due: bool,
+    last_scoreboard_games: usize,
+}
+
+impl LivePoller {
+    pub fn new(adapter: Box<dyn DataAdapter>, query: SlateQuery, used_this_month: u32) -> Self {
+        Self {
+            adapter,
+            planner: PollPlanner::new(BudgetConfig::default(), used_this_month),
+            query,
+            pregame_due: true,
+            last_scoreboard_games: 0,
+        }
+    }
+
+    pub fn kind(&self) -> AdapterKind {
+        self.adapter.kind()
+    }
+
+    pub fn used_this_month(&self) -> u32 {
+        self.planner.used_this_month()
+    }
+
+    /// Requests to make now.
+    pub fn due(&mut self, now: Millis, engine: &Engine) -> Vec<PollJob> {
+        if !self.adapter.is_configured() {
+            return vec![];
+        }
+        let prios = engine.poll_priorities(now);
+        let live = prios.iter().filter(|p| p.live).count();
+        let hours_left = if live > 0 { 3.0 } else { 1.0 };
+        let plan = self.planner.plan(now, &prios, hours_left);
+        let mut jobs = Vec::new();
+        if plan.scoreboard {
+            jobs.push(PollJob {
+                target: PollTarget::Scoreboard,
+                request: self.adapter.scoreboard_request(&self.query),
+            });
+        }
+        if self.pregame_due && self.last_scoreboard_games > 0 {
+            if let Some(r) = self.adapter.pregame_request(&self.query) {
+                jobs.push(PollJob {
+                    target: PollTarget::Pregame,
+                    request: r,
+                });
+            }
+            self.pregame_due = false;
+        }
+        for g in plan.plays {
+            if let Some(r) = self.adapter.plays_request(&g) {
+                jobs.push(PollJob {
+                    target: PollTarget::Plays(g),
+                    request: r,
+                });
+            }
+        }
+        for g in plan.win_prob {
+            if let Some(r) = self.adapter.win_prob_request(&g) {
+                jobs.push(PollJob {
+                    target: PollTarget::WinProb(g),
+                    request: r,
+                });
+            }
+        }
+        jobs
+    }
+
+    /// Parse a response body and feed it to the engine.
+    pub fn ingest(
+        &mut self,
+        engine: &mut Engine,
+        now: Millis,
+        target: &PollTarget,
+        body: &str,
+    ) -> Result<(), DataError> {
+        match target {
+            PollTarget::Scoreboard => {
+                let games = self.adapter.parse_scoreboard(body)?;
+                self.last_scoreboard_games = games.len();
+                engine.ingest_scoreboard(now, games);
+            }
+            PollTarget::Pregame => {
+                let rows = self.adapter.parse_pregame(body)?;
+                engine.slate.apply_pregame(&rows);
+            }
+            PollTarget::Plays(g) => {
+                let up = self.adapter.parse_plays(g, body)?;
+                engine.ingest_plays(now, g, up);
+            }
+            PollTarget::WinProb(g) => {
+                let pts = self.adapter.parse_win_prob(g, body)?;
+                engine.ingest_win_probs(g, &pts);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Civil date (UTC) for a Unix time in ms: `(year, month, day)`. Pure arithmetic so the core
+/// never reads the clock; the shell passes the time in.
+pub fn civil_date(unix_ms: u64) -> (i32, u32, u32) {
+    // Howard Hinnant's days-from-civil inverse.
+    let z = (unix_ms / 86_400_000) as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let y = (yoe + era * 400) as i32 + i32::from(m <= 2);
+    (y, m, d)
+}
+
+/// Slate query for "today" (season year rolls over in February; week left to the API).
+pub fn slate_query_for(unix_ms: u64) -> SlateQuery {
+    let (y, m, d) = civil_date(unix_ms);
+    let season = if m <= 2 { y - 1 } else { y };
+    SlateQuery {
+        year: season.clamp(2000, 2100) as u16,
+        week: None,
+        date: Some(format!("{y:04}{m:02}{d:02}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::cfbd::CfbdAdapter;
+    use crate::engine::EngineMode;
+    use crate::model::SourceKind;
+    use crate::secret::Secret;
+
+    fn session_with(n: usize) -> Session {
+        let mut s = Session::default();
+        for i in 0..n {
+            let id = s
+                .sources
+                .add_stream_url(&format!("https://stream.example.org/{i}.m3u8"), None)
+                .unwrap()
+                .id
+                .clone();
+            s.assign_next(&id).unwrap();
+        }
+        s
+    }
+
+    #[test]
+    fn prefs_default_matches_the_ui_defaults() {
+        let v = serde_json::to_value(Prefs::default()).unwrap();
+        assert_eq!(v["dataAdapter"], "demo");
+        assert_eq!(v["breakPresentation"], "dim");
+        assert_eq!(v["featuredBreakPolicy"], "swap_to_next_best");
+        assert_eq!(v["pinMode"], "pause_for_tile");
+        assert_eq!(v["sensitivity"], 4);
+        assert_eq!(v["minDwellS"], 20);
+        assert_eq!(v["espnPersonalUseAck"], false);
+        assert!(v.get("cfbdKey").is_none());
+    }
+
+    #[test]
+    fn patch_merges_ignores_hints_and_clamps() {
+        let p = Prefs::default()
+            .patched(&serde_json::json!({
+                "sensitivity": 11, "minDwellS": 1, "breakPresentation": "collapse",
+                "cfbdKeyHint": "set (…zzzz)", "unknownKey": true,
+                "newsFeeds": [{"label": "Mine", "url": "https://news.example.org/rss"},
+                              {"label": "Bad", "url": "file:///etc/passwd"}],
+                "clipPlaylists": ["PLabc_123", "bad id!"]
+            }))
+            .unwrap();
+        assert_eq!(p.sensitivity, 7);
+        assert_eq!(p.min_dwell_s, 5);
+        assert_eq!(p.break_presentation, BreakPresentation::Collapse);
+        assert_eq!(p.news_feeds.len(), 1);
+        assert_eq!(p.clip_playlists, vec!["PLabc_123".to_string()]);
+    }
+
+    #[test]
+    fn espn_needs_the_personal_use_ack() {
+        let err = Prefs::default()
+            .patched(&serde_json::json!({"dataAdapter": "espn"}))
+            .unwrap_err();
+        assert_eq!(err, PrefsError::EspnNotAcknowledged);
+        let ok = Prefs::default()
+            .patched(&serde_json::json!({"dataAdapter": "espn", "espnPersonalUseAck": true}))
+            .unwrap();
+        assert_eq!(ok.live_adapter(false), Some(AdapterKind::Espn));
+        // Withdrawing the ack turns it back off.
+        let off = ok
+            .patched(&serde_json::json!({"espnPersonalUseAck": false}))
+            .unwrap_err();
+        assert_eq!(off, PrefsError::EspnNotAcknowledged);
+    }
+
+    #[test]
+    fn cfbd_runs_only_with_a_key() {
+        let p = Prefs {
+            data_adapter: DataAdapterId::Cfbd,
+            ..Prefs::default()
+        };
+        assert_eq!(p.live_adapter(false), None);
+        assert_eq!(p.live_adapter(true), Some(AdapterKind::Cfbd));
+        assert_eq!(Prefs::default().live_adapter(true), None);
+    }
+
+    #[test]
+    fn engine_config_follows_prefs() {
+        let p = Prefs {
+            sensitivity: 6,
+            min_dwell_s: 30,
+            red_zone_lock: false,
+            featured_break_policy: FeaturedBreakPolicy::HoldSlate,
+            pin_mode: PinMode::TurnDirectorOff,
+            audio_follow: false,
+            ..Prefs::default()
+        };
+        let c = p.engine_config();
+        assert_eq!(c.director.sensitivity, 6);
+        assert_eq!(c.director.min_dwell_ms, 30_000);
+        assert!(!c.director.red_zone_lock);
+        assert_eq!(c.director.on_featured_break, FeaturedBreakPolicy::HoldSlate);
+        assert_eq!(c.director.pin_mode, PinMode::TurnDirectorOff);
+        assert!(!c.audio_follow);
+    }
+
+    #[test]
+    fn sources_fill_tiles_in_order_up_to_eight() {
+        let mut s = session_with(8);
+        assert_eq!(s.tiles.len(), 8);
+        assert!(s.has_streams());
+        let id = s
+            .sources
+            .add_stream_url("https://stream.example.org/9.m3u8", None)
+            .unwrap()
+            .id
+            .clone();
+        assert_eq!(s.assign_next(&id), Err(SessionError::Full));
+        // Removing a source frees its tile; the next add reuses it.
+        let first = s.sources.sources[0].id.clone();
+        assert!(s.remove_source(&first));
+        assert_eq!(s.assign_next(&id), Ok(0));
+    }
+
+    #[test]
+    fn provider_windows_are_data_only() {
+        let mut s = Session::default();
+        let id = s
+            .sources
+            .add(
+                "Provider window · Ch A".into(),
+                SourceKind::ProviderWindow {
+                    external_url: "https://watch.example.com/a".into(),
+                },
+                None,
+                "Add-on manifest",
+            )
+            .id
+            .clone();
+        s.assign_next(&id).unwrap();
+        assert_eq!(s.tiles[0].detection, DetectionMode::DataOnly);
+        let ts = s.tile_sources();
+        assert_eq!(ts[&0].type_label, "Provider window");
+        assert_eq!(ts[&0].detail, "Ch A");
+    }
+
+    #[test]
+    fn clearing_the_last_tile_trims_it() {
+        let mut s = session_with(2);
+        s.assign(1, None).unwrap();
+        assert_eq!(s.tiles.len(), 1);
+        assert_eq!(s.assign(5, None), Err(SessionError::NoTile(5)));
+        assert_eq!(s.assign(0, Some("nope")), Err(SessionError::NoSource));
+    }
+
+    #[test]
+    fn data_only_tiles_when_live_without_streams() {
+        let s = Session::default();
+        assert_eq!(s.engine_tiles(true).len(), DATA_ONLY_TILES);
+        assert!(s.engine_tiles(false).is_empty());
+    }
+
+    #[test]
+    fn auto_map_keeps_manual_and_fills_with_live_games() {
+        use crate::model::test_support::game;
+        let mut g1 = game("g1");
+        g1.status = GameStatus::Final;
+        let g2 = game("g2");
+        let g3 = game("g3");
+        let mut tiles = vec![Tile::new(0), Tile::new(1), Tile::new(2)];
+        tiles[2].game_id = Some("g3".into());
+        tiles[2].matched_by = Some("manual".into());
+        auto_map(&mut tiles, &[], &[g1, g2, g3]);
+        assert_eq!(tiles[0].game_id.as_deref(), Some("g2"));
+        assert_eq!(tiles[1].game_id, None, "finals are not auto-filled");
+        assert_eq!(tiles[2].game_id.as_deref(), Some("g3"));
+        assert_eq!(tiles[2].matched_by.as_deref(), Some("manual"));
+    }
+
+    #[test]
+    fn live_poller_follows_the_budget_and_feeds_the_engine() {
+        let fx = include_str!("../fixtures/cfbd/scoreboard.json");
+        let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
+        let adapter = CfbdAdapter::new(Secret::new("test-key-not-real"));
+        let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0), 0);
+        let jobs = p.due(1_000, &engine);
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].target, PollTarget::Scoreboard);
+        assert!(!format!("{:?}", jobs[0].request).contains("test-key-not-real"));
+        p.ingest(&mut engine, 1_000, &PollTarget::Scoreboard, fx)
+            .unwrap();
+        assert!(engine.slate.games().count() > 0);
+        // Next second: scoreboard not due yet; pregame fires once.
+        let jobs = p.due(2_000, &engine);
+        assert!(jobs.iter().all(|j| j.target != PollTarget::Scoreboard));
+        assert_eq!(
+            jobs.iter()
+                .filter(|j| j.target == PollTarget::Pregame)
+                .count(),
+            1
+        );
+        let again = p.due(3_000, &engine);
+        assert!(again.iter().all(|j| j.target != PollTarget::Pregame));
+        assert!(p
+            .due(16_500, &engine)
+            .iter()
+            .any(|j| j.target == PollTarget::Scoreboard));
+        assert!(p
+            .ingest(&mut engine, 4_000, &PollTarget::Scoreboard, "not json")
+            .is_err());
+    }
+
+    #[test]
+    fn unconfigured_adapter_makes_no_calls() {
+        let engine = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut p = LivePoller::new(
+            Box::new(CfbdAdapter::new(Secret::new(""))),
+            slate_query_for(0),
+            0,
+        );
+        assert!(p.due(0, &engine).is_empty());
+    }
+
+    #[test]
+    fn civil_dates() {
+        assert_eq!(civil_date(0), (1970, 1, 1));
+        // 2026-11-14T18:00:00Z
+        assert_eq!(civil_date(1_794_679_200_000), (2026, 11, 14));
+        assert_eq!(civil_date(951_782_400_000), (2000, 2, 29));
+        let q = slate_query_for(1_794_679_200_000);
+        assert_eq!(q.year, 2026);
+        assert_eq!(q.date.as_deref(), Some("20261114"));
+        // January bowl games belong to the previous season.
+        assert_eq!(slate_query_for(1_767_225_600_000).year, 2025);
+    }
+}

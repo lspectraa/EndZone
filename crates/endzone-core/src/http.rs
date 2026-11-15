@@ -66,6 +66,10 @@ pub enum CallKind {
     Pregame,
     Addon,
     Lineup,
+    /// RSS/Atom headlines the user subscribed to.
+    News,
+    /// Video-platform playlist items for the clip strip.
+    Clips,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
