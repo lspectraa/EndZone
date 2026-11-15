@@ -62,6 +62,7 @@ npm run lint
 npx tsc --noEmit
 npx vitest run
 npm run build
+npm run screenshots               # docs/screenshots at 1440x900 + 1280x800 + layout audit (needs Chrome)
 
 # App
 npm run tauri dev

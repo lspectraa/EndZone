@@ -499,6 +499,7 @@ sup {
   font-size: 14px;
 }
 .bug .tm {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -521,6 +522,11 @@ sup {
   font-family: var(--f-num);
   padding: 3px 7px;
   white-space: nowrap;
+  /* In tight tiles the clock gives way first and truncates cleanly instead of being cut off. */
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   background: rgba(255, 255, 255, 0.08);
 }
 .sit {

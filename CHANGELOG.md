@@ -12,6 +12,18 @@ All notable changes to EndZone. Dates are UTC.
   `tests/eval_gate.rs` fails `cargo test` on a regression, a hard-rule breach, or a stale
   baseline. Metrics are explained in `docs/EVAL.md`.
 
+### Changed
+
+- **Control Room pixel match.** Region boxes and the type scale match the 01 mockup at
+  1440×900 and 1280×800 (`docs/screenshots/comparison.md`).
+  - Small-tile scorebug: the clock truncates with an ellipsis instead of being cut off behind
+    the badges.
+  - Toasts: those already in the first snapshot are no longer replayed, and only one shows at
+    a time.
+- **`npm run screenshots`** (`scripts/screenshots.mjs`) captures both sizes and audits the
+  layout for clipped text, overlaps and offscreen regions. The browser preview accepts
+  `?frame=N&freeze=1` for deterministic captures.
+
 ### Security
 
 - **IPC is now ACL-controlled.** `build.rs` declares the app's 17 commands, and the one

@@ -7,3 +7,4 @@ package-lock.json
 *.md
 crates
 src/demo/timeline.json
+docs/screenshots/layout-report.json

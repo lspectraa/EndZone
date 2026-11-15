@@ -1,0 +1,337 @@
+#!/usr/bin/env node
+// Capture the Control Room UI at 1440x900 and 1280x800 and audit the layout.
+//
+//   npm run build && npm run screenshots            # writes docs/screenshots/
+//   node scripts/screenshots.mjs --mockup FILE.html --out /tmp/mockup   # same capture of a mockup
+//   npm run screenshots -- --compare /tmp/mockup/layout-report.json      # + comparison.md
+//
+// No extra dependencies: serves dist/ with a tiny static server, drives headless Chrome over the
+// DevTools protocol with Node's built-in WebSocket (Node >= 22), and needs Chrome/Chromium
+// (set CHROME=/path/to/chrome if it isn't on PATH). The browser preview plays the demo
+// timeline; `?frame=N&freeze=1` pins a frame so captures are deterministic. Placeholder data only.
+//
+// The audit (written to <out>/layout-report.json) lists, per viewport:
+//   - regions: the bounding box of each major region (for comparing with the mockup)
+//   - overflow: elements whose text is clipped without an ellipsis, line clamp or fade mask
+//     (the score crawl and the clip row scroll by design and are skipped)
+//   - overlaps: pairs of sibling regions that overlap
+//   - offscreen: regions that extend past the viewport
+// and the script exits non-zero if overflow, overlaps or offscreen are non-empty.
+
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { extname, join, resolve } from 'node:path';
+
+const args = process.argv.slice(2);
+const opt = (name, dflt) => {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : dflt;
+};
+const OUT = resolve(opt('--out', 'docs/screenshots'));
+const MOCKUP = opt('--mockup', null);
+const DIST = resolve(opt('--dist', 'dist'));
+const COMPARE = opt('--compare', null);
+const SIZES = [
+  [1440, 900],
+  [1280, 800],
+];
+// Frame 36 of src/demo/timeline.json: red-zone feature with "Min dwell · 0:12 more", one tile in
+// a commercial break, one at halftime and one likely-break (the 01 mockup's moment).
+const SHOTS = MOCKUP
+  ? [{ name: 'mockup', query: '?capture=1' }]
+  : [{ name: 'control-room', query: '?frame=36&freeze=1' }];
+
+// Regions compared with the mockup (selectors exist in both the app and 01-control-room.html).
+const REGIONS = {
+  topbar: 'header.top',
+  ticker: '.ticker',
+  stage: '.stage',
+  featured: '.tile.featured',
+  caption: '.caption',
+  rail: 'aside.rail',
+  clips: '.clips-sec',
+  footer: 'footer.note',
+};
+
+function findChrome() {
+  if (process.env.CHROME) return process.env.CHROME;
+  for (const p of [
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  ]) {
+    if (existsSync(p)) return p;
+  }
+  throw new Error('Chrome not found; set CHROME=/path/to/chrome');
+}
+
+const TYPES = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+};
+
+function serve(root, single) {
+  const server = createServer((req, res) => {
+    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    let file = single ?? join(root, path);
+    if (!file.startsWith(root) || !existsSync(file) || statSync(file).isDirectory()) {
+      file = single ?? join(root, 'index.html');
+    }
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
+    res.end(readFileSync(file));
+  });
+  return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok(server)));
+}
+
+function launchChrome() {
+  const profile = mkdtempSync(join(tmpdir(), 'endzone-shots-'));
+  const proc = spawn(
+    findChrome(),
+    [
+      '--headless=new',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${profile}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-gpu',
+      '--hide-scrollbars',
+      '--force-device-scale-factor=1',
+      '--force-color-profile=srgb',
+      '--font-render-hinting=none',
+      'about:blank',
+    ],
+    { stdio: ['ignore', 'ignore', 'pipe'] },
+  );
+  return new Promise((ok, fail) => {
+    let buf = '';
+    const t = setTimeout(() => fail(new Error('Chrome did not start')), 20000);
+    proc.stderr.on('data', (d) => {
+      buf += d;
+      const m = buf.match(/DevTools listening on (ws:\/\/\S+)/);
+      if (m) {
+        clearTimeout(t);
+        ok({ proc, ws: m[1], profile });
+      }
+    });
+    proc.on('exit', () => fail(new Error(`Chrome exited:\n${buf}`)));
+  });
+}
+
+class Cdp {
+  constructor(url) {
+    this.ws = new WebSocket(url);
+    this.id = 0;
+    this.pending = new Map();
+    this.waiters = [];
+    this.ws.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      if (msg.id && this.pending.has(msg.id)) {
+        const { ok, fail } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) fail(new Error(JSON.stringify(msg.error)));
+        else ok(msg.result);
+      } else if (msg.method) {
+        this.waiters = this.waiters.filter((w) => !(w.method === msg.method && (w.ok(msg.params), true)));
+      }
+    };
+  }
+  open() {
+    return new Promise((ok, fail) => {
+      this.ws.onopen = ok;
+      this.ws.onerror = fail;
+    });
+  }
+  send(method, params = {}, sessionId) {
+    const id = ++this.id;
+    this.ws.send(JSON.stringify({ id, method, params, sessionId }));
+    return new Promise((ok, fail) => this.pending.set(id, { ok, fail }));
+  }
+  once(method) {
+    return new Promise((ok) => this.waiters.push({ method, ok }));
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Runs in the page: region boxes, clipped text, overlaps, offscreen regions. */
+function auditInPage(regionSelectors) {
+  const vw = innerWidth;
+  const vh = innerHeight;
+  const box = (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+  };
+  const regions = {};
+  for (const [name, sel] of Object.entries(regionSelectors)) {
+    const el = document.querySelector(sel);
+    if (el) regions[name] = box(el);
+  }
+  const overflow = [];
+  for (const el of document.querySelectorAll('body *')) {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    // Strips that scroll or crawl by design (the score crawl, the clip row).
+    if (el.closest('.ticker, .cliprow')) continue;
+    if (!el.textContent.trim()) continue;
+    const clipsX = ['hidden', 'clip'].includes(cs.overflowX) && el.scrollWidth > el.clientWidth + 1;
+    const clipsY = ['hidden', 'clip'].includes(cs.overflowY) && el.scrollHeight > el.clientHeight + 2;
+    if (!clipsX && !clipsY) continue;
+    // A fade-out mask (the rolling news list) is a deliberate, clean truncation.
+    const mask = cs.maskImage || cs.webkitMaskImage;
+    if (mask && mask !== 'none') continue;
+    // Clipping is fine when the text that overflows ends in an ellipsis or a line clamp.
+    const clean = (n) => {
+      const c = getComputedStyle(n);
+      return c.textOverflow === 'ellipsis' || c.webkitLineClamp !== 'none';
+    };
+    const r = el.getBoundingClientRect();
+    const cut = [el, ...el.querySelectorAll('*')].filter((n) => {
+      if (!n.textContent.trim() || getComputedStyle(n).display === 'none') return false;
+      const b = n.getBoundingClientRect();
+      const own = [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim());
+      return own && (b.right > r.right + 1 || b.bottom > r.bottom + 2) && !clean(n) && n !== el;
+    });
+    const selfCut =
+      clipsX && !clean(el) && [...el.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim());
+    if (cut.length || selfCut) {
+      overflow.push({ text: el.textContent.trim().slice(0, 60), cls: String(el.className), ...box(el) });
+    }
+  }
+  const names = ['topbar', 'ticker', 'stage', 'rail', 'clips', 'footer'];
+  const overlaps = [];
+  for (let i = 0; i < names.length; i++) {
+    for (let j = i + 1; j < names.length; j++) {
+      const a = regions[names[i]];
+      const b = regions[names[j]];
+      if (!a || !b) continue;
+      const ix = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const iy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      if (ix > 1 && iy > 1) overlaps.push([names[i], names[j], ix, iy]);
+    }
+  }
+  const offscreen = Object.entries(regions)
+    .filter(([n, r]) => n !== 'ticker' && (r.x < -1 || r.y < -1 || r.x + r.w > vw + 1 || r.y + r.h > vh + 1))
+    .map(([n]) => n);
+  // Type scale: computed font sizes of key text.
+  const fs = (sel) => {
+    const el = document.querySelector(sel);
+    return el ? getComputedStyle(el).fontSize : null;
+  };
+  const type = {
+    wordmark: fs('.brand .word, .brand .mark, .brand'),
+    ticker: fs('.tk-t'),
+    captionHeadline: fs('.cap-m'),
+    captionContext: fs('.cap-s'),
+    railHeading: fs('.rail h2'),
+    leverageRow: fs('.dl-n'),
+    newsHeadline: fs('.news .nh'),
+    footer: fs('footer.note'),
+  };
+  return { viewport: [vw, vh], regions, overflow, overlaps, offscreen, type };
+}
+
+/** Markdown table: app regions and type scale vs the mockup's, per viewport. */
+function comparison(app, mock) {
+  let md = '# Control Room: app vs 01 mockup\n\n';
+  md +=
+    'Generated by `scripts/screenshots.mjs --compare`. Boxes are `x,y w×h` in CSS px; Δ is app − mockup.\n';
+  for (const [w, h] of SIZES) {
+    const a = app[`control-room-${w}x${h}`];
+    const m = mock[`mockup-${w}x${h}`];
+    if (!a || !m) continue;
+    md += `\n## ${w}×${h}\n\n| Region | App | Mockup | Δ |\n|---|---|---|---|\n`;
+    const f = (r) => (r ? `${r.x},${r.y} ${r.w}×${r.h}` : '—');
+    for (const k of Object.keys(m.regions)) {
+      const ra = a.regions[k];
+      const rm = m.regions[k];
+      const d = ra && rm ? ['x', 'y', 'w', 'h'].map((c) => ra[c] - rm[c]) : null;
+      const ds = d ? (d.every((v) => v === 0) ? 'same' : `${d.join(', ')}`) : '—';
+      md += `| ${k} | ${f(ra)} | ${f(rm)} | ${ds} |\n`;
+    }
+    md += '\n| Text | App | Mockup |\n|---|---|---|\n';
+    for (const k of Object.keys(a.type)) md += `| ${k} | ${a.type[k]} | ${m.type[k] ?? '—'} |\n`;
+    const issues = (r) =>
+      `${r.overflow.length} clipped · ${r.overlaps.length} overlaps · ${r.offscreen.length} offscreen`;
+    md += `\nAudit: app ${issues(a)}; mockup ${issues(m)}.\n`;
+  }
+  return md;
+}
+
+async function main() {
+  mkdirSync(OUT, { recursive: true });
+  if (!MOCKUP && !existsSync(join(DIST, 'index.html'))) throw new Error('Run `npm run build` first');
+  const server = await serve(MOCKUP ? resolve(MOCKUP, '..') : DIST, MOCKUP ? resolve(MOCKUP) : null);
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const chrome = await launchChrome();
+  const cdp = new Cdp(chrome.ws);
+  const report = {};
+  let failed = false;
+  try {
+    await cdp.open();
+    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    const s = (m, p) => cdp.send(m, p, sessionId);
+    await s('Page.enable');
+    await s('Runtime.enable');
+    // Reduced motion: no mid-transition frames in the capture.
+    await s('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+    });
+    for (const [w, h] of SIZES) {
+      await s('Emulation.setDeviceMetricsOverride', {
+        width: w,
+        height: h,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      for (const shot of SHOTS) {
+        const loaded = cdp.once('Page.loadEventFired');
+        await s('Page.navigate', { url: base + shot.query });
+        await loaded;
+        await sleep(2500); // lazy timeline chunk + canvas frames
+        const { result } = await s('Runtime.evaluate', {
+          expression: `(${auditInPage.toString()})(${JSON.stringify(REGIONS)})`,
+          returnByValue: true,
+        });
+        const a = result.value;
+        const key = `${shot.name}-${w}x${h}`;
+        report[key] = a;
+        const { data } = await s('Page.captureScreenshot', { format: 'png' });
+        writeFileSync(join(OUT, `${key}.png`), Buffer.from(data, 'base64'));
+        const bad = a.overflow.length + a.overlaps.length + a.offscreen.length;
+        console.log(
+          `${key}.png  overflow=${a.overflow.length} overlaps=${a.overlaps.length} offscreen=${a.offscreen.length}`,
+        );
+        if (bad && !MOCKUP) failed = true;
+      }
+    }
+  } finally {
+    chrome.proc.kill('SIGTERM');
+    server.close();
+    await sleep(300);
+    rmSync(chrome.profile, { recursive: true, force: true });
+  }
+  writeFileSync(join(OUT, 'layout-report.json'), JSON.stringify(report, null, 2) + '\n');
+  console.log(`wrote ${join(OUT, 'layout-report.json')}`);
+  if (COMPARE) {
+    writeFileSync(join(OUT, 'comparison.md'), comparison(report, JSON.parse(readFileSync(COMPARE, 'utf8'))));
+    console.log(`wrote ${join(OUT, 'comparison.md')}`);
+  }
+  if (failed) {
+    console.error('layout audit failed: see overflow/overlaps/offscreen in layout-report.json');
+    process.exit(1);
+  }
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

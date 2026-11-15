@@ -54,6 +54,16 @@ function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
   };
 }
 
+/**
+ * Capture controls for the browser preview (used by scripts/screenshots.mjs):
+ * `?frame=N` starts the demo timeline at frame N, `&freeze=1` holds it there.
+ */
+export function previewParams(search: string): { frame: number; freeze: boolean } {
+  const q = new URLSearchParams(search);
+  const n = Number.parseInt(q.get('frame') ?? '', 10);
+  return { frame: Number.isFinite(n) && n >= 0 ? n : 0, freeze: q.get('freeze') === '1' };
+}
+
 /** Browser preview bridge: plays the engine-exported demo timeline (src/demo/timeline.json). */
 export class BrowserBridge implements Bridge {
   readonly kind = 'browser' as const;
@@ -72,12 +82,22 @@ export class BrowserBridge implements Bridge {
   private sources: SourcesState = { sources: [], tiles: [] };
   private loading: Promise<void> | null = null;
 
-  constructor(private stepMs = 2000) {}
+  private freeze = false;
+
+  constructor(
+    private stepMs = 2000,
+    search: string = typeof location !== 'undefined' ? location.search : '',
+  ) {
+    const p = previewParams(search);
+    this.i = p.frame;
+    this.freeze = p.freeze;
+  }
 
   private async load() {
     if (!this.loading) {
       this.loading = import('../demo/timeline.json').then((m) => {
         this.frames = (m.default as unknown as UiSnapshot[]) ?? [];
+        if (this.i >= this.frames.length) this.i = 0;
       });
     }
     return this.loading;
@@ -97,7 +117,7 @@ export class BrowserBridge implements Bridge {
     this.listeners.add(onSnapshot);
     void this.load().then(() => {
       this.emit();
-      if (!this.timer && this.frames.length > 1) {
+      if (!this.timer && this.frames.length > 1 && !this.freeze) {
         this.timer = setInterval(() => {
           this.i = (this.i + 1) % this.frames.length;
           // Clear forced-live once the recording itself is live again.

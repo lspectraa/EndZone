@@ -186,7 +186,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           back · <kbd>N</kbd> not a break · <kbd>D</kbd> director · <kbd>A</kbd> audio · <kbd>S</kbd> sources
         </span>
       </footer>
-      <Toasts items={toasts} />
+      <Toasts items={toasts} ready={snap != null} />
       {panel === 'sources' && (
         <SourcesPanel
           bridge={bridge}
