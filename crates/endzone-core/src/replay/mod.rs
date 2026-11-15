@@ -203,6 +203,158 @@ pub struct BreakMetrics {
     pub mean_detect_lag_s: f32,
 }
 
+/// Why a scoring play was not caught live (the miss log, backlog item 4). Classified from the
+/// director's state on the tick before the play reached the data feed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MissReason {
+    /// The game was featured when the play happened, but the director cut away before the play
+    /// reached the stream.
+    CutAwayBeforeStream,
+    /// The scoring game's tile was in LIKELY_BREAK/BREAK, so it could not be featured.
+    TileNotLive,
+    /// The scoring game was the top-rated game, but the featured game was held by the red-zone
+    /// lock.
+    RedZoneLock,
+    /// The cut was queued but the minimum dwell had not run out.
+    MinDwell,
+    /// The cut was queued behind the target stream's delay hold.
+    StreamDelayHold,
+    /// The scoring game was the top-rated game, but not by the switch margin.
+    WithinMargin,
+    /// A long touchdown from outside the red zone, or a safety, while another game rated higher:
+    /// no scoring threat in the data before the play.
+    NoWarning,
+    /// Another game rated higher.
+    Outranked,
+}
+
+impl MissReason {
+    pub const ALL: [MissReason; 8] = [
+        MissReason::CutAwayBeforeStream,
+        MissReason::TileNotLive,
+        MissReason::RedZoneLock,
+        MissReason::MinDwell,
+        MissReason::StreamDelayHold,
+        MissReason::WithinMargin,
+        MissReason::NoWarning,
+        MissReason::Outranked,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            MissReason::CutAwayBeforeStream => "cut_away_before_stream",
+            MissReason::TileNotLive => "tile_not_live",
+            MissReason::RedZoneLock => "red_zone_lock",
+            MissReason::MinDwell => "min_dwell",
+            MissReason::StreamDelayHold => "stream_delay_hold",
+            MissReason::WithinMargin => "within_margin",
+            MissReason::NoWarning => "no_warning",
+            MissReason::Outranked => "outranked",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            MissReason::CutAwayBeforeStream => {
+                "Featured, but cut away before the play hit the stream"
+            }
+            MissReason::TileNotLive => "Tile was in a (likely) break",
+            MissReason::RedZoneLock => "Featured game held by the red-zone lock",
+            MissReason::MinDwell => "Cut queued behind the minimum dwell",
+            MissReason::StreamDelayHold => "Cut queued behind the stream-delay hold",
+            MissReason::WithinMargin => "Top-rated, but inside the switch margin",
+            MissReason::NoWarning => "Long touchdown or safety, no scoring threat in the data",
+            MissReason::Outranked => "Another game rated higher",
+        }
+    }
+}
+
+/// One scoring play that was not caught live.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Miss {
+    /// Seconds from the start of the slate until the play reached the stream.
+    pub at_s: u64,
+    pub game_id: GameId,
+    pub play: String,
+    /// Yards to goal when the play started.
+    pub from_yards: Option<u8>,
+    pub reason: MissReason,
+    /// Caught on a look-in (featured within 60 s after it reached the stream).
+    pub look_in: bool,
+    /// The game that was featured instead (when the play reached the stream).
+    pub featured_instead: Option<GameId>,
+    /// Leverage of the scoring game just before the play.
+    #[serde(default)]
+    pub leverage: Option<f32>,
+    /// Leverage and reason of the featured game just before the play.
+    #[serde(default)]
+    pub featured_leverage: Option<f32>,
+    #[serde(default)]
+    pub featured_reason: Option<crate::director::Reason>,
+}
+
+/// Director state kept per tick for the miss log.
+struct TickState {
+    t: Millis,
+    featured: Option<u8>,
+    lock_on: bool,
+    pending: Option<crate::director::Pending>,
+    dwell_remaining_ms: u64,
+    /// (tile, leverage, eligible)
+    rows: Vec<(u8, f32, bool)>,
+    featured_reason: Option<crate::director::Reason>,
+}
+
+fn classify_miss(st: Option<&TickState>, tile: u8, play: &Play) -> MissReason {
+    use crate::model::PlayType;
+    let big_play = play.play_type == PlayType::Safety
+        || play.play_type == PlayType::Touchdown && play.yards_to_goal.is_some_and(|y| y > 20);
+    let Some(st) = st else {
+        return if big_play {
+            MissReason::NoWarning
+        } else {
+            MissReason::Outranked
+        };
+    };
+    if st.featured == Some(tile) {
+        return MissReason::CutAwayBeforeStream;
+    }
+    let Some(&(_, lev, eligible)) = st.rows.iter().find(|r| r.0 == tile) else {
+        return MissReason::Outranked;
+    };
+    if !eligible {
+        return MissReason::TileNotLive;
+    }
+    let top = st
+        .rows
+        .iter()
+        .filter(|r| r.2)
+        .map(|r| r.1)
+        .fold(f32::MIN, f32::max);
+    if lev + 1e-3 >= top {
+        if st.pending.as_ref().is_some_and(|p| p.tile == tile) {
+            if st.dwell_remaining_ms > 0 {
+                return MissReason::MinDwell;
+            }
+            if st.lock_on {
+                return MissReason::RedZoneLock;
+            }
+            return MissReason::StreamDelayHold;
+        }
+        if st.lock_on {
+            return MissReason::RedZoneLock;
+        }
+        return MissReason::WithinMargin;
+    }
+    if big_play {
+        MissReason::NoWarning
+    } else {
+        MissReason::Outranked
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Metrics {
@@ -210,6 +362,15 @@ pub struct Metrics {
     pub scoring_caught_live: usize,
     pub scoring_caught_look_in: usize,
     pub scoring_missed: usize,
+    /// Scoring plays not caught live, by reason (keys from [`MissReason::key`]).
+    #[serde(default)]
+    pub miss_reasons: BTreeMap<String, usize>,
+    /// Switches that left a featured game because it went to break or ended.
+    #[serde(default)]
+    pub switches_leave_break: usize,
+    /// Leverage cuts away from a live game whose offense was in the opponent's half.
+    #[serde(default)]
+    pub mid_drive_cutaways: usize,
     pub red_zone_trips: usize,
     pub red_zone_trips_featured: usize,
     pub switches: usize,
@@ -251,6 +412,9 @@ pub struct ReplayReport {
     pub games: usize,
     pub tiles: usize,
     pub metrics: Metrics,
+    /// Every scoring play not caught live, with the reason (the miss log).
+    #[serde(default)]
+    pub misses: Vec<Miss>,
     pub first_decisions: Vec<DecisionRow>,
 }
 
@@ -381,6 +545,8 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
         acc.entry(mode_name(t.detection)).or_default().tiles += 1;
     }
     let mut live_ticks = 0u64;
+    let mut states: Vec<TickState> = Vec::new();
+    let mut prev_featured: Option<u8> = None;
 
     let mut t = fx.start_ms;
     while t <= fx.end_ms {
@@ -390,6 +556,42 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
         }
         feed_stream_signals(&mut e, fx, t, opts);
         let snap = e.tick(t);
+        if let Some(out) = e.last_output() {
+            // A leverage cut away from a live game driving in the opponent's half.
+            if let (Some(pf), Some(nf)) = (prev_featured, out.featured) {
+                if pf != nf && out.switched {
+                    let from = snap
+                        .tiles
+                        .iter()
+                        .find(|x| x.index == pf)
+                        .filter(|x| x.brk.state == BreakState::Live)
+                        .and_then(|x| x.game_id.as_deref())
+                        .and_then(|g| e.slate.game(g));
+                    if from.is_some_and(|g| {
+                        g.status == GameStatus::InProgress
+                            && g.situation.possession.is_some()
+                            && !g.situation.is_try
+                            && g.situation.yards_to_goal.is_some_and(|y| y <= 50)
+                    }) {
+                        m.mid_drive_cutaways += 1;
+                    }
+                }
+            }
+            prev_featured = out.featured;
+            states.push(TickState {
+                t,
+                featured: out.featured,
+                lock_on: out.lock_on,
+                pending: out.pending.clone(),
+                dwell_remaining_ms: out.dwell.map_or(0, |d| d.remaining_ms),
+                rows: out
+                    .leverage
+                    .iter()
+                    .map(|r| (r.tile, r.leverage, !r.excluded))
+                    .collect(),
+                featured_reason: out.caption.as_ref().map(|c| c.reason),
+            });
+        }
 
         let any_live = snap
             .games
@@ -463,6 +665,10 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
         .iter()
         .filter(|d| matches!(d.kind, DecisionKind::Switch | DecisionKind::LeaveBreak))
         .count();
+    m.switches_leave_break = decisions
+        .iter()
+        .filter(|d| d.kind == DecisionKind::LeaveBreak)
+        .count();
     m.switches_per_hour = if m.live_hours > 0.0 {
         (m.switches as f32 / m.live_hours * 10.0).round() / 10.0
     } else {
@@ -484,6 +690,7 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
     };
 
     // Scoring plays and red-zone trips.
+    let mut misses: Vec<Miss> = Vec::new();
     let mut trip: BTreeMap<GameId, (Millis, crate::model::Side)> = BTreeMap::new();
     for ev in &fx.events {
         let FixtureEvent::Play { at, game, play, .. } = ev else {
@@ -497,14 +704,40 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
             let on_stream = at + spec.delay_ms;
             if featured_at(on_stream).map(String::as_str) == Some(game.id.as_str()) {
                 m.scoring_caught_live += 1;
-            } else if featured_during(&game.id, on_stream, on_stream + 60_000) {
-                m.scoring_caught_look_in += 1;
             } else {
-                m.scoring_missed += 1;
+                let look_in = featured_during(&game.id, on_stream, on_stream + 60_000);
+                if look_in {
+                    m.scoring_caught_look_in += 1;
+                } else {
+                    m.scoring_missed += 1;
+                }
+                // Director state on the last tick before the play reached the data feed.
+                let i = states.partition_point(|s| s.t < *at);
+                let pre = i.checked_sub(1).and_then(|i| states.get(i));
+                let reason = classify_miss(pre, spec.index, play);
+                *m.miss_reasons.entry(reason.key().to_string()).or_default() += 1;
+                misses.push(Miss {
+                    at_s: on_stream.saturating_sub(fx.start_ms) / 1000,
+                    game_id: game.id.clone(),
+                    play: play.text.clone(),
+                    from_yards: play.yards_to_goal,
+                    reason,
+                    look_in,
+                    featured_instead: featured_at(on_stream).cloned(),
+                    leverage: pre
+                        .and_then(|p| p.rows.iter().find(|r| r.0 == spec.index))
+                        .map(|r| r.1),
+                    featured_leverage: pre
+                        .and_then(|p| p.rows.iter().find(|r| Some(r.0) == p.featured).map(|r| r.1)),
+                    featured_reason: pre.and_then(|p| p.featured_reason),
+                });
             }
         }
         let s = &game.situation;
+        // A scoring play ends the trip (the feed may still show the drive's down and distance
+        // until the try or kickoff).
         let in_rz = game.status == GameStatus::InProgress
+            && !play.is_scoring()
             && s.in_red_zone()
             && !s.is_try
             && s.possession.is_some();
@@ -600,6 +833,7 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
         games: fx.games.len(),
         tiles: fx.tiles.len(),
         metrics: m,
+        misses,
         first_decisions,
     }
 }
@@ -702,8 +936,8 @@ impl ReplayReport {
             pct(m.red_zone_trips_featured, m.red_zone_trips)
         ));
         s.push_str(&format!(
-            "| Switches | {} ({} per live hour) |\n| Median dwell on a featured game | {:.0} s |\n",
-            m.switches, m.switches_per_hour, m.median_dwell_s
+            "| Switches | {} ({} per live hour; {} left a break) |\n| Median dwell on a featured game | {:.0} s |\n| Leverage cuts away from a drive in the opponent's half | {} |\n",
+            m.switches, m.switches_per_hour, m.switches_leave_break, m.median_dwell_s, m.mid_drive_cutaways
         ));
         s.push_str(&format!(
             "| **Time featured while muted in break (must be 0)** | **{} s** |\n",
@@ -730,6 +964,29 @@ impl ReplayReport {
             ));
         }
         s.push_str("\nPrecision/recall are time-based (seconds muted vs seconds the stream showed a break).\n\n");
+        if !self.misses.is_empty() {
+            s.push_str("## Miss log\n\nScoring plays not caught live, with the reason from the director's state just before the play.\n\n| Reason | Count |\n|---|---|\n");
+            for r in MissReason::ALL {
+                if let Some(n) = m.miss_reasons.get(r.key()) {
+                    s.push_str(&format!("| {} | {n} |\n", r.label()));
+                }
+            }
+            s.push_str(
+                "\n| t (s) | Game | Play | From | Reason | Look-in |\n|---|---|---|---|---|---|\n",
+            );
+            for x in &self.misses {
+                s.push_str(&format!(
+                    "| {} | {} | {} | {} | {} | {} |\n",
+                    x.at_s,
+                    x.game_id,
+                    x.play,
+                    x.from_yards.map_or("—".into(), |y| format!("{y} yd")),
+                    x.reason.key(),
+                    if x.look_in { "yes" } else { "no" }
+                ));
+            }
+            s.push('\n');
+        }
         if !m.labels.is_empty() {
             s.push_str("## Labelled examples\n\n");
             for (k, v) in &m.labels {
@@ -828,6 +1085,120 @@ mod tests {
             fx, regen,
             "regenerate with: replay --export-fixture PATH --games 3 --minutes 75"
         );
+    }
+
+    #[test]
+    fn miss_log_explains_every_scoring_play_not_caught_live() {
+        let fx = sim::simulate(&demo::saturday_config(4));
+        let r = run(&fx, &ReplayOptions::default());
+        let m = &r.metrics;
+        let not_live = m.scoring_plays - m.scoring_caught_live;
+        assert!(not_live > 0);
+        assert_eq!(r.misses.len(), not_live);
+        assert_eq!(m.miss_reasons.values().sum::<usize>(), not_live);
+        assert_eq!(
+            r.misses.iter().filter(|x| x.look_in).count(),
+            m.scoring_caught_look_in
+        );
+        for x in &r.misses {
+            assert!(m.miss_reasons.contains_key(x.reason.key()));
+            assert_ne!(x.featured_instead.as_deref(), Some(x.game_id.as_str()));
+        }
+        assert!(m.switches_leave_break <= m.switches);
+        let md = r.to_markdown();
+        assert!(md.contains("## Miss log"));
+        assert!(md.contains("left a break"));
+    }
+
+    fn st(featured: Option<u8>, rows: Vec<(u8, f32, bool)>) -> TickState {
+        TickState {
+            t: 0,
+            featured,
+            lock_on: false,
+            pending: None,
+            dwell_remaining_ms: 0,
+            rows,
+            featured_reason: None,
+        }
+    }
+
+    fn scoring(play_type: crate::model::PlayType, from: u8) -> Play {
+        Play {
+            id: "p".into(),
+            game_id: "g".into(),
+            seq: 1,
+            period: 2,
+            clock_secs: 300,
+            play_type,
+            offense: Some(crate::model::Side::Home),
+            down: Some(2),
+            distance: Some(5),
+            yards_to_goal: Some(from),
+            home_score: 7,
+            away_score: 0,
+            text: "score".into(),
+            wallclock: None,
+            change_of_possession: false,
+        }
+    }
+
+    #[test]
+    fn classify_miss_reasons() {
+        use crate::director::{Pending, Reason};
+        use crate::model::PlayType::*;
+        let td = scoring(Touchdown, 6);
+        let long_td = scoring(Touchdown, 48);
+        let rows = vec![(0, 50.0, true), (1, 40.0, true), (2, 60.0, false)];
+        assert_eq!(
+            classify_miss(Some(&st(Some(1), rows.clone())), 1, &td),
+            MissReason::CutAwayBeforeStream
+        );
+        assert_eq!(
+            classify_miss(Some(&st(Some(0), rows.clone())), 2, &td),
+            MissReason::TileNotLive
+        );
+        assert_eq!(
+            classify_miss(Some(&st(Some(0), rows.clone())), 1, &td),
+            MissReason::Outranked
+        );
+        assert_eq!(
+            classify_miss(Some(&st(Some(0), rows.clone())), 1, &long_td),
+            MissReason::NoWarning
+        );
+        assert_eq!(
+            classify_miss(Some(&st(Some(0), rows.clone())), 1, &scoring(Safety, 99)),
+            MissReason::NoWarning
+        );
+        // Top-rated but not featured.
+        let top = vec![(0, 50.0, true), (1, 55.0, true)];
+        assert_eq!(
+            classify_miss(Some(&st(Some(0), top.clone())), 1, &td),
+            MissReason::WithinMargin
+        );
+        let mut locked = st(Some(0), top.clone());
+        locked.lock_on = true;
+        assert_eq!(
+            classify_miss(Some(&locked), 1, &td),
+            MissReason::RedZoneLock
+        );
+        let mut queued = st(Some(0), top);
+        queued.pending = Some(Pending {
+            tile: 1,
+            ready_at: 9,
+            reason: Reason::RedZone,
+        });
+        assert_eq!(
+            classify_miss(Some(&queued), 1, &td),
+            MissReason::StreamDelayHold
+        );
+        queued.dwell_remaining_ms = 5_000;
+        assert_eq!(classify_miss(Some(&queued), 1, &td), MissReason::MinDwell);
+        assert_eq!(classify_miss(None, 1, &long_td), MissReason::NoWarning);
+        // Every reason has a distinct key.
+        let mut keys: Vec<_> = MissReason::ALL.iter().map(|r| r.key()).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), MissReason::ALL.len());
     }
 
     #[test]

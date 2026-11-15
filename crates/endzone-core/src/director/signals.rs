@@ -5,7 +5,7 @@
 
 use super::Reason;
 use crate::data::slate::Slate;
-use crate::model::{Game, GameStatus, Millis, Side};
+use crate::model::{Game, GameStatus, Millis, PlayType, Side};
 use serde::{Deserialize, Serialize};
 
 /// How long after a score the "Just scored" signal stays on (covers the try).
@@ -27,18 +27,24 @@ pub struct Weights {
     pub ranked: f32,
     /// Static boost for the user's favourite teams.
     pub favorite: f32,
+    /// Anticipation outside the red zone: a drive in field-goal range, 3rd/4th down there, or a
+    /// two-minute drive past midfield. Adds leverage but never names the reason (the caption
+    /// stays on a reason the chip can state truthfully).
+    #[serde(default)]
+    pub scoring_threat: f32,
 }
 
 impl Default for Weights {
     fn default() -> Self {
         Self {
-            red_zone: 45.0,
-            close_late: 35.0,
-            wp_swing: 30.0,
-            upset: 30.0,
-            just_scored: 25.0,
+            red_zone: 55.0,
+            close_late: 25.0,
+            wp_swing: 20.0,
+            upset: 20.0,
+            just_scored: 10.0,
             ranked: 6.0,
             favorite: 10.0,
+            scoring_threat: 50.0,
         }
     }
 }
@@ -54,6 +60,8 @@ pub struct Signals {
     pub just_scored: f32,
     pub ranked: f32,
     pub favorite: f32,
+    /// 0..1: how close a score looks outside the red zone (see [`Weights::scoring_threat`]).
+    pub scoring_threat: f32,
     /// Largest WP change (0..1) in the swing window, for captions.
     pub swing_abs: f32,
     /// Signed home-WP change behind `swing_abs` (positive = home rose).
@@ -109,14 +117,43 @@ pub fn compute(g: &Game, slate: &Slate, now: Millis, favorites: &[String]) -> Si
     }
     let sit = &g.situation;
     let home_wp = current_home_wp(g);
+    // Right after a score (or a try) the ball is dead: a try or a kickoff comes next, even if
+    // the feed still shows the scoring drive's down and distance. No red-zone or scoring-threat
+    // signal until the next play.
+    let dead_ball_after_score = slate.last_play(&g.id).is_some_and(|p| {
+        p.play_type.is_scoring() || matches!(p.play_type, PlayType::ExtraPoint | PlayType::TwoPoint)
+    });
 
     // Red zone / goal-to-go.
-    if sit.in_red_zone() && sit.possession.is_some() && !sit.is_try {
+    if sit.in_red_zone() && sit.possession.is_some() && !sit.is_try && !dead_ball_after_score {
         s.red_zone = match sit.yards_to_goal {
             _ if sit.goal_to_go => 1.0,
             Some(y) => 0.6 + 0.4 * (20.0 - f32::from(y.min(20))) / 20.0,
             None => 0.7,
         };
+    }
+
+    // Scoring threat outside the red zone (anticipation): field-goal range (inside the 35, a
+    // kick of 52 yards or less), stronger on 3rd/4th down there, and a two-minute drive past
+    // midfield before the half or the end of the game.
+    if sit.possession.is_some() && !sit.is_try && !sit.in_red_zone() && !dead_ball_after_score {
+        if let Some(y) = sit.yards_to_goal {
+            let fg_range = y <= 35;
+            let down = sit.down.unwrap_or(1);
+            let mut t: f32 = 0.0;
+            if fg_range {
+                t = match down {
+                    4 => 1.0,
+                    3 => 0.6,
+                    _ => 0.35 + 0.25 * f32::from(35 - y) / 15.0,
+                };
+            }
+            let two_minute = (g.period == 2 || g.period == 4) && g.clock_secs <= 120 && y <= 50;
+            if two_minute {
+                t = t.max(0.6);
+            }
+            s.scoring_threat = clamp01(t);
+        }
     }
 
     // Closeness × time left.
@@ -189,6 +226,11 @@ pub fn compute(g: &Game, slate: &Slate, now: Millis, favorites: &[String]) -> Si
     s
 }
 
+/// A score looks imminent: goal to go (or inside the 3), or 4th down in field-goal range.
+pub fn imminent(s: &Signals) -> bool {
+    s.red_zone >= 0.95 || s.scoring_threat >= 1.0
+}
+
 /// Weighted leverage and dominant reason.
 pub fn score(signals: Signals, w: &Weights) -> Score {
     let parts = [
@@ -199,8 +241,11 @@ pub fn score(signals: Signals, w: &Weights) -> Score {
         (Reason::JustScored, w.just_scored * signals.just_scored),
     ];
     let base: f32 = parts.iter().map(|(_, v)| v).sum();
-    let leverage =
-        (base + w.ranked * signals.ranked + w.favorite * signals.favorite).clamp(0.0, 100.0);
+    let leverage = (base
+        + w.ranked * signals.ranked
+        + w.favorite * signals.favorite
+        + w.scoring_threat * signals.scoring_threat)
+        .clamp(0.0, 100.0);
     // Ties resolve in taxonomy order (array order) for determinism.
     // With no signal at all, fall back to "Close & late" (the generic watchability reason).
     let mut reason = Reason::CloseLate;
@@ -222,7 +267,7 @@ pub fn score(signals: Signals, w: &Weights) -> Score {
 mod tests {
     use super::*;
     use crate::model::test_support::game;
-    use crate::model::{Play, PlayType, Pregame, WinProb};
+    use crate::model::{Play, Pregame, WinProb};
 
     fn red_zone_game() -> Game {
         let mut g = game("rz");
@@ -358,6 +403,101 @@ mod tests {
         let sig = compute(&g, &Slate::new(), 0, &["cwt".to_string()]);
         assert_eq!(sig.favorite, 1.0);
         assert_eq!(sig.ranked, 1.0);
+    }
+
+    fn fg_range(down: u8, ytg: u8) -> Game {
+        let mut g = game("fg");
+        g.period = 2;
+        g.clock_secs = 600;
+        g.situation.possession = Some(Side::Home);
+        g.situation.down = Some(down);
+        g.situation.distance = Some(6);
+        g.situation.yards_to_goal = Some(ytg);
+        g
+    }
+
+    #[test]
+    fn scoring_threat_anticipates_field_goals_and_two_minute_drives() {
+        let slate = Slate::new();
+        let t = |g: &Game| compute(g, &slate, 0, &[]).scoring_threat;
+        assert_eq!(t(&fg_range(4, 30)), 1.0, "4th down in range: kick is next");
+        assert_eq!(t(&fg_range(3, 30)), 0.6);
+        assert!((t(&fg_range(1, 35)) - 0.35).abs() < 1e-6);
+        assert!(t(&fg_range(1, 21)) > t(&fg_range(1, 34)));
+        assert_eq!(t(&fg_range(4, 36)), 0.0, "out of range");
+        // Inside the 20 it's the red-zone signal's job, not this one.
+        assert_eq!(t(&fg_range(4, 12)), 0.0);
+        let mut drill = fg_range(1, 48);
+        drill.clock_secs = 100;
+        assert_eq!(t(&drill), 0.6, "two-minute drive past midfield");
+        drill.period = 3;
+        assert_eq!(t(&drill), 0.0);
+        // Imminent: 4th down in range or goal to go; not 3rd down at the 30.
+        assert!(imminent(&compute(&fg_range(4, 30), &slate, 0, &[])));
+        assert!(!imminent(&compute(&fg_range(3, 30), &slate, 0, &[])));
+        assert!(imminent(&compute(&red_zone_game(), &slate, 0, &[])));
+        // The threat adds leverage but never names the reason.
+        let sc = score(
+            compute(&fg_range(4, 30), &slate, 0, &[]),
+            &Weights::default(),
+        );
+        assert_ne!(sc.reason, Reason::RedZone);
+        assert!(sc.leverage >= Weights::default().scoring_threat);
+    }
+
+    fn scoring_play(id: &str, seq: u32, play_type: PlayType, at: Millis) -> Play {
+        Play {
+            id: format!("{id}-{seq}"),
+            game_id: id.into(),
+            seq,
+            period: 4,
+            clock_secs: 120,
+            play_type,
+            offense: Some(Side::Away),
+            down: Some(4),
+            distance: Some(4),
+            yards_to_goal: Some(4),
+            home_score: 20,
+            away_score: 23,
+            text: "play".into(),
+            wallclock: Some(at),
+            change_of_possession: false,
+        }
+    }
+
+    #[test]
+    fn dead_ball_after_a_score_drops_red_zone_and_threat() {
+        // The feed can still show the scoring drive's down and distance until the try/kickoff.
+        let mut slate = Slate::new();
+        let g = red_zone_game();
+        slate.apply_scoreboard(0, vec![g.clone()]);
+        assert_eq!(compute(&g, &slate, 0, &[]).red_zone, 1.0);
+        for (seq, pt) in [(1, PlayType::Touchdown), (2, PlayType::FieldGoalGood)] {
+            slate.apply_plays(
+                1_000,
+                &g.id,
+                crate::data::PlaysUpdate {
+                    plays: vec![scoring_play(&g.id, seq, pt, 1_000)],
+                    ..Default::default()
+                },
+            );
+            let sig = compute(&g, &slate, 1_000, &[]);
+            assert_eq!(sig.red_zone, 0.0, "{pt:?}");
+            assert_eq!(sig.scoring_threat, 0.0, "{pt:?}");
+        }
+        let mut fg = fg_range(4, 30);
+        fg.id = g.id.clone();
+        assert_eq!(compute(&fg, &slate, 1_000, &[]).scoring_threat, 0.0);
+        // The next scrimmage play brings the signals back.
+        slate.apply_plays(
+            2_000,
+            &g.id,
+            crate::data::PlaysUpdate {
+                plays: vec![scoring_play(&g.id, 3, PlayType::Rush, 2_000)],
+                ..Default::default()
+            },
+        );
+        assert_eq!(compute(&g, &slate, 2_000, &[]).red_zone, 1.0);
     }
 
     #[test]

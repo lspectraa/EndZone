@@ -86,48 +86,48 @@
       "unit": "share",
       "better": "lower",
       "tolerance": 0.01,
-      "mean": 0.078,
-      "sd": 0.0096,
-      "min": 0.0621,
-      "max": 0.0936
+      "mean": 0.0796,
+      "sd": 0.01,
+      "min": 0.0622,
+      "max": 0.0951
     },
     "featuredTrueBreakShare": {
       "label": "Share of live time the featured stream really showed a break",
       "unit": "share",
       "better": "lower",
       "tolerance": 0.01,
-      "mean": 0.0403,
-      "sd": 0.0136,
-      "min": 0.0109,
-      "max": 0.0721
+      "mean": 0.0408,
+      "sd": 0.0128,
+      "min": 0.0156,
+      "max": 0.0727
     },
     "medianDwellS": {
       "label": "Median dwell on a featured game",
       "unit": "s",
       "better": "higher",
       "tolerance": 3.0,
-      "mean": 76.6875,
-      "sd": 8.3713,
-      "min": 64.0,
-      "max": 99.0
+      "mean": 77.25,
+      "sd": 5.9704,
+      "min": 66.0,
+      "max": 89.0
     },
     "redZoneFeatured": {
       "label": "Red-zone trips featured",
       "unit": "share",
       "better": "higher",
       "tolerance": 0.02,
-      "mean": 0.8745,
-      "sd": 0.048,
-      "min": 0.775,
-      "max": 0.9706
+      "mean": 0.9055,
+      "sd": 0.0435,
+      "min": 0.8393,
+      "max": 1.0
     },
     "scorebugDetectLagS": {
       "label": "Detect lag, data + scorebug",
       "unit": "s",
       "better": "lower",
       "tolerance": 0.5,
-      "mean": 1.7917,
-      "sd": 0.1579,
+      "mean": 1.8,
+      "sd": 0.1658,
       "min": 1.5,
       "max": 2.1
     },
@@ -136,27 +136,27 @@
       "unit": "share",
       "better": "lower",
       "tolerance": 0.03,
-      "mean": 0.4371,
-      "sd": 0.0258,
+      "mean": 0.4337,
+      "sd": 0.0257,
       "min": 0.3787,
-      "max": 0.4912
+      "max": 0.4882
     },
     "scorebugPrecision": {
       "label": "Break precision, data + scorebug",
       "unit": "share",
       "better": "higher",
       "tolerance": 0.01,
-      "mean": 0.9734,
-      "sd": 0.0018,
-      "min": 0.969,
-      "max": 0.977
+      "mean": 0.9752,
+      "sd": 0.0015,
+      "min": 0.972,
+      "max": 0.978
     },
     "scorebugRecall": {
       "label": "Break recall, data + scorebug",
       "unit": "share",
       "better": "higher",
       "tolerance": 0.01,
-      "mean": 0.9932,
+      "mean": 0.9931,
       "sd": 0.0009,
       "min": 0.991,
       "max": 0.995
@@ -176,30 +176,30 @@
       "unit": "share",
       "better": "higher",
       "tolerance": 0.02,
-      "mean": 0.6477,
-      "sd": 0.0661,
-      "min": 0.5122,
-      "max": 0.7778
+      "mean": 0.7453,
+      "sd": 0.0705,
+      "min": 0.6383,
+      "max": 0.9167
     },
     "scoringSeen": {
       "label": "Scoring plays seen (live or look-in ≤ 60 s)",
       "unit": "share",
       "better": "higher",
       "tolerance": 0.02,
-      "mean": 0.7551,
-      "sd": 0.0741,
-      "min": 0.6078,
-      "max": 0.8889
+      "mean": 0.7878,
+      "sd": 0.0664,
+      "min": 0.675,
+      "max": 0.9211
     },
     "switchesPerHour": {
       "label": "Switches per live hour",
       "unit": "/h",
       "better": "lower",
       "tolerance": 1.5,
-      "mean": 35.2792,
-      "sd": 2.9424,
+      "mean": 35.2708,
+      "sd": 2.5798,
       "min": 29.3,
-      "max": 40.4
+      "max": 40.5
     }
   }
 }

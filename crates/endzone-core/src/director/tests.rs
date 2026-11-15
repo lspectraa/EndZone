@@ -51,6 +51,8 @@ fn cand(tile: u8, id: &str) -> Candidate {
         break_state: BreakState::Live,
         break_since: 0,
         delay_ms: 0,
+        cause: None,
+        bug_on_screen: false,
     }
 }
 
@@ -385,4 +387,154 @@ fn decisions_are_deterministic() {
         d.decisions().to_vec()
     };
     assert_eq!(run(), run());
+}
+
+fn play(id: &str, seq: u32, play_type: crate::model::PlayType, at: Millis) -> crate::model::Play {
+    crate::model::Play {
+        id: format!("{id}-{seq}"),
+        game_id: id.into(),
+        seq,
+        period: 4,
+        clock_secs: 120,
+        play_type,
+        offense: Some(Side::Away),
+        down: Some(1),
+        distance: Some(4),
+        yards_to_goal: Some(4),
+        home_score: 20,
+        away_score: 23,
+        text: "play".into(),
+        wallclock: Some(at),
+        change_of_possession: false,
+    }
+}
+
+fn apply_play(s: &mut Slate, at: Millis, id: &str, p: crate::model::Play) {
+    s.apply_plays(
+        at,
+        id,
+        crate::data::PlaysUpdate {
+            plays: vec![p],
+            ..Default::default()
+        },
+    );
+}
+
+/// 1st & 10 at the 18: in the red zone, but no score imminent.
+fn red_zone_far(id: &str) -> Game {
+    let mut g = red_zone(id);
+    g.situation.goal_to_go = false;
+    g.situation.distance = Some(10);
+    g.situation.yards_to_goal = Some(18);
+    g
+}
+
+/// 4th & 6 at the 28: the field goal is next.
+fn fourth_down_fg(id: &str) -> Game {
+    let mut g = red_zone(id);
+    g.home = team(&format!("H{id}"), "Tamarack");
+    g.away = team(&format!("A{id}"), "Prairie Lantern");
+    g.situation.goal_to_go = false;
+    g.situation.down = Some(4);
+    g.situation.distance = Some(6);
+    g.situation.yards_to_goal = Some(28);
+    g
+}
+
+#[test]
+fn imminent_score_breaks_a_lock_on_a_drive_that_isnt() {
+    let run = |imminent_cut: bool| {
+        let mut s = slate_of(vec![red_zone_far("a"), blowout("b")]);
+        let cands = vec![cand(0, "a"), cand(1, "b")];
+        let mut d = Director::new(DirectorConfig {
+            min_dwell_ms: 0,
+            imminent_cut,
+            ..Default::default()
+        });
+        let out = d.tick(0, &s, &cands);
+        assert_eq!(out.featured, Some(0));
+        assert!(out.lock_on);
+        update(&mut s, 1_000, fourth_down_fg("b"));
+        d.tick(1_000, &s, &cands).featured
+    };
+    assert_eq!(
+        run(true),
+        Some(1),
+        "field goal next beats 1st & 10 at the 18"
+    );
+    assert_eq!(run(false), Some(0), "without the rule the lock holds");
+}
+
+#[test]
+fn imminent_score_does_not_break_a_lock_on_an_imminent_drive() {
+    // Goal to go on the featured game: it is just as close to scoring, so the lock holds.
+    let mut s = slate_of(vec![red_zone("a"), blowout("b")]);
+    let cands = vec![cand(0, "a"), cand(1, "b")];
+    let mut d = Director::new(DirectorConfig {
+        min_dwell_ms: 0,
+        ..Default::default()
+    });
+    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+    let mut b = fourth_down_fg("b");
+    b.away.rank = Some(1);
+    update(&mut s, 1_000, b);
+    let out = d.tick(1_000, &s, &cands);
+    assert_eq!(out.featured, Some(0));
+    assert!(out.lock_on);
+}
+
+#[test]
+fn score_in_flight_holds_the_featured_game_until_it_is_on_screen() {
+    let mut s = slate_of(vec![red_zone("a"), blowout("b")]);
+    let mut cands = vec![cand(0, "a"), cand(1, "b")];
+    cands[0].delay_ms = 8_000;
+    let mut d = Director::new(DirectorConfig {
+        min_dwell_ms: 0,
+        red_zone_lock: false,
+        ..Default::default()
+    });
+    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+    // The touchdown reaches the data at 10 s; the featured stream shows it at 18 s.
+    apply_play(
+        &mut s,
+        10_000,
+        "a",
+        play("a", 1, crate::model::PlayType::Touchdown, 10_000),
+    );
+    let mut b = fourth_down_fg("b");
+    b.away.rank = Some(1);
+    update(&mut s, 10_000, b);
+    let out = d.tick(12_000, &s, &cands);
+    assert_eq!(
+        out.featured,
+        Some(0),
+        "the viewer hasn't seen the touchdown yet"
+    );
+    assert!(out.pending.is_some_and(|p| p.tile == 1));
+    let grace = SCORE_ON_STREAM_GRACE_MS;
+    assert_eq!(d.tick(18_000 + grace - 1, &s, &cands).featured, Some(0));
+    assert_eq!(d.tick(18_000 + grace, &s, &cands).featured, Some(1));
+}
+
+#[test]
+fn likely_break_leave_waits_for_a_field_goal_to_reach_the_stream() {
+    let mut s = slate_of(vec![close_late("a"), close_late("b")]);
+    let mut cands = vec![cand(0, "a"), cand(1, "b")];
+    cands[0].delay_ms = 6_000;
+    let mut d = Director::new(DirectorConfig::default());
+    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+    // The kick is the stoppage: LIKELY from the moment it reaches the data.
+    apply_play(
+        &mut s,
+        10_000,
+        "a",
+        play("a", 1, crate::model::PlayType::FieldGoalGood, 10_000),
+    );
+    cands[0].break_state = BreakState::LikelyBreak;
+    cands[0].break_since = 10_000;
+    let out = d.tick(16_000, &s, &cands);
+    assert_eq!(out.featured, Some(0), "kick only just reached the stream");
+    let ready = 16_000 + SCORE_ON_STREAM_GRACE_MS;
+    assert_eq!(out.pending.unwrap().ready_at, ready);
+    assert_eq!(d.tick(ready, &s, &cands).featured, Some(1));
 }

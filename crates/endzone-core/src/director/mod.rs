@@ -15,6 +15,7 @@
 pub mod caption;
 pub mod signals;
 
+use crate::breaks::Stoppage;
 use crate::data::slate::Slate;
 use crate::model::{BreakState, GameId, GameStatus, Millis, PlayType, Side};
 use caption::{Caption, CaptionFacts, CaptionWriter};
@@ -94,6 +95,26 @@ pub struct DirectorConfig {
     pub favorites: Vec<String>,
     /// Minimum gap between repeated suggestion toasts for the same tile and reason.
     pub suggestion_cooldown_ms: u64,
+    /// A LIKELY_BREAK tile whose scorebug is still on screen, from a stoppage whose break prior
+    /// is at most this, still counts as watchable: the featured tile stays until the bug goes
+    /// (BREAK) or the next snap, and it may be cut to. 0 turns this off.
+    #[serde(default = "default_likely_hold_max_prior")]
+    pub likely_hold_max_prior: f32,
+    /// Switch cost: extra leverage a challenger needs right after a cut, fading linearly to 0
+    /// over `switch_cost_fade_ms`. Red-zone challengers don't pay it.
+    #[serde(default)]
+    pub switch_cost: f32,
+    #[serde(default)]
+    pub switch_cost_fade_ms: u64,
+    /// A challenger with a score imminent (goal to go, or 4th down in field-goal range) needs
+    /// only half the switch margin, and breaks a red-zone lock on a drive that isn't itself
+    /// imminent.
+    #[serde(default)]
+    pub imminent_cut: bool,
+}
+
+fn default_likely_hold_max_prior() -> f32 {
+    DirectorConfig::default().likely_hold_max_prior
 }
 
 impl Default for DirectorConfig {
@@ -109,6 +130,10 @@ impl Default for DirectorConfig {
             weights: Weights::default(),
             favorites: vec![],
             suggestion_cooldown_ms: 30_000,
+            likely_hold_max_prior: 0.0,
+            switch_cost: 0.0,
+            switch_cost_fade_ms: 0,
+            imminent_cut: true,
         }
     }
 }
@@ -118,6 +143,15 @@ impl DirectorConfig {
     pub fn switch_margin(&self) -> f32 {
         const MARGINS: [f32; 7] = [30.0, 24.0, 18.0, 12.0, 9.0, 6.0, 4.0];
         MARGINS[usize::from(self.sensitivity.clamp(1, 7) - 1)]
+    }
+
+    /// Switch cost still owed `on_for_ms` after the last cut, for a challenger with `reason`.
+    pub fn switch_cost_at(&self, on_for_ms: u64, reason: Reason) -> f32 {
+        if reason == Reason::RedZone || self.switch_cost_fade_ms == 0 {
+            return 0.0;
+        }
+        let left = 1.0 - (on_for_ms as f32 / self.switch_cost_fade_ms as f32).min(1.0);
+        self.switch_cost * left
     }
 }
 
@@ -132,6 +166,12 @@ pub struct Candidate {
     pub break_since: Millis,
     /// How far the stream lags the data (ms).
     pub delay_ms: u64,
+    /// Stoppage behind a LIKELY_BREAK/BREAK (None when live).
+    #[serde(default)]
+    pub cause: Option<Stoppage>,
+    /// The tile's scorebug is visibly on screen (decoded tiles only).
+    #[serde(default)]
+    pub bug_on_screen: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -387,7 +427,8 @@ impl Director {
             };
             let sig = signals::compute(g, slate, now, &self.cfg.favorites);
             let sc = signals::score(sig, &self.cfg.weights);
-            let eligible = c.break_state.is_live() && g.status == GameStatus::InProgress;
+            let eligible = (c.break_state.is_live() || self.watchable_likely(c))
+                && g.status == GameStatus::InProgress;
             let entry = self.signal_since.entry(c.tile).or_insert((sc.reason, now));
             if entry.0 != sc.reason {
                 *entry = (sc.reason, now);
@@ -448,7 +489,13 @@ impl Director {
                 // Featured tile is in (likely) break or the game ended.
                 let ready_at = match fc.break_state {
                     BreakState::LikelyBreak if self.cfg.hold_for_stream_delay => {
-                        fc.break_since + fc.delay_ms
+                        // A field goal or try is itself the stoppage: stay until it has been
+                        // on the stream for a moment.
+                        let shown = slate
+                            .last_score(&fc.game_id)
+                            .filter(|_| score_in_flight(slate, &fc, now))
+                            .map_or(0, |ls| ls.at + fc.delay_ms + SCORE_ON_STREAM_GRACE_MS);
+                        (fc.break_since + fc.delay_ms).max(shown)
                     }
                     _ => now,
                 };
@@ -486,13 +533,27 @@ impl Director {
                     }
                 }
             } else if let Some((bc, bs)) = best.clone() {
-                if bc.tile != fc.tile && bs.leverage >= fs.leverage + self.cfg.switch_margin() {
+                let cost = self
+                    .cfg
+                    .switch_cost_at(now.saturating_sub(self.featured_since), bs.reason);
+                let imminent = self.cfg.imminent_cut
+                    && signals::imminent(&bs.signals)
+                    && !signals::imminent(&fs.signals);
+                let margin = if imminent {
+                    self.cfg.switch_margin() / 2.0
+                } else {
+                    self.cfg.switch_margin() + cost
+                };
+                if bc.tile != fc.tile && bs.leverage >= fs.leverage + margin {
                     if !self.cfg.enabled {
                         self.suggest(now, &bc, &bs, slate, "director off", &mut toasts);
                     } else {
                         let dwell_ok =
                             now.saturating_sub(self.featured_since) >= self.cfg.min_dwell_ms;
-                        let lock_on = self.lock.is_some();
+                        // A score already in the data but not yet on the featured stream (plus
+                        // a few seconds for the call) holds the cut, like the red-zone lock.
+                        let lock_on =
+                            (self.lock.is_some() && !imminent) || score_in_flight(slate, &fc, now);
                         let ready_at = hold_ready(self, &bc);
                         if dwell_ok && !lock_on && now >= ready_at {
                             self.cut(now, Some(fc.tile), &bc, &bs, DecisionKind::Switch);
@@ -598,6 +659,15 @@ impl Director {
         }
     }
 
+    /// A LIKELY_BREAK tile that is visibly still showing the game (see
+    /// [`DirectorConfig::likely_hold_max_prior`]).
+    fn watchable_likely(&self, c: &Candidate) -> bool {
+        c.break_state == BreakState::LikelyBreak
+            && c.bug_on_screen
+            && c.cause
+                .is_some_and(|s| s.prior() <= self.cfg.likely_hold_max_prior)
+    }
+
     fn update_lock(&mut self, slate: &Slate, scored: &[(Candidate, Score, bool)]) {
         if !self.cfg.red_zone_lock || self.pinned.is_some() {
             self.lock = None;
@@ -691,6 +761,17 @@ impl Director {
             text: format!("Director suggests {m} ({}) · {why}", s.reason.label()),
         });
     }
+}
+
+/// How long after a scoring play reaches a stream the director keeps it on screen.
+pub const SCORE_ON_STREAM_GRACE_MS: Millis = 6_000;
+
+/// The candidate's game has a scoring play in the data that its stream hasn't shown yet (or only
+/// just showed). Cutting away now would miss it on screen.
+fn score_in_flight(slate: &Slate, c: &Candidate, now: Millis) -> bool {
+    slate
+        .last_score(&c.game_id)
+        .is_some_and(|ls| now >= ls.at && now < ls.at + c.delay_ms + SCORE_ON_STREAM_GRACE_MS)
 }
 
 fn reason_still_holds(r: Reason, s: &signals::Signals) -> bool {

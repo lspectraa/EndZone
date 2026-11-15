@@ -113,6 +113,11 @@ impl Slate {
         self.tracks.get(id).map(|t| t.wp.as_slice()).unwrap_or(&[])
     }
 
+    /// The latest play seen for a game.
+    pub fn last_play(&self, id: &str) -> Option<&Play> {
+        self.tracks.get(id).and_then(|t| t.plays.last())
+    }
+
     pub fn last_score(&self, id: &str) -> Option<LastScore> {
         let t = self.tracks.get(id)?;
         Some(LastScore {

@@ -86,6 +86,11 @@ pub struct BreakConfig {
     pub mute_confidence: f32,
     /// Bug-missing samples needed while LIKELY.
     pub bug_missing_likely: u8,
+    /// Bug-missing samples needed while LIKELY from a weak stoppage (break prior below
+    /// [`WEAK_PRIOR`]: change of possession, team timeout, unknown gap). Replays after a punt or
+    /// a turnover hide the bug for 3–6 s; this keeps them from muting the tile.
+    #[serde(default = "default_bug_missing_weak")]
+    pub bug_missing_weak: u8,
     /// Bug-missing samples needed while LIVE (replays hide the bug briefly).
     pub bug_missing_live: u8,
     /// Bug-present samples needed to call it back.
@@ -101,11 +106,19 @@ impl Default for BreakConfig {
             gap_to_likely_ms: 60_000,
             mute_confidence: 0.6,
             bug_missing_likely: 3,
+            bug_missing_weak: 3,
             bug_missing_live: 8,
             bug_back: 2,
             try_wait_ms: 75_000,
         }
     }
+}
+
+/// Stoppages with a break prior below this are "weak" (see [`BreakConfig::bug_missing_weak`]).
+pub const WEAK_PRIOR: f32 = 0.75;
+
+fn default_bug_missing_weak() -> u8 {
+    BreakConfig::default().bug_missing_weak
 }
 
 /// Boundary hint from audio/video analysis.
@@ -223,6 +236,22 @@ impl Fsm {
     }
 }
 
+impl Fsm {
+    /// See [`BreakDetector::bug_on_screen`].
+    fn bug_on_screen(&self, cfg: &BreakConfig) -> bool {
+        self.bug_active && self.bug_missing < self.bug_missing_needed(cfg)
+    }
+
+    /// Bug-missing samples that confirm a break while LIKELY.
+    fn bug_missing_needed(&self, cfg: &BreakConfig) -> u8 {
+        if self.cause.is_some_and(|c| c.prior() < WEAK_PRIOR) {
+            cfg.bug_missing_weak.max(cfg.bug_missing_likely)
+        } else {
+            cfg.bug_missing_likely
+        }
+    }
+}
+
 const FLASH_MS: Millis = 2_500;
 
 #[derive(Debug, Clone, Default)]
@@ -256,6 +285,24 @@ impl BreakDetector {
 
     pub fn state(&self, tile: u8) -> BreakState {
         self.tiles.get(&tile).map_or(BreakState::Live, |f| f.state)
+    }
+
+    /// The stoppage behind the tile's current LIKELY_BREAK/BREAK (None when live).
+    pub fn cause(&self, tile: u8) -> Option<Stoppage> {
+        self.tiles
+            .get(&tile)
+            .filter(|f| f.state != BreakState::Live)
+            .and_then(|f| f.cause)
+    }
+
+    /// The tile is sampled for a scorebug and the bug has not been confirmed gone (fewer than
+    /// `bug_missing_likely` misses in a row), so the stream is still showing the game. A replay
+    /// hiding the bug for a second or two doesn't flip this; a real cut to commercial does, and
+    /// takes the tile to BREAK at the same moment.
+    pub fn bug_on_screen(&self, tile: u8) -> bool {
+        self.tiles
+            .get(&tile)
+            .is_some_and(|f| f.bug_on_screen(&self.cfg))
     }
 
     pub fn since(&self, tile: u8) -> Millis {
@@ -485,14 +532,15 @@ impl BreakDetector {
         }
         let (state, missing, present_n) = (f.state, f.bug_missing, f.bug_present);
         let stoppage_at = f.stoppage_at;
+        let needed = f.bug_missing_needed(&cfg);
         match state {
             BreakState::Break if present_n >= cfg.bug_back => {
                 let ev = format!("scorebug back {}/{}", cfg.bug_back, cfg.bug_back);
                 self.set(tile, at, BreakState::Live, None, 1.0, ev);
             }
-            BreakState::LikelyBreak if missing >= cfg.bug_missing_likely => {
+            BreakState::LikelyBreak if missing >= needed => {
                 let gap = at.saturating_sub(stoppage_at) / 1000;
-                let n = cfg.bug_missing_likely;
+                let n = needed;
                 let ev = format!("scorebug gone {n}/{n} · no snap {gap}s");
                 let cause = f.cause;
                 self.set(tile, at, BreakState::Break, cause, 0.94, ev);
@@ -668,7 +716,9 @@ impl BreakDetector {
             BreakState::LikelyBreak => {
                 let cause = f.cause.unwrap_or(Stoppage::Unknown);
                 let gap = now.saturating_sub(f.stoppage_at);
-                let bug_on_screen = f.bug_active && f.bug_present >= cfg.bug_back;
+                // On a decoded tile the scorebug decides: the no-snap rule only fires once the
+                // bug isn't on screen (a one-sample dropout from a replay no longer mutes it).
+                let bug_on_screen = f.bug_on_screen(&cfg);
                 let data_conf = (cause.prior() + 0.2).min(0.97);
                 if gap >= cfg.no_snap_to_break_ms
                     && cause != Stoppage::Unknown

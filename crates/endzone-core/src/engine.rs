@@ -381,6 +381,8 @@ impl Engine {
                     break_state: self.detector.state(t.index),
                     break_since: self.detector.since(t.index),
                     delay_ms: t.delay_ms,
+                    cause: self.detector.cause(t.index),
+                    bug_on_screen: self.detector.bug_on_screen(t.index),
                 })
             })
             .collect()

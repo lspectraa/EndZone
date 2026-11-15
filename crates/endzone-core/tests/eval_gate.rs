@@ -45,7 +45,7 @@ fn current_tree_passes_the_gate() {
 
 #[test]
 fn gate_fails_on_a_deliberately_bad_weight_change() {
-    // Red-zone weight 45 -> 5: the director stops prioritising red-zone trips.
+    // Red-zone weight 55 -> 5: the director stops prioritising red-zone trips.
     let b = baseline();
     let mut cfg = EngineConfig::default();
     cfg.director.weights.red_zone = 5.0;

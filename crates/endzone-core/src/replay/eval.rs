@@ -268,6 +268,18 @@ pub struct SeedResult {
     pub scoring_plays: usize,
     pub red_zone_trips: usize,
     pub values: BTreeMap<String, f64>,
+    /// Scoring plays not caught live, by reason (the miss log; not gated).
+    #[serde(default)]
+    pub miss_reasons: BTreeMap<String, usize>,
+    /// Switches that left a featured game in a break (not gated).
+    #[serde(default)]
+    pub switches_leave_break: usize,
+    /// Total director switches (not gated).
+    #[serde(default)]
+    pub switches: usize,
+    /// Leverage cuts away from a drive in the opponent's half (not gated).
+    #[serde(default)]
+    pub mid_drive_cutaways: usize,
 }
 
 /// A sweep over many seeds.
@@ -301,6 +313,10 @@ pub fn run_seed(seed: u64, engine: &EngineConfig) -> SeedResult {
         scoring_plays: r.metrics.scoring_plays,
         red_zone_trips: r.metrics.red_zone_trips,
         values: extract(&r),
+        miss_reasons: r.metrics.miss_reasons.clone(),
+        switches_leave_break: r.metrics.switches_leave_break,
+        switches: r.metrics.switches,
+        mid_drive_cutaways: r.metrics.mid_drive_cutaways,
     }
 }
 
@@ -596,6 +612,39 @@ impl Sweep {
                 fmt_val(d.unit, st.max),
                 bl,
                 verdict
+            ));
+        }
+        let misses: usize = self
+            .per_seed
+            .iter()
+            .flat_map(|r| r.miss_reasons.values())
+            .sum();
+        if misses > 0 {
+            s.push_str(&format!(
+                "\n## Miss log ({misses} scoring plays not caught live)\n\n| Reason | Count | Share of misses |\n|---|---|---|\n"
+            ));
+            for r in super::MissReason::ALL {
+                let n: usize = self
+                    .per_seed
+                    .iter()
+                    .filter_map(|x| x.miss_reasons.get(r.key()))
+                    .sum();
+                if n > 0 {
+                    s.push_str(&format!(
+                        "| {} | {n} | {:.0}% |\n",
+                        r.label(),
+                        n as f64 / misses as f64 * 100.0
+                    ));
+                }
+            }
+        }
+        let switches: usize = self.per_seed.iter().map(|r| r.switches).sum();
+        if switches > 0 {
+            let leave: usize = self.per_seed.iter().map(|r| r.switches_leave_break).sum();
+            let mid: usize = self.per_seed.iter().map(|r| r.mid_drive_cutaways).sum();
+            s.push_str(&format!(
+                "\n## Switches\n\n- {switches} switches: {leave} left a featured game in a break, {} were leverage cuts\n- {mid} leverage cuts left a drive in the opponent's half\n",
+                switches - leave
             ));
         }
         s
