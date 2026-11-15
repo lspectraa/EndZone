@@ -1,0 +1,4 @@
+[
+  { "id": 7001, "season": 2026, "week": 12, "startDate": "2026-11-14T20:00:00.000Z", "homeId": 3001, "homeTeam": "Harbor Point", "homePoints": 14, "awayId": 3002, "awayTeam": "Saltmarsh A&M", "awayPoints": 10 },
+  { "id": 7002, "season": 2026, "week": 12, "homeTeam": "No Plays Downloaded", "awayTeam": "Skipped" }
+]

@@ -202,8 +202,9 @@ pub fn score(signals: Signals, w: &Weights) -> Score {
     let leverage =
         (base + w.ranked * signals.ranked + w.favorite * signals.favorite).clamp(0.0, 100.0);
     // Ties resolve in taxonomy order (array order) for determinism.
+    // With no signal at all, fall back to "Close & late" (the generic watchability reason).
     let mut reason = Reason::CloseLate;
-    let mut best = f32::MIN;
+    let mut best = 0.0f32;
     for (r, v) in parts {
         if v > best + 1e-6 {
             best = v;

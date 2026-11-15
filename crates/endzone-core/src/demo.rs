@@ -1,0 +1,465 @@
+//! Demo mode: a fictional slate replayed through the real engine with canvas field graphics in
+//! the UI. Fully usable with zero sources and no network. **Placeholder data only.**
+
+use crate::engine::{Command, CommandResult, Engine, EngineConfig, EngineMode, UiSnapshot};
+use crate::media::{Clip, NewsItem};
+use crate::model::{DetectionMode, Millis, PlayType, Side, Team};
+use crate::replay::{
+    apply_event, engine_for, feed_stream_signals, Fixture, FixtureEvent, ReplayOptions, TileSpec,
+};
+use crate::sim::{simulate, SimConfig, SimGameSpec};
+
+const MIN: Millis = 60_000;
+const HOUR: Millis = 60 * MIN;
+/// Engine clock origin for fictional slates (arbitrary, keeps times positive).
+pub const BASE: Millis = 12 * HOUR;
+
+fn team(abbr: &str, name: &str, color: &str, rank: Option<u8>) -> Team {
+    Team {
+        id: abbr.to_lowercase(),
+        abbr: abbr.into(),
+        name: name.into(),
+        color: color.into(),
+        rank,
+    }
+}
+
+/// The fictional teams used across demo data (from the UI mockups).
+pub fn teams() -> Vec<(Team, Team)> {
+    vec![
+        (
+            team("GBU", "Granite Bluff", "#3f7fe0", None),
+            team("MVU", "Marrow Valley", "#e0a43f", Some(14)),
+        ),
+        (
+            team("CWT", "Coldwater Tech", "#36b3a8", Some(9)),
+            team("IWS", "Ironwood State", "#c9473f", None),
+        ),
+        (
+            team("SAM", "Saltmarsh A&M", "#8a6fe0", None),
+            team("HPU", "Harbor Point", "#e07a3f", None),
+        ),
+        (
+            team("PLC", "Prairie Lantern", "#d6c13c", Some(3)),
+            team("TAM", "Tamarack", "#4f9a55", None),
+        ),
+        (
+            team("ERU", "Ember Ridge", "#e05a7a", Some(6)),
+            team("LKS", "Lakeshire", "#5aa0e0", None),
+        ),
+        (
+            team("QHU", "Quarry Hill", "#9fb84a", None),
+            team("JFS", "Juniper Flats", "#c06ad6", Some(21)),
+        ),
+        (
+            team("FMU", "Fenwick Moor", "#4fc4d6", None),
+            team("CGS", "Cinder Gap", "#d68a4f", None),
+        ),
+        (
+            team("DWC", "Driftwood College", "#b0b8c8", None),
+            team("KFU", "Kestrel Falls", "#7bc47f", None),
+        ),
+    ]
+}
+
+/// (spread_home, true_edge_home, broadcast label, tile label, delay ms, detection)
+fn game_meta(i: usize) -> (f32, f32, &'static str, &'static str, u64, DetectionMode) {
+    use DetectionMode::*;
+    match i {
+        0 => (
+            -3.0,
+            2.0,
+            "Ch 4.1",
+            "Antenna tuner · ch 4.1 · 1080i",
+            6_000,
+            DataAndScorebug,
+        ),
+        1 => (
+            6.5,
+            4.0,
+            "EZN 1",
+            "HLS stream URL · stream.example.org",
+            4_500,
+            DataAndScorebug,
+        ),
+        2 => (
+            -2.5,
+            1.0,
+            "EZN 2",
+            "Add-on channel · Example 2",
+            8_000,
+            DataAndScorebug,
+        ),
+        3 => (
+            21.0,
+            -18.0,
+            "Provider A",
+            "Provider window · remote-control mode",
+            11_000,
+            DataOnly,
+        ),
+        4 => (
+            24.0,
+            8.0,
+            "Ch 7.1",
+            "Antenna tuner · ch 7.1 · 720p",
+            6_500,
+            DataAndScorebug,
+        ),
+        5 => (
+            -7.0,
+            -2.0,
+            "EZN 3",
+            "HLS stream URL · 720p30 · local relay",
+            5_000,
+            DataAndScorebug,
+        ),
+        6 => (
+            1.0,
+            0.0,
+            "Ch 11.1",
+            "Local tuner relay · ch 11.1",
+            7_000,
+            DataAndScorebug,
+        ),
+        _ => (
+            3.0,
+            -1.0,
+            "Provider B",
+            "Provider window · remote-control mode",
+            9_000,
+            DataOnly,
+        ),
+    }
+}
+
+fn build(name: &str, seed: u64, kickoffs: &[Millis]) -> SimConfig {
+    let pairs = teams();
+    let mut games = vec![];
+    let mut tiles = vec![];
+    for (i, k) in kickoffs.iter().enumerate() {
+        let (away, home) = pairs[i].clone();
+        let (spread, edge, bc, label, delay, det) = game_meta(i);
+        let id = format!("g{}", i + 1);
+        games.push(SimGameSpec {
+            id: id.clone(),
+            away,
+            home,
+            spread_home: spread,
+            true_edge_home: edge,
+            kickoff_at: *k,
+            broadcast: bc.into(),
+        });
+        tiles.push(TileSpec {
+            index: i as u8,
+            game_id: id,
+            delay_ms: delay,
+            detection: det,
+            label: label.into(),
+        });
+    }
+    SimConfig {
+        name: name.into(),
+        seed,
+        games,
+        tiles,
+    }
+}
+
+/// A full synthetic Saturday window: 8 games, staggered kickoffs (replay harness fixture).
+pub fn saturday_config(seed: u64) -> SimConfig {
+    build(
+        "Synthetic Saturday (fictional, 8 games)",
+        seed,
+        &[
+            BASE,
+            BASE,
+            BASE + 10 * MIN,
+            BASE + 10 * MIN,
+            BASE + 50 * MIN,
+            BASE + 50 * MIN,
+            BASE + 100 * MIN,
+            BASE + 100 * MIN,
+        ],
+    )
+}
+
+/// Demo slate: 7 games at different stages when the demo starts.
+pub fn demo_config(seed: u64) -> (SimConfig, Millis) {
+    let start = BASE + 3 * HOUR;
+    let cfg = build(
+        "Demo slate (fictional, 7 games)",
+        seed,
+        &[
+            start - 2 * HOUR - 35 * MIN, // Q4
+            start - 2 * HOUR - 12 * MIN, // Q4
+            start - 55 * MIN,            // Q2
+            start - HOUR - 40 * MIN,     // Q3
+            start - HOUR - 45 * MIN,     // Q3
+            start - HOUR - 58 * MIN,     // Q3/Q4
+            start - HOUR - 22 * MIN,     // around halftime
+        ],
+    );
+    (cfg, start)
+}
+
+/// Default demo seed (picked so the opening minutes show a red-zone switch and a break).
+pub const DEMO_SEED: u64 = 7;
+/// Demo loops after this long.
+pub const DEMO_LOOP_MS: u64 = 30 * MIN;
+
+/// Fictional headlines (placeholder).
+pub const NEWS: [&str; 6] = [
+    "Ember Ridge's walk-on QB has three total TDs in his first start",
+    "Ironwood State loses starting LT to injury; status questionable",
+    "Prairie Lantern clinches bowl eligibility with rout of Tamarack",
+    "Coach-speak tracker: what Harbor Point said about its kicking issues",
+    "Juniper Flats' defense leads the nation in takeaways since week 6",
+    "Rivalry preview: Quarry Hill and Juniper Flats meet for the 88th time",
+];
+
+/// Fictional clip titles (placeholder): (title, seconds, game index).
+pub const CLIPS: [(&str, u32, usize); 6] = [
+    ("ERU 61-yd catch-and-run", 38, 4),
+    ("MVU strip-sack near midfield", 24, 0),
+    ("PLC opening-drive TD", 51, 3),
+    ("HPU one-handed grab, sideline", 19, 2),
+    ("QHU 4th-down stuff at the 1", 33, 5),
+    ("GBU fake punt, 22 yds", 29, 0),
+];
+
+pub struct DemoDriver {
+    fx: Fixture,
+    start: Millis,
+    loop_ms: u64,
+    engine: Engine,
+    cursor: usize,
+    last_t: Millis,
+    opts: ReplayOptions,
+    cfg: EngineConfig,
+    media_seq: u64,
+}
+
+impl DemoDriver {
+    pub fn new(seed: u64, cfg: EngineConfig) -> Self {
+        let (sim, start) = demo_config(seed);
+        let fx = simulate(&sim);
+        let mut d = DemoDriver {
+            engine: engine_for(&fx, EngineMode::Demo, cfg.clone()),
+            fx,
+            start,
+            loop_ms: DEMO_LOOP_MS,
+            cursor: 0,
+            last_t: 0,
+            opts: ReplayOptions::default(),
+            cfg,
+            media_seq: 0,
+        };
+        d.rebuild();
+        d
+    }
+
+    pub fn fixture(&self) -> &Fixture {
+        &self.fx
+    }
+
+    pub fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
+    pub fn engine_mut(&mut self) -> &mut Engine {
+        &mut self.engine
+    }
+
+    fn rebuild(&mut self) {
+        self.engine = engine_for(&self.fx, EngineMode::Demo, self.cfg.clone());
+        self.cursor = 0;
+        self.media_seq = 0;
+        let mut t = self.fx.start_ms;
+        // Fast-forward silently to the demo start.
+        while t < self.start {
+            self.step(t, false);
+            t += 1_000;
+        }
+        self.last_t = self.start;
+        for (i, h) in NEWS.iter().enumerate() {
+            self.engine.add_news(NewsItem {
+                id: format!("seed-news-{i}"),
+                headline: (*h).into(),
+                source: "placeholder".into(),
+                at: self.start - (NEWS.len() - i) as u64 * 6 * MIN,
+                url: None,
+            });
+        }
+        for (i, (title, secs, gi)) in CLIPS.iter().enumerate().rev() {
+            self.engine.add_clip(Clip {
+                id: format!("seed-clip-{i}"),
+                title: (*title).into(),
+                duration_secs: *secs,
+                game_id: Some(format!("g{}", gi + 1)),
+                channel: "Placeholder channel".into(),
+                video_id: None,
+                url: None,
+                at: self.start,
+            });
+        }
+    }
+
+    fn step(&mut self, t: Millis, media: bool) -> UiSnapshot {
+        while self.cursor < self.fx.events.len() && self.fx.events[self.cursor].at() <= t {
+            let ev = self.fx.events[self.cursor].clone();
+            apply_event(&mut self.engine, &ev, t);
+            if media {
+                self.media_for(&ev, t);
+            }
+            self.cursor += 1;
+        }
+        feed_stream_signals(&mut self.engine, &self.fx, t, &self.opts);
+        self.engine.tick(t)
+    }
+
+    fn media_for(&mut self, ev: &FixtureEvent, t: Millis) {
+        let FixtureEvent::Play { game, play, .. } = ev else {
+            return;
+        };
+        if !play.is_scoring() {
+            return;
+        }
+        let side = play.offense.unwrap_or(Side::Away);
+        let (side, what) = match play.play_type {
+            PlayType::Safety => (side.other(), "safety"),
+            PlayType::FieldGoalGood => (side, "field goal"),
+            _ => (side, "TD"),
+        };
+        let us = game.score(side);
+        let them = game.score(side.other());
+        let name = &game.team(side).name;
+        let left = crate::director::caption::time_left(game);
+        let headline = match us.cmp(&them) {
+            std::cmp::Ordering::Greater if us.saturating_sub(them) <= 8 => {
+                format!("{name} goes ahead {us}–{them} with {left}")
+            }
+            std::cmp::Ordering::Greater => format!("{name} extends the lead to {us}–{them}"),
+            std::cmp::Ordering::Equal => format!("{name} ties it {us}–{them} with {left}"),
+            std::cmp::Ordering::Less => format!("{name} cuts it to {us}–{them}"),
+        };
+        self.media_seq += 1;
+        self.engine.add_news(NewsItem {
+            id: format!("news-{}-{}", play.id, self.media_seq),
+            headline,
+            source: "placeholder".into(),
+            at: t,
+            url: None,
+        });
+        let yards = play.yards_to_goal.unwrap_or(0);
+        let title = match what {
+            "TD" => format!("{} {yards}-yd TD", game.team(side).abbr),
+            "field goal" => format!("{} {}-yd field goal", game.team(side).abbr, yards + 17),
+            _ => format!("{} safety", game.team(side).abbr),
+        };
+        self.engine.add_clip(Clip {
+            id: format!("clip-{}", play.id),
+            title,
+            duration_secs: 20 + (play.seq % 35),
+            game_id: Some(game.id.clone()),
+            channel: "Placeholder channel".into(),
+            video_id: None,
+            url: None,
+            at: t,
+        });
+    }
+
+    /// Snapshot at `elapsed_ms` since the demo started (loops every 30 min).
+    pub fn snapshot_at(&mut self, elapsed_ms: u64) -> UiSnapshot {
+        let t = self.start + elapsed_ms % self.loop_ms;
+        if t < self.last_t {
+            self.rebuild();
+        }
+        let mut cur = self.last_t;
+        while cur + 1_000 < t {
+            cur += 1_000;
+            self.step(cur, true);
+        }
+        self.last_t = t;
+        self.step(t, true)
+    }
+
+    /// Engine time for an elapsed offset (for commands).
+    pub fn now_for(&self, elapsed_ms: u64) -> Millis {
+        self.start + elapsed_ms % self.loop_ms
+    }
+
+    pub fn command(&mut self, elapsed_ms: u64, cmd: Command) -> CommandResult {
+        let now = self.now_for(elapsed_ms).max(self.last_t);
+        self.engine.command(now, cmd)
+    }
+}
+
+/// Snapshots every `every_ms` for `seconds` of demo time (browser fallback timeline).
+pub fn export_timeline(seed: u64, seconds: u64, every_ms: u64) -> Vec<UiSnapshot> {
+    let mut d = DemoDriver::new(seed, EngineConfig::default());
+    let mut out = vec![];
+    let mut e = 0;
+    while e <= seconds * 1000 {
+        out.push(d.snapshot_at(e));
+        e += every_ms.max(250);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::GameStatus;
+
+    #[test]
+    fn demo_starts_with_games_at_varied_stages() {
+        let mut d = DemoDriver::new(DEMO_SEED, EngineConfig::default());
+        let s = d.snapshot_at(0);
+        assert_eq!(s.tiles.len(), 7);
+        assert_eq!(s.games.len(), 7);
+        let live = s.games.iter().filter(|g| g.status.is_live()).count();
+        assert!(
+            live >= 5,
+            "{live} live: {:?}",
+            s.games
+                .iter()
+                .map(|g| (&g.id, g.status, g.period))
+                .collect::<Vec<_>>()
+        );
+        assert!(s.featured.is_some());
+        assert!(s.caption.is_some());
+        assert_eq!(s.news.len(), 6);
+        assert_eq!(s.clips.len(), 6);
+        assert!(s
+            .games
+            .iter()
+            .any(|g| g.period >= 4 || g.status == GameStatus::Final));
+    }
+
+    #[test]
+    fn demo_animates_over_time_and_loops() {
+        let mut d = DemoDriver::new(DEMO_SEED, EngineConfig::default());
+        let a = d.snapshot_at(0);
+        let b = d.snapshot_at(5 * 60_000);
+        assert_ne!(a.games, b.games, "scores/clocks move");
+        // Some tile goes to break within the first 5 minutes.
+        let mut saw_break = false;
+        let mut d2 = DemoDriver::new(DEMO_SEED, EngineConfig::default());
+        for s in (0..300).step_by(5) {
+            let snap = d2.snapshot_at(s * 1000);
+            saw_break |= snap.tiles.iter().any(|t| t.brk.muted);
+        }
+        assert!(saw_break);
+        // Loop resets the clock.
+        let l = d.snapshot_at(DEMO_LOOP_MS + 1_000);
+        assert_eq!(l.now, d.now_for(1_000));
+    }
+
+    #[test]
+    fn timeline_export_is_deterministic() {
+        let a = export_timeline(DEMO_SEED, 20, 5_000);
+        assert_eq!(a.len(), 5);
+        assert_eq!(a, export_timeline(DEMO_SEED, 20, 5_000));
+    }
+}

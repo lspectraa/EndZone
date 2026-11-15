@@ -6,10 +6,15 @@
 
 pub mod breaks;
 pub mod data;
+pub mod demo;
 pub mod director;
+pub mod engine;
 pub mod http;
+pub mod media;
 pub mod model;
+pub mod replay;
 pub mod secret;
+pub mod sim;
 pub mod sources;
 
 /// Crate version, surfaced in the UI "about" line.
