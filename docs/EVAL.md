@@ -207,14 +207,14 @@ Across the sweep that is 1,078 scoring plays and 991 red-zone trips.
 
 | Metric | Mean ± sd | Range (worst–best seed) |
 |---|---|---|
-| Scoring plays caught live | 74.3% ± 6.2 pp | 62.5% – 86.8% |
-| Scoring plays seen (live or look-in) | 77.6% ± 6.1 pp | 62.5% – 89.5% |
-| Red-zone trips featured | 89.7% ± 4.8 pp | 79.0% – 100.0% |
-| Switches per live hour | 24.6 ± 2.2 | 30.8 – 21.1 |
-| Median dwell | 113.7 s ± 12.0 | 88.0 s – 134.0 s |
+| Scoring plays caught live | 75.0% ± 6.3 pp | 62.5% – 86.8% |
+| Scoring plays seen (live or look-in) | 78.4% ± 6.2 pp | 62.5% – 89.5% |
+| Red-zone trips featured | 91.5% ± 4.8 pp | 81.6% – 100.0% |
+| Switches per live hour | 25.4 ± 2.4 | 31.7 – 21.3 |
+| Median dwell | 109.8 s ± 12.4 | 81.0 s – 131.0 s |
 | Featured while muted in a break | 0 s on every seed | — |
 | Featured while LIKELY_BREAK | 2.5% ± 0.8 pp | 4.6% – 1.1% |
-| Featured stream really in a break | 4.4% ± 1.3 pp | 7.3% – 1.5% |
+| Featured stream really in a break | 4.3% ± 1.3 pp | 7.3% – 1.6% |
 | Precision, data + scorebug | 98.6% ± 0.1 pp | 98.5% – 98.8% |
 | Recall, data + scorebug | 99.0% ± 0.1 pp | 98.7% – 99.2% |
 | Short false episodes, data + scorebug | 14.6% ± 2.6 pp | 20.9% – 10.3% |
@@ -226,10 +226,11 @@ Across the sweep that is 1,078 scoring plays and 991 red-zone trips.
 
 ### What the baseline says
 
-- **Scoring caught live is 74.3%** (pass 1: 64.8%). Nearly half of the remaining misses are
+- **Scoring caught live is 75.0%** (pass 1: 64.8%). Nearly half of the remaining misses are
   `no_warning` plays. See "Pass 2, item 4".
-- **Churn is 24.6 switches per hour with a median dwell of 114 s** (pass 1: 35.3 and 77 s).
-  58% of the switches are forced leaves. See "Pass 2, item 5".
+- **Churn is 25.4 switches per hour with a median dwell of 110 s** (pass 1: 35.3 and 77 s).
+  55% of the switches are forced leaves. The director scores each tile on the game clock from
+  that tile's stream delay, so a fact counts when the picture reaches it. See "Pass 2, item 5".
 - **The scorebug detector rarely false-mutes now:** 14.6% of mute episodes are short false ones
   (pass 1: 43.7%).
 - **The data-only return lag has one outlier.** Seed 6 averages 213.5 s, with precision at

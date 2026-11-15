@@ -1,7 +1,8 @@
-//! Tile ↔ game mapping: auto-match by the feed's broadcast field (or channel number), with
-//! manual mapping taking precedence. Per-tile stream delay offsets live on [`Tile`].
+//! Tile ↔ game mapping: auto-match by the feed's broadcast field, channel number, or the
+//! school names in the channel label, with manual mapping taking precedence. Per-tile stream
+//! delay offsets live on [`Tile`].
 
-use crate::model::{Game, GameId, Source, SourceKind, Tile};
+use crate::model::{Game, GameId, Source, SourceKind, Tile, MAX_STREAM_DELAY_MS};
 use std::collections::BTreeMap;
 
 /// Lowercase alphanumerics only ("Ch 4.1" → "ch41").
@@ -58,7 +59,37 @@ pub fn match_score(source: &Source, game: &Game) -> u8 {
             }
         }
     }
-    best
+    best.max(team_name_score(&hints, game))
+}
+
+/// School names and abbreviations in the channel label. Capped so a name hit
+/// ranks with an exact broadcast match and a miss stays at 0.
+fn team_name_score(hints: &[String], game: &Game) -> u8 {
+    let mut score = 0u8;
+    for team in [&game.home, &game.away] {
+        let name = norm(&team.name);
+        let abbr = team.abbr.to_ascii_lowercase();
+        let mut name_hit = false;
+        let mut abbr_hit = false;
+        for h in hints {
+            if name.len() >= 6 && norm(h).contains(&name) {
+                name_hit = true;
+            }
+            if abbr.len() >= 3
+                && h.split(|c: char| !c.is_ascii_alphanumeric())
+                    .any(|t| t.eq_ignore_ascii_case(&abbr))
+            {
+                abbr_hit = true;
+            }
+        }
+        if name_hit {
+            score = score.saturating_add(2);
+        }
+        if abbr_hit {
+            score = score.saturating_add(1);
+        }
+    }
+    score.min(3)
 }
 
 /// Assign games to tiles: manual mappings win; otherwise each tile's source is matched to the
@@ -105,9 +136,9 @@ pub fn assign_games(
 }
 
 impl Tile {
-    /// Nudge the stream delay by `delta_ms` (UI −/+ buttons), clamped to 0..=120 s.
+    /// Nudge the stream delay by `delta_ms` (UI −/+ buttons), clamped to 0..=10 min.
     pub fn nudge_delay(&mut self, delta_ms: i64) {
-        let v = (self.delay_ms as i64 + delta_ms).clamp(0, 120_000);
+        let v = (self.delay_ms as i64 + delta_ms).clamp(0, MAX_STREAM_DELAY_MS as i64);
         self.delay_ms = v as u64;
     }
 }
@@ -158,6 +189,24 @@ mod tests {
     }
 
     #[test]
+    fn matches_team_names_and_abbreviations_in_the_channel_label() {
+        let named = game("g");
+        assert_eq!(
+            match_score(
+                &src(
+                    "s",
+                    "Add-on channel · Coldwater Tech at Ironwood State",
+                    Some("Coldwater Tech at Ironwood State"),
+                ),
+                &named,
+            ),
+            3
+        );
+        assert!(match_score(&src("s", "CWT at IWS", None), &named) >= 2);
+        assert_eq!(match_score(&src("s", "Example 3", None), &named), 0);
+    }
+
+    #[test]
     fn manual_beats_auto_and_games_are_not_doubled() {
         let sources = vec![
             src("a", "Ch 4.1", None),
@@ -190,6 +239,6 @@ mod tests {
         t.nudge_delay(6_500);
         assert_eq!(t.delay_ms, 6_500);
         t.nudge_delay(1_000_000);
-        assert_eq!(t.delay_ms, 120_000);
+        assert_eq!(t.delay_ms, MAX_STREAM_DELAY_MS);
     }
 }

@@ -1,0 +1,51 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Desktop app",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run tauri dev",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "UI only (browser demo)",
+      "type": "msedge",
+      "request": "launch",
+      "url": "http://localhost:1420",
+      "webRoot": "${workspaceFolder}",
+      "preLaunchTask": "ui:dev"
+    },
+    {
+      "name": "Debug desktop shell",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/target/debug/endzone.exe",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "shell:build-debug",
+      "stopAtEntry": false
+    },
+    {
+      "name": "Replay harness",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "cargo run -p endzone-core --bin replay -- --out replay-out",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Rust tests",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "cargo test --workspace",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "UI tests",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm test",
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}

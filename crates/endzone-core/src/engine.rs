@@ -235,12 +235,7 @@ pub fn clock_label(g: &Game) -> String {
         GameStatus::Final => "FINAL".into(),
         GameStatus::Halftime => "HALF".into(),
         GameStatus::InProgress => {
-            let p = if g.period > 4 {
-                format!("OT{}", g.period - 4)
-            } else {
-                format!("Q{}", g.period)
-            };
-            format!("{p} {}", clock(g.clock_secs))
+            format!("{} {}", g.sport.period_label(g.period), clock(g.clock_secs))
         }
     }
 }
@@ -294,6 +289,7 @@ impl Engine {
 
     pub fn ingest_win_probs(&mut self, game_id: &str, points: &[WinProbPoint]) {
         self.slate.apply_win_probs(game_id, points);
+        self.slate.sync_history(game_id);
     }
 
     pub fn push_win_prob(&mut self, game_id: &str, home: f32) {
@@ -309,10 +305,24 @@ impl Engine {
             {
                 continue;
             }
+            // A basket or a goal is not a football stoppage. Period ends still are.
+            if matches!(ev, SlateEvent::Score { .. })
+                && self
+                    .slate
+                    .game(ev.game_id())
+                    .is_some_and(|g| !g.sport.is_football())
+            {
+                continue;
+            }
+            let sport = self
+                .slate
+                .game(ev.game_id())
+                .map(|g| g.sport)
+                .unwrap_or_default();
             for t in &self.tiles {
                 if t.game_id.as_deref() == Some(ev.game_id()) {
                     self.detector.bind(t.index, ev.game_id(), ev.at());
-                    self.detector.on_event(t.index, ev, t.delay_ms);
+                    self.detector.on_event_for(t.index, ev, t.delay_ms, sport);
                 }
             }
         }
@@ -409,23 +419,32 @@ impl Engine {
         match cmd {
             Command::TogglePin { tile } => {
                 let cands = self.candidates();
-                match self.director.toggle_pin(tile, now, &self.slate, &cands) {
-                    Ok(()) => {
-                        if self.audio_follow && self.director.pinned() == Some(tile) {
-                            self.audio_tile = Some(tile);
-                        }
+                let matched = cands.iter().any(|c| c.tile == tile);
+                let sourced = self.sources.contains_key(&tile);
+                let known = self.tiles.iter().any(|t| t.index == tile);
+                if known && !matched && sourced {
+                    if self.director.feature_manual(tile, now) {
+                        self.audio_tile = Some(tile);
                     }
-                    Err(e) => {
-                        res.ok = false;
-                        let msg = match e {
-                            PinError::InBreak(_) => format!(
-                                "{} is in break · press B if it's back",
-                                matchup(self, tile)
-                            ),
-                            other => other.to_string(),
-                        };
-                        self.toast(now, ToastKind::Info, msg.clone());
-                        res.message = Some(msg);
+                } else {
+                    match self.director.toggle_pin(tile, now, &self.slate, &cands) {
+                        Ok(()) => {
+                            if self.director.pinned() == Some(tile) {
+                                self.audio_tile = Some(tile);
+                            }
+                        }
+                        Err(e) => {
+                            res.ok = false;
+                            let msg = match e {
+                                PinError::InBreak(_) => format!(
+                                    "{} is in break · press B if it's back",
+                                    matchup(self, tile)
+                                ),
+                                other => other.to_string(),
+                            };
+                            self.toast(now, ToastKind::Info, msg.clone());
+                            res.message = Some(msg);
+                        }
                     }
                 }
             }
@@ -513,8 +532,22 @@ impl Engine {
                 .tick(t.index, now, game, t.delay_ms, t.detection);
             views.insert(t.index, v);
         }
-        // Director.
+        // Director. With no matched games, keep the first stream large and audible
+        // so the grid is usable before a scoreboard arrives.
         let cands = self.candidates();
+        if self.director.featured().is_none()
+            && self.director.pinned().is_none()
+            && cands.is_empty()
+        {
+            if let Some(tile) = self
+                .tiles
+                .iter()
+                .find(|t| self.sources.contains_key(&t.index))
+                .map(|t| t.index)
+            {
+                self.director.hold_unmatched(tile, now);
+            }
+        }
         let out = self.director.tick(now, &self.slate, &cands);
         for Toast { kind, text } in out.toasts.clone() {
             self.toast(now, kind, text);
@@ -698,7 +731,7 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::model::test_support::game;
-    use crate::model::{PlayType, WinProb};
+    use crate::model::{PlayType, Sport, WinProb};
 
     fn tile(i: u8, g: &str) -> Tile {
         Tile {
@@ -840,5 +873,76 @@ mod tests {
         let r = e.command(50_000, Command::TogglePin { tile: 1 });
         assert!(!r.ok);
         assert!(r.message.unwrap().contains("is in break · press B"));
+    }
+
+    #[test]
+    fn unmatched_stream_can_be_featured_and_unmuted() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut a = Tile::new(0);
+        a.source_id = Some("s0".into());
+        let mut b = Tile::new(1);
+        b.source_id = Some("s1".into());
+        let bare = Tile::new(2);
+        let src = |url: &str| TileSource {
+            label: "Add-on channel · Example game".into(),
+            type_label: "HLS stream URL".into(),
+            detail: "stream.example.org".into(),
+            kind: SourceKind::StreamUrl {
+                url: url.into(),
+                headers: vec![],
+            },
+        };
+        let mut sources = BTreeMap::new();
+        sources.insert(0, src("https://stream.example.org/a.m3u8"));
+        sources.insert(1, src("https://stream.example.org/b.m3u8"));
+        e.set_tiles(vec![a, b, bare], sources);
+        let s = e.tick(0);
+        assert_eq!(s.featured, Some(0));
+        assert_eq!(s.audio_tile, Some(0));
+        assert!(s.tiles[0].audible);
+        assert!(e.command(1_000, Command::TogglePin { tile: 1 }).ok);
+        let s = e.tick(1_000);
+        assert_eq!(s.featured, Some(1));
+        assert_eq!(s.pinned, Some(1));
+        assert_eq!(s.audio_tile, Some(1));
+        assert!(s.tiles[1].audible);
+        assert!(s.toasts.iter().any(|t| t.text.contains("no matched game")));
+        let r = e.command(2_000, Command::TogglePin { tile: 2 });
+        assert!(!r.ok);
+        assert!(r.message.unwrap().contains("no game"));
+    }
+
+    #[test]
+    fn other_sports_use_their_clock_and_a_score_is_not_a_football_break() {
+        let mut hockey = game("h");
+        hockey.sport = Sport::Hockey;
+        hockey.period = 3;
+        hockey.clock_secs = 500;
+        assert_eq!(clock_label(&hockey), "P3 8:20");
+        let mut hoops = game("b");
+        hoops.sport = Sport::Basketball;
+        hoops.period = 5;
+        hoops.clock_secs = 180;
+        assert_eq!(clock_label(&hoops), "OT 3:00");
+
+        let mut e = engine();
+        e.tick(0);
+        let mut b = e.slate.game("b").unwrap().clone();
+        b.sport = Sport::Basketball;
+        b.home_score += 3;
+        e.ingest_scoreboard(1_000, vec![b]);
+        assert_eq!(e.tick(1_000).tiles[1].brk.state, BreakState::Live);
+
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        let mut h = game("h");
+        h.sport = Sport::Hockey;
+        h.period = 2;
+        e.set_tiles(vec![tile(0, "h")], BTreeMap::new());
+        e.ingest_scoreboard(0, vec![h.clone()]);
+        h.period = 3;
+        e.ingest_scoreboard(1_000, vec![h]);
+        let brk = e.tick(1_000).tiles[0].brk.clone();
+        assert_eq!(brk.cause, Some(crate::breaks::Stoppage::QuarterEnd));
+        assert!(!brk.halftime);
     }
 }

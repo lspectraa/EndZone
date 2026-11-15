@@ -225,10 +225,16 @@ export class BrowserBridge implements Bridge {
   async readManifest(): Promise<never> {
     throw new BridgeError(DESKTOP_ONLY);
   }
-  async readChannelStreams(): Promise<never> {
+  async readChannelStreams(_manifestUrl: string, _channelId: string, _contentType: string): Promise<never> {
     throw new BridgeError(DESKTOP_ONLY);
   }
-  async addAddonStream(): Promise<never> {
+  async addAddonStream(
+    _manifestUrl: string,
+    _channelId: string,
+    _channelName: string,
+    _index: number,
+    _contentType: string,
+  ): Promise<never> {
     throw new BridgeError(DESKTOP_ONLY);
   }
   async readTuner(): Promise<never> {

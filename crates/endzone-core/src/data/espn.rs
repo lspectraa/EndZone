@@ -7,6 +7,9 @@
 //!
 //! - `GET {base}/scoreboard?dates=YYYYMMDD` — every game, with `situation` and win probability.
 //! - `GET {base}/summary?event={id}` — drives with plays, and per-play win probability.
+//!
+//! The same scoreboard shape covers college football, pro football, hockey, and basketball.
+//! Each sport is polled on its own path and tagged, so the director uses that sport's periods.
 
 use super::parse::{
     classify_play_type, finalize_plays, parse_clock, parse_iso8601_ms, placeholder_color,
@@ -14,7 +17,7 @@ use super::parse::{
 use super::{AdapterKind, DataAdapter, DataError, PlaysUpdate, SlateQuery};
 use crate::http::{encode_query, CallKind, HttpRequest};
 use crate::model::{
-    Broadcast, Game, GameStatus, Play, Pregame, Side, Situation, Team, WinProb, WinProbPoint,
+    Broadcast, Game, GameStatus, Play, Pregame, Side, Situation, Sport, Team, WinProb, WinProbPoint,
 };
 use serde::Deserialize;
 
@@ -43,6 +46,31 @@ impl EspnAdapter {
     pub fn with_base_url(mut self, base: impl Into<String>) -> Self {
         self.base_url = base.into().trim_end_matches('/').to_string();
         self
+    }
+
+    /// Site root above the sport path, so one adapter can request every sport.
+    fn sports_root(&self) -> String {
+        let b = self.base_url.trim_end_matches('/');
+        for suffix in [
+            "/football/college-football",
+            "/football/nfl",
+            "/hockey/nhl",
+            "/basketball/nba",
+        ] {
+            if let Some(root) = b.strip_suffix(suffix) {
+                return root.to_string();
+            }
+        }
+        b.to_string()
+    }
+}
+
+fn board_path(sport: Sport) -> &'static str {
+    match sport {
+        Sport::CollegeFootball => "football/college-football",
+        Sport::ProFootball => "football/nfl",
+        Sport::Hockey => "hockey/nhl",
+        Sport::Basketball => "basketball/nba",
     }
 }
 
@@ -313,6 +341,27 @@ impl DataAdapter for EspnAdapter {
         HttpRequest::get(CallKind::Scoreboard, url)
     }
 
+    fn scoreboard_requests(&self, q: &SlateQuery) -> Vec<(Sport, HttpRequest)> {
+        let date = q
+            .date
+            .as_deref()
+            .map(|d| format!("?dates={}", encode_query(d)))
+            .unwrap_or_default();
+        let root = self.sports_root();
+        [
+            Sport::CollegeFootball,
+            Sport::ProFootball,
+            Sport::Hockey,
+            Sport::Basketball,
+        ]
+        .into_iter()
+        .map(|sport| {
+            let url = format!("{}/{}/scoreboard{date}", root, board_path(sport));
+            (sport, HttpRequest::get(CallKind::Scoreboard, url))
+        })
+        .collect()
+    }
+
     fn parse_scoreboard(&self, body: &str) -> Result<Vec<Game>, DataError> {
         let sb: Scoreboard =
             serde_json::from_str(body).map_err(DataError::json("ESPN scoreboard"))?;
@@ -386,6 +435,7 @@ impl DataAdapter for EspnAdapter {
             }
             games.push(Game {
                 id: ev.id,
+                sport: Sport::CollegeFootball,
                 home_score: hc
                     .score
                     .as_deref()
@@ -417,9 +467,21 @@ impl DataAdapter for EspnAdapter {
     }
 
     fn plays_request(&self, game_id: &str) -> Option<HttpRequest> {
+        self.plays_request_for(game_id, Sport::CollegeFootball)
+    }
+
+    fn plays_request_for(&self, game_id: &str, sport: Sport) -> Option<HttpRequest> {
+        if !sport.is_football() {
+            return None;
+        }
         Some(HttpRequest::get(
             CallKind::Plays,
-            format!("{}/summary?event={}", self.base_url, encode_query(game_id)),
+            format!(
+                "{}/{}/summary?event={}",
+                self.sports_root(),
+                board_path(sport),
+                encode_query(game_id)
+            ),
         ))
     }
 
@@ -548,6 +610,35 @@ mod tests {
         assert!(r.headers.iter().all(|h| !h.is_sensitive()));
         assert!(a.win_prob_request("1").is_none());
         assert!(PERSONAL_USE_NOTICE.contains("Personal use only"));
+    }
+
+    #[test]
+    fn scoreboards_cover_pro_football_hockey_and_basketball() {
+        let a = EspnAdapter::new(true);
+        let q = SlateQuery {
+            year: 2026,
+            week: None,
+            date: Some("20261115".into()),
+        };
+        let reqs = a.scoreboard_requests(&q);
+        let urls: Vec<&str> = reqs.iter().map(|(_, r)| r.url.as_str()).collect();
+        assert_eq!(reqs.len(), 4);
+        assert!(urls
+            .iter()
+            .any(|u| u.ends_with("/football/college-football/scoreboard?dates=20261115")));
+        assert!(urls
+            .iter()
+            .any(|u| u.ends_with("/football/nfl/scoreboard?dates=20261115")));
+        assert!(urls
+            .iter()
+            .any(|u| u.ends_with("/hockey/nhl/scoreboard?dates=20261115")));
+        assert!(urls
+            .iter()
+            .any(|u| u.ends_with("/basketball/nba/scoreboard?dates=20261115")));
+        assert!(a.plays_request_for("h1", Sport::Hockey).is_none());
+        assert!(a.plays_request_for("b1", Sport::Basketball).is_none());
+        let pf = a.plays_request_for("p1", Sport::ProFootball).unwrap();
+        assert!(pf.url.contains("/football/nfl/summary?event=p1"));
     }
 
     #[test]

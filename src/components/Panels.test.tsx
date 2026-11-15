@@ -7,8 +7,9 @@ import { SettingsPanel } from './SettingsPanel';
 import { SourcesPanel } from './SourcesPanel';
 
 describe('SourcesPanel', () => {
-  function open() {
+  function open(prepare?: (bridge: ReturnType<typeof mockBridge>) => void) {
     const bridge = mockBridge();
+    prepare?.(bridge);
     const onSourcesChanged = vi.fn();
     const onNudgeDelay = vi.fn();
     const s = snapshot();
@@ -64,6 +65,72 @@ describe('SourcesPanel', () => {
     expect(await screen.findByText('HLS stream URL · stream.example.org')).toBeInTheDocument();
   });
 
+  it('groups add-on channels by catalog and adds a source from the grid', async () => {
+    const { bridge, user } = open();
+    vi.mocked(bridge.readManifest).mockResolvedValue({
+      name: 'Example Events',
+      version: '1.0.0',
+      supportsLive: true,
+      hasStreams: true,
+      catalogs: [
+        { type: 'sport', id: 'example-live', name: 'Example live' },
+        { type: 'sport', id: 'example-later', name: 'Example later' },
+      ],
+      handling: [{ text: 'Direct URL → built-in player', supported: true }],
+      channels: [
+        { id: 'ex:1', type: 'sport', name: 'Example game', catalog: 'Example live' },
+        { id: 'ex:2', type: 'sport', name: 'Later game', catalog: 'Example later' },
+      ],
+    });
+    vi.mocked(bridge.readChannelStreams).mockResolvedValue({
+      accepted: [
+        {
+          label: 'Example feed',
+          kind: { kind: 'stream_url', url: 'https://stream.example.org/a.m3u8', headers: [] },
+          notWebReady: false,
+          handledAs: 'Direct URL → built-in player',
+        },
+      ],
+      ignored: [['Example peer result', 'peer_to_peer']],
+    });
+    vi.mocked(bridge.addAddonStream).mockResolvedValue({ sources: [], tiles: [] });
+    await user.click(screen.getByRole('tab', { name: 'Add-on manifest' }));
+    await user.type(
+      screen.getByRole('textbox', { name: /Add-on manifest URL/ }),
+      'https://addons.example.net/events/manifest.json',
+    );
+    await user.click(screen.getByRole('button', { name: 'Read manifest' }));
+    expect(await screen.findByText('Example game')).toBeInTheDocument();
+    expect(screen.queryByText('Later game')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Example live/ })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', { name: /Example later/ }));
+    expect(await screen.findByText('Later game')).toBeInTheDocument();
+    expect(screen.queryByText('Example game')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^All/ }));
+    expect(screen.getByRole('heading', { name: 'Example live' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Example later' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Example game/ }));
+    expect(await screen.findByText('Example feed')).toBeInTheDocument();
+    expect(screen.getByText(/peer to peer · ignored/)).toBeInTheDocument();
+    expect(bridge.readChannelStreams).toHaveBeenCalledWith(
+      'https://addons.example.net/events/manifest.json',
+      'ex:1',
+      'sport',
+    );
+    await user.click(screen.getByRole('button', { name: 'Add to tile 1' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Added' })).toBeDisabled());
+    expect(bridge.addAddonStream).toHaveBeenCalledWith(
+      'https://addons.example.net/events/manifest.json',
+      'ex:1',
+      'Example game',
+      0,
+      'sport',
+    );
+  });
+
   it('rejects manifest URLs that do not end in /manifest.json', async () => {
     const { bridge, user } = open();
     await user.click(screen.getByRole('tab', { name: 'Add-on manifest' }));
@@ -76,12 +143,62 @@ describe('SourcesPanel', () => {
     expect(bridge.readManifest).not.toHaveBeenCalled();
   });
 
+  it('saves an add-on and reopens it from the list', async () => {
+    const { bridge, user } = open((b) => {
+      vi.mocked(b.getSettings).mockResolvedValue({
+        ...DEFAULT_SETTINGS,
+        savedAddons: [{ name: 'Example Events', url: 'https://addons.example.net/events/manifest.json' }],
+      });
+    });
+    const manifest = {
+      name: 'Example Events',
+      version: '1.0.0',
+      supportsLive: true,
+      hasStreams: true,
+      catalogs: [],
+      handling: [],
+      channels: [],
+    };
+    vi.mocked(bridge.readManifest).mockResolvedValue(manifest);
+    await user.click(screen.getByRole('tab', { name: 'Add-on manifest' }));
+    await user.click(await screen.findByRole('button', { name: 'Example Events' }));
+    await waitFor(() =>
+      expect(bridge.readManifest).toHaveBeenCalledWith('https://addons.example.net/events/manifest.json'),
+    );
+    expect(await screen.findByRole('button', { name: 'Saved' })).toBeDisabled();
+
+    const url = screen.getByRole('textbox', { name: /Add-on manifest URL/ });
+    await user.clear(url);
+    await user.type(url, 'https://addons.example.net/later/manifest.json');
+    vi.mocked(bridge.readManifest).mockResolvedValue({ ...manifest, name: 'Example Later' });
+    await user.click(screen.getByRole('button', { name: 'Read manifest' }));
+    expect(await screen.findByText(/Example Later/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save add-on' }));
+    await waitFor(() =>
+      expect(bridge.saveSettings).toHaveBeenCalledWith({
+        savedAddons: [
+          { name: 'Example Later', url: 'https://addons.example.net/later/manifest.json' },
+          { name: 'Example Events', url: 'https://addons.example.net/events/manifest.json' },
+        ],
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Remove Example Later' }));
+    await waitFor(() =>
+      expect(bridge.saveSettings).toHaveBeenLastCalledWith({
+        savedAddons: [{ name: 'Example Events', url: 'https://addons.example.net/events/manifest.json' }],
+      }),
+    );
+  });
+
   it('lists per-tile break detection and delay with −/+ controls', async () => {
     const { user, onNudgeDelay } = open();
     const table = screen.getByRole('table');
     expect(within(table).getAllByText('Data + scorebug').length).toBeGreaterThan(0);
     await user.click(within(table).getByRole('button', { name: 'More delay for tile 1' }));
     expect(onNudgeDelay).toHaveBeenCalledWith(0, 500);
+    await user.click(within(table).getByRole('button', { name: 'More delay by 30 seconds for tile 1' }));
+    expect(onNudgeDelay).toHaveBeenCalledWith(0, 30_000);
+    expect(within(table).getByLabelText('Stream delay minutes for tile 1')).toBeInTheDocument();
   });
 
   it('shows account import off and disabled', () => {

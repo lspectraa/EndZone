@@ -86,9 +86,9 @@
       "unit": "share",
       "better": "lower",
       "tolerance": 0.01,
-      "mean": 0.0254,
-      "sd": 0.0084,
-      "min": 0.011,
+      "mean": 0.0255,
+      "sd": 0.0083,
+      "min": 0.0115,
       "max": 0.0464
     },
     "featuredTrueBreakShare": {
@@ -96,9 +96,9 @@
       "unit": "share",
       "better": "lower",
       "tolerance": 0.01,
-      "mean": 0.044,
-      "sd": 0.0129,
-      "min": 0.0154,
+      "mean": 0.0435,
+      "sd": 0.0133,
+      "min": 0.016,
       "max": 0.0727
     },
     "medianDwellS": {
@@ -106,19 +106,19 @@
       "unit": "s",
       "better": "higher",
       "tolerance": 3.0,
-      "mean": 113.6667,
-      "sd": 12.0456,
-      "min": 88.0,
-      "max": 134.0
+      "mean": 109.75,
+      "sd": 12.3584,
+      "min": 81.0,
+      "max": 131.0
     },
     "redZoneFeatured": {
       "label": "Red-zone trips featured",
       "unit": "share",
       "better": "higher",
       "tolerance": 0.02,
-      "mean": 0.8966,
-      "sd": 0.0483,
-      "min": 0.7895,
+      "mean": 0.9149,
+      "sd": 0.0477,
+      "min": 0.8158,
       "max": 1.0
     },
     "scorebugDetectLagS": {
@@ -176,8 +176,8 @@
       "unit": "share",
       "better": "higher",
       "tolerance": 0.02,
-      "mean": 0.7431,
-      "sd": 0.0623,
+      "mean": 0.7495,
+      "sd": 0.0634,
       "min": 0.625,
       "max": 0.8684
     },
@@ -186,8 +186,8 @@
       "unit": "share",
       "better": "higher",
       "tolerance": 0.02,
-      "mean": 0.7763,
-      "sd": 0.0613,
+      "mean": 0.7842,
+      "sd": 0.0617,
       "min": 0.625,
       "max": 0.8947
     },
@@ -196,10 +196,10 @@
       "unit": "/h",
       "better": "lower",
       "tolerance": 1.5,
-      "mean": 24.6167,
-      "sd": 2.2103,
-      "min": 21.1,
-      "max": 30.8
+      "mean": 25.3542,
+      "sd": 2.371,
+      "min": 21.3,
+      "max": 31.7
     }
   }
 }

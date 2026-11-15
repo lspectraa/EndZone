@@ -215,6 +215,8 @@ export interface Settings {
   clipPlaylists: string[];
   youtubeKeyHint: string;
   useMpvForTuners: boolean;
+  /** Add-on manifests the user saved. Empty until they save one. */
+  savedAddons: { name: string; url: string }[];
 }
 
 export interface UserSource {
@@ -244,14 +246,22 @@ export interface HandlingLine {
   supported: boolean;
 }
 
+export interface ListedChannel {
+  id: string;
+  type: string;
+  name: string;
+  description?: string | null;
+  catalog: string;
+}
+
 export interface ManifestRead {
   name: string;
   version: string;
-  supportsTv: boolean;
+  supportsLive: boolean;
   hasStreams: boolean;
-  tvCatalogs: { type: string; id: string; name: string | null }[];
+  catalogs: { type: string; id: string; name: string | null }[];
   handling: HandlingLine[];
-  channels: { id: string; name: string; description?: string | null }[];
+  channels: ListedChannel[];
 }
 
 export interface StreamTriage {

@@ -17,8 +17,8 @@
 use super::{Fixture, FixtureEvent, TileSpec, TruthBreak};
 use crate::data::parse::{classify_play_type, derive_abbr, parse_iso8601_ms, placeholder_color};
 use crate::model::{
-    Broadcast, DetectionMode, Game, GameStatus, Millis, Play, PlayType, Side, Situation, Team,
-    WinProb,
+    Broadcast, DetectionMode, Game, GameStatus, Millis, Play, PlayType, Side, Situation, Sport,
+    Team, WinProb,
 };
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -179,6 +179,7 @@ pub fn load_dir(dir: &Path, max_tiles: usize) -> Result<Fixture, ImportError> {
         let kickoff = g.start_date.as_deref().and_then(parse_iso8601_ms);
         let mut game = Game {
             id: gid.clone(),
+            sport: Sport::CollegeFootball,
             home: home.clone(),
             away: away.clone(),
             home_score: 0,

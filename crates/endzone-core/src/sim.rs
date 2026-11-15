@@ -7,7 +7,8 @@
 //! halftime; occasional injury stoppages that look like breaks in the data but aren't.
 
 use crate::model::{
-    Broadcast, Game, GameStatus, Millis, Play, PlayType, Pregame, Side, Situation, Team, WinProb,
+    Broadcast, Game, GameStatus, Millis, Play, PlayType, Pregame, Side, Situation, Sport, Team,
+    WinProb,
 };
 use crate::replay::{Fixture, FixtureEvent, TileSpec, TruthBreak};
 
@@ -565,6 +566,7 @@ pub fn simulate(cfg: &SimConfig) -> Fixture {
         let home_wp = pregame_wp(spec.spread_home);
         let g = Game {
             id: spec.id.clone(),
+            sport: Sport::CollegeFootball,
             home: spec.home.clone(),
             away: spec.away.clone(),
             home_score: 0,

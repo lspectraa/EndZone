@@ -5,7 +5,7 @@
 
 use super::Reason;
 use crate::data::slate::Slate;
-use crate::model::{Game, GameStatus, Millis, PlayType, Side};
+use crate::model::{Game, GameStatus, Millis, PlayType, Side, Sport};
 use serde::{Deserialize, Serialize};
 
 /// How long after a score the "Just scored" signal stays on (covers the try).
@@ -92,7 +92,10 @@ pub fn current_home_wp(g: &Game) -> f32 {
     }
     // Crude logistic-ish fallback: each point of margin is worth more as time runs out.
     let margin = g.margin(Side::Home) as f32;
-    let frac_left = g.regulation_secs_left() as f32 / 3600.0;
+    let reg = u32::from(g.sport.periods())
+        .saturating_mul(g.sport.period_secs())
+        .max(1);
+    let frac_left = g.regulation_secs_left() as f32 / reg as f32;
     let k = 0.04 + 0.12 * (1.0 - frac_left);
     clamp01(0.5 + margin * k / 2.0)
 }
@@ -120,12 +123,17 @@ pub fn compute(g: &Game, slate: &Slate, now: Millis, favorites: &[String]) -> Si
     // Right after a score (or a try) the ball is dead: a try or a kickoff comes next, even if
     // the feed still shows the scoring drive's down and distance. No red-zone or scoring-threat
     // signal until the next play.
-    let dead_ball_after_score = slate.last_play(&g.id).is_some_and(|p| {
+    let dead_ball_after_score = slate.last_play_as_of(&g.id, now).is_some_and(|p| {
         p.play_type.is_scoring() || matches!(p.play_type, PlayType::ExtraPoint | PlayType::TwoPoint)
     });
 
-    // Red zone / goal-to-go.
-    if sit.in_red_zone() && sit.possession.is_some() && !sit.is_try && !dead_ball_after_score {
+    // Field position is a football signal. A basket or a goal has no red zone.
+    if g.sport.is_football()
+        && sit.in_red_zone()
+        && sit.possession.is_some()
+        && !sit.is_try
+        && !dead_ball_after_score
+    {
         s.red_zone = match sit.yards_to_goal {
             _ if sit.goal_to_go => 1.0,
             Some(y) => 0.6 + 0.4 * (20.0 - f32::from(y.min(20))) / 20.0,
@@ -136,7 +144,12 @@ pub fn compute(g: &Game, slate: &Slate, now: Millis, favorites: &[String]) -> Si
     // Scoring threat outside the red zone (anticipation): field-goal range (inside the 35, a
     // kick of 52 yards or less), stronger on 3rd/4th down there, and a two-minute drive past
     // midfield before the half or the end of the game.
-    if sit.possession.is_some() && !sit.is_try && !sit.in_red_zone() && !dead_ball_after_score {
+    if g.sport.is_football()
+        && sit.possession.is_some()
+        && !sit.is_try
+        && !sit.in_red_zone()
+        && !dead_ball_after_score
+    {
         if let Some(y) = sit.yards_to_goal {
             let fg_range = y <= 35;
             let down = sit.down.unwrap_or(1);
@@ -148,7 +161,10 @@ pub fn compute(g: &Game, slate: &Slate, now: Millis, favorites: &[String]) -> Si
                     _ => 0.35 + 0.25 * f32::from(35 - y) / 15.0,
                 };
             }
-            let two_minute = (g.period == 2 || g.period == 4) && g.clock_secs <= 120 && y <= 50;
+            let two_minute = g.sport.is_football()
+                && (g.period == 2 || g.period == 4)
+                && g.clock_secs <= 120
+                && y <= 50;
             if two_minute {
                 t = t.max(0.6);
             }
@@ -160,21 +176,34 @@ pub fn compute(g: &Game, slate: &Slate, now: Millis, favorites: &[String]) -> Si
     let closeness = if g.win_prob.is_some() {
         1.0 - (home_wp - 0.5).abs() * 2.0
     } else {
-        1.0 - (g.margin(Side::Home).unsigned_abs().min(17) as f32) / 17.0
+        let scale = match g.sport {
+            Sport::Hockey => 3,
+            Sport::Basketball => 15,
+            Sport::CollegeFootball | Sport::ProFootball => 17,
+        };
+        1.0 - (g.margin(Side::Home).unsigned_abs().min(scale) as f32) / scale as f32
     };
+    let final_period = g.sport.periods();
+    let period_len = g.sport.period_secs() as f32;
     let time_factor = match g.period {
-        p if p > 4 => 1.0,
-        4 => 0.5 + 0.5 * (1.0 - g.clock_secs as f32 / 900.0),
-        3 => 0.25,
+        p if p > final_period => 1.0,
+        p if p == final_period => 0.5 + 0.5 * (1.0 - g.clock_secs as f32 / period_len),
+        p if p + 1 == final_period => 0.25,
         _ => 0.1,
     };
     s.close_late = clamp01(closeness * time_factor);
-    let one_score = g.margin(Side::Home).abs() <= 8;
-    s.is_close_and_late = (g.period > 4)
-        || (g.period == 4 && ((home_wp - 0.5).abs() <= 0.10 || (one_score && g.clock_secs <= 300)));
+    let one_score = g.margin(Side::Home).abs() <= g.sport.one_score();
+    let late_clock = g.clock_secs <= g.sport.period_secs() / 3;
+    s.is_close_and_late = g.period > final_period
+        || (g.period == final_period
+            && ((home_wp - 0.5).abs() <= 0.10 || (one_score && late_clock)));
 
-    // Win-probability swing over the last N plays.
-    let h = slate.wp_history(&g.id);
+    // Win-probability swing over the last N plays. A later swing is not on this stream yet.
+    let h = if slate.last_activity(&g.id).is_some_and(|a| a > now) {
+        &[]
+    } else {
+        slate.wp_history(&g.id)
+    };
     if h.len() >= 2 {
         let last = h[h.len() - 1];
         let delta = h
@@ -209,8 +238,8 @@ pub fn compute(g: &Game, slate: &Slate, now: Millis, favorites: &[String]) -> Si
         }
     }
 
-    // Just scored.
-    if let Some(ls) = slate.last_score(&g.id) {
+    // Just scored. `now` is the stream's clock, so a score still ahead of the picture doesn't count.
+    if let Some(ls) = slate.last_score_as_of(&g.id, now) {
         let age = now.saturating_sub(ls.at);
         if age <= JUST_SCORED_WINDOW_MS {
             s.just_scored = 1.0 - (age as f32 / JUST_SCORED_WINDOW_MS as f32) * 0.5;
@@ -509,5 +538,38 @@ mod tests {
         g.home_score = 21;
         g.away_score = 7;
         assert!(current_home_wp(&g) > 0.9);
+    }
+
+    #[test]
+    fn hockey_and_basketball_are_close_late_in_their_final_period() {
+        let slate = Slate::new();
+        let mut hockey = game("h");
+        hockey.sport = Sport::Hockey;
+        hockey.period = 3;
+        hockey.clock_secs = 200;
+        hockey.home_score = 2;
+        hockey.away_score = 2;
+        hockey.win_prob = None;
+        hockey.situation.is_red_zone = true;
+        hockey.situation.possession = Some(Side::Home);
+        hockey.situation.yards_to_goal = Some(4);
+        hockey.situation.down = Some(1);
+        let sig = compute(&hockey, &slate, 0, &[]);
+        assert!(sig.is_close_and_late);
+        assert_eq!(sig.red_zone, 0.0);
+        assert_eq!(sig.scoring_threat, 0.0);
+        hockey.home_score = 5;
+        assert!(!compute(&hockey, &slate, 0, &[]).is_close_and_late);
+
+        let mut hoops = game("b");
+        hoops.sport = Sport::Basketball;
+        hoops.period = 4;
+        hoops.clock_secs = 90;
+        hoops.home_score = 88;
+        hoops.away_score = 84;
+        hoops.win_prob = None;
+        assert!(compute(&hoops, &slate, 0, &[]).is_close_and_late);
+        hoops.period = 2;
+        assert!(!compute(&hoops, &slate, 0, &[]).is_close_and_late);
     }
 }

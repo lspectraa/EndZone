@@ -10,10 +10,20 @@ use crate::director::{FeaturedBreakPolicy, PinMode};
 use crate::engine::{Engine, EngineConfig, TileSource};
 use crate::health::{DataHealth, FetchFailure};
 use crate::http::HttpRequest;
-use crate::model::{DetectionMode, Game, GameId, GameStatus, Millis, Source, Tile};
+use crate::model::{
+    DetectionMode, Game, GameId, GameStatus, Millis, Source, Sport, Tile, MAX_STREAM_DELAY_MS,
+};
 use crate::sources::{self, SourceList, MAX_TILES};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+/// An add-on manifest the user asked to keep, so they can browse it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedAddon {
+    pub name: String,
+    pub url: String,
+}
 
 /// Which data adapter the user picked. Demo needs nothing; CFBD needs the user's key; ESPN
 /// needs the personal-use acknowledgement.
@@ -60,6 +70,8 @@ pub struct Prefs {
     pub news_feeds: Vec<NewsFeed>,
     pub clip_playlists: Vec<String>,
     pub use_mpv_for_tuners: bool,
+    /// Manifests the user saved from the sources panel. Never shipped with the app.
+    pub saved_addons: Vec<SavedAddon>,
 }
 
 impl Default for Prefs {
@@ -78,12 +90,14 @@ impl Default for Prefs {
             news_feeds: vec![],
             clip_playlists: vec![],
             use_mpv_for_tuners: false,
+            saved_addons: vec![],
         }
     }
 }
 
 const MAX_FEEDS: usize = 20;
 const MAX_PLAYLISTS: usize = 10;
+const MAX_ADDONS: usize = 20;
 /// Keys the UI may send that are display-only (computed by the shell).
 const READ_ONLY_KEYS: [&str; 2] = ["cfbdKeyHint", "youtubeKeyHint"];
 
@@ -109,6 +123,25 @@ impl Prefs {
             }
         }
         self.news_feeds.truncate(MAX_FEEDS);
+        self.saved_addons
+            .retain(|a| sources::url::validate_manifest_url(a.url.trim()).is_ok());
+        let mut seen_addons: Vec<String> = Vec::new();
+        self.saved_addons.retain(|a| {
+            let url = a.url.trim().to_string();
+            if seen_addons.iter().any(|s| s == &url) {
+                return false;
+            }
+            seen_addons.push(url);
+            true
+        });
+        for a in &mut self.saved_addons {
+            a.url = a.url.trim().to_string();
+            a.name = a.name.trim().chars().take(60).collect();
+            if a.name.is_empty() {
+                a.name = "Add-on".into();
+            }
+        }
+        self.saved_addons.truncate(MAX_ADDONS);
         self.clip_playlists = self
             .clip_playlists
             .iter()
@@ -296,7 +329,7 @@ impl Session {
         self.tiles.truncate(MAX_TILES);
         for (i, t) in self.tiles.iter_mut().enumerate() {
             t.index = i as u8;
-            t.delay_ms = t.delay_ms.min(120_000);
+            t.delay_ms = t.delay_ms.min(MAX_STREAM_DELAY_MS);
             if t.source_id
                 .as_deref()
                 .is_some_and(|id| self.sources.get(id).is_none())
@@ -401,7 +434,12 @@ pub fn auto_map(tiles: &mut [Tile], sources: &[Source], games: &[Game]) {
         .filter(|g| g.status != GameStatus::Final)
         .collect();
     pool.sort_by_key(|g| (!g.status.is_live(), g.id.clone()));
-    for t in tiles.iter_mut().filter(|t| t.game_id.is_none()) {
+    // A tile that is already playing a stream stays unmatched until the schedule
+    // actually matches it. Leftover games only fill tiles that have no source.
+    for t in tiles
+        .iter_mut()
+        .filter(|t| t.game_id.is_none() && t.source_id.is_none())
+    {
         if let Some(g) = pool.iter().find(|g| !taken.contains(&g.id)) {
             t.game_id = Some(g.id.clone());
             t.matched_by = Some("schedule".into());
@@ -413,7 +451,7 @@ pub fn auto_map(tiles: &mut [Tile], sources: &[Source], games: &[Game]) {
 /// What a poll job is for, so the body goes to the right parser.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PollTarget {
-    Scoreboard,
+    Scoreboard(Sport),
     Pregame,
     Plays(GameId),
     WinProb(GameId),
@@ -434,6 +472,8 @@ pub struct LivePoller {
     pub query: SlateQuery,
     pregame_due: bool,
     last_scoreboard_games: usize,
+    /// Latest game count from each sport's scoreboard. An empty one doesn't hide the others.
+    scoreboard_counts: BTreeMap<Sport, usize>,
     /// Feed health: backoff and the status line (backlog item 6).
     pub health: DataHealth,
 }
@@ -454,6 +494,7 @@ impl LivePoller {
             query,
             pregame_due: true,
             last_scoreboard_games: 0,
+            scoreboard_counts: BTreeMap::new(),
             health,
         }
     }
@@ -477,10 +518,14 @@ impl LivePoller {
         let plan = self.planner.plan(now, &prios, hours_left);
         let mut jobs = Vec::new();
         if plan.scoreboard {
-            jobs.push(PollJob {
-                target: PollTarget::Scoreboard,
-                request: self.adapter.scoreboard_request(&self.query),
-            });
+            let reqs = self.adapter.scoreboard_requests(&self.query);
+            self.planner.charge((reqs.len() as u32).saturating_sub(1));
+            for (sport, request) in reqs {
+                jobs.push(PollJob {
+                    target: PollTarget::Scoreboard(sport),
+                    request,
+                });
+            }
         }
         if self.pregame_due && self.last_scoreboard_games > 0 {
             if let Some(r) = self.adapter.pregame_request(&self.query) {
@@ -492,7 +537,8 @@ impl LivePoller {
             self.pregame_due = false;
         }
         for g in plan.plays {
-            if let Some(r) = self.adapter.plays_request(&g) {
+            let sport = engine.slate.game(&g).map(|gm| gm.sport).unwrap_or_default();
+            if let Some(r) = self.adapter.plays_request_for(&g, sport) {
                 jobs.push(PollJob {
                     target: PollTarget::Plays(g),
                     request: r,
@@ -521,7 +567,7 @@ impl LivePoller {
         host: &str,
         response: Result<&str, &FetchFailure>,
     ) -> Result<(), String> {
-        let primary = matches!(target, PollTarget::Scoreboard);
+        let primary = matches!(target, PollTarget::Scoreboard(_));
         match response {
             Err(f) => {
                 self.health.record_failure(now, f, primary);
@@ -556,10 +602,15 @@ impl LivePoller {
         body: &str,
     ) -> Result<(), DataError> {
         match target {
-            PollTarget::Scoreboard => {
-                let games = self.adapter.parse_scoreboard(body)?;
-                self.last_scoreboard_games = games.len();
+            PollTarget::Scoreboard(sport) => {
+                let mut games = self.adapter.parse_scoreboard(body)?;
+                let n = games.len();
+                for g in &mut games {
+                    g.sport = *sport;
+                }
                 engine.ingest_scoreboard(now, games);
+                self.scoreboard_counts.insert(*sport, n);
+                self.last_scoreboard_games = self.scoreboard_counts.values().sum();
             }
             PollTarget::Pregame => {
                 let rows = self.adapter.parse_pregame(body)?;
@@ -648,7 +699,12 @@ mod tests {
                 "cfbdKeyHint": "set (…zzzz)", "unknownKey": true,
                 "newsFeeds": [{"label": "Mine", "url": "https://news.example.org/rss"},
                               {"label": "Bad", "url": "file:///etc/passwd"}],
-                "clipPlaylists": ["PLabc_123", "bad id!"]
+                "clipPlaylists": ["PLabc_123", "bad id!"],
+                "savedAddons": [
+                    {"name": " Example Events ", "url": "https://addons.example.net/events/manifest.json"},
+                    {"name": "Again", "url": "https://addons.example.net/events/manifest.json"},
+                    {"name": "Bad", "url": "https://addons.example.net/not-a-manifest"}
+                ]
             }))
             .unwrap();
         assert_eq!(p.sensitivity, 7);
@@ -656,6 +712,12 @@ mod tests {
         assert_eq!(p.break_presentation, BreakPresentation::Collapse);
         assert_eq!(p.news_feeds.len(), 1);
         assert_eq!(p.clip_playlists, vec!["PLabc_123".to_string()]);
+        assert_eq!(p.saved_addons.len(), 1);
+        assert_eq!(p.saved_addons[0].name, "Example Events");
+        assert_eq!(
+            p.saved_addons[0].url,
+            "https://addons.example.net/events/manifest.json"
+        );
     }
 
     #[test]
@@ -780,6 +842,49 @@ mod tests {
     }
 
     #[test]
+    fn auto_map_matches_team_names_and_does_not_fill_unmatched_streams() {
+        use crate::model::test_support::{game, team};
+        use crate::model::Source;
+        let mut coldwater = game("g-cwt");
+        coldwater.away = team("CWT", "Coldwater Tech");
+        coldwater.home = team("IWS", "Ironwood State");
+        let mut other = game("g-other");
+        other.away = team("GBU", "Granite Bluff");
+        other.home = team("MVU", "Marrow Valley");
+        let matched = Source {
+            id: "s1".into(),
+            label: "Add-on channel · Coldwater Tech at Ironwood State".into(),
+            kind: SourceKind::StreamUrl {
+                url: "https://stream.example.org/a.m3u8".into(),
+                headers: vec![],
+            },
+            broadcast_hint: Some("Coldwater Tech at Ironwood State".into()),
+            origin: "Add-on manifest".into(),
+        };
+        let unmatched = Source {
+            id: "s2".into(),
+            label: "Add-on channel · Example 3".into(),
+            kind: SourceKind::StreamUrl {
+                url: "https://stream.example.org/b.m3u8".into(),
+                headers: vec![],
+            },
+            broadcast_hint: Some("Example 3".into()),
+            origin: "Add-on manifest".into(),
+        };
+        let mut tiles = vec![Tile::new(0), Tile::new(1), Tile::new(2)];
+        tiles[0].source_id = Some("s1".into());
+        tiles[1].source_id = Some("s2".into());
+        auto_map(&mut tiles, &[matched, unmatched], &[coldwater, other]);
+        assert_eq!(tiles[0].game_id.as_deref(), Some("g-cwt"));
+        assert_eq!(tiles[1].game_id, None, "an unmatched stream is left alone");
+        assert_eq!(
+            tiles[2].game_id.as_deref(),
+            Some("g-other"),
+            "a tile with no source can still show a leftover game"
+        );
+    }
+
+    #[test]
     fn live_poller_backs_off_on_failures_and_reports_health() {
         use crate::health::{DataStatusKind, FetchFailure, Recovery};
         let fx = include_str!("../fixtures/cfbd/scoreboard.json");
@@ -787,7 +892,7 @@ mod tests {
         let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
         let adapter = CfbdAdapter::new(Secret::new("test-key-not-real"));
         let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0), 0);
-        let sb = PollTarget::Scoreboard;
+        let sb = PollTarget::Scoreboard(Sport::CollegeFootball);
         assert_eq!(p.due(1_000, &engine).len(), 1);
         // Offline: no requests until the backoff passes, then the next scoreboard goes out.
         let off = FetchFailure::Offline { host: host.into() };
@@ -801,7 +906,7 @@ mod tests {
         assert!(p
             .due(16_000, &engine)
             .iter()
-            .any(|j| j.target == PollTarget::Scoreboard));
+            .any(|j| j.target == PollTarget::Scoreboard(Sport::CollegeFootball)));
         // A good scoreboard clears it.
         p.ingest_response(&mut engine, 16_000, &sb, host, Ok(fx))
             .unwrap();
@@ -845,6 +950,58 @@ mod tests {
     }
 
     #[test]
+    fn other_sport_boards_do_not_wipe_each_other() {
+        use crate::data::espn::EspnAdapter;
+        use crate::health::DataStatusKind;
+        let fx = include_str!("../fixtures/espn/scoreboard.json");
+        let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut p = LivePoller::new(
+            Box::new(EspnAdapter::new(true)),
+            slate_query_for(1_794_679_200_000),
+            0,
+        );
+        let jobs = p.due(1_000, &engine);
+        assert_eq!(
+            jobs.iter()
+                .filter(|j| matches!(j.target, PollTarget::Scoreboard(_)))
+                .count(),
+            4
+        );
+        p.ingest(
+            &mut engine,
+            1_000,
+            &PollTarget::Scoreboard(Sport::ProFootball),
+            fx,
+        )
+        .unwrap();
+        let n = engine.slate.games().count();
+        assert!(n > 0);
+        assert!(engine.slate.games().all(|g| g.sport == Sport::ProFootball));
+        p.ingest_response(
+            &mut engine,
+            1_000,
+            &PollTarget::Scoreboard(Sport::Hockey),
+            "site.example.org",
+            Ok("{\"events\":[]}"),
+        )
+        .unwrap();
+        assert_eq!(engine.slate.games().count(), n);
+        assert_ne!(
+            p.health.status(1_000).map(|s| s.kind),
+            Some(DataStatusKind::NoGames)
+        );
+        assert!(p.adapter.plays_request_for("h1", Sport::Hockey).is_none());
+        assert!(p
+            .adapter
+            .plays_request_for("p1", Sport::Basketball)
+            .is_none());
+        assert!(p
+            .adapter
+            .plays_request_for("p1", Sport::ProFootball)
+            .is_some());
+    }
+
+    #[test]
     fn live_poller_follows_the_budget_and_feeds_the_engine() {
         let fx = include_str!("../fixtures/cfbd/scoreboard.json");
         let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
@@ -852,14 +1009,24 @@ mod tests {
         let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0), 0);
         let jobs = p.due(1_000, &engine);
         assert_eq!(jobs.len(), 1);
-        assert_eq!(jobs[0].target, PollTarget::Scoreboard);
+        assert_eq!(
+            jobs[0].target,
+            PollTarget::Scoreboard(Sport::CollegeFootball)
+        );
         assert!(!format!("{:?}", jobs[0].request).contains("test-key-not-real"));
-        p.ingest(&mut engine, 1_000, &PollTarget::Scoreboard, fx)
-            .unwrap();
+        p.ingest(
+            &mut engine,
+            1_000,
+            &PollTarget::Scoreboard(Sport::CollegeFootball),
+            fx,
+        )
+        .unwrap();
         assert!(engine.slate.games().count() > 0);
         // Next second: scoreboard not due yet; pregame fires once.
         let jobs = p.due(2_000, &engine);
-        assert!(jobs.iter().all(|j| j.target != PollTarget::Scoreboard));
+        assert!(jobs
+            .iter()
+            .all(|j| j.target != PollTarget::Scoreboard(Sport::CollegeFootball)));
         assert_eq!(
             jobs.iter()
                 .filter(|j| j.target == PollTarget::Pregame)
@@ -871,9 +1038,14 @@ mod tests {
         assert!(p
             .due(16_500, &engine)
             .iter()
-            .any(|j| j.target == PollTarget::Scoreboard));
+            .any(|j| j.target == PollTarget::Scoreboard(Sport::CollegeFootball)));
         assert!(p
-            .ingest(&mut engine, 4_000, &PollTarget::Scoreboard, "not json")
+            .ingest(
+                &mut engine,
+                4_000,
+                &PollTarget::Scoreboard(Sport::CollegeFootball),
+                "not json"
+            )
             .is_err());
     }
 

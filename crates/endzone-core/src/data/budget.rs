@@ -124,6 +124,11 @@ impl PollPlanner {
         self.used_this_month
     }
 
+    /// Count calls `plan` didn't know about (extra scoreboards for other sports).
+    pub fn charge(&mut self, calls: u32) {
+        self.used_this_month += calls;
+    }
+
     /// Calls still spendable (after the reserve).
     pub fn spendable(&self) -> u32 {
         let reserve = (self.cfg.monthly_call_budget as f32 * self.cfg.reserve_fraction) as u32;

@@ -17,7 +17,7 @@ use super::parse::{
 use super::{AdapterKind, DataAdapter, DataError, PlaysUpdate, SlateQuery};
 use crate::http::{encode_query, CallKind, Header, HttpRequest};
 use crate::model::{
-    Broadcast, Game, GameStatus, Play, Pregame, Side, Situation, Team, WinProb, WinProbPoint,
+    Broadcast, Game, GameStatus, Play, Pregame, Side, Situation, Sport, Team, WinProb, WinProbPoint,
 };
 use crate::secret::Secret;
 use serde::Deserialize;
@@ -307,6 +307,7 @@ impl DataAdapter for CfbdAdapter {
                 });
                 Game {
                     id: id_string(&r.id),
+                    sport: Sport::CollegeFootball,
                     home_score: r.home_team.points.unwrap_or(0),
                     away_score: r.away_team.points.unwrap_or(0),
                     home,

@@ -22,7 +22,7 @@ pub mod signals;
 
 use crate::breaks::Stoppage;
 use crate::data::slate::Slate;
-use crate::model::{BreakState, GameId, GameStatus, Millis, PlayType, Side};
+use crate::model::{BreakState, Game, GameId, GameStatus, Millis, PlayType, Side};
 use caption::{Caption, CaptionFacts, CaptionWriter};
 use serde::{Deserialize, Serialize};
 use signals::{Score, Weights};
@@ -411,6 +411,50 @@ impl Director {
         });
     }
 
+    /// Feature a tile the user chose when no game is matched to it.
+    /// Returns whether the tile is pinned afterwards.
+    pub fn feature_manual(&mut self, tile: u8, now: Millis) -> bool {
+        if self.pinned == Some(tile) {
+            self.unpin(now);
+            return false;
+        }
+        let from = self.featured;
+        self.pinned = Some(tile);
+        self.featured = Some(tile);
+        self.featured_since = now;
+        self.reason = Reason::Pinned;
+        self.lock = None;
+        if self.cfg.pin_mode == PinMode::TurnDirectorOff {
+            self.cfg.enabled = false;
+        }
+        self.log.push(Decision {
+            at: now,
+            kind: DecisionKind::Pin,
+            from,
+            to: tile,
+            game_id: String::new(),
+            reason: Reason::Pinned,
+            leverage: 0.0,
+        });
+        self.pending_toasts.push(Toast {
+            kind: ToastKind::Info,
+            text: format!(
+                "Featured tile {} · no matched game, so the director is holding here",
+                tile + 1
+            ),
+        });
+        true
+    }
+
+    /// Keep one sourced tile large when nothing is matched yet, without pinning it.
+    pub fn hold_unmatched(&mut self, tile: u8, now: Millis) {
+        if self.featured.is_some() || self.pinned.is_some() {
+            return;
+        }
+        self.featured = Some(tile);
+        self.featured_since = now;
+    }
+
     /// Run one decision step.
     pub fn tick(&mut self, now: Millis, slate: &Slate, cands: &[Candidate]) -> DirectorOutput {
         self.tick_with_writer(now, slate, cands, None)
@@ -428,10 +472,16 @@ impl Director {
         // 1. Score every tile.
         let mut scored: Vec<(Candidate, Score, bool)> = Vec::new();
         for c in cands {
-            let Some(g) = slate.game(&c.game_id) else {
+            let Some((g, at, _)) = stream_view(
+                slate,
+                &c.game_id,
+                c.delay_ms,
+                now,
+                self.cfg.hold_for_stream_delay,
+            ) else {
                 continue;
             };
-            let sig = signals::compute(g, slate, now, &self.cfg.favorites);
+            let sig = signals::compute(g, slate, at, &self.cfg.favorites);
             let sc = signals::score(sig, &self.cfg.weights);
             let eligible = (c.break_state.is_live()
                 || (self.featured == Some(c.tile) && self.watchable_likely(c)))
@@ -460,15 +510,27 @@ impl Director {
             })
             .map(|(c, s, _)| (c.clone(), s.clone()));
         let hold_ready = |this: &Self, c: &Candidate| -> Millis {
-            if !this.cfg.hold_for_stream_delay {
-                return now;
-            }
             let since = this.signal_since.get(&c.tile).map_or(now, |(_, t)| *t);
-            since + c.delay_ms
+            // The score above already used the picture from `now - delay`, so the fact is on
+            // the stream. Waiting another full delay would miss it. With no history yet, fall
+            // back to holding the live fact for the whole delay.
+            let aligned = stream_view(
+                slate,
+                &c.game_id,
+                c.delay_ms,
+                now,
+                this.cfg.hold_for_stream_delay,
+            )
+            .is_some_and(|(_, _, aligned)| aligned);
+            if !this.cfg.hold_for_stream_delay || aligned {
+                since
+            } else {
+                since + c.delay_ms
+            }
         };
 
         // 2. Red-zone lock bookkeeping for the featured game.
-        self.update_lock(slate, &scored);
+        self.update_lock(now, slate, &scored);
 
         let mut switched = false;
         let mut pending = None;
@@ -589,21 +651,39 @@ impl Director {
             .and_then(|f| scored.iter().find(|(c, _, _)| c.tile == f));
         if let (Some((fc, fs, _)), None) = (featured_score, self.pinned) {
             let sig = &fs.signals;
-            let just_scored_since_featured = slate
-                .last_score(&fc.game_id)
-                .is_some_and(|ls| ls.at + fc.delay_ms <= now && sig.just_scored > 0.0);
+            let aligned = stream_view(
+                slate,
+                &fc.game_id,
+                fc.delay_ms,
+                now,
+                self.cfg.hold_for_stream_delay,
+            )
+            .is_some_and(|(_, _, aligned)| aligned);
+            let just_scored_since_featured = if aligned {
+                sig.just_scored > 0.0
+            } else {
+                slate
+                    .last_score(&fc.game_id)
+                    .is_some_and(|ls| ls.at + fc.delay_ms <= now && sig.just_scored > 0.0)
+            };
             if just_scored_since_featured {
                 self.reason = Reason::JustScored;
             } else if self.reason == Reason::JustScored || !reason_still_holds(self.reason, sig) {
                 self.reason = fs.reason;
             }
         }
-        self.update_lock(slate, &scored);
+        self.update_lock(now, slate, &scored);
 
         // 4. Output.
         let caption = featured_score.and_then(|(fc, fs, _)| {
-            let g = slate.game(&fc.game_id)?;
-            let ls = slate.last_score(&fc.game_id);
+            let (g, view_at, _) = stream_view(
+                slate,
+                &fc.game_id,
+                fc.delay_ms,
+                now,
+                self.cfg.hold_for_stream_delay,
+            )?;
+            let ls = slate.last_score_as_of(&fc.game_id, view_at);
             let max_swing = scored
                 .iter()
                 .map(|(_, s, _)| s.signals.swing_abs)
@@ -680,7 +760,7 @@ impl Director {
                 .is_some_and(|s| s.prior() <= self.cfg.likely_hold_max_prior)
     }
 
-    fn update_lock(&mut self, slate: &Slate, scored: &[(Candidate, Score, bool)]) {
+    fn update_lock(&mut self, now: Millis, slate: &Slate, scored: &[(Candidate, Score, bool)]) {
         if !self.cfg.red_zone_lock || self.pinned.is_some() {
             self.lock = None;
             return;
@@ -693,7 +773,13 @@ impl Director {
             self.lock = None;
             return;
         };
-        let Some(g) = slate.game(&c.game_id) else {
+        let Some((g, _, _)) = stream_view(
+            slate,
+            &c.game_id,
+            c.delay_ms,
+            now,
+            self.cfg.hold_for_stream_delay,
+        ) else {
             self.lock = None;
             return;
         };
@@ -772,6 +858,27 @@ impl Director {
             kind: ToastKind::Suggestion,
             text: format!("Director suggests {m} ({}) · {why}", s.reason.label()),
         });
+    }
+}
+
+/// The game a stream is showing: the scoreboard from `now - delay`, once that picture exists.
+/// The third value is true when that picture covers the delay (facts already match the stream).
+fn stream_view<'a>(
+    slate: &'a Slate,
+    game_id: &str,
+    delay_ms: u64,
+    now: Millis,
+    hold: bool,
+) -> Option<(&'a Game, Millis, bool)> {
+    let delay = if hold { delay_ms } else { 0 };
+    if delay == 0 {
+        return slate.game(game_id).map(|g| (g, now, true));
+    }
+    let at = now.saturating_sub(delay);
+    if let Some(g) = slate.game_as_of(game_id, at) {
+        Some((g, at, true))
+    } else {
+        slate.game(game_id).map(|g| (g, now, false))
     }
 }
 

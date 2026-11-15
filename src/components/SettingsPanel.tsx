@@ -127,7 +127,8 @@ export function SettingsPanel({ bridge, settings: s, onChange, onClose }: Props)
             }
           />
           ESPN site API adapter: personal use only. It’s undocumented and the provider’s terms of use restrict
-          automated access. Off by default.
+          automated access. Off by default. When it’s on, scoreboards cover college football, pro football,
+          hockey, and basketball.
         </label>
       </section>
 

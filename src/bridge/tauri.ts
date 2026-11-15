@@ -62,16 +62,23 @@ export class TauriBridge implements Bridge {
   readManifest(url: string): Promise<ManifestRead> {
     return call('read_manifest', { url });
   }
-  readChannelStreams(manifestUrl: string, channelId: string): Promise<StreamTriage> {
-    return call('read_channel_streams', { manifestUrl, channelId });
+  readChannelStreams(manifestUrl: string, channelId: string, contentType: string): Promise<StreamTriage> {
+    return call('read_channel_streams', { manifestUrl, channelId, contentType });
   }
   addAddonStream(
     manifestUrl: string,
     channelId: string,
     channelName: string,
     index: number,
+    contentType: string,
   ): Promise<SourcesState> {
-    return call('add_addon_stream', { manifestUrl, channelId, channelName, index });
+    return call('add_addon_stream', {
+      manifestUrl,
+      channelId,
+      channelName,
+      index,
+      contentType,
+    });
   }
   readTuner(host: string): Promise<TunerChannel[]> {
     return call('read_tuner', { host });

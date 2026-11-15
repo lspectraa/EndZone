@@ -2,7 +2,9 @@
 //! [`SlateEvent`]s that drive the break detector and the director.
 
 use super::PlaysUpdate;
-use crate::model::{Game, GameId, Millis, Play, PlayType, Pregame, Side, WinProbPoint};
+use crate::model::{
+    Game, GameId, Millis, Play, PlayType, Pregame, Side, WinProbPoint, MAX_STREAM_DELAY_MS,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
@@ -69,6 +71,14 @@ struct GameTrack {
     last_scoring_side: Option<Side>,
     last_scoring_type: Option<PlayType>,
     last_scoring_wp: Option<(f32, f32)>,
+    /// Scores in order, so a delayed stream can still see an earlier one.
+    score_log: Vec<LastScore>,
+}
+
+#[derive(Debug, Clone)]
+struct GameSample {
+    at: Millis,
+    game: Game,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -76,6 +86,8 @@ pub struct Slate {
     games: BTreeMap<GameId, Game>,
     order: Vec<GameId>,
     tracks: HashMap<GameId, GameTrack>,
+    /// Scoreboard pictures, oldest first, kept for [`MAX_STREAM_DELAY_MS`].
+    history: HashMap<GameId, Vec<GameSample>>,
 }
 
 /// Summary of the most recent score in a game, for "Just scored" captions.
@@ -101,6 +113,16 @@ impl Slate {
         self.games.get(id)
     }
 
+    /// The scoreboard picture a stream delayed until `at` would be showing.
+    pub fn game_as_of(&self, id: &str, at: Millis) -> Option<&Game> {
+        self.history
+            .get(id)?
+            .iter()
+            .rev()
+            .find(|s| s.at <= at)
+            .map(|s| &s.game)
+    }
+
     pub fn plays(&self, id: &str) -> &[Play] {
         self.tracks
             .get(id)
@@ -118,6 +140,19 @@ impl Slate {
         self.tracks.get(id).and_then(|t| t.plays.last())
     }
 
+    /// Latest play whose clock is at or before `at`. Untimed plays stay visible.
+    pub fn last_play_as_of(&self, id: &str, at: Millis) -> Option<&Play> {
+        self.tracks
+            .get(id)?
+            .plays
+            .iter()
+            .rev()
+            .find(|p| match p.wallclock {
+                Some(w) => w <= at,
+                None => true,
+            })
+    }
+
     pub fn last_score(&self, id: &str) -> Option<LastScore> {
         let t = self.tracks.get(id)?;
         Some(LastScore {
@@ -126,6 +161,21 @@ impl Slate {
             play_type: t.last_scoring_type,
             wp: t.last_scoring_wp,
         })
+    }
+
+    /// Latest score that had already happened by `at`.
+    pub fn last_score_as_of(&self, id: &str, at: Millis) -> Option<LastScore> {
+        let t = self.tracks.get(id)?;
+        if let Some(s) = t.score_log.iter().rev().find(|s| s.at <= at) {
+            return Some(*s);
+        }
+        let ls = LastScore {
+            at: t.last_score_at?,
+            side: t.last_scoring_side?,
+            play_type: t.last_scoring_type,
+            wp: t.last_scoring_wp,
+        };
+        (ls.at <= at).then_some(ls)
     }
 
     /// Engine time of the latest play / snap seen for a game.
@@ -172,6 +222,12 @@ impl Slate {
                             t.last_scoring_side = Some(side);
                             t.last_scoring_type = None;
                             t.last_scoring_wp = None;
+                            t.log_score(LastScore {
+                                at: now,
+                                side,
+                                play_type: None,
+                                wp: None,
+                            });
                         }
                     }
                 }
@@ -204,7 +260,8 @@ impl Slate {
             } else {
                 self.order.push(id.clone());
             }
-            self.games.insert(id, g);
+            self.games.insert(id.clone(), g);
+            self.remember(&id, now);
         }
         ev
     }
@@ -216,16 +273,28 @@ impl Slate {
         let last_seq = t.plays.last().map(|p| p.seq);
         let known: std::collections::HashSet<String> =
             t.plays.iter().map(|p| p.id.clone()).collect();
-        for p in up.plays {
+        for mut p in up.plays {
             if known.contains(&p.id) || last_seq.is_some_and(|s| p.seq <= s) {
                 continue;
             }
             let at = p.wallclock.map(|w| w.min(now)).unwrap_or(now);
+            if p.wallclock.is_none() {
+                p.wallclock = Some(at);
+            }
             if p.is_scoring() {
+                let side = p.offense.or_else(|| scoring_side(t.plays.last(), &p));
                 t.last_score_at = Some(at);
-                t.last_scoring_side = p.offense.or_else(|| scoring_side(t.plays.last(), &p));
+                t.last_scoring_side = side;
                 t.last_scoring_type = Some(p.play_type);
                 t.last_scoring_wp = None;
+                if let Some(side) = side {
+                    t.log_score(LastScore {
+                        at,
+                        side,
+                        play_type: Some(p.play_type),
+                        wp: None,
+                    });
+                }
             }
             t.last_activity_at = Some(t.last_activity_at.map_or(at, |a| a.max(at)));
             t.plays.push(p.clone());
@@ -237,6 +306,7 @@ impl Slate {
         if !up.win_probs.is_empty() {
             self.apply_win_probs(game_id, &up.win_probs);
         }
+        self.remember(game_id, now);
         ev
     }
 
@@ -271,18 +341,53 @@ impl Slate {
         if let Some(g) = self.games.get_mut(game_id) {
             g.win_prob = Some(crate::model::WinProb::new(home));
         }
+        self.sync_history(game_id);
     }
 
     /// Record before/after WP for the latest score (used by drivers that know it directly).
     pub fn set_last_score_wp(&mut self, game_id: &str, before: f32, after: f32) {
         if let Some(t) = self.tracks.get_mut(game_id) {
             t.last_scoring_wp = Some((before, after));
+            if let Some(last) = t.score_log.last_mut() {
+                last.wp = Some((before, after));
+            }
+        }
+    }
+
+    fn remember(&mut self, id: &str, at: Millis) {
+        let Some(game) = self.games.get(id).cloned() else {
+            return;
+        };
+        let h = self.history.entry(id.to_string()).or_default();
+        match h.last_mut() {
+            Some(last) if last.at == at => last.game = game,
+            _ => h.push(GameSample { at, game }),
+        }
+        let floor = at.saturating_sub(MAX_STREAM_DELAY_MS);
+        h.retain(|s| s.at >= floor);
+    }
+
+    /// Copy the current game onto the newest saved picture (win probability arrived later).
+    pub fn sync_history(&mut self, id: &str) {
+        let Some(game) = self.games.get(id).cloned() else {
+            return;
+        };
+        if let Some(last) = self.history.get_mut(id).and_then(|h| h.last_mut()) {
+            last.game = game;
         }
     }
 
     /// Mutable access for drivers (demo/replay) that update games directly.
     pub fn game_mut(&mut self, id: &str) -> Option<&mut Game> {
         self.games.get_mut(id)
+    }
+}
+
+impl GameTrack {
+    fn log_score(&mut self, score: LastScore) {
+        let floor = score.at.saturating_sub(MAX_STREAM_DELAY_MS);
+        self.score_log.push(score);
+        self.score_log.retain(|s| s.at >= floor);
     }
 }
 
@@ -330,6 +435,14 @@ mod tests {
             .iter()
             .any(|e| matches!(e, SlateEvent::ScoreboardSnap { .. })));
         assert_eq!(s.last_score("g1").unwrap().side, Side::Away);
+        let early = s.game_as_of("g1", 0).unwrap();
+        assert_eq!(early.clock_secs, 500);
+        assert_eq!(early.away_score, 0);
+        let mid = s.game_as_of("g1", 15_000).unwrap();
+        assert_eq!(mid.clock_secs, 470);
+        assert_eq!(mid.away_score, 7);
+        assert!(s.last_score_as_of("g1", 0).is_none());
+        assert_eq!(s.last_score_as_of("g1", 15_000).unwrap().side, Side::Away);
 
         let mut g3 = g2.clone();
         g3.period = 2;

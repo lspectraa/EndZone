@@ -45,10 +45,45 @@ describe('Stage', () => {
     );
     const featured = screen.getByRole('button', { name: /^Tile 1:/ });
     expect(featured).toHaveClass('featured');
-    expect(featured.style.gridArea).toBe('1 / 1 / 3 / 4');
-    expect(screen.getByRole('button', { name: /^Tile 2:/ }).style.gridArea).toBe('1 / 4 / 2 / 5');
-    // 4 tiles → 3 small + 3 empty slots inviting a source.
-    expect(screen.getAllByText('Empty slot · press S to add a source')).toHaveLength(3);
+    expect(screen.getByRole('main', { name: 'Multiview grid' })).toHaveClass('n4');
+    expect(featured.style.gridArea).toBe('1 / 1 / 3 / 2');
+    expect(screen.getByRole('button', { name: /^Tile 2:/ }).style.gridArea).toBe('1 / 2 / 2 / 3');
+    expect(screen.queryByText('Empty slot · press S to add a source')).not.toBeInTheDocument();
+  });
+
+  it('fills the stage with a single tile and shows one empty prompt when there are none', () => {
+    const s = snapshot();
+    const { rerender } = render(
+      <Stage
+        tiles={[s.tiles[0]!]}
+        games={s.games}
+        featured={0}
+        caption={null}
+        dwell={null}
+        presentation="dim"
+        reducedMotion
+        useMpvForTuners={false}
+        {...actions}
+      />,
+    );
+    const only = screen.getByRole('button', { name: /^Tile 1:/ });
+    expect(screen.getByRole('main', { name: 'Multiview grid' })).toHaveClass('n1');
+    expect(only.style.gridArea).toBe('1 / 1 / 2 / 2');
+    expect(screen.queryByText('Empty slot · press S to add a source')).not.toBeInTheDocument();
+    rerender(
+      <Stage
+        tiles={[]}
+        games={s.games}
+        featured={null}
+        caption={null}
+        dwell={null}
+        presentation="dim"
+        reducedMotion
+        useMpvForTuners={false}
+        {...actions}
+      />,
+    );
+    expect(screen.getAllByText('Empty slot · press S to add a source')).toHaveLength(1);
   });
 
   it('dims break tiles in place by default', () => {
@@ -88,6 +123,8 @@ describe('Stage', () => {
         onBack={onBack}
       />,
     );
+    expect(screen.getByRole('main', { name: 'Multiview grid' })).toHaveClass('n3');
+    expect(screen.queryByText('Empty slot · press S to add a source')).not.toBeInTheDocument();
     const strip = screen.getByLabelText('Games in break');
     const bar = within(strip).getByRole('button', { name: /^Tile 3:/ });
     expect(bar).toHaveClass('bar');
@@ -119,7 +156,7 @@ describe('Stage', () => {
         {...actions}
       />,
     );
-    expect(container.querySelector('.stage')).toHaveClass('eight');
+    expect(container.querySelector('.stage')).toHaveClass('n8');
     expect(screen.getByRole('button', { name: /^Tile 1:/ }).style.gridArea).toBe('1 / 1 / 4 / 4');
   });
 

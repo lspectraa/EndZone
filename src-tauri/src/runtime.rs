@@ -54,7 +54,7 @@ pub struct Runtime {
     pub stored: Stored,
     mode: Mode,
     last: Option<UiSnapshot>,
-    triage: Option<((String, String), StreamTriage)>,
+    triage: Option<((String, String, String), StreamTriage)>,
     /// Channels the shell itself read from a tuner or an M3U playlist. `add_channel` only takes
     /// one of these, so the webview can't invent a URL or clear a channel's DRM flag.
     offered: Vec<Channel>,
@@ -316,18 +316,28 @@ impl Runtime {
         self.after_sources_change(now)
     }
 
-    pub fn cache_triage(&mut self, manifest_url: &str, channel_id: &str, t: StreamTriage) {
-        self.triage = Some(((manifest_url.into(), channel_id.into()), t));
+    pub fn cache_triage(
+        &mut self,
+        manifest_url: &str,
+        content_type: &str,
+        channel_id: &str,
+        t: StreamTriage,
+    ) {
+        self.triage = Some((
+            (manifest_url.into(), content_type.into(), channel_id.into()),
+            t,
+        ));
     }
 
     pub fn cached_stream(
         &self,
         manifest_url: &str,
+        content_type: &str,
         channel_id: &str,
         index: usize,
     ) -> Option<AcceptedStream> {
-        let ((m, c), t) = self.triage.as_ref()?;
-        (m == manifest_url && c == channel_id)
+        let ((m, kind, c), t) = self.triage.as_ref()?;
+        (m == manifest_url && kind == content_type && c == channel_id)
             .then(|| t.accepted.get(index).cloned())
             .flatten()
     }
@@ -466,7 +476,7 @@ impl Runtime {
                     // Scoreboard failures and feed-wide ones (offline, rate limit, refused key)
                     // are on the status line; a single play-by-play page failing is not.
                     feed_reported = r.is_err()
-                        && (matches!(t, PollTarget::Scoreboard)
+                        && (matches!(t, PollTarget::Scoreboard(_))
                             || body.as_ref().err().is_some_and(FetchFailure::is_global));
                     r
                 }
@@ -501,7 +511,7 @@ impl Runtime {
                 engine.info(now, msg);
             }
         }
-        if matches!(job.kind, JobKind::Data(PollTarget::Scoreboard)) {
+        if matches!(job.kind, JobKind::Data(PollTarget::Scoreboard(_))) {
             self.remap_if_needed();
         }
         self.note_budget(now);
@@ -558,6 +568,7 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use endzone_core::model::Sport;
     use std::path::PathBuf;
 
     const NOW: Millis = 1_794_679_200_000;
@@ -629,7 +640,7 @@ mod tests {
         let jobs = r.due_jobs(NOW);
         assert!(matches!(
             jobs[0].kind,
-            JobKind::Data(PollTarget::Scoreboard)
+            JobKind::Data(PollTarget::Scoreboard(Sport::CollegeFootball))
         ));
         assert!(!jobs[0].request.url.contains("cfbd-key-not-real"));
         let body = include_str!("../../crates/endzone-core/fixtures/cfbd/scoreboard.json");

@@ -16,7 +16,7 @@
 pub mod scorebug;
 
 use crate::data::slate::SlateEvent;
-use crate::model::{BreakState, DetectionMode, Game, GameStatus, Millis, PlayType};
+use crate::model::{BreakState, DetectionMode, Game, GameStatus, Millis, PlayType, Sport};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -446,8 +446,14 @@ impl BreakDetector {
         }
     }
 
-    /// Feed a slate event for the game bound to `tile`.
+    /// Feed a slate event for the game bound to `tile`. College football is assumed when the
+    /// caller doesn't know the sport.
     pub fn on_event(&mut self, tile: u8, ev: &SlateEvent, delay_ms: u64) {
+        self.on_event_for(tile, ev, delay_ms, Sport::CollegeFootball);
+    }
+
+    /// Feed a slate event, using `sport` so a hockey intermission isn't called halftime.
+    pub fn on_event_for(&mut self, tile: u8, ev: &SlateEvent, delay_ms: u64, sport: Sport) {
         let Some(f) = self.tiles.get(&tile) else {
             return;
         };
@@ -501,7 +507,10 @@ impl BreakDetector {
                 }
             }
             SlateEvent::PeriodEnd { at, period, .. } => {
-                let s = if *period == 2 {
+                // Football and basketball break at the middle of regulation. Hockey's three
+                // periods are intermissions, not a halftime.
+                let mid = sport.periods() / 2;
+                let s = if sport != Sport::Hockey && mid > 0 && *period == mid {
                     Stoppage::Halftime
                 } else {
                     Stoppage::QuarterEnd
@@ -667,7 +676,8 @@ impl BreakDetector {
         let cfg = self.cfg.clone();
         if let (Some(g), Some(f)) = (game, self.tiles.get_mut(&tile)) {
             // Two-minute mark (Q2/Q4) from the clock crossing 2:00.
-            let crossed = matches!(f.last_clock, Some((p, c)) if p == g.period && c > 120 && g.clock_secs <= 120)
+            let crossed = g.sport.is_football()
+                && matches!(f.last_clock, Some((p, c)) if p == g.period && c > 120 && g.clock_secs <= 120)
                 && (g.period == 2 || g.period == 4)
                 && g.status == GameStatus::InProgress;
             f.last_clock = Some((g.period, g.clock_secs));

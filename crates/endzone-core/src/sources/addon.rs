@@ -1,8 +1,10 @@
 //! Add-on manifest client (research §7.1), portfolio-safe (§7.4).
 //!
 //! An add-on is an HTTP service: `GET {base}/manifest.json`, then
-//! `GET {base}/{resource}/{type}/{id}.json` for `catalog`, `meta` and `stream`. EndZone only
-//! reads add-ons the user pastes, and only uses three stream kinds:
+//! `GET {base}/{resource}/{type}/{id}.json` for `catalog`, `meta` and `stream`. The `{type}`
+//! segment is the one the manifest declares (`tv`, `channel`, `sport`, …). Movie and series
+//! catalogs are video-on-demand and are not listed. EndZone only reads add-ons the user pastes,
+//! and only uses three stream kinds:
 //!
 //! | stream field  | EndZone                                   |
 //! |---------------|-------------------------------------------|
@@ -19,8 +21,19 @@ use crate::http::{CallKind, HttpRequest};
 use crate::model::SourceKind;
 use serde::{Deserialize, Serialize};
 
-/// The add-on resource we read channels from.
-pub const LIVE_TYPE: &str = "tv";
+/// A content type EndZone will list and request streams for.
+///
+/// Add-ons name live catalogs themselves (`tv`, `channel`, `sport`). `movie` and `series` are
+/// video-on-demand. Anything else in the path (slashes, dots, spaces) is rejected so a catalog
+/// type cannot change the request path.
+pub fn is_listable_type(kind: &str) -> bool {
+    !kind.is_empty()
+        && kind.len() <= 32
+        && kind
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        && !matches!(kind.to_ascii_lowercase().as_str(), "movie" | "series")
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -79,8 +92,9 @@ pub struct Manifest {
 pub struct ManifestSummary {
     pub name: String,
     pub version: String,
-    pub tv_catalogs: Vec<CatalogDecl>,
-    pub supports_tv: bool,
+    /// Live catalogs (everything except movie and series).
+    pub catalogs: Vec<CatalogDecl>,
+    pub supports_live: bool,
     pub has_streams: bool,
     /// Plain-language handling lines (shown as a checklist).
     pub handling: Vec<HandlingLine>,
@@ -110,24 +124,25 @@ pub fn handling_lines() -> Vec<HandlingLine> {
 
 impl Manifest {
     pub fn summary(&self) -> ManifestSummary {
-        let tv_catalogs: Vec<CatalogDecl> = self
+        let catalogs: Vec<CatalogDecl> = self
             .catalogs
             .iter()
-            .filter(|c| c.kind == LIVE_TYPE)
+            .filter(|c| is_listable_type(&c.kind))
             .cloned()
             .collect();
         let has_streams = self.resources.iter().any(|r| r.name() == "stream");
-        let supports_tv = self.types.iter().any(|t| t == LIVE_TYPE)
-            || !tv_catalogs.is_empty()
+        let declares_live = |types: &[String]| types.iter().any(|t| is_listable_type(t));
+        let supports_live = !catalogs.is_empty()
+            || declares_live(&self.types)
             || self.resources.iter().any(|r| match r {
-                ResourceDecl::Full { types, .. } => types.iter().any(|t| t == LIVE_TYPE),
+                ResourceDecl::Full { types, .. } => declares_live(types),
                 ResourceDecl::Name(_) => false,
             });
         ManifestSummary {
             name: self.name.clone(),
             version: self.version.clone(),
-            tv_catalogs,
-            supports_tv,
+            catalogs,
+            supports_live,
             has_streams,
             handling: handling_lines(),
         }
@@ -287,24 +302,34 @@ impl AddonClient {
         HttpRequest::get(CallKind::Addon, format!("{}/manifest.json", self.base))
     }
 
-    pub fn catalog_request(&self, catalog_id: &str) -> HttpRequest {
+    pub fn catalog_request(&self, kind: &str, catalog_id: &str) -> HttpRequest {
         HttpRequest::get(
             CallKind::Addon,
-            format!("{}/catalog/{LIVE_TYPE}/{}.json", self.base, seg(catalog_id)),
+            format!(
+                "{}/catalog/{}/{}.json",
+                self.base,
+                seg(kind),
+                seg(catalog_id)
+            ),
         )
     }
 
-    pub fn meta_request(&self, id: &str) -> HttpRequest {
+    pub fn meta_request(&self, kind: &str, id: &str) -> HttpRequest {
         HttpRequest::get(
             CallKind::Addon,
-            format!("{}/meta/{LIVE_TYPE}/{}.json", self.base, seg(id)),
+            format!("{}/meta/{}/{}.json", self.base, seg(kind), seg(id)),
         )
     }
 
-    pub fn stream_request(&self, channel_id: &str) -> HttpRequest {
+    pub fn stream_request(&self, kind: &str, channel_id: &str) -> HttpRequest {
         HttpRequest::get(
             CallKind::Addon,
-            format!("{}/stream/{LIVE_TYPE}/{}.json", self.base, seg(channel_id)),
+            format!(
+                "{}/stream/{}/{}.json",
+                self.base,
+                seg(kind),
+                seg(channel_id)
+            ),
         )
     }
 }
@@ -419,15 +444,19 @@ mod tests {
             "https://addons.example.net/my-channels/manifest.json"
         );
         assert_eq!(
-            c.catalog_request("example-live").url,
+            c.catalog_request("tv", "example-live").url,
             "https://addons.example.net/my-channels/catalog/tv/example-live.json"
         );
         assert_eq!(
-            c.stream_request("exch:2").url,
-            "https://addons.example.net/my-channels/stream/tv/exch:2.json"
+            c.catalog_request("sport", "example-live").url,
+            "https://addons.example.net/my-channels/catalog/sport/example-live.json"
         );
         assert_eq!(
-            c.meta_request("exch 2").url,
+            c.stream_request("sport", "exch:2").url,
+            "https://addons.example.net/my-channels/stream/sport/exch:2.json"
+        );
+        assert_eq!(
+            c.meta_request("tv", "exch 2").url,
             "https://addons.example.net/my-channels/meta/tv/exch%202.json"
         );
         assert!(AddonClient::from_manifest_url("http://127.0.0.1:11470/manifest.json").is_err());
@@ -438,12 +467,42 @@ mod tests {
         let m = parse_manifest(MANIFEST).unwrap();
         let s = m.summary();
         assert_eq!(s.name, "Example Channels");
-        assert!(s.supports_tv);
+        assert!(s.supports_live);
         assert!(s.has_streams);
-        assert_eq!(s.tv_catalogs.len(), 1);
+        assert_eq!(s.catalogs.len(), 1);
+        assert_eq!(s.catalogs[0].kind, "tv");
         assert_eq!(s.handling.len(), 4);
         assert!(!s.handling[3].supported);
         assert!(s.handling[3].text.contains("ignored"));
+    }
+
+    #[test]
+    fn lists_custom_live_types_and_skips_video_on_demand() {
+        let body = r#"{
+            "id": "org.example.events",
+            "name": "Example Events",
+            "version": "1.0.0",
+            "resources": [
+                { "name": "catalog", "types": ["sport"] },
+                { "name": "stream", "types": ["sport"] }
+            ],
+            "types": ["sport", "movie"],
+            "catalogs": [
+                { "type": "sport", "id": "example-live", "name": "Example live" },
+                { "type": "movie", "id": "example-films", "name": "Example films" },
+                { "type": "series", "id": "example-shows", "name": "Example shows" },
+                { "type": "../secret", "id": "nope", "name": "Bad type" }
+            ]
+        }"#;
+        let s = parse_manifest(body).unwrap().summary();
+        assert!(s.supports_live);
+        assert_eq!(s.catalogs.len(), 1);
+        assert_eq!(s.catalogs[0].kind, "sport");
+        assert_eq!(s.catalogs[0].id, "example-live");
+        assert!(!is_listable_type("movie"));
+        assert!(!is_listable_type("series"));
+        assert!(!is_listable_type("../secret"));
+        assert!(is_listable_type("channel"));
     }
 
     #[test]

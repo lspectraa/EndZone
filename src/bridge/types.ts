@@ -25,12 +25,13 @@ export interface Bridge {
   listSources(): Promise<SourcesState>;
   addStreamUrl(url: string, hint: string | null): Promise<SourcesState>;
   readManifest(url: string): Promise<ManifestRead>;
-  readChannelStreams(manifestUrl: string, channelId: string): Promise<StreamTriage>;
+  readChannelStreams(manifestUrl: string, channelId: string, contentType: string): Promise<StreamTriage>;
   addAddonStream(
     manifestUrl: string,
     channelId: string,
     channelName: string,
     index: number,
+    contentType: string,
   ): Promise<SourcesState>;
   readTuner(host: string): Promise<TunerChannel[]>;
   importM3u(text: string): Promise<TunerChannel[]>;
@@ -57,6 +58,7 @@ export const DEFAULT_SETTINGS: Settings = {
   clipPlaylists: [],
   youtubeKeyHint: 'not set',
   useMpvForTuners: false,
+  savedAddons: [],
 };
 
 export class BridgeError extends Error {}

@@ -8,9 +8,7 @@ mod settings;
 use endzone_core::engine::{Command, CommandResult, UiSnapshot};
 use endzone_core::model::Millis;
 use endzone_core::session::SourcesState;
-use endzone_core::sources::addon::{
-    self, AddonClient, CatalogDecl, HandlingLine, MetaPreview, StreamTriage,
-};
+use endzone_core::sources::addon::{self, AddonClient, CatalogDecl, HandlingLine, StreamTriage};
 use endzone_core::sources::lineup::{self, Channel};
 use endzone_core::sources::url::parse_http_url;
 use runtime::Runtime;
@@ -145,16 +143,29 @@ fn add_stream_url(
     state.lock().add_stream_url(now_ms(), &url, hint)
 }
 
+/// How many channels to show from one manifest. Each catalog is one page.
+const MAX_CHANNELS: usize = 200;
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ManifestRead {
     name: String,
     version: String,
-    supports_tv: bool,
+    supports_live: bool,
     has_streams: bool,
-    tv_catalogs: Vec<CatalogDecl>,
+    catalogs: Vec<CatalogDecl>,
     handling: Vec<HandlingLine>,
-    channels: Vec<MetaPreview>,
+    channels: Vec<ListedChannel>,
+}
+
+#[derive(Serialize)]
+struct ListedChannel {
+    id: String,
+    #[serde(rename = "type")]
+    kind: String,
+    name: String,
+    description: Option<String>,
+    catalog: String,
 }
 
 #[tauri::command]
@@ -164,23 +175,57 @@ async fn read_manifest(url: String) -> Result<ManifestRead, String> {
         let body = net::fetch(&client.manifest_request())?;
         let m = addon::parse_manifest(&body).map_err(|_| "That isn't an add-on manifest")?;
         let s = m.summary();
-        // List channels from the first live-TV catalog, if any.
-        let channels = match s.tv_catalogs.first() {
-            Some(c) => net::fetch(&client.catalog_request(&c.id))
-                .ok()
-                .and_then(|b| addon::parse_catalog(&b).ok())
-                .unwrap_or_default()
-                .into_iter()
-                .take(200)
-                .collect(),
-            None => vec![],
-        };
+        // Every live catalog, using the type the manifest declared. Movie and series catalogs
+        // are already filtered out of `s.catalogs`.
+        let mut channels = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut any_ok = false;
+        for c in &s.catalogs {
+            if channels.len() >= MAX_CHANNELS {
+                break;
+            }
+            let Ok(body) = net::fetch(&client.catalog_request(&c.kind, &c.id)) else {
+                continue;
+            };
+            let Ok(metas) = addon::parse_catalog(&body) else {
+                continue;
+            };
+            any_ok = true;
+            let catalog_name = c
+                .name
+                .clone()
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| c.id.clone());
+            for m in metas {
+                if channels.len() >= MAX_CHANNELS {
+                    break;
+                }
+                if !seen.insert(m.id.clone()) {
+                    continue;
+                }
+                let kind = if addon::is_listable_type(&m.kind) {
+                    m.kind
+                } else {
+                    c.kind.clone()
+                };
+                channels.push(ListedChannel {
+                    id: m.id,
+                    kind,
+                    name: m.name,
+                    description: m.description,
+                    catalog: catalog_name.clone(),
+                });
+            }
+        }
+        if !s.catalogs.is_empty() && !any_ok {
+            return Err("The add-on catalogs could not be read".into());
+        }
         Ok(ManifestRead {
             name: s.name,
             version: s.version,
-            supports_tv: s.supports_tv,
+            supports_live: s.supports_live,
             has_streams: s.has_streams,
-            tv_catalogs: s.tv_catalogs,
+            catalogs: s.catalogs,
             handling: s.handling,
             channels,
         })
@@ -188,9 +233,16 @@ async fn read_manifest(url: String) -> Result<ManifestRead, String> {
     .await
 }
 
-fn fetch_triage(manifest_url: &str, channel_id: &str) -> Result<StreamTriage, String> {
+fn fetch_triage(
+    manifest_url: &str,
+    content_type: &str,
+    channel_id: &str,
+) -> Result<StreamTriage, String> {
+    if !addon::is_listable_type(content_type) {
+        return Err("That catalog type isn't a live channel list".into());
+    }
     let client = AddonClient::from_manifest_url(manifest_url).map_err(|e| e.to_string())?;
-    let body = net::fetch(&client.stream_request(channel_id))?;
+    let body = net::fetch(&client.stream_request(content_type, channel_id))?;
     addon::parse_streams(&body).map_err(|_| "The add-on sent an unreadable stream list".into())
 }
 
@@ -199,13 +251,19 @@ async fn read_channel_streams(
     state: State<'_, AppState>,
     manifest_url: String,
     channel_id: String,
+    content_type: String,
 ) -> Result<StreamTriage, String> {
     arg(&channel_id, "channel id")?;
-    let (m, c) = (manifest_url.clone(), channel_id.clone());
-    let t = blocking(move || fetch_triage(&m, &c)).await?;
+    arg(&content_type, "content type")?;
+    let (m, k, c) = (
+        manifest_url.clone(),
+        content_type.clone(),
+        channel_id.clone(),
+    );
+    let t = blocking(move || fetch_triage(&m, &k, &c)).await?;
     state
         .lock()
-        .cache_triage(&manifest_url, &channel_id, t.clone());
+        .cache_triage(&manifest_url, &content_type, &channel_id, t.clone());
     Ok(t)
 }
 
@@ -216,17 +274,23 @@ async fn add_addon_stream(
     channel_id: String,
     channel_name: String,
     index: usize,
+    content_type: String,
 ) -> Result<SourcesState, String> {
     arg(&channel_id, "channel id")?;
     arg(&channel_name, "channel name")?;
+    arg(&content_type, "content type")?;
     let cached = state
         .lock()
-        .cached_stream(&manifest_url, &channel_id, index);
+        .cached_stream(&manifest_url, &content_type, &channel_id, index);
     let stream = match cached {
         Some(s) => s,
         None => {
-            let (m, c) = (manifest_url.clone(), channel_id.clone());
-            let t = blocking(move || fetch_triage(&m, &c)).await?;
+            let (m, k, c) = (
+                manifest_url.clone(),
+                content_type.clone(),
+                channel_id.clone(),
+            );
+            let t = blocking(move || fetch_triage(&m, &k, &c)).await?;
             t.accepted
                 .get(index)
                 .cloned()

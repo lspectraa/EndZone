@@ -233,10 +233,42 @@ fn cut_is_held_by_target_stream_delay() {
     b.win_prob = Some(WinProb::new(0.5));
     update(&mut s, 30_000, b);
     let out = d.tick(30_000, &s, &cands);
-    assert_eq!(out.featured, Some(0));
-    assert_eq!(out.pending.unwrap().ready_at, 38_000);
+    assert_eq!(
+        out.featured,
+        Some(0),
+        "the stream is still on the earlier clock"
+    );
+    assert!(out.pending.is_none());
     assert_eq!(d.tick(37_999, &s, &cands).featured, Some(0));
     assert_eq!(d.tick(38_000, &s, &cands).featured, Some(1));
+}
+
+#[test]
+fn a_few_minutes_of_delay_follows_the_game_clock_not_the_live_feed() {
+    let mut s = slate_of(vec![close_late("a"), blowout("b")]);
+    let mut cands = vec![cand(0, "a"), cand(1, "b")];
+    cands[1].delay_ms = 180_000;
+    let mut d = Director::new(DirectorConfig {
+        min_dwell_ms: 0,
+        red_zone_lock: false,
+        ..Default::default()
+    });
+    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+    let mut red = red_zone("b");
+    red.away.rank = Some(2);
+    red.win_prob = Some(WinProb::new(0.5));
+    update(&mut s, 30_000, red);
+    // The data has moved on, but this stream is still three minutes behind that moment.
+    update(&mut s, 60_000, blowout("b"));
+    assert_eq!(d.tick(30_000, &s, &cands).featured, Some(0));
+    assert_eq!(d.tick(209_999, &s, &cands).featured, Some(0));
+    let out = d.tick(210_000, &s, &cands);
+    assert_eq!(out.featured, Some(1));
+    assert_eq!(
+        d.decisions().last().unwrap().reason,
+        Reason::RedZone,
+        "the stream's clock is the red-zone picture, not the later blowout"
+    );
 }
 
 #[test]
@@ -282,6 +314,23 @@ fn cannot_pin_a_tile_in_break() {
         d.toggle_pin(5, 0, &s, &cands),
         Err(PinError::NoGame(5))
     ));
+}
+
+#[test]
+fn manual_feature_holds_a_tile_with_no_game() {
+    let mut d = Director::new(DirectorConfig::default());
+    assert!(d.feature_manual(2, 0));
+    assert_eq!(d.pinned(), Some(2));
+    assert_eq!(d.featured(), Some(2));
+    let out = d.tick(1_000, &slate_of(vec![]), &[]);
+    assert_eq!(out.featured, Some(2));
+    assert!(out
+        .toasts
+        .iter()
+        .any(|t| t.text.contains("no matched game")));
+    assert!(!d.feature_manual(2, 2_000));
+    assert_eq!(d.pinned(), None);
+    assert_eq!(d.featured(), Some(2));
 }
 
 #[test]
@@ -511,7 +560,16 @@ fn score_in_flight_holds_the_featured_game_until_it_is_on_screen() {
         Some(0),
         "the viewer hasn't seen the touchdown yet"
     );
-    assert!(out.pending.is_some_and(|p| p.tile == 1));
+    assert!(
+        out.pending.is_none(),
+        "the stream clock is still in the red zone"
+    );
+    let at_score = d.tick(18_000, &s, &cands);
+    assert_eq!(at_score.featured, Some(0));
+    assert!(
+        at_score.pending.is_some_and(|p| p.tile == 1),
+        "the score is on screen, and the kick has not finished"
+    );
     let grace = SCORE_ON_STREAM_GRACE_MS;
     assert_eq!(d.tick(18_000 + grace - 1, &s, &cands).featured, Some(0));
     assert_eq!(d.tick(18_000 + grace, &s, &cands).featured, Some(1));

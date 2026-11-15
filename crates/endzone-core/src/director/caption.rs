@@ -70,10 +70,14 @@ fn pct(x: f32) -> u32 {
 
 /// Time-left phrase: Q4 "2:11 left"; earlier "8:15 left in the 3rd"; OT "in OT".
 pub fn time_left(g: &Game) -> String {
-    match g.period {
-        p if p > 4 => "in OT".into(),
-        4 => format!("{} left", clock(g.clock_secs)),
-        p => format!("{} left in the {}", clock(g.clock_secs), ordinal(p)),
+    let n = g.sport.periods();
+    if g.period > n {
+        return "in OT".into();
+    }
+    if g.period == n {
+        format!("{} left", clock(g.clock_secs))
+    } else {
+        format!("{} left in the {}", clock(g.clock_secs), ordinal(g.period))
     }
 }
 

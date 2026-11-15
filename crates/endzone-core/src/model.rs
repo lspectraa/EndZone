@@ -60,6 +60,68 @@ impl GameStatus {
     }
 }
 
+/// Which sport a game belongs to. College football is the default so older fixtures and the
+/// college-football feed stay unchanged.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Sport {
+    #[default]
+    CollegeFootball,
+    ProFootball,
+    Hockey,
+    Basketball,
+}
+
+impl Sport {
+    pub fn is_football(self) -> bool {
+        matches!(self, Sport::CollegeFootball | Sport::ProFootball)
+    }
+
+    /// Regulation periods. Anything later is overtime.
+    pub fn periods(self) -> u8 {
+        match self {
+            Sport::Hockey => 3,
+            Sport::CollegeFootball | Sport::ProFootball | Sport::Basketball => 4,
+        }
+    }
+
+    /// Length of one regulation period, in seconds.
+    pub fn period_secs(self) -> u32 {
+        match self {
+            Sport::Hockey => 20 * 60,
+            Sport::Basketball => 12 * 60,
+            Sport::CollegeFootball | Sport::ProFootball => 15 * 60,
+        }
+    }
+
+    /// Margin that still counts as one score.
+    pub fn one_score(self) -> i32 {
+        match self {
+            Sport::Hockey => 1,
+            Sport::CollegeFootball | Sport::ProFootball | Sport::Basketball => 8,
+        }
+    }
+
+    /// Clock prefix: `Q4`, `P3`, `OT`.
+    pub fn period_label(self, period: u8) -> String {
+        let n = self.periods();
+        if period > n {
+            let ot = period - n;
+            if ot == 1 {
+                "OT".into()
+            } else {
+                format!("OT{ot}")
+            }
+        } else if self == Sport::Hockey {
+            format!("P{period}")
+        } else {
+            format!("Q{period}")
+        }
+    }
+}
+
 /// Down-and-distance situation for a live game.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -211,6 +273,9 @@ impl Play {
 #[serde(rename_all = "camelCase")]
 pub struct Game {
     pub id: GameId,
+    /// College football when a feed or an old fixture doesn't say.
+    #[serde(default)]
+    pub sport: Sport,
     pub home: Team,
     pub away: Team,
     pub home_score: u16,
@@ -249,10 +314,11 @@ impl Game {
 
     /// Seconds left in regulation (0 in overtime or when final).
     pub fn regulation_secs_left(&self) -> u32 {
-        if self.period == 0 || self.period > 4 {
+        let n = self.sport.periods();
+        if self.period == 0 || self.period > n {
             return 0;
         }
-        u32::from(4 - self.period) * 900 + self.clock_secs
+        u32::from(n - self.period) * self.sport.period_secs() + self.clock_secs
     }
 
     /// Short matchup label like "CWT–IWS" (away first).
@@ -347,6 +413,9 @@ impl Source {
     }
 }
 
+/// Longest lag a tile's stream can sit behind the data. A few minutes covers a slow feed.
+pub const MAX_STREAM_DELAY_MS: u64 = 10 * 60 * 1000;
+
 /// One multiview slot.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -395,6 +464,7 @@ pub(crate) mod test_support {
     pub fn game(id: &str) -> Game {
         Game {
             id: id.into(),
+            sport: Sport::CollegeFootball,
             home: team("IWS", "Ironwood State"),
             away: team("CWT", "Coldwater Tech"),
             home_score: 0,
@@ -446,6 +516,17 @@ mod tests {
         g.period = 5;
         assert_eq!(g.regulation_secs_left(), 0);
         assert_eq!(g.matchup(), "CWT–IWS");
+        let mut hockey = game("h");
+        hockey.sport = Sport::Hockey;
+        hockey.period = 1;
+        hockey.clock_secs = 30;
+        assert_eq!(hockey.regulation_secs_left(), 2 * 1200 + 30);
+        hockey.period = 4;
+        assert_eq!(
+            hockey.regulation_secs_left(),
+            0,
+            "past 3 periods is overtime"
+        );
     }
 
     #[test]

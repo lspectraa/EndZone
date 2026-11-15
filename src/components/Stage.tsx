@@ -1,32 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { BreakPresentation, Caption as CaptionT, DwellView, GameView, TileView } from '../types';
-import { nextSlotOrder } from '../lib/slots';
+import { layoutFor, nextSlotOrder } from '../lib/slots';
 import { BreakBar, Tile, type TileActions } from './Tile';
-
-// Control Room grid: 4 columns; featured spans 3×2 (≤7 tiles) or 3×3 (8 tiles).
-const LAYOUT_7 = {
-  featured: '1 / 1 / 3 / 4',
-  slots: [
-    '1 / 4 / 2 / 5',
-    '2 / 4 / 3 / 5',
-    '3 / 1 / 4 / 2',
-    '3 / 2 / 4 / 3',
-    '3 / 3 / 4 / 4',
-    '3 / 4 / 4 / 5',
-  ],
-};
-const LAYOUT_8 = {
-  featured: '1 / 1 / 4 / 4',
-  slots: [
-    '1 / 4 / 2 / 5',
-    '2 / 4 / 3 / 5',
-    '3 / 4 / 4 / 5',
-    '4 / 1 / 5 / 2',
-    '4 / 2 / 5 / 3',
-    '4 / 3 / 5 / 4',
-    '4 / 4 / 5 / 5',
-  ],
-};
 
 interface Props extends TileActions {
   tiles: TileView[];
@@ -51,22 +26,24 @@ export function Stage(p: Props) {
   order.current = nextSlotOrder(order.current, prevFeatured, indices, p.featured);
   switched.current = prevFeatured != null && p.featured != null && prevFeatured !== p.featured;
 
-  const eight = p.tiles.length > 7;
-  const layout = eight ? LAYOUT_8 : LAYOUT_7;
   const collapse = p.presentation === 'collapse';
   const byIndex = new Map(p.tiles.map((t) => [t.index, t]));
   const gameOf = (t: TileView) => p.games.find((g) => g.id === t.gameId);
   const collapsed = collapse ? order.current.filter((i) => byIndex.get(i)?.brk.state === 'break') : [];
+  // The slot order leaves the featured tile out, so count it on its own when it is still on the grid.
   const slotted = order.current.filter((i) => !collapsed.includes(i));
+  const featuredVisible =
+    p.featured != null && indices.includes(p.featured) && !collapsed.includes(p.featured);
+  const featuredIndex = featuredVisible ? p.featured : (slotted[0] ?? null);
+  const small = slotted.filter((i) => i !== featuredIndex);
+  const count = (featuredIndex != null ? 1 : 0) + small.length;
+  const layout = layoutFor(Math.max(count, 1));
   const area = new Map<number, string>();
-  if (p.featured != null) area.set(p.featured, layout.featured);
-  slotted.forEach((i, k) => {
+  if (featuredIndex != null) area.set(featuredIndex, layout.featured);
+  small.forEach((i, k) => {
     const a = layout.slots[k];
     if (a) area.set(i, a);
   });
-  // Slots freed by collapsed break tiles stay blank; only truly unfilled slots invite a source.
-  const freedSlots = layout.slots.slice(slotted.length, slotted.length + collapsed.length);
-  const emptySlots = layout.slots.slice(slotted.length + collapsed.length);
 
   // FLIP: animate tiles from their previous rects when the featured tile changes.
   useLayoutEffect(() => {
@@ -122,7 +99,7 @@ export function Stage(p: Props) {
   return (
     <main
       id="stage"
-      className={`stage${eight ? ' eight' : ''}${collapse ? ' collapse-mode' : ''}`}
+      className={`stage ${layout.countClass}${collapse ? ' collapse-mode' : ''}`}
       aria-label="Multiview grid"
       tabIndex={-1}
     >
@@ -131,14 +108,11 @@ export function Stage(p: Props) {
         .map((t) => (
           <Tile key={t.index} {...tileProps(t)} style={{ gridArea: area.get(t.index) }} />
         ))}
-      {freedSlots.map((a) => (
-        <div key={a} className="tile empty freed" style={{ gridArea: a }} aria-hidden="true" />
-      ))}
-      {emptySlots.map((a) => (
-        <div key={a} className="tile empty" style={{ gridArea: a }}>
+      {count === 0 && (
+        <div className="tile empty" style={{ gridArea: layout.featured }}>
           Empty slot · press S to add a source
         </div>
-      ))}
+      )}
       {collapse && (
         <div className="collapsed-strip" aria-label="Games in break">
           {collapsed.map((i) => {
