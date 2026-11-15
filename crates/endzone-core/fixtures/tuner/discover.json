@@ -1,0 +1,2 @@
+{ "FriendlyName": "Antenna tuner", "ModelNumber": "EXAMPLE-2", "DeviceID": "1234ABCD", "TunerCount": 2,
+  "BaseURL": "http://192.168.1.50:80", "LineupURL": "http://192.168.1.50:80/lineup.json" }

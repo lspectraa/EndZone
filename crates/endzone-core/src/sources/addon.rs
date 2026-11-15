@@ -1,0 +1,486 @@
+//! Add-on manifest client (research §7.1), portfolio-safe (§7.4).
+//!
+//! An add-on is an HTTP service: `GET {base}/manifest.json`, then
+//! `GET {base}/{resource}/{type}/{id}.json` for `catalog`, `meta` and `stream`. EndZone only
+//! reads add-ons the user pastes, and only uses three stream kinds:
+//!
+//! | stream field  | EndZone                                   |
+//! |---------------|-------------------------------------------|
+//! | `url`         | built-in player (with `proxyHeaders`)     |
+//! | `ytId`        | embedded video player                     |
+//! | `externalUrl` | provider window (remote-control mode)     |
+//! | `infoHash`    | **ignored** — peer-to-peer is not supported |
+//! | usenet fields | **ignored**                               |
+//!
+//! There is no account import, no token reading and no local streaming server.
+
+use super::url::{parse_http_url, validate_manifest_url, StreamHint, UrlError};
+use crate::http::{CallKind, HttpRequest};
+use crate::model::SourceKind;
+use serde::{Deserialize, Serialize};
+
+/// The add-on resource we read channels from.
+pub const LIVE_TYPE: &str = "tv";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogDecl {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ResourceDecl {
+    Name(String),
+    Full {
+        name: String,
+        #[serde(default)]
+        types: Vec<String>,
+        #[serde(default, rename = "idPrefixes")]
+        id_prefixes: Vec<String>,
+    },
+}
+
+impl ResourceDecl {
+    pub fn name(&self) -> &str {
+        match self {
+            ResourceDecl::Name(n) => n,
+            ResourceDecl::Full { name, .. } => name,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Manifest {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub resources: Vec<ResourceDecl>,
+    #[serde(default)]
+    pub types: Vec<String>,
+    #[serde(default)]
+    pub catalogs: Vec<CatalogDecl>,
+    #[serde(default)]
+    pub id_prefixes: Vec<String>,
+}
+
+/// What the sources panel shows after "Read manifest".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManifestSummary {
+    pub name: String,
+    pub version: String,
+    pub tv_catalogs: Vec<CatalogDecl>,
+    pub supports_tv: bool,
+    pub has_streams: bool,
+    /// Plain-language handling lines (shown as a checklist).
+    pub handling: Vec<HandlingLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HandlingLine {
+    pub text: String,
+    pub supported: bool,
+}
+
+pub fn handling_lines() -> Vec<HandlingLine> {
+    [
+        ("Direct URL → built-in player", true),
+        ("Video embed → embedded player", true),
+        ("External link → provider window (remote-control)", true),
+        ("Peer-to-peer & usenet results → ignored", false),
+    ]
+    .into_iter()
+    .map(|(t, s)| HandlingLine {
+        text: t.into(),
+        supported: s,
+    })
+    .collect()
+}
+
+impl Manifest {
+    pub fn summary(&self) -> ManifestSummary {
+        let tv_catalogs: Vec<CatalogDecl> = self
+            .catalogs
+            .iter()
+            .filter(|c| c.kind == LIVE_TYPE)
+            .cloned()
+            .collect();
+        let has_streams = self.resources.iter().any(|r| r.name() == "stream");
+        let supports_tv = self.types.iter().any(|t| t == LIVE_TYPE)
+            || !tv_catalogs.is_empty()
+            || self.resources.iter().any(|r| match r {
+                ResourceDecl::Full { types, .. } => types.iter().any(|t| t == LIVE_TYPE),
+                ResourceDecl::Name(_) => false,
+            });
+        ManifestSummary {
+            name: self.name.clone(),
+            version: self.version.clone(),
+            tv_catalogs,
+            supports_tv,
+            has_streams,
+            handling: handling_lines(),
+        }
+    }
+}
+
+/// A channel listed in a catalog.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MetaPreview {
+    pub id: String,
+    #[serde(rename = "type", default)]
+    pub kind: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CatalogResp {
+    #[serde(default)]
+    metas: Vec<MetaPreview>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MetaResp {
+    meta: MetaPreview,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawStream {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    yt_id: Option<String>,
+    #[serde(default)]
+    external_url: Option<String>,
+    #[serde(default)]
+    info_hash: Option<String>,
+    #[serde(default)]
+    nzb_url: Option<String>,
+    #[serde(default)]
+    servers: Option<serde_json::Value>,
+    #[serde(default)]
+    rar_urls: Option<serde_json::Value>,
+    #[serde(default)]
+    zip_urls: Option<serde_json::Value>,
+    #[serde(default)]
+    behavior_hints: Option<BehaviorHints>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BehaviorHints {
+    #[serde(default)]
+    not_web_ready: bool,
+    #[serde(default)]
+    proxy_headers: Option<ProxyHeaders>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct ProxyHeaders {
+    #[serde(default)]
+    request: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct StreamsResp {
+    #[serde(default)]
+    streams: Vec<RawStream>,
+}
+
+/// A stream EndZone can use.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcceptedStream {
+    pub label: String,
+    pub kind: SourceKind,
+    /// Not https/MP4 per the add-on; the built-in player may fail (mpv recommended).
+    pub not_web_ready: bool,
+    /// "Direct URL → built-in player" etc.
+    pub handled_as: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IgnoredReason {
+    PeerToPeer,
+    Usenet,
+    Archive,
+    BadUrl,
+    NoSource,
+}
+
+impl IgnoredReason {
+    pub fn words(self) -> &'static str {
+        match self {
+            IgnoredReason::PeerToPeer => "Peer-to-peer result ignored",
+            IgnoredReason::Usenet => "Usenet result ignored",
+            IgnoredReason::Archive => "Archive result ignored",
+            IgnoredReason::BadUrl => "Unsupported URL ignored",
+            IgnoredReason::NoSource => "No playable source",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamTriage {
+    pub accepted: Vec<AcceptedStream>,
+    pub ignored: Vec<(String, IgnoredReason)>,
+}
+
+/// Client for one add-on (the base URL the user pasted, minus `/manifest.json`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddonClient {
+    pub base: String,
+}
+
+/// Percent-encode a path segment (ids can contain ':' and spaces).
+fn seg(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b':' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+impl AddonClient {
+    pub fn from_manifest_url(url: &str) -> Result<Self, UrlError> {
+        let (_, base) = validate_manifest_url(url)?;
+        Ok(Self { base })
+    }
+
+    pub fn manifest_request(&self) -> HttpRequest {
+        HttpRequest::get(CallKind::Addon, format!("{}/manifest.json", self.base))
+    }
+
+    pub fn catalog_request(&self, catalog_id: &str) -> HttpRequest {
+        HttpRequest::get(
+            CallKind::Addon,
+            format!("{}/catalog/{LIVE_TYPE}/{}.json", self.base, seg(catalog_id)),
+        )
+    }
+
+    pub fn meta_request(&self, id: &str) -> HttpRequest {
+        HttpRequest::get(
+            CallKind::Addon,
+            format!("{}/meta/{LIVE_TYPE}/{}.json", self.base, seg(id)),
+        )
+    }
+
+    pub fn stream_request(&self, channel_id: &str) -> HttpRequest {
+        HttpRequest::get(
+            CallKind::Addon,
+            format!("{}/stream/{LIVE_TYPE}/{}.json", self.base, seg(channel_id)),
+        )
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("could not read add-on response: {0}")]
+pub struct AddonError(#[from] serde_json::Error);
+
+pub fn parse_manifest(body: &str) -> Result<Manifest, AddonError> {
+    Ok(serde_json::from_str(body)?)
+}
+
+pub fn parse_catalog(body: &str) -> Result<Vec<MetaPreview>, AddonError> {
+    Ok(serde_json::from_str::<CatalogResp>(body)?.metas)
+}
+
+pub fn parse_meta(body: &str) -> Result<MetaPreview, AddonError> {
+    Ok(serde_json::from_str::<MetaResp>(body)?.meta)
+}
+
+/// Sort streams into accepted (url / ytId / externalUrl) and ignored (peer-to-peer, usenet,
+/// archives, bad URLs).
+pub fn parse_streams(body: &str) -> Result<StreamTriage, AddonError> {
+    let resp: StreamsResp = serde_json::from_str(body)?;
+    let mut out = StreamTriage::default();
+    for s in resp.streams {
+        let label = [
+            s.name.as_deref(),
+            s.title.as_deref(),
+            s.description.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|x| !x.trim().is_empty())
+        .unwrap_or("Stream")
+        .lines()
+        .next()
+        .unwrap_or("Stream")
+        .to_string();
+        // Refuse anything carrying a peer-to-peer or usenet source, even alongside a URL.
+        if s.info_hash.is_some() {
+            out.ignored.push((label, IgnoredReason::PeerToPeer));
+            continue;
+        }
+        if s.nzb_url.is_some() || s.servers.is_some() {
+            out.ignored.push((label, IgnoredReason::Usenet));
+            continue;
+        }
+        if s.rar_urls.is_some() || s.zip_urls.is_some() {
+            out.ignored.push((label, IgnoredReason::Archive));
+            continue;
+        }
+        let hints = s.behavior_hints.unwrap_or_default();
+        if let Some(url) = s.url {
+            match parse_http_url(&url) {
+                Ok(p) => {
+                    let headers: Vec<(String, String)> = hints
+                        .proxy_headers
+                        .map(|h| h.request.into_iter().collect())
+                        .unwrap_or_default();
+                    let not_web_ready = hints.not_web_ready || p.hint == StreamHint::MpegTs;
+                    out.accepted.push(AcceptedStream {
+                        label,
+                        kind: SourceKind::StreamUrl { url, headers },
+                        not_web_ready,
+                        handled_as: "Direct URL → built-in player".into(),
+                    });
+                }
+                Err(_) => out.ignored.push((label, IgnoredReason::BadUrl)),
+            }
+        } else if let Some(id) = s.yt_id.filter(|i| {
+            !i.is_empty()
+                && i.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        }) {
+            out.accepted.push(AcceptedStream {
+                label,
+                kind: SourceKind::VideoEmbed { video_id: id },
+                not_web_ready: false,
+                handled_as: "Video embed → embedded player".into(),
+            });
+        } else if let Some(ext) = s.external_url {
+            match parse_http_url(&ext) {
+                Ok(_) => out.accepted.push(AcceptedStream {
+                    label,
+                    kind: SourceKind::ProviderWindow { external_url: ext },
+                    not_web_ready: false,
+                    handled_as: "External link → provider window (remote-control)".into(),
+                }),
+                Err(_) => out.ignored.push((label, IgnoredReason::BadUrl)),
+            }
+        } else {
+            out.ignored.push((label, IgnoredReason::NoSource));
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MANIFEST: &str = include_str!("../../fixtures/addon/manifest.json");
+    const CATALOG: &str = include_str!("../../fixtures/addon/catalog_tv.json");
+    const META: &str = include_str!("../../fixtures/addon/meta_tv.json");
+    const STREAMS: &str = include_str!("../../fixtures/addon/streams_tv.json");
+
+    #[test]
+    fn builds_protocol_urls() {
+        let c =
+            AddonClient::from_manifest_url("https://addons.example.net/my-channels/manifest.json")
+                .unwrap();
+        assert_eq!(
+            c.manifest_request().url,
+            "https://addons.example.net/my-channels/manifest.json"
+        );
+        assert_eq!(
+            c.catalog_request("example-live").url,
+            "https://addons.example.net/my-channels/catalog/tv/example-live.json"
+        );
+        assert_eq!(
+            c.stream_request("exch:2").url,
+            "https://addons.example.net/my-channels/stream/tv/exch:2.json"
+        );
+        assert_eq!(
+            c.meta_request("exch 2").url,
+            "https://addons.example.net/my-channels/meta/tv/exch%202.json"
+        );
+        assert!(AddonClient::from_manifest_url("http://127.0.0.1:11470/manifest.json").is_err());
+    }
+
+    #[test]
+    fn reads_manifest_summary() {
+        let m = parse_manifest(MANIFEST).unwrap();
+        let s = m.summary();
+        assert_eq!(s.name, "Example Channels");
+        assert!(s.supports_tv);
+        assert!(s.has_streams);
+        assert_eq!(s.tv_catalogs.len(), 1);
+        assert_eq!(s.handling.len(), 4);
+        assert!(!s.handling[3].supported);
+        assert!(s.handling[3].text.contains("ignored"));
+    }
+
+    #[test]
+    fn reads_catalog_and_meta() {
+        let metas = parse_catalog(CATALOG).unwrap();
+        assert_eq!(metas.len(), 3);
+        assert_eq!(metas[1].name, "Example 2");
+        assert_eq!(parse_meta(META).unwrap().id, "exch:2");
+    }
+
+    #[test]
+    fn triages_streams_and_refuses_peer_to_peer_and_usenet() {
+        let t = parse_streams(STREAMS).unwrap();
+        assert_eq!(t.accepted.len(), 4);
+        let kinds: Vec<_> = t.accepted.iter().map(|a| a.handled_as.as_str()).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                "Direct URL → built-in player",
+                "Direct URL → built-in player",
+                "Video embed → embedded player",
+                "External link → provider window (remote-control)",
+            ]
+        );
+        match &t.accepted[0].kind {
+            SourceKind::StreamUrl { headers, .. } => {
+                assert!(headers
+                    .iter()
+                    .any(|(k, v)| k == "Referer" && v == "https://example.org/"));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(t.accepted[1].not_web_ready);
+        let reasons: Vec<_> = t.ignored.iter().map(|(_, r)| *r).collect();
+        assert_eq!(
+            reasons,
+            vec![
+                IgnoredReason::PeerToPeer,
+                IgnoredReason::PeerToPeer,
+                IgnoredReason::Usenet,
+                IgnoredReason::BadUrl,
+                IgnoredReason::NoSource
+            ]
+        );
+    }
+}

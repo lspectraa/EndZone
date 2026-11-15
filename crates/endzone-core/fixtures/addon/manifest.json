@@ -1,0 +1,13 @@
+{
+  "id": "org.example.channels",
+  "version": "1.2.0",
+  "name": "Example Channels",
+  "description": "A fictional bring-your-own-playlist add-on used in EndZone tests.",
+  "resources": ["catalog", { "name": "meta", "types": ["tv"], "idPrefixes": ["exch:"] }, "stream"],
+  "types": ["tv"],
+  "idPrefixes": ["exch:"],
+  "catalogs": [
+    { "type": "tv", "id": "example-live", "name": "Example live channels" },
+    { "type": "movie", "id": "example-vod", "name": "Not used" }
+  ]
+}

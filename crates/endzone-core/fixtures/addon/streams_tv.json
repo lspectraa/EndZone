@@ -1,0 +1,14 @@
+{
+  "streams": [
+    { "name": "Example 2 · HLS", "url": "https://stream.example.org/exch2/index.m3u8",
+      "behaviorHints": { "proxyHeaders": { "request": { "Referer": "https://example.org/", "User-Agent": "EndZoneTest/1.0" } } } },
+    { "title": "Example 2 · TS relay", "url": "http://192.168.1.60:8089/exch2.ts", "behaviorHints": { "notWebReady": true } },
+    { "name": "Example 2 · embed", "ytId": "abcDEF12345" },
+    { "name": "Example 2 · provider", "externalUrl": "https://watch.example.com/exch2" },
+    { "name": "peer result", "infoHash": "0123456789abcdef0123456789abcdef01234567", "fileIdx": 0 },
+    { "name": "peer result with url", "infoHash": "89abcdef0123456789abcdef0123456789abcdef", "url": "https://stream.example.org/x.m3u8" },
+    { "name": "usenet result", "nzbUrl": "https://indexer.example.org/get/1.nzb", "servers": ["nntps://news.example.org:563"] },
+    { "name": "bad scheme", "url": "magnet:?xt=urn:btih:0123" },
+    { "name": "empty" }
+  ]
+}

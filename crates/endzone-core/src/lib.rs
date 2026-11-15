@@ -10,6 +10,7 @@ pub mod director;
 pub mod http;
 pub mod model;
 pub mod secret;
+pub mod sources;
 
 /// Crate version, surfaced in the UI "about" line.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
