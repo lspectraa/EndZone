@@ -55,6 +55,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo run -p endzone-core --bin replay -- --help
 cargo build -p endzone            # Tauri shell (debug)
+scripts/smoke-xvfb.sh             # headless shell smoke test (after a custom-protocol build)
 
 # Frontend
 npm run lint

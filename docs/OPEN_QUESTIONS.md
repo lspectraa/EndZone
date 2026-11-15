@@ -1,0 +1,51 @@
+# Open questions
+
+These come from the UI exploration notes (2026-11-14). One is answered. For the rest, the MVP
+ships the mockup behaviour as the default and makes the choice a setting where that was cheap.
+Each entry gives the default and where to change it.
+
+| # | Question | Status | Shipped default | Configurable? |
+|---|---|---|---|---|
+| 1 | Which visual direction (or mix)? | **Answered: Control Room, for now** | 01 Control Room is the default theme | Theme tokens in `src/theme/tokens.css` keep other looks possible (ADR-008) |
+| 2 | Break tiles: dim in place or collapse? | Default chosen | Dim in place (as in 01) | Settings → Tiles in break → "Collapse to a bar" |
+| 3 | Featured game hits a break: auto-swap or hold a slate? | Default chosen | Swap to the next-best live game | Settings → When the featured game goes to break → "Hold a “back after break” slate" (`FeaturedBreakPolicy::HoldSlate`) |
+| 4 | Pinning: pause for that tile, or turn the director off? | Default chosen | Pause the director for the pinned tile; unpin resumes | Settings → Pinning a tile → "Turns the director off" (`PinMode::TurnDirectorOff`) |
+| 5 | Default minimum dwell and sensitivity? | Default chosen | 20 s minimum dwell, sensitivity 4 of 7, red-zone lock on | Settings → Director (sensitivity 1–7, dwell 5–120 s, lock on/off) |
+| 6 | Is "Just scored" its own reason? | Default chosen | Yes, its own reason chip and caption ("Just scored" look-in), weight 25 | Weight in `director::Weights` (not exposed in the UI) |
+| 7 | Spoiler-free mode for MVP or later? | Default chosen | Shipped as a **beta** setting, off by default: hides scores and win probability in the grid and ticker | Settings → "Spoiler-free (beta)". Captions, news and clips still mention scores; a full pass is follow-up work |
+| 8 | Is the app name OK? | Default chosen | **EndZone**, from the repository name (the notes' "Endline" was a placeholder) | Rename is a find-and-replace of the product name plus `src-tauri/tauri.conf.json` `productName`/`identifier` |
+| 9 | Per-tile delay: manual only, or auto-calibrate? | Default chosen | Manual only: −/+ 0.5 s per click in the sources table, clamped 0–120 s | Auto-calibration from scoring-play timestamps is follow-up work (the replay harness already reports delay-hold time) |
+
+## Decision log
+
+- **Q1 (answered 2026-11-14 by Spectra):** "this should be the look for now". The UI matches
+  `01-control-room`:
+  - dark broadcast-truck palette
+  - director and audio-follow switches, plus the Sources count, in the top bar
+  - monospace ticker with win-probability bars
+  - 4×3 stage with the red "PGM · Featured" tally
+  - caption box with reason chip, "Why we're here" and dwell meter
+  - director leverage list and news on the right rail
+  - highlights strip
+  - footer with the placeholder note and key legend
+
+  Because 01 dims in place, dim-in-place stays the default (Q2).
+- **Q3/Q4** follow the mockup's "current behaviour" lines in the notes.
+- **Q5:** sensitivity maps to a switch margin of 30/24/18/12/9/6/4 leverage points for levels
+  1–7. A challenger has to beat the featured game by that margin, after minimum dwell, and the
+  red-zone lock holds a drive until it ends.
+
+## Other questions raised while building
+
+- **Scorebug detection on live streams.** The matcher and its state machine are in the core and
+  tested on fixtures. Sampling frames from the hls.js and mpv players is not wired yet, so live
+  tiles run data-only detection (the sources table says "Data only"). The next step is to sample
+  a downscaled frame every 1–2 s from `<video>` with a canvas, or use the mpv screenshot IPC, and
+  call `Engine::bug_sample`.
+- **mpv for tuner / MPEG-TS streams.** The core builds the launch arguments and IPC messages
+  (`sources::mpv`). The shell does not spawn mpv yet; those tiles show a "Needs mpv" note.
+  Embedded libmpv is still deferred (ADR-004).
+- **CFBD field names.** The adapter follows the public API docs and parses tolerantly. Check it
+  against a real response with your own key.
+- **News and clips in demo mode.** The user's feeds and playlists are polled in live mode only.
+  Demo mode keeps its placeholder headlines so the demo stays fictional.

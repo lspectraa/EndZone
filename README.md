@@ -9,6 +9,8 @@ break, its tile dims and mutes with a "back in ~2:08" countdown, and the directo
 Around the stage: a score ticker with win-probability bars, a news rail (headlines, link-out), a
 highlight clip strip (embedded player, link-out) and a sources panel.
 
+![EndZone demo mode, Control Room theme: featured red-zone game with caption, score ticker, director leverage list, news and highlights](docs/screenshots/endzone-demo-control-room.png)
+
 > **Placeholder data.** Every school, score, headline and clip in this repo, its screenshots and
 > its demo mode is fictional.
 
@@ -26,7 +28,7 @@ EndZone is **a player, not a content provider.**
 
 ## Demo mode
 
-With no sources and no data key, EndZone runs a fully animated **demo**: a fictional Saturday slate
+Until you add a stream or turn on a data adapter, EndZone runs a fully animated **demo**: a fictional Saturday slate
 replayed on a simulated clock with canvas-drawn field graphics. The director, break detection,
 ticker, captions, news and clips all run with no network.
 
@@ -63,6 +65,13 @@ cargo run -p endzone-core --bin replay -- --out replay-out
 cargo run -p endzone-core --bin replay -- --cfbd-dir path/to/your/local/slate --out replay-out
 ```
 
+Headless smoke test of the desktop shell (Linux, needs Xvfb; ffmpeg for the optional frame grab):
+
+```sh
+npm run build && cargo build -p endzone --features tauri/custom-protocol
+scripts/smoke-xvfb.sh target/debug/endzone shot.png
+```
+
 ## Keyboard
 
 `1`–`8` focus a tile · `Enter`/`Space` pin or unpin · `Esc` unpin / close · `B` it's back ·
@@ -71,5 +80,7 @@ cargo run -p endzone-core --bin replay -- --cfbd-dir path/to/your/local/slate --
 ## Docs
 
 - [Architecture](docs/ARCHITECTURE.md) and [ADRs](docs/adr/)
-- [Open questions](docs/OPEN_QUESTIONS.md)
+- [Open questions](docs/OPEN_QUESTIONS.md) (Q1 answered: Control Room)
+- [Sample replay report](docs/replay/sample-report.md)
+- [Changelog](CHANGELOG.md) and [manual PR checklist](PR_NOTES.md)
 - [Project rules for contributors and agents](AGENTS.md)

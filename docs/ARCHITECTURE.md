@@ -1,0 +1,167 @@
+# EndZone architecture
+
+EndZone has three layers. All decisions live in a pure Rust core. A thin Tauri 2 shell does the
+I/O. A React 19 UI renders snapshots and sends commands. Design records are in [`adr/`](adr/).
+
+```
+┌──────────────────────────── src/ (React 19 + TS) ─────────────────────────────┐
+│  App ─ TopBar · Ticker · Stage(Tile×N, Caption) · Rail · ClipStrip · Panels    │
+│  players/ (hls.js lazy · demo canvas · provider-window note · mpv note)        │
+│  bridge/  ── TauriBridge (invoke + "snapshot" events)                         │
+│           └─ BrowserBridge (plays src/demo/timeline.json; dev & tests)        │
+└───────────────▲──────────────────────────────────────────┬────────────────────┘
+       UiSnapshot (≈1/s, JSON)                       Command / settings / sources
+┌───────────────┴────────── src-tauri/ (Tauri 2 shell) ────▼────────────────────┐
+│  lib.rs      commands, provider windows, opener, polling thread, smoke exit   │
+│  runtime.rs  demo ↔ live mode, engine ownership, jobs → ingest, toasts        │
+│  settings.rs JSON store in the OS app-config dir (0600, atomic, key hints)   │
+│  net.rs      executes HttpRequest descriptors (reqwest, rustls, timeouts)     │
+└───────────────▲──────────────────────────────────────────┬────────────────────┘
+       HttpRequest descriptors / parsed models        bodies (String)
+┌───────────────┴────────── crates/endzone-core (pure Rust) ▼───────────────────┐
+│  data/      CFBD (default) · ESPN (opt-in) adapters, slate, polling budget    │
+│  breaks/    hybrid break FSM + scorebug matcher (NCC, black/silence)          │
+│  director/  signals → leverage → hysteresis/dwell/locks → captions            │
+│  engine.rs  one tick: data → breaks → director → UiSnapshot                   │
+│  session.rs prefs → EngineConfig, sources ↔ tiles, LivePoller, civil date    │
+│  sources/   URL rules, add-on client, tuner/M3U, auto-match, mpv args         │
+│  media.rs   RSS/Atom headlines, playlist clips (link-out / embed only)        │
+│  sim.rs · demo.rs · replay/   deterministic slate, demo driver, eval harness  │
+└───────────────────────────────────────────────────────────────────────────────┘
+```
+
+## The core (no I/O)
+
+`endzone-core` depends only on `serde`, `serde_json` and `thiserror`. It never opens a socket,
+reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
+
+- **Adapters** (`data::DataAdapter`) build `HttpRequest` descriptors and parse response bodies.
+  Sensitive headers (the CFBD key, the video-platform key) are a `Secret` with a redacted `Debug`
+  and `Display`, so they can't leak through logs or panics.
+- **Polling budget** (`data::budget::PollPlanner`): one scoreboard call every 15 s covers every
+  game. Play-by-play and win probability are fetched only for high-leverage games (featured, red
+  zone, close and late, just scored, leverage ≥ 60), capped at 3 games. Intervals stretch when
+  the monthly budget runs low.
+- **Engine** (`engine::Engine`): ingest scoreboard, plays and win probability, then `tick(now)`.
+  A tick runs the break detector per tile, then the director, and returns a `UiSnapshot`. That
+  snapshot is the whole UI state: games, tiles, caption, dwell, leverage list, toasts, news and
+  clips. Live mode, demo mode and replay all drive this same type (ADR-009).
+- **Director** (ADR-006). Leverage combines these weighted signals:
+  - red zone 45
+  - close and late 35
+  - win-probability swing 30
+  - upset 30
+  - just scored 25
+  - rank 6
+  - favourite 10
+
+  Behaviour rules:
+  - Switching uses hysteresis: the margin comes from sensitivity 1–7 (default 4 gives 12
+    points).
+  - Minimum dwell is 20 s, and the red-zone lock keeps a drive on screen.
+  - A tile in BREAK or LIKELY break is never featured.
+  - Switches account for stream delay.
+  - Captions are deterministic, use numbers from data only, and keep the headline to 70
+    characters or fewer.
+- **Break detector** (ADR-007). It is a per-tile LIVE → LIKELY → BREAK state machine. Inputs:
+  - stoppage priors from the play feed
+  - "no snap" timers
+  - optional scorebug template matching (normalised cross-correlation), black-frame and
+    silence checks
+
+  It mutes only at confidence ≥ 0.6, and an unknown cause never mutes. Countdowns use pod
+  lengths: 2:00, 2:30 after a score or at the 2:00 mark, 2:45 at a quarter end, 18:00 at
+  halftime. They show "Back any moment" instead of going negative. User overrides (B "It's
+  back", N "Not a break") are recorded as labelled examples.
+- **Session** (`session.rs`): preferences in the UI's `Settings` shape. They are sanitised, and
+  the ESPN adapter stays off until its personal-use notice is acknowledged. This module also
+  handles:
+  - source-to-tile assignment (up to 8 tiles)
+  - auto-mapping by broadcast hint, with manual mapping winning
+  - `LivePoller`, which turns the budget plan into jobs and feeds parsed bodies back into the
+    engine
+
+## The shell
+
+`src-tauri` wires the core to the OS.
+
+- **Mode.** The app runs **demo** until the user adds a stream or configures a data adapter
+  (CFBD plus their key, or ESPN plus the acknowledgement). Demo is the deterministic simulator
+  (seed 7, a 30-minute loop, 7 fictional games). Live mode has three cases:
+  - Live data with no streams shows 4 data-only tiles.
+  - Streams with no data show the tiles plus a toast that points to Settings.
+  - Live tiles currently run **data-only** break detection, because the scorebug matcher has no
+    frame sampler from the players yet.
+- **Loop.** A background thread asks the runtime for due jobs about once a second. Each request
+  runs on its own short-lived thread. Then it ticks the engine and emits a `snapshot` event.
+  Errors become rate-limited toasts with the key scrubbed. Bodies are capped at 8 MB, and
+  requests time out after 12 s.
+- **Commands** mirror `src/bridge/types.ts`:
+  - `get_snapshot`, `engine_command`
+  - `get_settings`, `save_settings`, `set_secret`
+  - `list_sources`, `add_stream_url`, `read_manifest`, `read_channel_streams`,
+    `add_addon_stream`, `read_tuner`, `import_m3u`, `add_channel`, `remove_source`,
+    `assign_source`
+  - `open_external`, `open_provider_window`
+- **Settings store.** `settings.json` lives in the OS app-config dir. It is written atomically,
+  is owner-only on Unix, and keys are returned to the UI only as hints ("set (…7f2a)").
+- **Provider windows** are separate webview windows that load the service's own page. The
+  capability file grants IPC to the `main` window only, so remote pages can't call commands. No
+  frames are captured from them.
+- **CSP**:
+  - scripts: self only
+  - media and connect: http(s), for the user's own streams
+  - frames: the privacy-enhanced video embed host only
+
+## The UI
+
+- **Theme.** `src/theme/tokens.css` holds the Control Room tokens (ADR-008). Components use
+  CSS custom properties only, so another look is a new token set.
+- **Stage.** It uses a 4×3 grid; the featured tile spans 3×2 and wears the red "PGM · Featured"
+  tally.
+  - Layout: there is an 8-tile layout, and FLIP animations run unless reduced motion is on.
+  - Slots: when the featured tile changes, the old featured tile swaps into the vacated slot,
+    so nothing else moves.
+  - Breaks: tiles dim in place by default; "collapse to a bar" is a setting.
+- **Players** (`src/players`):
+  - hls.js loads lazily and is capped at 720p on small tiles.
+  - Demo tiles draw a canvas field.
+  - Provider-window tiles show a remote-control note.
+  - Tuner and MPEG-TS URLs show a "Needs mpv" note, because the webview can't play them.
+- **Accessibility**:
+  - keyboard map: 1–8, Enter/Space, Esc, B, N, D, A, S
+  - focus-trapped dialogs
+  - `aria-pressed` and `aria-checked` on toggles
+  - labelled win-probability images
+  - reduced motion
+  - WCAG AA contrast, checked at 1440×900 and 1280×800
+
+## How the rails are enforced
+
+| Rail | Where |
+|---|---|
+| No real names or marks | `crates/endzone-core/tests/portfolio_safe.rs` scans the repo's text files (code, JSON, CSS, Markdown, HTML, M3U, TOML) for a denylist of real leagues, networks, conferences and schools; fixtures, demo and docs use fictional schools and `example.*` hosts |
+| Ships no sources | `SourceList` starts empty (`SHIPS_EMPTY`, `AUTHORIZED_NOTICE` shown in the panel); `no_bundled_source_lists` rejects playlist files and non-`example.*` add-on manifest URLs in runtime code (`src/`, `src-tauri/src/`, `public/`); no catalog data anywhere |
+| Add-on streams: `url` / `ytId` / `externalUrl` only | `sources::addon::parse_streams` triages `infoHash`, usenet and archive results into `ignored`; tests cover each; no torrent engine or local streaming-server URL is accepted (`url.rs` refuses the well-known local port) |
+| No account login / token reading | `ACCOUNT_IMPORT_AVAILABLE = false`; the UI shows the option disabled |
+| Never play/bypass DRM | Provider windows only (`externalUrl`), data-only detection, no frame capture; DRM tuner channels are refused (`SourceList::add_channel`) |
+| CFBD default, key local, never logged | `Secret` redaction, sensitive headers, scrubbed error toasts, `settings.json` 0600 outside the repo; `.env*` and settings files git-ignored |
+| ESPN opt-in, personal use only | `Prefs::patched` rejects enabling it without the acknowledgement; the label and notice say "personal use only" |
+| Clips/news link-out only | `media.rs` keeps headline + link (never bodies) and embed ids only; one autoplaying embed, ≥ 200×200 |
+| No live network in tests | Tests parse files in `crates/endzone-core/fixtures/`; shell tests use temp dirs and fixture bodies |
+| CI: one Linux workflow, PR-only | `.github/workflows/ci.yml` |
+
+## Testing and evaluation
+
+- Rust:
+  - unit tests per module (director, breaks, adapters, sources, session, media, engine)
+  - the portfolio scan
+  - shell tests for settings, runtime and net helpers
+- UI: Vitest with Testing Library covers the shell regions, keyboard map, dialogs, sources and
+  settings panels, stage layout, and format helpers.
+- Replay: `cargo run -p endzone-core --bin replay` scores the director and break detector on a
+  synthetic Saturday, or on a CFBD-format slate you download yourself. It exits non-zero if the
+  featured tile was ever shown during a muted break. A sample report is in
+  [`replay/sample-report.md`](replay/sample-report.md).
+- Smoke: `scripts/smoke-xvfb.sh` starts the real shell under Xvfb with throwaway config dirs.
+  It exits through `ENDZONE_SMOKE_EXIT_MS`.

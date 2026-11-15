@@ -1,0 +1,67 @@
+# Changelog
+
+All notable changes to EndZone. Dates are UTC.
+
+## [0.1.0] — 2026-11-15 (MVP, unreleased)
+
+First working build: a local, ad-free whiparound multiview for college football with a
+deterministic director, commercial-break detection and a bring-your-own-sources model.
+All data in the repo is fictional.
+
+### Added
+
+- **Scaffold.** A Cargo workspace (`crates/endzone-core`, `src-tauri`) plus a React 19 /
+  TypeScript / Vite frontend, with ESLint, Prettier, rustfmt and clippy configured. It also
+  includes the project rules (`AGENTS.md`) and ADR-001 to ADR-009.
+- **Data.** CollegeFootballData adapter (the default; you bring your own key) and an opt-in
+  ESPN site API adapter labelled "personal use only". Both work as request descriptors plus
+  tolerant JSON parsing. A polling budget does one scoreboard call for every game and fetches
+  play-by-play only for high-leverage games, stretching intervals as the monthly budget runs
+  low.
+- **Director.**
+  - Leverage comes from red zone, close and late, win-probability swing, upset, just scored,
+    rank and favourite signals.
+  - Switching rules: sensitivity 1–7, a 20 s minimum dwell, the red-zone lock, a stream-delay
+    hold, and never featuring a tile in break.
+  - Pin modes and the featured-break policy are configurable.
+  - Captions are deterministic: a 70-character headline using numbers from data only.
+- **Break detector.** A LIVE → LIKELY → BREAK state machine from stoppage priors and "no snap"
+  timers, optionally confirmed by scorebug template matching, black frames and silence. It
+  counts down using pod lengths, shows "Back any moment" instead of going negative, and records
+  B and N overrides as labelled examples.
+- **Sources.**
+  - Accepts an HLS stream URL, an add-on manifest URL (`url`, `ytId` and `externalUrl` only;
+    peer-to-peer, usenet and archive results are ignored), or a local tuner lineup or M3U file
+    (copy-protected channels are refused).
+  - Provider windows run in remote-control mode.
+  - Sources auto-match to games by broadcast hint, with manual mapping available.
+  - The sources list ships empty and shows the authorisation notice.
+- **Engine, simulator, demo and replay.**
+  - One tick runs data → breaks → director → `UiSnapshot`.
+  - A deterministic synthetic Saturday drives the demo (seed 7, 30-minute loop).
+  - The `replay` binary scores the director and break detector against synthetic or
+    CFBD-format slates and writes Markdown and JSON reports.
+- **Control Room UI** (Spectra's pick).
+  - Layout: top bar switches, a monospace ticker with win-probability bars, and a 4×3 stage
+    with the "PGM · Featured" tally and FLIP moves.
+  - Panels: a caption box with reason chip, "Why we're here" and dwell meter, a director
+    leverage rail, news, highlights, and the sources and settings panels.
+  - Breaks dim in place by default; collapse is a setting.
+  - Accessibility: keyboard map, focus-trapped dialogs, reduced motion, and AA contrast.
+- **Desktop shell.**
+  - Storage: a settings store in the OS app-config dir. It is written atomically, is
+    owner-only, and returns keys to the UI only as hints.
+  - Runtime: a demo/live runtime with a 1 s snapshot loop and budgeted polling.
+  - Commands: all sources and settings commands, plus provider windows with no IPC access.
+  - Hardening: a CSP, and a headless smoke-exit hook used by `scripts/smoke-xvfb.sh`.
+- **Docs and CI.** `docs/ARCHITECTURE.md`, `docs/OPEN_QUESTIONS.md` (Q1 answered: Control
+  Room), a sample replay report, a demo screenshot, and one pull-request-only Linux CI
+  workflow.
+
+### Known limitations
+
+- Live tiles use data-only break detection; frame sampling from players isn't wired yet.
+- mpv is not spawned yet: tuner and MPEG-TS tiles show a "Needs mpv" note.
+- The CFBD field mapping follows the public docs and has not been checked against a live
+  response in this build.
+- Spoiler-free mode is a beta that hides scores in the grid and ticker only.
