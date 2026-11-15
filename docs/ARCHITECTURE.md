@@ -163,5 +163,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   synthetic Saturday, or on a CFBD-format slate you download yourself. It exits non-zero if the
   featured tile was ever shown during a muted break. A sample report is in
   [`replay/sample-report.md`](replay/sample-report.md).
+- Eval gate: `replay --sweep 24` replays 24 seeds and reports the mean and spread per metric.
+  `crates/endzone-core/tests/eval_gate.rs` compares that sweep with
+  `crates/endzone-core/fixtures/replay/baseline.json` on every `cargo test`. See
+  [`EVAL.md`](EVAL.md).
 - Smoke: `scripts/smoke-xvfb.sh` starts the real shell under Xvfb with throwaway config dirs.
   It exits through `ENDZONE_SMOKE_EXIT_MS`.

@@ -13,6 +13,9 @@
 //!   --every-ms N            timeline spacing (default 2000)
 //!   --sensitivity N         director sensitivity 1-7 (default 4)
 //!   --min-dwell-s N         director minimum dwell (default 20)
+//!   --sweep N               eval sweep over seeds 1..=N (writes sweep.md + sweep.json)
+//!   --write-baseline PATH   with --sweep: write the regression-gate baseline JSON
+//!   --check-baseline PATH   with --sweep: compare with a baseline, exit non-zero on a regression
 //! ```
 
 use endzone_core::{demo, replay, sim};
@@ -32,10 +35,13 @@ struct Args {
     min_dwell_s: Option<u64>,
     games: Option<usize>,
     minutes: Option<u64>,
+    sweep: Option<u64>,
+    write_baseline: Option<PathBuf>,
+    check_baseline: Option<PathBuf>,
 }
 
 fn usage() -> &'static str {
-    "usage: replay [--fixture PATH | --cfbd-dir DIR] [--seed N] [--out DIR]\n              [--export-fixture PATH [--games N --minutes M]] [--export-timeline PATH --seconds N --every-ms N]\n              [--sensitivity 1-7] [--min-dwell-s N]"
+    "usage: replay [--fixture PATH | --cfbd-dir DIR] [--seed N] [--out DIR]\n              [--export-fixture PATH [--games N --minutes M]] [--export-timeline PATH --seconds N --every-ms N]\n              [--sensitivity 1-7] [--min-dwell-s N]\n              [--sweep N [--write-baseline PATH | --check-baseline PATH]]"
 }
 
 fn parse() -> Result<Args, String> {
@@ -52,6 +58,9 @@ fn parse() -> Result<Args, String> {
         min_dwell_s: None,
         games: None,
         minutes: None,
+        sweep: None,
+        write_baseline: None,
+        check_baseline: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -73,6 +82,9 @@ fn parse() -> Result<Args, String> {
             }
             "--games" => a.games = Some(val()?.parse().map_err(|_| "bad --games")?),
             "--minutes" => a.minutes = Some(val()?.parse().map_err(|_| "bad --minutes")?),
+            "--sweep" => a.sweep = Some(val()?.parse().map_err(|_| "bad --sweep")?),
+            "--write-baseline" => a.write_baseline = Some(val()?.into()),
+            "--check-baseline" => a.check_baseline = Some(val()?.into()),
             "-h" | "--help" => return Err(String::new()),
             other => return Err(format!("unknown option {other}")),
         }
@@ -111,6 +123,19 @@ fn run() -> Result<(), String> {
         );
         return Ok(());
     }
+    let mut engine = endzone_core::engine::EngineConfig::default();
+    if let Some(s) = args.sensitivity {
+        engine.director.sensitivity = s.clamp(1, 7);
+    }
+    if let Some(d) = args.min_dwell_s {
+        engine.director.min_dwell_ms = d * 1000;
+    }
+    if let Some(n) = args.sweep {
+        return sweep(&args, n, &engine);
+    }
+    if args.write_baseline.is_some() || args.check_baseline.is_some() {
+        return Err("--write-baseline/--check-baseline need --sweep N".into());
+    }
     let fx = if let Some(dir) = &args.cfbd_dir {
         replay::cfbd::load_dir(dir, 8).map_err(|e| e.to_string())?
     } else if let Some(p) = &args.fixture {
@@ -119,16 +144,11 @@ fn run() -> Result<(), String> {
     } else {
         sim::simulate(&demo::saturday_config(args.seed))
     };
-    let mut opts = replay::ReplayOptions {
+    let opts = replay::ReplayOptions {
         seed: args.seed,
+        engine,
         ..Default::default()
     };
-    if let Some(s) = args.sensitivity {
-        opts.engine.director.sensitivity = s.clamp(1, 7);
-    }
-    if let Some(d) = args.min_dwell_s {
-        opts.engine.director.min_dwell_ms = d * 1000;
-    }
     let report = replay::run(&fx, &opts);
     let md = report.to_markdown();
     let json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
@@ -141,6 +161,54 @@ fn run() -> Result<(), String> {
             "hard rule violated: featured a muted break tile for {} s",
             report.metrics.featured_in_break_s
         ));
+    }
+    Ok(())
+}
+
+fn sweep(args: &Args, n: u64, engine: &endzone_core::engine::EngineConfig) -> Result<(), String> {
+    use replay::eval;
+    if n == 0 {
+        return Err("--sweep needs at least 1 seed".into());
+    }
+    let seeds: Vec<u64> = (1..=n).collect();
+    let sw = eval::sweep(&seeds, engine);
+    let base = match &args.check_baseline {
+        Some(p) => {
+            let body = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+            Some(
+                serde_json::from_str::<eval::Baseline>(&body)
+                    .map_err(|e| format!("{}: {e}", p.display()))?,
+            )
+        }
+        None => None,
+    };
+    let gate = base.as_ref().map(|b| eval::compare(b, &sw));
+    let md = sw.to_markdown(base.as_ref().zip(gate.as_ref()));
+    write(&args.out.join("sweep.md"), &md)?;
+    write(
+        &args.out.join("sweep.json"),
+        &serde_json::to_string_pretty(&sw).map_err(|e| e.to_string())?,
+    )?;
+    println!("{md}");
+    println!("wrote {}/sweep.md and sweep.json", args.out.display());
+    if let Some(p) = &args.write_baseline {
+        if *engine != endzone_core::engine::EngineConfig::default() {
+            return Err(
+                "the baseline is for the default engine config; drop --sensitivity/--min-dwell-s"
+                    .into(),
+            );
+        }
+        let b = eval::Baseline::from_sweep(&sw);
+        let mut body = serde_json::to_string_pretty(&b).map_err(|e| e.to_string())?;
+        body.push('\n');
+        write(p, &body)?;
+        println!("wrote baseline to {}", p.display());
+    }
+    if let Some(g) = gate {
+        print!("{}", g.summary());
+        if !g.regressions().is_empty() || !g.seeds_match {
+            return Err("eval gate: regression against the baseline".into());
+        }
     }
     Ok(())
 }

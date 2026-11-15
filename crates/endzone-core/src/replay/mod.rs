@@ -6,6 +6,7 @@
 //! precision/recall against ground truth (synthetic) or gap-estimated truth (real slates).
 
 pub mod cfbd;
+pub mod eval;
 
 use crate::breaks::{Hint, LabelKind};
 use crate::data::PlaysUpdate;
@@ -213,6 +214,9 @@ pub struct Metrics {
     pub red_zone_trips_featured: usize,
     pub switches: usize,
     pub switches_per_hour: f32,
+    /// Median seconds a game stayed featured before the next switch (churn metric).
+    #[serde(default)]
+    pub median_dwell_s: f32,
     /// Hard rule: seconds a muted (BREAK) tile was featured while a live alternative existed.
     pub featured_in_break_s: u64,
     /// Seconds featured while LIKELY_BREAK (only during the stream-delay hold before leaving).
@@ -451,6 +455,7 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
         muted_iv.entry(tile).or_default().push((s, fx.end_ms));
     }
     m.live_hours = live_ticks as f32 * tick as f32 / 3_600_000.0;
+    m.median_dwell_s = median_dwell_s(&featured_hist, tick);
 
     // Director decisions.
     let decisions = e.director.decisions().to_vec();
@@ -599,6 +604,41 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
     }
 }
 
+/// Median length (s) of the runs in which the same game stayed featured. Runs with nothing
+/// featured are skipped; the last run is cut off by the end of the slate, so it is skipped too
+/// unless it is the only one.
+fn median_dwell_s(hist: &[(Millis, Option<GameId>)], tick: u64) -> f32 {
+    let mut runs: Vec<u64> = Vec::new();
+    let mut cur: Option<(&GameId, u64)> = None;
+    for (_, g) in hist {
+        match (cur, g) {
+            (Some((cg, n)), Some(g2)) if cg == g2 => cur = Some((cg, n + 1)),
+            (prev, next) => {
+                if let Some((_, n)) = prev {
+                    runs.push(n);
+                }
+                cur = next.as_ref().map(|g2| (g2, 1));
+            }
+        }
+    }
+    if runs.is_empty() {
+        if let Some((_, n)) = cur {
+            runs.push(n);
+        }
+    }
+    if runs.is_empty() {
+        return 0.0;
+    }
+    runs.sort_unstable();
+    let mid = runs.len() / 2;
+    let ticks = if runs.len() % 2 == 1 {
+        runs[mid] as f32
+    } else {
+        (runs[mid - 1] + runs[mid]) as f32 / 2.0
+    };
+    (ticks * tick as f32 / 1000.0 * 10.0).round() / 10.0
+}
+
 fn mode_name(d: DetectionMode) -> &'static str {
     match d {
         DetectionMode::DataAndScorebug => "data + scorebug",
@@ -662,8 +702,8 @@ impl ReplayReport {
             pct(m.red_zone_trips_featured, m.red_zone_trips)
         ));
         s.push_str(&format!(
-            "| Switches | {} ({} per live hour) |\n",
-            m.switches, m.switches_per_hour
+            "| Switches | {} ({} per live hour) |\n| Median dwell on a featured game | {:.0} s |\n",
+            m.switches, m.switches_per_hour, m.median_dwell_s
         ));
         s.push_str(&format!(
             "| **Time featured while muted in break (must be 0)** | **{} s** |\n",

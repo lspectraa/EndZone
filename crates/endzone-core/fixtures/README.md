@@ -8,4 +8,5 @@ endpoint, and tests never call the network.
   `pregame_wp.json`.
 - `espn/` — ESPN site API-shaped: `scoreboard.json`, `summary.json` (opt-in adapter).
 - `addon/`, `tuner/`, `m3u/` — source fixtures using `example.org`/`example.com` hosts.
-- `replay/` — the synthetic Saturday slate used by the replay harness.
+- `replay/` — the synthetic Saturday slate used by the replay harness, and `baseline.json`, the
+  24-seed eval baseline the regression gate compares against (see `docs/EVAL.md`).

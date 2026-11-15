@@ -2,6 +2,16 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — hardening pass 1 (2026-11-15)
+
+### Added
+
+- **Eval baseline and regression gate.** `replay --sweep N` replays N synthetic Saturdays and
+  reports the mean ± sd and range of 17 director and break-detector metrics, including the new
+  median dwell. `fixtures/replay/baseline.json` holds the 24-seed baseline.
+  `tests/eval_gate.rs` fails `cargo test` on a regression, a hard-rule breach, or a stale
+  baseline. Metrics are explained in `docs/EVAL.md`.
+
 ## [0.1.0] — 2026-11-15 (MVP, unreleased)
 
 First working build: a local, ad-free whiparound multiview for college football with a

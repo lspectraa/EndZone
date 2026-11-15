@@ -1,0 +1,205 @@
+{
+  "schemaVersion": 1,
+  "note": "Synthetic, fictional slates from endzone-core::sim. Placeholder data only. Mean and spread per metric across seeds; the gate compares sweep means.",
+  "regenerate": "cargo run --release -p endzone-core --bin replay -- --sweep 24 --write-baseline crates/endzone-core/fixtures/replay/baseline.json",
+  "slate": "demo::saturday_config(seed) — 8 fictional games, 6 data + scorebug tiles, 2 data-only tiles",
+  "engineConfig": "EngineConfig::default()",
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24
+  ],
+  "metrics": {
+    "dataOnlyDetectLagS": {
+      "label": "Detect lag, data only",
+      "unit": "s",
+      "better": "lower",
+      "tolerance": 2.0,
+      "mean": 30.0792,
+      "sd": 0.6964,
+      "min": 28.3,
+      "max": 31.6
+    },
+    "dataOnlyPrecision": {
+      "label": "Break precision, data only",
+      "unit": "share",
+      "better": "higher",
+      "tolerance": 0.02,
+      "mean": 0.6637,
+      "sd": 0.0611,
+      "min": 0.387,
+      "max": 0.725
+    },
+    "dataOnlyRecall": {
+      "label": "Break recall, data only",
+      "unit": "share",
+      "better": "higher",
+      "tolerance": 0.02,
+      "mean": 0.8214,
+      "sd": 0.0202,
+      "min": 0.779,
+      "max": 0.861
+    },
+    "dataOnlyReturnLagS": {
+      "label": "Return lag, data only",
+      "unit": "s",
+      "better": "lower",
+      "tolerance": 2.0,
+      "mean": 48.5833,
+      "sd": 35.1275,
+      "min": 35.5,
+      "max": 213.5
+    },
+    "featuredInBreakS": {
+      "label": "Featured while muted in a break (hard rule)",
+      "unit": "s",
+      "better": "zero",
+      "tolerance": 0.0,
+      "mean": 0.0,
+      "sd": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "featuredLikelyShare": {
+      "label": "Share of live time featured while LIKELY_BREAK",
+      "unit": "share",
+      "better": "lower",
+      "tolerance": 0.01,
+      "mean": 0.078,
+      "sd": 0.0096,
+      "min": 0.0621,
+      "max": 0.0936
+    },
+    "featuredTrueBreakShare": {
+      "label": "Share of live time the featured stream really showed a break",
+      "unit": "share",
+      "better": "lower",
+      "tolerance": 0.01,
+      "mean": 0.0403,
+      "sd": 0.0136,
+      "min": 0.0109,
+      "max": 0.0721
+    },
+    "medianDwellS": {
+      "label": "Median dwell on a featured game",
+      "unit": "s",
+      "better": "higher",
+      "tolerance": 3.0,
+      "mean": 76.6875,
+      "sd": 8.3713,
+      "min": 64.0,
+      "max": 99.0
+    },
+    "redZoneFeatured": {
+      "label": "Red-zone trips featured",
+      "unit": "share",
+      "better": "higher",
+      "tolerance": 0.02,
+      "mean": 0.8745,
+      "sd": 0.048,
+      "min": 0.775,
+      "max": 0.9706
+    },
+    "scorebugDetectLagS": {
+      "label": "Detect lag, data + scorebug",
+      "unit": "s",
+      "better": "lower",
+      "tolerance": 0.5,
+      "mean": 1.7917,
+      "sd": 0.1579,
+      "min": 1.5,
+      "max": 2.1
+    },
+    "scorebugFalseEpisodeShare": {
+      "label": "Short false mute episodes, data + scorebug",
+      "unit": "share",
+      "better": "lower",
+      "tolerance": 0.03,
+      "mean": 0.4371,
+      "sd": 0.0258,
+      "min": 0.3787,
+      "max": 0.4912
+    },
+    "scorebugPrecision": {
+      "label": "Break precision, data + scorebug",
+      "unit": "share",
+      "better": "higher",
+      "tolerance": 0.01,
+      "mean": 0.9734,
+      "sd": 0.0018,
+      "min": 0.969,
+      "max": 0.977
+    },
+    "scorebugRecall": {
+      "label": "Break recall, data + scorebug",
+      "unit": "share",
+      "better": "higher",
+      "tolerance": 0.01,
+      "mean": 0.9932,
+      "sd": 0.0009,
+      "min": 0.991,
+      "max": 0.995
+    },
+    "scorebugReturnLagS": {
+      "label": "Return lag, data + scorebug",
+      "unit": "s",
+      "better": "lower",
+      "tolerance": 0.5,
+      "mean": 2.1292,
+      "sd": 0.0978,
+      "min": 2.0,
+      "max": 2.3
+    },
+    "scoringCaughtLive": {
+      "label": "Scoring plays caught live",
+      "unit": "share",
+      "better": "higher",
+      "tolerance": 0.02,
+      "mean": 0.6477,
+      "sd": 0.0661,
+      "min": 0.5122,
+      "max": 0.7778
+    },
+    "scoringSeen": {
+      "label": "Scoring plays seen (live or look-in ≤ 60 s)",
+      "unit": "share",
+      "better": "higher",
+      "tolerance": 0.02,
+      "mean": 0.7551,
+      "sd": 0.0741,
+      "min": 0.6078,
+      "max": 0.8889
+    },
+    "switchesPerHour": {
+      "label": "Switches per live hour",
+      "unit": "/h",
+      "better": "lower",
+      "tolerance": 1.5,
+      "mean": 35.2792,
+      "sd": 2.9424,
+      "min": 29.3,
+      "max": 40.4
+    }
+  }
+}
