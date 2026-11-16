@@ -8,8 +8,10 @@
 //! - `GET {base}/scoreboard?dates=YYYYMMDD` — every game, with `situation` and win probability.
 //! - `GET {base}/summary?event={id}` — drives with plays, and per-play win probability.
 //!
-//! The same scoreboard shape covers college football, pro football, hockey, and basketball.
-//! Each sport is polled on its own path and tagged, so the director uses that sport's periods.
+//! The same scoreboard shape covers college football, pro football, hockey, basketball and
+//! baseball. Each sport is polled on its own path and tagged, so the director uses that sport's
+//! periods. A baseball scoreboard adds the inning half, outs, the count, runners, the pitcher and
+//! each side's hits and errors; those are parsed only when the board is tagged baseball.
 
 use super::parse::{
     classify_play_type, finalize_plays, parse_clock, parse_iso8601_ms, placeholder_color,
@@ -17,7 +19,8 @@ use super::parse::{
 use super::{AdapterKind, DataAdapter, DataError, PlaysUpdate, SlateQuery};
 use crate::http::{encode_query, CallKind, HttpRequest};
 use crate::model::{
-    Broadcast, Game, GameStatus, Play, Pregame, Side, Situation, Sport, Team, WinProb, WinProbPoint,
+    BaseballState, Broadcast, Game, GameStatus, InningHalf, Play, Pregame, Side, Situation, Sport,
+    Team, WinProb, WinProbPoint,
 };
 use serde::Deserialize;
 
@@ -100,6 +103,9 @@ struct Scoreboard {
 #[derive(Debug, Deserialize)]
 struct Event {
     id: String,
+    /// Start time (ISO 8601). Orders the two games of a doubleheader.
+    #[serde(default)]
+    date: Option<String>,
     #[serde(default)]
     competitions: Vec<Competition>,
 }
@@ -114,6 +120,15 @@ struct Competition {
     situation: Option<EspnSituation>,
     #[serde(default)]
     broadcasts: Vec<EspnBroadcast>,
+    /// "Game 2" on the second game of a doubleheader.
+    #[serde(default)]
+    notes: Vec<Note>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Note {
+    #[serde(default)]
+    headline: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -152,6 +167,9 @@ fn status_of(kind: &StatusType, sport: Sport) -> GameStatus {
         kind.detail.to_ascii_lowercase(),
         kind.short_detail.to_ascii_lowercase()
     );
+    if sport.is_baseball() {
+        return baseball_status(kind, &blob);
+    }
     if name == "STATUS_HALFTIME" || blob.contains("halftime") {
         return GameStatus::Halftime;
     }
@@ -175,6 +193,55 @@ fn status_of(kind: &StatusType, sport: Sport) -> GameStatus {
     }
 }
 
+/// Baseball has no halftime or period break. "Mid 5th" / "End 5th" stay in progress (the half
+/// is read separately); a weather stop is a delay; postponed and suspended games are off today.
+fn baseball_status(kind: &StatusType, blob: &str) -> GameStatus {
+    if blob.contains("postpone") || blob.contains("suspend") || blob.contains("cancel") {
+        return GameStatus::Postponed;
+    }
+    if kind.state == "post" || blob.contains("final") {
+        return GameStatus::Final;
+    }
+    if blob.contains("delay") {
+        return GameStatus::Delayed;
+    }
+    if kind.state == "in" {
+        GameStatus::InProgress
+    } else {
+        GameStatus::Scheduled
+    }
+}
+
+/// The inning half from the status text ("Top 5th", "Bot 5th", "Mid 5th", "End 5th").
+fn inning_half(kind: &StatusType) -> InningHalf {
+    for text in [&kind.short_detail, &kind.detail] {
+        let t = text.trim().to_ascii_lowercase();
+        if t.starts_with("top") {
+            return InningHalf::Top;
+        }
+        if t.starts_with("bot") {
+            return InningHalf::Bottom;
+        }
+        if t.starts_with("mid") {
+            return InningHalf::Middle;
+        }
+        if t.starts_with("end") {
+            return InningHalf::End;
+        }
+    }
+    InningHalf::Top
+}
+
+/// A count that the feed may send as a number or as a numeric string.
+fn lenient_u16<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u16>, D::Error> {
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(match v {
+        Some(serde_json::Value::Number(n)) => n.as_u64().and_then(|x| u16::try_from(x).ok()),
+        Some(serde_json::Value::String(s)) => s.trim().parse().ok(),
+        _ => None,
+    })
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Competitor {
@@ -184,6 +251,11 @@ struct Competitor {
     team: EspnTeam,
     #[serde(default)]
     curated_rank: Option<Rank>,
+    /// Baseball line: hits and errors.
+    #[serde(default, deserialize_with = "lenient_u16")]
+    hits: Option<u16>,
+    #[serde(default, deserialize_with = "lenient_u16")]
+    errors: Option<u16>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -226,6 +298,33 @@ struct EspnSituation {
     possession_text: Option<String>,
     #[serde(default)]
     last_play: Option<LastPlay>,
+    // Baseball.
+    #[serde(default)]
+    balls: Option<i8>,
+    #[serde(default)]
+    strikes: Option<i8>,
+    #[serde(default)]
+    outs: Option<i8>,
+    #[serde(default)]
+    on_first: Option<bool>,
+    #[serde(default)]
+    on_second: Option<bool>,
+    #[serde(default)]
+    on_third: Option<bool>,
+    #[serde(default)]
+    pitcher: Option<AthleteSlot>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AthleteSlot {
+    #[serde(default)]
+    athlete: Option<AthleteRef>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AthleteRef {
+    #[serde(default)]
+    id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -398,6 +497,95 @@ fn team_of(c: &Competitor) -> Team {
     }
 }
 
+/// Count, outs, runners, pitcher and line from a baseball competition.
+fn baseball_state(
+    comp: &Competition,
+    home: &Competitor,
+    away: &Competitor,
+    half: InningHalf,
+) -> BaseballState {
+    let s = comp.situation.as_ref();
+    let small = |v: Option<i8>, max: i8| v.filter(|x| (0..=max).contains(x)).unwrap_or(0) as u8;
+    let in_play = half.in_play();
+    BaseballState {
+        half,
+        outs: s.map_or(0, |s| small(s.outs, 3)),
+        balls: if in_play {
+            s.map_or(0, |s| small(s.balls, 3))
+        } else {
+            0
+        },
+        strikes: if in_play {
+            s.map_or(0, |s| small(s.strikes, 2))
+        } else {
+            0
+        },
+        on_first: in_play && s.and_then(|s| s.on_first).unwrap_or(false),
+        on_second: in_play && s.and_then(|s| s.on_second).unwrap_or(false),
+        on_third: in_play && s.and_then(|s| s.on_third).unwrap_or(false),
+        pitcher: s
+            .and_then(|s| s.pitcher.as_ref())
+            .and_then(|p| p.athlete.as_ref())
+            .and_then(|a| a.id.clone())
+            .filter(|id| !id.trim().is_empty()),
+        away_hits: away.hits.unwrap_or(0),
+        home_hits: home.hits.unwrap_or(0),
+        away_errors: away.errors.unwrap_or(0),
+        home_errors: home.errors.unwrap_or(0),
+        doubleheader_game: None,
+    }
+}
+
+/// Two baseball games between the same teams on one board are a doubleheader. A "Game 2" note
+/// wins; otherwise the earlier start (then feed order) is game 1.
+fn number_doubleheaders(games: &mut [Game], rows: &[(usize, Option<String>, Option<String>)]) {
+    let pair = |g: &Game| {
+        let (a, b) = (g.home.id.clone(), g.away.id.clone());
+        if a <= b {
+            (a, b)
+        } else {
+            (b, a)
+        }
+    };
+    let mut done: Vec<usize> = Vec::new();
+    for (i, _, _) in rows {
+        if done.contains(i) {
+            continue;
+        }
+        let key = pair(&games[*i]);
+        let mut same: Vec<&(usize, Option<String>, Option<String>)> = rows
+            .iter()
+            .filter(|(j, _, _)| pair(&games[*j]) == key)
+            .collect();
+        done.extend(same.iter().map(|(j, _, _)| *j));
+        if same.len() < 2 {
+            continue;
+        }
+        let noted = |note: &Option<String>| {
+            let n = note.as_deref()?.to_ascii_lowercase();
+            if n.contains("game 2") {
+                Some(2u8)
+            } else if n.contains("game 1") {
+                Some(1u8)
+            } else {
+                None
+            }
+        };
+        same.sort_by_key(|r| (r.1.clone(), r.0));
+        let mut taken: Vec<u8> = same.iter().filter_map(|r| noted(&r.2)).collect();
+        for (j, _, note) in same {
+            let number = noted(note).unwrap_or_else(|| {
+                let n = (1u8..).find(|n| !taken.contains(n)).unwrap_or(1);
+                taken.push(n);
+                n
+            });
+            if let Some(b) = games[*j].baseball.as_mut() {
+                b.doubleheader_game = Some(number);
+            }
+        }
+    }
+}
+
 impl DataAdapter for EspnAdapter {
     fn kind(&self) -> AdapterKind {
         AdapterKind::Espn
@@ -452,7 +640,10 @@ impl DataAdapter for EspnAdapter {
         let sb: Scoreboard =
             serde_json::from_str(body).map_err(DataError::json("ESPN scoreboard"))?;
         let mut games = Vec::new();
+        // (game index, event start, note headline) for baseball doubleheaders.
+        let mut dh: Vec<(usize, Option<String>, Option<String>)> = Vec::new();
         for ev in sb.events {
+            let start = ev.date.clone();
             let Some(comp) = ev.competitions.into_iter().next() else {
                 continue;
             };
@@ -479,7 +670,30 @@ impl DataAdapter for EspnAdapter {
             let mut situation = Situation::default();
             let mut win_prob = None;
             let mut last_play_text = None;
-            if let Some(s) = &comp.situation {
+            let baseball = sport.is_baseball().then(|| {
+                let half = comp
+                    .status
+                    .as_ref()
+                    .map_or(InningHalf::Top, |s| inning_half(&s.kind));
+                baseball_state(&comp, hc, ac, half)
+            });
+            if let Some(b) = &baseball {
+                if status == GameStatus::InProgress {
+                    situation.possession = b.half.batting();
+                }
+                if let Some(lp) = comp.situation.as_ref().and_then(|s| s.last_play.as_ref()) {
+                    last_play_text = lp.text.clone();
+                    win_prob = lp
+                        .probability
+                        .as_ref()
+                        .map(|p| WinProb::new(p.home_win_percentage));
+                }
+                dh.push((
+                    games.len(),
+                    start,
+                    comp.notes.iter().find_map(|n| n.headline.clone()),
+                ));
+            } else if let Some(s) = &comp.situation {
                 situation.possession = s.possession.as_deref().and_then(|p| {
                     if p == home.id {
                         Some(Side::Home)
@@ -542,8 +756,10 @@ impl DataAdapter for EspnAdapter {
                     .map(|name| Broadcast { name })
                     .collect(),
                 last_play_text,
+                baseball,
             });
         }
+        number_doubleheaders(&mut games, &dh);
         Ok(games)
     }
 
@@ -814,6 +1030,119 @@ mod tests {
         assert_eq!(games.len(), 1);
         assert_eq!(games[0].id, "ok");
         assert!(games[0].home.logo.is_none());
+    }
+
+    const BASEBALL: &str = include_str!("../../fixtures/espn/baseball-scoreboard.json");
+
+    fn baseball_board() -> Vec<Game> {
+        EspnAdapter::new(true)
+            .parse_scoreboard_for(BASEBALL, Sport::Baseball)
+            .unwrap()
+    }
+
+    #[test]
+    fn parses_a_baseball_board_with_count_runners_and_line() {
+        let games = baseball_board();
+        assert_eq!(games.len(), 6);
+        let g = &games[0];
+        assert_eq!(g.sport, Sport::Baseball);
+        assert_eq!(g.matchup(), "ERU–LKS");
+        assert_eq!(g.status, GameStatus::InProgress);
+        assert_eq!(g.period, 8);
+        let b = g.diamond().unwrap();
+        assert_eq!(b.half, InningHalf::Bottom);
+        assert_eq!((b.balls, b.strikes, b.outs), (2, 1, 1));
+        assert!(!b.on_first && b.on_second && b.on_third);
+        assert!(b.risp());
+        assert_eq!(b.pitcher.as_deref(), Some("p-401"));
+        assert_eq!((b.away_hits, b.home_hits), (9, 7), "hits may be a string");
+        assert_eq!((b.away_errors, b.home_errors), (1, 0));
+        assert_eq!(
+            g.situation.possession,
+            Some(Side::Home),
+            "bottom half: home bats"
+        );
+        assert!((g.win_prob.unwrap().home - 0.46).abs() < 1e-6);
+        assert_eq!(g.situation.yards_to_goal, None);
+        assert!(!g.situation.in_red_zone());
+        assert_eq!(g.broadcasts[0].name, "Ch 7.1");
+    }
+
+    #[test]
+    fn between_halves_nobody_bats_and_the_bases_are_clear() {
+        let games = baseball_board();
+        let mid = &games[1];
+        assert_eq!(
+            mid.status,
+            GameStatus::InProgress,
+            "Mid 5th is not an intermission"
+        );
+        let b = mid.diamond().unwrap();
+        assert_eq!(b.half, InningHalf::Middle);
+        assert_eq!(b.outs, 3);
+        assert_eq!(b.runners_on(), 0);
+        assert_eq!(mid.situation.possession, None);
+        assert_eq!(b.home_hits, 0);
+    }
+
+    #[test]
+    fn delays_postponements_and_doubleheaders() {
+        let games = baseball_board();
+        let by_id = |id: &str| games.iter().find(|g| g.id == id).unwrap();
+        assert_eq!(by_id("b3").status, GameStatus::Final);
+        assert_eq!(by_id("b4").status, GameStatus::Scheduled);
+        assert_eq!(by_id("b5").status, GameStatus::Delayed);
+        assert!(
+            by_id("b5").status.is_live(),
+            "a delayed game is still polled"
+        );
+        assert_eq!(by_id("b6").status, GameStatus::Postponed);
+        assert_eq!(by_id("b6").situation.possession, None);
+        let dh = |id: &str| by_id(id).diamond().unwrap().doubleheader_game;
+        assert_eq!(dh("b4"), Some(2), "the note names game 2");
+        assert_eq!(dh("b3"), Some(1));
+        assert_eq!(dh("b1"), None);
+        // Without notes, the earlier start is game 1.
+        let bare = BASEBALL.replace("\"headline\": \"Game 2\"", "\"headline\": \"\"");
+        let games = EspnAdapter::new(true)
+            .parse_scoreboard_for(&bare, Sport::Baseball)
+            .unwrap();
+        let num = |id: &str| {
+            games
+                .iter()
+                .find(|g| g.id == id)
+                .and_then(|g| g.diamond())
+                .and_then(|b| b.doubleheader_game)
+        };
+        assert_eq!((num("b3"), num("b4")), (Some(1), Some(2)));
+    }
+
+    #[test]
+    fn the_same_board_tagged_football_ignores_baseball_fields() {
+        let games = EspnAdapter::new(true)
+            .parse_scoreboard_for(BASEBALL, Sport::CollegeFootball)
+            .unwrap();
+        assert!(games.iter().all(|g| g.baseball.is_none()));
+        // A baseball delay word does not change a football board.
+        assert_ne!(games[4].status, GameStatus::Delayed);
+    }
+
+    #[test]
+    fn a_baseball_path_is_polled_without_play_by_play() {
+        let a = EspnAdapter::new(true).with_sport_paths([(Sport::Baseball, "diamond/pro".into())]);
+        let q = SlateQuery {
+            year: 2026,
+            week: None,
+            date: Some("20260704".into()),
+        };
+        let reqs = a.scoreboard_requests(&q);
+        assert_eq!(reqs.len(), 2);
+        assert_eq!(reqs[1].0, Sport::Baseball);
+        assert!(reqs[1]
+            .1
+            .url
+            .ends_with("/diamond/pro/scoreboard?dates=20260704"));
+        assert!(a.plays_request_for("b1", Sport::Baseball).is_none());
     }
 
     #[test]

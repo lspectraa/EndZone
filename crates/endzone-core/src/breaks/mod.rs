@@ -137,7 +137,7 @@ fn confirmed_state(cause: Option<Stoppage>, sport: Sport) -> BreakState {
 fn can_return(state: BreakState) -> bool {
     matches!(
         state,
-        BreakState::Break | BreakState::Halftime | BreakState::Intermission
+        BreakState::Break | BreakState::Halftime | BreakState::Intermission | BreakState::Delay
     )
 }
 
@@ -500,7 +500,10 @@ impl BreakDetector {
                     self.enter_likely(tile, at, s);
                 }
             }
-            BreakState::Break | BreakState::Halftime | BreakState::Intermission => {
+            BreakState::Break
+            | BreakState::Halftime
+            | BreakState::Intermission
+            | BreakState::Delay => {
                 // The earliest snap after the pause decides the return. A final does not.
                 if f.pending_live_at.is_none() {
                     f.pending_live_at = Some(at + delay_ms);
@@ -597,6 +600,7 @@ impl BreakDetector {
                 }
             }
             SlateEvent::ScoreboardSnap { at, .. } => self.snap(tile, *at, delay_ms, None),
+            SlateEvent::Cue { .. } => {}
             SlateEvent::Score { at, points, .. } => {
                 // 6 is a touchdown. 7 or 8 is a touchdown with the try already
                 // folded into the score. Either way the kick is still ahead on
@@ -1043,7 +1047,10 @@ impl BreakDetector {
                     f.confidence = (cause_now.prior() * 0.75 + creep).min(cap);
                 }
             }
-            BreakState::Break | BreakState::Halftime | BreakState::Intermission => {
+            BreakState::Break
+            | BreakState::Halftime
+            | BreakState::Intermission
+            | BreakState::Delay => {
                 // A commercial ends when the scorebug or the clock is back on screen, not
                 // when the feed's next snap arrives ahead of the stream. A period break
                 // keeps its scorebug up the whole time, so that one still follows the
@@ -1086,7 +1093,10 @@ impl BreakDetector {
                 };
                 evidence.push(format!("{pct}% likely"));
             }
-            BreakState::Break | BreakState::Halftime | BreakState::Intermission => {
+            BreakState::Break
+            | BreakState::Halftime
+            | BreakState::Intermission
+            | BreakState::Delay => {
                 chip = String::new();
                 if halftime {
                     evidence.push("data feed: End of Half".into());

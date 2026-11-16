@@ -290,6 +290,8 @@ pub fn clock_label(g: &Game) -> String {
         GameStatus::Final => "FINAL".into(),
         GameStatus::Halftime => "HALF".into(),
         GameStatus::Intermission => "BRK".into(),
+        GameStatus::Delayed => "DELAY".into(),
+        GameStatus::Postponed => "PPD".into(),
         GameStatus::InProgress => {
             format!("{} {}", g.sport.period_label(g.period), clock(g.clock_secs))
         }

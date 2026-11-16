@@ -585,6 +585,7 @@ pub fn simulate(cfg: &SimConfig) -> Fixture {
                 name: spec.broadcast.clone(),
             }],
             last_play_text: None,
+            baseball: None,
         };
         games.push(g.clone());
         let sim = GameSim {

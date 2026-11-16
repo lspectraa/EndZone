@@ -1,0 +1,114 @@
+{
+  "_note": "Synthetic baseball scoreboard in the ESPN site API shape. Fictional teams, placeholder data only.",
+  "events": [
+    {
+      "id": "b1",
+      "date": "2026-07-04T23:05Z",
+      "competitions": [
+        {
+          "status": {
+            "period": 8,
+            "type": { "state": "in", "name": "STATUS_IN_PROGRESS", "detail": "Bottom 8th", "shortDetail": "Bot 8th" }
+          },
+          "competitors": [
+            {
+              "homeAway": "home",
+              "score": "3",
+              "hits": 7,
+              "errors": 0,
+              "team": { "id": "21", "abbreviation": "LKS", "displayName": "Lakeshire", "color": "5aa0e0" }
+            },
+            {
+              "homeAway": "away",
+              "score": "4",
+              "hits": "9",
+              "errors": "1",
+              "team": { "id": "22", "abbreviation": "ERU", "displayName": "Ember Ridge", "color": "e05a7a" }
+            }
+          ],
+          "situation": {
+            "balls": 2,
+            "strikes": 1,
+            "outs": 1,
+            "onFirst": false,
+            "onSecond": true,
+            "onThird": true,
+            "pitcher": { "athlete": { "id": "p-401" } },
+            "lastPlay": { "text": "Double to left, runner to third", "probability": { "homeWinPercentage": 0.46 } }
+          },
+          "broadcasts": [{ "names": ["Ch 7.1"] }]
+        }
+      ]
+    },
+    {
+      "id": "b2",
+      "date": "2026-07-04T23:10Z",
+      "competitions": [
+        {
+          "status": {
+            "period": 5,
+            "type": { "state": "in", "name": "STATUS_IN_PROGRESS", "detail": "Middle 5th", "shortDetail": "Mid 5th" }
+          },
+          "competitors": [
+            { "homeAway": "home", "score": "0", "hits": 0, "errors": 0, "team": { "id": "23", "abbreviation": "IWS", "displayName": "Ironwood State" } },
+            { "homeAway": "away", "score": "2", "hits": 5, "errors": 0, "team": { "id": "24", "abbreviation": "CWT", "displayName": "Coldwater Tech" } }
+          ],
+          "situation": { "balls": 0, "strikes": 0, "outs": 3, "onFirst": true }
+        }
+      ]
+    },
+    {
+      "id": "b3",
+      "date": "2026-07-04T17:05Z",
+      "competitions": [
+        {
+          "status": { "period": 9, "type": { "state": "post", "name": "STATUS_FINAL", "detail": "Final", "shortDetail": "Final" } },
+          "competitors": [
+            { "homeAway": "home", "score": "5", "hits": 8, "errors": 0, "team": { "id": "25", "abbreviation": "MVU", "displayName": "Marrow Valley" } },
+            { "homeAway": "away", "score": "2", "hits": 6, "errors": 2, "team": { "id": "26", "abbreviation": "GBU", "displayName": "Granite Bluff" } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "b4",
+      "date": "2026-07-04T22:40Z",
+      "competitions": [
+        {
+          "status": { "period": 0, "type": { "state": "pre", "name": "STATUS_SCHEDULED", "detail": "Sat, July 4th at 6:40 PM", "shortDetail": "6:40 PM" } },
+          "competitors": [
+            { "homeAway": "home", "score": "0", "team": { "id": "25", "abbreviation": "MVU", "displayName": "Marrow Valley" } },
+            { "homeAway": "away", "score": "0", "team": { "id": "26", "abbreviation": "GBU", "displayName": "Granite Bluff" } }
+          ],
+          "notes": [{ "type": "event", "headline": "Game 2" }]
+        }
+      ]
+    },
+    {
+      "id": "b5",
+      "date": "2026-07-04T23:20Z",
+      "competitions": [
+        {
+          "status": { "period": 3, "type": { "state": "in", "name": "STATUS_RAIN_DELAY", "detail": "Rain Delay", "shortDetail": "Delayed" } },
+          "competitors": [
+            { "homeAway": "home", "score": "1", "hits": 2, "errors": 0, "team": { "id": "27", "abbreviation": "HPU", "displayName": "Harbor Point" } },
+            { "homeAway": "away", "score": "1", "hits": 3, "errors": 0, "team": { "id": "28", "abbreviation": "SAM", "displayName": "Saltmarsh A&M" } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "b6",
+      "date": "2026-07-04T23:30Z",
+      "competitions": [
+        {
+          "status": { "period": 0, "type": { "state": "post", "name": "STATUS_POSTPONED", "detail": "Postponed", "shortDetail": "Postponed" } },
+          "competitors": [
+            { "homeAway": "home", "score": "0", "team": { "id": "29", "abbreviation": "TAM", "displayName": "Tamarack" } },
+            { "homeAway": "away", "score": "0", "team": { "id": "30", "abbreviation": "PLC", "displayName": "Prairie Lantern" } }
+          ]
+        }
+      ]
+    }
+  ]
+}

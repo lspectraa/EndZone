@@ -155,6 +155,7 @@ impl Prefs {
                     "pro_football" => Sport::ProFootball,
                     "hockey" => Sport::Hockey,
                     "pro_basketball" => Sport::Basketball,
+                    "baseball" => Sport::Baseball,
                     _ => return None,
                 };
                 let path = crate::data::espn::sanitize_sport_path(&row.path)?;
@@ -987,6 +988,31 @@ mod tests {
         assert_eq!(p.favorite_teams[2].id, "t1");
         assert_eq!(p.favorite_teams[3].id, "t3");
         assert!(p.engine_config().director.favorites.is_empty());
+    }
+
+    #[test]
+    fn a_baseball_row_maps_to_the_baseball_board() {
+        let p = Prefs {
+            espn_sport_paths: vec![
+                EspnSportPath {
+                    sport: "baseball".into(),
+                    path: " diamond/pro/ ".into(),
+                },
+                EspnSportPath {
+                    sport: "college_baseball".into(),
+                    path: "diamond/college".into(),
+                },
+                EspnSportPath {
+                    sport: "baseball".into(),
+                    path: "../up".into(),
+                },
+            ],
+            ..Prefs::default()
+        };
+        assert_eq!(
+            p.espn_paths(),
+            vec![(Sport::Baseball, "diamond/pro".to_string())]
+        );
     }
 
     #[test]
