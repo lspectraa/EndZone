@@ -85,6 +85,21 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   lengths: 2:00, 2:30 after a score or at the 2:00 mark, 2:45 at a quarter end, 18:00 at
   halftime. They show "Back any moment" instead of going negative. User overrides (B "It's
   back", N "Not a break") are recorded as labelled examples.
+- **Baseball** (scoreboard-only; ADR-005/006/007). A user-typed "baseball" row on the
+  ESPN-style adapter tags those boards `Sport::Baseball`. The board then carries
+  `Game.baseball`: half (top/middle/bottom/end), outs, count, runners, pitcher id, hits/errors
+  and doubleheader number. Status adds `Delayed` and `Postponed`. There is no play feed: the
+  slate turns consecutive boards into pitch "snaps" and `SlateEvent::Cue`s (half-inning end,
+  pitching change, review, mound visit), and keeps the board's win probability as history.
+  - Director: runners in scoring position are baseball's red zone (`ScoringPosition` reason,
+    weight 50, same lock). It also weighs close and late (the 7th on, tying run on base, at
+    bat or on deck), walk-off chances, tying/go-ahead pressure and no-hit/perfect-game bids
+    (`NoHitter`, weight 30, toggle). Captions use inning, outs, runners and count, and each
+    baseball caption has a spoiler-safe twin with no score or win probability.
+  - Breaks: a half-inning end (prior 0.95, pod 2:15, called after 20 s with no pitch on a
+    data-only tile) and a mid-inning pitching change (0.8, toggle) are commercials. A review
+    is an on-air hold that never mutes, a mound visit is not a stoppage, a weather delay is
+    `BreakState::Delay` ("Back when play resumes"), and a postponement closes like a final.
 - **Health** (`health.rs`): data-feed health. It classifies failed requests (offline,
   timeout, rate limited, refused key, server or parse error) and backs off polling: 15 s
   doubling to 5 min for outages, `Retry-After` or 1 min doubling to 10 min for rate limits, and
@@ -193,7 +208,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   `crates/endzone-core/tests/input_fuzz.rs` property-tests every parser of untrusted input.
 - Eval gate: `replay --sweep 24` replays 24 seeds and reports the mean and spread per metric.
   `crates/endzone-core/tests/eval_gate.rs` compares that sweep with
-  `crates/endzone-core/fixtures/replay/baseline.json` on every `cargo test`. See
-  [`EVAL.md`](EVAL.md).
+  `crates/endzone-core/fixtures/replay/baseline.json` on every `cargo test`. A second suite
+  (`replay --sport baseball --sweep 24`) replays pitch-level, scoreboard-only baseball days
+  from `sim::baseball` against `baseline-baseball.json`. See [`EVAL.md`](EVAL.md).
 - Smoke: `scripts/smoke-xvfb.sh` starts the real shell under Xvfb with throwaway config dirs.
   It exits through `ENDZONE_SMOKE_EXIT_MS`.

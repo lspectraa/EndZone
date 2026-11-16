@@ -40,6 +40,31 @@ ticker, captions, news and clips all run with no network.
 - **ESPN site API (opt-in, off by default, personal use only):** undocumented and subject to the
   provider's terms of use.
 
+### Baseball (opt-in, scoreboard-only)
+
+The built-in board is still college football, and EndZone ships no baseball league path. To add
+a baseball board:
+
+1. Settings → Data: turn on the ESPN-style adapter. It is off by default and personal use only.
+2. Settings → Data → **Extra scoreboards**: add a row with sport **Baseball** and type the
+   scoreboard path for the competition you follow, written as `sport/league`. The path is
+   relative to the adapter's base URL, and only letters, digits, `/`, `-` and `_` are allowed.
+   The app adds `/scoreboard` and the date. The setting is stored as
+   `espnSportPaths: [{ "sport": "baseball", "path": "…" }]`.
+3. Baseball games join the slate with the sport filter set to **Baseball**. You can mark the
+   sport as a favorite.
+
+Baseball reads the scoreboard only: inning and half, outs, count, runners, pitcher, hits and
+errors, delays and postponements, and doubleheader game numbers. The director treats runners in
+scoring position as baseball's red zone, with a scoring-position lock. It also weighs
+close-and-late spots, the tying or go-ahead run, walk-off chances, no-hit and perfect-game bids,
+and win-probability swings. Half-inning ends and mid-inning pitching changes are commercial
+breaks. Mound visits stay live, a review is held on screen without muting, and a weather delay
+dims the tile until play resumes. Two toggles under Settings → Baseball:
+
+- **No-hit watch** (on by default)
+- **Pitching changes are breaks** (on by default)
+
 ## Run it
 
 Prerequisites: Rust stable, Node 24, and the Tauri 2 system dependencies for your OS

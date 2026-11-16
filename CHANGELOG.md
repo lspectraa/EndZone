@@ -2,6 +2,40 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Baseball support (2026-11-16)
+
+### Added
+
+- **Baseball through the opt-in ESPN-style adapter.** Add a "baseball" row under Extra
+  scoreboards and type the path yourself. No league path ships. Boards are scoreboard-only:
+  inning and half, outs, count, runners, pitcher, hits and errors, delays, postponements and
+  doubleheader numbers. Source matching prefers the doubleheader game a title names.
+- **Director:** runners in scoring position are baseball's red zone, with a scoring-position
+  lock. It also weighs baseball's own close-and-late rule, walk-off chances, a full count with
+  runners on, the tying or go-ahead run late, a no-hit/perfect-game watch (toggle) and the
+  board's win-probability swing. New reasons are "Scoring position" and "No-hit watch".
+  Captions use inning, outs, runners and count, and each has a spoiler-safe twin.
+- **Breaks:** half-inning ends and mid-inning pitching changes (toggle) are commercials.
+  Reviews hold on screen without muting, and mound visits stay live. A weather delay dims the
+  tile with "Back when play resumes", and a postponement closes like a final.
+- **UI:** scorebug with inning arrow, outs, count and base diamond; baseball ticker rows;
+  sport filter and favorites; Delay/Postponed titles; spoiler-free captions; an Extra
+  scoreboards editor and the two baseball toggles in Settings.
+- **Eval:** `sim::baseball` replays pitch-level synthetic baseball days with ground-truth
+  breaks. A second gate (`baseline-baseball.json`) covers runs caught, half-innings with a
+  runner in scoring position featured, late and close spots, switches, dwell and breaks. Also
+  added: `replay --sport baseball` and a committed baseball replay fixture.
+- **Scanner:** baseball league, club, ballpark, event and network terms, in any case.
+  Hyphenated compounds are checked by their parts.
+
+### Eval
+
+Baseball (24 seeds, debug): runs caught live 57.9%, seen 72.7%, half-innings with a runner in
+scoring position featured 73.3%, late and close spots 86.0%, 13.4 switches per hour, median
+dwell 150 s, featured in break 0 s. Scorebug precision/recall 98.8%/95.2%, data-only
+87.1%/98.3%. Football is identical to `main` on all 24 seeds, so `baseline.json` was not
+refreshed.
+
 ## [Unreleased] — Nov 15 audit (2026-11-16)
 
 ### Fixed
