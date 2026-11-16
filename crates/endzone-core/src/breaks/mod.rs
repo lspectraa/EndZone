@@ -16,7 +16,7 @@
 pub mod picture;
 pub mod scorebug;
 
-use crate::data::slate::SlateEvent;
+use crate::data::slate::{Cue, SlateEvent};
 use crate::model::{BreakState, DetectionMode, Game, GameStatus, Millis, PlayType, Sport};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -34,6 +34,14 @@ pub enum Stoppage {
     Halftime,
     /// Long gap with no recognised stoppage (injury, review).
     Unknown,
+    /// Baseball: the third out. Broadcasts go to commercial between halves.
+    HalfInning,
+    /// Baseball: a new pitcher inside a half-inning (the warm-up is usually a commercial).
+    PitchingChange,
+    /// Baseball: a call under replay review. The broadcast stays on, so this never mutes.
+    Review,
+    /// Baseball: play stopped for weather or field conditions.
+    WeatherDelay,
 }
 
 impl Stoppage {
@@ -48,6 +56,30 @@ impl Stoppage {
             Stoppage::TwoMinuteMark => "2:00 mark",
             Stoppage::Halftime => "halftime",
             Stoppage::Unknown => "no TV-timeout pattern",
+            Stoppage::HalfInning => "end of half-inning",
+            Stoppage::PitchingChange => "pitching change",
+            Stoppage::Review => "replay review",
+            Stoppage::WeatherDelay => "weather delay",
+        }
+    }
+
+    /// The game stays on the air through this stoppage (a review shows the replays), so a
+    /// featured tile may hold through it even without a scorebug, and it never mutes.
+    pub fn on_air(self) -> bool {
+        self == Stoppage::Review
+    }
+
+    /// A data-only tile may become a break on the clock alone after this stoppage.
+    fn mutes_on_data_alone(self) -> bool {
+        !matches!(self, Stoppage::Unknown | Stoppage::Review)
+    }
+
+    /// How long a data-only tile waits with no play before calling the break. The half-inning
+    /// commercial starts right after the third out, so it waits less.
+    fn break_after_ms(self, cfg: &BreakConfig) -> u64 {
+        match self {
+            Stoppage::HalfInning => cfg.half_inning_break_ms.min(cfg.no_snap_to_break_ms),
+            _ => cfg.no_snap_to_break_ms,
         }
     }
 
@@ -62,6 +94,10 @@ impl Stoppage {
             Stoppage::TeamTimeout => 0.5,
             Stoppage::ChangeOfPossession => 0.45,
             Stoppage::Unknown => 0.38,
+            Stoppage::HalfInning => 0.95,
+            Stoppage::PitchingChange => 0.8,
+            Stoppage::Review => 0.3,
+            Stoppage::WeatherDelay => 1.0,
         }
     }
 
@@ -71,8 +107,23 @@ impl Stoppage {
             Stoppage::Halftime => 18 * 60_000,
             Stoppage::QuarterEnd => 165_000,
             Stoppage::ScorePat | Stoppage::TwoMinuteMark => 150_000,
+            Stoppage::HalfInning => 135_000,
+            Stoppage::PitchingChange => 125_000,
+            Stoppage::Review => 90_000,
+            Stoppage::WeatherDelay => 30 * 60_000,
             _ => 120_000,
         }
+    }
+}
+
+/// The word for "the next play" in chips and evidence: a snap, a pitch, or a play.
+fn pace(sport: Sport) -> &'static str {
+    if sport.is_football() {
+        "snap"
+    } else if sport.is_baseball() {
+        "pitch"
+    } else {
+        "play"
     }
 }
 
@@ -96,6 +147,21 @@ pub struct BreakConfig {
     pub bug_back: u8,
     /// After a touchdown, wait this long for the try before treating it as score + PAT.
     pub try_wait_ms: u64,
+    /// Baseball: a pitching change inside a half-inning is a likely commercial. Off keeps the
+    /// tile live through the warm-up.
+    #[serde(default = "default_true")]
+    pub pitching_change_breaks: bool,
+    /// Baseball: a data-only tile calls the half-inning break after this long with no pitch.
+    #[serde(default = "default_half_inning_break_ms")]
+    pub half_inning_break_ms: u64,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_half_inning_break_ms() -> u64 {
+    BreakConfig::default().half_inning_break_ms
 }
 
 impl Default for BreakConfig {
@@ -108,6 +174,8 @@ impl Default for BreakConfig {
             bug_missing_live: 8,
             bug_back: 2,
             try_wait_ms: 75_000,
+            pitching_change_breaks: true,
+            half_inning_break_ms: 20_000,
         }
     }
 }
@@ -128,6 +196,7 @@ const AFTER_PAT_MS: Millis = 20_000;
 fn confirmed_state(cause: Option<Stoppage>, sport: Sport) -> BreakState {
     match cause {
         Some(Stoppage::Halftime) => BreakState::Halftime,
+        Some(Stoppage::WeatherDelay) => BreakState::Delay,
         Some(Stoppage::QuarterEnd) if !sport.is_football() => BreakState::Intermission,
         _ => BreakState::Break,
     }
@@ -479,6 +548,7 @@ impl BreakDetector {
             BreakState::LikelyBreak => {
                 let (cause, conf) = (f.cause, f.confidence);
                 let game_id = f.game_id.clone();
+                let words = format!("{} detected · not a break", pace(f.sport));
                 self.remember_label(LabelledExample {
                     at,
                     tile,
@@ -488,14 +558,7 @@ impl BreakDetector {
                     cause,
                     confidence: conf,
                 });
-                self.set(
-                    tile,
-                    at,
-                    BreakState::Live,
-                    None,
-                    1.0,
-                    "snap detected · not a break".into(),
-                );
+                self.set(tile, at, BreakState::Live, None, 1.0, words);
                 if let Some(s) = also_stoppage {
                     self.enter_likely(tile, at, s);
                 }
@@ -507,7 +570,7 @@ impl BreakDetector {
                 // The earliest snap after the pause decides the return. A final does not.
                 if f.pending_live_at.is_none() {
                     f.pending_live_at = Some(at + delay_ms);
-                    f.pending_live_why = "next snap in feed".into();
+                    f.pending_live_why = format!("next {} in feed", pace(f.sport));
                     f.pending_stoppage = also_stoppage;
                 }
             }
@@ -599,8 +662,26 @@ impl BreakDetector {
                     self.enter_likely(tile, at, s);
                 }
             }
-            SlateEvent::ScoreboardSnap { at, .. } => self.snap(tile, *at, delay_ms, None),
-            SlateEvent::Cue { .. } => {}
+            SlateEvent::ScoreboardSnap { at, .. } => {
+                if let Some(f) = self.tiles.get_mut(&tile) {
+                    f.sport = sport;
+                }
+                self.snap(tile, *at, delay_ms, None)
+            }
+            SlateEvent::Cue { at, cue, .. } => {
+                if let Some(f) = self.tiles.get_mut(&tile) {
+                    f.sport = sport;
+                }
+                match cue {
+                    Cue::HalfInningEnd => self.enter_likely(tile, *at, Stoppage::HalfInning),
+                    Cue::PitchingChange if self.cfg.pitching_change_breaks => {
+                        self.enter_likely(tile, *at, Stoppage::PitchingChange)
+                    }
+                    Cue::Review => self.enter_likely(tile, *at, Stoppage::Review),
+                    // A mound visit is half a minute on the air: not a break.
+                    Cue::PitchingChange | Cue::MoundVisit => {}
+                }
+            }
             SlateEvent::Score { at, points, .. } => {
                 // 6 is a touchdown. 7 or 8 is a touchdown with the try already
                 // folded into the score. Either way the kick is still ahead on
@@ -618,7 +699,10 @@ impl BreakDetector {
                 // Football and basketball break at the middle of regulation. Hockey's three
                 // periods are intermissions, not a halftime and not a commercial.
                 let mid = sport.periods() / 2;
-                if sport == Sport::Hockey {
+                if sport.is_baseball() {
+                    // A new inning number comes after the half-inning cue that already
+                    // started the break. Inning 4 is not a halftime.
+                } else if sport == Sport::Hockey {
                     if delay_ms > 0 {
                         if let Some(f) = self.tiles.get_mut(&tile) {
                             f.sport = sport;
@@ -650,13 +734,27 @@ impl BreakDetector {
                     } else {
                         self.enter_intermission(tile, *at);
                     }
+                } else if *status == GameStatus::Delayed {
+                    if delay_ms > 0 {
+                        if let Some(f) = self.tiles.get_mut(&tile) {
+                            f.pending_status_at = Some(at.saturating_add(delay_ms));
+                            f.pending_status = Some(GameStatus::Delayed);
+                        }
+                    } else {
+                        self.enter_delay(tile, *at);
+                    }
                 } else if *status == GameStatus::Final {
                     self.enter_final(tile, *at, "data feed: final");
+                } else if *status == GameStatus::Postponed {
+                    self.enter_final(tile, *at, "data feed: postponed");
                 } else if *status == GameStatus::InProgress {
                     // The next period is in the feed. Wait out the stream delay before
                     // brightening; the picture confirms a commercial sooner than this.
                     let back = self.state(tile);
-                    if back == BreakState::Intermission || back == BreakState::Halftime {
+                    if back == BreakState::Intermission
+                        || back == BreakState::Halftime
+                        || back == BreakState::Delay
+                    {
                         if let Some(f) = self.tiles.get_mut(&tile) {
                             if f.pending_live_at.is_none() {
                                 f.pending_live_at = Some(*at + delay_ms);
@@ -774,6 +872,28 @@ impl BreakDetector {
         if self.state(tile) != BreakState::Final {
             self.set(tile, at, BreakState::Final, None, 1.0, evidence.into());
         }
+    }
+
+    /// Weather delay: dim and mute until the feed says play resumed (plus the stream delay).
+    fn enter_delay(&mut self, tile: u8, at: Millis) {
+        if self.in_grace(tile, at) {
+            return;
+        }
+        let state = self.state(tile);
+        if state == BreakState::Delay || state == BreakState::Final {
+            return;
+        }
+        if let Some(f) = self.tiles.get_mut(&tile) {
+            f.stoppage_at = at;
+        }
+        self.set(
+            tile,
+            at,
+            BreakState::Delay,
+            Some(Stoppage::WeatherDelay),
+            1.0,
+            "data feed: delay".into(),
+        );
     }
 
     fn enter_intermission(&mut self, tile: u8, at: Millis) {
@@ -933,6 +1053,7 @@ impl BreakDetector {
             match st {
                 GameStatus::Halftime => self.enter_likely(tile, now, Stoppage::Halftime),
                 GameStatus::Intermission => self.enter_intermission(tile, now),
+                GameStatus::Delayed => self.enter_delay(tile, now),
                 _ => {}
             }
         }
@@ -957,6 +1078,12 @@ impl BreakDetector {
             }
             if g.status == GameStatus::Final {
                 self.enter_final(tile, now, "data feed: final");
+            } else if g.status == GameStatus::Postponed {
+                self.enter_final(tile, now, "data feed: postponed");
+            } else if g.status == GameStatus::Delayed {
+                // Held for the whole delay, like an intermission. The return is scheduled
+                // when the feed shows play again.
+                self.enter_delay(tile, now);
             } else if g.status == GameStatus::Halftime {
                 self.enter_likely(tile, now, Stoppage::Halftime);
             } else if g.status == GameStatus::Intermission {
@@ -1017,16 +1144,12 @@ impl BreakDetector {
                         format!("game is on screen {n}/{n}"),
                     );
                 } else if mode == DetectionMode::DataOnly
-                    && cause_now != Stoppage::Unknown
-                    && gap >= cfg.no_snap_to_break_ms
+                    && cause_now.mutes_on_data_alone()
+                    && gap >= cause_now.break_after_ms(&cfg)
                 {
                     // Decoded tiles stay on the picture. A provider window has no frames,
                     // so a named stoppage with no snap becomes a break on the clock alone.
-                    let pace = if game.is_some_and(|g| g.sport.is_football()) {
-                        "snap"
-                    } else {
-                        "play"
-                    };
+                    let pace = pace(game.map_or(sport_now, |g| g.sport));
                     let conf = (cause_now.prior() * 0.75 + 0.15).min(0.97);
                     self.set(
                         tile,
@@ -1039,7 +1162,7 @@ impl BreakDetector {
                 } else if let Some(f) = self.tiles.get_mut(&tile) {
                     // Confidence creeps up with the gap, but Unknown never passes the mute bar.
                     let creep = (gap as f32 / cfg.no_snap_to_break_ms as f32).min(1.0) * 0.15;
-                    let cap = if cause_now == Stoppage::Unknown {
+                    let cap = if !cause_now.mutes_on_data_alone() {
                         cfg.mute_confidence - 0.01
                     } else {
                         0.97
@@ -1077,11 +1200,7 @@ impl BreakDetector {
         let mut countdown = None;
         let mut countdown_ms = None;
         let halftime = f.state == BreakState::Halftime;
-        let pace = if game.is_some_and(|g| g.sport.is_football()) {
-            "snap"
-        } else {
-            "play"
-        };
+        let pace = pace(game.map_or(f.sport, |g| g.sport));
         match f.state {
             BreakState::Live => chip = String::new(),
             BreakState::LikelyBreak => {
@@ -1100,6 +1219,9 @@ impl BreakDetector {
                 chip = String::new();
                 if halftime {
                     evidence.push("data feed: End of Half".into());
+                } else if f.state == BreakState::Delay {
+                    evidence.push("data feed: delay".into());
+                    evidence.push(format!("no {pace} {no_snap_s}s"));
                 } else if f.state == BreakState::Intermission {
                     evidence.push("intermission".into());
                     evidence.extend(f.evidence_extra.iter().cloned());
@@ -1112,15 +1234,20 @@ impl BreakDetector {
                     evidence.extend(f.evidence_extra.iter().cloned());
                     evidence.push(format!("no {pace} {no_snap_s}s"));
                 }
-                let pod = cause.unwrap_or(Stoppage::Unknown).pod_ms();
-                let end = f.stoppage_at + delay_ms + pod;
-                let rem = end as i64 - now as i64;
-                countdown_ms = Some(rem);
-                countdown = Some(if rem > 1_000 {
-                    format!("Back in ~{}", fmt_mmss(rem as u64))
+                if f.state == BreakState::Delay {
+                    // A delay has no typical length. Say so instead of guessing.
+                    countdown = Some("Back when play resumes".into());
                 } else {
-                    "Back any moment".into()
-                });
+                    let pod = cause.unwrap_or(Stoppage::Unknown).pod_ms();
+                    let end = f.stoppage_at + delay_ms + pod;
+                    let rem = end as i64 - now as i64;
+                    countdown_ms = Some(rem);
+                    countdown = Some(if rem > 1_000 {
+                        format!("Back in ~{}", fmt_mmss(rem as u64))
+                    } else {
+                        "Back any moment".into()
+                    });
+                }
             }
             BreakState::Final => {
                 chip = String::new();

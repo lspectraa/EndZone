@@ -567,6 +567,16 @@ impl Engine {
         if !decoded {
             return true;
         }
+        // Baseball has no game clock to line the picture up with. The stream counts as caught
+        // up; its delay is whatever the user set (−/+ in the sources panel).
+        let no_clock = t
+            .game_id
+            .as_deref()
+            .and_then(|g| self.slate.game(g))
+            .is_some_and(|g| !g.sport.has_game_clock());
+        if no_clock {
+            return true;
+        }
         t.delay_locked
             || t.delay_ms > 0
             || self.pictures.get(&t.index).is_some_and(|w| w.confident())
@@ -1362,6 +1372,33 @@ mod tests {
         let brk = e.tick(1_000).tiles[0].brk.clone();
         assert_eq!(brk.cause, Some(crate::breaks::Stoppage::QuarterEnd));
         assert!(!brk.halftime);
+    }
+
+    #[test]
+    fn a_decoded_baseball_stream_does_not_wait_for_a_game_clock() {
+        let stream = TileSource {
+            id: "s".into(),
+            label: "HLS stream URL".into(),
+            type_label: "HLS stream URL".into(),
+            detail: String::new(),
+            kind: SourceKind::StreamUrl {
+                url: "https://stream.example.org/a.m3u8".into(),
+                headers: vec![],
+            },
+        };
+        let sources: BTreeMap<u8, TileSource> =
+            [(0, stream.clone()), (1, stream)].into_iter().collect();
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let ball = crate::model::test_support::baseball_game("ball");
+        let foot = game("foot");
+        e.set_tiles(vec![tile(0, "ball"), tile(1, "foot")], sources);
+        e.ingest_scoreboard(0, vec![ball, foot]);
+        let c = e.candidates();
+        assert!(c.iter().find(|c| c.tile == 0).unwrap().clock_ready);
+        assert!(
+            !c.iter().find(|c| c.tile == 1).unwrap().clock_ready,
+            "football still lines its clock up first"
+        );
     }
 
     #[test]

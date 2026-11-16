@@ -608,3 +608,195 @@ fn a_hockey_game_does_not_go_likely_for_lack_of_a_snap() {
     g.sport = Sport::Hockey;
     assert_eq!(tick(&mut d, &g, 61_000).state, BreakState::Live);
 }
+
+// ---------- baseball ----------
+
+fn cue(c: Cue, at: Millis) -> SlateEvent {
+    SlateEvent::Cue {
+        at,
+        game_id: "g".into(),
+        cue: c,
+    }
+}
+
+fn pitch(at: Millis) -> SlateEvent {
+    SlateEvent::ScoreboardSnap {
+        at,
+        game_id: "g".into(),
+    }
+}
+
+fn baseball_setup() -> (BreakDetector, Game) {
+    let mut d = BreakDetector::new(BreakConfig::default());
+    d.bind(T, "g", 0);
+    let mut g = crate::model::test_support::baseball_game("g");
+    g.id = "g".into();
+    (d, g)
+}
+
+fn on(d: &mut BreakDetector, ev: &SlateEvent, delay: u64) {
+    d.on_event_for(T, ev, delay, Sport::Baseball);
+}
+
+#[test]
+fn a_half_inning_end_mutes_a_data_only_tile_and_the_next_pitch_brings_it_back() {
+    let (mut d, g) = baseball_setup();
+    let data = DetectionMode::DataOnly;
+    on(&mut d, &pitch(1_000), 0);
+    on(&mut d, &cue(Cue::HalfInningEnd, 10_000), 0);
+    let v = d.tick(T, 12_000, Some(&g), 0, data);
+    assert_eq!(v.state, BreakState::LikelyBreak);
+    assert!(v.chip.contains("end of half-inning"), "{}", v.chip);
+    assert!(v.chip.contains("no pitch"), "{}", v.chip);
+    // The half-inning commercial is called sooner than a football stoppage.
+    let v = d.tick(T, 31_000, Some(&g), 0, data);
+    assert_eq!(v.state, BreakState::Break);
+    assert!(v.muted);
+    assert!(v.countdown.as_deref().unwrap().starts_with("Back in ~"));
+    on(&mut d, &pitch(150_000), 4_000);
+    assert_eq!(
+        d.tick(T, 152_000, Some(&g), 4_000, data).state,
+        BreakState::Break
+    );
+    let v = d.tick(T, 154_000, Some(&g), 4_000, data);
+    assert_eq!(v.state, BreakState::Live);
+    assert_eq!(v.back_flash.as_deref(), Some("Back · next pitch in feed"));
+}
+
+#[test]
+fn a_decoded_baseball_tile_follows_the_scorebug_through_the_inning_break() {
+    let (mut d, g) = baseball_setup();
+    on(&mut d, &cue(Cue::HalfInningEnd, 0), 0);
+    for s in 1..=3 {
+        d.on_bug_sample(T, s * 1_000, false);
+    }
+    assert_eq!(
+        d.state(T),
+        BreakState::Break,
+        "strong prior: 3 misses confirm it"
+    );
+    // The half flips in the feed before the picture comes back: still a break.
+    on(&mut d, &pitch(100_000), 0);
+    assert_eq!(tick(&mut d, &g, 101_000).state, BreakState::Break);
+    d.on_bug_sample(T, 120_000, true);
+    d.on_bug_sample(T, 121_000, true);
+    assert_eq!(d.state(T), BreakState::Live);
+}
+
+#[test]
+fn a_pitching_change_is_a_likely_break_unless_turned_off() {
+    let (mut d, g) = baseball_setup();
+    on(&mut d, &cue(Cue::PitchingChange, 0), 0);
+    let v = d.tick(T, 10_000, Some(&g), 0, DetectionMode::DataOnly);
+    assert_eq!(v.state, BreakState::LikelyBreak);
+    assert!(v.chip.contains("pitching change"), "{}", v.chip);
+    assert_eq!(
+        d.tick(T, 46_000, Some(&g), 0, DetectionMode::DataOnly)
+            .state,
+        BreakState::Break
+    );
+    let mut off = BreakDetector::new(BreakConfig {
+        pitching_change_breaks: false,
+        ..BreakConfig::default()
+    });
+    off.bind(T, "g", 0);
+    off.on_event_for(T, &cue(Cue::PitchingChange, 0), 0, Sport::Baseball);
+    assert_eq!(
+        off.tick(T, 90_000, Some(&g), 0, DetectionMode::DataOnly)
+            .state,
+        BreakState::Live
+    );
+}
+
+#[test]
+fn a_review_never_mutes_and_a_mound_visit_is_not_a_break() {
+    let (mut d, g) = baseball_setup();
+    on(&mut d, &cue(Cue::MoundVisit, 0), 0);
+    assert_eq!(
+        d.tick(T, 60_000, Some(&g), 0, DetectionMode::DataOnly)
+            .state,
+        BreakState::Live
+    );
+    on(&mut d, &cue(Cue::Review, 70_000), 0);
+    let v = d.tick(T, 300_000, Some(&g), 0, DetectionMode::DataOnly);
+    assert_eq!(v.state, BreakState::LikelyBreak);
+    assert!(!v.muted);
+    assert!(v.confidence < d.cfg.mute_confidence);
+    assert!(Stoppage::Review.on_air());
+    on(&mut d, &pitch(310_000), 0);
+    assert_eq!(
+        d.tick(T, 310_000, Some(&g), 0, DetectionMode::DataOnly)
+            .state,
+        BreakState::Live
+    );
+}
+
+#[test]
+fn a_new_inning_number_is_not_a_halftime() {
+    let (mut d, g) = baseball_setup();
+    for inning in 1..=8 {
+        on(
+            &mut d,
+            &SlateEvent::PeriodEnd {
+                at: u64::from(inning) * 1_000,
+                game_id: "g".into(),
+                period: inning,
+            },
+            0,
+        );
+    }
+    let v = tick(&mut d, &g, 10_000);
+    assert_eq!(v.state, BreakState::Live);
+    assert!(!v.halftime);
+}
+
+#[test]
+fn a_weather_delay_dims_until_play_resumes_and_a_postponement_is_final() {
+    let (mut d, mut g) = baseball_setup();
+    let status = |s: GameStatus, at: Millis| SlateEvent::Status {
+        at,
+        game_id: "g".into(),
+        status: s,
+    };
+    on(&mut d, &status(GameStatus::Delayed, 1_000), 5_000);
+    assert_eq!(d.state(T), BreakState::Live, "waits for the stream delay");
+    g.status = GameStatus::Delayed;
+    let v = d.tick(T, 6_000, Some(&g), 5_000, DetectionMode::DataOnly);
+    assert_eq!(v.state, BreakState::Delay);
+    assert!(v.muted);
+    assert_eq!(v.countdown.as_deref(), Some("Back when play resumes"));
+    assert_eq!(v.countdown_ms, None);
+    assert!(v.evidence.contains("delay"), "{}", v.evidence);
+    // Still delayed an hour later.
+    let v = d.tick(T, 3_600_000, Some(&g), 5_000, DetectionMode::DataOnly);
+    assert_eq!(v.state, BreakState::Delay);
+    g.status = GameStatus::InProgress;
+    on(&mut d, &status(GameStatus::InProgress, 3_700_000), 5_000);
+    assert_eq!(
+        d.tick(T, 3_702_000, Some(&g), 5_000, DetectionMode::DataOnly)
+            .state,
+        BreakState::Delay
+    );
+    assert_eq!(
+        d.tick(T, 3_705_000, Some(&g), 5_000, DetectionMode::DataOnly)
+            .state,
+        BreakState::Live
+    );
+    on(&mut d, &status(GameStatus::Postponed, 3_800_000), 0);
+    let v = d.tick(T, 3_800_000, Some(&g), 0, DetectionMode::DataOnly);
+    assert_eq!(v.state, BreakState::Final);
+    assert!(v.evidence.contains("final"));
+}
+
+#[test]
+fn football_stoppage_words_are_unchanged() {
+    let (mut d, g) = setup();
+    d.on_event(T, &play(1, PlayType::Timeout, 0), 0);
+    let v = tick(&mut d, &g, 10_000);
+    assert!(v.chip.contains("no snap"), "{}", v.chip);
+    assert!(!Stoppage::TeamTimeout.on_air());
+    assert_eq!(
+        Stoppage::TeamTimeout.break_after_ms(&d.cfg),
+        d.cfg.no_snap_to_break_ms
+    );
+}
