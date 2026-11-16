@@ -113,7 +113,7 @@ report totals them.
 |---|---|
 | `cut_away_before_stream` | The game was featured when the play happened, but the director cut away before the play reached the stream (usually a forced leave: a replay hid the scorebug and the tile muted for a moment). |
 | `tile_not_live` | The scoring game's tile was in LIKELY_BREAK or BREAK, so it couldn't be featured. |
-| `red_zone_lock` | The scoring game was top-rated, but the featured game was held by the red-zone lock. |
+| `red_zone_lock` | The scoring game was top-rated, but the featured game was held by the red-zone lock (baseball: the scoring-position lock). |
 | `min_dwell` | The cut was queued behind the minimum dwell. |
 | `stream_delay_hold` | The cut was queued behind the target stream's delay hold. |
 | `within_margin` | Top-rated, but not by the switch margin. |

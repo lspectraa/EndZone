@@ -800,3 +800,24 @@ fn football_stoppage_words_are_unchanged() {
         d.cfg.no_snap_to_break_ms
     );
 }
+
+#[test]
+fn a_baseball_run_is_not_a_football_try_or_score_break() {
+    let (mut d, g) = baseball_setup();
+    for (i, points) in [1u16, 2, 3, 4].into_iter().enumerate() {
+        let at = i as u64 * 20_000;
+        on(&mut d, &pitch(at), 0);
+        on(
+            &mut d,
+            &SlateEvent::Score {
+                at,
+                game_id: "g".into(),
+                side: crate::model::Side::Home,
+                points,
+            },
+            0,
+        );
+    }
+    let v = d.tick(T, 200_000, Some(&g), 0, DetectionMode::DataOnly);
+    assert_eq!(v.state, BreakState::Live, "{}", v.chip);
+}

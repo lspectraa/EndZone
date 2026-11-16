@@ -260,11 +260,11 @@ impl MissReason {
                 "Featured, but cut away before the play hit the stream"
             }
             MissReason::TileNotLive => "Tile was in a (likely) break",
-            MissReason::RedZoneLock => "Featured game held by the red-zone lock",
+            MissReason::RedZoneLock => "Featured game held by the red-zone (scoring-position) lock",
             MissReason::MinDwell => "Cut queued behind the minimum dwell",
             MissReason::StreamDelayHold => "Cut queued behind the stream-delay hold",
             MissReason::WithinMargin => "Top-rated, but inside the switch margin",
-            MissReason::NoWarning => "Long touchdown or safety, no scoring threat in the data",
+            MissReason::NoWarning => "No scoring threat in the data (long touchdown, safety, or a run with nobody on second or third)",
             MissReason::Outranked => "Another game rated higher",
         }
     }
@@ -311,6 +311,12 @@ fn classify_miss(st: Option<&TickState>, tile: u8, play: &Play) -> MissReason {
     use crate::model::PlayType;
     let big_play = play.play_type == PlayType::Safety
         || play.play_type == PlayType::Touchdown && play.yards_to_goal.is_some_and(|y| y > 20);
+    classify_miss_with(st, tile, big_play)
+}
+
+/// [`classify_miss`] with the "no warning in the data" call made by the caller (baseball: a
+/// run that scored with nobody in scoring position before it, such as a solo home run).
+fn classify_miss_with(st: Option<&TickState>, tile: u8, big_play: bool) -> MissReason {
     let Some(st) = st else {
         return if big_play {
             MissReason::NoWarning
@@ -394,6 +400,35 @@ pub struct Metrics {
     pub live_hours: f32,
     pub breaks: Vec<BreakMetrics>,
     pub labels: BTreeMap<String, usize>,
+    /// Baseball-only director metrics, read from the scoreboard (absent for football slates).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseball: Option<BaseballMetrics>,
+}
+
+/// Director metrics for a scoreboard-only baseball slate. Each one is read from consecutive
+/// boards of the same game, so they need no play feed.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseballMetrics {
+    /// Boards on which a team's run total went up (one scoring play each).
+    pub run_plays: usize,
+    pub runs: usize,
+    pub run_plays_caught_live: usize,
+    /// Caught on a look-in (featured within 60 s after it reached the stream).
+    pub run_plays_caught_look_in: usize,
+    pub run_plays_missed: usize,
+    /// Half-innings in which the batting team had a runner on second or third.
+    pub risp_halves: usize,
+    /// ... and the game was featured at some point between the first such board and the end
+    /// of the half (plus the stream delay).
+    pub risp_halves_featured: usize,
+    /// Half-innings from the 8th on where the batting team trails or is tied and has the
+    /// tying or go-ahead run on base or at the plate.
+    pub big_spots: usize,
+    pub big_spots_featured: usize,
+    /// Home team took the lead in the bottom of the 9th or later.
+    pub walk_offs: usize,
+    pub walk_offs_caught_live: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -573,11 +608,17 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
                         .filter(|x| x.brk.state == BreakState::Live)
                         .and_then(|x| x.game_id.as_deref())
                         .and_then(|g| e.slate.game(g));
+                    // Baseball's analog: leaving a half with a runner in scoring position.
+                    let risp = |g: &Game| {
+                        g.diamond()
+                            .is_some_and(|b| b.half.in_play() && b.outs < 3 && b.risp())
+                    };
                     if from.is_some_and(|g| {
                         g.status == GameStatus::InProgress
-                            && g.situation.possession.is_some()
-                            && !g.situation.is_try
-                            && g.situation.yards_to_goal.is_some_and(|y| y <= 50)
+                            && (risp(g)
+                                || g.situation.possession.is_some()
+                                    && !g.situation.is_try
+                                    && g.situation.yards_to_goal.is_some_and(|y| y <= 50))
                     }) {
                         m.mid_drive_cutaways += 1;
                     }
@@ -773,6 +814,17 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
         }
     }
 
+    if fx.games.iter().any(|g| g.sport.is_baseball()) {
+        m.baseball = Some(baseball_metrics(
+            fx,
+            &featured_at,
+            &featured_during,
+            &states,
+            &mut misses,
+            &mut m.miss_reasons,
+        ));
+    }
+
     // Break metrics per detection mode.
     for (mode, a) in &acc {
         let mut bm = BreakMetrics {
@@ -850,6 +902,151 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
         misses,
         first_decisions,
     }
+}
+
+/// An open baseball episode (a half-inning with a runner in scoring position, or a late,
+/// close spot): (period, half, start).
+type Episode = (u8, crate::model::InningHalf, Millis);
+
+/// Baseball director metrics from consecutive boards of each game.
+fn baseball_metrics<'a>(
+    fx: &Fixture,
+    featured_at: &dyn Fn(Millis) -> Option<&'a GameId>,
+    featured_during: &dyn Fn(&str, Millis, Millis) -> bool,
+    states: &[TickState],
+    misses: &mut Vec<Miss>,
+    reasons: &mut BTreeMap<String, usize>,
+) -> BaseballMetrics {
+    use crate::model::Side;
+    let mut bm = BaseballMetrics::default();
+    let mut prev: BTreeMap<GameId, Game> = fx
+        .games
+        .iter()
+        .filter(|g| g.sport.is_baseball())
+        .map(|g| (g.id.clone(), g.clone()))
+        .collect();
+    let mut risp: BTreeMap<GameId, Episode> = BTreeMap::new();
+    let mut spot: BTreeMap<GameId, Episode> = BTreeMap::new();
+    // Close an episode when the half it belongs to is over.
+    let close = |open: &mut BTreeMap<GameId, Episode>,
+                 g: &Game,
+                 at: Millis,
+                 delay: u64,
+                 n: &mut usize,
+                 featured: &mut usize| {
+        let Some(&(period, half, start)) = open.get(&g.id) else {
+            return;
+        };
+        let over = g.status != GameStatus::InProgress
+            || g.period != period
+            || g.diamond().is_none_or(|b| b.half != half || b.outs >= 3);
+        if over {
+            *n += 1;
+            if featured_during(&g.id, start, at + delay) {
+                *featured += 1;
+            }
+            open.remove(&g.id);
+        }
+    };
+    for ev in &fx.events {
+        let FixtureEvent::Scoreboard { at, games } = ev else {
+            continue;
+        };
+        for g in games.iter().filter(|g| g.sport.is_baseball()) {
+            let Some(spec) = fx.tile_for_game(&g.id) else {
+                continue;
+            };
+            let delay = spec.delay_ms;
+            let Some(p) = prev.insert(g.id.clone(), g.clone()) else {
+                continue;
+            };
+            for side in [Side::Home, Side::Away] {
+                let runs = g.score(side).saturating_sub(p.score(side));
+                if runs == 0 {
+                    continue;
+                }
+                bm.run_plays += 1;
+                bm.runs += usize::from(runs);
+                let on_stream = at + delay;
+                let live = featured_at(on_stream).map(String::as_str) == Some(g.id.as_str());
+                let walk_off = side == Side::Home
+                    && g.period >= 9
+                    && g.home_score > g.away_score
+                    && p.home_score <= p.away_score
+                    && p.diamond()
+                        .is_some_and(|b| b.half == crate::model::InningHalf::Bottom);
+                if walk_off {
+                    bm.walk_offs += 1;
+                    bm.walk_offs_caught_live += usize::from(live);
+                }
+                if live {
+                    bm.run_plays_caught_live += 1;
+                    continue;
+                }
+                let look_in = featured_during(&g.id, on_stream, on_stream + 60_000);
+                if look_in {
+                    bm.run_plays_caught_look_in += 1;
+                } else {
+                    bm.run_plays_missed += 1;
+                }
+                let i = states.partition_point(|s| s.t < *at);
+                let pre = i.checked_sub(1).and_then(|i| states.get(i));
+                let no_warning = p.diamond().is_none_or(|b| !b.risp());
+                let reason = classify_miss_with(pre, spec.index, no_warning);
+                *reasons.entry(reason.key().to_string()).or_default() += 1;
+                misses.push(Miss {
+                    at_s: on_stream.saturating_sub(fx.start_ms) / 1000,
+                    game_id: g.id.clone(),
+                    play: g.last_play_text.clone().unwrap_or_default(),
+                    from_yards: None,
+                    reason,
+                    look_in,
+                    featured_instead: featured_at(on_stream).cloned(),
+                    leverage: pre
+                        .and_then(|p| p.rows.iter().find(|r| r.0 == spec.index))
+                        .map(|r| r.1),
+                    featured_leverage: pre
+                        .and_then(|p| p.rows.iter().find(|r| Some(r.0) == p.featured).map(|r| r.1)),
+                    featured_reason: pre.and_then(|p| p.featured_reason),
+                });
+            }
+            close(
+                &mut risp,
+                g,
+                *at,
+                delay,
+                &mut bm.risp_halves,
+                &mut bm.risp_halves_featured,
+            );
+            close(
+                &mut spot,
+                g,
+                *at,
+                delay,
+                &mut bm.big_spots,
+                &mut bm.big_spots_featured,
+            );
+            let Some(b) = g.diamond() else { continue };
+            if g.status != GameStatus::InProgress || !b.half.in_play() || b.outs >= 3 {
+                continue;
+            }
+            let key = (g.period, b.half, *at);
+            if b.risp() {
+                risp.entry(g.id.clone()).or_insert(key);
+            }
+            let bat = if b.half == crate::model::InningHalf::Top {
+                Side::Away
+            } else {
+                Side::Home
+            };
+            let margin = i32::from(g.score(bat)) - i32::from(g.score(bat.other()));
+            let reach = -(i32::from(b.runners_on()) + 1);
+            if g.period >= 8 && margin <= 0 && margin >= reach {
+                spot.entry(g.id.clone()).or_insert(key);
+            }
+        }
+    }
+    bm
 }
 
 /// Median length (s) of the runs in which the same game stayed featured. Runs with nothing
@@ -933,24 +1130,52 @@ impl ReplayReport {
             self.truth_source
         ));
         s.push_str("## Director\n\n| Metric | Value |\n|---|---|\n");
-        s.push_str(&format!(
-            "| Scoring plays caught live | {} of {} ({}) |\n",
-            m.scoring_caught_live,
-            m.scoring_plays,
-            pct(m.scoring_caught_live, m.scoring_plays)
-        ));
-        s.push_str(&format!(
+        if m.baseball.is_none() {
+            s.push_str(&format!(
+                "| Scoring plays caught live | {} of {} ({}) |\n",
+                m.scoring_caught_live,
+                m.scoring_plays,
+                pct(m.scoring_caught_live, m.scoring_plays)
+            ));
+            s.push_str(&format!(
             "| Scoring plays caught on a look-in (≤ 60 s) | {} |\n| Scoring plays missed | {} |\n",
             m.scoring_caught_look_in, m.scoring_missed
         ));
+            s.push_str(&format!(
+                "| Red-zone trips featured | {} of {} ({}) |\n",
+                m.red_zone_trips_featured,
+                m.red_zone_trips,
+                pct(m.red_zone_trips_featured, m.red_zone_trips)
+            ));
+        }
+        if let Some(b) = &m.baseball {
+            s.push_str(&format!(
+                "| Run-scoring plays caught live | {} of {} ({}) |\n| Run-scoring plays caught on a look-in (≤ 60 s) | {} |\n| Run-scoring plays missed | {} |\n",
+                b.run_plays_caught_live,
+                b.run_plays,
+                pct(b.run_plays_caught_live, b.run_plays),
+                b.run_plays_caught_look_in,
+                b.run_plays_missed
+            ));
+            s.push_str(&format!(
+                "| Half-innings with a runner in scoring position featured | {} of {} ({}) |\n| Late, close spots featured (8th on, tying or go-ahead run up) | {} of {} ({}) |\n| Walk-offs caught live | {} of {} |\n",
+                b.risp_halves_featured,
+                b.risp_halves,
+                pct(b.risp_halves_featured, b.risp_halves),
+                b.big_spots_featured,
+                b.big_spots,
+                pct(b.big_spots_featured, b.big_spots),
+                b.walk_offs_caught_live,
+                b.walk_offs
+            ));
+        }
+        let cutaway = if m.baseball.is_some() {
+            "a half with a runner in scoring position"
+        } else {
+            "a drive in the opponent's half"
+        };
         s.push_str(&format!(
-            "| Red-zone trips featured | {} of {} ({}) |\n",
-            m.red_zone_trips_featured,
-            m.red_zone_trips,
-            pct(m.red_zone_trips_featured, m.red_zone_trips)
-        ));
-        s.push_str(&format!(
-            "| Switches | {} ({} per live hour; {} left a break) |\n| Median dwell on a featured game | {:.0} s |\n| Leverage cuts away from a drive in the opponent's half | {} |\n",
+            "| Switches | {} ({} per live hour; {} left a break) |\n| Median dwell on a featured game | {:.0} s |\n| Leverage cuts away from {cutaway} | {} |\n",
             m.switches, m.switches_per_hour, m.switches_leave_break, m.median_dwell_s, m.mid_drive_cutaways
         ));
         s.push_str(&format!(
@@ -979,7 +1204,7 @@ impl ReplayReport {
         }
         s.push_str("\nPrecision/recall are time-based (seconds muted vs seconds the stream showed a break).\n\n");
         if !self.misses.is_empty() {
-            s.push_str("## Miss log\n\nScoring plays not caught live, with the reason from the director's state just before the play.\n\n| Reason | Count |\n|---|---|\n");
+            s.push_str("## Miss log\n\nScoring plays not caught live, with the reason from the director's state just before the play (or, for a scoreboard-only baseball slate, just before the board that showed the run).\n\n| Reason | Count |\n|---|---|\n");
             for r in MissReason::ALL {
                 if let Some(n) = m.miss_reasons.get(r.key()) {
                     s.push_str(&format!("| {} | {n} |\n", r.label()));
@@ -1062,6 +1287,54 @@ mod tests {
     }
 
     #[test]
+    fn synthetic_baseball_day_meets_hard_rules_and_quality_bars() {
+        let fx = sim::baseball::simulate(&demo::baseball_config(11));
+        let r = run(&fx, &ReplayOptions::default());
+        let m = &r.metrics;
+        if std::env::var_os("EZ_PRINT").is_some() {
+            println!("{}", r.to_markdown());
+        }
+        assert_eq!(m.featured_in_break_s, 0, "hard rule");
+        // Scoreboard-only: no football plays, the baseball block carries the director metrics.
+        assert_eq!(m.scoring_plays, 0);
+        let b = m.baseball.as_ref().expect("baseball metrics");
+        assert!(b.run_plays > 20, "{b:?}");
+        assert!(b.runs >= b.run_plays);
+        assert_eq!(
+            b.run_plays,
+            b.run_plays_caught_live + b.run_plays_caught_look_in + b.run_plays_missed
+        );
+        assert_eq!(r.misses.len(), b.run_plays - b.run_plays_caught_live);
+        assert!(b.risp_halves > 20 && b.risp_halves_featured > 0, "{b:?}");
+        assert!(b.big_spots_featured <= b.big_spots);
+        assert!(
+            m.switches_per_hour > 2.0 && m.switches_per_hour < 60.0,
+            "{}",
+            m.switches_per_hour
+        );
+        let bug = m
+            .breaks
+            .iter()
+            .find(|b| b.mode == "data + scorebug")
+            .unwrap();
+        assert!(bug.precision > 0.85 && bug.recall > 0.85, "{bug:?}");
+        let data = m.breaks.iter().find(|b| b.mode == "data only").unwrap();
+        assert!(data.precision > 0.6 && data.recall > 0.5, "{data:?}");
+        let md = r.to_markdown();
+        assert!(md.contains("runner in scoring position featured"));
+        assert!(!md.contains("Red-zone trips featured"));
+        // A football report has no baseball block, in memory or on the wire.
+        let football = run(
+            &sim::simulate(&demo::saturday_config(11)).trim(2, 30),
+            &ReplayOptions::default(),
+        );
+        assert!(football.metrics.baseball.is_none());
+        assert!(!serde_json::to_string(&football)
+            .unwrap()
+            .contains("baseball"));
+    }
+
+    #[test]
     fn manual_events_are_replayed_and_labelled() {
         let mut fx = sim::simulate(&demo::saturday_config(3));
         // User marks tile 0 back during its first truth break.
@@ -1100,6 +1373,29 @@ mod tests {
         assert_eq!(
             fx, regen,
             "regenerate with: replay --export-fixture PATH --games 3 --minutes 75"
+        );
+    }
+
+    #[test]
+    fn committed_baseball_fixture_replays_cleanly() {
+        let body = include_str!("../../fixtures/replay/synthetic-baseball-window.json");
+        let fx: Fixture = serde_json::from_str(body).unwrap();
+        assert_eq!(fx.truth_source, "synthetic");
+        assert_eq!(fx.games.len(), 3);
+        assert!(fx.games.iter().all(|g| g.sport.is_baseball()));
+        // Scoreboard-only: every event is a board.
+        assert!(fx
+            .events
+            .iter()
+            .all(|e| matches!(e, FixtureEvent::Scoreboard { .. })));
+        let r = run(&fx, &ReplayOptions::default());
+        assert_eq!(r.metrics.featured_in_break_s, 0);
+        assert!(r.metrics.breaks.iter().all(|b| b.truth_breaks > 0));
+        assert!(r.metrics.baseball.is_some());
+        let regen = sim::baseball::simulate(&demo::baseball_config(11)).trim(3, 45);
+        assert_eq!(
+            fx, regen,
+            "regenerate with: replay --sport baseball --export-fixture PATH --games 3 --minutes 45"
         );
     }
 

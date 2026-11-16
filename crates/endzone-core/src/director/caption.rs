@@ -63,7 +63,7 @@ pub trait CaptionWriter {
     fn rephrase(&self, caption: &Caption, facts: &CaptionFacts<'_>) -> Option<Caption>;
 }
 
-fn ordinal(n: u8) -> String {
+pub fn ordinal(n: u8) -> String {
     match n {
         1 => "1st".into(),
         2 => "2nd".into(),

@@ -12,6 +12,8 @@ use crate::model::{
 };
 use crate::replay::{Fixture, FixtureEvent, TileSpec, TruthBreak};
 
+pub mod baseball;
+
 /// SplitMix64 — tiny, deterministic, good enough for simulation.
 #[derive(Debug, Clone)]
 pub struct Rng(u64);

@@ -630,7 +630,8 @@ fn baseball_diff(prev: &Game, g: &Game, seen: Option<(u8, InningHalf)>) -> (Vec<
     if changed_pitcher {
         cues.push(Cue::PitchingChange);
     }
-    if nb.half.in_play() && g.last_play_text != prev.last_play_text {
+    // On the third-out board the half-inning cue owns the stoppage.
+    if nb.half.in_play() && nb.outs < 3 && g.last_play_text != prev.last_play_text {
         let text = g
             .last_play_text
             .as_deref()

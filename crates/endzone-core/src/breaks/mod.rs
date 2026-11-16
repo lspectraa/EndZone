@@ -682,6 +682,10 @@ impl BreakDetector {
                     Cue::PitchingChange | Cue::MoundVisit => {}
                 }
             }
+            SlateEvent::Score { .. } if sport.is_baseball() => {
+                // A run is not a commercial. The pitch snap that carries it keeps the tile
+                // live; the half-inning cue owns the break.
+            }
             SlateEvent::Score { at, points, .. } => {
                 // 6 is a touchdown. 7 or 8 is a touchdown with the try already
                 // folded into the score. Either way the kick is still ahead on

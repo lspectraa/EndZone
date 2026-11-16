@@ -7,6 +7,7 @@ use crate::model::{DetectionMode, Millis, PlayType, Side, Team};
 use crate::replay::{
     apply_event, engine_for, feed_stream_signals, Fixture, FixtureEvent, ReplayOptions, TileSpec,
 };
+use crate::sim::baseball::{BaseballGameSpec, BaseballSimConfig};
 use crate::sim::{simulate, SimConfig, SimGameSpec};
 
 const MIN: Millis = 60_000;
@@ -184,6 +185,63 @@ pub fn saturday_config(seed: u64) -> SimConfig {
             BASE + 100 * MIN,
         ],
     )
+}
+
+/// A synthetic baseball day (replay harness + baseball eval): 8 fictional games, the same tile
+/// mix as the Saturday (6 data + scorebug, 2 data-only), staggered first pitches, and a
+/// doubleheader (game 8 is game 2 of game 7's pair and starts 30–40 min after it ends).
+pub fn baseball_config(seed: u64) -> BaseballSimConfig {
+    let pairs = teams();
+    // (pregame home WP, true home edge in runs per nine, first pitch)
+    let meta: [(f32, f32, Millis); 8] = [
+        (0.56, 0.4, BASE),
+        (0.44, 0.6, BASE + 5 * MIN),
+        (0.52, 0.2, BASE + 15 * MIN),
+        (0.30, -1.2, BASE + 25 * MIN),
+        (0.62, 0.8, BASE + 40 * MIN),
+        (0.48, -0.3, BASE + 55 * MIN),
+        (0.50, 0.0, BASE),
+        (0.50, 0.0, BASE),
+    ];
+    let mut games = vec![];
+    let mut tiles = vec![];
+    for (i, (wp, edge, first)) in meta.into_iter().enumerate() {
+        // Games 7 and 8 are the same two teams (a doubleheader).
+        let (mut away, mut home) = pairs[i.min(6)].clone();
+        away.rank = None;
+        home.rank = None;
+        let (_, _, bc, label, delay, det) = game_meta(i);
+        let id = format!("b{}", i + 1);
+        let (follows, dh) = match i {
+            6 => (None, Some(1)),
+            7 => (Some("b7".to_string()), Some(2)),
+            _ => (None, None),
+        };
+        games.push(BaseballGameSpec {
+            id: id.clone(),
+            away,
+            home,
+            pregame_home_wp: wp,
+            true_edge_home: edge,
+            first_pitch_at: first,
+            follows,
+            doubleheader_game: dh,
+            broadcast: bc.into(),
+        });
+        tiles.push(TileSpec {
+            index: i as u8,
+            game_id: id,
+            delay_ms: delay,
+            detection: det,
+            label: label.into(),
+        });
+    }
+    BaseballSimConfig {
+        name: "Synthetic baseball day (fictional, 8 games)".into(),
+        seed,
+        games,
+        tiles,
+    }
 }
 
 /// Demo slate: 7 games at different stages when the demo starts.
