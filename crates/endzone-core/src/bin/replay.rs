@@ -198,6 +198,29 @@ fn sweep(args: &Args, n: u64, engine: &endzone_core::engine::EngineConfig) -> Re
                     .into(),
             );
         }
+        if !cfg!(debug_assertions) {
+            return Err(
+                "write the baseline from a debug build (omit --release) so the numbers match cargo test"
+                    .into(),
+            );
+        }
+        if p.is_file() {
+            let body = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+            let existing: eval::Baseline = serde_json::from_str(&body)
+                .map_err(|e| format!("{} is not a baseline: {e}", p.display()))?;
+            let g = eval::compare(&existing, &sw);
+            if !g.regressions().is_empty() {
+                return Err(format!(
+                    "refusing to write a baseline that regresses against the current one:\n{}",
+                    g.summary()
+                ));
+            }
+        }
+        if gate.as_ref().is_some_and(|g| !g.regressions().is_empty()) {
+            return Err(
+                "refusing to write a baseline that regresses against the current one".into(),
+            );
+        }
         let b = eval::Baseline::from_sweep(&sw);
         let mut body = serde_json::to_string_pretty(&b).map_err(|e| e.to_string())?;
         body.push('\n');

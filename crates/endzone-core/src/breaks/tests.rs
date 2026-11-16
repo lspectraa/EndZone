@@ -106,13 +106,12 @@ fn scorebug_missing_confirms_break_and_back_returns_early() {
     }
     d.on_bug_sample(T, 12_000, false);
     let v = tick(&mut d, &g, 12_000);
-    assert_eq!(v.state, BreakState::Intermission);
-    assert!(v.evidence.contains("intermission"), "{}", v.evidence);
+    // Football quarter ends are commercials: the scorebug coming back ends them.
+    assert_eq!(v.state, BreakState::Break);
     assert!(v.evidence.contains("scorebug gone 3/3"), "{}", v.evidence);
-    // The scorebug staying up does not end an intermission. A commercial does return on it.
     d.on_bug_sample(T, 100_000, true);
     d.on_bug_sample(T, 101_000, true);
-    assert_eq!(tick(&mut d, &g, 101_000).state, BreakState::Intermission);
+    assert_eq!(tick(&mut d, &g, 101_000).state, BreakState::Live);
 }
 
 #[test]
@@ -138,7 +137,7 @@ fn a_commercial_returns_when_the_scorebug_is_back() {
 }
 
 #[test]
-fn visible_scorebug_blocks_data_only_break() {
+fn visible_scorebug_keeps_a_decoded_tile_live() {
     let (mut d, g) = setup();
     d.on_event(T, &play(1, PlayType::Punt, 0), 0);
     d.on_bug_sample(T, 1_000, true);
@@ -148,6 +147,12 @@ fn visible_scorebug_blocks_data_only_break() {
         BreakState::Live,
         "the game on screen clears a likely break"
     );
+    // The same stoppage with no picture becomes a break on the clock.
+    let (mut data_only, g2) = setup();
+    data_only.on_event(T, &play(1, PlayType::Punt, 0), 0);
+    let v = data_only.tick(T, 60_000, Some(&g2), 0, DetectionMode::DataOnly);
+    assert_eq!(v.state, BreakState::Break);
+    assert!(v.muted);
 }
 
 #[test]
@@ -186,11 +191,19 @@ fn one_sample_dropout_does_not_fire_the_no_snap_rule() {
     assert_eq!(d.state(T), BreakState::Live, "the scorebug is on screen");
     d.on_bug_sample(T, 50_000, false);
     assert_eq!(tick(&mut d, &g, 50_000).state, BreakState::Live);
-    // Unsampled (data-only) tiles have no scorebug on screen.
+    // A data-only tile has no scorebug. One quiet moment is not a break; 45s is.
     let mut other = BreakDetector::new(BreakConfig::default());
     other.bind(1, "g", 0);
-    assert!(!other.bug_on_screen(1));
-    assert_eq!(other.cause(1), None);
+    other.on_event(1, &play(1, PlayType::Punt, 0), 0);
+    assert_eq!(
+        other
+            .tick(1, 10_000, Some(&g), 0, DetectionMode::DataOnly)
+            .state,
+        BreakState::LikelyBreak
+    );
+    let v = other.tick(1, 50_000, Some(&g), 0, DetectionMode::DataOnly);
+    assert_eq!(v.state, BreakState::Break);
+    assert!(v.muted);
 }
 
 #[test]
@@ -376,8 +389,56 @@ fn data_only_tiles_say_so() {
     let (mut d, g) = setup();
     d.on_event(T, &play(1, PlayType::Punt, 0), 0);
     let v = d.tick(T, 60_000, Some(&g), 0, DetectionMode::DataOnly);
-    assert_eq!(v.state, BreakState::LikelyBreak);
-    assert!(!v.muted, "time alone does not mute a data-only tile");
+    assert_eq!(v.state, BreakState::Break);
+    assert!(v.muted);
+    assert!(v.evidence.contains("data only"), "{}", v.evidence);
+}
+
+#[test]
+fn a_hockey_intermission_waits_out_the_stream_delay_and_comes_back() {
+    let (mut d, mut g) = setup();
+    g.sport = crate::model::Sport::Hockey;
+    let mut live = g.clone();
+    live.status = crate::model::GameStatus::InProgress;
+    d.on_event(T, &play(1, PlayType::Rush, 0), 60_000);
+    d.on_event(
+        T,
+        &SlateEvent::Status {
+            game_id: "g".into(),
+            at: 10_000,
+            status: crate::model::GameStatus::Intermission,
+        },
+        60_000,
+    );
+    assert_ne!(
+        d.tick(T, 10_000, Some(&live), 60_000, DetectionMode::DataOnly)
+            .state,
+        BreakState::Intermission
+    );
+    assert_eq!(
+        d.tick(T, 70_000, Some(&live), 60_000, DetectionMode::DataOnly)
+            .state,
+        BreakState::Intermission
+    );
+    d.on_event(
+        T,
+        &SlateEvent::Status {
+            game_id: "g".into(),
+            at: 200_000,
+            status: crate::model::GameStatus::InProgress,
+        },
+        60_000,
+    );
+    assert_eq!(
+        d.tick(T, 200_000, Some(&live), 60_000, DetectionMode::DataOnly)
+            .state,
+        BreakState::Intermission
+    );
+    assert_eq!(
+        d.tick(T, 260_000, Some(&live), 60_000, DetectionMode::DataOnly)
+            .state,
+        BreakState::Live
+    );
 }
 
 #[test]
