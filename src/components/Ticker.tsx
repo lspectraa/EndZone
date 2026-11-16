@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GameView } from '../types';
-import { wpPercents } from '../lib/format';
+import { inningMark, wpPercents } from '../lib/format';
 
 export function WinProbBar({ g }: { g: GameView }) {
   const wp = wpPercents(g);
@@ -23,8 +23,34 @@ export function WinProbBar({ g }: { g: GameView }) {
   );
 }
 
+/** Baseball: inning arrow + number and the outs as dots. Words for screen readers. */
+function Inning({ g }: { g: GameView }) {
+  const b = g.baseball;
+  if (!b) return null;
+  const batting = b.half === 'top' || b.half === 'bottom';
+  return (
+    <>
+      <span className="tk-q">
+        <span aria-hidden="true">{inningMark(g, b)}</span>
+        <span className="sr-only">{g.clockLabel}</span>
+      </span>
+      {batting && (
+        <span className="tk-outs">
+          <span aria-hidden="true">
+            {[0, 1, 2].map((i) => (
+              <i key={i} className={i < b.outs ? 'on' : undefined} />
+            ))}
+          </span>
+          <span className="sr-only">{b.outs === 1 ? '1 out' : `${b.outs} outs`}</span>
+        </span>
+      )}
+    </>
+  );
+}
+
 function Item({ g, on }: { g: GameView; on: boolean }) {
   const off = g.breakState !== 'live' || g.status !== 'in_progress';
+  const diamond = g.baseball != null && g.status === 'in_progress';
   return (
     <div className={`tk${on ? ' on' : ''}${off ? ' off' : ''}`}>
       <div className="tk-s">
@@ -38,13 +64,17 @@ function Item({ g, on }: { g: GameView; on: boolean }) {
         </span>
       </div>
       <div className="tk-m">
-        <span className="tk-q">{g.clockLabel}</span>
+        {diamond ? <Inning g={g} /> : <span className="tk-q">{g.clockLabel}</span>}
         {g.breakState === 'break' && g.status === 'in_progress' && <em className="tk-b">Commercial</em>}
         {g.breakState === 'halftime' && <em className="tk-b">Halftime</em>}
         {g.breakState === 'intermission' && <em className="tk-b">Intermission</em>}
-        {g.breakState === 'final' && <em className="tk-b">Final</em>}
+        {g.breakState === 'delay' && <em className="tk-b">Delay</em>}
+        {g.breakState === 'final' && (
+          <em className="tk-b">{g.status === 'postponed' ? 'Postponed' : 'Final'}</em>
+        )}
+        {g.breakState !== 'final' && g.status === 'postponed' && <em className="tk-b">Postponed</em>}
         {g.breakState === 'likely_break' && <em className="tk-l">Likely break</em>}
-        <span>{g.situationLabel}</span>
+        {!diamond && <span>{g.situationLabel}</span>}
       </div>
       <div className="tk-w">
         <WinProbBar g={g} />

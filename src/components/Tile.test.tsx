@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import type { Player } from '../players';
-import { game, liveBrk, tile } from '../test/fixtures';
+import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
 
 // A fake player that lets the test fire a playback error.
 const made: { onErr: ((m: string) => void) | null; destroyed: boolean }[] = [];
@@ -316,5 +316,152 @@ describe('Tile stream errors', () => {
     expect(ev.defaultPrevented).toBe(true);
     expect(screen.queryByRole('menu')).toBeNull();
     expect(onPin).not.toHaveBeenCalled();
+  });
+});
+
+describe('Tile baseball bug', () => {
+  const actions = {
+    onPin: noop,
+    onFeature: noop,
+    onToggleMute: noop,
+    onRemove: noop,
+    onKeep: noop,
+    onBack: noop,
+    onNotBreak: noop,
+    onOpenProvider: noop,
+    onFocusTile: noop,
+  };
+  const show = (
+    t: ReturnType<typeof tile>,
+    g: ReturnType<typeof game>,
+    extra: Partial<Parameters<typeof Tile>[0]> = {},
+  ) =>
+    render(
+      <Tile
+        tile={t}
+        game={g}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        {...actions}
+        {...extra}
+      />,
+    ).container;
+
+  it('draws the inning, outs, count and occupied bases, with the words in the tile label', () => {
+    const c = show(tile(0, 'b1', { scoringPosition: true }), baseballGame('b1'));
+    const bug = c.querySelector('.bug') as HTMLElement;
+    expect(bug).toHaveAttribute('aria-hidden', 'true');
+    expect(bug.querySelector('.inn')).toHaveTextContent('▼8');
+    expect(bug.querySelectorAll('.outs i')).toHaveLength(3);
+    expect(bug.querySelectorAll('.outs i.on')).toHaveLength(1);
+    expect(bug.querySelector('.cnt')).toHaveTextContent('2-1');
+    expect(bug.querySelectorAll('.dia rect')).toHaveLength(3);
+    const on = [...bug.querySelectorAll('.dia rect.on')].map((r) => r.getAttribute('data-base'));
+    expect(on.sort()).toEqual(['second', 'third']);
+    expect(bug.querySelector('.dh')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Tile 1:/ })).toHaveAccessibleName(
+      'Tile 1: Ember Ridge 3, Lakeshire 2, live, bottom of the 8th, 1 out, 2 balls 1 strike, runners on 2nd and 3rd',
+    );
+  });
+
+  it('shows only the inning between halves and a G2 tag for a doubleheader', () => {
+    const c = show(
+      tile(0, 'b1'),
+      baseballGame('b1', { clockLabel: 'Mid 5th', period: 5 }, { half: 'middle', doubleheaderGame: 2 }),
+    );
+    expect(c.querySelector('.inn')).toHaveTextContent('Mid 5');
+    expect(c.querySelector('.bb')).toBeNull();
+    expect(c.querySelector('.dh')).toHaveTextContent('G2');
+    expect(screen.getByRole('button', { name: /^Tile 1:/ }).getAttribute('aria-label')).toContain(
+      'middle of the 5th, game 2 of a doubleheader',
+    );
+  });
+
+  it('adds nothing new to a football bug', () => {
+    const c = show(tile(0, 'g1', { redZone: true }), game('g1'));
+    expect(c.querySelector('.bug .qc')).toHaveTextContent('Q4 2:11');
+    expect(c.querySelector('.bug .bb, .bug .inn, .bug .dia, .bug .outs, .bug .dh')).toBeNull();
+    const el = c.querySelector('.tile') as HTMLElement;
+    expect(el).toHaveClass('redzone');
+    expect(el).not.toHaveClass('risp');
+  });
+
+  it('marks runners in scoring position while live only', () => {
+    const live = show(tile(0, 'b1', { scoringPosition: true }), baseballGame('b1'));
+    expect(live.querySelector('.tile')).toHaveClass('risp');
+    expect(live.querySelector('.tile')).not.toHaveClass('redzone');
+    const brk = show(
+      tile(1, 'b1', { scoringPosition: true, brk: { ...liveBrk, state: 'likely_break' } }),
+      baseballGame('b1'),
+    );
+    expect(brk.querySelector('.tile')).not.toHaveClass('risp');
+  });
+
+  it('titles a weather delay and a postponed game', () => {
+    show(
+      tile(0, 'b1', {
+        brk: { ...liveBrk, state: 'delay', muted: true, countdown: 'Back when play resumes' },
+      }),
+      baseballGame('b1', { status: 'delayed', clockLabel: 'DELAY', situationLabel: '' }),
+    );
+    expect(screen.getByText('Weather delay')).toBeInTheDocument();
+    expect(screen.getByText('Back when play resumes')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Tile 1:/ }).getAttribute('aria-label')).toContain(
+      'in a weather delay, muted',
+    );
+    show(
+      tile(1, 'b2', { brk: { ...liveBrk, state: 'final', muted: true } }),
+      baseballGame('b2', { status: 'postponed', clockLabel: 'PPD', situationLabel: '' }),
+    );
+    expect(screen.getByText('Postponed')).toBeInTheDocument();
+    expect(screen.queryByText('Final')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Tile 2:/ }).getAttribute('aria-label')).toContain(
+      'postponed',
+    );
+  });
+
+  it('shows the spoiler-safe caption only in spoiler-free mode', () => {
+    const caption = {
+      reason: 'scoring_position' as const,
+      reasonLabel: 'Scoring position',
+      kicker: "Why we're here",
+      headline: 'LKS down 1 · runners on 2nd & 3rd · 1 out, bottom 8th',
+      context: 'Win probability 44%',
+      spoilerSafe: {
+        reasonLabel: 'Scoring position',
+        headline: 'Runners on 2nd & 3rd · 1 out, bottom 8th',
+        context: 'A big at-bat',
+      },
+    };
+    const t = tile(0, 'b1', { featured: true });
+    const { rerender } = render(
+      <Tile
+        tile={t}
+        game={baseballGame('b1')}
+        caption={caption}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        {...actions}
+      />,
+    );
+    expect(screen.getByText(caption.headline)).toBeInTheDocument();
+    rerender(
+      <Tile
+        tile={t}
+        game={baseballGame('b1')}
+        caption={caption}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        spoilerFree
+        {...actions}
+      />,
+    );
+    expect(screen.queryByText(caption.headline)).toBeNull();
+    expect(screen.getByText('Runners on 2nd & 3rd · 1 out, bottom 8th')).toBeInTheDocument();
+    expect(screen.queryByText(/44%/)).toBeNull();
   });
 });

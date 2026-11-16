@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Bridge } from '../bridge';
-import { validateHttpUrl } from '../bridge';
-import type { Settings } from '../types';
+import { cleanSportPath, validateHttpUrl } from '../bridge';
+import type { EspnSportPath, ExtraBoardSport, Settings } from '../types';
 import { favoriteGroups, favoriteKey } from '../lib/favorites';
 import { Dialog } from './Dialog';
 
@@ -32,6 +32,120 @@ function Seg<T extends string>({
           {text}
         </button>
       ))}
+    </div>
+  );
+}
+
+const BOARD_SPORTS: [ExtraBoardSport, string][] = [
+  ['pro_football', 'Pro football'],
+  ['hockey', 'Hockey'],
+  ['pro_basketball', 'Pro basketball'],
+  ['baseball', 'Baseball'],
+];
+
+/**
+ * Extra scoreboards for the ESPN adapter: a sport and a path the user types. Rows are drafts
+ * until every typed path is valid; a row with no path yet is kept here and not saved.
+ */
+function ExtraBoards({ saved, onSave }: { saved: EspnSportPath[]; onSave: (rows: EspnSportPath[]) => void }) {
+  const [rows, setRows] = useState<EspnSportPath[]>(() => saved.map((r) => ({ ...r })));
+  const [errs, setErrs] = useState<(string | null)[]>([]);
+  const commit = (next: EspnSportPath[]) => {
+    setRows(next);
+    const clean: EspnSportPath[] = [];
+    const found = next.map((r) => {
+      if (!r.path.trim()) return null;
+      const v = cleanSportPath(r.path);
+      if ('error' in v) return v.error;
+      clean.push({ sport: r.sport, path: v.path });
+      return null;
+    });
+    setErrs(found);
+    if (found.some(Boolean)) return;
+    const same =
+      clean.length === saved.length &&
+      clean.every((r, i) => r.sport === saved[i]?.sport && r.path === saved[i]?.path);
+    if (!same) onSave(clean);
+  };
+  const edit = (i: number, patch: Partial<EspnSportPath>) =>
+    rows.map((r, k) => (k === i ? { ...r, ...patch } : r));
+  return (
+    <div className="boards" role="group" aria-labelledby="set-boards">
+      <span className="lbl" id="set-boards">
+        Extra scoreboards <span>college football is built in</span>
+      </span>
+      <p className="hint">
+        Pick a sport and type the scoreboard path for it on the same site, written as “sport/league”. EndZone
+        ships none, so nothing else is polled until you add one.
+      </p>
+      {rows.length > 0 && (
+        <ul className="board-list">
+          {rows.map((r, i) => {
+            const n = i + 1;
+            const errId = `set-board-err-${i}`;
+            return (
+              <li key={i}>
+                <div className="row board-row">
+                  <select
+                    aria-label={`Sport for scoreboard ${n}`}
+                    value={r.sport}
+                    onChange={(e) => commit(edit(i, { sport: e.target.value }))}
+                  >
+                    {BOARD_SPORTS.map(([v, text]) => (
+                      <option key={v} value={v}>
+                        {text}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    aria-label={`Scoreboard path ${n}`}
+                    placeholder="sport/league"
+                    spellCheck={false}
+                    autoComplete="off"
+                    value={r.path}
+                    aria-invalid={errs[i] ? true : undefined}
+                    aria-describedby={errs[i] ? errId : undefined}
+                    onChange={(e) => setRows(edit(i, { path: e.target.value }))}
+                    onBlur={() => commit(rows)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        commit(rows);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    aria-label={`Remove scoreboard ${n}`}
+                    onClick={() => {
+                      setErrs((x) => x.filter((_, k) => k !== i));
+                      commit(rows.filter((_, k) => k !== i));
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+                {errs[i] && (
+                  <p className="err" id={errId} role="alert">
+                    {errs[i]}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="row">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => setRows([...rows, { sport: 'baseball', path: '' }])}
+        >
+          Add scoreboard
+        </button>
+      </div>
     </div>
   );
 }
@@ -135,9 +249,10 @@ export function SettingsPanel({ bridge, settings: s, onChange, onClose }: Props)
             }
           />
           ESPN site API adapter: personal use only. It’s undocumented and the provider’s terms of use restrict
-          automated access. Off by default. When it’s on, scoreboards cover college football, pro football,
-          hockey, and basketball.
+          automated access. Off by default. When it’s on, the college football scoreboard is built in; pro
+          football, hockey, basketball and baseball use scoreboards you add below.
         </label>
+        <ExtraBoards saved={s.espnSportPaths ?? []} onSave={(rows) => void save({ espnSportPaths: rows })} />
       </section>
 
       <section className="form" aria-labelledby="set-fav">
@@ -263,6 +378,26 @@ export function SettingsPanel({ bridge, settings: s, onChange, onClose }: Props)
           ]}
           onChange={(v) => void save({ pinMode: v })}
         />
+      </section>
+
+      <section className="form" aria-labelledby="set-baseball">
+        <h3 id="set-baseball">Baseball</h3>
+        <label className="chk">
+          <input
+            type="checkbox"
+            checked={s.baseballNoHitWatch}
+            onChange={(e) => void save({ baseballNoHitWatch: e.target.checked })}
+          />
+          No-hit watch: feature late no-hit and perfect-game bids
+        </label>
+        <label className="chk">
+          <input
+            type="checkbox"
+            checked={s.baseballPitchingChangeBreaks}
+            onChange={(e) => void save({ baseballPitchingChangeBreaks: e.target.checked })}
+          />
+          Pitching changes are breaks: dim a tile when a new pitcher warms up mid-inning
+        </label>
       </section>
 
       <section className="form" aria-labelledby="set-brk">

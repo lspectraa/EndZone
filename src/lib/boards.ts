@@ -30,6 +30,8 @@ export function boardFor(sport: Sport | undefined): Board {
       return { sport: 'Basketball', league: 'Pro', favoriteId: 'pro_basketball', order: 2 };
     case 'hockey':
       return { sport: 'Hockey', league: 'Pro', favoriteId: 'hockey', order: 3 };
+    case 'baseball':
+      return { sport: 'Baseball', league: 'Pro', favoriteId: 'baseball', order: 4 };
     case 'college_football':
     case undefined:
       return { sport: 'Football', league: 'College', favoriteId: 'college_football', order: 0 };
@@ -45,8 +47,10 @@ function bucket(status: GameView['status']): 'on' | 'final' | 'soon' {
     case 'in_progress':
     case 'halftime':
     case 'intermission':
+    case 'delayed':
       return 'on';
     case 'final':
+    case 'postponed':
       return 'final';
     case 'scheduled':
       return 'soon';

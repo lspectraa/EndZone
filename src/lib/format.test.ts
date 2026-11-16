@@ -1,8 +1,8 @@
 import { BrowserBridge } from '../bridge/browser';
-import { validateHttpUrl, validateManifestUrl } from '../bridge';
+import { cleanSportPath, validateHttpUrl, validateManifestUrl } from '../bridge';
 import { webPlayable } from '../players';
-import { game, tile } from '../test/fixtures';
-import { ballX, mmss, tileAriaLabel, wpPercents } from './format';
+import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
+import { ballX, gameOff, mmss, ordinal, sportLabel, tileAriaLabel, wpPercents } from './format';
 
 describe('format helpers', () => {
   it('maps the scoreboard spot to a 0–100 field position from the away goal', () => {
@@ -25,6 +25,84 @@ describe('format helpers', () => {
     );
     expect(tileAriaLabel(tile(2, 'a'), undefined)).toBe('Tile 3: no game assigned');
     expect(tileAriaLabel(tile(0, 'a'), game('a', { status: 'final' }))).toContain('final');
+  });
+});
+
+describe('baseball words', () => {
+  it('says the inning, outs, count and runners, and hides only the score when spoiler-free', () => {
+    const g = baseballGame('b');
+    expect(tileAriaLabel(tile(0, 'b'), g)).toBe(
+      'Tile 1: Ember Ridge 3, Lakeshire 2, live, bottom of the 8th, 1 out, 2 balls 1 strike, runners on 2nd and 3rd',
+    );
+    expect(tileAriaLabel(tile(0, 'b', { featured: true }), g, true)).toBe(
+      'Tile 1: Ember Ridge at Lakeshire, live, bottom of the 8th, 1 out, 2 balls 1 strike, runners on 2nd and 3rd, featured',
+    );
+  });
+
+  it('covers empty and loaded bases, a full count and the top half', () => {
+    const empty = baseballGame(
+      'b',
+      { period: 1, clockLabel: 'Top 1st' },
+      { half: 'top', outs: 0, balls: 0, strikes: 0, onSecond: false, onThird: false },
+    );
+    expect(tileAriaLabel(tile(0, 'b'), empty)).toContain(
+      'top of the 1st, 0 outs, 0 balls 0 strikes, bases empty',
+    );
+    const loaded = baseballGame(
+      'b',
+      { period: 11 },
+      { outs: 2, balls: 3, strikes: 2, onFirst: true, onSecond: true, onThird: true },
+    );
+    expect(tileAriaLabel(tile(0, 'b'), loaded)).toContain(
+      'bottom of the 11th, 2 outs, 3 balls 2 strikes, bases loaded',
+    );
+    const one = baseballGame(
+      'b',
+      {},
+      { onSecond: false, onThird: false, onFirst: true, strikes: 1, balls: 1 },
+    );
+    expect(tileAriaLabel(tile(0, 'b'), one)).toContain('1 ball 1 strike, runner on 1st');
+  });
+
+  it('names doubleheaders, delays and postponements', () => {
+    const dh = baseballGame('b', {}, { doubleheaderGame: 2 });
+    expect(tileAriaLabel(tile(0, 'b'), dh)).toMatch(/runners on 2nd and 3rd, game 2 of a doubleheader$/);
+    const wet = baseballGame('b', { status: 'delayed', clockLabel: 'DELAY' });
+    expect(tileAriaLabel(tile(0, 'b', { brk: { ...liveBrk, state: 'delay' } }), wet)).toBe(
+      'Tile 1: Ember Ridge 3, Lakeshire 2, in a weather delay, muted',
+    );
+    const ppd = baseballGame('b', { status: 'postponed', clockLabel: 'PPD' });
+    expect(tileAriaLabel(tile(0, 'b', { brk: { ...liveBrk, state: 'final' } }), ppd)).toBe(
+      'Tile 1: Ember Ridge 3, Lakeshire 2, postponed',
+    );
+  });
+
+  it('labels the sport, ordinals and the delay state', () => {
+    expect(sportLabel('baseball')).toBe('Baseball');
+    expect(gameOff('delay')).toBe(true);
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal)).toEqual([
+      '1st',
+      '2nd',
+      '3rd',
+      '4th',
+      '11th',
+      '12th',
+      '13th',
+      '21st',
+      '22nd',
+    ]);
+  });
+});
+
+describe('scoreboard path validation (client mirror of the core rules)', () => {
+  it('trims slashes and spaces and accepts letters, digits, dashes and underscores', () => {
+    expect(cleanSportPath('  /diamond/pro_league-2/ ')).toEqual({ path: 'diamond/pro_league-2' });
+  });
+
+  it('refuses empty, dot and parent segments, schemes and other characters', () => {
+    for (const bad of ['', ' / ', '../x', 'a/./b', 'a//b', 'https://example.org/x', 'a b', 'a?b=1', 'a.b']) {
+      expect(cleanSportPath(bad)).toHaveProperty('error');
+    }
   });
 });
 
