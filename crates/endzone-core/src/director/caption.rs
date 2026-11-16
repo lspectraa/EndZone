@@ -389,10 +389,48 @@ fn build_baseball(reason: Reason, f: &CaptionFacts<'_>, b: &BaseballState) -> Ca
             )
         }
         Reason::Upset => {
-            let c = build_generic(reason, f);
+            // Baseball has no point spread: name the underdog by its pregame win
+            // probability instead of "N-pt underdog".
+            let pre = g.pregame.as_ref().map(|p| p.home_wp);
+            let dog = match pre {
+                Some(h) if h >= 0.5 => Side::Away,
+                _ => Side::Home,
+            };
+            let fav = dog.other();
+            let verb = match g.margin(dog) {
+                m if m > 0 => "leads",
+                0 => "is tied with",
+                _ => "is hanging with",
+            };
+            let scores = format!("{}–{}", g.score(dog), g.score(fav));
+            let full = format!(
+                "Underdog {} {verb} {} {scores}",
+                g.team(dog).name,
+                g.team(fav).name
+            );
+            let head = if full.chars().count() <= HEADLINE_MAX {
+                full
+            } else {
+                truncate(&format!(
+                    "Underdog {} {verb} {} {scores}",
+                    g.team(dog).abbr,
+                    g.team(fav).abbr
+                ))
+            };
+            let ctx = match pre {
+                Some(h) => {
+                    let dog_wp = if dog == Side::Home { h } else { 1.0 - h };
+                    format!(
+                        "{} was {}% before first pitch · {inning}",
+                        g.team(dog).abbr,
+                        pct(dog_wp)
+                    )
+                }
+                None => inning.clone(),
+            };
             (
-                c.0,
-                c.1,
+                head,
+                ctx,
                 safe(
                     "Worth a look",
                     format!("{matchup} · {inning}"),
@@ -754,6 +792,22 @@ mod tests {
         assert!(build(Reason::ScoringPosition, &f)
             .context
             .starts_with("Scoring-position lock on"));
+    }
+
+    #[test]
+    fn a_baseball_upset_names_the_pregame_odds_not_a_point_spread() {
+        let mut g = bot8();
+        g.pregame = Some(Pregame {
+            game_id: "b".into(),
+            home_wp: 0.7,
+            spread: Some(-1.5),
+        });
+        let c = build(Reason::Upset, &facts(&g, &Signals::default()));
+        assert_eq!(c.headline, "Underdog Ember Ridge leads Lakeshire 4–3");
+        assert_eq!(c.context, "ERU was 30% before first pitch · Bot 8th");
+        assert!(!c.headline.contains("pt underdog"));
+        let safe = c.spoiler_safe.unwrap();
+        assert!(!safe.headline.contains('4') && !safe.context.contains('%'));
     }
 
     #[test]
