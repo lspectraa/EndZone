@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createBridge, DEFAULT_SETTINGS, type Bridge } from './bridge';
-import { ClipStrip } from './components/ClipStrip';
+import { Home } from './components/Home';
 import { Rail } from './components/Rail';
 import { SettingsPanel } from './components/SettingsPanel';
 import { SourcesPanel } from './components/SourcesPanel';
@@ -9,8 +9,9 @@ import { Ticker } from './components/Ticker';
 import { Toasts, type ToastItem } from './components/Toasts';
 import { TopBar } from './components/TopBar';
 import { setReducedMotion } from './players/demoField';
+import type { CapturedFrame } from './players';
 import { matchup } from './lib/format';
-import type { Command, Settings, UiSnapshot } from './types';
+import type { Command, GameView, Settings, UiSnapshot, UserSource } from './types';
 
 function usePrefersReducedMotion(): boolean {
   const query =
@@ -37,16 +38,55 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [sourceCount, setSourceCount] = useState(0);
   const [panel, setPanel] = useState<'sources' | 'settings' | null>(null);
+  const [screen, setScreen] = useState<'home' | 'watch'>('watch');
+  const [library, setLibrary] = useState<UserSource[]>([]);
+  const [railOpen, setRailOpen] = useState(() => {
+    try {
+      return localStorage.getItem('endzone.rail') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const landed = useRef(false);
   const [localToasts, setLocalToasts] = useState<ToastItem[]>([]);
   const focused = useRef<number | null>(null);
   const toastSeq = useRef(0);
   const rm = usePrefersReducedMotion();
 
   useEffect(() => setReducedMotion(rm), [rm]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('endzone.rail', railOpen ? '1' : '0');
+    } catch {
+      // The layout still follows the button for this session.
+    }
+  }, [railOpen]);
   useEffect(() => bridge.subscribe(setSnap), [bridge]);
   useEffect(() => {
+    if (!snap || landed.current) return;
+    landed.current = true;
+    if (snap.mode === 'live') setScreen('home');
+  }, [snap]);
+  useEffect(() => {
     void bridge.getSettings().then(setSettings);
-    void bridge.listSources().then((s) => setSourceCount(s.sources.length));
+  }, [bridge]);
+  // Sources arrive after startup, once saved add-ons have been scanned. Keep the
+  // homepage cards lined up with that list.
+  useEffect(() => {
+    let stop = false;
+    const pull = () => {
+      void bridge.listSources().then((s) => {
+        if (stop) return;
+        setLibrary(s.sources);
+        setSourceCount(s.sources.length);
+      });
+    };
+    pull();
+    const id = window.setInterval(pull, 2000);
+    return () => {
+      stop = true;
+      window.clearInterval(id);
+    };
   }, [bridge]);
 
   const toast = useCallback((text: string) => {
@@ -65,6 +105,22 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       }
     },
     [bridge, toast],
+  );
+
+  // Picture samples can fail closed (no readable frame). Don't toast that once a second.
+  const onFrame = useCallback(
+    (tile: number, frame: CapturedFrame) => {
+      void bridge
+        .command({
+          type: 'observe_frame',
+          tile,
+          width: frame.width,
+          height: frame.height,
+          gray: frame.gray,
+        })
+        .catch(() => undefined);
+    },
+    [bridge],
   );
 
   const focusedTile = useCallback((): number | null => {
@@ -117,7 +173,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
 
   return (
     <div
-      className={`app${rm ? ' rm' : ''}${settings.spoilerFree ? ' spoiler-free' : ''}`}
+      className={`app${rm ? ' rm' : ''}${settings.spoilerFree ? ' spoiler-free' : ''}${railOpen ? '' : ' rail-off'}`}
       data-theme="control-room"
     >
       <a className="skip" href="#stage">
@@ -137,9 +193,43 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         onAudio={() => snap && void send({ type: 'set_audio_follow', on: !snap.audioFollow })}
         onSources={() => setPanel('sources')}
         onSettings={() => setPanel('settings')}
+        onHome={() => setScreen('home')}
+        onWatch={() => setScreen('watch')}
+        home={screen === 'home'}
+        railOpen={railOpen}
+        onToggleRail={() => setRailOpen((on) => !on)}
       />
       <Ticker games={games} featuredGame={featuredTile?.gameId ?? null} />
-      {snap ? (
+      {screen === 'home' && snap ? (
+        <Home
+          games={games}
+          sources={library}
+          open={snap.tiles.map((t) => ({ gameId: t.gameId, sourceId: t.source?.id ?? null }))}
+          adapter={settings.dataAdapter}
+          onSources={() => setPanel('sources')}
+          onWatch={() => setScreen('watch')}
+          onOpen={(g: GameView, src) => {
+            void (async () => {
+              const state = await bridge.listSources();
+              const have = state.tiles.find((t) => t.sourceId === src.id);
+              let tile = have?.index;
+              if (tile == null) {
+                const empty = state.tiles.find((t) => t.sourceId == null);
+                const index = empty?.index ?? state.tiles.length;
+                if (index >= 8) {
+                  toast('All 8 tiles are in use');
+                  return;
+                }
+                await bridge.assignSource(index, src.id);
+                tile = index;
+              }
+              await send({ type: 'map_tile', tile, game_id: g.id });
+              await send({ type: 'feature', tile });
+              setScreen('watch');
+            })().catch((e) => toast(e instanceof Error ? e.message : 'Could not open the game'));
+          }}
+        />
+      ) : snap ? (
         <Stage
           tiles={snap.tiles}
           games={games}
@@ -150,6 +240,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           reducedMotion={rm}
           useMpvForTuners={settings.useMpvForTuners}
           onPin={(tile) => void send({ type: 'toggle_pin', tile })}
+          onFeature={(tile) => void send({ type: 'feature', tile })}
           onBack={(tile) => void send({ type: 'its_back', tile })}
           onNotBreak={(tile) => void send({ type: 'not_a_break', tile })}
           onOpenProvider={(tile, url) =>
@@ -157,6 +248,26 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           }
           onFocusTile={(t) => (focused.current = t)}
           onOpenSources={() => setPanel('sources')}
+          onFrame={onFrame}
+          onToggleMute={(tile) => {
+            const audible = snap.tiles.some((t) => t.index === tile && t.audible);
+            if (audible) void send({ type: 'clear_audio' });
+            else void send({ type: 'set_audio_tile', tile });
+          }}
+          onRemove={(tile) => {
+            const id = snap.tiles.find((t) => t.index === tile)?.source?.id;
+            const run = id ? bridge.removeSource(id) : bridge.assignSource(tile, null);
+            void run
+              .then((s) => setSourceCount(s.sources.length))
+              .catch((e) => toast(e instanceof Error ? e.message : 'Could not remove the stream'));
+          }}
+          onKeep={(tile) => void send({ type: 'keep_stream', tile })}
+          onPlaybackFailed={(tile) => {
+            void bridge
+              .tryMirror(tile)
+              .then(() => toast('Trying another stream'))
+              .catch((e) => toast(e instanceof Error ? e.message : 'No other stream for this game'));
+          }}
         />
       ) : (
         <main id="stage" className="stage" aria-label="Multiview grid" aria-busy="true" tabIndex={-1}>
@@ -165,21 +276,17 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           </div>
         </main>
       )}
-      <Rail
-        now={snap?.now ?? 0}
-        leverage={snap?.leverage ?? []}
-        featured={snap?.featured ?? null}
-        minDwellS={settings.minDwellS}
-        redZoneLock={settings.redZoneLock}
-        news={snap?.news ?? []}
-        onOpen={(url) => void bridge.openExternal(url)}
-      />
-      <ClipStrip
-        clips={snap?.clips ?? []}
-        games={games}
-        onOpen={(url) => void bridge.openExternal(url)}
-        onToast={toast}
-      />
+      {railOpen && (
+        <Rail
+          now={snap?.now ?? 0}
+          leverage={snap?.leverage ?? []}
+          featured={snap?.featured ?? null}
+          minDwellS={settings.minDwellS}
+          redZoneLock={settings.redZoneLock}
+          news={snap?.news ?? []}
+          onOpen={(url) => void bridge.openExternal(url)}
+        />
+      )}
       <footer className="note">
         <span className="ph">
           {snap?.mode === 'live'
@@ -200,6 +307,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           games={games}
           onClose={() => setPanel(null)}
           onNudgeDelay={(tile, delta) => void send({ type: 'nudge_delay', tile, delta_ms: delta })}
+          onFollowPicture={(tile, follow) => void send({ type: 'set_delay_follow', tile, on: follow })}
           onSourcesChanged={(s) => setSourceCount(s.sources.length)}
         />
       )}

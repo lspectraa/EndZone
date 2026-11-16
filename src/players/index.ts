@@ -3,7 +3,7 @@ import { DemoFieldPlayer } from './demoField';
 import { HlsPlayer } from './hlsPlayer';
 import type { Player } from './types';
 
-export type { Player } from './types';
+export type { CapturedFrame, Player } from './types';
 export { DemoFieldPlayer } from './demoField';
 
 /** A tile that renders a note instead of video (provider window, mpv window, unsupported). */

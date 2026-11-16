@@ -178,6 +178,15 @@ pub struct Candidate {
     /// The tile's scorebug is visibly on screen (decoded tiles only).
     #[serde(default)]
     pub bug_on_screen: bool,
+    /// The stream clock matches the feed, so a moment can change which game is featured.
+    /// Demo and data-only tiles are always ready. A decoded stream waits until its picture
+    /// clock lines up.
+    #[serde(default = "default_clock_ready")]
+    pub clock_ready: bool,
+}
+
+fn default_clock_ready() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -411,6 +420,33 @@ impl Director {
         });
     }
 
+    /// Show this tile large without pinning it. A pin on another tile is released
+    /// so the switch sticks; the director can cut away after the minimum dwell.
+    pub fn feature(&mut self, tile: u8, now: Millis, matchup: &str) {
+        if self.featured == Some(tile) {
+            return;
+        }
+        let from = self.featured;
+        self.pinned = None;
+        self.featured = Some(tile);
+        self.featured_since = now;
+        self.lock = None;
+        self.reason = Reason::CloseLate;
+        self.log.push(Decision {
+            at: now,
+            kind: DecisionKind::Switch,
+            from,
+            to: tile,
+            game_id: String::new(),
+            reason: Reason::CloseLate,
+            leverage: 0.0,
+        });
+        self.pending_toasts.push(Toast {
+            kind: ToastKind::Info,
+            text: format!("Watching {matchup}"),
+        });
+    }
+
     /// Feature a tile the user chose when no game is matched to it.
     /// Returns whether the tile is pinned afterwards.
     pub fn feature_manual(&mut self, tile: u8, now: Millis) -> bool {
@@ -472,7 +508,7 @@ impl Director {
         // 1. Score every tile.
         let mut scored: Vec<(Candidate, Score, bool)> = Vec::new();
         for c in cands {
-            let Some((g, at, _)) = stream_view(
+            let Some((g, at, aligned)) = stream_view(
                 slate,
                 &c.game_id,
                 c.delay_ms,
@@ -481,7 +517,20 @@ impl Director {
             ) else {
                 continue;
             };
-            let sig = signals::compute(g, slate, at, &self.cfg.favorites);
+            let mut sig = signals::compute(g, slate, at, &self.cfg.favorites);
+            // A moment the picture has not reached must not pull the feature or sit on a
+            // commercial. A decoded stream with no clock match is not caught up yet.
+            if !aligned || !c.clock_ready {
+                sig.red_zone = 0.0;
+                sig.close_late = 0.0;
+                sig.scoring_threat = 0.0;
+                sig.just_scored = 0.0;
+                sig.wp_swing = 0.0;
+                sig.swing_abs = 0.0;
+                sig.upset = 0.0;
+                sig.is_close_and_late = false;
+                sig.is_upset = false;
+            }
             let sc = signals::score(sig, &self.cfg.weights);
             let eligible = (c.break_state.is_live()
                 || (self.featured == Some(c.tile) && self.watchable_likely(c)))
@@ -676,13 +725,19 @@ impl Director {
 
         // 4. Output.
         let caption = featured_score.and_then(|(fc, fs, _)| {
-            let (g, view_at, _) = stream_view(
+            if !fc.break_state.is_live() || !fc.clock_ready {
+                return None;
+            }
+            let (g, view_at, aligned) = stream_view(
                 slate,
                 &fc.game_id,
                 fc.delay_ms,
                 now,
                 self.cfg.hold_for_stream_delay,
             )?;
+            if !aligned || !caption_visible(self.reason, &fs.signals) {
+                return None;
+            }
             let ls = slate.last_score_as_of(&fc.game_id, view_at);
             let max_swing = scored
                 .iter()
@@ -877,6 +932,9 @@ fn stream_view<'a>(
     let at = now.saturating_sub(delay);
     if let Some(g) = slate.game_as_of(game_id, at) {
         Some((g, at, true))
+    } else if let Some((sample_at, g)) = slate.earliest(game_id) {
+        // The saved history is still ahead of the stream. Don't treat it as on screen.
+        Some((g, sample_at, false))
     } else {
         slate.game(game_id).map(|g| (g, now, false))
     }
@@ -901,6 +959,18 @@ fn reason_still_holds(r: Reason, s: &signals::Signals) -> bool {
         Reason::Upset => s.is_upset,
         Reason::JustScored => s.just_scored > 0.0,
         Reason::Pinned => false,
+    }
+}
+
+/// The card only appears for a reason that is actually happening. A blowout is not close.
+fn caption_visible(r: Reason, s: &signals::Signals) -> bool {
+    match r {
+        Reason::RedZone => s.red_zone > 0.2,
+        Reason::WpSwing => s.wp_swing > 0.2,
+        Reason::CloseLate => s.is_close_and_late,
+        Reason::Upset => s.is_upset,
+        Reason::JustScored => s.just_scored > 0.0,
+        Reason::Pinned => true,
     }
 }
 

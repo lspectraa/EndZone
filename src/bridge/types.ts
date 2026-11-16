@@ -38,6 +38,8 @@ export interface Bridge {
   addChannel(channel: TunerChannel): Promise<SourcesState>;
   removeSource(id: string): Promise<SourcesState>;
   assignSource(tile: number, sourceId: string | null): Promise<SourcesState>;
+  /** Swap this tile to another saved stream of the same game. */
+  tryMirror(tile: number): Promise<SourcesState>;
   openExternal(url: string): Promise<void>;
   openProviderWindow(tile: number, url: string): Promise<void>;
 }

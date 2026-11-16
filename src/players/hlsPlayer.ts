@@ -1,5 +1,5 @@
 import type Hls from 'hls.js';
-import type { Player } from './types';
+import type { CapturedFrame, Player } from './types';
 
 /** Plain-words playback errors. Never include the URL: it can carry access tokens. */
 export const STREAM_ERRORS = {
@@ -31,6 +31,7 @@ export class HlsPlayer implements Player {
   private destroyed = false;
   private errorCb: ((message: string) => void) | null = null;
   private failed = false;
+  private grab: HTMLCanvasElement | null = null;
 
   constructor(
     private url: string,
@@ -109,6 +110,39 @@ export class HlsPlayer implements Player {
       if ((l.height ?? 0) <= 720) cap = i;
     });
     this.hls.autoLevelCapping = cap;
+  }
+
+  captureFrame(): CapturedFrame | null {
+    const v = this.video;
+    if (this.destroyed || v.readyState < 2 || v.videoWidth < 2 || v.videoHeight < 2) return null;
+    const scale = Math.min(640 / v.videoWidth, 360 / v.videoHeight, 1);
+    const w = Math.max(16, Math.round(v.videoWidth * scale));
+    const h = Math.max(9, Math.round(v.videoHeight * scale));
+    if (w > 640 || h > 400) return null;
+    if (!this.grab) this.grab = document.createElement('canvas');
+    this.grab.width = w;
+    this.grab.height = h;
+    const ctx = this.grab.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    try {
+      ctx.drawImage(v, 0, 0, w, h);
+      const data = ctx.getImageData(0, 0, w, h).data;
+      const bytes = new Uint8Array(w * h);
+      for (let i = 0; i < bytes.length; i++) {
+        const o = i * 4;
+        const r = data[o] ?? 0;
+        const g = data[o + 1] ?? 0;
+        const b = data[o + 2] ?? 0;
+        bytes[i] = (r * 299 + g * 587 + b * 114) / 1000;
+      }
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        bin += String.fromCharCode(...bytes.subarray(i, Math.min(i + 0x8000, bytes.length)));
+      }
+      return { width: w, height: h, gray: btoa(bin) };
+    } catch {
+      return null;
+    }
   }
 
   destroy(): void {

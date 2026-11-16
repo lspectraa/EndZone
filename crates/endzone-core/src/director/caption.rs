@@ -188,15 +188,19 @@ pub fn build(reason: Reason, f: &CaptionFacts<'_>) -> Caption {
                 &[margin_phrase(g, offense), time_left(g)],
             );
             let pts = ((home_wp - 0.5).abs() * 100.0).round() as u32;
-            let ctx = format!(
-                "Win prob within {pts} pts of 50% · {} {}%",
-                g.team(offense).abbr,
-                pct(if offense == Side::Home {
-                    home_wp
-                } else {
-                    1.0 - home_wp
-                })
-            );
+            let wp = pct(if offense == Side::Home {
+                home_wp
+            } else {
+                1.0 - home_wp
+            });
+            let ctx = if pts <= 10 {
+                format!(
+                    "Win prob within {pts} pts of 50% · {} {wp}%",
+                    g.team(offense).abbr
+                )
+            } else {
+                format!("{} win prob {wp}%", g.team(offense).abbr)
+            };
             (head, ctx)
         }
         Reason::WpSwing => {

@@ -46,9 +46,9 @@
       "unit": "share",
       "better": "higher",
       "tolerance": 0.02,
-      "mean": 0.6637,
-      "sd": 0.0611,
-      "min": 0.387,
+      "mean": 0.678,
+      "sd": 0.0184,
+      "min": 0.65,
       "max": 0.725
     },
     "dataOnlyRecall": {
@@ -66,10 +66,10 @@
       "unit": "s",
       "better": "lower",
       "tolerance": 2.0,
-      "mean": 48.5833,
-      "sd": 35.1275,
+      "mean": 41.2833,
+      "sd": 7.1994,
       "min": 35.5,
-      "max": 213.5
+      "max": 72.2
     },
     "featuredInBreakS": {
       "label": "Featured while muted in a break (hard rule)",
@@ -86,9 +86,9 @@
       "unit": "share",
       "better": "lower",
       "tolerance": 0.01,
-      "mean": 0.0255,
+      "mean": 0.0256,
       "sd": 0.0083,
-      "min": 0.0115,
+      "min": 0.0121,
       "max": 0.0464
     },
     "featuredTrueBreakShare": {
@@ -96,8 +96,8 @@
       "unit": "share",
       "better": "lower",
       "tolerance": 0.01,
-      "mean": 0.0435,
-      "sd": 0.0133,
+      "mean": 0.0438,
+      "sd": 0.0131,
       "min": 0.016,
       "max": 0.0727
     },
@@ -106,8 +106,8 @@
       "unit": "s",
       "better": "higher",
       "tolerance": 3.0,
-      "mean": 109.75,
-      "sd": 12.3584,
+      "mean": 109.9375,
+      "sd": 12.2859,
       "min": 81.0,
       "max": 131.0
     },
@@ -176,8 +176,8 @@
       "unit": "share",
       "better": "higher",
       "tolerance": 0.02,
-      "mean": 0.7495,
-      "sd": 0.0634,
+      "mean": 0.7504,
+      "sd": 0.0627,
       "min": 0.625,
       "max": 0.8684
     },
@@ -196,8 +196,8 @@
       "unit": "/h",
       "better": "lower",
       "tolerance": 1.5,
-      "mean": 25.3542,
-      "sd": 2.371,
+      "mean": 25.3417,
+      "sd": 2.3996,
       "min": 21.3,
       "max": 31.7
     }

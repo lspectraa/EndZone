@@ -1,18 +1,31 @@
 import { forwardRef, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import type { Caption as CaptionT, DwellView, GameView, TileView } from '../types';
-import { tileAriaLabel } from '../lib/format';
-import { createPlayer, DemoFieldPlayer, webPlayable, type Player } from '../players';
+import { gameOff, mmss, tileAriaLabel } from '../lib/format';
+import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Player } from '../players';
 import { Caption } from './Caption';
 import { MuteIcon, PinIcon, SpeakerIcon } from './icons';
 
 export interface TileActions {
   onPin: (tile: number) => void;
+  /** Click: feature this tile without pinning it. */
+  onFeature: (tile: number) => void;
   onBack: (tile: number) => void;
   onNotBreak: (tile: number) => void;
   onOpenProvider: (tile: number, url: string) => void;
   onFocusTile: (tile: number) => void;
   /** Open the sources panel (recovery for a stream that won't play). */
   onOpenSources?: () => void;
+  /** A decoded frame, about once a second. Provider windows never call this. */
+  onFrame?: (tile: number, frame: CapturedFrame) => void;
+  /** Mute this tile, or give it the audio if it is muted. */
+  onToggleMute: (tile: number) => void;
+  /** Take the stream off this tile. */
+  onRemove: (tile: number) => void;
+  /** Cancel the ten-minute close after a final. */
+  onKeep: (tile: number) => void;
+  /** The stream failed to load. Try another saved mirror of this game. */
+  onPlaybackFailed?: (tile: number) => void;
 }
 
 interface Props extends TileActions {
@@ -23,6 +36,26 @@ interface Props extends TileActions {
   captionDelayed: boolean;
   style?: CSSProperties;
   useMpvForTuners: boolean;
+}
+
+function awayTitle(t: TileView): string | null {
+  switch (t.brk.state) {
+    case 'halftime':
+      return 'Halftime';
+    case 'intermission':
+      return 'Intermission';
+    case 'final':
+      return 'Final';
+    case 'break':
+      return t.brk.halftime ? 'Halftime' : 'Commercial';
+    case 'live':
+    case 'likely_break':
+      return null;
+    default: {
+      const never: never = t.brk.state;
+      return never;
+    }
+  }
 }
 
 function sourceKey(t: TileView): string {
@@ -70,6 +103,10 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   const key = sourceKey(t);
   const [playError, setPlayError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const reported = useRef<string | null>(null);
+  const onFrame = useRef(p.onFrame);
+  onFrame.current = p.onFrame;
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 
   // Player lifecycle follows the source (and "Retry" after a playback error).
   useEffect(() => {
@@ -77,10 +114,40 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     if (!el || !t.source) return;
     setPlayError(null);
     const pl = createPlayer(t.source.kind, t.index, { useMpvForTuners: p.useMpvForTuners });
-    pl.onError?.((msg) => setPlayError(msg));
+    const sourceId = t.source.id;
+    const kind = t.source.kind.kind;
+    const report = () => {
+      if (!sourceId || reported.current === sourceId) return;
+      reported.current = sourceId;
+      p.onPlaybackFailed?.(t.index);
+    };
+    pl.onError?.((msg) => {
+      setPlayError(msg);
+      report();
+    });
     pl.attach(el);
     player.current = pl;
+    let timer = 0;
+    let giveUp = 0;
+    if (pl.backend === 'unsupported') {
+      report();
+    } else if (kind === 'stream_url' || kind === 'tuner') {
+      // A stream that never delivers a frame is the same as a fatal error.
+      giveUp = window.setTimeout(() => {
+        const video = el.querySelector('video');
+        if (video && video.readyState >= 1) return;
+        report();
+      }, 20_000);
+    }
+    if (pl.backend === 'hls' && pl.captureFrame) {
+      timer = window.setInterval(() => {
+        const frame = pl.captureFrame?.();
+        if (frame) onFrame.current?.(t.index, frame);
+      }, 500);
+    }
     return () => {
+      if (timer) window.clearInterval(timer);
+      if (giveUp) window.clearTimeout(giveUp);
       pl.destroy();
       player.current = null;
     };
@@ -92,14 +159,18 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     if (!pl) return;
     pl.setMuted(!t.audible);
     pl.setQuality(t.featured ? 'featured' : 'small');
-    if (pl instanceof DemoFieldPlayer) pl.update(g ?? null, t.brk.state === 'break');
+    if (pl instanceof DemoFieldPlayer) pl.update(g ?? null, gameOff(t.brk.state));
   });
 
   const st = t.brk.state;
+  const away = awayTitle(t);
   const cls = [
     'tile',
     t.featured && 'featured',
     st === 'break' && 'is-break',
+    st === 'halftime' && 'is-half',
+    st === 'intermission' && 'is-intermission',
+    st === 'final' && 'is-final',
     st === 'likely_break' && 'is-likely',
     t.pinned && 'is-pinned',
     t.redZone && st === 'live' && 'redzone',
@@ -129,8 +200,12 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       aria-label={tileAriaLabel(t, g)}
       data-tile={t.index}
       onClick={(e) => {
-        if ((e.target as HTMLElement).closest('button')) return;
-        p.onPin(t.index);
+        if ((e.target as HTMLElement).closest('button, [role="menu"]')) return;
+        p.onFeature(t.index);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setMenu({ x: e.clientX, y: e.clientY });
       }}
       onFocus={() => p.onFocusTile(t.index)}
       onKeyDown={(e) => {
@@ -244,25 +319,55 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           </button>
         </div>
       )}
-      {st === 'break' && (
+      {away && (
         <div className="brk" role="status">
           <div className="brk-h">
             <MuteIcon />
-            <span>{t.brk.halftime ? 'Halftime' : 'In break'}</span>
+            <span>{away}</span>
           </div>
-          <div className="brk-cd">{t.brk.countdown}</div>
+          <div className="brk-cd">
+            {st === 'final' && t.closesInMs != null
+              ? `Closing in ${mmss(t.closesInMs / 1000)}`
+              : t.brk.countdown}
+          </div>
           <div className="brk-meta">Muted · {t.brk.evidence}</div>
           <div className="brk-conf" aria-hidden="true">
             <i style={{ width: `${Math.round(t.brk.confidence * 100)}%` }} />
           </div>
-          <button tabIndex={-1} onClick={() => p.onBack(t.index)}>
-            It’s back <kbd>B</kbd>
-          </button>
+          {st === 'final' ? (
+            <button tabIndex={-1} onClick={() => p.onRemove(t.index)}>
+              Close now
+            </button>
+          ) : (
+            <button tabIndex={-1} onClick={() => p.onBack(t.index)}>
+              It’s back <kbd>B</kbd>
+            </button>
+          )}
+          {st === 'final' && t.closesInMs != null && (
+            <button tabIndex={-1} onClick={() => p.onKeep(t.index)}>
+              Keep stream
+            </button>
+          )}
         </div>
+      )}
+      {menu && (
+        <TileMenu
+          tile={t}
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          onPin={() => p.onPin(t.index)}
+          onToggleMute={() => p.onToggleMute(t.index)}
+          onRemove={() => p.onRemove(t.index)}
+          onKeep={() => p.onKeep(t.index)}
+          onBack={() => p.onBack(t.index)}
+          onNotBreak={() => p.onNotBreak(t.index)}
+          onOpenSources={p.onOpenSources}
+        />
       )}
       {t.featured && p.caption && (
         <Caption
-          key={`${t.index}:${p.caption.reason}:${p.caption.headline}`}
+          key={`${t.index}:${p.caption.reason}`}
           caption={p.caption}
           dwell={p.dwell}
           delayed={p.captionDelayed}
@@ -271,6 +376,90 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     </div>
   );
 });
+
+function TileMenu({
+  tile: t,
+  x,
+  y,
+  onClose,
+  onPin,
+  onToggleMute,
+  onRemove,
+  onKeep,
+  onBack,
+  onNotBreak,
+  onOpenSources,
+}: {
+  tile: TileView;
+  x: number;
+  y: number;
+  onClose: () => void;
+  onPin: () => void;
+  onToggleMute: () => void;
+  onRemove: () => void;
+  onKeep: () => void;
+  onBack: () => void;
+  onNotBreak: () => void;
+  onOpenSources?: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    const onPointer = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onPointer);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onPointer);
+    };
+  }, [onClose]);
+  const act = (fn: () => void) => {
+    fn();
+    onClose();
+  };
+  const left = Math.max(8, Math.min(x, window.innerWidth - 220));
+  const top = Math.max(8, Math.min(y, window.innerHeight - 280));
+  return createPortal(
+    <div ref={ref} className="tile-menu" role="menu" aria-label={`Tile ${t.index + 1}`} style={{ left, top }}>
+      <button role="menuitem" onClick={() => act(onPin)}>
+        {t.pinned ? 'Unpin' : 'Pin'}
+      </button>
+      <button role="menuitem" onClick={() => act(onToggleMute)}>
+        {t.audible ? 'Mute' : 'Unmute'}
+      </button>
+      {t.brk.state === 'likely_break' && (
+        <button role="menuitem" onClick={() => act(onNotBreak)}>
+          Not a break
+        </button>
+      )}
+      {gameOff(t.brk.state) && (
+        <button role="menuitem" onClick={() => act(onBack)}>
+          It’s back
+        </button>
+      )}
+      {t.brk.state === 'final' && t.closesInMs != null && (
+        <button role="menuitem" onClick={() => act(onKeep)}>
+          Keep stream
+        </button>
+      )}
+      {t.source && (
+        <button role="menuitem" onClick={() => act(onRemove)}>
+          Remove stream
+        </button>
+      )}
+      {onOpenSources && (
+        <button role="menuitem" onClick={() => act(onOpenSources)}>
+          Sources
+        </button>
+      )}
+    </div>,
+    document.body,
+  );
+}
 
 /** Collapse-mode bar for a tile in break (NOTES open question 2). */
 export function BreakBar({
@@ -296,7 +485,7 @@ export function BreakBar({
       <MuteIcon />
       <span>
         {game ? `${game.away.abbr}–${game.home.abbr}` : `Tile ${tile.index + 1}`} ·{' '}
-        {tile.brk.halftime ? 'Halftime' : 'In break'}
+        {awayTitle(tile) ?? 'Commercial'}
       </span>
       <span className="bar-cd">{tile.brk.countdown}</span>
       <button className="x" tabIndex={-1} onClick={() => onBack(tile.index)}>

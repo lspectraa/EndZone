@@ -119,6 +119,7 @@ impl SourceList {
             label,
             kind,
             broadcast_hint: hint,
+            match_text: String::new(),
             origin: origin.into(),
         });
         self.sources.last().expect("just pushed")
@@ -154,12 +155,23 @@ impl SourceList {
             SourceKind::VideoEmbed { .. } => "Video embed",
             _ => "Add-on channel",
         };
-        self.add(
-            format!("{kind_label} · {channel_name}"),
-            s.kind.clone(),
-            Some(channel_name),
-            "Add-on manifest",
-        )
+        let text = s.match_text.clone();
+        let id = {
+            let source = self.add(
+                format!("{kind_label} · {channel_name}"),
+                s.kind.clone(),
+                Some(channel_name),
+                "Add-on manifest",
+            );
+            source.id.clone()
+        };
+        if let Some(stored) = self.sources.iter_mut().find(|src| src.id == id) {
+            stored.match_text = text;
+        }
+        self.sources
+            .iter()
+            .find(|src| src.id == id)
+            .expect("just added")
     }
 
     /// Add a tuner/M3U channel. Copy-protected channels and bad URLs are refused.

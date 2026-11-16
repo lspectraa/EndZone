@@ -226,6 +226,7 @@ export function mockBridge(snap: UiSnapshot = snapshot(), settings: Settings = D
     addChannel: vi.fn(),
     removeSource: vi.fn(async () => sources),
     assignSource: vi.fn(),
+    tryMirror: vi.fn(async () => sources),
     openExternal: vi.fn(async () => undefined),
     openProviderWindow: vi.fn(async () => undefined),
   };

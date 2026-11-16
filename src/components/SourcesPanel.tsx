@@ -5,6 +5,7 @@ import type {
   EngineMode,
   GameView,
   ListedChannel,
+  PictureStatus,
   ManifestRead,
   Settings,
   SourcesState,
@@ -12,6 +13,8 @@ import type {
   TileView,
   TunerChannel,
 } from '../types';
+import { sportLabel } from '../lib/format';
+import { matchGame } from '../lib/matchGame';
 import { Dialog } from './Dialog';
 
 type Tab = 'url' | 'addon' | 'tuner';
@@ -23,10 +26,31 @@ interface Props {
   games: GameView[];
   onClose: () => void;
   onNudgeDelay: (tile: number, deltaMs: number) => void;
+  /** `follow` is true to line the delay up from the picture again. */
+  onFollowPicture: (tile: number, follow: boolean) => void;
   onSourcesChanged: (s: SourcesState) => void;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+function pictureNote(detection: TileView['detection'], locked: boolean, picture: PictureStatus): string {
+  if (detection === 'data_only') return 'no frame access';
+  if (locked) return 'delay held · the picture still checks for breaks';
+  switch (picture) {
+    case 'reading':
+      return 'lined up from the game clock';
+    case 'learning':
+      return 'learning the on-screen clock';
+    case 'held':
+      return 'delay held · the picture still checks for breaks';
+    case 'off':
+      return 'waiting for a decoded picture';
+    default: {
+      const _never: never = picture;
+      return _never;
+    }
+  }
+}
 
 function formatDelay(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
@@ -44,10 +68,12 @@ function TileTable({
   tiles,
   games,
   onNudge,
+  onFollow,
 }: {
   tiles: TileView[];
   games: GameView[];
   onNudge: Props['onNudgeDelay'];
+  onFollow: Props['onFollowPicture'];
 }) {
   return (
     <table className="src-table">
@@ -64,6 +90,7 @@ function TileTable({
         {tiles.map((t) => {
           const g = games.find((x) => x.id === t.gameId);
           const dataOnly = t.detection === 'data_only';
+          const locked = t.delayLocked === true;
           return (
             <tr key={t.index}>
               <td className="n">{t.index + 1}</td>
@@ -79,7 +106,7 @@ function TileTable({
               </td>
               <td>
                 {dataOnly ? 'Data only (DRM)' : 'Data + scorebug'}
-                <small>{dataOnly ? 'no frame access' : 'bug box: not drawn yet'}</small>
+                <small>{pictureNote(t.detection, locked, t.picture ?? 'off')}</small>
               </td>
               <td className="dly">
                 <span className="delay-ctl">
@@ -129,6 +156,19 @@ function TileTable({
                     />
                     min
                   </label>
+                  {!dataOnly && (
+                    <button
+                      className="delay-follow"
+                      aria-label={
+                        locked
+                          ? `Follow the picture for tile ${t.index + 1}`
+                          : `Hold delay for tile ${t.index + 1}`
+                      }
+                      onClick={() => onFollow(t.index, locked)}
+                    >
+                      {locked ? 'Follow picture' : 'Hold'}
+                    </button>
+                  )}
                 </span>
               </td>
             </tr>
@@ -481,6 +521,7 @@ export function SourcesPanel(p: Props) {
                       <ul className="pick-grid">
                         {g.items.map((c) => {
                           const wasAdded = [...added].some((key) => key.startsWith(`${c.id}:`));
+                          const hit = matchGame(`${c.name} ${c.description ?? ''}`, p.games);
                           return (
                             <li key={`${c.catalog}:${c.id}`}>
                               <button
@@ -497,6 +538,7 @@ export function SourcesPanel(p: Props) {
                                     : wasAdded
                                       ? 'Added'
                                       : 'Show sources'}
+                                  {hit ? ` · ${sportLabel(hit.sport)} ${hit.away.abbr}–${hit.home.abbr}` : ''}
                                 </small>
                               </button>
                             </li>
@@ -676,10 +718,13 @@ export function SourcesPanel(p: Props) {
         Tiles{' '}
         <span>{p.mode === 'demo' ? 'demo graphics · ' : ''}break detection &amp; stream delay per tile</span>
       </h3>
-      <TileTable tiles={p.tiles} games={p.games} onNudge={p.onNudgeDelay} />
+      <TileTable tiles={p.tiles} games={p.games} onNudge={p.onNudgeDelay} onFollow={p.onFollowPicture} />
       <p className="hint">
-        Stream delay is how far the picture sits behind the data, up to 10 minutes. The director uses the game
-        clock from that far back, so a score or a red zone counts only once it is on screen.
+        Stream delay is how far the picture sits behind the data, up to 10 minutes. On a decoded stream,
+        EndZone reads the on-screen game clock and sets the delay from it, so a score or a red zone counts
+        only once it is on screen. A corner mark or scorebug means the game is on. A bar along the bottom edge
+        does not, so a commercial still dims the tile. Hold keeps a delay you set yourself. Provider windows
+        stay data-only.
       </p>
 
       <div className="panel-foot">
@@ -687,9 +732,6 @@ export function SourcesPanel(p: Props) {
           <input type="checkbox" disabled checked={false} readOnly /> Import add-ons from an account{' '}
           <em>off · explicit sign-in, later</em>
         </label>
-        <button className="btn" disabled title="The one-time scorebug calibration isn’t built yet">
-          Draw scorebug box…
-        </button>
       </div>
     </Dialog>
   );

@@ -21,6 +21,7 @@ const COMMANDS: &[&str] = &[
     "add_channel",
     "remove_source",
     "assign_source",
+    "try_mirror",
     "open_external",
     "open_provider_window",
 ];

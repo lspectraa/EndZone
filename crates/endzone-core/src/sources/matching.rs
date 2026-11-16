@@ -2,8 +2,8 @@
 //! school names in the channel label, with manual mapping taking precedence. Per-tile stream
 //! delay offsets live on [`Tile`].
 
-use crate::model::{Game, GameId, Source, SourceKind, Tile, MAX_STREAM_DELAY_MS};
-use std::collections::BTreeMap;
+use crate::model::{Game, GameId, GameStatus, Source, SourceKind, Team, Tile, MAX_STREAM_DELAY_MS};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Lowercase alphanumerics only ("Ch 4.1" → "ch41").
 fn norm(s: &str) -> String {
@@ -25,6 +25,19 @@ fn channel_number(s: &str) -> Option<String> {
     best
 }
 
+/// A channel or stream title names this game (a full name, or both sides).
+pub fn text_matches_game(text: &str, game: &Game) -> bool {
+    let source = Source {
+        id: String::new(),
+        label: text.to_string(),
+        kind: SourceKind::Demo,
+        broadcast_hint: None,
+        match_text: text.to_string(),
+        origin: String::new(),
+    };
+    match_score(&source, game) >= 2
+}
+
 /// How strongly a source matches a game's broadcasts (0 = no match).
 pub fn match_score(source: &Source, game: &Game) -> u8 {
     let hints: Vec<String> = source
@@ -36,6 +49,7 @@ pub fn match_score(source: &Source, game: &Game) -> u8 {
             SourceKind::Tuner { channel, name, .. } => vec![channel.clone(), name.clone()],
             _ => vec![],
         })
+        .chain((!source.match_text.is_empty()).then(|| source.match_text.clone()))
         .collect();
     let mut best = 0;
     for b in &game.broadcasts {
@@ -50,7 +64,8 @@ pub fn match_score(source: &Source, game: &Game) -> u8 {
             }
             if hn == bn {
                 best = best.max(3);
-            } else if hn.contains(&bn) || bn.contains(&hn) {
+            } else if hn.len() <= bn.len() + 12 && (hn.contains(&bn) || bn.contains(&hn)) {
+                // A long game title that merely mentions a network is not that network.
                 best = best.max(2);
             } else if let (Some(a), Some(c)) = (channel_number(h), channel_number(&b.name)) {
                 if a == c {
@@ -64,32 +79,204 @@ pub fn match_score(source: &Source, game: &Game) -> u8 {
 
 /// School names and abbreviations in the channel label. Capped so a name hit
 /// ranks with an exact broadcast match and a miss stays at 0.
+struct NameHit {
+    name: bool,
+    abbr: bool,
+    nick: bool,
+}
+
+fn token_eq(hay: &str, word: &str) -> bool {
+    hay.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|t| t.eq_ignore_ascii_case(word))
+}
+
+fn name_hit(hints: &[String], team: &Team) -> NameHit {
+    let name = norm(&team.name);
+    let abbr = team.abbr.to_ascii_lowercase();
+    let nick = team.short_name.trim();
+    let mut hit = NameHit {
+        name: false,
+        abbr: false,
+        nick: false,
+    };
+    for h in hints {
+        if name.len() >= 6 && norm(h).contains(&name) {
+            hit.name = true;
+        }
+        if abbr.len() >= 3 && token_eq(h, &abbr) {
+            hit.abbr = true;
+        }
+        if nick.len() >= 4 && !nick.eq_ignore_ascii_case(&team.name) && token_eq(h, nick) {
+            hit.nick = true;
+        }
+    }
+    hit
+}
+
+/// School and club names in the channel label or stream title.
+/// One nickname on its own is not enough. Both nicknames, or a full name, are.
 fn team_name_score(hints: &[String], game: &Game) -> u8 {
+    let away = name_hit(hints, &game.away);
+    let home = name_hit(hints, &game.home);
+    let lone_nick = !away.name && !away.abbr && !home.name && !home.abbr && (away.nick ^ home.nick);
+    if lone_nick {
+        return 0;
+    }
     let mut score = 0u8;
-    for team in [&game.home, &game.away] {
-        let name = norm(&team.name);
-        let abbr = team.abbr.to_ascii_lowercase();
-        let mut name_hit = false;
-        let mut abbr_hit = false;
-        for h in hints {
-            if name.len() >= 6 && norm(h).contains(&name) {
-                name_hit = true;
-            }
-            if abbr.len() >= 3
-                && h.split(|c: char| !c.is_ascii_alphanumeric())
-                    .any(|t| t.eq_ignore_ascii_case(&abbr))
-            {
-                abbr_hit = true;
-            }
-        }
-        if name_hit {
+    for h in [away, home] {
+        if h.name || h.nick {
             score = score.saturating_add(2);
-        }
-        if abbr_hit {
+        } else if h.abbr {
             score = score.saturating_add(1);
         }
     }
     score.min(3)
+}
+
+/// Channel name used to tell two copies of the same stream apart. Empty when the source
+/// has no channel name of its own.
+pub fn source_identity(source: &Source) -> String {
+    let raw = source
+        .broadcast_hint
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            let t = source.match_text.trim();
+            (!t.is_empty()).then_some(t)
+        });
+    raw.map(norm).unwrap_or_default()
+}
+
+fn same_stream(a: &SourceKind, b: &SourceKind) -> bool {
+    !matches!(a, SourceKind::Demo) && a == b
+}
+
+fn covered_game(source: &Source, games: &[Game]) -> Option<GameId> {
+    games
+        .iter()
+        .filter(|g| g.status != GameStatus::Final)
+        .map(|g| (match_score(source, g), g))
+        .filter(|(sc, _)| *sc >= 2)
+        .max_by_key(|(sc, g)| (*sc, std::cmp::Reverse(g.id.clone())))
+        .map(|(_, g)| g.id.clone())
+}
+
+/// Later copies of the same playable URL. A different URL for the same game is a mirror
+/// and stays in the library so a failed stream can try it.
+pub fn duplicate_source_ids(sources: &[Source], _games: &[Game]) -> Vec<String> {
+    let mut seen_kinds: Vec<SourceKind> = Vec::new();
+    let mut drop_ids = Vec::new();
+    for s in sources {
+        if seen_kinds.iter().any(|k| same_stream(k, &s.kind)) {
+            drop_ids.push(s.id.clone());
+            continue;
+        }
+        seen_kinds.push(s.kind.clone());
+    }
+    drop_ids
+}
+
+/// The source names this game, and it does not name a different sport's game.
+pub fn fits_game(source: &Source, game: &Game, games: &[Game]) -> bool {
+    let mine = match_score(source, game);
+    if mine < 2 {
+        return false;
+    }
+    games.iter().all(|other| {
+        if other.id == game.id || other.status == GameStatus::Final {
+            return true;
+        }
+        let n = match_score(source, other);
+        if other.sport != game.sport && n >= 2 {
+            return false;
+        }
+        n <= mine
+    })
+}
+
+/// A stream offered as a mirror. Its own title has to be this game, or be unlabeled
+/// while the channel title is. A title that names another sport is not a mirror.
+pub fn stream_fits_game(
+    label: &str,
+    match_text: &str,
+    channel: &str,
+    game_id: &str,
+    games: &[Game],
+) -> bool {
+    let Some(game) = games.iter().find(|g| g.id == game_id) else {
+        return false;
+    };
+    let own = Source {
+        id: String::new(),
+        label: label.to_string(),
+        kind: SourceKind::Demo,
+        broadcast_hint: None,
+        match_text: match_text.to_string(),
+        origin: String::new(),
+    };
+    if match_score(&own, game) >= 2 && fits_game(&own, game, games) {
+        return true;
+    }
+    if games
+        .iter()
+        .any(|g| g.id != game.id && g.status != GameStatus::Final && match_score(&own, g) >= 2)
+    {
+        return false;
+    }
+    let stamped = Source {
+        broadcast_hint: Some(channel.to_string()),
+        ..own
+    };
+    fits_game(&stamped, game, games)
+}
+
+/// Another saved stream for the same game, skipping ones that already failed or are on a tile.
+pub fn next_mirror<'a>(
+    sources: &'a [Source],
+    games: &[Game],
+    game_id: &str,
+    skip: &BTreeSet<String>,
+) -> Option<&'a Source> {
+    let game = games.iter().find(|g| g.id == game_id)?;
+    sources
+        .iter()
+        .find(|s| !skip.contains(&s.id) && fits_game(s, game, games))
+}
+
+/// Tiles after the first that are showing the same game. Their sources stay saved.
+pub fn extra_tiles_for_same_game(tiles: &[Tile], sources: &[Source], games: &[Game]) -> Vec<u8> {
+    let mut seen: BTreeSet<GameId> = BTreeSet::new();
+    let mut extra = Vec::new();
+    for t in tiles {
+        let Some(sid) = t.source_id.as_deref() else {
+            continue;
+        };
+        let Some(src) = sources.iter().find(|s| s.id == sid) else {
+            continue;
+        };
+        let game = t
+            .game_id
+            .clone()
+            .filter(|id| {
+                games
+                    .iter()
+                    .any(|g| &g.id == id && g.status != GameStatus::Final)
+            })
+            .or_else(|| covered_game(src, games));
+        let Some(id) = game else {
+            continue;
+        };
+        if !seen.insert(id) {
+            extra.push(t.index);
+        }
+    }
+    extra
+}
+
+/// The URL is already in the library. A different URL for the same channel is a mirror.
+pub fn is_saved_channel(sources: &[Source], _channel_name: &str, kind: &SourceKind) -> bool {
+    sources.iter().any(|s| same_stream(&s.kind, kind))
 }
 
 /// Assign games to tiles: manual mappings win; otherwise each tile's source is matched to the
@@ -123,7 +310,7 @@ pub fn assign_games(
         };
         let best = games
             .iter()
-            .filter(|g| !taken.contains(&g.id))
+            .filter(|g| g.status != GameStatus::Final && !taken.contains(&g.id))
             .map(|g| (match_score(src, g), g))
             .filter(|(s, _)| *s > 0)
             .max_by_key(|(s, g)| (*s, std::cmp::Reverse(g.id.clone())));
@@ -140,6 +327,7 @@ impl Tile {
     pub fn nudge_delay(&mut self, delta_ms: i64) {
         let v = (self.delay_ms as i64 + delta_ms).clamp(0, MAX_STREAM_DELAY_MS as i64);
         self.delay_ms = v as u64;
+        self.delay_locked = true;
     }
 }
 
@@ -147,7 +335,7 @@ impl Tile {
 mod tests {
     use super::*;
     use crate::model::test_support::game;
-    use crate::model::Broadcast;
+    use crate::model::{Broadcast, Sport};
 
     fn src(id: &str, label: &str, hint: Option<&str>) -> Source {
         Source {
@@ -158,6 +346,7 @@ mod tests {
                 headers: vec![],
             },
             broadcast_hint: hint.map(Into::into),
+            match_text: String::new(),
             origin: "HLS stream URL".into(),
         }
     }
@@ -207,6 +396,38 @@ mod tests {
     }
 
     #[test]
+    fn matches_a_stream_title_when_the_channel_label_does_not() {
+        let named = game("g");
+        let mut stream = src("s", "Add-on channel · Stream", Some("Stream"));
+        stream.match_text = "720p\nColdwater Tech vs Ironwood State".into();
+        assert!(match_score(&stream, &named) >= 2);
+        let mut abbrs = src("s", "Add-on channel · Backup", None);
+        abbrs.match_text = "CWT @ IWS".into();
+        assert!(match_score(&abbrs, &named) >= 2);
+    }
+
+    #[test]
+    fn matches_nicknames_in_a_title_and_not_a_network_inside_that_title() {
+        let mut hockey = game("h");
+        hockey.sport = crate::model::Sport::Hockey;
+        hockey.away.short_name = "Ridge".into();
+        hockey.home.name = "Lakeshire".into();
+        hockey.home.abbr = "LKS".into();
+        hockey.home.short_name = "Shire".into();
+        hockey.away.name = "Ember Ridge".into();
+        let mut titled = src("s", "Add-on channel · Stream", None);
+        titled.match_text = "Ridge vs Lakeshire".into();
+        assert!(match_score(&titled, &hockey) >= 2);
+
+        let mut football = game("f");
+        football.broadcasts = vec![Broadcast { name: "EZN".into() }];
+        let mut long = src("s", "Add-on channel · Stream", None);
+        long.match_text = "Ridge vs Lakeshire on EZN with a long stream title".into();
+        assert!(match_score(&long, &hockey) > match_score(&long, &football));
+        assert_eq!(match_score(&long, &football), 0);
+    }
+
+    #[test]
     fn manual_beats_auto_and_games_are_not_doubled() {
         let sources = vec![
             src("a", "Ch 4.1", None),
@@ -232,6 +453,143 @@ mod tests {
     }
 
     #[test]
+    fn a_final_game_is_not_auto_assigned() {
+        let sources = vec![src("a", "Ch 4.1", None)];
+        let mut finished = g("g1", "Ch 4.1");
+        finished.status = GameStatus::Final;
+        let mut tiles = vec![Tile::new(0)];
+        tiles[0].source_id = Some("a".into());
+        assign_games(&mut tiles, &sources, &[finished], &BTreeMap::new());
+        assert_eq!(tiles[0].game_id, None);
+    }
+
+    #[test]
+    fn duplicate_channels_and_the_same_game_collapse_to_one() {
+        let coldwater = game("g");
+        let mut other = game("g2");
+        other.away = crate::model::test_support::team("GBU", "Granite Bluff");
+        other.home = crate::model::test_support::team("MVU", "Marrow Valley");
+        let first = src(
+            "a",
+            "Add-on channel · Coldwater Tech at Ironwood State",
+            Some("Coldwater Tech at Ironwood State"),
+        );
+        let mut copy = src(
+            "b",
+            "Add-on channel · Coldwater Tech at Ironwood State",
+            Some("Coldwater Tech at Ironwood State"),
+        );
+        copy.kind = SourceKind::StreamUrl {
+            url: "https://stream.example.org/b.m3u8".into(),
+            headers: vec![],
+        };
+        let mut granite = src(
+            "c",
+            "Add-on channel · Granite Bluff at Marrow Valley",
+            Some("Granite Bluff at Marrow Valley"),
+        );
+        granite.kind = SourceKind::StreamUrl {
+            url: "https://stream.example.org/c.m3u8".into(),
+            headers: vec![],
+        };
+        let mut same_url = first.clone();
+        same_url.id = "d".into();
+        let drop = duplicate_source_ids(
+            &[first.clone(), copy.clone(), same_url, granite.clone()],
+            &[coldwater, other],
+        );
+        assert_eq!(drop, vec!["d".to_string()]);
+        assert!(is_saved_channel(
+            std::slice::from_ref(&first),
+            "Coldwater Tech at Ironwood State",
+            &first.kind,
+        ));
+        assert!(!is_saved_channel(
+            std::slice::from_ref(&first),
+            "Coldwater Tech at Ironwood State",
+            &copy.kind,
+        ));
+    }
+
+    #[test]
+    fn a_failed_stream_can_try_another_mirror() {
+        let game = game("g");
+        let first = src(
+            "a",
+            "Add-on channel · Coldwater Tech at Ironwood State",
+            Some("Coldwater Tech at Ironwood State"),
+        );
+        let mut mirror = first.clone();
+        mirror.id = "b".into();
+        mirror.kind = SourceKind::StreamUrl {
+            url: "https://stream.example.org/b.m3u8".into(),
+            headers: vec![],
+        };
+        let mut other = src("c", "Add-on channel · Harbor Point", Some("Harbor Point"));
+        other.kind = SourceKind::StreamUrl {
+            url: "https://stream.example.org/c.m3u8".into(),
+            headers: vec![],
+        };
+        let mut skip = BTreeSet::new();
+        skip.insert("a".into());
+        let sources = [first, mirror, other];
+        let next = next_mirror(&sources, &[game], "g", &skip).unwrap();
+        assert_eq!(next.id, "b");
+    }
+
+    #[test]
+    fn a_mirror_has_to_be_the_same_game() {
+        let mut football = game("fb");
+        football.sport = Sport::ProFootball;
+        football.away = crate::model::test_support::team("GBU", "Granite Bluff");
+        football.home = crate::model::test_support::team("MVU", "Marrow Valley");
+        let mut hockey = game("hk");
+        hockey.sport = Sport::Hockey;
+        hockey.away = crate::model::test_support::team("LKS", "Lakeshire");
+        hockey.home = crate::model::test_support::team("ERU", "Ember Ridge");
+        let games = [football.clone(), hockey.clone()];
+        let mut hockey_stream = src("h", "Add-on channel · Lakeshire at Ember Ridge", None);
+        hockey_stream.match_text = "Lakeshire at Ember Ridge".into();
+        hockey_stream.kind = SourceKind::StreamUrl {
+            url: "https://stream.example.org/hockey.m3u8".into(),
+            headers: vec![],
+        };
+        let mut same = src(
+            "b",
+            "Add-on channel · Granite Bluff at Marrow Valley",
+            Some("Granite Bluff at Marrow Valley"),
+        );
+        same.kind = SourceKind::StreamUrl {
+            url: "https://stream.example.org/b.m3u8".into(),
+            headers: vec![],
+        };
+        assert!(!stream_fits_game(
+            "Lakeshire at Ember Ridge",
+            "Lakeshire at Ember Ridge",
+            "Granite Bluff at Marrow Valley",
+            "fb",
+            &games,
+        ));
+        assert!(stream_fits_game(
+            "CDN",
+            "",
+            "Granite Bluff at Marrow Valley",
+            "fb",
+            &games,
+        ));
+        let sources = [hockey_stream, same];
+        let next = next_mirror(&sources, &games, "fb", &BTreeSet::new()).unwrap();
+        assert_eq!(next.id, "b");
+    }
+
+    #[test]
+    fn a_stream_title_matches_the_schools() {
+        let g = crate::model::test_support::game("g");
+        assert!(text_matches_game("Coldwater Tech at Ironwood State", &g));
+        assert!(!text_matches_game("harbor point", &g));
+    }
+
+    #[test]
     fn delay_nudges_clamp() {
         let mut t = Tile::new(0);
         t.nudge_delay(-500);
@@ -240,5 +598,6 @@ mod tests {
         assert_eq!(t.delay_ms, 6_500);
         t.nudge_delay(1_000_000);
         assert_eq!(t.delay_ms, MAX_STREAM_DELAY_MS);
+        assert!(t.delay_locked);
     }
 }

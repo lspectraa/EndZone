@@ -53,6 +53,7 @@ fn cand(tile: u8, id: &str) -> Candidate {
         delay_ms: 0,
         cause: None,
         bug_on_screen: false,
+        clock_ready: true,
     }
 }
 
@@ -705,4 +706,36 @@ fn switch_cost_delays_a_marginal_cut() {
     assert_eq!(d2.tick(1_000, &s, &cands).featured, Some(1));
     // Once the cost has faded below 4 points the cut goes through.
     assert_eq!(d.tick(150_000, &s, &cands).featured, Some(1));
+}
+
+#[test]
+fn a_blowout_does_not_wear_a_close_and_late_card() {
+    let s = slate_of(vec![blowout("c")]);
+    let cands = vec![cand(0, "c")];
+    let mut d = Director::new(DirectorConfig::default());
+    let out = d.tick(0, &s, &cands);
+    assert_eq!(out.featured, Some(0));
+    assert!(out.caption.is_none());
+}
+
+#[test]
+fn a_commercial_does_not_show_why_were_here() {
+    let s = slate_of(vec![close_late("a")]);
+    let mut cands = vec![cand(0, "a")];
+    cands[0].break_state = BreakState::Break;
+    let mut d = Director::new(DirectorConfig::default());
+    let out = d.tick(0, &s, &cands);
+    assert!(out.caption.is_none());
+}
+
+#[test]
+fn an_unsynced_stream_cannot_win_the_feature_on_a_moment() {
+    let s = slate_of(vec![close_late("a"), blowout("b")]);
+    let mut cands = vec![cand(0, "a"), cand(1, "b")];
+    cands[0].clock_ready = false;
+    let mut d = Director::new(DirectorConfig::default());
+    let out = d.tick(0, &s, &cands);
+    let close = out.leverage.iter().find(|t| t.tile == 0).unwrap();
+    assert!(close.leverage < 15.0, "{}", close.leverage);
+    assert!(out.caption.is_none());
 }

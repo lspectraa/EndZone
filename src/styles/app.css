@@ -80,13 +80,20 @@ kbd {
   min-width: 1180px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--rail-w);
-  grid-template-rows: var(--top-h) var(--ticker-h) minmax(0, 1fr) var(--clips-h) var(--note-h);
+  grid-template-rows: var(--top-h) var(--ticker-h) minmax(0, 1fr) var(--note-h);
   grid-template-areas:
     'top top'
     'ticker ticker'
     'stage rail'
-    'clips rail'
     'note note';
+}
+.app.rail-off {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    'top'
+    'ticker'
+    'stage'
+    'note';
 }
 
 /* ---------- top bar ---------- */
@@ -287,6 +294,10 @@ kbd {
 .ticker:focus-within .track {
   animation-play-state: paused;
 }
+.ticker.fits .track {
+  animation: none;
+  width: 100%;
+}
 @keyframes ticker-scroll {
   from {
     transform: translateX(0);
@@ -402,6 +413,120 @@ sup {
   vertical-align: top;
 }
 
+/* ---------- on-now home ---------- */
+.home {
+  grid-area: stage;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 18px 20px 24px;
+}
+.home-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.home-h h1 {
+  margin: 0;
+  font-family: var(--f-disp);
+  font-size: 28px;
+  font-weight: 700;
+}
+.home-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+.home-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--chrome);
+}
+.hm-top,
+.hm-teams span,
+.home-soon li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hm-sport,
+.hm-clock,
+.hm-sit,
+.home-soon span {
+  color: var(--mut);
+  font-size: 12px;
+}
+.hm-teams {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hm-teams b {
+  font-family: var(--f-num);
+  font-size: 18px;
+}
+.hm-mark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 650;
+}
+.hm-mark i,
+.hm-mark img {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  object-fit: contain;
+  background: var(--bg);
+}
+.hm-wait {
+  margin: 0;
+  color: var(--mut);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hm-wait span {
+  color: var(--fg);
+}
+.home-card .btn {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-final {
+  margin-top: 22px;
+}
+.home-final h2,
+.home-soon h2 {
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+.home-soon {
+  margin-top: 22px;
+}
+.home-soon ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 /* ---------- stage + tiles ---------- */
 .stage {
   grid-area: stage;
@@ -491,10 +616,40 @@ sup {
 .tile.is-likely {
   outline: 2px dashed var(--likely);
   outline-offset: -2px;
-  --dim: 0.3;
 }
-.tile.is-break {
+.tile.is-break,
+.tile.is-half,
+.tile.is-intermission,
+.tile.is-final {
   --dim: 1;
+  --dim-max: 0.93;
+}
+.tile-menu {
+  position: fixed;
+  z-index: 80;
+  min-width: 180px;
+  padding: 4px;
+  background: var(--chrome);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
+}
+.tile-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.tile-menu button:hover,
+.tile-menu button:focus-visible {
+  background: var(--line);
 }
 .tile.redzone:not(.featured) {
   box-shadow: inset 0 0 0 2px var(--acc-ring);
@@ -513,7 +668,7 @@ sup {
   display: block;
   border: 0;
   object-fit: cover;
-  filter: saturate(calc(1 - var(--dim) * 0.75));
+  filter: saturate(calc(1 - var(--dim) * 0.95)) brightness(calc(1 - var(--dim) * 0.55));
   transition: filter var(--t-move);
 }
 .tile .shade {
@@ -1613,6 +1768,13 @@ sup {
   height: 22px;
   line-height: 1;
   padding: 0 4px;
+}
+.src-table td.dly button.delay-follow {
+  width: auto;
+  min-width: 0;
+  padding: 0 6px;
+  font-family: var(--f-ui);
+  font-size: 11px;
 }
 .src-table td.dly .delay-min {
   display: inline-flex;

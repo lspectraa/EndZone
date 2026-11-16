@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { bestSource, matchGame, matchScore } from './matchGame';
+import type { GameView, UserSource } from '../types';
+
+function game(over: Partial<GameView> & Pick<GameView, 'id'>): GameView {
+  const team = (abbr: string, name: string, shortName?: string) => ({
+    id: abbr,
+    abbr,
+    name,
+    color: '#224466',
+    rank: null,
+    shortName,
+  });
+  return {
+    home: team('LKS', 'Lakeshire', 'Shire'),
+    away: team('ER', 'Ember Ridge', 'Ridge'),
+    homeScore: 0,
+    awayScore: 0,
+    status: 'in_progress',
+    period: 1,
+    clockSecs: 600,
+    clockLabel: '1st 10:00',
+    situationLabel: '1st period',
+    possession: null,
+    homeWp: null,
+    redZone: false,
+    breakState: 'live',
+    sport: 'hockey',
+    ...over,
+  };
+}
+
+describe('matchGame', () => {
+  const hockey = game({ id: 'h' });
+  const football = game({
+    id: 'f',
+    sport: 'college_football',
+    away: { id: 'a', abbr: 'CWT', name: 'Coldwater Tech', color: '#123456', rank: null },
+    home: { id: 'b', abbr: 'IWS', name: 'Ironwood State', color: '#654321', rank: null },
+  });
+
+  it('matches both nicknames in a stream title', () => {
+    expect(matchScore('Ridge vs Lakeshire', hockey)).toBeGreaterThanOrEqual(2);
+    expect(matchGame('Ridge vs Lakeshire', [football, hockey])?.id).toBe('h');
+  });
+
+  it('does not let a long title steal a short network name', () => {
+    const hinted = {
+      ...football,
+      away: { ...football.away, name: 'Coldwater Tech' },
+    };
+    const title = 'Ridge vs Lakeshire on EZN with a long stream title';
+    expect(matchScore(title, hockey)).toBeGreaterThan(matchScore('EZN', hinted));
+    expect(matchScore(title, hinted)).toBe(0);
+  });
+
+  it('ignores a single nickname with nothing else', () => {
+    expect(matchScore('Ridge highlights', hockey)).toBe(0);
+  });
+
+  it('lines a saved channel up with the game it names', () => {
+    const src: UserSource = {
+      id: 'src-1',
+      label: 'Add-on channel · Coldwater Tech at Ironwood State',
+      kind: { kind: 'stream_url', url: 'https://stream.example.org/a.m3u8' },
+      broadcastHint: 'Coldwater Tech at Ironwood State',
+      origin: 'Add-on manifest',
+    };
+    expect(bestSource(football, [src])?.id).toBe('src-1');
+    expect(bestSource(hockey, [src])).toBeUndefined();
+  });
+
+  it('does not offer a hockey stream on a football game', () => {
+    const hockeyStream: UserSource = {
+      id: 'src-h',
+      label: 'Add-on channel · Ember Ridge at Lakeshire',
+      kind: { kind: 'stream_url', url: 'https://stream.example.org/h.m3u8' },
+      broadcastHint: 'Ember Ridge at Lakeshire',
+      matchText: 'Ember Ridge at Lakeshire',
+      origin: 'Add-on manifest',
+    };
+    const footballGame = game({
+      id: 'fb',
+      sport: 'pro_football',
+      away: { id: 'g', abbr: 'GBU', name: 'Granite Bluff', color: '#123456', rank: null },
+      home: { id: 'm', abbr: 'MVU', name: 'Marrow Valley', color: '#654321', rank: null },
+    });
+    const board = [footballGame, hockey];
+    expect(bestSource(footballGame, [hockeyStream], board)).toBeUndefined();
+    expect(bestSource(hockey, [hockeyStream], board)?.id).toBe('src-h');
+    const stamped: UserSource = {
+      ...hockeyStream,
+      id: 'src-bad',
+      broadcastHint: 'Granite Bluff at Marrow Valley',
+    };
+    expect(bestSource(footballGame, [stamped], board)).toBeUndefined();
+  });
+});

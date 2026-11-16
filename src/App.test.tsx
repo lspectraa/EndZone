@@ -5,6 +5,7 @@ import { App } from './App';
 import { mockBridge, snapshot } from './test/fixtures';
 
 async function setup(snap = snapshot()) {
+  localStorage.removeItem('endzone.rail');
   const bridge = mockBridge(snap);
   const user = userEvent.setup();
   render(<App bridge={bridge} />);
@@ -20,9 +21,19 @@ describe('App shell', () => {
     expect(screen.getByRole('region', { name: 'Live scores' })).toBeInTheDocument();
     expect(screen.getByRole('main', { name: 'Multiview grid' })).toBeInTheDocument();
     expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Highlights/ })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Highlights/ })).not.toBeInTheDocument();
     expect(screen.getByText(/Placeholder data — fictional schools/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Skip to games' })).toHaveAttribute('href', '#stage');
+  });
+
+  it('hides the director panel so the grid uses the full width', async () => {
+    const { user } = await setup();
+    expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    expect(screen.queryByRole('complementary', { name: 'Director and news' })).not.toBeInTheDocument();
+    expect(document.querySelector('.app')).toHaveClass('rail-off');
+    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeInTheDocument();
   });
 
   it('exposes switches with aria-checked and the sources count', async () => {
@@ -69,7 +80,7 @@ describe('App shell', () => {
   it('shows break and likely-break overlays with their overrides', async () => {
     const { bridge, user } = await setup();
     const brk = screen.getByRole('button', { name: /^Tile 3:/ });
-    expect(within(brk).getByText('In break')).toBeInTheDocument();
+    expect(within(brk).getByText('Commercial')).toBeInTheDocument();
     expect(within(brk).getByText('Back in ~2:00')).toBeInTheDocument();
     expect(within(brk).getByText(/94% sure · scorebug gone 3\/3/)).toBeInTheDocument();
     await user.click(within(brk).getByRole('button', { name: /It’s back/ }));

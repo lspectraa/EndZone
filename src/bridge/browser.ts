@@ -1,3 +1,4 @@
+import { gameOff } from '../lib/format';
 import type { Command, CommandResult, Settings, SourcesState, UiSnapshot } from '../types';
 import { BridgeError, DEFAULT_SETTINGS, validateHttpUrl, type Bridge } from './types';
 
@@ -9,29 +10,34 @@ interface Overrides {
   directorOn: boolean;
   frozenFeatured: number | null;
   pinned: number | null;
+  /** Clicked tile. Featured, but not pinned. */
+  chosen: number | null;
   audioFollow: boolean;
   audioTile: number | null;
   forcedLive: Set<number>;
+  hidden: Set<number>;
 }
 
 function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
-  let featured = s.featured;
+  let featured = o.chosen ?? s.featured;
   if (o.pinned != null) featured = o.pinned;
   else if (!o.directorOn && o.frozenFeatured != null) featured = o.frozenFeatured;
   const audioTile = o.audioFollow ? featured : o.audioTile;
-  const tiles = s.tiles.map((t) => {
-    const forced = o.forcedLive.has(t.index) && t.brk.state !== 'live';
-    const brk = forced
-      ? { ...t.brk, state: 'live' as const, muted: false, countdown: null, chip: '' }
-      : t.brk;
-    return {
-      ...t,
-      brk,
-      featured: t.index === featured,
-      pinned: t.index === o.pinned,
-      audible: t.index === audioTile && !brk.muted,
-    };
-  });
+  const tiles = s.tiles
+    .map((t) => {
+      const forced = o.forcedLive.has(t.index) && t.brk.state !== 'live';
+      const brk = forced
+        ? { ...t.brk, state: 'live' as const, muted: false, countdown: null, chip: '' }
+        : t.brk;
+      return {
+        ...t,
+        brk,
+        featured: t.index === featured,
+        pinned: t.index === o.pinned,
+        audible: t.index === audioTile && !brk.muted,
+      };
+    })
+    .filter((t) => !o.hidden.has(t.index));
   const caption =
     o.pinned != null && s.caption
       ? {
@@ -75,9 +81,11 @@ export class BrowserBridge implements Bridge {
     directorOn: true,
     frozenFeatured: null,
     pinned: null,
+    chosen: null,
     audioFollow: true,
     audioTile: null,
     forcedLive: new Set(),
+    hidden: new Set(),
   };
   private sources: SourcesState = { sources: [], tiles: [] };
   private loading: Promise<void> | null = null;
@@ -143,11 +151,18 @@ export class BrowserBridge implements Bridge {
       case 'toggle_pin': {
         const t = cur?.tiles.find((x) => x.index === cmd.tile);
         if (this.o.pinned === cmd.tile) this.o.pinned = null;
-        else if (t?.brk.state === 'break') {
+        else if (t && gameOff(t.brk.state)) {
           return { ok: false, message: 'That game is in break · press B if it’s back' };
-        } else this.o.pinned = cmd.tile;
+        } else {
+          this.o.pinned = cmd.tile;
+          this.o.chosen = null;
+        }
         break;
       }
+      case 'feature':
+        this.o.pinned = null;
+        this.o.chosen = cmd.tile;
+        break;
       case 'unpin':
         this.o.pinned = null;
         break;
@@ -163,9 +178,17 @@ export class BrowserBridge implements Bridge {
         this.o.audioFollow = false;
         this.o.audioTile = cmd.tile;
         break;
+      case 'clear_audio':
+        this.o.audioFollow = false;
+        this.o.audioTile = null;
+        break;
+      case 'keep_stream':
+        break;
       case 'its_back':
       case 'not_a_break':
         this.o.forcedLive.add(cmd.tile);
+        break;
+      case 'map_tile':
         break;
       default:
         return { ok: false, message: DESKTOP_ONLY };
@@ -252,8 +275,28 @@ export class BrowserBridge implements Bridge {
     return this.sources;
   }
 
-  async assignSource(): Promise<never> {
-    throw new BridgeError(DESKTOP_ONLY);
+  async tryMirror(_tile: number): Promise<SourcesState> {
+    throw new BridgeError('No other stream for this game');
+  }
+
+  async assignSource(tile: number, sourceId: string | null): Promise<SourcesState> {
+    while (this.sources.tiles.length <= tile && this.sources.tiles.length < 8) {
+      const index = this.sources.tiles.length;
+      this.sources.tiles.push({
+        index,
+        sourceId: null,
+        gameId: null,
+        matchedBy: null,
+        delayMs: 0,
+        detection: 'data_only',
+      });
+    }
+    const row = this.sources.tiles.find((t) => t.index === tile);
+    if (row) row.sourceId = sourceId;
+    if (sourceId == null) this.o.hidden.add(tile);
+    else this.o.hidden.delete(tile);
+    this.emit();
+    return this.sources;
   }
 
   async openExternal(url: string): Promise<void> {

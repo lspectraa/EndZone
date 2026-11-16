@@ -5,7 +5,7 @@
 
 use super::Reason;
 use crate::data::slate::Slate;
-use crate::model::{Game, GameStatus, Millis, PlayType, Side, Sport};
+use crate::model::{Game, GameStatus, Millis, PlayType, Side};
 use serde::{Deserialize, Serialize};
 
 /// How long after a score the "Just scored" signal stays on (covers the try).
@@ -66,7 +66,7 @@ pub struct Signals {
     pub swing_abs: f32,
     /// Signed home-WP change behind `swing_abs` (positive = home rose).
     pub swing_home_delta: f32,
-    /// "Close & late" per the caption rule (Q4/OT within ~10 pts of 50%, or one score late).
+    /// "Close & late": one score in that sport's late window, or a real toss-up then.
     pub is_close_and_late: bool,
     /// Underdog leading in the second half (or WP past 50%).
     pub is_upset: bool,
@@ -83,6 +83,31 @@ pub struct Score {
 
 fn clamp01(x: f32) -> f32 {
     x.clamp(0.0, 1.0)
+}
+
+/// How late the clock is, for this sport. The last minutes of a period are not the same
+/// length in football, hockey and basketball.
+fn late_factor(g: &Game) -> f32 {
+    let final_period = g.sport.periods();
+    if g.period > final_period {
+        return 1.0;
+    }
+    if g.period < final_period {
+        if g.sport.is_football() && g.period == 2 && g.clock_secs <= 120 {
+            return 0.35;
+        }
+        return if g.period + 1 == final_period {
+            0.15
+        } else {
+            0.05
+        };
+    }
+    let window = g.sport.late_secs().max(1) as f32;
+    if g.clock_secs as f32 >= window {
+        0.2
+    } else {
+        0.4 + 0.6 * (1.0 - g.clock_secs as f32 / window)
+    }
 }
 
 /// Home WP now, from the feed or estimated from the margin and time left.
@@ -172,31 +197,26 @@ pub fn compute(g: &Game, slate: &Slate, now: Millis, favorites: &[String]) -> Si
         }
     }
 
-    // Closeness × time left.
+    // Closeness × how late it is, on that sport's own scale.
+    let margin = g.margin(Side::Home).unsigned_abs();
+    let scale = g.sport.separated_by().max(1) as u32;
+    let by_margin = 1.0 - (margin.min(scale) as f32) / scale as f32;
     let closeness = if g.win_prob.is_some() {
-        1.0 - (home_wp - 0.5).abs() * 2.0
+        let by_wp = 1.0 - (home_wp - 0.5).abs() * 2.0;
+        // A three-goal lead is not close just because a win-probability model is unsure.
+        by_wp.min(by_margin)
     } else {
-        let scale = match g.sport {
-            Sport::Hockey => 3,
-            Sport::Basketball => 15,
-            Sport::CollegeFootball | Sport::ProFootball => 17,
-        };
-        1.0 - (g.margin(Side::Home).unsigned_abs().min(scale) as f32) / scale as f32
+        by_margin
     };
-    let final_period = g.sport.periods();
-    let period_len = g.sport.period_secs() as f32;
-    let time_factor = match g.period {
-        p if p > final_period => 1.0,
-        p if p == final_period => 0.5 + 0.5 * (1.0 - g.clock_secs as f32 / period_len),
-        p if p + 1 == final_period => 0.25,
-        _ => 0.1,
-    };
+    let time_factor = late_factor(g);
     s.close_late = clamp01(closeness * time_factor);
-    let one_score = g.margin(Side::Home).abs() <= g.sport.one_score();
-    let late_clock = g.clock_secs <= g.sport.period_secs() / 3;
-    s.is_close_and_late = g.period > final_period
-        || (g.period == final_period
-            && ((home_wp - 0.5).abs() <= 0.10 || (one_score && late_clock)));
+    let final_period = g.sport.periods();
+    let one_score = (margin as i32) <= g.sport.one_score();
+    let late = g.period > final_period
+        || (g.period == final_period && g.clock_secs <= g.sport.late_secs());
+    // The lead has to be one score in that sport. A lopsided win probability does not
+    // make a three-goal hockey lead close.
+    s.is_close_and_late = late && one_score;
 
     // Win-probability swing over the last N plays. A later swing is not on this stream yet.
     let h = if slate.last_activity(&g.id).is_some_and(|a| a > now) {
@@ -296,7 +316,7 @@ pub fn score(signals: Signals, w: &Weights) -> Score {
 mod tests {
     use super::*;
     use crate::model::test_support::game;
-    use crate::model::{Play, Pregame, WinProb};
+    use crate::model::{Play, Pregame, Sport, WinProb};
 
     fn red_zone_game() -> Game {
         let mut g = game("rz");
@@ -571,5 +591,41 @@ mod tests {
         assert!(compute(&hoops, &slate, 0, &[]).is_close_and_late);
         hoops.period = 2;
         assert!(!compute(&hoops, &slate, 0, &[]).is_close_and_late);
+    }
+
+    #[test]
+    fn three_points_in_football_is_close_and_three_goals_in_hockey_is_not() {
+        let slate = Slate::new();
+        let mut football = game("f");
+        football.period = 4;
+        football.clock_secs = 4 * 60;
+        football.home_score = 24;
+        football.away_score = 21;
+        football.win_prob = None;
+        let foot = compute(&football, &slate, 0, &[]);
+        assert!(foot.is_close_and_late);
+        assert!(foot.close_late > 0.4, "{}", foot.close_late);
+
+        let mut hockey = game("h");
+        hockey.sport = Sport::Hockey;
+        hockey.period = 3;
+        hockey.clock_secs = 4 * 60;
+        hockey.home_score = 4;
+        hockey.away_score = 1;
+        hockey.win_prob = None;
+        let ice = compute(&hockey, &slate, 0, &[]);
+        assert!(!ice.is_close_and_late);
+        assert!(ice.close_late < foot.close_late, "{}", ice.close_late);
+
+        // A big lead in the third quarter is not a reason to feature the game.
+        let mut blowout = game("bo2");
+        blowout.period = 3;
+        blowout.clock_secs = 10 * 60;
+        blowout.home_score = 24;
+        blowout.away_score = 3;
+        blowout.win_prob = Some(WinProb::new(0.99));
+        let sig = compute(&blowout, &slate, 0, &[]);
+        assert!(!sig.is_close_and_late);
+        assert!(sig.close_late < 0.2, "{}", sig.close_late);
     }
 }

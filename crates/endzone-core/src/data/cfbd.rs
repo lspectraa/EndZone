@@ -217,6 +217,8 @@ fn team_from(t: &SbTeam) -> Team {
             .unwrap_or_else(|| placeholder_color(&id)),
         name: t.name.clone(),
         rank: t.ranking.filter(|r| (1..=25).contains(r)),
+        short_name: String::new(),
+        logo: None,
         id,
     }
 }

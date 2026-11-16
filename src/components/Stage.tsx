@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { BreakPresentation, Caption as CaptionT, DwellView, GameView, TileView } from '../types';
+import { gameOff } from '../lib/format';
 import { layoutFor, nextSlotOrder } from '../lib/slots';
 import { BreakBar, Tile, type TileActions } from './Tile';
 
@@ -29,7 +30,12 @@ export function Stage(p: Props) {
   const collapse = p.presentation === 'collapse';
   const byIndex = new Map(p.tiles.map((t) => [t.index, t]));
   const gameOf = (t: TileView) => p.games.find((g) => g.id === t.gameId);
-  const collapsed = collapse ? order.current.filter((i) => byIndex.get(i)?.brk.state === 'break') : [];
+  const collapsed = collapse
+    ? order.current.filter((i) => {
+        const st = byIndex.get(i)?.brk.state;
+        return st != null && gameOff(st);
+      })
+    : [];
   // The slot order leaves the featured tile out, so count it on its own when it is still on the grid.
   const slotted = order.current.filter((i) => !collapsed.includes(i));
   const featuredVisible =
@@ -85,11 +91,17 @@ export function Stage(p: Props) {
     captionDelayed: switched.current && !p.reducedMotion,
     useMpvForTuners: p.useMpvForTuners,
     onPin: p.onPin,
+    onFeature: p.onFeature,
     onBack: p.onBack,
     onNotBreak: p.onNotBreak,
     onOpenProvider: p.onOpenProvider,
     onFocusTile: p.onFocusTile,
     onOpenSources: p.onOpenSources,
+    onFrame: p.onFrame,
+    onToggleMute: p.onToggleMute,
+    onRemove: p.onRemove,
+    onKeep: p.onKeep,
+    onPlaybackFailed: p.onPlaybackFailed,
     ref: (el: HTMLDivElement | null) => {
       if (el) els.current.set(t.index, el);
       else els.current.delete(t.index);

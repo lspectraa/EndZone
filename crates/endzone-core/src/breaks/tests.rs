@@ -38,45 +38,29 @@ fn tick(d: &mut BreakDetector, g: &Game, now: Millis) -> TileBreakView {
 }
 
 #[test]
-fn kickoff_then_no_snap_goes_likely_then_break_then_live_on_snap() {
+fn kickoff_stays_likely_until_the_picture_leaves() {
     let (mut d, g) = setup();
     d.on_event(T, &play(1, PlayType::Rush, 1_000), 0);
     d.on_event(T, &play(2, PlayType::Kickoff, 10_000), 0);
-    let v = tick(&mut d, &g, 22_000);
-    assert_eq!(v.state, BreakState::LikelyBreak);
-    assert_eq!(v.chip, "Likely break · kickoff · no snap 12s");
-    assert!(!v.muted, "LIKELY never mutes");
     let v = tick(&mut d, &g, 55_000);
+    assert_eq!(v.state, BreakState::LikelyBreak);
+    assert!(!v.muted, "time alone never mutes");
+    assert!(v.chip.contains("kickoff"), "{}", v.chip);
+    d.mark_picture_off(T, 56_000, Some(g.status));
+    let v = tick(&mut d, &g, 58_000);
     assert_eq!(v.state, BreakState::Break);
     assert!(v.muted);
-    assert_eq!(v.since, 55_000);
-    assert!(v.evidence.contains("no snap 45s"), "{}", v.evidence);
-    assert!(v.evidence.starts_with("90% sure"), "{}", v.evidence);
-    // Kickoff pod 2:00 from the stoppage at 10 s → back by 130 s.
-    assert_eq!(v.countdown.as_deref(), Some("Back in ~1:15"));
-    let v = tick(&mut d, &g, 140_000);
-    assert_eq!(
-        v.countdown.as_deref(),
-        Some("Back any moment"),
-        "never negative"
-    );
-    assert!(v.countdown_ms.unwrap() < 0);
     d.on_event(T, &play(3, PlayType::Pass, 150_000), 0);
     let v = tick(&mut d, &g, 150_000);
     assert_eq!(v.state, BreakState::Live);
     assert_eq!(v.back_flash.as_deref(), Some("Back · next snap in feed"));
-    let states: Vec<_> = d.transitions().iter().map(|t| t.to).collect();
-    assert_eq!(
-        states,
-        vec![BreakState::LikelyBreak, BreakState::Break, BreakState::Live]
-    );
 }
 
 #[test]
 fn return_is_shifted_by_stream_delay() {
     let (mut d, g) = setup();
     d.on_event(T, &play(1, PlayType::Punt, 0), 6_000);
-    d.tick(T, 50_000, Some(&g), 6_000, DetectionMode::DataAndScorebug);
+    d.mark_picture_off(T, 10_000, Some(g.status));
     assert_eq!(d.state(T), BreakState::Break);
     d.on_event(T, &play(2, PlayType::Rush, 140_000), 6_000);
     assert_eq!(
@@ -102,17 +86,11 @@ fn snap_while_likely_clears_false_positive_and_logs_it() {
 }
 
 #[test]
-fn long_gap_without_stoppage_never_mutes() {
+fn long_gap_without_stoppage_stays_live() {
     let (mut d, g) = setup();
     d.on_event(T, &play(1, PlayType::Rush, 0), 0);
-    let v = tick(&mut d, &g, 61_000);
-    assert_eq!(v.state, BreakState::LikelyBreak);
-    assert_eq!(v.cause, Some(Stoppage::Unknown));
-    assert!(v.chip.contains("no TV-timeout pattern"), "{}", v.chip);
-    for t in (61_000..600_000).step_by(5_000) {
-        let v = tick(&mut d, &g, t);
-        assert_eq!(v.state, BreakState::LikelyBreak);
-        assert!(v.confidence < d.cfg.mute_confidence);
+    for t in (60_000..600_000).step_by(30_000) {
+        assert_eq!(tick(&mut d, &g, t).state, BreakState::Live, "t={t}");
     }
 }
 
@@ -128,13 +106,33 @@ fn scorebug_missing_confirms_break_and_back_returns_early() {
     }
     d.on_bug_sample(T, 12_000, false);
     let v = tick(&mut d, &g, 12_000);
-    assert_eq!(v.state, BreakState::Break);
-    assert_eq!(v.evidence, "94% sure · scorebug gone 3/3 · no snap 12s");
-    // Bug back 2/2 → LIVE before any play reaches the feed.
+    assert_eq!(v.state, BreakState::Intermission);
+    assert!(v.evidence.contains("intermission"), "{}", v.evidence);
+    assert!(v.evidence.contains("scorebug gone 3/3"), "{}", v.evidence);
+    // The scorebug staying up does not end an intermission. A commercial does return on it.
     d.on_bug_sample(T, 100_000, true);
-    assert_eq!(d.state(T), BreakState::Break);
     d.on_bug_sample(T, 101_000, true);
-    let v = tick(&mut d, &g, 101_000);
+    assert_eq!(tick(&mut d, &g, 101_000).state, BreakState::Intermission);
+}
+
+#[test]
+fn a_commercial_returns_when_the_scorebug_is_back() {
+    let (mut d, g) = setup();
+    d.on_event(T, &play(1, PlayType::Punt, 0), 0);
+    d.on_bug_sample(T, 1_000, false);
+    d.on_bug_sample(T, 2_000, false);
+    d.on_bug_sample(T, 3_000, false);
+    assert_eq!(d.state(T), BreakState::LikelyBreak);
+    for at in [4_000, 5_000, 6_000, 7_000] {
+        d.on_bug_sample(T, at, false);
+    }
+    // Weak stoppage needs a longer missing run. Force the confirmed break.
+    d.mark_picture_off(T, 8_000, Some(g.status));
+    assert_eq!(d.state(T), BreakState::Break);
+    d.on_bug_sample(T, 20_000, true);
+    assert_eq!(d.state(T), BreakState::Break);
+    d.on_bug_sample(T, 21_000, true);
+    let v = tick(&mut d, &g, 21_000);
     assert_eq!(v.state, BreakState::Live);
     assert_eq!(v.back_flash.as_deref(), Some("Back · scorebug back 2/2"));
 }
@@ -145,7 +143,11 @@ fn visible_scorebug_blocks_data_only_break() {
     d.on_event(T, &play(1, PlayType::Punt, 0), 0);
     d.on_bug_sample(T, 1_000, true);
     d.on_bug_sample(T, 2_000, true);
-    assert_eq!(tick(&mut d, &g, 60_000).state, BreakState::LikelyBreak);
+    assert_eq!(
+        tick(&mut d, &g, 60_000).state,
+        BreakState::Live,
+        "the game on screen clears a likely break"
+    );
 }
 
 #[test]
@@ -181,9 +183,9 @@ fn one_sample_dropout_does_not_fire_the_no_snap_rule() {
     for i in 0..49 {
         d.on_bug_sample(T, 1_000 + i * 1_000, true);
     }
-    // A one-second replay right as the 45 s no-snap mark passes.
+    assert_eq!(d.state(T), BreakState::Live, "the scorebug is on screen");
     d.on_bug_sample(T, 50_000, false);
-    assert_eq!(tick(&mut d, &g, 50_000).state, BreakState::LikelyBreak);
+    assert_eq!(tick(&mut d, &g, 50_000).state, BreakState::Live);
     // Unsampled (data-only) tiles have no scorebug on screen.
     let mut other = BreakDetector::new(BreakConfig::default());
     other.bind(1, "g", 0);
@@ -233,11 +235,18 @@ fn touchdown_waits_for_the_try_then_score_pat() {
         "the try is coming"
     );
     d.on_event(T, &play(2, PlayType::ExtraPoint, 40_000), 0);
-    let v = tick(&mut d, &g, 41_000);
-    assert_eq!(v.state, BreakState::LikelyBreak);
     assert_eq!(
-        v.chip,
-        "Likely break · score + PAT · kickoff next · no snap 1s"
+        tick(&mut d, &g, 50_000).state,
+        BreakState::Live,
+        "the kick is still on screen"
+    );
+    let v = tick(&mut d, &g, 75_000);
+    assert_eq!(v.state, BreakState::LikelyBreak);
+    assert!(
+        v.chip
+            .starts_with("Likely break · score + PAT · kickoff next"),
+        "{}",
+        v.chip
     );
 }
 
@@ -268,10 +277,30 @@ fn scoreboard_only_scores_and_periods() {
     );
     assert_eq!(d.state(T), BreakState::Live);
     assert_eq!(
+        tick(&mut d, &g2, 30_000).state,
+        BreakState::Live,
+        "a touchdown is not a commercial yet"
+    );
+    assert_eq!(
         tick(&mut d, &g2, 80_000).state,
         BreakState::LikelyBreak,
         "try wait elapsed"
     );
+    // A feed that posts the touchdown and the try as one 7-point jump still
+    // waits for the kick to air.
+    let (mut d, g3) = setup();
+    d.on_event(
+        T,
+        &SlateEvent::Score {
+            at: 0,
+            game_id: "g".into(),
+            side: Side::Home,
+            points: 7,
+        },
+        0,
+    );
+    assert_eq!(tick(&mut d, &g3, 30_000).state, BreakState::Live);
+    assert_eq!(tick(&mut d, &g3, 80_000).state, BreakState::LikelyBreak);
     let (mut d, _) = setup();
     d.on_event(
         T,
@@ -293,7 +322,7 @@ fn halftime_is_a_break_with_18_minute_countdown() {
     d.on_event(T, &play(1, PlayType::EndHalf, 0), 0);
     g.status = GameStatus::Halftime;
     let v = tick(&mut d, &g, 60_000);
-    assert_eq!(v.state, BreakState::Break);
+    assert_eq!(v.state, BreakState::Halftime);
     assert!(v.halftime);
     assert_eq!(v.evidence, "data feed: End of Half");
     assert_eq!(v.countdown.as_deref(), Some("Back in ~17:00"));
@@ -329,7 +358,7 @@ fn manual_overrides_are_logged() {
     assert!(d.not_a_break(T, 2_500).is_none(), "only cancels LIKELY");
 
     d.on_event(T, &play(2, PlayType::Punt, 3_000), 0);
-    tick(&mut d, &g, 60_000);
+    d.mark_picture_off(T, 4_000, Some(g.status));
     assert_eq!(d.state(T), BreakState::Break);
     assert!(d.not_a_break(T, 61_000).is_none());
     let ex = d.manual_back(T, 61_000).unwrap();
@@ -347,19 +376,21 @@ fn data_only_tiles_say_so() {
     let (mut d, g) = setup();
     d.on_event(T, &play(1, PlayType::Punt, 0), 0);
     let v = d.tick(T, 60_000, Some(&g), 0, DetectionMode::DataOnly);
-    assert_eq!(v.state, BreakState::Break);
-    assert!(
-        v.evidence.contains("data only (DRM tile)"),
-        "{}",
-        v.evidence
-    );
+    assert_eq!(v.state, BreakState::LikelyBreak);
+    assert!(!v.muted, "time alone does not mute a data-only tile");
 }
 
 #[test]
 fn kickoff_that_ends_a_break_can_start_another_likely() {
     let (mut d, g) = setup();
     d.on_event(T, &play(1, PlayType::ExtraPoint, 0), 0);
-    tick(&mut d, &g, 50_000);
+    assert_eq!(
+        tick(&mut d, &g, 10_000).state,
+        BreakState::Live,
+        "stay up through the kick"
+    );
+    assert_eq!(tick(&mut d, &g, 70_000).state, BreakState::LikelyBreak);
+    d.mark_picture_off(T, 71_000, Some(g.status));
     assert_eq!(d.state(T), BreakState::Break);
     d.on_event(T, &play(2, PlayType::Kickoff, 150_000), 0);
     let v = tick(&mut d, &g, 150_000);
@@ -380,4 +411,139 @@ fn rebinding_a_tile_to_another_game_resets() {
     // Events for other games are ignored.
     d.on_event(T, &play(2, PlayType::Kickoff, 3_000), 0);
     assert_eq!(d.state(T), BreakState::Live);
+}
+
+#[test]
+fn a_final_game_is_dimmed_and_stays_dimmed_when_a_mark_remains() {
+    let (mut d, mut g) = setup();
+    g.status = GameStatus::Final;
+    let v = tick(&mut d, &g, 1_000);
+    assert_eq!(v.state, BreakState::Final);
+    assert!(v.muted);
+    assert!(!v.state.is_live());
+    d.on_bug_sample(T, 2_000, true);
+    d.on_bug_sample(T, 3_000, true);
+    assert_eq!(tick(&mut d, &g, 4_000).state, BreakState::Final);
+}
+
+#[test]
+fn a_hockey_period_break_is_an_intermission() {
+    let (mut d, mut g) = setup();
+    g.sport = Sport::Hockey;
+    d.on_event_for(
+        T,
+        &SlateEvent::PeriodEnd {
+            at: 0,
+            game_id: "g".into(),
+            period: 1,
+        },
+        0,
+        Sport::Hockey,
+    );
+    let v = tick(&mut d, &g, 1_000);
+    assert_eq!(v.state, BreakState::Intermission);
+    assert!(v.muted);
+    assert_ne!(v.state, BreakState::Halftime);
+}
+
+#[test]
+fn a_hockey_intermission_stays_dim_while_the_scorebug_is_up() {
+    let (mut d, mut g) = setup();
+    g.sport = Sport::Hockey;
+    g.status = GameStatus::Intermission;
+    let v = tick(&mut d, &g, 1_000);
+    assert_eq!(v.state, BreakState::Intermission);
+    assert!(v.muted);
+    d.on_bug_sample(T, 2_000, true);
+    d.on_bug_sample(T, 3_000, true);
+    assert_eq!(tick(&mut d, &g, 4_000).state, BreakState::Intermission);
+    g.status = GameStatus::InProgress;
+    g.period = 2;
+    g.clock_secs = 20 * 60;
+    d.on_event_for(
+        T,
+        &SlateEvent::Status {
+            at: 5_000,
+            game_id: "g".into(),
+            status: GameStatus::InProgress,
+        },
+        4_000,
+        Sport::Hockey,
+    );
+    assert_eq!(tick(&mut d, &g, 8_000).state, BreakState::Intermission);
+    // The scorebug stayed up through the intermission. The delayed feed is what
+    // brings the period back; a mark on screen is not enough on its own.
+    let v = tick(&mut d, &g, 9_000);
+    assert_eq!(v.state, BreakState::Live);
+    assert_eq!(v.back_flash.as_deref(), Some("Back · next period in feed"));
+}
+
+#[test]
+fn an_on_screen_clock_ends_an_intermission_before_the_feed_delay() {
+    let (mut d, mut g) = setup();
+    g.sport = Sport::Hockey;
+    g.status = GameStatus::Intermission;
+    let _ = tick(&mut d, &g, 1_000);
+    d.on_bug_sample(T, 2_000, true);
+    g.status = GameStatus::InProgress;
+    g.period = 2;
+    g.clock_secs = 20 * 60;
+    d.on_event_for(
+        T,
+        &SlateEvent::Status {
+            at: 5_000,
+            game_id: "g".into(),
+            status: GameStatus::InProgress,
+        },
+        60_000,
+        Sport::Hockey,
+    );
+    assert_eq!(tick(&mut d, &g, 6_000).state, BreakState::Intermission);
+    d.confirm_picture_live(T, 7_000);
+    assert_eq!(d.state(T), BreakState::Live);
+}
+
+#[test]
+fn a_feed_snap_does_not_clear_a_break_the_picture_still_shows() {
+    let (mut d, _g) = setup();
+    d.on_event(T, &play(1, PlayType::FieldGoalGood, 0), 0);
+    assert_eq!(d.state(T), BreakState::LikelyBreak);
+    d.on_bug_sample(T, 1_000, false);
+    d.on_event(T, &play(2, PlayType::Rush, 2_000), 0);
+    assert_eq!(d.state(T), BreakState::LikelyBreak);
+    d.on_bug_sample(T, 3_000, true);
+    d.on_bug_sample(T, 4_000, true);
+    assert_eq!(
+        d.state(T),
+        BreakState::Live,
+        "the scorebug back clears likely"
+    );
+}
+
+#[test]
+fn picture_with_no_game_on_screen_dims_a_live_tile() {
+    let (mut d, g) = setup();
+    d.mark_picture_off(T, 8_000, Some(g.status));
+    let v = tick(&mut d, &g, 8_000);
+    assert_eq!(v.state, BreakState::Break);
+    assert!(v.muted);
+}
+
+#[test]
+fn its_back_holds_for_ten_seconds() {
+    let (mut d, g) = setup();
+    d.mark_picture_off(T, 1_000, Some(g.status));
+    assert_eq!(d.state(T), BreakState::Break);
+    d.manual_back(T, 2_000);
+    d.mark_picture_off(T, 11_000, Some(g.status));
+    assert_eq!(tick(&mut d, &g, 11_000).state, BreakState::Live);
+    d.mark_picture_off(T, 12_000, Some(g.status));
+    assert_eq!(tick(&mut d, &g, 12_000).state, BreakState::Break);
+}
+
+#[test]
+fn a_hockey_game_does_not_go_likely_for_lack_of_a_snap() {
+    let (mut d, mut g) = setup();
+    g.sport = Sport::Hockey;
+    assert_eq!(tick(&mut d, &g, 61_000).state, BreakState::Live);
 }

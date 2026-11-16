@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import type { GameView } from '../types';
 import { wpPercents } from '../lib/format';
 
@@ -38,7 +39,10 @@ function Item({ g, on }: { g: GameView; on: boolean }) {
       </div>
       <div className="tk-m">
         <span className="tk-q">{g.clockLabel}</span>
-        {g.breakState === 'break' && g.status === 'in_progress' && <em className="tk-b">Break</em>}
+        {g.breakState === 'break' && g.status === 'in_progress' && <em className="tk-b">Commercial</em>}
+        {g.breakState === 'halftime' && <em className="tk-b">Halftime</em>}
+        {g.breakState === 'intermission' && <em className="tk-b">Intermission</em>}
+        {g.breakState === 'final' && <em className="tk-b">Final</em>}
         {g.breakState === 'likely_break' && <em className="tk-l">Likely break</em>}
         <span>{g.situationLabel}</span>
       </div>
@@ -49,18 +53,38 @@ function Item({ g, on }: { g: GameView; on: boolean }) {
   );
 }
 
-/** Score ticker with win-probability bars. Scrolls (CSS) unless reduced motion. */
+/** Score ticker. The row sits still when every game fits; it cycles only when they overflow. */
 export function Ticker({ games, featuredGame }: { games: GameView[]; featuredGame: string | null }) {
-  const run = games.map((g) => <Item key={g.id} g={g} on={g.id === featuredGame} />);
+  const host = useRef<HTMLDivElement>(null);
+  const run = useRef<HTMLDivElement>(null);
+  const [fits, setFits] = useState(false);
+  useEffect(() => {
+    const measure = () => {
+      const box = host.current;
+      const row = run.current;
+      if (!box || !row) return;
+      setFits(row.scrollWidth <= box.clientWidth + 1);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    if (host.current) ro.observe(host.current);
+    return () => ro.disconnect();
+  }, [games]);
+  const items = games.map((g) => <Item key={g.id} g={g} on={g.id === featuredGame} />);
   return (
-    <div className="ticker" role="region" aria-label="Live scores">
+    <div className={`ticker${fits ? ' fits' : ''}`} role="region" aria-label="Live scores" ref={host}>
       <div className="track" style={{ ['--ticker-dur' as string]: `${Math.max(30, games.length * 9)}s` }}>
-        <div className="tk-run">{run}</div>
-        <div className="tk-run" aria-hidden="true">
-          {games.map((g) => (
-            <Item key={g.id} g={g} on={g.id === featuredGame} />
-          ))}
+        <div className="tk-run" ref={run}>
+          {items}
         </div>
+        {!fits && (
+          <div className="tk-run" aria-hidden="true">
+            {games.map((g) => (
+              <Item key={`${g.id}-copy`} g={g} on={g.id === featuredGame} />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -227,6 +227,8 @@ struct StreamsResp {
 #[serde(rename_all = "camelCase")]
 pub struct AcceptedStream {
     pub label: String,
+    /// Title, name and description, kept so a game can be matched from the stream itself.
+    pub match_text: String,
     pub kind: SourceKind,
     /// Not https/MP4 per the add-on; the built-in player may fail (mpv recommended).
     pub not_web_ready: bool,
@@ -370,6 +372,18 @@ pub fn parse_streams(body: &str) -> Result<StreamTriage, AddonError> {
         .map(|l| super::clean_label(l, super::MAX_LABEL))
         .filter(|l| !l.is_empty())
         .unwrap_or_else(|| "Stream".into());
+        let match_text = [
+            s.name.as_deref(),
+            s.title.as_deref(),
+            s.description.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+        let match_text = super::clean_label(&match_text, 240);
         // Refuse anything carrying a peer-to-peer or usenet source, even alongside a URL.
         if s.info_hash.is_some() {
             out.ignored.push((label, IgnoredReason::PeerToPeer));
@@ -394,6 +408,7 @@ pub fn parse_streams(body: &str) -> Result<StreamTriage, AddonError> {
                     let not_web_ready = hints.not_web_ready || p.hint == StreamHint::MpegTs;
                     out.accepted.push(AcceptedStream {
                         label,
+                        match_text: match_text.clone(),
                         kind: SourceKind::StreamUrl { url, headers },
                         not_web_ready,
                         handled_as: "Direct URL → built-in player".into(),
@@ -404,6 +419,7 @@ pub fn parse_streams(body: &str) -> Result<StreamTriage, AddonError> {
         } else if let Some(id) = s.yt_id.filter(|i| video_id_ok(i)) {
             out.accepted.push(AcceptedStream {
                 label,
+                match_text,
                 kind: SourceKind::VideoEmbed { video_id: id },
                 not_web_ready: false,
                 handled_as: "Video embed → embedded player".into(),
@@ -412,6 +428,7 @@ pub fn parse_streams(body: &str) -> Result<StreamTriage, AddonError> {
             match parse_http_url(&ext) {
                 Ok(_) => out.accepted.push(AcceptedStream {
                     label,
+                    match_text,
                     kind: SourceKind::ProviderWindow { external_url: ext },
                     not_web_ready: false,
                     handled_as: "External link → provider window (remote-control)".into(),

@@ -449,6 +449,7 @@ pub fn engine_for(fx: &Fixture, mode: EngineMode, cfg: EngineConfig) -> Engine {
             (
                 t.index,
                 TileSource {
+                    id: String::new(),
                     label: t.label.clone(),
                     type_label,
                     detail,
@@ -626,8 +627,10 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
             });
             let secs = tick / 1000;
             match f.brk.state {
-                BreakState::Break if alt && snap.pinned.is_none() => m.featured_in_break_s += secs,
-                BreakState::Break if !alt => m.no_live_alternative_s += secs,
+                state if state.game_off() && alt && snap.pinned.is_none() => {
+                    m.featured_in_break_s += secs
+                }
+                state if state.game_off() => m.no_live_alternative_s += secs,
                 BreakState::LikelyBreak if e.detector.bug_on_screen(f.index) => {
                     m.featured_in_likely_watchable_s += secs;
                 }
@@ -646,7 +649,10 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
             };
             let a = acc.entry(mode_name(spec.detection)).or_default();
             let truth = fx.truth_on_stream(spec, t);
-            if tv.brk.muted {
+            // A final is dimmed for the viewer, but it is not a commercial, so it stays
+            // out of the break-detection score.
+            let commercial = tv.brk.muted && tv.brk.state != BreakState::Final;
+            if commercial {
                 a.muted += tick;
                 if truth {
                     a.muted_true += tick;
@@ -1045,7 +1051,9 @@ mod tests {
         assert!(bug.recall > 0.85, "{bug:?}");
         let data = m.breaks.iter().find(|b| b.mode == "data only").unwrap();
         assert!(data.precision > 0.6, "{data:?}");
-        assert!(data.recall > 0.4, "{data:?}");
+        // A quiet feed is not a commercial. Data-only tiles stay unmuted until a
+        // period break, so commercial recall is not a bar here.
+        assert_eq!(data.false_episodes, 0, "{data:?}");
         let md = r.to_markdown();
         assert!(md.contains("must be 0"));
         assert!(serde_json::to_string(&r)

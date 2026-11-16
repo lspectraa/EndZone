@@ -2,8 +2,8 @@
 // Keep in sync with the Rust structs: field names are camelCase, enum values snake_case.
 
 export type Side = 'home' | 'away';
-export type GameStatus = 'scheduled' | 'in_progress' | 'halftime' | 'final';
-export type BreakState = 'live' | 'likely_break' | 'break';
+export type GameStatus = 'scheduled' | 'in_progress' | 'halftime' | 'intermission' | 'final';
+export type BreakState = 'live' | 'likely_break' | 'break' | 'halftime' | 'intermission' | 'final';
 export type DetectionMode = 'data_and_scorebug' | 'data_only';
 export type ReasonId = 'red_zone' | 'wp_swing' | 'close_late' | 'upset' | 'just_scored' | 'pinned';
 export type Stoppage =
@@ -24,6 +24,10 @@ export interface Team {
   name: string;
   color: string;
   rank: number | null;
+  /** Nickname when it differs from `name`. */
+  shortName?: string;
+  /** HTTPS logo from the data feed. */
+  logo?: string | null;
 }
 
 export interface GameView {
@@ -41,7 +45,11 @@ export interface GameView {
   homeWp: number | null;
   redZone: boolean;
   breakState: BreakState;
+  /** Missing on older snapshots; those are college football. */
+  sport?: Sport;
 }
+
+export type Sport = 'college_football' | 'pro_football' | 'hockey' | 'basketball';
 
 export interface TileBreakView {
   state: BreakState;
@@ -66,6 +74,8 @@ export type SourceKind =
   | { kind: 'demo' };
 
 export interface TileSource {
+  /** Absent on older snapshots. */
+  id?: string;
   label: string;
   typeLabel: string;
   detail: string;
@@ -83,8 +93,16 @@ export interface TileView {
   source: TileSource | null;
   detection: DetectionMode;
   delayMs: number;
+  /** The user edited the delay. Absent on older snapshots. */
+  delayLocked?: boolean;
+  /** What a decoded picture is doing. Absent on older snapshots. */
+  picture?: PictureStatus;
   matchedBy: string | null;
+  /** Milliseconds until a final stream closes. Absent when it is staying up. */
+  closesInMs?: number | null;
 }
+
+export type PictureStatus = 'off' | 'learning' | 'reading' | 'held';
 
 export interface Caption {
   reason: ReasonId;
@@ -177,13 +195,18 @@ export interface UiSnapshot {
 
 export type Command =
   | { type: 'toggle_pin'; tile: number }
+  | { type: 'feature'; tile: number }
   | { type: 'unpin' }
   | { type: 'its_back'; tile: number }
   | { type: 'not_a_break'; tile: number }
   | { type: 'set_director'; on: boolean }
   | { type: 'set_audio_follow'; on: boolean }
   | { type: 'set_audio_tile'; tile: number }
+  | { type: 'clear_audio' }
+  | { type: 'keep_stream'; tile: number }
   | { type: 'nudge_delay'; tile: number; delta_ms: number }
+  | { type: 'set_delay_follow'; tile: number; on: boolean }
+  | { type: 'observe_frame'; tile: number; width: number; height: number; gray: string }
   | { type: 'map_tile'; tile: number; game_id: string | null };
 
 export interface CommandResult {
@@ -224,6 +247,8 @@ export interface UserSource {
   label: string;
   kind: SourceKind;
   broadcastHint: string | null;
+  /** Stream title and other text used to match a game. */
+  matchText?: string;
   origin: string;
 }
 

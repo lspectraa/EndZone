@@ -3,7 +3,8 @@
 
 use super::PlaysUpdate;
 use crate::model::{
-    Game, GameId, Millis, Play, PlayType, Pregame, Side, WinProbPoint, MAX_STREAM_DELAY_MS,
+    Game, GameId, GameStatus, Millis, Play, PlayType, Pregame, Side, WinProbPoint,
+    MAX_STREAM_DELAY_MS,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -113,6 +114,36 @@ impl Slate {
         self.games.get(id)
     }
 
+    /// `(at, period, clock_secs)` samples, oldest first, for lining a picture's clock up
+    /// with the feed.
+    pub fn clock_history(&self, id: &str) -> Vec<(Millis, u8, u32)> {
+        self.history
+            .get(id)
+            .map(|h| {
+                h.iter()
+                    .map(|s| (s.at, s.game.period, s.game.clock_secs))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// `(at, away score, home score)` samples, oldest first.
+    pub fn score_history(&self, id: &str) -> Vec<(Millis, u16, u16)> {
+        self.history
+            .get(id)
+            .map(|h| {
+                h.iter()
+                    .map(|s| (s.at, s.game.away_score, s.game.home_score))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Oldest saved scoreboard. Used when the stream is further behind than the history.
+    pub fn earliest(&self, id: &str) -> Option<(Millis, &Game)> {
+        self.history.get(id)?.first().map(|s| (s.at, &s.game))
+    }
+
     /// The scoreboard picture a stream delayed until `at` would be showing.
     pub fn game_as_of(&self, id: &str, at: Millis) -> Option<&Game> {
         self.history
@@ -120,6 +151,17 @@ impl Slate {
             .iter()
             .rev()
             .find(|s| s.at <= at)
+            .map(|s| &s.game)
+    }
+
+    /// The last board at or before `at` that is not final. Used while a stream is still
+    /// in the game and the live feed has already moved on.
+    pub fn open_as_of(&self, id: &str, at: Millis) -> Option<&Game> {
+        self.history
+            .get(id)?
+            .iter()
+            .rev()
+            .find(|s| s.at <= at && s.game.status != GameStatus::Final)
             .map(|s| &s.game)
     }
 

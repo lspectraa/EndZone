@@ -113,11 +113,47 @@ struct Status {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct StatusType {
     #[serde(default)]
     state: String,
     #[serde(default)]
     name: String,
+    /// "End of 1st Period", "Halftime", "Final".
+    #[serde(default)]
+    detail: String,
+    #[serde(default)]
+    short_detail: String,
+}
+
+/// End-of-period stays `state: in` on the scoreboard, with the period number unchanged
+/// until the next period starts. That gap is an intermission, not a live period.
+fn status_of(kind: &StatusType) -> GameStatus {
+    let name = kind.name.as_str();
+    let blob = format!(
+        "{} {} {}",
+        name.to_ascii_lowercase(),
+        kind.detail.to_ascii_lowercase(),
+        kind.short_detail.to_ascii_lowercase()
+    );
+    if name == "STATUS_HALFTIME" || blob.contains("halftime") {
+        return GameStatus::Halftime;
+    }
+    if kind.state == "post" || blob.contains("final") {
+        return GameStatus::Final;
+    }
+    let period_break = name == "STATUS_END_PERIOD"
+        || blob.contains("end of")
+        || blob.contains("intermission")
+        || blob.contains("end period");
+    if period_break {
+        return GameStatus::Intermission;
+    }
+    if kind.state == "in" {
+        GameStatus::InProgress
+    } else {
+        GameStatus::Scheduled
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -140,7 +176,14 @@ struct EspnTeam {
     #[serde(default)]
     display_name: String,
     #[serde(default)]
+    short_display_name: String,
+    /// Nickname ("Ridge") when `display_name` is the full name.
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
     color: Option<String>,
+    #[serde(default)]
+    logo: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -311,6 +354,17 @@ fn team_of(c: &Competitor) -> Team {
         .filter(|c| c.len() == 6 && c.chars().all(|ch| ch.is_ascii_hexdigit()))
         .map(|c| format!("#{}", c.to_ascii_lowercase()))
         .unwrap_or_else(|| placeholder_color(&c.team.id));
+    let full = c.team.display_name.trim();
+    let nick = {
+        let short = c.team.short_display_name.trim();
+        let name = c.team.name.trim();
+        let pick = if short.len() >= 4 { short } else { name };
+        if pick.len() >= 4 && !pick.eq_ignore_ascii_case(full) {
+            pick.to_string()
+        } else {
+            String::new()
+        }
+    };
     Team {
         id: c.team.id.clone(),
         abbr: c.team.abbreviation.clone(),
@@ -321,6 +375,17 @@ fn team_of(c: &Competitor) -> Team {
             .as_ref()
             .and_then(|r| r.current)
             .filter(|r| (1..=25).contains(r)),
+        short_name: nick,
+        logo: https_logo(c.team.logo.as_deref()),
+    }
+}
+
+fn https_logo(raw: Option<&str>) -> Option<String> {
+    let s = raw?.trim();
+    if s.starts_with("https://") && s.len() < 300 && !s.chars().any(char::is_whitespace) {
+        Some(s.to_string())
+    } else {
+        None
     }
 }
 
@@ -385,12 +450,7 @@ impl DataAdapter for EspnAdapter {
                         .as_deref()
                         .and_then(parse_clock)
                         .unwrap_or(0);
-                    let status = match (s.kind.state.as_str(), s.kind.name.as_str()) {
-                        (_, "STATUS_HALFTIME") => GameStatus::Halftime,
-                        ("in", _) => GameStatus::InProgress,
-                        ("post", _) => GameStatus::Final,
-                        _ => GameStatus::Scheduled,
-                    };
+                    let status = status_of(&s.kind);
                     (period, clock, status)
                 }
                 None => (0, 0, GameStatus::Scheduled),
@@ -658,6 +718,35 @@ mod tests {
         assert_eq!(g.broadcasts[0].name, "Ch 4.1");
         assert_eq!(games[1].status, GameStatus::Halftime);
         assert_eq!(games[2].status, GameStatus::Scheduled);
+    }
+
+    #[test]
+    fn end_of_period_is_an_intermission() {
+        let body = r#"{
+          "events": [{
+            "id": "h1",
+            "competitions": [{
+              "status": {
+                "displayClock": "0:00",
+                "period": 1,
+                "type": {
+                  "state": "in",
+                  "name": "STATUS_END_PERIOD",
+                  "detail": "End of 1st Period",
+                  "shortDetail": "End 1st"
+                }
+              },
+              "competitors": [
+                { "homeAway": "home", "score": "0", "team": { "id": "1", "abbreviation": "LKS", "displayName": "Lakeshire" } },
+                { "homeAway": "away", "score": "0", "team": { "id": "2", "abbreviation": "ERU", "displayName": "Ember Ridge" } }
+              ]
+            }]
+          }]
+        }"#;
+        let games = EspnAdapter::new(true).parse_scoreboard(body).unwrap();
+        assert_eq!(games[0].status, GameStatus::Intermission);
+        assert_eq!(games[0].period, 1);
+        assert_eq!(games[0].clock_secs, 0);
     }
 
     #[test]

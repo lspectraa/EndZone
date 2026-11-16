@@ -21,6 +21,8 @@ fn team(abbr: &str, name: &str, color: &str, rank: Option<u8>) -> Team {
         name: name.into(),
         color: color.into(),
         rank,
+        short_name: String::new(),
+        logo: None,
     }
 }
 

@@ -14,6 +14,11 @@ interface Props {
   onAudio: () => void;
   onSources: () => void;
   onSettings: () => void;
+  onHome: () => void;
+  onWatch: () => void;
+  home: boolean;
+  railOpen: boolean;
+  onToggleRail: () => void;
 }
 
 export function TopBar(p: Props) {
@@ -46,6 +51,15 @@ export function TopBar(p: Props) {
           <span className="knob" aria-hidden="true" />
           <span>Audio follows</span>
           <kbd>A</kbd>
+        </button>
+        <button className="btn" aria-pressed={p.home} onClick={p.onHome}>
+          On now
+        </button>
+        <button className="btn" aria-pressed={!p.home} onClick={p.onWatch}>
+          Multiview
+        </button>
+        <button className="btn" aria-pressed={p.railOpen} onClick={p.onToggleRail}>
+          Panel
         </button>
         <button className="btn" aria-haspopup="dialog" onClick={p.onSources}>
           <PlugIcon />

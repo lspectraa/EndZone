@@ -95,6 +95,9 @@ export class TauriBridge implements Bridge {
   assignSource(tile: number, sourceId: string | null): Promise<SourcesState> {
     return call('assign_source', { tile, sourceId });
   }
+  tryMirror(tile: number): Promise<SourcesState> {
+    return call('try_mirror', { tile });
+  }
   openExternal(url: string): Promise<void> {
     return call('open_external', { url });
   }

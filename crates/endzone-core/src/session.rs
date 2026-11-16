@@ -300,6 +300,30 @@ impl Session {
         Ok(i)
     }
 
+    /// Replace the stream on a tile and keep the game and the delay. Used when one mirror fails.
+    pub fn swap_source(&mut self, tile: u8, source_id: &str) -> Result<(), SessionError> {
+        let src = self
+            .sources
+            .get(source_id)
+            .ok_or(SessionError::NoSource)?
+            .clone();
+        let t = self
+            .tiles
+            .iter_mut()
+            .find(|t| t.index == tile)
+            .ok_or(SessionError::NoTile(tile))?;
+        let game_id = t.game_id.clone();
+        let matched_by = t.matched_by.clone();
+        let delay_ms = t.delay_ms;
+        let delay_locked = t.delay_locked;
+        Self::bind(t, &src);
+        t.game_id = game_id;
+        t.matched_by = matched_by;
+        t.delay_ms = delay_ms;
+        t.delay_locked = delay_locked;
+        Ok(())
+    }
+
     /// Assign (or clear, with `None`) a tile's source. `tile == len` appends a tile.
     pub fn assign(&mut self, tile: u8, source_id: Option<&str>) -> Result<(), SessionError> {
         let src = match source_id {
@@ -382,6 +406,7 @@ impl Session {
                 Some((
                     t.index,
                     TileSource {
+                        id: s.id.clone(),
                         label: s.label.clone(),
                         type_label: sources::type_label(&s.kind).into(),
                         detail,
@@ -392,13 +417,22 @@ impl Session {
             .collect()
     }
 
-    /// Tiles to hand the engine in live mode. With live data but no streams, show a few
-    /// data-only tiles so scores and the director still work.
+    /// Tiles to hand the engine in live mode. A tile with no source stays off the grid.
+    /// With live data but no streams saved, show a few data-only tiles so scores still work.
     pub fn engine_tiles(&self, live_data: bool) -> Vec<Tile> {
-        if self.tiles.is_empty() && live_data {
+        let playing: Vec<Tile> = self
+            .tiles
+            .iter()
+            .filter(|t| t.source_id.is_some())
+            .cloned()
+            .collect();
+        if !playing.is_empty() {
+            return playing;
+        }
+        if live_data && self.sources.is_empty() {
             return (0..DATA_ONLY_TILES as u8).map(Tile::new).collect();
         }
-        self.tiles.clone()
+        Vec::new()
     }
 
     /// Keep game mapping and delay edits the engine made (manual map, −/+ delay).
@@ -408,6 +442,7 @@ impl Session {
                 t.game_id = e.game_id.clone();
                 t.matched_by = e.matched_by.clone();
                 t.delay_ms = e.delay_ms;
+                t.delay_locked = e.delay_locked;
             }
         }
     }
@@ -646,6 +681,12 @@ pub fn civil_date(unix_ms: u64) -> (i32, u32, u32) {
 }
 
 /// Slate query for "today" (season year rolls over in February; week left to the API).
+/// `offset_secs` is local time minus UTC (US Mountain in winter is −7 hours).
+pub fn slate_query_at(unix_ms: u64, offset_secs: i64) -> SlateQuery {
+    let shifted = (unix_ms as i64).saturating_add(offset_secs.saturating_mul(1000));
+    slate_query_for(shifted.max(0) as u64)
+}
+
 pub fn slate_query_for(unix_ms: u64) -> SlateQuery {
     let (y, m, d) = civil_date(unix_ms);
     let season = if m <= 2 { y - 1 } else { y };
@@ -825,6 +866,15 @@ mod tests {
     }
 
     #[test]
+    fn a_tile_with_no_source_stays_off_the_grid() {
+        let mut s = session_with(1);
+        s.tiles.push(Tile::new(1));
+        assert_eq!(s.engine_tiles(true).len(), 1);
+        s.assign(0, None).unwrap();
+        assert!(s.engine_tiles(true).is_empty());
+    }
+
+    #[test]
     fn auto_map_keeps_manual_and_fills_with_live_games() {
         use crate::model::test_support::game;
         let mut g1 = game("g1");
@@ -859,6 +909,7 @@ mod tests {
                 headers: vec![],
             },
             broadcast_hint: Some("Coldwater Tech at Ironwood State".into()),
+            match_text: String::new(),
             origin: "Add-on manifest".into(),
         };
         let unmatched = Source {
@@ -869,6 +920,7 @@ mod tests {
                 headers: vec![],
             },
             broadcast_hint: Some("Example 3".into()),
+            match_text: String::new(),
             origin: "Add-on manifest".into(),
         };
         let mut tiles = vec![Tile::new(0), Tile::new(1), Tile::new(2)];
@@ -1069,6 +1121,13 @@ mod tests {
         let q = slate_query_for(1_794_679_200_000);
         assert_eq!(q.year, 2026);
         assert_eq!(q.date.as_deref(), Some("20261114"));
+        // 2026-11-15 01:20 UTC is still the 14th in UTC−7, so the scoreboard date stays local.
+        let late = 1_794_705_600_000;
+        assert_eq!(slate_query_for(late).date.as_deref(), Some("20261115"));
+        assert_eq!(
+            slate_query_at(late, -7 * 3600).date.as_deref(),
+            Some("20261114")
+        );
         // January bowl games belong to the previous season.
         assert_eq!(slate_query_for(1_767_225_600_000).year, 2025);
     }

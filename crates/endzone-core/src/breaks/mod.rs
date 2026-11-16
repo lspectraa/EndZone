@@ -13,6 +13,7 @@
 //!    (halftime ~18:00) and reads "Back any moment" instead of going negative.
 //! 5. Manual "It's back" (B) and "Not a break" (N) overrides are logged as labelled examples.
 
+pub mod picture;
 pub mod scorebug;
 
 use crate::data::slate::SlateEvent;
@@ -117,6 +118,30 @@ impl Default for BreakConfig {
 /// Stoppages with a break prior below this are "weak" (see [`BreakConfig::bug_missing_weak`]).
 pub const WEAK_PRIOR: f32 = 0.75;
 
+/// After the viewer marks a game back, ignore new "it's away" evidence for this long.
+const BACK_GRACE_MS: Millis = 10_000;
+
+/// Stay live this long after the try is in the feed, so the kick is on screen
+/// before a commercial is called. The feed often records it during the score.
+const AFTER_PAT_MS: Millis = 20_000;
+
+/// A confirmed stoppage becomes a halftime, an intermission, or a commercial.
+fn confirmed_state(cause: Option<Stoppage>) -> BreakState {
+    match cause {
+        Some(Stoppage::Halftime) => BreakState::Halftime,
+        Some(Stoppage::QuarterEnd) => BreakState::Intermission,
+        _ => BreakState::Break,
+    }
+}
+
+/// States a snap or a returning scorebug can bring back to live. Final stays final.
+fn can_return(state: BreakState) -> bool {
+    matches!(
+        state,
+        BreakState::Break | BreakState::Halftime | BreakState::Intermission
+    )
+}
+
 fn default_bug_missing_weak() -> u8 {
     BreakConfig::default().bug_missing_weak
 }
@@ -204,12 +229,19 @@ struct Fsm {
     pending_live_why: String,
     /// The play that ended the break is itself a stoppage (e.g. kickoff).
     pending_stoppage: Option<Stoppage>,
+    /// Touchdown time. The try has not been seen yet, so this stays live.
     awaiting_try_since: Option<Millis>,
+    /// When a score-and-PAT may become a likely break. Set only after the try.
+    score_pat_at: Option<Millis>,
     bug_missing: u8,
     bug_present: u8,
     bug_active: bool,
+    /// The picture confirmed the game graphic left, so a feed update cannot bring it back.
+    picture_off: bool,
     last_clock: Option<(u8, u32)>,
     back_flash: Option<(Millis, String)>,
+    /// "It's back" holds the tile live until this time.
+    grace_until: Millis,
 }
 
 impl Fsm {
@@ -227,11 +259,14 @@ impl Fsm {
             pending_live_why: String::new(),
             pending_stoppage: None,
             awaiting_try_since: None,
+            score_pat_at: None,
             bug_missing: 0,
             bug_present: 0,
             bug_active: false,
+            picture_off: false,
             last_clock: None,
             back_flash: None,
+            grace_until: 0,
         }
     }
 }
@@ -334,19 +369,20 @@ impl BreakDetector {
             return;
         };
         let from = f.state;
-        if from == BreakState::Break && to == BreakState::Live {
+        if from.game_off() && to == BreakState::Live {
             f.back_flash = Some((at, format!("Back · {ev}")));
         }
         f.state = to;
         f.since = at;
         f.cause = cause;
         f.confidence = conf;
-        if to != BreakState::Break {
+        if !can_return(to) {
             f.pending_live_at = None;
             f.pending_stoppage = None;
         }
         if to == BreakState::Live {
             f.evidence_extra.clear();
+            f.picture_off = false;
         }
         if from != to {
             self.transitions.push(Transition {
@@ -362,11 +398,18 @@ impl BreakDetector {
         }
     }
 
+    fn in_grace(&self, tile: u8, at: Millis) -> bool {
+        self.tiles.get(&tile).is_some_and(|f| at < f.grace_until)
+    }
+
     fn enter_likely(&mut self, tile: u8, at: Millis, cause: Stoppage) {
+        if self.in_grace(tile, at) {
+            return;
+        }
         let Some(f) = self.tiles.get_mut(&tile) else {
             return;
         };
-        if f.state == BreakState::Break {
+        if f.state.game_off() {
             return;
         }
         // A stronger cause replaces a weaker one; the stoppage clock restarts.
@@ -383,7 +426,7 @@ impl BreakDetector {
             self.set(
                 tile,
                 at,
-                BreakState::Break,
+                BreakState::Halftime,
                 Some(cause),
                 1.0,
                 "data feed: End of Half".into(),
@@ -405,12 +448,16 @@ impl BreakDetector {
             return;
         };
         f.last_snap = Some(f.last_snap.map_or(at, |s| s.max(at)));
+        // A decoded tile that has already lost the scorebug is still in the break.
+        // The feed's next play is ahead of that picture, so it does not clear the tile.
+        let picture_holding = f.bug_active && (f.picture_off || f.bug_missing > 0);
         match f.state {
             BreakState::Live => {
                 if let Some(s) = also_stoppage {
                     self.enter_likely(tile, at, s);
                 }
             }
+            BreakState::LikelyBreak if picture_holding => {}
             BreakState::LikelyBreak => {
                 let (cause, conf) = (f.cause, f.confidence);
                 let game_id = f.game_id.clone();
@@ -435,15 +482,51 @@ impl BreakDetector {
                     self.enter_likely(tile, at, s);
                 }
             }
-            BreakState::Break => {
-                // The earliest snap after the break decides the return.
+            BreakState::Break | BreakState::Halftime | BreakState::Intermission => {
+                // The earliest snap after the pause decides the return. A final does not.
                 if f.pending_live_at.is_none() {
                     f.pending_live_at = Some(at + delay_ms);
                     f.pending_live_why = "next snap in feed".into();
                     f.pending_stoppage = also_stoppage;
                 }
             }
+            BreakState::Final => {}
         }
+    }
+
+    fn waiting_for_pat(&self, tile: u8) -> bool {
+        self.tiles
+            .get(&tile)
+            .is_some_and(|f| f.awaiting_try_since.is_some() || f.score_pat_at.is_some())
+    }
+
+    /// A touchdown. Stay live through the celebration and the try.
+    fn note_touchdown(&mut self, tile: u8, at: Millis) {
+        let Some(f) = self.tiles.get_mut(&tile) else {
+            return;
+        };
+        if f.score_pat_at.is_none() {
+            f.awaiting_try_since.get_or_insert(at);
+        }
+    }
+
+    /// The try is in the feed. A commercial waits until the kick can be on screen,
+    /// and at least [`BreakConfig::try_wait_ms`] after the touchdown when the feed
+    /// posted the try early.
+    fn note_pat(&mut self, tile: u8, at: Millis, delay_ms: u64) {
+        let try_wait = self.cfg.try_wait_ms;
+        let Some(f) = self.tiles.get_mut(&tile) else {
+            return;
+        };
+        let when = match f.awaiting_try_since {
+            Some(td) => td
+                .saturating_add(try_wait)
+                .max(at.saturating_add(AFTER_PAT_MS)),
+            None => at.saturating_add(AFTER_PAT_MS),
+        }
+        .saturating_add(delay_ms);
+        f.score_pat_at = Some(when);
+        f.awaiting_try_since = None;
     }
 
     /// Feed a slate event for the game bound to `tile`. College football is assumed when the
@@ -463,12 +546,21 @@ impl BreakDetector {
         match ev {
             SlateEvent::Play { at, play } => {
                 let at = *at;
+                let waiting_pat = self.waiting_for_pat(tile);
+                if play.play_type == PlayType::Touchdown {
+                    self.note_touchdown(tile, at);
+                } else if matches!(play.play_type, PlayType::ExtraPoint | PlayType::TwoPoint) {
+                    self.note_pat(tile, at, delay_ms);
+                }
                 let stoppage = match play.play_type {
+                    // The kickoff after a score is still the try's broadcast. The
+                    // scheduled score-and-PAT owns that commercial.
+                    PlayType::Kickoff if waiting_pat => None,
                     PlayType::Kickoff => Some(Stoppage::Kickoff),
-                    PlayType::ExtraPoint
-                    | PlayType::TwoPoint
-                    | PlayType::FieldGoalGood
-                    | PlayType::Safety => Some(Stoppage::ScorePat),
+                    // The try itself is not the commercial. `note_pat` schedules it
+                    // for after the kick has had time to air.
+                    PlayType::ExtraPoint | PlayType::TwoPoint | PlayType::Touchdown => None,
+                    PlayType::FieldGoalGood | PlayType::Safety => Some(Stoppage::ScorePat),
                     PlayType::Punt | PlayType::Turnover | PlayType::FieldGoalMissed => {
                         Some(Stoppage::ChangeOfPossession)
                     }
@@ -480,13 +572,6 @@ impl BreakDetector {
                     }
                     _ => None,
                 };
-                if let Some(f) = self.tiles.get_mut(&tile) {
-                    if play.play_type == PlayType::Touchdown {
-                        f.awaiting_try_since = Some(at);
-                    } else if stoppage == Some(Stoppage::ScorePat) {
-                        f.awaiting_try_since = None;
-                    }
-                }
                 if play.play_type.is_snap() {
                     self.snap(tile, at, delay_ms, stoppage);
                 } else if let Some(s) = stoppage {
@@ -495,31 +580,49 @@ impl BreakDetector {
             }
             SlateEvent::ScoreboardSnap { at, .. } => self.snap(tile, *at, delay_ms, None),
             SlateEvent::Score { at, points, .. } => {
-                if *points == 6 {
-                    if let Some(f) = self.tiles.get_mut(&tile) {
-                        f.awaiting_try_since.get_or_insert(*at);
-                    }
+                // 6 is a touchdown. 7 or 8 is a touchdown with the try already
+                // folded into the score. Either way the kick is still ahead on
+                // the broadcast, so this stays live until the try window ends.
+                let awaiting = self.waiting_for_pat(tile);
+                if *points == 6 || *points == 7 || *points == 8 {
+                    self.note_touchdown(tile, *at);
+                } else if *points == 1 || (*points == 2 && awaiting) {
+                    self.note_pat(tile, *at, delay_ms);
                 } else {
-                    if let Some(f) = self.tiles.get_mut(&tile) {
-                        f.awaiting_try_since = None;
-                    }
                     self.enter_likely(tile, *at, Stoppage::ScorePat);
                 }
             }
             SlateEvent::PeriodEnd { at, period, .. } => {
                 // Football and basketball break at the middle of regulation. Hockey's three
-                // periods are intermissions, not a halftime.
+                // periods are intermissions, not a halftime and not a commercial.
                 let mid = sport.periods() / 2;
-                let s = if sport != Sport::Hockey && mid > 0 && *period == mid {
-                    Stoppage::Halftime
+                if sport == Sport::Hockey {
+                    self.enter_intermission(tile, *at);
+                } else if mid > 0 && *period == mid {
+                    self.enter_likely(tile, *at, Stoppage::Halftime);
                 } else {
-                    Stoppage::QuarterEnd
-                };
-                self.enter_likely(tile, *at, s);
+                    self.enter_likely(tile, *at, Stoppage::QuarterEnd);
+                }
             }
             SlateEvent::Status { at, status, .. } => {
                 if *status == GameStatus::Halftime {
                     self.enter_likely(tile, *at, Stoppage::Halftime);
+                } else if *status == GameStatus::Intermission {
+                    self.enter_intermission(tile, *at);
+                } else if *status == GameStatus::Final {
+                    self.enter_final(tile, *at, "data feed: final");
+                } else if *status == GameStatus::InProgress {
+                    // The next period is in the feed. Wait out the stream delay before
+                    // brightening; the picture confirms a commercial sooner than this.
+                    let back = self.state(tile);
+                    if back == BreakState::Intermission || back == BreakState::Halftime {
+                        if let Some(f) = self.tiles.get_mut(&tile) {
+                            if f.pending_live_at.is_none() {
+                                f.pending_live_at = Some(*at + delay_ms);
+                                f.pending_live_why = "next period in feed".into();
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -527,6 +630,9 @@ impl BreakDetector {
 
     /// Scorebug sample (decoded tiles only; ignored for data-only tiles by the caller).
     pub fn on_bug_sample(&mut self, tile: u8, at: Millis, present: bool) {
+        if self.in_grace(tile, at) {
+            return;
+        }
         let cfg = self.cfg.clone();
         let Some(f) = self.tiles.get_mut(&tile) else {
             return;
@@ -538,13 +644,26 @@ impl BreakDetector {
         } else {
             f.bug_missing = f.bug_missing.saturating_add(1);
             f.bug_present = 0;
+            if f.bug_missing >= f.bug_missing_needed(&cfg) {
+                f.picture_off = true;
+            }
         }
         let (state, missing, present_n) = (f.state, f.bug_missing, f.bug_present);
         let stoppage_at = f.stoppage_at;
         let needed = f.bug_missing_needed(&cfg);
         match state {
+            // A commercial ends when the scorebug or the game clock is back on screen.
+            // An intermission and a halftime keep their scorebug up, so a mark on screen
+            // is not the period starting again.
             BreakState::Break if present_n >= cfg.bug_back => {
                 let ev = format!("scorebug back {}/{}", cfg.bug_back, cfg.bug_back);
+                self.set(tile, at, BreakState::Live, None, 1.0, ev);
+            }
+            // The stream shows the game. That overrides a data prior, whether or not
+            // the graphic had left.
+            BreakState::LikelyBreak if present_n >= cfg.bug_back => {
+                let n = cfg.bug_back;
+                let ev = format!("game is on screen {n}/{n}");
                 self.set(tile, at, BreakState::Live, None, 1.0, ev);
             }
             BreakState::LikelyBreak if missing >= needed => {
@@ -552,7 +671,8 @@ impl BreakDetector {
                 let n = needed;
                 let ev = format!("scorebug gone {n}/{n} · no snap {gap}s");
                 let cause = f.cause;
-                self.set(tile, at, BreakState::Break, cause, 0.94, ev);
+                let to = confirmed_state(cause);
+                self.set(tile, at, to, cause, 0.94, ev);
                 if let Some(f) = self.tiles.get_mut(&tile) {
                     f.evidence_extra = vec![format!("scorebug gone {n}/{n}")];
                 }
@@ -572,8 +692,67 @@ impl BreakDetector {
                     f.evidence_extra = vec![format!("scorebug gone {n}/{n}")];
                 }
             }
+            // A final stays final. A mark on the postgame is not the game coming back.
             _ => {}
         }
+    }
+
+    /// Insert a tile record if sampling started before a game was bound. Does not reset.
+    pub fn ensure(&mut self, tile: u8, now: Millis) {
+        self.tiles.entry(tile).or_insert_with(|| Fsm::new("", now));
+    }
+
+    /// The picture says the game is not on, and we never learned a mark to count misses.
+    /// A live tile dims immediately. Halftime, intermission and final are left as they are.
+    pub fn mark_picture_off(&mut self, tile: u8, now: Millis, status: Option<GameStatus>) {
+        if self.in_grace(tile, now) {
+            return;
+        }
+        self.ensure(tile, now);
+        let target = match status {
+            Some(GameStatus::Final) => BreakState::Final,
+            Some(GameStatus::Halftime) => BreakState::Halftime,
+            _ => BreakState::Break,
+        };
+        let state = self.state(tile);
+        // A quiet picture dims a live or "likely" tile. Final replaces anything that is not
+        // already final. Halftime and intermission stay what the data said they were.
+        let soft = state == BreakState::Live || state == BreakState::LikelyBreak;
+        if soft || (target == BreakState::Final && state != BreakState::Final) {
+            let words = match target {
+                BreakState::Final => "picture: game is not on · final",
+                BreakState::Halftime => "picture: game is not on · halftime",
+                _ => "picture: game is not on",
+            };
+            self.set(tile, now, target, None, 0.9, words.into());
+        }
+    }
+
+    fn enter_final(&mut self, tile: u8, at: Millis, evidence: &str) {
+        if self.state(tile) != BreakState::Final {
+            self.set(tile, at, BreakState::Final, None, 1.0, evidence.into());
+        }
+    }
+
+    fn enter_intermission(&mut self, tile: u8, at: Millis) {
+        if self.in_grace(tile, at) {
+            return;
+        }
+        let state = self.state(tile);
+        if state == BreakState::Intermission
+            || state == BreakState::Halftime
+            || state == BreakState::Final
+        {
+            return;
+        }
+        self.set(
+            tile,
+            at,
+            BreakState::Intermission,
+            Some(Stoppage::QuarterEnd),
+            1.0,
+            "intermission".into(),
+        );
     }
 
     /// Black-frame / silence hint.
@@ -630,6 +809,9 @@ impl BreakDetector {
         );
         if let Some(f) = self.tiles.get_mut(&tile) {
             f.last_snap = Some(now);
+            f.grace_until = now.saturating_add(BACK_GRACE_MS);
+            f.bug_missing = 0;
+            f.bug_present = 0;
         }
         Some(ex)
     }
@@ -664,6 +846,28 @@ impl BreakDetector {
         Some(ex)
     }
 
+    /// The on-screen clock matches the in-progress feed, so a period break is over.
+    /// A commercial still ends from the scorebug itself. An intermission countdown
+    /// does not match the feed's game clock, so it does not come back early.
+    pub fn confirm_picture_live(&mut self, tile: u8, at: Millis) {
+        if self.in_grace(tile, at) {
+            return;
+        }
+        match self.state(tile) {
+            BreakState::Halftime | BreakState::Intermission => {
+                self.set(
+                    tile,
+                    at,
+                    BreakState::Live,
+                    None,
+                    1.0,
+                    "on-screen clock matches the feed".into(),
+                );
+            }
+            _ => {}
+        }
+    }
+
     /// Advance time for a tile and return its view.
     pub fn tick(
         &mut self,
@@ -681,20 +885,36 @@ impl BreakDetector {
                 && (g.period == 2 || g.period == 4)
                 && g.status == GameStatus::InProgress;
             f.last_clock = Some((g.period, g.clock_secs));
-            let try_due = f
-                .awaiting_try_since
-                .is_some_and(|t| now.saturating_sub(t) >= cfg.try_wait_ms);
-            if try_due {
+            let try_at = f.awaiting_try_since.and_then(|t| {
+                let due = t.saturating_add(cfg.try_wait_ms).saturating_add(delay_ms);
+                (now >= due).then_some(due)
+            });
+            let pat_at = f.score_pat_at.filter(|t| now >= *t);
+            if try_at.is_some() {
                 f.awaiting_try_since = None;
             }
-            if crossed {
-                self.enter_likely(tile, now, Stoppage::TwoMinuteMark);
+            if pat_at.is_some() {
+                f.score_pat_at = None;
             }
-            if try_due {
-                self.enter_likely(tile, now, Stoppage::ScorePat);
-            }
-            if g.status == GameStatus::Halftime {
+            if g.status == GameStatus::Final {
+                self.enter_final(tile, now, "data feed: final");
+            } else if g.status == GameStatus::Halftime {
                 self.enter_likely(tile, now, Stoppage::Halftime);
+            } else if g.status == GameStatus::Intermission {
+                // Hold the dim for the whole intermission. A scorebug that never left,
+                // or a snap from the feed that is ahead of the stream, must not brighten it.
+                self.enter_intermission(tile, now);
+                if let Some(f) = self.tiles.get_mut(&tile) {
+                    f.pending_live_at = None;
+                    f.pending_stoppage = None;
+                }
+            } else {
+                if crossed {
+                    self.enter_likely(tile, now, Stoppage::TwoMinuteMark);
+                }
+                if let Some(at) = pat_at.or(try_at) {
+                    self.enter_likely(tile, at, Stoppage::ScorePat);
+                }
             }
         }
         let Some(f) = self.tiles.get_mut(&tile) else {
@@ -713,58 +933,59 @@ impl BreakDetector {
                 back_flash: None,
             };
         };
-        let live_game = game.is_some_and(|g| g.status == GameStatus::InProgress);
-        let last_activity = f.last_snap.unwrap_or(f.since).max(f.since);
         let no_snap_s = now.saturating_sub(f.stoppage_at.max(f.last_snap.unwrap_or(0))) / 1000;
+        let state = f.state;
+        let cause_now = f.cause.unwrap_or(Stoppage::Unknown);
+        let gap = now.saturating_sub(f.stoppage_at);
+        let bug_on_screen = f.bug_on_screen(&cfg);
+        let present_n = f.bug_present;
+        let picture_owns_return = f.bug_active && state == BreakState::Break;
+        let pending_at = f.pending_live_at;
+        let pending_why = f.pending_live_why.clone();
+        let pending_next = f.pending_stoppage;
 
-        match f.state {
-            BreakState::Live => {
-                if live_game && now.saturating_sub(last_activity) >= cfg.gap_to_likely_ms {
-                    self.enter_likely(tile, now, Stoppage::Unknown);
-                }
-            }
+        match state {
+            // A quiet stretch in the feed is not a commercial. The picture decides.
+            BreakState::Live => {}
             BreakState::LikelyBreak => {
-                let cause = f.cause.unwrap_or(Stoppage::Unknown);
-                let gap = now.saturating_sub(f.stoppage_at);
-                // On a decoded tile the scorebug decides: the no-snap rule only fires once the
-                // bug isn't on screen (a one-sample dropout from a replay no longer mutes it).
-                let bug_on_screen = f.bug_on_screen(&cfg);
-                let data_conf = (cause.prior() + 0.2).min(0.97);
-                if gap >= cfg.no_snap_to_break_ms
-                    && cause != Stoppage::Unknown
-                    && data_conf >= cfg.mute_confidence
-                    && !bug_on_screen
-                {
-                    let words = if mode == DetectionMode::DataOnly {
-                        format!("data only (DRM tile) · no snap {}s", gap / 1000)
-                    } else {
-                        format!("no snap {}s", gap / 1000)
-                    };
-                    let at = (f.stoppage_at + cfg.no_snap_to_break_ms).max(f.since);
-                    self.set(tile, at, BreakState::Break, Some(cause), data_conf, words);
+                if bug_on_screen && present_n >= cfg.bug_back {
+                    let n = cfg.bug_back;
+                    self.set(
+                        tile,
+                        now,
+                        BreakState::Live,
+                        None,
+                        1.0,
+                        format!("game is on screen {n}/{n}"),
+                    );
                 } else if let Some(f) = self.tiles.get_mut(&tile) {
                     // Confidence creeps up with the gap, but Unknown never passes the mute bar.
                     let creep = (gap as f32 / cfg.no_snap_to_break_ms as f32).min(1.0) * 0.15;
-                    let cap = if cause == Stoppage::Unknown {
+                    let cap = if cause_now == Stoppage::Unknown {
                         cfg.mute_confidence - 0.01
                     } else {
                         0.97
                     };
-                    f.confidence = (cause.prior() * 0.75 + creep).min(cap);
+                    f.confidence = (cause_now.prior() * 0.75 + creep).min(cap);
                 }
             }
-            BreakState::Break => {
-                if let Some(t) = f.pending_live_at {
-                    if now >= t {
-                        let why = f.pending_live_why.clone();
-                        let next = f.pending_stoppage;
-                        self.set(tile, t, BreakState::Live, None, 1.0, why);
-                        if let Some(s) = next {
-                            self.enter_likely(tile, t, s);
+            BreakState::Break | BreakState::Halftime | BreakState::Intermission => {
+                // A commercial ends when the scorebug or the clock is back on screen, not
+                // when the feed's next snap arrives ahead of the stream. A period break
+                // keeps its scorebug up the whole time, so that one still follows the
+                // delayed feed unless the on-screen clock already matches it.
+                if !picture_owns_return {
+                    if let Some(t) = pending_at {
+                        if now >= t {
+                            self.set(tile, t, BreakState::Live, None, 1.0, pending_why);
+                            if let Some(s) = pending_next {
+                                self.enter_likely(tile, t, s);
+                            }
                         }
                     }
                 }
             }
+            BreakState::Final => {}
         }
 
         let f = self.tiles.get(&tile).expect("tile exists");
@@ -774,29 +995,38 @@ impl BreakDetector {
         let chip;
         let mut countdown = None;
         let mut countdown_ms = None;
-        let halftime = cause == Some(Stoppage::Halftime) && f.state == BreakState::Break;
+        let halftime = f.state == BreakState::Halftime;
+        let pace = if game.is_some_and(|g| g.sport.is_football()) {
+            "snap"
+        } else {
+            "play"
+        };
         match f.state {
             BreakState::Live => chip = String::new(),
             BreakState::LikelyBreak => {
                 let c = cause.unwrap_or(Stoppage::Unknown);
                 chip = if c == Stoppage::Unknown {
-                    format!("Likely break · no snap {no_snap_s}s · {}", c.words())
+                    format!("Likely break · no {pace} {no_snap_s}s · {}", c.words())
                 } else {
-                    format!("Likely break · {} · no snap {no_snap_s}s", c.words())
+                    format!("Likely break · {} · no {pace} {no_snap_s}s", c.words())
                 };
                 evidence.push(format!("{pct}% likely"));
             }
-            BreakState::Break => {
+            BreakState::Break | BreakState::Halftime | BreakState::Intermission => {
                 chip = String::new();
                 if halftime {
                     evidence.push("data feed: End of Half".into());
+                } else if f.state == BreakState::Intermission {
+                    evidence.push("intermission".into());
+                    evidence.extend(f.evidence_extra.iter().cloned());
+                    evidence.push(format!("no {pace} {no_snap_s}s"));
                 } else {
                     evidence.push(format!("{pct}% sure"));
                     if mode == DetectionMode::DataOnly {
                         evidence.push("data only (DRM tile)".into());
                     }
                     evidence.extend(f.evidence_extra.iter().cloned());
-                    evidence.push(format!("no snap {no_snap_s}s"));
+                    evidence.push(format!("no {pace} {no_snap_s}s"));
                 }
                 let pod = cause.unwrap_or(Stoppage::Unknown).pod_ms();
                 let end = f.stoppage_at + delay_ms + pod;
@@ -807,6 +1037,10 @@ impl BreakDetector {
                 } else {
                     "Back any moment".into()
                 });
+            }
+            BreakState::Final => {
+                chip = String::new();
+                evidence.push("data feed: final".into());
             }
         }
         let back_flash = f
@@ -823,7 +1057,7 @@ impl BreakDetector {
             chip,
             countdown,
             countdown_ms,
-            muted: f.state == BreakState::Break,
+            muted: f.state.game_off(),
             halftime,
             mode,
             back_flash,

@@ -12,6 +12,7 @@ describe('SourcesPanel', () => {
     prepare?.(bridge);
     const onSourcesChanged = vi.fn();
     const onNudgeDelay = vi.fn();
+    const onFollowPicture = vi.fn();
     const s = snapshot();
     render(
       <SourcesPanel
@@ -21,10 +22,11 @@ describe('SourcesPanel', () => {
         games={s.games}
         onClose={vi.fn()}
         onNudgeDelay={onNudgeDelay}
+        onFollowPicture={onFollowPicture}
         onSourcesChanged={onSourcesChanged}
       />,
     );
-    return { bridge, onSourcesChanged, onNudgeDelay, user: userEvent.setup() };
+    return { bridge, onSourcesChanged, onNudgeDelay, onFollowPicture, user: userEvent.setup() };
   }
 
   it('ships empty, says so, and shows the authorization notice', async () => {
@@ -199,6 +201,14 @@ describe('SourcesPanel', () => {
     await user.click(within(table).getByRole('button', { name: 'More delay by 30 seconds for tile 1' }));
     expect(onNudgeDelay).toHaveBeenCalledWith(0, 30_000);
     expect(within(table).getByLabelText('Stream delay minutes for tile 1')).toBeInTheDocument();
+    expect(within(table).getAllByText('waiting for a decoded picture').length).toBeGreaterThan(0);
+  });
+
+  it('holds a picture delay and can follow the picture again', async () => {
+    const { user, onFollowPicture } = open();
+    const table = screen.getByRole('table');
+    await user.click(within(table).getByRole('button', { name: 'Hold delay for tile 1' }));
+    expect(onFollowPicture).toHaveBeenCalledWith(0, false);
   });
 
   it('shows account import off and disabled', () => {

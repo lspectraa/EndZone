@@ -43,6 +43,12 @@ pub struct Team {
     pub color: String,
     /// Poll rank, if ranked.
     pub rank: Option<u8>,
+    /// Nickname ("Ridge") when it differs from [`Team::name`]. Empty on older saves.
+    #[serde(default)]
+    pub short_name: String,
+    /// HTTPS logo from the data feed. Empty when the feed has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +57,8 @@ pub enum GameStatus {
     Scheduled,
     InProgress,
     Halftime,
+    /// Period break that is not a halftime. Hockey uses this between periods.
+    Intermission,
     Final,
 }
 
@@ -96,11 +104,31 @@ impl Sport {
         }
     }
 
-    /// Margin that still counts as one score.
+    /// Margin that still counts as one score. A field goal and a goal are not the same thing.
     pub fn one_score(self) -> i32 {
         match self {
             Sport::Hockey => 1,
-            Sport::CollegeFootball | Sport::ProFootball | Sport::Basketball => 8,
+            Sport::Basketball => 4,
+            Sport::CollegeFootball | Sport::ProFootball => 8,
+        }
+    }
+
+    /// Lead at which the game is no longer close. Three goals is a separated hockey game.
+    /// Three points is still one score in football.
+    pub fn separated_by(self) -> i32 {
+        match self {
+            Sport::Hockey => 3,
+            Sport::Basketball => 12,
+            Sport::CollegeFootball | Sport::ProFootball => 17,
+        }
+    }
+
+    /// Seconds left in the final period that count as late.
+    pub fn late_secs(self) -> u32 {
+        match self {
+            Sport::Hockey => 10 * 60,
+            Sport::Basketball => 5 * 60,
+            Sport::CollegeFootball | Sport::ProFootball => 8 * 60,
         }
     }
 
@@ -334,13 +362,26 @@ pub enum BreakState {
     #[default]
     Live,
     LikelyBreak,
+    /// A commercial. The serde name stays `break` so older snapshots still load.
     Break,
+    Halftime,
+    /// Period break that is not a halftime (a hockey intermission, a quarter break).
+    Intermission,
+    Final,
 }
 
 impl BreakState {
     /// The director may only feature LIVE tiles.
     pub fn is_live(self) -> bool {
         self == BreakState::Live
+    }
+
+    /// The game is not on: dim and mute. A likely break is only a warning.
+    pub fn game_off(self) -> bool {
+        matches!(
+            self,
+            BreakState::Break | BreakState::Halftime | BreakState::Intermission | BreakState::Final
+        )
     }
 }
 
@@ -398,6 +439,9 @@ pub struct Source {
     pub kind: SourceKind,
     /// Channel/broadcast hint used to auto-match the source to a game.
     pub broadcast_hint: Option<String>,
+    /// Stream title and other source text used to match a game. Empty on older saves.
+    #[serde(default)]
+    pub match_text: String,
     /// Where the source came from ("HLS stream URL", "Add-on manifest", "Local tuner").
     pub origin: String,
 }
@@ -428,6 +472,9 @@ pub struct Tile {
     pub matched_by: Option<String>,
     /// How far this stream lags the data feed, in ms (positive = stream behind data).
     pub delay_ms: u64,
+    /// Set when the user edits the delay. Picture matching leaves it alone until they follow again.
+    #[serde(default)]
+    pub delay_locked: bool,
     pub detection: DetectionMode,
     pub bug_box: Option<BugBox>,
 }
@@ -440,6 +487,7 @@ impl Tile {
             game_id: None,
             matched_by: None,
             delay_ms: 0,
+            delay_locked: false,
             detection: DetectionMode::DataOnly,
             bug_box: None,
         }
@@ -457,6 +505,8 @@ pub(crate) mod test_support {
             name: name.into(),
             color: "#888888".into(),
             rank: None,
+            short_name: String::new(),
+            logo: None,
         }
     }
 
@@ -555,6 +605,7 @@ mod tests {
                 external_url: "https://watch.example.com/game".into(),
             },
             broadcast_hint: None,
+            match_text: String::new(),
             origin: "Add-on manifest".into(),
         };
         assert_eq!(s.detection_mode(), DetectionMode::DataOnly);

@@ -1,5 +1,8 @@
+import { useEffect, useState } from 'react';
 import type { Caption as CaptionT, DwellView } from '../types';
 import { ReasonIcon } from './icons';
+
+const CARD_MS = 6_000;
 
 /** "Why we're here" caption: reason chip + kicker, headline, context, dwell meter. */
 export function Caption({
@@ -11,6 +14,13 @@ export function Caption({
   dwell: DwellView | null;
   delayed: boolean;
 }) {
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    setShown(true);
+    const id = window.setTimeout(() => setShown(false), CARD_MS);
+    return () => window.clearTimeout(id);
+  }, [caption.reason]);
+  if (!shown) return null;
   return (
     <div
       className={`caption r-${caption.reason}`}

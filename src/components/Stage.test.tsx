@@ -5,7 +5,17 @@ import { snapshot } from '../test/fixtures';
 import { Stage } from './Stage';
 
 const noop = () => undefined;
-const actions = { onPin: noop, onBack: noop, onNotBreak: noop, onOpenProvider: noop, onFocusTile: noop };
+const actions = {
+  onPin: noop,
+  onFeature: noop,
+  onBack: noop,
+  onNotBreak: noop,
+  onOpenProvider: noop,
+  onFocusTile: noop,
+  onToggleMute: noop,
+  onRemove: noop,
+  onKeep: noop,
+};
 
 describe('nextSlotOrder', () => {
   it('fills slots in tile order around the featured tile', () => {
@@ -128,7 +138,7 @@ describe('Stage', () => {
     const strip = screen.getByLabelText('Games in break');
     const bar = within(strip).getByRole('button', { name: /^Tile 3:/ });
     expect(bar).toHaveClass('bar');
-    expect(within(bar).getByText('SAM–HPU · In break')).toBeInTheDocument();
+    expect(within(bar).getByText('SAM–HPU · Commercial')).toBeInTheDocument();
     within(bar)
       .getByRole('button', { name: /It’s back/ })
       .click();

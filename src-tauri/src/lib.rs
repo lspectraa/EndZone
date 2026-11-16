@@ -233,6 +233,70 @@ async fn read_manifest(url: String) -> Result<ManifestRead, String> {
     .await
 }
 
+fn addon_channels(url: &str) -> Result<Vec<(String, String, String)>, String> {
+    let client = AddonClient::from_manifest_url(url).map_err(|e| e.to_string())?;
+    let body = net::fetch(&client.manifest_request())?;
+    let m = addon::parse_manifest(&body).map_err(|_| "That isn't an add-on manifest")?;
+    let summary = m.summary();
+    let mut out = Vec::new();
+    for c in &summary.catalogs {
+        if out.len() >= MAX_CHANNELS {
+            break;
+        }
+        let Ok(body) = net::fetch(&client.catalog_request(&c.kind, &c.id)) else {
+            continue;
+        };
+        let Ok(metas) = addon::parse_catalog(&body) else {
+            continue;
+        };
+        for meta in metas {
+            if out.len() >= MAX_CHANNELS {
+                break;
+            }
+            let kind = if addon::is_listable_type(&meta.kind) {
+                meta.kind
+            } else {
+                c.kind.clone()
+            };
+            out.push((meta.id, kind, meta.name));
+        }
+    }
+    Ok(out)
+}
+
+/// Pull matching channels from the user's saved manifests onto free tiles.
+fn spawn_addon_sync(state: AppState) {
+    let urls = state.lock().take_addon_sync(now_ms());
+    if urls.is_empty() {
+        return;
+    }
+    let st = state.clone();
+    let _ = std::thread::Builder::new()
+        .name("endzone-addon".into())
+        .spawn(move || {
+            for url in urls {
+                let Ok(channels) = addon_channels(&url) else {
+                    continue;
+                };
+                for (id, kind, name) in channels {
+                    if !st.lock().channel_matches(&name) {
+                        continue;
+                    }
+                    let Ok(triage) = fetch_triage(&url, &kind, &id) else {
+                        continue;
+                    };
+                    if !triage.accepted.is_empty() {
+                        let mut accepted = triage.accepted;
+                        let first = accepted.remove(0);
+                        let _ = st
+                            .lock()
+                            .import_matched_stream(now_ms(), &name, &first, &accepted);
+                    }
+                }
+            }
+        });
+}
+
 fn fetch_triage(
     manifest_url: &str,
     content_type: &str,
@@ -281,9 +345,9 @@ async fn add_addon_stream(
     arg(&content_type, "content type")?;
     let cached = state
         .lock()
-        .cached_stream(&manifest_url, &content_type, &channel_id, index);
-    let stream = match cached {
-        Some(s) => s,
+        .cached_choice(&manifest_url, &content_type, &channel_id, index);
+    let (stream, siblings) = match cached {
+        Some(pair) => pair,
         None => {
             let (m, k, c) = (
                 manifest_url.clone(),
@@ -291,15 +355,20 @@ async fn add_addon_stream(
                 channel_id.clone(),
             );
             let t = blocking(move || fetch_triage(&m, &k, &c)).await?;
-            t.accepted
+            let stream = t
+                .accepted
                 .get(index)
                 .cloned()
-                .ok_or("That stream is no longer offered")?
+                .ok_or("That stream is no longer offered")?;
+            let mut siblings = Vec::new();
+            siblings.extend(t.accepted.iter().skip(index + 1).cloned());
+            siblings.extend(t.accepted.iter().take(index).cloned());
+            (stream, siblings)
         }
     };
     state
         .lock()
-        .add_addon_stream(now_ms(), &stream, &channel_name)
+        .add_addon_stream(now_ms(), &stream, &channel_name, &siblings)
 }
 
 #[tauri::command]
@@ -362,6 +431,11 @@ fn assign_source(
         .assign_source(now_ms(), tile, source_id.as_deref())
 }
 
+#[tauri::command]
+fn try_mirror(state: State<'_, AppState>, tile: u8) -> Result<SourcesState, String> {
+    state.lock().try_mirror(now_ms(), tile)
+}
+
 // ---- outside the app ----
 
 /// Open a news/clip link in the system browser (http/https only).
@@ -405,6 +479,7 @@ fn spawn_loop(app: AppHandle, state: AppState) {
         .name("endzone-poll".into())
         .spawn(move || loop {
             let jobs = state.lock().due_jobs(now_ms());
+            spawn_addon_sync(state.clone());
             for job in jobs {
                 let st = state.clone();
                 // One short-lived thread per request so a slow host can't stall the tick.
@@ -489,6 +564,7 @@ pub fn run() {
             add_channel,
             remove_source,
             assign_source,
+            try_mirror,
             open_external,
             open_provider_window,
         ])

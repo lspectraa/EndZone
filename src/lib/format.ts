@@ -1,4 +1,22 @@
-import type { BreakState, GameView, TileView } from '../types';
+import type { BreakState, GameView, Sport, TileView } from '../types';
+
+export function sportLabel(sport: Sport | undefined): string {
+  switch (sport) {
+    case 'hockey':
+      return 'Hockey';
+    case 'basketball':
+      return 'Basketball';
+    case 'pro_football':
+      return 'Pro football';
+    case 'college_football':
+    case undefined:
+      return 'College football';
+    default: {
+      const never: never = sport;
+      return never;
+    }
+  }
+}
 
 export function matchup(g: GameView): string {
   return `${g.away.abbr}–${g.home.abbr}`;
@@ -26,10 +44,43 @@ export function wpPercents(g: GameView): { away: number; home: number } | null {
   return { away: 100 - home, home };
 }
 
+/** The game is not on, so the tile is dimmed and muted. */
+export function gameOff(state: BreakState): boolean {
+  switch (state) {
+    case 'break':
+    case 'halftime':
+    case 'intermission':
+    case 'final':
+      return true;
+    case 'live':
+    case 'likely_break':
+      return false;
+    default: {
+      const never: never = state;
+      return never;
+    }
+  }
+}
+
 function stateWords(state: BreakState, halftime: boolean): string {
-  if (state === 'break') return halftime ? 'at halftime, muted' : 'in commercial break, muted';
-  if (state === 'likely_break') return 'likely going to break';
-  return 'live';
+  switch (state) {
+    case 'break':
+      return halftime ? 'at halftime, muted' : 'in commercial break, muted';
+    case 'halftime':
+      return 'at halftime, muted';
+    case 'intermission':
+      return 'in an intermission, muted';
+    case 'final':
+      return 'final, muted';
+    case 'likely_break':
+      return 'likely going to break';
+    case 'live':
+      return 'live';
+    default: {
+      const never: never = state;
+      return never;
+    }
+  }
 }
 
 /** Screen-reader label for a tile (NOTES "Accessibility"). */
