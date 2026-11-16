@@ -739,3 +739,112 @@ fn an_unsynced_stream_cannot_win_the_feature_on_a_moment() {
     assert!(close.leverage < 15.0, "{}", close.leverage);
     assert!(out.caption.is_none());
 }
+
+// ---------- baseball ----------
+
+fn ball(id: &str, inning: u8, f: impl FnOnce(&mut Game)) -> Game {
+    let mut g = crate::model::test_support::baseball_game(id);
+    g.home = team(&format!("H{id}"), "Lakeshire");
+    g.away = team(&format!("A{id}"), "Ember Ridge");
+    g.period = inning;
+    if let Some(b) = g.baseball.as_mut() {
+        b.away_hits = 4;
+        b.home_hits = 4;
+    }
+    f(&mut g);
+    let half = g.baseball.as_ref().unwrap().half;
+    g.situation.possession = half.batting();
+    g
+}
+
+fn risp(g: &mut Game) {
+    let b = g.baseball.as_mut().unwrap();
+    b.on_second = true;
+    b.on_third = true;
+}
+
+#[test]
+fn a_scoring_position_game_takes_the_feature_and_holds_the_lock_until_the_half_ends() {
+    let quiet = ball("q", 3, |g| g.home_score = 5);
+    let hot = ball("h", 8, |g| {
+        g.home_score = 2;
+        g.away_score = 2;
+        risp(g);
+    });
+    let mut s = slate_of(vec![quiet.clone(), hot.clone()]);
+    let cands = vec![cand(0, "q"), cand(1, "h")];
+    let mut d = Director::new(DirectorConfig::default());
+    let out = d.tick(0, &s, &cands);
+    assert_eq!(out.featured, Some(1));
+    assert_eq!(
+        out.caption.as_ref().unwrap().reason,
+        Reason::ScoringPosition
+    );
+    assert!(out.lock_on, "a scoring chance holds like a red-zone drive");
+    // Another game gets interesting: the lock holds the featured at-bat.
+    let challenger = ball("q", 9, |g| {
+        g.home_score = 3;
+        g.away_score = 3;
+        g.baseball.as_mut().unwrap().half = crate::model::InningHalf::Bottom;
+        g.baseball.as_mut().unwrap().on_first = true;
+    });
+    update(&mut s, 30_000, challenger);
+    let out = d.tick(30_000, &s, &cands);
+    assert_eq!(out.featured, Some(1));
+    // The third out: batting side changes, the lock lets go.
+    let mut over = hot.clone();
+    {
+        let b = over.baseball.as_mut().unwrap();
+        b.half = crate::model::InningHalf::Middle;
+        b.on_second = false;
+        b.on_third = false;
+        b.outs = 3;
+    }
+    over.situation.possession = None;
+    update(&mut s, 60_000, over);
+    let out = d.tick(60_000, &s, &cands);
+    assert!(!out.lock_on);
+}
+
+#[test]
+fn scoring_position_challengers_skip_the_switch_cost() {
+    let cfg = DirectorConfig::default();
+    assert_eq!(cfg.switch_cost_at(0, Reason::ScoringPosition), 0.0);
+    assert_eq!(cfg.switch_cost_at(0, Reason::RedZone), 0.0);
+    assert!(cfg.switch_cost_at(0, Reason::NoHitter) > 0.0);
+}
+
+#[test]
+fn a_review_keeps_the_featured_game_even_on_a_data_only_tile() {
+    let hot = ball("h", 8, |g| {
+        g.home_score = 2;
+        g.away_score = 2;
+        risp(g);
+    });
+    let other = ball("o", 4, |g| g.home_score = 1);
+    let s = slate_of(vec![hot, other]);
+    let mut d = Director::new(DirectorConfig::default());
+    let mut cands = vec![cand(0, "h"), cand(1, "o")];
+    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+    cands[0].break_state = BreakState::LikelyBreak;
+    cands[0].cause = Some(Stoppage::Review);
+    cands[0].break_since = 25_000;
+    let out = d.tick(30_000, &s, &cands);
+    assert_eq!(out.featured, Some(0), "the review is on the air");
+    // A half-inning break on the same tile is left.
+    cands[0].cause = Some(Stoppage::HalfInning);
+    cands[0].break_state = BreakState::Break;
+    let out = d.tick(40_000, &s, &cands);
+    assert_eq!(out.featured, Some(1));
+}
+
+#[test]
+fn baseball_reasons_have_labels_and_football_still_names_the_red_zone() {
+    assert_eq!(Reason::ScoringPosition.label(), "Scoring position");
+    assert_eq!(Reason::NoHitter.label(), "No-hit watch");
+    assert_eq!(Reason::ALL.len(), 8);
+    let s = slate_of(vec![red_zone("c"), blowout("a")]);
+    let mut d = Director::new(DirectorConfig::default());
+    let out = d.tick(0, &s, &[cand(0, "a"), cand(1, "c")]);
+    assert_eq!(out.caption.unwrap().reason, Reason::RedZone);
+}

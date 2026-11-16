@@ -14,8 +14,8 @@ use crate::director::{
 };
 use crate::media::{Clip, NewsItem};
 use crate::model::{
-    BreakState, DetectionMode, Game, GameId, GameStatus, Millis, Side, SourceKind, Sport, Team,
-    Tile, WinProbPoint,
+    BaseballState, BreakState, DetectionMode, Game, GameId, GameStatus, Millis, Side, SourceKind,
+    Sport, Team, Tile, WinProbPoint,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
@@ -84,6 +84,12 @@ pub struct GameView {
     /// Which sport this game is. Older snapshots default to college football.
     #[serde(default)]
     pub sport: Sport,
+    /// Baseball: runners on second and/or third while play is on (the red-zone analog).
+    #[serde(default)]
+    pub scoring_position: bool,
+    /// Baseball: inning half, outs, count, runners and line. Absent for other sports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseball: Option<BaseballState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -95,6 +101,9 @@ pub struct TileView {
     pub audible: bool,
     pub pinned: bool,
     pub red_zone: bool,
+    /// Baseball: the tile's game has runners in scoring position.
+    #[serde(default)]
+    pub scoring_position: bool,
     pub brk: TileBreakView,
     pub source: Option<TileSource>,
     pub detection: DetectionMode,
@@ -259,6 +268,9 @@ pub fn situation_label(g: &Game) -> String {
     if g.status != GameStatus::InProgress {
         return String::new();
     }
+    if let Some(b) = g.diamond() {
+        return baseball_situation_label(b);
+    }
     let s = &g.situation;
     let spot = spot_label(g).unwrap_or_default();
     if s.is_try {
@@ -284,7 +296,29 @@ pub fn situation_label(g: &Game) -> String {
     }
 }
 
+/// "1 out · 2-1 · runners on 2nd & 3rd". Empty between halves (the clock label says "Mid 5th").
+pub fn baseball_situation_label(b: &BaseballState) -> String {
+    if !b.half.in_play() {
+        return String::new();
+    }
+    let outs = match b.outs {
+        1 => "1 out".to_string(),
+        n => format!("{n} outs"),
+    };
+    format!("{outs} · {}-{} · {}", b.balls, b.strikes, b.bases_words())
+}
+
+/// Baseball: runners in scoring position while someone is batting.
+fn scoring_position_now(g: &Game) -> bool {
+    g.status == GameStatus::InProgress
+        && g.diamond()
+            .is_some_and(|b| b.half.in_play() && b.outs < 3 && b.risp())
+}
+
 pub fn clock_label(g: &Game) -> String {
+    if let (GameStatus::InProgress, Some(b)) = (g.status, g.diamond()) {
+        return crate::director::caption::inning_words(g, b);
+    }
     match g.status {
         GameStatus::Scheduled => "PRE".into(),
         GameStatus::Final => "FINAL".into(),
@@ -961,6 +995,8 @@ impl Engine {
                         && g.situation.in_red_zone()
                         && g.situation.possession.is_some(),
                     sport: g.sport,
+                    scoring_position: scoring_position_now(g),
+                    baseball: g.diamond().cloned(),
                     break_state: tile_of_game
                         .get(g.id.as_str())
                         .map(|t| self.detector.state(*t))
@@ -986,6 +1022,11 @@ impl Engine {
                         .as_deref()
                         .and_then(|g| games.iter().find(|x| x.id == g))
                         .is_some_and(|g| g.red_zone),
+                    scoring_position: t
+                        .game_id
+                        .as_deref()
+                        .and_then(|g| games.iter().find(|x| x.id == g))
+                        .is_some_and(|g| g.scoring_position),
                     brk,
                     source: self.sources.get(&t.index).cloned(),
                     detection: t.detection,
@@ -1013,7 +1054,16 @@ impl Engine {
                     clock(d.remaining_ms.div_ceil(1000) as u32)
                 )
             } else if out.lock_on {
-                "Dwell met · red-zone lock holds".to_string()
+                let baseball = out
+                    .featured_game
+                    .as_deref()
+                    .and_then(|g| self.slate.game(g))
+                    .is_some_and(|g| g.sport.is_baseball());
+                if baseball {
+                    "Dwell met · scoring-position lock holds".to_string()
+                } else {
+                    "Dwell met · red-zone lock holds".to_string()
+                }
             } else {
                 "Dwell met · free to switch".to_string()
             };
@@ -1102,7 +1152,7 @@ impl Engine {
                 crate::data::budget::GamePriority {
                     game_id: g.id.clone(),
                     leverage,
-                    in_red_zone: g.situation.in_red_zone(),
+                    in_red_zone: g.situation.in_red_zone() || scoring_position_now(g),
                     close_and_late: sig.is_close_and_late,
                     just_scored: sig.just_scored > 0.0,
                     featured: featured_game.as_deref() == Some(g.id.as_str()),
@@ -1372,6 +1422,53 @@ mod tests {
         let brk = e.tick(1_000).tiles[0].brk.clone();
         assert_eq!(brk.cause, Some(crate::breaks::Stoppage::QuarterEnd));
         assert!(!brk.halftime);
+    }
+
+    #[test]
+    fn a_baseball_snapshot_has_the_inning_count_runners_and_lock_label() {
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        let mut g = crate::model::test_support::baseball_game("bb");
+        g.period = 8;
+        g.away_score = 3;
+        g.home_score = 3;
+        {
+            let b = g.baseball.as_mut().unwrap();
+            b.half = crate::model::InningHalf::Bottom;
+            b.outs = 1;
+            b.balls = 2;
+            b.strikes = 1;
+            b.on_second = true;
+            b.on_third = true;
+            b.doubleheader_game = Some(2);
+        }
+        g.situation.possession = Some(Side::Home);
+        let quiet = crate::model::test_support::baseball_game("q");
+        e.set_tiles(vec![tile(0, "bb"), tile(1, "q")], BTreeMap::new());
+        e.ingest_scoreboard(0, vec![g, quiet]);
+        let s = e.tick(0);
+        let v = &s.games[0];
+        assert_eq!(v.sport, Sport::Baseball);
+        assert_eq!(v.clock_label, "Bot 8th");
+        assert_eq!(v.situation_label, "1 out · 2-1 · runners on 2nd & 3rd");
+        assert!(v.scoring_position && !v.red_zone);
+        assert_eq!(v.baseball.as_ref().unwrap().doubleheader_game, Some(2));
+        assert!(s.tiles[0].scoring_position);
+        assert_eq!(s.featured, Some(0));
+        let cap = s.caption.as_ref().unwrap();
+        assert_eq!(cap.reason, crate::director::Reason::ScoringPosition);
+        assert!(cap.spoiler_safe.is_some());
+        let s = e.tick(21_000);
+        assert!(s.lock_on);
+        assert_eq!(
+            s.dwell.as_ref().unwrap().label,
+            "Dwell met · scoring-position lock holds"
+        );
+        let json = serde_json::to_string(&s.games[0]).unwrap();
+        assert!(json.contains("\"scoringPosition\":true"), "{json}");
+        assert!(json.contains("\"half\":\"bottom\""), "{json}");
+        // A football snapshot carries no baseball block.
+        let foot = serde_json::to_string(&engine().tick(0).games[0]).unwrap();
+        assert!(!foot.contains("\"baseball\""), "{foot}");
     }
 
     #[test]

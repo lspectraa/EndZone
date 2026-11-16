@@ -5,7 +5,7 @@
 
 use super::Reason;
 use crate::data::slate::Slate;
-use crate::model::{Game, GameStatus, Millis, PlayType, Side};
+use crate::model::{BaseballState, Game, GameStatus, InningHalf, Millis, PlayType, Side};
 use serde::{Deserialize, Serialize};
 
 /// How long after a score the "Just scored" signal stays on (covers the try).
@@ -32,6 +32,35 @@ pub struct Weights {
     /// stays on a reason the chip can state truthfully).
     #[serde(default)]
     pub scoring_threat: f32,
+    /// Baseball's red zone: runners in scoring position, scaled by the chance a run scores and
+    /// by how much the game is still at stake. Names the "Scoring position" reason.
+    #[serde(default = "default_scoring_position")]
+    pub scoring_position: f32,
+    /// Baseball: a no-hit (or perfect-game) bid from the 6th inning on. Names "No-hit watch".
+    /// 0 turns the watch off.
+    #[serde(default = "default_no_hitter")]
+    pub no_hitter: f32,
+    /// Baseball: the bottom of the 9th or later with the winning run at the plate or on base.
+    /// Adds leverage; the caption says "walk-off" under whichever reason leads.
+    #[serde(default = "default_walk_off")]
+    pub walk_off: f32,
+    /// Baseball anticipation: a full count with runners going, or the tying / go-ahead run at
+    /// the plate late. Adds leverage but never names the reason.
+    #[serde(default = "default_pressure")]
+    pub pressure: f32,
+}
+
+fn default_scoring_position() -> f32 {
+    Weights::default().scoring_position
+}
+fn default_no_hitter() -> f32 {
+    Weights::default().no_hitter
+}
+fn default_walk_off() -> f32 {
+    Weights::default().walk_off
+}
+fn default_pressure() -> f32 {
+    Weights::default().pressure
 }
 
 impl Default for Weights {
@@ -45,6 +74,10 @@ impl Default for Weights {
             ranked: 6.0,
             favorite: 10.0,
             scoring_threat: 50.0,
+            scoring_position: 50.0,
+            no_hitter: 30.0,
+            walk_off: 30.0,
+            pressure: 20.0,
         }
     }
 }
@@ -70,6 +103,24 @@ pub struct Signals {
     pub is_close_and_late: bool,
     /// Underdog leading in the second half (or WP past 50%).
     pub is_upset: bool,
+    /// Baseball, 0..1: runners in scoring position, weighted by run chance and stakes.
+    #[serde(default)]
+    pub scoring_position: f32,
+    /// Baseball, 0..1: a no-hit bid, stronger each inning from the 6th.
+    #[serde(default)]
+    pub no_hitter: f32,
+    /// Baseball: the no-hit bid is also perfect (nobody has reached).
+    #[serde(default)]
+    pub is_perfect: bool,
+    /// Baseball: the side being held hitless.
+    #[serde(default)]
+    pub hitless_side: Option<Side>,
+    /// Baseball, 0..1: walk-off spot (bottom 9th+, winning run at the plate or on base).
+    #[serde(default)]
+    pub walk_off: f32,
+    /// Baseball, 0..1: full count with runners on, or the tying/go-ahead run up late.
+    #[serde(default)]
+    pub pressure: f32,
 }
 
 /// Score for one game: leverage 0..100 and the dominant reason.
@@ -88,6 +139,9 @@ fn clamp01(x: f32) -> f32 {
 /// How late the clock is, for this sport. The last minutes of a period are not the same
 /// length in football, hockey and basketball.
 fn late_factor(g: &Game) -> f32 {
+    if let Some(b) = g.diamond() {
+        return baseball_late_factor(g.period, b.half);
+    }
     let final_period = g.sport.periods();
     if g.period > final_period {
         return 1.0;
@@ -114,6 +168,18 @@ fn late_factor(g: &Game) -> f32 {
 pub fn current_home_wp(g: &Game) -> f32 {
     if let Some(wp) = g.win_prob {
         return wp.home;
+    }
+    if let Some(b) = g.diamond() {
+        // Each run matters more as the outs run out. Rough, data-only fallback.
+        let half_left: f32 = match b.half {
+            InningHalf::Top | InningHalf::Middle => 1.0,
+            InningHalf::Bottom | InningHalf::End => 0.5,
+        };
+        let innings_left =
+            f32::from(g.sport.periods().saturating_sub(g.period)) + half_left.max(0.25);
+        let margin = g.margin(Side::Home) as f32;
+        let sd = 1.9 * innings_left.max(0.3).sqrt();
+        return clamp01(1.0 / (1.0 + (-1.7 * margin / sd).exp()));
     }
     // Crude logistic-ish fallback: each point of margin is worth more as time runs out.
     let margin = g.margin(Side::Home) as f32;
@@ -197,6 +263,10 @@ pub fn compute(g: &Game, slate: &Slate, now: Millis, favorites: &[String]) -> Si
         }
     }
 
+    if g.sport.is_baseball() {
+        baseball_signals(g, slate, &mut s);
+    }
+
     // Closeness × how late it is, on that sport's own scale.
     let margin = g.margin(Side::Home).unsigned_abs();
     let scale = g.sport.separated_by().max(1) as u32;
@@ -216,7 +286,11 @@ pub fn compute(g: &Game, slate: &Slate, now: Millis, favorites: &[String]) -> Si
         || (g.period == final_period && g.clock_secs <= g.sport.late_secs());
     // The lead has to be one score in that sport. A lopsided win probability does not
     // make a three-goal hockey lead close.
-    s.is_close_and_late = late && one_score;
+    s.is_close_and_late = if let Some(b) = g.diamond() {
+        baseball_close_and_late(g, b)
+    } else {
+        late && one_score
+    };
 
     // Win-probability swing over the last N plays the stream can already have seen.
     let h = slate.wp_as_of(&g.id, now);
@@ -244,7 +318,11 @@ pub fn compute(g: &Game, slate: &Slate, now: Millis, favorites: &[String]) -> Si
         } else {
             1.0 - home_wp
         };
-        let second_half = g.period >= 3;
+        let second_half = if g.sport.is_baseball() {
+            g.period >= 6
+        } else {
+            g.period >= 3
+        };
         let leading = g.margin(dog) > 0;
         if second_half && (leading || dog_wp >= 0.5) && p0 <= 0.35 {
             s.is_upset = true;
@@ -272,25 +350,148 @@ pub fn compute(g: &Game, slate: &Slate, now: Millis, favorites: &[String]) -> Si
     s
 }
 
+/// How late a baseball game is: early innings barely count, the 9th and extras count fully.
+fn baseball_late_factor(inning: u8, half: InningHalf) -> f32 {
+    match inning {
+        0..=3 => 0.05,
+        4..=5 => 0.1,
+        6 => 0.2,
+        7 => 0.35,
+        8 => 0.55,
+        9 if matches!(half, InningHalf::Top | InningHalf::Middle) => 0.8,
+        _ => 1.0,
+    }
+}
+
+/// Chance at least one more run scores this half from the base/out state (league-neutral
+/// run-environment table, rounded). Index: bit 0 = 1st, bit 1 = 2nd, bit 2 = 3rd.
+const RUN_CHANCE: [[f32; 3]; 8] = [
+    [0.27, 0.16, 0.07],
+    [0.42, 0.27, 0.13],
+    [0.61, 0.41, 0.22],
+    [0.63, 0.41, 0.23],
+    [0.85, 0.66, 0.27],
+    [0.87, 0.64, 0.29],
+    [0.85, 0.69, 0.27],
+    [0.87, 0.67, 0.33],
+];
+
+/// Chance a run scores this half, 0..1 (0 between halves or with three outs).
+pub fn run_chance(b: &BaseballState) -> f32 {
+    if !b.half.in_play() || b.outs >= 3 {
+        return 0.0;
+    }
+    let bases =
+        usize::from(b.on_first) | usize::from(b.on_second) << 1 | usize::from(b.on_third) << 2;
+    RUN_CHANCE[bases][usize::from(b.outs.min(2))]
+}
+
+/// "Close and late" in baseball's own sense: the 7th or later, and the batting team leads by
+/// one, is tied, or has the tying run on base, at bat or on deck.
+fn baseball_close_and_late(g: &Game, b: &BaseballState) -> bool {
+    if g.period < 7 {
+        return false;
+    }
+    match b.half.batting() {
+        Some(bat) => {
+            let m = g.margin(bat);
+            m == 0 || m == 1 || (m < 0 && (-m) as u32 <= u32::from(b.runners_on()) + 2)
+        }
+        None => g.margin(Side::Home).abs() <= 1,
+    }
+}
+
+/// Baseball-only signals: scoring position, walk-off, pressure and the no-hit watch.
+fn baseball_signals(g: &Game, slate: &Slate, s: &mut Signals) {
+    let Some(b) = g.diamond() else {
+        return;
+    };
+    let late = baseball_late_factor(g.period, b.half);
+    let margin = g.margin(Side::Home).unsigned_abs().min(5) as f32;
+    let at_stake = 1.0 - margin / 5.0;
+    let chance = run_chance(b);
+    if let Some(bat) = b.half.batting() {
+        if b.risp() && b.outs < 3 {
+            let stake = 0.35 + 0.65 * at_stake;
+            s.scoring_position = clamp01(chance / 0.87 * stake * (0.8 + 0.2 * late));
+        }
+        let m = g.margin(bat);
+        let deficit = (-m).max(0) as u32;
+        let runners = u32::from(b.runners_on());
+        // Walk-off: bottom of the 9th or later, home not ahead, winning run at the plate or on.
+        if b.half == InningHalf::Bottom
+            && g.period >= g.sport.periods()
+            && m <= 0
+            && runners >= deficit
+            && b.outs < 3
+        {
+            s.walk_off = clamp01(0.6 + 0.4 * chance / 0.87);
+        }
+        let mut p: f32 = 0.0;
+        if b.balls == 3 && b.strikes == 2 && runners > 0 && b.outs < 3 {
+            p = p.max(if b.outs == 2 { 0.8 } else { 0.6 });
+        }
+        // The tying or go-ahead run is up late.
+        if g.period >= 7 && m <= 0 && runners + 1 >= deficit && b.outs < 3 {
+            p = p.max(if m == 0 { 0.4 } else { 0.5 });
+        }
+        s.pressure = clamp01(p * (0.5 + 0.5 * late));
+    }
+    // No-hit watch from the 6th: the side held hitless; perfect if nobody has reached.
+    if g.period >= 6 {
+        for side in [Side::Away, Side::Home] {
+            if b.hits(side) > 0 {
+                continue;
+            }
+            let base = match g.period {
+                6 => 0.45,
+                7 => 0.65,
+                8 => 0.85,
+                _ => 1.0,
+            };
+            let batting_now = b.half.batting() == Some(side);
+            let perfect =
+                slate.reached_base(&g.id, side) == Some(false) && b.errors(side.other()) == 0;
+            let v = clamp01(
+                base * if batting_now { 1.0 } else { 0.6 } + if perfect { 0.15 } else { 0.0 },
+            );
+            if v > s.no_hitter {
+                s.no_hitter = v;
+                s.is_perfect = perfect;
+                s.hitless_side = Some(side);
+            }
+        }
+    }
+}
+
 /// A score looks imminent: goal to go (or inside the 3), or 4th down in field-goal range.
+/// Baseball: a run is very likely in a game that is still on (third base with fewer than two
+/// outs, or loaded), or a walk-off spot with runners in scoring position.
 pub fn imminent(s: &Signals) -> bool {
-    s.red_zone >= 0.95 || s.scoring_threat >= 1.0
+    s.red_zone >= 0.95 || s.scoring_threat >= 1.0 || s.scoring_position >= 0.7 || s.walk_off >= 0.9
 }
 
 /// Weighted leverage and dominant reason.
 pub fn score(signals: Signals, w: &Weights) -> Score {
     let parts = [
         (Reason::RedZone, w.red_zone * signals.red_zone),
+        (
+            Reason::ScoringPosition,
+            w.scoring_position * signals.scoring_position,
+        ),
         (Reason::CloseLate, w.close_late * signals.close_late),
         (Reason::WpSwing, w.wp_swing * signals.wp_swing),
         (Reason::Upset, w.upset * signals.upset),
+        (Reason::NoHitter, w.no_hitter * signals.no_hitter),
         (Reason::JustScored, w.just_scored * signals.just_scored),
     ];
     let base: f32 = parts.iter().map(|(_, v)| v).sum();
     let leverage = (base
         + w.ranked * signals.ranked
         + w.favorite * signals.favorite
-        + w.scoring_threat * signals.scoring_threat)
+        + w.scoring_threat * signals.scoring_threat
+        + w.walk_off * signals.walk_off
+        + w.pressure * signals.pressure)
         .clamp(0.0, 100.0);
     // Ties resolve in taxonomy order (array order) for determinism.
     // With no signal at all, fall back to "Close & late" (the generic watchability reason).
@@ -313,7 +514,7 @@ pub fn score(signals: Signals, w: &Weights) -> Score {
 mod tests {
     use super::*;
     use crate::model::test_support::game;
-    use crate::model::{Play, Pregame, Sport, WinProb};
+    use crate::model::{InningHalf, Play, Pregame, Sport, WinProb};
 
     fn red_zone_game() -> Game {
         let mut g = game("rz");
@@ -631,6 +832,170 @@ mod tests {
         assert!(compute(&hoops, &slate, 0, &[]).is_close_and_late);
         hoops.period = 2;
         assert!(!compute(&hoops, &slate, 0, &[]).is_close_and_late);
+    }
+
+    fn ball_at(
+        inning: u8,
+        half: InningHalf,
+        away: u16,
+        home: u16,
+        f: impl FnOnce(&mut crate::model::BaseballState),
+    ) -> Game {
+        let mut g = crate::model::test_support::baseball_game("bb");
+        g.period = inning;
+        g.away_score = away;
+        g.home_score = home;
+        let b = g.baseball.as_mut().unwrap();
+        b.half = half;
+        b.away_hits = 5;
+        b.home_hits = 5;
+        f(b);
+        g.situation.possession = half.batting();
+        g
+    }
+
+    fn sig(g: &Game) -> Signals {
+        let mut slate = Slate::new();
+        slate.apply_scoreboard(0, vec![g.clone()]);
+        compute(g, &slate, 0, &[])
+    }
+
+    #[test]
+    fn runners_in_scoring_position_are_baseballs_red_zone() {
+        let loaded = ball_at(9, InningHalf::Top, 3, 3, |b| {
+            b.on_first = true;
+            b.on_second = true;
+            b.on_third = true;
+        });
+        let s = sig(&loaded);
+        assert!(s.scoring_position > 0.95, "{}", s.scoring_position);
+        assert_eq!(s.red_zone, 0.0, "no field position in baseball");
+        assert!(imminent(&s));
+        let sc = score(s, &Weights::default());
+        assert_eq!(sc.reason, Reason::ScoringPosition);
+        assert!(sc.leverage > 60.0, "{}", sc.leverage);
+
+        let first_only = ball_at(9, InningHalf::Top, 3, 3, |b| b.on_first = true);
+        assert_eq!(sig(&first_only).scoring_position, 0.0);
+
+        // Same runner on second: two outs in a six-run 3rd barely registers.
+        let lopsided = ball_at(3, InningHalf::Top, 0, 6, |b| {
+            b.on_second = true;
+            b.outs = 2;
+        });
+        let tight = ball_at(8, InningHalf::Top, 2, 2, |b| {
+            b.on_second = true;
+            b.outs = 0;
+        });
+        assert!(sig(&lopsided).scoring_position < 0.15);
+        assert!(sig(&tight).scoring_position > 0.5);
+        assert!(!imminent(&sig(&lopsided)));
+        // Between halves nobody is in scoring position.
+        let mid = ball_at(8, InningHalf::Middle, 2, 2, |b| b.on_second = true);
+        assert_eq!(sig(&mid).scoring_position, 0.0);
+    }
+
+    #[test]
+    fn walk_off_spots_and_close_and_late_follow_the_baseball_definitions() {
+        let tied_b9 = ball_at(9, InningHalf::Bottom, 4, 4, |b| b.on_second = true);
+        let s = sig(&tied_b9);
+        assert!(s.walk_off > 0.6, "{}", s.walk_off);
+        assert!(s.is_close_and_late);
+        assert!(imminent(&s) || s.walk_off < 0.9);
+        // Top of the 9th, or the home side ahead: no walk-off.
+        assert_eq!(
+            sig(&ball_at(9, InningHalf::Top, 4, 4, |_| {})).walk_off,
+            0.0
+        );
+        assert_eq!(
+            sig(&ball_at(9, InningHalf::Bottom, 3, 4, |_| {})).walk_off,
+            0.0
+        );
+        // Down two with one on: the winning run is not up yet, the tying run is.
+        let down2 = ball_at(10, InningHalf::Bottom, 6, 4, |b| b.on_first = true);
+        let s = sig(&down2);
+        assert_eq!(s.walk_off, 0.0);
+        assert!(s.is_close_and_late, "tying run on deck");
+        assert!(s.pressure > 0.0);
+        // Down four with one on in the 7th is not close and late; nor is a tie in the 6th.
+        assert!(!sig(&ball_at(7, InningHalf::Top, 1, 5, |b| b.on_first = true)).is_close_and_late);
+        assert!(!sig(&ball_at(6, InningHalf::Top, 1, 1, |_| {})).is_close_and_late);
+        // A full count with runners going is pressure even early.
+        let full = ball_at(4, InningHalf::Top, 1, 1, |b| {
+            b.on_first = true;
+            b.balls = 3;
+            b.strikes = 2;
+            b.outs = 2;
+        });
+        let s = sig(&full);
+        assert!(s.pressure > 0.3, "{}", s.pressure);
+        // Pressure adds leverage but never names the reason.
+        let sc = score(s, &Weights::default());
+        assert_ne!(sc.reason, Reason::ScoringPosition);
+        // Close & late grows inning by inning.
+        let at = |i: u8| sig(&ball_at(i, InningHalf::Top, 2, 2, |_| {})).close_late;
+        assert!(at(3) < at(7) && at(7) < at(9));
+    }
+
+    #[test]
+    fn a_late_no_hit_bid_is_watched_and_can_be_turned_off() {
+        let mut slate = Slate::new();
+        let mut g = crate::model::test_support::baseball_game("nh");
+        slate.apply_scoreboard(0, vec![g.clone()]);
+        g.period = 8;
+        g.home_score = 0;
+        g.away_score = 2;
+        let b = g.baseball.as_mut().unwrap();
+        b.half = InningHalf::Bottom;
+        b.away_hits = 6;
+        b.home_hits = 0;
+        g.situation.possession = Some(Side::Home);
+        slate.apply_scoreboard(1_000, vec![g.clone()]);
+        let s = compute(&g, &slate, 1_000, &[]);
+        assert_eq!(s.hitless_side, Some(Side::Home));
+        assert!(s.is_perfect, "watched from the first pitch, nobody reached");
+        assert!(s.no_hitter >= 0.85, "{}", s.no_hitter);
+        let sc = score(s.clone(), &Weights::default());
+        assert_eq!(sc.reason, Reason::NoHitter);
+        let off = Weights {
+            no_hitter: 0.0,
+            ..Weights::default()
+        };
+        assert_ne!(score(s, &off).reason, Reason::NoHitter);
+        // A walk ends the perfect game but not the no-hitter.
+        g.baseball.as_mut().unwrap().on_first = true;
+        slate.apply_scoreboard(2_000, vec![g.clone()]);
+        let s = compute(&g, &slate, 2_000, &[]);
+        assert!(!s.is_perfect);
+        assert!(s.no_hitter > 0.8);
+        // Before the 6th there is no watch.
+        g.period = 5;
+        assert_eq!(compute(&g, &slate, 2_000, &[]).no_hitter, 0.0);
+    }
+
+    #[test]
+    fn baseball_signals_stay_off_for_football() {
+        let mut slate = Slate::new();
+        let g = red_zone_game();
+        slate.apply_scoreboard(0, vec![g.clone()]);
+        let s = compute(&g, &slate, 0, &[]);
+        assert_eq!(s.scoring_position, 0.0);
+        assert_eq!(s.no_hitter, 0.0);
+        assert_eq!(s.walk_off, 0.0);
+        assert_eq!(s.pressure, 0.0);
+    }
+
+    #[test]
+    fn baseball_wp_fallback_and_favorites() {
+        let mut g = ball_at(9, InningHalf::Top, 1, 4, |b| b.outs = 2);
+        g.win_prob = None;
+        assert!(current_home_wp(&g) > 0.9, "{}", current_home_wp(&g));
+        g.period = 2;
+        assert!(current_home_wp(&g) < 0.9);
+        let fav = compute(&g, &Slate::new(), 0, &["baseball:lks".to_string()]);
+        assert_eq!(fav.favorite, 1.0);
+        let other = compute(&g, &Slate::new(), 0, &["hockey:lks".to_string()]);
+        assert_eq!(other.favorite, 0.0);
     }
 
     #[test]
