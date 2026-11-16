@@ -50,7 +50,10 @@ impl GrayFrame {
     }
 
     pub fn get(&self, x: usize, y: usize) -> u8 {
-        self.pixels[y * self.width + x]
+        self.pixels
+            .get(y.saturating_mul(self.width).saturating_add(x))
+            .copied()
+            .unwrap_or(0)
     }
 
     /// Box-filter resize to `w`×`h`.

@@ -18,17 +18,25 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// An add-on manifest the user asked to keep, so they can browse it again.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct SavedAddon {
     pub name: String,
     pub url: String,
 }
 
+/// A user-supplied scoreboard path for a sport other than the college board.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct EspnSportPath {
+    pub sport: String,
+    pub path: String,
+}
+
 /// A team the user marked. Stored for a later bias on the featured game and on
 /// which streams open by themselves. Names come from the user or the live feed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct FavoriteTeam {
     pub id: String,
     pub name: String,
@@ -78,7 +86,8 @@ pub enum BreakPresentation {
     Collapse,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct NewsFeed {
     pub label: String,
     pub url: String,
@@ -108,6 +117,8 @@ pub struct Prefs {
     pub favorite_sports: Vec<String>,
     /// Teams the user starred. Not applied to the director yet.
     pub favorite_teams: Vec<FavoriteTeam>,
+    /// Extra scoreboard paths. Empty means the college board only.
+    pub espn_sport_paths: Vec<EspnSportPath>,
 }
 
 impl Default for Prefs {
@@ -129,7 +140,27 @@ impl Default for Prefs {
             saved_addons: vec![],
             favorite_sports: vec![],
             favorite_teams: vec![],
+            espn_sport_paths: vec![],
         }
+    }
+}
+
+impl Prefs {
+    /// Sport paths the ESPN adapter may request. Unknown sports and unsafe paths are dropped.
+    pub fn espn_paths(&self) -> Vec<(Sport, String)> {
+        self.espn_sport_paths
+            .iter()
+            .filter_map(|row| {
+                let sport = match row.sport.as_str() {
+                    "pro_football" => Sport::ProFootball,
+                    "hockey" => Sport::Hockey,
+                    "pro_basketball" => Sport::Basketball,
+                    _ => return None,
+                };
+                let path = crate::data::espn::sanitize_sport_path(&row.path)?;
+                Some((sport, path))
+            })
+            .collect()
     }
 }
 
@@ -138,6 +169,16 @@ const MAX_PLAYLISTS: usize = 10;
 const MAX_ADDONS: usize = 20;
 /// Keys the UI may send that are display-only (computed by the shell).
 const READ_ONLY_KEYS: [&str; 2] = ["cfbdKeyHint", "youtubeKeyHint"];
+
+/// Strip control characters before trimming, so a leading control cannot leave a space.
+fn clean_label(raw: &str, max: usize) -> String {
+    raw.chars()
+        .filter(|c| !c.is_control())
+        .take(max)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PrefsError {
@@ -190,35 +231,23 @@ impl Prefs {
         }
         self.favorite_sports = sports;
         let mut teams = Vec::new();
-        let mut seen_teams: Vec<String> = Vec::new();
+        let mut seen_teams: Vec<(String, String)> = Vec::new();
         for mut t in std::mem::take(&mut self.favorite_teams) {
-            t.id =
-                t.id.trim()
-                    .chars()
-                    .filter(|c| !c.is_control())
-                    .take(64)
-                    .collect();
-            t.name = t
-                .name
-                .trim()
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(48)
-                .collect();
-            t.abbr = t
-                .abbr
-                .trim()
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(8)
-                .collect();
-            if t.id.is_empty() || t.name.is_empty() || seen_teams.iter().any(|id| id == &t.id) {
-                continue;
-            }
+            t.id = clean_label(&t.id, 64);
+            t.name = clean_label(&t.name, 48);
+            t.abbr = clean_label(&t.abbr, 8);
             if !FAVORITE_SPORTS.contains(&t.sport.as_str()) {
                 t.sport.clear();
             }
-            seen_teams.push(t.id.clone());
+            if t.id.is_empty()
+                || t.name.is_empty()
+                || seen_teams
+                    .iter()
+                    .any(|(s, id)| s == &t.sport && id == &t.id)
+            {
+                continue;
+            }
+            seen_teams.push((t.sport.clone(), t.id.clone()));
             teams.push(t);
             if teams.len() == MAX_FAVORITE_TEAMS {
                 break;
@@ -685,7 +714,7 @@ impl LivePoller {
         host: &str,
         response: Result<&str, &FetchFailure>,
     ) -> Result<(), String> {
-        let primary = matches!(target, PollTarget::Scoreboard(_));
+        let primary = matches!(target, PollTarget::Scoreboard(Sport::CollegeFootball));
         match response {
             Err(f) => {
                 self.health.record_failure(now, f, primary);
@@ -721,7 +750,7 @@ impl LivePoller {
     ) -> Result<(), DataError> {
         match target {
             PollTarget::Scoreboard(sport) => {
-                let mut games = self.adapter.parse_scoreboard(body)?;
+                let mut games = self.adapter.parse_scoreboard_for(body, *sport)?;
                 let n = games.len();
                 for g in &mut games {
                     g.sport = *sport;
@@ -862,6 +891,29 @@ mod tests {
     }
 
     #[test]
+    fn favorite_sport_ids_match_the_ui_list() {
+        let ui = include_str!("../../../src/lib/favorites.ts");
+        let ids: Vec<&str> = ui
+            .lines()
+            .filter_map(|line| {
+                let line = line.trim();
+                let rest = line.strip_prefix("{ id: '")?;
+                rest.split('\'').next()
+            })
+            .collect();
+        assert_eq!(ids, FAVORITE_SPORTS);
+    }
+
+    #[test]
+    fn the_slate_date_follows_the_local_offset() {
+        // 2026-11-16 01:30 UTC is still the 15th in a zone seven hours behind.
+        let q = slate_query_at(1_794_792_600_000, -7 * 3600);
+        assert_eq!(q.date.as_deref(), Some("20261115"));
+        let next = slate_query_at(1_794_792_600_000, 0);
+        assert_eq!(next.date.as_deref(), Some("20261116"));
+    }
+
+    #[test]
     fn cfbd_runs_only_with_a_key() {
         let p = Prefs {
             data_adapter: DataAdapterId::Cfbd,
@@ -906,6 +958,18 @@ mod tests {
                     abbr: "ER".into(),
                     sport: "made-up-league".into(),
                 },
+                FavoriteTeam {
+                    id: "t1".into(),
+                    name: "Same number, other sport".into(),
+                    abbr: "PF".into(),
+                    sport: "pro_football".into(),
+                },
+                FavoriteTeam {
+                    id: "\u{7} t3".into(),
+                    name: "Coldwater Tech".into(),
+                    abbr: "CWT".into(),
+                    sport: "hockey".into(),
+                },
             ],
             ..Prefs::default()
         };
@@ -914,10 +978,14 @@ mod tests {
             p.favorite_sports,
             vec!["hockey".to_string(), "baseball".into()]
         );
-        assert_eq!(p.favorite_teams.len(), 2);
+        assert_eq!(p.favorite_teams.len(), 4);
         assert_eq!(p.favorite_teams[0].id, "t1");
+        assert_eq!(p.favorite_teams[0].sport, "hockey");
         assert_eq!(p.favorite_teams[0].name, "Lakeshire");
         assert_eq!(p.favorite_teams[1].sport, "");
+        assert_eq!(p.favorite_teams[2].sport, "pro_football");
+        assert_eq!(p.favorite_teams[2].id, "t1");
+        assert_eq!(p.favorite_teams[3].id, "t3");
         assert!(p.engine_config().director.favorites.is_empty());
     }
 
@@ -1140,7 +1208,11 @@ mod tests {
         let fx = include_str!("../fixtures/espn/scoreboard.json");
         let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
         let mut p = LivePoller::new(
-            Box::new(EspnAdapter::new(true)),
+            Box::new(EspnAdapter::new(true).with_sport_paths([
+                (Sport::ProFootball, "gridiron/pro".into()),
+                (Sport::Hockey, "ice/club".into()),
+                (Sport::Basketball, "court/pro".into()),
+            ])),
             slate_query_for(1_794_679_200_000),
             0,
         );

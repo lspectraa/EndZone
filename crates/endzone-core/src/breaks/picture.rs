@@ -141,6 +141,16 @@ impl PictureWatch {
     pub fn push(&mut self, frame: &GrayFrame) -> PictureUpdate {
         self.seen = true;
         self.samples = self.samples.saturating_add(1);
+        // A size change (adaptive bitrate) must drop the previous frame too. Keeping it
+        // and clearing only the marks makes the next corner search index off the end.
+        if self
+            .prev
+            .as_ref()
+            .is_some_and(|p| p.width != frame.width || p.height != frame.height)
+        {
+            self.clear_geometry();
+            self.prev = None;
+        }
         let changed = self
             .prev
             .as_ref()
@@ -150,11 +160,6 @@ impl PictureWatch {
             self.quiet = self.quiet.saturating_add(1);
         } else {
             self.quiet = 0;
-        }
-        if let Some(prev) = &self.prev {
-            if prev.width != frame.width || prev.height != frame.height {
-                self.clear_geometry();
-            }
         }
         // Keep looking until a top or bottom mark matches. After that, check again about
         // every 30 samples so a moved scorebug is picked up. A template that does not match
@@ -837,6 +842,9 @@ fn capture_chrome(prev: &GrayFrame, curr: &GrayFrame, clock: PxBox) -> Option<Ma
 
 fn capture_logos(prev: &GrayFrame, frame: &GrayFrame, clock: PxBox) -> Vec<Mark> {
     let (w, h) = (frame.width, frame.height);
+    if prev.width != w || prev.height != h || w == 0 || h == 0 {
+        return Vec::new();
+    }
     let mut mask = vec![false; w * h];
     for y in 0..h {
         if in_bar(y, h) {
@@ -927,7 +935,7 @@ fn capture_logos(prev: &GrayFrame, frame: &GrayFrame, clock: PxBox) -> Vec<Mark>
 /// that bar is only a scorebug when a clock is ticking inside it.
 fn capture_corners(prev: &GrayFrame, curr: &GrayFrame) -> Vec<Mark> {
     let (w, h) = (curr.width, curr.height);
-    if w < 8 || h < 8 {
+    if prev.width != w || prev.height != h || w < 8 || h < 8 {
         return Vec::new();
     }
     let mut mask = vec![false; w * h];
@@ -1310,11 +1318,19 @@ pub fn delay_for_picture_score(
     if live.1 == away && live.2 == home {
         return None;
     }
-    let at = samples
+    // The last poll that still showed this score is one interval before the change.
+    // The change itself is the first later sample, so the stream lines up with the
+    // midpoint of those two polls.
+    let old_at = samples
         .iter()
         .rev()
         .find(|s| s.0 <= now && s.1 == away && s.2 == home)?
         .0;
+    let new_at = samples
+        .iter()
+        .find(|s| s.0 > old_at && s.0 <= now && (s.1 != away || s.2 != home))?
+        .0;
+    let at = old_at + new_at.saturating_sub(old_at) / 2;
     let delay = now.saturating_sub(at);
     (1_000..=crate::model::MAX_STREAM_DELAY_MS)
         .contains(&delay)
@@ -1724,7 +1740,7 @@ mod tests {
         let samples = [(0, 0u16, 0u16), (30_000, 7, 3), (90_000, 10, 3)];
         assert_eq!(
             delay_for_picture_score(&samples, 7, 3, 90_000),
-            Some(60_000)
+            Some(30_000)
         );
         assert_eq!(delay_for_picture_score(&samples, 10, 3, 90_000), None);
     }
@@ -1736,5 +1752,36 @@ mod tests {
         assert_eq!(delay_for_picture_clock(&samples, 720, 31_000), Some(20_000));
         let frozen = [(0, 2u8, 120u32), (20_000, 2, 120)];
         assert_eq!(delay_for_picture_clock(&frozen, 120, 30_000), None);
+    }
+
+    #[test]
+    fn a_size_change_does_not_panic_and_relearns() {
+        let mut watch = PictureWatch::default();
+        let small = GrayFrame::filled(416, 234, 40);
+        let large = GrayFrame::filled(640, 360, 80);
+        let tiny = GrayFrame::filled(160, 90, 20);
+        watch.push(&small);
+        watch.push(&large);
+        watch.push(&tiny);
+        watch.push(&large);
+        assert!(watch.seen());
+    }
+
+    #[test]
+    fn picture_score_delay_uses_the_poll_that_shows_the_new_score() {
+        let mut samples = Vec::new();
+        for t in (0..=50_000).step_by(10_000) {
+            samples.push((t, 0u16, 0u16));
+        }
+        for t in (60_000..=120_000).step_by(10_000) {
+            samples.push((t, 7u16, 0u16));
+        }
+        // Change sits between the 50s and 60s polls. A 40s-late picture still showing
+        // the old score is read at now = 95s.
+        let delay = delay_for_picture_score(&samples, 0, 0, 95_000).unwrap();
+        assert!(
+            (delay as i64 - 40_000).abs() <= 5_000,
+            "delay {delay} not within 5s of 40s"
+        );
     }
 }

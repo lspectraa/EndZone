@@ -347,6 +347,14 @@ impl Director {
         });
     }
 
+    fn push_log(&mut self, decision: Decision) {
+        self.log.push(decision);
+        let extra = self.log.len().saturating_sub(256);
+        if extra > 0 {
+            self.log.drain(0..extra);
+        }
+    }
+
     /// Pin a tile (or unpin if it's already pinned).
     pub fn toggle_pin(
         &mut self,
@@ -379,7 +387,7 @@ impl Director {
         if self.cfg.pin_mode == PinMode::TurnDirectorOff {
             self.cfg.enabled = false;
         }
-        self.log.push(Decision {
+        self.push_log(Decision {
             at: now,
             kind: DecisionKind::Pin,
             from,
@@ -401,7 +409,7 @@ impl Director {
         };
         self.featured_since = now;
         self.reason = Reason::CloseLate; // recomputed next tick
-        self.log.push(Decision {
+        self.push_log(Decision {
             at: now,
             kind: DecisionKind::Unpin,
             from: Some(tile),
@@ -432,7 +440,7 @@ impl Director {
         self.featured_since = now;
         self.lock = None;
         self.reason = Reason::CloseLate;
-        self.log.push(Decision {
+        self.push_log(Decision {
             at: now,
             kind: DecisionKind::Switch,
             from,
@@ -463,7 +471,7 @@ impl Director {
         if self.cfg.pin_mode == PinMode::TurnDirectorOff {
             self.cfg.enabled = false;
         }
-        self.log.push(Decision {
+        self.push_log(Decision {
             at: now,
             kind: DecisionKind::Pin,
             from,
@@ -867,7 +875,7 @@ impl Director {
         self.featured_since = now;
         self.reason = s.reason;
         self.lock = None;
-        self.log.push(Decision {
+        self.push_log(Decision {
             at: now,
             kind,
             from,

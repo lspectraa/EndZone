@@ -87,6 +87,16 @@ impl Sport {
         matches!(self, Sport::CollegeFootball | Sport::ProFootball)
     }
 
+    /// Stable key used with a team id so the same number in two sports is two teams.
+    pub fn favorite_id(self) -> &'static str {
+        match self {
+            Sport::CollegeFootball => "college_football",
+            Sport::ProFootball => "pro_football",
+            Sport::Hockey => "hockey",
+            Sport::Basketball => "pro_basketball",
+        }
+    }
+
     /// Regulation periods. Anything later is overtime.
     pub fn periods(self) -> u8 {
         match self {

@@ -66,7 +66,7 @@ pub struct Signals {
     pub swing_abs: f32,
     /// Signed home-WP change behind `swing_abs` (positive = home rose).
     pub swing_home_delta: f32,
-    /// "Close & late": one score in that sport's late window, or a real toss-up then.
+    /// "Close & late": one score in that sport's late window.
     pub is_close_and_late: bool,
     /// Underdog leading in the second half (or WP past 50%).
     pub is_upset: bool,
@@ -218,26 +218,21 @@ pub fn compute(g: &Game, slate: &Slate, now: Millis, favorites: &[String]) -> Si
     // make a three-goal hockey lead close.
     s.is_close_and_late = late && one_score;
 
-    // Win-probability swing over the last N plays. A later swing is not on this stream yet.
-    let h = if slate.last_activity(&g.id).is_some_and(|a| a > now) {
-        &[]
-    } else {
-        slate.wp_history(&g.id)
-    };
+    // Win-probability swing over the last N plays the stream can already have seen.
+    let h = slate.wp_as_of(&g.id, now);
     if h.len() >= 2 {
-        let last = h[h.len() - 1];
+        let last_at = h[h.len() - 1].0;
+        let last = h[h.len() - 1].1;
         let delta = h
             .iter()
             .rev()
             .skip(1)
             .take(SWING_WINDOW_PLAYS)
-            .map(|p| last - p)
+            .map(|(_, p)| last - p)
             .fold(0.0f32, |acc, d| if d.abs() > acc.abs() { d } else { acc });
         let swing = delta.abs();
         s.swing_home_delta = delta;
-        let stale = slate
-            .last_activity(&g.id)
-            .is_none_or(|a| now.saturating_sub(a) > SWING_STALE_MS);
+        let stale = now.saturating_sub(last_at) > SWING_STALE_MS;
         s.swing_abs = swing;
         s.wp_swing = clamp01(swing / 0.30) * if stale { 0.5 } else { 1.0 };
     }
@@ -269,7 +264,9 @@ pub fn compute(g: &Game, slate: &Slate, now: Millis, favorites: &[String]) -> Si
     // Static boosts.
     let rank_boost = |r: Option<u8>| r.map_or(0.0, |r| 1.0 - f32::from(r.saturating_sub(1)) / 25.0);
     s.ranked = rank_boost(g.home.rank).max(rank_boost(g.away.rank));
-    if favorites.iter().any(|f| f == &g.home.id || f == &g.away.id) {
+    let home_key = format!("{}:{}", g.sport.favorite_id(), g.home.id);
+    let away_key = format!("{}:{}", g.sport.favorite_id(), g.away.id);
+    if favorites.iter().any(|f| f == &home_key || f == &away_key) {
         s.favorite = 1.0;
     }
     s
@@ -430,6 +427,43 @@ mod tests {
     }
 
     #[test]
+    fn a_later_feed_does_not_hide_a_swing_the_stream_has_seen() {
+        let mut slate = Slate::new();
+        let mut g = game("sw");
+        slate.apply_scoreboard(0, vec![g.clone()]);
+        slate.push_win_prob_at("sw", 0.70, 0);
+        slate.push_win_prob_at("sw", 0.40, 40_000);
+        let play = Play {
+            id: "later".into(),
+            game_id: "sw".into(),
+            seq: 1,
+            period: 3,
+            clock_secs: 100,
+            play_type: PlayType::Rush,
+            offense: Some(Side::Home),
+            down: Some(1),
+            distance: Some(10),
+            yards_to_goal: Some(50),
+            home_score: 0,
+            away_score: 0,
+            text: String::new(),
+            wallclock: Some(80_000),
+            change_of_possession: false,
+        };
+        slate.apply_plays(
+            80_000,
+            "sw",
+            crate::data::PlaysUpdate {
+                plays: vec![play],
+                ..Default::default()
+            },
+        );
+        g.win_prob = Some(WinProb::new(0.40));
+        let sig = compute(&g, &slate, 50_000, &[]);
+        assert!(sig.swing_abs > 0.2, "swing {}", sig.swing_abs);
+    }
+
+    #[test]
     fn just_scored_decays_and_expires() {
         let mut slate = Slate::new();
         let g = game("js");
@@ -449,8 +483,14 @@ mod tests {
     fn favorites_and_rank_boost() {
         let mut g = game("fv");
         g.home.rank = Some(1);
-        let sig = compute(&g, &Slate::new(), 0, &["cwt".to_string()]);
+        let sig = compute(&g, &Slate::new(), 0, &["college_football:cwt".to_string()]);
         assert_eq!(sig.favorite, 1.0);
+        let bare = compute(&g, &Slate::new(), 0, &["cwt".to_string()]);
+        assert_eq!(bare.favorite, 0.0, "a bare id is not a favorite");
+        let mut other = g.clone();
+        other.sport = crate::model::Sport::Hockey;
+        let cross = compute(&other, &Slate::new(), 0, &["pro_football:cwt".to_string()]);
+        assert_eq!(cross.favorite, 0.0);
         assert_eq!(sig.ranked, 1.0);
     }
 

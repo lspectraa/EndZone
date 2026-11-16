@@ -64,8 +64,10 @@ impl SlateEvent {
 #[derive(Debug, Clone, Default)]
 struct GameTrack {
     plays: Vec<Play>,
-    /// Home WP after each play, in order.
-    wp: Vec<f32>,
+    /// Home WP after each play, stamped with the play's time.
+    wp: Vec<(Millis, f32)>,
+    /// When the game was first seen as final, so a long-finished game can be dropped.
+    final_since: Option<Millis>,
     last_score_at: Option<Millis>,
     /// Engine time of the latest play or scoreboard-implied snap.
     last_activity_at: Option<Millis>,
@@ -172,9 +174,20 @@ impl Slate {
             .unwrap_or(&[])
     }
 
-    /// Home win-probability history (oldest first).
-    pub fn wp_history(&self, id: &str) -> &[f32] {
-        self.tracks.get(id).map(|t| t.wp.as_slice()).unwrap_or(&[])
+    /// Home win-probability history the stream can already have seen (oldest first).
+    pub fn wp_as_of(&self, id: &str, at: Millis) -> Vec<(Millis, f32)> {
+        self.tracks
+            .get(id)
+            .map(|t| t.wp.iter().copied().filter(|(ts, _)| *ts <= at).collect())
+            .unwrap_or_default()
+    }
+
+    /// Home win-probability history (oldest first), including points still ahead of a stream.
+    pub fn wp_history(&self, id: &str) -> Vec<f32> {
+        self.wp_as_of(id, u64::MAX)
+            .into_iter()
+            .map(|(_, w)| w)
+            .collect()
     }
 
     /// The latest play seen for a game.
@@ -302,7 +315,14 @@ impl Slate {
             } else {
                 self.order.push(id.clone());
             }
+            let status = g.status;
             self.games.insert(id.clone(), g);
+            let track = self.tracks.entry(id.clone()).or_default();
+            if status == crate::model::GameStatus::Final {
+                track.final_since.get_or_insert(now);
+            } else {
+                track.final_since = None;
+            }
             self.remember(&id, now);
         }
         ev
@@ -355,9 +375,20 @@ impl Slate {
     /// Replace the WP history for a game (points sorted by play number).
     pub fn apply_win_probs(&mut self, game_id: &str, points: &[WinProbPoint]) {
         let t = self.tracks.entry(game_id.to_string()).or_default();
-        t.wp = points.iter().map(|p| p.home).collect();
+        t.wp = points
+            .iter()
+            .map(|p| {
+                let at = t
+                    .plays
+                    .iter()
+                    .find(|pl| pl.id == p.play_id)
+                    .and_then(|pl| pl.wallclock)
+                    .unwrap_or(0);
+                (at, p.home)
+            })
+            .collect();
         if let (Some(last), Some(g)) = (t.wp.last(), self.games.get_mut(game_id)) {
-            g.win_prob = Some(crate::model::WinProb::new(*last));
+            g.win_prob = Some(crate::model::WinProb::new(last.1));
         }
         // Attach before/after WP to the last scoring play if we can find it.
         if let (Some(side), Some(scoring)) = (
@@ -374,16 +405,52 @@ impl Slate {
     }
 
     /// Push a single WP value (demo/replay drivers that produce WP per play).
+    /// Stamped with the game's latest activity, or 0 before any play arrives.
     pub fn push_win_prob(&mut self, game_id: &str, home: f32) {
+        let at = self.last_activity(game_id).unwrap_or(0);
+        self.push_win_prob_at(game_id, home, at);
+    }
+
+    /// Push a WP value at a known time, so a delayed stream ignores later points.
+    pub fn push_win_prob_at(&mut self, game_id: &str, home: f32, at: Millis) {
         let t = self.tracks.entry(game_id.to_string()).or_default();
-        // Keep history free of consecutive duplicates.
-        if t.wp.last() != Some(&home) {
-            t.wp.push(home);
+        if t.wp.last().is_none_or(|(_, w)| *w != home) {
+            t.wp.push((at, home));
+            let extra = t.wp.len().saturating_sub(400);
+            if extra > 0 {
+                t.wp.drain(0..extra);
+            }
         }
         if let Some(g) = self.games.get_mut(game_id) {
             g.win_prob = Some(crate::model::WinProb::new(home));
         }
         self.sync_history(game_id);
+    }
+
+    /// Drop games that have been final for more than six hours, and cap play logs.
+    pub fn prune(&mut self, now: Millis) {
+        const SIX_HOURS: Millis = 6 * 60 * 60 * 1000;
+        let drop: Vec<GameId> = self
+            .tracks
+            .iter()
+            .filter(|(_, t)| {
+                t.final_since
+                    .is_some_and(|at| now.saturating_sub(at) > SIX_HOURS)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in drop {
+            self.games.remove(&id);
+            self.order.retain(|g| g != &id);
+            self.tracks.remove(&id);
+            self.history.remove(&id);
+        }
+        for t in self.tracks.values_mut() {
+            let extra = t.plays.len().saturating_sub(400);
+            if extra > 0 {
+                t.plays.drain(0..extra);
+            }
+        }
     }
 
     /// Record before/after WP for the latest score (used by drivers that know it directly).
