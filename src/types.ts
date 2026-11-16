@@ -1,6 +1,8 @@
 // TypeScript mirror of the engine's serde types (crates/endzone-core/src/engine.rs and friends).
 // Keep in sync with the Rust structs: field names are camelCase, enum values snake_case.
 
+import type { FavoriteTeam } from './lib/favorites';
+
 export type Side = 'home' | 'away';
 export type GameStatus = 'scheduled' | 'in_progress' | 'halftime' | 'intermission' | 'final';
 export type BreakState = 'live' | 'likely_break' | 'break' | 'halftime' | 'intermission' | 'final';
@@ -243,7 +245,7 @@ export interface Settings {
   /** Favorite-sport ids. Stored for a later bias; not applied yet. */
   favoriteSports: string[];
   /** Teams the user starred. Stored for a later bias; not applied yet. */
-  favoriteTeams: { id: string; name: string; abbr: string; sport: string }[];
+  favoriteTeams: FavoriteTeam[];
 }
 
 export interface UserSource {

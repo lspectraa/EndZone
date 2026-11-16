@@ -25,6 +25,7 @@ endzone-settings.json
 /fixtures-local
 
 # Editors / OS
+# launch.json and tasks.json are tracked on purpose. Keep them cross-platform.
 .vscode/*
 !.vscode/extensions.json
 !.vscode/launch.json

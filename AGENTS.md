@@ -35,6 +35,8 @@ and mute with a "back after break" countdown.
 
 ## Architecture (short)
 
+- Multi-sport boards are intentional. The college board is the only built-in scoreboard.
+  Extra boards use paths the user types in settings (generic names only; no league slugs in code).
 - `crates/endzone-core` — pure Rust, no Tauri/webview/network deps. Models, data adapters
   (request descriptors + JSON parsing), polling budget, director, break detector, scorebug
   matcher, sources (URL validation, add-on client, M3U, tuner lineup, auto-match), demo slate,

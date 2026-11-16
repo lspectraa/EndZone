@@ -1,5 +1,3 @@
-import type { SourceKind } from '../types';
-
 /**
  * Player abstraction (ADR-004). Every tile renders through one of these backends.
  * Never attempts to play or bypass DRM: protected services use the provider-window backend.
@@ -23,8 +21,6 @@ export interface Player {
   onError?(cb: (message: string) => void): void;
   destroy(): void;
 }
-
-export type PlayerFactory = (source: SourceKind, tile: number) => Player;
 
 /** A small grayscale sample of a decoded frame. `gray` is base64, one byte per pixel. */
 export interface CapturedFrame {

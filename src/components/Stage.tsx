@@ -13,6 +13,7 @@ interface Props extends TileActions {
   presentation: BreakPresentation;
   reducedMotion: boolean;
   useMpvForTuners: boolean;
+  spoilerFree?: boolean;
 }
 
 export function Stage(p: Props) {
@@ -90,6 +91,7 @@ export function Stage(p: Props) {
     dwell: t.featured ? p.dwell : null,
     captionDelayed: switched.current && !p.reducedMotion,
     useMpvForTuners: p.useMpvForTuners,
+    spoilerFree: p.spoilerFree ?? false,
     onPin: p.onPin,
     onFeature: p.onFeature,
     onBack: p.onBack,
@@ -129,7 +131,9 @@ export function Stage(p: Props) {
         <div className="collapsed-strip" aria-label="Games in break">
           {collapsed.map((i) => {
             const t = byIndex.get(i);
-            return t ? <BreakBar key={i} tile={t} game={gameOf(t)} onBack={p.onBack} /> : null;
+            return t ? (
+              <BreakBar key={i} tile={t} game={gameOf(t)} onBack={p.onBack} spoilerFree={p.spoilerFree} />
+            ) : null;
           })}
         </div>
       )}

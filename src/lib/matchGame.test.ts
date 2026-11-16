@@ -44,6 +44,18 @@ describe('matchGame', () => {
     expect(matchGame('Ridge vs Lakeshire', [football, hockey])?.id).toBe('h');
   });
 
+  it('does not match a shorter name inside a longer one', () => {
+    const shorter = game({
+      id: 'short',
+      sport: 'college_football',
+      away: { id: 'irn', abbr: 'IRN', name: 'Ironwood', color: '#123456', rank: null },
+      home: { id: 'hbr', abbr: 'HBR', name: 'Harbor Point', color: '#654321', rank: null },
+    });
+    expect(matchScore('Ironwood State at Coldwater Tech', shorter)).toBe(0);
+    expect(matchScore('Member Ridgeline', hockey)).toBe(0);
+    expect(matchScore('Ironwood State at Coldwater Tech', football)).toBeGreaterThanOrEqual(2);
+  });
+
   it('does not let a long title steal a short network name', () => {
     const hinted = {
       ...football,

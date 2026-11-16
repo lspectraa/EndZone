@@ -187,6 +187,7 @@ export function SourcesPanel(p: Props) {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [manUrl, setManUrl] = useState('');
+  const [readUrl, setReadUrl] = useState('');
   const [manifest, setManifest] = useState<ManifestRead | null>(null);
   const [catalog, setCatalog] = useState('all');
   const [query, setQuery] = useState('');
@@ -248,7 +249,7 @@ export function SourcesPanel(p: Props) {
     setErr(null);
     setPendingId(c.id);
     void p.bridge
-      .readChannelStreams(manUrl.trim(), c.id, c.type)
+      .readChannelStreams(readUrl, c.id, c.type)
       .then((t) => setTriage({ channel: c, t }))
       .catch((e: unknown) => setErr(errText(e)))
       .finally(() => setPendingId(null));
@@ -264,6 +265,7 @@ export function SourcesPanel(p: Props) {
     setManUrl(target);
     void run(async () => {
       const read = await p.bridge.readManifest(target);
+      setReadUrl(target);
       setManifest(read);
       setTriage(null);
       setQuery('');
@@ -274,7 +276,7 @@ export function SourcesPanel(p: Props) {
 
   const saveAddon = () => {
     if (!manifest) return;
-    const entry = { name: manifest.name.trim() || 'Add-on', url: manUrl.trim() };
+    const entry = { name: manifest.name.trim() || 'Add-on', url: readUrl };
     const next = [entry, ...saved.filter((a) => a.url !== entry.url)].slice(0, 20);
     void run(async () => {
       await p.bridge.saveSettings({ savedAddons: next });
@@ -585,7 +587,7 @@ export function SourcesPanel(p: Props) {
                               void run(async () => {
                                 update(
                                   await p.bridge.addAddonStream(
-                                    manUrl.trim(),
+                                    readUrl,
                                     triage.channel.id,
                                     triage.channel.name,
                                     i,

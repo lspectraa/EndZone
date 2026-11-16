@@ -11,7 +11,7 @@ import { TopBar } from './components/TopBar';
 import { setReducedMotion } from './players/demoField';
 import type { CapturedFrame } from './players';
 import { matchup } from './lib/format';
-import type { FavoriteTeam } from './lib/favorites';
+import { favoriteKey, type FavoriteTeam } from './lib/favorites';
 import type { Command, GameView, Settings, UiSnapshot, UserSource } from './types';
 
 function usePrefersReducedMotion(): boolean {
@@ -49,6 +49,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     }
   });
   const landed = useRef(false);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const [settingsReady, setSettingsReady] = useState(false);
   const [localToasts, setLocalToasts] = useState<ToastItem[]>([]);
   const focused = useRef<number | null>(null);
   const toastSeq = useRef(0);
@@ -68,9 +71,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     landed.current = true;
     if (snap.mode === 'live') setScreen('home');
   }, [snap]);
-  useEffect(() => {
-    void bridge.getSettings().then(setSettings);
-  }, [bridge]);
   // Sources arrive after startup, once saved add-ons have been scanned. Keep the
   // homepage cards lined up with that list.
   useEffect(() => {
@@ -95,6 +95,16 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     const id = `local-${toastSeq.current}`;
     setLocalToasts((t) => [{ id, text }, ...t].slice(0, 5));
   }, []);
+  useEffect(() => {
+    void bridge
+      .getSettings()
+      .then((s) => {
+        settingsRef.current = s;
+        setSettings(s);
+        setSettingsReady(true);
+      })
+      .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
+  }, [bridge, toast]);
 
   const send = useCallback(
     async (cmd: Command) => {
@@ -207,17 +217,31 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           sources={library}
           open={snap.tiles.map((t) => ({ gameId: t.gameId, sourceId: t.source?.id ?? null }))}
           adapter={settings.dataAdapter}
-          favorites={settings.favoriteTeams}
-          onToggleTeam={(team: FavoriteTeam) => {
-            const has = settings.favoriteTeams.some((t) => t.id === team.id);
-            const favoriteTeams = has
-              ? settings.favoriteTeams.filter((t) => t.id !== team.id)
-              : [...settings.favoriteTeams, team];
-            void bridge
-              .saveSettings({ favoriteTeams })
-              .then(setSettings)
-              .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
-          }}
+          favorites={settingsReady ? settings.favoriteTeams : []}
+          onToggleTeam={
+            settingsReady
+              ? (team: FavoriteTeam) => {
+                  const cur = settingsRef.current.favoriteTeams;
+                  const has = cur.some(
+                    (t) => favoriteKey(t.sport, t.id) === favoriteKey(team.sport, team.id),
+                  );
+                  if (!has && cur.length >= 40) {
+                    toast('You can star up to 40 teams');
+                    return;
+                  }
+                  const favoriteTeams = has
+                    ? cur.filter((t) => favoriteKey(t.sport, t.id) !== favoriteKey(team.sport, team.id))
+                    : [...cur, team];
+                  const next = { ...settingsRef.current, favoriteTeams };
+                  settingsRef.current = next;
+                  setSettings(next);
+                  void bridge
+                    .saveSettings({ favoriteTeams })
+                    .then(setSettings)
+                    .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
+                }
+              : undefined
+          }
           onSources={() => setPanel('sources')}
           onWatch={() => setScreen('watch')}
           onOpen={(g: GameView, src) => {
@@ -251,6 +275,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           presentation={settings.breakPresentation}
           reducedMotion={rm}
           useMpvForTuners={settings.useMpvForTuners}
+          spoilerFree={settings.spoilerFree}
           onPin={(tile) => void send({ type: 'toggle_pin', tile })}
           onFeature={(tile) => void send({ type: 'feature', tile })}
           onBack={(tile) => void send({ type: 'its_back', tile })}

@@ -23,6 +23,7 @@ import { createServer } from 'node:http';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
+import { resolveStatic } from './static-path.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, dflt) => {
@@ -51,7 +52,6 @@ const REGIONS = {
   featured: '.tile.featured',
   caption: '.caption',
   rail: 'aside.rail',
-  clips: '.clips-sec',
   footer: 'footer.note',
 };
 
@@ -80,9 +80,14 @@ const TYPES = {
 
 function serve(root, single) {
   const server = createServer((req, res) => {
-    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    let file = single ?? join(root, path);
-    if (!file.startsWith(root) || !existsSync(file) || statSync(file).isDirectory()) {
+    const urlPath = new URL(req.url, 'http://x').pathname;
+    let file = single ?? resolveStatic(root, urlPath);
+    if (file == null) {
+      res.writeHead(400);
+      res.end('bad path');
+      return;
+    }
+    if (!existsSync(file) || statSync(file).isDirectory()) {
       file = single ?? join(root, 'index.html');
     }
     res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });

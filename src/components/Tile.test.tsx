@@ -10,13 +10,25 @@ vi.mock('../players', async (orig) => {
   const real = await orig<typeof import('../players')>();
   return {
     ...real,
-    createPlayer: (): Player => {
+    createPlayer: (
+      source: { kind: string; url?: string },
+      _tile: number,
+      opts: { useMpvForTuners: boolean },
+    ): Player => {
       const rec = { onErr: null as ((m: string) => void) | null, destroyed: false };
       made.push(rec);
+      const path = (source.url ?? '').split(/[?#]/)[0]?.toLowerCase() ?? '';
+      const ts = path.endsWith('.ts');
+      let backend: Player['backend'] = 'hls';
+      if (source.kind === 'video_embed') backend = 'embed';
+      else if (source.kind === 'provider_window') backend = 'provider';
+      else if ((source.kind === 'tuner' || source.kind === 'stream_url') && ts) {
+        backend = opts.useMpvForTuners ? 'mpv' : 'unsupported';
+      }
       return {
-        backend: 'hls',
-        canReadFrames: true,
-        isExternalWindow: false,
+        backend,
+        canReadFrames: backend === 'hls',
+        isExternalWindow: backend === 'mpv' || backend === 'provider',
         attach: () => undefined,
         setMuted: () => undefined,
         setQuality: () => undefined,
@@ -181,5 +193,128 @@ describe('Tile stream errors', () => {
     expect(onRemove).toHaveBeenCalledWith(0);
     await user.click(screen.getByRole('button', { name: 'Keep stream' }));
     expect(onKeep).toHaveBeenCalledWith(0);
+  });
+
+  it('does not retire a tuner when mpv is selected and the player never starts', () => {
+    vi.useFakeTimers();
+    made.length = 0;
+    const onPlaybackFailed = vi.fn();
+    const t = tile(0, 'g1', {
+      source: {
+        id: 'src-1',
+        label: 'Antenna tuner · ch 4.1',
+        typeLabel: 'Antenna tuner',
+        detail: 'ch 4.1',
+        kind: {
+          kind: 'tuner',
+          url: 'http://192.168.1.50/auto/v4.1.ts',
+          channel: '4.1',
+          name: 'Example',
+        },
+      },
+    });
+    render(
+      <Tile
+        tile={t}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onPlaybackFailed={onPlaybackFailed}
+      />,
+    );
+    act(() => made[0]!.onErr!('window closed'));
+    act(() => {
+      vi.advanceTimersByTime(21_000);
+    });
+    expect(onPlaybackFailed).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it('links out of a YouTube embed that is smaller than 200 by 200', () => {
+    const Original = globalThis.ResizeObserver;
+    class Small implements ResizeObserver {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe(): void {
+        this.cb([{ contentRect: { width: 120, height: 80 } } as ResizeObserverEntry], this);
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    globalThis.ResizeObserver = Small;
+    const t = tile(0, 'g1', {
+      source: {
+        label: 'Clip',
+        typeLabel: 'Video embed',
+        detail: '',
+        kind: { kind: 'video_embed', video_id: 'abcdefghijk' },
+      },
+    });
+    render(
+      <Tile
+        tile={t}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+      />,
+    );
+    expect(screen.queryByTitle('Tile 1 video embed')).toBeNull();
+    const link = screen.getByRole('link', { name: /Open on YouTube/ });
+    expect(link).toHaveAttribute('href', 'https://www.youtube.com/watch?v=abcdefghijk');
+    expect(link).toHaveAttribute('target', '_blank');
+    globalThis.ResizeObserver = Original;
+  });
+
+  it('escape closes the tile menu and does not pin', () => {
+    const onPin = vi.fn();
+    render(
+      <Tile
+        tile={tile(0, 'g1', { pinned: true })}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={onPin}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(screen.getByRole('menu', { name: 'Tile 1' })).toBeInTheDocument();
+    const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    act(() => {
+      window.dispatchEvent(ev);
+    });
+    expect(ev.defaultPrevented).toBe(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(onPin).not.toHaveBeenCalled();
   });
 });

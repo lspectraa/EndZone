@@ -2,6 +2,35 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Nov 15 audit (2026-11-16)
+
+### Fixed
+
+- A playback error or an auto-close unassigns the tile and keeps the source. A failed mirror is
+  skipped for ten minutes, then can be tried again.
+- Port 11470 is refused on every host, including IPv6 loopback, mapped addresses, and names the
+  core cannot resolve.
+- A picture-watch size change no longer reads off the previous frame.
+- A settings file with one bad section keeps the other sections. A file that is not JSON is
+  renamed aside and survives the next save.
+- Data-only tiles enter a commercial break again after a named stoppage and 45 seconds with no
+  snap. Decoded tiles stay picture-driven. The eval gate now checks the worst seed and absolute
+  floors, and `--write-baseline` will not replace the file with a regression.
+- YouTube embeds smaller than 200×200 link out instead of embedding. The iframe is not created
+  before the tile has been measured.
+- The slate date uses the machine's local offset, including a daylight bias on Windows.
+- Favorite teams are keyed by sport and team id. Team-name matching uses whole tokens.
+- Extra scoreboard sports are paths the user supplies. The built-in board stays college
+  football. The portfolio scanner matches league slugs in any case.
+
+### Eval (24 seeds, release)
+
+Data-only recall went from 32.9% on the pre-fix tree to 78.8% after the restore (the stale
+baseline file had said 82.1%). Data-only precision is 67.3%, detect lag 36.9 s, return lag
+41.3 s. Scorebug detect lag stays 6.9 s, which is where current main already was. Median dwell
+is 112.6 s. The committed baseline is the debug sweep, which is what `cargo test` runs. See
+`docs/EVAL.md`.
+
 ## [Unreleased] — hardening pass 2 (2026-11-15)
 
 ### Added

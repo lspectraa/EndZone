@@ -1,11 +1,30 @@
 import type { GameView, UserSource } from '../types';
 
-function norm(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]/g, '');
+const NAME_SEPS = new Set(['at', 'vs', 'v', 'versus', 'and', 'on', 'with', 'the', 'a', 'an', 'featuring']);
+
+function words(s: string): string[] {
+  return s
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length > 0);
 }
 
 function tokenEq(hay: string, word: string): boolean {
-  return hay.split(/[^a-zA-Z0-9]+/).some((t) => t.toLowerCase() === word.toLowerCase());
+  return words(hay).some((t) => t === word.toLowerCase());
+}
+
+function nameTokensMatch(hay: string[], name: string): boolean {
+  const parts = words(name);
+  const letters = parts.reduce((n, t) => n + t.length, 0);
+  if (parts.length === 0 || letters < 6) return false;
+  for (let i = 0; i + parts.length <= hay.length; i += 1) {
+    const window = hay.slice(i, i + parts.length);
+    if (window.every((w, j) => w === parts[j])) {
+      const next = hay[i + parts.length];
+      if (next === undefined || NAME_SEPS.has(next)) return true;
+    }
+  }
+  return false;
 }
 
 interface Hit {
@@ -15,9 +34,8 @@ interface Hit {
 }
 
 function hit(text: string, team: GameView['home']): Hit {
-  const name = norm(team.name);
   const out: Hit = { name: false, abbr: false, nick: false };
-  if (name.length >= 6 && norm(text).includes(name)) out.name = true;
+  if (nameTokensMatch(words(text), team.name)) out.name = true;
   if (team.abbr.length >= 3 && tokenEq(text, team.abbr)) out.abbr = true;
   const nick = team.shortName?.trim() ?? '';
   if (nick.length >= 4 && nick.toLowerCase() !== team.name.toLowerCase() && tokenEq(text, nick)) {

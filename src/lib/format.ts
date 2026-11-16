@@ -22,10 +22,6 @@ export function matchup(g: GameView): string {
   return `${g.away.abbr}–${g.home.abbr}`;
 }
 
-export function rankPrefix(rank: number | null): string {
-  return rank ? `#${rank} ` : '';
-}
-
 /** "0:38" from seconds. */
 export function mmss(secs: number): string {
   const s = Math.max(0, Math.round(secs));
@@ -84,13 +80,13 @@ function stateWords(state: BreakState, halftime: boolean): string {
 }
 
 /** Screen-reader label for a tile (NOTES "Accessibility"). */
-export function tileAriaLabel(t: TileView, g: GameView | undefined): string {
+export function tileAriaLabel(t: TileView, g: GameView | undefined, spoilerFree = false): string {
   const n = `Tile ${t.index + 1}`;
   if (!g) return `${n}: no game assigned`;
-  const parts = [
-    `${n}: ${g.away.name} ${g.awayScore}, ${g.home.name} ${g.homeScore}`,
-    g.status === 'final' ? 'final' : stateWords(t.brk.state, t.brk.halftime),
-  ];
+  const who = spoilerFree
+    ? `${g.away.name} at ${g.home.name}`
+    : `${g.away.name} ${g.awayScore}, ${g.home.name} ${g.homeScore}`;
+  const parts = [n + ': ' + who, g.status === 'final' ? 'final' : stateWords(t.brk.state, t.brk.halftime)];
   if (t.featured) parts.push('featured');
   if (t.audible) parts.push('audio on');
   if (t.pinned) parts.push('pinned');
