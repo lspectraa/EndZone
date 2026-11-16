@@ -20,3 +20,6 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2.5.5"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

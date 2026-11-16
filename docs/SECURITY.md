@@ -103,10 +103,11 @@ worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';
   An IPv4 host must be a canonical dotted quad. Forms like `2130706433`, `0x7f000001` and
   `127.1` are rejected, because the HTTP client's URL parser would turn them into loopback
   addresses that the local-address check doesn't recognise.
-- **The local streaming-server port (11470) on a local host is refused for every URL**, not
-  just manifests (rail 3). "Local" includes `localhost`, `*.localhost`, `*.local`,
-  127/8, 10/8, 172.16/12, 192.168/16, 169.254/16, 0/8, `::1`, `fc00::/7`, `fe80::/10` and
-  IPv4-mapped IPv6.
+- **Port 11470 is refused on every host**, not only loopback and not only manifests (rail 3).
+  A name the core cannot resolve is refused too, so a DNS name cannot sneak past the check.
+  Local addresses are still rejected on other ports: `localhost`, `*.localhost`, `*.local`,
+  127/8, 10/8, 172.16/12, 192.168/16, 169.254/16, 0/8, `::1`, `fc00::/7`, `fe80::/10`,
+  IPv4-mapped and IPv4-compatible IPv6 (including the hex form `::ffff:7f00:1`).
 
 **Redirects:** every hop must pass the same URL rules. An https URL may not redirect to http.
 Requests that carry an API key may only redirect to the same host and port. Without this a

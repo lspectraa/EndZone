@@ -1,7 +1,7 @@
 //! Local tuner lineups (research §2.5): antenna-tuner HTTP API (`discover.json`,
 //! `lineup.json`) and extended M3U playlists the user supplies.
 
-use super::url::parse_http_url;
+use super::url::{parse_http_url, UrlError};
 use super::{clean_headers, clean_label, MAX_LABEL};
 use crate::http::{CallKind, HttpRequest};
 use serde::{Deserialize, Serialize};
@@ -47,14 +47,16 @@ struct Discover {
 }
 
 /// `http://{host}/discover.json` for a tuner the user points at.
-pub fn discover_request(host: &str) -> HttpRequest {
+pub fn discover_request(host: &str) -> Result<HttpRequest, UrlError> {
     let host = host.trim().trim_end_matches('/');
     let base = if host.starts_with("http://") || host.starts_with("https://") {
         host.to_string()
     } else {
         format!("http://{host}")
     };
-    HttpRequest::get(CallKind::Lineup, format!("{base}/discover.json"))
+    let url = format!("{base}/discover.json");
+    parse_http_url(&url)?;
+    Ok(HttpRequest::get(CallKind::Lineup, url))
 }
 
 /// Lineup URL and friendly name from `discover.json`.
@@ -77,7 +79,7 @@ pub fn parse_lineup_json(body: &str) -> Result<Vec<Channel>, serde_json::Error> 
         .into_iter()
         .filter_map(|r| {
             let url = r.url?;
-            parse_http_url(&url).ok()?;
+            let url = parse_http_url(&url).ok()?.url;
             let number = r
                 .guide_number
                 .map(|n| clean_label(&n, 16))
@@ -192,9 +194,10 @@ mod tests {
     #[test]
     fn tuner_discover_and_lineup() {
         assert_eq!(
-            discover_request("192.168.1.50").url,
+            discover_request("192.168.1.50").unwrap().url,
             "http://192.168.1.50/discover.json"
         );
+        assert!(discover_request("127.0.0.1:11470").is_err());
         let (lineup, name) =
             parse_discover(include_str!("../../fixtures/tuner/discover.json")).unwrap();
         assert_eq!(lineup, "http://192.168.1.50:80/lineup.json");

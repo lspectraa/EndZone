@@ -23,10 +23,18 @@ fn local_slate_query(unix_ms: Millis) -> endzone_core::data::SlateQuery {
     slate_query_at(unix_ms, local_offset_secs())
 }
 
+/// Windows reports bias as minutes to add to local time to get UTC.
+/// `daylight` is true when the zone is currently on daylight time.
+/// Used by the Windows path and by tests; the Unix path reads `tm_gmtoff` directly.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn offset_from(bias_min: i32, daylight_bias_min: i32, daylight: bool) -> i64 {
+    let extra = if daylight { daylight_bias_min } else { 0 };
+    -i64::from(bias_min.saturating_add(extra)) * 60
+}
+
 fn local_offset_secs() -> i64 {
     #[cfg(windows)]
     {
-        // TIME_ZONE_INFORMATION::Bias is minutes to add to local time to get UTC.
         #[link(name = "kernel32")]
         extern "system" {
             fn GetTimeZoneInformation(info: *mut i32) -> u32;
@@ -36,9 +44,22 @@ fn local_offset_secs() -> i64 {
         if rc == 0xFFFF_FFFF {
             return 0;
         }
-        -i64::from(info[0]) * 60
+        // DaylightBias is the last field of TIME_ZONE_INFORMATION.
+        offset_from(info[0], info[42], rc == 2)
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
+    {
+        let mut now: libc::time_t = 0;
+        if unsafe { libc::time(&mut now) } == -1 {
+            return 0;
+        }
+        let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
+        if unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
+            return 0;
+        }
+        tm.tm_gmtoff
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         0
     }
@@ -72,7 +93,12 @@ pub enum JobKind {
 pub struct Job {
     pub kind: JobKind,
     pub request: HttpRequest,
+    /// Which adapter built this request. A rebuild drops anything older.
+    pub generation: u64,
 }
+
+/// How long a mirror that failed to play stays out of the rotation.
+const MIRROR_FAIL_TTL_MS: Millis = 10 * 60 * 1000;
 
 /// Most tuner/playlist channels remembered for `add_channel`.
 const MAX_OFFERED: usize = 2_000;
@@ -106,8 +132,12 @@ pub struct Runtime {
     /// Games this process has seen in progress, at halftime, or in an intermission.
     /// A final that was never one of those stays off the grid.
     seen_live: BTreeSet<String>,
-    /// Mirrors that failed to play, per game, so the next one is tried.
-    failed_mirrors: BTreeMap<String, BTreeSet<String>>,
+    /// Mirrors that failed to play, per game, with the time they failed.
+    failed_mirrors: BTreeMap<String, BTreeMap<String, Millis>>,
+    /// Bumped in [`Runtime::rebuild`]. In-flight jobs from the previous adapter are dropped.
+    data_generation: u64,
+    /// Shown once when the settings file had to be repaired.
+    notice: Option<String>,
     /// Other add-on streams from the same channel, in the order to try them.
     /// Keyed by the source id currently on a tile.
     failover: BTreeMap<String, Vec<AcceptedStream>>,
@@ -120,7 +150,7 @@ fn month_of(now: Millis) -> String {
 
 impl Runtime {
     pub fn new(store: Store, now: Millis) -> Self {
-        let stored = store.load();
+        let (stored, notice) = store.load_report();
         let mut rt = Self {
             store,
             stored,
@@ -140,6 +170,8 @@ impl Runtime {
             seen_live: BTreeSet::new(),
             failed_mirrors: BTreeMap::new(),
             failover: BTreeMap::new(),
+            data_generation: 0,
+            notice,
         };
         rt.rebuild(now);
         rt
@@ -161,6 +193,7 @@ impl Runtime {
 
     /// Recreate the engine for the current settings (mode or adapter changed).
     pub fn rebuild(&mut self, now: Millis) {
+        self.data_generation = self.data_generation.saturating_add(1);
         let cfg = self.stored.prefs.engine_config();
         if !self.wants_live() {
             self.mode = Mode::Demo {
@@ -176,7 +209,9 @@ impl Runtime {
                 AdapterKind::Cfbd => {
                     Box::new(CfbdAdapter::new(self.stored.secret(SecretKind::Cfbd)))
                 }
-                AdapterKind::Espn => Box::new(EspnAdapter::new(true)),
+                AdapterKind::Espn => Box::new(
+                    EspnAdapter::new(true).with_sport_paths(self.stored.prefs.espn_paths()),
+                ),
             };
             let used = self.stored.used_this_month(&month_of(now));
             Box::new(LivePoller::new(adapter, local_slate_query(now), used))
@@ -638,22 +673,10 @@ impl Runtime {
             Mode::Live { engine, .. } => engine.take_pending_closes(),
             Mode::Demo { .. } => Vec::new(),
         };
+        self.prune_failed_mirrors(now);
         if !due.is_empty() {
-            let mut ids = Vec::new();
             for tile in &due {
-                if let Some(id) = self
-                    .stored
-                    .session
-                    .tiles
-                    .iter()
-                    .find(|t| t.index == *tile)
-                    .and_then(|t| t.source_id.clone())
-                {
-                    ids.push(id);
-                }
-            }
-            for id in ids {
-                let _ = self.stored.session.remove_source(&id);
+                let _ = self.stored.session.assign(*tile, None);
             }
             let _ = self.store.save(&self.stored);
             self.refresh_tiles();
@@ -662,6 +685,17 @@ impl Runtime {
             }
         }
         snap.data_status = self.data_status(now);
+        if let Some(text) = self.notice.take() {
+            snap.toasts.insert(
+                0,
+                endzone_core::engine::ToastView {
+                    id: 0,
+                    kind: endzone_core::engine::ToastKind::Info,
+                    text,
+                    at: now,
+                },
+            );
+        }
         self.last = Some(snap.clone());
         snap
     }
@@ -986,7 +1020,7 @@ impl Runtime {
             self.failed_mirrors
                 .entry(gid.clone())
                 .or_default()
-                .insert(current.clone());
+                .insert(current.clone(), now);
         }
         let games = match &self.mode {
             Mode::Live { engine, .. } => engine.slate.games().cloned().collect::<Vec<_>>(),
@@ -996,11 +1030,7 @@ impl Runtime {
             id
         } else {
             let game_id = game_id.ok_or("No other stream for this game")?;
-            let mut skip = self
-                .failed_mirrors
-                .get(&game_id)
-                .cloned()
-                .unwrap_or_default();
+            let mut skip = self.failed_ids(&game_id, now);
             for t in &self.stored.session.tiles {
                 if t.index != tile {
                     if let Some(id) = &t.source_id {
@@ -1021,11 +1051,28 @@ impl Runtime {
             .session
             .swap_source(tile, &next)
             .map_err(|e| e.to_string())?;
-        // The failed address stays out of the grid. Its channel name is already on the
-        // replacement, and another copy would just be placed again.
-        let _ = self.stored.session.remove_source(&current);
+        // The failed address stays in the library. It is skipped until the failure expires.
         self.failover.remove(&current);
         self.after_sources_change(now)
+    }
+
+    fn failed_ids(&self, game_id: &str, now: Millis) -> BTreeSet<String> {
+        self.failed_mirrors
+            .get(game_id)
+            .map(|m| {
+                m.iter()
+                    .filter(|(_, at)| now.saturating_sub(**at) < MIRROR_FAIL_TTL_MS)
+                    .map(|(id, _)| id.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn prune_failed_mirrors(&mut self, now: Millis) {
+        for m in self.failed_mirrors.values_mut() {
+            m.retain(|_, at| now.saturating_sub(*at) < MIRROR_FAIL_TTL_MS);
+        }
+        self.failed_mirrors.retain(|_, m| !m.is_empty());
     }
 
     pub fn assign_source(
@@ -1045,6 +1092,7 @@ impl Runtime {
 
     /// Requests due now (data per the polling budget, plus the user's feeds/playlists).
     pub fn due_jobs(&mut self, now: Millis) -> Vec<Job> {
+        let generation = self.data_generation;
         let Mode::Live { engine, poller } = &mut self.mode else {
             return vec![];
         };
@@ -1059,6 +1107,7 @@ impl Runtime {
             .map(|j| Job {
                 kind: JobKind::Data(j.target),
                 request: j.request,
+                generation,
             })
             .collect();
         if now >= self.next_news {
@@ -1070,6 +1119,7 @@ impl Runtime {
                             label: f.label.clone(),
                         },
                         request,
+                        generation,
                     });
                 }
             }
@@ -1082,6 +1132,7 @@ impl Runtime {
                     let id = media::uploads_playlist_id(p).unwrap_or_else(|| p.clone());
                     jobs.push(Job {
                         kind: JobKind::Clips,
+                        generation,
                         request: media::playlist_request(&id, &key),
                     });
                 }
@@ -1094,6 +1145,9 @@ impl Runtime {
     /// and the status line in the snapshot); other errors become a rate-limited toast. Nothing
     /// shown ever includes a key.
     pub fn ingest(&mut self, now: Millis, job: &Job, body: Result<String, FetchFailure>) {
+        if job.generation != self.data_generation {
+            return;
+        }
         let Mode::Live { engine, poller } = &mut self.mode else {
             return;
         };
@@ -1198,7 +1252,9 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use endzone_core::model::{DetectionMode, SourceKind, Sport};
+    use endzone_core::model::{
+        DetectionMode, Game, GameStatus, Situation, SourceKind, Sport, Team, WinProb,
+    };
     use std::path::PathBuf;
 
     const NOW: Millis = 1_794_679_200_000;
@@ -1207,6 +1263,34 @@ mod tests {
         let d = std::env::temp_dir().join(format!("endzone-rt-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         (Runtime::new(Store::new(&d), NOW), d)
+    }
+
+    #[test]
+    fn a_job_from_a_replaced_adapter_is_ignored() {
+        let (mut r, d) = rt("gen");
+        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
+            .unwrap();
+        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
+            .unwrap();
+        let old = r.due_jobs(NOW)[0].clone();
+        r.rebuild(NOW + 1);
+        let before = r.tick(NOW + 2).data_status.map(|s| s.kind);
+        r.ingest(
+            NOW + 3,
+            &old,
+            Err(FetchFailure::Other {
+                host: "api.example.org".into(),
+                why: "down".into(),
+            }),
+        );
+        assert_eq!(r.tick(NOW + 4).data_status.map(|s| s.kind), before);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn daylight_bias_is_applied_only_while_daylight_is_in_effect() {
+        assert_eq!(offset_from(300, -60, false), -5 * 3600);
+        assert_eq!(offset_from(300, -60, true), -4 * 3600);
     }
 
     #[test]
@@ -1310,6 +1394,7 @@ mod tests {
         let plays = Job {
             kind: JobKind::Data(PollTarget::Plays("g1".into())),
             request: sb.request.clone(),
+            generation: r.data_generation,
         };
         r.ingest(
             NOW + 700_000,
@@ -1431,25 +1516,76 @@ mod tests {
         r.add_addon_stream(NOW, &first, "Example at Home", &[second, third])
             .unwrap();
         let st = r.try_mirror(NOW + 1, 0).unwrap();
-        assert_eq!(st.sources.len(), 1, "the failed address is dropped");
-        match &st.sources[0].kind {
-            SourceKind::StreamUrl { url, .. } => {
+        assert!(
+            st.sources.iter().any(
+                |s| matches!(&s.kind, SourceKind::StreamUrl { url, .. } if url.ends_with("/a.m3u8"))
+            ),
+            "the failed address stays saved"
+        );
+        assert!(st.sources.iter().any(
+            |s| matches!(&s.kind, SourceKind::StreamUrl { url, .. } if url.ends_with("/b.m3u8"))
+        ));
+        let tile_id = st.tiles[0].source_id.as_deref();
+        let playing = st.sources.iter().find(|s| Some(s.id.as_str()) == tile_id);
+        match playing.map(|s| &s.kind) {
+            Some(SourceKind::StreamUrl { url, .. }) => {
                 assert_eq!(url, "https://stream.example.org/b.m3u8");
             }
             other => panic!("unexpected source {other:?}"),
         }
-        assert_eq!(
-            st.tiles[0].source_id.as_deref(),
-            Some(st.sources[0].id.as_str())
-        );
         let st = r.try_mirror(NOW + 2, 0).unwrap();
-        match &st.sources[0].kind {
-            SourceKind::StreamUrl { url, .. } => {
+        let tile_id = st.tiles[0].source_id.as_deref();
+        let playing = st.sources.iter().find(|s| Some(s.id.as_str()) == tile_id);
+        match playing.map(|s| &s.kind) {
+            Some(SourceKind::StreamUrl { url, .. }) => {
                 assert_eq!(url, "https://stream.example.org/c.m3u8");
             }
             other => panic!("unexpected source {other:?}"),
         }
+        assert_eq!(st.sources.len(), 3);
         assert!(r.try_mirror(NOW + 3, 0).is_err());
+        // A cooled-down failure can be tried again, and nothing was deleted.
+        let game = Game {
+            id: "g".into(),
+            sport: Sport::CollegeFootball,
+            home: Team {
+                id: "iws".into(),
+                abbr: "IWS".into(),
+                name: "Ironwood State".into(),
+                color: "#888888".into(),
+                rank: None,
+                short_name: String::new(),
+                logo: None,
+            },
+            away: Team {
+                id: "cwt".into(),
+                abbr: "CWT".into(),
+                name: "Coldwater Tech".into(),
+                color: "#888888".into(),
+                rank: None,
+                short_name: String::new(),
+                logo: None,
+            },
+            home_score: 0,
+            away_score: 0,
+            status: GameStatus::InProgress,
+            period: 1,
+            clock_secs: 900,
+            situation: Situation::default(),
+            win_prob: Some(WinProb::new(0.5)),
+            pregame: None,
+            broadcasts: vec![],
+            last_play_text: None,
+        };
+        if let Mode::Live { engine, .. } = &mut r.mode {
+            engine.ingest_scoreboard(NOW, vec![game]);
+        }
+        r.stored.session.tiles[0].game_id = Some("g".into());
+        for src in &mut r.stored.session.sources.sources {
+            src.match_text = "Coldwater Tech at Ironwood State".into();
+        }
+        let again = r.try_mirror(NOW + MIRROR_FAIL_TTL_MS + 4, 0).unwrap();
+        assert_eq!(again.sources.len(), 3);
         let _ = std::fs::remove_dir_all(d);
     }
 }

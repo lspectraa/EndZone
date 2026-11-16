@@ -401,6 +401,12 @@ pub fn parse_streams(body: &str) -> Result<StreamTriage, AddonError> {
         if let Some(url) = s.url {
             match parse_http_url(&url) {
                 Ok(p) => {
+                    let dup = out.accepted.iter().any(
+                        |a| matches!(&a.kind, SourceKind::StreamUrl { url, .. } if url == &p.url),
+                    );
+                    if dup {
+                        continue;
+                    }
                     let headers: Vec<(String, String)> = hints
                         .proxy_headers
                         .map(|h| super::clean_headers(&h.request.into_iter().collect::<Vec<_>>()))
@@ -409,7 +415,10 @@ pub fn parse_streams(body: &str) -> Result<StreamTriage, AddonError> {
                     out.accepted.push(AcceptedStream {
                         label,
                         match_text: match_text.clone(),
-                        kind: SourceKind::StreamUrl { url, headers },
+                        kind: SourceKind::StreamUrl {
+                            url: p.url,
+                            headers,
+                        },
                         not_web_ready,
                         handled_as: "Direct URL → built-in player".into(),
                     });
@@ -426,10 +435,12 @@ pub fn parse_streams(body: &str) -> Result<StreamTriage, AddonError> {
             });
         } else if let Some(ext) = s.external_url {
             match parse_http_url(&ext) {
-                Ok(_) => out.accepted.push(AcceptedStream {
+                Ok(p) => out.accepted.push(AcceptedStream {
                     label,
                     match_text,
-                    kind: SourceKind::ProviderWindow { external_url: ext },
+                    kind: SourceKind::ProviderWindow {
+                        external_url: p.url,
+                    },
                     not_web_ready: false,
                     handled_as: "External link → provider window (remote-control)".into(),
                 }),
@@ -564,5 +575,24 @@ mod tests {
                 IgnoredReason::NoSource
             ]
         );
+    }
+
+    #[test]
+    fn whitespace_and_the_streaming_server_port_do_not_become_streams() {
+        let body = r#"{
+            "streams": [
+                { "url": " https://stream.example.org/a.m3u8 " },
+                { "url": "https://stream.example.org/a.m3u8" },
+                { "url": "http://[::ffff:7f00:1]:11470/s" }
+            ]
+        }"#;
+        let t = parse_streams(body).unwrap();
+        assert_eq!(t.accepted.len(), 1);
+        match &t.accepted[0].kind {
+            SourceKind::StreamUrl { url, .. } => {
+                assert_eq!(url, "https://stream.example.org/a.m3u8");
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }

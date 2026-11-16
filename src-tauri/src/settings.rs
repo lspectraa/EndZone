@@ -66,6 +66,67 @@ pub struct SettingsView {
     pub youtube_key_hint: String,
 }
 
+/// Each section is parsed on its own, so one bad section cannot drop the keys or the sources.
+fn parse_lenient(value: &serde_json::Value) -> (Stored, bool) {
+    let mut skipped = false;
+    let take = |key: &str| -> Option<serde_json::Value> {
+        let part = value.get(key)?;
+        if part.is_null() {
+            return None;
+        }
+        Some(part.clone())
+    };
+    let prefs = match take("prefs") {
+        Some(v) => match serde_json::from_value(v) {
+            Ok(p) => p,
+            Err(_) => {
+                skipped = true;
+                Prefs::default()
+            }
+        },
+        None => Prefs::default(),
+    };
+    let session = match take("session") {
+        Some(v) => match serde_json::from_value(v) {
+            Ok(p) => p,
+            Err(_) => {
+                skipped = true;
+                Session::default()
+            }
+        },
+        None => Session::default(),
+    };
+    let budget = match take("budget") {
+        Some(v) => match serde_json::from_value(v) {
+            Ok(p) => p,
+            Err(_) => {
+                skipped = true;
+                Budget::default()
+            }
+        },
+        None => Budget::default(),
+    };
+    let secrets = match take("secrets") {
+        Some(v) => match serde_json::from_value(v) {
+            Ok(p) => p,
+            Err(_) => {
+                skipped = true;
+                Secrets::default()
+            }
+        },
+        None => Secrets::default(),
+    };
+    (
+        Stored {
+            prefs,
+            session,
+            budget,
+            secrets,
+        },
+        skipped,
+    )
+}
+
 fn hint(v: &Option<String>) -> String {
     match v {
         Some(k) if !k.is_empty() => Secret::new(k.clone()).hint(),
@@ -138,16 +199,47 @@ impl Store {
     }
 
     /// Load, falling back to defaults (first run: empty sources, demo data).
+    /// The runtime uses [`Self::load_report`] so it can surface a warning. Tests use this.
+    #[allow(dead_code)]
     pub fn load(&self) -> Stored {
-        let mut s: Stored = fs::read_to_string(&self.path)
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
-        s.prefs.sanitize();
-        // Sources are re-checked against the current URL/header rules (the file may have been
-        // written by an older build or edited by hand).
-        s.session.sanitize();
-        s
+        self.load_report().0
+    }
+
+    /// Load, and say when part of the file was skipped or the whole file was set aside.
+    /// A section that does not parse is skipped; the other sections stay. A file that is
+    /// not JSON is renamed so the next save cannot erase it.
+    pub fn load_report(&self) -> (Stored, Option<String>) {
+        let Ok(text) = fs::read_to_string(&self.path) else {
+            return (Stored::default(), None);
+        };
+        if text.trim().is_empty() {
+            return (Stored::default(), None);
+        }
+        let value: serde_json::Value = match serde_json::from_str(&text) {
+            Ok(v) => v,
+            Err(_) => {
+                self.backup_unreadable();
+                return (
+                    Stored::default(),
+                    Some("Settings could not be read. The file was kept aside.".into()),
+                );
+            }
+        };
+        let (mut stored, skipped) = parse_lenient(&value);
+        stored.prefs.sanitize();
+        stored.session.sanitize();
+        let warning = skipped
+            .then(|| "Some settings could not be read and were left as they were.".to_string());
+        (stored, warning)
+    }
+
+    fn backup_unreadable(&self) {
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let dest = self.path.with_file_name(format!("settings.json.bad-{ts}"));
+        let _ = fs::rename(&self.path, dest);
     }
 
     /// Write atomically (temp file + rename), owner-only permissions on Unix.
@@ -168,6 +260,8 @@ impl Store {
                 .open(&tmp)
                 .map_err(|e| format!("could not write settings: {e}"))?;
             f.write_all(&body)
+                .map_err(|e| format!("could not write settings: {e}"))?;
+            f.sync_all()
                 .map_err(|e| format!("could not write settings: {e}"))?;
         }
         fs::rename(&tmp, &self.path).map_err(|e| format!("could not save settings: {e}"))
@@ -281,5 +375,50 @@ mod tests {
         assert_eq!(s.used_this_month("2026-12"), 0);
         s.note_budget("2026-12", 3);
         assert_eq!(s.budget.used, 3);
+    }
+
+    #[test]
+    fn a_team_missing_its_sport_does_not_drop_the_key_or_the_sources() {
+        let dir = tmp_dir("lenient");
+        let store = Store::new(&dir);
+        let body = r#"{
+            "prefs": { "favoriteTeams": [{ "id": "t1", "name": "Lakeshire", "abbr": "LKS" }] },
+            "secrets": { "cfbdKey": "abcdefgh12345678" },
+            "session": { "sources": { "sources": [{
+                "id": "src-1",
+                "label": "Ch 4",
+                "kind": { "kind": "stream_url", "url": "https://stream.example.org/a.m3u8", "headers": [] },
+                "origin": "HLS stream URL"
+            }] } }
+        }"#;
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(FILE_NAME), body).unwrap();
+        let s = store.load();
+        assert_eq!(s.secret(SecretKind::Cfbd).expose(), "abcdefgh12345678");
+        assert_eq!(s.session.sources.sources.len(), 1);
+        assert_eq!(s.prefs.favorite_teams[0].sport, "");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_unreadable_file_is_kept_aside_and_survives_the_next_save() {
+        let dir = tmp_dir("backup");
+        let store = Store::new(&dir);
+        let original = b"{ this is not json, and it holds a key";
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(FILE_NAME), original).unwrap();
+        let (s, warning) = store.load_report();
+        assert!(s.secret(SecretKind::Cfbd).is_empty());
+        assert!(warning.is_some());
+        let bad = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .find(|e| e.file_name().to_string_lossy().contains(".bad-"))
+            .expect("backup");
+        let kept = fs::read(bad.path()).unwrap();
+        assert_eq!(kept, original);
+        store.save(&Stored::default()).unwrap();
+        assert_eq!(fs::read(bad.path()).unwrap(), original);
+        let _ = fs::remove_dir_all(dir);
     }
 }

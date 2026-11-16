@@ -947,6 +947,7 @@ name = "endzone"
 version = "0.1.0"
 dependencies = [
  "endzone-core",
+ "libc",
  "reqwest",
  "serde",
  "serde_json",

@@ -386,7 +386,10 @@ async fn read_tuner(state: State<'_, AppState>, host: String) -> Result<Vec<Chan
         {
             return Err("Enter the tuner's address, e.g. 192.168.1.50".into());
         }
-        let body = net::fetch(&lineup::discover_request(&bare))?;
+        let body = net::fetch(
+            &lineup::discover_request(&bare)
+                .map_err(|_| "Enter the tuner's address, e.g. 192.168.1.50".to_string())?,
+        )?;
         let (lineup_url, _name) =
             lineup::parse_discover(&body).map_err(|_| "No tuner answered at that address")?;
         parse_http_url(&lineup_url).map_err(|_| "The tuner didn't report a lineup")?;
