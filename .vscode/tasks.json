@@ -5,7 +5,7 @@
       "label": "ui:dev",
       "detail": "Vite on http://localhost:1420. Reuses the server if that port is already open.",
       "type": "shell",
-      "command": "$client = New-Object System.Net.Sockets.TcpClient; try { $client.Connect('127.0.0.1', 1420); $listening = $true } catch { $listening = $false } finally { $client.Dispose() }; if ($listening) { Write-Host 'VITE already running'; Write-Host 'ready at http://localhost:1420'; while ($true) { Start-Sleep -Seconds 3600 } } else { npm run dev }",
+      "command": "npm run dev",
       "isBackground": true,
       "problemMatcher": {
         "owner": "vite",
@@ -22,11 +22,7 @@
         "group": "endzone"
       },
       "options": {
-        "cwd": "${workspaceFolder}",
-        "shell": {
-          "executable": "powershell.exe",
-          "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"]
-        }
+        "cwd": "${workspaceFolder}"
       }
     },
     {

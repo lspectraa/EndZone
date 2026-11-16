@@ -10,21 +10,18 @@
     },
     {
       "name": "UI only (browser demo)",
-      "type": "msedge",
+      "type": "node-terminal",
       "request": "launch",
-      "url": "http://localhost:1420",
-      "webRoot": "${workspaceFolder}",
-      "preLaunchTask": "ui:dev"
+      "command": "npm run dev",
+      "cwd": "${workspaceFolder}"
     },
     {
       "name": "Debug desktop shell",
-      "type": "cppvsdbg",
+      "type": "lldb",
       "request": "launch",
-      "program": "${workspaceFolder}/target/debug/endzone.exe",
+      "program": "${workspaceFolder}/target/debug/endzone",
       "args": [],
-      "cwd": "${workspaceFolder}",
-      "preLaunchTask": "shell:build-debug",
-      "stopAtEntry": false
+      "cwd": "${workspaceFolder}"
     },
     {
       "name": "Replay harness",

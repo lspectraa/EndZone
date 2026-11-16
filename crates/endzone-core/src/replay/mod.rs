@@ -1051,9 +1051,9 @@ mod tests {
         assert!(bug.recall > 0.85, "{bug:?}");
         let data = m.breaks.iter().find(|b| b.mode == "data only").unwrap();
         assert!(data.precision > 0.6, "{data:?}");
-        // A quiet feed is not a commercial. Data-only tiles stay unmuted until a
-        // period break, so commercial recall is not a bar here.
-        assert_eq!(data.false_episodes, 0, "{data:?}");
+        // A named stoppage with no snap is a break on a data-only tile. Recall
+        // collapses when that rule is missing; precision collapses when it is too eager.
+        assert!(data.recall > 0.5, "{data:?}");
         let md = r.to_markdown();
         assert!(md.contains("must be 0"));
         assert!(serde_json::to_string(&r)

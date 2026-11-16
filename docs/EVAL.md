@@ -9,37 +9,44 @@ the **sweep** numbers, and `cargo test` gates on them.
 ## Running it
 
 ```sh
-# 24 seeds, release build, about 2 s. Writes replay-out/sweep.md and sweep.json.
-cargo run --release -p endzone-core --bin replay -- --sweep 24
+# 24 seeds. Writes replay-out/sweep.md and sweep.json.
+cargo run -p endzone-core --bin replay -- --sweep 24
 
 # Same, and compare with the committed baseline (exits non-zero on a regression).
-cargo run --release -p endzone-core --bin replay -- --sweep 24 \
+cargo run -p endzone-core --bin replay -- --sweep 24 \
   --check-baseline crates/endzone-core/fixtures/replay/baseline.json
 
 # After an intended change to the director or detector: refresh the baseline and commit it.
-cargo run --release -p endzone-core --bin replay -- --sweep 24 \
+# Debug, not --release: cargo test builds the gate in debug, and a release build can move a
+# few dwell samples by several seconds.
+cargo run -p endzone-core --bin replay -- --sweep 24 \
   --write-baseline crates/endzone-core/fixtures/replay/baseline.json
 
 # One seed, full Markdown report with the decision log.
-cargo run --release -p endzone-core --bin replay -- --seed 11
+cargo run -p endzone-core --bin replay -- --seed 11
 ```
 
 `--sensitivity` and `--min-dwell-s` work with `--sweep` to try settings, but `--write-baseline`
-refuses anything other than the default engine config.
+refuses anything other than the default engine config, and it refuses a release build.
 
 ## How the gate works
 
 `crates/endzone-core/tests/eval_gate.rs` runs as part of `cargo test --workspace` (so it runs in
 CI too). It replays the 24 baseline seeds in parallel, about 10 s in a debug build on 8 cores,
-and compares each metric's **mean** with `fixtures/replay/baseline.json`:
+and compares each metric with `fixtures/replay/baseline.json`. A metric fails when its
+**mean** moves past the tolerance, when its **worst seed** moves past the tolerance, or when
+the mean falls through an absolute floor (for example data-only recall under 50%).
 
 | Verdict | When | Fails the build? |
 |---|---|---|
-| ok | The mean is within the metric's tolerance of the baseline | no |
-| regression | The mean is worse than the baseline by more than the tolerance | **yes** |
+| ok | Mean and worst seed are within the metric's tolerance, and the mean clears its floor | no |
+| regression | The mean or the worst seed is worse than the baseline by more than the tolerance, or a floor is missed | **yes** |
 | improved | The mean is better than the baseline by more than the tolerance | **yes**: refresh the baseline so the committed numbers stay true |
 | hard rule | `featuredInBreakS` is above 0 on *any* seed | **yes** |
 | missing | A metric is in the code but not in the baseline, or the other way round | **yes** |
+
+`replay --write-baseline` refuses to replace the file when the new sweep is a regression or
+breaks a hard rule. An improvement can be written.
 
 The seed list also has to match. Everything is deterministic (simulator, scorebug dropouts and
 engine all derive from the seed), so the same tree always gives the same numbers, and the
@@ -207,33 +214,35 @@ Across the sweep that is 1,078 scoring plays and 991 red-zone trips.
 
 | Metric | Mean ± sd | Range (worst–best seed) |
 |---|---|---|
-| Scoring plays caught live | 75.0% ± 6.3 pp | 62.5% – 86.8% |
-| Scoring plays seen (live or look-in) | 78.4% ± 6.2 pp | 62.5% – 89.5% |
-| Red-zone trips featured | 91.5% ± 4.8 pp | 81.6% – 100.0% |
-| Switches per live hour | 25.3 ± 2.4 | 31.7 – 21.3 |
-| Median dwell | 109.9 s ± 12.3 | 81.0 s – 131.0 s |
+| Scoring plays caught live | 74.7% ± 6.1 pp | 62.5% – 86.8% |
+| Scoring plays seen (live or look-in) | 79.8% ± 5.8 pp | 67.5% – 90.5% |
+| Red-zone trips featured | 90.9% ± 4.9 pp | 81.6% – 100.0% |
+| Switches per live hour | 25.4 ± 2.3 | 32.1 – 21.1 |
+| Median dwell | 112.6 s ± 13.1 | 81.0 s – 140.0 s |
 | Featured while muted in a break | 0 s on every seed | — |
-| Featured while LIKELY_BREAK | 2.6% ± 0.8 pp | 4.6% – 1.2% |
-| Featured stream really in a break | 4.4% ± 1.3 pp | 7.3% – 1.6% |
-| Precision, data + scorebug | 98.6% ± 0.1 pp | 98.5% – 98.8% |
-| Recall, data + scorebug | 99.0% ± 0.1 pp | 98.7% – 99.2% |
-| Short false episodes, data + scorebug | 14.6% ± 2.6 pp | 20.9% – 10.3% |
-| Detect / return lag, data + scorebug | 2.5 s / 2.1 s | — |
-| Precision, data only | 67.8% ± 1.8 pp | 65.0% – 72.5% |
-| Recall, data only | 82.1% ± 2.0 pp | 77.9% – 86.1% |
-| Detect lag, data only | 30.1 s ± 0.7 | 31.6 s – 28.3 s |
+| Featured while LIKELY_BREAK | 1.8% ± 0.6 pp | 3.1% – 0.8% |
+| Featured stream really in a break | 5.5% ± 1.5 pp | 8.3% – 2.2% |
+| Precision, data + scorebug | 98.6% ± 0.1 pp | 98.4% – 98.7% |
+| Recall, data + scorebug | 96.7% ± 0.1 pp | 96.5% – 97.0% |
+| Short false episodes, data + scorebug | 7.9% ± 2.5 pp | 15.0% – 4.0% |
+| Detect / return lag, data + scorebug | 6.9 s / 2.5 s | — |
+| Precision, data only | 67.3% ± 1.8 pp | 64.3% – 71.4% |
+| Recall, data only | 78.8% ± 2.0 pp | 74.8% – 82.4% |
+| Detect lag, data only | 36.9 s ± 1.8 | 42.1 s – 34.1 s |
 | Return lag, data only | 41.3 s ± 7.2 | 72.2 s – 35.5 s |
+
+Refreshed 2026-11-16 after restoring data-only commercial breaks. The previous file still
+described an older detector (data-only recall 82.1%, scorebug detect lag 2.5 s). On current
+`main`, before this restore, the same 24 seeds scored data-only recall at 32.9% and scorebug
+detect lag at 6.9 s. After the restore, data-only recall is 78.8% and the scorebug lag is
+unchanged at 6.9 s.
 
 ### What the baseline says
 
-- **Scoring caught live is 75.0%** (pass 1: 64.8%). Nearly half of the remaining misses are
-  `no_warning` plays. See "Pass 2, item 4".
-- **Churn is 25.3 switches per hour with a median dwell of 110 s** (pass 1: 35.3 and 77 s).
-  55% of the switches are forced leaves. The director scores each tile on the game clock from
-  that tile's stream delay, so a fact counts when the picture reaches it. See "Pass 2, item 5".
-- **The scorebug detector rarely false-mutes now:** 14.6% of mute episodes are short false ones
-  (pass 1: 43.7%).
-- **A final is dimmed, and it is not scored as a commercial.** That drops the data-only return
-  lag to 41.3 s (worst seed 72.2 s). The old 213 s outlier was a tile that stayed muted after
-  the game ended. Backlog item 20 still targets the data-only return.
+- **Scoring caught live is 74.7%.** Most of the remaining misses are long scores with no
+  scoring threat in the data.
+- **Churn is 25.4 switches per hour with a median dwell of 112.6 s.**
+- **The scorebug detector rarely false-mutes:** 7.9% of mute episodes are short false ones.
+- **Data-only tiles enter a commercial after a named stoppage and 45 s with no snap.** Recall
+  is 78.8% and precision is 67.3%. Return lag stays 41.3 s (worst seed 72.2 s).
 - **The hard rule holds on all 24 seeds.**

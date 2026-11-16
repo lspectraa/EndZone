@@ -115,7 +115,7 @@ export class HlsPlayer implements Player {
   captureFrame(): CapturedFrame | null {
     const v = this.video;
     if (this.destroyed || v.readyState < 2 || v.videoWidth < 2 || v.videoHeight < 2) return null;
-    const scale = Math.min(640 / v.videoWidth, 360 / v.videoHeight, 1);
+    const scale = Math.min(416 / v.videoWidth, 234 / v.videoHeight, 1);
     const w = Math.max(16, Math.round(v.videoWidth * scale));
     const h = Math.max(9, Math.round(v.videoHeight * scale));
     if (w > 640 || h > 400) return null;

@@ -1,26 +1,13 @@
 import { useState } from 'react';
 import type { DataAdapterId, GameView, UserSource } from '../types';
 import { boardFor, sportSections, type LeagueGroup } from '../lib/boards';
-import type { FavoriteTeam } from '../lib/favorites';
+import { favoriteKey, type FavoriteTeam } from '../lib/favorites';
 import { bestSource, sourceFits, sourceText } from '../lib/matchGame';
 
 function Mark({ team }: { team: GameView['home'] }) {
-  const [bad, setBad] = useState(false);
-  const logo = !bad && team.logo?.startsWith('https://') ? team.logo : null;
   return (
     <span className="hm-mark">
-      {logo ? (
-        <img
-          src={logo}
-          alt=""
-          width={28}
-          height={28}
-          referrerPolicy="no-referrer"
-          onError={() => setBad(true)}
-        />
-      ) : (
-        <i style={{ background: team.color }} aria-hidden="true" />
-      )}
+      <i style={{ background: team.color }} aria-hidden="true" />
       <span className="hm-name">
         <span>
           {team.rank ? <sup>{team.rank}</sup> : null}
@@ -97,9 +84,7 @@ function Star({
       className="hm-star"
       aria-pressed={on}
       aria-label={`${on ? 'Unfavorite' : 'Favorite'} ${team.name}`}
-      onClick={() =>
-        onToggle?.({ id: team.id, name: team.name, abbr: team.abbr, sport: sportId })
-      }
+      onClick={() => onToggle?.({ id: team.id, name: team.name, abbr: team.abbr, sport: sportId })}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path
@@ -136,12 +121,11 @@ function Card({
   const playingId = open.find((t) => t.gameId === game.id)?.sourceId;
   const playing = sources.find((s) => s.id === playingId);
   const src =
-    playing && sourceFits(sourceText(playing), game, games)
-      ? playing
-      : bestSource(game, sources, games);
+    playing && sourceFits(sourceText(playing), game, games) ? playing : bestSource(game, sources, games);
   const paused = pausedLabel(game.status);
   const sportId = boardFor(game.sport).favoriteId;
-  const starred = (id: string) => favorites.some((t) => t.id === id);
+  const starred = (id: string) =>
+    favorites.some((t) => favoriteKey(t.sport, t.id) === favoriteKey(sportId, id));
   return (
     <li className={game.status === 'final' ? 'home-card is-final' : 'home-card'}>
       <div className="hm-top">
@@ -294,7 +278,8 @@ export function Home({
   const [filter, setFilter] = useState('all');
   const sections = sportSections(games);
   const sports = sections.map((s) => s.sport);
-  const shown = filter === 'all' || !sports.includes(filter) ? sections : sections.filter((s) => s.sport === filter);
+  const shown =
+    filter === 'all' || !sports.includes(filter) ? sections : sections.filter((s) => s.sport === filter);
   const onCount = shown.reduce((n, s) => n + s.leagues.reduce((m, l) => m + l.on.length, 0), 0);
   return (
     <main id="stage" className="home" aria-label="Games on now">
@@ -334,8 +319,11 @@ export function Home({
         </p>
       )}
       {shown.length === 0 ? (
-        <p className="empty-note">Nothing is on in the data feed. Add a source for a game, or open the multiview.</p>
-      ) : onCount === 0 && shown.every((s) => s.leagues.every((l) => l.on.length === 0 && l.soon.length === 0)) ? (
+        <p className="empty-note">
+          Nothing is on in the data feed. Add a source for a game, or open the multiview.
+        </p>
+      ) : onCount === 0 &&
+        shown.every((s) => s.leagues.every((l) => l.on.length === 0 && l.soon.length === 0)) ? (
         <p className="empty-note">Nothing is still in progress.</p>
       ) : null}
       {shown.map((section) => {

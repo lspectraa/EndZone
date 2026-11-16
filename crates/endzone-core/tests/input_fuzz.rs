@@ -29,7 +29,7 @@ const SEEDS: [&str; 10] = [
     "https://www.example.com/watch/channel-4",
 ];
 
-const FRAGMENTS: [&str; 30] = [
+const FRAGMENTS: [&str; 34] = [
     "@",
     "user:pw@",
     ":11470",
@@ -39,6 +39,10 @@ const FRAGMENTS: [&str; 30] = [
     "[",
     "]",
     "[::1]",
+    "[::ffff:7f00:1]",
+    "[0:0:0:0:0:0:0:1]",
+    "[0::1]",
+    "[::ffff:127.0.0.1]",
     "::ffff:127.0.0.1",
     "..",
     "%00",
@@ -128,8 +132,8 @@ fn check_parsed(input: &str, p: &url::ParsedUrl) {
     );
     assert!(p.port != Some(0), "{input:?}");
     assert!(
-        !(p.is_local && p.port == Some(11470)),
-        "local streaming server accepted: {input:?}"
+        p.port != Some(11470),
+        "streaming-server port accepted: {input:?}"
     );
     assert!(p.path.starts_with('/'));
     // Parsing is idempotent.

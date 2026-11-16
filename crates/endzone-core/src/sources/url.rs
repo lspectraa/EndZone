@@ -1,6 +1,7 @@
 //! Stream / manifest URL validation (no external URL crate; deliberately strict).
 
 use serde::{Deserialize, Serialize};
+use std::net::{Ipv4Addr, Ipv6Addr};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum UrlError {
@@ -69,6 +70,29 @@ impl ParsedUrl {
     }
 }
 
+fn ipv4_is_local(addr: Ipv4Addr) -> bool {
+    let [a, b, _, _] = addr.octets();
+    addr.is_loopback()
+        || addr.is_unspecified()
+        || addr.is_private()
+        || addr.is_link_local()
+        || a == 0
+        || (a == 172 && (16..=31).contains(&b))
+}
+
+/// Loopback, unspecified, unique-local, link-local, and any IPv4 form of those
+/// (mapped, compatible, or dotted), including hex spellings such as `::ffff:7f00:1`.
+fn ipv6_is_local(addr: Ipv6Addr) -> bool {
+    if addr.is_loopback() || addr.is_unspecified() {
+        return true;
+    }
+    if let Some(v4) = addr.to_ipv4_mapped().or_else(|| addr.to_ipv4()) {
+        return ipv4_is_local(v4);
+    }
+    let first = addr.segments()[0];
+    (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
+}
+
 fn is_local_host(host: &str) -> bool {
     let h = host
         .trim_start_matches('[')
@@ -79,26 +103,9 @@ fn is_local_host(host: &str) -> bool {
         return true;
     }
     if h.contains(':') {
-        // IPv6: loopback, unspecified, unique-local (fc00::/7), link-local (fe80::/10), and
-        // IPv4-mapped addresses (judged by their IPv4 part).
-        if h == "::1" || h == "::" {
-            return true;
-        }
-        if let Some(v4) = h.strip_prefix("::ffff:") {
-            return is_local_host(v4);
-        }
-        let first = h.split(':').next().unwrap_or("");
-        let first = u16::from_str_radix(first, 16).unwrap_or(0xffff);
-        return (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80;
+        return h.parse::<Ipv6Addr>().is_ok_and(ipv6_is_local);
     }
-    let octets: Vec<u8> = h.split('.').filter_map(|p| p.parse().ok()).collect();
-    if octets.len() == 4 && h.split('.').count() == 4 {
-        return matches!(
-            (octets[0], octets[1]),
-            (0, _) | (10, _) | (127, _) | (192, 168) | (169, 254)
-        ) || (octets[0] == 172 && (16..=31).contains(&octets[1]));
-    }
-    false
+    h.parse::<Ipv4Addr>().is_ok_and(ipv4_is_local)
 }
 
 /// A host name or IP literal we're willing to connect to. Rejects odd forms that URL parsers
@@ -109,11 +116,7 @@ fn host_ok(host: &str) -> bool {
         let Some(inner) = inner.strip_suffix(']') else {
             return false;
         };
-        return !inner.is_empty()
-            && inner.contains(':')
-            && inner
-                .chars()
-                .all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.');
+        return inner.parse::<Ipv6Addr>().is_ok();
     }
     let h = host.strip_suffix('.').unwrap_or(host);
     if h.is_empty() || h.len() > 253 {
@@ -198,7 +201,9 @@ pub fn parse_http_url(input: &str) -> Result<ParsedUrl, UrlError> {
         return Err(UrlError::BadHost);
     }
     let is_local = is_local_host(&host);
-    if is_local && port == Some(LOCAL_STREAMING_SERVER_PORT) {
+    // Port 11470 is the local streaming-server port. Refuse it on every host: a name
+    // the core cannot resolve, or an IPv6 spelling of loopback, must not get through.
+    if port == Some(LOCAL_STREAMING_SERVER_PORT) {
         return Err(UrlError::LocalStreamingServer);
     }
     let path_end = tail.find(['?', '#']).unwrap_or(tail.len());
@@ -404,6 +409,14 @@ mod tests {
             ("http://[zz::1]/", BadHost),
             ("http://localhost:11470/x.m3u8", LocalStreamingServer),
             ("http://[::1]:11470/", LocalStreamingServer),
+            ("http://[::ffff:7f00:1]:11470/x", LocalStreamingServer),
+            ("http://[0:0:0:0:0:0:0:1]:11470/", LocalStreamingServer),
+            ("http://[0::1]:11470/", LocalStreamingServer),
+            ("http://[::ffff:127.0.0.1]:11470/", LocalStreamingServer),
+            (
+                "https://stream.example.org:11470/remote-port-is-blocked.m3u8",
+                LocalStreamingServer,
+            ),
         ];
         for (u, want) in cases {
             assert_eq!(parse_http_url(u), Err(want), "{u}");
@@ -417,7 +430,7 @@ mod tests {
             "http://[2001:db8::1]:8080/x.m3u8",
             "https://example.org./x",
             "https://xn--exmple-cua.example.net/a.m3u8",
-            "https://stream.example.org:11470/remote-port-is-fine.m3u8",
+            "https://stream.example.org:8443/live.m3u8",
         ] {
             assert!(parse_http_url(u).is_ok(), "{u}");
         }
@@ -436,6 +449,12 @@ mod tests {
         assert!(redirect_allowed(
             "http://addons.example.net/manifest.json",
             "http://127.0.0.1:11470/stream",
+            false
+        )
+        .is_err());
+        assert!(redirect_allowed(
+            "http://addons.example.net/manifest.json",
+            "http://[::ffff:7f00:1]:11470/s",
             false
         )
         .is_err());

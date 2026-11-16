@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Bridge } from '../bridge';
 import { validateHttpUrl } from '../bridge';
 import type { Settings } from '../types';
-import { favoriteGroups } from '../lib/favorites';
+import { favoriteGroups, favoriteKey } from '../lib/favorites';
 import { Dialog } from './Dialog';
 
 interface Props {
@@ -43,6 +43,13 @@ export function SettingsPanel({ bridge, settings: s, onChange, onClose }: Props)
   const [feedUrl, setFeedUrl] = useState('');
   const [playlist, setPlaylist] = useState('');
   const [err, setErr] = useState<string | null>(null);
+  const [dwell, setDwell] = useState(String(s.minDwellS));
+  useEffect(() => setDwell(String(s.minDwellS)), [s.minDwellS]);
+  const commitDwell = () => {
+    const n = Math.min(120, Math.max(5, Number(dwell) || s.minDwellS));
+    setDwell(String(n));
+    if (n !== s.minDwellS) void save({ minDwellS: n });
+  };
 
   const save = async (patch: Partial<Settings>) => {
     setErr(null);
@@ -170,7 +177,7 @@ export function SettingsPanel({ bridge, settings: s, onChange, onClose }: Props)
         {s.favoriteTeams.length > 0 ? (
           <ul className="src-list">
             {s.favoriteTeams.map((t) => (
-              <li key={t.id}>
+              <li key={favoriteKey(t.sport, t.id)}>
                 <span>
                   {t.abbr ? `${t.abbr} · ` : ''}
                   {t.name}
@@ -179,7 +186,11 @@ export function SettingsPanel({ bridge, settings: s, onChange, onClose }: Props)
                   type="button"
                   className="btn"
                   onClick={() =>
-                    void save({ favoriteTeams: s.favoriteTeams.filter((x) => x.id !== t.id) })
+                    void save({
+                      favoriteTeams: s.favoriteTeams.filter(
+                        (x) => favoriteKey(x.sport, x.id) !== favoriteKey(t.sport, t.id),
+                      ),
+                    })
                   }
                 >
                   Remove {t.name}
@@ -214,8 +225,15 @@ export function SettingsPanel({ bridge, settings: s, onChange, onClose }: Props)
           type="number"
           min={5}
           max={120}
-          value={s.minDwellS}
-          onChange={(e) => void save({ minDwellS: Math.min(120, Math.max(5, Number(e.target.value) || 20)) })}
+          value={dwell}
+          onChange={(e) => setDwell(e.target.value)}
+          onBlur={commitDwell}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commitDwell();
+            }
+          }}
         />
         <label className="chk">
           <input
@@ -279,9 +297,7 @@ export function SettingsPanel({ bridge, settings: s, onChange, onClose }: Props)
 
       <section className="form" aria-labelledby="set-news">
         <h3 id="set-news">News &amp; clips</h3>
-        <p className="hint">
-          EndZone bundles no feeds or channels. Headlines link out; clips play in the embedded player.
-        </p>
+        <p className="hint">EndZone bundles no feeds or channels. Headlines and clips link out.</p>
         {s.newsFeeds.length > 0 && (
           <ul className="src-list">
             {s.newsFeeds.map((f) => (

@@ -33,6 +33,10 @@ export const FAVORITE_SPORTS: FavoriteSport[] = [
   { id: 'womens_soccer', label: "Women's soccer", group: 'Soccer' },
 ];
 
+export function favoriteKey(sport: string, id: string): string {
+  return `${sport}:${id}`;
+}
+
 export function favoriteGroups(): { group: string; sports: FavoriteSport[] }[] {
   const groups: { group: string; sports: FavoriteSport[] }[] = [];
   for (const sport of FAVORITE_SPORTS) {

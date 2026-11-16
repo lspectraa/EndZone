@@ -88,6 +88,12 @@ pub trait DataAdapter: Send + Sync {
 
     fn parse_scoreboard(&self, body: &str) -> Result<Vec<Game>, DataError>;
 
+    /// Parse a scoreboard that was requested for `sport`. The default ignores the tag.
+    fn parse_scoreboard_for(&self, body: &str, sport: Sport) -> Result<Vec<Game>, DataError> {
+        let _ = sport;
+        self.parse_scoreboard(body)
+    }
+
     /// Play-by-play for one game (only polled for high-leverage games, see [`budget`]).
     fn plays_request(&self, game_id: &str) -> Option<HttpRequest>;
 

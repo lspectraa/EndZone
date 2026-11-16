@@ -91,6 +91,41 @@ describe('Home', () => {
     });
   });
 
+  it('stars the same team id in one sport and not the other', () => {
+    render(
+      <Home
+        games={[
+          game('p', {
+            status: 'in_progress',
+            sport: 'pro_football',
+            away: { id: '2', abbr: 'LKS', name: 'Lakeshire', color: '#123456', rank: null },
+            home: { id: '9', abbr: 'GBU', name: 'Granite Bluff', color: '#654321', rank: null },
+          }),
+          game('h', {
+            status: 'in_progress',
+            sport: 'hockey',
+            away: { id: '2', abbr: 'HPT', name: 'Harbor Point', color: '#123456', rank: null },
+            home: { id: '4', abbr: 'SMU', name: 'Saltmarsh', color: '#654321', rank: null },
+          }),
+        ]}
+        sources={[]}
+        adapter="espn"
+        favorites={[{ id: '2', name: 'Lakeshire', abbr: 'LKS', sport: 'pro_football' }]}
+        onOpen={noop}
+        onSources={noop}
+        onWatch={noop}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Unfavorite Lakeshire' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Favorite Harbor Point' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  });
+
   it('shows the stream that is actually open for the game', () => {
     const saved: UserSource = {
       id: 'src-1',

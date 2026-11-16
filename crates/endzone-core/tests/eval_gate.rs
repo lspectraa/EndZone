@@ -1,8 +1,8 @@
 //! Eval regression gate (backlog item 1).
 //!
-//! Replays 24 synthetic Saturdays with the default engine config and compares the metric means
-//! with `fixtures/replay/baseline.json`. Fails when a change makes a key metric worse than its
-//! tolerance, breaks the "never feature a muted break" hard rule, or improves a metric enough
+//! Replays 24 synthetic Saturdays with the default engine config and compares them with
+//! `fixtures/replay/baseline.json`. Fails when a mean, a worst seed, or an absolute floor is
+//! worse than the gate allows, when a muted break is featured, or when a metric improves enough
 //! that the committed baseline (and docs/EVAL.md) would be stale. See docs/EVAL.md.
 
 use endzone_core::engine::EngineConfig;

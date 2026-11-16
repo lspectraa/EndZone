@@ -35,6 +35,14 @@ const DENY_WORDS: &[&str] = &[
     "notre",
     "oregon",
     "georgia",
+    // League slugs, any case. words() lowercases, so these catch the lowercase forms.
+    "nfl",
+    "nba",
+    "nhl",
+    "mlb",
+    "wnba",
+    "mls",
+    "ncaa",
 ];
 
 /// Acronyms (whole words, case-sensitive, so code like `acc` / `sec` doesn't trip it).
@@ -74,7 +82,7 @@ const SCAN: &[&str] = &[
 ];
 
 const EXTS: &[&str] = &[
-    "rs", "json", "ts", "tsx", "css", "md", "html", "m3u", "txt", "toml",
+    "rs", "json", "ts", "tsx", "css", "md", "html", "m3u", "m3u8", "txt", "toml",
 ];
 
 fn repo_root() -> PathBuf {
@@ -197,10 +205,50 @@ fn no_bundled_source_lists() {
             f.display()
         );
         let text = fs::read_to_string(&f).unwrap_or_default();
+        for url in manifest_urls(&text) {
+            let host = url.split('/').nth(2).unwrap_or("");
+            assert!(
+                host.ends_with("example.org")
+                    || host.ends_with("example.com")
+                    || host.ends_with("example.net"),
+                "possible bundled add-on URL {url} in {}",
+                f.display()
+            );
+        }
+    }
+}
+
+/// Manifest URLs in a file. A nearby `example.` does not excuse a different host.
+fn manifest_urls(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(i) = rest.find("/manifest.json") {
+        let start = rest[..i].rfind(['"', '\'']).map(|s| s + 1).unwrap_or(0);
+        let url = &rest[start..i + "/manifest.json".len()];
+        if url.starts_with("http://") || url.starts_with("https://") {
+            out.push(url.to_string());
+        }
+        rest = &rest[i + "/manifest.json".len()..];
+    }
+    out
+}
+
+#[test]
+fn league_slugs_match_in_any_case() {
+    for sample in ["nfl", "NFL", "Nfl", "/hockey/nhl/scoreboard"] {
+        let ws = words(sample);
         assert!(
-            !text.contains("/manifest.json\"") || text.contains("example."),
-            "possible bundled add-on URL in {}",
-            f.display()
+            ws.iter().any(|w| w == "nfl" || w == "nhl"),
+            "{sample} -> {ws:?}"
         );
     }
+}
+
+#[test]
+fn a_placeholder_host_does_not_excuse_another_manifest() {
+    let text = "see example.org and also \"https://cdn.example.org/manifest.json\" plus \"https://other.invalid/manifest.json\"";
+    let urls = manifest_urls(text);
+    assert_eq!(urls.len(), 2);
+    assert!(urls[0].contains("example.org"));
+    assert!(urls[1].contains("other.invalid"));
 }

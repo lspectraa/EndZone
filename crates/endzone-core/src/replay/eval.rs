@@ -3,10 +3,10 @@
 //! One synthetic Saturday is a single sample; the director and the break detector can look good
 //! or bad on one seed by luck. [`sweep`] replays the same slate shape across many seeds and
 //! reports the mean and spread of each metric. [`compare`] checks a sweep against the committed
-//! baseline (`fixtures/replay/baseline.json`) so `cargo test` fails when a change makes a key
-//! metric worse than its tolerance — and also when a change makes it clearly *better*, so the
-//! committed numbers (and docs/EVAL.md) never go stale. Refresh with
-//! `cargo run --release -p endzone-core --bin replay -- --sweep 24 --write-baseline crates/endzone-core/fixtures/replay/baseline.json`.
+//! baseline (`fixtures/replay/baseline.json`) so `cargo test` fails when a mean, a worst seed,
+//! or an absolute floor is worse than the gate allows — and also when a change makes a mean
+//! clearly *better*, so the committed numbers (and docs/EVAL.md) never go stale. Refresh with
+//! `cargo run -p endzone-core --bin replay -- --sweep 24 --write-baseline crates/endzone-core/fixtures/replay/baseline.json`.
 //!
 //! Everything is deterministic: the simulator, the scorebug dropouts and the engine all derive
 //! from the seed, so the same tree always produces the same numbers.
@@ -23,7 +23,7 @@ pub const BASELINE_SCHEMA: u32 = 1;
 pub const DEFAULT_SEEDS: std::ops::RangeInclusive<u64> = 1..=24;
 
 /// Command that regenerates the committed baseline.
-pub const REGENERATE: &str = "cargo run --release -p endzone-core --bin replay -- --sweep 24 --write-baseline crates/endzone-core/fixtures/replay/baseline.json";
+pub const REGENERATE: &str = "cargo run -p endzone-core --bin replay -- --sweep 24 --write-baseline crates/endzone-core/fixtures/replay/baseline.json";
 
 /// Which direction is good for a metric.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -404,7 +404,8 @@ impl Baseline {
         Baseline {
             schema_version: BASELINE_SCHEMA,
             note: "Synthetic, fictional slates from endzone-core::sim. Placeholder data only. \
-                   Mean and spread per metric across seeds; the gate compares sweep means."
+                   Mean and spread per metric across seeds. The gate compares means, the worst \
+                   seed, and absolute floors."
                 .into(),
             regenerate: REGENERATE.into(),
             slate: "demo::saturday_config(seed) — 8 fictional games, 6 data + scorebug tiles, 2 data-only tiles".into(),
@@ -496,6 +497,24 @@ impl GateReport {
     }
 }
 
+/// Absolute floors. A sweep below one of these is a regression even if it matches
+/// a baseline that was itself already too low.
+fn floor_miss(key: &str, mean: f64) -> Option<bool> {
+    let bad = match key {
+        "scoringCaughtLive" => mean < 0.40,
+        "scoringSeen" => mean < 0.45,
+        "redZoneFeatured" => mean < 0.50,
+        "medianDwellS" => mean < 60.0,
+        "switchesPerHour" => mean > 40.0,
+        "dataOnlyRecall" => mean < 0.50,
+        "dataOnlyPrecision" => mean < 0.40,
+        "scorebugRecall" => mean < 0.80,
+        "scorebugPrecision" => mean < 0.80,
+        _ => return None,
+    };
+    Some(bad)
+}
+
 /// Compare a sweep with the baseline.
 pub fn compare(base: &Baseline, sw: &Sweep) -> GateReport {
     let mut findings = Vec::new();
@@ -517,7 +536,7 @@ pub fn compare(base: &Baseline, sw: &Sweep) -> GateReport {
         };
         // Small epsilon so values that only differ by rounding never flip the gate.
         let tol = b.tolerance + 1e-9;
-        let verdict = match b.better {
+        let mut verdict = match b.better {
             Better::Zero if c.max > 0.0 => Verdict::HardRule,
             Better::Zero => Verdict::Ok,
             Better::Higher if c.mean < b.stats.mean - tol => Verdict::Regression,
@@ -526,6 +545,20 @@ pub fn compare(base: &Baseline, sw: &Sweep) -> GateReport {
             Better::Lower if c.mean < b.stats.mean - tol => Verdict::Improved,
             _ => Verdict::Ok,
         };
+        // A single bad seed fails the gate even when the mean is inside tolerance.
+        let worst = match b.better {
+            Better::Higher => c.min < b.stats.min - tol,
+            Better::Lower => c.max > b.stats.max + tol,
+            Better::Zero => false,
+        };
+        if worst {
+            verdict = Verdict::Regression;
+        }
+        if let Some(floor_bad) = floor_miss(d.key, c.mean) {
+            if floor_bad {
+                verdict = Verdict::Regression;
+            }
+        }
         findings.push(Finding {
             key: d.key.into(),
             label: b.label.clone(),
@@ -684,11 +717,35 @@ mod tests {
                         max,
                     }
                 } else {
+                    // Map the caller's level onto a value that clears the absolute floors,
+                    // and keep a small delta so a 0.005 change stays inside tolerance.
+                    let delta = mean - 5.0;
+                    let v = if d.key == "medianDwellS" {
+                        if mean >= 1.0 {
+                            100.0 + delta * 10.0
+                        } else {
+                            10.0
+                        }
+                    } else if mean >= 1.0 {
+                        match d.unit {
+                            "share" => 0.9 + delta,
+                            "s" => 2.0 + delta,
+                            "/h" => 20.0 - delta,
+                            _ => 100.0 + delta * 10.0,
+                        }
+                    } else {
+                        match d.unit {
+                            "share" => mean,
+                            "s" => 30.0,
+                            "/h" => 10.0,
+                            _ => 10.0,
+                        }
+                    };
                     Stats {
-                        mean,
+                        mean: v,
                         sd: 0.0,
-                        min: mean,
-                        max: mean,
+                        min: v,
+                        max: v,
                     }
                 };
                 (d.key.to_string(), st)
@@ -733,6 +790,26 @@ mod tests {
             .failures()
             .iter()
             .any(|f| f.verdict == Verdict::Missing));
+    }
+
+    #[test]
+    fn a_bad_worst_seed_or_a_floor_fails_the_gate() {
+        let base = Baseline::from_sweep(&fake(5.0, 0.0));
+        let mut twitchy = fake(5.0, 0.0);
+        twitchy.stats.get_mut("switchesPerHour").unwrap().max = 80.0;
+        assert!(compare(&base, &twitchy)
+            .regressions()
+            .iter()
+            .any(|f| f.key == "switchesPerHour"));
+        let mut quiet = fake(5.0, 0.0);
+        let recall = quiet.stats.get_mut("dataOnlyRecall").unwrap();
+        recall.mean = 0.2;
+        recall.min = 0.2;
+        recall.max = 0.2;
+        assert!(compare(&base, &quiet)
+            .regressions()
+            .iter()
+            .any(|f| f.key == "dataOnlyRecall"));
     }
 
     #[test]

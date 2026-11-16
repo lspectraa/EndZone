@@ -8,8 +8,9 @@ use crate::breaks::{BreakConfig, BreakDetector, Hint, LabelledExample, TileBreak
 use crate::data::slate::{Slate, SlateEvent};
 use crate::data::PlaysUpdate;
 use crate::director::caption::{clock, Caption};
+pub use crate::director::ToastKind;
 use crate::director::{
-    Candidate, Director, DirectorConfig, DirectorOutput, PinError, TileScore, Toast, ToastKind,
+    Candidate, Director, DirectorConfig, DirectorOutput, PinError, TileScore, Toast,
 };
 use crate::media::{Clip, NewsItem};
 use crate::model::{
@@ -190,7 +191,7 @@ pub enum Command {
     SetAudioTile { tile: u8 },
     /// Mute the tile that currently has audio.
     ClearAudio,
-    /// Leave a final stream up. Cancels the five-minute close.
+    /// Leave a final stream up. Cancels the ten-minute close.
     KeepStream { tile: u8 },
     /// Delay −/+ in the sources table. Locks the delay so the picture stops overwriting it.
     NudgeDelay { tile: u8, delta_ms: i64 },
@@ -288,7 +289,7 @@ pub fn clock_label(g: &Game) -> String {
         GameStatus::Scheduled => "PRE".into(),
         GameStatus::Final => "FINAL".into(),
         GameStatus::Halftime => "HALF".into(),
-        GameStatus::Intermission => "INT".into(),
+        GameStatus::Intermission => "BRK".into(),
         GameStatus::InProgress => {
             format!("{} {}", g.sport.period_label(g.period), clock(g.clock_secs))
         }
@@ -337,7 +338,8 @@ impl Engine {
         }
     }
 
-    /// Stream closes that came due on the last tick. The shell unassigns those tiles.
+    /// Stream closes that came due on the last tick. The shell unassigns those tiles
+    /// and leaves the source in the library.
     pub fn take_pending_closes(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.pending_close)
     }
@@ -372,13 +374,23 @@ impl Engine {
     /// Replace the tile layout (sources panel changes). A tile keeps its picture watch
     /// while it stays on the same game.
     pub fn set_tiles(&mut self, tiles: Vec<Tile>, sources: BTreeMap<u8, TileSource>) {
-        for old in &self.tiles {
-            if !tiles.iter().any(|t| {
-                t.index == old.index && t.game_id == old.game_id && t.source_id == old.source_id
-            }) {
-                self.detector.unbind(old.index);
-                self.pictures.remove(&old.index);
-            }
+        let released: Vec<u8> = self
+            .tiles
+            .iter()
+            .filter(|old| {
+                tiles
+                    .iter()
+                    .find(|t| t.index == old.index)
+                    .is_none_or(|t| t.game_id != old.game_id || t.source_id != old.source_id)
+            })
+            .map(|t| t.index)
+            .collect();
+        for index in released {
+            self.detector.unbind(index);
+            self.pictures.remove(&index);
+            self.closing.remove(&index);
+            self.close_hold.remove(&index);
+            self.pending_close.retain(|i| *i != index);
         }
         self.pictures
             .retain(|idx, _| tiles.iter().any(|t| t.index == *idx));
@@ -393,6 +405,7 @@ impl Engine {
 
     pub fn ingest_scoreboard(&mut self, now: Millis, games: Vec<Game>) {
         let ev = self.slate.apply_scoreboard(now, games);
+        self.slate.prune(now);
         self.route(&ev);
     }
 
@@ -578,13 +591,13 @@ impl Engine {
                 let sourced = self.sources.contains_key(&tile);
                 let known = self.tiles.iter().any(|t| t.index == tile);
                 if known && !matched && sourced {
-                    if self.director.feature_manual(tile, now) {
+                    if self.director.feature_manual(tile, now) && self.audio_follow {
                         self.audio_tile = Some(tile);
                     }
                 } else {
                     match self.director.toggle_pin(tile, now, &self.slate, &cands) {
                         Ok(()) => {
-                            if self.director.pinned() == Some(tile) {
+                            if self.audio_follow && self.director.pinned() == Some(tile) {
                                 self.audio_tile = Some(tile);
                             }
                         }
@@ -617,7 +630,6 @@ impl Engine {
             }
             Command::Unpin => self.director.unpin(now),
             Command::ItsBack { tile } => {
-                self.close_hold.insert(tile);
                 self.closing.remove(&tile);
                 match self.detector.manual_back(tile, now) {
                     Some(ex) => {
@@ -707,6 +719,11 @@ impl Engine {
                 }
             }
             Command::MapTile { tile, game_id } => {
+                let changed = self
+                    .tiles
+                    .iter()
+                    .find(|t| t.index == tile)
+                    .is_some_and(|t| t.game_id != game_id);
                 if let Some(t) = self.tiles.iter_mut().find(|t| t.index == tile) {
                     t.matched_by = game_id.as_ref().map(|_| "manual".to_string());
                     t.game_id = game_id;
@@ -714,6 +731,11 @@ impl Engine {
                     self.pictures.remove(&tile);
                 } else {
                     res.ok = false;
+                }
+                if changed {
+                    self.closing.remove(&tile);
+                    self.close_hold.remove(&tile);
+                    self.pending_close.retain(|i| *i != tile);
                 }
             }
         }
@@ -1476,5 +1498,53 @@ mod tests {
         let snap = e.tick(1_000);
         assert_ne!(snap.tiles[0].brk.state, BreakState::Final);
         assert!(snap.tiles[0].closes_in_ms.is_none());
+    }
+
+    #[test]
+    fn its_back_does_not_hold_a_later_final_closed() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut g = game("g");
+        g.period = 1;
+        let mut t = tile(0, "g");
+        t.source_id = Some("src-1".into());
+        t.detection = DetectionMode::DataOnly;
+        e.set_tiles(vec![t], BTreeMap::new());
+        e.ingest_scoreboard(0, vec![g.clone()]);
+        e.tick(1_000);
+        e.detector.on_event(
+            0,
+            &SlateEvent::PeriodEnd {
+                at: 1_000,
+                game_id: "g".into(),
+                period: 1,
+            },
+            1_000,
+        );
+        let mid = e.tick(50_000);
+        assert_eq!(mid.tiles[0].brk.state, BreakState::Break);
+        assert!(e.command(50_000, Command::ItsBack { tile: 0 }).ok);
+        g.status = GameStatus::Final;
+        e.ingest_scoreboard(51_000, vec![g]);
+        let fin = e.tick(51_000);
+        assert_eq!(fin.tiles[0].brk.state, BreakState::Final);
+        assert!(
+            fin.tiles[0].closes_in_ms.is_some(),
+            "marking a break over does not hold the stream when the game ends"
+        );
+        e.tick(51_000 + FINAL_CLOSE_MS);
+        assert_eq!(e.take_pending_closes(), vec![0]);
+    }
+
+    #[test]
+    fn pinning_with_audio_follow_off_leaves_the_audio_tile() {
+        let mut e = engine();
+        e.tick(0);
+        e.command(1_000, Command::SetAudioFollow { on: false });
+        assert_eq!(e.tick(1_000).audio_tile, Some(0));
+        assert!(e.command(2_000, Command::TogglePin { tile: 1 }).ok);
+        let s = e.tick(2_000);
+        assert_eq!(s.featured, Some(1));
+        assert_eq!(s.pinned, Some(1));
+        assert_eq!(s.audio_tile, Some(0));
     }
 }

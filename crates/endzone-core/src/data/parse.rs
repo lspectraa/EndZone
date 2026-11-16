@@ -8,12 +8,16 @@ pub fn parse_clock(s: &str) -> Option<u32> {
     let s = s.trim();
     let (m, sec) = s.split_once(':')?;
     let m: u32 = m.trim().parse().ok()?;
+    // A clock longer than a day is not a period clock.
+    if m > 24 * 60 {
+        return None;
+    }
     // Allow fractional seconds ("0:07.4").
     let sec: f32 = sec.trim().parse().ok()?;
     if !(0.0..60.0).contains(&sec) {
         return None;
     }
-    Some(m * 60 + sec as u32)
+    m.checked_mul(60)?.checked_add(sec as u32)
 }
 
 /// Parsed down-and-distance text such as "1st & Goal at IWS 4" or "3rd & 4 at 50".

@@ -2026,14 +2026,29 @@ sup {
 
 /* ---------- spoiler-free (beta) ---------- */
 .spoiler-free .sc,
+.spoiler-free .hm-teams b,
 .spoiler-free .tk-t b,
 .spoiler-free .wp,
-.spoiler-free .wpn {
+.spoiler-free .wpn,
+.spoiler-free [data-spoiler='score'] {
   visibility: hidden;
 }
 
 /* ---------- reduced motion ---------- */
+.rm .ticker,
+.rm .track {
+  overflow: auto;
+  flex-wrap: wrap;
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .ticker,
+  .track {
+    overflow: auto;
+    flex-wrap: wrap;
+    animation: none;
+  }
   .track {
     animation: none;
   }

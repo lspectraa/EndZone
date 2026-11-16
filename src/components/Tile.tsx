@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import type { Caption as CaptionT, DwellView, GameView, TileView } from '../types';
+import { canEmbed } from '../lib/embed';
 import { gameOff, mmss, tileAriaLabel } from '../lib/format';
 import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Player } from '../players';
 import { Caption } from './Caption';
@@ -36,6 +37,7 @@ interface Props extends TileActions {
   captionDelayed: boolean;
   style?: CSSProperties;
   useMpvForTuners: boolean;
+  spoilerFree?: boolean;
 }
 
 function awayTitle(t: TileView): string | null {
@@ -63,15 +65,17 @@ function sourceKey(t: TileView): string {
 }
 
 function useSize(ref: React.RefObject<HTMLElement | null>) {
-  const [w, setW] = useState(1000);
+  const [box, setBox] = useState({ width: 0, height: 0, known: false });
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver((es) => es.forEach((e) => setW(e.contentRect.width)));
+    const ro = new ResizeObserver((es) =>
+      es.forEach((e) => setBox({ width: e.contentRect.width, height: e.contentRect.height, known: true })),
+    );
     ro.observe(el);
     return () => ro.disconnect();
   }, [ref]);
-  return w;
+  return box;
 }
 
 function Bug({ g }: { g: GameView }) {
@@ -97,9 +101,9 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   const { tile: t, game: g } = p;
   const host = useRef<HTMLDivElement | null>(null);
   const player = useRef<Player | null>(null);
-  const width = useSize(host);
-  const compact = width < 300;
-  const narrow = width < 240;
+  const box = useSize(host);
+  const compact = box.known && box.width < 300;
+  const narrow = box.known && box.width < 240;
   const key = sourceKey(t);
   const [playError, setPlayError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -123,15 +127,12 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     };
     pl.onError?.((msg) => {
       setPlayError(msg);
-      report();
+      if (pl.backend === 'hls') report();
     });
     pl.attach(el);
     player.current = pl;
-    let timer = 0;
     let giveUp = 0;
-    if (pl.backend === 'unsupported') {
-      report();
-    } else if (kind === 'stream_url' || kind === 'tuner') {
+    if (pl.backend === 'hls' && (kind === 'stream_url' || kind === 'tuner')) {
       // A stream that never delivers a frame is the same as a fatal error.
       giveUp = window.setTimeout(() => {
         const video = el.querySelector('video');
@@ -139,20 +140,25 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         report();
       }, 20_000);
     }
-    if (pl.backend === 'hls' && pl.captureFrame) {
-      timer = window.setInterval(() => {
-        const frame = pl.captureFrame?.();
-        if (frame) onFrame.current?.(t.index, frame);
-      }, 500);
-    }
     return () => {
-      if (timer) window.clearInterval(timer);
       if (giveUp) window.clearTimeout(giveUp);
       pl.destroy();
       player.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, t.index, p.useMpvForTuners, attempt]);
+
+  const st = t.brk.state;
+  const sample = st === 'likely_break' || gameOff(st);
+  useEffect(() => {
+    const pl = player.current;
+    if (!sample || pl?.backend !== 'hls' || !pl.captureFrame) return;
+    const timer = window.setInterval(() => {
+      const frame = pl.captureFrame?.();
+      if (frame) onFrame.current?.(t.index, frame);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [sample, key, t.index, attempt]);
 
   useEffect(() => {
     const pl = player.current;
@@ -162,7 +168,6 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     if (pl instanceof DemoFieldPlayer) pl.update(g ?? null, gameOff(t.brk.state));
   });
 
-  const st = t.brk.state;
   const away = awayTitle(t);
   const cls = [
     'tile',
@@ -197,7 +202,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       role="button"
       tabIndex={0}
       aria-pressed={t.pinned}
-      aria-label={tileAriaLabel(t, g)}
+      aria-label={tileAriaLabel(t, g, p.spoilerFree)}
       data-tile={t.index}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('button, [role="menu"]')) return;
@@ -229,7 +234,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           </div>
         </div>
       )}
-      {kind?.kind === 'video_embed' && (
+      {kind?.kind === 'video_embed' && box.known && canEmbed(box.width, box.height) && (
         <iframe
           title={`Tile ${t.index + 1} video embed`}
           src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(kind.video_id)}?mute=1&controls=1`}
@@ -238,11 +243,22 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           sandbox="allow-scripts allow-same-origin allow-presentation"
         />
       )}
+      {kind?.kind === 'video_embed' && box.known && !canEmbed(box.width, box.height) && (
+        <div className="player-note">
+          <a
+            href={`https://www.youtube.com/watch?v=${encodeURIComponent(kind.video_id)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Too small to embed · Open on YouTube
+          </a>
+        </div>
+      )}
       {tsStream && (
         <div className="player-note">
           {p.useMpvForTuners ? (
             <div>
-              <b>Playing in an mpv window</b>
+              <b>mpv support not available yet</b>
               MPEG-TS stream · the director mutes and unmutes that window.
             </div>
           ) : (
@@ -405,7 +421,10 @@ function TileMenu({
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
     };
     const onPointer = (e: PointerEvent) => {
       if (!ref.current?.contains(e.target as Node)) onClose();
@@ -466,10 +485,12 @@ export function BreakBar({
   tile,
   game,
   onBack,
+  spoilerFree = false,
 }: {
   tile: TileView;
   game: GameView | undefined;
   onBack: (t: number) => void;
+  spoilerFree?: boolean;
 }) {
   return (
     <div
@@ -477,7 +498,7 @@ export function BreakBar({
       role="button"
       tabIndex={0}
       data-tile={tile.index}
-      aria-label={tileAriaLabel(tile, game)}
+      aria-label={tileAriaLabel(tile, game, spoilerFree)}
       onKeyDown={(e) => {
         if (e.key === 'b' || e.key === 'B') onBack(tile.index);
       }}

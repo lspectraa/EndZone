@@ -5,7 +5,7 @@ I/O. A React 19 UI renders snapshots and sends commands. Design records are in [
 
 ```
 ┌──────────────────────────── src/ (React 19 + TS) ─────────────────────────────┐
-│  App ─ TopBar · Ticker · Stage(Tile×N, Caption) · Rail · ClipStrip · Panels    │
+│  App ─ TopBar · Ticker · Stage(Tile×N, Caption) · Rail · Panels               │
 │  players/ (hls.js lazy · demo canvas · provider-window note · mpv note)        │
 │  bridge/  ── TauriBridge (invoke + "snapshot" events)                         │
 │           └─ BrowserBridge (plays src/demo/timeline.json; dev & tests)        │

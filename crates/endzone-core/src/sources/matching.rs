@@ -64,8 +64,13 @@ pub fn match_score(source: &Source, game: &Game) -> u8 {
             }
             if hn == bn {
                 best = best.max(3);
-            } else if hn.len() <= bn.len() + 12 && (hn.contains(&bn) || bn.contains(&hn)) {
+            } else if hn.len() >= 3
+                && bn.len() >= 3
+                && hn.len() <= bn.len() + 12
+                && (hn.contains(&bn) || bn.contains(&hn))
+            {
                 // A long game title that merely mentions a network is not that network.
+                // A one- or two-character channel must not match inside a longer number.
                 best = best.max(2);
             } else if let (Some(a), Some(c)) = (channel_number(h), channel_number(&b.name)) {
                 if a == c {
@@ -90,8 +95,46 @@ fn token_eq(hay: &str, word: &str) -> bool {
         .any(|t| t.eq_ignore_ascii_case(word))
 }
 
+fn words(s: &str) -> Vec<String> {
+    s.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .map(|t| t.to_ascii_lowercase())
+        .collect()
+}
+
+/// Words that end a team name inside a title ("Ironwood State at Coldwater Tech").
+const NAME_SEPS: &[&str] = &[
+    "at",
+    "vs",
+    "v",
+    "versus",
+    "and",
+    "on",
+    "with",
+    "the",
+    "a",
+    "an",
+    "featuring",
+];
+
+/// The team's name is a whole-token sequence in `hay`, and it is not a prefix of a
+/// longer name ("Ironwood" does not match "Ironwood State").
+fn name_tokens_match(hay: &[String], name: &str) -> bool {
+    let name = words(name);
+    let letters: usize = name.iter().map(|t| t.len()).sum();
+    if name.is_empty() || letters < 6 {
+        return false;
+    }
+    hay.windows(name.len()).enumerate().any(|(i, w)| {
+        w == name.as_slice()
+            && match hay.get(i + name.len()) {
+                None => true,
+                Some(next) => NAME_SEPS.contains(&next.as_str()),
+            }
+    })
+}
+
 fn name_hit(hints: &[String], team: &Team) -> NameHit {
-    let name = norm(&team.name);
     let abbr = team.abbr.to_ascii_lowercase();
     let nick = team.short_name.trim();
     let mut hit = NameHit {
@@ -100,7 +143,8 @@ fn name_hit(hints: &[String], team: &Team) -> NameHit {
         nick: false,
     };
     for h in hints {
-        if name.len() >= 6 && norm(h).contains(&name) {
+        let ws = words(h);
+        if name_tokens_match(&ws, &team.name) {
             hit.name = true;
         }
         if abbr.len() >= 3 && token_eq(h, &abbr) {
@@ -308,16 +352,20 @@ pub fn assign_games(
         else {
             continue;
         };
+        // Score every live game, including ones already on a tile. A taken best
+        // match leaves this tile unmapped instead of falling through to a weaker game.
         let best = games
             .iter()
-            .filter(|g| g.status != GameStatus::Final && !taken.contains(&g.id))
+            .filter(|g| g.status != GameStatus::Final)
             .map(|g| (match_score(src, g), g))
-            .filter(|(s, _)| *s > 0)
+            .filter(|(s, _)| *s >= 2)
             .max_by_key(|(s, g)| (*s, std::cmp::Reverse(g.id.clone())));
         if let Some((_, g)) = best {
-            t.game_id = Some(g.id.clone());
-            t.matched_by = Some("schedule".into());
-            taken.push(g.id.clone());
+            if !taken.contains(&g.id) {
+                t.game_id = Some(g.id.clone());
+                t.matched_by = Some("schedule".into());
+                taken.push(g.id.clone());
+            }
         }
     }
 }
@@ -325,7 +373,10 @@ pub fn assign_games(
 impl Tile {
     /// Nudge the stream delay by `delta_ms` (UI −/+ buttons), clamped to 0..=10 min.
     pub fn nudge_delay(&mut self, delta_ms: i64) {
-        let v = (self.delay_ms as i64 + delta_ms).clamp(0, MAX_STREAM_DELAY_MS as i64);
+        let base = i64::try_from(self.delay_ms).unwrap_or(i64::MAX);
+        let v = base
+            .saturating_add(delta_ms)
+            .clamp(0, MAX_STREAM_DELAY_MS as i64);
         self.delay_ms = v as u64;
         self.delay_locked = true;
     }
@@ -599,5 +650,62 @@ mod tests {
         t.nudge_delay(1_000_000);
         assert_eq!(t.delay_ms, MAX_STREAM_DELAY_MS);
         assert!(t.delay_locked);
+        t.nudge_delay(i64::MAX);
+        assert_eq!(t.delay_ms, MAX_STREAM_DELAY_MS);
+    }
+
+    #[test]
+    fn a_shorter_team_name_does_not_match_inside_a_longer_one() {
+        let g1 = game("g1");
+        let mut g2 = game("g2");
+        g2.away = crate::model::test_support::team("IRN", "Ironwood");
+        g2.home = crate::model::test_support::team("HBR", "Harbor Point");
+        let title = "Ironwood State at Coldwater Tech";
+        assert!(text_matches_game(title, &g1));
+        assert!(!text_matches_game(title, &g2));
+        let mut ember = game("er");
+        ember.home = crate::model::test_support::team("ER", "Ember Ridge");
+        ember.away = crate::model::test_support::team("HP", "Harbor Point");
+        assert!(!text_matches_game("Member Ridgeline", &ember));
+    }
+
+    #[test]
+    fn a_taken_best_game_leaves_the_tile_unmapped() {
+        let g1 = game("g1");
+        let mut g2 = game("g2");
+        g2.away = crate::model::test_support::team("IRN", "Ironwood");
+        g2.home = crate::model::test_support::team("HBR", "Harbor Point");
+        let games = [g1, g2];
+        let mut tiles = [
+            Tile {
+                index: 0,
+                source_id: Some("a".into()),
+                ..Tile::new(0)
+            },
+            Tile {
+                index: 1,
+                source_id: Some("b".into()),
+                ..Tile::new(1)
+            },
+        ];
+        let sources = [
+            src("a", "Coldwater Tech at Ironwood State", None),
+            src("b", "Ironwood State at Coldwater Tech", None),
+        ];
+        assign_games(&mut tiles, &sources, &games, &BTreeMap::new());
+        assert_eq!(tiles[0].game_id.as_deref(), Some("g1"));
+        assert_eq!(tiles[1].game_id, None);
+    }
+
+    #[test]
+    fn a_short_channel_number_does_not_match_inside_a_longer_one() {
+        let mut tuner = src("s", "Ch 2", None);
+        tuner.kind = SourceKind::Tuner {
+            channel: "2".into(),
+            name: "Ch 2".into(),
+            url: "http://192.168.1.50/2".into(),
+        };
+        assert_eq!(match_score(&tuner, &g("1", "Ch 12")), 0);
+        assert!(match_score(&tuner, &g("1", "Ch 2")) >= 2);
     }
 }

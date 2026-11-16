@@ -2,6 +2,7 @@
 //! JSON IPC socket. This module only *builds* the command line and IPC messages (pure, tested);
 //! the shell decides whether to spawn. Embedded libmpv rendering is deferred.
 
+use super::url::{parse_http_url, UrlError};
 use serde_json::json;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,7 +30,8 @@ pub fn launch(
     muted: bool,
     small: bool,
     ipc: &str,
-) -> MpvLaunch {
+) -> Result<MpvLaunch, UrlError> {
+    let parsed = parse_http_url(url)?;
     let mut args = vec![
         "--no-terminal".to_string(),
         "--force-window=immediate".to_string(),
@@ -53,12 +55,12 @@ pub fn launch(
         args.push(format!("--http-header-fields={}", fields.join(",")));
     }
     args.push("--".into());
-    args.push(url.to_string());
-    MpvLaunch {
+    args.push(parsed.url);
+    Ok(MpvLaunch {
         program: "mpv".into(),
         args,
         ipc_path: ipc.to_string(),
-    }
+    })
 }
 
 /// `{"command": ["set_property", "mute", true]}` + newline.
@@ -107,7 +109,8 @@ mod tests {
             true,
             true,
             &ipc,
-        );
+        )
+        .unwrap();
         assert_eq!(l.program, "mpv");
         assert!(l.args.contains(&"--mute=yes".to_string()));
         assert!(l.args.contains(&"--title=EndZone tile 3".to_string()));
@@ -120,6 +123,7 @@ mod tests {
             "--",
             "URL can't be read as an option"
         );
+        assert!(launch(0, "file:///tmp/x", &[], false, false, &ipc).is_err());
     }
 
     #[test]

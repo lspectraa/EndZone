@@ -117,7 +117,7 @@ fn hysteresis_depends_on_sensitivity() {
     let run = |sensitivity: u8| {
         let mut d = Director::new(DirectorConfig {
             sensitivity,
-            favorites: vec!["ab".into()],
+            favorites: vec!["college_football:ab".into()],
             switch_cost: 0.0, // margin only (the cost has its own tests)
             ..Default::default()
         });
@@ -686,7 +686,7 @@ fn switch_cost_delays_a_marginal_cut() {
     let cands = vec![cand(0, "a"), cand(1, "b")];
     let mut d = Director::new(DirectorConfig {
         min_dwell_ms: 0,
-        favorites: vec!["ab".into()],
+        favorites: vec!["college_football:ab".into()],
         ..Default::default()
     });
     assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
@@ -698,7 +698,7 @@ fn switch_cost_delays_a_marginal_cut() {
     let free = DirectorConfig {
         switch_cost: 0.0,
         min_dwell_ms: 0,
-        favorites: vec!["ab".into()],
+        favorites: vec!["college_football:ab".into()],
         ..Default::default()
     };
     let mut d2 = Director::new(free);

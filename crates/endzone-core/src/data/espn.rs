@@ -33,6 +33,8 @@ pub struct EspnAdapter {
     base_url: String,
     /// Must be explicitly enabled by the user.
     enabled: bool,
+    /// Extra scoreboards the user typed. The college board is the only built-in path.
+    sport_paths: Vec<(Sport, String)>,
 }
 
 impl EspnAdapter {
@@ -40,6 +42,7 @@ impl EspnAdapter {
         Self {
             base_url: DEFAULT_BASE_URL.into(),
             enabled,
+            sport_paths: Vec::new(),
         }
     }
 
@@ -48,30 +51,42 @@ impl EspnAdapter {
         self
     }
 
-    /// Site root above the sport path, so one adapter can request every sport.
+    /// User-supplied relative paths for sports other than the college board.
+    /// A path that is not relative, or that contains `..` or a scheme, is dropped.
+    pub fn with_sport_paths(mut self, paths: impl IntoIterator<Item = (Sport, String)>) -> Self {
+        self.sport_paths = paths
+            .into_iter()
+            .filter_map(|(sport, path)| sanitize_sport_path(&path).map(|p| (sport, p)))
+            .collect();
+        self
+    }
+
+    /// Site root above the college path, so extra boards can share the same host.
     fn sports_root(&self) -> String {
         let b = self.base_url.trim_end_matches('/');
-        for suffix in [
-            "/football/college-football",
-            "/football/nfl",
-            "/hockey/nhl",
-            "/basketball/nba",
-        ] {
-            if let Some(root) = b.strip_suffix(suffix) {
-                return root.to_string();
-            }
-        }
-        b.to_string()
+        const COLLEGE: &str = "/football/college-football";
+        b.strip_suffix(COLLEGE).unwrap_or(b).to_string()
     }
 }
 
-fn board_path(sport: Sport) -> &'static str {
-    match sport {
-        Sport::CollegeFootball => "football/college-football",
-        Sport::ProFootball => "football/nfl",
-        Sport::Hockey => "hockey/nhl",
-        Sport::Basketball => "basketball/nba",
+const COLLEGE_PATH: &str = "football/college-football";
+
+/// A relative scoreboard path: ascii letters, digits, `/`, `-`, `_`. No scheme, no `..`.
+pub fn sanitize_sport_path(raw: &str) -> Option<String> {
+    let p = raw.trim().trim_matches('/');
+    if p.is_empty() || p.contains("://") {
+        return None;
     }
+    if p.split('/').any(|s| s.is_empty() || s == "." || s == "..") {
+        return None;
+    }
+    if !p
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_'))
+    {
+        return None;
+    }
+    Some(p.to_string())
 }
 
 // ---------- wire types ----------
@@ -127,8 +142,9 @@ struct StatusType {
 }
 
 /// End-of-period stays `state: in` on the scoreboard, with the period number unchanged
-/// until the next period starts. That gap is an intermission, not a live period.
-fn status_of(kind: &StatusType) -> GameStatus {
+/// until the next period starts. Hockey and basketball treat that gap as an intermission.
+/// A football quarter break stays in progress so a commercial can end when the picture returns.
+fn status_of(kind: &StatusType, sport: Sport) -> GameStatus {
     let name = kind.name.as_str();
     let blob = format!(
         "{} {} {}",
@@ -147,6 +163,9 @@ fn status_of(kind: &StatusType) -> GameStatus {
         || blob.contains("intermission")
         || blob.contains("end period");
     if period_break {
+        if sport.is_football() {
+            return GameStatus::InProgress;
+        }
         return GameStatus::Intermission;
     }
     if kind.state == "in" {
@@ -182,8 +201,6 @@ struct EspnTeam {
     name: String,
     #[serde(default)]
     color: Option<String>,
-    #[serde(default)]
-    logo: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -376,16 +393,8 @@ fn team_of(c: &Competitor) -> Team {
             .and_then(|r| r.current)
             .filter(|r| (1..=25).contains(r)),
         short_name: nick,
-        logo: https_logo(c.team.logo.as_deref()),
-    }
-}
-
-fn https_logo(raw: Option<&str>) -> Option<String> {
-    let s = raw?.trim();
-    if s.starts_with("https://") && s.len() < 300 && !s.chars().any(char::is_whitespace) {
-        Some(s.to_string())
-    } else {
-        None
+        // Remote marks are not loaded. The UI draws a letter tile.
+        logo: None,
     }
 }
 
@@ -413,21 +422,33 @@ impl DataAdapter for EspnAdapter {
             .map(|d| format!("?dates={}", encode_query(d)))
             .unwrap_or_default();
         let root = self.sports_root();
-        [
+        let mut out = vec![(
             Sport::CollegeFootball,
-            Sport::ProFootball,
-            Sport::Hockey,
-            Sport::Basketball,
-        ]
-        .into_iter()
-        .map(|sport| {
-            let url = format!("{}/{}/scoreboard{date}", root, board_path(sport));
-            (sport, HttpRequest::get(CallKind::Scoreboard, url))
-        })
-        .collect()
+            HttpRequest::get(
+                CallKind::Scoreboard,
+                format!("{root}/{COLLEGE_PATH}/scoreboard{date}"),
+            ),
+        )];
+        for (sport, path) in &self.sport_paths {
+            if *sport == Sport::CollegeFootball {
+                continue;
+            }
+            out.push((
+                *sport,
+                HttpRequest::get(
+                    CallKind::Scoreboard,
+                    format!("{root}/{path}/scoreboard{date}"),
+                ),
+            ));
+        }
+        out
     }
 
     fn parse_scoreboard(&self, body: &str) -> Result<Vec<Game>, DataError> {
+        self.parse_scoreboard_for(body, Sport::CollegeFootball)
+    }
+
+    fn parse_scoreboard_for(&self, body: &str, sport: Sport) -> Result<Vec<Game>, DataError> {
         let sb: Scoreboard =
             serde_json::from_str(body).map_err(DataError::json("ESPN scoreboard"))?;
         let mut games = Vec::new();
@@ -438,7 +459,7 @@ impl DataAdapter for EspnAdapter {
             let home_c = comp.competitors.iter().find(|c| c.home_away == "home");
             let away_c = comp.competitors.iter().find(|c| c.home_away == "away");
             let (Some(hc), Some(ac)) = (home_c, away_c) else {
-                return Err(DataError::Shape(format!("event {} lacks home/away", ev.id)));
+                continue;
             };
             let home = team_of(hc);
             let away = team_of(ac);
@@ -450,7 +471,7 @@ impl DataAdapter for EspnAdapter {
                         .as_deref()
                         .and_then(parse_clock)
                         .unwrap_or(0);
-                    let status = status_of(&s.kind);
+                    let status = status_of(&s.kind, sport);
                     (period, clock, status)
                 }
                 None => (0, 0, GameStatus::Scheduled),
@@ -495,7 +516,7 @@ impl DataAdapter for EspnAdapter {
             }
             games.push(Game {
                 id: ev.id,
-                sport: Sport::CollegeFootball,
+                sport,
                 home_score: hc
                     .score
                     .as_deref()
@@ -534,12 +555,19 @@ impl DataAdapter for EspnAdapter {
         if !sport.is_football() {
             return None;
         }
+        let path = if sport == Sport::CollegeFootball {
+            COLLEGE_PATH.to_string()
+        } else {
+            self.sport_paths
+                .iter()
+                .find(|(s, _)| *s == sport)
+                .map(|(_, p)| p.clone())?
+        };
         Some(HttpRequest::get(
             CallKind::Plays,
             format!(
-                "{}/{}/summary?event={}",
+                "{}/{path}/summary?event={}",
                 self.sports_root(),
-                board_path(sport),
                 encode_query(game_id)
             ),
         ))
@@ -673,32 +701,44 @@ mod tests {
     }
 
     #[test]
-    fn scoreboards_cover_pro_football_hockey_and_basketball() {
-        let a = EspnAdapter::new(true);
+    fn extra_scoreboards_use_the_paths_the_user_supplied() {
+        let bare = EspnAdapter::new(true);
         let q = SlateQuery {
             year: 2026,
             week: None,
             date: Some("20261115".into()),
         };
-        let reqs = a.scoreboard_requests(&q);
-        let urls: Vec<&str> = reqs.iter().map(|(_, r)| r.url.as_str()).collect();
-        assert_eq!(reqs.len(), 4);
+        let only = bare.scoreboard_requests(&q);
+        assert_eq!(only.len(), 1);
+        assert!(only[0]
+            .1
+            .url
+            .ends_with("/football/college-football/scoreboard?dates=20261115"));
+        let a = EspnAdapter::new(true).with_sport_paths([
+            (Sport::ProFootball, "gridiron/pro".into()),
+            (Sport::Hockey, "ice/club".into()),
+            (Sport::Basketball, "../secret".into()),
+            (Sport::Basketball, "https://example.com/x".into()),
+            (Sport::Basketball, "court/pro".into()),
+        ]);
+        let urls: Vec<String> = a
+            .scoreboard_requests(&q)
+            .into_iter()
+            .map(|(_, r)| r.url)
+            .collect();
+        assert_eq!(urls.len(), 4);
+        assert!(urls.iter().any(|u| u.contains("/gridiron/pro/scoreboard")));
+        assert!(urls.iter().any(|u| u.contains("/ice/club/scoreboard")));
+        assert!(urls.iter().any(|u| u.contains("/court/pro/scoreboard")));
         assert!(urls
             .iter()
-            .any(|u| u.ends_with("/football/college-football/scoreboard?dates=20261115")));
-        assert!(urls
-            .iter()
-            .any(|u| u.ends_with("/football/nfl/scoreboard?dates=20261115")));
-        assert!(urls
-            .iter()
-            .any(|u| u.ends_with("/hockey/nhl/scoreboard?dates=20261115")));
-        assert!(urls
-            .iter()
-            .any(|u| u.ends_with("/basketball/nba/scoreboard?dates=20261115")));
+            .all(|u| !u.contains("secret") && !u.contains("://example")));
         assert!(a.plays_request_for("h1", Sport::Hockey).is_none());
-        assert!(a.plays_request_for("b1", Sport::Basketball).is_none());
         let pf = a.plays_request_for("p1", Sport::ProFootball).unwrap();
-        assert!(pf.url.contains("/football/nfl/summary?event=p1"));
+        assert!(pf.url.contains("/gridiron/pro/summary?event=p1"));
+        assert!(EspnAdapter::new(true)
+            .plays_request_for("p1", Sport::ProFootball)
+            .is_none());
     }
 
     #[test]
@@ -743,10 +783,37 @@ mod tests {
             }]
           }]
         }"#;
-        let games = EspnAdapter::new(true).parse_scoreboard(body).unwrap();
+        let games = EspnAdapter::new(true)
+            .parse_scoreboard_for(body, Sport::Hockey)
+            .unwrap();
         assert_eq!(games[0].status, GameStatus::Intermission);
+        assert_eq!(games[0].sport, Sport::Hockey);
         assert_eq!(games[0].period, 1);
         assert_eq!(games[0].clock_secs, 0);
+        let football = body.replace("Period", "Quarter");
+        let fb = EspnAdapter::new(true)
+            .parse_scoreboard_for(&football, Sport::CollegeFootball)
+            .unwrap();
+        assert_eq!(fb[0].status, GameStatus::InProgress);
+    }
+
+    #[test]
+    fn an_event_missing_a_team_is_skipped() {
+        let body = r#"{
+          "events": [
+            { "id": "bad", "competitions": [{ "competitors": [
+              { "homeAway": "home", "score": "0", "team": { "id": "1", "abbreviation": "LKS", "displayName": "Lakeshire" } }
+            ] }] },
+            { "id": "ok", "competitions": [{ "competitors": [
+              { "homeAway": "home", "score": "1", "team": { "id": "1", "abbreviation": "LKS", "displayName": "Lakeshire", "logo": "https://cdn.example.org/a.png" } },
+              { "homeAway": "away", "score": "2", "team": { "id": "2", "abbreviation": "ERU", "displayName": "Ember Ridge" } }
+            ] }] }
+          ]
+        }"#;
+        let games = EspnAdapter::new(true).parse_scoreboard(body).unwrap();
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].id, "ok");
+        assert!(games[0].home.logo.is_none());
     }
 
     #[test]
