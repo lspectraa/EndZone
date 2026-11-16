@@ -240,6 +240,10 @@ export interface Settings {
   useMpvForTuners: boolean;
   /** Add-on manifests the user saved. Empty until they save one. */
   savedAddons: { name: string; url: string }[];
+  /** Favorite-sport ids. Stored for a later bias; not applied yet. */
+  favoriteSports: string[];
+  /** Teams the user starred. Stored for a later bias; not applied yet. */
+  favoriteTeams: { id: string; name: string; abbr: string; sport: string }[];
 }
 
 export interface UserSource {

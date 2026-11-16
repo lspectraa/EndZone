@@ -1,4 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
 import type { UserSource } from '../types';
 import { game } from '../test/fixtures';
 import { Home } from './Home';
@@ -24,10 +26,69 @@ describe('Home', () => {
         onWatch={noop}
       />,
     );
-    expect(screen.getByRole('region', { name: 'Final' })).toBeInTheDocument();
-    expect(screen.getByText('Final score')).toBeInTheDocument();
-    expect(screen.getByText('24')).toBeInTheDocument();
+    const football = screen.getByRole('region', { name: 'Football' });
+    expect(within(football).getByRole('heading', { name: /^College/ })).toBeInTheDocument();
+    expect(within(football).getByText('Final score')).toBeInTheDocument();
+    expect(within(football).getByText('24')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Open/ })).toBeNull();
+  });
+
+  it('groups live games by sport and league', async () => {
+    const user = userEvent.setup();
+    render(
+      <Home
+        games={[
+          game('c', { status: 'in_progress', sport: 'college_football' }),
+          game('p', {
+            status: 'in_progress',
+            sport: 'pro_football',
+            away: { id: 'g', abbr: 'GBU', name: 'Granite Bluff', color: '#123456', rank: null },
+            home: { id: 'm', abbr: 'MVU', name: 'Marrow Valley', color: '#654321', rank: null },
+          }),
+          game('h', {
+            status: 'in_progress',
+            sport: 'hockey',
+            away: { id: 'e', abbr: 'ER', name: 'Ember Ridge', color: '#123456', rank: null },
+            home: { id: 'l', abbr: 'LKS', name: 'Lakeshire', color: '#654321', rank: null },
+          }),
+        ]}
+        sources={[]}
+        adapter="espn"
+        onOpen={noop}
+        onSources={noop}
+        onWatch={noop}
+      />,
+    );
+    const football = screen.getByRole('region', { name: 'Football' });
+    expect(within(football).getByRole('heading', { name: /^College/ })).toBeInTheDocument();
+    expect(within(football).getByRole('heading', { name: /^Pro/ })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Hockey' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Hockey' }));
+    expect(screen.queryByRole('region', { name: 'Football' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Hockey' })).toBeInTheDocument();
+  });
+
+  it('stars a team without opening the game', async () => {
+    const onToggle = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Home
+        games={[game('g1', { status: 'in_progress' })]}
+        sources={[]}
+        adapter="espn"
+        onOpen={noop}
+        onSources={noop}
+        onWatch={noop}
+        onToggleTeam={onToggle}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Favorite Coldwater Tech' }));
+    expect(onToggle).toHaveBeenCalledWith({
+      id: 'cwt',
+      name: 'Coldwater Tech',
+      abbr: 'CWT',
+      sport: 'college_football',
+    });
   });
 
   it('shows the stream that is actually open for the game', () => {

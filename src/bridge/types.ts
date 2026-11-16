@@ -61,6 +61,8 @@ export const DEFAULT_SETTINGS: Settings = {
   youtubeKeyHint: 'not set',
   useMpvForTuners: false,
   savedAddons: [],
+  favoriteSports: [],
+  favoriteTeams: [],
 };
 
 export class BridgeError extends Error {}

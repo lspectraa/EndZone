@@ -419,36 +419,118 @@ sup {
   min-height: 0;
   min-width: 0;
   overflow: auto;
-  padding: 18px 20px 24px;
+  padding: 22px 28px 40px;
 }
 .home-h {
   display: flex;
-  align-items: baseline;
+  align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.home-kicker {
+  margin: 0 0 2px;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--mut);
 }
 .home-h h1 {
   margin: 0;
   font-family: var(--f-disp);
-  font-size: 28px;
+  font-size: 40px;
   font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 0.95;
+  text-transform: uppercase;
+}
+.home-h-side {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.home-count {
+  margin: 0;
+  color: var(--mut);
+  font-size: 13px;
+  font-family: var(--f-num);
+}
+.home-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 18px;
+}
+.home-filters button {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-3);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+}
+.home-filters button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+.home-sport {
+  margin: 0 0 28px;
+}
+.home-sport > header {
+  display: flex;
+  align-items: baseline;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.home-sport h2 {
+  margin: 0;
+  font-family: var(--f-disp);
+  font-size: 26px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.home-league {
+  margin: 0 0 18px;
+}
+.home-league h3 {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mut);
+}
+.home-league h3 b {
+  color: var(--ink);
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+  margin-right: 8px;
+  font-size: 14px;
 }
 .home-grid {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 12px;
+}
+.home-finals {
+  margin-top: 10px;
 }
 .home-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: 10px;
+  padding: 14px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--r);
+  background: var(--panel);
+}
+.home-card.is-final {
   background: var(--chrome);
 }
 .hm-top,
@@ -459,35 +541,93 @@ sup {
   justify-content: space-between;
   gap: 8px;
 }
-.hm-sport,
+.hm-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ok);
+}
+.hm-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.hm-status.is-paused {
+  color: var(--likely);
+}
+.hm-status.is-final {
+  color: var(--mut);
+}
 .hm-clock,
 .hm-sit,
 .home-soon span {
   color: var(--mut);
   font-size: 12px;
 }
+.hm-clock {
+  font-family: var(--f-num);
+}
 .hm-teams {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 .hm-teams b {
   font-family: var(--f-num);
-  font-size: 18px;
+  font-size: 22px;
+  font-weight: 650;
+  margin-left: auto;
 }
 .hm-mark {
   display: flex;
   align-items: center;
   gap: 8px;
   font-weight: 650;
+  min-width: 0;
+}
+.hm-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.hm-name small {
+  color: var(--mut);
+  font-size: 11px;
+  font-weight: 450;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .hm-mark i,
 .hm-mark img {
   width: 28px;
   height: 28px;
-  border-radius: 4px;
+  border-radius: var(--r);
   object-fit: contain;
   background: var(--bg);
+  flex: none;
+}
+.hm-star {
+  border: 0;
+  background: transparent;
+  color: var(--mut);
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.hm-star svg {
+  width: 16px;
+  height: 16px;
+}
+.hm-star[aria-pressed='true'] {
+  color: var(--likely);
 }
 .hm-wait {
   margin: 0;
@@ -498,33 +638,58 @@ sup {
   gap: 2px;
 }
 .hm-wait span {
-  color: var(--fg);
+  color: var(--ink);
 }
 .home-card .btn {
-  align-self: flex-start;
+  align-self: stretch;
+  justify-content: center;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.home-final {
-  margin-top: 22px;
-}
-.home-final h2,
-.home-soon h2 {
-  font-size: 14px;
-  margin-bottom: 8px;
-}
 .home-soon {
-  margin-top: 22px;
-}
-.home-soon ul {
   list-style: none;
-  margin: 0;
+  margin: 10px 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+.home-soon li {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--chrome);
+  font-size: 13px;
+}
+.fav-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fav-groups [role='group'] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fav-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.fav-row button {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-3);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.fav-row button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
 }
 
 /* ---------- stage + tiles ---------- */

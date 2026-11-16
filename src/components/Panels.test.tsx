@@ -259,4 +259,11 @@ describe('SettingsPanel', () => {
     expect(s).toHaveAttribute('max', '7');
     expect(screen.getByRole('spinbutton', { name: /Minimum dwell/ })).toHaveValue(20);
   });
+
+  it('saves a favorite sport from the major-sport list', async () => {
+    const { bridge, user } = open();
+    expect(screen.getByRole('button', { name: "Women's pro basketball" })).toHaveAttribute('aria-pressed', 'false');
+    await user.click(screen.getByRole('button', { name: 'College hockey' }));
+    expect(bridge.saveSettings).toHaveBeenCalledWith({ favoriteSports: ['college_hockey'] });
+  });
 });

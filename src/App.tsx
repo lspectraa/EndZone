@@ -11,6 +11,7 @@ import { TopBar } from './components/TopBar';
 import { setReducedMotion } from './players/demoField';
 import type { CapturedFrame } from './players';
 import { matchup } from './lib/format';
+import type { FavoriteTeam } from './lib/favorites';
 import type { Command, GameView, Settings, UiSnapshot, UserSource } from './types';
 
 function usePrefersReducedMotion(): boolean {
@@ -206,6 +207,17 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           sources={library}
           open={snap.tiles.map((t) => ({ gameId: t.gameId, sourceId: t.source?.id ?? null }))}
           adapter={settings.dataAdapter}
+          favorites={settings.favoriteTeams}
+          onToggleTeam={(team: FavoriteTeam) => {
+            const has = settings.favoriteTeams.some((t) => t.id === team.id);
+            const favoriteTeams = has
+              ? settings.favoriteTeams.filter((t) => t.id !== team.id)
+              : [...settings.favoriteTeams, team];
+            void bridge
+              .saveSettings({ favoriteTeams })
+              .then(setSettings)
+              .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
+          }}
           onSources={() => setPanel('sources')}
           onWatch={() => setScreen('watch')}
           onOpen={(g: GameView, src) => {

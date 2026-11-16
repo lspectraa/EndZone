@@ -25,6 +25,38 @@ pub struct SavedAddon {
     pub url: String,
 }
 
+/// A team the user marked. Stored for a later bias on the featured game and on
+/// which streams open by themselves. Names come from the user or the live feed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FavoriteTeam {
+    pub id: String,
+    pub name: String,
+    pub abbr: String,
+    /// A [`FAVORITE_SPORTS`] id, or empty when the team was saved without one.
+    pub sport: String,
+}
+
+/// Sports the user can prefer. Generic names only; the live scoreboard does not
+/// cover every one of these yet.
+pub const FAVORITE_SPORTS: &[&str] = &[
+    "college_football",
+    "pro_football",
+    "college_basketball",
+    "womens_college_basketball",
+    "pro_basketball",
+    "womens_pro_basketball",
+    "hockey",
+    "college_hockey",
+    "baseball",
+    "college_baseball",
+    "softball",
+    "soccer",
+    "womens_soccer",
+];
+
+const MAX_FAVORITE_TEAMS: usize = 40;
+
 /// Which data adapter the user picked. Demo needs nothing; CFBD needs the user's key; ESPN
 /// needs the personal-use acknowledgement.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +104,10 @@ pub struct Prefs {
     pub use_mpv_for_tuners: bool,
     /// Manifests the user saved from the sources panel. Never shipped with the app.
     pub saved_addons: Vec<SavedAddon>,
+    /// [`FAVORITE_SPORTS`] ids the user turned on. Not applied to the director yet.
+    pub favorite_sports: Vec<String>,
+    /// Teams the user starred. Not applied to the director yet.
+    pub favorite_teams: Vec<FavoriteTeam>,
 }
 
 impl Default for Prefs {
@@ -91,6 +127,8 @@ impl Default for Prefs {
             clip_playlists: vec![],
             use_mpv_for_tuners: false,
             saved_addons: vec![],
+            favorite_sports: vec![],
+            favorite_teams: vec![],
         }
     }
 }
@@ -142,6 +180,51 @@ impl Prefs {
             }
         }
         self.saved_addons.truncate(MAX_ADDONS);
+        self.favorite_sports
+            .retain(|id| FAVORITE_SPORTS.contains(&id.as_str()));
+        let mut sports = Vec::new();
+        for id in FAVORITE_SPORTS {
+            if self.favorite_sports.iter().any(|s| s == id) && !sports.iter().any(|s| s == id) {
+                sports.push((*id).to_string());
+            }
+        }
+        self.favorite_sports = sports;
+        let mut teams = Vec::new();
+        let mut seen_teams: Vec<String> = Vec::new();
+        for mut t in std::mem::take(&mut self.favorite_teams) {
+            t.id =
+                t.id.trim()
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(64)
+                    .collect();
+            t.name = t
+                .name
+                .trim()
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(48)
+                .collect();
+            t.abbr = t
+                .abbr
+                .trim()
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(8)
+                .collect();
+            if t.id.is_empty() || t.name.is_empty() || seen_teams.iter().any(|id| id == &t.id) {
+                continue;
+            }
+            if !FAVORITE_SPORTS.contains(&t.sport.as_str()) {
+                t.sport.clear();
+            }
+            seen_teams.push(t.id.clone());
+            teams.push(t);
+            if teams.len() == MAX_FAVORITE_TEAMS {
+                break;
+            }
+        }
+        self.favorite_teams = teams;
         self.clip_playlists = self
             .clip_playlists
             .iter()
@@ -787,6 +870,55 @@ mod tests {
         assert_eq!(p.live_adapter(false), None);
         assert_eq!(p.live_adapter(true), Some(AdapterKind::Cfbd));
         assert_eq!(Prefs::default().live_adapter(true), None);
+    }
+
+    #[test]
+    fn favorites_keep_known_sports_and_drop_blank_teams() {
+        let mut p = Prefs {
+            favorite_sports: vec![
+                "hockey".into(),
+                "not-a-sport".into(),
+                "hockey".into(),
+                "baseball".into(),
+            ],
+            favorite_teams: vec![
+                FavoriteTeam {
+                    id: "  t1 ".into(),
+                    name: "  Lakeshire ".into(),
+                    abbr: "LKS".into(),
+                    sport: "hockey".into(),
+                },
+                FavoriteTeam {
+                    id: "t1".into(),
+                    name: "Duplicate".into(),
+                    abbr: "DUP".into(),
+                    sport: "hockey".into(),
+                },
+                FavoriteTeam {
+                    id: " ".into(),
+                    name: "Blank".into(),
+                    abbr: String::new(),
+                    sport: "hockey".into(),
+                },
+                FavoriteTeam {
+                    id: "t2".into(),
+                    name: "Ember Ridge".into(),
+                    abbr: "ER".into(),
+                    sport: "made-up-league".into(),
+                },
+            ],
+            ..Prefs::default()
+        };
+        p.sanitize();
+        assert_eq!(
+            p.favorite_sports,
+            vec!["hockey".to_string(), "baseball".into()]
+        );
+        assert_eq!(p.favorite_teams.len(), 2);
+        assert_eq!(p.favorite_teams[0].id, "t1");
+        assert_eq!(p.favorite_teams[0].name, "Lakeshire");
+        assert_eq!(p.favorite_teams[1].sport, "");
+        assert!(p.engine_config().director.favorites.is_empty());
     }
 
     #[test]

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Bridge } from '../bridge';
 import { validateHttpUrl } from '../bridge';
 import type { Settings } from '../types';
+import { favoriteGroups } from '../lib/favorites';
 import { Dialog } from './Dialog';
 
 interface Props {
@@ -130,6 +131,65 @@ export function SettingsPanel({ bridge, settings: s, onChange, onClose }: Props)
           automated access. Off by default. When it’s on, scoreboards cover college football, pro football,
           hockey, and basketball.
         </label>
+      </section>
+
+      <section className="form" aria-labelledby="set-fav">
+        <h3 id="set-fav">Favorites</h3>
+        <p className="hint">
+          Star the sports you follow, and the teams on the home page. These are saved for later, when the
+          director prefers your teams and streams open on their own.
+        </p>
+        <div className="fav-groups">
+          {favoriteGroups().map((g) => (
+            <div key={g.group} role="group" aria-label={g.group}>
+              <span className="lbl">{g.group}</span>
+              <div className="fav-row">
+                {g.sports.map((sport) => {
+                  const on = s.favoriteSports.includes(sport.id);
+                  return (
+                    <button
+                      key={sport.id}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() =>
+                        void save({
+                          favoriteSports: on
+                            ? s.favoriteSports.filter((id) => id !== sport.id)
+                            : [...s.favoriteSports, sport.id],
+                        })
+                      }
+                    >
+                      {sport.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+        {s.favoriteTeams.length > 0 ? (
+          <ul className="src-list">
+            {s.favoriteTeams.map((t) => (
+              <li key={t.id}>
+                <span>
+                  {t.abbr ? `${t.abbr} · ` : ''}
+                  {t.name}
+                </span>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() =>
+                    void save({ favoriteTeams: s.favoriteTeams.filter((x) => x.id !== t.id) })
+                  }
+                >
+                  Remove {t.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="hint">No teams yet. Star one on the home page.</p>
+        )}
       </section>
 
       <section className="form" aria-labelledby="set-dir">
