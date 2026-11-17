@@ -1,6 +1,6 @@
 # ADR-008: Design tokens; Control Room is the default theme
 
-**Status:** Accepted · 2026-11-14 (updated the same night after the owner picked a look)
+**Status:** Accepted · 2026-11-14 (updated the same night after the owner picked a look) · Updated 2026-11-17 (Floodlight v3, see below)
 
 ## Context
 Three visual directions were mocked (Control Room, Gazette, Blitz). The owner chose **Control
@@ -17,3 +17,20 @@ Room "for now"**. Other looks should remain possible.
 
 ## Consequences
 Adding Gazette/Blitz later is a theme file plus small layout variants, not a rewrite.
+
+## Update (2026-11-17): Floodlight v3 is the app theme
+
+The owner approved the "Floodlight v3" makeover for Home and Settings. It is a token set on
+`[data-theme='floodlight']` in `src/theme/tokens.css` (night-game palette, paper and amber,
+`--f-head`/`--eh-*` for the Endline headings, shard and cut shapes, `--ease`/`--snap`/`--k`
+motion), with its layout in `src/styles/floodlight.css` and `src/styles/settings.css`. The app
+root sets `data-theme="floodlight"`, so it covers the whole app, the Watch screen included. The
+Control Room tokens stay as the root defaults the Floodlight block overrides.
+
+- Fonts are bundled (`src/assets/fonts/`, SIL OFL 1.1, see the README there).
+- Endline headings come from one `<Heading>` component; the painted letters are decoration and
+  the heading text is in a visually hidden span.
+- Motion respects `prefers-reduced-motion` (and the in-app `.rm` switch): no animation or
+  transition runs, and headings render settled.
+- Components still never hard-code colours; team colours come from data as CSS variables.
+

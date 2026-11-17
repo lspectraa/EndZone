@@ -4,6 +4,35 @@ All notable changes to EndZone. Dates are UTC.
 
 ## [Unreleased] — Floodlight v3 and team logos (2026-11-17)
 
+### Floodlight v3 (Home and Settings)
+
+- **Theme:** Floodlight tokens on `[data-theme='floodlight']` (night-game palette, paper and
+  amber, shard/cut shapes, `--ease`/`--snap`/`--k` motion) cover the whole app. Fonts are
+  bundled as woff2 subsets (Anybody, Big Shoulders Display, Geist, Geist Mono; SIL OFL texts in
+  `src/assets/fonts/`); nothing is fetched at runtime.
+- **Endline headings:** one `<Heading>` component for ON NOW, SETTINGS, section and card titles:
+  Anybody Italic caps with the yard-line slice, a run-on line and a lamp-sweep entrance (the
+  Home title plays once per session). The painted letters are decoration; the heading text is in
+  a visually hidden span.
+- **Home:** featured-game hero (team-colour split, amber slash, logo slots with faded logo
+  ghosts, big scores with a score flash, field strip, win-probability bar, "Just scored" chip),
+  On the multiview and Your teams cards, Picks (the hero is left out), all games by sport, and
+  the Home ⇄ Settings shard wipe. Spoiler-free renders dashes in the hero, cards and picks, hides
+  the win-probability bar and drops score-based reasons (Tied, One score, Toss-up).
+- **Settings:** full-screen control room with a vertical tablist of seven sections. Every
+  control drives a real setting or command: director dial (sensitivity), shot-clock meter
+  (minimum dwell), picture-card radios (data source, break policy, pinning, tiles in break),
+  big switches, the NO SPOILERS reveal (spoiler-free), and a stream-delay knob for each tile's
+  real delay (`nudge_delay`; follow-picture switch = `set_delay_follow`). Esc or "← On now"
+  closes it through the wipe and focus returns to the gear.
+- **Accessibility:** reduced motion (media query or the in-app switch) runs no animation or
+  transition on Home or in Settings and shows headings settled. Tablist, dial, meter, knob and
+  radios are keyboard operable with visible focus rings. axe-core reports 0 violations on Home,
+  Home spoiler-free, Home with logos and every Settings tab. Monograms pick dark or light ink by
+  contrast; the ticker is focusable when it scrolls.
+- **Tooling:** clippy 1.100's `drain_collect` lint fixed in the ESPN adapter; `Rail.tsx` and
+  `recommend.test.ts` formatted (they failed `prettier --check` on `main`).
+
 ### Team logos (on by default)
 
 - **Policy:** ADR-003 has a dated amendment (2026-11-17): team logos delivered by the data

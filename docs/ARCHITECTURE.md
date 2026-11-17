@@ -148,7 +148,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   capability grants exactly those commands plus event listen/unlisten, for `main` only.
 - **CSP**:
   - scripts and styles: self only
-  - images: self, `data:` and `blob:` only
+  - images: self, `data:`, `blob:` and the local `ezlogo:` logo cache only (no remote hosts)
   - media and connect: http(s), for the user's own streams
   - frames: the privacy-enhanced video embed host only
   - `base-uri`, `form-action` and `frame-ancestors`: `'none'`
@@ -156,8 +156,17 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 
 ## The UI
 
-- **Theme.** `src/theme/tokens.css` holds the Control Room tokens (ADR-008). Components use
-  CSS custom properties only, so another look is a new token set.
+- **Theme.** `src/theme/tokens.css` holds the tokens (ADR-008). The app runs the Floodlight v3
+  set (`[data-theme='floodlight']`, layout in `src/styles/floodlight.css` and `settings.css`)
+  over the Control Room defaults. Components use CSS custom properties only, so another look is
+  a new token set. Fonts are bundled under `src/assets/fonts/` (SIL OFL).
+- **Home.** "On now": the Endline ON NOW title, a featured-game hero (team-colour split, amber
+  slash, logo slots, big scores, field strip), On the multiview and Your teams cards, Picks and
+  all games by sport. Spoiler-free blacks out scores (dashes) and drops score-based reasons.
+- **Settings.** A full-screen control room: seven sections in a vertical tablist, each control
+  wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches, the
+  NO SPOILERS reveal, and a knob for each tile's real stream delay). Esc closes it and focus
+  returns to the gear.
 - **Stage.** It uses a 4×3 grid; the featured tile spans 3×2 and wears the red "PGM · Featured"
   tally.
   - Layout: there is an 8-tile layout, and FLIP animations run unless reduced motion is on.
