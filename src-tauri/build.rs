@@ -22,6 +22,7 @@ const COMMANDS: &[&str] = &[
     "remove_source",
     "assign_source",
     "try_mirror",
+    "watch_game",
     "open_external",
     "open_provider_window",
 ];

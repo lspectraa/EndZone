@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../bridge';
-import { mockBridge, snapshot } from '../test/fixtures';
+import { game, mockBridge, snapshot } from '../test/fixtures';
 import { SettingsPanel } from './SettingsPanel';
 import { SourcesPanel } from './SourcesPanel';
 
@@ -258,6 +258,35 @@ describe('SettingsPanel', () => {
     expect(s).toHaveAttribute('min', '1');
     expect(s).toHaveAttribute('max', '7');
     expect(screen.getByRole('spinbutton', { name: /Minimum dwell/ })).toHaveValue(20);
+  });
+
+  it('checks a scoreboard team into favorites, grouped by sport', async () => {
+    const bridge = mockBridge(snapshot(), DEFAULT_SETTINGS);
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <SettingsPanel
+        bridge={bridge}
+        settings={DEFAULT_SETTINGS}
+        games={[
+          game('g1', { status: 'in_progress' }),
+          game('g2', {
+            status: 'in_progress',
+            sport: 'pro_football',
+            away: { id: 'p', abbr: 'LKS', name: 'Lakeshire', color: '#123456', rank: null },
+            home: { id: 'q', abbr: 'GBU', name: 'Granite Bluff', color: '#654321', rank: null },
+          }),
+        ]}
+        onChange={onChange}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('group', { name: /Football · College/ })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /Football · Pro/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'CWT · Coldwater Tech' }));
+    expect(bridge.saveSettings).toHaveBeenCalledWith({
+      favoriteTeams: [{ id: 'cwt', name: 'Coldwater Tech', abbr: 'CWT', sport: 'college_football' }],
+    });
   });
 
   it('saves a favorite sport from the major-sport list', async () => {

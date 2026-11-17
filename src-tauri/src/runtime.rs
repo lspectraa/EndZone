@@ -124,7 +124,6 @@ pub struct Runtime {
     offered: Vec<Channel>,
     next_news: Millis,
     next_clips: Millis,
-    next_addons: Millis,
     last_error_toast: Millis,
     last_budget_save: Millis,
     /// Delay learned for a game whose stream was taken off the grid for a period break.
@@ -148,6 +147,17 @@ fn month_of(now: Millis) -> String {
     format!("{y:04}-{m:02}")
 }
 
+/// How Watch opens one game. `Search` has not touched a stream list yet.
+pub enum WatchStep {
+    Playing(u8),
+    Saved(String),
+    Search {
+        game: Box<endzone_core::model::Game>,
+        games: Vec<endzone_core::model::Game>,
+        urls: Vec<String>,
+    },
+}
+
 impl Runtime {
     pub fn new(store: Store, now: Millis) -> Self {
         let (stored, notice) = store.load_report();
@@ -163,7 +173,6 @@ impl Runtime {
             offered: Vec::new(),
             next_news: 0,
             next_clips: 0,
-            next_addons: 0,
             last_error_toast: 0,
             last_budget_save: now,
             return_delay: BTreeMap::new(),
@@ -210,7 +219,9 @@ impl Runtime {
                     Box::new(CfbdAdapter::new(self.stored.secret(SecretKind::Cfbd)))
                 }
                 AdapterKind::Espn => Box::new(
-                    EspnAdapter::new(true).with_sport_paths(self.stored.prefs.espn_paths()),
+                    EspnAdapter::new(true)
+                        .with_sport_paths(self.stored.prefs.espn_paths())
+                        .with_favorites(&self.stored.prefs.favorite_sports),
                 ),
             };
             let used = self.stored.used_this_month(&month_of(now));
@@ -287,11 +298,26 @@ impl Runtime {
             Mode::Demo { .. } => return false,
         };
         let mut changed = false;
+        let keep: BTreeSet<String> = self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .filter_map(|t| t.source_id.clone())
+            .collect();
         let dupes = endzone_core::sources::matching::duplicate_source_ids(
             &self.stored.session.sources.sources,
-            &games,
+            &keep,
         );
         for id in dupes {
+            changed |= self.stored.session.remove_source(&id);
+        }
+        let stale = endzone_core::sources::matching::stale_addon_ids(
+            &self.stored.session.sources.sources,
+            &games,
+            &keep,
+        );
+        for id in stale {
             changed |= self.stored.session.remove_source(&id);
         }
         changed |= self.drop_unopened_finals();
@@ -509,7 +535,7 @@ impl Runtime {
             };
             if let Some(g) = playing
                 .iter()
-                .filter(|g| endzone_core::sources::matching::match_score(src, g) > 0)
+                .filter(|g| endzone_core::sources::matching::match_score(src, g) >= 2)
                 .max_by_key(|g| {
                     (
                         endzone_core::sources::matching::match_score(src, g),
@@ -526,11 +552,12 @@ impl Runtime {
             .sources
             .sources
             .iter()
+            .filter(|s| s.origin != "Add-on manifest")
             .filter(|s| !assigned.contains(&s.id))
             .filter_map(|s| {
                 let g = playing
                     .iter()
-                    .filter(|g| endzone_core::sources::matching::match_score(s, g) > 0)
+                    .filter(|g| endzone_core::sources::matching::match_score(s, g) >= 2)
                     .max_by_key(|g| {
                         (
                             endzone_core::sources::matching::match_score(s, g),
@@ -578,31 +605,147 @@ impl Runtime {
         placed
     }
 
-    /// Saved add-on manifests to scan. Empty unless three minutes have passed and a tile is free.
-    pub fn take_addon_sync(&mut self, now: Millis) -> Vec<String> {
-        if now < self.next_addons {
-            return Vec::new();
+    fn slate_games(&self) -> Vec<endzone_core::model::Game> {
+        match &self.mode {
+            Mode::Live { engine, .. } => engine.slate.games().cloned().collect(),
+            Mode::Demo { driver, .. } => driver.engine().slate.games().cloned().collect(),
         }
-        self.next_addons = now.saturating_add(3 * 60 * 1000);
-        if self.is_demo() {
-            return Vec::new();
+    }
+
+    fn tile_playing(&self, game_id: &str) -> Option<u8> {
+        let from_engine = match &self.mode {
+            Mode::Live { engine, .. } => engine.tiles.iter().find_map(|t| {
+                (t.game_id.as_deref() == Some(game_id) && t.source_id.is_some()).then_some(t.index)
+            }),
+            Mode::Demo { .. } => None,
+        };
+        from_engine.or_else(|| {
+            self.stored.session.tiles.iter().find_map(|t| {
+                (t.game_id.as_deref() == Some(game_id) && t.source_id.is_some()).then_some(t.index)
+            })
+        })
+    }
+
+    /// What Watch should do. A saved source is used as it is. A search is only
+    /// the list of manifests; the stream list is fetched after the caller picks
+    /// one channel.
+    pub fn watch_step(&self, game_id: &str) -> Result<WatchStep, String> {
+        let games = self.slate_games();
+        let game = games
+            .iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or_else(|| "That game isn't on the board".to_string())?;
+        if let Some(index) = self.tile_playing(game_id) {
+            return Ok(WatchStep::Playing(index));
         }
-        let full = self.stored.session.tiles.len() >= endzone_core::sources::MAX_TILES
-            && self
-                .stored
-                .session
-                .tiles
-                .iter()
-                .all(|t| t.source_id.is_some());
-        if full {
-            return Vec::new();
+        if let Some(id) = self.saved_for(&game, &games) {
+            return Ok(WatchStep::Saved(id));
         }
-        self.stored
+        let urls: Vec<String> = self
+            .stored
             .prefs
             .saved_addons
             .iter()
             .map(|a| a.url.clone())
-            .collect()
+            .collect();
+        if urls.is_empty() {
+            return Err("No stream in your sources for this game".into());
+        }
+        Ok(WatchStep::Search {
+            game: Box::new(game),
+            games,
+            urls,
+        })
+    }
+
+    fn saved_for(
+        &self,
+        game: &endzone_core::model::Game,
+        games: &[endzone_core::model::Game],
+    ) -> Option<String> {
+        let busy: BTreeSet<&str> = self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .filter_map(|t| {
+                let sid = t.source_id.as_deref()?;
+                let other = t.game_id.as_deref().is_some_and(|id| id != game.id);
+                other.then_some(sid)
+            })
+            .collect();
+        self.stored
+            .session
+            .sources
+            .sources
+            .iter()
+            .filter(|s| !busy.contains(s.id.as_str()))
+            .filter(|s| endzone_core::sources::matching::fits_game(s, game, games))
+            .max_by_key(|s| endzone_core::sources::matching::match_score(s, game))
+            .map(|s| s.id.clone())
+    }
+
+    /// Put a saved source on a free tile. A source already on a tile stays there.
+    pub fn assign_saved(&mut self, now: Millis, source_id: &str) -> Result<u8, String> {
+        if let Some(index) = self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .find(|t| t.source_id.as_deref() == Some(source_id))
+            .map(|t| t.index)
+        {
+            return Ok(index);
+        }
+        let index = self
+            .stored
+            .session
+            .assign_next(source_id)
+            .map_err(|e| e.to_string())?;
+        self.after_sources_change(now)?;
+        Ok(index)
+    }
+
+    /// Save one channel's chosen mirror and return the tile it landed on.
+    pub fn open_fetched(
+        &mut self,
+        now: Millis,
+        channel_name: &str,
+        description: &str,
+        stream: &AcceptedStream,
+        siblings: &[AcceptedStream],
+    ) -> Result<u8, String> {
+        let name = endzone_core::sources::clean_label(
+            channel_name.trim(),
+            endzone_core::sources::MAX_LABEL,
+        );
+        let existing = endzone_core::sources::matching::saved_source_id(
+            &self.stored.session.sources.sources,
+            &name,
+            &stream.kind,
+        );
+        self.add_addon_stream(now, stream, channel_name, description, siblings)?;
+        let id = existing.or_else(|| {
+            self.stored
+                .session
+                .sources
+                .sources
+                .iter()
+                .rev()
+                .find(|s| s.broadcast_hint.as_deref() == Some(name.as_str()))
+                .map(|s| s.id.clone())
+        });
+        let Some(id) = id else {
+            return Err("The stream could not be saved".into());
+        };
+        self.stored
+            .session
+            .tiles
+            .iter()
+            .find(|t| t.source_id.as_deref() == Some(id.as_str()))
+            .map(|t| t.index)
+            .ok_or_else(|| "All 8 tiles are in use".into())
     }
 
     fn live_games(&self) -> Vec<endzone_core::model::Game> {
@@ -616,47 +759,13 @@ impl Runtime {
                         endzone_core::model::GameStatus::InProgress
                             | endzone_core::model::GameStatus::Halftime
                             | endzone_core::model::GameStatus::Intermission
+                            | endzone_core::model::GameStatus::Delayed
                     )
                 })
                 .cloned()
                 .collect(),
             Mode::Demo { .. } => Vec::new(),
         }
-    }
-
-    /// The channel title names a game that is on.
-    pub fn channel_matches(&self, name: &str) -> bool {
-        let games = self.live_games();
-        games
-            .iter()
-            .any(|g| endzone_core::sources::matching::text_matches_game(name, g))
-    }
-
-    /// Add the stream when its title matches a game that is on and the URL is not saved yet.
-    pub fn import_matched_stream(
-        &mut self,
-        now: Millis,
-        channel_name: &str,
-        stream: &endzone_core::sources::addon::AcceptedStream,
-        siblings: &[AcceptedStream],
-    ) -> bool {
-        if endzone_core::sources::matching::is_saved_channel(
-            &self.stored.session.sources.sources,
-            channel_name,
-            &stream.kind,
-        ) {
-            return false;
-        }
-        let text = format!("{channel_name}\n{}", stream.match_text);
-        let hit = self
-            .live_games()
-            .iter()
-            .any(|g| endzone_core::sources::matching::text_matches_game(&text, g));
-        if !hit {
-            return false;
-        }
-        self.add_addon_stream(now, stream, channel_name, siblings)
-            .is_ok()
     }
 
     pub fn tick(&mut self, now: Millis) -> UiSnapshot {
@@ -746,9 +855,14 @@ impl Runtime {
             .map_err(|e| e.to_string())?;
         let feeds_changed = next.news_feeds != self.stored.prefs.news_feeds
             || next.clip_playlists != self.stored.prefs.clip_playlists;
+        let boards_changed = next.favorite_sports != self.stored.prefs.favorite_sports
+            || next.espn_sport_paths != self.stored.prefs.espn_sport_paths;
         self.stored.prefs = next;
         self.store.save(&self.stored)?;
-        if self.live_adapter() != before_adapter || self.wants_live() == self.is_demo() {
+        if self.live_adapter() != before_adapter
+            || self.wants_live() == self.is_demo()
+            || boards_changed
+        {
             self.rebuild(now);
         } else {
             let cfg = self.stored.prefs.engine_config();
@@ -858,9 +972,30 @@ impl Runtime {
         now: Millis,
         stream: &AcceptedStream,
         channel_name: &str,
+        description: &str,
         siblings: &[AcceptedStream],
     ) -> Result<session::SourcesState, String> {
-        let name: String = channel_name.trim().chars().take(60).collect();
+        let name = endzone_core::sources::clean_label(
+            channel_name.trim(),
+            endzone_core::sources::MAX_LABEL,
+        );
+        if let Some(id) = endzone_core::sources::matching::saved_source_id(
+            &self.stored.session.sources.sources,
+            &name,
+            &stream.kind,
+        ) {
+            self.refresh_saved(&id, stream, siblings, channel_name, description);
+            let on_tile = self
+                .stored
+                .session
+                .tiles
+                .iter()
+                .any(|t| t.source_id.as_deref() == Some(id.as_str()));
+            if !on_tile {
+                self.place(id);
+            }
+            return self.after_sources_change(now);
+        }
         let id = self
             .stored
             .session
@@ -868,9 +1003,70 @@ impl Runtime {
             .add_addon_stream(stream, &name)
             .id
             .clone();
+        self.keep_channel_text(&id, channel_name, description, stream);
         self.remember_failover(&id, siblings);
         self.place(id);
         self.after_sources_change(now)
+    }
+
+    /// Remember the channel title, not the mirror's network label.
+    fn keep_channel_text(
+        &mut self,
+        id: &str,
+        channel_name: &str,
+        description: &str,
+        stream: &AcceptedStream,
+    ) {
+        let existing = self
+            .stored
+            .session
+            .sources
+            .get(id)
+            .map(|s| s.match_text.clone())
+            .unwrap_or_default();
+        let text = endzone_core::sources::matching::channel_text_to_keep(
+            channel_name,
+            description,
+            &stream.match_text,
+            &existing,
+            &self.live_games(),
+        );
+        let _ = self.stored.session.sources.set_match_text(id, &text);
+    }
+
+    /// The channel is already saved. Refresh the address when nothing is playing it.
+    /// A tile that is already on this channel keeps its address so playback is not restarted;
+    /// the new address is remembered as the next try if that one fails.
+    fn refresh_saved(
+        &mut self,
+        id: &str,
+        stream: &AcceptedStream,
+        siblings: &[AcceptedStream],
+        channel_name: &str,
+        description: &str,
+    ) {
+        let on_tile = self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .any(|t| t.source_id.as_deref() == Some(id));
+        if !on_tile {
+            let _ = self
+                .stored
+                .session
+                .sources
+                .set_stream(id, stream.kind.clone(), String::new());
+        }
+        self.keep_channel_text(id, channel_name, description, stream);
+        let stored = self.stored.session.sources.get(id).map(|s| s.kind.clone());
+        let mut next = Vec::new();
+        if on_tile {
+            next.push(stream.clone());
+        }
+        next.extend(siblings.iter().cloned());
+        next.retain(|s| stored.as_ref() != Some(&s.kind));
+        self.remember_failover(id, &next);
     }
 
     fn remember_failover(&mut self, source_id: &str, siblings: &[AcceptedStream]) {
@@ -1513,7 +1709,7 @@ mod tests {
         let first = stream("https://stream.example.org/a.m3u8", "Mirror A");
         let second = stream("https://stream.example.org/b.m3u8", "Mirror B");
         let third = stream("https://stream.example.org/c.m3u8", "Mirror C");
-        r.add_addon_stream(NOW, &first, "Example at Home", &[second, third])
+        r.add_addon_stream(NOW, &first, "Example at Home", "", &[second, third])
             .unwrap();
         let st = r.try_mirror(NOW + 1, 0).unwrap();
         assert!(
@@ -1576,6 +1772,7 @@ mod tests {
             pregame: None,
             broadcasts: vec![],
             last_play_text: None,
+            starts_at: None,
             baseball: None,
         };
         if let Mode::Live { engine, .. } = &mut r.mode {

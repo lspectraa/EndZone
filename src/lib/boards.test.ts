@@ -1,5 +1,5 @@
 import { baseballGame, game } from '../test/fixtures';
-import { boardFor, sportSections } from './boards';
+import { boardFor, showsOnHome, sportSections } from './boards';
 
 describe('boards', () => {
   it('puts baseball in its own section after the other sports', () => {
@@ -24,5 +24,19 @@ describe('boards', () => {
     expect(group.on.map((g) => g.id)).toEqual(['live', 'wet']);
     expect(group.finals.map((g) => g.id)).toEqual(['ppd']);
     expect(group.soon.map((g) => g.id)).toEqual(['later']);
+  });
+
+  it('keeps a game that is on today and drops one from another day', () => {
+    const now = new Date(2026, 10, 16, 18, 0, 0).getTime();
+    const today = new Date(2026, 10, 16, 12, 0, 0).getTime();
+    const saturday = new Date(2026, 10, 14, 15, 0, 0).getTime();
+    const late = new Date(2026, 10, 15, 22, 0, 0).getTime();
+    const afterMidnight = new Date(2026, 10, 16, 1, 0, 0).getTime();
+    expect(showsOnHome(game('live', { startsAt: today }), now)).toBe(true);
+    expect(showsOnHome(game('old', { startsAt: saturday }), now)).toBe(false);
+    expect(showsOnHome(game('done', { status: 'final', startsAt: today }), now)).toBe(false);
+    expect(showsOnHome(game('soon', { status: 'scheduled', startsAt: today }), now)).toBe(false);
+    expect(showsOnHome(game('nodate'), now)).toBe(true);
+    expect(showsOnHome(game('late', { startsAt: late }), afterMidnight)).toBe(true);
   });
 });

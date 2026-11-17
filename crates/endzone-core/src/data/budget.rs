@@ -124,6 +124,11 @@ impl PollPlanner {
         self.used_this_month
     }
 
+    /// The next `plan` includes a scoreboard, even if the interval has not elapsed.
+    pub fn request_scoreboard_now(&mut self) {
+        self.last_scoreboard = None;
+    }
+
     /// Count calls `plan` didn't know about (extra scoreboards for other sports).
     pub fn charge(&mut self, calls: u32) {
         self.used_this_month += calls;

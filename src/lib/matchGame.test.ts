@@ -70,6 +70,29 @@ describe('matchGame', () => {
     expect(matchScore('Ridge highlights', hockey)).toBe(0);
   });
 
+  it('matches a short school name to the longer feed name', () => {
+    const long = game({
+      id: 'long',
+      sport: 'college_football',
+      away: { id: 'a', abbr: 'LKG', name: 'Lakeshire Gulls', color: '#123456', rank: null },
+      home: { id: 'b', abbr: 'HPM', name: 'Harbor Point Lanterns', color: '#654321', rank: null },
+    });
+    const exact = game({
+      id: 'exact',
+      sport: 'college_football',
+      away: { id: 'c', abbr: 'LAK', name: 'Lakeshire', color: '#123456', rank: null },
+      home: { id: 'd', abbr: 'HBR', name: 'Harbor Point', color: '#654321', rank: null },
+    });
+    expect(matchScore('Lakeshire vs Harbor Point', long)).toBe(2);
+    expect(matchScore('Lakeshire @ Harbor Point', long)).toBe(2);
+    expect(matchScore('Lakeshire - Harbor Point', long)).toBe(2);
+    expect(matchScore('Lakeshire State vs Harbor Point', long)).toBe(1);
+    expect(matchScore('Lakeshire Gulls vs Harbor Point Lanterns', exact)).toBe(0);
+    expect(matchScore('Lakeshire vs Harbor Point', exact)).toBe(3);
+    expect(matchGame('Lakeshire vs Harbor Point', [long, exact])?.id).toBe('exact');
+    expect(matchGame('LKG', [long])).toBeUndefined();
+  });
+
   it('lines a saved channel up with the game it names', () => {
     const src: UserSource = {
       id: 'src-1',

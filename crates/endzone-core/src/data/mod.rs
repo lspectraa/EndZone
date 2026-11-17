@@ -112,4 +112,22 @@ pub trait DataAdapter: Send + Sync {
     /// Pregame win probability / spread for upset detection.
     fn pregame_request(&self, q: &SlateQuery) -> Option<HttpRequest>;
     fn parse_pregame(&self, body: &str) -> Result<Vec<Pregame>, DataError>;
+
+    /// Requests that find scoreboard paths for sports the user favorited.
+    /// A failure here does not stop the scoreboard.
+    fn take_discovery(&mut self, now: crate::model::Millis) -> Vec<HttpRequest> {
+        let _ = now;
+        Vec::new()
+    }
+
+    /// Read one discovery response. True when a new scoreboard path was learned.
+    fn learn_discovery(&mut self, url: &str, body: &str) -> bool {
+        let _ = (url, body);
+        false
+    }
+
+    /// One discovery request failed. The next poll can try a later step.
+    fn discovery_failed(&mut self, now: crate::model::Millis) {
+        let _ = now;
+    }
 }

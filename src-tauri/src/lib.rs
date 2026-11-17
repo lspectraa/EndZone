@@ -233,7 +233,14 @@ async fn read_manifest(url: String) -> Result<ManifestRead, String> {
     .await
 }
 
-fn addon_channels(url: &str) -> Result<Vec<(String, String, String)>, String> {
+struct AddonChannel {
+    id: String,
+    kind: String,
+    name: String,
+    description: String,
+}
+
+fn addon_channels(url: &str) -> Result<Vec<AddonChannel>, String> {
     let client = AddonClient::from_manifest_url(url).map_err(|e| e.to_string())?;
     let body = net::fetch(&client.manifest_request())?;
     let m = addon::parse_manifest(&body).map_err(|_| "That isn't an add-on manifest")?;
@@ -258,43 +265,107 @@ fn addon_channels(url: &str) -> Result<Vec<(String, String, String)>, String> {
             } else {
                 c.kind.clone()
             };
-            out.push((meta.id, kind, meta.name));
+            out.push(AddonChannel {
+                id: meta.id,
+                kind,
+                name: meta.name,
+                description: meta.description.unwrap_or_default(),
+            });
         }
     }
     Ok(out)
 }
 
-/// Pull matching channels from the user's saved manifests onto free tiles.
-fn spawn_addon_sync(state: AppState) {
-    let urls = state.lock().take_addon_sync(now_ms());
-    if urls.is_empty() {
-        return;
+struct FoundChannel {
+    name: String,
+    description: String,
+    stream: addon::AcceptedStream,
+    siblings: Vec<addon::AcceptedStream>,
+}
+
+fn channel_score(
+    text: &str,
+    game: &endzone_core::model::Game,
+    games: &[endzone_core::model::Game],
+) -> u8 {
+    use endzone_core::model::{Source, SourceKind};
+    use endzone_core::sources::matching::{fits_game, match_score};
+    let source = Source {
+        id: String::new(),
+        label: text.to_string(),
+        kind: SourceKind::Demo,
+        broadcast_hint: Some(text.to_string()),
+        match_text: text.to_string(),
+        origin: String::new(),
+    };
+    if !fits_game(&source, game, games) {
+        return 0;
     }
-    let st = state.clone();
-    let _ = std::thread::Builder::new()
-        .name("endzone-addon".into())
-        .spawn(move || {
-            for url in urls {
-                let Ok(channels) = addon_channels(&url) else {
-                    continue;
-                };
-                for (id, kind, name) in channels {
-                    if !st.lock().channel_matches(&name) {
-                        continue;
-                    }
-                    let Ok(triage) = fetch_triage(&url, &kind, &id) else {
-                        continue;
-                    };
-                    if !triage.accepted.is_empty() {
-                        let mut accepted = triage.accepted;
-                        let first = accepted.remove(0);
-                        let _ = st
-                            .lock()
-                            .import_matched_stream(now_ms(), &name, &first, &accepted);
-                    }
-                }
+    match_score(&source, game)
+}
+
+/// Catalogs first, then at most two stream lists: the best channel, and one
+/// fallback when that list has nothing we can play.
+fn find_channel(
+    urls: &[String],
+    game: &endzone_core::model::Game,
+    games: &[endzone_core::model::Game],
+) -> Result<FoundChannel, String> {
+    let mut ranked = Vec::new();
+    for url in urls {
+        let Ok(channels) = addon_channels(url) else {
+            continue;
+        };
+        for channel in channels {
+            let blob = addon::channel_blob(&channel.name, &channel.description);
+            let score = channel_score(&blob, game, games);
+            if score >= 2 {
+                ranked.push((score, url.clone(), channel));
             }
+        }
+    }
+    if ranked.is_empty() {
+        return Err("No stream in your sources for this game".into());
+    }
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.2.name.cmp(&b.2.name)));
+    for (_, url, channel) in ranked.into_iter().take(2) {
+        let Ok(triage) = fetch_triage(&url, &channel.kind, &channel.id) else {
+            continue;
+        };
+        let Some((stream, siblings)) = addon::choose_mirror(&triage.accepted) else {
+            continue;
+        };
+        return Ok(FoundChannel {
+            name: channel.name,
+            description: channel.description,
+            stream,
+            siblings,
         });
+    }
+    Err("No playable stream for this game".into())
+}
+
+/// Look up one stream for one game. Saved sources are used as they are. A
+/// manifest is asked for a stream list only after Watch, and only for the
+/// channel that names this game.
+#[tauri::command]
+async fn watch_game(state: State<'_, AppState>, game_id: String) -> Result<u8, String> {
+    arg(&game_id, "game")?;
+    let step = state.lock().watch_step(&game_id)?;
+    match step {
+        runtime::WatchStep::Playing(tile) => Ok(tile),
+        runtime::WatchStep::Saved(id) => state.lock().assign_saved(now_ms(), &id),
+        runtime::WatchStep::Search { game, games, urls } => {
+            let found = blocking(move || find_channel(&urls, &game, &games)).await?;
+            state.lock().open_fetched(
+                now_ms(),
+                &found.name,
+                &found.description,
+                &found.stream,
+                &found.siblings,
+            )
+        }
+    }
 }
 
 fn fetch_triage(
@@ -368,7 +439,7 @@ async fn add_addon_stream(
     };
     state
         .lock()
-        .add_addon_stream(now_ms(), &stream, &channel_name, &siblings)
+        .add_addon_stream(now_ms(), &stream, &channel_name, "", &siblings)
 }
 
 #[tauri::command]
@@ -482,7 +553,6 @@ fn spawn_loop(app: AppHandle, state: AppState) {
         .name("endzone-poll".into())
         .spawn(move || loop {
             let jobs = state.lock().due_jobs(now_ms());
-            spawn_addon_sync(state.clone());
             for job in jobs {
                 let st = state.clone();
                 // One short-lived thread per request so a slow host can't stall the tick.
@@ -568,6 +638,7 @@ pub fn run() {
             remove_source,
             assign_source,
             try_mirror,
+            watch_game,
             open_external,
             open_provider_window,
         ])

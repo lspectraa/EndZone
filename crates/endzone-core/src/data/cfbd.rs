@@ -326,6 +326,7 @@ impl DataAdapter for CfbdAdapter {
                         .map(|name| vec![Broadcast { name }])
                         .unwrap_or_default(),
                     last_play_text: r.last_play,
+                    starts_at: None,
                     baseball: None,
                 }
             })

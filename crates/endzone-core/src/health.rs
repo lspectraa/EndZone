@@ -3,7 +3,8 @@
 //! The shell executes requests and reports each failure as a [`FetchFailure`] (host and status
 //! only, never a URL path, query or header). [`DataHealth`] classifies failures, backs off
 //! polling (exponentially for outages, per `Retry-After` for rate limits, until the user acts
-//! for a refused key), and turns the state into a short [`DataStatus`] for the UI: what went
+//! for a refused API key). A keyless 403 backs off and tries again. The state becomes a short
+//! [`DataStatus`] for the UI: what went
 //! wrong, how old the scores on screen are, when the next try is, and what the user can do.
 //!
 //! Pure and clock-free like the rest of the core: callers pass `now`.
@@ -281,10 +282,13 @@ impl DataHealth {
             timed_out,
         });
         let delay = match kind {
-            DataStatusKind::BadKey => {
+            // A refused key will not start working on its own. A keyless 403 is often a
+            // transient block, so that one backs off and tries again.
+            DataStatusKind::BadKey if self.uses_key => {
                 self.retry_at = Millis::MAX;
                 return;
             }
+            DataStatusKind::BadKey => doubling(BACKOFF_FIRST_MS, BACKOFF_MAX_MS, self.rounds),
             DataStatusKind::RateLimited => wait
                 .unwrap_or_else(|| doubling(RATE_LIMIT_FIRST_MS, RATE_LIMIT_MAX_MS, self.rounds)),
             _ => doubling(BACKOFF_FIRST_MS, BACKOFF_MAX_MS, self.rounds),
@@ -533,6 +537,11 @@ mod tests {
         let s = k.status(0).unwrap();
         assert_eq!(s.title, "Request refused");
         assert!(!s.message.contains("key"));
+        assert!(!k.can_poll(0));
+        assert!(
+            k.can_poll(BACKOFF_FIRST_MS),
+            "a keyless refusal retries instead of waiting for a new key"
+        );
     }
 
     #[test]

@@ -67,6 +67,8 @@ export interface GameView {
   scoringPosition?: boolean;
   /** Baseball: inning half, outs, count, runners and line. Absent for other sports. */
   baseball?: BaseballView | null;
+  /** Kickoff or first pitch, unix milliseconds. Absent when the feed didn't say. */
+  startsAt?: number | null;
 }
 
 export type Sport = 'college_football' | 'pro_football' | 'hockey' | 'basketball' | 'baseball';

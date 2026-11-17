@@ -5,8 +5,13 @@
 //! labelled "personal use only". It is useful because the scoreboard carries an explicit red-zone
 //! flag and a live win probability per game.
 //!
-//! - `GET {base}/scoreboard?dates=YYYYMMDD` — every game, with `situation` and win probability.
+//! - `GET {base}/scoreboard?limit=300` — the current football week. A single `dates=` day is empty
+//!   on the other days of that week, so the slate looks disconnected. Other sports still pass
+//!   `dates=YYYYMMDD`.
 //! - `GET {base}/summary?event={id}` — drives with plays, and per-play win probability.
+//!
+//! The host is `site.web.api.espn.com`. `site.api.espn.com` serves the same routes and then
+//! answers 403 to a lot of non-browser clients.
 //!
 //! The same scoreboard shape covers college football, pro football, hockey, basketball and
 //! baseball. Each sport is polled on its own path and tagged, so the director uses that sport's
@@ -23,9 +28,10 @@ use crate::model::{
     Team, WinProb, WinProbPoint,
 };
 use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const DEFAULT_BASE_URL: &str =
-    "https://site.api.espn.com/apis/site/v2/sports/football/college-football";
+    "https://site.web.api.espn.com/apis/site/v2/sports/football/college-football";
 
 /// Shown wherever the adapter can be enabled.
 pub const PERSONAL_USE_NOTICE: &str =
@@ -38,6 +44,11 @@ pub struct EspnAdapter {
     enabled: bool,
     /// Extra scoreboards the user typed. The college board is the only built-in path.
     sport_paths: Vec<(Sport, String)>,
+    /// Favorite-sport ids. Empty keeps the college board only.
+    favorites: Vec<String>,
+    /// League number → relative scoreboard path, learned from the provider.
+    learned: BTreeMap<u32, String>,
+    discover: Discover,
 }
 
 impl EspnAdapter {
@@ -46,7 +57,20 @@ impl EspnAdapter {
             base_url: DEFAULT_BASE_URL.into(),
             enabled,
             sport_paths: Vec::new(),
+            favorites: Vec::new(),
+            learned: BTreeMap::new(),
+            discover: Discover::default(),
         }
+    }
+
+    /// Sports the user turned on. Unknown ids are ignored. Empty leaves the college board only.
+    pub fn with_favorites(mut self, ids: impl IntoIterator<Item = impl AsRef<str>>) -> Self {
+        self.favorites = ids
+            .into_iter()
+            .map(|id| id.as_ref().to_string())
+            .filter(|id| BOARDS.iter().any(|b| b.favorite == id))
+            .collect();
+        self
     }
 
     pub fn with_base_url(mut self, base: impl Into<String>) -> Self {
@@ -70,9 +94,331 @@ impl EspnAdapter {
         const COLLEGE: &str = "/football/college-football";
         b.strip_suffix(COLLEGE).unwrap_or(b).to_string()
     }
+
+    fn board_request(&self, sport: Sport, path: &str, q: &SlateQuery) -> HttpRequest {
+        HttpRequest::get(
+            CallKind::Scoreboard,
+            format!(
+                "{}/{path}/scoreboard{}",
+                self.sports_root(),
+                scoreboard_query(sport, q.date.as_deref())
+            ),
+        )
+    }
+
+    /// Typed path, then a built-in path, then one learned from the provider.
+    fn path_for(&self, spec: &BoardSpec) -> Option<String> {
+        if let Some((_, path)) = self.sport_paths.iter().find(|(s, _)| *s == spec.sport) {
+            return Some(path.clone());
+        }
+        spec.fixed
+            .map(str::to_string)
+            .or_else(|| self.learned.get(&spec.league_id).cloned())
+    }
+
+    fn path_for_sport(&self, sport: Sport) -> Option<String> {
+        if let Some(spec) = BOARDS.iter().find(|b| b.sport == sport) {
+            if let Some(path) = self.path_for(spec) {
+                return Some(path);
+            }
+        }
+        self.sport_paths
+            .iter()
+            .find(|(s, _)| *s == sport)
+            .map(|(_, path)| path.clone())
+    }
+
+    fn unresolved(&self) -> Vec<&'static BoardSpec> {
+        if self.favorites.is_empty() {
+            return Vec::new();
+        }
+        BOARDS
+            .iter()
+            .filter(|b| {
+                self.favorites.iter().any(|f| f == b.favorite) && self.path_for(b).is_none()
+            })
+            .collect()
+    }
+
+    fn remember_path(&mut self, league_id: u32, group: &str, slug: &str) -> bool {
+        if !BOARDS.iter().any(|b| b.league_id == league_id) {
+            return false;
+        }
+        let Some(path) = sanitize_sport_path(&format!("{group}/{slug}")) else {
+            return false;
+        };
+        let fresh = self.learned.get(&league_id) != Some(&path);
+        self.learned.insert(league_id, path);
+        fresh
+    }
+
+    fn header_urls(&self) -> Vec<String> {
+        let groups: BTreeSet<&str> = self.unresolved().into_iter().map(|b| b.group).collect();
+        let mut urls = Vec::new();
+        if groups.contains("football") || groups.contains("basketball") {
+            urls.push(HEADER_URL.to_string());
+        }
+        if groups.contains("hockey") {
+            urls.push(format!("{HEADER_URL}?sport=hockey"));
+        }
+        if groups.contains("baseball") {
+            urls.push(format!("{HEADER_URL}?sport=baseball"));
+        }
+        urls
+    }
+
+    fn take_discovery_jobs(&mut self, now: u64) -> Vec<HttpRequest> {
+        if self.unresolved().is_empty() {
+            return Vec::new();
+        }
+        if let DiscoverPhase::Cool(until) = self.discover.phase {
+            if now < until {
+                return Vec::new();
+            }
+            self.discover.phase = DiscoverPhase::Start;
+            self.discover.sent.clear();
+        }
+        if matches!(self.discover.phase, DiscoverPhase::Wait { .. }) {
+            return Vec::new();
+        }
+        if matches!(self.discover.phase, DiscoverPhase::Advance) {
+            return self.advance_discovery(now);
+        }
+        self.arm(self.header_urls())
+    }
+
+    fn advance_discovery(&mut self, now: u64) -> Vec<HttpRequest> {
+        if !self.discover.pending_leagues.is_empty() {
+            let urls: Vec<String> = self.discover.pending_leagues.drain(..).collect();
+            return self.arm(urls);
+        }
+        let urls: Vec<String> = self
+            .unresolved()
+            .into_iter()
+            .map(|b| b.group)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(catalog_url)
+            .filter(|url| !self.discover.sent.contains(url))
+            .collect();
+        if urls.is_empty() {
+            self.discover.phase = DiscoverPhase::Cool(now.saturating_add(60_000));
+            self.discover.sent.clear();
+            return Vec::new();
+        }
+        self.arm(urls)
+    }
+
+    fn arm(&mut self, urls: Vec<String>) -> Vec<HttpRequest> {
+        let urls: Vec<String> = urls
+            .into_iter()
+            .filter(|url| self.discover.sent.insert(url.clone()))
+            .collect();
+        if urls.is_empty() {
+            self.discover.phase = DiscoverPhase::Advance;
+            return Vec::new();
+        }
+        self.discover.phase = DiscoverPhase::Wait {
+            expect: urls.len(),
+            got: 0,
+        };
+        urls.into_iter()
+            .map(|url| HttpRequest::get(CallKind::Scoreboard, url))
+            .collect()
+    }
+
+    fn bump_discovery(&mut self) {
+        let DiscoverPhase::Wait { got, expect } = &mut self.discover.phase else {
+            return;
+        };
+        *got = got.saturating_add(1);
+        if *got >= *expect {
+            self.discover.phase = DiscoverPhase::Advance;
+        }
+    }
+
+    fn learn_header(&mut self, body: &str) -> bool {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
+            return false;
+        };
+        let mut found = false;
+        let sports = value
+            .get("sports")
+            .and_then(|s| s.as_array())
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        for sport in sports {
+            let group = sport.get("slug").and_then(|s| s.as_str()).unwrap_or("");
+            let leagues = sport
+                .get("leagues")
+                .and_then(|s| s.as_array())
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            for league in leagues {
+                let Some(id) = json_u32(league.get("id")) else {
+                    continue;
+                };
+                let slug = league.get("slug").and_then(|s| s.as_str()).unwrap_or("");
+                found |= self.remember_path(id, group, slug);
+            }
+        }
+        found
+    }
+
+    fn learn_index(&mut self, body: &str) {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
+            return;
+        };
+        let Some(items) = value.get("items").and_then(|s| s.as_array()) else {
+            return;
+        };
+        for item in items {
+            let Some(refer) = item.get("$ref").and_then(|s| s.as_str()) else {
+                continue;
+            };
+            let Some(url) = league_url(refer) else {
+                continue;
+            };
+            if !self.discover.sent.contains(&url) && !self.discover.pending_leagues.contains(&url) {
+                self.discover.pending_leagues.push(url);
+            }
+        }
+    }
+
+    fn learn_league(&mut self, url: &str, body: &str) -> bool {
+        let Some(group) = group_of_league_url(url) else {
+            return false;
+        };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
+            return false;
+        };
+        let Some(id) = json_u32(value.get("id")) else {
+            return false;
+        };
+        let Some(slug) = value.get("slug").and_then(|s| s.as_str()) else {
+            return false;
+        };
+        self.remember_path(id, group, slug)
+    }
 }
 
 const COLLEGE_PATH: &str = "football/college-football";
+const HEADER_URL: &str = "https://site.web.api.espn.com/apis/v2/scoreboard/header";
+const CATALOG_HOST: &str = "sports.core.api.espn.com";
+
+/// A scoreboard the favorites list can turn on. The league number is the provider's id.
+/// The path is either built in or learned from a response, so a league name is not written here.
+struct BoardSpec {
+    favorite: &'static str,
+    sport: Sport,
+    league_id: u32,
+    /// Generic sport segment: football, basketball, hockey, baseball.
+    group: &'static str,
+    fixed: Option<&'static str>,
+}
+
+const BOARDS: &[BoardSpec] = &[
+    BoardSpec {
+        favorite: "college_football",
+        sport: Sport::CollegeFootball,
+        league_id: 23,
+        group: "football",
+        fixed: Some(COLLEGE_PATH),
+    },
+    BoardSpec {
+        favorite: "pro_football",
+        sport: Sport::ProFootball,
+        league_id: 28,
+        group: "football",
+        fixed: None,
+    },
+    BoardSpec {
+        favorite: "pro_basketball",
+        sport: Sport::Basketball,
+        league_id: 46,
+        group: "basketball",
+        fixed: None,
+    },
+    BoardSpec {
+        favorite: "hockey",
+        sport: Sport::Hockey,
+        league_id: 90,
+        group: "hockey",
+        fixed: None,
+    },
+    BoardSpec {
+        favorite: "baseball",
+        sport: Sport::Baseball,
+        league_id: 10,
+        group: "baseball",
+        fixed: None,
+    },
+];
+
+#[derive(Debug, Clone)]
+enum DiscoverPhase {
+    Start,
+    Wait { expect: usize, got: usize },
+    Advance,
+    Cool(u64),
+}
+
+#[derive(Debug, Clone)]
+struct Discover {
+    phase: DiscoverPhase,
+    sent: BTreeSet<String>,
+    pending_leagues: Vec<String>,
+}
+
+impl Default for Discover {
+    fn default() -> Self {
+        Self {
+            phase: DiscoverPhase::Start,
+            sent: BTreeSet::new(),
+            pending_leagues: Vec::new(),
+        }
+    }
+}
+
+fn catalog_url(group: &str) -> String {
+    format!("https://{CATALOG_HOST}/v2/sports/{group}/leagues?limit=40")
+}
+
+fn json_u32(value: Option<&serde_json::Value>) -> Option<u32> {
+    match value? {
+        serde_json::Value::Number(n) => n.as_u64().and_then(|n| u32::try_from(n).ok()),
+        serde_json::Value::String(s) => s.parse().ok(),
+        _ => None,
+    }
+}
+
+/// `http://sports.core.api.espn.com/v2/sports/football/leagues/some-club?lang=en` → https URL, no query.
+fn league_url(refer: &str) -> Option<String> {
+    let rest = refer.split_once("://")?.1;
+    let (host, path) = rest.split_once('/')?;
+    if !host.eq_ignore_ascii_case(CATALOG_HOST) {
+        return None;
+    }
+    let path = path.split('?').next().unwrap_or(path);
+    if !path.contains("leagues/") {
+        return None;
+    }
+    Some(format!("https://{CATALOG_HOST}/{path}"))
+}
+
+fn group_of_league_url(url: &str) -> Option<&str> {
+    let rest = url.split_once("://")?.1;
+    let path = rest.split_once('/')?.1;
+    let mut parts = path.split('/');
+    if parts.next() != Some("v2") || parts.next() != Some("sports") {
+        return None;
+    }
+    let group = parts.next()?;
+    if parts.next() != Some("leagues") {
+        return None;
+    }
+    Some(group)
+}
 
 /// A relative scoreboard path: ascii letters, digits, `/`, `-`, `_`. No scheme, no `..`.
 pub fn sanitize_sport_path(raw: &str) -> Option<String> {
@@ -96,7 +442,8 @@ pub fn sanitize_sport_path(raw: &str) -> Option<String> {
 
 #[derive(Debug, Deserialize)]
 struct Scoreboard {
-    #[serde(default)]
+    /// One bad event must not throw away the rest of the board.
+    #[serde(default, deserialize_with = "skip_bad")]
     events: Vec<Event>,
 }
 
@@ -232,6 +579,29 @@ fn inning_half(kind: &StatusType) -> InningHalf {
     InningHalf::Top
 }
 
+/// Parse a list and drop elements that don't match. One bad game or play is skipped.
+fn skip_bad<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let raw = Vec::<serde_json::Value>::deserialize(d)?;
+    Ok(raw
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
+}
+
+/// A score the feed may send as a string or a number.
+fn lenient_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(match v {
+        Some(serde_json::Value::String(s)) => Some(s),
+        Some(serde_json::Value::Number(n)) => Some(n.to_string()),
+        _ => None,
+    })
+}
+
 /// A count that the feed may send as a number or as a numeric string.
 fn lenient_u16<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u16>, D::Error> {
     let v = Option::<serde_json::Value>::deserialize(d)?;
@@ -246,7 +616,7 @@ fn lenient_u16<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u16>, D:
 #[serde(rename_all = "camelCase")]
 struct Competitor {
     home_away: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_string")]
     score: Option<String>,
     team: EspnTeam,
     #[serde(default)]
@@ -338,7 +708,8 @@ struct LastPlay {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Probability {
-    home_win_percentage: f32,
+    #[serde(default)]
+    home_win_percentage: Option<f32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -353,7 +724,7 @@ struct Summary {
     header: Option<Header>,
     #[serde(default)]
     drives: Option<Drives>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "skip_bad")]
     winprobability: Vec<SummaryWp>,
 }
 
@@ -586,6 +957,18 @@ fn number_doubleheaders(games: &mut [Game], rows: &[(usize, Option<String>, Opti
     }
 }
 
+/// Football is a week, not a calendar day. `dates=YYYYMMDD` on a weekday inside that week
+/// returns no events. Other sports are a day and still pass `dates` when we have one.
+fn scoreboard_query(sport: Sport, date: Option<&str>) -> String {
+    if sport.is_football() {
+        return "?limit=300".to_string();
+    }
+    match date {
+        Some(d) if !d.is_empty() => format!("?dates={}&limit=300", encode_query(d)),
+        _ => "?limit=300".to_string(),
+    }
+}
+
 impl DataAdapter for EspnAdapter {
     fn kind(&self) -> AdapterKind {
         AdapterKind::Espn
@@ -596,38 +979,48 @@ impl DataAdapter for EspnAdapter {
     }
 
     fn scoreboard_request(&self, q: &SlateQuery) -> HttpRequest {
-        let mut url = format!("{}/scoreboard", self.base_url);
-        if let Some(d) = &q.date {
-            url.push_str(&format!("?dates={}", encode_query(d)));
-        }
-        HttpRequest::get(CallKind::Scoreboard, url)
+        let root = self.sports_root();
+        HttpRequest::get(
+            CallKind::Scoreboard,
+            format!(
+                "{root}/{COLLEGE_PATH}/scoreboard{}",
+                scoreboard_query(Sport::CollegeFootball, q.date.as_deref())
+            ),
+        )
     }
 
     fn scoreboard_requests(&self, q: &SlateQuery) -> Vec<(Sport, HttpRequest)> {
-        let date = q
-            .date
-            .as_deref()
-            .map(|d| format!("?dates={}", encode_query(d)))
-            .unwrap_or_default();
-        let root = self.sports_root();
-        let mut out = vec![(
-            Sport::CollegeFootball,
-            HttpRequest::get(
-                CallKind::Scoreboard,
-                format!("{root}/{COLLEGE_PATH}/scoreboard{date}"),
-            ),
-        )];
-        for (sport, path) in &self.sport_paths {
-            if *sport == Sport::CollegeFootball {
+        if self.favorites.is_empty() {
+            let mut out = vec![(
+                Sport::CollegeFootball,
+                self.board_request(Sport::CollegeFootball, COLLEGE_PATH, q),
+            )];
+            for (sport, path) in &self.sport_paths {
+                if *sport == Sport::CollegeFootball {
+                    continue;
+                }
+                out.push((*sport, self.board_request(*sport, path, q)));
+            }
+            return out;
+        }
+        let mut out = Vec::new();
+        let mut seen = BTreeSet::new();
+        for spec in BOARDS {
+            if !self.favorites.iter().any(|f| f == spec.favorite) {
                 continue;
             }
-            out.push((
-                *sport,
-                HttpRequest::get(
-                    CallKind::Scoreboard,
-                    format!("{root}/{path}/scoreboard{date}"),
-                ),
-            ));
+            let Some(path) = self.path_for(spec) else {
+                continue;
+            };
+            if seen.insert(spec.sport) {
+                out.push((spec.sport, self.board_request(spec.sport, &path, q)));
+            }
+        }
+        for (sport, path) in &self.sport_paths {
+            if *sport == Sport::CollegeFootball || !seen.insert(*sport) {
+                continue;
+            }
+            out.push((*sport, self.board_request(*sport, path, q)));
         }
         out
     }
@@ -644,6 +1037,7 @@ impl DataAdapter for EspnAdapter {
         let mut dh: Vec<(usize, Option<String>, Option<String>)> = Vec::new();
         for ev in sb.events {
             let start = ev.date.clone();
+            let starts_at = start.as_deref().and_then(super::parse::parse_iso8601_ms);
             let Some(comp) = ev.competitions.into_iter().next() else {
                 continue;
             };
@@ -686,7 +1080,8 @@ impl DataAdapter for EspnAdapter {
                     win_prob = lp
                         .probability
                         .as_ref()
-                        .map(|p| WinProb::new(p.home_win_percentage));
+                        .and_then(|p| p.home_win_percentage)
+                        .map(WinProb::new);
                 }
                 dh.push((
                     games.len(),
@@ -725,7 +1120,8 @@ impl DataAdapter for EspnAdapter {
                     win_prob = lp
                         .probability
                         .as_ref()
-                        .map(|p| WinProb::new(p.home_win_percentage));
+                        .and_then(|p| p.home_win_percentage)
+                        .map(WinProb::new);
                 }
             }
             games.push(Game {
@@ -756,6 +1152,7 @@ impl DataAdapter for EspnAdapter {
                     .map(|name| Broadcast { name })
                     .collect(),
                 last_play_text,
+                starts_at,
                 baseball,
             });
         }
@@ -771,14 +1168,7 @@ impl DataAdapter for EspnAdapter {
         if !sport.is_football() {
             return None;
         }
-        let path = if sport == Sport::CollegeFootball {
-            COLLEGE_PATH.to_string()
-        } else {
-            self.sport_paths
-                .iter()
-                .find(|(s, _)| *s == sport)
-                .map(|(_, p)| p.clone())?
-        };
+        let path = self.path_for_sport(sport)?;
         Some(HttpRequest::get(
             CallKind::Plays,
             format!(
@@ -891,6 +1281,27 @@ impl DataAdapter for EspnAdapter {
     fn parse_pregame(&self, _body: &str) -> Result<Vec<Pregame>, DataError> {
         Ok(vec![])
     }
+
+    fn take_discovery(&mut self, now: crate::model::Millis) -> Vec<HttpRequest> {
+        self.take_discovery_jobs(now)
+    }
+
+    fn learn_discovery(&mut self, url: &str, body: &str) -> bool {
+        let found = if url.contains("scoreboard/header") {
+            self.learn_header(body)
+        } else if url.contains("/leagues?") {
+            self.learn_index(body);
+            false
+        } else {
+            self.learn_league(url, body)
+        };
+        self.bump_discovery();
+        found
+    }
+
+    fn discovery_failed(&mut self, _now: crate::model::Millis) {
+        self.bump_discovery();
+    }
 }
 
 #[cfg(test)]
@@ -910,7 +1321,9 @@ mod tests {
             week: None,
             date: Some("20261114".into()),
         });
-        assert!(r.url.ends_with("/scoreboard?dates=20261114"));
+        assert!(r.url.starts_with("https://site.web.api.espn.com/"));
+        assert!(r.url.ends_with("/scoreboard?limit=300"));
+        assert!(!r.url.contains("dates="));
         assert!(r.headers.iter().all(|h| !h.is_sensitive()));
         assert!(a.win_prob_request("1").is_none());
         assert!(PERSONAL_USE_NOTICE.contains("Personal use only"));
@@ -929,7 +1342,8 @@ mod tests {
         assert!(only[0]
             .1
             .url
-            .ends_with("/football/college-football/scoreboard?dates=20261115"));
+            .ends_with("/football/college-football/scoreboard?limit=300"));
+        assert!(!only[0].1.url.contains("dates="));
         let a = EspnAdapter::new(true).with_sport_paths([
             (Sport::ProFootball, "gridiron/pro".into()),
             (Sport::Hockey, "ice/club".into()),
@@ -943,9 +1357,15 @@ mod tests {
             .map(|(_, r)| r.url)
             .collect();
         assert_eq!(urls.len(), 4);
-        assert!(urls.iter().any(|u| u.contains("/gridiron/pro/scoreboard")));
-        assert!(urls.iter().any(|u| u.contains("/ice/club/scoreboard")));
-        assert!(urls.iter().any(|u| u.contains("/court/pro/scoreboard")));
+        assert!(urls
+            .iter()
+            .any(|u| u.contains("/gridiron/pro/scoreboard?limit=300") && !u.contains("dates=")));
+        assert!(urls
+            .iter()
+            .any(|u| u.contains("/ice/club/scoreboard?dates=20261115&limit=300")));
+        assert!(urls
+            .iter()
+            .any(|u| u.contains("/court/pro/scoreboard?dates=20261115&limit=300")));
         assert!(urls
             .iter()
             .all(|u| !u.contains("secret") && !u.contains("://example")));
@@ -1141,8 +1561,116 @@ mod tests {
         assert!(reqs[1]
             .1
             .url
-            .ends_with("/diamond/pro/scoreboard?dates=20260704"));
+            .ends_with("/diamond/pro/scoreboard?dates=20260704&limit=300"));
         assert!(a.plays_request_for("b1", Sport::Baseball).is_none());
+    }
+
+    #[test]
+    fn a_bad_event_and_a_numeric_score_do_not_drop_the_board() {
+        let body = r#"{
+          "events": [
+            { "id": 1, "competitions": "nope" },
+            {
+              "id": "801",
+              "date": "2026-11-16T20:00:00Z",
+              "competitions": [{
+                "status": { "displayClock": "5:00", "period": 2, "type": { "state": "in", "name": "STATUS_IN_PROGRESS" } },
+                "competitors": [
+                  { "homeAway": "home", "score": 20, "team": { "id": "2001", "abbreviation": "IWS", "displayName": "Ironwood State" } },
+                  { "homeAway": "away", "score": "17", "team": { "id": "2002", "abbreviation": "CWT", "displayName": "Coldwater Tech" } }
+                ]
+              }]
+            }
+          ]
+        }"#;
+        let games = EspnAdapter::new(true).parse_scoreboard(body).unwrap();
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].home_score, 20);
+        assert_eq!(games[0].away_score, 17);
+        assert!(games[0].starts_at.is_some());
+    }
+
+    #[test]
+    fn favorited_sports_learn_a_scoreboard_path_without_a_typed_one() {
+        let mut a = EspnAdapter::new(true).with_favorites(["pro_football", "hockey", "soccer"]);
+        let q = SlateQuery {
+            year: 2026,
+            week: None,
+            date: Some("20261116".into()),
+        };
+        assert!(a.scoreboard_requests(&q).is_empty(), "no path yet");
+        let jobs = a.take_discovery(0);
+        assert_eq!(jobs.len(), 2, "the shared header and the hockey header");
+        assert!(jobs.iter().any(|r| r.url.ends_with("/scoreboard/header")));
+        assert!(jobs.iter().any(|r| r.url.contains("sport=hockey")));
+        assert!(a.take_discovery(1).is_empty(), "wait for both headers");
+        let header = jobs
+            .iter()
+            .find(|r| r.url.ends_with("/scoreboard/header"))
+            .unwrap();
+        assert!(a.learn_discovery(
+            &header.url,
+            r#"{"sports":[{"slug":"football","leagues":[{"id":"28","slug":"gridiron-pro"}]}]}"#,
+        ));
+        let hockey = jobs
+            .iter()
+            .find(|r| r.url.contains("sport=hockey"))
+            .unwrap();
+        assert!(a.learn_discovery(
+            &hockey.url,
+            r#"{"sports":[{"slug":"hockey","leagues":[{"id":90,"slug":"ice-club"}]}]}"#,
+        ));
+        let urls: Vec<_> = a
+            .scoreboard_requests(&q)
+            .into_iter()
+            .map(|(_, r)| r.url)
+            .collect();
+        assert!(urls
+            .iter()
+            .any(|u| u.contains("/football/gridiron-pro/scoreboard?limit=300")));
+        assert!(urls
+            .iter()
+            .any(|u| u.contains("/hockey/ice-club/scoreboard?dates=20261116")));
+        assert!(a.plays_request_for("g1", Sport::ProFootball).is_some());
+    }
+
+    #[test]
+    fn a_missing_header_league_is_read_from_the_catalog() {
+        let mut a = EspnAdapter::new(true).with_favorites(["baseball"]);
+        let jobs = a.take_discovery(0);
+        assert_eq!(jobs.len(), 1);
+        assert!(jobs[0].url.contains("sport=baseball"));
+        assert!(!a.learn_discovery(
+            &jobs[0].url,
+            r#"{"sports":[{"slug":"baseball","leagues":[]}]}"#
+        ));
+        let next = a.take_discovery(1);
+        assert_eq!(next.len(), 1);
+        assert!(next[0].url.contains("/sports/baseball/leagues?"));
+        assert!(!a.learn_discovery(
+            &next[0].url,
+            r#"{"items":[{"$ref":"http://sports.core.api.espn.com/v2/sports/baseball/leagues/diamond-pro?lang=en"}]}"#,
+        ));
+        let league = a.take_discovery(2);
+        assert_eq!(league.len(), 1);
+        assert_eq!(
+            league[0].url,
+            "https://sports.core.api.espn.com/v2/sports/baseball/leagues/diamond-pro"
+        );
+        assert!(a.learn_discovery(&league[0].url, r#"{"id":10,"slug":"diamond-pro"}"#));
+        let q = SlateQuery {
+            year: 2026,
+            week: None,
+            date: Some("20261116".into()),
+        };
+        let urls: Vec<_> = a
+            .scoreboard_requests(&q)
+            .into_iter()
+            .map(|(_, r)| r.url)
+            .collect();
+        assert!(urls
+            .iter()
+            .any(|u| u.contains("/baseball/diamond-pro/scoreboard?dates=20261116")));
     }
 
     #[test]

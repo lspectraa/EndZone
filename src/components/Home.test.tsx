@@ -1,14 +1,13 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
-import type { UserSource } from '../types';
 import { baseballGame, game } from '../test/fixtures';
 import { Home } from './Home';
 
 const noop = () => undefined;
 
 describe('Home', () => {
-  it('shows a final score and does not offer to open the stream', () => {
+  it('leaves a finished game off the home page', () => {
     render(
       <Home
         games={[
@@ -19,18 +18,14 @@ describe('Home', () => {
             homeScore: 24,
           }),
         ]}
-        sources={[]}
         adapter="espn"
-        onOpen={noop}
-        onSources={noop}
+        onPlay={noop}
         onWatch={noop}
       />,
     );
-    const football = screen.getByRole('region', { name: 'Football' });
-    expect(within(football).getByRole('heading', { name: /^College/ })).toBeInTheDocument();
-    expect(within(football).getByText('Final score')).toBeInTheDocument();
-    expect(within(football).getByText('24')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Open/ })).toBeNull();
+    expect(screen.getByText(/Nothing is on/)).toBeInTheDocument();
+    expect(screen.queryByText('Final score')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Watch/ })).toBeNull();
   });
 
   it('groups live games by sport and league', async () => {
@@ -52,10 +47,8 @@ describe('Home', () => {
             home: { id: 'l', abbr: 'LKS', name: 'Lakeshire', color: '#654321', rank: null },
           }),
         ]}
-        sources={[]}
         adapter="espn"
-        onOpen={noop}
-        onSources={noop}
+        onPlay={noop}
         onWatch={noop}
       />,
     );
@@ -74,10 +67,8 @@ describe('Home', () => {
     render(
       <Home
         games={[game('g1', { status: 'in_progress' })]}
-        sources={[]}
         adapter="espn"
-        onOpen={noop}
-        onSources={noop}
+        onPlay={noop}
         onWatch={noop}
         onToggleTeam={onToggle}
       />,
@@ -108,11 +99,9 @@ describe('Home', () => {
             home: { id: '4', abbr: 'SMU', name: 'Saltmarsh', color: '#654321', rank: null },
           }),
         ]}
-        sources={[]}
         adapter="espn"
         favorites={[{ id: '2', name: 'Lakeshire', abbr: 'LKS', sport: 'pro_football' }]}
-        onOpen={noop}
-        onSources={noop}
+        onPlay={noop}
         onWatch={noop}
       />,
     );
@@ -126,21 +115,7 @@ describe('Home', () => {
     );
   });
 
-  it('shows the stream that is actually open for the game', () => {
-    const saved: UserSource = {
-      id: 'src-1',
-      label: 'Add-on channel · Coldwater Tech at Ironwood State',
-      kind: { kind: 'stream_url', url: 'https://stream.example.org/a.m3u8' },
-      broadcastHint: 'Coldwater Tech at Ironwood State',
-      origin: 'Add-on manifest',
-    };
-    const mirror: UserSource = {
-      id: 'src-2',
-      label: 'Add-on channel · Coldwater Tech at Ironwood State · mirror',
-      kind: { kind: 'stream_url', url: 'https://stream.example.org/b.m3u8' },
-      broadcastHint: 'Coldwater Tech at Ironwood State',
-      origin: 'Add-on manifest',
-    };
+  it('shows streams already on the multiview and does not look one up before Watch', () => {
     render(
       <Home
         games={[
@@ -150,15 +125,102 @@ describe('Home', () => {
             home: { id: 'b', abbr: 'IWS', name: 'Ironwood State', color: '#654321', rank: null },
           }),
         ]}
-        sources={[saved, mirror]}
-        open={[{ gameId: 'g1', sourceId: 'src-2' }]}
+        open={[
+          {
+            index: 1,
+            gameId: 'g1',
+            sourceId: 'src-2',
+            label: 'Add-on channel · Coldwater Tech at Ironwood State · mirror',
+          },
+        ]}
         adapter="espn"
-        onOpen={noop}
-        onSources={noop}
+        onPlay={noop}
         onWatch={noop}
       />,
     );
-    expect(screen.getByRole('button', { name: /mirror/ })).toBeInTheDocument();
+    const now = screen.getByRole('region', { name: 'On the multiview' });
+    expect(within(now).getByRole('button', { name: /Coldwater Tech at Ironwood State/ })).toBeInTheDocument();
+    expect(within(now).getByText(/mirror/)).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('button', { name: 'Watching Coldwater Tech at Ironwood State' }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Watch Coldwater Tech at Ironwood State' })).toBeNull();
+  });
+
+  it('recommends a close game ahead of the rest of the board', () => {
+    render(
+      <Home
+        games={[
+          game('blow', {
+            status: 'in_progress',
+            awayScore: 45,
+            homeScore: 3,
+            redZone: false,
+            homeWp: 0.97,
+            away: { id: 'g', abbr: 'GBU', name: 'Granite Bluff', color: '#123456', rank: null },
+            home: { id: 'm', abbr: 'MVU', name: 'Marrow Valley', color: '#654321', rank: null },
+          }),
+          game('tied', {
+            status: 'in_progress',
+            awayScore: 14,
+            homeScore: 14,
+            away: { id: 'c', abbr: 'CWT', name: 'Coldwater Tech', color: '#123456', rank: 4 },
+            home: { id: 'i', abbr: 'IWS', name: 'Ironwood State', color: '#654321', rank: null },
+          }),
+        ]}
+        adapter="espn"
+        onPlay={noop}
+        onWatch={noop}
+      />,
+    );
+    const rec = screen.getByRole('region', { name: 'Recommended' });
+    expect(within(rec).getByText(/Tied/)).toBeInTheDocument();
+    expect(within(rec).getByText(/No\. 4/)).toBeInTheDocument();
+    expect(within(rec).queryByText(/Granite Bluff/)).toBeNull();
+  });
+
+  it('sends the selected games to the multiview', async () => {
+    const onPlay = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Home
+        games={[
+          game('g1', { status: 'in_progress' }),
+          game('g2', {
+            status: 'in_progress',
+            away: { id: 'g', abbr: 'GBU', name: 'Granite Bluff', color: '#123456', rank: null },
+            home: { id: 'm', abbr: 'MVU', name: 'Marrow Valley', color: '#654321', rank: null },
+          }),
+        ]}
+        adapter="espn"
+        onPlay={onPlay}
+        onWatch={noop}
+      />,
+    );
+    await user.click(screen.getByRole('checkbox', { name: 'Select Coldwater Tech at Ironwood State' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Granite Bluff at Marrow Valley' }));
+    await user.click(screen.getByRole('button', { name: 'Add to multiview' }));
+    expect(onPlay).toHaveBeenCalledTimes(1);
+    const sent = onPlay.mock.calls[0]?.[0] as { id: string }[];
+    expect(sent.map((g) => g.id)).toEqual(['g1', 'g2']);
+  });
+
+  it('lists a favorited team and the game they are in', async () => {
+    const onPlay = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Home
+        games={[game('g1', { status: 'in_progress' })]}
+        adapter="espn"
+        favorites={[{ id: 'cwt', name: 'Coldwater Tech', abbr: 'CWT', sport: 'college_football' }]}
+        onPlay={onPlay}
+        onWatch={noop}
+      />,
+    );
+    const yours = screen.getByRole('region', { name: 'Your teams' });
+    expect(within(yours).getByText(/Coldwater Tech/)).toBeInTheDocument();
+    await user.click(within(yours).getByRole('button', { name: 'Watch CWT at IWS' }));
+    expect(onPlay).toHaveBeenCalledWith([expect.objectContaining({ id: 'g1' })]);
   });
 
   it('offers a Baseball filter, stars baseball teams and marks doubleheaders', async () => {
@@ -171,10 +233,8 @@ describe('Home', () => {
           baseballGame('b1', {}, { doubleheaderGame: 1 }),
           baseballGame('b2', { status: 'scheduled', clockLabel: '7:05 PM' }, { doubleheaderGame: 2 }),
         ]}
-        sources={[]}
         adapter="espn"
-        onOpen={noop}
-        onSources={noop}
+        onPlay={noop}
         onWatch={noop}
         onToggleTeam={onToggle}
       />,
@@ -184,7 +244,7 @@ describe('Home', () => {
     const baseball = screen.getByRole('region', { name: 'Baseball' });
     expect(within(baseball).getByRole('heading', { name: /^Pro/ })).toBeInTheDocument();
     expect(within(baseball).getByText('Game 1')).toBeInTheDocument();
-    expect(within(baseball).getByText(/ERU at LKS · Game 2/)).toBeInTheDocument();
+    expect(screen.queryByText(/Game 2/)).toBeNull();
     await user.click(within(baseball).getByRole('button', { name: 'Favorite Ember Ridge' }));
     expect(onToggle).toHaveBeenCalledWith({ id: 'eru', name: 'Ember Ridge', abbr: 'ERU', sport: 'baseball' });
   });
@@ -202,15 +262,12 @@ describe('Home', () => {
             home: { id: 'm', abbr: 'MVU', name: 'Marrow Valley', color: '#654321', rank: null },
           }),
         ]}
-        sources={[]}
         adapter="espn"
-        onOpen={noop}
-        onSources={noop}
+        onPlay={noop}
         onWatch={noop}
       />,
     );
     expect(screen.getByText('Delayed')).toHaveClass('is-paused');
-    expect(screen.getByText('Postponed · not played today')).toBeInTheDocument();
-    expect(screen.getByText('Postponed')).toHaveClass('is-final');
+    expect(screen.queryByText('Postponed')).toBeNull();
   });
 });

@@ -113,7 +113,7 @@ pub struct Prefs {
     pub use_mpv_for_tuners: bool,
     /// Manifests the user saved from the sources panel. Never shipped with the app.
     pub saved_addons: Vec<SavedAddon>,
-    /// [`FAVORITE_SPORTS`] ids the user turned on. Not applied to the director yet.
+    /// [`FAVORITE_SPORTS`] ids the user turned on. The scoreboard polls the ones it can score.
     pub favorite_sports: Vec<String>,
     /// Teams the user starred. Not applied to the director yet.
     pub favorite_teams: Vec<FavoriteTeam>,
@@ -613,6 +613,8 @@ pub enum PollTarget {
     Pregame,
     Plays(GameId),
     WinProb(GameId),
+    /// A page that names scoreboard paths. The string is the URL that was fetched.
+    Discover(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -685,6 +687,13 @@ impl LivePoller {
                 });
             }
         }
+        for request in self.adapter.take_discovery(now) {
+            let url = request.url.clone();
+            jobs.push(PollJob {
+                target: PollTarget::Discover(url),
+                request,
+            });
+        }
         if self.pregame_due && self.last_scoreboard_games > 0 {
             if let Some(r) = self.adapter.pregame_request(&self.query) {
                 jobs.push(PollJob {
@@ -725,6 +734,20 @@ impl LivePoller {
         host: &str,
         response: Result<&str, &FetchFailure>,
     ) -> Result<(), String> {
+        if let PollTarget::Discover(url) = target {
+            return match response {
+                Ok(body) => {
+                    if self.adapter.learn_discovery(url, body) {
+                        self.planner.request_scoreboard_now();
+                    }
+                    Ok(())
+                }
+                Err(_) => {
+                    self.adapter.discovery_failed(now);
+                    Ok(())
+                }
+            };
+        }
         let primary = matches!(target, PollTarget::Scoreboard(Sport::CollegeFootball));
         match response {
             Err(f) => {
@@ -781,6 +804,9 @@ impl LivePoller {
             PollTarget::WinProb(g) => {
                 let pts = self.adapter.parse_win_prob(g, body)?;
                 engine.ingest_win_probs(g, &pts);
+            }
+            PollTarget::Discover(url) => {
+                let _ = self.adapter.learn_discovery(url, body);
             }
         }
         Ok(())

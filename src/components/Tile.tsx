@@ -17,7 +17,7 @@ export interface TileActions {
   onFocusTile: (tile: number) => void;
   /** Open the sources panel (recovery for a stream that won't play). */
   onOpenSources?: () => void;
-  /** A decoded frame, about once a second. Provider windows never call this. */
+  /** A decoded frame, about once a second, including while the game is on. Provider windows never call this. */
   onFrame?: (tile: number, frame: CapturedFrame) => void;
   /** Mute this tile, or give it the audio if it is muted. */
   onToggleMute: (tile: number) => void;
@@ -205,7 +205,11 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   }, [key, t.index, p.useMpvForTuners, attempt]);
 
   const st = t.brk.state;
-  const sample = st === 'likely_break' || gameOff(st);
+  // Sample the whole time a decoded stream is up. A commercial has to be visible before any
+  // data feed has called a stoppage, and with no feed at all.
+  const kindName = t.source?.kind.kind;
+  const sample =
+    t.detection === 'data_and_scorebug' && (kindName === 'stream_url' || kindName === 'tuner');
   useEffect(() => {
     const pl = player.current;
     if (!sample || pl?.backend !== 'hls' || !pl.captureFrame) return;

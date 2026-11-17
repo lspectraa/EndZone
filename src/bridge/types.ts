@@ -38,6 +38,11 @@ export interface Bridge {
   addChannel(channel: TunerChannel): Promise<SourcesState>;
   removeSource(id: string): Promise<SourcesState>;
   assignSource(tile: number, sourceId: string | null): Promise<SourcesState>;
+  /**
+   * Find one stream for this game and put it on a tile. Looks at saved sources
+   * first, then one channel in a saved add-on.
+   */
+  watchGame(gameId: string): Promise<number>;
   /** Swap this tile to another saved stream of the same game. */
   tryMirror(tile: number): Promise<SourcesState>;
   openExternal(url: string): Promise<void>;

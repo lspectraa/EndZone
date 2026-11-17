@@ -46,10 +46,18 @@ fn build(keyed: bool) -> reqwest::blocking::Client {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(12))
         .connect_timeout(Duration::from_secs(6))
-        .user_agent(concat!("EndZone/", env!("CARGO_PKG_VERSION")))
         .redirect(policy(keyed))
         .build()
         .expect("HTTP client")
+}
+
+/// This host answers 403 when the request names the app. A plain library UA is accepted.
+fn plain_user_agent(url: &str) -> bool {
+    let host = host_of(url);
+    let host = host.split(':').next().unwrap_or(host);
+    host.eq_ignore_ascii_case("site.api.espn.com")
+        || host.eq_ignore_ascii_case("site.web.api.espn.com")
+        || host.eq_ignore_ascii_case("sports.core.api.espn.com")
 }
 
 fn client(keyed: bool) -> &'static reqwest::blocking::Client {
@@ -80,6 +88,14 @@ pub fn fetch_classified(req: &HttpRequest) -> Result<String, FetchFailure> {
     let host = host_of(&req.url).to_string();
     let keyed = req.headers.iter().any(|h| h.is_sensitive());
     let mut rb = client(keyed).get(&req.url);
+    if plain_user_agent(&req.url) {
+        rb = rb.header(reqwest::header::USER_AGENT, "reqwest/0.13");
+    } else {
+        rb = rb.header(
+            reqwest::header::USER_AGENT,
+            concat!("EndZone/", env!("CARGO_PKG_VERSION")),
+        );
+    }
     for h in &req.headers {
         let mut value =
             reqwest::header::HeaderValue::from_str(h.value()).map_err(|_| FetchFailure::Other {
@@ -150,6 +166,18 @@ fn send_failure(host: &str, e: &reqwest::Error) -> FetchFailure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_scoreboard_host_does_not_get_the_app_user_agent() {
+        assert!(plain_user_agent(
+            "https://site.web.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard"
+        ));
+        assert!(plain_user_agent("https://site.api.espn.com/scoreboard"));
+        assert!(plain_user_agent(
+            "https://sports.core.api.espn.com/v2/sports/hockey/leagues"
+        ));
+        assert!(!plain_user_agent("https://api.example.org/scoreboard"));
+    }
 
     #[test]
     fn host_only_in_messages() {

@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { Bridge } from '../bridge';
 import { cleanSportPath, validateHttpUrl } from '../bridge';
-import type { EspnSportPath, ExtraBoardSport, Settings } from '../types';
-import { favoriteGroups, favoriteKey } from '../lib/favorites';
+import type { EspnSportPath, ExtraBoardSport, GameView, Settings } from '../types';
+import { favoriteGroups, favoriteKey, teamsFromGames, type FavoriteTeam } from '../lib/favorites';
 import { Dialog } from './Dialog';
 
 interface Props {
   bridge: Bridge;
   settings: Settings;
+  games?: GameView[];
   onChange: (s: Settings) => void;
   onClose: () => void;
 }
@@ -75,8 +76,8 @@ function ExtraBoards({ saved, onSave }: { saved: EspnSportPath[]; onSave: (rows:
         Extra scoreboards <span>college football is built in</span>
       </span>
       <p className="hint">
-        Pick a sport and type the scoreboard path for it on the same site, written as “sport/league”. EndZone
-        ships none, so nothing else is polled until you add one.
+        Favorited sports are polled on their own. EndZone ships none of these paths; type one, written as
+        “sport/league”, only for a board that list does not cover.
       </p>
       {rows.length > 0 && (
         <ul className="board-list">
@@ -150,7 +151,62 @@ function ExtraBoards({ saved, onSave }: { saved: EspnSportPath[]; onSave: (rows:
   );
 }
 
-export function SettingsPanel({ bridge, settings: s, onChange, onClose }: Props) {
+function FavoriteTeams({
+  games,
+  saved,
+  onToggle,
+}: {
+  games: GameView[];
+  saved: FavoriteTeam[];
+  onToggle: (team: FavoriteTeam, on: boolean) => void;
+}) {
+  const groups = teamsFromGames(games);
+  for (const team of saved) {
+    const label =
+      groups.find((g) => g.sportId === team.sport)?.label ??
+      (team.sport ? team.sport.replaceAll('_', ' ') : 'Saved');
+    let group = groups.find((g) => g.sportId === (team.sport || 'saved'));
+    if (!group) {
+      group = { sportId: team.sport || 'saved', label, teams: [] };
+      groups.push(group);
+    }
+    if (!group.teams.some((t) => favoriteKey(t.sport, t.id) === favoriteKey(team.sport, team.id))) {
+      group.teams.unshift(team);
+    }
+  }
+  if (groups.length === 0) {
+    return <p className="hint">Teams on the scoreboard show up here. Star one on the home page too.</p>;
+  }
+  return (
+    <div className="fav-teams">
+      {groups.map((group) => (
+        <fieldset key={group.sportId}>
+          <legend>{group.label}</legend>
+          <ul>
+            {group.teams.map((team) => {
+              const on = saved.some((t) => favoriteKey(t.sport, t.id) === favoriteKey(team.sport, team.id));
+              return (
+                <li key={favoriteKey(team.sport, team.id)}>
+                  <label className="chk">
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() => onToggle(team, on)}
+                    />
+                    {team.abbr ? `${team.abbr} · ` : ''}
+                    {team.name}
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </fieldset>
+      ))}
+    </div>
+  );
+}
+
+export function SettingsPanel({ bridge, settings: s, games = [], onChange, onClose }: Props) {
   const [cfbdKey, setCfbdKey] = useState('');
   const [ytKey, setYtKey] = useState('');
   const [feedLabel, setFeedLabel] = useState('');
@@ -258,8 +314,8 @@ export function SettingsPanel({ bridge, settings: s, onChange, onClose }: Props)
       <section className="form" aria-labelledby="set-fav">
         <h3 id="set-fav">Favorites</h3>
         <p className="hint">
-          Star the sports you follow, and the teams on the home page. These are saved for later, when the
-          director prefers your teams and streams open on their own.
+          Star the sports you follow. Pick teams from the scoreboard, grouped by sport. A game gets a stream
+          when you press Watch.
         </p>
         <div className="fav-groups">
           {favoriteGroups().map((g) => (
@@ -289,33 +345,21 @@ export function SettingsPanel({ bridge, settings: s, onChange, onClose }: Props)
             </div>
           ))}
         </div>
-        {s.favoriteTeams.length > 0 ? (
-          <ul className="src-list">
-            {s.favoriteTeams.map((t) => (
-              <li key={favoriteKey(t.sport, t.id)}>
-                <span>
-                  {t.abbr ? `${t.abbr} · ` : ''}
-                  {t.name}
-                </span>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() =>
-                    void save({
-                      favoriteTeams: s.favoriteTeams.filter(
-                        (x) => favoriteKey(x.sport, x.id) !== favoriteKey(t.sport, t.id),
-                      ),
-                    })
-                  }
-                >
-                  Remove {t.name}
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="hint">No teams yet. Star one on the home page.</p>
-        )}
+        <FavoriteTeams
+          games={games}
+          saved={s.favoriteTeams}
+          onToggle={(team, on) => {
+            if (!on && s.favoriteTeams.length >= 40) {
+              setErr('You can star up to 40 teams');
+              return;
+            }
+            void save({
+              favoriteTeams: on
+                ? s.favoriteTeams.filter((t) => favoriteKey(t.sport, t.id) !== favoriteKey(team.sport, team.id))
+                : [...s.favoriteTeams, team],
+            });
+          }}
+        />
       </section>
 
       <section className="form" aria-labelledby="set-dir">

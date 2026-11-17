@@ -672,6 +672,7 @@ fn scheduled_game(spec: &BaseballGameSpec) -> Game {
             name: spec.broadcast.clone(),
         }],
         last_play_text: None,
+        starts_at: None,
         baseball: Some(BaseballState {
             doubleheader_game: spec.doubleheader_game,
             ..Default::default()

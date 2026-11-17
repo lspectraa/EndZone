@@ -10,9 +10,11 @@ import { Toasts, type ToastItem } from './components/Toasts';
 import { TopBar } from './components/TopBar';
 import { setReducedMotion } from './players/demoField';
 import type { CapturedFrame } from './players';
+import { showsOnHome } from './lib/boards';
 import { matchup } from './lib/format';
 import { favoriteKey, type FavoriteTeam } from './lib/favorites';
-import type { Command, GameView, Settings, UiSnapshot, UserSource } from './types';
+import { breakNotice } from './lib/recommend';
+import type { Command, GameView, Settings, UiSnapshot } from './types';
 
 function usePrefersReducedMotion(): boolean {
   const query =
@@ -40,7 +42,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [sourceCount, setSourceCount] = useState(0);
   const [panel, setPanel] = useState<'sources' | 'settings' | null>(null);
   const [screen, setScreen] = useState<'home' | 'watch'>('watch');
-  const [library, setLibrary] = useState<UserSource[]>([]);
+  const [finding, setFinding] = useState(false);
   const [railOpen, setRailOpen] = useState(() => {
     try {
       return localStorage.getItem('endzone.rail') !== '0';
@@ -71,14 +73,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     landed.current = true;
     if (snap.mode === 'live') setScreen('home');
   }, [snap]);
-  // Sources arrive after startup, once saved add-ons have been scanned. Keep the
-  // homepage cards lined up with that list.
   useEffect(() => {
     let stop = false;
     const pull = () => {
       void bridge.listSources().then((s) => {
         if (stop) return;
-        setLibrary(s.sources);
         setSourceCount(s.sources.length);
       });
     };
@@ -173,6 +172,51 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [panel, snap, send, toast, focusedTile]);
 
+  const snapRef = useRef(snap);
+  snapRef.current = snap;
+  const findingRef = useRef(false);
+  const play = useCallback(
+    async (list: GameView[]) => {
+      if (list.length === 0 || findingRef.current) return;
+      findingRef.current = true;
+      setFinding(true);
+      let first: number | null = null;
+      const fresh = list.filter(
+        (g) => !snapRef.current?.tiles.some((t) => t.gameId === g.id && t.source),
+      );
+      const note = breakNotice(fresh);
+      if (note) toast(note);
+      try {
+        for (const g of list) {
+          const already = snapRef.current?.tiles.find((t) => t.gameId === g.id && t.source);
+          if (already) {
+            if (first == null) first = already.index;
+            continue;
+          }
+          try {
+            const tile = await bridge.watchGame(g.id);
+            const mapped = await bridge.command({ type: 'map_tile', tile, game_id: g.id });
+            if (!mapped.ok) {
+              toast(mapped.message ?? `Could not open ${matchup(g)}`);
+              continue;
+            }
+            if (first == null) first = tile;
+          } catch (e) {
+            toast(e instanceof Error ? e.message : `No stream for ${matchup(g)}`);
+          }
+        }
+        if (first != null) {
+          await send({ type: 'feature', tile: first });
+          setScreen('watch');
+        }
+      } finally {
+        findingRef.current = false;
+        setFinding(false);
+      }
+    },
+    [bridge, send, toast],
+  );
+
   const games = snap?.games ?? [];
   const featuredTile = snap?.tiles.find((t) => t.index === snap.featured);
   const pinnedTile = snap?.tiles.find((t) => t.index === snap.pinned);
@@ -210,14 +254,22 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         railOpen={railOpen}
         onToggleRail={() => setRailOpen((on) => !on)}
       />
-      <Ticker games={games} featuredGame={featuredTile?.gameId ?? null} />
+      <Ticker games={games.filter(showsOnHome)} featuredGame={featuredTile?.gameId ?? null} />
       {screen === 'home' && snap ? (
         <Home
           games={games}
-          sources={library}
-          open={snap.tiles.map((t) => ({ gameId: t.gameId, sourceId: t.source?.id ?? null }))}
+          open={snap.tiles
+            .filter((t) => t.source)
+            .map((t) => ({
+              index: t.index,
+              gameId: t.gameId,
+              sourceId: t.source?.id ?? null,
+              label: t.source?.label ?? null,
+            }))}
           adapter={settings.dataAdapter}
           favorites={settingsReady ? settings.favoriteTeams : []}
+          busy={finding}
+          onPlay={(list) => void play(list)}
           onToggleTeam={
             settingsReady
               ? (team: FavoriteTeam) => {
@@ -242,28 +294,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
                 }
               : undefined
           }
-          onSources={() => setPanel('sources')}
           onWatch={() => setScreen('watch')}
-          onOpen={(g: GameView, src) => {
-            void (async () => {
-              const state = await bridge.listSources();
-              const have = state.tiles.find((t) => t.sourceId === src.id);
-              let tile = have?.index;
-              if (tile == null) {
-                const empty = state.tiles.find((t) => t.sourceId == null);
-                const index = empty?.index ?? state.tiles.length;
-                if (index >= 8) {
-                  toast('All 8 tiles are in use');
-                  return;
-                }
-                await bridge.assignSource(index, src.id);
-                tile = index;
-              }
-              await send({ type: 'map_tile', tile, game_id: g.id });
-              await send({ type: 'feature', tile });
-              setScreen('watch');
-            })().catch((e) => toast(e instanceof Error ? e.message : 'Could not open the game'));
-          }}
         />
       ) : snap ? (
         <Stage
@@ -352,6 +383,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         <SettingsPanel
           bridge={bridge}
           settings={settings}
+          games={games}
           onChange={setSettings}
           onClose={() => setPanel(null)}
         />

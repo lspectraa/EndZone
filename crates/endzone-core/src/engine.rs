@@ -90,6 +90,9 @@ pub struct GameView {
     /// Baseball: inning half, outs, count, runners and line. Absent for other sports.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseball: Option<BaseballState>,
+    /// Kickoff or first pitch, unix milliseconds. Absent when the feed didn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_at: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -997,6 +1000,7 @@ impl Engine {
                     sport: g.sport,
                     scoring_position: scoring_position_now(g),
                     baseball: g.diamond().cloned(),
+                    starts_at: g.starts_at,
                     break_state: tile_of_game
                         .get(g.id.as_str())
                         .map(|t| self.detector.state(*t))
@@ -1569,6 +1573,63 @@ mod tests {
             PictureStatus::Held,
             "a hand edit holds the delay"
         );
+    }
+
+    #[test]
+    fn a_stream_with_no_data_feed_still_goes_to_break_when_the_picture_leaves() {
+        use crate::breaks::picture::{encode_gray, synth};
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut t = tile(0, "g");
+        t.game_id = None;
+        t.matched_by = None;
+        t.source_id = Some("src-1".into());
+        e.set_tiles(vec![t], BTreeMap::new());
+        let look = synth::Look {
+            logo: true,
+            bug: true,
+            bar: false,
+            bar_phase: 0,
+            commercial: false,
+        };
+        for step in 0..12 {
+            let frame = synth::frame(8 * 60 - step, &look);
+            assert!(
+                e.command(
+                    u64::from(step) * 1_000,
+                    Command::ObserveFrame {
+                        tile: 0,
+                        width: frame.width as u16,
+                        height: frame.height as u16,
+                        gray: encode_gray(&frame.pixels),
+                    },
+                )
+                .ok
+            );
+        }
+        assert_eq!(e.detector.state(0), BreakState::Live);
+        let ad = synth::Look {
+            logo: false,
+            bug: false,
+            bar: true,
+            bar_phase: 1,
+            commercial: true,
+        };
+        for n in 0..8 {
+            let frame = synth::frame(0, &ad);
+            e.command(
+                20_000 + n * 1_000,
+                Command::ObserveFrame {
+                    tile: 0,
+                    width: frame.width as u16,
+                    height: frame.height as u16,
+                    gray: encode_gray(&frame.pixels),
+                },
+            );
+        }
+        let snap = e.tick(28_000);
+        assert_eq!(snap.tiles[0].brk.state, BreakState::Break);
+        assert!(snap.tiles[0].brk.muted);
+        assert!(snap.tiles[0].game_id.is_none());
     }
 
     #[test]

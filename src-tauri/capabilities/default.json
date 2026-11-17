@@ -23,6 +23,7 @@
     "allow-remove-source",
     "allow-assign-source",
     "allow-try-mirror",
+    "allow-watch-game",
     "allow-open-external",
     "allow-open-provider-window"
   ]

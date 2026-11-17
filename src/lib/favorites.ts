@@ -1,3 +1,6 @@
+import type { GameView } from '../types';
+import { boardFor } from './boards';
+
 /** A team the user starred. Names come from the live feed or from what they typed. */
 export interface FavoriteTeam {
   id: string;
@@ -35,6 +38,44 @@ export const FAVORITE_SPORTS: FavoriteSport[] = [
 
 export function favoriteKey(sport: string, id: string): string {
   return `${sport}:${id}`;
+}
+
+export interface TeamGroup {
+  sportId: string;
+  label: string;
+  teams: FavoriteTeam[];
+}
+
+/** Teams on the current scoreboard, one group per sport. */
+export function teamsFromGames(games: GameView[]): TeamGroup[] {
+  const map = new Map<string, TeamGroup>();
+  for (const game of games) {
+    const board = boardFor(game.sport);
+    let group = map.get(board.favoriteId);
+    if (!group) {
+      group = {
+        sportId: board.favoriteId,
+        label: `${board.sport} · ${board.league}`,
+        teams: [],
+      };
+      map.set(board.favoriteId, group);
+    }
+    for (const team of [game.away, game.home]) {
+      if (group.teams.some((t) => t.id === team.id)) continue;
+      group.teams.push({
+        id: team.id,
+        name: team.name,
+        abbr: team.abbr,
+        sport: board.favoriteId,
+      });
+    }
+  }
+  const groups = [...map.values()];
+  for (const group of groups) {
+    group.teams.sort((a, b) => a.name.localeCompare(b.name));
+  }
+  groups.sort((a, b) => a.label.localeCompare(b.label));
+  return groups;
 }
 
 export function favoriteGroups(): { group: string; sports: FavoriteSport[] }[] {

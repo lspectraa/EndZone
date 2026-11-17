@@ -61,6 +61,37 @@ function bucket(status: GameView['status']): 'on' | 'final' | 'soon' {
   }
 }
 
+/** A game that is on right now. Finals, postponements and games that have not started stay off
+ * the home page. A start on another day stays off too, except a game that is still going after
+ * midnight. */
+export function showsOnHome(game: GameView, now = Date.now()): boolean {
+  switch (game.status) {
+    case 'in_progress':
+    case 'halftime':
+    case 'intermission':
+    case 'delayed':
+      break;
+    case 'final':
+    case 'postponed':
+    case 'scheduled':
+      return false;
+    default: {
+      const never: never = game.status;
+      return never;
+    }
+  }
+  if (game.startsAt == null) return true;
+  if (sameLocalDay(game.startsAt, now)) return true;
+  const age = now - game.startsAt;
+  return age >= 0 && age <= 18 * 60 * 60 * 1000;
+}
+
+function sameLocalDay(ms: number, now: number): boolean {
+  const a = new Date(ms);
+  const b = new Date(now);
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
 /** Games grouped by sport, then by league, in a stable order. Empty leagues are omitted. */
 export function sportSections(games: GameView[]): SportSection[] {
   const bySport = new Map<string, Map<string, LeagueGroup>>();

@@ -222,6 +222,43 @@ struct StreamsResp {
     streams: Vec<RawStream>,
 }
 
+/// Channel title plus its description, which is what a catalog card is matched on.
+/// A mirror's own label is not part of this.
+pub fn channel_blob(name: &str, description: &str) -> String {
+    let name = name.trim();
+    let description = description.trim();
+    if description.is_empty() || description.eq_ignore_ascii_case(name) {
+        return name.to_string();
+    }
+    let description: String = description.chars().take(240).collect();
+    format!("{name} {description}")
+}
+
+fn mirror_rank(s: &AcceptedStream) -> u8 {
+    match &s.kind {
+        SourceKind::StreamUrl { .. } if !s.not_web_ready => 0,
+        SourceKind::StreamUrl { .. } => 1,
+        SourceKind::VideoEmbed { .. } => 2,
+        SourceKind::ProviderWindow { .. } => 3,
+        SourceKind::Tuner { .. } | SourceKind::Demo => 4,
+    }
+}
+
+/// The mirror to open for a channel, then the others in try-next order.
+/// A direct URL the built-in player can play comes before one that may need an
+/// external player, and before an embed or a provider window.
+pub fn choose_mirror(accepted: &[AcceptedStream]) -> Option<(AcceptedStream, Vec<AcceptedStream>)> {
+    let (idx, _) = accepted
+        .iter()
+        .enumerate()
+        .min_by_key(|(i, s)| (mirror_rank(s), *i))?;
+    let chosen = accepted[idx].clone();
+    let mut siblings = Vec::with_capacity(accepted.len().saturating_sub(1));
+    siblings.extend(accepted.iter().skip(idx + 1).cloned());
+    siblings.extend(accepted.iter().take(idx).cloned());
+    Some((chosen, siblings))
+}
+
 /// A stream EndZone can use.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -575,6 +612,56 @@ mod tests {
                 IgnoredReason::NoSource
             ]
         );
+    }
+
+    fn url_stream(url: &str, ready: bool) -> AcceptedStream {
+        AcceptedStream {
+            label: "Mirror".into(),
+            match_text: "Mirror".into(),
+            kind: SourceKind::StreamUrl {
+                url: url.into(),
+                headers: vec![],
+            },
+            not_web_ready: !ready,
+            handled_as: "Direct URL → built-in player".into(),
+        }
+    }
+
+    #[test]
+    fn picks_a_web_ready_mirror_and_keeps_the_others() {
+        let accepted = vec![
+            url_stream("https://stream.example.org/a.m3u8", false),
+            url_stream("https://stream.example.org/b.m3u8", true),
+            url_stream("https://stream.example.org/c.m3u8", true),
+        ];
+        let (chosen, siblings) = choose_mirror(&accepted).unwrap();
+        match chosen.kind {
+            SourceKind::StreamUrl { url, .. } => assert!(url.ends_with("/b.m3u8")),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(siblings.len(), 2);
+        match &siblings[0].kind {
+            SourceKind::StreamUrl { url, .. } => assert!(url.ends_with("/c.m3u8")),
+            other => panic!("{other:?}"),
+        }
+        match &siblings[1].kind {
+            SourceKind::StreamUrl { url, .. } => assert!(url.ends_with("/a.m3u8")),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn keeps_the_first_direct_url_when_none_are_web_ready() {
+        let accepted = vec![
+            url_stream("https://stream.example.org/a.m3u8", false),
+            url_stream("https://stream.example.org/b.m3u8", false),
+        ];
+        let (chosen, siblings) = choose_mirror(&accepted).unwrap();
+        match chosen.kind {
+            SourceKind::StreamUrl { url, .. } => assert!(url.ends_with("/a.m3u8")),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(siblings.len(), 1);
     }
 
     #[test]

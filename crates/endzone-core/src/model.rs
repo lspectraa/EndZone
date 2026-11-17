@@ -470,6 +470,9 @@ pub struct Game {
     pub broadcasts: Vec<Broadcast>,
     /// Text of the last play, if the scoreboard has it.
     pub last_play_text: Option<String>,
+    /// Kickoff or first pitch, unix milliseconds. Missing on older feeds and the demo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_at: Option<u64>,
     /// Inning half, outs, count and runners. Only baseball games carry this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseball: Option<BaseballState>,
@@ -703,6 +706,7 @@ pub(crate) mod test_support {
             pregame: None,
             broadcasts: vec![],
             last_play_text: None,
+            starts_at: None,
             baseball: None,
         }
     }

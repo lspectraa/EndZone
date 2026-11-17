@@ -155,7 +155,10 @@ impl SourceList {
             SourceKind::VideoEmbed { .. } => "Video embed",
             _ => "Add-on channel",
         };
-        let text = s.match_text.clone();
+        // The channel title is the game. A mirror label is only a fallback when the
+        // title is too short to be one. The shell may replace this once it can see
+        // the live board.
+        let text = matching::channel_text_to_keep(&channel_name, "", &s.match_text, "", &[]);
         let id = {
             let source = self.add(
                 format!("{kind_label} · {channel_name}"),
@@ -234,8 +237,33 @@ impl SourceList {
         n != self.sources.len()
     }
 
+    /// Point an existing source at a new address. The id stays, so a tile assignment does too.
+    pub fn set_stream(&mut self, id: &str, kind: SourceKind, match_text: String) -> bool {
+        let Some(s) = self.sources.iter_mut().find(|s| s.id == id) else {
+            return false;
+        };
+        s.kind = kind;
+        if !match_text.is_empty() {
+            s.match_text = match_text;
+        }
+        true
+    }
+
     pub fn get(&self, id: &str) -> Option<&Source> {
         self.sources.iter().find(|s| s.id == id)
+    }
+
+    /// Replace the text used to line this source up with a game. The address stays.
+    pub fn set_match_text(&mut self, id: &str, match_text: &str) -> bool {
+        let text = clean_label(match_text, 240);
+        let Some(s) = self.sources.iter_mut().find(|s| s.id == id) else {
+            return false;
+        };
+        if text.is_empty() || s.match_text == text {
+            return false;
+        }
+        s.match_text = text;
+        true
     }
 }
 

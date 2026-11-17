@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-watch-game"
+description = "Enables the watch_game command without any pre-configured scope."
+commands.allow = ["watch_game"]
+
+[[permission]]
+identifier = "deny-watch-game"
+description = "Denies the watch_game command without any pre-configured scope."
+commands.deny = ["watch_game"]
