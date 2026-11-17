@@ -15,11 +15,7 @@ interface Props {
   onOpen: (url: string) => void;
 }
 
-function statusLabel(
-  state: BreakState,
-  gameStatus: GameStatus | undefined,
-  halftime: boolean,
-): string {
+function statusLabel(state: BreakState, gameStatus: GameStatus | undefined, halftime: boolean): string {
   switch (gameStatus) {
     case 'halftime':
       return 'Halftime';
@@ -113,7 +109,12 @@ export function Rail({
                   </div>
                   <span className="rtile-src">{t.source?.label}</span>
                   <div className="rtile-actions">
-                    <button type="button" className="btn" aria-label={`Show ${title}`} onClick={() => onShow(t.index)}>
+                    <button
+                      type="button"
+                      className="btn"
+                      aria-label={`Show ${title}`}
+                      onClick={() => onShow(t.index)}
+                    >
                       Show
                     </button>
                     <button
