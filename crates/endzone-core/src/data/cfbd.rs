@@ -222,14 +222,21 @@ fn team_from(t: &SbTeam) -> Team {
         name: t.name.clone(),
         rank: t.ranking.filter(|r| (1..=25).contains(r)),
         short_name: String::new(),
-        logo: crate::data::parse::https_logo(t.logo.as_deref().or_else(|| {
-            t.logos
-                .iter()
-                .map(String::as_str)
-                .find(|u| u.starts_with("https://"))
-        })),
+        logo: cfbd_logo(t),
         id,
     }
+}
+
+/// The team logo when the response carries one: a `logos` entry drawn for dark backgrounds
+/// (CFBD lists `[light, dark]`), else `logo`, else the first https entry.
+fn cfbd_logo(t: &SbTeam) -> Option<String> {
+    let https = |u: &str| crate::data::parse::https_logo(Some(u));
+    t.logos
+        .iter()
+        .filter(|u| u.to_ascii_lowercase().contains("dark"))
+        .find_map(|u| https(u))
+        .or_else(|| t.logo.as_deref().and_then(https))
+        .or_else(|| t.logos.iter().find_map(|u| https(u)))
 }
 
 fn status_from(s: Option<&str>, period: u8, clock: u32) -> GameStatus {
@@ -566,6 +573,22 @@ mod tests {
         assert_eq!(
             games[0].home.logo.as_deref(),
             Some("https://cdn.example.org/lks.png")
+        );
+        assert!(games[0].away.logo.is_none());
+    }
+
+    #[test]
+    fn prefers_the_dark_logo_when_listed() {
+        let body = r#"[
+          { "id": 1, "status": "in_progress", "period": 2, "clock": "05:00",
+            "homeTeam": { "id": 1, "name": "Lakeshire", "abbreviation": "LKS", "points": 7,
+              "logos": ["https://cdn.example.org/lks/1.png", "https://cdn.example.org/lks/1-dark.png"] },
+            "awayTeam": { "id": 2, "name": "Coldwater Tech", "abbreviation": "CWT", "points": 3 } }
+        ]"#;
+        let games = adapter().parse_scoreboard(body).unwrap();
+        assert_eq!(
+            games[0].home.logo.as_deref(),
+            Some("https://cdn.example.org/lks/1-dark.png")
         );
         assert!(games[0].away.logo.is_none());
     }

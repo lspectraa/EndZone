@@ -3,6 +3,11 @@
 //!
 //! The ESPN *data adapter* is a required, opt-in, personal-use feature, so that one name is
 //! allowed. Everything else on the list must never appear (whole-word, case-insensitive).
+//!
+//! Team logos (ADR-003 amendment, 2026-11-17): logos the data adapters deliver at runtime are
+//! on by default, so logo fields, logo parsing and the shell's logo cache are not blocked here.
+//! What we author stays fictional: the term scan below still covers code, fixtures and docs, and
+//! no logo image file may be committed with the app (logos only ever come from the feeds).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -344,4 +349,66 @@ fn a_placeholder_host_does_not_excuse_another_manifest() {
     assert_eq!(urls.len(), 2);
     assert!(urls[0].contains("example.org"));
     assert!(urls[1].contains("other.invalid"));
+}
+
+/// Image files committed with the app. The app icon set and the favicon are EndZone's own.
+fn bundled_images(root: &Path) -> Vec<PathBuf> {
+    fn walk(p: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(rd) = fs::read_dir(p) else { return };
+        for e in rd.flatten() {
+            let path = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if path.is_dir() {
+                if name != "node_modules" && name != "target" && name != "dist" {
+                    walk(&path, out);
+                }
+            } else if path.extension().and_then(|x| x.to_str()).is_some_and(|x| {
+                ["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "ico"]
+                    .contains(&x.to_ascii_lowercase().as_str())
+            }) {
+                out.push(path);
+            }
+        }
+    }
+    let mut out = vec![];
+    for dir in [
+        "src",
+        "public",
+        "crates/endzone-core/src",
+        "crates/endzone-core/fixtures",
+    ] {
+        walk(&root.join(dir), &mut out);
+    }
+    out
+}
+
+#[test]
+fn no_logo_image_files_ship_with_the_app() {
+    let root = repo_root();
+    let allowed = [root.join("public/favicon.png")];
+    let extra: Vec<String> = bundled_images(&root)
+        .into_iter()
+        .filter(|p| !allowed.contains(p))
+        .map(|p| p.display().to_string())
+        .collect();
+    assert!(
+        extra.is_empty(),
+        "team logos come from the data feeds at runtime; no image files ship with the app: {extra:?}"
+    );
+}
+
+#[test]
+fn logo_code_and_fixture_hosts_are_allowed() {
+    // The amendment allows logo fields and the cache; the scan must not trip on them.
+    for ok in [
+        "team logo",
+        "logo cache",
+        "best_logo",
+        "logos: Vec<EspnLogo>",
+        "500-dark",
+        "https://cdn.example.org/lks/500-dark/1.png",
+        "ezlogo://localhost/0123",
+    ] {
+        assert!(!denied(ok), "{ok} should be allowed");
+    }
 }
