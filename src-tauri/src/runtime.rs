@@ -1,6 +1,7 @@
 //! Shell runtime: owns the engine (demo or live), the settings store and the polling state.
 //! No Tauri types here so it can be unit-tested; `lib.rs` wraps it in commands and a thread.
 
+use crate::logos::LogoCache;
 use crate::settings::{SecretKind, SettingsView, Store, Stored};
 use endzone_core::data::cfbd::CfbdAdapter;
 use endzone_core::data::espn::EspnAdapter;
@@ -15,6 +16,7 @@ use endzone_core::session::{self, civil_date, slate_query_at, LivePoller, PollTa
 use endzone_core::sources::addon::{AcceptedStream, StreamTriage};
 use endzone_core::sources::lineup::Channel;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::Instant;
 
 /// Scoreboard date in the machine's local civil day. UTC would drop an evening game
@@ -142,6 +144,8 @@ pub struct Runtime {
     failover: BTreeMap<String, Vec<AcceptedStream>>,
     /// Sources the user put on a tile. A halftime or intermission does not take these off.
     watched: BTreeSet<String>,
+    /// Feed team logos, downloaded once and served locally (see `logos.rs`). `None` in tests.
+    logos: Option<Arc<LogoCache>>,
 }
 
 fn month_of(now: Millis) -> String {
@@ -182,6 +186,7 @@ impl Runtime {
             failed_mirrors: BTreeMap::new(),
             failover: BTreeMap::new(),
             watched: BTreeSet::new(),
+            logos: None,
             data_generation: 0,
             notice,
         };
@@ -831,8 +836,18 @@ impl Runtime {
                 },
             );
         }
+        if let Some(cache) = &self.logos {
+            // The webview only ever gets local `ezlogo:` URLs; downloads run off this thread.
+            cache.rewrite(&mut snap.games, now);
+            cache.pump();
+        }
         self.last = Some(snap.clone());
         snap
+    }
+
+    /// Serve feed team logos from the local cache from now on.
+    pub fn set_logo_cache(&mut self, cache: Arc<LogoCache>) {
+        self.logos = Some(cache);
     }
 
     pub fn snapshot(&mut self, now: Millis) -> UiSnapshot {

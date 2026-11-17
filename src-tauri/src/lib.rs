@@ -1,6 +1,7 @@
 //! EndZone Tauri shell. Commands, events, settings store and the polling loop.
 //! All decision logic lives in `endzone-core`; this file only wires it to the webview.
 
+mod logos;
 mod net;
 mod runtime;
 mod settings;
@@ -600,12 +601,31 @@ fn smoke_exit(app: &AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .register_uri_scheme_protocol(logos::SCHEME, |ctx, request| {
+            let cache = ctx
+                .app_handle()
+                .try_state::<Arc<logos::LogoCache>>()
+                .map(|s| Arc::clone(&s));
+            logos::respond(cache.as_deref(), request.uri().path())
+        })
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             let state = AppState(Arc::new(Mutex::new(Runtime::new(
                 Store::new(&dir),
                 now_ms(),
             ))));
+            // Team logos from the data feeds, cached on disk and served as `ezlogo:` URLs.
+            // Without a cache dir the snapshot keeps no logos and the UI draws monograms.
+            if let (Ok(cache), Ok(fetcher)) =
+                (app.path().app_cache_dir(), logos::HttpFetcher::new())
+            {
+                let cache = Arc::new(logos::LogoCache::new(
+                    logos::cache_dir(&cache),
+                    Arc::new(fetcher),
+                ));
+                app.manage(Arc::clone(&cache));
+                state.lock().set_logo_cache(cache);
+            }
             app.manage(state.clone());
             spawn_loop(app.handle().clone(), state);
             smoke_exit(app.handle());

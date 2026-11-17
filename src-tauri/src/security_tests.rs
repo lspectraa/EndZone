@@ -68,12 +68,18 @@ fn production_csp_is_tight() {
     assert_eq!(get(&d, "font-src"), ["'self'"]);
     // Only the privacy-enhanced video embed may be framed.
     assert_eq!(get(&d, "frame-src"), ["https://www.youtube-nocookie.com"]);
-    // Team logos are https images from the data feed. http and wildcards stay closed.
-    assert!(get(&d, "img-src")
-        .iter()
-        .all(|s| ["'self'", "data:", "blob:", "https:"].contains(&s.as_str())));
-    assert!(get(&d, "img-src").iter().any(|s| s == "https:"));
-    assert!(!get(&d, "img-src").iter().any(|s| s == "http:" || s == "*"));
+    // Team logos come from the shell's local cache (`ezlogo:`; `http://ezlogo.localhost` on
+    // Windows), never from remote hosts: no https:, http: or wildcards in img-src.
+    assert_eq!(
+        get(&d, "img-src"),
+        [
+            "'self'",
+            "data:",
+            "blob:",
+            "ezlogo:",
+            "http://ezlogo.localhost"
+        ]
+    );
     // default-src never allows the network at large.
     assert!(get(&d, "default-src")
         .iter()
@@ -221,6 +227,7 @@ fn smoke_hook_and_logs_print_no_secrets() {
         .chain(include_str!("runtime.rs").lines())
         .chain(include_str!("net.rs").lines())
         .chain(include_str!("settings.rs").lines())
+        .chain(include_str!("logos.rs").lines())
         .filter(|l| {
             let t = l.trim_start();
             !t.starts_with("//")

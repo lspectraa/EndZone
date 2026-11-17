@@ -2,6 +2,32 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Floodlight v3 and team logos (2026-11-17)
+
+### Team logos (on by default)
+
+- **Policy:** ADR-003 has a dated amendment (2026-11-17): team logos delivered by the data
+  adapters are shown by default, with no opt-in and no gating. AGENTS.md rule 1 now reads "No
+  real names or marks in what we write; team logos from the feeds are on". Everything we author
+  (demo slate, fixtures, tests, docs examples, screenshots) stays fictional, and no logo image
+  file ships in the repo; `portfolio_safe.rs` checks that.
+- **Adapters:** the ESPN-style adapter reads the team `logos` list and prefers the
+  dark-background variant (then the plain `logo`, then the first https entry). The CFBD adapter
+  reads `logos`/`logo` when the scoreboard response carries them; no extra request was added.
+- **Local cache:** the shell (`src-tauri/src/logos.rs`) downloads each logo once into the app
+  cache dir (`logos/`): https only, at most 3 redirects (each re-checked), no cookies, 10 s
+  timeout, 512 KiB per file, PNG/JPEG/GIF/WebP checked by magic bytes (no SVG), 3 downloads at
+  a time, 48 MiB total with oldest-first eviction, re-fetch after 7 days, 30 min back-off after a
+  failure. Snapshots carry `ezlogo://localhost/<key>` (or `http://ezlogo.localhost/<key>` on
+  Windows) once a logo is cached, and no logo until then, so the webview never loads a remote
+  host.
+- **CSP:** `img-src` is now `'self' data: blob: ezlogo: http://ezlogo.localhost` in both `csp`
+  and `devCsp`. The `https:` source added in ca21571 for direct feed logos is removed, so this
+  narrows the policy.
+- **UI:** `TeamLogo` shows the cached logo and falls back to the team-colour monogram only when
+  there is no logo or it fails to load. The browser demo stays fictional and shows monograms;
+  `?logos=demo` attaches locally generated placeholder shields for screenshots.
+
 ## [Unreleased] — Baseball support (2026-11-16)
 
 ### Added
