@@ -81,3 +81,103 @@
   --t-move: 620ms;
   color-scheme: dark;
 }
+
+/*
+ * Floodlight (owner's pick, Nov 17 2026; mockup "Floodlight v3"). Night-game amber is the one
+ * dominant colour; the tally red is kept for live and red-zone status only. Overrides the Control
+ * Room values above, so every component keeps reading the same token names, and adds the
+ * Floodlight-only tokens (paper, amber, shard shapes, the Endline heading system, motion curves).
+ * Fonts are bundled locally (src/styles/fonts.css, SIL OFL), never fetched.
+ */
+[data-theme='floodlight'] {
+  /* motion time scale (1 = normal; captures may slow it down) */
+  --k: 1;
+  /* surfaces */
+  --bg: #07080a;
+  --bg-2: #0b0c0f;
+  --surf: #101216;
+  --surf-2: #161a1f;
+  --surf-3: #1f232a;
+  --chrome: #0e0f12;
+  --panel: #101216;
+  --panel-2: #0b0c0f;
+  --stage-bg: #050607;
+  --field: #0b0c0f;
+  --footer-bg: #07080a;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-2: rgba(255, 255, 255, 0.16);
+  /* text */
+  --ink: #f3efe6;
+  --ink-2: #d9d5cc;
+  --ink-3: #c4c0b7;
+  --mut: #a8a8a0;
+  --mut-2: #8e8e88;
+  --paper: #f3efe6;
+  --on-paper: #0b0b0c;
+  /* text on paper that is quieter than --on-paper (still ≥ 7:1 on paper) */
+  --on-paper-mut: #3d3a35;
+  /* amber accents on a paper surface */
+  --on-paper-amber: #8a5200;
+  /* the one accent */
+  --amber: #ffb547;
+  --amber-2: #ffcf7a;
+  --amber-deep: #c97a14;
+  --amber-ink: #1d1200;
+  --amber-soft: rgba(255, 181, 71, 0.14);
+  --amber-line: rgba(255, 181, 71, 0.55);
+  --amber-glow: rgba(255, 181, 71, 0.65);
+  /* tally: live and red-zone only */
+  --tally: #ff5247;
+  --tally-ink: #ff8f87;
+  --tally-on-paper: #b3261e;
+  --acc: #ff5247;
+  --acc-ring: rgba(255, 82, 71, 0.25);
+  --on-acc: #1a0200;
+  --focus: #7cc8ff;
+  --ok: #5fe08f;
+  /* break states */
+  --likely: #ffb547;
+  --likely-ink: #ffcf7a;
+  --likely-line: rgba(255, 181, 71, 0.45);
+  /* overlays */
+  --pinned-bg: #f3efe6;
+  --pinned-ink: #0b0b0c;
+  --toast-bg: #f3efe6;
+  --toast-ink: #0b0b0c;
+  --scrim: rgba(2, 3, 5, 0.6);
+  --shadow-hard: #000;
+  --black-plate: #000;
+  --band: #050506;
+  --field-green: #123a22;
+  --field-ball: #e2b07a;
+  --monogram-ink: #fff;
+  /* type */
+  --f-ui: 'EZ Geist', 'Geist', 'Inter', system-ui, sans-serif;
+  --f-num: 'EZ Mono', 'Geist Mono', ui-monospace, monospace;
+  --f-disp: 'EZ Shoulders', 'Big Shoulders Display', 'Arial Narrow', sans-serif;
+  /* Endline headings: Anybody Italic, wdth 118 (104 in the narrow Settings rail), wght 800 */
+  --f-head: 'EZ Endline', 'Anybody', 'Arial Black', sans-serif;
+  --eh-slice: 46%;
+  --eh-gap: 5px;
+  --eh-line: rgba(255, 181, 71, 0.55);
+  --eh-stretch: 118%;
+  --eh-stretch-narrow: 104%;
+  /* page titles (ON NOW, SETTINGS): amber; set to var(--ink) for paper */
+  --eh-page: var(--amber);
+  /* run-on yard line on small card headers (On the multiview, Your teams): 0 = off */
+  --eh-card-run: 0px;
+  /* shapes */
+  --shard: polygon(5% 0, 100% 0, 95% 100%, 0 100%);
+  --cut: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .06 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --r: 0;
+  --r-tile: 0;
+  /* layout */
+  --rail-w: 300px;
+  --top-h: 58px;
+  --ticker-h: 40px;
+  --note-h: 30px;
+  /* motion curves */
+  --ease: cubic-bezier(0.2, 0.9, 0.1, 1);
+  --snap: cubic-bezier(0.7, 0, 0.2, 1);
+}

@@ -2597,3 +2597,184 @@ sup {
     opacity: 1;
   }
 }
+
+/* ---------- Floodlight shared motifs: Endline headings, kickers, team marks ---------- */
+/*
+ * ENDLINE headings (mockup "Floodlight v3"): wide italic caps in one fill, sliced by a yard line
+ * that keeps running past the word. Entrance = "lamp sweep": a paint-roller reveal along the
+ * slant (ehRoll), a floodlight glint through the letters (ehGlint) and the yard line drawing out
+ * (ehLine). Only the italic slants; nothing rotates.
+ */
+.eh-h {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+.eh {
+  display: block;
+  position: relative;
+  font-family: var(--f-head);
+  font-style: italic;
+  font-weight: 800;
+  font-stretch: var(--eh-stretch, 118%);
+  text-transform: uppercase;
+  line-height: 0.9;
+  letter-spacing: -0.005em;
+}
+.eh.nar {
+  font-stretch: var(--eh-stretch-narrow, 104%);
+}
+.eh .ln {
+  position: relative;
+  display: block;
+  width: max-content;
+  max-width: 100%;
+}
+.eh .t {
+  display: inline-block;
+  padding: 0 0.1em 0.04em 0;
+  color: transparent;
+  -webkit-background-clip: text;
+  background-clip: text;
+  background-image:
+    linear-gradient(100deg, transparent 0 42%, rgba(255, 255, 255, 0.95) 50%, transparent 58% 100%),
+    linear-gradient(
+      180deg,
+      var(--c, var(--ink)) 0 calc(var(--eh-slice) - var(--eh-gap) / 2),
+      transparent calc(var(--eh-slice) - var(--eh-gap) / 2) calc(var(--eh-slice) + var(--eh-gap) / 2),
+      var(--c, var(--ink)) calc(var(--eh-slice) + var(--eh-gap) / 2)
+    );
+  background-size:
+    320% 100%,
+    100% 100%;
+  background-position:
+    120% 0,
+    0 0;
+  background-repeat: no-repeat;
+}
+.eh.am {
+  --c: var(--eh-page, var(--amber));
+}
+.eh .ln::after {
+  content: '';
+  position: absolute;
+  left: calc(100% + 6px);
+  top: calc(var(--eh-slice) - 1px);
+  width: var(--run, 120px);
+  height: 2px;
+  background: linear-gradient(90deg, var(--eh-line), transparent);
+  transform-origin: left;
+  transform: skewX(-14deg);
+}
+.eh.go .t {
+  animation:
+    ehRoll calc(var(--k, 1) * 0.5s) var(--snap) both,
+    ehGlint calc(var(--k, 1) * 0.9s) var(--ease) calc(var(--k, 1) * 0.25s) both;
+}
+.eh.go .ln::after {
+  animation: ehLine calc(var(--k, 1) * 0.55s) var(--snap) calc(var(--k, 1) * 0.2s) both;
+}
+.eh.go .ln:nth-child(2) .t {
+  animation-delay: calc(var(--k, 1) * 0.08s), calc(var(--k, 1) * 0.33s);
+}
+.eh.go .ln:nth-child(2)::after {
+  animation-delay: calc(var(--k, 1) * 0.28s);
+}
+@keyframes ehRoll {
+  from {
+    clip-path: polygon(0 0, 0 0, -20% 100%, -20% 100%);
+    transform: translateX(-18px);
+  }
+  to {
+    clip-path: polygon(0 0, 130% 0, 110% 100%, 0 100%);
+    transform: none;
+  }
+}
+@keyframes ehGlint {
+  from {
+    background-position:
+      120% 0,
+      0 0;
+  }
+  to {
+    background-position:
+      -20% 0,
+      0 0;
+  }
+}
+@keyframes ehLine {
+  from {
+    transform: skewX(-14deg) scaleX(0);
+  }
+  to {
+    transform: skewX(-14deg) scaleX(1);
+  }
+}
+/* Kicker: field-number arrow ▸ label ▸ hash ticks ▸ muted stat. */
+.kick {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font: 700 11px var(--f-num);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+.kick::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 0;
+  height: 0;
+  border: 6px solid transparent;
+  border-right: 9px solid var(--amber);
+  border-left: 0;
+}
+.kick .hash {
+  flex: 0 0 46px;
+  height: 8px;
+  background: repeating-linear-gradient(90deg, var(--amber) 0 2px, transparent 2px 9px);
+  opacity: 0.8;
+}
+.kick .m {
+  color: var(--mut);
+}
+/* Team mark: monogram tile in the team colour; an image (when one is handed in) sits on top. */
+.lg {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: var(--s, 28px);
+  height: var(--s, 28px);
+}
+.lg b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--c);
+  color: var(--monogram-ink, #fff);
+  font: 900 calc(var(--s, 28px) * var(--mfs, 0.34)) / 1 var(--f-disp);
+  letter-spacing: -0.01em;
+  clip-path: polygon(10% 0, 100% 0, 90% 100%, 0 100%);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+.lg img {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
+}
+.lg.sticker img {
+  filter: drop-shadow(2.5px 0 0 var(--paper)) drop-shadow(-2.5px 0 0 var(--paper))
+    drop-shadow(0 2.5px 0 var(--paper)) drop-shadow(0 -2.5px 0 var(--paper))
+    drop-shadow(6px 8px 0 rgba(0, 0, 0, 0.6));
+}
+.lg.has b {
+  visibility: hidden;
+}
