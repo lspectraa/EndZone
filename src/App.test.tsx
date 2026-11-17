@@ -246,5 +246,22 @@ describe('Floodlight motion', () => {
     for (const eh of screen.getAllByTestId('eh')) expect(eh).not.toHaveClass('go');
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.queryByTestId('wipe')).toBeNull();
+    // Settings opens at once and settled: no rise, no panelIn, no title roll.
+    const d = screen.getByRole('dialog', { name: 'Settings' });
+    expect(d.querySelectorAll('.rise, .in, .go, .pop')).toHaveLength(0);
+  });
+
+  it('opens Settings through the wipe, and Esc wipes back with focus on the gear', async () => {
+    mockReducedMotion(false);
+    const { user } = await setup();
+    const gear = screen.getByRole('button', { name: 'Settings' });
+    await user.click(gear);
+    expect(screen.getByTestId('wipe')).toBeInTheDocument();
+    const d = await screen.findByRole('dialog', { name: 'Settings' });
+    expect(screen.getByRole('tab', { name: 'Data' })).toHaveFocus();
+    expect(d.querySelectorAll('.set-menu .rise')).toHaveLength(7);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
+    await waitFor(() => expect(gear).toHaveFocus());
   });
 });

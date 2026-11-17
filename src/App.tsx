@@ -69,6 +69,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   // midpoint. Reduced motion skips the wipe and swaps at once.
   const [wipeKey, setWipeKey] = useState(0);
   const wipeTimers = useRef<number[]>([]);
+  const wiping = useRef(false);
+  const wipeSeq = useRef(0);
   useEffect(() => () => wipeTimers.current.forEach((t) => window.clearTimeout(t)), []);
   const throughWipe = useCallback(
     (mid: () => void) => {
@@ -76,14 +78,37 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         mid();
         return;
       }
-      setWipeKey((k) => k + 1);
-      wipeTimers.current.push(window.setTimeout(mid, WIPE_MID_MS));
-      wipeTimers.current.push(window.setTimeout(() => setWipeKey(0), WIPE_MS));
+      // Until the screen swaps, a second Esc or click is ignored (as in the mockup). After the
+      // swap a new wipe may start; the older wipe's end timer then leaves it alone.
+      if (wiping.current) return;
+      wiping.current = true;
+      wipeSeq.current += 1;
+      const seq = wipeSeq.current;
+      setWipeKey(seq);
+      wipeTimers.current.push(
+        window.setTimeout(() => {
+          wiping.current = false;
+          mid();
+        }, WIPE_MID_MS),
+      );
+      wipeTimers.current.push(
+        window.setTimeout(() => {
+          if (wipeSeq.current === seq) setWipeKey(0);
+        }, WIPE_MS),
+      );
     },
     [rm],
   );
   const openSettings = useCallback(() => throughWipe(() => setPanel('settings')), [throughWipe]);
-  const closeSettings = useCallback(() => throughWipe(() => setPanel(null)), [throughWipe]);
+  // Esc or "← On now" closes Settings; focus goes back to the gear that opened it.
+  const closeSettings = useCallback(
+    () =>
+      throughWipe(() => {
+        setPanel(null);
+        window.setTimeout(() => document.getElementById('open-settings')?.focus(), 0);
+      }),
+    [throughWipe],
+  );
 
   useEffect(() => setReducedMotion(rm), [rm]);
   useEffect(() => {

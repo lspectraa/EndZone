@@ -147,6 +147,13 @@
   --scrim: rgba(2, 3, 5, 0.6);
   --shadow-hard: #000;
   --black-plate: #000;
+  /* Settings art: fictional sample scorebug and the mini multiview in "Tiles in break" */
+  --sample-a: #2d6fb8;
+  --sample-h: #b8452d;
+  --mini-a1: #af5c37;
+  --mini-a2: #461d76;
+  --mini-b1: #2f8a55;
+  --mini-b2: #14472b;
   --band: #050506;
   --field-green: #123a22;
   --field-ball: #e2b07a;
