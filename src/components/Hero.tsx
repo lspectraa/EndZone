@@ -3,6 +3,7 @@ import type { GameView } from '../types';
 import { wpPercents } from '../lib/format';
 import { fieldSpot, redZoneSpan, type HeroPick } from '../lib/hero';
 import { gameReason } from '../lib/recommend';
+import { safeLogoSrc } from '../lib/teamLogo';
 import { TeamLogo } from './TeamLogo';
 
 /**
@@ -108,6 +109,8 @@ export function Hero({ pick, spoilerFree, pending, onPlay, onWatch }: Props) {
     <article className="feat" aria-labelledby={headingId} style={style} data-game={g.id}>
       <div className="pa" aria-hidden="true" />
       <div className="ph" aria-hidden="true" />
+      <Ghost side="a" src={g.away.logo} />
+      <Ghost side="h" src={g.home.logo} />
       <div className="shade" aria-hidden="true" />
       <div className="slash" aria-hidden="true" />
       <div className="hd">
@@ -194,5 +197,17 @@ export function Hero({ pick, spoilerFree, pending, onPlay, onWatch }: Props) {
         )}
       </div>
     </article>
+  );
+}
+
+/** Big faded copy of a team's logo behind its half of the hero; nothing when there is no logo. */
+function Ghost({ side, src }: { side: 'a' | 'h'; src?: string | null }) {
+  const url = safeLogoSrc(src);
+  const [broken, setBroken] = useState<string | null>(null);
+  if (!url || broken === url) return null;
+  return (
+    <div className={`ghost ${side}`} aria-hidden="true">
+      <img src={url} alt="" decoding="async" onError={() => setBroken(url)} />
+    </div>
   );
 }

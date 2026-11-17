@@ -13,6 +13,9 @@
     radial-gradient(900px 420px at 16% -10%, rgba(255, 196, 110, 0.17), transparent 60%),
     radial-gradient(700px 380px at 64% -14%, rgba(170, 210, 255, 0.07), transparent 60%), var(--grain),
     var(--bg);
+  /* body resolves --f-ui/--ink against the root tokens; re-apply them under the theme */
+  color: var(--ink);
+  font-family: var(--f-ui);
   font-size: 14px;
   line-height: 1.45;
 }
@@ -617,6 +620,8 @@
   position: relative;
   height: 338px;
   isolation: isolate;
+  /* team names size against the hero's width so long names never collide (1280 and below) */
+  container-type: inline-size;
   overflow: hidden;
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 34px), calc(100% - 34px) 100%, 0 100%);
   background: #0c0d10;
@@ -635,6 +640,31 @@
 .feat .ph {
   background: linear-gradient(225deg, var(--h) 0%, color-mix(in srgb, var(--h) 45%, #07080a) 70%);
   clip-path: polygon(57% 0, 100% 0, 100% 100%, 43% 100%);
+}
+.feat .ghost {
+  position: absolute;
+  z-index: -1;
+  width: 300px;
+  height: 300px;
+  opacity: 0.2;
+  filter: grayscale(1) brightness(1.8) contrast(0.8);
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+.feat .ghost img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.feat .ghost.a {
+  left: -60px;
+  top: -40px;
+  transform: rotate(-12deg);
+}
+.feat .ghost.h {
+  right: -50px;
+  top: -30px;
+  transform: rotate(10deg);
 }
 .feat .shade {
   position: absolute;
@@ -690,8 +720,9 @@
 }
 .feat .team .nm b {
   display: block;
-  max-width: 250px;
-  font: 900 52px/0.85 var(--f-disp);
+  /* 250px and 52px at the mockup's 798px hero; smaller heroes scale both down */
+  max-width: min(250px, calc(50cqw - 149px));
+  font: 900 min(52px, 6.52cqw) / 0.85 var(--f-disp);
   text-transform: uppercase;
   letter-spacing: -0.005em;
   text-shadow: 3px 3px 0 rgba(0, 0, 0, 0.45);
