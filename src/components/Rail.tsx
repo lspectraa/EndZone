@@ -93,7 +93,7 @@ export function Rail({
     <aside className="rail" aria-label="Director and news">
       <section className="rail-streams" aria-labelledby="streams-h">
         <h2 id="streams-h">
-          On the grid <span>{open.length === 0 ? 'none' : `${open.length} open`}</span>
+          <b>On the grid</b> <span>{open.length === 0 ? 'none' : `${open.length} open`}</span>
         </h2>
         {open.length === 0 ? (
           <p className="rules">No streams on the grid.</p>
@@ -133,7 +133,7 @@ export function Rail({
       </section>
       <section aria-labelledby="dir-h">
         <h2 id="dir-h">
-          Director <span>leverage now</span>
+          <b>Director</b> <span>leverage now</span>
         </h2>
         <ol className="dl-list">
           {leverage.map((r) => {
@@ -165,7 +165,7 @@ export function Rail({
       </section>
       <section className="news-sec" aria-labelledby="news-h">
         <h2 id="news-h">
-          News <span>headlines link out</span>
+          <b>News</b> <span>headlines link out</span>
         </h2>
         {news.length === 0 ? (
           <p className="rules">Add RSS feeds in Settings to see headlines here.</p>

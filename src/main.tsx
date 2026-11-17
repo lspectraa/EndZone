@@ -4,6 +4,7 @@ import { App } from './App';
 import './styles/fonts.css';
 import './theme/tokens.css';
 import './styles/app.css';
+import './styles/floodlight.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root');

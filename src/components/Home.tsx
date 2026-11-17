@@ -1,37 +1,27 @@
-import { useState } from 'react';
-import type { DataAdapterId, GameView } from '../types';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import type { DataAdapterId, EngineMode, GameView } from '../types';
 import { boardFor, showsOnBoard, sportSections, type LeagueGroup } from '../lib/boards';
 import { favoriteKey, type FavoriteTeam } from '../lib/favorites';
+import { fieldSpot, liveSummary, pickHero } from '../lib/hero';
 import { recommendGames } from '../lib/recommend';
+import { Heading } from './Heading';
+import { Hero } from './Hero';
+import { TeamLogo } from './TeamLogo';
 
 export interface OpenTile {
   index: number;
   gameId: string | null;
   sourceId: string | null;
   label: string | null;
+  /** The program tile (the director's featured game). */
+  featured?: boolean;
+  audible?: boolean;
+  /** Commercial break, halftime or delay: the tile is dimmed and muted. */
+  inBreak?: boolean;
 }
 
-function Mark({ team }: { team: GameView['home'] }) {
-  const logoUrl = team.logo?.startsWith('https://') ? team.logo : null;
-  const [brokenFor, setBrokenFor] = useState<string | null>(null);
-  const logo = logoUrl && brokenFor !== logoUrl ? logoUrl : null;
-  return (
-    <span className="hm-mark">
-      {logo ? (
-        <img src={logo} alt="" onError={() => setBrokenFor(logo)} />
-      ) : (
-        <i style={{ background: team.color }} aria-hidden="true" />
-      )}
-      <span className="hm-name">
-        <span>
-          {team.rank ? <sup>{team.rank}</sup> : null}
-          {team.abbr}
-        </span>
-        <small>{team.name}</small>
-      </span>
-    </span>
-  );
-}
+/** How many Picks cards Home shows (the mockup draws three). Open product call. */
+export const PICKS_SHOWN = 3;
 
 function matchName(game: GameView): string {
   return `${game.away.name} at ${game.home.name}`;
@@ -87,6 +77,28 @@ function statusWord(status: GameView['status']): string {
   }
 }
 
+/** A score, or a dash when spoiler-free is on. The number never reaches the page then. */
+function Score({ n, spoilerFree, className }: { n: number; spoilerFree: boolean; className?: string }) {
+  return (
+    <span className={className} data-spoiler="score">
+      {spoilerFree ? '–' : n}
+    </span>
+  );
+}
+
+const teamVars = (game: GameView) =>
+  ({ ['--a' as string]: game.away.color, ['--h' as string]: game.home.color }) as CSSProperties;
+
+/** Card header with the amber shard plate (On the multiview, Your teams). */
+function CardHead({ id, title, note }: { id: string; title: string; note?: ReactNode }) {
+  return (
+    <div className="sec">
+      <h2 id={id}>{title}</h2>
+      {note ? <small>{note}</small> : null}
+    </div>
+  );
+}
+
 function Star({
   team,
   sportId,
@@ -108,33 +120,72 @@ function Star({
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path
-          d="M12 3.2l2.4 5.4 5.9.6-4.4 3.9 1.3 5.7L12 16.2 6.8 18.8l1.3-5.7L3.7 9.2l5.9-.6z"
+          d="M12 2.6l2.6 5.8 6.3.6-4.8 4.2 1.4 6.2L12 16.3 6.5 19.4l1.4-6.2L3.1 9l6.3-.6z"
           fill={on ? 'currentColor' : 'none'}
           stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinejoin="round"
+          strokeWidth="1.8"
+          strokeLinejoin="miter"
         />
       </svg>
     </button>
   );
 }
 
-function Card({
+function WatchButton({
   game,
   watching,
+  pending,
+  label,
+  onPlay,
+  onGoWatch,
+}: {
+  game: GameView;
+  watching: boolean;
+  pending: boolean;
+  /** Visible text when not watching (defaults to "Watch"). */
+  label?: string;
+  onPlay: (game: GameView) => void;
+  onGoWatch: () => void;
+}) {
+  const title = matchName(game);
+  if (watching) {
+    return (
+      <button type="button" className="fbtn sm on" aria-label={`Watching ${title}`} onClick={onGoWatch}>
+        Watching
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="fbtn sm pri"
+      aria-label={pending ? `Finding a stream for ${title}` : `Watch ${title}`}
+      disabled={pending}
+      onClick={() => onPlay(game)}
+    >
+      {pending ? 'Finding a stream' : (label ?? 'Watch')}
+    </button>
+  );
+}
+
+function Card({
+  game,
+  tile,
   selected,
   pending,
   favorites,
+  spoilerFree,
   onPlay,
   onToggleSelect,
   onGoWatch,
   onToggleTeam,
 }: {
   game: GameView;
-  watching: boolean;
+  tile: OpenTile | undefined;
   selected: boolean;
   pending: boolean;
   favorites: FavoriteTeam[];
+  spoilerFree: boolean;
   onPlay: (game: GameView) => void;
   onToggleSelect: (game: GameView) => void;
   onGoWatch: () => void;
@@ -148,89 +199,99 @@ function Card({
     favorites.some((t) => favoriteKey(t.sport, t.id) === favoriteKey(sportId, id));
   const title = matchName(game);
   const tone = over ? ' is-final' : paused ? ' is-paused' : '';
-  return (
-    <li className={`home-card${tone}${selected ? ' is-picked' : ''}`}>
-      <span
-        className="hm-rail"
-        style={{ background: `linear-gradient(180deg, ${game.away.color}, ${game.home.color})` }}
-        aria-hidden="true"
-      />
-      <div className="hm-top">
-        <span className={statusClass(game.status)}>
-          <i aria-hidden="true" />
-          {statusWord(game.status)}
+  const spot = game.status === 'in_progress' ? fieldSpot(game) : null;
+  const row = (side: 'away' | 'home') => {
+    const t = side === 'away' ? game.away : game.home;
+    const n = side === 'away' ? game.awayScore : game.homeScore;
+    const other = side === 'away' ? game.homeScore : game.awayScore;
+    const nick = t.shortName && t.shortName !== t.name ? t.shortName : null;
+    return (
+      <div className="tm">
+        {/* Feed logo kept exactly where main already showed it; the monogram is the fallback. */}
+        <TeamLogo team={t} size={34} src={t.logo} className="hm-mark" />
+        <span className="hm-name">
+          <b>
+            {t.rank ? <sup>{t.rank}</sup> : null}
+            {t.name}
+          </b>
+          <small>{nick ?? t.abbr}</small>
         </span>
-        <span className="hm-clock">
+        <Score n={n} spoilerFree={spoilerFree} className={`s${!spoilerFree && n < other ? ' trail' : ''}`} />
+        <Star team={t} sportId={sportId} on={starred(t.id)} onToggle={onToggleTeam} />
+      </div>
+    );
+  };
+  return (
+    <li className={`gc home-card${tone}${selected ? ' is-picked' : ''}`} style={teamVars(game)}>
+      <div className="st">
+        <span className={statusClass(game.status)}>{statusWord(game.status)}</span>
+        {tile ? <span className="tag ghost sm">Tile {tile.index + 1}</span> : null}
+        {tile?.inBreak ? <span className="tag amber sm">In break</span> : null}
+        <span className="clk">
           {dh ? <span className="hm-dh">Game {dh}</span> : null}
           {game.clockLabel}
         </span>
       </div>
-      <div className="hm-teams">
-        <span>
-          <Mark team={game.away} />
-          <b>{game.awayScore}</b>
-          <Star team={game.away} sportId={sportId} on={starred(game.away.id)} onToggle={onToggleTeam} />
-        </span>
-        <span>
-          <Mark team={game.home} />
-          <b>{game.homeScore}</b>
-          <Star team={game.home} sportId={sportId} on={starred(game.home.id)} onToggle={onToggleTeam} />
-        </span>
-      </div>
-      {!over && game.status !== 'scheduled' ? <p className="hm-sit">{game.situationLabel}</p> : null}
-      {paused ? <p className="hm-wait">{paused}</p> : null}
-      {game.status === 'final' ? (
-        <p className="hm-wait">Final score</p>
-      ) : game.status === 'postponed' ? (
-        <p className="hm-wait">Postponed · not played today</p>
-      ) : game.status === 'scheduled' ? null : (
-        <div className="hm-actions">
-          <label className="hm-select">
-            <input
-              type="checkbox"
-              checked={selected}
-              aria-label={`Select ${title}`}
-              onChange={() => onToggleSelect(game)}
-            />
-            <span aria-hidden="true">{selected ? 'Selected' : 'Select'}</span>
-          </label>
-          {watching ? (
-            <button type="button" className="btn" aria-label={`Watching ${title}`} onClick={onGoWatch}>
-              Watching
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn primary"
-              aria-label={pending ? `Finding a stream for ${title}` : `Watch ${title}`}
-              disabled={pending}
-              onClick={() => onPlay(game)}
-            >
-              {pending ? 'Finding a stream' : 'Watch'}
-            </button>
-          )}
+      {row('away')}
+      {row('home')}
+      {spot != null ? (
+        <div className={`mini${game.redZone ? ' rz' : ''}`} aria-hidden="true">
+          <i style={{ left: `${spot}%` }} />
         </div>
-      )}
+      ) : null}
+      <div className="line">
+        {game.status === 'final' ? (
+          <span className="hm-wait">Final score</span>
+        ) : game.status === 'postponed' ? (
+          <span className="hm-wait">Postponed · not played today</span>
+        ) : paused ? (
+          <span className="hm-wait">{paused}</span>
+        ) : game.status !== 'scheduled' ? (
+          <span className="hm-sit">{game.situationLabel}</span>
+        ) : null}
+        {!over && game.status !== 'scheduled' ? (
+          <>
+            <label className="sel">
+              <input
+                type="checkbox"
+                checked={selected}
+                aria-label={`Select ${title}`}
+                onChange={() => onToggleSelect(game)}
+              />
+              <span aria-hidden="true">{selected ? 'Selected' : 'Select'}</span>
+            </label>
+            <WatchButton
+              game={game}
+              watching={tile != null}
+              pending={pending}
+              onPlay={onPlay}
+              onGoWatch={onGoWatch}
+            />
+          </>
+        ) : null}
+      </div>
     </li>
   );
 }
 
 function League({
   group,
-  watching,
+  tiles,
   selected,
   pendingId,
   favorites,
+  spoilerFree,
   onPlay,
   onToggleSelect,
   onGoWatch,
   onToggleTeam,
 }: {
   group: LeagueGroup;
-  watching: Set<string>;
+  tiles: OpenTile[];
   selected: Set<string>;
   pendingId: string | null;
   favorites: FavoriteTeam[];
+  spoilerFree: boolean;
   onPlay: (game: GameView) => void;
   onToggleSelect: (game: GameView) => void;
   onGoWatch: () => void;
@@ -243,56 +304,45 @@ function League({
     soon.length > 0 ? `${soon.length} upcoming` : null,
   ].filter(Boolean);
   const heading = `${board.sport}-${board.league}`.replace(/\s+/g, '-').toLowerCase();
+  const card = (g: GameView) => (
+    <Card
+      key={g.id}
+      game={g}
+      tile={tiles.find((t) => t.gameId === g.id)}
+      selected={selected.has(g.id)}
+      pending={pendingId === g.id}
+      favorites={favorites}
+      spoilerFree={spoilerFree}
+      onPlay={onPlay}
+      onToggleSelect={onToggleSelect}
+      onGoWatch={onGoWatch}
+      onToggleTeam={onToggleTeam}
+    />
+  );
   return (
     <section className="home-league" aria-labelledby={heading}>
-      <h3 id={heading}>
-        <b>{board.league}</b>
+      <div className="lgh">
+        <h4 id={heading}>
+          {board.league} {board.sport.toLowerCase()}
+        </h4>
         <span>{bits.join(' · ')}</span>
-      </h3>
-      {on.length > 0 && (
-        <ul className="home-grid">
-          {on.map((g) => (
-            <Card
-              key={g.id}
-              game={g}
-              watching={watching.has(g.id)}
-              selected={selected.has(g.id)}
-              pending={pendingId === g.id}
-              favorites={favorites}
-              onPlay={onPlay}
-              onToggleSelect={onToggleSelect}
-              onGoWatch={onGoWatch}
-              onToggleTeam={onToggleTeam}
-            />
-          ))}
-        </ul>
-      )}
-      {finals.length > 0 && (
-        <ul className="home-grid home-finals">
-          {finals.map((g) => (
-            <Card
-              key={g.id}
-              game={g}
-              watching={watching.has(g.id)}
-              selected={selected.has(g.id)}
-              pending={pendingId === g.id}
-              favorites={favorites}
-              onPlay={onPlay}
-              onToggleSelect={onToggleSelect}
-              onGoWatch={onGoWatch}
-              onToggleTeam={onToggleTeam}
-            />
-          ))}
+      </div>
+      {on.length + finals.length > 0 && (
+        <ul className="grid home-grid">
+          {on.map(card)}
+          {finals.map(card)}
         </ul>
       )}
       {soon.length > 0 && (
-        <ul className="home-soon">
+        <ul className="soon home-soon">
           {soon.map((g) => (
             <li key={g.id}>
+              <TeamLogo team={g.away} size={22} />
               <span>
                 {g.away.abbr} at {g.home.abbr}
                 {g.baseball?.doubleheaderGame ? ` · Game ${g.baseball.doubleheaderGame}` : ''}
               </span>
+              <TeamLogo team={g.home} size={22} />
               <span>{g.clockLabel}</span>
             </li>
           ))}
@@ -316,23 +366,39 @@ export function Home({
   games,
   open = [],
   adapter,
+  mode = 'demo',
   favorites = [],
   pendingId = null,
+  spoilerFree = false,
+  animateTitle = false,
   onPlay,
   onWatch,
   onToggleTeam,
+  onTitlePlayed,
 }: {
   games: GameView[];
   /** Tiles that already have a stream. */
   open?: OpenTile[];
   adapter: DataAdapterId;
+  mode?: EngineMode;
   favorites?: FavoriteTeam[];
   /** The one game whose stream is being looked up. */
   pendingId?: string | null;
+  /** Hide every score and win probability on this page. */
+  spoilerFree?: boolean;
+  /** Roll the ON NOW title in (first Home render of the session only). */
+  animateTitle?: boolean;
   onPlay: (games: GameView[]) => void;
   onWatch: () => void;
   onToggleTeam?: (team: FavoriteTeam) => void;
+  /** Told once Home has mounted, so the title entrance never replays. */
+  onTitlePlayed?: () => void;
 }) {
+  useEffect(() => {
+    onTitlePlayed?.();
+    // Mount only: the entrance belongs to the first render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [filter, setFilter] = useState('all');
   const [picked, setPicked] = useState<string[]>([]);
   const live = games.filter((g) => showsOnBoard(g));
@@ -340,209 +406,329 @@ export function Home({
   const sports = sections.map((s) => s.sport);
   const shown =
     filter === 'all' || !sports.includes(filter) ? sections : sections.filter((s) => s.sport === filter);
-  const onCount = shown.reduce((n, s) => n + s.leagues.reduce((m, l) => m + l.on.length, 0), 0);
-  const finalCount = shown.reduce((n, s) => n + s.leagues.reduce((m, l) => m + l.finals.length, 0), 0);
-  const watching = new Set(open.map((t) => t.gameId).filter((id): id is string => id != null));
+  const shownGames = shown.flatMap((s) => s.leagues.flatMap((l) => [...l.on, ...l.finals]));
+  const summary = liveSummary(shownGames);
   const selected = new Set(picked);
   const toggle = (game: GameView) =>
     setPicked((cur) => (cur.includes(game.id) ? cur.filter((id) => id !== game.id) : [...cur, game.id]));
   const chosen = live.filter((g) => selected.has(g.id));
   const playing = open.filter((t) => t.sourceId || t.label);
+  const tileFor = (id: string) => playing.find((t) => t.gameId === id);
   const boardGames = shown.flatMap((section) => section.leagues.flatMap((group) => group.on));
-  const recommended = recommendGames(boardGames);
+  const top = recommendGames(boardGames, new Set(), 1, spoilerFree).map((r) => r.game);
+  const hero = pickHero(boardGames, playing, top);
+  const picks = recommendGames(boardGames, new Set(hero ? [hero.game.id] : []), PICKS_SHOWN, spoilerFree);
+  const programTile = playing.find((t) => t.featured);
+  const slate = mode === 'live' ? 'live slate' : mode === 'replay' ? 'replay' : 'demo slate';
+  const play1 = (game: GameView) => onPlay([game]);
   return (
-    <main id="stage" className="home" aria-label="Games on now">
-      <header className="home-h">
-        <div>
-          <p className="home-kicker">Scoreboard</p>
-          <h1>On now</h1>
-        </div>
-        <div className="home-h-side">
-          <p className="home-count">
-            {onCount === 0 ? 'None live' : `${onCount} live`}
-            {finalCount > 0 ? ` · ${finalCount} final` : ''}
+    <main id="stage" className="home fl-home" aria-label="Games on now">
+      <section className="hero-row">
+        <div className="title rise">
+          <Heading
+            as="h1"
+            lines={['On', 'Now']}
+            label="On now"
+            tone="amber"
+            run={60}
+            animate={animateTitle}
+            kicker={{ label: 'Scoreboard', stat: slate }}
+          />
+          <p className="hcount">
+            <b aria-hidden="true">{summary.live}</b>
+            <span>
+              {summary.live === 0 ? summary.line1 : `${summary.live} ${summary.line1}`}
+              {summary.line2 ? (
+                <>
+                  <br />
+                  {summary.line2}
+                </>
+              ) : null}
+            </span>
           </p>
-          <button type="button" className="btn" onClick={onWatch}>
-            Multiview
-          </button>
-        </div>
-      </header>
-      {playing.length > 0 && (
-        <section className="home-now" aria-label="On the multiview">
-          <h2>On the multiview</h2>
-          <ul>
-            {playing.map((t) => {
-              const game = games.find((g) => g.id === t.gameId);
-              const name = game ? matchName(game) : (t.label ?? `Tile ${t.index + 1}`);
-              return (
-                <li key={t.index}>
-                  <button type="button" onClick={onWatch}>
-                    <span>Tile {t.index + 1}</span>
-                    <b>{name}</b>
-                    {t.label ? <small>{t.label}</small> : null}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-      {recommended.length > 0 && (
-        <section className="home-rec" aria-label="Recommended">
-          <header>
-            <h2>Recommended</h2>
-            <p>Close games and ranked matchups, while they are in play.</p>
-          </header>
-          <ul>
-            {recommended.map((pick) => {
-              const title = matchName(pick.game);
-              const onTile = watching.has(pick.game.id);
-              return (
-                <li key={pick.game.id}>
-                  <span className="hm-reason">{pick.reason}</span>
-                  <b>
-                    {pick.game.away.abbr}
-                    <span>{pick.game.awayScore}</span>
-                  </b>
-                  <b>
-                    {pick.game.home.abbr}
-                    <span>{pick.game.homeScore}</span>
-                  </b>
-                  <small>
-                    {pick.game.clockLabel}
-                    {pick.game.situationLabel ? ` · ${pick.game.situationLabel}` : ''}
-                  </small>
-                  {onTile ? (
-                    <button type="button" className="btn" aria-label={`Watching ${title}`} onClick={onWatch}>
-                      Watching
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn primary"
-                      aria-label={
-                        pendingId === pick.game.id ? `Finding a stream for ${title}` : `Watch ${title}`
-                      }
-                      disabled={pendingId === pick.game.id}
-                      onClick={() => onPlay([pick.game])}
-                    >
-                      {pendingId === pick.game.id ? 'Finding a stream' : 'Watch'}
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-      {favorites.length > 0 && (
-        <section className="home-favs" aria-label="Your teams">
-          <h2>Your teams</h2>
-          <ul>
-            {favorites.map((team) => {
-              const game = gameForTeam(team, games);
-              return (
-                <li key={favoriteKey(team.sport, team.id)}>
-                  <b>
-                    {team.abbr} · {team.name}
-                  </b>
-                  {game?.status === 'final' ? (
-                    <span>
-                      Final {game.awayScore}–{game.homeScore}
-                    </span>
-                  ) : game ? (
-                    <button
-                      type="button"
-                      className="btn"
-                      aria-label={
-                        pendingId === game.id
-                          ? `Finding a stream for ${game.away.abbr} at ${game.home.abbr}`
-                          : `Watch ${game.away.abbr} at ${game.home.abbr}`
-                      }
-                      disabled={pendingId === game.id}
-                      onClick={() => onPlay([game])}
-                    >
-                      {pendingId === game.id
-                        ? 'Finding a stream'
-                        : `Watch ${game.away.abbr} at ${game.home.abbr}`}
-                    </button>
-                  ) : (
-                    <span>Not on now</span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-      {sports.length > 1 && (
-        <div className="home-filters" role="group" aria-label="Sport">
-          <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
-            All
-          </button>
-          {sports.map((sport) => (
-            <button
-              key={sport}
-              type="button"
-              aria-pressed={filter === sport}
-              onClick={() => setFilter(sport)}
-            >
-              {sport}
+          <div className="actions">
+            <button type="button" className="fbtn pri" onClick={onWatch}>
+              Open multiview
             </button>
-          ))}
+          </div>
         </div>
+        {hero ? (
+          <div className="feat-wrap rise d1">
+            <Hero
+              pick={hero}
+              spoilerFree={spoilerFree}
+              pending={pendingId === hero.game.id}
+              onPlay={play1}
+              onWatch={onWatch}
+            />
+          </div>
+        ) : (
+          <div className="feat feat-empty rise d1">
+            <p>Nothing is in play right now. Games on the scoreboard show up here when they start.</p>
+          </div>
+        )}
+      </section>
+
+      <section className="bento">
+        <section className="card rise d2 home-now" aria-labelledby="home-mv-t">
+          <CardHead
+            id="home-mv-t"
+            title="On the multiview"
+            note={
+              playing.length === 0
+                ? 'no tiles yet'
+                : `${playing.length} ${playing.length === 1 ? 'tile' : 'tiles'}${
+                    programTile ? ` · tile ${programTile.index + 1} is program` : ''
+                  }`
+            }
+          />
+          {playing.length === 0 ? (
+            <p className="card-note">Press Watch on a game to put it on the multiview.</p>
+          ) : (
+            <ul className="mv">
+              {playing.map((t) => {
+                const game = games.find((g) => g.id === t.gameId);
+                const name = game ? matchName(game) : (t.label ?? `Tile ${t.index + 1}`);
+                const sr = [
+                  `Tile ${t.index + 1}: ${name}`,
+                  t.inBreak ? 'in break' : null,
+                  t.audible ? 'audio' : null,
+                  t.label ?? null,
+                ]
+                  .filter(Boolean)
+                  .join(', ');
+                return (
+                  <li key={t.index}>
+                    <button
+                      type="button"
+                      className={`mvt${t.inBreak ? ' brk' : ''}${t.featured ? ' pgm' : ''}`}
+                      style={game ? teamVars(game) : undefined}
+                      title={t.label ?? undefined}
+                      onClick={onWatch}
+                    >
+                      <span className="sr-only">{sr}</span>
+                      <span aria-hidden="true">
+                        <span className="pitch" />
+                        <span className="num">
+                          {t.featured ? 'PGM ' : ''}
+                          {t.index + 1}
+                        </span>
+                        {t.audible ? <span className="aud">Audio</span> : null}
+                        {t.inBreak ? <span className="b">Break</span> : null}
+                        {game ? (
+                          <span className="logos">
+                            <TeamLogo team={game.away} size={30} />
+                            <i>at</i>
+                            <TeamLogo team={game.home} size={30} />
+                          </span>
+                        ) : null}
+                        <span className="lbl">
+                          {game ? (
+                            <>
+                              {game.away.abbr} <Score n={game.awayScore} spoilerFree={spoilerFree} /> ·{' '}
+                              {game.home.abbr} <Score n={game.homeScore} spoilerFree={spoilerFree} />
+                            </>
+                          ) : (
+                            (t.label ?? `Tile ${t.index + 1}`)
+                          )}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section className="card rise d3 home-favs" aria-labelledby="home-fav-t">
+          <CardHead id="home-fav-t" title="Your teams" note="starred" />
+          {favorites.length === 0 ? (
+            <p className="card-note">Star a team on a game card to follow it here.</p>
+          ) : (
+            <ul className="favs">
+              {favorites.map((team) => {
+                const game = gameForTeam(team, games);
+                const mine = game ? (game.away.id === team.id ? game.away : game.home) : null;
+                const short = game ? `${game.away.abbr} at ${game.home.abbr}` : '';
+                return (
+                  <li key={favoriteKey(team.sport, team.id)} className="fav">
+                    <TeamLogo team={mine ?? { abbr: team.abbr, color: 'var(--surf-3)' }} size={38} />
+                    <div>
+                      <b>{team.name}</b>
+                      <small>
+                        {game ? (
+                          <>
+                            {game.status === 'final' ? 'Final' : game.clockLabel} · {game.away.abbr}{' '}
+                            <Score n={game.awayScore} spoilerFree={spoilerFree} />–
+                            <Score n={game.homeScore} spoilerFree={spoilerFree} /> {game.home.abbr}
+                          </>
+                        ) : (
+                          `${team.abbr} · no game today`
+                        )}
+                      </small>
+                    </div>
+                    {game?.status === 'final' ? (
+                      <span className="off">Final</span>
+                    ) : game ? (
+                      tileFor(game.id) ? (
+                        <WatchButton
+                          game={game}
+                          watching
+                          pending={false}
+                          onPlay={play1}
+                          onGoWatch={onWatch}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className="fbtn sm pri"
+                          aria-label={
+                            pendingId === game.id ? `Finding a stream for ${short}` : `Watch ${short}`
+                          }
+                          disabled={pendingId === game.id}
+                          onClick={() => onPlay([game])}
+                        >
+                          {pendingId === game.id ? 'Finding a stream' : 'Watch'}
+                        </button>
+                      )
+                    ) : (
+                      <span className="off">Not on now</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </section>
+
+      {picks.length > 0 && (
+        <section className="home-rec" aria-labelledby="home-rec-t">
+          <div className="sh">
+            <Heading id="home-rec-t" lines="Picks" label="Recommended" run={0} />
+            <p>Close games and ranked matchups, while they’re in play.</p>
+          </div>
+          <ul className="recs">
+            {picks.map((pick) => {
+              const g = pick.game;
+              const lead = (mine: number, theirs: number) => (!spoilerFree && mine < theirs ? ' trail' : '');
+              return (
+                <li key={g.id} className="rec" style={teamVars(g)}>
+                  <span className="why">
+                    {pick.reason ? <span className="tag amber">{pick.reason}</span> : null}
+                  </span>
+                  <div className="rows">
+                    <span className={`ln${lead(g.awayScore, g.homeScore)}`}>
+                      <TeamLogo team={g.away} size={26} />
+                      {g.away.abbr}
+                      <Score n={g.awayScore} spoilerFree={spoilerFree} className="n" />
+                    </span>
+                    <span className={`ln${lead(g.homeScore, g.awayScore)}`}>
+                      <TeamLogo team={g.home} size={26} />
+                      {g.home.abbr}
+                      <Score n={g.homeScore} spoilerFree={spoilerFree} className="n" />
+                    </span>
+                  </div>
+                  <WatchButton
+                    game={g}
+                    watching={tileFor(g.id) != null}
+                    pending={pendingId === g.id}
+                    onPlay={play1}
+                    onGoWatch={onWatch}
+                  />
+                  <small>
+                    {g.clockLabel}
+                    {g.situationLabel ? ` · ${g.situationLabel}` : ''}
+                  </small>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
-      {adapter !== 'espn' && (
-        <p className="empty-note">
-          This feed is college football. Pro football, hockey, basketball and baseball use the personal-use
-          scoreboard in Settings.
-        </p>
-      )}
-      {shown.length === 0 ? (
-        <p className="empty-note">Nothing is on in the data feed. Open the multiview for streams already up.</p>
-      ) : null}
-      {shown.map((section) => {
-        const id = `home-sport-${section.sport.replace(/\s+/g, '-').toLowerCase()}`;
-        return (
-          <section key={section.sport} className="home-sport" aria-labelledby={id}>
-            <header>
-              <h2 id={id}>{section.sport}</h2>
-            </header>
-            {section.leagues.map((group) => (
-              <League
-                key={group.board.league}
-                group={group}
-                watching={watching}
-                selected={selected}
-                pendingId={pendingId}
-                favorites={favorites}
-                onPlay={(game) => onPlay([game])}
-                onToggleSelect={toggle}
-                onGoWatch={onWatch}
-                onToggleTeam={onToggleTeam}
-              />
-            ))}
-          </section>
-        );
-      })}
-      {chosen.length > 0 && (
-        <div className="home-pick" role="region" aria-label="Selected games">
-          <p>
-            {chosen.length} selected
+
+      <section className="home-all" aria-labelledby="home-all-t">
+        <div className="sh">
+          <Heading id="home-all-t" lines="All games" run={0} />
+          {sports.length > 1 && (
+            <div className="filters home-filters" role="group" aria-label="Sport">
+              <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
+                All
+              </button>
+              {sports.map((sport) => (
+                <button
+                  key={sport}
+                  type="button"
+                  aria-pressed={filter === sport}
+                  onClick={() => setFilter(sport)}
+                >
+                  {sport}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {adapter !== 'espn' && (
+          <p className="note-in">
+            This feed is college football. Pro football, hockey, basketball and baseball use the personal-use
+            scoreboard in Settings.
           </p>
+        )}
+        {shown.length === 0 ? (
+          <p className="empty-note">
+            Nothing is on in the data feed. Open the multiview for streams already up.
+          </p>
+        ) : null}
+        {shown.map((section) => {
+          const id = `home-sport-${section.sport.replace(/\s+/g, '-').toLowerCase()}`;
+          return (
+            <section key={section.sport} className="home-sport" aria-labelledby={id}>
+              <h3 id={id} className="sr-only">
+                {section.sport}
+              </h3>
+              {section.leagues.map((group) => (
+                <League
+                  key={group.board.league}
+                  group={group}
+                  tiles={playing}
+                  selected={selected}
+                  pendingId={pendingId}
+                  favorites={favorites}
+                  spoilerFree={spoilerFree}
+                  onPlay={play1}
+                  onToggleSelect={toggle}
+                  onGoWatch={onWatch}
+                  onToggleTeam={onToggleTeam}
+                />
+              ))}
+            </section>
+          );
+        })}
+      </section>
+
+      {chosen.length > 0 && (
+        <div className="tray home-pick" role="region" aria-label="Selected games">
+          <p>{chosen.length} selected</p>
           <ul>
             {chosen.map((g) => (
               <li key={g.id}>
                 <button type="button" onClick={() => toggle(g)} aria-label={`Remove ${matchName(g)}`}>
+                  <TeamLogo team={g.away} size={18} />
                   {g.away.abbr}–{g.home.abbr}
                 </button>
               </li>
             ))}
           </ul>
-          <button type="button" className="btn primary" disabled={pendingId != null} onClick={() => onPlay(chosen)}>
+          <button
+            type="button"
+            className="fbtn sm pri"
+            disabled={pendingId != null}
+            onClick={() => onPlay(chosen)}
+          >
             Add to multiview
           </button>
-          <button type="button" className="btn ghost" onClick={() => setPicked([])}>
+          <button type="button" className="fbtn sm" onClick={() => setPicked([])}>
             Clear
           </button>
         </div>

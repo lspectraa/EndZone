@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Bridge } from '../bridge';
 import { cleanSportPath, validateHttpUrl } from '../bridge';
-import type { EspnSportPath, ExtraBoardSport, GameView, Settings } from '../types';
+import type { EspnSportPath, ExtraBoardSport, GameView, Settings, TileView } from '../types';
 import { favoriteGroups, favoriteKey, teamsFromGames, type FavoriteTeam } from '../lib/favorites';
 import { Dialog } from './Dialog';
 
@@ -9,8 +9,12 @@ interface Props {
   bridge: Bridge;
   settings: Settings;
   games?: GameView[];
+  tiles?: TileView[];
+  reducedMotion?: boolean;
   onChange: (s: Settings) => void;
   onClose: () => void;
+  onNudgeDelay?: (tile: number, deltaMs: number) => void;
+  onFollowPicture?: (tile: number, follow: boolean) => void;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));

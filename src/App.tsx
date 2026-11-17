@@ -8,6 +8,7 @@ import { Stage } from './components/Stage';
 import { Ticker } from './components/Ticker';
 import { Toasts, type ToastItem } from './components/Toasts';
 import { TopBar } from './components/TopBar';
+import { Wipe } from './components/Wipe';
 import { setReducedMotion } from './players/demoField';
 import type { CapturedFrame } from './players';
 import { showsOnHome } from './lib/boards';
@@ -31,6 +32,10 @@ function usePrefersReducedMotion(): boolean {
   }, [query, forced]);
   return rm;
 }
+
+/** Wipe timing (mockup: 0.62 s shard pass, screen swaps at 0.3 s, gone by 0.72 s). */
+const WIPE_MID_MS = 300;
+const WIPE_MS = 720;
 
 const isTyping = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
@@ -58,6 +63,27 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const focused = useRef<number | null>(null);
   const toastSeq = useRef(0);
   const rm = usePrefersReducedMotion();
+  // ON NOW rolls in on the first Home render of the session only.
+  const [titlePlayed, setTitlePlayed] = useState(false);
+  // Home ⇄ Settings: an amber-then-black shard wipes across; the screen swaps under it at the
+  // midpoint. Reduced motion skips the wipe and swaps at once.
+  const [wipeKey, setWipeKey] = useState(0);
+  const wipeTimers = useRef<number[]>([]);
+  useEffect(() => () => wipeTimers.current.forEach((t) => window.clearTimeout(t)), []);
+  const throughWipe = useCallback(
+    (mid: () => void) => {
+      if (rm) {
+        mid();
+        return;
+      }
+      setWipeKey((k) => k + 1);
+      wipeTimers.current.push(window.setTimeout(mid, WIPE_MID_MS));
+      wipeTimers.current.push(window.setTimeout(() => setWipeKey(0), WIPE_MS));
+    },
+    [rm],
+  );
+  const openSettings = useCallback(() => throughWipe(() => setPanel('settings')), [throughWipe]);
+  const closeSettings = useCallback(() => throughWipe(() => setPanel(null)), [throughWipe]);
 
   useEffect(() => setReducedMotion(rm), [rm]);
   useEffect(() => {
@@ -249,7 +275,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   return (
     <div
       className={`app${rm ? ' rm' : ''}${settings.spoilerFree ? ' spoiler-free' : ''}${railOpen ? '' : ' rail-off'}`}
-      data-theme="control-room"
+      data-theme="floodlight"
     >
       <a className="skip" href="#stage">
         Skip to games
@@ -267,7 +293,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         onDirector={() => snap && void send({ type: 'set_director', on: !snap.directorOn })}
         onAudio={() => snap && void send({ type: 'set_audio_follow', on: !snap.audioFollow })}
         onSources={() => setPanel('sources')}
-        onSettings={() => setPanel('settings')}
+        onSettings={openSettings}
         onHome={() => setScreen('home')}
         onWatch={() => setScreen('watch')}
         home={screen === 'home'}
@@ -285,8 +311,15 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
               gameId: t.gameId,
               sourceId: t.source?.id ?? null,
               label: t.source?.label ?? null,
+              featured: t.index === snap.featured,
+              audible: t.audible,
+              inBreak: t.brk.muted || ['break', 'halftime', 'intermission', 'delay'].includes(t.brk.state),
             }))}
           adapter={settings.dataAdapter}
+          mode={snap.mode}
+          spoilerFree={settings.spoilerFree}
+          animateTitle={!titlePlayed && !rm}
+          onTitlePlayed={() => setTitlePlayed(true)}
           favorites={settingsReady ? settings.favoriteTeams : []}
           pendingId={pendingId}
           onPlay={(list) => void play(list)}
@@ -405,10 +438,15 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           bridge={bridge}
           settings={settings}
           games={games}
+          tiles={snap?.tiles ?? []}
+          reducedMotion={rm}
           onChange={setSettings}
-          onClose={() => setPanel(null)}
+          onClose={closeSettings}
+          onNudgeDelay={(tile, delta) => void send({ type: 'nudge_delay', tile, delta_ms: delta })}
+          onFollowPicture={(tile, follow) => void send({ type: 'set_delay_follow', tile, on: follow })}
         />
       )}
+      {wipeKey > 0 && <Wipe key={wipeKey} />}
     </div>
   );
 }
