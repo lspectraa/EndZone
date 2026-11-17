@@ -196,6 +196,7 @@ pub fn load_dir(dir: &Path, max_tiles: usize) -> Result<Fixture, ImportError> {
                 name: format!("Game {gid}"),
             }],
             last_play_text: None,
+            baseball: None,
         };
         games.push(game.clone());
         let mut t_prev: Option<Millis> = None;

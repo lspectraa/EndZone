@@ -23,3 +23,15 @@ Polling 8 games' plays every 15 s for 4 hours ≈ 7,680 calls, most of a monthly
 ## Consequences
 Without a key, the app runs in demo mode. CFBD live plays may be cached up to ~5 s, so the
 director accounts for data lag plus per-tile stream delay.
+
+## Addendum (2026-11-16): baseball through the opt-in adapter
+
+Baseball is one more user-typed path on the ESPN-style adapter, keyed by the neutral sport
+name `baseball`. No league slug appears in code, fixtures or docs, and CFBD stays the default
+and the only built-in board. A baseball board is **scoreboard-only**: `plays_request_for`
+returns nothing for it, so the polling budget never spends calls on a play feed. The parser
+reads the half from the status detail ("Top/Mid/Bot/End"), plus the count, outs, runners,
+pitcher id, hits/errors (numbers or strings), delays, postponements and doubleheader notes.
+Doubleheader game numbers come from a "Game N" note when there is one, and otherwise from start
+time. Source auto-matching prefers the game a title names ("game 2") and, after that, the live
+game over the scheduled one.

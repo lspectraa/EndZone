@@ -41,7 +41,7 @@ Scoring plays not caught live, with the reason from the director's state just be
 |---|---|
 | Tile was in a (likely) break | 4 |
 | Top-rated, but inside the switch margin | 1 |
-| Long touchdown or safety, no scoring threat in the data | 9 |
+| No scoring threat in the data (long touchdown, safety, or a run with nobody on second or third) | 9 |
 | Another game rated higher | 1 |
 
 | t (s) | Game | Play | From | Reason | Look-in |

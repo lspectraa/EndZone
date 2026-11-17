@@ -43,11 +43,36 @@ const DENY_WORDS: &[&str] = &[
     "wnba",
     "mls",
     "ncaa",
+    // Baseball: league and minor-league slugs, tracking and network brands.
+    "milb",
+    "mlbtv",
+    "statcast",
+    "nesn",
+    "masn",
+    // Baseball club nicknames and ballparks that are not everyday words.
+    "yankees",
+    "dodgers",
+    "cubs",
+    "mets",
+    "astros",
+    "braves",
+    "phillies",
+    "padres",
+    "mariners",
+    "orioles",
+    "brewers",
+    "marlins",
+    "rockies",
+    "diamondbacks",
+    "dbacks",
+    "fenway",
+    "wrigley",
 ];
 
 /// Acronyms (whole words, case-sensitive, so code like `acc` / `sec` doesn't trip it).
 const DENY_UPPER: &[&str] = &[
-    "NFL", "NCAA", "SEC", "ACC", "ABC", "CBS", "NBC", "FOX", "TNT", "ESPN2", "ESPNU", "LSU",
+    "NFL", "NCAA", "SEC", "ACC", "ABC", "CBS", "NBC", "FOX", "TNT", "ESPN2", "ESPNU", "LSU", "MLB",
+    "TBS", "FS1", "SNY",
 ];
 
 /// Brand names checked only in prose (docs, HTML): code may name the `RedZone` reason enum.
@@ -65,6 +90,19 @@ const DENY_PHRASES: &[&str] = &[
     "real-debrid",
     "popcorn time",
     "youtube tv",
+    // Baseball clubs, events and regional networks.
+    "red sox",
+    "white sox",
+    "blue jays",
+    "world series",
+    "bally sports",
+    "yes network",
+    "mlb network",
+    "marquee sports",
+    "spectrum sportsnet",
+    "sunday night baseball",
+    "baseball tonight",
+    "cy young",
 ];
 
 const SCAN: &[&str] = &[
@@ -112,11 +150,21 @@ fn collect(p: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Lowercased words. A hyphenated word counts whole and by its parts, so a compound like
+/// "name-themed" can't hide a denied name.
 fn words(text: &str) -> Vec<String> {
-    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+    let mut out = Vec::new();
+    for w in text
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
         .filter(|w| !w.is_empty())
-        .map(|w| w.to_ascii_lowercase())
-        .collect()
+    {
+        let w = w.to_ascii_lowercase();
+        if w.contains('-') {
+            out.extend(w.split('-').filter(|p| !p.is_empty()).map(str::to_string));
+        }
+        out.push(w);
+    }
+    out
 }
 
 #[test]
@@ -241,6 +289,51 @@ fn league_slugs_match_in_any_case() {
             ws.iter().any(|w| w == "nfl" || w == "nhl"),
             "{sample} -> {ws:?}"
         );
+    }
+}
+
+/// Whole-word or phrase hit, the way the main scan checks text.
+fn denied(text: &str) -> bool {
+    let ws = words(text);
+    let norm = text
+        .to_ascii_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    DENY_WORDS.iter().any(|d| ws.iter().any(|w| w == d))
+        || DENY_PHRASES.iter().any(|p| norm.contains(p))
+}
+
+#[test]
+fn baseball_terms_match_in_any_case() {
+    for sample in [
+        "Yankees",
+        "DODGERS",
+        "the cubs won",
+        "Mets-themed",
+        "/baseball/mlb/scoreboard",
+        "MiLB",
+        "StatCast",
+        "Red   Sox",
+        "WHITE SOX",
+        "Blue\nJays",
+        "World Series",
+        "Bally Sports",
+        "YES Network",
+    ] {
+        assert!(denied(sample), "{sample} should be denied");
+    }
+    // Fictional schools and generic baseball words stay allowed.
+    for ok in [
+        "Lakeshire",
+        "Ember Ridge",
+        "Bot 8th · runners on 2nd & 3rd",
+        "Pitching change",
+        "Doubleheader game 2",
+        "baseball",
+        "no-hit watch",
+    ] {
+        assert!(!denied(ok), "{ok} should be allowed");
     }
 }
 

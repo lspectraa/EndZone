@@ -54,6 +54,14 @@
   --r-upset: #c99bff;
   --r-just-scored: #4ade80;
   --r-pinned: #e9eef4;
+  /* baseball: scoring position is the red-zone analog; no-hit watch gets its own hue */
+  --r-scoring-position: var(--r-red-zone);
+  --r-no-hitter: #2dd4bf;
+  --risp-ring: var(--acc-ring);
+  /* baseball bug: occupied base, recorded out, and the empty outline for both */
+  --base-on: #ffd166;
+  --out-on: #e9eef4;
+  --bb-off: rgba(233, 238, 244, 0.5);
   /* type */
   --f-ui: 'Inter', 'Segoe UI', system-ui, sans-serif;
   --f-num: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, monospace;

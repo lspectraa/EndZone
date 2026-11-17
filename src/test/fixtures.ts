@@ -1,7 +1,15 @@
 import { vi } from 'vitest';
 import type { Bridge } from '../bridge';
 import { DEFAULT_SETTINGS } from '../bridge';
-import type { GameView, Settings, SourcesState, TileBreakView, TileView, UiSnapshot } from '../types';
+import type {
+  BaseballView,
+  GameView,
+  Settings,
+  SourcesState,
+  TileBreakView,
+  TileView,
+  UiSnapshot,
+} from '../types';
 
 // Fictional placeholder data only.
 const team = (abbr: string, name: string, color: string, rank: number | null = null) => ({
@@ -30,6 +38,46 @@ export function game(id: string, over: Partial<GameView> = {}): GameView {
     breakState: 'live',
     ...over,
   };
+}
+
+export const diamond = (over: Partial<BaseballView> = {}): BaseballView => ({
+  half: 'bottom',
+  outs: 1,
+  balls: 2,
+  strikes: 1,
+  onFirst: false,
+  onSecond: true,
+  onThird: true,
+  awayHits: 6,
+  homeHits: 8,
+  awayErrors: 0,
+  homeErrors: 1,
+  ...over,
+});
+
+/** A fictional baseball game: Ember Ridge at Lakeshire, bottom of the 8th, runners on 2nd & 3rd. */
+export function baseballGame(
+  id: string,
+  over: Partial<GameView> = {},
+  bb: Partial<BaseballView> = {},
+): GameView {
+  return game(id, {
+    sport: 'baseball',
+    away: team('ERU', 'Ember Ridge', '#e05a7a'),
+    home: team('LKS', 'Lakeshire', '#5aa0e0'),
+    awayScore: 3,
+    homeScore: 2,
+    period: 8,
+    clockSecs: 0,
+    clockLabel: 'Bot 8th',
+    situationLabel: '1 out · 2-1 · runners on 2nd & 3rd',
+    possession: 'home',
+    homeWp: 0.44,
+    redZone: false,
+    scoringPosition: true,
+    baseball: diamond(bb),
+    ...over,
+  });
 }
 
 export const liveBrk: TileBreakView = {

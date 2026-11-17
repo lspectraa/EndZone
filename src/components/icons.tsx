@@ -98,5 +98,28 @@ export function ReasonIcon({ reason }: { reason: ReasonId }) {
       );
     case 'pinned':
       return <PinIcon />;
+    case 'scoring_position':
+      // The infield diamond with a runner on second (filled) and on third.
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3l9 9-9 9-9-9z" {...P} strokeLinejoin="round" />
+          <rect x="9.5" y="3.5" width="5" height="5" transform="rotate(45 12 6)" fill="currentColor" />
+          <rect x="3.5" y="9.5" width="5" height="5" transform="rotate(45 6 12)" fill="currentColor" />
+        </svg>
+      );
+    case 'no_hitter':
+      // A ball with a slash: no hits.
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="8.5" {...P} />
+          <path d="M7.5 6.5c1.6 1.4 2.5 3.4 2.5 5.5s-.9 4.1-2.5 5.5" {...P} strokeWidth={1.4} />
+          <path d="M16.5 6.5c-1.6 1.4-2.5 3.4-2.5 5.5s.9 4.1 2.5 5.5" {...P} strokeWidth={1.4} />
+          <path d="M4 20L20 4" {...P} strokeWidth={2.4} />
+        </svg>
+      );
+    default: {
+      const never: never = reason;
+      return never;
+    }
   }
 }

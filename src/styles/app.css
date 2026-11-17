@@ -358,6 +358,11 @@ kbd {
   font-family: var(--f-num);
   color: var(--ink);
 }
+.tk-outs {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+}
 .tk-b,
 .tk-l {
   font-style: normal;
@@ -570,6 +575,10 @@ sup {
 }
 .hm-clock {
   font-family: var(--f-num);
+}
+.hm-dh {
+  margin-right: 8px;
+  color: var(--ink-3);
 }
 .hm-teams {
   display: flex;
@@ -785,6 +794,7 @@ sup {
 .tile.is-break,
 .tile.is-half,
 .tile.is-intermission,
+.tile.is-delay,
 .tile.is-final {
   --dim: 1;
   --dim-max: 0.93;
@@ -818,6 +828,9 @@ sup {
 }
 .tile.redzone:not(.featured) {
   box-shadow: inset 0 0 0 2px var(--acc-ring);
+}
+.tile.risp:not(.featured) {
+  box-shadow: inset 0 0 0 2px var(--risp-ring);
 }
 .tile:focus-visible {
   outline: 3px solid var(--focus);
@@ -930,6 +943,63 @@ sup {
   overflow: hidden;
   text-overflow: ellipsis;
   background: rgba(255, 255, 255, 0.08);
+}
+/* ---------- baseball bug: inning, outs, count, bases ---------- */
+.bug .bb {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 7px;
+  font-family: var(--f-num);
+  white-space: nowrap;
+}
+.bug .outs,
+.tk-outs > span[aria-hidden] {
+  display: inline-flex;
+  gap: 3px;
+}
+.bug .outs i,
+.tk-outs i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--bb-off);
+}
+.bug .outs i.on,
+.tk-outs i.on {
+  background: var(--out-on);
+  box-shadow: none;
+}
+.bug .dia {
+  width: 22px;
+  height: 16px;
+  flex: none;
+}
+.featured .bug .dia {
+  width: 26px;
+  height: 19px;
+}
+.bug .dia rect {
+  fill: none;
+  stroke: var(--bb-off);
+  stroke-width: 1.2;
+  transition: fill var(--t-fast);
+}
+.bug .dia rect.on {
+  fill: var(--base-on);
+  stroke: var(--base-on);
+}
+.bug .dh {
+  flex: none;
+  padding: 3px 6px;
+  font-family: var(--f-num);
+  font-size: 0.85em;
+  color: var(--chip-ink);
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+}
+.narrow .bug .bb {
+  display: none;
 }
 .sit {
   position: absolute;
@@ -1278,6 +1348,12 @@ sup {
 }
 .r-pinned {
   --rc: var(--r-pinned);
+}
+.r-scoring_position {
+  --rc: var(--r-scoring-position);
+}
+.r-no_hitter {
+  --rc: var(--r-no-hitter);
 }
 .compact .caption {
   display: none;
@@ -1698,6 +1774,26 @@ sup {
   color: var(--mut);
   font-size: 11px;
 }
+.boards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.board-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.form .board-row select {
+  flex: 0 0 9.5em;
+}
+.form .board-list .err {
+  margin: 2px 0 0;
+}
 .manifest-ok {
   font-size: 12px;
   padding: 8px 10px;
@@ -2061,6 +2157,9 @@ sup {
   .caption {
     animation-name: fade-in !important;
   }
+  .bug .dia rect {
+    transition: none;
+  }
 }
 .rm .track {
   animation: none;
@@ -2078,6 +2177,9 @@ sup {
 .rm .tile canvas,
 .rm .tile .shade {
   transition-duration: var(--t-fast);
+}
+.rm .bug .dia rect {
+  transition: none;
 }
 @keyframes fade-in {
   from {

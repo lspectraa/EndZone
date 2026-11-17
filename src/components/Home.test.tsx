@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import type { UserSource } from '../types';
-import { game } from '../test/fixtures';
+import { baseballGame, game } from '../test/fixtures';
 import { Home } from './Home';
 
 const noop = () => undefined;
@@ -159,5 +159,58 @@ describe('Home', () => {
       />,
     );
     expect(screen.getByRole('button', { name: /mirror/ })).toBeInTheDocument();
+  });
+
+  it('offers a Baseball filter, stars baseball teams and marks doubleheaders', async () => {
+    const onToggle = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Home
+        games={[
+          game('c', { status: 'in_progress' }),
+          baseballGame('b1', {}, { doubleheaderGame: 1 }),
+          baseballGame('b2', { status: 'scheduled', clockLabel: '7:05 PM' }, { doubleheaderGame: 2 }),
+        ]}
+        sources={[]}
+        adapter="espn"
+        onOpen={noop}
+        onSources={noop}
+        onWatch={noop}
+        onToggleTeam={onToggle}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Baseball' }));
+    expect(screen.queryByRole('region', { name: 'Football' })).toBeNull();
+    const baseball = screen.getByRole('region', { name: 'Baseball' });
+    expect(within(baseball).getByRole('heading', { name: /^Pro/ })).toBeInTheDocument();
+    expect(within(baseball).getByText('Game 1')).toBeInTheDocument();
+    expect(within(baseball).getByText(/ERU at LKS · Game 2/)).toBeInTheDocument();
+    await user.click(within(baseball).getByRole('button', { name: 'Favorite Ember Ridge' }));
+    expect(onToggle).toHaveBeenCalledWith({ id: 'eru', name: 'Ember Ridge', abbr: 'ERU', sport: 'baseball' });
+  });
+
+  it('shows delayed games as paused and postponed games without an open button', () => {
+    render(
+      <Home
+        games={[
+          baseballGame('wet', { status: 'delayed', clockLabel: 'DELAY', situationLabel: '' }),
+          baseballGame('ppd', {
+            status: 'postponed',
+            clockLabel: 'PPD',
+            situationLabel: '',
+            away: { id: 'g', abbr: 'GBU', name: 'Granite Bluff', color: '#123456', rank: null },
+            home: { id: 'm', abbr: 'MVU', name: 'Marrow Valley', color: '#654321', rank: null },
+          }),
+        ]}
+        sources={[]}
+        adapter="espn"
+        onOpen={noop}
+        onSources={noop}
+        onWatch={noop}
+      />,
+    );
+    expect(screen.getByText('Delayed')).toHaveClass('is-paused');
+    expect(screen.getByText('Postponed · not played today')).toBeInTheDocument();
+    expect(screen.getByText('Postponed')).toHaveClass('is-final');
   });
 });

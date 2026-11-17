@@ -4,10 +4,20 @@
 import type { FavoriteTeam } from './lib/favorites';
 
 export type Side = 'home' | 'away';
-export type GameStatus = 'scheduled' | 'in_progress' | 'halftime' | 'intermission' | 'final';
-export type BreakState = 'live' | 'likely_break' | 'break' | 'halftime' | 'intermission' | 'final';
+export type GameStatus =
+  'scheduled' | 'in_progress' | 'halftime' | 'intermission' | 'final' | 'delayed' | 'postponed';
+/** `delay`: a weather delay. The game is off (dimmed, muted) until play resumes. */
+export type BreakState = 'live' | 'likely_break' | 'break' | 'halftime' | 'intermission' | 'delay' | 'final';
 export type DetectionMode = 'data_and_scorebug' | 'data_only';
-export type ReasonId = 'red_zone' | 'wp_swing' | 'close_late' | 'upset' | 'just_scored' | 'pinned';
+export type ReasonId =
+  | 'red_zone'
+  | 'wp_swing'
+  | 'close_late'
+  | 'upset'
+  | 'just_scored'
+  | 'pinned'
+  | 'scoring_position'
+  | 'no_hitter';
 export type Stoppage =
   | 'kickoff'
   | 'score_pat'
@@ -16,6 +26,10 @@ export type Stoppage =
   | 'team_timeout'
   | 'two_minute_mark'
   | 'halftime'
+  | 'half_inning'
+  | 'pitching_change'
+  | 'review'
+  | 'weather_delay'
   | 'unknown';
 export type EngineMode = 'demo' | 'live' | 'replay';
 export type ToastKind = 'switch' | 'suggestion' | 'info';
@@ -49,9 +63,36 @@ export interface GameView {
   breakState: BreakState;
   /** Missing on older snapshots; those are college football. */
   sport?: Sport;
+  /** Baseball: a runner on second or third while someone is batting. Absent for other sports. */
+  scoringPosition?: boolean;
+  /** Baseball: inning half, outs, count, runners and line. Absent for other sports. */
+  baseball?: BaseballView | null;
 }
 
-export type Sport = 'college_football' | 'pro_football' | 'hockey' | 'basketball';
+export type Sport = 'college_football' | 'pro_football' | 'hockey' | 'basketball' | 'baseball';
+
+/** `middle` / `end`: between halves (the clock label says "Mid 5th" / "End 5th"). */
+export type InningHalf = 'top' | 'middle' | 'bottom' | 'end';
+
+/** Live baseball state (core `model::BaseballState`). `GameView.period` is the inning. */
+export interface BaseballView {
+  half: InningHalf;
+  outs: number;
+  balls: number;
+  strikes: number;
+  onFirst: boolean;
+  onSecond: boolean;
+  onThird: boolean;
+  /** Feed id of the pitcher on the mound, when the scoreboard names one. */
+  pitcher?: string;
+  /** Hits and errors are part of the line score: spoilers, like runs. */
+  awayHits: number;
+  homeHits: number;
+  awayErrors: number;
+  homeErrors: number;
+  /** 1 or 2 when the same teams play twice on the slate. */
+  doubleheaderGame?: number;
+}
 
 export interface TileBreakView {
   state: BreakState;
@@ -91,6 +132,8 @@ export interface TileView {
   audible: boolean;
   pinned: boolean;
   redZone: boolean;
+  /** Baseball: runners in scoring position. Absent on older snapshots and other sports. */
+  scoringPosition?: boolean;
   brk: TileBreakView;
   source: TileSource | null;
   detection: DetectionMode;
@@ -110,6 +153,14 @@ export interface Caption {
   reason: ReasonId;
   reasonLabel: string;
   kicker: string;
+  headline: string;
+  context: string;
+  /** The same card without scores, margins or win probability (baseball captions). */
+  spoilerSafe?: SpoilerSafeCaption | null;
+}
+
+export interface SpoilerSafeCaption {
+  reasonLabel: string;
   headline: string;
   context: string;
 }
@@ -220,6 +271,15 @@ export interface CommandResult {
 
 export type BreakPresentation = 'dim' | 'collapse';
 export type DataAdapterId = 'demo' | 'cfbd' | 'espn';
+/** Sports an extra scoreboard path may be tagged with (core `Prefs::espn_paths`). */
+export type ExtraBoardSport = 'pro_football' | 'hockey' | 'pro_basketball' | 'baseball';
+
+export interface EspnSportPath {
+  /** One of [`ExtraBoardSport`]; the core drops rows with any other value. */
+  sport: string;
+  /** Relative scoreboard path the user typed. EndZone ships none. */
+  path: string;
+}
 
 export interface Settings {
   dataAdapter: DataAdapterId;
@@ -246,6 +306,12 @@ export interface Settings {
   favoriteSports: string[];
   /** Teams the user starred. Stored for a later bias; not applied yet. */
   favoriteTeams: FavoriteTeam[];
+  /** Baseball: feature late no-hit and perfect-game bids. */
+  baseballNoHitWatch: boolean;
+  /** Baseball: a mid-inning pitching change dims the tile like a break. */
+  baseballPitchingChangeBreaks: boolean;
+  /** Extra scoreboards for the ESPN adapter. Empty means the college board only. */
+  espnSportPaths: EspnSportPath[];
 }
 
 export interface UserSource {

@@ -25,3 +25,26 @@ Per-tile FSM: `LIVE → LIKELY_BREAK → BREAK → LIVE`.
 ## Consequences
 DRM/provider tiles return late (data-only) and the sources panel says so. Frame sampling for the
 scorebug requires access to decoded frames (hls.js canvas readback or mpv screenshots).
+
+## Addendum (2026-11-16): baseball stoppages
+
+Baseball has no snaps and no play feed. The slate reads cues from consecutive scoreboard
+boards, and any movement in the count, outs, runners or score counts as a pitch, which clears
+a stoppage the way a snap does.
+
+- **Half-inning end** (the third out, or the half flipping): prior 0.95, pod 2:15. A data-only
+  tile calls the break after 20 s with no pitch, sooner than football's 45 s, because the third
+  out is an explicit cue. On a decoded tile the scorebug decides, as before.
+- **Pitching change inside a half**: prior 0.8, pod 2:05. A toggle turns it off for broadcasts
+  that stay on the air.
+- **Review**: an on-air hold. The tile goes LIKELY with the chip showing but never mutes, and
+  the next pitch clears it.
+- **Mound visit**: not a stoppage.
+- **Weather delay**: `BreakState::Delay`, dimmed and muted with "Back when play resumes" and no
+  countdown. It respects the stream delay going in and coming out.
+- **Postponed**: closes like a final.
+
+A run never takes the football try/score path. Inning numbers are not halftimes.
+
+Decoded baseball tiles have no game clock to line up against, so the picture can't learn their
+stream delay; the user sets it per tile.

@@ -113,7 +113,7 @@ report totals them.
 |---|---|
 | `cut_away_before_stream` | The game was featured when the play happened, but the director cut away before the play reached the stream (usually a forced leave: a replay hid the scorebug and the tile muted for a moment). |
 | `tile_not_live` | The scoring game's tile was in LIKELY_BREAK or BREAK, so it couldn't be featured. |
-| `red_zone_lock` | The scoring game was top-rated, but the featured game was held by the red-zone lock. |
+| `red_zone_lock` | The scoring game was top-rated, but the featured game was held by the red-zone lock (baseball: the scoring-position lock). |
 | `min_dwell` | The cut was queued behind the minimum dwell. |
 | `stream_delay_hold` | The cut was queued behind the target stream's delay hold. |
 | `within_margin` | Top-rated, but not by the switch margin. |
@@ -246,3 +246,105 @@ unchanged at 6.9 s.
 - **Data-only tiles enter a commercial after a named stoppage and 45 s with no snap.** Recall
   is 78.8% and precision is 67.3%. Return lag stays 41.3 s (worst seed 72.2 s).
 - **The hard rule holds on all 24 seeds.**
+
+## Baseball suite (scoreboard-only)
+
+Baseball has its own synthetic slate, metrics, baseline and gate, all next to football's.
+Neither suite reads the other's baseline.
+
+```sh
+# 24 synthetic baseball days; writes replay-out/sweep.md and sweep.json.
+cargo run -p endzone-core --bin replay -- --sport baseball --sweep 24 \
+  --check-baseline crates/endzone-core/fixtures/replay/baseline-baseball.json
+
+# Refresh after an intended change (debug build, default config).
+cargo run -p endzone-core --bin replay -- --sport baseball --sweep 24 \
+  --write-baseline crates/endzone-core/fixtures/replay/baseline-baseball.json
+
+# One baseball day, full report.
+cargo run -p endzone-core --bin replay -- --sport baseball --seed 11
+```
+
+**Slate.** `demo::baseball_config(seed)` gives 8 fictional games: six "data + scorebug" tiles
+and two "data only" tiles with the Saturday's stream delays. First pitches are staggered over
+an hour, and games 7 and 8 are a doubleheader: game 2 starts 30–40 min after game 1 ends.
+`sim::baseball` plays them pitch by pitch, and **every pitch is a scoreboard board**: count,
+outs, runners, the pitcher's feed id, hits and errors, and the board's home win probability.
+There is no play feed, because a baseball path through the ESPN-style adapter doesn't have one.
+
+**Ground truth.** These are the breaks the detector is scored against:
+
+- a half-inning commercial on every half, starting about 12 s after the third out and lasting
+  2:00–2:25 (2:45 in the middle of the 7th);
+- a mid-inning pitching change, which goes to commercial 85% of the time;
+- a weather delay in about 6% of games, lasting 25–60 min while the board reads "Delayed".
+
+Mound visits (about 30 s) and replay reviews (1–2 min) are on-air pauses in the data with no
+truth break, so muting either one costs precision. Extra innings start with a runner on second,
+and a home team that takes the lead in the bottom of the 9th or later walks off.
+
+**Metrics.** The suite gates the four baseball director metrics below. It also gates the same
+switch, dwell, featured-time and break metrics as football, with the same keys and tolerances.
+
+| Key | Metric | Better | Tolerance | What it means |
+|---|---|---|---|---|
+| `runsCaughtLive` | Run-scoring plays caught live | higher | ±3 pp | A run-scoring play is a board on which a team's run total went up. This is the share where that game was featured when the board reached the stream (data time + stream delay). |
+| `runsSeen` | Run-scoring plays seen | higher | ±3 pp | As above, plus look-ins within 60 s. |
+| `rispFeatured` | Half-innings with a runner in scoring position featured | higher | ±3 pp | Baseball's red-zone trip. The episode runs from the first board with a runner on second or third until the half ends (on the stream). It counts if the game was featured at any point in it. |
+| `bigSpotsFeatured` | Late, close spots featured | higher | ±4 pp | Half-innings from the 8th on where the batting team trails or is tied and has the tying or go-ahead run on base or at the plate. |
+
+The report also gives walk-offs caught live, which are too rare to gate. Runs not caught live
+go into the same miss log as football. "No warning" there means nobody was on second or third
+before the run, for example a solo home run. Leaving a half with a runner in scoring position
+counts as a mid-drive cutaway.
+
+**Floors.** runs caught live ≥ 35%, runs seen ≥ 40%, RISP halves featured ≥ 40%, big spots
+≥ 50%, median dwell ≥ 60 s, switches ≤ 40/h, plus football's break floors.
+
+**Gate tests** (`tests/eval_gate.rs`):
+
+- The current tree passes.
+- Dropping the scoring-position weight from 50 to 5 fails `rispFeatured`.
+- A twitchy director (sensitivity 7, 5 s dwell) fails `switchesPerHour`.
+
+### Baseball baseline (24 seeds, default config)
+
+From `fixtures/replay/baseline-baseball.json`, debug build: 856 run-scoring plays and 1,268
+half-innings with a runner in scoring position.
+
+| Metric | Mean ± sd | Range |
+|---|---|---|
+| Run-scoring plays caught live | 57.9% ± 6.9 pp | 45.0% – 78.1% |
+| Run-scoring plays seen (live or look-in) | 72.7% ± 6.1 pp | 60.0% – 87.5% |
+| Half-innings with a runner in scoring position featured | 73.3% ± 4.8 pp | 65.4% – 83.0% |
+| Late, close spots featured | 86.0% ± 9.9 pp | 58.3% – 100.0% |
+| Switches per live hour | 13.4 ± 1.7 | 10.7 – 17.0 |
+| Median dwell | 150.0 s ± 16.8 | 114.0 s – 179.0 s |
+| Featured while muted in a break | 0 s on every seed | — |
+| Featured while LIKELY_BREAK, no scorebug | 2.7% ± 0.7 pp | 1.6% – 4.0% |
+| Featured stream really in a break | 12.0% ± 2.0 pp | 7.7% – 14.2% |
+| Precision / recall, data + scorebug | 98.8% / 95.2% | — |
+| Short false episodes, data + scorebug | 8.9% ± 2.9 pp | 3.6% – 15.0% |
+| Detect / return lag, data + scorebug | 7.3 s / 1.8 s | — |
+| Precision / recall, data only | 87.1% / 98.3% | — |
+| Detect / return lag, data only | 2.4 s / 17.2 s | return worst 68.5 s (a weather delay) |
+
+What the numbers say:
+
+- **Runs are harder to catch live than touchdowns.** About half the misses have no warning in
+  the data, such as a solo home run or a two-out double that scores a runner from first. Most
+  of the rest are outranked by a better spot elsewhere.
+- **The featured stream is in a real break 12% of live time, against football's 5.5%.**
+  Half-inning breaks fill about a third of every game, and with eight games staggered over an
+  hour there is often no live alternative. That time is reported separately.
+- **Data-only tiles do well in baseball.** The third out is an explicit cue, and the next pitch
+  is an explicit return. The return lag is the time from the end of the commercial to the first
+  pitch of the next half.
+
+### Football is unchanged by the baseball work
+
+The football `baseline.json` was not refreshed. A 24-seed debug sweep of `main` (77719a3) and
+of this branch match on every seed, every gated metric, the miss reasons and the switch counts.
+Before → after: scoring caught live 74.7% → 74.7%, red-zone featured 90.9% → 90.9%, switches
+25.4/h → 25.4/h, median dwell 112.6 s → 112.6 s, data-only recall 78.8% → 78.8%, scorebug
+detect lag 6.9 s → 6.9 s, featured in break 0 → 0.

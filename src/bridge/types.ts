@@ -63,6 +63,9 @@ export const DEFAULT_SETTINGS: Settings = {
   savedAddons: [],
   favoriteSports: [],
   favoriteTeams: [],
+  baseballNoHitWatch: true,
+  baseballPitchingChangeBreaks: true,
+  espnSportPaths: [],
 };
 
 export class BridgeError extends Error {}
@@ -82,6 +85,20 @@ export function validateHttpUrl(input: string): string | null {
     return 'Only http:// and https:// URLs are supported here';
   if (!u.hostname) return 'The URL is missing a host';
   return null;
+}
+
+/**
+ * Client-side mirror of the core's scoreboard path check (`sanitize_sport_path`; the core
+ * re-validates). Returns the cleaned path, or an error in plain words.
+ */
+export function cleanSportPath(input: string): { path: string } | { error: string } {
+  const p = input.trim().replace(/^\/+|\/+$/g, '');
+  if (!p) return { error: 'Enter a scoreboard path' };
+  if (p.includes('://')) return { error: 'Enter the path only, not a full web address' };
+  if (p.split('/').some((seg) => seg === '' || seg === '.' || seg === '..'))
+    return { error: 'Path segments can’t be empty, “.” or “..”' };
+  if (!/^[A-Za-z0-9/_-]+$/.test(p)) return { error: 'Use letters, digits, “/”, “-” and “_” only' };
+  return { path: p };
 }
 
 export function validateManifestUrl(input: string): string | null {

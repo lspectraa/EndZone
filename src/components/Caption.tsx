@@ -4,15 +4,21 @@ import { ReasonIcon } from './icons';
 
 const CARD_MS = 6_000;
 
-/** "Why we're here" caption: reason chip + kicker, headline, context, dwell meter. */
+/**
+ * "Why we're here" caption: reason chip + kicker, headline, context, dwell meter. In spoiler-free
+ * mode a caption that carries a spoiler-safe wording (no scores, margins or win probability)
+ * shows that instead.
+ */
 export function Caption({
   caption,
   dwell,
   delayed,
+  spoilerFree = false,
 }: {
   caption: CaptionT;
   dwell: DwellView | null;
   delayed: boolean;
+  spoilerFree?: boolean;
 }) {
   const [shown, setShown] = useState(true);
   useEffect(() => {
@@ -21,6 +27,7 @@ export function Caption({
     return () => window.clearTimeout(id);
   }, [caption.reason]);
   if (!shown) return null;
+  const text = (spoilerFree && caption.spoilerSafe) || caption;
   return (
     <div
       className={`caption r-${caption.reason}`}
@@ -29,11 +36,11 @@ export function Caption({
     >
       <div className="cap-k">
         <ReasonIcon reason={caption.reason} />
-        <span>{caption.reasonLabel}</span>
+        <span>{text.reasonLabel}</span>
         <span className="cap-why">{caption.kicker}</span>
       </div>
-      <div className="cap-m">{caption.headline}</div>
-      <div className="cap-s">{caption.context}</div>
+      <div className="cap-m">{text.headline}</div>
+      <div className="cap-s">{text.context}</div>
       {dwell && (
         <div className="cap-dwell">
           <span

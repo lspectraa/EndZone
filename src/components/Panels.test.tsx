@@ -269,4 +269,56 @@ describe('SettingsPanel', () => {
     await user.click(screen.getByRole('button', { name: 'College hockey' }));
     expect(bridge.saveSettings).toHaveBeenCalledWith({ favoriteSports: ['college_hockey'] });
   });
+
+  it('saves the two baseball toggles', async () => {
+    const { bridge, user } = open();
+    const noHit = screen.getByRole('checkbox', { name: /No-hit watch/ });
+    const pitching = screen.getByRole('checkbox', { name: /Pitching changes are breaks/ });
+    expect(noHit).toBeChecked();
+    expect(pitching).toBeChecked();
+    await user.click(noHit);
+    expect(bridge.saveSettings).toHaveBeenCalledWith({ baseballNoHitWatch: false });
+    await user.click(pitching);
+    expect(bridge.saveSettings).toHaveBeenCalledWith({ baseballPitchingChangeBreaks: false });
+  });
+
+  it('adds an extra scoreboard row and refuses unsafe paths', async () => {
+    const { bridge, user } = open();
+    expect(screen.getByText(/ships none/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add scoreboard' }));
+    const path = screen.getByRole('textbox', { name: 'Scoreboard path 1' });
+    expect(path).toHaveAttribute('placeholder', 'sport/league');
+    expect(screen.getByRole('combobox', { name: 'Sport for scoreboard 1' })).toHaveValue('baseball');
+
+    await user.type(path, '../x{Enter}');
+    expect(screen.getByRole('alert')).toHaveTextContent(/“\.\.”/);
+    expect(path).toHaveAttribute('aria-invalid', 'true');
+
+    await user.clear(path);
+    await user.type(path, 'https://example.org/x{Enter}');
+    expect(screen.getByRole('alert')).toHaveTextContent(/path only/);
+    expect(bridge.saveSettings).not.toHaveBeenCalledWith(
+      expect.objectContaining({ espnSportPaths: expect.anything() }),
+    );
+
+    await user.clear(path);
+    await user.type(path, '/diamond/pro/{Enter}');
+    expect(bridge.saveSettings).toHaveBeenCalledWith({
+      espnSportPaths: [{ sport: 'baseball', path: 'diamond/pro' }],
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('changes the sport of a saved scoreboard and removes it', async () => {
+    const { bridge, user } = open({
+      ...DEFAULT_SETTINGS,
+      espnSportPaths: [{ sport: 'baseball', path: 'diamond/pro' }],
+    });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sport for scoreboard 1' }), 'hockey');
+    expect(bridge.saveSettings).toHaveBeenCalledWith({
+      espnSportPaths: [{ sport: 'hockey', path: 'diamond/pro' }],
+    });
+    await user.click(screen.getByRole('button', { name: 'Remove scoreboard 1' }));
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ espnSportPaths: [] });
+  });
 });

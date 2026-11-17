@@ -5,6 +5,7 @@
 //!   --fixture PATH          replay a fixture JSON (default: built-in synthetic Saturday)
 //!   --cfbd-dir DIR          replay a CFBD-shaped slate kept locally (games.json, plays/, wp/)
 //!   --seed N                synthetic slate seed (default 11)
+//!   --sport football|baseball  synthetic slate (default football); with --sweep, the suite
 //!   --out DIR               write report.md + report.json (default: replay-out)
 //!   --export-fixture PATH   write the synthetic fixture JSON and exit
 //!   --games N --minutes M   with --export-fixture: keep only N games / M minutes
@@ -18,7 +19,7 @@
 //!   --check-baseline PATH   with --sweep: compare with a baseline, exit non-zero on a regression
 //! ```
 
-use endzone_core::{demo, replay, sim};
+use endzone_core::{demo, replay};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -38,10 +39,11 @@ struct Args {
     sweep: Option<u64>,
     write_baseline: Option<PathBuf>,
     check_baseline: Option<PathBuf>,
+    sport: replay::eval::Suite,
 }
 
 fn usage() -> &'static str {
-    "usage: replay [--fixture PATH | --cfbd-dir DIR] [--seed N] [--out DIR]\n              [--export-fixture PATH [--games N --minutes M]] [--export-timeline PATH --seconds N --every-ms N]\n              [--sensitivity 1-7] [--min-dwell-s N]\n              [--sweep N [--write-baseline PATH | --check-baseline PATH]]"
+    "usage: replay [--fixture PATH | --cfbd-dir DIR] [--seed N] [--sport football|baseball] [--out DIR]\n              [--export-fixture PATH [--games N --minutes M]] [--export-timeline PATH --seconds N --every-ms N]\n              [--sensitivity 1-7] [--min-dwell-s N]\n              [--sweep N [--write-baseline PATH | --check-baseline PATH]]"
 }
 
 fn parse() -> Result<Args, String> {
@@ -61,6 +63,7 @@ fn parse() -> Result<Args, String> {
         sweep: None,
         write_baseline: None,
         check_baseline: None,
+        sport: replay::eval::Suite::Football,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -85,6 +88,10 @@ fn parse() -> Result<Args, String> {
             "--sweep" => a.sweep = Some(val()?.parse().map_err(|_| "bad --sweep")?),
             "--write-baseline" => a.write_baseline = Some(val()?.into()),
             "--check-baseline" => a.check_baseline = Some(val()?.into()),
+            "--sport" => {
+                a.sport = replay::eval::Suite::parse(&val()?)
+                    .ok_or("--sport takes football or baseball")?
+            }
             "-h" | "--help" => return Err(String::new()),
             other => return Err(format!("unknown option {other}")),
         }
@@ -108,7 +115,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     if let Some(p) = &args.export_fixture {
-        let mut fx = sim::simulate(&demo::saturday_config(args.seed));
+        let mut fx = args.sport.fixture(args.seed);
         if args.games.is_some() || args.minutes.is_some() {
             fx = fx.trim(
                 args.games.unwrap_or(fx.games.len()),
@@ -142,7 +149,7 @@ fn run() -> Result<(), String> {
         let body = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
         serde_json::from_str(&body).map_err(|e| format!("{}: {e}", p.display()))?
     } else {
-        sim::simulate(&demo::saturday_config(args.seed))
+        args.sport.fixture(args.seed)
     };
     let opts = replay::ReplayOptions {
         seed: args.seed,
@@ -171,7 +178,7 @@ fn sweep(args: &Args, n: u64, engine: &endzone_core::engine::EngineConfig) -> Re
         return Err("--sweep needs at least 1 seed".into());
     }
     let seeds: Vec<u64> = (1..=n).collect();
-    let sw = eval::sweep(&seeds, engine);
+    let sw = eval::sweep_suite(args.sport, &seeds, engine);
     let base = match &args.check_baseline {
         Some(p) => {
             let body = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;

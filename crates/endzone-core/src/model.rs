@@ -60,11 +60,19 @@ pub enum GameStatus {
     /// Period break that is not a halftime. Hockey uses this between periods.
     Intermission,
     Final,
+    /// Play stopped (weather, field conditions) and expected to resume. Baseball uses this.
+    Delayed,
+    /// Not played today: postponed, or suspended to finish another day.
+    Postponed,
 }
 
 impl GameStatus {
+    /// The game is on or may resume today. A delayed game keeps being polled.
     pub fn is_live(self) -> bool {
-        matches!(self, GameStatus::InProgress | GameStatus::Halftime)
+        matches!(
+            self,
+            GameStatus::InProgress | GameStatus::Halftime | GameStatus::Delayed
+        )
     }
 }
 
@@ -80,11 +88,23 @@ pub enum Sport {
     ProFootball,
     Hockey,
     Basketball,
+    /// Innings, outs and a count instead of a game clock. The scoreboard path is one the user
+    /// typed; nothing in the code names a league.
+    Baseball,
 }
 
 impl Sport {
     pub fn is_football(self) -> bool {
         matches!(self, Sport::CollegeFootball | Sport::ProFootball)
+    }
+
+    pub fn is_baseball(self) -> bool {
+        self == Sport::Baseball
+    }
+
+    /// A running game clock the picture can read. Baseball has none.
+    pub fn has_game_clock(self) -> bool {
+        !self.is_baseball()
     }
 
     /// Stable key used with a team id so the same number in two sports is two teams.
@@ -94,57 +114,67 @@ impl Sport {
             Sport::ProFootball => "pro_football",
             Sport::Hockey => "hockey",
             Sport::Basketball => "pro_basketball",
+            Sport::Baseball => "baseball",
         }
     }
 
-    /// Regulation periods. Anything later is overtime.
+    /// Regulation periods (innings for baseball). Anything later is overtime / extra innings.
     pub fn periods(self) -> u8 {
         match self {
             Sport::Hockey => 3,
+            Sport::Baseball => 9,
             Sport::CollegeFootball | Sport::ProFootball | Sport::Basketball => 4,
         }
     }
 
-    /// Length of one regulation period, in seconds.
+    /// Length of one regulation period, in seconds. Baseball has no clock; 0.
     pub fn period_secs(self) -> u32 {
         match self {
             Sport::Hockey => 20 * 60,
             Sport::Basketball => 12 * 60,
             Sport::CollegeFootball | Sport::ProFootball => 15 * 60,
+            Sport::Baseball => 0,
         }
     }
 
     /// Margin that still counts as one score. A field goal and a goal are not the same thing.
     pub fn one_score(self) -> i32 {
         match self {
-            Sport::Hockey => 1,
+            Sport::Hockey | Sport::Baseball => 1,
             Sport::Basketball => 4,
             Sport::CollegeFootball | Sport::ProFootball => 8,
         }
     }
 
     /// Lead at which the game is no longer close. Three goals is a separated hockey game.
-    /// Three points is still one score in football.
+    /// Three points is still one score in football. Five runs is a separated baseball game.
     pub fn separated_by(self) -> i32 {
         match self {
             Sport::Hockey => 3,
+            Sport::Baseball => 5,
             Sport::Basketball => 12,
             Sport::CollegeFootball | Sport::ProFootball => 17,
         }
     }
 
-    /// Seconds left in the final period that count as late.
+    /// Seconds left in the final period that count as late. Baseball is late by inning
+    /// (see [`Game::baseball_late`]), so this is 0 there.
     pub fn late_secs(self) -> u32 {
         match self {
             Sport::Hockey => 10 * 60,
             Sport::Basketball => 5 * 60,
             Sport::CollegeFootball | Sport::ProFootball => 8 * 60,
+            Sport::Baseball => 0,
         }
     }
 
-    /// Clock prefix: `Q4`, `P3`, `OT`.
+    /// Clock prefix: `Q4`, `P3`, `OT`. Baseball: the inning number (`7`, `10`); the half is
+    /// drawn separately (see [`BaseballState::half`]).
     pub fn period_label(self, period: u8) -> String {
         let n = self.periods();
+        if self == Sport::Baseball {
+            return period.to_string();
+        }
         if period > n {
             let ot = period - n;
             if ot == 1 {
@@ -182,6 +212,118 @@ impl Situation {
     /// Red zone from the explicit flag or field position.
     pub fn in_red_zone(&self) -> bool {
         self.is_red_zone || self.yards_to_goal.is_some_and(|y| y <= 20)
+    }
+}
+
+/// Which half of the inning the scoreboard is in. `Middle` and `End` are the gaps between
+/// halves (the scoreboard says "Mid 5th" / "End 5th"), when broadcasts take a commercial.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InningHalf {
+    #[default]
+    Top,
+    Middle,
+    Bottom,
+    End,
+}
+
+impl InningHalf {
+    /// A half in which someone is batting.
+    pub fn in_play(self) -> bool {
+        matches!(self, InningHalf::Top | InningHalf::Bottom)
+    }
+
+    /// The side batting in this half (`None` between halves).
+    pub fn batting(self) -> Option<Side> {
+        match self {
+            InningHalf::Top => Some(Side::Away),
+            InningHalf::Bottom => Some(Side::Home),
+            InningHalf::Middle | InningHalf::End => None,
+        }
+    }
+
+    /// Short words for labels and captions: "Top", "Mid", "Bot", "End".
+    pub fn short(self) -> &'static str {
+        match self {
+            InningHalf::Top => "Top",
+            InningHalf::Middle => "Mid",
+            InningHalf::Bottom => "Bot",
+            InningHalf::End => "End",
+        }
+    }
+}
+
+/// Live baseball state from the scoreboard: inning half, outs, count, runners and the line
+/// (hits/errors). `Game::period` is the inning. Absent for every other sport.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseballState {
+    pub half: InningHalf,
+    /// 0..=3. Three outs shows briefly before the half flips.
+    pub outs: u8,
+    pub balls: u8,
+    pub strikes: u8,
+    pub on_first: bool,
+    pub on_second: bool,
+    pub on_third: bool,
+    /// Feed id of the pitcher on the mound, when the scoreboard names one. A change inside a
+    /// half-inning is a pitching change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitcher: Option<String>,
+    pub away_hits: u16,
+    pub home_hits: u16,
+    pub away_errors: u16,
+    pub home_errors: u16,
+    /// 1 or 2 when the same teams play twice on the slate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doubleheader_game: Option<u8>,
+}
+
+impl BaseballState {
+    pub fn runners_on(&self) -> u8 {
+        u8::from(self.on_first) + u8::from(self.on_second) + u8::from(self.on_third)
+    }
+
+    /// A runner on second or third.
+    pub fn risp(&self) -> bool {
+        self.on_second || self.on_third
+    }
+
+    pub fn bases_loaded(&self) -> bool {
+        self.on_first && self.on_second && self.on_third
+    }
+
+    pub fn hits(&self, side: Side) -> u16 {
+        match side {
+            Side::Home => self.home_hits,
+            Side::Away => self.away_hits,
+        }
+    }
+
+    pub fn errors(&self, side: Side) -> u16 {
+        match side {
+            Side::Home => self.home_errors,
+            Side::Away => self.away_errors,
+        }
+    }
+
+    /// Bases as words: "bases empty", "runner on 2nd", "runners on 1st & 3rd", "bases loaded".
+    pub fn bases_words(&self) -> String {
+        let on: Vec<&str> = [
+            (self.on_first, "1st"),
+            (self.on_second, "2nd"),
+            (self.on_third, "3rd"),
+        ]
+        .iter()
+        .filter(|(b, _)| *b)
+        .map(|(_, w)| *w)
+        .collect();
+        match on.len() {
+            0 => "bases empty".into(),
+            1 => format!("runner on {}", on[0]),
+            2 => format!("runners on {} & {}", on[0], on[1]),
+            _ => "bases loaded".into(),
+        }
     }
 }
 
@@ -328,9 +470,27 @@ pub struct Game {
     pub broadcasts: Vec<Broadcast>,
     /// Text of the last play, if the scoreboard has it.
     pub last_play_text: Option<String>,
+    /// Inning half, outs, count and runners. Only baseball games carry this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseball: Option<BaseballState>,
 }
 
 impl Game {
+    /// Baseball state, only for a baseball game.
+    pub fn diamond(&self) -> Option<&BaseballState> {
+        self.baseball.as_ref().filter(|_| self.sport.is_baseball())
+    }
+
+    /// Late innings for baseball: the 7th or later.
+    pub fn baseball_late(&self) -> bool {
+        self.sport.is_baseball() && self.period >= 7
+    }
+
+    /// Extra innings.
+    pub fn extra_innings(&self) -> bool {
+        self.sport.is_baseball() && self.period > self.sport.periods()
+    }
+
     pub fn team(&self, side: Side) -> &Team {
         match side {
             Side::Home => &self.home,
@@ -378,6 +538,8 @@ pub enum BreakState {
     /// Period break that is not a halftime (a hockey intermission, a quarter break).
     Intermission,
     Final,
+    /// Play is stopped for weather or field conditions (a baseball delay).
+    Delay,
 }
 
 impl BreakState {
@@ -390,7 +552,11 @@ impl BreakState {
     pub fn game_off(self) -> bool {
         matches!(
             self,
-            BreakState::Break | BreakState::Halftime | BreakState::Intermission | BreakState::Final
+            BreakState::Break
+                | BreakState::Halftime
+                | BreakState::Intermission
+                | BreakState::Final
+                | BreakState::Delay
         )
     }
 }
@@ -537,6 +703,25 @@ pub(crate) mod test_support {
             pregame: None,
             broadcasts: vec![],
             last_play_text: None,
+            baseball: None,
+        }
+    }
+
+    /// A live baseball game between two fictional teams, top of the 1st, no score.
+    pub fn baseball_game(id: &str) -> Game {
+        Game {
+            sport: Sport::Baseball,
+            period: 1,
+            clock_secs: 0,
+            win_prob: None,
+            situation: Situation {
+                possession: Some(Side::Away),
+                ..Situation::default()
+            },
+            baseball: Some(BaseballState::default()),
+            home: team("LKS", "Lakeshire"),
+            away: team("ERU", "Ember Ridge"),
+            ..game(id)
         }
     }
 }

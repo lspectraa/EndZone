@@ -1,4 +1,4 @@
-import type { BreakState, GameView, Sport, TileView } from '../types';
+import type { BaseballView, BreakState, GameView, Sport, TileView } from '../types';
 
 export function sportLabel(sport: Sport | undefined): string {
   switch (sport) {
@@ -8,6 +8,8 @@ export function sportLabel(sport: Sport | undefined): string {
       return 'Basketball';
     case 'pro_football':
       return 'Pro football';
+    case 'baseball':
+      return 'Baseball';
     case 'college_football':
     case undefined:
       return 'College football';
@@ -46,6 +48,7 @@ export function gameOff(state: BreakState): boolean {
     case 'break':
     case 'halftime':
     case 'intermission':
+    case 'delay':
     case 'final':
       return true;
     case 'live':
@@ -66,6 +69,8 @@ function stateWords(state: BreakState, halftime: boolean): string {
       return 'at halftime, muted';
     case 'intermission':
       return 'in an intermission, muted';
+    case 'delay':
+      return 'in a weather delay, muted';
     case 'final':
       return 'final, muted';
     case 'likely_break':
@@ -79,6 +84,80 @@ function stateWords(state: BreakState, halftime: boolean): string {
   }
 }
 
+/** "1st", "2nd", "3rd", "4th", "11th", "21st". */
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
+  }
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function runnersWords(b: BaseballView): string {
+  const on = [b.onFirst && '1st', b.onSecond && '2nd', b.onThird && '3rd'].filter(Boolean) as string[];
+  if (on.length === 0) return 'bases empty';
+  if (on.length === 3) return 'bases loaded';
+  if (on.length === 1) return `runner on ${on[0]}`;
+  return `runners on ${on[0]} and ${on[1]}`;
+}
+
+/**
+ * The inning, outs, count and runners in plain words: "bottom of the 8th, 1 out, 2 balls 1
+ * strike, runners on 2nd and 3rd". Between halves only the inning ("middle of the 5th"). None of
+ * this is a spoiler; runs and hits are.
+ */
+export function baseballWords(g: GameView): string | null {
+  const b = g.baseball;
+  if (!b || g.status !== 'in_progress') return null;
+  const inning = ordinal(Math.max(1, g.period));
+  switch (b.half) {
+    case 'middle':
+      return `middle of the ${inning}`;
+    case 'end':
+      return `end of the ${inning}`;
+    case 'top':
+    case 'bottom':
+      return [
+        `${b.half} of the ${inning}`,
+        plural(b.outs, 'out', 'outs'),
+        `${plural(b.balls, 'ball', 'balls')} ${plural(b.strikes, 'strike', 'strikes')}`,
+        runnersWords(b),
+      ].join(', ');
+    default: {
+      const never: never = b.half;
+      return never;
+    }
+  }
+}
+
+/** Compact inning for bugs and the ticker: "▲8", "▼8", "Mid 5", "End 5". Visual only. */
+export function inningMark(g: GameView, b: BaseballView): string {
+  const n = Math.max(1, g.period);
+  switch (b.half) {
+    case 'top':
+      return `▲${n}`;
+    case 'bottom':
+      return `▼${n}`;
+    case 'middle':
+      return `Mid ${n}`;
+    case 'end':
+      return `End ${n}`;
+    default: {
+      const never: never = b.half;
+      return never;
+    }
+  }
+}
+
 /** Screen-reader label for a tile (NOTES "Accessibility"). */
 export function tileAriaLabel(t: TileView, g: GameView | undefined, spoilerFree = false): string {
   const n = `Tile ${t.index + 1}`;
@@ -86,7 +165,17 @@ export function tileAriaLabel(t: TileView, g: GameView | undefined, spoilerFree 
   const who = spoilerFree
     ? `${g.away.name} at ${g.home.name}`
     : `${g.away.name} ${g.awayScore}, ${g.home.name} ${g.homeScore}`;
-  const parts = [n + ': ' + who, g.status === 'final' ? 'final' : stateWords(t.brk.state, t.brk.halftime)];
+  const state =
+    g.status === 'final'
+      ? 'final'
+      : g.status === 'postponed'
+        ? 'postponed'
+        : stateWords(t.brk.state, t.brk.halftime);
+  const parts = [n + ': ' + who, state];
+  const diamond = baseballWords(g);
+  if (diamond) parts.push(diamond);
+  const dh = g.baseball?.doubleheaderGame;
+  if (dh) parts.push(`game ${dh} of a doubleheader`);
   if (t.featured) parts.push('featured');
   if (t.audible) parts.push('audio on');
   if (t.pinned) parts.push('pinned');

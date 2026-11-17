@@ -119,6 +119,10 @@ pub struct Prefs {
     pub favorite_teams: Vec<FavoriteTeam>,
     /// Extra scoreboard paths. Empty means the college board only.
     pub espn_sport_paths: Vec<EspnSportPath>,
+    /// Baseball: feature late no-hit and perfect-game bids ("No-hit watch").
+    pub baseball_no_hit_watch: bool,
+    /// Baseball: treat a pitching change inside a half-inning as a likely commercial.
+    pub baseball_pitching_change_breaks: bool,
 }
 
 impl Default for Prefs {
@@ -141,6 +145,8 @@ impl Default for Prefs {
             favorite_sports: vec![],
             favorite_teams: vec![],
             espn_sport_paths: vec![],
+            baseball_no_hit_watch: true,
+            baseball_pitching_change_breaks: true,
         }
     }
 }
@@ -155,6 +161,7 @@ impl Prefs {
                     "pro_football" => Sport::ProFootball,
                     "hockey" => Sport::Hockey,
                     "pro_basketball" => Sport::Basketball,
+                    "baseball" => Sport::Baseball,
                     _ => return None,
                 };
                 let path = crate::data::espn::sanitize_sport_path(&row.path)?;
@@ -303,6 +310,10 @@ impl Prefs {
         cfg.director.red_zone_lock = self.red_zone_lock;
         cfg.director.on_featured_break = self.featured_break_policy;
         cfg.director.pin_mode = self.pin_mode;
+        if !self.baseball_no_hit_watch {
+            cfg.director.weights.no_hitter = 0.0;
+        }
+        cfg.breaks.pitching_change_breaks = self.baseball_pitching_change_breaks;
         cfg.audio_follow = self.audio_follow;
         cfg
     }
@@ -987,6 +998,56 @@ mod tests {
         assert_eq!(p.favorite_teams[2].id, "t1");
         assert_eq!(p.favorite_teams[3].id, "t3");
         assert!(p.engine_config().director.favorites.is_empty());
+    }
+
+    #[test]
+    fn baseball_toggles_default_on_and_reach_the_engine() {
+        let p = Prefs::default();
+        assert!(p.baseball_no_hit_watch && p.baseball_pitching_change_breaks);
+        let c = p.engine_config();
+        assert!(c.director.weights.no_hitter > 0.0);
+        assert!(c.breaks.pitching_change_breaks);
+        // Older settings files without the keys keep the defaults.
+        let old: Prefs = serde_json::from_str(r#"{"sensitivity": 5}"#).unwrap();
+        assert!(old.baseball_no_hit_watch && old.baseball_pitching_change_breaks);
+        let off = p
+            .patched(&serde_json::json!({
+                "baseballNoHitWatch": false,
+                "baseballPitchingChangeBreaks": false
+            }))
+            .unwrap();
+        let c = off.engine_config();
+        assert_eq!(c.director.weights.no_hitter, 0.0);
+        assert!(!c.breaks.pitching_change_breaks);
+        assert_eq!(
+            c.director.weights.red_zone, 55.0,
+            "football weights untouched"
+        );
+    }
+
+    #[test]
+    fn a_baseball_row_maps_to_the_baseball_board() {
+        let p = Prefs {
+            espn_sport_paths: vec![
+                EspnSportPath {
+                    sport: "baseball".into(),
+                    path: " diamond/pro/ ".into(),
+                },
+                EspnSportPath {
+                    sport: "college_baseball".into(),
+                    path: "diamond/college".into(),
+                },
+                EspnSportPath {
+                    sport: "baseball".into(),
+                    path: "../up".into(),
+                },
+            ],
+            ..Prefs::default()
+        };
+        assert_eq!(
+            p.espn_paths(),
+            vec![(Sport::Baseball, "diamond/pro".to_string())]
+        );
     }
 
     #[test]

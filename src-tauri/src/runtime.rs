@@ -1576,6 +1576,7 @@ mod tests {
             pregame: None,
             broadcasts: vec![],
             last_play_text: None,
+            baseball: None,
         };
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![game]);

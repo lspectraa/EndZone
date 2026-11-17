@@ -3,7 +3,7 @@
 
 use super::PlaysUpdate;
 use crate::model::{
-    Game, GameId, GameStatus, Millis, Play, PlayType, Pregame, Side, WinProbPoint,
+    Game, GameId, GameStatus, InningHalf, Millis, Play, PlayType, Pregame, Side, WinProbPoint,
     MAX_STREAM_DELAY_MS,
 };
 use serde::{Deserialize, Serialize};
@@ -37,6 +37,27 @@ pub enum SlateEvent {
         game_id: GameId,
         status: crate::model::GameStatus,
     },
+    /// A sport-specific stoppage read from the scoreboard (baseball: the half-inning ended, a
+    /// pitching change, a replay review, a mound visit).
+    Cue {
+        at: Millis,
+        game_id: GameId,
+        cue: Cue,
+    },
+}
+
+/// Stoppages a baseball scoreboard implies. Football's come from play-by-play instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cue {
+    /// Third out: the half-inning is over (a commercial follows on almost every broadcast).
+    HalfInningEnd,
+    /// A new pitcher inside a half-inning.
+    PitchingChange,
+    /// A call is under replay review (the broadcast usually stays on).
+    Review,
+    /// A mound visit (short; no commercial).
+    MoundVisit,
 }
 
 impl SlateEvent {
@@ -46,7 +67,8 @@ impl SlateEvent {
             SlateEvent::ScoreboardSnap { game_id, .. }
             | SlateEvent::Score { game_id, .. }
             | SlateEvent::PeriodEnd { game_id, .. }
-            | SlateEvent::Status { game_id, .. } => game_id,
+            | SlateEvent::Status { game_id, .. }
+            | SlateEvent::Cue { game_id, .. } => game_id,
         }
     }
 
@@ -56,7 +78,8 @@ impl SlateEvent {
             | SlateEvent::ScoreboardSnap { at, .. }
             | SlateEvent::Score { at, .. }
             | SlateEvent::PeriodEnd { at, .. }
-            | SlateEvent::Status { at, .. } => *at,
+            | SlateEvent::Status { at, .. }
+            | SlateEvent::Cue { at, .. } => *at,
         }
     }
 }
@@ -76,6 +99,13 @@ struct GameTrack {
     last_scoring_wp: Option<(f32, f32)>,
     /// Scores in order, so a delayed stream can still see an earlier one.
     score_log: Vec<LastScore>,
+    /// Baseball: a runner has reached base for (home, away) at some point this game.
+    reached: [bool; 2],
+    /// Baseball: the game has been watched since the 1st inning, so "nobody has reached" is
+    /// known rather than guessed.
+    seen_from_start: Option<bool>,
+    /// Baseball: the last half-inning whose end was reported, so it is reported once.
+    half_end_seen: Option<(u8, InningHalf)>,
 }
 
 #[derive(Debug, Clone)]
@@ -233,6 +263,16 @@ impl Slate {
         (ls.at <= at).then_some(ls)
     }
 
+    /// Baseball: whether `side` has had a runner reach base this game. `None` when the app
+    /// joined after the 1st inning and can't know.
+    pub fn reached_base(&self, id: &str, side: Side) -> Option<bool> {
+        let t = self.tracks.get(id)?;
+        if t.seen_from_start != Some(true) {
+            return None;
+        }
+        Some(t.reached[side_idx(side)])
+    }
+
     /// Engine time of the latest play / snap seen for a game.
     pub fn last_activity(&self, id: &str) -> Option<Millis> {
         self.tracks.get(id).and_then(|t| t.last_activity_at)
@@ -251,6 +291,10 @@ impl Slate {
         let mut ev = Vec::new();
         for mut g in games {
             let id = g.id.clone();
+            let feed_wp = g.win_prob;
+            if g.sport.is_baseball() {
+                self.note_baseball(&g);
+            }
             if let Some(prev) = self.games.get(&id) {
                 // Keep fresher fields the scoreboard may lack.
                 if g.pregame.is_none() {
@@ -300,10 +344,34 @@ impl Slate {
                         status: g.status,
                     });
                 }
-                let moved = g.situation.down != prev.situation.down
-                    || g.situation.distance != prev.situation.distance
-                    || g.situation.yards_to_goal != prev.situation.yards_to_goal
-                    || g.situation.possession != prev.situation.possession;
+                let baseball = g.sport.is_baseball();
+                let (cues, pitch) = if baseball {
+                    let seen = self.tracks.get(&id).and_then(|t| t.half_end_seen);
+                    baseball_diff(prev, &g, seen)
+                } else {
+                    (vec![], false)
+                };
+                for cue in &cues {
+                    if *cue == Cue::HalfInningEnd {
+                        let key = prev.baseball.as_ref().map(|b| (prev.period, b.half));
+                        self.tracks.entry(id.clone()).or_default().half_end_seen = key;
+                    }
+                    ev.push(SlateEvent::Cue {
+                        at: now,
+                        game_id: id.clone(),
+                        cue: *cue,
+                    });
+                }
+                // A baseball "snap" is a pitch: the count, outs, runners or score moved inside
+                // a half. The third out and a pitching change are stoppages, not pitches.
+                let moved = if baseball {
+                    pitch
+                } else {
+                    g.situation.down != prev.situation.down
+                        || g.situation.distance != prev.situation.distance
+                        || g.situation.yards_to_goal != prev.situation.yards_to_goal
+                        || g.situation.possession != prev.situation.possession
+                };
                 let clock_ran = g.period == prev.period && g.clock_secs < prev.clock_secs;
                 if g.status == crate::model::GameStatus::InProgress && (moved || clock_ran) {
                     self.tracks.entry(id.clone()).or_default().last_activity_at = Some(now);
@@ -314,6 +382,20 @@ impl Slate {
                 }
             } else {
                 self.order.push(id.clone());
+            }
+            // A scoreboard-only baseball game has no play feed, so the board's win probability
+            // is its history (the swing signal needs more than one point).
+            if g.sport.is_baseball() && g.status == GameStatus::InProgress {
+                if let Some(wp) = feed_wp {
+                    let t = self.tracks.entry(id.clone()).or_default();
+                    if t.wp.last().is_none_or(|(_, w)| *w != wp.home) {
+                        t.wp.push((now, wp.home));
+                        let extra = t.wp.len().saturating_sub(400);
+                        if extra > 0 {
+                            t.wp.drain(0..extra);
+                        }
+                    }
+                }
             }
             let status = g.status;
             self.games.insert(id.clone(), g);
@@ -492,6 +574,92 @@ impl Slate {
     }
 }
 
+impl Slate {
+    /// Baseball bookkeeping that needs every poll: who has reached base, and whether the game
+    /// has been seen since the start.
+    fn note_baseball(&mut self, g: &Game) {
+        let Some(b) = g.diamond() else {
+            return;
+        };
+        let t = self.tracks.entry(g.id.clone()).or_default();
+        if t.seen_from_start.is_none() && g.status != GameStatus::Scheduled {
+            t.seen_from_start = Some(g.period <= 1 && b.half == InningHalf::Top && b.outs == 0);
+        }
+        if let Some(side) = b.half.batting() {
+            if b.runners_on() > 0 {
+                t.reached[side_idx(side)] = true;
+            }
+        }
+        for side in [Side::Home, Side::Away] {
+            if b.hits(side) > 0 {
+                t.reached[side_idx(side)] = true;
+            }
+        }
+    }
+}
+
+fn side_idx(s: Side) -> usize {
+    match s {
+        Side::Home => 0,
+        Side::Away => 1,
+    }
+}
+
+/// What changed between two baseball boards: stoppage cues, and whether a pitch happened.
+/// `seen` is the half-inning whose end was already reported.
+fn baseball_diff(prev: &Game, g: &Game, seen: Option<(u8, InningHalf)>) -> (Vec<Cue>, bool) {
+    let (Some(pb), Some(nb)) = (prev.diamond(), g.diamond()) else {
+        return (vec![], false);
+    };
+    if g.status != GameStatus::InProgress {
+        return (vec![], false);
+    }
+    let mut cues = Vec::new();
+    let same_half = g.period == prev.period && nb.half == pb.half;
+    let ended = pb.half.in_play()
+        && (!same_half || (nb.outs >= 3 && pb.outs < 3))
+        && seen != Some((prev.period, pb.half));
+    if ended {
+        cues.push(Cue::HalfInningEnd);
+    }
+    let changed_pitcher = same_half
+        && nb.half.in_play()
+        && !ended
+        && nb.outs < 3
+        && matches!((&pb.pitcher, &nb.pitcher), (Some(a), Some(b)) if a != b);
+    if changed_pitcher {
+        cues.push(Cue::PitchingChange);
+    }
+    // On the third-out board the half-inning cue owns the stoppage.
+    if nb.half.in_play() && nb.outs < 3 && g.last_play_text != prev.last_play_text {
+        let text = g
+            .last_play_text
+            .as_deref()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if text.contains("review") || text.contains("challenge") {
+            cues.push(Cue::Review);
+        } else if text.contains("mound visit") {
+            cues.push(Cue::MoundVisit);
+        }
+    }
+    let resumed = !pb.half.in_play() && nb.half.in_play();
+    let moved = nb.balls != pb.balls
+        || nb.strikes != pb.strikes
+        || nb.outs != pb.outs
+        || nb.on_first != pb.on_first
+        || nb.on_second != pb.on_second
+        || nb.on_third != pb.on_third
+        || g.home_score != prev.home_score
+        || g.away_score != prev.away_score;
+    let pitch = nb.half.in_play()
+        && nb.outs < 3
+        && !ended
+        && !changed_pitcher
+        && (resumed || (same_half && moved));
+    (cues, pitch)
+}
+
 impl GameTrack {
     fn log_score(&mut self, score: LastScore) {
         let floor = score.at.saturating_sub(MAX_STREAM_DELAY_MS);
@@ -571,6 +739,150 @@ mod tests {
                 ..
             }
         )));
+    }
+
+    fn ball(f: impl FnOnce(&mut Game, &mut crate::model::BaseballState)) -> Game {
+        let mut g = crate::model::test_support::baseball_game("b");
+        let mut b = g.baseball.take().unwrap();
+        f(&mut g, &mut b);
+        g.situation.possession = b.half.batting();
+        g.baseball = Some(b);
+        g
+    }
+
+    fn cues(ev: &[SlateEvent]) -> Vec<Cue> {
+        ev.iter()
+            .filter_map(|e| match e {
+                SlateEvent::Cue { cue, .. } => Some(*cue),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn snaps(ev: &[SlateEvent]) -> usize {
+        ev.iter()
+            .filter(|e| matches!(e, SlateEvent::ScoreboardSnap { .. }))
+            .count()
+    }
+
+    #[test]
+    fn a_pitch_is_a_snap_and_the_third_out_is_a_half_inning_end() {
+        let mut s = Slate::new();
+        let p = |b: &mut crate::model::BaseballState| b.pitcher = Some("p1".into());
+        s.apply_scoreboard(0, vec![ball(|_, b| p(b))]);
+        let ev = s.apply_scoreboard(
+            20_000,
+            vec![ball(|_, b| {
+                p(b);
+                b.balls = 1;
+            })],
+        );
+        assert_eq!(snaps(&ev), 1);
+        assert!(cues(&ev).is_empty());
+        // Two outs, then the third: a half-inning end, not a pitch.
+        s.apply_scoreboard(
+            40_000,
+            vec![ball(|_, b| {
+                p(b);
+                b.outs = 2;
+            })],
+        );
+        let ev = s.apply_scoreboard(
+            60_000,
+            vec![ball(|_, b| {
+                p(b);
+                b.outs = 3;
+            })],
+        );
+        assert_eq!(cues(&ev), vec![Cue::HalfInningEnd]);
+        assert_eq!(snaps(&ev), 0);
+        // "Mid 1st" right after is the same half ending: reported once.
+        let ev = s.apply_scoreboard(
+            80_000,
+            vec![ball(|_, b| {
+                b.half = InningHalf::Middle;
+                b.outs = 3;
+            })],
+        );
+        assert!(cues(&ev).is_empty(), "{ev:?}");
+        assert_eq!(snaps(&ev), 0);
+        // The bottom half starting is play resuming.
+        let ev = s.apply_scoreboard(
+            200_000,
+            vec![ball(|_, b| {
+                b.half = InningHalf::Bottom;
+                b.pitcher = Some("p9".into());
+            })],
+        );
+        assert_eq!(snaps(&ev), 1);
+        assert!(
+            cues(&ev).is_empty(),
+            "a new pitcher between halves is not a change"
+        );
+    }
+
+    #[test]
+    fn a_new_pitcher_inside_a_half_is_a_pitching_change() {
+        let mut s = Slate::new();
+        let on = |pitcher: &str| {
+            let pitcher = pitcher.to_string();
+            ball(move |_, b| {
+                b.outs = 1;
+                b.on_first = true;
+                b.pitcher = Some(pitcher);
+            })
+        };
+        s.apply_scoreboard(0, vec![on("p1")]);
+        let ev = s.apply_scoreboard(30_000, vec![on("p2")]);
+        assert_eq!(cues(&ev), vec![Cue::PitchingChange]);
+        assert_eq!(snaps(&ev), 0);
+    }
+
+    #[test]
+    fn review_and_mound_visit_cues_come_from_the_last_play_text() {
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, vec![ball(|_, _| {})]);
+        let ev = s.apply_scoreboard(
+            10_000,
+            vec![ball(|g, _| {
+                g.last_play_text = Some("Play under review at second".into())
+            })],
+        );
+        assert_eq!(cues(&ev), vec![Cue::Review]);
+        let ev = s.apply_scoreboard(
+            20_000,
+            vec![ball(|g, _| g.last_play_text = Some("Mound visit".into()))],
+        );
+        assert_eq!(cues(&ev), vec![Cue::MoundVisit]);
+    }
+
+    #[test]
+    fn baseball_wp_is_kept_as_history_and_reached_base_is_tracked() {
+        let mut s = Slate::new();
+        let mut g = ball(|_, _| {});
+        g.win_prob = Some(crate::model::WinProb::new(0.5));
+        s.apply_scoreboard(0, vec![g.clone()]);
+        assert_eq!(s.reached_base("b", Side::Away), Some(false));
+        g.win_prob = Some(crate::model::WinProb::new(0.62));
+        g.baseball.as_mut().unwrap().on_first = true;
+        s.apply_scoreboard(30_000, vec![g.clone()]);
+        assert_eq!(s.wp_history("b"), vec![0.5, 0.62]);
+        assert_eq!(s.reached_base("b", Side::Away), Some(true));
+        assert_eq!(s.reached_base("b", Side::Home), Some(false));
+        // Joined in the 4th: unknown, not "perfect".
+        let mut late = Slate::new();
+        let mut g4 = ball(|_, _| {});
+        g4.period = 4;
+        late.apply_scoreboard(0, vec![g4]);
+        assert_eq!(late.reached_base("b", Side::Home), None);
+        // Football boards still keep no scoreboard WP history.
+        let mut f = Slate::new();
+        let mut fg = game("f");
+        fg.win_prob = Some(crate::model::WinProb::new(0.4));
+        f.apply_scoreboard(0, vec![fg.clone()]);
+        fg.win_prob = Some(crate::model::WinProb::new(0.7));
+        f.apply_scoreboard(10_000, vec![fg]);
+        assert!(f.wp_history("f").is_empty());
     }
 
     #[test]

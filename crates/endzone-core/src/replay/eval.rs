@@ -10,6 +10,12 @@
 //!
 //! Everything is deterministic: the simulator, the scorebug dropouts and the engine all derive
 //! from the seed, so the same tree always produces the same numbers.
+//!
+//! There are two suites. [`Suite::Football`] (the default; [`sweep`], [`run_seed`], [`METRICS`]
+//! and `baseline.json`) replays synthetic Saturdays. [`Suite::Baseball`] replays synthetic
+//! scoreboard-only baseball days ([`BASEBALL_METRICS`], `baseline-baseball.json`): runs caught,
+//! half-innings with a runner in scoring position featured, late and close spots featured, plus
+//! the same switch, dwell and break metrics. Each suite has its own baseline and gate.
 
 use super::{run, ReplayOptions, ReplayReport};
 use crate::{demo, engine::EngineConfig, sim};
@@ -24,6 +30,71 @@ pub const DEFAULT_SEEDS: std::ops::RangeInclusive<u64> = 1..=24;
 
 /// Command that regenerates the committed baseline.
 pub const REGENERATE: &str = "cargo run -p endzone-core --bin replay -- --sweep 24 --write-baseline crates/endzone-core/fixtures/replay/baseline.json";
+
+/// Command that regenerates the committed baseball baseline.
+pub const REGENERATE_BASEBALL: &str = "cargo run -p endzone-core --bin replay -- --sport baseball --sweep 24 --write-baseline crates/endzone-core/fixtures/replay/baseline-baseball.json";
+
+/// Which synthetic slate a sweep replays.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Suite {
+    /// `demo::saturday_config(seed)`: 8 fictional college football games.
+    #[default]
+    Football,
+    /// `demo::baseball_config(seed)`: 8 fictional scoreboard-only baseball games.
+    Baseball,
+}
+
+impl Suite {
+    pub fn is_football(&self) -> bool {
+        *self == Suite::Football
+    }
+
+    pub fn parse(s: &str) -> Option<Suite> {
+        match s {
+            "football" => Some(Suite::Football),
+            "baseball" => Some(Suite::Baseball),
+            _ => None,
+        }
+    }
+
+    /// The gated metrics for this suite, in report order.
+    pub fn metrics(self) -> &'static [MetricDef] {
+        match self {
+            Suite::Football => METRICS,
+            Suite::Baseball => BASEBALL_METRICS,
+        }
+    }
+
+    pub fn regenerate(self) -> &'static str {
+        match self {
+            Suite::Football => REGENERATE,
+            Suite::Baseball => REGENERATE_BASEBALL,
+        }
+    }
+
+    /// The synthetic slate for one seed.
+    pub fn fixture(self, seed: u64) -> super::Fixture {
+        match self {
+            Suite::Football => sim::simulate(&demo::saturday_config(seed)),
+            Suite::Baseball => sim::baseball::simulate(&demo::baseball_config(seed)),
+        }
+    }
+
+    fn slate(self) -> &'static str {
+        match self {
+            Suite::Football => "demo::saturday_config(seed) — 8 fictional games, 6 data + scorebug tiles, 2 data-only tiles",
+            Suite::Baseball => "demo::baseball_config(seed) — 8 fictional scoreboard-only baseball games (one doubleheader), 6 data + scorebug tiles, 2 data-only tiles",
+        }
+    }
+
+    fn days(self) -> &'static str {
+        match self {
+            Suite::Football => "synthetic Saturdays",
+            Suite::Baseball => "synthetic baseball days",
+        }
+    }
+}
 
 /// Which direction is good for a metric.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +133,149 @@ fn live_s(r: &ReplayReport) -> f64 {
     f64::from(r.metrics.live_hours) * 3600.0
 }
 
+// Switch, dwell, featured-time and break metrics: the same definition in both suites.
+const SWITCHES_PER_HOUR: MetricDef = MetricDef {
+    key: "switchesPerHour",
+    label: "Switches per live hour",
+    unit: "/h",
+    better: Better::Lower,
+    tolerance: 1.5,
+    get: |r| f64::from(r.metrics.switches_per_hour),
+};
+
+const MEDIAN_DWELL_S: MetricDef = MetricDef {
+    key: "medianDwellS",
+    label: "Median dwell on a featured game",
+    unit: "s",
+    better: Better::Higher,
+    tolerance: 3.0,
+    get: |r| f64::from(r.metrics.median_dwell_s),
+};
+
+const FEATURED_IN_BREAK_S: MetricDef = MetricDef {
+    key: "featuredInBreakS",
+    label: "Featured while muted in a break (hard rule)",
+    unit: "s",
+    better: Better::Zero,
+    tolerance: 0.0,
+    get: |r| r.metrics.featured_in_break_s as f64,
+};
+
+const FEATURED_LIKELY_SHARE: MetricDef = MetricDef {
+    key: "featuredLikelyShare",
+    label: "Share of live time featured while LIKELY_BREAK, no scorebug on screen",
+    unit: "share",
+    better: Better::Lower,
+    tolerance: 0.01,
+    get: |r| {
+        let l = live_s(r);
+        if l > 0.0 {
+            r.metrics.featured_in_likely_s as f64 / l
+        } else {
+            0.0
+        }
+    },
+};
+
+const FEATURED_TRUE_BREAK_SHARE: MetricDef = MetricDef {
+    key: "featuredTrueBreakShare",
+    label: "Share of live time the featured stream really showed a break",
+    unit: "share",
+    better: Better::Lower,
+    tolerance: 0.01,
+    get: |r| {
+        let l = live_s(r);
+        if l > 0.0 {
+            r.metrics.featured_in_true_break_s as f64 / l
+        } else {
+            0.0
+        }
+    },
+};
+
+const SCOREBUG_PRECISION: MetricDef = MetricDef {
+    key: "scorebugPrecision",
+    label: "Break precision, data + scorebug",
+    unit: "share",
+    better: Better::Higher,
+    tolerance: 0.01,
+    get: |r| mode(r, "data + scorebug").map_or(0.0, |b| f64::from(b.precision)),
+};
+
+const SCOREBUG_RECALL: MetricDef = MetricDef {
+    key: "scorebugRecall",
+    label: "Break recall, data + scorebug",
+    unit: "share",
+    better: Better::Higher,
+    tolerance: 0.01,
+    get: |r| mode(r, "data + scorebug").map_or(0.0, |b| f64::from(b.recall)),
+};
+
+const SCOREBUG_FALSE_EPISODE_SHARE: MetricDef = MetricDef {
+    key: "scorebugFalseEpisodeShare",
+    label: "Short false mute episodes, data + scorebug",
+    unit: "share",
+    better: Better::Lower,
+    tolerance: 0.03,
+    get: |r| {
+        mode(r, "data + scorebug").map_or(0.0, |b| share(b.false_episodes, b.detected_episodes))
+    },
+};
+
+const SCOREBUG_DETECT_LAG_S: MetricDef = MetricDef {
+    key: "scorebugDetectLagS",
+    label: "Detect lag, data + scorebug",
+    unit: "s",
+    better: Better::Lower,
+    tolerance: 0.5,
+    get: |r| mode(r, "data + scorebug").map_or(0.0, |b| f64::from(b.mean_detect_lag_s)),
+};
+
+const SCOREBUG_RETURN_LAG_S: MetricDef = MetricDef {
+    key: "scorebugReturnLagS",
+    label: "Return lag, data + scorebug",
+    unit: "s",
+    better: Better::Lower,
+    tolerance: 0.5,
+    get: |r| mode(r, "data + scorebug").map_or(0.0, |b| f64::from(b.mean_return_lag_s)),
+};
+
+const DATA_ONLY_PRECISION: MetricDef = MetricDef {
+    key: "dataOnlyPrecision",
+    label: "Break precision, data only",
+    unit: "share",
+    better: Better::Higher,
+    tolerance: 0.02,
+    get: |r| mode(r, "data only").map_or(0.0, |b| f64::from(b.precision)),
+};
+
+const DATA_ONLY_RECALL: MetricDef = MetricDef {
+    key: "dataOnlyRecall",
+    label: "Break recall, data only",
+    unit: "share",
+    better: Better::Higher,
+    tolerance: 0.02,
+    get: |r| mode(r, "data only").map_or(0.0, |b| f64::from(b.recall)),
+};
+
+const DATA_ONLY_DETECT_LAG_S: MetricDef = MetricDef {
+    key: "dataOnlyDetectLagS",
+    label: "Detect lag, data only",
+    unit: "s",
+    better: Better::Lower,
+    tolerance: 2.0,
+    get: |r| mode(r, "data only").map_or(0.0, |b| f64::from(b.mean_detect_lag_s)),
+};
+
+const DATA_ONLY_RETURN_LAG_S: MetricDef = MetricDef {
+    key: "dataOnlyReturnLagS",
+    label: "Return lag, data only",
+    unit: "s",
+    better: Better::Lower,
+    tolerance: 2.0,
+    get: |r| mode(r, "data only").map_or(0.0, |b| f64::from(b.mean_return_lag_s)),
+};
+
 /// The gated metrics, in report order. docs/EVAL.md explains each one.
 pub const METRICS: &[MetricDef] = &[
     MetricDef {
@@ -93,134 +307,89 @@ pub const METRICS: &[MetricDef] = &[
         tolerance: 0.02,
         get: |r| share(r.metrics.red_zone_trips_featured, r.metrics.red_zone_trips),
     },
+    SWITCHES_PER_HOUR,
+    MEDIAN_DWELL_S,
+    FEATURED_IN_BREAK_S,
+    FEATURED_LIKELY_SHARE,
+    FEATURED_TRUE_BREAK_SHARE,
+    SCOREBUG_PRECISION,
+    SCOREBUG_RECALL,
+    SCOREBUG_FALSE_EPISODE_SHARE,
+    SCOREBUG_DETECT_LAG_S,
+    SCOREBUG_RETURN_LAG_S,
+    DATA_ONLY_PRECISION,
+    DATA_ONLY_RECALL,
+    DATA_ONLY_DETECT_LAG_S,
+    DATA_ONLY_RETURN_LAG_S,
+];
+
+fn bb(r: &ReplayReport) -> super::BaseballMetrics {
+    r.metrics.baseball.clone().unwrap_or_default()
+}
+
+/// The gated baseball metrics, in report order. docs/EVAL.md explains each one.
+pub const BASEBALL_METRICS: &[MetricDef] = &[
     MetricDef {
-        key: "switchesPerHour",
-        label: "Switches per live hour",
-        unit: "/h",
-        better: Better::Lower,
-        tolerance: 1.5,
-        get: |r| f64::from(r.metrics.switches_per_hour),
-    },
-    MetricDef {
-        key: "medianDwellS",
-        label: "Median dwell on a featured game",
-        unit: "s",
-        better: Better::Higher,
-        tolerance: 3.0,
-        get: |r| f64::from(r.metrics.median_dwell_s),
-    },
-    MetricDef {
-        key: "featuredInBreakS",
-        label: "Featured while muted in a break (hard rule)",
-        unit: "s",
-        better: Better::Zero,
-        tolerance: 0.0,
-        get: |r| r.metrics.featured_in_break_s as f64,
-    },
-    MetricDef {
-        key: "featuredLikelyShare",
-        label: "Share of live time featured while LIKELY_BREAK, no scorebug on screen",
-        unit: "share",
-        better: Better::Lower,
-        tolerance: 0.01,
-        get: |r| {
-            let l = live_s(r);
-            if l > 0.0 {
-                r.metrics.featured_in_likely_s as f64 / l
-            } else {
-                0.0
-            }
-        },
-    },
-    MetricDef {
-        key: "featuredTrueBreakShare",
-        label: "Share of live time the featured stream really showed a break",
-        unit: "share",
-        better: Better::Lower,
-        tolerance: 0.01,
-        get: |r| {
-            let l = live_s(r);
-            if l > 0.0 {
-                r.metrics.featured_in_true_break_s as f64 / l
-            } else {
-                0.0
-            }
-        },
-    },
-    MetricDef {
-        key: "scorebugPrecision",
-        label: "Break precision, data + scorebug",
+        key: "runsCaughtLive",
+        label: "Run-scoring plays caught live",
         unit: "share",
         better: Better::Higher,
-        tolerance: 0.01,
-        get: |r| mode(r, "data + scorebug").map_or(0.0, |b| f64::from(b.precision)),
-    },
-    MetricDef {
-        key: "scorebugRecall",
-        label: "Break recall, data + scorebug",
-        unit: "share",
-        better: Better::Higher,
-        tolerance: 0.01,
-        get: |r| mode(r, "data + scorebug").map_or(0.0, |b| f64::from(b.recall)),
-    },
-    MetricDef {
-        key: "scorebugFalseEpisodeShare",
-        label: "Short false mute episodes, data + scorebug",
-        unit: "share",
-        better: Better::Lower,
         tolerance: 0.03,
         get: |r| {
-            mode(r, "data + scorebug").map_or(0.0, |b| share(b.false_episodes, b.detected_episodes))
+            let b = bb(r);
+            share(b.run_plays_caught_live, b.run_plays)
         },
     },
     MetricDef {
-        key: "scorebugDetectLagS",
-        label: "Detect lag, data + scorebug",
-        unit: "s",
-        better: Better::Lower,
-        tolerance: 0.5,
-        get: |r| mode(r, "data + scorebug").map_or(0.0, |b| f64::from(b.mean_detect_lag_s)),
-    },
-    MetricDef {
-        key: "scorebugReturnLagS",
-        label: "Return lag, data + scorebug",
-        unit: "s",
-        better: Better::Lower,
-        tolerance: 0.5,
-        get: |r| mode(r, "data + scorebug").map_or(0.0, |b| f64::from(b.mean_return_lag_s)),
-    },
-    MetricDef {
-        key: "dataOnlyPrecision",
-        label: "Break precision, data only",
+        key: "runsSeen",
+        label: "Run-scoring plays seen (live or look-in ≤ 60 s)",
         unit: "share",
         better: Better::Higher,
-        tolerance: 0.02,
-        get: |r| mode(r, "data only").map_or(0.0, |b| f64::from(b.precision)),
+        tolerance: 0.03,
+        get: |r| {
+            let b = bb(r);
+            share(
+                b.run_plays_caught_live + b.run_plays_caught_look_in,
+                b.run_plays,
+            )
+        },
     },
     MetricDef {
-        key: "dataOnlyRecall",
-        label: "Break recall, data only",
+        key: "rispFeatured",
+        label: "Half-innings with a runner in scoring position featured",
         unit: "share",
         better: Better::Higher,
-        tolerance: 0.02,
-        get: |r| mode(r, "data only").map_or(0.0, |b| f64::from(b.recall)),
+        tolerance: 0.03,
+        get: |r| {
+            let b = bb(r);
+            share(b.risp_halves_featured, b.risp_halves)
+        },
     },
     MetricDef {
-        key: "dataOnlyDetectLagS",
-        label: "Detect lag, data only",
-        unit: "s",
-        better: Better::Lower,
-        tolerance: 2.0,
-        get: |r| mode(r, "data only").map_or(0.0, |b| f64::from(b.mean_detect_lag_s)),
+        key: "bigSpotsFeatured",
+        label: "Late, close spots featured (8th on, tying or go-ahead run up)",
+        unit: "share",
+        better: Better::Higher,
+        tolerance: 0.04,
+        get: |r| {
+            let b = bb(r);
+            share(b.big_spots_featured, b.big_spots)
+        },
     },
-    MetricDef {
-        key: "dataOnlyReturnLagS",
-        label: "Return lag, data only",
-        unit: "s",
-        better: Better::Lower,
-        tolerance: 2.0,
-        get: |r| mode(r, "data only").map_or(0.0, |b| f64::from(b.mean_return_lag_s)),
-    },
+    SWITCHES_PER_HOUR,
+    MEDIAN_DWELL_S,
+    FEATURED_IN_BREAK_S,
+    FEATURED_LIKELY_SHARE,
+    FEATURED_TRUE_BREAK_SHARE,
+    SCOREBUG_PRECISION,
+    SCOREBUG_RECALL,
+    SCOREBUG_FALSE_EPISODE_SHARE,
+    SCOREBUG_DETECT_LAG_S,
+    SCOREBUG_RETURN_LAG_S,
+    DATA_ONLY_PRECISION,
+    DATA_ONLY_RECALL,
+    DATA_ONLY_DETECT_LAG_S,
+    DATA_ONLY_RETURN_LAG_S,
 ];
 
 /// Mean and spread of one metric across seeds.
@@ -265,7 +434,9 @@ impl Stats {
 #[serde(rename_all = "camelCase")]
 pub struct SeedResult {
     pub seed: u64,
+    /// Scoring plays (baseball: run-scoring boards).
     pub scoring_plays: usize,
+    /// Red-zone trips (baseball: half-innings with a runner in scoring position).
     pub red_zone_trips: usize,
     pub values: BTreeMap<String, f64>,
     /// Scoring plays not caught live, by reason (the miss log; not gated).
@@ -286,6 +457,8 @@ pub struct SeedResult {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sweep {
+    #[serde(default, skip_serializing_if = "Suite::is_football")]
+    pub suite: Suite,
     pub seeds: Vec<u64>,
     pub per_seed: Vec<SeedResult>,
     pub stats: BTreeMap<String, Stats>,
@@ -293,7 +466,13 @@ pub struct Sweep {
 
 /// Metric values for one report.
 pub fn extract(r: &ReplayReport) -> BTreeMap<String, f64> {
-    METRICS
+    extract_for(Suite::Football, r)
+}
+
+/// Metric values for one report, for `suite`'s metrics.
+pub fn extract_for(suite: Suite, r: &ReplayReport) -> BTreeMap<String, f64> {
+    suite
+        .metrics()
         .iter()
         .map(|d| (d.key.to_string(), round4((d.get)(r))))
         .collect()
@@ -301,18 +480,27 @@ pub fn extract(r: &ReplayReport) -> BTreeMap<String, f64> {
 
 /// Replay one synthetic Saturday.
 pub fn run_seed(seed: u64, engine: &EngineConfig) -> SeedResult {
-    let fx = sim::simulate(&demo::saturday_config(seed));
+    run_suite_seed(Suite::Football, seed, engine)
+}
+
+/// Replay one synthetic slate of `suite`.
+pub fn run_suite_seed(suite: Suite, seed: u64, engine: &EngineConfig) -> SeedResult {
+    let fx = suite.fixture(seed);
     let opts = ReplayOptions {
         seed,
         engine: engine.clone(),
         ..Default::default()
     };
     let r = run(&fx, &opts);
+    let (scoring_plays, red_zone_trips) = match &r.metrics.baseball {
+        Some(b) => (b.run_plays, b.risp_halves),
+        None => (r.metrics.scoring_plays, r.metrics.red_zone_trips),
+    };
     SeedResult {
         seed,
-        scoring_plays: r.metrics.scoring_plays,
-        red_zone_trips: r.metrics.red_zone_trips,
-        values: extract(&r),
+        scoring_plays,
+        red_zone_trips,
+        values: extract_for(suite, &r),
         miss_reasons: r.metrics.miss_reasons.clone(),
         switches_leave_break: r.metrics.switches_leave_break,
         switches: r.metrics.switches,
@@ -322,6 +510,11 @@ pub fn run_seed(seed: u64, engine: &EngineConfig) -> SeedResult {
 
 /// Replay every seed (in parallel; results are in seed order and deterministic).
 pub fn sweep(seeds: &[u64], engine: &EngineConfig) -> Sweep {
+    sweep_suite(Suite::Football, seeds, engine)
+}
+
+/// [`sweep`] for any suite.
+pub fn sweep_suite(suite: Suite, seeds: &[u64], engine: &EngineConfig) -> Sweep {
     let mut seeds = seeds.to_vec();
     seeds.sort_unstable();
     seeds.dedup();
@@ -333,7 +526,13 @@ pub fn sweep(seeds: &[u64], engine: &EngineConfig) -> Sweep {
     let mut per_seed: Vec<SeedResult> = std::thread::scope(|s| {
         let handles: Vec<_> = seeds
             .chunks(chunk)
-            .map(|c| s.spawn(move || c.iter().map(|&sd| run_seed(sd, engine)).collect::<Vec<_>>()))
+            .map(|c| {
+                s.spawn(move || {
+                    c.iter()
+                        .map(|&sd| run_suite_seed(suite, sd, engine))
+                        .collect::<Vec<_>>()
+                })
+            })
             .collect();
         handles
             .into_iter()
@@ -341,7 +540,8 @@ pub fn sweep(seeds: &[u64], engine: &EngineConfig) -> Sweep {
             .collect()
     });
     per_seed.sort_by_key(|r| r.seed);
-    let stats = METRICS
+    let stats = suite
+        .metrics()
         .iter()
         .map(|d| {
             let vals: Vec<f64> = per_seed
@@ -352,6 +552,7 @@ pub fn sweep(seeds: &[u64], engine: &EngineConfig) -> Sweep {
         })
         .collect();
     Sweep {
+        suite,
         seeds: seeds.to_vec(),
         per_seed,
         stats,
@@ -375,6 +576,8 @@ pub struct MetricBaseline {
 #[serde(rename_all = "camelCase")]
 pub struct Baseline {
     pub schema_version: u32,
+    #[serde(default, skip_serializing_if = "Suite::is_football")]
+    pub suite: Suite,
     pub note: String,
     pub regenerate: String,
     pub slate: String,
@@ -386,7 +589,9 @@ pub struct Baseline {
 impl Baseline {
     /// Build a baseline from a sweep of the default engine config.
     pub fn from_sweep(sw: &Sweep) -> Baseline {
-        let metrics = METRICS
+        let metrics = sw
+            .suite
+            .metrics()
             .iter()
             .map(|d| {
                 (
@@ -403,12 +608,13 @@ impl Baseline {
             .collect();
         Baseline {
             schema_version: BASELINE_SCHEMA,
+            suite: sw.suite,
             note: "Synthetic, fictional slates from endzone-core::sim. Placeholder data only. \
                    Mean and spread per metric across seeds. The gate compares means, the worst \
                    seed, and absolute floors."
                 .into(),
-            regenerate: REGENERATE.into(),
-            slate: "demo::saturday_config(seed) — 8 fictional games, 6 data + scorebug tiles, 2 data-only tiles".into(),
+            regenerate: sw.suite.regenerate().into(),
+            slate: sw.suite.slate().into(),
             engine_config: "EngineConfig::default()".into(),
             seeds: sw.seeds.clone(),
             metrics,
@@ -447,6 +653,9 @@ pub struct Finding {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GateReport {
+    #[serde(default, skip_serializing_if = "Suite::is_football")]
+    pub suite: Suite,
+    /// Same seed list (and suite) as the baseline.
     pub seeds_match: bool,
     pub findings: Vec<Finding>,
 }
@@ -475,7 +684,7 @@ impl GateReport {
     pub fn summary(&self) -> String {
         let mut s = String::new();
         if !self.seeds_match {
-            s.push_str("seed list differs from the baseline\n");
+            s.push_str("seed list or suite differs from the baseline\n");
         }
         for f in self.failures() {
             let what = match f.verdict {
@@ -491,7 +700,10 @@ impl GateReport {
             ));
         }
         if !self.passed() {
-            s.push_str(&format!("refresh after an intended change: {REGENERATE}\n"));
+            s.push_str(&format!(
+                "refresh after an intended change: {}\n",
+                self.suite.regenerate()
+            ));
         }
         s
     }
@@ -499,7 +711,23 @@ impl GateReport {
 
 /// Absolute floors. A sweep below one of these is a regression even if it matches
 /// a baseline that was itself already too low.
-fn floor_miss(key: &str, mean: f64) -> Option<bool> {
+fn floor_miss(suite: Suite, key: &str, mean: f64) -> Option<bool> {
+    if suite == Suite::Baseball {
+        let bad = match key {
+            "runsCaughtLive" => mean < 0.35,
+            "runsSeen" => mean < 0.40,
+            "rispFeatured" => mean < 0.40,
+            "bigSpotsFeatured" => mean < 0.50,
+            "medianDwellS" => mean < 60.0,
+            "switchesPerHour" => mean > 40.0,
+            "dataOnlyRecall" => mean < 0.50,
+            "dataOnlyPrecision" => mean < 0.40,
+            "scorebugRecall" => mean < 0.80,
+            "scorebugPrecision" => mean < 0.80,
+            _ => return None,
+        };
+        return Some(bad);
+    }
     let bad = match key {
         "scoringCaughtLive" => mean < 0.40,
         "scoringSeen" => mean < 0.45,
@@ -517,8 +745,10 @@ fn floor_miss(key: &str, mean: f64) -> Option<bool> {
 
 /// Compare a sweep with the baseline.
 pub fn compare(base: &Baseline, sw: &Sweep) -> GateReport {
+    let suite = base.suite;
+    let metrics = suite.metrics();
     let mut findings = Vec::new();
-    for d in METRICS {
+    for d in metrics {
         let current = sw.stats.get(d.key).copied();
         let Some(b) = base.metrics.get(d.key) else {
             findings.push(Finding {
@@ -554,7 +784,7 @@ pub fn compare(base: &Baseline, sw: &Sweep) -> GateReport {
         if worst {
             verdict = Verdict::Regression;
         }
-        if let Some(floor_bad) = floor_miss(d.key, c.mean) {
+        if let Some(floor_bad) = floor_miss(suite, d.key, c.mean) {
             if floor_bad {
                 verdict = Verdict::Regression;
             }
@@ -573,7 +803,7 @@ pub fn compare(base: &Baseline, sw: &Sweep) -> GateReport {
         });
     }
     for k in base.metrics.keys() {
-        if !METRICS.iter().any(|d| d.key == k) {
+        if !metrics.iter().any(|d| d.key == k) {
             findings.push(Finding {
                 key: k.clone(),
                 label: base.metrics[k].label.clone(),
@@ -585,7 +815,8 @@ pub fn compare(base: &Baseline, sw: &Sweep) -> GateReport {
         }
     }
     GateReport {
-        seeds_match: base.seeds == sw.seeds,
+        suite,
+        seeds_match: base.seeds == sw.seeds && base.suite == sw.suite,
         findings,
     }
 }
@@ -604,20 +835,28 @@ impl Sweep {
     /// given.
     pub fn to_markdown(&self, gate: Option<(&Baseline, &GateReport)>) -> String {
         let mut s = String::new();
+        let baseball = self.suite == Suite::Baseball;
         s.push_str(&format!(
-            "# Eval sweep: {} synthetic Saturdays (seeds {}–{})\n\n",
+            "# Eval sweep: {} {} (seeds {}–{})\n\n",
             self.seeds.len(),
+            self.suite.days(),
             self.seeds.first().copied().unwrap_or(0),
             self.seeds.last().copied().unwrap_or(0)
         ));
         s.push_str("_Synthetic, fictional slates. Placeholder data only._\n\n");
         let plays: usize = self.per_seed.iter().map(|r| r.scoring_plays).sum();
         let trips: usize = self.per_seed.iter().map(|r| r.red_zone_trips).sum();
-        s.push_str(&format!(
-            "- {plays} scoring plays and {trips} red-zone trips across the sweep\n\n"
-        ));
+        if baseball {
+            s.push_str(&format!(
+                "- {plays} run-scoring plays and {trips} half-innings with a runner in scoring position across the sweep\n\n"
+            ));
+        } else {
+            s.push_str(&format!(
+                "- {plays} scoring plays and {trips} red-zone trips across the sweep\n\n"
+            ));
+        }
         s.push_str("| Metric | Mean ± sd | Range | Baseline | Gate |\n|---|---|---|---|---|\n");
-        for d in METRICS {
+        for d in self.suite.metrics() {
             let st = self.stats[d.key];
             let (bl, verdict) = match gate {
                 Some((b, g)) => (
@@ -675,8 +914,13 @@ impl Sweep {
         if switches > 0 {
             let leave: usize = self.per_seed.iter().map(|r| r.switches_leave_break).sum();
             let mid: usize = self.per_seed.iter().map(|r| r.mid_drive_cutaways).sum();
+            let left = if baseball {
+                "a half with a runner in scoring position"
+            } else {
+                "a drive in the opponent's half"
+            };
             s.push_str(&format!(
-                "\n## Switches\n\n- {switches} switches: {leave} left a featured game in a break, {} were leverage cuts\n- {mid} leverage cuts left a drive in the opponent's half\n",
+                "\n## Switches\n\n- {switches} switches: {leave} left a featured game in a break, {} were leverage cuts\n- {mid} leverage cuts left {left}\n",
                 switches - leave
             ));
         }
@@ -699,10 +943,53 @@ mod tests {
 
     #[test]
     fn metric_keys_are_unique() {
-        let mut keys: Vec<_> = METRICS.iter().map(|d| d.key).collect();
-        keys.sort_unstable();
-        keys.dedup();
-        assert_eq!(keys.len(), METRICS.len());
+        for suite in [Suite::Football, Suite::Baseball] {
+            let mut keys: Vec<_> = suite.metrics().iter().map(|d| d.key).collect();
+            keys.sort_unstable();
+            keys.dedup();
+            assert_eq!(keys.len(), suite.metrics().len());
+        }
+        // The football list is the one the committed baseline.json was written from.
+        assert_eq!(METRICS.len(), 17);
+        assert_eq!(BASEBALL_METRICS.len(), 18);
+        assert_eq!(Suite::parse("baseball"), Some(Suite::Baseball));
+        assert_eq!(Suite::parse("hockey"), None);
+    }
+
+    #[test]
+    fn a_baseball_sweep_is_tagged_and_gated_on_its_own_baseline() {
+        let cfg = EngineConfig::default();
+        let sw = sweep_suite(Suite::Baseball, &[2], &cfg);
+        assert_eq!(sw.suite, Suite::Baseball);
+        assert!(sw.stats.contains_key("rispFeatured"));
+        assert!(!sw.stats.contains_key("redZoneFeatured"));
+        let base = Baseline::from_sweep(&sw);
+        assert_eq!(base.regenerate, REGENERATE_BASEBALL);
+        let json = serde_json::to_string(&base).unwrap();
+        assert!(json.contains("\"suite\":\"baseball\""));
+        assert!(compare(&base, &sw).passed());
+        // A football sweep never passes a baseball baseline.
+        let fb = Sweep {
+            suite: Suite::Football,
+            ..sw.clone()
+        };
+        let gate = compare(&base, &fb);
+        assert!(!gate.passed());
+        assert!(gate.summary().contains("suite differs"));
+        assert!(sw.to_markdown(None).contains("synthetic baseball days"));
+        // Football baselines and sweeps carry no suite tag on the wire.
+        let fsw = Sweep {
+            suite: Suite::Football,
+            seeds: vec![1],
+            per_seed: vec![],
+            stats: METRICS
+                .iter()
+                .map(|d| (d.key.to_string(), Stats::of(&[0.5])))
+                .collect(),
+        };
+        assert!(!serde_json::to_string(&Baseline::from_sweep(&fsw))
+            .unwrap()
+            .contains("suite"));
     }
 
     fn fake(mean: f64, max: f64) -> Sweep {
@@ -752,6 +1039,7 @@ mod tests {
             })
             .collect();
         Sweep {
+            suite: Suite::Football,
             seeds: vec![1, 2],
             per_seed: vec![],
             stats,

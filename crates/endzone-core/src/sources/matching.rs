@@ -199,11 +199,52 @@ fn same_stream(a: &SourceKind, b: &SourceKind) -> bool {
 fn covered_game(source: &Source, games: &[Game]) -> Option<GameId> {
     games
         .iter()
-        .filter(|g| g.status != GameStatus::Final)
+        .filter(|g| g.status != GameStatus::Final && g.status != GameStatus::Postponed)
         .map(|g| (match_score(source, g), g))
         .filter(|(sc, _)| *sc >= 2)
-        .max_by_key(|(sc, g)| (*sc, std::cmp::Reverse(g.id.clone())))
+        .max_by_key(|(sc, g)| {
+            (
+                *sc,
+                doubleheader_pref(source, g),
+                std::cmp::Reverse(g.id.clone()),
+            )
+        })
         .map(|(_, g)| g.id.clone())
+}
+
+/// Tie-break between the two games of a baseball doubleheader, which name the same teams:
+/// a title that says "Game 2" picks game 2, otherwise the game that is on beats the one that
+/// hasn't started. Every other game scores 0 here, so other sports match exactly as before.
+fn doubleheader_pref(source: &Source, g: &Game) -> u8 {
+    let Some(n) = g.diamond().and_then(|b| b.doubleheader_game) else {
+        return 0;
+    };
+    let text = format!(
+        "{} {} {}",
+        source.label,
+        source.match_text,
+        source.broadcast_hint.as_deref().unwrap_or("")
+    )
+    .to_ascii_lowercase();
+    let ws = words(&text);
+    let says = |k: u8| {
+        let digit = k.to_string();
+        let word = if k == 1 { "one" } else { "two" };
+        ws.windows(2).any(|w| {
+            matches!(w[0].as_str(), "game" | "gm" | "g") && (w[1] == digit || w[1] == word)
+        }) || ws
+            .iter()
+            .any(|t| *t == format!("g{k}") || *t == format!("gm{k}"))
+    };
+    if says(n) {
+        3
+    } else if says(if n == 1 { 2 } else { 1 }) {
+        0
+    } else if g.status == GameStatus::InProgress || g.status == GameStatus::Delayed {
+        2
+    } else {
+        1
+    }
 }
 
 /// Later copies of the same playable URL. A different URL for the same game is a mirror
@@ -354,17 +395,11 @@ pub fn assign_games(
         };
         // Score every live game, including ones already on a tile. A taken best
         // match leaves this tile unmapped instead of falling through to a weaker game.
-        let best = games
-            .iter()
-            .filter(|g| g.status != GameStatus::Final)
-            .map(|g| (match_score(src, g), g))
-            .filter(|(s, _)| *s >= 2)
-            .max_by_key(|(s, g)| (*s, std::cmp::Reverse(g.id.clone())));
-        if let Some((_, g)) = best {
-            if !taken.contains(&g.id) {
-                t.game_id = Some(g.id.clone());
+        if let Some(id) = covered_game(src, games) {
+            if !taken.contains(&id) {
+                t.game_id = Some(id.clone());
                 t.matched_by = Some("schedule".into());
-                taken.push(g.id.clone());
+                taken.push(id);
             }
         }
     }
@@ -406,6 +441,66 @@ mod tests {
         let mut g = game(id);
         g.broadcasts = vec![Broadcast { name: b.into() }];
         g
+    }
+
+    fn doubleheader() -> Vec<Game> {
+        use crate::model::test_support::baseball_game;
+        let mut g1 = baseball_game("dh1");
+        g1.status = GameStatus::InProgress;
+        g1.baseball.as_mut().unwrap().doubleheader_game = Some(1);
+        let mut g2 = baseball_game("dh2");
+        g2.status = GameStatus::Scheduled;
+        g2.baseball.as_mut().unwrap().doubleheader_game = Some(2);
+        vec![g2, g1]
+    }
+
+    #[test]
+    fn a_doubleheader_title_picks_its_game_and_otherwise_the_one_that_is_on() {
+        let games = doubleheader();
+        let pick = |label: &str| {
+            let mut tiles = vec![Tile {
+                source_id: Some("s".into()),
+                ..Tile::new(0)
+            }];
+            assign_games(
+                &mut tiles,
+                &[src("s", label, None)],
+                &games,
+                &BTreeMap::new(),
+            );
+            tiles[0].game_id.clone()
+        };
+        assert_eq!(pick("Ember Ridge at Lakeshire").as_deref(), Some("dh1"));
+        assert_eq!(
+            pick("Ember Ridge at Lakeshire · Game 2").as_deref(),
+            Some("dh2")
+        );
+        assert_eq!(pick("ERU at LKS (Gm 1)").as_deref(), Some("dh1"));
+        // Game 1 over: the stream moves to game 2.
+        let mut later = games.clone();
+        later[1].status = GameStatus::Final;
+        let mut tiles = vec![Tile {
+            source_id: Some("s".into()),
+            ..Tile::new(0)
+        }];
+        assign_games(
+            &mut tiles,
+            &[src("s", "Ember Ridge at Lakeshire", None)],
+            &later,
+            &BTreeMap::new(),
+        );
+        assert_eq!(tiles[0].game_id.as_deref(), Some("dh2"));
+        // A postponed game is never auto-matched.
+        let mut off = later;
+        off[0].status = GameStatus::Postponed;
+        tiles[0].game_id = None;
+        assign_games(
+            &mut tiles,
+            &[src("s", "Ember Ridge at Lakeshire", None)],
+            &off,
+            &BTreeMap::new(),
+        );
+        assert_eq!(tiles[0].game_id, None);
     }
 
     #[test]

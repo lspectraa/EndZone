@@ -1,8 +1,8 @@
 import { forwardRef, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import type { Caption as CaptionT, DwellView, GameView, TileView } from '../types';
+import type { BaseballView, Caption as CaptionT, DwellView, GameView, TileView } from '../types';
 import { canEmbed } from '../lib/embed';
-import { gameOff, mmss, tileAriaLabel } from '../lib/format';
+import { gameOff, inningMark, mmss, tileAriaLabel } from '../lib/format';
 import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Player } from '../players';
 import { Caption } from './Caption';
 import { MuteIcon, PinIcon, SpeakerIcon } from './icons';
@@ -40,14 +40,16 @@ interface Props extends TileActions {
   spoilerFree?: boolean;
 }
 
-function awayTitle(t: TileView): string | null {
+function awayTitle(t: TileView, g: GameView | undefined): string | null {
   switch (t.brk.state) {
     case 'halftime':
       return 'Halftime';
     case 'intermission':
       return 'Intermission';
+    case 'delay':
+      return 'Weather delay';
     case 'final':
-      return 'Final';
+      return g?.status === 'postponed' ? 'Postponed' : 'Final';
     case 'break':
       return t.brk.halftime ? 'Halftime' : 'Commercial';
     case 'live':
@@ -78,7 +80,54 @@ function useSize(ref: React.RefObject<HTMLElement | null>) {
   return box;
 }
 
-function Bug({ g }: { g: GameView }) {
+/** Three bases as rotated squares: 2nd at the top, 1st right, 3rd left. Filled when occupied. */
+function Diamond({ b }: { b: BaseballView }) {
+  const base = (cx: number, cy: number, on: boolean, name: string) => (
+    <rect
+      data-base={name}
+      className={on ? 'on' : undefined}
+      x={cx - 3.2}
+      y={cy - 3.2}
+      width={6.4}
+      height={6.4}
+      transform={`rotate(45 ${cx} ${cy})`}
+    />
+  );
+  return (
+    <svg className="dia" viewBox="0 0 24 18" aria-hidden="true" focusable="false">
+      {base(12, 5.5, b.onSecond, 'second')}
+      {base(18.5, 12, b.onFirst, 'first')}
+      {base(5.5, 12, b.onThird, 'third')}
+    </svg>
+  );
+}
+
+/** Baseball part of the bug: inning, outs (filled dot = out), count and the bases. */
+function BaseballBug({ g, b, compact }: { g: GameView; b: BaseballView; compact: boolean }) {
+  const batting = b.half === 'top' || b.half === 'bottom';
+  return (
+    <>
+      <span className="qc inn">{inningMark(g, b)}</span>
+      {batting && (
+        <span className="bb">
+          <span className="outs" data-outs={b.outs}>
+            {[0, 1, 2].map((i) => (
+              <i key={i} className={i < b.outs ? 'on' : undefined} />
+            ))}
+          </span>
+          {!compact && (
+            <span className="cnt">
+              {b.balls}-{b.strikes}
+            </span>
+          )}
+          {!compact && <Diamond b={b} />}
+        </span>
+      )}
+    </>
+  );
+}
+
+function Bug({ g, compact = false }: { g: GameView; compact?: boolean }) {
   const team = (t: GameView['home'], s: number) => (
     <span className="tm">
       <i style={{ background: t.color }} />
@@ -87,11 +136,18 @@ function Bug({ g }: { g: GameView }) {
       <b className="sc">{s}</b>
     </span>
   );
+  const b = g.baseball;
+  const dh = b?.doubleheaderGame;
   return (
     <div className="bug" aria-hidden="true">
       {team(g.away, g.awayScore)}
       {team(g.home, g.homeScore)}
-      <span className="qc">{g.clockLabel}</span>
+      {b && g.status === 'in_progress' ? (
+        <BaseballBug g={g} b={b} compact={compact} />
+      ) : (
+        <span className="qc">{g.clockLabel}</span>
+      )}
+      {dh ? <span className="dh">G{dh}</span> : null}
     </div>
   );
 }
@@ -168,17 +224,19 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     if (pl instanceof DemoFieldPlayer) pl.update(g ?? null, gameOff(t.brk.state));
   });
 
-  const away = awayTitle(t);
+  const away = awayTitle(t, g);
   const cls = [
     'tile',
     t.featured && 'featured',
     st === 'break' && 'is-break',
     st === 'halftime' && 'is-half',
     st === 'intermission' && 'is-intermission',
+    st === 'delay' && 'is-delay',
     st === 'final' && 'is-final',
     st === 'likely_break' && 'is-likely',
     t.pinned && 'is-pinned',
     t.redZone && st === 'live' && 'redzone',
+    t.scoringPosition && st === 'live' && 'risp',
     t.audible && 'audible',
     compact && 'compact',
     narrow && 'narrow',
@@ -294,7 +352,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           </div>
         </div>
       )}
-      {g && <Bug g={g} />}
+      {g && <Bug g={g} compact={compact} />}
       {g && !compact && g.situationLabel && (
         <div className="sit" aria-hidden="true">
           {g.situationLabel}
@@ -387,6 +445,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           caption={p.caption}
           dwell={p.dwell}
           delayed={p.captionDelayed}
+          spoilerFree={p.spoilerFree ?? false}
         />
       )}
     </div>
@@ -506,7 +565,7 @@ export function BreakBar({
       <MuteIcon />
       <span>
         {game ? `${game.away.abbr}–${game.home.abbr}` : `Tile ${tile.index + 1}`} ·{' '}
-        {awayTitle(tile) ?? 'Commercial'}
+        {awayTitle(tile, game) ?? 'Commercial'}
       </span>
       <span className="bar-cd">{tile.brk.countdown}</span>
       <button className="x" tabIndex={-1} onClick={() => onBack(tile.index)}>

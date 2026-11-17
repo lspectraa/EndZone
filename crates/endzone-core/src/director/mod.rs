@@ -38,16 +38,22 @@ pub enum Reason {
     Upset,
     JustScored,
     Pinned,
+    /// Baseball's red zone: runners on second and/or third.
+    ScoringPosition,
+    /// Baseball: a no-hit or perfect-game bid late.
+    NoHitter,
 }
 
 impl Reason {
-    pub const ALL: [Reason; 6] = [
+    pub const ALL: [Reason; 8] = [
         Reason::RedZone,
         Reason::WpSwing,
         Reason::CloseLate,
         Reason::Upset,
         Reason::JustScored,
         Reason::Pinned,
+        Reason::ScoringPosition,
+        Reason::NoHitter,
     ];
 
     pub fn label(self) -> &'static str {
@@ -58,9 +64,21 @@ impl Reason {
             Reason::Upset => "Upset alert",
             Reason::JustScored => "Just scored",
             Reason::Pinned => "Pinned by you",
+            Reason::ScoringPosition => "Scoring position",
+            Reason::NoHitter => "No-hit watch",
         }
     }
+
+    /// A drive or an at-bat with a score close: challengers with this reason skip the switch
+    /// cost, and the featured game holds the lock.
+    pub fn is_scoring_chance(self) -> bool {
+        matches!(self, Reason::RedZone | Reason::ScoringPosition)
+    }
 }
+
+/// Scoring-position signal at which a featured baseball game holds the lock (a runner on
+/// second with two outs in a lopsided game does not).
+pub const SCORING_POSITION_LOCK: f32 = 0.3;
 
 /// What to do when the featured game goes to break (open question 3).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,7 +171,7 @@ impl DirectorConfig {
 
     /// Switch cost still owed `on_for_ms` after the last cut, for a challenger with `reason`.
     pub fn switch_cost_at(&self, on_for_ms: u64, reason: Reason) -> f32 {
-        if reason == Reason::RedZone || self.switch_cost_fade_ms == 0 {
+        if reason.is_scoring_chance() || self.switch_cost_fade_ms == 0 {
             return 0.0;
         }
         let left = 1.0 - (on_for_ms as f32 / self.switch_cost_fade_ms as f32).min(1.0);
@@ -538,6 +556,11 @@ impl Director {
                 sig.upset = 0.0;
                 sig.is_close_and_late = false;
                 sig.is_upset = false;
+                sig.scoring_position = 0.0;
+                sig.no_hitter = 0.0;
+                sig.is_perfect = false;
+                sig.walk_off = 0.0;
+                sig.pressure = 0.0;
             }
             let sc = signals::score(sig, &self.cfg.weights);
             let eligible = (c.break_state.is_live()
@@ -758,12 +781,16 @@ impl Director {
                 biggest_swing: fs.signals.swing_abs >= max_swing && max_swing >= 0.10,
                 score_wp: ls.and_then(|l| l.wp),
                 scoring_side: ls.map(|l| l.side),
-                score_kind: ls.and_then(|l| l.play_type).map(|t| match t {
-                    PlayType::Touchdown => "Touchdown",
-                    PlayType::FieldGoalGood => "Field goal",
-                    PlayType::Safety => "Safety",
-                    _ => "Score",
-                }),
+                score_kind: if g.sport.is_baseball() {
+                    ls.map(|_| "Run")
+                } else {
+                    ls.and_then(|l| l.play_type).map(|t| match t {
+                        PlayType::Touchdown => "Touchdown",
+                        PlayType::FieldGoalGood => "Field goal",
+                        PlayType::Safety => "Safety",
+                        _ => "Score",
+                    })
+                },
             };
             let base = caption::build(self.reason, &facts);
             Some(caption::with_writer(base, writer, &facts))
@@ -817,10 +844,12 @@ impl Director {
     /// The featured tile is in LIKELY_BREAK but visibly still showing the game (see
     /// [`DirectorConfig::likely_hold_max_prior`]).
     fn watchable_likely(&self, c: &Candidate) -> bool {
-        c.break_state == BreakState::LikelyBreak
-            && c.bug_on_screen
+        let held = c.bug_on_screen
             && c.cause
-                .is_some_and(|s| s.prior() <= self.cfg.likely_hold_max_prior)
+                .is_some_and(|s| s.prior() <= self.cfg.likely_hold_max_prior);
+        // A review keeps the game on the air even where there is no scorebug to read.
+        let on_air = c.cause.is_some_and(Stoppage::on_air);
+        c.break_state == BreakState::LikelyBreak && (held || on_air)
     }
 
     fn update_lock(&mut self, now: Millis, slate: &Slate, scored: &[(Candidate, Score, bool)]) {
@@ -847,7 +876,11 @@ impl Director {
             return;
         };
         let total = u32::from(g.home_score) + u32::from(g.away_score);
-        let in_rz = s.signals.red_zone > 0.0 && *eligible;
+        // Football: any red-zone drive. Baseball: runners in scoring position in a game that
+        // is still on; the half-inning ending (batting side changes) or a run ends it.
+        let in_rz = (s.signals.red_zone > 0.0
+            || s.signals.scoring_position >= SCORING_POSITION_LOCK)
+            && *eligible;
         match &self.lock {
             Some(l)
                 if l.game_id == c.game_id
@@ -962,6 +995,8 @@ fn score_in_flight(slate: &Slate, c: &Candidate, now: Millis) -> bool {
 fn reason_still_holds(r: Reason, s: &signals::Signals) -> bool {
     match r {
         Reason::RedZone => s.red_zone > 0.0,
+        Reason::ScoringPosition => s.scoring_position > 0.0,
+        Reason::NoHitter => s.no_hitter > 0.0,
         Reason::WpSwing => s.wp_swing > 0.2,
         Reason::CloseLate => s.close_late > 0.2 || s.is_close_and_late,
         Reason::Upset => s.is_upset,
@@ -974,6 +1009,8 @@ fn reason_still_holds(r: Reason, s: &signals::Signals) -> bool {
 fn caption_visible(r: Reason, s: &signals::Signals) -> bool {
     match r {
         Reason::RedZone => s.red_zone > 0.2,
+        Reason::ScoringPosition => s.scoring_position > 0.2,
+        Reason::NoHitter => s.no_hitter > 0.2,
         Reason::WpSwing => s.wp_swing > 0.2,
         Reason::CloseLate => s.is_close_and_late,
         Reason::Upset => s.is_upset,

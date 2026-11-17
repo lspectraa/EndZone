@@ -23,3 +23,27 @@ commercial. LLMs are only acceptable for phrasing, outside the hot loop.
 
 ## Consequences
 All decisions replay identically from a fixture, so the replay harness can score them.
+
+## Addendum (2026-11-16): baseball leverage
+
+The baseball signals follow the same rules as football's. Every input comes from the scoreboard
+and is deterministic. A baseball signal is 0 for football (and the reverse), so the football
+eval is unchanged on every seed.
+
+- **Scoring position** (weight 50) is baseball's red zone, scaled by the chance a run scores
+  from the base/out state and by how late and close the game is. It names the
+  `ScoringPosition` reason, skips the switch cost like a red-zone challenger, and holds the
+  same lock (≥ 0.3) until the half ends or a run scores.
+- **Close and late** uses baseball's definition: the 7th or later, with the batting team
+  leading by one, tied, or with the tying run on base, at bat or on deck.
+- **Walk-off** (30) and **pressure** (20: a full count with runners on, or the tying or
+  go-ahead run up in the 7th or later) add leverage. A walk-off spot counts as imminent
+  (≥ 0.9). So does a scoring-position spot of 0.7 or more.
+- **No-hit watch** (30, `NoHitter` reason) covers a team still hitless in the 6th or later, and
+  it rises each inning. A perfect
+  game ranks higher. It is a user toggle, because some viewers treat a no-hit bid as a spoiler.
+- **Captions** read inning, outs, runners and count ("LKS runners on 2nd & 3rd, 1 out · down 1
+  · Bot 8th"). Each baseball caption also carries a spoiler-safe twin with no score, margin or
+  win probability, for the UI's spoiler-free mode.
+
+The baseball eval gates this suite on its own baseline (docs/EVAL.md).

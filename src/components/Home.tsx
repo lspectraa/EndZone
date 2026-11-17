@@ -27,6 +27,7 @@ function streamName(s: UserSource): string {
 function pausedLabel(status: GameView['status']): string | null {
   if (status === 'halftime') return 'Halftime · back when play resumes';
   if (status === 'intermission') return 'Intermission · back when play resumes';
+  if (status === 'delayed') return 'Weather delay · back when play resumes';
   return null;
 }
 
@@ -36,8 +37,10 @@ function statusClass(status: GameView['status']): string {
       return 'hm-status';
     case 'halftime':
     case 'intermission':
+    case 'delayed':
       return 'hm-status is-paused';
     case 'final':
+    case 'postponed':
       return 'hm-status is-final';
     case 'scheduled':
       return 'hm-status is-final';
@@ -58,6 +61,10 @@ function statusWord(status: GameView['status']): string {
       return 'Intermission';
     case 'final':
       return 'Final';
+    case 'delayed':
+      return 'Delayed';
+    case 'postponed':
+      return 'Postponed';
     case 'scheduled':
       return 'Upcoming';
     default: {
@@ -123,17 +130,22 @@ function Card({
   const src =
     playing && sourceFits(sourceText(playing), game, games) ? playing : bestSource(game, sources, games);
   const paused = pausedLabel(game.status);
+  const over = game.status === 'final' || game.status === 'postponed';
+  const dh = game.baseball?.doubleheaderGame;
   const sportId = boardFor(game.sport).favoriteId;
   const starred = (id: string) =>
     favorites.some((t) => favoriteKey(t.sport, t.id) === favoriteKey(sportId, id));
   return (
-    <li className={game.status === 'final' ? 'home-card is-final' : 'home-card'}>
+    <li className={over ? 'home-card is-final' : 'home-card'}>
       <div className="hm-top">
         <span className={statusClass(game.status)}>
           <i aria-hidden="true" />
           {statusWord(game.status)}
         </span>
-        <span className="hm-clock">{game.clockLabel}</span>
+        <span className="hm-clock">
+          {dh ? <span className="hm-dh">Game {dh}</span> : null}
+          {game.clockLabel}
+        </span>
       </div>
       <div className="hm-teams">
         <span>
@@ -147,11 +159,11 @@ function Card({
           <Star team={game.home} sportId={sportId} on={starred(game.home.id)} onToggle={onToggleTeam} />
         </span>
       </div>
-      {game.status !== 'final' && game.status !== 'scheduled' ? (
-        <p className="hm-sit">{game.situationLabel}</p>
-      ) : null}
+      {!over && game.status !== 'scheduled' ? <p className="hm-sit">{game.situationLabel}</p> : null}
       {game.status === 'final' ? (
         <p className="hm-wait">Final score</p>
+      ) : game.status === 'postponed' ? (
+        <p className="hm-wait">Postponed · not played today</p>
       ) : src && !paused ? (
         <button type="button" className="btn primary" onClick={() => onOpen(game, src)}>
           Open · {streamName(src)}
@@ -242,6 +254,7 @@ function League({
             <li key={g.id}>
               <span>
                 {g.away.abbr} at {g.home.abbr}
+                {g.baseball?.doubleheaderGame ? ` · Game ${g.baseball.doubleheaderGame}` : ''}
               </span>
               <span>{g.clockLabel}</span>
             </li>
@@ -314,8 +327,8 @@ export function Home({
       )}
       {adapter !== 'espn' && (
         <p className="empty-note">
-          This feed is college football. Pro football, hockey and basketball use the personal-use scoreboard
-          in Settings.
+          This feed is college football. Pro football, hockey, basketball and baseball use the personal-use
+          scoreboard in Settings.
         </p>
       )}
       {shown.length === 0 ? (
