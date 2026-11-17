@@ -116,7 +116,7 @@ function Card({
   game,
   watching,
   selected,
-  busy,
+  pending,
   favorites,
   onPlay,
   onToggleSelect,
@@ -126,7 +126,7 @@ function Card({
   game: GameView;
   watching: boolean;
   selected: boolean;
-  busy: boolean;
+  pending: boolean;
   favorites: FavoriteTeam[];
   onPlay: (game: GameView) => void;
   onToggleSelect: (game: GameView) => void;
@@ -195,11 +195,11 @@ function Card({
             <button
               type="button"
               className="btn primary"
-              aria-label={`Watch ${title}`}
-              disabled={busy}
+              aria-label={pending ? `Finding a stream for ${title}` : `Watch ${title}`}
+              disabled={pending}
               onClick={() => onPlay(game)}
             >
-              {busy ? 'Finding a stream' : 'Watch'}
+              {pending ? 'Finding a stream' : 'Watch'}
             </button>
           )}
         </div>
@@ -212,7 +212,7 @@ function League({
   group,
   watching,
   selected,
-  busy,
+  pendingId,
   favorites,
   onPlay,
   onToggleSelect,
@@ -222,7 +222,7 @@ function League({
   group: LeagueGroup;
   watching: Set<string>;
   selected: Set<string>;
-  busy: boolean;
+  pendingId: string | null;
   favorites: FavoriteTeam[];
   onPlay: (game: GameView) => void;
   onToggleSelect: (game: GameView) => void;
@@ -250,7 +250,7 @@ function League({
               game={g}
               watching={watching.has(g.id)}
               selected={selected.has(g.id)}
-              busy={busy}
+              pending={pendingId === g.id}
               favorites={favorites}
               onPlay={onPlay}
               onToggleSelect={onToggleSelect}
@@ -268,7 +268,7 @@ function League({
               game={g}
               watching={watching.has(g.id)}
               selected={selected.has(g.id)}
-              busy={busy}
+              pending={pendingId === g.id}
               favorites={favorites}
               onPlay={onPlay}
               onToggleSelect={onToggleSelect}
@@ -310,7 +310,7 @@ export function Home({
   open = [],
   adapter,
   favorites = [],
-  busy = false,
+  pendingId = null,
   onPlay,
   onWatch,
   onToggleTeam,
@@ -320,7 +320,8 @@ export function Home({
   open?: OpenTile[];
   adapter: DataAdapterId;
   favorites?: FavoriteTeam[];
-  busy?: boolean;
+  /** The one game whose stream is being looked up. */
+  pendingId?: string | null;
   onPlay: (games: GameView[]) => void;
   onWatch: () => void;
   onToggleTeam?: (team: FavoriteTeam) => void;
@@ -408,11 +409,13 @@ export function Home({
                     <button
                       type="button"
                       className="btn primary"
-                      aria-label={`Watch ${title}`}
-                      disabled={busy}
+                      aria-label={
+                        pendingId === pick.game.id ? `Finding a stream for ${title}` : `Watch ${title}`
+                      }
+                      disabled={pendingId === pick.game.id}
                       onClick={() => onPlay([pick.game])}
                     >
-                      {busy ? 'Finding a stream' : 'Watch'}
+                      {pendingId === pick.game.id ? 'Finding a stream' : 'Watch'}
                     </button>
                   )}
                 </li>
@@ -433,8 +436,20 @@ export function Home({
                     {team.abbr} · {team.name}
                   </b>
                   {game ? (
-                    <button type="button" className="btn" disabled={busy} onClick={() => onPlay([game])}>
-                      Watch {game.away.abbr} at {game.home.abbr}
+                    <button
+                      type="button"
+                      className="btn"
+                      aria-label={
+                        pendingId === game.id
+                          ? `Finding a stream for ${game.away.abbr} at ${game.home.abbr}`
+                          : `Watch ${game.away.abbr} at ${game.home.abbr}`
+                      }
+                      disabled={pendingId === game.id}
+                      onClick={() => onPlay([game])}
+                    >
+                      {pendingId === game.id
+                        ? 'Finding a stream'
+                        : `Watch ${game.away.abbr} at ${game.home.abbr}`}
                     </button>
                   ) : (
                     <span>Not on now</span>
@@ -487,7 +502,7 @@ export function Home({
                 group={group}
                 watching={watching}
                 selected={selected}
-                busy={busy}
+                pendingId={pendingId}
                 favorites={favorites}
                 onPlay={(game) => onPlay([game])}
                 onToggleSelect={toggle}
@@ -512,7 +527,7 @@ export function Home({
               </li>
             ))}
           </ul>
-          <button type="button" className="btn primary" disabled={busy} onClick={() => onPlay(chosen)}>
+          <button type="button" className="btn primary" disabled={pendingId != null} onClick={() => onPlay(chosen)}>
             Add to multiview
           </button>
           <button type="button" className="btn ghost" onClick={() => setPicked([])}>

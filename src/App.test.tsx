@@ -17,7 +17,7 @@ describe('App shell', () => {
   it('renders the common regions with placeholder data', async () => {
     await setup();
     expect(screen.getByText('EndZone')).toBeInTheDocument();
-    expect(screen.getByText('Demo')).toBeInTheDocument();
+    expect(screen.getByTitle(/showing a fictional demo slate/)).toHaveTextContent('Demo');
     expect(screen.getByRole('region', { name: 'Live scores' })).toBeInTheDocument();
     expect(screen.getByRole('main', { name: 'Multiview grid' })).toBeInTheDocument();
     expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeInTheDocument();

@@ -270,4 +270,28 @@ describe('Home', () => {
     expect(screen.getByText('Delayed')).toHaveClass('is-paused');
     expect(screen.queryByText('Postponed')).toBeNull();
   });
+
+  it('shows Finding a stream on the one game being looked up', () => {
+    render(
+      <Home
+        games={[
+          game('g1'),
+          game('g2', {
+            away: { id: 'e', abbr: 'ERU', name: 'Ember Ridge', color: '#123456', rank: null },
+            home: { id: 'l', abbr: 'LSH', name: 'Lakeshire', color: '#654321', rank: null },
+          }),
+        ]}
+        adapter="espn"
+        pendingId="g2"
+        onPlay={noop}
+        onWatch={noop}
+      />,
+    );
+    const watching = screen.getAllByRole('button', { name: 'Watch Coldwater Tech at Ironwood State' });
+    expect(watching.length).toBeGreaterThan(0);
+    for (const button of watching) expect(button).toBeEnabled();
+    const finding = screen.getAllByRole('button', { name: 'Finding a stream for Ember Ridge at Lakeshire' });
+    expect(finding.length).toBeGreaterThan(0);
+    for (const button of finding) expect(button).toBeDisabled();
+  });
 });

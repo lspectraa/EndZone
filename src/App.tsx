@@ -42,7 +42,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [sourceCount, setSourceCount] = useState(0);
   const [panel, setPanel] = useState<'sources' | 'settings' | null>(null);
   const [screen, setScreen] = useState<'home' | 'watch'>('watch');
-  const [finding, setFinding] = useState(false);
+  const [pendingId, setPendingId] = useState<string | null>(null);
   const [railOpen, setRailOpen] = useState(() => {
     try {
       return localStorage.getItem('endzone.rail') !== '0';
@@ -175,46 +175,66 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const snapRef = useRef(snap);
   snapRef.current = snap;
   const findingRef = useRef(false);
+  const queued = useRef<GameView[][]>([]);
   const play = useCallback(
     async (list: GameView[]) => {
-      if (list.length === 0 || findingRef.current) return;
+      if (list.length === 0) return;
+      if (findingRef.current) {
+        queued.current.push(list);
+        return;
+      }
       findingRef.current = true;
-      setFinding(true);
-      let first: number | null = null;
-      const fresh = list.filter(
-        (g) => !snapRef.current?.tiles.some((t) => t.gameId === g.id && t.source),
-      );
-      const note = breakNotice(fresh);
-      if (note) toast(note);
       try {
-        for (const g of list) {
-          const already = snapRef.current?.tiles.find((t) => t.gameId === g.id && t.source);
-          if (already) {
-            if (first == null) first = already.index;
-            continue;
-          }
-          try {
-            const tile = await bridge.watchGame(g.id);
-            const mapped = await bridge.command({ type: 'map_tile', tile, game_id: g.id });
-            if (!mapped.ok) {
-              toast(mapped.message ?? `Could not open ${matchup(g)}`);
+        let batch: GameView[] | undefined = list;
+        while (batch && batch.length > 0) {
+          let first: number | null = null;
+          const fresh = batch.filter(
+            (g) => !snapRef.current?.tiles.some((t) => t.gameId === g.id && t.source),
+          );
+          const note = breakNotice(fresh);
+          if (note) toast(note);
+          for (const g of batch) {
+            const already = snapRef.current?.tiles.find((t) => t.gameId === g.id && t.source);
+            if (already) {
+              if (first == null) first = already.index;
               continue;
             }
-            if (first == null) first = tile;
-          } catch (e) {
-            toast(e instanceof Error ? e.message : `No stream for ${matchup(g)}`);
+            setPendingId(g.id);
+            try {
+              const tile = await bridge.watchGame(g.id);
+              const mapped = await bridge.command({ type: 'map_tile', tile, game_id: g.id });
+              if (!mapped.ok) {
+                toast(mapped.message ?? `Could not open ${matchup(g)}`);
+                continue;
+              }
+              if (first == null) first = tile;
+            } catch (e) {
+              toast(e instanceof Error ? e.message : `No stream for ${matchup(g)}`);
+            }
           }
-        }
-        if (first != null) {
-          await send({ type: 'feature', tile: first });
-          setScreen('watch');
+          if (first != null) {
+            await send({ type: 'feature', tile: first });
+            setScreen('watch');
+          }
+          batch = queued.current.shift();
         }
       } finally {
         findingRef.current = false;
-        setFinding(false);
+        setPendingId(null);
       }
     },
     [bridge, send, toast],
+  );
+
+  const removeTile = useCallback(
+    (tile: number) => {
+      const id = snapRef.current?.tiles.find((t) => t.index === tile)?.source?.id;
+      const run = id ? bridge.removeSource(id) : bridge.assignSource(tile, null);
+      void run
+        .then((s) => setSourceCount(s.sources.length))
+        .catch((e) => toast(e instanceof Error ? e.message : 'Could not remove the stream'));
+    },
+    [bridge, toast],
   );
 
   const games = snap?.games ?? [];
@@ -268,7 +288,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
             }))}
           adapter={settings.dataAdapter}
           favorites={settingsReady ? settings.favoriteTeams : []}
-          busy={finding}
+          pendingId={pendingId}
           onPlay={(list) => void play(list)}
           onToggleTeam={
             settingsReady
@@ -322,13 +342,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
             if (audible) void send({ type: 'clear_audio' });
             else void send({ type: 'set_audio_tile', tile });
           }}
-          onRemove={(tile) => {
-            const id = snap.tiles.find((t) => t.index === tile)?.source?.id;
-            const run = id ? bridge.removeSource(id) : bridge.assignSource(tile, null);
-            void run
-              .then((s) => setSourceCount(s.sources.length))
-              .catch((e) => toast(e instanceof Error ? e.message : 'Could not remove the stream'));
-          }}
+          onRemove={removeTile}
           onKeep={(tile) => void send({ type: 'keep_stream', tile })}
           onPlaybackFailed={(tile) => {
             void bridge
@@ -352,6 +366,13 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           minDwellS={settings.minDwellS}
           redZoneLock={settings.redZoneLock}
           news={snap?.news ?? []}
+          tiles={snap?.tiles ?? []}
+          games={games}
+          onShow={(tile) => {
+            void send({ type: 'feature', tile });
+            setScreen('watch');
+          }}
+          onRemove={removeTile}
           onOpen={(url) => void bridge.openExternal(url)}
         />
       )}

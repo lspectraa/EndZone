@@ -1649,6 +1649,63 @@ sup {
   margin-bottom: 8px;
   color: var(--ink);
 }
+.rail-streams ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  max-height: 240px;
+}
+.rtile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.rtile-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.rtile-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-weight: 600;
+}
+.rtile-n {
+  font-family: var(--f-num);
+  color: var(--mut);
+  font-weight: 500;
+}
+.rtile-status {
+  flex: none;
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.rtile.is-paused .rtile-status {
+  color: var(--likely-ink);
+}
+.rtile-src {
+  color: var(--mut);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rtile-actions {
+  display: flex;
+  gap: 6px;
+}
+.rtile-actions .btn {
+  padding: 4px 8px;
+  font-size: 11px;
+}
 .rail h2 span,
 .clips-sec h2 span {
   font-weight: 400;

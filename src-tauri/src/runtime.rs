@@ -140,6 +140,8 @@ pub struct Runtime {
     /// Other add-on streams from the same channel, in the order to try them.
     /// Keyed by the source id currently on a tile.
     failover: BTreeMap<String, Vec<AcceptedStream>>,
+    /// Sources the user put on a tile. A halftime or intermission does not take these off.
+    watched: BTreeSet<String>,
 }
 
 fn month_of(now: Millis) -> String {
@@ -179,6 +181,7 @@ impl Runtime {
             seen_live: BTreeSet::new(),
             failed_mirrors: BTreeMap::new(),
             failover: BTreeMap::new(),
+            watched: BTreeSet::new(),
             data_generation: 0,
             notice,
         };
@@ -310,6 +313,7 @@ impl Runtime {
             &keep,
         );
         for id in dupes {
+            self.watched.remove(&id);
             changed |= self.stored.session.remove_source(&id);
         }
         let stale = endzone_core::sources::matching::stale_addon_ids(
@@ -318,6 +322,7 @@ impl Runtime {
             &keep,
         );
         for id in stale {
+            self.watched.remove(&id);
             changed |= self.stored.session.remove_source(&id);
         }
         changed |= self.drop_unopened_finals();
@@ -450,7 +455,8 @@ impl Runtime {
         changed
     }
 
-    /// A halftime or an intermission leaves the grid. The source stays saved.
+    /// A halftime or an intermission leaves the grid, except a source the user put up.
+    /// That one stays, muted, until they take it off. The source stays saved either way.
     fn park_period_breaks(&mut self, now: Millis) -> bool {
         let parked: Vec<(u8, String, u64, bool)> = {
             let Mode::Live { engine, .. } = &self.mode else {
@@ -461,7 +467,11 @@ impl Runtime {
                 .iter()
                 .filter_map(|t| {
                     let id = t.game_id.clone()?;
-                    t.source_id.as_ref()?;
+                    let source = t.source_id.clone()?;
+                    // The user asked for this one. It stays up, muted, through the break.
+                    if self.watched.contains(&source) {
+                        return None;
+                    }
                     let at = now.saturating_sub(t.delay_ms);
                     let status = engine
                         .slate
@@ -696,6 +706,7 @@ impl Runtime {
             .find(|t| t.source_id.as_deref() == Some(source_id))
             .map(|t| t.index)
         {
+            self.hold(source_id);
             return Ok(index);
         }
         let index = self
@@ -703,6 +714,7 @@ impl Runtime {
             .session
             .assign_next(source_id)
             .map_err(|e| e.to_string())?;
+        self.watched.insert(source_id.to_string());
         self.after_sources_change(now)?;
         Ok(index)
     }
@@ -739,13 +751,27 @@ impl Runtime {
         let Some(id) = id else {
             return Err("The stream could not be saved".into());
         };
-        self.stored
+        if let Some(index) = self
+            .stored
             .session
             .tiles
             .iter()
             .find(|t| t.source_id.as_deref() == Some(id.as_str()))
             .map(|t| t.index)
-            .ok_or_else(|| "All 8 tiles are in use".into())
+        {
+            return Ok(index);
+        }
+        let room = self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .any(|t| t.source_id.is_none())
+            || self.stored.session.tiles.len() < endzone_core::sources::MAX_TILES;
+        if room {
+            return Err("The stream was saved, but it did not stay on a tile".into());
+        }
+        Err("All 8 tiles are in use".into())
     }
 
     fn live_games(&self) -> Vec<endzone_core::model::Game> {
@@ -914,9 +940,17 @@ impl Runtime {
         Ok(self.sources())
     }
 
-    /// Place a newly added source on a free tile; if all tiles are used it stays listed.
-    fn place(&mut self, id: String) {
-        let _ = self.stored.session.assign_next(&id);
+    /// Place a newly added source on a free tile. `Err` means every tile already has one.
+    fn place(&mut self, id: &str) -> Result<u8, String> {
+        self.stored
+            .session
+            .assign_next(id)
+            .map_err(|e| e.to_string())
+    }
+
+    /// This source was put up by the user. A period break leaves it on the grid.
+    fn hold(&mut self, id: &str) {
+        self.watched.insert(id.to_string());
     }
 
     pub fn add_stream_url(
@@ -934,7 +968,9 @@ impl Runtime {
             .map_err(|e| e.to_string())?
             .id
             .clone();
-        self.place(id);
+        if self.place(&id).is_ok() {
+            self.hold(&id);
+        }
         self.after_sources_change(now)
     }
 
@@ -992,7 +1028,11 @@ impl Runtime {
                 .iter()
                 .any(|t| t.source_id.as_deref() == Some(id.as_str()));
             if !on_tile {
-                self.place(id);
+                if self.place(&id).is_ok() {
+                    self.hold(&id);
+                }
+            } else {
+                self.hold(&id);
             }
             return self.after_sources_change(now);
         }
@@ -1005,7 +1045,9 @@ impl Runtime {
             .clone();
         self.keep_channel_text(&id, channel_name, description, stream);
         self.remember_failover(&id, siblings);
-        self.place(id);
+        if self.place(&id).is_ok() {
+            self.hold(&id);
+        }
         self.after_sources_change(now)
     }
 
@@ -1180,7 +1222,9 @@ impl Runtime {
             .ok_or("That channel is copy-protected and can't be played")?
             .id
             .clone();
-        self.place(id);
+        if self.place(&id).is_ok() {
+            self.hold(&id);
+        }
         self.after_sources_change(now)
     }
 
@@ -1192,6 +1236,7 @@ impl Runtime {
         if !self.stored.session.remove_source(id) {
             return Err("No such source".into());
         }
+        self.watched.remove(id);
         self.after_sources_change(now)
     }
 
