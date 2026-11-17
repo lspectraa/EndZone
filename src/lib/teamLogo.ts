@@ -4,6 +4,29 @@ export function monogram(abbr: string): string {
   return clean.slice(0, clean.length > 4 ? 3 : 4) || '?';
 }
 
+function luminance(hex: string): number | null {
+  const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(hex.trim());
+  if (!m || !m[1]) return null;
+  const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1];
+  const ch = [0, 2, 4].map((i) => {
+    const v = parseInt(h.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * ch[0]! + 0.7152 * ch[1]! + 0.0722 * ch[2]!;
+}
+
+/**
+ * Monogram letters on a team colour: `dark` when dark ink reads better than white on it (WCAG
+ * contrast), else `light`. Colours that aren't plain hex (theme variables) keep white.
+ */
+export function monogramInk(color: string): 'dark' | 'light' {
+  const l = luminance(color);
+  if (l == null) return 'light';
+  const onWhite = 1.05 / (l + 0.05);
+  const onDark = (l + 0.05) / 0.05;
+  return onDark > onWhite ? 'dark' : 'light';
+}
+
 /** A logo from the shell's local cache: `ezlogo://localhost/<key>` (`http://ezlogo.localhost/<key>` on Windows). */
 const CACHED = /^(?:ezlogo:\/\/localhost|http:\/\/ezlogo\.localhost)\/[0-9a-f]{32}$/;
 /** An inline raster image (the browser demo's generated placeholder logos). */

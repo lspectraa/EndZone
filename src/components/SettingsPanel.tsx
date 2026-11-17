@@ -196,12 +196,12 @@ function FavoriteTeams({
                   key={key}
                   type="button"
                   className="tbtn"
-                  aria-label={team.abbr ? `${team.abbr} · ${team.name}` : undefined}
                   aria-pressed={on}
                   onClick={() => onToggle(team, on)}
                 >
                   <TeamLogo team={mark} size={46} />
                   {team.abbr || team.name}
+                  {team.abbr ? <span className="sr-only">, {team.name}</span> : null}
                 </button>
               );
             })}
@@ -827,13 +827,9 @@ export function SettingsPanel({
       initialFocus='[role="tab"][aria-selected="true"]'
     >
       <div className="set-side">
-        <button
-          type="button"
-          className="fbtn sm back"
-          onClick={onClose}
-          aria-label="Close settings: back to On now"
-        >
+        <button type="button" className="fbtn sm back" onClick={onClose}>
           <span aria-hidden="true">← </span>On now <kbd>Esc</kbd>
+          <span className="sr-only">, close settings</span>
         </button>
         <KickerLine label="Control room" decorative />
         <Heading id="set-title" lines="Settings" tone="amber" narrow run={40} animate={enter} />

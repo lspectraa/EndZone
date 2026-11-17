@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import type { Team } from '../types';
-import { monogram, safeLogoSrc } from '../lib/teamLogo';
+import { monogram, monogramInk, safeLogoSrc } from '../lib/teamLogo';
 
 interface Props {
   /** The team; its feed `logo` (a local cache URL from the shell) is used when present. */
@@ -27,6 +27,7 @@ export function TeamLogo({ team, size = 28, src, sticker = false, className = ''
     ['--s' as string]: `${size}px`,
     ['--c' as string]: team.color,
     ['--mfs' as string]: text.length > 3 ? '0.27' : '0.34',
+    ...(monogramInk(team.color) === 'dark' ? { ['--monogram-ink' as string]: 'var(--on-paper)' } : {}),
   } as CSSProperties;
   const showImg = url != null && broken !== url;
   const cls = ['lg', sticker ? 'sticker' : '', showImg ? 'has' : '', className].filter(Boolean).join(' ');

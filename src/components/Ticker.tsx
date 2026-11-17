@@ -106,7 +106,14 @@ export function Ticker({ games, featuredGame }: { games: GameView[]; featuredGam
   }, [games]);
   const items = games.map((g) => <Item key={g.id} g={g} on={g.id === featuredGame} />);
   return (
-    <div className={`ticker${fits ? ' fits' : ''}`} role="region" aria-label="Live scores" ref={host}>
+    <div
+      className={`ticker${fits ? ' fits' : ''}`}
+      role="region"
+      aria-label="Live scores"
+      // Focusable so the row can be scrolled from the keyboard when it wraps (reduced motion).
+      tabIndex={0}
+      ref={host}
+    >
       <div className="track" style={{ ['--ticker-dur' as string]: `${Math.max(30, games.length * 9)}s` }}>
         <div className="tk-run" ref={run}>
           {items}

@@ -1,5 +1,5 @@
 import { fireEvent, render } from '@testing-library/react';
-import { monogram, safeLogoSrc } from '../lib/teamLogo';
+import { monogram, monogramInk, safeLogoSrc } from '../lib/teamLogo';
 import { TeamLogo } from './TeamLogo';
 
 const team = { abbr: 'CWT', color: '#36b3a8' };
@@ -60,5 +60,21 @@ describe('TeamLogo', () => {
     expect(monogram('LAKES')).toBe('LAK');
     expect(monogram('IRON')).toBe('IRON');
     expect(monogram('&')).toBe('?');
+  });
+
+  it('picks dark monogram ink on light team colours so the letters keep their contrast', () => {
+    expect(monogramInk('#d6c13c')).toBe('dark');
+    expect(monogramInk('#fff')).toBe('dark');
+    expect(monogramInk('#123456')).toBe('light');
+    expect(monogramInk('#5aa0e0')).toBe('dark');
+    expect(monogramInk('var(--sample-a)')).toBe('light');
+    const light = render(<TeamLogo team={{ abbr: 'PLC', color: '#d6c13c' }} />);
+    expect(
+      (light.container.querySelector('.lg') as HTMLElement).style.getPropertyValue('--monogram-ink'),
+    ).toBe('var(--on-paper)');
+    const dark = render(<TeamLogo team={{ abbr: 'GBU', color: '#123456' }} />);
+    expect(
+      (dark.container.querySelector('.lg') as HTMLElement).style.getPropertyValue('--monogram-ink'),
+    ).toBe('');
   });
 });

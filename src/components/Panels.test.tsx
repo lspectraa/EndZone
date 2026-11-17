@@ -276,10 +276,10 @@ describe('SettingsPanel', () => {
     const { user, onClose } = open();
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole('button', { name: 'Close settings: back to On now' }));
+    await user.click(screen.getByRole('button', { name: 'On now Esc, close settings' }));
     expect(onClose).toHaveBeenCalledTimes(2);
     const d = screen.getByRole('dialog', { name: 'Settings' });
-    screen.getByRole('button', { name: 'Close settings: back to On now' }).focus();
+    screen.getByRole('button', { name: 'On now Esc, close settings' }).focus();
     await user.tab({ shift: true });
     expect(d).toContainElement(document.activeElement as HTMLElement);
     await user.tab();
@@ -409,10 +409,10 @@ describe('SettingsPanel', () => {
     await user.click(tab('Favorites'));
     expect(screen.getByRole('group', { name: /Football · College/ })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: /Football · Pro/ })).toBeInTheDocument();
-    const cwt = screen.getByRole('button', { name: 'CWT · Coldwater Tech' });
+    const cwt = screen.getByRole('button', { name: 'CWT, Coldwater Tech' });
     expect(cwt).toHaveAttribute('aria-pressed', 'false');
     expect(cwt.querySelector('img')).toHaveAttribute('src', logo);
-    expect(screen.getByRole('button', { name: 'LKS · Lakeshire' }).querySelector('.lg')).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'LKS, Lakeshire' }).querySelector('.lg')).toHaveAttribute(
       'data-mark',
       'monogram',
     );
