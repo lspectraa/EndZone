@@ -643,6 +643,8 @@ struct EspnTeam {
     name: String,
     #[serde(default)]
     color: Option<String>,
+    #[serde(default)]
+    logo: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -863,8 +865,7 @@ fn team_of(c: &Competitor) -> Team {
             .and_then(|r| r.current)
             .filter(|r| (1..=25).contains(r)),
         short_name: nick,
-        // Remote marks are not loaded. The UI draws a letter tile.
-        logo: None,
+        logo: crate::data::parse::https_logo(c.team.logo.as_deref()),
     }
 }
 
@@ -1449,7 +1450,11 @@ mod tests {
         let games = EspnAdapter::new(true).parse_scoreboard(body).unwrap();
         assert_eq!(games.len(), 1);
         assert_eq!(games[0].id, "ok");
-        assert!(games[0].home.logo.is_none());
+        assert_eq!(
+            games[0].home.logo.as_deref(),
+            Some("https://cdn.example.org/a.png")
+        );
+        assert!(games[0].away.logo.is_none());
     }
 
     const BASEBALL: &str = include_str!("../../fixtures/espn/baseball-scoreboard.json");

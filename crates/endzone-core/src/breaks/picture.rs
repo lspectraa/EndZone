@@ -18,6 +18,8 @@ use crate::model::Millis;
 
 const BAR_FROM: f32 = 0.82;
 const MATCH_DIST: u32 = 6;
+/// Live samples of the same scorebug before its box is memorized.
+const BUG_LOCK: u16 = 10;
 /// A 192-wide grab shrinks a broadcast digit to a couple of pixels, and `0` / `8` become
 /// the same glyph. 640 keeps a 1080p clock near the size the reader is tested at.
 const MAX_W: usize = 640;
@@ -87,6 +89,10 @@ pub struct PictureWatch {
     /// Last compact clock along the top or bottom edge. A second look at the same box
     /// can replace a template that never matched the picture.
     edge_seen: Option<PxBox>,
+    /// Live samples of this scorebug. A commercial does not add one.
+    bug_hits: u16,
+    /// After [`BUG_LOCK`] live samples, searches stay inside this box.
+    locked: Option<PxBox>,
     /// A corner watermark has to hold still for a few frames before it counts.
     pending_marks: Vec<(Mark, u8)>,
     /// `Some(true)` while a compact mark says the game is on screen.
@@ -162,17 +168,26 @@ impl PictureWatch {
             self.quiet = 0;
         }
         // Keep looking until a top or bottom mark matches. After that, check again about
-        // every 30 samples so a moved scorebug is picked up. A template that does not match
-        // is replaced only once the same edge clock has been seen twice, so one cutaway
-        // does not become the new game.
+        // every 30 samples so a moved scorebug is picked up. Once the box is memorized,
+        // those checks stay inside it. A template that does not match is replaced only
+        // once the same edge clock has been seen twice, so one cutaway does not become
+        // the new game.
+        let region = self.locked;
         let marks_hold = score_marks(&self.marks, frame) == Some(true);
-        let relocate = marks_hold && self.samples.is_multiple_of(30);
+        let relocate = region.is_none() && marks_hold && self.samples.is_multiple_of(30);
         if !marks_hold || relocate {
             if let Some(prev) = &self.prev {
-                if let Some(clock) = find_clock(prev, frame) {
+                if let Some(clock) = find_clock_in(prev, frame, region) {
                     let edge = is_edge(clock.y + clock.h / 2, frame.height);
                     if edge {
-                        let fresh = capture_marks(prev, frame, clock);
+                        let fresh = capture_marks(prev, frame, clock, region);
+                        let moved = self
+                            .clock
+                            .is_some_and(|old| !rects_overlap(old.x, old.y, old.w, old.h, clock));
+                        if moved {
+                            self.bug_hits = 0;
+                            self.locked = None;
+                        }
                         let confirmed = self
                             .edge_seen
                             .is_some_and(|old| rects_overlap(old.x, old.y, old.w, old.h, clock));
@@ -237,6 +252,16 @@ impl PictureWatch {
         } else {
             bug_present
         };
+        if bug_present == Some(true) {
+            if let Some(clock) = self.clock {
+                if is_edge(clock.y + clock.h / 2, frame.height) {
+                    self.bug_hits = self.bug_hits.saturating_add(1);
+                    if self.locked.is_none() && self.bug_hits >= BUG_LOCK {
+                        self.locked = Some(scorebug_region(clock, frame.width, frame.height));
+                    }
+                }
+            }
+        }
         if let Some(present) = bug_present {
             self.game_on = Some(present);
         } else if self.game_on.is_none() && self.quiet >= 8 {
@@ -267,6 +292,8 @@ impl PictureWatch {
         self.clock_misses = 0;
         self.edge_seen = None;
         self.pending_marks.clear();
+        self.bug_hits = 0;
+        self.locked = None;
     }
 
     /// A corner graphic that stays through three frames is a watermark. Learned only
@@ -603,15 +630,52 @@ fn px(frame_w: usize, at_192: usize) -> usize {
     (at_192.saturating_mul(frame_w.max(1)) / 192).max(at_192)
 }
 
+#[cfg(test)]
 fn find_clock(prev: &GrayFrame, curr: &GrayFrame) -> Option<PxBox> {
+    find_clock_in(prev, curr, None)
+}
+
+fn in_box(x: usize, y: usize, region: Option<PxBox>) -> bool {
+    match region {
+        None => true,
+        Some(r) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h,
+    }
+}
+
+/// The scorebug around a clock: the clock, plus a pad so the scores beside it are inside.
+fn scorebug_region(clock: PxBox, w: usize, h: usize) -> PxBox {
+    let pad_x = (w / 5).max(8);
+    let pad_y = (h / 12).max(clock.h);
+    let x0 = clock.x.saturating_sub(pad_x);
+    let y0 = clock.y.saturating_sub(pad_y);
+    let x1 = (clock.x + clock.w + pad_x).min(w);
+    let y1 = (clock.y + clock.h + pad_y).min(h);
+    PxBox {
+        x: x0,
+        y: y0,
+        w: x1.saturating_sub(x0).max(1),
+        h: y1.saturating_sub(y0).max(1),
+    }
+}
+
+fn find_clock_in(prev: &GrayFrame, curr: &GrayFrame, region: Option<PxBox>) -> Option<PxBox> {
     if prev.width != curr.width || prev.height != curr.height || curr.width == 0 {
         return None;
     }
     let (w, h) = (curr.width, curr.height);
+    let (x_from, y_from, x_to, y_to) = match region {
+        Some(r) => (
+            r.x.min(w),
+            r.y.min(h),
+            (r.x + r.w).min(w),
+            (r.y + r.h).min(h),
+        ),
+        None => (0, 0, w, h),
+    };
     let mut seen = vec![false; w * h];
     let mut best: Option<(i32, PxBox)> = None;
-    for y in 0..h {
-        for x in 0..w {
+    for y in y_from..y_to {
+        for x in x_from..x_to {
             let i = y * w + x;
             if seen[i] || prev.get(x, y).abs_diff(curr.get(x, y)) <= 40 {
                 continue;
@@ -637,15 +701,15 @@ fn find_clock(prev: &GrayFrame, curr: &GrayFrame) -> Option<PxBox> {
                     if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
                         continue;
                     }
-                    let j = ny as usize * w + nx as usize;
+                    let (nx, ny) = (nx as usize, ny as usize);
+                    if !in_box(nx, ny, region) {
+                        continue;
+                    }
+                    let j = ny * w + nx;
                     if seen[j] {
                         continue;
                     }
-                    if prev
-                        .get(nx as usize, ny as usize)
-                        .abs_diff(curr.get(nx as usize, ny as usize))
-                        <= 40
-                    {
+                    if prev.get(nx, ny).abs_diff(curr.get(nx, ny)) <= 40 {
                         continue;
                     }
                     seen[j] = true;
@@ -740,20 +804,30 @@ fn expand_clock(
     Some(PxBox { x: x0, y: y0, w, h })
 }
 
-fn capture_marks(prev: &GrayFrame, curr: &GrayFrame, clock: PxBox) -> Vec<Mark> {
+fn capture_marks(
+    prev: &GrayFrame,
+    curr: &GrayFrame,
+    clock: PxBox,
+    region: Option<PxBox>,
+) -> Vec<Mark> {
     let mut marks = Vec::new();
-    if is_edge(clock.y + clock.h / 2, curr.height)
+    let bottom = region.is_none_or(|r| r.y + r.h > curr.height * 78 / 100);
+    if bottom
+        && is_edge(clock.y + clock.h / 2, curr.height)
         && in_scorebug_band(clock.y + clock.h / 2, curr.height)
     {
         if let Some(mark) = capture_bottom_scorebug(prev, curr) {
             marks.push(mark);
         }
     }
-    marks.extend(capture_corners(prev, curr));
+    // A memorized scorebug does not go hunting for corner marks across the frame.
+    if region.is_none() {
+        marks.extend(capture_corners(prev, curr));
+    }
     if let Some(mark) = capture_chrome(prev, curr, clock) {
         marks.push(mark);
     }
-    marks.extend(capture_logos(prev, curr, clock));
+    marks.extend(capture_logos(prev, curr, clock, region));
     marks.truncate(4);
     marks
 }
@@ -840,17 +914,31 @@ fn capture_chrome(prev: &GrayFrame, curr: &GrayFrame, clock: PxBox) -> Option<Ma
         .then_some(mark)
 }
 
-fn capture_logos(prev: &GrayFrame, frame: &GrayFrame, clock: PxBox) -> Vec<Mark> {
+fn capture_logos(
+    prev: &GrayFrame,
+    frame: &GrayFrame,
+    clock: PxBox,
+    region: Option<PxBox>,
+) -> Vec<Mark> {
     let (w, h) = (frame.width, frame.height);
     if prev.width != w || prev.height != h || w == 0 || h == 0 {
         return Vec::new();
     }
     let mut mask = vec![false; w * h];
-    for y in 0..h {
+    let (x_from, y_from, x_to, y_to) = match region {
+        Some(r) => (
+            r.x.min(w),
+            r.y.min(h),
+            (r.x + r.w).min(w),
+            (r.y + r.h).min(h),
+        ),
+        None => (0, 0, w, h),
+    };
+    for y in y_from..y_to {
         if in_bar(y, h) {
             continue;
         }
-        for x in 0..w {
+        for x in x_from..x_to {
             if in_rect(x, y, clock) {
                 continue;
             }
@@ -1682,6 +1770,38 @@ mod tests {
             last = Some(watch.push(&synth::frame(secs, &look)).clock_secs);
         }
         assert_eq!(last, Some(Some(12 * 60 + 11 - 12)));
+    }
+
+    #[test]
+    fn a_scorebug_is_memorized_and_later_checks_stay_in_that_box() {
+        let look = game_look();
+        let mut watch = PictureWatch::default();
+        for step in 0..16 {
+            watch.push(&synth::frame(12 * 60 + 30 - step, &look));
+        }
+        let locked = watch.locked.expect("ten live checks lock the scorebug");
+        assert!(
+            locked.x + locked.w < 150,
+            "the box stays on the scorebug, not the whole frame: {locked:?}"
+        );
+        let mut moved = game_look();
+        moved.bug = false;
+        moved.logo = false;
+        let mut frame = synth::frame(30, &moved);
+        for y in 8..22 {
+            for x in 160..184 {
+                frame.pixels[y * frame.width + x] =
+                    if (x + y).is_multiple_of(2) { 240 } else { 16 };
+            }
+        }
+        let up = watch.push(&frame);
+        assert_ne!(
+            up.bug_present,
+            Some(true),
+            "a clock outside the memorized box is not the game"
+        );
+        assert!(watch.clock.is_some_and(|c| c.x < 80));
+        assert!(watch.locked.is_some());
     }
 
     #[test]

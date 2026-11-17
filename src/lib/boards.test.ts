@@ -1,5 +1,5 @@
 import { baseballGame, game } from '../test/fixtures';
-import { boardFor, showsOnHome, sportSections } from './boards';
+import { boardFor, showsOnBoard, showsOnHome, sportSections } from './boards';
 
 describe('boards', () => {
   it('puts baseball in its own section after the other sports', () => {
@@ -35,6 +35,9 @@ describe('boards', () => {
     expect(showsOnHome(game('live', { startsAt: today }), now)).toBe(true);
     expect(showsOnHome(game('old', { startsAt: saturday }), now)).toBe(false);
     expect(showsOnHome(game('done', { status: 'final', startsAt: today }), now)).toBe(false);
+    expect(showsOnBoard(game('done', { status: 'final', startsAt: today }), now)).toBe(true);
+    expect(showsOnBoard(game('old-final', { status: 'final', startsAt: saturday }), now)).toBe(false);
+    expect(showsOnBoard(game('ppd', { status: 'postponed', startsAt: today }), now)).toBe(false);
     expect(showsOnHome(game('soon', { status: 'scheduled', startsAt: today }), now)).toBe(false);
     expect(showsOnHome(game('nodate'), now)).toBe(true);
     expect(showsOnHome(game('late', { startsAt: late }), afterMidnight)).toBe(true);

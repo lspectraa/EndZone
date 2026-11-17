@@ -61,8 +61,15 @@ function bucket(status: GameView['status']): 'on' | 'final' | 'soon' {
   }
 }
 
+function onThisSlate(game: GameView, now: number): boolean {
+  if (game.startsAt == null) return true;
+  if (sameLocalDay(game.startsAt, now)) return true;
+  const age = now - game.startsAt;
+  return age >= 0 && age <= 18 * 60 * 60 * 1000;
+}
+
 /** A game that is on right now. Finals, postponements and games that have not started stay off
- * the home page. A start on another day stays off too, except a game that is still going after
+ * the ticker. A start on another day stays off too, except a game that is still going after
  * midnight. */
 export function showsOnHome(game: GameView, now = Date.now()): boolean {
   switch (game.status) {
@@ -70,7 +77,7 @@ export function showsOnHome(game: GameView, now = Date.now()): boolean {
     case 'halftime':
     case 'intermission':
     case 'delayed':
-      break;
+      return onThisSlate(game, now);
     case 'final':
     case 'postponed':
     case 'scheduled':
@@ -80,10 +87,26 @@ export function showsOnHome(game: GameView, now = Date.now()): boolean {
       return never;
     }
   }
-  if (game.startsAt == null) return true;
-  if (sameLocalDay(game.startsAt, now)) return true;
-  const age = now - game.startsAt;
-  return age >= 0 && age <= 18 * 60 * 60 * 1000;
+}
+
+/** Home page: games that are on, plus finals from this slate. Postponements and games that
+ * have not started stay off. */
+export function showsOnBoard(game: GameView, now = Date.now()): boolean {
+  switch (game.status) {
+    case 'in_progress':
+    case 'halftime':
+    case 'intermission':
+    case 'delayed':
+    case 'final':
+      return onThisSlate(game, now);
+    case 'postponed':
+    case 'scheduled':
+      return false;
+    default: {
+      const never: never = game.status;
+      return never;
+    }
+  }
 }
 
 function sameLocalDay(ms: number, now: number): boolean {

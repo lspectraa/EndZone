@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { DataAdapterId, GameView } from '../types';
-import { boardFor, showsOnHome, sportSections, type LeagueGroup } from '../lib/boards';
+import { boardFor, showsOnBoard, sportSections, type LeagueGroup } from '../lib/boards';
 import { favoriteKey, type FavoriteTeam } from '../lib/favorites';
 import { recommendGames } from '../lib/recommend';
 
@@ -12,9 +12,16 @@ export interface OpenTile {
 }
 
 function Mark({ team }: { team: GameView['home'] }) {
+  const logoUrl = team.logo?.startsWith('https://') ? team.logo : null;
+  const [brokenFor, setBrokenFor] = useState<string | null>(null);
+  const logo = logoUrl && brokenFor !== logoUrl ? logoUrl : null;
   return (
     <span className="hm-mark">
-      <i style={{ background: team.color }} aria-hidden="true" />
+      {logo ? (
+        <img src={logo} alt="" onError={() => setBrokenFor(logo)} />
+      ) : (
+        <i style={{ background: team.color }} aria-hidden="true" />
+      )}
       <span className="hm-name">
         <span>
           {team.rank ? <sup>{team.rank}</sup> : null}
@@ -297,7 +304,7 @@ function League({
 
 function gameForTeam(team: FavoriteTeam, games: GameView[]): GameView | undefined {
   return games.find((g) => {
-    if (!showsOnHome(g)) return false;
+    if (!showsOnBoard(g)) return false;
     const sport = boardFor(g.sport).favoriteId;
     if (team.sport && sport !== team.sport) return false;
     return g.away.id === team.id || g.home.id === team.id;
@@ -328,12 +335,13 @@ export function Home({
 }) {
   const [filter, setFilter] = useState('all');
   const [picked, setPicked] = useState<string[]>([]);
-  const live = games.filter((g) => showsOnHome(g));
+  const live = games.filter((g) => showsOnBoard(g));
   const sections = sportSections(live);
   const sports = sections.map((s) => s.sport);
   const shown =
     filter === 'all' || !sports.includes(filter) ? sections : sections.filter((s) => s.sport === filter);
   const onCount = shown.reduce((n, s) => n + s.leagues.reduce((m, l) => m + l.on.length, 0), 0);
+  const finalCount = shown.reduce((n, s) => n + s.leagues.reduce((m, l) => m + l.finals.length, 0), 0);
   const watching = new Set(open.map((t) => t.gameId).filter((id): id is string => id != null));
   const selected = new Set(picked);
   const toggle = (game: GameView) =>
@@ -350,7 +358,10 @@ export function Home({
           <h1>On now</h1>
         </div>
         <div className="home-h-side">
-          <p className="home-count">{onCount === 0 ? 'None live' : `${onCount} live`}</p>
+          <p className="home-count">
+            {onCount === 0 ? 'None live' : `${onCount} live`}
+            {finalCount > 0 ? ` · ${finalCount} final` : ''}
+          </p>
           <button type="button" className="btn" onClick={onWatch}>
             Multiview
           </button>
@@ -435,7 +446,11 @@ export function Home({
                   <b>
                     {team.abbr} · {team.name}
                   </b>
-                  {game ? (
+                  {game?.status === 'final' ? (
+                    <span>
+                      Final {game.awayScore}–{game.homeScore}
+                    </span>
+                  ) : game ? (
                     <button
                       type="button"
                       className="btn"
@@ -485,9 +500,6 @@ export function Home({
       )}
       {shown.length === 0 ? (
         <p className="empty-note">Nothing is on in the data feed. Open the multiview for streams already up.</p>
-      ) : onCount === 0 &&
-        shown.every((s) => s.leagues.every((l) => l.on.length === 0 && l.soon.length === 0)) ? (
-        <p className="empty-note">Nothing is still in progress.</p>
       ) : null}
       {shown.map((section) => {
         const id = `home-sport-${section.sport.replace(/\s+/g, '-').toLowerCase()}`;

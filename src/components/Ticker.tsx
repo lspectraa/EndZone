@@ -55,10 +55,12 @@ function Item({ g, on }: { g: GameView; on: boolean }) {
     <div className={`tk${on ? ' on' : ''}${off ? ' off' : ''}`}>
       <div className="tk-s">
         <span className="tk-t">
+          {g.away.logo?.startsWith('https://') ? <img src={g.away.logo} alt="" /> : null}
           {g.away.rank ? <sup>{g.away.rank}</sup> : null}
           {g.away.abbr} <b>{g.awayScore}</b>
         </span>
         <span className="tk-t">
+          {g.home.logo?.startsWith('https://') ? <img src={g.home.logo} alt="" /> : null}
           {g.home.rank ? <sup>{g.home.rank}</sup> : null}
           {g.home.abbr} <b>{g.homeScore}</b>
         </span>

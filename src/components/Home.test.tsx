@@ -7,7 +7,7 @@ import { Home } from './Home';
 const noop = () => undefined;
 
 describe('Home', () => {
-  it('leaves a finished game off the home page', () => {
+  it('shows a finished game from this slate and its score', () => {
     render(
       <Home
         games={[
@@ -16,6 +16,19 @@ describe('Home', () => {
             clockLabel: 'FINAL',
             awayScore: 17,
             homeScore: 24,
+            away: {
+              id: 'cwt',
+              abbr: 'CWT',
+              name: 'Coldwater Tech',
+              color: '#123456',
+              rank: null,
+              logo: 'https://cdn.example.org/cwt.png',
+            },
+          }),
+          game('old', {
+            status: 'final',
+            startsAt: new Date(2020, 0, 1).getTime(),
+            clockLabel: 'FINAL',
           }),
         ]}
         adapter="espn"
@@ -23,9 +36,15 @@ describe('Home', () => {
         onWatch={noop}
       />,
     );
-    expect(screen.getByText(/Nothing is on/)).toBeInTheDocument();
-    expect(screen.queryByText('Final score')).toBeNull();
+    expect(screen.getByText('Final score')).toBeInTheDocument();
+    expect(screen.getByText('17')).toBeInTheDocument();
+    expect(screen.getByText('24')).toBeInTheDocument();
+    expect(document.querySelector('.hm-mark img')).toHaveAttribute(
+      'src',
+      'https://cdn.example.org/cwt.png',
+    );
     expect(screen.queryByRole('button', { name: /Watch/ })).toBeNull();
+    expect(screen.getByText(/None live/)).toHaveTextContent('1 final');
   });
 
   it('groups live games by sport and league', async () => {

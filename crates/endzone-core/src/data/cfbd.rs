@@ -98,6 +98,10 @@ struct SbTeam {
     ranking: Option<u8>,
     #[serde(default)]
     color: Option<String>,
+    #[serde(default)]
+    logo: Option<String>,
+    #[serde(default)]
+    logos: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -218,7 +222,12 @@ fn team_from(t: &SbTeam) -> Team {
         name: t.name.clone(),
         rank: t.ranking.filter(|r| (1..=25).contains(r)),
         short_name: String::new(),
-        logo: None,
+        logo: crate::data::parse::https_logo(t.logo.as_deref().or_else(|| {
+            t.logos
+                .iter()
+                .map(String::as_str)
+                .find(|u| u.starts_with("https://"))
+        })),
         id,
     }
 }
@@ -542,6 +551,23 @@ mod tests {
         let pg = upset.pregame.as_ref().unwrap();
         assert!((pg.home_wp - 0.09).abs() < 1e-6);
         assert_eq!(pg.spread, Some(24.0));
+    }
+
+    #[test]
+    fn an_https_logo_is_kept_and_a_local_one_is_dropped() {
+        let body = r#"[
+          { "id": 1, "status": "final", "period": 4, "clock": "00:00",
+            "homeTeam": { "id": 1, "name": "Lakeshire", "abbreviation": "LKS", "points": 24,
+              "logos": ["http://cdn.example.org/no.png", "https://cdn.example.org/lks.png"] },
+            "awayTeam": { "id": 2, "name": "Coldwater Tech", "abbreviation": "CWT", "points": 17,
+              "logo": "https://127.0.0.1/cwt.png" } }
+        ]"#;
+        let games = adapter().parse_scoreboard(body).unwrap();
+        assert_eq!(
+            games[0].home.logo.as_deref(),
+            Some("https://cdn.example.org/lks.png")
+        );
+        assert!(games[0].away.logo.is_none());
     }
 
     #[test]

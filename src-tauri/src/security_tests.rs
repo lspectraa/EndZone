@@ -68,10 +68,12 @@ fn production_csp_is_tight() {
     assert_eq!(get(&d, "font-src"), ["'self'"]);
     // Only the privacy-enhanced video embed may be framed.
     assert_eq!(get(&d, "frame-src"), ["https://www.youtube-nocookie.com"]);
-    // No remote images (the UI uses none).
+    // Team logos are https images from the data feed. http and wildcards stay closed.
     assert!(get(&d, "img-src")
         .iter()
-        .all(|s| ["'self'", "data:", "blob:"].contains(&s.as_str())));
+        .all(|s| ["'self'", "data:", "blob:", "https:"].contains(&s.as_str())));
+    assert!(get(&d, "img-src").iter().any(|s| s == "https:"));
+    assert!(!get(&d, "img-src").iter().any(|s| s == "http:" || s == "*"));
     // default-src never allows the network at large.
     assert!(get(&d, "default-src")
         .iter()

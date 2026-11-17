@@ -465,3 +465,41 @@ describe('Tile baseball bug', () => {
     expect(screen.queryByText(/44%/)).toBeNull();
   });
 });
+
+describe('Tile picture crop', () => {
+  const actions = {
+    onPin: noop,
+    onFeature: noop,
+    onToggleMute: noop,
+    onRemove: noop,
+    onKeep: noop,
+    onBack: noop,
+    onNotBreak: noop,
+    onOpenProvider: noop,
+    onFocusTile: noop,
+  };
+
+  beforeEach(() => localStorage.removeItem('endzone.picture'));
+
+  it('starts on fill and applies the crop the user picks', async () => {
+    const user = userEvent.setup();
+    render(
+      <Tile
+        tile={tile(0, 'g1')}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        {...actions}
+      />,
+    );
+    const surface = screen.getByRole('button', { name: /^Tile 1:/ });
+    expect(surface).toHaveAttribute('data-crop', 'fill');
+    await user.click(screen.getByRole('button', { name: 'Picture: Fill' }));
+    await user.click(screen.getByRole('menuitemradio', { name: /Stretch/ }));
+    expect(surface).toHaveAttribute('data-crop', 'stretch');
+    expect(screen.getByRole('button', { name: 'Picture: Stretch' })).toBeInTheDocument();
+    expect(screen.queryByRole('menu', { name: 'Picture' })).toBeNull();
+  });
+});

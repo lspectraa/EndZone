@@ -3,6 +3,15 @@ import { createPortal } from 'react-dom';
 import type { BaseballView, Caption as CaptionT, DwellView, GameView, TileView } from '../types';
 import { canEmbed } from '../lib/embed';
 import { gameOff, inningMark, mmss, tileAriaLabel } from '../lib/format';
+import {
+  PICTURE_MODES,
+  loadPicture,
+  pictureHint,
+  pictureKey,
+  pictureLabel,
+  savePicture,
+  type PictureMode,
+} from '../lib/picture';
 import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Player } from '../players';
 import { Caption } from './Caption';
 import { MuteIcon, PinIcon, SpeakerIcon } from './icons';
@@ -130,7 +139,11 @@ function BaseballBug({ g, b, compact }: { g: GameView; b: BaseballView; compact:
 function Bug({ g, compact = false }: { g: GameView; compact?: boolean }) {
   const team = (t: GameView['home'], s: number) => (
     <span className="tm">
-      <i style={{ background: t.color }} />
+      {t.logo?.startsWith('https://') ? (
+        <img src={t.logo} alt="" />
+      ) : (
+        <i style={{ background: t.color }} />
+      )}
       {t.rank ? <sup>{t.rank}</sup> : null}
       <span className="ab">{t.abbr}</span>
       <b className="sc">{s}</b>
@@ -167,6 +180,13 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   const onFrame = useRef(p.onFrame);
   onFrame.current = p.onFrame;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const cropId = pictureKey(t.source?.id, t.index);
+  const [crop, setCrop] = useState<PictureMode>(() => loadPicture(cropId));
+  const [cropOpen, setCropOpen] = useState(false);
+  const cropBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    setCrop(loadPicture(cropId));
+  }, [cropId]);
 
   // Player lifecycle follows the source (and "Retry" after a playback error).
   useEffect(() => {
@@ -250,6 +270,10 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
 
   const kind = t.source?.kind;
   const tsStream = (kind?.kind === 'tuner' || kind?.kind === 'stream_url') && !webPlayable(kind.url);
+  const hasPicture =
+    kind?.kind === 'demo' ||
+    kind?.kind === 'video_embed' ||
+    ((kind?.kind === 'stream_url' || kind?.kind === 'tuner') && !tsStream);
   const setRefs = (el: HTMLDivElement | null) => {
     host.current = el;
     if (typeof outerRef === 'function') outerRef(el);
@@ -260,7 +284,16 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     <div
       ref={setRefs}
       className={cls}
-      style={p.style}
+      data-crop={crop}
+      style={
+        box.known
+          ? ({
+              ...p.style,
+              '--tile-w': `${box.width}px`,
+              '--tile-h': `${box.height}px`,
+            } as CSSProperties)
+          : p.style
+      }
       role="button"
       tabIndex={0}
       aria-pressed={t.pinned}
@@ -366,6 +399,23 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         <span className="num" title={`Press ${t.index + 1} to focus`}>
           {t.index + 1}
         </span>
+        {hasPicture && (
+          <button
+            ref={cropBtn}
+            type="button"
+            className="crop"
+            aria-haspopup="menu"
+            aria-expanded={cropOpen}
+            aria-label={`Picture: ${pictureLabel(crop)}`}
+            title={pictureHint(crop)}
+            onClick={() => {
+              setMenu(null);
+              setCropOpen((open) => !open);
+            }}
+          >
+            {pictureLabel(crop)}
+          </button>
+        )}
         <span className="aud">
           {t.audible ? (
             <>
@@ -428,6 +478,18 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           )}
         </div>
       )}
+      {cropOpen && cropBtn.current && (
+        <CropMenu
+          anchor={cropBtn.current}
+          mode={crop}
+          onClose={() => setCropOpen(false)}
+          onPick={(mode) => {
+            setCrop(mode);
+            savePicture(cropId, mode);
+            setCropOpen(false);
+          }}
+        />
+      )}
       {menu && (
         <TileMenu
           tile={t}
@@ -455,6 +517,59 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     </div>
   );
 });
+
+function CropMenu({
+  anchor,
+  mode,
+  onClose,
+  onPick,
+}: {
+  anchor: HTMLElement;
+  mode: PictureMode;
+  onClose: () => void;
+  onPick: (mode: PictureMode) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    const onPointer = (e: PointerEvent) => {
+      if (ref.current?.contains(e.target as Node) || anchor.contains(e.target as Node)) return;
+      onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onPointer);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onPointer);
+    };
+  }, [anchor, onClose]);
+  const rect = anchor.getBoundingClientRect();
+  const width = 196;
+  const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+  const top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 220));
+  return createPortal(
+    <div ref={ref} className="tile-menu crop-menu" role="menu" aria-label="Picture" style={{ left, top, width }}>
+      {PICTURE_MODES.map((item) => (
+        <button
+          key={item}
+          type="button"
+          role="menuitemradio"
+          aria-checked={item === mode}
+          onClick={() => onPick(item)}
+        >
+          <b>{pictureLabel(item)}</b>
+          <span>{pictureHint(item)}</span>
+        </button>
+      ))}
+    </div>,
+    document.body,
+  );
+}
 
 function TileMenu({
   tile: t,

@@ -339,6 +339,9 @@ kbd {
   color: var(--mut);
 }
 .tk-t {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   font-size: 12px;
   font-weight: 600;
   line-height: 1.3;
@@ -1091,6 +1094,20 @@ sup {
 .tile-menu button:focus-visible {
   background: var(--line);
 }
+.crop-menu button {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.crop-menu button span {
+  color: var(--mut);
+  font-size: 11px;
+  font-weight: 400;
+}
+.crop-menu button[aria-checked='true'] {
+  color: var(--acc);
+}
 .tile.redzone:not(.featured) {
   box-shadow: inset 0 0 0 2px var(--acc-ring);
 }
@@ -1113,6 +1130,49 @@ sup {
   object-fit: cover;
   filter: saturate(calc(1 - var(--dim) * 0.95)) brightness(calc(1 - var(--dim) * 0.55));
   transition: filter var(--t-move);
+}
+.tile[data-crop='fit'] canvas,
+.tile[data-crop='fit'] video,
+.tile[data-crop='fit'] iframe {
+  object-fit: contain;
+}
+.tile[data-crop='fill'] canvas,
+.tile[data-crop='fill'] video,
+.tile[data-crop='fill'] iframe {
+  object-fit: cover;
+}
+.tile[data-crop='stretch'] canvas,
+.tile[data-crop='stretch'] video,
+.tile[data-crop='stretch'] iframe {
+  object-fit: fill;
+}
+.tile[data-crop='zoom'] canvas,
+.tile[data-crop='zoom'] video,
+.tile[data-crop='zoom'] iframe {
+  object-fit: cover;
+  transform: scale(1.18);
+}
+.tile[data-crop='43'] canvas,
+.tile[data-crop='43'] video,
+.tile[data-crop='43'] iframe,
+.tile[data-crop='169'] canvas,
+.tile[data-crop='169'] video,
+.tile[data-crop='169'] iframe {
+  object-fit: fill;
+  width: min(100%, calc(var(--tile-h, 100%) * var(--frame-w) / var(--frame-h)));
+  height: min(100%, calc(var(--tile-w, 100%) * var(--frame-h) / var(--frame-w)));
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.tile[data-crop='43'] {
+  --frame-w: 4;
+  --frame-h: 3;
+}
+.tile[data-crop='169'] {
+  --frame-w: 16;
+  --frame-h: 9;
 }
 .tile .shade {
   position: absolute;
@@ -1193,6 +1253,14 @@ sup {
   width: 4px;
   align-self: stretch;
   border-radius: 1px;
+}
+.bug .tm img,
+.tk-t img {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+  flex: none;
+  background: transparent;
 }
 .bug .sc {
   font-family: var(--f-num);
@@ -1312,6 +1380,24 @@ sup {
   font-family: var(--f-num);
   min-width: 22px;
   justify-content: center;
+}
+.tags .crop {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--f-num);
+  background: var(--chip-bg);
+  color: var(--chip-ink);
+  cursor: pointer;
+}
+.tags .crop[aria-expanded='true'] {
+  background: var(--acc);
+  color: var(--on-acc);
 }
 .tags .aud {
   color: var(--mut);
