@@ -1,6 +1,7 @@
 import { gameOff } from '../lib/format';
 import type { Command, CommandResult, Settings, SourcesState, UiSnapshot } from '../types';
 import { BridgeError, DEFAULT_SETTINGS, validateHttpUrl, type Bridge } from './types';
+import { placeholderLogo } from '../lib/placeholderLogo';
 
 const DESKTOP_ONLY = 'Available in the desktop app (the browser preview runs the demo only).';
 const SETTINGS_KEY = 'endzone.preview.settings';
@@ -62,12 +63,29 @@ function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
 
 /**
  * Capture controls for the browser preview (used by scripts/screenshots.mjs):
- * `?frame=N` starts the demo timeline at frame N, `&freeze=1` holds it there.
+ * `?frame=N` starts the demo timeline at frame N, `&freeze=1` holds it there, `&logos=demo`
+ * gives the fictional teams generated placeholder logos (the demo slate has none, so the
+ * monogram fallback shows by default).
  */
-export function previewParams(search: string): { frame: number; freeze: boolean } {
+export function previewParams(search: string): { frame: number; freeze: boolean; logos: boolean } {
   const q = new URLSearchParams(search);
   const n = Number.parseInt(q.get('frame') ?? '', 10);
-  return { frame: Number.isFinite(n) && n >= 0 ? n : 0, freeze: q.get('freeze') === '1' };
+  return {
+    frame: Number.isFinite(n) && n >= 0 ? n : 0,
+    freeze: q.get('freeze') === '1',
+    logos: q.get('logos') === 'demo',
+  };
+}
+
+function withPlaceholderLogos(s: UiSnapshot): UiSnapshot {
+  return {
+    ...s,
+    games: s.games.map((g) => ({
+      ...g,
+      away: { ...g.away, logo: g.away.logo ?? placeholderLogo(g.away) },
+      home: { ...g.home, logo: g.home.logo ?? placeholderLogo(g.home) },
+    })),
+  };
 }
 
 /** Browser preview bridge: plays the engine-exported demo timeline (src/demo/timeline.json). */
@@ -91,6 +109,7 @@ export class BrowserBridge implements Bridge {
   private loading: Promise<void> | null = null;
 
   private freeze = false;
+  private logos = false;
 
   constructor(
     private stepMs = 2000,
@@ -99,6 +118,7 @@ export class BrowserBridge implements Bridge {
     const p = previewParams(search);
     this.i = p.frame;
     this.freeze = p.freeze;
+    this.logos = p.logos;
   }
 
   private async load() {
@@ -113,7 +133,9 @@ export class BrowserBridge implements Bridge {
 
   private current(): UiSnapshot | null {
     const f = this.frames[this.i];
-    return f ? applyOverrides(f, this.o) : null;
+    if (!f) return null;
+    const s = applyOverrides(f, this.o);
+    return this.logos ? withPlaceholderLogos(s) : s;
   }
 
   private emit() {

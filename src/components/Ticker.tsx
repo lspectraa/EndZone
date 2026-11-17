@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GameView } from '../types';
 import { inningMark, wpPercents } from '../lib/format';
+import { safeLogoSrc } from '../lib/teamLogo';
 
 export function WinProbBar({ g }: { g: GameView }) {
   const wp = wpPercents(g);
@@ -55,12 +56,12 @@ function Item({ g, on }: { g: GameView; on: boolean }) {
     <div className={`tk${on ? ' on' : ''}${off ? ' off' : ''}`}>
       <div className="tk-s">
         <span className="tk-t">
-          {g.away.logo?.startsWith('https://') ? <img src={g.away.logo} alt="" /> : null}
+          {safeLogoSrc(g.away.logo) ? <img src={safeLogoSrc(g.away.logo) ?? undefined} alt="" /> : null}
           {g.away.rank ? <sup>{g.away.rank}</sup> : null}
           {g.away.abbr} <b>{g.awayScore}</b>
         </span>
         <span className="tk-t">
-          {g.home.logo?.startsWith('https://') ? <img src={g.home.logo} alt="" /> : null}
+          {safeLogoSrc(g.home.logo) ? <img src={safeLogoSrc(g.home.logo) ?? undefined} alt="" /> : null}
           {g.home.rank ? <sup>{g.home.rank}</sup> : null}
           {g.home.abbr} <b>{g.homeScore}</b>
         </span>

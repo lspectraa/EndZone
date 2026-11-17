@@ -22,7 +22,7 @@ describe('Home', () => {
               name: 'Coldwater Tech',
               color: '#123456',
               rank: null,
-              logo: 'https://cdn.example.org/cwt.png',
+              logo: `ezlogo://localhost/${'c0ffee00'.repeat(4)}`,
             },
           }),
           game('old', {
@@ -39,7 +39,11 @@ describe('Home', () => {
     expect(screen.getByText('Final score')).toBeInTheDocument();
     expect(screen.getByText('17')).toBeInTheDocument();
     expect(screen.getByText('24')).toBeInTheDocument();
-    expect(document.querySelector('.hm-mark img')).toHaveAttribute('src', 'https://cdn.example.org/cwt.png');
+    // Feed logos arrive as local cache URLs and are shown by default; a remote URL never is.
+    expect(document.querySelector('.hm-mark img')).toHaveAttribute(
+      'src',
+      `ezlogo://localhost/${'c0ffee00'.repeat(4)}`,
+    );
     expect(screen.queryByRole('button', { name: /Watch/ })).toBeNull();
     expect(screen.getByText(/None live/)).toHaveTextContent('1 final');
   });

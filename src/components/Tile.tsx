@@ -15,6 +15,7 @@ import {
 import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Player } from '../players';
 import { Caption } from './Caption';
 import { MuteIcon, PinIcon, SpeakerIcon } from './icons';
+import { safeLogoSrc } from '../lib/teamLogo';
 
 export interface TileActions {
   onPin: (tile: number) => void;
@@ -139,8 +140,8 @@ function BaseballBug({ g, b, compact }: { g: GameView; b: BaseballView; compact:
 function Bug({ g, compact = false }: { g: GameView; compact?: boolean }) {
   const team = (t: GameView['home'], s: number) => (
     <span className="tm">
-      {t.logo?.startsWith('https://') ? (
-        <img src={t.logo} alt="" />
+      {safeLogoSrc(t.logo) ? (
+        <img src={safeLogoSrc(t.logo) ?? undefined} alt="" />
       ) : (
         <i style={{ background: t.color }} />
       )}
@@ -228,8 +229,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   // Sample the whole time a decoded stream is up. A commercial has to be visible before any
   // data feed has called a stoppage, and with no feed at all.
   const kindName = t.source?.kind.kind;
-  const sample =
-    t.detection === 'data_and_scorebug' && (kindName === 'stream_url' || kindName === 'tuner');
+  const sample = t.detection === 'data_and_scorebug' && (kindName === 'stream_url' || kindName === 'tuner');
   useEffect(() => {
     const pl = player.current;
     if (!sample || pl?.backend !== 'hls' || !pl.captureFrame) return;
@@ -553,7 +553,13 @@ function CropMenu({
   const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
   const top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 220));
   return createPortal(
-    <div ref={ref} className="tile-menu crop-menu" role="menu" aria-label="Picture" style={{ left, top, width }}>
+    <div
+      ref={ref}
+      className="tile-menu crop-menu"
+      role="menu"
+      aria-label="Picture"
+      style={{ left, top, width }}
+    >
       {PICTURE_MODES.map((item) => (
         <button
           key={item}

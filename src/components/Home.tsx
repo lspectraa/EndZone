@@ -208,7 +208,7 @@ function Card({
     return (
       <div className="tm">
         {/* Feed logo kept exactly where main already showed it; the monogram is the fallback. */}
-        <TeamLogo team={t} size={34} src={t.logo} className="hm-mark" />
+        <TeamLogo team={t} size={34} className="hm-mark" />
         <span className="hm-name">
           <b>
             {t.rank ? <sup>{t.rank}</sup> : null}

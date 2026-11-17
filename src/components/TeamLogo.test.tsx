@@ -3,42 +3,53 @@ import { monogram, safeLogoSrc } from '../lib/teamLogo';
 import { TeamLogo } from './TeamLogo';
 
 const team = { abbr: 'CWT', color: '#36b3a8' };
+const CACHED = `ezlogo://localhost/${'0123456789abcdef'.repeat(2)}`;
 
 describe('TeamLogo', () => {
-  it('draws a team-colour monogram when no image is handed in', () => {
+  it('draws a team-colour monogram when the team has no logo', () => {
     const { container } = render(<TeamLogo team={team} size={104} sticker />);
     const mark = container.querySelector('.lg') as HTMLElement;
     expect(mark).toHaveAttribute('aria-hidden', 'true');
     expect(mark).toHaveAttribute('data-mark', 'monogram');
     expect(mark).toHaveClass('sticker');
+    expect(mark).not.toHaveClass('has');
     expect(mark.querySelector('b')).toHaveTextContent('CWT');
     expect(mark.querySelector('img')).toBeNull();
     expect(mark.style.getPropertyValue('--s')).toBe('104px');
     expect(mark.style.getPropertyValue('--c')).toBe('#36b3a8');
   });
 
-  it('keeps the monogram behind an image and falls back when the image fails', () => {
-    const { container } = render(<TeamLogo team={team} src="https://cdn.example.org/cwt.png" />);
+  it("shows the team's logo by default and the monogram only when it fails to load", () => {
+    const { container } = render(<TeamLogo team={{ ...team, logo: CACHED }} />);
     const mark = container.querySelector('.lg') as HTMLElement;
     const img = mark.querySelector('img') as HTMLImageElement;
+    expect(img).toHaveAttribute('src', CACHED);
     expect(img).toHaveAttribute('alt', '');
-    expect(mark.querySelector('b')).toHaveTextContent('CWT');
-    expect(mark).not.toHaveClass('has');
-    fireEvent.load(img);
     expect(mark).toHaveClass('has');
+    expect(mark).toHaveAttribute('data-mark', 'logo');
     fireEvent.error(img);
     expect(mark.querySelector('img')).toBeNull();
+    expect(mark).not.toHaveClass('has');
     expect(mark).toHaveAttribute('data-mark', 'monogram');
   });
 
-  it('ignores anything that is not a plain https address', () => {
+  it('only loads local cache URLs and inline images, never a remote host', () => {
+    expect(safeLogoSrc(CACHED)).toBe(CACHED);
+    expect(safeLogoSrc(`http://ezlogo.localhost/${'a'.repeat(32)}`)).not.toBeNull();
+    expect(safeLogoSrc('data:image/png;base64,iVBORw0KGgo=')).not.toBeNull();
+    expect(safeLogoSrc('https://cdn.example.org/a.png')).toBeNull();
     expect(safeLogoSrc('http://cdn.example.org/a.png')).toBeNull();
+    expect(safeLogoSrc('ezlogo://localhost/../../etc/passwd')).toBeNull();
     expect(safeLogoSrc('javascript:alert(1)')).toBeNull();
-    expect(safeLogoSrc('https://user:pw@cdn.example.org/a.png')).toBeNull();
-    expect(safeLogoSrc('not a url')).toBeNull();
+    expect(safeLogoSrc('data:text/html;base64,PHA+')).toBeNull();
     expect(safeLogoSrc(null)).toBeNull();
-    expect(safeLogoSrc('https://cdn.example.org/a.png')).toBe('https://cdn.example.org/a.png');
-    const { container } = render(<TeamLogo team={team} src="http://cdn.example.org/a.png" />);
+    const { container } = render(<TeamLogo team={{ ...team, logo: 'https://cdn.example.org/a.png' }} />);
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('.lg')).toHaveAttribute('data-mark', 'monogram');
+  });
+
+  it('lets an explicit src override the team logo', () => {
+    const { container } = render(<TeamLogo team={{ ...team, logo: CACHED }} src={null} />);
     expect(container.querySelector('img')).toBeNull();
   });
 
