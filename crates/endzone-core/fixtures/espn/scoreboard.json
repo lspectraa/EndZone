@@ -36,6 +36,7 @@
     },
     {
       "id": "803",
+      "date": "2026-11-14T23:30Z",
       "competitions": [
         {
           "status": { "displayClock": "0:00", "period": 0, "type": { "state": "pre", "name": "STATUS_SCHEDULED" } },

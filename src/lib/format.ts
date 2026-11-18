@@ -35,6 +35,35 @@ export function ageWords(ms: number): string {
   return ms < 60_000 ? 'just now' : `${mmss(ms / 1000)} ago`;
 }
 
+const START_TIME: Intl.DateTimeFormatOptions = {
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+};
+
+function sameLocalDay(ms: number, now: number): boolean {
+  const a = new Date(ms);
+  const b = new Date(now);
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+/**
+ * Kickoff or first pitch in the viewer's timezone. Today is just the time ("7:05 PM MST").
+ * Another day leads with the date. Missing times stay "Time TBD".
+ */
+export function kickoffLabel(startsAt: number | null | undefined, now = Date.now()): string {
+  if (startsAt == null) return 'Time TBD';
+  const when = new Date(startsAt);
+  const time = new Intl.DateTimeFormat(undefined, START_TIME).format(when);
+  if (sameLocalDay(startsAt, now)) return time;
+  const day = new Intl.DateTimeFormat(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  }).format(when);
+  return `${day} · ${time}`;
+}
+
 /** Away/home win probability as integer percents. */
 export function wpPercents(g: GameView): { away: number; home: number } | null {
   if (g.homeWp == null) return null;

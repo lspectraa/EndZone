@@ -1462,23 +1462,13 @@
   opacity: 0.85;
 }
 .fl-home .soon {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: -8px 0 20px;
+  margin-top: 10px;
 }
-.fl-home .soon li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 14px;
-  font: 600 12px var(--f-num);
-  color: var(--ink-2);
-  border: 1px dashed var(--line-2);
-  transform: skewX(-10deg);
+.gc.is-soon {
+  background: var(--chrome);
 }
-.fl-home .soon li > * {
-  transform: skewX(10deg);
+.gc .st .clk time {
+  color: var(--ink);
 }
 
 /* ----- selection tray ----- */

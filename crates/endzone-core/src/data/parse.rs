@@ -160,21 +160,32 @@ pub fn side_of(team: &str, home: &[&str], away: &[&str]) -> Option<Side> {
     }
 }
 
-/// Parse an ISO-8601 UTC timestamp ("2026-11-14T21:03:22.000Z", "+00:00" offsets, or no zone)
-/// into Unix milliseconds. Offsets other than UTC are applied.
+/// Parse an ISO-8601 UTC timestamp into Unix milliseconds.
+///
+/// Accepts seconds (`2026-11-14T21:03:22Z`), a fractional second, a numeric offset, no zone, and
+/// the scoreboard form that omits seconds (`2026-11-14T21:03Z`). Offsets other than UTC are applied.
 pub fn parse_iso8601_ms(s: &str) -> Option<Millis> {
     let s = s.trim();
-    if s.len() < 19 {
+    // "1970-01-01T00:00Z" is 16 characters. Seconds, when present, start at index 16.
+    if s.len() < 16 {
         return None;
     }
     let b = s.as_bytes();
     let num = |a: usize, z: usize| -> Option<i64> { s.get(a..z)?.parse().ok() };
-    if b[4] != b'-' || b[7] != b'-' || (b[10] != b'T' && b[10] != b' ') {
+    if b[4] != b'-' || b[7] != b'-' || (b[10] != b'T' && b[10] != b' ') || b.get(13) != Some(&b':')
+    {
         return None;
     }
     let (y, mo, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
-    let (h, mi, se) = (num(11, 13)?, num(14, 16)?, num(17, 19)?);
-    let mut rest = &s[19..];
+    let (h, mi) = (num(11, 13)?, num(14, 16)?);
+    let (se, mut rest) = if b.get(16) == Some(&b':') {
+        if s.len() < 19 {
+            return None;
+        }
+        (num(17, 19)?, &s[19..])
+    } else {
+        (0, &s[16..])
+    };
     let mut ms: i64 = 0;
     if let Some(r) = rest.strip_prefix('.') {
         let digits: String = r.chars().take_while(|c| c.is_ascii_digit()).collect();
@@ -326,6 +337,19 @@ mod tests {
         assert_eq!(t, 1_794_690_202_000);
         assert_eq!(parse_iso8601_ms("2026-11-14T14:03:22-07:00"), Some(t));
         assert_eq!(parse_iso8601_ms("2026-11-14T21:03:22"), Some(t));
+        // The scoreboard writes the minute and a trailing Z, with no seconds.
+        assert_eq!(
+            parse_iso8601_ms("2026-11-14T21:03Z"),
+            parse_iso8601_ms("2026-11-14T21:03:00Z")
+        );
+        assert_eq!(
+            parse_iso8601_ms("2026-11-14T14:03-07:00"),
+            parse_iso8601_ms("2026-11-14T21:03:00Z")
+        );
+        assert_eq!(
+            parse_iso8601_ms("2026-11-14T21:03"),
+            parse_iso8601_ms("2026-11-14T21:03:00Z")
+        );
         assert_eq!(parse_iso8601_ms("garbage"), None);
     }
 

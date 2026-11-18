@@ -303,6 +303,9 @@ impl Slate {
                 if g.win_prob.is_none() {
                     g.win_prob = prev.win_prob;
                 }
+                if g.starts_at.is_none() {
+                    g.starts_at = prev.starts_at;
+                }
                 for side in [Side::Home, Side::Away] {
                     if g.score(side) > prev.score(side) {
                         let points = g.score(side) - prev.score(side);
@@ -916,5 +919,16 @@ mod tests {
         assert!((s.game("901").unwrap().win_prob.unwrap().home - 0.12).abs() < 1e-6);
         // The play feed's situation replaced the scoreboard's.
         assert_eq!(s.game("901").unwrap().situation.yards_to_goal, Some(75));
+    }
+
+    #[test]
+    fn a_later_board_keeps_a_known_start() {
+        let mut s = Slate::new();
+        let mut g = game("g1");
+        g.starts_at = Some(1_700_000_000_000);
+        s.apply_scoreboard(0, vec![g.clone()]);
+        g.starts_at = None;
+        s.apply_scoreboard(1_000, vec![g]);
+        assert_eq!(s.game("g1").unwrap().starts_at, Some(1_700_000_000_000));
     }
 }

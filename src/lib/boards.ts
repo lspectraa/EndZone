@@ -89,8 +89,16 @@ export function showsOnHome(game: GameView, now = Date.now()): boolean {
   }
 }
 
-/** Home page: games that are on, plus finals from this slate. Postponements and games that
- * have not started stay off. */
+/** A scheduled game still belongs on today's board: later today, later this week, or with no
+ * start time yet. One whose start was on an earlier local day stays off. */
+function stillAhead(game: GameView, now: number): boolean {
+  if (game.startsAt == null) return true;
+  if (game.startsAt >= now) return true;
+  return sameLocalDay(game.startsAt, now);
+}
+
+/** Home page: games that are on, finals from this slate, and upcoming games. Postponements and
+ * scheduled games from an earlier day stay off. The ticker uses `showsOnHome` and skips these. */
 export function showsOnBoard(game: GameView, now = Date.now()): boolean {
   switch (game.status) {
     case 'in_progress':
@@ -99,8 +107,9 @@ export function showsOnBoard(game: GameView, now = Date.now()): boolean {
     case 'delayed':
     case 'final':
       return onThisSlate(game, now);
-    case 'postponed':
     case 'scheduled':
+      return stillAhead(game, now);
+    case 'postponed':
       return false;
     default: {
       const never: never = game.status;
@@ -134,6 +143,13 @@ export function sportSections(games: GameView[]): SportSection[] {
     if (place === 'on') group.on.push(game);
     else if (place === 'final') group.finals.push(game);
     else group.soon.push(game);
+  }
+  for (const leagues of bySport.values()) {
+    for (const group of leagues.values()) {
+      group.soon.sort(
+        (a, b) => (a.startsAt ?? Number.POSITIVE_INFINITY) - (b.startsAt ?? Number.POSITIVE_INFINITY),
+      );
+    }
   }
   const sections: SportSection[] = [...bySport.entries()].map(([sport, leagues]) => ({
     sport,

@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
+import { kickoffLabel } from '../lib/format';
 import { baseballGame, game } from '../test/fixtures';
 import { Home } from './Home';
 
@@ -287,12 +288,17 @@ describe('Home', () => {
   it('offers a Baseball filter, stars baseball teams and marks doubleheaders', async () => {
     const onToggle = vi.fn();
     const user = userEvent.setup();
+    const second = Date.now() + 5 * 60 * 60 * 1000;
     render(
       <Home
         games={[
           game('c', { status: 'in_progress' }),
           baseballGame('b1', {}, { doubleheaderGame: 1 }),
-          baseballGame('b2', { status: 'scheduled', clockLabel: '7:05 PM' }, { doubleheaderGame: 2 }),
+          baseballGame(
+            'b2',
+            { status: 'scheduled', clockLabel: 'PRE', startsAt: second, awayScore: 0, homeScore: 0 },
+            { doubleheaderGame: 2 },
+          ),
         ]}
         adapter="espn"
         onPlay={noop}
@@ -305,9 +311,48 @@ describe('Home', () => {
     const baseball = screen.getByRole('region', { name: 'Baseball' });
     expect(within(baseball).getByRole('heading', { name: /^Pro/ })).toBeInTheDocument();
     expect(within(baseball).getByText('Game 1')).toBeInTheDocument();
-    expect(screen.queryByText(/Game 2/)).toBeNull();
-    await user.click(within(baseball).getByRole('button', { name: 'Favorite Ember Ridge' }));
+    expect(within(baseball).getByText(/Game 2/)).toBeInTheDocument();
+    expect(within(baseball).getByText(kickoffLabel(second))).toBeInTheDocument();
+    expect(within(baseball).getAllByRole('listitem')).toHaveLength(2);
+    await user.click(within(baseball).getAllByRole('button', { name: 'Favorite Ember Ridge' })[0]!);
     expect(onToggle).toHaveBeenCalledWith({ id: 'eru', name: 'Ember Ridge', abbr: 'ERU', sport: 'baseball' });
+  });
+
+  it('lists an upcoming game with its start in local time', () => {
+    const startsAt = Date.now() + 3 * 60 * 60 * 1000;
+    render(
+      <Home
+        games={[
+          game('later', {
+            status: 'scheduled',
+            clockLabel: 'PRE',
+            startsAt,
+            awayScore: 0,
+            homeScore: 0,
+            situationLabel: '',
+          }),
+        ]}
+        adapter="espn"
+        favorites={[{ id: 'cwt', name: 'Coldwater Tech', abbr: 'CWT', sport: 'college_football' }]}
+        onPlay={noop}
+        onWatch={noop}
+      />,
+    );
+    const when = kickoffLabel(startsAt);
+    const cards = screen.getAllByRole('listitem').filter((el) => el.classList.contains('home-card'));
+    expect(cards).toHaveLength(1);
+    const card = cards[0]!;
+    expect(card).toHaveClass('home-card', 'is-soon');
+    expect(within(card).getByText('Upcoming')).toBeInTheDocument();
+    expect(within(card).getByText('Coldwater Tech')).toBeInTheDocument();
+    expect(within(card).getByText('Ironwood State')).toBeInTheDocument();
+    expect(within(card).getByText(when)).toBeInTheDocument();
+    expect(within(card).getByText(`Starts ${when}`)).toBeInTheDocument();
+    expect(screen.getByText(/None live/)).toHaveTextContent('1 upcoming');
+    expect(screen.queryByRole('button', { name: /Watch Coldwater Tech/ })).toBeNull();
+    const yours = screen.getByRole('region', { name: 'Your teams' });
+    expect(within(yours).getByText(`Starts ${when}`)).toBeInTheDocument();
+    expect(within(yours).queryByRole('button', { name: /Watch/ })).toBeNull();
   });
 
   it('shows delayed games as paused and postponed games without an open button', () => {

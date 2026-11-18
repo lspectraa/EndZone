@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import type { DataAdapterId, EngineMode, GameView } from '../types';
 import { boardFor, showsOnBoard, sportSections, type LeagueGroup } from '../lib/boards';
 import { favoriteKey, type FavoriteTeam } from '../lib/favorites';
+import { kickoffLabel } from '../lib/format';
 import { fieldSpot, liveSummary, pickHero } from '../lib/hero';
 import { recommendGames } from '../lib/recommend';
 import { Heading } from './Heading';
@@ -193,12 +194,14 @@ function Card({
 }) {
   const paused = pausedLabel(game.status);
   const over = game.status === 'final' || game.status === 'postponed';
+  const upcoming = game.status === 'scheduled';
   const dh = game.baseball?.doubleheaderGame;
   const sportId = boardFor(game.sport).favoriteId;
   const starred = (id: string) =>
     favorites.some((t) => favoriteKey(t.sport, t.id) === favoriteKey(sportId, id));
   const title = matchName(game);
-  const tone = over ? ' is-final' : paused ? ' is-paused' : '';
+  const tone = over ? ' is-final' : paused ? ' is-paused' : upcoming ? ' is-soon' : '';
+  const when = upcoming ? kickoffLabel(game.startsAt) : null;
   const spot = game.status === 'in_progress' ? fieldSpot(game) : null;
   const row = (side: 'away' | 'home') => {
     const t = side === 'away' ? game.away : game.home;
@@ -229,7 +232,11 @@ function Card({
         {tile?.inBreak ? <span className="tag amber sm">In break</span> : null}
         <span className="clk">
           {dh ? <span className="hm-dh">Game {dh}</span> : null}
-          {game.clockLabel}
+          {when != null && game.startsAt != null ? (
+            <time dateTime={new Date(game.startsAt).toISOString()}>{when}</time>
+          ) : (
+            (when ?? game.clockLabel)
+          )}
         </span>
       </div>
       {row('away')}
@@ -246,9 +253,11 @@ function Card({
           <span className="hm-wait">Postponed · not played today</span>
         ) : paused ? (
           <span className="hm-wait">{paused}</span>
-        ) : game.status !== 'scheduled' ? (
+        ) : when != null ? (
+          <span className="hm-wait">Starts {when}</span>
+        ) : (
           <span className="hm-sit">{game.situationLabel}</span>
-        ) : null}
+        )}
         {!over && game.status !== 'scheduled' ? (
           <>
             <label className="sel">
@@ -333,21 +342,7 @@ function League({
           {finals.map(card)}
         </ul>
       )}
-      {soon.length > 0 && (
-        <ul className="soon home-soon">
-          {soon.map((g) => (
-            <li key={g.id}>
-              <TeamLogo team={g.away} size={22} />
-              <span>
-                {g.away.abbr} at {g.home.abbr}
-                {g.baseball?.doubleheaderGame ? ` · Game ${g.baseball.doubleheaderGame}` : ''}
-              </span>
-              <TeamLogo team={g.home} size={22} />
-              <span>{g.clockLabel}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {soon.length > 0 && <ul className="grid home-grid soon home-soon">{soon.map(card)}</ul>}
     </section>
   );
 }
@@ -408,6 +403,10 @@ export function Home({
     filter === 'all' || !sports.includes(filter) ? sections : sections.filter((s) => s.sport === filter);
   const shownGames = shown.flatMap((s) => s.leagues.flatMap((l) => [...l.on, ...l.finals]));
   const summary = liveSummary(shownGames);
+  const soonCount = shown.reduce((n, s) => n + s.leagues.reduce((m, l) => m + l.soon.length, 0), 0);
+  const countLine2 = [summary.line2, soonCount > 0 ? `${soonCount} upcoming` : null]
+    .filter((b): b is string => b != null && b !== '')
+    .join(' · ');
   const selected = new Set(picked);
   const toggle = (game: GameView) =>
     setPicked((cur) => (cur.includes(game.id) ? cur.filter((id) => id !== game.id) : [...cur, game.id]));
@@ -422,7 +421,7 @@ export function Home({
   const slate = mode === 'live' ? 'live slate' : mode === 'replay' ? 'replay' : 'demo slate';
   const play1 = (game: GameView) => onPlay([game]);
   return (
-    <main id="stage" className="home fl-home" aria-label="Games on now">
+    <main id="stage" className="home fl-home" aria-label="Scoreboard">
       <section className="hero-row">
         <div className="title rise">
           <Heading
@@ -438,10 +437,10 @@ export function Home({
             <b aria-hidden="true">{summary.live}</b>
             <span>
               {summary.live === 0 ? summary.line1 : `${summary.live} ${summary.line1}`}
-              {summary.line2 ? (
+              {countLine2 ? (
                 <>
                   <br />
-                  {summary.line2}
+                  {countLine2}
                 </>
               ) : null}
             </span>
@@ -570,6 +569,8 @@ export function Home({
                     </div>
                     {game?.status === 'final' ? (
                       <span className="off">Final</span>
+                    ) : game?.status === 'scheduled' ? (
+                      <span className="off">Starts {kickoffLabel(game.startsAt)}</span>
                     ) : game ? (
                       tileFor(game.id) ? (
                         <WatchButton
