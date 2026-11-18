@@ -1,41 +1,41 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Bridge } from '../bridge';
 import { cleanSportPath, validateHttpUrl } from '../bridge';
-import type { EspnSportPath, ExtraBoardSport, GameView, Settings } from '../types';
+import type { EspnSportPath, ExtraBoardSport, GameView, Settings, Team, TileView } from '../types';
+import { boardFor } from '../lib/boards';
 import { favoriteGroups, favoriteKey, teamsFromGames, type FavoriteTeam } from '../lib/favorites';
 import { Dialog } from './Dialog';
+import { Heading, KickerLine } from './Heading';
+import { TeamLogo } from './TeamLogo';
+import { formatKnob } from '../lib/settingsControls';
+import { BigSwitch, Dial, Knob, Meter, PictureCards } from './settings/controls';
+import { Box, RevealSwitch, SectionHead, type SectionId } from './settings/parts';
 
 interface Props {
   bridge: Bridge;
   settings: Settings;
   games?: GameView[];
+  tiles?: TileView[];
+  reducedMotion?: boolean;
+  /** Section shown first (defaults to Data). */
+  initialTab?: SectionId;
   onChange: (s: Settings) => void;
   onClose: () => void;
+  onNudgeDelay?: (tile: number, deltaMs: number) => void;
+  onFollowPicture?: (tile: number, follow: boolean) => void;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-function Seg<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: [T, string][];
-  onChange: (v: T) => void;
-}) {
-  return (
-    <div className="seg" role="radiogroup" aria-label={label}>
-      {options.map(([v, text]) => (
-        <button key={v} role="radio" aria-checked={value === v} onClick={() => onChange(v)}>
-          {text}
-        </button>
-      ))}
-    </div>
-  );
-}
+const SECTIONS: [SectionId, string, string][] = [
+  ['data', '01', 'Data'],
+  ['fav', '02', 'Favorites'],
+  ['dir', '03', 'Director'],
+  ['bb', '04', 'Baseball'],
+  ['brk', '05', 'Breaks & display'],
+  ['delay', '06', 'Stream delay'],
+  ['news', '07', 'News & clips'],
+];
 
 const BOARD_SPORTS: [ExtraBoardSport, string][] = [
   ['pro_football', 'Pro football'],
@@ -71,23 +71,17 @@ function ExtraBoards({ saved, onSave }: { saved: EspnSportPath[]; onSave: (rows:
   const edit = (i: number, patch: Partial<EspnSportPath>) =>
     rows.map((r, k) => (k === i ? { ...r, ...patch } : r));
   return (
-    <div className="boards" role="group" aria-labelledby="set-boards">
-      <span className="lbl" id="set-boards">
-        Extra scoreboards <span>college football is built in</span>
-      </span>
-      <p className="hint">
-        Favorited sports are polled on their own. EndZone ships none of these paths; type one, written as
-        “sport/league”, only for a board that list does not cover.
-      </p>
+    <Box span title="Extra scoreboards" aside="college football is built in · written as “sport/league”">
       {rows.length > 0 && (
-        <ul className="board-list">
+        <ul className="list board-list">
           {rows.map((r, i) => {
             const n = i + 1;
             const errId = `set-board-err-${i}`;
             return (
               <li key={i}>
-                <div className="row board-row">
+                <div className="inrow">
                   <select
+                    className="inp sel"
                     aria-label={`Sport for scoreboard ${n}`}
                     value={r.sport}
                     onChange={(e) => commit(edit(i, { sport: e.target.value }))}
@@ -99,6 +93,7 @@ function ExtraBoards({ saved, onSave }: { saved: EspnSportPath[]; onSave: (rows:
                     ))}
                   </select>
                   <input
+                    className="inp"
                     type="text"
                     aria-label={`Scoreboard path ${n}`}
                     placeholder="sport/league"
@@ -118,7 +113,7 @@ function ExtraBoards({ saved, onSave }: { saved: EspnSportPath[]; onSave: (rows:
                   />
                   <button
                     type="button"
-                    className="btn ghost"
+                    className="rm-btn"
                     aria-label={`Remove scoreboard ${n}`}
                     onClick={() => {
                       setErrs((x) => x.filter((_, k) => k !== i));
@@ -138,19 +133,22 @@ function ExtraBoards({ saved, onSave }: { saved: EspnSportPath[]; onSave: (rows:
           })}
         </ul>
       )}
-      <div className="row">
-        <button
-          type="button"
-          className="btn"
-          onClick={() => setRows([...rows, { sport: 'baseball', path: '' }])}
-        >
-          Add scoreboard
-        </button>
-      </div>
-    </div>
+      <button
+        type="button"
+        className="fbtn sm"
+        onClick={() => setRows([...rows, { sport: 'baseball', path: '' }])}
+      >
+        <span aria-hidden="true">+ </span>Add scoreboard
+      </button>
+      <p className="hint">
+        Favorited sports are polled on their own. EndZone ships none of these paths; type one only for a board
+        that list does not cover.
+      </p>
+    </Box>
   );
 }
 
+/** Team buttons grouped by sport; each shows the team's logo (or its monogram). */
 function FavoriteTeams({
   games,
   saved,
@@ -161,6 +159,10 @@ function FavoriteTeams({
   onToggle: (team: FavoriteTeam, on: boolean) => void;
 }) {
   const groups = teamsFromGames(games);
+  const marks = new Map<string, Pick<Team, 'abbr' | 'color' | 'logo'>>();
+  for (const g of games) {
+    for (const t of [g.away, g.home]) marks.set(favoriteKey(boardFor(g.sport).favoriteId, t.id), t);
+  }
   for (const team of saved) {
     const label =
       groups.find((g) => g.sportId === team.sport)?.label ??
@@ -178,48 +180,179 @@ function FavoriteTeams({
     return <p className="hint">Teams on the scoreboard show up here. Star one on the home page too.</p>;
   }
   return (
-    <div className="fav-teams">
+    <>
       {groups.map((group) => (
-        <fieldset key={group.sportId}>
-          <legend>{group.label}</legend>
-          <ul>
+        <div key={group.sportId} className="tgroup" role="group" aria-label={group.label}>
+          <span className="tgroup-l" aria-hidden="true">
+            {group.label}
+          </span>
+          <div className="teamgrid">
             {group.teams.map((team) => {
-              const on = saved.some((t) => favoriteKey(t.sport, t.id) === favoriteKey(team.sport, team.id));
+              const key = favoriteKey(team.sport, team.id);
+              const on = saved.some((t) => favoriteKey(t.sport, t.id) === key);
+              const mark = marks.get(key) ?? { abbr: team.abbr || team.name, color: 'var(--surf-3)' };
               return (
-                <li key={favoriteKey(team.sport, team.id)}>
-                  <label className="chk">
-                    <input
-                      type="checkbox"
-                      checked={on}
-                      onChange={() => onToggle(team, on)}
-                    />
-                    {team.abbr ? `${team.abbr} · ` : ''}
-                    {team.name}
-                  </label>
-                </li>
+                <button
+                  key={key}
+                  type="button"
+                  className="tbtn"
+                  aria-pressed={on}
+                  onClick={() => onToggle(team, on)}
+                >
+                  <TeamLogo team={mark} size={46} />
+                  {team.abbr || team.name}
+                  {team.abbr ? <span className="sr-only">, {team.name}</span> : null}
+                </button>
               );
             })}
-          </ul>
-        </fieldset>
+          </div>
+        </div>
       ))}
-    </div>
+    </>
   );
 }
 
-export function SettingsPanel({ bridge, settings: s, games = [], onChange, onClose }: Props) {
+/** One tile's delay: tile radios, the knob and the follow-picture switch. */
+function StreamDelay({
+  tiles,
+  games,
+  onNudgeDelay,
+  onFollowPicture,
+}: {
+  tiles: TileView[];
+  games: GameView[];
+  onNudgeDelay?: Props['onNudgeDelay'];
+  onFollowPicture?: Props['onFollowPicture'];
+}) {
+  const live = tiles.filter((t) => t.source);
+  const [sel, setSel] = useState<number | null>(
+    () => (live.find((t) => t.featured) ?? live[0])?.index ?? null,
+  );
+  const tile = live.find((t) => t.index === sel) ?? live[0];
+  // Optimistic readout: the next snapshot confirms (or corrects) it.
+  const [shown, setShown] = useState<{ tile: number; ms: number; follow: boolean } | null>(null);
+  useEffect(() => setShown(null), [tile?.index, tile?.delayMs, tile?.delayLocked]);
+  const radios = useRef<(HTMLButtonElement | null)[]>([]);
+
+  if (!tile) {
+    return <p className="hint">No tile has a stream yet. Add one in Sources; its delay shows up here.</p>;
+  }
+  const label = (t: TileView) => {
+    const g = games.find((x) => x.id === t.gameId);
+    return `T${t.index + 1} · ${g ? `${g.away.abbr}–${g.home.abbr}` : (t.source?.label ?? 'stream')}`;
+  };
+  const dataOnly = tile.detection === 'data_only';
+  const mine = shown && shown.tile === tile.index ? shown : null;
+  const delayMs = mine?.ms ?? tile.delayMs;
+  const following = !dataOnly && (mine ? mine.follow : tile.delayLocked !== true);
+  const onRadioKey = (e: KeyboardEvent, i: number) => {
+    const step = /^Arrow(Right|Down)$/.test(e.key) ? 1 : /^Arrow(Left|Up)$/.test(e.key) ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const n = (i + step + live.length) % live.length;
+    radios.current[n]?.focus();
+    setSel(live[n]?.index ?? null);
+  };
+  return (
+    <>
+      <div className="lbl" id="set-tile-l">
+        Tile
+      </div>
+      <div className="tsel chips" role="radiogroup" aria-labelledby="set-tile-l">
+        {live.map((t, i) => (
+          <button
+            key={t.index}
+            ref={(el) => {
+              radios.current[i] = el;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={t.index === tile.index}
+            tabIndex={t.index === tile.index ? 0 : -1}
+            onClick={() => setSel(t.index)}
+            onKeyDown={(e) => onRadioKey(e, i)}
+          >
+            {label(t)}
+          </button>
+        ))}
+      </div>
+      <div className="knobwrap">
+        <Knob
+          tileLabel={`tile ${tile.index + 1}`}
+          delayMs={delayMs}
+          disabled={following}
+          onNudge={(d) => {
+            setShown({ tile: tile.index, ms: delayMs + d, follow: false });
+            onNudgeDelay?.(tile.index, d);
+          }}
+        />
+        <div>
+          <p className="desc">
+            Stepped dial, 0.5 s detents; the arc shows 0–60 s and longer delays read m:ss (up to 10 min). ←/→
+            nudge 0.5 s, PgUp/PgDn 5 s, Home resets to 0.
+          </p>
+          <BigSwitch
+            label="Follow picture (auto)"
+            description={
+              dataOnly
+                ? 'No frame access on this tile: set the delay by hand.'
+                : following
+                  ? 'Break detection lines the delay up from the on-screen clock. Turn off to set it by hand.'
+                  : `Delay held at ${formatKnob(delayMs)}. Turn on to line it up from the picture again.`
+            }
+            checked={following}
+            disabled={dataOnly}
+            onChange={(on) => {
+              setShown({ tile: tile.index, ms: delayMs, follow: on });
+              onFollowPicture?.(tile.index, on);
+            }}
+          />
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** Mini multiview for the "Tiles in break" cards. */
+function MiniGrid({ collapse }: { collapse: boolean }) {
+  return (
+    <span className={`mvmini ${collapse ? 'col' : 'dim'}`}>
+      <i />
+      <i />
+      {collapse ? <i /> : <i className="bk" />}
+      {collapse ? <i className="bk" /> : <i />}
+    </span>
+  );
+}
+
+export function SettingsPanel({
+  bridge,
+  settings: s,
+  games = [],
+  tiles = [],
+  reducedMotion = false,
+  initialTab = 'data',
+  onChange,
+  onClose,
+  onNudgeDelay,
+  onFollowPicture,
+}: Props) {
+  const [tab, setTab] = useState<SectionId>(initialTab);
   const [cfbdKey, setCfbdKey] = useState('');
   const [ytKey, setYtKey] = useState('');
   const [feedLabel, setFeedLabel] = useState('');
   const [feedUrl, setFeedUrl] = useState('');
   const [playlist, setPlaylist] = useState('');
   const [err, setErr] = useState<string | null>(null);
-  const [dwell, setDwell] = useState(String(s.minDwellS));
-  useEffect(() => setDwell(String(s.minDwellS)), [s.minDwellS]);
-  const commitDwell = () => {
-    const n = Math.min(120, Math.max(5, Number(dwell) || s.minDwellS));
-    setDwell(String(n));
-    if (n !== s.minDwellS) void save({ minDwellS: n });
-  };
+  // Dial and meter move at once; the saved value follows from the shell.
+  const [sens, setSens] = useState(s.sensitivity);
+  const [dwell, setDwell] = useState(s.minDwellS);
+  useEffect(() => setSens(s.sensitivity), [s.sensitivity]);
+  useEffect(() => setDwell(s.minDwellS), [s.minDwellS]);
+  // Entrance motion plays once per open, never under reduced motion.
+  const [enter] = useState(!reducedMotion);
+  const [panelKey, setPanelKey] = useState(0);
+  const tabRefs = useRef<Partial<Record<SectionId, HTMLButtonElement | null>>>({});
 
   const save = async (patch: Partial<Settings>) => {
     setErr(null);
@@ -239,337 +372,586 @@ export function SettingsPanel({ bridge, settings: s, games = [], onChange, onClo
     }
   };
 
-  return (
-    <Dialog labelledBy="set-title" onClose={onClose}>
-      <div className="panel-head">
-        <div>
-          <h2 id="set-title">Settings</h2>
-          <p>Stored locally on this computer. Keys are never shown again or logged.</p>
-        </div>
-        <button className="x" onClick={onClose} aria-label="Close settings">
-          Close <kbd>Esc</kbd>
-        </button>
-      </div>
+  const select = (id: SectionId, focus = false) => {
+    if (id !== tab) {
+      setTab(id);
+      setPanelKey((k) => k + 1);
+    }
+    if (focus) tabRefs.current[id]?.focus();
+  };
+  const onMenuKey = (e: KeyboardEvent) => {
+    const i = SECTIONS.findIndex(([id]) => id === tab);
+    let n: number | null = null;
+    if (e.key === 'ArrowDown') n = (i + 1) % SECTIONS.length;
+    else if (e.key === 'ArrowUp') n = (i + SECTIONS.length - 1) % SECTIONS.length;
+    else if (e.key === 'Home') n = 0;
+    else if (e.key === 'End') n = SECTIONS.length - 1;
+    if (n == null) return;
+    e.preventDefault();
+    const next = SECTIONS[n];
+    if (next) select(next[0], true);
+  };
 
-      <section className="form" aria-labelledby="set-data">
-        <h3 id="set-data">Data</h3>
-        <span className="lbl">Score data source</span>
-        <Seg
-          label="Score data source"
-          value={s.dataAdapter}
-          options={[
-            ['demo', 'Demo (fictional)'],
-            ['cfbd', 'CollegeFootballData'],
-            ['espn', 'ESPN site API'],
-          ]}
-          onChange={(v) => {
-            if (v === 'espn' && !s.espnPersonalUseAck) {
-              setErr('Confirm the personal-use notice below to enable the ESPN adapter.');
-              return;
-            }
-            void save({ dataAdapter: v });
-          }}
-        />
-        <label htmlFor="set-cfbd">
-          CollegeFootballData API key <span>{s.cfbdKeyHint}</span>
-        </label>
-        <div className="row">
-          <input
-            id="set-cfbd"
-            type="password"
-            autoComplete="off"
-            value={cfbdKey}
-            onChange={(e) => setCfbdKey(e.target.value)}
-            placeholder="Paste your own key"
-          />
-          <button
-            className="btn"
-            disabled={!cfbdKey.trim()}
-            onClick={() => void saveSecret('cfbd', cfbdKey, () => setCfbdKey(''))}
-          >
-            Save key
-          </button>
-        </div>
-        <p className="hint">
-          Live play-by-play needs a paid CFBD tier; the scoreboard is polled once for all games.
-        </p>
-        <label className="chk">
-          <input
-            type="checkbox"
-            checked={s.espnPersonalUseAck}
-            onChange={(e) =>
-              void save({
-                espnPersonalUseAck: e.target.checked,
-                ...(e.target.checked || s.dataAdapter !== 'espn' ? {} : { dataAdapter: 'demo' as const }),
-              })
-            }
-          />
-          ESPN site API adapter: personal use only. It’s undocumented and the provider’s terms of use restrict
-          automated access. Off by default. When it’s on, the college football scoreboard is built in; pro
-          football, hockey, basketball and baseball use scoreboards you add below.
-        </label>
-        <ExtraBoards saved={s.espnSportPaths ?? []} onSave={(rows) => void save({ espnSportPaths: rows })} />
-      </section>
+  const delayTile = tiles.find((t) => t.source && t.featured) ?? tiles.find((t) => t.source);
+  const summary: Record<SectionId, string> = {
+    data: { demo: 'Demo', cfbd: 'CFBD', espn: 'ESPN' }[s.dataAdapter],
+    fav: `${s.favoriteSports.length} sports · ${s.favoriteTeams.length} teams`,
+    dir: `${sens} · ${dwell}s`,
+    bb: s.baseballNoHitWatch ? 'No-hit on' : '—',
+    brk: `${s.breakPresentation === 'dim' ? 'Dim' : 'Bar'}${s.spoilerFree ? ' · SF' : ''}`,
+    delay: delayTile ? `T${delayTile.index + 1} ${formatKnob(delayTile.delayMs)}` : '—',
+    news: `${s.newsFeeds.length} ${s.newsFeeds.length === 1 ? 'feed' : 'feeds'}`,
+  };
 
-      <section className="form" aria-labelledby="set-fav">
-        <h3 id="set-fav">Favorites</h3>
-        <p className="hint">
+  const panels: Record<SectionId, () => ReactNode> = {
+    data: () => (
+      <>
+        <SectionHead id="data" n="01" title="Data">
+          Where scores come from. EndZone ships with no sources and no keys.
+        </SectionHead>
+        <div className="grid2">
+          <Box span title="Score data source">
+            <PictureCards
+              label="Score data source"
+              value={s.dataAdapter}
+              options={[
+                { value: 'demo', title: 'Demo', sub: 'fictional slate, no key', icon: <IconDemo /> },
+                { value: 'cfbd', title: 'CollegeFootballData', sub: 'your own key', icon: <IconKey /> },
+                {
+                  value: 'espn',
+                  title: 'ESPN site API',
+                  sub: 'personal use · college built in',
+                  icon: <IconBars />,
+                },
+              ]}
+              onChange={(v) => {
+                if (v === 'espn' && !s.espnPersonalUseAck) {
+                  setErr('Confirm the personal-use notice below to enable the ESPN adapter.');
+                  return;
+                }
+                void save({ dataAdapter: v });
+              }}
+            />
+          </Box>
+          <Box title="CollegeFootballData key" aside={s.cfbdKeyHint}>
+            <label className="sr-only" htmlFor="set-cfbd">
+              CollegeFootballData API key
+            </label>
+            <div className="inrow">
+              <input
+                className="inp"
+                id="set-cfbd"
+                type="password"
+                autoComplete="off"
+                value={cfbdKey}
+                onChange={(e) => setCfbdKey(e.target.value)}
+                placeholder="Paste your own key"
+              />
+              <button
+                type="button"
+                className="fbtn sm pri"
+                disabled={!cfbdKey.trim()}
+                onClick={() => void saveSecret('cfbd', cfbdKey, () => setCfbdKey(''))}
+              >
+                Save key
+              </button>
+            </div>
+            <p className="hint">
+              Live play-by-play needs a paid CFBD tier; the scoreboard is polled once for all games.
+            </p>
+          </Box>
+          <Box title="Personal-use adapter">
+            <div className="warn">
+              <BigSwitch
+                label="ESPN site API adapter: personal use only"
+                description="It’s undocumented and the provider’s terms of use restrict automated access. Off by default. When it’s on, the college football scoreboard is built in; pro football, hockey, basketball and baseball use scoreboards you add below."
+                checked={s.espnPersonalUseAck}
+                onChange={(on) =>
+                  void save({
+                    espnPersonalUseAck: on,
+                    ...(on || s.dataAdapter !== 'espn' ? {} : { dataAdapter: 'demo' as const }),
+                  })
+                }
+              />
+            </div>
+          </Box>
+          <ExtraBoards
+            saved={s.espnSportPaths ?? []}
+            onSave={(rows) => void save({ espnSportPaths: rows })}
+          />
+        </div>
+      </>
+    ),
+    fav: () => (
+      <>
+        <SectionHead id="fav" n="02" title="Favorites">
           Star the sports you follow. Pick teams from the scoreboard, grouped by sport. A game gets a stream
           when you press Watch.
-        </p>
-        <div className="fav-groups">
-          {favoriteGroups().map((g) => (
-            <div key={g.group} role="group" aria-label={g.group}>
-              <span className="lbl">{g.group}</span>
-              <div className="fav-row">
-                {g.sports.map((sport) => {
-                  const on = s.favoriteSports.includes(sport.id);
-                  return (
-                    <button
-                      key={sport.id}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() =>
-                        void save({
-                          favoriteSports: on
-                            ? s.favoriteSports.filter((id) => id !== sport.id)
-                            : [...s.favoriteSports, sport.id],
-                        })
-                      }
-                    >
-                      {sport.label}
-                    </button>
-                  );
-                })}
+        </SectionHead>
+        <div className="grid2">
+          <Box span title="Sports">
+            {favoriteGroups().map((g) => (
+              <div key={g.group} className="sgrp" role="group" aria-label={g.group}>
+                <span aria-hidden="true">{g.group}</span>
+                <div className="chips">
+                  {g.sports.map((sport) => {
+                    const on = s.favoriteSports.includes(sport.id);
+                    return (
+                      <button
+                        key={sport.id}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() =>
+                          void save({
+                            favoriteSports: on
+                              ? s.favoriteSports.filter((id) => id !== sport.id)
+                              : [...s.favoriteSports, sport.id],
+                          })
+                        }
+                      >
+                        {sport.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
+            ))}
+          </Box>
+          <Box
+            span
+            title="Teams · from the scoreboard"
+            aside={`${s.favoriteTeams.length} starred · up to 40`}
+          >
+            <FavoriteTeams
+              games={games}
+              saved={s.favoriteTeams}
+              onToggle={(team, on) => {
+                if (!on && s.favoriteTeams.length >= 40) {
+                  setErr('You can star up to 40 teams');
+                  return;
+                }
+                void save({
+                  favoriteTeams: on
+                    ? s.favoriteTeams.filter(
+                        (t) => favoriteKey(t.sport, t.id) !== favoriteKey(team.sport, team.id),
+                      )
+                    : [...s.favoriteTeams, team],
+                });
+              }}
+            />
+          </Box>
+        </div>
+      </>
+    ),
+    dir: () => (
+      <>
+        <SectionHead id="dir" n="03" title="Director">
+          How eagerly EndZone cuts between games.
+        </SectionHead>
+        <div className="grid2">
+          <Box span title="Sensitivity" aside="1 calm … 7 twitchy">
+            <Dial
+              value={sens}
+              onChange={(v) => {
+                setSens(v);
+                void save({ sensitivity: v });
+              }}
+            />
+          </Box>
+          <Box span title="Minimum dwell" aside="seconds before the director may cut again · 5–120">
+            <Meter
+              value={dwell}
+              onChange={(v) => {
+                setDwell(v);
+                void save({ minDwellS: v });
+              }}
+            />
+          </Box>
+          <Box span>
+            <BigSwitch
+              label="Red-zone lock"
+              description="Don’t cut away mid-drive in the red zone"
+              checked={s.redZoneLock}
+              onChange={(on) => void save({ redZoneLock: on })}
+            />
+          </Box>
+          <Box title="When the featured game goes to break">
+            <PictureCards
+              label="When the featured game goes to break"
+              value={s.featuredBreakPolicy}
+              options={[
+                {
+                  value: 'swap_to_next_best',
+                  title: 'Swap in next-best',
+                  sub: 'director cuts to the best live game',
+                  icon: <IconSwap />,
+                },
+                {
+                  value: 'hold_slate',
+                  title: 'Hold the slate',
+                  sub: '“back after break” with countdown',
+                  icon: <IconSlate />,
+                },
+              ]}
+              onChange={(v) => void save({ featuredBreakPolicy: v })}
+            />
+          </Box>
+          <Box title="Pinning a tile">
+            <PictureCards
+              label="Pinning a tile"
+              value={s.pinMode}
+              options={[
+                {
+                  value: 'pause_for_tile',
+                  title: 'Pause for that tile',
+                  sub: 'director keeps running elsewhere',
+                  icon: <IconPause />,
+                },
+                {
+                  value: 'turn_director_off',
+                  title: 'Director off',
+                  sub: 'everything stays put',
+                  icon: <IconPower />,
+                },
+              ]}
+              onChange={(v) => void save({ pinMode: v })}
+            />
+          </Box>
+        </div>
+      </>
+    ),
+    bb: () => (
+      <>
+        <SectionHead id="bb" n="04" title="Baseball">
+          Breaks and features for baseball boards.
+        </SectionHead>
+        <div className="grid2">
+          <Box span>
+            <BigSwitch
+              label="No-hit watch"
+              description="Feature late no-hit and perfect-game bids"
+              checked={s.baseballNoHitWatch}
+              onChange={(on) => void save({ baseballNoHitWatch: on })}
+            />
+            <BigSwitch
+              label="Pitching changes are breaks"
+              description="Dim a tile when a new pitcher warms up mid-inning"
+              checked={s.baseballPitchingChangeBreaks}
+              onChange={(on) => void save({ baseballPitchingChangeBreaks: on })}
+            />
+          </Box>
+        </div>
+      </>
+    ),
+    brk: () => (
+      <>
+        <SectionHead id="brk" n="05" title="Breaks & display">
+          How a tile in a commercial break looks, and whether the grid shows scores.
+        </SectionHead>
+        <div className="grid2">
+          <Box span title="Tiles in break">
+            <PictureCards
+              label="Tiles in break"
+              value={s.breakPresentation}
+              options={[
+                {
+                  value: 'dim',
+                  title: 'Dim in place',
+                  sub: 'tile keeps its slot, muted',
+                  icon: <MiniGrid collapse={false} />,
+                },
+                {
+                  value: 'collapse',
+                  title: 'Collapse to a bar',
+                  sub: 'live games get the room',
+                  icon: <MiniGrid collapse />,
+                },
+              ]}
+              onChange={(v) => void save({ breakPresentation: v })}
+            />
+          </Box>
+          <Box
+            span
+            title="Spoiler-free (beta)"
+            aside="hides scores and win probability in the grid and ticker"
+          >
+            <RevealSwitch checked={s.spoilerFree} onChange={(on) => void save({ spoilerFree: on })} />
+            <p className="hint">
+              Press to drop the curtain. The director keeps working; captions skip score numbers.
+            </p>
+          </Box>
+          <Box span>
+            <BigSwitch
+              label="Use mpv for MPEG-TS tuner streams"
+              description="Experimental · opens a separate window"
+              checked={s.useMpvForTuners}
+              onChange={(on) => void save({ useMpvForTuners: on })}
+            />
+          </Box>
+        </div>
+      </>
+    ),
+    delay: () => (
+      <>
+        <SectionHead id="delay" n="06" title="Stream delay">
+          Line each tile’s picture up with the scoreboard. This is the same per-tile delay as in Sources.
+        </SectionHead>
+        <div className="grid2">
+          <Box span title="Delay" aside="same nudge as Sources">
+            <StreamDelay
+              tiles={tiles}
+              games={games}
+              onNudgeDelay={onNudgeDelay}
+              onFollowPicture={onFollowPicture}
+            />
+          </Box>
+        </div>
+      </>
+    ),
+    news: () => (
+      <>
+        <SectionHead id="news" n="07" title="News & clips">
+          EndZone bundles no feeds or channels. Headlines and clips link out.
+        </SectionHead>
+        <div className="grid2">
+          <Box span title="RSS feeds">
+            {s.newsFeeds.length > 0 && (
+              <ul className="list">
+                {s.newsFeeds.map((f) => (
+                  <li key={f.url}>
+                    {f.label}
+                    <code>{f.url}</code>
+                    <button
+                      type="button"
+                      className="rm-btn"
+                      aria-label={`Remove ${f.label}`}
+                      onClick={() => void save({ newsFeeds: s.newsFeeds.filter((x) => x.url !== f.url) })}
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="inrow">
+              <input
+                className="inp narrow"
+                type="text"
+                aria-label="Feed label"
+                placeholder="Label"
+                value={feedLabel}
+                onChange={(e) => setFeedLabel(e.target.value)}
+              />
+              <input
+                className="inp"
+                type="url"
+                aria-label="RSS feed URL"
+                placeholder="https://news.example.org/feed.xml"
+                value={feedUrl}
+                onChange={(e) => setFeedUrl(e.target.value)}
+              />
+              <button
+                type="button"
+                className="fbtn sm"
+                onClick={() => {
+                  const v = validateHttpUrl(feedUrl);
+                  if (v) return setErr(v);
+                  void save({
+                    newsFeeds: [...s.newsFeeds, { label: feedLabel.trim() || 'Feed', url: feedUrl.trim() }],
+                  });
+                  setFeedLabel('');
+                  setFeedUrl('');
+                }}
+              >
+                Add feed
+              </button>
             </div>
+          </Box>
+          <Box title="Video API key" aside={`${s.youtubeKeyHint} · for clip playlists`}>
+            <label className="sr-only" htmlFor="set-yt">
+              Video API key
+            </label>
+            <div className="inrow">
+              <input
+                className="inp"
+                id="set-yt"
+                type="password"
+                autoComplete="off"
+                value={ytKey}
+                onChange={(e) => setYtKey(e.target.value)}
+              />
+              <button
+                type="button"
+                className="fbtn sm pri"
+                disabled={!ytKey.trim()}
+                onClick={() => void saveSecret('youtube', ytKey, () => setYtKey(''))}
+              >
+                Save key
+              </button>
+            </div>
+          </Box>
+          <Box title="Clip playlists" aside={`${s.clipPlaylists.length} configured`}>
+            <div className="inrow">
+              <input
+                className="inp"
+                type="text"
+                aria-label="Clip playlist or channel id"
+                placeholder="Playlist or channel id"
+                value={playlist}
+                onChange={(e) => setPlaylist(e.target.value)}
+              />
+              <button
+                type="button"
+                className="fbtn sm"
+                disabled={!/^[A-Za-z0-9_-]{10,64}$/.test(playlist.trim())}
+                onClick={() => {
+                  void save({ clipPlaylists: [...s.clipPlaylists, playlist.trim()] });
+                  setPlaylist('');
+                }}
+              >
+                Add playlist
+              </button>
+            </div>
+          </Box>
+        </div>
+      </>
+    ),
+  };
+
+  return (
+    <Dialog
+      labelledBy="set-title"
+      onClose={onClose}
+      surface="set-screen"
+      scrim={false}
+      initialFocus='[role="tab"][aria-selected="true"]'
+    >
+      <div className="set-side">
+        <button type="button" className="fbtn sm back" onClick={onClose}>
+          <span aria-hidden="true">← </span>On now <kbd>Esc</kbd>
+          <span className="sr-only">, close settings</span>
+        </button>
+        <KickerLine label="Control room" decorative />
+        <Heading id="set-title" lines="Settings" tone="amber" narrow run={40} animate={enter} />
+        <p className="sub">Stored locally on this computer. Keys are never shown again or logged.</p>
+        <div
+          className="set-menu"
+          role="tablist"
+          aria-label="Settings sections"
+          aria-orientation="vertical"
+          onKeyDown={onMenuKey}
+        >
+          {SECTIONS.map(([id, n, title], i) => (
+            <button
+              key={id}
+              ref={(el) => {
+                tabRefs.current[id] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`set-tab-${id}`}
+              aria-controls="set-tabpanel"
+              aria-selected={tab === id}
+              aria-describedby={`set-tab-${id}-sum`}
+              tabIndex={tab === id ? 0 : -1}
+              className={enter ? 'rise' : undefined}
+              style={enter ? { animationDelay: `calc(var(--k) * ${(i * 0.04).toFixed(2)}s)` } : undefined}
+              onClick={() => select(id)}
+            >
+              <span className="n" aria-hidden="true">
+                {n}
+              </span>
+              <b>{title}</b>
+              <small id={`set-tab-${id}-sum`} aria-hidden="true">
+                {summary[id]}
+              </small>
+            </button>
           ))}
         </div>
-        <FavoriteTeams
-          games={games}
-          saved={s.favoriteTeams}
-          onToggle={(team, on) => {
-            if (!on && s.favoriteTeams.length >= 40) {
-              setErr('You can star up to 40 teams');
-              return;
-            }
-            void save({
-              favoriteTeams: on
-                ? s.favoriteTeams.filter((t) => favoriteKey(t.sport, t.id) !== favoriteKey(team.sport, team.id))
-                : [...s.favoriteTeams, team],
-            });
-          }}
-        />
-      </section>
-
-      <section className="form" aria-labelledby="set-dir">
-        <h3 id="set-dir">Director</h3>
-        <label htmlFor="set-sens">
-          Sensitivity <span>{s.sensitivity} · 1 calm … 7 twitchy</span>
-        </label>
-        <input
-          id="set-sens"
-          type="range"
-          min={1}
-          max={7}
-          step={1}
-          value={s.sensitivity}
-          onChange={(e) => void save({ sensitivity: Number(e.target.value) })}
-        />
-        <label htmlFor="set-dwell">
-          Minimum dwell <span>seconds before the director may cut again</span>
-        </label>
-        <input
-          id="set-dwell"
-          type="number"
-          min={5}
-          max={120}
-          value={dwell}
-          onChange={(e) => setDwell(e.target.value)}
-          onBlur={commitDwell}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              commitDwell();
-            }
-          }}
-        />
-        <label className="chk">
-          <input
-            type="checkbox"
-            checked={s.redZoneLock}
-            onChange={(e) => void save({ redZoneLock: e.target.checked })}
-          />
-          Red-zone lock: don’t cut away mid-drive in the red zone
-        </label>
-        <span className="lbl">When the featured game goes to break</span>
-        <Seg
-          label="When the featured game goes to break"
-          value={s.featuredBreakPolicy}
-          options={[
-            ['swap_to_next_best', 'Swap in the next-best game'],
-            ['hold_slate', 'Hold a “back after break” slate'],
-          ]}
-          onChange={(v) => void save({ featuredBreakPolicy: v })}
-        />
-        <span className="lbl">Pinning a tile</span>
-        <Seg
-          label="Pinning a tile"
-          value={s.pinMode}
-          options={[
-            ['pause_for_tile', 'Pauses the director for that tile'],
-            ['turn_director_off', 'Turns the director off'],
-          ]}
-          onChange={(v) => void save({ pinMode: v })}
-        />
-      </section>
-
-      <section className="form" aria-labelledby="set-baseball">
-        <h3 id="set-baseball">Baseball</h3>
-        <label className="chk">
-          <input
-            type="checkbox"
-            checked={s.baseballNoHitWatch}
-            onChange={(e) => void save({ baseballNoHitWatch: e.target.checked })}
-          />
-          No-hit watch: feature late no-hit and perfect-game bids
-        </label>
-        <label className="chk">
-          <input
-            type="checkbox"
-            checked={s.baseballPitchingChangeBreaks}
-            onChange={(e) => void save({ baseballPitchingChangeBreaks: e.target.checked })}
-          />
-          Pitching changes are breaks: dim a tile when a new pitcher warms up mid-inning
-        </label>
-      </section>
-
-      <section className="form" aria-labelledby="set-brk">
-        <h3 id="set-brk">Breaks &amp; display</h3>
-        <span className="lbl">Tiles in break</span>
-        <Seg
-          label="Tiles in break"
-          value={s.breakPresentation}
-          options={[
-            ['dim', 'Dim in place'],
-            ['collapse', 'Collapse to a bar'],
-          ]}
-          onChange={(v) => void save({ breakPresentation: v })}
-        />
-        <label className="chk">
-          <input
-            type="checkbox"
-            checked={s.spoilerFree}
-            onChange={(e) => void save({ spoilerFree: e.target.checked })}
-          />
-          Spoiler-free (beta): hide scores and win probability in the grid and ticker
-        </label>
-        <label className="chk">
-          <input
-            type="checkbox"
-            checked={s.useMpvForTuners}
-            onChange={(e) => void save({ useMpvForTuners: e.target.checked })}
-          />
-          Use mpv for MPEG-TS tuner streams (experimental, separate window)
-        </label>
-      </section>
-
-      <section className="form" aria-labelledby="set-news">
-        <h3 id="set-news">News &amp; clips</h3>
-        <p className="hint">EndZone bundles no feeds or channels. Headlines and clips link out.</p>
-        {s.newsFeeds.length > 0 && (
-          <ul className="src-list">
-            {s.newsFeeds.map((f) => (
-              <li key={f.url}>
-                <span>{f.label}</span>
-                <button
-                  className="btn ghost"
-                  onClick={() => void save({ newsFeeds: s.newsFeeds.filter((x) => x.url !== f.url) })}
-                >
-                  Remove
-                </button>
-              </li>
-            ))}
-          </ul>
+        <p className="foot">Team logos load from your score feed and are cached locally.</p>
+      </div>
+      <div className="set-stage">
+        <div
+          key={panelKey}
+          className={`set-panel${enter ? ' in' : ''}`}
+          id="set-tabpanel"
+          role="tabpanel"
+          aria-labelledby={`set-tab-${tab}`}
+          tabIndex={-1}
+        >
+          {panels[tab]()}
+        </div>
+        {err && (
+          <p className="set-err" role="alert">
+            {err}
+          </p>
         )}
-        <div className="row">
-          <input
-            type="text"
-            aria-label="Feed label"
-            placeholder="Label"
-            value={feedLabel}
-            onChange={(e) => setFeedLabel(e.target.value)}
-          />
-          <input
-            type="url"
-            aria-label="RSS feed URL"
-            placeholder="https://news.example.org/feed.xml"
-            value={feedUrl}
-            onChange={(e) => setFeedUrl(e.target.value)}
-          />
-          <button
-            className="btn"
-            onClick={() => {
-              const v = validateHttpUrl(feedUrl);
-              if (v) return setErr(v);
-              void save({
-                newsFeeds: [...s.newsFeeds, { label: feedLabel.trim() || 'Feed', url: feedUrl.trim() }],
-              });
-              setFeedLabel('');
-              setFeedUrl('');
-            }}
-          >
-            Add feed
-          </button>
-        </div>
-        <label htmlFor="set-yt">
-          Video API key <span>{s.youtubeKeyHint} · for clip playlists</span>
-        </label>
-        <div className="row">
-          <input
-            id="set-yt"
-            type="password"
-            autoComplete="off"
-            value={ytKey}
-            onChange={(e) => setYtKey(e.target.value)}
-          />
-          <button
-            className="btn"
-            disabled={!ytKey.trim()}
-            onClick={() => void saveSecret('youtube', ytKey, () => setYtKey(''))}
-          >
-            Save key
-          </button>
-        </div>
-        <div className="row">
-          <input
-            type="text"
-            aria-label="Clip playlist or channel id"
-            placeholder="Playlist or channel id"
-            value={playlist}
-            onChange={(e) => setPlaylist(e.target.value)}
-          />
-          <button
-            className="btn"
-            disabled={!/^[A-Za-z0-9_-]{10,64}$/.test(playlist.trim())}
-            onClick={() => {
-              void save({ clipPlaylists: [...s.clipPlaylists, playlist.trim()] });
-              setPlaylist('');
-            }}
-          >
-            Add playlist
-          </button>
-        </div>
-        {s.clipPlaylists.length > 0 && (
-          <p className="hint">{s.clipPlaylists.length} playlist(s) configured.</p>
-        )}
-      </section>
-
-      {err && (
-        <p className="form err" role="alert">
-          {err}
-        </p>
-      )}
+      </div>
     </Dialog>
+  );
+}
+
+/* ---------- picture-card art (decoration; colours from settings.css) ---------- */
+
+function IconDemo() {
+  return (
+    <svg viewBox="0 0 120 60">
+      <path className="ln" d="M10 50h100" />
+      <rect className="mut" x="18" y="16" width="24" height="34" />
+      <rect className="mut" x="48" y="26" width="24" height="24" />
+      <rect className="mut" x="78" y="8" width="24" height="42" />
+    </svg>
+  );
+}
+function IconKey() {
+  return (
+    <svg viewBox="0 0 120 60" className="amber-stroke">
+      <circle cx="40" cy="30" r="14" />
+      <path d="M52 30h50v10M90 30v8" />
+    </svg>
+  );
+}
+function IconBars() {
+  return (
+    <svg viewBox="0 0 120 60" className="tally-stroke wide">
+      <path d="M30 50V24M60 50V10M90 50V30" />
+    </svg>
+  );
+}
+function IconSwap() {
+  return (
+    <svg viewBox="0 0 120 60">
+      <rect className="dark" x="8" y="12" width="40" height="36" />
+      <rect className="a" x="72" y="12" width="40" height="36" />
+      <path className="paper-stroke" d="M52 30h14m-6-6 6 6-6 6" />
+    </svg>
+  );
+}
+function IconSlate() {
+  return (
+    <svg viewBox="0 0 120 60">
+      <rect className="slate" x="20" y="10" width="80" height="40" />
+      <text className="clock" x="60" y="36" textAnchor="middle">
+        1:40
+      </text>
+    </svg>
+  );
+}
+function IconPause() {
+  return (
+    <svg viewBox="0 0 120 60">
+      <rect className="a" x="14" y="10" width="44" height="40" />
+      <rect className="dark" x="64" y="10" width="42" height="18" />
+      <rect className="dark" x="64" y="32" width="42" height="18" />
+      <path className="ink" d="M30 20h4v20h-4zM38 20h4v20h-4z" />
+    </svg>
+  );
+}
+function IconPower() {
+  return (
+    <svg viewBox="0 0 120 60" className="tally-stroke">
+      <circle cx="60" cy="30" r="20" />
+      <path d="M60 8v20" />
+    </svg>
   );
 }

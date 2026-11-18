@@ -23,7 +23,7 @@ describe('Home', () => {
               name: 'Coldwater Tech',
               color: '#123456',
               rank: null,
-              logo: 'https://cdn.example.org/cwt.png',
+              logo: `ezlogo://localhost/${'c0ffee00'.repeat(4)}`,
             },
           }),
           game('old', {
@@ -40,9 +40,10 @@ describe('Home', () => {
     expect(screen.getByText('Final score')).toBeInTheDocument();
     expect(screen.getByText('17')).toBeInTheDocument();
     expect(screen.getByText('24')).toBeInTheDocument();
+    // Feed logos arrive as local cache URLs and are shown by default; a remote URL never is.
     expect(document.querySelector('.hm-mark img')).toHaveAttribute(
       'src',
-      'https://cdn.example.org/cwt.png',
+      `ezlogo://localhost/${'c0ffee00'.repeat(4)}`,
     );
     expect(screen.queryByRole('button', { name: /Watch/ })).toBeNull();
     expect(screen.getByText(/None live/)).toHaveTextContent('1 final');
@@ -193,10 +194,51 @@ describe('Home', () => {
         onWatch={noop}
       />,
     );
+    // The top recommendation leads in the featured-game hero; Picks lists the rest.
+    const hero = screen.getByRole('article', { name: 'Top pick: Coldwater Tech at Ironwood State' });
+    expect(within(hero).getByText(/Tied/)).toBeInTheDocument();
+    expect(within(hero).getByText(/No\. 4/)).toBeInTheDocument();
+    expect(within(hero).queryByText(/Granite Bluff/)).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Recommended' })).toBeNull();
+  });
+
+  it('keeps the hero exclusive of Picks and shows the next-best games there', () => {
+    render(
+      <Home
+        games={[
+          game('blow', {
+            status: 'in_progress',
+            awayScore: 45,
+            homeScore: 3,
+            redZone: false,
+            homeWp: 0.97,
+            away: { id: 'g', abbr: 'GBU', name: 'Granite Bluff', color: '#123456', rank: null },
+            home: { id: 'm', abbr: 'MVU', name: 'Marrow Valley', color: '#654321', rank: null },
+          }),
+          game('tied', {
+            status: 'in_progress',
+            awayScore: 14,
+            homeScore: 14,
+            away: { id: 'c', abbr: 'CWT', name: 'Coldwater Tech', color: '#123456', rank: 4 },
+            home: { id: 'i', abbr: 'IWS', name: 'Ironwood State', color: '#654321', rank: null },
+          }),
+          game('close', {
+            status: 'in_progress',
+            awayScore: 20,
+            homeScore: 17,
+            redZone: false,
+            away: { id: 'e', abbr: 'ER', name: 'Ember Ridge', color: '#123456', rank: null },
+            home: { id: 'l', abbr: 'LKS', name: 'Lakeshire', color: '#654321', rank: null },
+          }),
+        ]}
+        adapter="espn"
+        onPlay={noop}
+        onWatch={noop}
+      />,
+    );
     const rec = screen.getByRole('region', { name: 'Recommended' });
-    expect(within(rec).getByText(/Tied/)).toBeInTheDocument();
-    expect(within(rec).getByText(/No\. 4/)).toBeInTheDocument();
-    expect(within(rec).queryByText(/Granite Bluff/)).toBeNull();
+    expect(within(rec).getAllByText('ER').length).toBeGreaterThan(0);
+    expect(within(rec).queryAllByText('CWT')).toHaveLength(0);
   });
 
   it('sends the selected games to the multiview', async () => {
@@ -357,5 +399,99 @@ describe('Home', () => {
     const finding = screen.getAllByRole('button', { name: 'Finding a stream for Ember Ridge at Lakeshire' });
     expect(finding.length).toBeGreaterThan(0);
     for (const button of finding) expect(button).toBeDisabled();
+  });
+
+  describe('spoiler-free (audit E7)', () => {
+    const board = () => [
+      game('tied', {
+        status: 'in_progress',
+        awayScore: 14,
+        homeScore: 14,
+        homeWp: 0.5,
+        away: { id: 'c', abbr: 'CWT', name: 'Coldwater Tech', color: '#123456', rank: null },
+        home: { id: 'i', abbr: 'IWS', name: 'Ironwood State', color: '#654321', rank: null },
+      }),
+      game('close', {
+        status: 'in_progress',
+        awayScore: 23,
+        homeScore: 20,
+        homeWp: 0.48,
+        redZone: false,
+        away: { id: 'e', abbr: 'ER', name: 'Ember Ridge', color: '#123456', rank: null },
+        home: { id: 'l', abbr: 'LKS', name: 'Lakeshire', color: '#654321', rank: null },
+      }),
+    ];
+
+    it('shows no score, margin or win probability anywhere on Home', () => {
+      const { container } = render(
+        <Home
+          games={board()}
+          open={[{ index: 0, gameId: 'close', sourceId: 's1', label: 'Antenna tuner', featured: true }]}
+          favorites={[{ id: 'e', abbr: 'ER', name: 'Ember Ridge', sport: '' }]}
+          adapter="espn"
+          spoilerFree
+          onPlay={noop}
+          onWatch={noop}
+        />,
+      );
+      const text = container.textContent ?? '';
+      for (const n of ['14', '23', '20']) expect(text).not.toMatch(new RegExp(`(^|\\D)${n}(\\D|$)`));
+      expect(text).not.toMatch(/Tied|One score|Toss-up/);
+      expect(screen.queryByRole('img', { name: /Win probability/ })).toBeNull();
+      for (const el of container.querySelectorAll('[data-spoiler="score"]'))
+        expect(el).toHaveTextContent('–');
+    });
+
+    it('shows the scores again when spoiler-free is off', () => {
+      render(<Home games={board()} adapter="espn" onPlay={noop} onWatch={noop} />);
+      expect(screen.getAllByText('23').length).toBeGreaterThan(0);
+      expect(screen.getByRole('img', { name: /Win probability/ })).toBeInTheDocument();
+    });
+  });
+
+  describe('Floodlight title and hero', () => {
+    it('rolls the ON NOW title in on the first render only', () => {
+      const onTitlePlayed = vi.fn();
+      const { unmount } = render(
+        <Home
+          games={[game('g')]}
+          adapter="espn"
+          animateTitle
+          onTitlePlayed={onTitlePlayed}
+          onPlay={noop}
+          onWatch={noop}
+        />,
+      );
+      expect(screen.getByRole('heading', { level: 1, name: 'On now' })).toBeInTheDocument();
+      expect(screen.getAllByTestId('eh')[0]).toHaveClass('go');
+      expect(onTitlePlayed).toHaveBeenCalledTimes(1);
+      unmount();
+      render(<Home games={[game('g')]} adapter="espn" animateTitle={false} onPlay={noop} onWatch={noop} />);
+      expect(screen.getAllByTestId('eh')[0]).not.toHaveClass('go');
+    });
+
+    it('leads with the program tile and colours the split from the data', () => {
+      const onWatch = vi.fn();
+      render(
+        <Home
+          games={[
+            game('a'),
+            game('b', { away: { id: 'e', abbr: 'ER', name: 'Ember Ridge', color: '#aa3322', rank: 2 } }),
+          ]}
+          open={[{ index: 2, gameId: 'b', sourceId: 's2', label: 'HLS stream', featured: true }]}
+          adapter="espn"
+          onPlay={noop}
+          onWatch={onWatch}
+        />,
+      );
+      const hero = screen.getByRole('article', { name: 'On program: Ember Ridge at Ironwood State' });
+      expect(hero.style.getPropertyValue('--a')).toBe('#aa3322');
+      expect(hero.style.getPropertyValue('--h')).toBe('#c9473f');
+      expect(within(hero).getByText('On program · tile 3')).toBeInTheDocument();
+      within(hero)
+        .getByRole('button', { name: /Watching · tile 3/ })
+        .click();
+      expect(onWatch).toHaveBeenCalled();
+    });
   });
 });

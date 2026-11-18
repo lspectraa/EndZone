@@ -189,7 +189,7 @@ impl EspnAdapter {
 
     fn advance_discovery(&mut self, now: u64) -> Vec<HttpRequest> {
         if !self.discover.pending_leagues.is_empty() {
-            let urls: Vec<String> = self.discover.pending_leagues.drain(..).collect();
+            let urls: Vec<String> = std::mem::take(&mut self.discover.pending_leagues);
             return self.arm(urls);
         }
         let urls: Vec<String> = self
@@ -652,6 +652,35 @@ struct EspnTeam {
     color: Option<String>,
     #[serde(default)]
     logo: Option<String>,
+    /// Logo variants (`rel` tags such as `"full"`, `"default"`, `"dark"`).
+    #[serde(default)]
+    logos: Vec<EspnLogo>,
+}
+
+#[derive(Debug, Deserialize)]
+struct EspnLogo {
+    #[serde(default)]
+    href: String,
+    #[serde(default)]
+    rel: Vec<String>,
+}
+
+impl EspnTeam {
+    /// The team logo, preferring the variant drawn for dark backgrounds (the app is dark), then
+    /// the plain `logo`, then the first listed variant. Only https URLs survive.
+    fn best_logo(&self) -> Option<String> {
+        let dark = self
+            .logos
+            .iter()
+            .find(|l| l.rel.iter().any(|r| r.eq_ignore_ascii_case("dark")))
+            .and_then(|l| crate::data::parse::https_logo(Some(&l.href)));
+        dark.or_else(|| crate::data::parse::https_logo(self.logo.as_deref()))
+            .or_else(|| {
+                self.logos
+                    .iter()
+                    .find_map(|l| crate::data::parse::https_logo(Some(&l.href)))
+            })
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -872,7 +901,7 @@ fn team_of(c: &Competitor) -> Team {
             .and_then(|r| r.current)
             .filter(|r| (1..=25).contains(r)),
         short_name: nick,
-        logo: crate::data::parse::https_logo(c.team.logo.as_deref()),
+        logo: c.team.best_logo(),
     }
 }
 
@@ -1472,6 +1501,37 @@ mod tests {
             Some("https://cdn.example.org/a.png")
         );
         assert!(games[0].away.logo.is_none());
+    }
+
+    #[test]
+    fn prefers_the_dark_logo_variant() {
+        let body = r#"{
+          "events": [
+            { "id": "g", "competitions": [{ "competitors": [
+              { "homeAway": "home", "score": "7", "team": { "id": "1", "abbreviation": "LKS", "displayName": "Lakeshire",
+                "logo": "https://cdn.example.org/lks/500/1.png",
+                "logos": [
+                  { "href": "https://cdn.example.org/lks/500/1.png", "rel": ["full", "default"] },
+                  { "href": "https://cdn.example.org/lks/500-dark/1.png", "rel": ["full", "dark"] }
+                ] } },
+              { "homeAway": "away", "score": "3", "team": { "id": "2", "abbreviation": "ERU", "displayName": "Ember Ridge",
+                "logos": [
+                  { "href": "http://cdn.example.org/eru/dark.png", "rel": ["full", "dark"] },
+                  { "href": "https://cdn.example.org/eru/500/2.png", "rel": ["full", "default"] }
+                ] } }
+            ] }] }
+          ]
+        }"#;
+        let games = EspnAdapter::new(true).parse_scoreboard(body).unwrap();
+        assert_eq!(
+            games[0].home.logo.as_deref(),
+            Some("https://cdn.example.org/lks/500-dark/1.png")
+        );
+        // An http dark variant is dropped; the next https variant is used instead.
+        assert_eq!(
+            games[0].away.logo.as_deref(),
+            Some("https://cdn.example.org/eru/500/2.png")
+        );
     }
 
     const BASEBALL: &str = include_str!("../../fixtures/espn/baseball-scoreboard.json");

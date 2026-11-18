@@ -92,9 +92,7 @@ describe('breakNotice', () => {
     expect(breakNotice([gap])).toBe(
       'Ember Ridge at Lakeshire is in an intermission. It will open muted until play resumes.',
     );
-    expect(breakNotice([half, gap])).toBe(
-      '2 games are in a break. They will open muted until play resumes.',
-    );
+    expect(breakNotice([half, gap])).toBe('2 games are in a break. They will open muted until play resumes.');
     expect(breakNotice([game('live')])).toBeNull();
   });
 });

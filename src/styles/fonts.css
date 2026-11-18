@@ -1,0 +1,35 @@
+/*
+ * Bundled fonts (SIL Open Font License 1.1; licence texts sit next to the files in
+ * src/assets/fonts/OFL-*.txt). Latin subsets as woff2, served from the app itself, so the
+ * `font-src 'self'` policy holds and nothing is fetched at runtime.
+ */
+@font-face {
+  font-family: 'EZ Shoulders';
+  src: url('../assets/fonts/big-shoulders-var.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'EZ Geist';
+  src: url('../assets/fonts/geist-var.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'EZ Mono';
+  src: url('../assets/fonts/geist-mono-var.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+/* Anybody Italic, instanced to weight 800 with the width axis kept (100%–120%). */
+@font-face {
+  font-family: 'EZ Endline';
+  src: url('../assets/fonts/anybody-italic-800-wdth.woff2') format('woff2');
+  font-style: italic;
+  font-weight: 800;
+  font-stretch: 100% 120%;
+  font-display: swap;
+}

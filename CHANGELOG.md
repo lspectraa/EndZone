@@ -2,6 +2,61 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Floodlight v3 and team logos (2026-11-17)
+
+### Floodlight v3 (Home and Settings)
+
+- **Theme:** Floodlight tokens on `[data-theme='floodlight']` (night-game palette, paper and
+  amber, shard/cut shapes, `--ease`/`--snap`/`--k` motion) cover the whole app. Fonts are
+  bundled as woff2 subsets (Anybody, Big Shoulders Display, Geist, Geist Mono; SIL OFL texts in
+  `src/assets/fonts/`); nothing is fetched at runtime.
+- **Endline headings:** one `<Heading>` component for ON NOW, SETTINGS, section and card titles:
+  Anybody Italic caps with the yard-line slice, a run-on line and a lamp-sweep entrance (the
+  Home title plays once per session). The painted letters are decoration; the heading text is in
+  a visually hidden span.
+- **Home:** featured-game hero (team-colour split, amber slash, logo slots with faded logo
+  ghosts, big scores with a score flash, field strip, win-probability bar, "Just scored" chip),
+  On the multiview and Your teams cards, Picks (the hero is left out), all games by sport, and
+  the Home ⇄ Settings shard wipe. Spoiler-free renders dashes in the hero, cards and picks, hides
+  the win-probability bar and drops score-based reasons (Tied, One score, Toss-up).
+- **Settings:** full-screen control room with a vertical tablist of seven sections. Every
+  control drives a real setting or command: director dial (sensitivity), shot-clock meter
+  (minimum dwell), picture-card radios (data source, break policy, pinning, tiles in break),
+  big switches, the NO SPOILERS reveal (spoiler-free), and a stream-delay knob for each tile's
+  real delay (`nudge_delay`; follow-picture switch = `set_delay_follow`). Esc or "← On now"
+  closes it through the wipe and focus returns to the gear.
+- **Accessibility:** reduced motion (media query or the in-app switch) runs no animation or
+  transition on Home or in Settings and shows headings settled. Tablist, dial, meter, knob and
+  radios are keyboard operable with visible focus rings. axe-core reports 0 violations on Home,
+  Home spoiler-free, Home with logos and every Settings tab. Monograms pick dark or light ink by
+  contrast; the ticker is focusable when it scrolls.
+- **Tooling:** clippy 1.100's `drain_collect` lint fixed in the ESPN adapter; `Rail.tsx` and
+  `recommend.test.ts` formatted (they failed `prettier --check` on `main`).
+
+### Team logos (on by default)
+
+- **Policy:** ADR-003 has a dated amendment (2026-11-17): team logos delivered by the data
+  adapters are shown by default, with no opt-in and no gating. AGENTS.md rule 1 now reads "No
+  real names or marks in what we write; team logos from the feeds are on". Everything we author
+  (demo slate, fixtures, tests, docs examples, screenshots) stays fictional, and no logo image
+  file ships in the repo; `portfolio_safe.rs` checks that.
+- **Adapters:** the ESPN-style adapter reads the team `logos` list and prefers the
+  dark-background variant (then the plain `logo`, then the first https entry). The CFBD adapter
+  reads `logos`/`logo` when the scoreboard response carries them; no extra request was added.
+- **Local cache:** the shell (`src-tauri/src/logos.rs`) downloads each logo once into the app
+  cache dir (`logos/`): https only, at most 3 redirects (each re-checked), no cookies, 10 s
+  timeout, 512 KiB per file, PNG/JPEG/GIF/WebP checked by magic bytes (no SVG), 3 downloads at
+  a time, 48 MiB total with oldest-first eviction, re-fetch after 7 days, 30 min back-off after a
+  failure. Snapshots carry `ezlogo://localhost/<key>` (or `http://ezlogo.localhost/<key>` on
+  Windows) once a logo is cached, and no logo until then, so the webview never loads a remote
+  host.
+- **CSP:** `img-src` is now `'self' data: blob: ezlogo: http://ezlogo.localhost` in both `csp`
+  and `devCsp`. The `https:` source added in ca21571 for direct feed logos is removed, so this
+  narrows the policy.
+- **UI:** `TeamLogo` shows the cached logo and falls back to the team-colour monogram only when
+  there is no logo or it fails to load. The browser demo stays fictional and shows monograms;
+  `?logos=demo` attaches locally generated placeholder shields for screenshots.
+
 ## [Unreleased] — Baseball support (2026-11-16)
 
 ### Added

@@ -67,14 +67,29 @@ Production (`app.security.csp`):
 
 ```text
 default-src 'self' ipc: http://ipc.localhost; script-src 'self'; style-src 'self';
-img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob: data: http: https:;
+img-src 'self' data: blob: ezlogo: http://ezlogo.localhost; font-src 'self';
+media-src 'self' blob: data: http: https:;
 connect-src 'self' ipc: http://ipc.localhost http: https:; frame-src https://www.youtube-nocookie.com;
 worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 ```
 
 - **No inline or eval script, and no inline style.** React's `style={{…}}` goes through
   CSSOM, which CSP allows.
-- **Remote images are not allowed**; the UI uses none.
+- **Remote images are not allowed.** Team logos from the data feeds (on by default since the
+  ADR-003 amendment of 2026-11-17) are downloaded by the shell, not the webview, and served from
+  the local cache through the `ezlogo:` URI scheme (`http://ezlogo.localhost` is the same scheme
+  as Windows/Android webviews spell it). That scheme is the only `img-src` addition. Earlier
+  builds allowed `img-src https:` so feed logos could load straight from the feed's image host;
+  that allowance is gone.
+- **Logo cache** (`src-tauri/src/logos.rs`): https only on every hop (at most 3 redirects, each
+  re-checked by the core URL rules: no credentials, no local hosts), no cookies, 10 s timeout,
+  512 KiB per file, the body must sniff as PNG/JPEG/GIF/WebP (no SVG is ever served, whatever
+  the server says), at most 3 downloads at once, 48 MiB total with oldest-first eviction,
+  re-fetch after 7 days (the cached file keeps being served meanwhile) and a 30-minute back-off
+  after a failure. Files live in the app cache dir under `logos/`, named by a hash of the URL;
+  the scheme handler only answers 32-hex-digit keys, sends `X-Content-Type-Options: nosniff`
+  and re-sniffs the file. The UI's `safeLogoSrc` only accepts those local URLs (and inline
+  `data:image/…` for the browser demo's generated placeholders).
 - **Only the privacy-enhanced video embed can be framed.** Both embeds also carry
   `sandbox="allow-scripts allow-same-origin allow-presentation"`, which blocks popups,
   top-level navigation and forms.

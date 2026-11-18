@@ -35,9 +35,10 @@ describe('Toasts', () => {
 
 describe('previewParams', () => {
   it('reads the capture frame and freeze flag', () => {
-    expect(previewParams('?frame=36&freeze=1')).toEqual({ frame: 36, freeze: true });
-    expect(previewParams('')).toEqual({ frame: 0, freeze: false });
-    expect(previewParams('?frame=-4&freeze=yes')).toEqual({ frame: 0, freeze: false });
-    expect(previewParams('?frame=abc')).toEqual({ frame: 0, freeze: false });
+    expect(previewParams('?frame=36&freeze=1')).toEqual({ frame: 36, freeze: true, logos: false });
+    expect(previewParams('?logos=demo')).toEqual({ frame: 0, freeze: false, logos: true });
+    expect(previewParams('')).toEqual({ frame: 0, freeze: false, logos: false });
+    expect(previewParams('?frame=-4&freeze=yes')).toEqual({ frame: 0, freeze: false, logos: false });
+    expect(previewParams('?frame=abc')).toEqual({ frame: 0, freeze: false, logos: false });
   });
 });

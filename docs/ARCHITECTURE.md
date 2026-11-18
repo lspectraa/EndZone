@@ -16,6 +16,7 @@ I/O. A React 19 UI renders snapshots and sends commands. Design records are in [
 │  runtime.rs  demo ↔ live mode, engine ownership, jobs → ingest, toasts        │
 │  settings.rs JSON store in the OS app-config dir (0600, atomic, key hints)   │
 │  net.rs      executes HttpRequest descriptors (reqwest, rustls, timeouts)     │
+│  logos.rs    team-logo disk cache (https → app cache) + ezlogo: scheme        │
 └───────────────▲──────────────────────────────────────────┬────────────────────┘
        HttpRequest descriptors / parsed models        bodies (String)
 ┌───────────────┴────────── crates/endzone-core (pure Rust) ▼───────────────────┐
@@ -147,7 +148,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   capability grants exactly those commands plus event listen/unlisten, for `main` only.
 - **CSP**:
   - scripts and styles: self only
-  - images: self, `data:` and `blob:` only
+  - images: self, `data:`, `blob:` and the local `ezlogo:` logo cache only (no remote hosts)
   - media and connect: http(s), for the user's own streams
   - frames: the privacy-enhanced video embed host only
   - `base-uri`, `form-action` and `frame-ancestors`: `'none'`
@@ -155,8 +156,17 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 
 ## The UI
 
-- **Theme.** `src/theme/tokens.css` holds the Control Room tokens (ADR-008). Components use
-  CSS custom properties only, so another look is a new token set.
+- **Theme.** `src/theme/tokens.css` holds the tokens (ADR-008). The app runs the Floodlight v3
+  set (`[data-theme='floodlight']`, layout in `src/styles/floodlight.css` and `settings.css`)
+  over the Control Room defaults. Components use CSS custom properties only, so another look is
+  a new token set. Fonts are bundled under `src/assets/fonts/` (SIL OFL).
+- **Home.** "On now": the Endline ON NOW title, a featured-game hero (team-colour split, amber
+  slash, logo slots, big scores, field strip), On the multiview and Your teams cards, Picks and
+  all games by sport. Spoiler-free blacks out scores (dashes) and drops score-based reasons.
+- **Settings.** A full-screen control room: seven sections in a vertical tablist, each control
+  wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches, the
+  NO SPOILERS reveal, and a knob for each tile's real stream delay). Esc closes it and focus
+  returns to the gear.
 - **Stage.** It uses a 4×3 grid; the featured tile spans 3×2 and wears the red "PGM · Featured"
   tally.
   - Layout: there is an 8-tile layout, and FLIP animations run unless reduced motion is on.
@@ -180,7 +190,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 
 | Rail | Where |
 |---|---|
-| No real names or marks | `crates/endzone-core/tests/portfolio_safe.rs` scans the repo's text files (code, JSON, CSS, Markdown, HTML, M3U, TOML) for a denylist of real leagues, networks, conferences and schools; fixtures, demo and docs use fictional schools and `example.*` hosts |
+| No real names or marks in what we write (feed logos are on, ADR-003 amendment) | `crates/endzone-core/tests/portfolio_safe.rs` scans the repo's text files (code, JSON, CSS, Markdown, HTML, M3U, TOML) for a denylist of real leagues, networks, conferences and schools, and fails on any committed logo image; fixtures, demo and docs use fictional schools and `example.*` hosts. Feed logos are cached by `src-tauri/src/logos.rs` and served to the webview only through the local `ezlogo:` scheme |
 | Ships no sources | `SourceList` starts empty (`SHIPS_EMPTY`, `AUTHORIZED_NOTICE` shown in the panel); `no_bundled_source_lists` rejects playlist files and non-`example.*` add-on manifest URLs in runtime code (`src/`, `src-tauri/src/`, `public/`); no catalog data anywhere |
 | Add-on streams: `url` / `ytId` / `externalUrl` only | `sources::addon::parse_streams` triages `infoHash`, usenet and archive results into `ignored`; tests cover each; no torrent engine or local streaming-server URL is accepted (`url.rs` refuses the well-known local port) |
 | No account login / token reading | `ACCOUNT_IMPORT_AVAILABLE = false`; the UI shows the option disabled |

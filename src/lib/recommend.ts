@@ -58,19 +58,27 @@ function closeness(margin: number, unit: number): number {
   return Math.max(0, 40 - (margin / unit) * 16);
 }
 
-function reasonFor(game: GameView, margin: number, unit: number): string {
+function reasonFor(game: GameView, margin: number, unit: number, spoilerFree = false): string {
   const steps = margin / unit;
   const ranks = [game.away.rank, game.home.rank].filter((r): r is number => r != null && r >= 1 && r <= 25);
   const best = ranks.length > 0 ? Math.min(...ranks) : null;
   const bits: string[] = [];
-  if (margin <= 0) bits.push('Tied');
-  else if (steps <= 1) bits.push('One score');
+  // Spoiler-free: nothing that gives away the margin or the win probability.
+  if (!spoilerFree && margin <= 0) bits.push('Tied');
+  else if (!spoilerFree && steps <= 1) bits.push('One score');
   if (best != null) bits.push(best <= 10 ? `No. ${best}` : 'Ranked');
   if (game.redZone) bits.push('Red zone');
   else if (game.scoringPosition) bits.push('Scoring position');
-  if (bits.length === 0 && game.homeWp != null && Math.abs(game.homeWp - 0.5) <= 0.12) bits.push('Toss-up');
+  if (!spoilerFree && bits.length === 0 && game.homeWp != null && Math.abs(game.homeWp - 0.5) <= 0.12)
+    bits.push('Toss-up');
   if (bits.length === 0 && isLate(game)) bits.push('Late');
   return bits.slice(0, 2).join(' · ');
+}
+
+/** The short reason for one game, from the scoreboard only. Spoiler-free leaves out the margin. */
+export function gameReason(game: GameView, spoilerFree = false): string {
+  const margin = Math.abs(game.awayScore - game.homeScore);
+  return reasonFor(game, margin, oneScore(game.sport), spoilerFree);
 }
 
 function interest(game: GameView): number {
@@ -81,8 +89,7 @@ function interest(game: GameView): number {
   let quality = rankPoints(game.away.rank) + rankPoints(game.home.rank);
   if (rankPoints(game.away.rank) > 0 && rankPoints(game.home.rank) > 0) quality += 8;
   if (steps >= 2.5) quality *= 0.35;
-  const wp =
-    game.homeWp == null ? 0 : Math.max(0, 1 - Math.abs(game.homeWp - 0.5) * 2) * 14;
+  const wp = game.homeWp == null ? 0 : Math.max(0, 1 - Math.abs(game.homeWp - 0.5) * 2) * 14;
   const spot = game.redZone ? 12 : game.scoringPosition ? 8 : 0;
   const late = isLate(game) ? 6 : 0;
   return close + quality + wp + spot + late;
@@ -96,6 +103,7 @@ export function recommendGames(
   games: GameView[],
   exclude: ReadonlySet<string> = new Set(),
   limit = LIMIT,
+  spoilerFree = false,
 ): Recommended[] {
   const ranked = games
     .filter((g) => g.status === 'in_progress' && !exclude.has(g.id))
@@ -104,7 +112,7 @@ export function recommendGames(
     .sort((a, b) => b.score - a.score || a.game.id.localeCompare(b.game.id));
   return ranked.slice(0, limit).map((row) => {
     const margin = Math.abs(row.game.awayScore - row.game.homeScore);
-    return { game: row.game, reason: reasonFor(row.game, margin, oneScore(row.game.sport)) };
+    return { game: row.game, reason: reasonFor(row.game, margin, oneScore(row.game.sport), spoilerFree) };
   });
 }
 

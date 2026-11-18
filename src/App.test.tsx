@@ -211,3 +211,57 @@ describe('reduced motion', () => {
     Object.defineProperty(window, 'matchMedia', { value: undefined, configurable: true });
   });
 });
+
+describe('Floodlight motion', () => {
+  function mockReducedMotion(matches: boolean) {
+    const mm = vi.fn(() => ({
+      matches,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    Object.defineProperty(window, 'matchMedia', { value: mm, configurable: true });
+  }
+
+  afterEach(() => {
+    Object.defineProperty(window, 'matchMedia', { value: undefined, configurable: true });
+  });
+
+  it('rolls the Home title in once, then shows it settled', async () => {
+    mockReducedMotion(false);
+    const { user } = await setup();
+    await user.click(screen.getByRole('button', { name: 'On now' }));
+    expect(screen.getAllByTestId('eh')[0]).toHaveClass('go');
+    await user.click(screen.getByRole('button', { name: 'Multiview' }));
+    await user.click(screen.getByRole('button', { name: 'On now' }));
+    expect(screen.getAllByTestId('eh')[0]).not.toHaveClass('go');
+  });
+
+  it('switches the whole app to reduced motion: no entrance, no wipe', async () => {
+    mockReducedMotion(true);
+    const { user } = await setup();
+    expect(document.querySelector('.app')).toHaveClass('rm');
+    expect(document.querySelector('.app')).toHaveAttribute('data-theme', 'floodlight');
+    await user.click(screen.getByRole('button', { name: 'On now' }));
+    for (const eh of screen.getAllByTestId('eh')) expect(eh).not.toHaveClass('go');
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.queryByTestId('wipe')).toBeNull();
+    // Settings opens at once and settled: no rise, no panelIn, no title roll.
+    const d = screen.getByRole('dialog', { name: 'Settings' });
+    expect(d.querySelectorAll('.rise, .in, .go, .pop')).toHaveLength(0);
+  });
+
+  it('opens Settings through the wipe, and Esc wipes back with focus on the gear', async () => {
+    mockReducedMotion(false);
+    const { user } = await setup();
+    const gear = screen.getByRole('button', { name: 'Settings' });
+    await user.click(gear);
+    expect(screen.getByTestId('wipe')).toBeInTheDocument();
+    const d = await screen.findByRole('dialog', { name: 'Settings' });
+    expect(screen.getByRole('tab', { name: 'Data' })).toHaveFocus();
+    expect(d.querySelectorAll('.set-menu .rise')).toHaveLength(7);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
+    await waitFor(() => expect(gear).toHaveFocus());
+  });
+});

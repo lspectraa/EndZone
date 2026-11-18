@@ -10,10 +10,22 @@ interface Props {
   className?: string;
   /** CSS selector inside the dialog to focus first. */
   initialFocus?: string;
+  /** Surface class (default `panel`, the side sheet). Full-screen surfaces pass their own. */
+  surface?: string;
+  /** Draw the click-to-close scrim behind the surface (default true). */
+  scrim?: boolean;
 }
 
 /** Modal dialog with focus trapping, Esc to close and focus return (NOTES "Accessibility"). */
-export function Dialog({ labelledBy, onClose, children, className = '', initialFocus }: Props) {
+export function Dialog({
+  labelledBy,
+  onClose,
+  children,
+  className = '',
+  initialFocus,
+  surface = 'panel',
+  scrim = true,
+}: Props) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -47,13 +59,13 @@ export function Dialog({ labelledBy, onClose, children, className = '', initialF
 
   return (
     <>
-      <div className="scrim" onClick={onClose} aria-hidden="true" />
+      {scrim && <div className="scrim" onClick={onClose} aria-hidden="true" />}
       <div
         ref={ref}
         role="dialog"
         aria-modal="true"
         aria-labelledby={labelledBy}
-        className={`panel ${className}`}
+        className={`${surface} ${className}`.trim()}
         onKeyDown={onKeyDown}
       >
         {children}

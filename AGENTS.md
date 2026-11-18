@@ -7,10 +7,15 @@ and mute with a "back after break" countdown.
 
 ## Hard rules (portfolio-safe rails) — never break these
 
-1. **No real names or marks.** No real network, league, conference or team names or logos anywhere:
-   UI copy, fixtures, demo data, tests, screenshots, docs examples. Use fictional schools only
-   (Lakeshire, Ember Ridge, Coldwater Tech/CWT, Ironwood State/IWS, …). Hosts in examples are
-   `example.org` / `example.com` / `example.net`.
+1. **No real names or marks in what we write; team logos from the feeds are on.** Real team names
+   and team logos delivered by the data adapters at runtime are allowed and shown by default (ADR-003
+   amendment, 2026-11-17): no opt-in, no gating. The shell caches logos locally and the webview
+   loads them only from that cache; the monogram is the fallback when a logo is missing or fails.
+   Everything we author stays fictional: no real network, league, conference or team names or
+   marks in UI copy, code, fixtures, demo data, tests, screenshots or docs examples, and no logo
+   image files in the repo. Use fictional schools only (Lakeshire, Ember Ridge, Coldwater Tech/CWT,
+   Ironwood State/IWS, …). Hosts in examples (fixture logo URLs too) are `example.org` /
+   `example.com` / `example.net`.
 2. **Ship no sources.** No stream lists, add-on URLs, catalogs, M3U lists, channel lists or
    scrapers. First run has an empty sources list and the notice
    "Only add sources you're authorized to use."
