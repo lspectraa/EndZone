@@ -164,6 +164,25 @@ pub enum WatchStep {
     },
 }
 
+/// Read a band sample with the system text engine and attach the words.
+/// A failed read skips the frame, so the built-in matcher does not decide it.
+fn skip_unreadable_frame(cmd: &mut Command) -> bool {
+    let Command::ObserveFrame { read, ocr, .. } = cmd else {
+        return false;
+    };
+    let Some(sample) = ocr.take() else {
+        return false;
+    };
+    match crate::ocr::recognize(&sample) {
+        crate::ocr::Outcome::Words(words) => {
+            *read = Some(words);
+            false
+        }
+        crate::ocr::Outcome::Failed => true,
+        crate::ocr::Outcome::Unavailable => false,
+    }
+}
+
 impl Runtime {
     pub fn new(store: Store, now: Millis) -> Self {
         let (stored, notice) = store.load_report();
@@ -857,7 +876,15 @@ impl Runtime {
         }
     }
 
-    pub fn command(&mut self, now: Millis, cmd: Command) -> CommandResult {
+    pub fn command(&mut self, now: Millis, mut cmd: Command) -> CommandResult {
+        if skip_unreadable_frame(&mut cmd) {
+            self.tick(now);
+            return CommandResult {
+                ok: true,
+                message: None,
+                label: None,
+            };
+        }
         let res = match &mut self.mode {
             Mode::Demo { driver, started } => {
                 driver.command(started.elapsed().as_millis() as u64, cmd)

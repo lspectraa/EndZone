@@ -178,6 +178,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           width: frame.width,
           height: frame.height,
           gray: frame.gray,
+          ocr: frame.ocr ?? null,
         })
         .catch(() => undefined);
     },

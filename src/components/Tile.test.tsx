@@ -379,6 +379,15 @@ describe('Tile baseball bug', () => {
     );
   });
 
+  it('shows the clock read off the stream instead of the feed clock', () => {
+    const c = show(tile(0, 'g1', { screenClock: 'Q3 12:04' }), game('g1'));
+    expect(c.querySelector('.bug .qc')).toHaveTextContent('Q3 12:04');
+    expect(c.querySelector('.bug .qc')).not.toHaveTextContent('Q4 2:11');
+    expect(screen.getByRole('button', { name: /^Tile 1:/ }).getAttribute('aria-label')).toContain(
+      'stream clock Q3 12:04',
+    );
+  });
+
   it('adds nothing new to a football bug', () => {
     const c = show(tile(0, 'g1', { redZone: true }), game('g1'));
     expect(c.querySelector('.bug .qc')).toHaveTextContent('Q4 2:11');

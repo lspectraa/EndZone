@@ -137,7 +137,7 @@ function BaseballBug({ g, b, compact }: { g: GameView; b: BaseballView; compact:
   );
 }
 
-function Bug({ g, compact = false }: { g: GameView; compact?: boolean }) {
+function Bug({ g, clock, compact = false }: { g: GameView; clock?: string | null; compact?: boolean }) {
   const team = (t: GameView['home'], s: number) => (
     <span className="tm">
       {safeLogoSrc(t.logo) ? (
@@ -159,7 +159,7 @@ function Bug({ g, compact = false }: { g: GameView; compact?: boolean }) {
       {b && g.status === 'in_progress' ? (
         <BaseballBug g={g} b={b} compact={compact} />
       ) : (
-        <span className="qc">{g.clockLabel}</span>
+        <span className="qc">{clock || g.clockLabel}</span>
       )}
       {dh ? <span className="dh">G{dh}</span> : null}
     </div>
@@ -389,7 +389,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           </div>
         </div>
       )}
-      {g && <Bug g={g} compact={compact} />}
+      {g && <Bug g={g} clock={t.screenClock} compact={compact} />}
       {g && !compact && g.situationLabel && (
         <div className="sit" aria-hidden="true">
           {g.situationLabel}

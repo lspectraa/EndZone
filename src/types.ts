@@ -147,6 +147,8 @@ export interface TileView {
   matchedBy: string | null;
   /** Milliseconds until a final stream closes. Absent when it is staying up. */
   closesInMs?: number | null;
+  /** Clock read off the stream, such as "Q3 12:04". Absent until a frame shows one. */
+  screenClock?: string | null;
 }
 
 export type PictureStatus = 'off' | 'learning' | 'reading' | 'held';
@@ -261,7 +263,22 @@ export type Command =
   | { type: 'keep_stream'; tile: number }
   | { type: 'nudge_delay'; tile: number; delta_ms: number }
   | { type: 'set_delay_follow'; tile: number; on: boolean }
-  | { type: 'observe_frame'; tile: number; width: number; height: number; gray: string }
+  | {
+      type: 'observe_frame';
+      tile: number;
+      width: number;
+      height: number;
+      gray: string;
+      read?: { text: string; x: number; y: number; w: number; h: number }[] | null;
+      ocr?: {
+        width: number;
+        height: number;
+        top: number;
+        top_frac: number;
+        bottom_frac: number;
+        gray: string;
+      } | null;
+    }
   | { type: 'map_tile'; tile: number; game_id: string | null };
 
 export interface CommandResult {

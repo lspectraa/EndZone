@@ -27,4 +27,16 @@ export interface CapturedFrame {
   width: number;
   height: number;
   gray: string;
+  /**
+   * Top and bottom bands at a larger size, for the system text engine.
+   * `gray` is the top band stacked on the bottom band.
+   */
+  ocr?: {
+    width: number;
+    height: number;
+    top: number;
+    top_frac: number;
+    bottom_frac: number;
+    gray: string;
+  };
 }

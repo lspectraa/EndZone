@@ -186,6 +186,14 @@ impl Slate {
             .map(|s| &s.game)
     }
 
+    /// The last in-progress board at or before `at`. A stream whose clock is still
+    /// running shows this after the feed has gone to a break or a final.
+    pub fn playing_as_of(&self, id: &str, at: Millis) -> Option<&Game> {
+        self.history.get(id)?.iter().rev().find_map(|s| {
+            (s.at <= at && s.game.status == GameStatus::InProgress).then_some(&s.game)
+        })
+    }
+
     /// The last board at or before `at` that is not final. Used while a stream is still
     /// in the game and the live feed has already moved on.
     pub fn open_as_of(&self, id: &str, at: Millis) -> Option<&Game> {

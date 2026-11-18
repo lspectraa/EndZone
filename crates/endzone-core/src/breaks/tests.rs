@@ -416,9 +416,10 @@ fn a_hockey_intermission_waits_out_the_stream_delay_and_comes_back() {
         BreakState::Intermission
     );
     assert_eq!(
-        d.tick(T, 70_000, Some(&live), 60_000, DetectionMode::DataOnly)
+        d.tick(T, 100_000, Some(&live), 60_000, DetectionMode::DataOnly)
             .state,
-        BreakState::Intermission
+        BreakState::Intermission,
+        "delay plus the 30s buffer"
     );
     d.on_event(
         T,
@@ -501,7 +502,7 @@ fn a_hockey_period_break_is_an_intermission() {
         0,
         Sport::Hockey,
     );
-    let v = tick(&mut d, &g, 1_000);
+    let v = tick(&mut d, &g, 31_000);
     assert_eq!(v.state, BreakState::Intermission);
     assert!(v.muted);
     assert_ne!(v.state, BreakState::Halftime);

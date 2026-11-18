@@ -121,6 +121,10 @@ pub struct TileView {
     /// Milliseconds until a final stream closes. Absent when it is staying up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closes_in_ms: Option<u64>,
+    /// Clock read off the scorebug, such as "Q3 12:04". Absent until a frame shows one.
+    /// The score on the player uses this instead of the feed clock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen_clock: Option<String>,
 }
 
 /// How the decoded picture is contributing to a tile. Old snapshots default to `off`.
@@ -181,6 +185,21 @@ pub struct UiSnapshot {
     pub data_status: Option<crate::health::DataStatus>,
 }
 
+/// Top and bottom bands of a decoded frame, for the system text engine.
+/// The shell reads `gray` and does not leave it with the engine.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct OcrSample {
+    pub width: u16,
+    pub height: u16,
+    /// Rows of `gray` that are the top band. The rest is the bottom band.
+    pub top: u16,
+    /// Share of the full picture covered by the top band.
+    pub top_frac: f32,
+    /// Share of the full picture covered by the bottom band.
+    pub bottom_frac: f32,
+    pub gray: String,
+}
+
 /// User commands from the UI (keyboard map in the NOTES).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -210,11 +229,18 @@ pub enum Command {
     /// `on` follows the on-screen clock again. `off` holds the current delay.
     SetDelayFollow { tile: u8, on: bool },
     /// One downscaled grayscale frame from a decoded player. Ignored for data-only tiles.
+    /// `read` is filled by the shell from the system text engine. `ocr` is the larger
+    /// band sample the shell reads, and the shell clears it before the engine stores
+    /// the command.
     ObserveFrame {
         tile: u8,
         width: u16,
         height: u16,
         gray: String,
+        #[serde(default)]
+        read: Option<Vec<crate::breaks::picture::ScreenWord>>,
+        #[serde(default)]
+        ocr: Option<OcrSample>,
     },
     /// Manual game mapping for a tile (None = back to auto).
     MapTile { tile: u8, game_id: Option<GameId> },
@@ -316,6 +342,32 @@ fn scoring_position_now(g: &Game) -> bool {
     g.status == GameStatus::InProgress
         && g.diamond()
             .is_some_and(|b| b.half.in_play() && b.outs < 3 && b.risp())
+}
+
+/// Label for the clock read off the picture. Period uses the game's sport, so a
+/// "3rd" on a football broadcast is "Q3" and on a hockey broadcast is "P3".
+fn screen_clock_label(sport: Sport, watch: &PictureWatch) -> Option<String> {
+    if watch.screen_halftime() {
+        return Some("HALF".into());
+    }
+    let secs = watch.screen_clock_secs()?;
+    let prefix = if let Some(n) = watch.screen_overtime() {
+        if n <= 1 {
+            "OT".into()
+        } else {
+            format!("OT{n}")
+        }
+    } else if let Some(p) = watch.screen_period() {
+        sport.period_label(p)
+    } else {
+        String::new()
+    };
+    let time = clock(secs);
+    Some(if prefix.is_empty() {
+        time
+    } else {
+        format!("{prefix} {time}")
+    })
 }
 
 pub fn clock_label(g: &Game) -> String {
@@ -492,18 +544,19 @@ impl Engine {
                 if t.game_id.as_deref() == Some(ev.game_id()) {
                     // A final on the feed waits for the stream delay, and a decoded
                     // broadcast also waits until the picture has left the game.
+                    // A decoded broadcast that is still in the game waits for the picture.
+                    // The delay and the 30s buffer are applied when the event is scheduled.
                     let hold_final = matches!(
                         ev,
                         SlateEvent::Status {
                             status: GameStatus::Final,
                             ..
                         }
-                    ) && (t.delay_ms > 0
-                        || (decoded_broadcast(self.mode, &self.sources, t)
-                            && !self
-                                .pictures
-                                .get(&t.index)
-                                .is_some_and(|w| w.broadcast_over())));
+                    ) && decoded_broadcast(self.mode, &self.sources, t)
+                        && !self
+                            .pictures
+                            .get(&t.index)
+                            .is_some_and(|w| w.broadcast_over());
                     if hold_final {
                         continue;
                     }
@@ -762,8 +815,10 @@ impl Engine {
                 width,
                 height,
                 gray,
+                read,
+                ocr: _,
             } => {
-                if !self.observe_frame(now, tile, width, height, &gray) {
+                if !self.observe_frame(now, tile, width, height, &gray, read.as_deref()) {
                     res.ok = false;
                 }
             }
@@ -800,6 +855,7 @@ impl Engine {
         width: u16,
         height: u16,
         gray: &str,
+        read: Option<&[crate::breaks::picture::ScreenWord]>,
     ) -> bool {
         let Some(slot) = self.tiles.iter().find(|t| t.index == tile) else {
             return false;
@@ -813,7 +869,19 @@ impl Engine {
         };
         let game_id = slot.game_id.clone();
         let locked = slot.delay_locked;
-        let update = self.pictures.entry(tile).or_default().push(&frame);
+        let saved_box = slot.bug_box;
+        let update = {
+            let watch = self.pictures.entry(tile).or_default();
+            if let Some(b) = saved_box {
+                watch.recall(b);
+            }
+            watch.push_read(&frame, read)
+        };
+        if let Some(b) = update.bug_box {
+            if let Some(t) = self.tiles.iter_mut().find(|t| t.index == tile) {
+                t.bug_box = Some(b);
+            }
+        }
         // A running on-screen clock is the game, checked on every sample (about twice a
         // second, so a return is seen well inside five seconds). The feed can be ahead
         // of the stream, so it does not decide that a commercial is over.
@@ -821,18 +889,19 @@ impl Engine {
             if !locked {
                 if let Some(gid) = game_id.as_deref() {
                     let samples = self.slate.clock_history(gid);
-                    if let Some(delay) = picture::delay_for_picture_clock(&samples, secs, now) {
-                        let stable = self
-                            .pictures
-                            .get_mut(&tile)
-                            .is_some_and(|w| w.confirm_delay(delay));
-                        if stable {
-                            if let Some(t) = self.tiles.iter_mut().find(|t| t.index == tile) {
-                                if !t.delay_locked {
-                                    t.delay_ms = delay;
-                                }
-                            }
-                        }
+                    let period = update.period.or_else(|| {
+                        update.overtime.and_then(|n| {
+                            self.slate
+                                .game(gid)
+                                .map(|g| g.sport.periods().saturating_add(n))
+                        })
+                    });
+                    let period =
+                        period.or_else(|| self.pictures.get(&tile).and_then(|w| w.screen_period()));
+                    if let Some(delay) =
+                        picture::delay_for_picture_clock(&samples, secs, now, period)
+                    {
+                        self.apply_delay(tile, delay);
                     }
                 }
             }
@@ -872,17 +941,7 @@ impl Engine {
             if let (Some(gid), Some((away, home))) = (game_id.as_deref(), update.score) {
                 let samples = self.slate.score_history(gid);
                 if let Some(delay) = picture::delay_for_picture_score(&samples, away, home, now) {
-                    let stable = self
-                        .pictures
-                        .get_mut(&tile)
-                        .is_some_and(|w| w.confirm_delay(delay));
-                    if stable {
-                        if let Some(t) = self.tiles.iter_mut().find(|t| t.index == tile) {
-                            if !t.delay_locked && t.delay_ms == 0 {
-                                t.delay_ms = delay;
-                            }
-                        }
-                    }
+                    self.apply_delay(tile, delay);
                 }
             }
         }
@@ -913,6 +972,22 @@ impl Engine {
         true
     }
 
+    /// Keep the tile's stream delay on the rolling average of picture readings.
+    fn apply_delay(&mut self, tile: u8, sample: u64) {
+        let Some(avg) = self
+            .pictures
+            .get_mut(&tile)
+            .and_then(|w| w.note_delay(sample))
+        else {
+            return;
+        };
+        if let Some(t) = self.tiles.iter_mut().find(|t| t.index == tile) {
+            if !t.delay_locked {
+                t.delay_ms = avg;
+            }
+        }
+    }
+
     /// Advance to `now` and produce the UI snapshot.
     pub fn tick(&mut self, now: Millis) -> UiSnapshot {
         // Break detector per tile.
@@ -920,6 +995,14 @@ impl Engine {
         for t in &self.tiles {
             if let Some(gid) = &t.game_id {
                 self.detector.bind(t.index, gid, now);
+            }
+            if self
+                .pictures
+                .get(&t.index)
+                .is_some_and(|w| w.stream_still_playing())
+            {
+                self.detector
+                    .defer_period_break(t.index, now.saturating_add(1_000));
             }
             let decoded = decoded_broadcast(self.mode, &self.sources, t);
             let game = game_for_breaks(&self.slate, &self.pictures, decoded, t, now);
@@ -1043,6 +1126,15 @@ impl Engine {
                     ),
                     matched_by: t.matched_by.clone(),
                     closes_in_ms: self.closing.get(&t.index).map(|at| at.saturating_sub(now)),
+                    screen_clock: self.pictures.get(&t.index).and_then(|w| {
+                        let sport = t
+                            .game_id
+                            .as_deref()
+                            .and_then(|id| self.slate.game(id))
+                            .map(|g| g.sport)
+                            .unwrap_or_default();
+                        screen_clock_label(sport, w)
+                    }),
                 }
             })
             .collect();
@@ -1191,12 +1283,28 @@ fn game_for_breaks<'a>(
 ) -> Option<&'a Game> {
     let id = t.game_id.as_deref()?;
     let over = pictures.get(&t.index).is_some_and(|w| w.broadcast_over());
-    let at = now.saturating_sub(t.delay_ms);
-    let shown = if t.delay_ms > 0 {
+    let playing = pictures
+        .get(&t.index)
+        .is_some_and(|w| w.stream_still_playing());
+    let live = slate.game(id);
+    let shift = match live.map(|g| g.status) {
+        Some(GameStatus::Halftime | GameStatus::Intermission | GameStatus::Final) => {
+            t.delay_ms.saturating_add(crate::breaks::PERIOD_BUFFER_MS)
+        }
+        _ => t.delay_ms,
+    };
+    let at = now.saturating_sub(shift);
+    let shown = if shift > 0 {
         slate.game_as_of(id, at)
     } else {
         slate.game(id)
     };
+    // The scorebug clock is still running, so the stream has not reached the break.
+    if decoded && playing && live.is_some_and(|g| g.status != GameStatus::InProgress) {
+        if let Some(open) = slate.playing_as_of(id, now) {
+            return Some(open);
+        }
+    }
     if decoded && shown.is_some_and(|g| g.status == GameStatus::Final) && !over {
         return slate.open_as_of(id, at);
     }
@@ -1423,8 +1531,10 @@ mod tests {
         e.ingest_scoreboard(0, vec![h.clone()]);
         h.period = 3;
         e.ingest_scoreboard(1_000, vec![h]);
-        let brk = e.tick(1_000).tiles[0].brk.clone();
-        assert_eq!(brk.cause, Some(crate::breaks::Stoppage::QuarterEnd));
+        let early = e.tick(1_000).tiles[0].brk.clone();
+        assert_ne!(early.state, BreakState::Intermission);
+        let brk = e.tick(31_000).tiles[0].brk.clone();
+        assert_eq!(brk.state, BreakState::Intermission);
         assert!(!brk.halftime);
     }
 
@@ -1473,6 +1583,83 @@ mod tests {
         // A football snapshot carries no baseball block.
         let foot = serde_json::to_string(&engine().tick(0).games[0]).unwrap();
         assert!(!foot.contains("\"baseball\""), "{foot}");
+    }
+
+    #[test]
+    fn the_player_score_shows_the_clock_read_off_the_stream() {
+        use crate::breaks::picture::{encode_gray, paint_face, Face};
+        use crate::breaks::scorebug::GrayFrame;
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        let mut g = game("g");
+        g.period = 4;
+        g.clock_secs = 5 * 60;
+        e.set_tiles(vec![tile(0, "g")], BTreeMap::new());
+        e.ingest_scoreboard(0, vec![g]);
+        let mut frame = GrayFrame::filled(192, 108, 30);
+        paint_face(&mut frame, 8, 8, "3RD 12:04", Face::Broadcast);
+        assert!(
+            e.command(
+                1_000,
+                Command::ObserveFrame {
+                    tile: 0,
+                    width: frame.width as u16,
+                    height: frame.height as u16,
+                    gray: encode_gray(&frame.pixels),
+                    read: None,
+                    ocr: None,
+                },
+            )
+            .ok
+        );
+        let snap = e.tick(1_000);
+        assert_eq!(snap.games[0].clock_label, "Q4 5:00");
+        assert_eq!(snap.tiles[0].screen_clock.as_deref(), Some("Q3 12:04"));
+    }
+
+    #[test]
+    fn the_player_score_uses_the_system_read_not_the_built_in_glyphs() {
+        use crate::breaks::picture::{encode_gray, ScreenWord};
+        use crate::breaks::scorebug::GrayFrame;
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        let mut g = game("g");
+        g.period = 4;
+        g.clock_secs = 5 * 60;
+        e.set_tiles(vec![tile(0, "g")], BTreeMap::new());
+        e.ingest_scoreboard(0, vec![g]);
+        let frame = GrayFrame::filled(192, 108, 30);
+        let read = vec![
+            ScreenWord {
+                text: "3RD".into(),
+                x: 0.04,
+                y: 0.04,
+                w: 0.1,
+                h: 0.06,
+            },
+            ScreenWord {
+                text: "12:04".into(),
+                x: 0.16,
+                y: 0.04,
+                w: 0.14,
+                h: 0.06,
+            },
+        ];
+        assert!(
+            e.command(
+                1_000,
+                Command::ObserveFrame {
+                    tile: 0,
+                    width: frame.width as u16,
+                    height: frame.height as u16,
+                    gray: encode_gray(&frame.pixels),
+                    read: Some(read),
+                    ocr: None,
+                },
+            )
+            .ok
+        );
+        let snap = e.tick(1_000);
+        assert_eq!(snap.games[0].clock_label, "Q4 5:00");
+        assert_eq!(snap.tiles[0].screen_clock.as_deref(), Some("Q3 12:04"));
     }
 
     #[test]
@@ -1530,6 +1717,8 @@ mod tests {
                         width: frame.width as u16,
                         height: frame.height as u16,
                         gray: encode_gray(&frame.pixels),
+                        read: None,
+                        ocr: None,
                     },
                 )
                 .ok
@@ -1537,6 +1726,10 @@ mod tests {
         }
         assert_eq!(e.tiles[0].delay_ms, 20_000);
         assert!(!e.tiles[0].delay_locked);
+        assert!(
+            e.tiles[0].bug_box.is_some(),
+            "the scorebug box is saved on the stream"
+        );
         assert_eq!(e.tick(32_000).tiles[0].picture, PictureStatus::Reading);
 
         let ad = synth::Look {
@@ -1555,6 +1748,8 @@ mod tests {
                     width: frame.width as u16,
                     height: frame.height as u16,
                     gray: encode_gray(&frame.pixels),
+                    read: None,
+                    ocr: None,
                 },
             );
         }
@@ -1601,6 +1796,8 @@ mod tests {
                         width: frame.width as u16,
                         height: frame.height as u16,
                         gray: encode_gray(&frame.pixels),
+                        read: None,
+                        ocr: None,
                     },
                 )
                 .ok
@@ -1623,6 +1820,8 @@ mod tests {
                     width: frame.width as u16,
                     height: frame.height as u16,
                     gray: encode_gray(&frame.pixels),
+                    read: None,
+                    ocr: None,
                 },
             );
         }
@@ -1651,6 +1850,102 @@ mod tests {
     }
 
     #[test]
+    fn a_running_scorebug_clock_holds_intermission_past_the_buffer() {
+        use crate::breaks::picture::{encode_gray, synth};
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        let mut g = game("g");
+        g.sport = Sport::Hockey;
+        g.period = 1;
+        g.clock_secs = 12 * 60;
+        let mut t = tile(0, "g");
+        t.source_id = Some("src-1".into());
+        let mut sources = BTreeMap::new();
+        sources.insert(
+            0,
+            TileSource {
+                id: "src-1".into(),
+                label: "HLS stream URL".into(),
+                type_label: "HLS stream URL".into(),
+                detail: "stream.example.org".into(),
+                kind: SourceKind::StreamUrl {
+                    url: "https://stream.example.org/a.m3u8".into(),
+                    headers: vec![],
+                },
+            },
+        );
+        e.set_tiles(vec![t], sources);
+        e.ingest_scoreboard(0, vec![g.clone()]);
+        let look = synth::Look {
+            logo: false,
+            bug: true,
+            bar: false,
+            bar_phase: 0,
+            commercial: false,
+        };
+        for step in 0..3u64 {
+            let frame = synth::frame(12 * 60 - step as u32, &look);
+            assert!(
+                e.command(
+                    1_000 + step * 1_000,
+                    Command::ObserveFrame {
+                        tile: 0,
+                        width: frame.width as u16,
+                        height: frame.height as u16,
+                        gray: encode_gray(&frame.pixels),
+                        read: None,
+                        ocr: None,
+                    },
+                )
+                .ok
+            );
+        }
+        g.status = GameStatus::Intermission;
+        e.ingest_scoreboard(5_000, vec![g]);
+        let still = synth::frame(11 * 60, &look);
+        assert!(
+            e.command(
+                40_000,
+                Command::ObserveFrame {
+                    tile: 0,
+                    width: still.width as u16,
+                    height: still.height as u16,
+                    gray: encode_gray(&still.pixels),
+                    read: None,
+                    ocr: None,
+                },
+            )
+            .ok
+        );
+        assert_ne!(
+            e.tick(40_000).tiles[0].brk.state,
+            BreakState::Intermission,
+            "the scorebug clock is still running"
+        );
+        let ad = synth::Look {
+            logo: false,
+            bug: false,
+            bar: true,
+            bar_phase: 1,
+            commercial: true,
+        };
+        for n in 0..3u64 {
+            let frame = synth::frame(0, &ad);
+            e.command(
+                41_000 + n * 1_000,
+                Command::ObserveFrame {
+                    tile: 0,
+                    width: frame.width as u16,
+                    height: frame.height as u16,
+                    gray: encode_gray(&frame.pixels),
+                    read: None,
+                    ocr: None,
+                },
+            );
+        }
+        assert_eq!(e.tick(44_000).tiles[0].brk.state, BreakState::Intermission);
+    }
+
+    #[test]
     fn a_feed_final_waits_until_the_stream_reaches_it() {
         let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
         let mut g = game("g");
@@ -1666,7 +1961,7 @@ mod tests {
         let early = e.tick(1_000);
         assert_ne!(early.tiles[0].brk.state, BreakState::Final);
         assert!(early.tiles[0].closes_in_ms.is_none());
-        let later = e.tick(31_000);
+        let later = e.tick(61_000);
         assert_eq!(later.tiles[0].brk.state, BreakState::Final);
         assert!(later.tiles[0].closes_in_ms.is_some());
     }
@@ -1722,13 +2017,15 @@ mod tests {
         assert!(e.command(50_000, Command::ItsBack { tile: 0 }).ok);
         g.status = GameStatus::Final;
         e.ingest_scoreboard(51_000, vec![g]);
-        let fin = e.tick(51_000);
+        let held = e.tick(51_000);
+        assert_ne!(held.tiles[0].brk.state, BreakState::Final);
+        let fin = e.tick(51_000 + 30_000);
         assert_eq!(fin.tiles[0].brk.state, BreakState::Final);
         assert!(
             fin.tiles[0].closes_in_ms.is_some(),
             "marking a break over does not hold the stream when the game ends"
         );
-        e.tick(51_000 + FINAL_CLOSE_MS);
+        e.tick(51_000 + 30_000 + FINAL_CLOSE_MS);
         assert_eq!(e.take_pending_closes(), vec![0]);
     }
 

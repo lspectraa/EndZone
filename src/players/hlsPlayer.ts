@@ -126,20 +126,9 @@ export class HlsPlayer implements Player {
     if (!ctx) return null;
     try {
       ctx.drawImage(v, 0, 0, w, h);
-      const data = ctx.getImageData(0, 0, w, h).data;
-      const bytes = new Uint8Array(w * h);
-      for (let i = 0; i < bytes.length; i++) {
-        const o = i * 4;
-        const r = data[o] ?? 0;
-        const g = data[o + 1] ?? 0;
-        const b = data[o + 2] ?? 0;
-        bytes[i] = (r * 299 + g * 587 + b * 114) / 1000;
-      }
-      let bin = '';
-      for (let i = 0; i < bytes.length; i += 0x8000) {
-        bin += String.fromCharCode(...bytes.subarray(i, Math.min(i + 0x8000, bytes.length)));
-      }
-      return { width: w, height: h, gray: btoa(bin) };
+      const motion = grayOf(ctx, w, h);
+      const ocr = captureBands(v);
+      return { width: w, height: h, gray: motion, ...(ocr ? { ocr } : {}) };
     } catch {
       return null;
     }
@@ -153,4 +142,54 @@ export class HlsPlayer implements Player {
     this.video.load();
     this.video.remove();
   }
+}
+
+/** Bands a little taller than the edge the core treats as a scorebug. */
+const TOP_FRAC = 0.35;
+const BOTTOM_FRAC = 0.3;
+const OCR_MAX_W = 1280;
+
+let bandCanvas: HTMLCanvasElement | null = null;
+
+function captureBands(video: HTMLVideoElement): NonNullable<CapturedFrame['ocr']> | null {
+  const srcW = video.videoWidth;
+  const srcH = video.videoHeight;
+  const scale = Math.min(OCR_MAX_W / srcW, 2);
+  const w = Math.max(16, Math.round(srcW * scale));
+  const topH = Math.max(8, Math.round(srcH * TOP_FRAC * scale));
+  const botH = Math.max(8, Math.round(srcH * BOTTOM_FRAC * scale));
+  const h = topH + botH;
+  if (w > OCR_MAX_W || h > 800) return null;
+  if (!bandCanvas) bandCanvas = document.createElement('canvas');
+  bandCanvas.width = w;
+  bandCanvas.height = h;
+  const ctx = bandCanvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(video, 0, 0, srcW, srcH * TOP_FRAC, 0, 0, w, topH);
+  ctx.drawImage(video, 0, srcH * (1 - BOTTOM_FRAC), srcW, srcH * BOTTOM_FRAC, 0, topH, w, botH);
+  return {
+    width: w,
+    height: h,
+    top: topH,
+    top_frac: TOP_FRAC,
+    bottom_frac: BOTTOM_FRAC,
+    gray: grayOf(ctx, w, h),
+  };
+}
+
+function grayOf(ctx: CanvasRenderingContext2D, w: number, h: number): string {
+  const data = ctx.getImageData(0, 0, w, h).data;
+  const bytes = new Uint8Array(w * h);
+  for (let i = 0; i < bytes.length; i++) {
+    const o = i * 4;
+    const r = data[o] ?? 0;
+    const g = data[o + 1] ?? 0;
+    const b = data[o + 2] ?? 0;
+    bytes[i] = (r * 299 + g * 587 + b * 114) / 1000;
+  }
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, Math.min(i + 0x8000, bytes.length)));
+  }
+  return btoa(bin);
 }

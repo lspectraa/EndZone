@@ -394,8 +394,13 @@ impl Session {
     }
 
     fn bind(t: &mut Tile, src: &Source) {
+        let same_stream = t.source_id.as_deref() == Some(src.id.as_str());
         t.source_id = Some(src.id.clone());
         t.detection = src.detection_mode();
+        // The scorebug sits in a different place on a different stream.
+        if !same_stream {
+            t.bug_box = None;
+        }
         if t.matched_by.as_deref() != Some("manual") {
             t.game_id = None;
             t.matched_by = None;
@@ -463,6 +468,7 @@ impl Session {
             None => {
                 t.source_id = None;
                 t.detection = DetectionMode::DataOnly;
+                t.bug_box = None;
             }
         }
         self.trim();
@@ -498,6 +504,7 @@ impl Session {
             if t.source_id.as_deref() == Some(id) {
                 t.source_id = None;
                 t.detection = DetectionMode::DataOnly;
+                t.bug_box = None;
             }
         }
         self.trim();
@@ -566,6 +573,7 @@ impl Session {
                 t.matched_by = e.matched_by.clone();
                 t.delay_ms = e.delay_ms;
                 t.delay_locked = e.delay_locked;
+                t.bug_box = e.bug_box;
             }
         }
     }
@@ -1094,6 +1102,37 @@ mod tests {
         assert_eq!(c.director.on_featured_break, FeaturedBreakPolicy::HoldSlate);
         assert_eq!(c.director.pin_mode, PinMode::TurnDirectorOff);
         assert!(!c.audio_follow);
+    }
+
+    #[test]
+    fn a_scorebug_box_stays_with_the_stream_and_clears_when_it_changes() {
+        use crate::model::BugBox;
+        let mut s = Session::default();
+        let a = s
+            .sources
+            .add_stream_url("https://stream.example.org/a.m3u8", None)
+            .unwrap()
+            .id
+            .clone();
+        let b = s
+            .sources
+            .add_stream_url("https://stream.example.org/b.m3u8", None)
+            .unwrap()
+            .id
+            .clone();
+        s.assign_next(&a).unwrap();
+        let found = BugBox {
+            x: 0.05,
+            y: 0.02,
+            w: 0.3,
+            h: 0.16,
+        };
+        let mut from_engine = s.tiles.clone();
+        from_engine[0].bug_box = Some(found);
+        s.sync_from_engine(&from_engine);
+        assert_eq!(s.tiles[0].bug_box, Some(found));
+        s.swap_source(0, &b).unwrap();
+        assert!(s.tiles[0].bug_box.is_none());
     }
 
     #[test]

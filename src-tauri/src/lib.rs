@@ -3,6 +3,7 @@
 
 mod logos;
 mod net;
+mod ocr;
 mod runtime;
 mod settings;
 

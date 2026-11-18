@@ -205,6 +205,7 @@ export function tileAriaLabel(t: TileView, g: GameView | undefined, spoilerFree 
   if (diamond) parts.push(diamond);
   const dh = g.baseball?.doubleheaderGame;
   if (dh) parts.push(`game ${dh} of a doubleheader`);
+  if (t.screenClock) parts.push(`stream clock ${t.screenClock}`);
   if (t.featured) parts.push('featured');
   if (t.audible) parts.push('audio on');
   if (t.pinned) parts.push('pinned');

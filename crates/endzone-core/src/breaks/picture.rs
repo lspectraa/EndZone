@@ -5,16 +5,24 @@
 //! 1. **Delay.** The game clock is a small bright cluster that changes about once a second. The
 //!    ones digit is watched until a tens rollover labels the glyphs, then the reading is lined
 //!    up with the scoreboard history. That lag is the stream delay.
-//! 2. **Breaks.** Two things mean the game is on: a corner watermark that stays put, and a
-//!    scorebug whose clock sits along the top or the bottom edge. A wide strip glued to the
-//!    bottom with no clock is not a scorebug — those bars stay up through a commercial, so
-//!    they are ignored. When the watermark and the scorebug both leave, the tile is in a break.
+//! 2. **Breaks.** A scorebug is a patch along the top or the bottom edge that shows a number
+//!    and held still. Letters (a team mark, a period) may be there and are not required.
+//!    A number on pixels that moved is not a scorebug, and a still patch with no number is
+//!    not one either. The plate around the glyphs is what has to hold still, so a ticking
+//!    clock does not erase the bug. When the shell supplies a read from the system text
+//!    engine, that read is the number and the clock. The built-in reader runs only for a
+//!    frame that arrived with no read. Once the box is known it is saved on the tile, and
+//!    later samples read only that area of the stream.
 //!
-//! Samples that are unreadable are skipped. A miss is reported only after a mark has been learned
-//! and then fails to match.
+//! Samples that are unreadable are skipped. A miss is reported only after a scorebug has been
+//! learned and then fails the number check.
 
 use crate::breaks::scorebug::GrayFrame;
-use crate::model::Millis;
+use crate::breaks::text::{self, CropText};
+#[cfg(test)]
+pub(crate) use crate::breaks::text::{paint_face, Face};
+use crate::model::{BugBox, Millis};
+use serde::{Deserialize, Serialize};
 
 const BAR_FROM: f32 = 0.82;
 const MATCH_DIST: u32 = 6;
@@ -25,7 +33,7 @@ const BUG_LOCK: u16 = 10;
 const MAX_W: usize = 640;
 const MAX_H: usize = 400;
 
-type Glyph = u128;
+pub(crate) type Glyph = u128;
 
 #[derive(Debug, Clone, Copy)]
 struct PxBox {
@@ -63,10 +71,18 @@ pub struct PictureUpdate {
     pub clock_secs: Option<u32>,
     /// Away and home totals read from the scorebug, once the clock's digits are known.
     pub score: Option<(u16, u16)>,
+    /// Scorebug box in normalized frame coordinates, once its position on the stream is known.
+    pub bug_box: Option<BugBox>,
+    /// Period read from the scorebug (`1st`, `Q3`, …).
+    pub period: Option<u8>,
+    /// Overtime index when the scorebug says OT (`1` for the first extra period).
+    pub overtime: Option<u8>,
+    /// The scorebug reads as a halftime.
+    pub halftime: bool,
 }
 
-/// Per-tile memory of the clock font and the compact marks. Not persisted: a new session
-/// relearns from the picture in about ten seconds of a running clock.
+/// Per-tile memory of the clock font, the compact marks, and the saved scorebug box.
+/// The box is also stored on the tile so the next session reads the same area.
 #[derive(Debug, Clone, Default)]
 pub struct PictureWatch {
     prev: Option<GrayFrame>,
@@ -83,8 +99,6 @@ pub struct PictureWatch {
     quiet: u16,
     /// How many reads in a row returned the same clock. A stuck clock is not a game in progress.
     same_clock: u16,
-    /// Reads in a row that missed a clock we already knew how to decode.
-    clock_misses: u16,
     last_clock: Option<u32>,
     /// Last compact clock along the top or bottom edge. A second look at the same box
     /// can replace a template that never matched the picture.
@@ -93,11 +107,25 @@ pub struct PictureWatch {
     bug_hits: u16,
     /// After [`BUG_LOCK`] live samples, searches stay inside this box.
     locked: Option<PxBox>,
+    /// Normalized scorebug box for this stream. Later checks read only this area.
+    saved: Option<BugBox>,
+    /// Last text box, so a moving graphic does not lock on the first sample.
+    text_at: Option<PxBox>,
+    /// A number has already been read on this stream, so a later frame with none is a miss.
+    saw_number: bool,
+    /// Recent stream-delay samples, oldest first. The tile uses their average.
+    delay_samples: Vec<u64>,
+    /// Last clock, period, overtime, and halftime read off the scorebug.
+    screen_clock: Option<u32>,
+    screen_period: Option<u8>,
+    screen_ot: Option<u8>,
+    screen_half: bool,
     /// A corner watermark has to hold still for a few frames before it counts.
     pending_marks: Vec<(Mark, u8)>,
-    /// `Some(true)` while a compact mark says the game is on screen.
-    /// `Some(false)` after eight quiet frames with no mark. `None` while the picture
-    /// is still moving and no mark has been learned — that stays bright.
+    /// `Some(true)` while the scorebug's numbers are on screen.
+    /// `Some(false)` after the scorebug was learned and the numbers left, or after eight
+    /// quiet frames with nothing learned. `None` while the picture is still moving and
+    /// no scorebug has been learned.
     game_on: Option<bool>,
 }
 
@@ -126,29 +154,89 @@ impl PictureWatch {
         self.confident
     }
 
-    /// The user asked to follow the picture again, so the next stable pair may move the delay.
+    /// Use a scorebug box saved for this stream. Later samples read only that area.
+    pub fn recall(&mut self, bug_box: BugBox) {
+        if self.saved.is_none() && bug_box.w > 0.01 && bug_box.h > 0.01 {
+            self.saved = Some(bug_box);
+        }
+    }
+
+    /// The user asked to follow the picture again, so the next samples may move the delay.
     pub fn follow_again(&mut self) {
         self.pending_delay = None;
+        self.delay_samples.clear();
         self.confident = false;
     }
 
-    /// A second reading within 1.5 s of the previous one is stable enough to apply.
-    pub fn confirm_delay(&mut self, delay: u64) -> bool {
-        let ok = self
-            .pending_delay
-            .is_some_and(|p| delay.abs_diff(p) <= 1_500);
-        self.pending_delay = Some(delay);
-        if ok {
-            self.confident = true;
+    /// Fold one delay reading into the rolling average. A sample more than 15 s from
+    /// the current average is dropped. Returns the average once two readings agree.
+    pub fn note_delay(&mut self, sample: u64) -> Option<u64> {
+        if sample > crate::model::MAX_STREAM_DELAY_MS {
+            return self.delay_average();
         }
-        ok
+        if let Some(avg) = self.delay_average() {
+            if sample.abs_diff(avg) > 15_000 {
+                return Some(avg);
+            }
+        }
+        self.delay_samples.push(sample);
+        if self.delay_samples.len() > 8 {
+            self.delay_samples.remove(0);
+        }
+        if self.delay_samples.len() >= 2 {
+            self.confident = true;
+            self.delay_average()
+        } else {
+            None
+        }
+    }
+
+    fn delay_average(&self) -> Option<u64> {
+        if self.delay_samples.len() < 2 {
+            return None;
+        }
+        let sum: u64 = self.delay_samples.iter().sum();
+        Some(sum / self.delay_samples.len() as u64)
+    }
+
+    /// The scorebug still shows a running clock, so the stream has not reached a break.
+    pub fn stream_still_playing(&self) -> bool {
+        !self.screen_half && self.screen_clock.is_some_and(|s| s > 0)
+    }
+
+    /// Period last read from the scorebug.
+    pub fn screen_period(&self) -> Option<u8> {
+        self.screen_period
+    }
+
+    /// Seconds last read from the scorebug clock.
+    pub fn screen_clock_secs(&self) -> Option<u32> {
+        self.screen_clock
+    }
+
+    /// Overtime index last read from the scorebug. `1` is the first extra period.
+    pub fn screen_overtime(&self) -> Option<u8> {
+        self.screen_ot
+    }
+
+    /// The scorebug read as a halftime.
+    pub fn screen_halftime(&self) -> bool {
+        self.screen_half
     }
 
     pub fn push(&mut self, frame: &GrayFrame) -> PictureUpdate {
+        self.push_read(frame, None)
+    }
+
+    /// One frame. `read` is the system text engine's words, normalized to the picture.
+    /// When it is present, those words are the numbers and the clock, and the built-in
+    /// reader does not fill in a number the engine did not find.
+    pub fn push_read(&mut self, frame: &GrayFrame, read: Option<&[ScreenWord]>) -> PictureUpdate {
         self.seen = true;
         self.samples = self.samples.saturating_add(1);
         // A size change (adaptive bitrate) must drop the previous frame too. Keeping it
         // and clearing only the marks makes the next corner search index off the end.
+        // The saved box is normalized, so it still names the same area of the stream.
         if self
             .prev
             .as_ref()
@@ -157,6 +245,10 @@ impl PictureWatch {
             self.clear_geometry();
             self.prev = None;
         }
+        self.apply_saved(frame.width, frame.height);
+        // A learned clock glyph is not proof of a scorebug. Only a read number, or a
+        // box saved from one, can make a later miss mean the graphic left.
+        let knew_scorebug = self.saw_number || self.saved.is_some();
         let changed = self
             .prev
             .as_ref()
@@ -179,7 +271,14 @@ impl PictureWatch {
             if let Some(prev) = &self.prev {
                 if let Some(clock) = find_clock_in(prev, frame, region) {
                     let edge = is_edge(clock.y + clock.h / 2, frame.height);
-                    if edge {
+                    let clock_crop = frame.crop_px(clock.x, clock.y, clock.w, clock.h);
+                    let clock_has_number = text::read_crop(&clock_crop, &self.protos).digits >= 1;
+                    let already = self
+                        .clock
+                        .is_some_and(|old| rects_overlap(old.x, old.y, old.w, old.h, clock));
+                    // Players and the crowd move along the edge too. A cluster with no
+                    // number is not the game clock, so it cannot become the scorebug.
+                    if edge && (clock_has_number || already) {
                         let fresh = capture_marks(prev, frame, clock, region);
                         let moved = self
                             .clock
@@ -203,11 +302,6 @@ impl PictureWatch {
                             self.marks = fresh;
                         }
                         self.edge_seen = Some(clock);
-                    }
-                    let old_edge = self
-                        .clock
-                        .is_some_and(|old| is_edge(old.y + old.h / 2, frame.height));
-                    if !old_edge || edge {
                         self.clock = Some(clock);
                     }
                 }
@@ -223,43 +317,87 @@ impl PictureWatch {
         } else {
             self.pending_marks.clear();
         }
-        let clock_secs = self.clock.and_then(|clock| self.read_clock(frame, clock));
+        let learned_clock = self.clock.and_then(|clock| self.read_clock(frame, clock));
         let score = self.clock.and_then(|clock| self.read_score(frame, clock));
-        let bug_present = if self.marks.is_empty() {
-            None
+        let (text_hit, parsed, digits) = if let Some(words) = read {
+            match read_scorebug(words, frame, self.locked) {
+                Some(found) => {
+                    let digits = found.hit.digits;
+                    (Some(found.hit), found.line, digits)
+                }
+                None => (None, LineRead::default(), 0),
+            }
         } else {
-            score_marks(&self.marks, frame)
+            let text_hit = find_scorebug_text(frame, self.locked, &self.protos);
+            let parsed = scorebug_line(
+                frame,
+                text_hit.as_ref().map(|h| h.at).or(self.locked),
+                &self.protos,
+            );
+            let mut digits = text_hit.as_ref().map(|h| h.digits).unwrap_or(0);
+            if parsed.clock.or(learned_clock).is_some() {
+                digits = digits.max(1);
+            }
+            (text_hit, parsed, digits)
         };
+        let clock_secs = if read.is_some() {
+            parsed.clock
+        } else {
+            parsed.clock.or(learned_clock)
+        };
+        let period = parsed.period;
+        let overtime = parsed.overtime;
+        let halftime = parsed.halftime;
+        let marks_still = score_marks(&self.marks, frame) == Some(true);
+        let text_still = text_hit.as_ref().is_some_and(|h| {
+            self.prev.as_ref().is_some_and(|prev| {
+                box_stable(prev, frame, stable_plate(h.at, frame.width, frame.height))
+            })
+        });
+        let stable = marks_still || text_still;
+        // Both checks are required. A ticking digit sits inside a plate that holds still.
+        let detected = scorebug_detected(digits, stable);
+        // One stroke that happens to look like a "1" is not enough to decide the
+        // graphic later left. A real scorebug shows at least two digits.
+        if detected && digits >= 2 {
+            self.saw_number = true;
+        }
+        let bug_present = if detected {
+            Some(true)
+        } else if knew_scorebug {
+            Some(false)
+        } else {
+            None
+        };
+        if bug_present == Some(true) {
+            self.remember_scorebug(frame, text_hit.as_ref(), clock_secs);
+        }
+        if bug_present == Some(false) {
+            self.screen_clock = None;
+            self.screen_half = false;
+            self.screen_ot = None;
+        } else if halftime {
+            self.screen_half = true;
+            self.screen_clock = None;
+        } else if let Some(secs) = clock_secs {
+            self.screen_clock = Some(secs);
+            self.screen_half = false;
+        }
+        if let Some(n) = overtime {
+            self.screen_ot = Some(n);
+        }
+        if let Some(p) = period {
+            self.screen_period = Some(p);
+            if overtime.is_none() {
+                self.screen_ot = None;
+            }
+        }
         if let Some(secs) = clock_secs {
-            self.clock_misses = 0;
             if self.last_clock == Some(secs) {
                 self.same_clock = self.same_clock.saturating_add(1);
             } else {
                 self.last_clock = Some(secs);
                 self.same_clock = 1;
-            }
-        } else if self.clock.is_some() {
-            self.clock_misses = self.clock_misses.saturating_add(1);
-        }
-        // A decoded game clock means the period is on screen, even when the corner
-        // marks were never learned (a wide scorebug at the top or along the bottom).
-        let clock_on = clock_secs.is_some_and(|s| s > 0);
-        let clock_off = self.clock_misses >= 5 && self.protos.iter().any(|p| p.is_some());
-        let bug_present = if clock_on {
-            Some(true)
-        } else if clock_off {
-            bug_present.or(Some(false))
-        } else {
-            bug_present
-        };
-        if bug_present == Some(true) {
-            if let Some(clock) = self.clock {
-                if is_edge(clock.y + clock.h / 2, frame.height) {
-                    self.bug_hits = self.bug_hits.saturating_add(1);
-                    if self.locked.is_none() && self.bug_hits >= BUG_LOCK {
-                        self.locked = Some(scorebug_region(clock, frame.width, frame.height));
-                    }
-                }
             }
         }
         if let Some(present) = bug_present {
@@ -275,6 +413,56 @@ impl PictureWatch {
             bug_present,
             clock_secs,
             score,
+            bug_box: self.saved,
+            period,
+            overtime,
+            halftime,
+        }
+    }
+
+    fn apply_saved(&mut self, w: usize, h: usize) {
+        if w == 0 || h == 0 {
+            return;
+        }
+        if let Some(b) = self.saved {
+            self.locked = Some(from_norm(b, w, h));
+        }
+    }
+
+    /// Lock the box after the same scorebug has been read [`BUG_LOCK`] times.
+    fn remember_scorebug(
+        &mut self,
+        frame: &GrayFrame,
+        text_hit: Option<&TextHit>,
+        clock_secs: Option<u32>,
+    ) {
+        if self.saved.is_some() {
+            return;
+        }
+        let candidate = text_hit.map(|h| h.at).or_else(|| {
+            self.clock
+                .filter(|c| clock_secs.is_some() && is_edge(c.y + c.h / 2, frame.height))
+                .map(|c| scorebug_region(c, frame.width, frame.height))
+        });
+        let Some(candidate) = candidate else {
+            return;
+        };
+        if !is_edge(candidate.y + candidate.h / 2, frame.height) {
+            return;
+        }
+        let same = self
+            .text_at
+            .is_some_and(|old| rects_overlap(old.x, old.y, old.w, old.h, candidate));
+        self.bug_hits = if same {
+            self.bug_hits.saturating_add(1)
+        } else {
+            1
+        };
+        self.text_at = Some(candidate);
+        if self.bug_hits >= BUG_LOCK {
+            let padded = pad_text_box(candidate, frame.width, frame.height);
+            self.saved = Some(to_norm(padded, frame.width, frame.height));
+            self.locked = Some(padded);
         }
     }
 
@@ -289,11 +477,11 @@ impl PictureWatch {
         self.same_clock = 0;
         self.last_clock = None;
         self.quiet = 0;
-        self.clock_misses = 0;
         self.edge_seen = None;
         self.pending_marks.clear();
         self.bug_hits = 0;
         self.locked = None;
+        self.text_at = None;
     }
 
     /// A corner graphic that stays through three frames is a watermark. Learned only
@@ -640,6 +828,313 @@ fn in_box(x: usize, y: usize, region: Option<PxBox>) -> bool {
         None => true,
         Some(r) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h,
     }
+}
+
+struct TextHit {
+    at: PxBox,
+    digits: u16,
+    letters: u16,
+}
+
+struct ReadFound {
+    hit: TextHit,
+    line: LineRead,
+}
+
+/// One word from the system text engine, in fractions of the full picture.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScreenWord {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// A scorebug needs a number and a patch that held still. Either one alone does not.
+fn scorebug_detected(digits: u16, stable: bool) -> bool {
+    stable && digits >= 1
+}
+
+/// The plate around the glyphs. A clock digit changes every second; the plate does not,
+/// and that is the unmoving-pixel check.
+fn stable_plate(b: PxBox, w: usize, h: usize) -> PxBox {
+    let p = b.h.max(px(w, 4));
+    let x0 = b.x.saturating_sub(p);
+    let y0 = b.y.saturating_sub(p);
+    let x1 = (b.x + b.w + p).min(w);
+    let y1 = (b.y + b.h + p).min(h);
+    PxBox {
+        x: x0,
+        y: y0,
+        w: x1.saturating_sub(x0).max(1),
+        h: y1.saturating_sub(y0).max(1),
+    }
+}
+
+fn box_stable(prev: &GrayFrame, curr: &GrayFrame, b: PxBox) -> bool {
+    if prev.width != curr.width || prev.height != curr.height {
+        return false;
+    }
+    let x1 = (b.x + b.w).min(curr.width);
+    let y1 = (b.y + b.h).min(curr.height);
+    if x1 <= b.x || y1 <= b.y {
+        return false;
+    }
+    let mut same = 0usize;
+    let mut n = 0usize;
+    for y in b.y..y1 {
+        for x in b.x..x1 {
+            n += 1;
+            if prev.get(x, y).abs_diff(curr.get(x, y)) <= 18 {
+                same += 1;
+            }
+        }
+    }
+    n >= 20 && same * 100 / n >= 70
+}
+
+fn to_norm(b: PxBox, w: usize, h: usize) -> BugBox {
+    BugBox {
+        x: b.x as f32 / w as f32,
+        y: b.y as f32 / h as f32,
+        w: b.w as f32 / w as f32,
+        h: b.h as f32 / h as f32,
+    }
+}
+
+fn from_norm(b: BugBox, w: usize, h: usize) -> PxBox {
+    let x = ((b.x.clamp(0.0, 1.0) * w as f32) as usize).min(w.saturating_sub(1));
+    let y = ((b.y.clamp(0.0, 1.0) * h as f32) as usize).min(h.saturating_sub(1));
+    let bw = ((b.w.clamp(0.0, 1.0) * w as f32) as usize).clamp(1, w - x);
+    let bh = ((b.h.clamp(0.0, 1.0) * h as f32) as usize).clamp(1, h - y);
+    PxBox { x, y, w: bw, h: bh }
+}
+
+fn pad_text_box(b: PxBox, w: usize, h: usize) -> PxBox {
+    let p = px(w, 2);
+    let x0 = b.x.saturating_sub(p);
+    let y0 = b.y.saturating_sub(p);
+    let x1 = (b.x + b.w + p).min(w);
+    let y1 = (b.y + b.h + p).min(h);
+    PxBox {
+        x: x0,
+        y: y0,
+        w: x1.saturating_sub(x0).max(1),
+        h: y1.saturating_sub(y0).max(1),
+    }
+}
+
+fn hit_from(read: &CropText, ox: usize, oy: usize, keep: Option<PxBox>) -> Option<TextHit> {
+    if read.digits == 0 {
+        return None;
+    }
+    let at = if let Some(saved) = keep {
+        saved
+    } else if read.found {
+        PxBox {
+            x: ox + read.x,
+            y: oy + read.y,
+            w: read.w.max(1),
+            h: read.h.max(1),
+        }
+    } else {
+        return None;
+    };
+    Some(TextHit {
+        at,
+        digits: read.digits,
+        letters: read.letters,
+    })
+}
+
+fn word_px(word: &ScreenWord, fw: usize, fh: usize) -> Option<PxBox> {
+    if fw == 0 || fh == 0 {
+        return None;
+    }
+    let vals = [word.x, word.y, word.w, word.h];
+    if vals.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let text = word.text.trim();
+    if text.is_empty() || text.chars().count() > 32 {
+        return None;
+    }
+    let x = ((word.x.clamp(0.0, 1.0) * fw as f32) as usize).min(fw - 1);
+    let y = ((word.y.clamp(0.0, 1.0) * fh as f32) as usize).min(fh - 1);
+    let bw = (word.w.clamp(0.0, 1.0) * fw as f32).round().max(1.0) as usize;
+    let bh = (word.h.clamp(0.0, 1.0) * fh as f32).round().max(1.0) as usize;
+    let bw = bw.min(fw - x).max(1);
+    let bh = bh.min(fh - y).max(1);
+    Some(PxBox { x, y, w: bw, h: bh })
+}
+
+/// The system read, kept to the saved box or the top and bottom edges.
+fn read_scorebug(
+    words: &[ScreenWord],
+    frame: &GrayFrame,
+    region: Option<PxBox>,
+) -> Option<ReadFound> {
+    let mut placed = Vec::new();
+    for word in words.iter().take(48) {
+        let Some(at) = word_px(word, frame.width, frame.height) else {
+            continue;
+        };
+        let inside = region.is_some_and(|r| rects_overlap(at.x, at.y, at.w, at.h, r));
+        let on_edge = is_edge(at.y + at.h / 2, frame.height);
+        if region.is_some() {
+            if inside {
+                placed.push((at, word));
+            }
+        } else if on_edge {
+            placed.push((at, word));
+        }
+    }
+    let mut best: Option<(i32, ReadFound)> = None;
+    for group in cluster_words(placed, frame.width) {
+        let texts: Vec<String> = group.iter().map(|(_, w)| w.text.clone()).collect();
+        let line = parse_read_words(&texts);
+        let digits = texts
+            .iter()
+            .flat_map(|t| t.chars())
+            .filter(|c| c.is_ascii_digit())
+            .count() as u16;
+        if digits == 0 {
+            continue;
+        }
+        let letters = texts
+            .iter()
+            .flat_map(|t| t.chars())
+            .filter(|c| c.is_ascii_alphabetic())
+            .count() as u16;
+        let mut score = i32::from(digits) * 10 + i32::from(letters);
+        if line.clock.is_some() {
+            score += 80;
+        }
+        if line.period.is_some() || line.overtime.is_some() || line.halftime {
+            score += 30;
+        }
+        let at = union_box(group.iter().map(|(b, _)| *b));
+        let found = ReadFound {
+            hit: TextHit {
+                at,
+                digits,
+                letters,
+            },
+            line,
+        };
+        let better = best.as_ref().is_none_or(|(s, _)| score > *s);
+        if better {
+            best = Some((score, found));
+        }
+    }
+    best.map(|(_, found)| found)
+}
+
+fn cluster_words(
+    mut items: Vec<(PxBox, &ScreenWord)>,
+    frame_w: usize,
+) -> Vec<Vec<(PxBox, &ScreenWord)>> {
+    items.sort_by_key(|(b, _)| b.x);
+    let gap_limit = (frame_w / 8).max(8);
+    let mut groups: Vec<Vec<(PxBox, &ScreenWord)>> = Vec::new();
+    for item in items {
+        let attach = groups.last().is_some_and(|g| {
+            let (last, _) = g.last().expect("group");
+            item.0.x <= last.x + last.w + gap_limit
+        });
+        if attach {
+            groups.last_mut().expect("group").push(item);
+        } else {
+            groups.push(vec![item]);
+        }
+    }
+    groups
+}
+
+fn union_box(boxes: impl Iterator<Item = PxBox>) -> PxBox {
+    let mut out: Option<PxBox> = None;
+    for b in boxes {
+        out = Some(match out {
+            None => b,
+            Some(a) => {
+                let x0 = a.x.min(b.x);
+                let y0 = a.y.min(b.y);
+                let x1 = (a.x + a.w).max(b.x + b.w);
+                let y1 = (a.y + a.h).max(b.y + b.h);
+                PxBox {
+                    x: x0,
+                    y: y0,
+                    w: x1.saturating_sub(x0).max(1),
+                    h: y1.saturating_sub(y0).max(1),
+                }
+            }
+        });
+    }
+    out.unwrap_or(PxBox {
+        x: 0,
+        y: 0,
+        w: 1,
+        h: 1,
+    })
+}
+
+/// Numbers (and any letters) in the saved box, or along the top and bottom edges.
+fn find_scorebug_text(
+    frame: &GrayFrame,
+    region: Option<PxBox>,
+    learned: &[Option<Glyph>; 10],
+) -> Option<TextHit> {
+    if let Some(r) = region {
+        if r.w == 0 || r.h == 0 || r.x >= frame.width || r.y >= frame.height {
+            return None;
+        }
+        let crop = frame.crop_px(r.x, r.y, r.w, r.h);
+        return hit_from(&text::read_crop(&crop, learned), r.x, r.y, Some(r));
+    }
+    let bands = [
+        (0usize, (frame.height * 3 / 10).max(8)),
+        (frame.height * 3 / 4, frame.height - frame.height * 3 / 4),
+    ];
+    let win_w = (frame.width * 2 / 5).clamp(24, frame.width.max(1));
+    let step = (win_w / 2).max(8);
+    let mut best: Option<(i32, usize, TextHit)> = None;
+    for (y, bh) in bands {
+        if bh < 5 || y >= frame.height {
+            continue;
+        }
+        let mut x = 0usize;
+        while x < frame.width {
+            let w = win_w.min(frame.width - x);
+            let crop = frame.crop_px(x, y, w, bh);
+            if let Some(hit) = hit_from(&text::read_crop(&crop, learned), x, y, None) {
+                let cy = hit.at.y + hit.at.h / 2;
+                if is_edge(cy, frame.height) {
+                    let line = parse_tokens(&text::tokens(&crop, learned));
+                    let mut score = i32::from(hit.digits) * 10 + i32::from(hit.letters);
+                    // A game clock beats a lower-third full of jersey numbers.
+                    if line.clock.is_some() {
+                        score += 80;
+                    }
+                    if line.period.is_some() || line.overtime.is_some() || line.halftime {
+                        score += 30;
+                    }
+                    let area = hit.at.w.saturating_mul(hit.at.h);
+                    let better = best
+                        .as_ref()
+                        .is_none_or(|(s, a, _)| score > *s || (score == *s && area < *a));
+                    if better {
+                        best = Some((score, area, hit));
+                    }
+                }
+            }
+            if x + w >= frame.width {
+                break;
+            }
+            x += step;
+        }
+    }
+    best.map(|(_, _, hit)| hit)
 }
 
 /// The scorebug around a clock: the clock, plus a pad so the scores beside it are inside.
@@ -1336,7 +1831,7 @@ fn ink_mask(crop: &GrayFrame) -> Vec<bool> {
     best
 }
 
-fn pack(ink: &[bool], w: usize, h: usize) -> Glyph {
+pub(crate) fn pack(ink: &[bool], w: usize, h: usize) -> Glyph {
     let mut g = 0u128;
     if w == 0 || h == 0 {
         return g;
@@ -1353,6 +1848,285 @@ fn pack(ink: &[bool], w: usize, h: usize) -> Glyph {
     g
 }
 
+#[derive(Clone, Copy, Default)]
+struct LineRead {
+    clock: Option<u32>,
+    period: Option<u8>,
+    overtime: Option<u8>,
+    halftime: bool,
+}
+
+fn scorebug_line(
+    frame: &GrayFrame,
+    region: Option<PxBox>,
+    learned: &[Option<Glyph>; 10],
+) -> LineRead {
+    if let Some(at) = region {
+        return read_scorebug_line(frame, at, learned);
+    }
+    let bands = [
+        (0usize, (frame.height * 3 / 10).max(8)),
+        (frame.height * 3 / 4, frame.height - frame.height * 3 / 4),
+    ];
+    let win_w = (frame.width * 2 / 5).clamp(24, frame.width.max(1));
+    let step = (win_w / 2).max(8);
+    let mut best = LineRead {
+        clock: None,
+        period: None,
+        overtime: None,
+        halftime: false,
+    };
+    for (y, bh) in bands {
+        if bh < 5 || y >= frame.height {
+            continue;
+        }
+        let mut x = 0usize;
+        while x < frame.width {
+            let w = win_w.min(frame.width - x);
+            let read = read_scorebug_line(frame, PxBox { x, y, w, h: bh }, learned);
+            let useful = read.clock.is_some()
+                || read.period.is_some()
+                || read.overtime.is_some()
+                || read.halftime;
+            if useful && (read.clock.is_some() || best.clock.is_none()) {
+                best = read;
+            }
+            if x + w >= frame.width {
+                break;
+            }
+            x += step;
+        }
+    }
+    best
+}
+
+fn read_scorebug_line(frame: &GrayFrame, at: PxBox, learned: &[Option<Glyph>; 10]) -> LineRead {
+    if at.w == 0 || at.h == 0 || at.x >= frame.width || at.y >= frame.height {
+        return LineRead {
+            clock: None,
+            period: None,
+            overtime: None,
+            halftime: false,
+        };
+    }
+    let crop = frame.crop_px(at.x, at.y, at.w, at.h);
+    parse_tokens(&text::tokens(&crop, learned))
+}
+
+fn parse_tokens(toks: &[text::Token]) -> LineRead {
+    let mut rows: Vec<Vec<text::Token>> = Vec::new();
+    let mut ordered = toks.to_vec();
+    ordered.sort_by_key(|t| (t.y, t.x));
+    for t in ordered {
+        let same = rows.last_mut().is_some_and(|row| {
+            let y = row[0].y;
+            let h = row[0].h.max(t.h);
+            t.y < y + h && y < t.y + t.h
+        });
+        if same {
+            rows.last_mut().expect("row").push(t);
+        } else {
+            rows.push(vec![t]);
+        }
+    }
+    let mut merged = LineRead {
+        clock: None,
+        period: None,
+        overtime: None,
+        halftime: false,
+    };
+    for row in &mut rows {
+        row.sort_by_key(|t| t.x);
+        let one = parse_row(row);
+        if one.clock.is_some() {
+            merged.clock = one.clock;
+        }
+        if one.period.is_some() {
+            merged.period = one.period;
+        }
+        if one.overtime.is_some() {
+            merged.overtime = one.overtime;
+        }
+        merged.halftime |= one.halftime;
+    }
+    merged
+}
+
+fn parse_row(toks: &[text::Token]) -> LineRead {
+    let mut words: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut prev: Option<&text::Token> = None;
+    for t in toks {
+        if let Some(p) = prev {
+            let gap = t.x.saturating_sub(p.x + p.w);
+            // A narrow "1" plus a colon is about four pixels. A space is wider than that.
+            if gap > 4 && !cur.is_empty() {
+                words.push(std::mem::take(&mut cur));
+            }
+        }
+        cur.push(t.ch);
+        prev = Some(t);
+    }
+    if !cur.is_empty() {
+        words.push(cur);
+    }
+    let mut clock = None;
+    let mut period = None;
+    let mut overtime = None;
+    let mut halftime = false;
+    for pair in words.windows(2) {
+        if let Some(secs) = clock_pair(&pair[0], &pair[1]) {
+            clock = Some(secs);
+        }
+    }
+    for w in &words {
+        if let Some(secs) = clock_packed(w) {
+            clock = Some(secs);
+        }
+        match period_word(w) {
+            Some(PeriodWord::Number(n)) => period = Some(n),
+            Some(PeriodWord::Overtime(n)) => overtime = Some(n),
+            Some(PeriodWord::Halftime) => halftime = true,
+            None => {}
+        }
+    }
+    LineRead {
+        clock,
+        period,
+        overtime,
+        halftime,
+    }
+}
+
+/// Words from the system text engine. A colon may arrive as its own word or as a dot.
+fn parse_read_words(raw: &[String]) -> LineRead {
+    let mut words = Vec::new();
+    for w in raw {
+        for part in w.split_whitespace() {
+            let t = part.to_ascii_uppercase().replace(';', ":");
+            let t = t
+                .trim_matches(|c: char| matches!(c, ',' | '"' | '\'' | '|' | '·'))
+                .to_string();
+            if t.is_empty() || t == ":" {
+                continue;
+            }
+            words.push(t);
+        }
+    }
+    let mut merged = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        let suffix = i + 1 < words.len()
+            && words[i].len() == 1
+            && words[i].chars().all(|c| c.is_ascii_digit())
+            && matches!(words[i + 1].as_str(), "ST" | "ND" | "RD" | "TH");
+        if suffix {
+            merged.push(format!("{}{}", words[i], words[i + 1]));
+            i += 2;
+            continue;
+        }
+        merged.push(words[i].clone());
+        i += 1;
+    }
+    let mut clock = None;
+    let mut period = None;
+    let mut overtime = None;
+    let mut halftime = false;
+    for pair in merged.windows(2) {
+        if let Some(secs) = clock_pair(&pair[0], &pair[1]) {
+            clock = Some(secs);
+        }
+    }
+    for w in &merged {
+        if let Some(secs) = clock_marked(w).or_else(|| clock_packed(w)) {
+            clock = Some(secs);
+        }
+        match period_word(w) {
+            Some(PeriodWord::Number(n)) => period = Some(n),
+            Some(PeriodWord::Overtime(n)) => overtime = Some(n),
+            Some(PeriodWord::Halftime) => halftime = true,
+            None => {}
+        }
+    }
+    LineRead {
+        clock,
+        period,
+        overtime,
+        halftime,
+    }
+}
+
+fn clock_marked(w: &str) -> Option<u32> {
+    let (mins, secs) = w.split_once([':', '.'])?;
+    clock_pair(mins, secs)
+}
+
+fn clock_pair(mins: &str, secs: &str) -> Option<u32> {
+    if !(1..=2).contains(&mins.len()) || secs.len() != 2 {
+        return None;
+    }
+    let m: u32 = mins.parse().ok()?;
+    let s: u32 = secs.parse().ok()?;
+    (s < 60 && m <= 20).then_some(m * 60 + s)
+}
+
+fn clock_packed(w: &str) -> Option<u32> {
+    if !w.chars().all(|c| c.is_ascii_digit()) || !(3..=4).contains(&w.len()) {
+        return None;
+    }
+    let n: u32 = w.parse().ok()?;
+    let (m, s) = (n / 100, n % 100);
+    (s < 60 && m <= 20).then_some(m * 60 + s)
+}
+
+enum PeriodWord {
+    Number(u8),
+    Overtime(u8),
+    Halftime,
+}
+
+fn period_word(w: &str) -> Option<PeriodWord> {
+    if matches!(w, "HT" | "HALF" | "HALFTIME") {
+        return Some(PeriodWord::Halftime);
+    }
+    if w == "0T" {
+        return Some(PeriodWord::Overtime(1));
+    }
+    if let Some(rest) = w.strip_prefix("OT") {
+        let n = if rest.is_empty() {
+            1
+        } else {
+            rest.parse().ok()?
+        };
+        return (1..=9).contains(&n).then_some(PeriodWord::Overtime(n));
+    }
+    if let Some(rest) = w.strip_suffix("OT") {
+        if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+            let n: u8 = rest.parse().ok()?;
+            return (1..=9).contains(&n).then_some(PeriodWord::Overtime(n));
+        }
+    }
+    if let Some(d) = w
+        .strip_prefix('Q')
+        .or_else(|| w.strip_prefix('P'))
+        .or_else(|| w.strip_suffix('Q'))
+    {
+        if d.len() == 1 {
+            let n: u8 = d.parse().ok()?;
+            return (1..=9).contains(&n).then_some(PeriodWord::Number(n));
+        }
+    }
+    for suf in ["ST", "ND", "RD", "TH"] {
+        if let Some(num) = w.strip_suffix(suf) {
+            if num.len() == 1 {
+                let n: u8 = num.parse().ok()?;
+                return (1..=9).contains(&n).then_some(PeriodWord::Number(n));
+            }
+        }
+    }
+    None
+}
+
 /// Wall-clock lag for a clock read off the picture.
 ///
 /// The scoreboard history is sparse. While the clock is counting down at a normal rate, the
@@ -1362,12 +2136,16 @@ pub fn delay_for_picture_clock(
     samples: &[(Millis, u8, u32)],
     clock_secs: u32,
     now: Millis,
+    period: Option<u8>,
 ) -> Option<u64> {
     let start = now.saturating_sub(crate::model::MAX_STREAM_DELAY_MS);
     let mut best: Option<Millis> = None;
     for w in samples.windows(2) {
         let (a_at, a_period, a_clock) = w[0];
         let (b_at, b_period, b_clock) = w[1];
+        if period.is_some_and(|p| p != a_period) {
+            continue;
+        }
         if a_at > now || b_at > now || a_period != b_period || a_clock <= b_clock {
             continue;
         }
@@ -1431,38 +2209,6 @@ pub(crate) mod synth {
 
     const W: usize = 192;
     const H: usize = 108;
-    const FONT: [[&str; 7]; 10] = [
-        [
-            "11111", "10001", "10001", "10001", "10001", "10001", "11111",
-        ],
-        [
-            "00100", "01100", "00100", "00100", "00100", "00100", "01110",
-        ],
-        [
-            "11111", "00001", "00001", "11111", "10000", "10000", "11111",
-        ],
-        [
-            "11111", "00001", "00001", "11111", "00001", "00001", "11111",
-        ],
-        [
-            "10001", "10001", "10001", "11111", "00001", "00001", "00001",
-        ],
-        [
-            "11111", "10000", "10000", "11111", "00001", "00001", "11111",
-        ],
-        [
-            "11111", "10000", "10000", "11111", "10001", "10001", "11111",
-        ],
-        [
-            "11111", "00001", "00010", "00100", "01000", "01000", "01000",
-        ],
-        [
-            "11111", "10001", "10001", "11111", "10001", "10001", "11111",
-        ],
-        [
-            "11111", "10001", "10001", "11111", "00001", "00001", "11111",
-        ],
-    ];
 
     pub struct Look {
         pub logo: bool,
@@ -1503,7 +2249,7 @@ pub(crate) mod synth {
             let mins = clock_secs / 60;
             let secs = clock_secs % 60;
             let text = format!("{mins:02}:{secs:02}");
-            draw_text(&mut frame, 12, 12, &text);
+            crate::breaks::text::paint(&mut frame, 12, 12, &text);
         }
         if look.logo {
             for y in 0..12 {
@@ -1530,30 +2276,6 @@ pub(crate) mod synth {
                 let border = xx < x + 2 || yy < y + 2 || xx + 2 >= x + w || yy + 2 >= y + h;
                 frame.pixels[yy * frame.width + xx] = if border { edge } else { fill };
             }
-        }
-    }
-
-    fn draw_text(frame: &mut GrayFrame, mut x: usize, y: usize, text: &str) {
-        for ch in text.chars() {
-            if ch == ':' {
-                if y + 2 < frame.height && x < frame.width {
-                    frame.pixels[(y + 2) * frame.width + x] = 240;
-                }
-                if y + 5 < frame.height && x < frame.width {
-                    frame.pixels[(y + 5) * frame.width + x] = 240;
-                }
-                x += 2;
-                continue;
-            }
-            let Some(d) = ch.to_digit(10) else { continue };
-            for (row, bits) in FONT[d as usize].iter().enumerate() {
-                for (col, bit) in bits.chars().enumerate() {
-                    if bit == '1' && y + row < frame.height && x + col < frame.width {
-                        frame.pixels[(y + row) * frame.width + x + col] = 240;
-                    }
-                }
-            }
-            x += 6;
         }
     }
 }
@@ -1624,17 +2346,26 @@ mod tests {
         let a = synth::frame(12 * 60 + 11, &look);
         let b = synth::frame(12 * 60 + 10, &look);
         let mut watch = PictureWatch::default();
-        assert!(watch.push(&a).bug_present.is_none());
+        assert_ne!(
+            watch.push(&a).bug_present,
+            Some(false),
+            "the first sample has no previous frame to compare"
+        );
+        assert_eq!(
+            watch.push(&a).bug_present,
+            Some(true),
+            "the clock numbers are the scorebug once the plate has held still"
+        );
         let up = watch.push(&b);
-        assert_eq!(up.bug_present, Some(true), "logo and scorebug are on");
+        assert_eq!(up.bug_present, Some(true), "the scorebug is still on");
 
         let mut replay = game_look();
         replay.bug = false;
         let up = watch.push(&synth::frame(0, &replay));
-        assert_eq!(
+        assert_ne!(
             up.bug_present,
             Some(true),
-            "a corner mark still means the game is on"
+            "a corner logo without a number is not the scorebug"
         );
 
         let mut ad = game_look();
@@ -1675,21 +2406,9 @@ mod tests {
                     frame.pixels[y * frame.width + x] = 24;
                 }
             }
-            for y in 96..106 {
-                for x in 6usize..36 {
-                    frame.pixels[y * frame.width + x] = if x.is_multiple_of(2) { 220 } else { 40 };
-                }
-                for x in 150usize..186 {
-                    frame.pixels[y * frame.width + x] = if x.is_multiple_of(2) { 210 } else { 30 };
-                }
-            }
-            let phase = (secs % 10) as usize;
-            for y in 96..106 {
-                for x in 80..100 {
-                    let on = (x + y + phase).is_multiple_of(3);
-                    frame.pixels[y * frame.width + x] = if on { 230 } else { 20 };
-                }
-            }
+            let mins = secs / 60;
+            let rem = secs % 60;
+            crate::breaks::text::paint(&mut frame, 8, 96, &format!("ER {mins:02}:{rem:02}"));
         }
         frame
     }
@@ -1697,25 +2416,28 @@ mod tests {
     #[test]
     fn a_bottom_scorebug_and_a_corner_mark_mean_the_game_is_on() {
         let mut watch = PictureWatch::default();
-        assert!(watch
-            .push(&bottom_game(14 * 60 + 47, true, true, 0))
-            .bug_present
-            .is_none());
-        let up = watch.push(&bottom_game(14 * 60 + 46, true, true, 1));
+        let first = bottom_game(14 * 60 + 47, true, true, 0);
+        assert_ne!(watch.push(&first).bug_present, Some(false));
         assert_eq!(
-            up.bug_present,
+            watch.push(&first).bug_present,
             Some(true),
-            "scorebug and corner mark are on"
+            "the bottom scorebug's numbers are on once the plate has held still"
         );
+        let up = watch.push(&bottom_game(14 * 60 + 46, true, true, 1));
+        assert_eq!(up.bug_present, Some(true), "the scorebug stays on");
 
         let up = watch.push(&bottom_game(0, false, false, 2));
-        assert_eq!(up.bug_present, Some(false), "both leave for a commercial");
-
-        let up = watch.push(&bottom_game(0, false, true, 3));
         assert_eq!(
             up.bug_present,
+            Some(false),
+            "the numbers leave for a commercial"
+        );
+
+        let up = watch.push(&bottom_game(0, false, true, 3));
+        assert_ne!(
+            up.bug_present,
             Some(true),
-            "a corner mark alone means the game is on"
+            "a corner mark without a number is not the scorebug"
         );
 
         let up = watch.push(&bottom_game(14 * 60 + 40, true, false, 4));
@@ -1727,16 +2449,245 @@ mod tests {
     }
 
     #[test]
-    fn a_corner_mark_holds_while_the_field_moves() {
+    fn a_still_corner_without_numbers_is_not_a_scorebug() {
         let mut watch = PictureWatch::default();
-        for n in 0..3 {
+        for n in 0..4 {
             let up = watch.push(&bottom_game(600, false, true, n));
-            assert_eq!(up.bug_present, None, "frame {n}");
+            assert_ne!(up.bug_present, Some(true), "frame {n}");
         }
-        let up = watch.push(&bottom_game(600, false, true, 4));
-        assert_eq!(up.bug_present, Some(true), "the corner mark held still");
-        let up = watch.push(&bottom_game(600, false, false, 5));
-        assert_eq!(up.bug_present, Some(false), "the corner mark left");
+    }
+
+    #[test]
+    fn a_number_on_moving_pixels_is_not_a_scorebug() {
+        let mut watch = PictureWatch::default();
+        for n in 0..4u8 {
+            let mut frame = GrayFrame::filled(192, 108, 30);
+            let shift = usize::from(n) * 8;
+            for y in 0..36 {
+                for x in 0..96 {
+                    frame.pixels[y * 192 + x] = n.wrapping_mul(50).wrapping_add((x + y) as u8);
+                }
+            }
+            crate::breaks::text::paint(&mut frame, 8 + shift, 8, "14:02");
+            let up = watch.push(&frame);
+            assert_ne!(
+                up.bug_present,
+                Some(true),
+                "frame {n} has a number, and the pixels under it moved"
+            );
+        }
+    }
+
+    #[test]
+    fn a_still_number_is_a_scorebug() {
+        let mut frame = GrayFrame::filled(192, 108, 30);
+        crate::breaks::text::paint(&mut frame, 12, 8, "14:02");
+        let mut watch = PictureWatch::default();
+        assert_ne!(watch.push(&frame).bug_present, Some(true));
+        assert_eq!(watch.push(&frame).bug_present, Some(true));
+    }
+
+    #[test]
+    fn letters_alone_are_not_a_scorebug_and_a_number_is() {
+        let mut letters = GrayFrame::filled(192, 108, 40);
+        crate::breaks::text::paint(&mut letters, 12, 8, "CWT");
+        assert_ne!(
+            PictureWatch::default().push(&letters).bug_present,
+            Some(true)
+        );
+
+        let mut number = GrayFrame::filled(192, 108, 40);
+        crate::breaks::text::paint(&mut number, 12, 8, "14:02");
+        let mut numbers = PictureWatch::default();
+        assert_ne!(numbers.push(&number).bug_present, Some(true));
+        assert_eq!(numbers.push(&number).bug_present, Some(true));
+
+        let mut both = GrayFrame::filled(192, 108, 40);
+        crate::breaks::text::paint(&mut both, 12, 8, "CWT 21");
+        let mut watch = PictureWatch::default();
+        assert_ne!(watch.push(&both).bug_present, Some(true));
+        assert_eq!(watch.push(&both).bug_present, Some(true));
+    }
+
+    #[test]
+    fn a_broadcast_scorebug_stays_on_while_the_picture_moves() {
+        use crate::breaks::text::{paint_face, Face};
+        let mut watch = PictureWatch::default();
+        for n in 0..12u8 {
+            let mut frame = GrayFrame::filled(416, 234, 40);
+            for y in 40..180 {
+                for x in 20..390 {
+                    frame.pixels[y * 416 + x] = n.wrapping_mul(17).wrapping_add(x as u8);
+                }
+            }
+            // Bottom-right plate, the shape of a hoops scorebug: score plus period and clock.
+            for y in 180..230 {
+                for x in 250..410 {
+                    frame.pixels[y * 416 + x] = 12;
+                }
+            }
+            paint_face(&mut frame, 260, 186, "CWT 9  LKS 6", Face::Broadcast);
+            paint_face(&mut frame, 260, 206, "1ST 8:52", Face::Broadcast);
+            // A stick in the corner is not the scorebug.
+            for y in 4..40 {
+                frame.pixels[y * 416 + 8] = 230;
+                frame.pixels[y * 416 + 9] = 230;
+            }
+            let up = watch.push(&frame);
+            if n == 0 {
+                assert_ne!(up.bug_present, Some(false), "frame {n}");
+            } else {
+                assert_eq!(up.bug_present, Some(true), "frame {n}");
+            }
+            assert_eq!(up.clock_secs, Some(8 * 60 + 52), "frame {n}");
+            assert_eq!(up.period, Some(1), "frame {n}");
+        }
+    }
+
+    #[test]
+    fn a_two_tone_scorebug_reads_the_clock_and_the_period() {
+        use crate::breaks::text::{paint_face, Face};
+        let mut frame = GrayFrame::filled(416, 234, 90);
+        // The top band is the plate: dark row, then a light row with dark type.
+        for y in 0..36 {
+            for x in 0..220 {
+                frame.pixels[y * 416 + x] = 14;
+            }
+        }
+        for y in 36..70 {
+            for x in 0..220 {
+                frame.pixels[y * 416 + x] = 226;
+            }
+        }
+        paint_face(&mut frame, 12, 8, "CWT 3  LKS 1  9:22", Face::Broadcast);
+        paint_face(&mut frame, 12, 42, "2ND", Face::Broadcast);
+        for y in 42..58 {
+            for x in 12..160 {
+                if frame.pixels[y * 416 + x] == 240 {
+                    frame.pixels[y * 416 + x] = 18;
+                }
+            }
+        }
+        let mut watch = PictureWatch::default();
+        let first = watch.push(&frame);
+        assert_eq!(first.clock_secs, Some(9 * 60 + 22));
+        assert_eq!(first.period, Some(2));
+        assert_ne!(first.bug_present, Some(true));
+        let up = watch.push(&frame);
+        assert_eq!(up.bug_present, Some(true));
+        assert_eq!(up.clock_secs, Some(9 * 60 + 22));
+        assert_eq!(up.period, Some(2));
+    }
+
+    #[test]
+    fn a_moving_edge_without_a_number_is_not_a_commercial() {
+        let mut watch = PictureWatch::default();
+        for n in 0..10u8 {
+            let mut frame = GrayFrame::filled(192, 108, 30);
+            for y in 20..90 {
+                for x in 10..180 {
+                    frame.pixels[y * 192 + x] = n.wrapping_mul(13).wrapping_add((x * 3) as u8);
+                }
+            }
+            for y in 2..28 {
+                frame.pixels[y * 192 + 4] = 220;
+                frame.pixels[y * 192 + (8 + usize::from(n) % 6)] = 200;
+            }
+            let up = watch.push(&frame);
+            assert_ne!(up.bug_present, Some(false), "frame {n}");
+        }
+    }
+
+    #[test]
+    fn the_scorebug_line_reads_the_clock_and_the_period() {
+        let mut frame = GrayFrame::filled(192, 108, 30);
+        crate::breaks::text::paint(&mut frame, 8, 8, "3RD 12:04");
+        let up = PictureWatch::default().push(&frame);
+        assert_eq!(up.clock_secs, Some(12 * 60 + 4));
+        assert_eq!(up.period, Some(3));
+        assert!(!up.halftime);
+
+        let mut half = GrayFrame::filled(192, 108, 30);
+        crate::breaks::text::paint(&mut half, 8, 8, "HT");
+        let up = PictureWatch::default().push(&half);
+        assert!(up.halftime);
+        assert!(up.clock_secs.is_none());
+
+        let mut extra = GrayFrame::filled(192, 108, 30);
+        crate::breaks::text::paint(&mut extra, 8, 8, "OT 5:00");
+        let up = PictureWatch::default().push(&extra);
+        assert_eq!(up.overtime, Some(1));
+        assert_eq!(up.clock_secs, Some(5 * 60));
+    }
+
+    #[test]
+    fn delay_samples_average_and_a_wild_reading_is_ignored() {
+        let mut watch = PictureWatch::default();
+        assert!(watch.note_delay(20_000).is_none());
+        assert_eq!(watch.note_delay(22_000), Some(21_000));
+        assert_eq!(watch.note_delay(90_000), Some(21_000));
+        assert_eq!(watch.note_delay(20_000), Some(20_666));
+    }
+
+    #[test]
+    fn a_saved_box_is_the_only_area_checked() {
+        let mut watch = PictureWatch::default();
+        watch.recall(BugBox {
+            x: 0.7,
+            y: 0.0,
+            w: 0.28,
+            h: 0.25,
+        });
+        let mut outside = GrayFrame::filled(192, 108, 40);
+        crate::breaks::text::paint(&mut outside, 12, 8, "14:02");
+        assert_ne!(watch.push(&outside).bug_present, Some(true));
+
+        let mut inside = GrayFrame::filled(192, 108, 40);
+        crate::breaks::text::paint(&mut inside, 140, 8, "9");
+        let up = watch.push(&inside);
+        assert_eq!(up.bug_present, Some(true));
+        assert!(up.bug_box.is_some());
+    }
+
+    #[test]
+    fn the_system_read_is_the_clock_when_the_plate_holds_still() {
+        let frame = GrayFrame::filled(192, 108, 40);
+        let words = [
+            ScreenWord {
+                text: "3RD".into(),
+                x: 0.05,
+                y: 0.04,
+                w: 0.08,
+                h: 0.06,
+            },
+            ScreenWord {
+                text: "12:04".into(),
+                x: 0.16,
+                y: 0.04,
+                w: 0.12,
+                h: 0.06,
+            },
+        ];
+        let mut watch = PictureWatch::default();
+        let first = watch.push_read(&frame, Some(&words));
+        assert_eq!(first.clock_secs, Some(12 * 60 + 4));
+        assert_eq!(first.period, Some(3));
+        assert_ne!(first.bug_present, Some(true));
+        let second = watch.push_read(&frame, Some(&words));
+        assert_eq!(second.bug_present, Some(true));
+        assert_eq!(second.clock_secs, Some(12 * 60 + 4));
+        assert_eq!(second.period, Some(3));
+    }
+
+    #[test]
+    fn a_system_read_with_no_number_ignores_the_built_in_reader() {
+        let mut frame = GrayFrame::filled(192, 108, 40);
+        crate::breaks::text::paint(&mut frame, 12, 8, "14:02");
+        let mut watch = PictureWatch::default();
+        watch.push_read(&frame, Some(&[]));
+        let up = watch.push_read(&frame, Some(&[]));
+        assert_ne!(up.bug_present, Some(true));
+        assert!(up.clock_secs.is_none());
     }
 
     #[test]
@@ -1868,10 +2819,20 @@ mod tests {
     #[test]
     fn delay_follows_a_running_clock_and_skips_a_freeze() {
         let samples = [(0, 1u8, 731u32), (11_000, 1, 720)];
-        assert_eq!(delay_for_picture_clock(&samples, 721, 30_000), Some(20_000));
-        assert_eq!(delay_for_picture_clock(&samples, 720, 31_000), Some(20_000));
+        assert_eq!(
+            delay_for_picture_clock(&samples, 721, 30_000, None),
+            Some(20_000)
+        );
+        assert_eq!(
+            delay_for_picture_clock(&samples, 720, 31_000, Some(1)),
+            Some(20_000)
+        );
+        assert_eq!(
+            delay_for_picture_clock(&samples, 721, 30_000, Some(2)),
+            None
+        );
         let frozen = [(0, 2u8, 120u32), (20_000, 2, 120)];
-        assert_eq!(delay_for_picture_clock(&frozen, 120, 30_000), None);
+        assert_eq!(delay_for_picture_clock(&frozen, 120, 30_000, None), None);
     }
 
     #[test]

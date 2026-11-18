@@ -15,6 +15,7 @@
 
 pub mod picture;
 pub mod scorebug;
+mod text;
 
 use crate::data::slate::{Cue, SlateEvent};
 use crate::model::{BreakState, DetectionMode, Game, GameStatus, Millis, PlayType, Sport};
@@ -185,6 +186,14 @@ pub const WEAK_PRIOR: f32 = 0.75;
 
 /// After the viewer marks a game back, ignore new "it's away" evidence for this long.
 const BACK_GRACE_MS: Millis = 10_000;
+
+/// Extra wait on top of the stream delay before an intermission, a halftime, or a
+/// final dims the tile. The clock estimate can be a few seconds short.
+pub const PERIOD_BUFFER_MS: Millis = 30_000;
+
+fn stream_hold(delay_ms: u64) -> u64 {
+    delay_ms.saturating_add(PERIOD_BUFFER_MS)
+}
 
 /// Stay live this long after the try is in the feed, so the kick is on screen
 /// before a commercial is called. The feed often records it during the score.
@@ -707,14 +716,11 @@ impl BreakDetector {
                     // A new inning number comes after the half-inning cue that already
                     // started the break. Inning 4 is not a halftime.
                 } else if sport == Sport::Hockey {
-                    if delay_ms > 0 {
-                        if let Some(f) = self.tiles.get_mut(&tile) {
-                            f.sport = sport;
-                            f.pending_status_at = Some(at.saturating_add(delay_ms));
-                            f.pending_status = Some(GameStatus::Intermission);
-                        }
-                    } else {
-                        self.enter_intermission(tile, *at);
+                    // The feed is ahead of the stream. Wait out the delay, plus a buffer.
+                    if let Some(f) = self.tiles.get_mut(&tile) {
+                        f.sport = sport;
+                        f.pending_status_at = Some(at.saturating_add(stream_hold(delay_ms)));
+                        f.pending_status = Some(GameStatus::Intermission);
                     }
                 } else if mid > 0 && *period == mid {
                     self.enter_likely(tile, *at, Stoppage::Halftime);
@@ -727,16 +733,11 @@ impl BreakDetector {
                     f.sport = sport;
                 }
                 if matches!(*status, GameStatus::Halftime | GameStatus::Intermission) {
-                    let when = at.saturating_add(delay_ms);
-                    if delay_ms > 0 {
-                        if let Some(f) = self.tiles.get_mut(&tile) {
-                            f.pending_status_at = Some(when);
-                            f.pending_status = Some(*status);
-                        }
-                    } else if *status == GameStatus::Halftime {
-                        self.enter_likely(tile, *at, Stoppage::Halftime);
-                    } else {
-                        self.enter_intermission(tile, *at);
+                    // Always wait the stream delay plus the safety buffer, so the
+                    // picture can reach the break before the tile dims.
+                    if let Some(f) = self.tiles.get_mut(&tile) {
+                        f.pending_status_at = Some(at.saturating_add(stream_hold(delay_ms)));
+                        f.pending_status = Some(*status);
                     }
                 } else if *status == GameStatus::Delayed {
                     if delay_ms > 0 {
@@ -748,7 +749,11 @@ impl BreakDetector {
                         self.enter_delay(tile, *at);
                     }
                 } else if *status == GameStatus::Final {
-                    self.enter_final(tile, *at, "data feed: final");
+                    // Same wait as an intermission: the stream delay, plus 30 seconds.
+                    if let Some(f) = self.tiles.get_mut(&tile) {
+                        f.pending_status_at = Some(at.saturating_add(stream_hold(delay_ms)));
+                        f.pending_status = Some(GameStatus::Final);
+                    }
                 } else if *status == GameStatus::Postponed {
                     self.enter_final(tile, *at, "data feed: postponed");
                 } else if *status == GameStatus::InProgress {
@@ -1034,6 +1039,20 @@ impl BreakDetector {
         }
     }
 
+    /// The picture still shows a running clock, so a scheduled intermission waits.
+    pub fn defer_period_break(&mut self, tile: u8, until: Millis) {
+        let Some(f) = self.tiles.get_mut(&tile) else {
+            return;
+        };
+        if matches!(
+            f.pending_status,
+            Some(GameStatus::Halftime | GameStatus::Intermission | GameStatus::Final)
+        ) {
+            let when = f.pending_status_at.unwrap_or(0).max(until);
+            f.pending_status_at = Some(when);
+        }
+    }
+
     /// Advance time for a tile and return its view.
     pub fn tick(
         &mut self,
@@ -1057,6 +1076,7 @@ impl BreakDetector {
             match st {
                 GameStatus::Halftime => self.enter_likely(tile, now, Stoppage::Halftime),
                 GameStatus::Intermission => self.enter_intermission(tile, now),
+                GameStatus::Final => self.enter_final(tile, now, "data feed: final"),
                 GameStatus::Delayed => self.enter_delay(tile, now),
                 _ => {}
             }
