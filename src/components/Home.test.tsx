@@ -259,12 +259,48 @@ describe('Home', () => {
         onWatch={noop}
       />,
     );
-    await user.click(screen.getByRole('checkbox', { name: 'Select Coldwater Tech at Ironwood State' }));
-    await user.click(screen.getByRole('checkbox', { name: 'Select Granite Bluff at Marrow Valley' }));
+    const hero = screen.getByRole('article', { name: /Coldwater Tech at Ironwood State/ });
+    const picks = screen.getByRole('region', { name: 'Recommended' });
+    await user.click(within(hero).getByRole('checkbox', { name: 'Select Coldwater Tech at Ironwood State' }));
+    await user.click(within(picks).getByRole('checkbox', { name: 'Select Granite Bluff at Marrow Valley' }));
+    expect(screen.getByRole('region', { name: 'Selected games' })).toHaveTextContent('2 selected');
     await user.click(screen.getByRole('button', { name: 'Add to multiview' }));
     expect(onPlay).toHaveBeenCalledTimes(1);
     const sent = onPlay.mock.calls[0]?.[0] as { id: string }[];
     expect(sent.map((g) => g.id)).toEqual(['g1', 'g2']);
+  });
+
+  it('lists games that are on ahead of upcoming ones', () => {
+    render(
+      <Home
+        games={[
+          game('later', {
+            status: 'scheduled',
+            clockLabel: 'PRE',
+            startsAt: Date.now() + 3 * 60 * 60 * 1000,
+            awayScore: 0,
+            homeScore: 0,
+            situationLabel: '',
+          }),
+          game('bb', {
+            status: 'in_progress',
+            sport: 'basketball',
+            away: { id: 'e', abbr: 'ER', name: 'Ember Ridge', color: '#123456', rank: null },
+            home: { id: 'l', abbr: 'LKS', name: 'Lakeshire', color: '#654321', rank: null },
+          }),
+        ]}
+        adapter="espn"
+        onPlay={noop}
+        onWatch={noop}
+      />,
+    );
+    const live = screen.getByRole('heading', { name: 'Pro basketball' });
+    const college = screen.getByRole('heading', { name: 'College football' });
+    expect(live.compareDocumentPosition(college) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      screen.getAllByRole('checkbox', { name: 'Select Ember Ridge at Lakeshire' }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByRole('checkbox', { name: /Coldwater Tech/ })).toBeNull();
   });
 
   it('lists a favorited team and the game they are in', async () => {

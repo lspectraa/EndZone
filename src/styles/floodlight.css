@@ -803,6 +803,11 @@
   gap: 18px;
   align-items: center;
 }
+.feat .act {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
 .feat .field {
   position: relative;
   height: 22px;
@@ -1182,10 +1187,23 @@
   color: var(--mut);
   font: 500 11.5px var(--f-num);
 }
-.rec .fbtn {
-  align-self: end;
+.rec .act {
   grid-row: 2;
   grid-column: 2;
+  align-self: end;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.rec.is-picked {
+  background: var(--paper);
+  color: var(--on-paper);
+}
+.rec.is-picked .ln.trail,
+.rec.is-picked small,
+.rec.is-picked .sel {
+  color: var(--on-paper-mut);
 }
 
 /* ----- all games ----- */
@@ -1423,38 +1441,104 @@
   color: var(--ink-2);
   min-height: 30px;
 }
-.gc .sel {
+.fl-home .sel {
   margin-left: auto;
   display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 32px;
+  padding: 4px 2px;
   font: 700 11px var(--f-ui);
   text-transform: uppercase;
   color: var(--mut);
   cursor: pointer;
+  transition: color calc(var(--k) * 0.18s);
 }
-.gc .sel input {
+.fl-home .sel .sel-word {
+  display: grid;
+}
+.fl-home .sel .sel-word > span {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.fl-home .sel .sel-word > span:first-child {
+  visibility: visible;
+}
+.fl-home .sel:has(input:checked) .sel-word > span:first-child {
+  visibility: hidden;
+}
+.fl-home .sel:has(input:checked) .sel-word > span:last-child {
+  visibility: visible;
+}
+.fl-home .sel input {
   appearance: none;
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
   border: 2px solid var(--mut-2);
   display: grid;
   place-items: center;
   cursor: pointer;
   margin: 0;
-  transform: rotate(45deg) scale(0.85);
+  transform: rotate(45deg);
+  transition:
+    background calc(var(--k) * 0.18s),
+    border-color calc(var(--k) * 0.18s),
+    transform calc(var(--k) * 0.18s) var(--ease);
 }
-.gc .sel input:checked {
+.fl-home .sel input:checked {
   background: var(--amber);
   border-color: var(--shadow-hard);
 }
-.gc .sel input:checked::after {
+.fl-home .sel input:checked::after {
   content: '';
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   background: var(--shadow-hard);
 }
-.gc.is-paused {
+.fl-home .sel:hover,
+.fl-home .sel:focus-within {
+  color: var(--amber);
+}
+.fl-home .sel:hover input,
+.fl-home .sel:focus-within input {
+  border-color: var(--amber);
+  background: var(--amber-soft);
+  transform: rotate(45deg) scale(1.12);
+}
+.fl-home .sel:hover input:checked,
+.fl-home .sel:focus-within input:checked {
+  background: var(--amber-2);
+  border-color: var(--shadow-hard);
+}
+.feat .sel {
+  color: var(--ink);
+}
+.feat .sel input {
+  border-color: var(--ink);
+}
+.gc.is-picked .sel:hover,
+.gc.is-picked .sel:focus-within,
+.rec.is-picked .sel:hover,
+.rec.is-picked .sel:focus-within {
+  color: var(--on-paper-amber);
+}
+.gc.is-picked .sel:hover input,
+.gc.is-picked .sel:focus-within input,
+.rec.is-picked .sel:hover input,
+.rec.is-picked .sel:focus-within input {
+  border-color: var(--on-paper-amber);
+  background: transparent;
+}
+.gc.is-picked .sel:hover input:checked,
+.gc.is-picked .sel:focus-within input:checked,
+.rec.is-picked .sel:hover input:checked,
+.rec.is-picked .sel:focus-within input:checked {
+  background: var(--amber);
+  border-color: var(--shadow-hard);
+}
+/* The stripe sits after the picked rule. Skip it once the card is selected so the paper
+   background arrives with the paper ink. */
+.gc.is-paused:not(.is-picked) {
   background:
     repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.02) 0 9px, transparent 9px 18px), var(--surf);
 }
@@ -1474,9 +1558,9 @@
 /* ----- selection tray ----- */
 .fl-home .tray {
   position: fixed;
-  left: calc(50% - 150px);
+  left: 50%;
   bottom: 46px;
-  z-index: 6;
+  z-index: 20;
   display: flex;
   align-items: center;
   gap: 12px;

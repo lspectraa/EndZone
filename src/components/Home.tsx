@@ -6,7 +6,7 @@ import { kickoffLabel } from '../lib/format';
 import { fieldSpot, liveSummary, pickHero } from '../lib/hero';
 import { recommendGames } from '../lib/recommend';
 import { Heading } from './Heading';
-import { Hero } from './Hero';
+import { Hero, SelectMark } from './Hero';
 import { TeamLogo } from './TeamLogo';
 
 export interface OpenTile {
@@ -260,15 +260,7 @@ function Card({
         )}
         {!over && game.status !== 'scheduled' ? (
           <>
-            <label className="sel">
-              <input
-                type="checkbox"
-                checked={selected}
-                aria-label={`Select ${title}`}
-                onChange={() => onToggleSelect(game)}
-              />
-              <span aria-hidden="true">{selected ? 'Selected' : 'Select'}</span>
-            </label>
+            <SelectMark title={title} selected={selected} onToggle={() => onToggleSelect(game)} />
             <WatchButton
               game={game}
               watching={tile != null}
@@ -354,6 +346,16 @@ function gameForTeam(team: FavoriteTeam, games: GameView[]): GameView | undefine
     if (team.sport && sport !== team.sport) return false;
     return g.away.id === team.id || g.home.id === team.id;
   });
+}
+
+/** Games that are on come first. Groups that are only upcoming keep their order after those,
+ * so a long list of games that have not started does not bury the ones you can add. */
+function liveFirst<T extends { on: GameView[] } | { leagues: { on: GameView[] }[] }>(
+  items: readonly T[],
+): T[] {
+  const playing = (item: T) =>
+    'on' in item ? item.on.length > 0 : item.leagues.some((l) => l.on.length > 0);
+  return [...items].sort((a, b) => Number(playing(b)) - Number(playing(a)));
 }
 
 /** Games that are on, grouped by sport. A stream is looked up when Watch is pressed. */
@@ -457,8 +459,10 @@ export function Home({
               pick={hero}
               spoilerFree={spoilerFree}
               pending={pendingId === hero.game.id}
+              selected={selected.has(hero.game.id)}
               onPlay={play1}
               onWatch={onWatch}
+              onToggleSelect={toggle}
             />
           </div>
         ) : (
@@ -482,7 +486,7 @@ export function Home({
             }
           />
           {playing.length === 0 ? (
-            <p className="card-note">Press Watch on a game to put it on the multiview.</p>
+            <p className="card-note">Press Watch on a game, or select a few and add them together.</p>
           ) : (
             <ul className="mv">
               {playing.map((t) => {
@@ -615,7 +619,7 @@ export function Home({
               const g = pick.game;
               const lead = (mine: number, theirs: number) => (!spoilerFree && mine < theirs ? ' trail' : '');
               return (
-                <li key={g.id} className="rec" style={teamVars(g)}>
+                <li key={g.id} className={`rec${selected.has(g.id) ? ' is-picked' : ''}`} style={teamVars(g)}>
                   <span className="why">
                     {pick.reason ? <span className="tag amber">{pick.reason}</span> : null}
                   </span>
@@ -631,13 +635,20 @@ export function Home({
                       <Score n={g.homeScore} spoilerFree={spoilerFree} className="n" />
                     </span>
                   </div>
-                  <WatchButton
-                    game={g}
-                    watching={tileFor(g.id) != null}
-                    pending={pendingId === g.id}
-                    onPlay={play1}
-                    onGoWatch={onWatch}
-                  />
+                  <div className="act">
+                    <SelectMark
+                      title={matchName(g)}
+                      selected={selected.has(g.id)}
+                      onToggle={() => toggle(g)}
+                    />
+                    <WatchButton
+                      game={g}
+                      watching={tileFor(g.id) != null}
+                      pending={pendingId === g.id}
+                      onPlay={play1}
+                      onGoWatch={onWatch}
+                    />
+                  </div>
                   <small>
                     {g.clockLabel}
                     {g.situationLabel ? ` · ${g.situationLabel}` : ''}
@@ -681,14 +692,14 @@ export function Home({
             Nothing is on in the data feed. Open the multiview for streams already up.
           </p>
         ) : null}
-        {shown.map((section) => {
+        {liveFirst(shown).map((section) => {
           const id = `home-sport-${section.sport.replace(/\s+/g, '-').toLowerCase()}`;
           return (
             <section key={section.sport} className="home-sport" aria-labelledby={id}>
               <h3 id={id} className="sr-only">
                 {section.sport}
               </h3>
-              {section.leagues.map((group) => (
+              {liveFirst(section.leagues).map((group) => (
                 <League
                   key={group.board.league}
                   group={group}

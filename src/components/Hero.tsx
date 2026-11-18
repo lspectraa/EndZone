@@ -17,8 +17,33 @@ interface Props {
   pick: HeroPick;
   spoilerFree: boolean;
   pending: boolean;
+  /** Included in the home selection, so this game can go to the multiview with others. */
+  selected?: boolean;
   onPlay: (game: GameView) => void;
   onWatch: () => void;
+  onToggleSelect?: (game: GameView) => void;
+}
+
+/** Checkbox a home surface uses to add a game to the multiview batch. */
+export function SelectMark({
+  title,
+  selected,
+  onToggle,
+}: {
+  title: string;
+  selected: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <label className="sel">
+      <input type="checkbox" checked={selected} aria-label={`Select ${title}`} onChange={onToggle} />
+      {/* Both words stay in the layout so the control is always as wide as "Selected". */}
+      <span className="sel-word" aria-hidden="true">
+        <span>Select</span>
+        <span>Selected</span>
+      </span>
+    </label>
+  );
 }
 
 type Side = 'away' | 'home';
@@ -73,7 +98,15 @@ function useScoreFlash(game: GameView) {
  * teams' colours (from the data feed) with an amber slash, logo slots, huge scores, a callout, a
  * field strip and the win-probability bar. Spoiler-free blanks scores and win probability.
  */
-export function Hero({ pick, spoilerFree, pending, onPlay, onWatch }: Props) {
+export function Hero({
+  pick,
+  spoilerFree,
+  pending,
+  selected = false,
+  onPlay,
+  onWatch,
+  onToggleSelect,
+}: Props) {
   const { game: g, tile, program } = pick;
   const flash = useScoreFlash(g);
   const name = `${g.away.name} at ${g.home.name}`;
@@ -179,22 +212,27 @@ export function Hero({ pick, spoilerFree, pending, onPlay, onWatch }: Props) {
             </div>
           ) : null}
         </div>
-        {tile ? (
-          <button type="button" className="fbtn on" onClick={onWatch}>
-            Watching · tile {tile}
-            <span className="sr-only">: {name}</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="fbtn pri"
-            disabled={pending}
-            aria-label={pending ? `Finding a stream for ${name}` : `Watch ${name}`}
-            onClick={() => onPlay(g)}
-          >
-            {pending ? 'Finding a stream' : 'Watch'}
-          </button>
-        )}
+        <div className="act">
+          {onToggleSelect ? (
+            <SelectMark title={name} selected={selected} onToggle={() => onToggleSelect(g)} />
+          ) : null}
+          {tile ? (
+            <button type="button" className="fbtn on" onClick={onWatch}>
+              Watching · tile {tile}
+              <span className="sr-only">: {name}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="fbtn pri"
+              disabled={pending}
+              aria-label={pending ? `Finding a stream for ${name}` : `Watch ${name}`}
+              onClick={() => onPlay(g)}
+            >
+              {pending ? 'Finding a stream' : 'Watch'}
+            </button>
+          )}
+        </div>
       </div>
     </article>
   );
