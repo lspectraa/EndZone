@@ -2,7 +2,7 @@ import { BrowserBridge } from '../bridge/browser';
 import { cleanSportPath, validateHttpUrl, validateManifestUrl } from '../bridge';
 import { webPlayable } from '../players';
 import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
-import { ballX, gameOff, mmss, ordinal, sportLabel, tileAriaLabel, wpPercents } from './format';
+import { ballX, gameOff, kickoffLabel, mmss, ordinal, sportLabel, tileAriaLabel, wpPercents } from './format';
 
 describe('format helpers', () => {
   it('maps the scoreboard spot to a 0–100 field position from the away goal', () => {
@@ -10,6 +10,27 @@ describe('format helpers', () => {
     expect(ballX(game('a', { situationLabel: '2nd & 7 · CWT 38', possession: 'away' }))).toBe(38);
     expect(ballX(game('a', { situationLabel: '3rd & 4 · 50', possession: 'home' }))).toBe(50);
     expect(ballX(game('a', { situationLabel: '', possession: null }))).toBe(50);
+  });
+
+  it('writes a start time in the local timezone, and the date when it is another day', () => {
+    const now = new Date(2026, 10, 16, 12, 0, 0).getTime();
+    const today = new Date(2026, 10, 16, 19, 5, 0).getTime();
+    const later = new Date(2026, 10, 18, 19, 5, 0).getTime();
+    const timeOf = (ms: number) =>
+      new Intl.DateTimeFormat(undefined, {
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      }).format(new Date(ms));
+    const dayOf = (ms: number) =>
+      new Intl.DateTimeFormat(undefined, {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+      }).format(new Date(ms));
+    expect(kickoffLabel(today, now)).toBe(timeOf(today));
+    expect(kickoffLabel(later, now)).toBe(`${dayOf(later)} · ${timeOf(later)}`);
+    expect(kickoffLabel(null, now)).toBe('Time TBD');
   });
 
   it('formats clocks and win probability', () => {

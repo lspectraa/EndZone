@@ -26,6 +26,17 @@ describe('boards', () => {
     expect(group.soon.map((g) => g.id)).toEqual(['later']);
   });
 
+  it('orders upcoming games by start time, with an unknown time last', () => {
+    const early = new Date(2026, 10, 16, 12, 0, 0).getTime();
+    const late = new Date(2026, 10, 16, 19, 30, 0).getTime();
+    const [section] = sportSections([
+      game('late', { status: 'scheduled', startsAt: late }),
+      game('tbd', { status: 'scheduled' }),
+      game('early', { status: 'scheduled', startsAt: early }),
+    ]);
+    expect(section!.leagues[0]!.soon.map((g) => g.id)).toEqual(['early', 'late', 'tbd']);
+  });
+
   it('keeps a game that is on today and drops one from another day', () => {
     const now = new Date(2026, 10, 16, 18, 0, 0).getTime();
     const today = new Date(2026, 10, 16, 12, 0, 0).getTime();
@@ -39,6 +50,11 @@ describe('boards', () => {
     expect(showsOnBoard(game('old-final', { status: 'final', startsAt: saturday }), now)).toBe(false);
     expect(showsOnBoard(game('ppd', { status: 'postponed', startsAt: today }), now)).toBe(false);
     expect(showsOnHome(game('soon', { status: 'scheduled', startsAt: today }), now)).toBe(false);
+    expect(showsOnBoard(game('soon', { status: 'scheduled', startsAt: today }), now)).toBe(true);
+    expect(showsOnBoard(game('nodate-soon', { status: 'scheduled' }), now)).toBe(true);
+    const nextWeek = new Date(2026, 10, 21, 19, 0, 0).getTime();
+    expect(showsOnBoard(game('next', { status: 'scheduled', startsAt: nextWeek }), now)).toBe(true);
+    expect(showsOnBoard(game('old-soon', { status: 'scheduled', startsAt: saturday }), now)).toBe(false);
     expect(showsOnHome(game('nodate'), now)).toBe(true);
     expect(showsOnHome(game('late', { startsAt: late }), afterMidnight)).toBe(true);
   });

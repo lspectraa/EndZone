@@ -531,8 +531,12 @@ sup {
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 12px;
 }
-.home-finals {
+.home-finals,
+.home-soon {
   margin-top: 10px;
+}
+.home-card.is-soon {
+  background: var(--chrome);
 }
 .home-card {
   position: relative;
@@ -807,8 +811,7 @@ sup {
   gap: 4px;
 }
 .hm-top,
-.hm-teams span,
-.home-soon li {
+.hm-teams span {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -836,13 +839,15 @@ sup {
   color: var(--mut);
 }
 .hm-clock,
-.hm-sit,
-.home-soon span {
+.hm-sit {
   color: var(--mut);
   font-size: 12px;
 }
 .hm-clock {
   font-family: var(--f-num);
+}
+.hm-clock time {
+  color: var(--ink);
 }
 .hm-dh {
   margin-right: 8px;
@@ -924,21 +929,6 @@ sup {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.home-soon {
-  list-style: none;
-  margin: 10px 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.home-soon li {
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  background: var(--chrome);
-  font-size: 13px;
 }
 .fav-groups {
   display: flex;

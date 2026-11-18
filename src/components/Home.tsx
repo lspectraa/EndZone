@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { DataAdapterId, GameView } from '../types';
 import { boardFor, showsOnBoard, sportSections, type LeagueGroup } from '../lib/boards';
 import { favoriteKey, type FavoriteTeam } from '../lib/favorites';
+import { kickoffLabel } from '../lib/format';
 import { recommendGames } from '../lib/recommend';
 
 export interface OpenTile {
@@ -142,12 +143,14 @@ function Card({
 }) {
   const paused = pausedLabel(game.status);
   const over = game.status === 'final' || game.status === 'postponed';
+  const upcoming = game.status === 'scheduled';
   const dh = game.baseball?.doubleheaderGame;
   const sportId = boardFor(game.sport).favoriteId;
   const starred = (id: string) =>
     favorites.some((t) => favoriteKey(t.sport, t.id) === favoriteKey(sportId, id));
   const title = matchName(game);
-  const tone = over ? ' is-final' : paused ? ' is-paused' : '';
+  const tone = over ? ' is-final' : paused ? ' is-paused' : upcoming ? ' is-soon' : '';
+  const when = upcoming ? kickoffLabel(game.startsAt) : null;
   return (
     <li className={`home-card${tone}${selected ? ' is-picked' : ''}`}>
       <span
@@ -162,7 +165,11 @@ function Card({
         </span>
         <span className="hm-clock">
           {dh ? <span className="hm-dh">Game {dh}</span> : null}
-          {game.clockLabel}
+          {when != null && game.startsAt != null ? (
+            <time dateTime={new Date(game.startsAt).toISOString()}>{when}</time>
+          ) : (
+            (when ?? game.clockLabel)
+          )}
         </span>
       </div>
       <div className="hm-teams">
@@ -183,7 +190,9 @@ function Card({
         <p className="hm-wait">Final score</p>
       ) : game.status === 'postponed' ? (
         <p className="hm-wait">Postponed · not played today</p>
-      ) : game.status === 'scheduled' ? null : (
+      ) : when != null ? (
+        <p className="hm-wait">Starts {when}</p>
+      ) : (
         <div className="hm-actions">
           <label className="hm-select">
             <input
@@ -286,15 +295,20 @@ function League({
         </ul>
       )}
       {soon.length > 0 && (
-        <ul className="home-soon">
+        <ul className="home-grid home-soon">
           {soon.map((g) => (
-            <li key={g.id}>
-              <span>
-                {g.away.abbr} at {g.home.abbr}
-                {g.baseball?.doubleheaderGame ? ` · Game ${g.baseball.doubleheaderGame}` : ''}
-              </span>
-              <span>{g.clockLabel}</span>
-            </li>
+            <Card
+              key={g.id}
+              game={g}
+              watching={watching.has(g.id)}
+              selected={selected.has(g.id)}
+              pending={pendingId === g.id}
+              favorites={favorites}
+              onPlay={onPlay}
+              onToggleSelect={onToggleSelect}
+              onGoWatch={onGoWatch}
+              onToggleTeam={onToggleTeam}
+            />
           ))}
         </ul>
       )}
@@ -342,6 +356,7 @@ export function Home({
     filter === 'all' || !sports.includes(filter) ? sections : sections.filter((s) => s.sport === filter);
   const onCount = shown.reduce((n, s) => n + s.leagues.reduce((m, l) => m + l.on.length, 0), 0);
   const finalCount = shown.reduce((n, s) => n + s.leagues.reduce((m, l) => m + l.finals.length, 0), 0);
+  const soonCount = shown.reduce((n, s) => n + s.leagues.reduce((m, l) => m + l.soon.length, 0), 0);
   const watching = new Set(open.map((t) => t.gameId).filter((id): id is string => id != null));
   const selected = new Set(picked);
   const toggle = (game: GameView) =>
@@ -351,7 +366,7 @@ export function Home({
   const boardGames = shown.flatMap((section) => section.leagues.flatMap((group) => group.on));
   const recommended = recommendGames(boardGames);
   return (
-    <main id="stage" className="home" aria-label="Games on now">
+    <main id="stage" className="home" aria-label="Scoreboard">
       <header className="home-h">
         <div>
           <p className="home-kicker">Scoreboard</p>
@@ -361,6 +376,7 @@ export function Home({
           <p className="home-count">
             {onCount === 0 ? 'None live' : `${onCount} live`}
             {finalCount > 0 ? ` · ${finalCount} final` : ''}
+            {soonCount > 0 ? ` · ${soonCount} upcoming` : ''}
           </p>
           <button type="button" className="btn" onClick={onWatch}>
             Multiview
@@ -450,6 +466,8 @@ export function Home({
                     <span>
                       Final {game.awayScore}–{game.homeScore}
                     </span>
+                  ) : game?.status === 'scheduled' ? (
+                    <span>Starts {kickoffLabel(game.startsAt)}</span>
                   ) : game ? (
                     <button
                       type="button"

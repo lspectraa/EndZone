@@ -450,15 +450,22 @@ struct Scoreboard {
 #[derive(Debug, Deserialize)]
 struct Event {
     id: String,
-    /// Start time (ISO 8601). Orders the two games of a doubleheader.
+    /// Start time (ISO 8601, often with no seconds: `2026-11-14T21:03Z`).
+    /// Orders the two games of a doubleheader.
     #[serde(default)]
     date: Option<String>,
+    /// False when the listed start is a placeholder. Absent means the date is real.
+    #[serde(default, rename = "timeValid")]
+    time_valid: Option<bool>,
     #[serde(default)]
     competitions: Vec<Competition>,
 }
 
 #[derive(Debug, Deserialize)]
 struct Competition {
+    /// Present when the event itself has no `date`.
+    #[serde(default)]
+    date: Option<String>,
     #[serde(default)]
     status: Option<Status>,
     #[serde(default)]
@@ -1037,10 +1044,15 @@ impl DataAdapter for EspnAdapter {
         // (game index, event start, note headline) for baseball doubleheaders.
         let mut dh: Vec<(usize, Option<String>, Option<String>)> = Vec::new();
         for ev in sb.events {
-            let start = ev.date.clone();
-            let starts_at = start.as_deref().and_then(super::parse::parse_iso8601_ms);
+            let time_valid = ev.time_valid;
             let Some(comp) = ev.competitions.into_iter().next() else {
                 continue;
+            };
+            let start = ev.date.filter(|s| !s.is_empty()).or(comp.date.clone());
+            let starts_at = if time_valid == Some(false) {
+                None
+            } else {
+                start.as_deref().and_then(super::parse::parse_iso8601_ms)
             };
             let home_c = comp.competitors.iter().find(|c| c.home_away == "home");
             let away_c = comp.competitors.iter().find(|c| c.home_away == "away");
@@ -1395,6 +1407,11 @@ mod tests {
         assert_eq!(g.broadcasts[0].name, "Ch 4.1");
         assert_eq!(games[1].status, GameStatus::Halftime);
         assert_eq!(games[2].status, GameStatus::Scheduled);
+        assert_eq!(
+            games[2].starts_at,
+            parse_iso8601_ms("2026-11-14T23:30Z"),
+            "a scoreboard start with no seconds is still a kickoff"
+        );
     }
 
     #[test]
@@ -1516,6 +1533,7 @@ mod tests {
         let by_id = |id: &str| games.iter().find(|g| g.id == id).unwrap();
         assert_eq!(by_id("b3").status, GameStatus::Final);
         assert_eq!(by_id("b4").status, GameStatus::Scheduled);
+        assert_eq!(by_id("b4").starts_at, parse_iso8601_ms("2026-07-04T22:40Z"));
         assert_eq!(by_id("b5").status, GameStatus::Delayed);
         assert!(
             by_id("b5").status.is_live(),
@@ -1593,6 +1611,42 @@ mod tests {
         assert_eq!(games[0].home_score, 20);
         assert_eq!(games[0].away_score, 17);
         assert!(games[0].starts_at.is_some());
+    }
+
+    #[test]
+    fn a_start_on_the_competition_counts_and_an_invalid_time_does_not() {
+        let body = r#"{
+          "events": [
+            {
+              "id": "804",
+              "timeValid": false,
+              "date": "2026-11-14T23:30Z",
+              "competitions": [{
+                "competitors": [
+                  { "homeAway": "home", "team": { "id": "1", "abbreviation": "LKS", "displayName": "Lakeshire" } },
+                  { "homeAway": "away", "team": { "id": "2", "abbreviation": "CWT", "displayName": "Coldwater Tech" } }
+                ]
+              }]
+            },
+            {
+              "id": "805",
+              "competitions": [{
+                "date": "2026-11-15T01:00Z",
+                "competitors": [
+                  { "homeAway": "home", "team": { "id": "3", "abbreviation": "IWS", "displayName": "Ironwood State" } },
+                  { "homeAway": "away", "team": { "id": "4", "abbreviation": "ERU", "displayName": "Ember Ridge" } }
+                ]
+              }]
+            }
+          ]
+        }"#;
+        let games = EspnAdapter::new(true).parse_scoreboard(body).unwrap();
+        assert_eq!(games[0].status, GameStatus::Scheduled);
+        assert!(
+            games[0].starts_at.is_none(),
+            "timeValid false is not a kickoff"
+        );
+        assert_eq!(games[1].starts_at, parse_iso8601_ms("2026-11-15T01:00Z"));
     }
 
     #[test]

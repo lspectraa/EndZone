@@ -78,6 +78,12 @@ struct SbGame {
     last_play: Option<String>,
     #[serde(default)]
     tv: Option<String>,
+    /// Kickoff, when the feed has one. Ignored when `start_time_tbd` is set.
+    #[serde(default)]
+    start_date: Option<String>,
+    /// The feed spells the acronym in capitals: `startTimeTBD`.
+    #[serde(default, rename = "startTimeTBD", alias = "startTimeTbd")]
+    start_time_tbd: Option<bool>,
     home_team: SbTeam,
     away_team: SbTeam,
     #[serde(default)]
@@ -335,7 +341,11 @@ impl DataAdapter for CfbdAdapter {
                         .map(|name| vec![Broadcast { name }])
                         .unwrap_or_default(),
                     last_play_text: r.last_play,
-                    starts_at: None,
+                    starts_at: if r.start_time_tbd == Some(true) {
+                        None
+                    } else {
+                        r.start_date.as_deref().and_then(parse_iso8601_ms)
+                    },
                     baseball: None,
                 }
             })
@@ -540,6 +550,13 @@ mod tests {
         assert_eq!(g.situation.yards_to_goal, Some(4));
         assert!(g.situation.in_red_zone());
         assert_eq!(g.broadcasts[0].name, "Ch 4.1");
+        assert_eq!(g.starts_at, parse_iso8601_ms("2026-11-14T21:30:00.000Z"));
+        assert!(games
+            .iter()
+            .find(|g| g.id == "902")
+            .unwrap()
+            .starts_at
+            .is_none());
 
         let half = games.iter().find(|g| g.id == "905").unwrap();
         assert_eq!(half.status, GameStatus::Halftime);
@@ -551,6 +568,19 @@ mod tests {
         let pg = upset.pregame.as_ref().unwrap();
         assert!((pg.home_wp - 0.09).abs() < 1e-6);
         assert_eq!(pg.spread, Some(24.0));
+    }
+
+    #[test]
+    fn a_tbd_kickoff_is_not_a_time() {
+        let body = r#"[{
+          "id": 1, "status": "scheduled", "startDate": "2026-11-14T21:30:00.000Z",
+          "startTimeTBD": true,
+          "homeTeam": { "name": "Lakeshire", "abbreviation": "LKS" },
+          "awayTeam": { "name": "Coldwater Tech", "abbreviation": "CWT" }
+        }]"#;
+        let games = adapter().parse_scoreboard(body).unwrap();
+        assert_eq!(games[0].status, GameStatus::Scheduled);
+        assert!(games[0].starts_at.is_none());
     }
 
     #[test]
