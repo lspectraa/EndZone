@@ -28,6 +28,7 @@ export class HlsPlayer implements Player {
   private video: HTMLVideoElement;
   private hls: Hls | null = null;
   private quality: 'featured' | 'small' = 'small';
+  private maxHeight: number | null = null;
   private destroyed = false;
   private errorCb: ((message: string) => void) | null = null;
   private failed = false;
@@ -103,18 +104,43 @@ export class HlsPlayer implements Player {
     this.applyQuality();
   }
 
+  setMaxHeight(height: number | null): void {
+    this.maxHeight = height;
+    this.applyQuality();
+  }
+
   private applyQuality() {
     if (!this.hls) return;
-    if (this.quality === 'featured') {
+    const limit = this.maxHeight ?? (this.quality === 'featured' ? null : 720);
+    if (limit == null) {
       this.hls.autoLevelCapping = -1;
       return;
     }
     const levels = this.hls.levels ?? [];
     let cap = -1;
     levels.forEach((l, i) => {
-      if ((l.height ?? 0) <= 720) cap = i;
+      if ((l.height ?? 0) <= limit) cap = i;
     });
     this.hls.autoLevelCapping = cap;
+  }
+
+  setCaptions(on: boolean): void {
+    const tracks = this.video.textTracks;
+    for (let i = 0; i < (tracks?.length ?? 0); i++) {
+      const t = tracks[i];
+      if (t && (t.kind === 'captions' || t.kind === 'subtitles')) t.mode = on ? 'showing' : 'hidden';
+    }
+  }
+
+  setPictureInPicture(on: boolean): void {
+    const doc = document as Document & {
+      pictureInPictureElement?: Element | null;
+      exitPictureInPicture?: () => Promise<void>;
+    };
+    const v = this.video as HTMLVideoElement & { requestPictureInPicture?: () => Promise<unknown> };
+    if (on && doc.pictureInPictureElement !== v) void v.requestPictureInPicture?.().catch(() => undefined);
+    else if (!on && doc.pictureInPictureElement === v)
+      void doc.exitPictureInPicture?.().catch(() => undefined);
   }
 
   captureFrame(): CapturedFrame | null {

@@ -123,3 +123,95 @@ export function ReasonIcon({ reason }: { reason: ReasonId }) {
     }
   }
 }
+
+// ---- multiview v3 (mockup glyphs; square caps, no fills beyond the shapes) ----
+const S = { fill: 'none', stroke: 'currentColor' } as const;
+
+export function MakeMainIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="2.5" y="3" width="13" height="10" fill="currentColor" />
+      <rect x="15" y="15" width="6.5" height="6" {...S} strokeWidth={2} />
+      <path d="M13 18.5H8.5V15" {...S} strokeWidth={2} />
+    </svg>
+  );
+}
+
+export function PinOutlineIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M8.5 3h7l-1.2 6.2 3.7 3.8H6l3.7-3.8zM12 13v8" {...S} strokeWidth={2} strokeLinejoin="miter" />
+    </svg>
+  );
+}
+
+export function SwapIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 8h15M14 4l4 4-4 4M21 16H6M10 12l-4 4 4 4" {...S} strokeWidth={2.2} />
+    </svg>
+  );
+}
+
+export function EyeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z" {...S} strokeWidth={2} />
+      <circle cx="12" cy="12" r="3.2" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function CloseIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M5 5l14 14M19 5L5 19" stroke="currentColor" strokeWidth={2.6} />
+    </svg>
+  );
+}
+
+export function ChevronIcon({ up = false }: { up?: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d={up ? 'M5 15l7-7 7 7' : 'M5 9l7 7 7-7'} {...S} strokeWidth={3} />
+    </svg>
+  );
+}
+
+export function CaptionsIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M2.5 5h19v14h-19z" {...S} strokeWidth={2} />
+      <path d="M10.5 10.2a2.6 2.6 0 1 0 0 3.6M17.5 10.2a2.6 2.6 0 1 0 0 3.6" {...S} strokeWidth={2} />
+    </svg>
+  );
+}
+
+export function PopOutIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M2.5 4h19v16h-19z" {...S} strokeWidth={2} />
+      <rect x="11.5" y="11" width="8" height="7" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function FullscreenIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6" {...S} strokeWidth={2.4} />
+    </svg>
+  );
+}
+
+/** Four bars that bounce on the audible tile (static under reduced motion). */
+export function EqBars() {
+  return (
+    <span className="eq" aria-hidden="true">
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}

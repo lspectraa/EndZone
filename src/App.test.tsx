@@ -38,8 +38,22 @@ describe('App shell', () => {
 
   it('exposes switches with aria-checked and the sources count', async () => {
     await setup();
-    expect(screen.getByRole('switch', { name: /Director/ })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByRole('switch', { name: /Audio follows/ })).toHaveAttribute('aria-checked', 'true');
+    const top = screen.getByRole('banner');
+    expect(within(top).getByRole('switch', { name: /Director/ })).toHaveAttribute('aria-checked', 'true');
+    expect(within(top).getByRole('switch', { name: /Audio follows/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    // The control bar repeats both as slab switches.
+    const bar = screen.getByRole('region', { name: 'Player controls' });
+    expect(within(bar).getByRole('switch', { name: 'Director auto-switch' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(within(bar).getByRole('switch', { name: /^Audio follows the director/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     expect(screen.getByRole('button', { name: /Sources/ })).toHaveTextContent('0');
   });
 
@@ -80,14 +94,17 @@ describe('App shell', () => {
   it('shows break and likely-break overlays with their overrides', async () => {
     const { bridge, user } = await setup();
     const brk = screen.getByRole('button', { name: /^Tile 3:/ });
-    expect(within(brk).getByText('Commercial')).toBeInTheDocument();
-    expect(within(brk).getByText('Back in ~2:00')).toBeInTheDocument();
-    expect(within(brk).getByText(/94% sure · scorebug gone 3\/3/)).toBeInTheDocument();
+    // A lower-third over the live picture, not a dimmed card (compact at this tile size).
+    const band = within(brk).getByRole('status', { name: 'Tile 3 commercial break' });
+    expect(band).toHaveAttribute('title', expect.stringMatching(/94% sure · scorebug gone 3\/3/));
+    expect(within(band).getByText('Commercial break')).toBeInTheDocument();
+    expect(brk).not.toHaveClass('dimmed');
+    expect(brk.querySelector('.brk, .shade.on')).toBeNull();
     await user.click(within(brk).getByRole('button', { name: /It’s back/ }));
     expect(bridge.command).toHaveBeenCalledWith({ type: 'its_back', tile: 2 });
 
     const likely = screen.getByRole('button', { name: /^Tile 4:/ });
-    expect(within(likely).getByText('Likely break · kickoff · no snap 12s')).toBeInTheDocument();
+    expect(within(likely).getByText('Likely break')).toBeInTheDocument();
     await user.click(within(likely).getByRole('button', { name: /Not a break/ }));
     expect(bridge.command).toHaveBeenCalledWith({ type: 'not_a_break', tile: 3 });
   });

@@ -33,8 +33,6 @@
   --likely-line: rgba(255, 176, 32, 0.45);
   --brk-bg: #3a4352;
   --brk-ink: #ffffff;
-  --dim-col: #04060a;
-  --dim-max: 0.72;
   --flash-bg: #c42318;
   --auth-bg: rgba(255, 176, 32, 0.08);
   /* overlays on video */
@@ -75,7 +73,6 @@
   --ticker-h: 54px;
   --clips-h: 116px;
   --note-h: 26px;
-  --featured-label: 'PGM · Featured';
   /* motion */
   --t-fast: 160ms;
   --t-move: 620ms;
@@ -147,14 +144,37 @@
   --scrim: rgba(2, 3, 5, 0.6);
   --shadow-hard: #000;
   --black-plate: #000;
-  /* Settings art: fictional sample scorebug and the mini multiview in "Tiles in break" */
+  /* Settings art: fictional sample scorebug */
   --sample-a: #2d6fb8;
   --sample-h: #b8452d;
-  --mini-a1: #af5c37;
-  --mini-a2: #461d76;
-  --mini-b1: #2f8a55;
-  --mini-b2: #14472b;
+  /* multiview: tile plates, the break lower-third, the control bar */
   --band: #050506;
+  --tile-bg: #050607;
+  --plate: rgba(8, 9, 11, 0.82);
+  --plate-2: rgba(10, 11, 13, 0.92);
+  --band-bg: rgba(5, 5, 6, 0.9);
+  --band-chip: rgba(5, 5, 6, 0.82);
+  --l3-scrim-1: rgba(4, 5, 7, 0.8);
+  --l3-scrim-2: rgba(4, 5, 7, 0.5);
+  --l3-scrim-0: rgba(4, 5, 7, 0);
+  --fin-shade: rgba(5, 6, 8, 0.78);
+  --fin-shade-2: rgba(5, 6, 8, 0.12);
+  --dock-1: rgba(22, 24, 29, 0.97);
+  --dock-2: rgba(9, 10, 12, 0.97);
+  --pop-1: rgba(22, 24, 29, 0.98);
+  --pop-2: rgba(10, 11, 13, 0.98);
+  --handle-bg: rgba(14, 15, 18, 0.97);
+  --sheet-scrim: rgba(3, 4, 5, 0.72);
+  --sheet-1: #111317;
+  --sheet-2: #0a0b0d;
+  --sw-on-tally: #3a1512;
+  --sw-on-amber: #3a2a10;
+  --chip-am-bg: rgba(29, 20, 6, 0.92);
+  --fill-muted: #4a4a46;
+  --fill-muted-2: #2a2a28;
+  --tick-paper: #8a867d;
+  --tile-line: rgba(255, 255, 255, 0.08);
+  --soft-shadow: rgba(0, 0, 0, 0.6);
   --field-green: #123a22;
   --field-ball: #e2b07a;
   --monogram-ink: #fff;

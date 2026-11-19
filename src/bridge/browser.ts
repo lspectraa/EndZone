@@ -35,7 +35,11 @@ interface Overrides {
  * R1 + R2 (engine.rs audible check): only the audio tile is heard, and not while its game is
  * off. R11: a final the user kept watching is the one exception.
  */
-export function audibleTile(t: Pick<TileView, 'index' | 'brk'>, audioTile: number | null, kept: boolean): boolean {
+export function audibleTile(
+  t: Pick<TileView, 'index' | 'brk'>,
+  audioTile: number | null,
+  kept: boolean,
+): boolean {
   const keptFinal = t.brk.state === 'final' && kept;
   return t.index === audioTile && (!t.brk.muted || keptFinal);
 }
@@ -159,7 +163,7 @@ export function previewParams(search: string): PreviewParams {
 /** Fictional eighth game for `tiles=8` captures. */
 const EXTRA_GAME: Omit<GameView, 'breakState'> = {
   id: 'preview-8',
-  away: { id: 'pv-sma', abbr: 'SMA', name: 'Saltmarsh A&M', color: '#2f6f9f', rank: null },
+  away: { id: 'pv-okc', abbr: 'OKC', name: 'Oak Crossing', color: '#2f6f9f', rank: null },
   home: { id: 'pv-pnh', abbr: 'PNH', name: 'Pine Hollow', color: '#8a3b2e', rank: 19 },
   awayScore: 21,
   homeScore: 17,
@@ -229,7 +233,16 @@ function forcedBreak(base: TileBreakView, st: PreviewState, now: number): TileBr
         since: now - 1_140_000,
       };
     case 'final':
-      return { ...base, ...quiet, state: 'final', muted: true, confidence: 1, cause: null, evidence: 'data feed: Final', since: now - 60_000 };
+      return {
+        ...base,
+        ...quiet,
+        state: 'final',
+        muted: true,
+        confidence: 1,
+        cause: null,
+        evidence: 'data feed: Final',
+        since: now - 60_000,
+      };
   }
 }
 
@@ -375,7 +388,8 @@ export class BrowserBridge implements Bridge {
       if (!this.wentFinal.has(t.index)) {
         // A capture switch can start a tile final; then the audio tile from before the
         // switch (the `audio=` switch, else the recording's) counts as the one it held.
-        const before = this.lastAudio ?? (this.preview.audio != null ? this.preview.audio - 1 : recordedAudio);
+        const before =
+          this.lastAudio ?? (this.preview.audio != null ? this.preview.audio - 1 : recordedAudio);
         this.wentFinal.set(t.index, before === t.index);
       }
       return { ...t, hadAudio: this.wentFinal.get(t.index) ?? false };

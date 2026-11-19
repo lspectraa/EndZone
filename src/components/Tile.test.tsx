@@ -189,9 +189,10 @@ describe('Tile stream errors', () => {
       />,
     );
     expect(screen.queryByRole('button', { name: /It’s back/ })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Remove tile' }));
+    expect(screen.getByRole('button', { name: 'Swap in a live game' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Remove tile 1' }));
     expect(onRemove).toHaveBeenCalledWith(0);
-    await user.click(screen.getByRole('button', { name: 'Keep watching' }));
+    await user.click(screen.getByRole('button', { name: /^Keep watching/ }));
     expect(onKeep).toHaveBeenCalledWith(0);
   });
 
@@ -416,7 +417,7 @@ describe('Tile baseball bug', () => {
       baseballGame('b1', { status: 'delayed', clockLabel: 'DELAY', situationLabel: '' }),
     );
     expect(screen.getByText('Weather delay')).toBeInTheDocument();
-    expect(screen.getByText('Back when play resumes')).toBeInTheDocument();
+    expect(screen.getByText(/Back when play resumes/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Tile 1:/ }).getAttribute('aria-label')).toContain(
       'in a weather delay, muted',
     );
@@ -424,7 +425,7 @@ describe('Tile baseball bug', () => {
       tile(1, 'b2', { brk: { ...liveBrk, state: 'final', muted: true } }),
       baseballGame('b2', { status: 'postponed', clockLabel: 'PPD', situationLabel: '' }),
     );
-    expect(screen.getByText('Postponed')).toBeInTheDocument();
+    expect(screen.getAllByText('Postponed').length).toBeGreaterThan(0);
     expect(screen.queryByText('Final')).toBeNull();
     expect(screen.getByRole('button', { name: /^Tile 2:/ }).getAttribute('aria-label')).toContain(
       'postponed',

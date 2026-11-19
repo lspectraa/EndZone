@@ -634,8 +634,8 @@ export function SettingsPanel({
     brk: () => (
       <>
         <SectionHead id="brk" n="05" title="Breaks & display">
-          Whether the grid shows scores. A tile in a commercial break keeps its picture: a
-          lower-third shows the break, and the sound comes back on its own when play resumes.
+          Whether the grid shows scores. A tile in a commercial break keeps its picture: a lower-third shows
+          the break, and the sound comes back on its own when play resumes.
         </SectionHead>
         <div className="grid2">
           <Box

@@ -201,6 +201,8 @@ export function tileAriaLabel(t: TileView, g: GameView | undefined, spoilerFree 
         ? 'postponed'
         : stateWords(t.brk.state, t.brk.halftime);
   const parts = [n + ': ' + who, state];
+  // Keep watching: the final stays up and streams the postgame (R11 gives it sound if it's heard).
+  if (t.brk.state === 'final' && t.kept) parts.push('still streaming');
   const diamond = baseballWords(g);
   if (diamond) parts.push(diamond);
   const dh = g.baseball?.doubleheaderGame;

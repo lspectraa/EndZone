@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useRef, useState, type CSSProperties } from 'rea
 import { createPortal } from 'react-dom';
 import type { BaseballView, Caption as CaptionT, DwellView, GameView, TileView } from '../types';
 import { canEmbed } from '../lib/embed';
+import { tileSize, type Quality, type TileSize } from '../lib/multiview';
 import { gameOff, inningMark, tileAriaLabel } from '../lib/format';
 import {
   PICTURE_MODES,
@@ -14,8 +15,9 @@ import {
 } from '../lib/picture';
 import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Player } from '../players';
 import { Caption } from './Caption';
-import { MuteIcon, PinIcon, SpeakerIcon } from './icons';
-import { safeLogoSrc } from '../lib/teamLogo';
+import { MakeMainIcon, PinOutlineIcon, SwapIcon } from './icons';
+import { TeamLogo } from './TeamLogo';
+import { AudioChip, BreakLowerThird, FinalCard, KeptFinalTag, LikelyChip } from './TileOverlays';
 
 export interface TileActions {
   onPin: (tile: number) => void;
@@ -37,6 +39,12 @@ export interface TileActions {
   onKeep: (tile: number) => void;
   /** The stream failed to load. Try another saved mirror of this game. */
   onPlaybackFailed?: (tile: number) => void;
+  /** Make this tile the main game (it also pins, so the director won't switch straight away). */
+  onMakeMain?: (tile: number) => void;
+  /** Open the swap picker for this tile (`liveOnly` from a final card). */
+  onSwap?: (tile: number, anchor: DOMRect | null, liveOnly: boolean) => void;
+  /** "Listen to …" on a break: give that tile the audio (a manual pick). */
+  onListen?: (tile: number) => void;
 }
 
 interface Props extends TileActions {
@@ -48,28 +56,26 @@ interface Props extends TileActions {
   style?: CSSProperties;
   useMpvForTuners: boolean;
   spoilerFree?: boolean;
-}
-
-function awayTitle(t: TileView, g: GameView | undefined): string | null {
-  switch (t.brk.state) {
-    case 'halftime':
-      return 'Halftime';
-    case 'intermission':
-      return 'Intermission';
-    case 'delay':
-      return 'Weather delay';
-    case 'final':
-      return g?.status === 'postponed' ? 'Postponed' : 'Final';
-    case 'break':
-      return t.brk.halftime ? 'Halftime' : 'Commercial';
-    case 'live':
-    case 'likely_break':
-      return null;
-    default: {
-      const never: never = t.brk.state;
-      return never;
-    }
-  }
+  /** Slot size from the stage. Measured from the element when absent. */
+  size?: { w: number; h: number } | null;
+  /** Off-screen (past the layout's count): kept warm, hidden and muted. */
+  offscreen?: boolean;
+  /** Slot 0 of a 1 + N layout: the large main tile. */
+  isMain?: boolean;
+  /** Engine clock, for time in break. */
+  now?: number;
+  audioTile?: number | null;
+  audioFollow?: boolean;
+  /** One volume for every stream, 0–100. */
+  masterVolume?: number;
+  masterMuted?: boolean;
+  /** Best live game to offer on a break's "Listen to …". */
+  listen?: { tile: number; label: string } | null;
+  quality?: Quality;
+  captions?: boolean;
+  popOut?: boolean;
+  /** Bottom inset (px) that keeps on-tile buttons clear of the control bar or strip. */
+  safe?: number;
 }
 
 function sourceKey(t: TileView): string {
@@ -117,7 +123,7 @@ function BaseballBug({ g, b, compact }: { g: GameView; b: BaseballView; compact:
   const batting = b.half === 'top' || b.half === 'bottom';
   return (
     <>
-      <span className="qc inn">{inningMark(g, b)}</span>
+      <span className="qc clk inn">{inningMark(g, b)}</span>
       {batting && (
         <span className="bb">
           <span className="outs" data-outs={b.outs}>
@@ -137,43 +143,73 @@ function BaseballBug({ g, b, compact }: { g: GameView; b: BaseballView; compact:
   );
 }
 
-function Bug({ g, clock, compact = false }: { g: GameView; clock?: string | null; compact?: boolean }) {
-  const team = (t: GameView['home'], s: number) => (
-    <span className="tm">
-      {safeLogoSrc(t.logo) ? (
-        <img src={safeLogoSrc(t.logo) ?? undefined} alt="" />
-      ) : (
-        <i style={{ background: t.color }} />
-      )}
-      {t.rank ? <sup>{t.rank}</sup> : null}
-      <span className="ab">{t.abbr}</span>
-      <b className="sc">{s}</b>
+/** The per-tile score bug (top-left): number + PGM, team slabs with marks, clock, situation. */
+function Bug({
+  t,
+  g,
+  clock,
+  size,
+  spoilerFree,
+}: {
+  t: TileView;
+  g: GameView;
+  clock?: string | null;
+  size: TileSize;
+  spoilerFree: boolean;
+}) {
+  const st = t.brk.state;
+  const live = st === 'live' || st === 'likely_break';
+  const fin = st === 'final';
+  const mark = size.tiny ? 18 : size.compact ? 20 : 26;
+  const team = (tm: GameView['home'], s: number, o: number, side: 'home' | 'away') => (
+    <span
+      className={`tm${!spoilerFree && s < o ? ' trail' : ''}`}
+      style={{ ['--c' as string]: tm.color } as CSSProperties}
+    >
+      <TeamLogo team={tm} size={mark} />
+      {tm.rank && !size.compact ? <sup>{tm.rank}</sup> : null}
+      <b className="ab">{tm.abbr}</b>
+      {live && g.possession === side && !size.compact ? <i className="pos" /> : null}
+      <s className="sc">{s}</s>
     </span>
   );
   const b = g.baseball;
   const dh = b?.doubleheaderGame;
+  let label = clock || g.clockLabel;
+  if (fin) label = g.status === 'postponed' ? 'PPD' : 'FINAL';
+  else if (st === 'break' && !t.brk.halftime) label = `${label} · BRK`;
+  const dd = live && !size.compact && g.situationLabel && !b ? g.situationLabel : '';
   return (
     <div className="bug" aria-hidden="true">
-      {team(g.away, g.awayScore)}
-      {team(g.home, g.homeScore)}
+      <span className="num">
+        {t.index + 1}
+        {t.featured && !size.compact ? <em>PGM</em> : null}
+      </span>
+      {team(g.away, g.awayScore, g.homeScore, 'away')}
+      {team(g.home, g.homeScore, g.awayScore, 'home')}
       {b && g.status === 'in_progress' ? (
-        <BaseballBug g={g} b={b} compact={compact} />
+        <BaseballBug g={g} b={b} compact={size.compact} />
       ) : (
-        <span className="qc">{clock || g.clockLabel}</span>
+        <span className={`qc clk${fin ? ' fin' : ''}`}>{label}</span>
       )}
       {dh ? <span className="dh">G{dh}</span> : null}
+      {dd ? <span className={`dd${t.redZone ? ' rz' : ''}`}>{t.redZone ? `▲ ${dd}` : dd}</span> : null}
     </div>
   );
 }
 
-/** One multiview tile: player surface + overlays (bug, tags, likely chip, break overlay). */
+const fmtDelay = (ms: number) => `${ms > 0 ? '+' : ''}${(ms / 1000).toFixed(1)}s`;
+const QUALITY_CAP: Record<Quality, number | null> = { auto: null, '1080': 1080, '720': 720, '480': 480 };
+
+/** One multiview tile: player surface + chrome (bug, audio chip, actions) + overlays. */
 export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef) {
   const { tile: t, game: g } = p;
   const host = useRef<HTMLDivElement | null>(null);
   const player = useRef<Player | null>(null);
   const box = useSize(host);
-  const compact = box.known && box.width < 300;
-  const narrow = box.known && box.width < 240;
+  const w = p.size?.w ?? (box.known ? box.width : null);
+  const h = p.size?.h ?? (box.known ? box.height : null);
+  const size = tileSize(w, h);
   const key = sourceKey(t);
   const [playError, setPlayError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -185,6 +221,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   const [crop, setCrop] = useState<PictureMode>(() => loadPicture(cropId));
   const [cropOpen, setCropOpen] = useState(false);
   const cropBtn = useRef<HTMLButtonElement>(null);
+  const swapBtn = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     setCrop(loadPicture(cropId));
   }, [cropId]);
@@ -240,30 +277,51 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     return () => window.clearInterval(timer);
   }, [sample, key, t.index, attempt]);
 
+  const masterMuted = p.masterMuted ?? false;
+  const volume = (p.masterVolume ?? 100) / 100;
+  const quality = p.quality ?? 'auto';
   useEffect(() => {
     const pl = player.current;
     if (!pl) return;
-    pl.setMuted(!t.audible);
+    // R1 (engine `audible`) decides who is heard; the master mute/volume is a client gain on
+    // top, and an off-screen tile waits muted.
+    pl.setMuted(!t.audible || masterMuted || !!p.offscreen);
+    pl.setVolume(volume);
     pl.setQuality(t.featured ? 'featured' : 'small');
-    if (pl instanceof DemoFieldPlayer) pl.update(g ?? null, gameOff(t.brk.state));
+    pl.setMaxHeight?.(QUALITY_CAP[quality]);
+    pl.setCaptions?.(!!p.captions && t.audible);
+    pl.setPictureInPicture?.(!!p.popOut && t.audible);
+    // The demo picture shows a sample commercial during a commercial only; the stream stays
+    // visible under the lower-third.
+    if (pl instanceof DemoFieldPlayer) pl.update(g ?? null, st === 'break' && !t.brk.halftime);
   });
 
-  const away = awayTitle(t, g);
+  const off = gameOff(st);
+  const kept = st === 'final' && !!t.kept;
+  const isAudioTile = p.audioTile === t.index;
+  const heard = t.audible && !masterMuted && !playError;
   const cls = [
     'tile',
     t.featured && 'featured',
+    t.featured && 'pgm',
     st === 'break' && 'is-break',
     st === 'halftime' && 'is-half',
     st === 'intermission' && 'is-intermission',
     st === 'delay' && 'is-delay',
     st === 'final' && 'is-final',
+    kept && 'kept',
     st === 'likely_break' && 'is-likely',
     t.pinned && 'is-pinned',
     t.redZone && st === 'live' && 'redzone',
     t.scoringPosition && st === 'live' && 'risp',
     t.audible && 'audible',
-    compact && 'compact',
-    narrow && 'narrow',
+    heard && 'aud',
+    size.mid && 's-mid',
+    size.compact && 'compact s-cmp',
+    size.tiny && 's-tiny',
+    size.short && 's-short',
+    p.offscreen && 'offscreen',
+    playError && 'is-error',
   ]
     .filter(Boolean)
     .join(' ');
@@ -279,29 +337,33 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     if (typeof outerRef === 'function') outerRef(el);
     else if (outerRef) outerRef.current = el;
   };
+  const style = {
+    ...p.style,
+    ...(w != null && h != null ? { '--tile-w': `${w}px`, '--tile-h': `${h}px` } : {}),
+    '--safe': `${p.safe ?? 0}px`,
+  } as CSSProperties;
+  const showCaption = t.featured && p.caption && (p.isMain ?? true) && !size.compact && st === 'live';
 
   return (
     <div
       ref={setRefs}
       className={cls}
       data-crop={crop}
-      style={
-        box.known
-          ? ({
-              ...p.style,
-              '--tile-w': `${box.width}px`,
-              '--tile-h': `${box.height}px`,
-            } as CSSProperties)
-          : p.style
-      }
+      style={style}
       role="button"
-      tabIndex={0}
+      tabIndex={p.offscreen ? -1 : 0}
+      aria-hidden={p.offscreen ? true : undefined}
+      inert={p.offscreen ? true : undefined}
       aria-pressed={t.pinned}
       aria-label={tileAriaLabel(t, g, p.spoilerFree)}
       data-tile={t.index}
       onClick={(e) => {
-        if ((e.target as HTMLElement).closest('button, [role="menu"]')) return;
+        if ((e.target as HTMLElement).closest('button, a, [role="menu"], [role="dialog"]')) return;
         p.onFeature(t.index);
+      }}
+      onDoubleClick={(e) => {
+        if ((e.target as HTMLElement).closest('button, a')) return;
+        p.onMakeMain?.(t.index);
       }}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -316,7 +378,6 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         }
       }}
     >
-      <div className="shade" />
       {kind?.kind === 'provider_window' && (
         <div className="player-note">
           <div>
@@ -329,7 +390,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           </div>
         </div>
       )}
-      {kind?.kind === 'video_embed' && box.known && canEmbed(box.width, box.height) && (
+      {kind?.kind === 'video_embed' && w != null && h != null && canEmbed(w, h) && (
         <iframe
           title={`Tile ${t.index + 1} video embed`}
           src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(kind.video_id)}?mute=1&controls=1`}
@@ -338,7 +399,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           sandbox="allow-scripts allow-same-origin allow-presentation"
         />
       )}
-      {kind?.kind === 'video_embed' && box.known && !canEmbed(box.width, box.height) && (
+      {kind?.kind === 'video_embed' && w != null && h != null && !canEmbed(w, h) && (
         <div className="player-note">
           <a
             href={`https://www.youtube.com/watch?v=${encodeURIComponent(kind.video_id)}`}
@@ -389,21 +450,63 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           </div>
         </div>
       )}
-      {g && <Bug g={g} clock={t.screenClock} compact={compact} />}
-      {g && !compact && g.situationLabel && (
-        <div className="sit" aria-hidden="true">
-          {g.situationLabel}
+      {off && st !== 'final' && (
+        <BreakLowerThird
+          tile={t}
+          game={g}
+          now={p.now ?? t.brk.since}
+          size={size}
+          spoilerFree={p.spoilerFree ?? false}
+          isAudioTile={isAudioTile}
+          heardTile={p.audioTile != null && p.audioTile !== t.index ? p.audioTile : null}
+          listen={p.listen && p.listen.tile !== t.index ? p.listen : null}
+          onBack={() => p.onBack(t.index)}
+          onListen={(i) => p.onListen?.(i)}
+        />
+      )}
+      {st === 'final' && !kept && (
+        <FinalCard
+          tile={t}
+          game={g}
+          size={size}
+          spoilerFree={p.spoilerFree ?? false}
+          soundBack={isAudioTile || !!t.hadAudio}
+          onKeep={() => p.onKeep(t.index)}
+          onSwap={(anchor) => p.onSwap?.(t.index, anchor, true)}
+          onRemove={() => p.onRemove(t.index)}
+        />
+      )}
+      {g && (
+        <Bug
+          t={t}
+          g={g}
+          clock={st === 'live' || st === 'likely_break' ? t.screenClock : null}
+          size={size}
+          spoilerFree={p.spoilerFree ?? false}
+        />
+      )}
+      {!g && (
+        <div className="bug" aria-hidden="true">
+          <span className="num">
+            {t.index + 1}
+            {t.featured && !size.compact ? <em>PGM</em> : null}
+          </span>
         </div>
       )}
-      <div className="tags">
-        <span className="num" title={`Press ${t.index + 1} to focus`}>
-          {t.index + 1}
-        </span>
+      <div className="tact">
+        <AudioChip
+          tile={t}
+          isAudioTile={isAudioTile}
+          audioFollow={p.audioFollow ?? true}
+          masterMuted={masterMuted}
+          noSignal={!!playError}
+          onClick={() => p.onToggleMute(t.index)}
+        />
         {hasPicture && (
           <button
             ref={cropBtn}
             type="button"
-            className="crop"
+            className="tb hov crop"
             aria-haspopup="menu"
             aria-expanded={cropOpen}
             aria-label={`Picture: ${pictureLabel(crop)}`}
@@ -413,95 +516,94 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
               setCropOpen((open) => !open);
             }}
           >
-            {pictureLabel(crop)}
+            <span aria-hidden="true">{pictureLabel(crop)}</span>
           </button>
         )}
-        <span className="aud">
-          {t.audible ? (
-            <>
-              <SpeakerIcon />
-              <span>Audio</span>
-            </>
-          ) : (
-            <MuteIcon />
-          )}
-        </span>
-        {t.pinned && (
-          <span className="pinned">
-            <PinIcon />
-            <span>Pinned</span>
-          </span>
+        {p.onMakeMain && !p.isMain && (
+          <button
+            type="button"
+            className="tb hov"
+            aria-label={`Make tile ${t.index + 1} the main game`}
+            onClick={() => p.onMakeMain?.(t.index)}
+          >
+            <MakeMainIcon />
+          </button>
+        )}
+        <button
+          type="button"
+          className={`tb pin${t.pinned ? '' : ' hov'}`}
+          aria-pressed={t.pinned}
+          aria-label={`${t.pinned ? 'Unpin' : 'Pin'} tile ${t.index + 1}`}
+          onClick={() => p.onPin(t.index)}
+        >
+          <PinOutlineIcon />
+        </button>
+        {p.onSwap && (
+          <button
+            ref={swapBtn}
+            type="button"
+            className="tb hov"
+            aria-haspopup="dialog"
+            aria-label={`Swap the game on tile ${t.index + 1}`}
+            onClick={() => p.onSwap?.(t.index, swapBtn.current?.getBoundingClientRect() ?? null, false)}
+          >
+            <SwapIcon />
+          </button>
         )}
       </div>
+      {t.source && !size.compact && !off && st !== 'likely_break' && (
+        <div className="tinfo" aria-hidden="true">
+          <span>{t.source.typeLabel}</span>
+          {t.source.detail ? <span>{t.source.detail}</span> : null}
+          <span>
+            Sync {fmtDelay(t.delayMs)}
+            {t.delayLocked ? ' · held' : ' · auto'}
+          </span>
+        </div>
+      )}
+      {kept && <KeptFinalTag soundOn={heard} compact={size.compact} />}
       {t.brk.backFlash && st === 'live' && (
         <div className="flash" aria-hidden="true">
           <span>{t.brk.backFlash}</span>
         </div>
       )}
       {st === 'likely_break' && (
-        <div className="likely" role="status">
-          <span className="lk-dot" aria-hidden="true" />
-          <span className="lk-t">{t.brk.chip}</span>
-          <button tabIndex={-1} onClick={() => p.onNotBreak(t.index)}>
-            Not a break <kbd>N</kbd>
-          </button>
-        </div>
+        <LikelyChip tile={t} compact={size.compact} onNotBreak={() => p.onNotBreak(t.index)} />
       )}
-      {away && (
-        <div className="brk" role="status">
-          <div className="brk-h">
-            <MuteIcon />
-            <span>{away}</span>
-          </div>
-          <div className="brk-cd">{t.brk.countdown}</div>
-          <div className="brk-meta">Muted · {t.brk.evidence}</div>
-          <div className="brk-conf" aria-hidden="true">
-            <i style={{ width: `${Math.round(t.brk.confidence * 100)}%` }} />
-          </div>
-          {st === 'final' ? (
-            <button tabIndex={-1} onClick={() => p.onRemove(t.index)}>
-              Remove tile
-            </button>
-          ) : (
-            <button tabIndex={-1} onClick={() => p.onBack(t.index)}>
-              It’s back <kbd>B</kbd>
-            </button>
-          )}
-          {st === 'final' && !t.kept && (
-            <button tabIndex={-1} onClick={() => p.onKeep(t.index)}>
-              Keep watching
-            </button>
-          )}
-        </div>
-      )}
-      {cropOpen && cropBtn.current && (
-        <CropMenu
-          anchor={cropBtn.current}
-          mode={crop}
-          onClose={() => setCropOpen(false)}
-          onPick={(mode) => {
-            setCrop(mode);
-            savePicture(cropId, mode);
-            setCropOpen(false);
-          }}
-        />
-      )}
-      {menu && (
-        <TileMenu
-          tile={t}
-          x={menu.x}
-          y={menu.y}
-          onClose={() => setMenu(null)}
-          onPin={() => p.onPin(t.index)}
-          onToggleMute={() => p.onToggleMute(t.index)}
-          onRemove={() => p.onRemove(t.index)}
-          onKeep={() => p.onKeep(t.index)}
-          onBack={() => p.onBack(t.index)}
-          onNotBreak={() => p.onNotBreak(t.index)}
-          onOpenSources={p.onOpenSources}
-        />
-      )}
-      {t.featured && p.caption && (
+      {cropOpen &&
+        cropBtn.current &&
+        // Menus render on <body>: the tile's cut corner (clip-path) would clip them.
+        createPortal(
+          <CropMenu
+            anchor={cropBtn.current}
+            mode={crop}
+            onClose={() => setCropOpen(false)}
+            onPick={(mode) => {
+              setCrop(mode);
+              savePicture(cropId, mode);
+              setCropOpen(false);
+            }}
+          />,
+          document.body,
+        )}
+      {menu &&
+        createPortal(
+          <TileMenu
+            tile={t}
+            x={menu.x}
+            y={menu.y}
+            onClose={() => setMenu(null)}
+            onPin={() => p.onPin(t.index)}
+            onToggleMute={() => p.onToggleMute(t.index)}
+            onRemove={() => p.onRemove(t.index)}
+            onKeep={() => p.onKeep(t.index)}
+            onBack={() => p.onBack(t.index)}
+            onNotBreak={() => p.onNotBreak(t.index)}
+            onOpenSources={p.onOpenSources}
+          />,
+          document.body,
+        )}
+      {showCaption && p.caption && (
         <Caption
           key={`${t.index}:${p.caption.reason}`}
           caption={p.caption}
