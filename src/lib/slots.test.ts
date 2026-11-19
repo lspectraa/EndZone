@@ -1,0 +1,146 @@
+import { describe, expect, it } from 'vitest';
+import {
+  arrangeOrder,
+  autoLayout,
+  isNamedLayout,
+  LAYOUT_GROUPS,
+  layoutFor,
+  layoutGeometry,
+  layoutInfo,
+  NAMED_LAYOUTS,
+  nextLayout,
+  swapInOrder,
+  type NamedLayout,
+  type Rect,
+} from './slots';
+
+const ALL: NamedLayout[] = ['focus', 'two', 'main3', 'quad', 'main5', 'grid6', 'main7', 'grid8'];
+const overlap = (a: Rect, b: Rect) =>
+  Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.5 &&
+  Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.5;
+
+describe('named layouts', () => {
+  it('has the eight layouts in order, next to the count-based n1…n8', () => {
+    expect(NAMED_LAYOUTS.map((l) => l.id)).toEqual(ALL);
+    expect(NAMED_LAYOUTS.map((l) => l.label)).toEqual([
+      'Focus',
+      'Side by side',
+      '1 + 3',
+      'Quad',
+      '1 + 5',
+      'Six',
+      '1 + 7',
+      'Eight',
+    ]);
+    expect(NAMED_LAYOUTS.map((l) => l.tiles)).toEqual([1, 2, 4, 4, 6, 6, 8, 8]);
+    expect(NAMED_LAYOUTS.filter((l) => l.equal).map((l) => l.id)).toEqual(['quad', 'grid6', 'grid8']);
+    expect(layoutFor(8).countClass).toBe('n8');
+    expect(isNamedLayout('grid8')).toBe(true);
+    expect(isNamedLayout('collapse')).toBe(false);
+  });
+
+  it('groups the menu by tile count 1 · 2 · 4 · 6 · 8', () => {
+    expect(LAYOUT_GROUPS.map(([n]) => n)).toEqual([1, 2, 4, 6, 8]);
+    for (const [n, ids] of LAYOUT_GROUPS) for (const id of ids) expect(layoutInfo(id).tiles).toBe(n);
+    expect(LAYOUT_GROUPS.flatMap(([, ids]) => ids)).toEqual(ALL);
+  });
+
+  it('G cycles 1 → 8 tiles and wraps', () => {
+    let id: NamedLayout = 'focus';
+    const seen: NamedLayout[] = [id];
+    for (let i = 0; i < 8; i++) seen.push((id = nextLayout(id)));
+    expect(seen).toEqual([...ALL, 'focus']);
+  });
+
+  it('picks a main-plus layout for the tile count until the user chooses', () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 8].map(autoLayout)).toEqual([
+      'focus',
+      'two',
+      'main3',
+      'main3',
+      'main5',
+      'main5',
+      'main7',
+      'main7',
+    ]);
+  });
+
+  for (const [W, H] of [
+    [1416, 700],
+    [1116, 700],
+    [1256, 600],
+    [900, 900],
+  ] as const) {
+    it(`every slot is 16:9, inside the stage and non-overlapping at ${W}×${H}`, () => {
+      for (const id of ALL) {
+        const { rects, bench } = layoutGeometry(id, W, H);
+        expect(rects).toHaveLength(layoutInfo(id).tiles);
+        rects.forEach((r) => {
+          expect(r.w / r.h).toBeCloseTo(16 / 9, 3);
+          expect(r.x).toBeGreaterThanOrEqual(-0.01);
+          expect(r.y).toBeGreaterThanOrEqual(-0.01);
+          expect(r.x + r.w).toBeLessThanOrEqual(W + 0.01);
+          expect(r.y + r.h).toBeLessThanOrEqual(H + 0.01);
+        });
+        for (let a = 0; a < rects.length; a++)
+          for (let b = a + 1; b < rects.length; b++) expect(overlap(rects[a]!, rects[b]!)).toBe(false);
+        expect(bench != null).toBe(id === 'two');
+      }
+    });
+  }
+
+  it('makes the main tile the largest in 1 + N layouts and equal tiles in Quad/Six/Eight', () => {
+    for (const id of ['main3', 'main5', 'main7'] as const) {
+      const { rects } = layoutGeometry(id, 1416, 700);
+      const [main, ...rest] = rects;
+      rest.forEach((r) => expect(main!.w).toBeGreaterThan(r.w * 1.9));
+    }
+    for (const id of ['quad', 'grid6', 'grid8'] as const) {
+      const { rects } = layoutGeometry(id, 1416, 700);
+      rects.forEach((r) => expect(r.w).toBeCloseTo(rects[0]!.w, 6));
+    }
+    // Eight is 3 · 3 · 2 with the last row centred, about 421×237 at the mockup's stage size.
+    const eight = layoutGeometry('grid8', 1416, 730).rects;
+    expect(Math.round(eight[0]!.w)).toBeGreaterThanOrEqual(415);
+    const row3 = eight.slice(6);
+    const left = row3[0]!.x - eight[0]!.x;
+    const right = eight[2]!.x + eight[2]!.w - (row3[1]!.x + row3[1]!.w);
+    expect(left).toBeCloseTo(right, 6);
+  });
+});
+
+describe('arrangeOrder', () => {
+  const tiles = [0, 1, 2, 3, 4, 5, 6, 7];
+
+  it('puts the featured tile in slot 0 of a 1 + N layout, the old main takes its slot', () => {
+    let order = arrangeOrder([], tiles, 0, null, 'main3');
+    expect(order).toEqual(tiles);
+    order = arrangeOrder(order, tiles, 2, 0, 'main3');
+    expect(order).toEqual([2, 1, 0, 3, 4, 5, 6, 7]);
+  });
+
+  it('does not reorder an equal layout when another visible tile becomes main', () => {
+    const order = arrangeOrder(tiles, tiles, 3, 0, 'quad');
+    expect(order).toEqual(tiles);
+  });
+
+  it('trades an off-screen featured tile into the old main’s slot in an equal layout', () => {
+    expect(arrangeOrder(tiles, tiles, 6, 1, 'quad')).toEqual([0, 6, 2, 3, 4, 5, 1, 7]);
+    // Old main gone: the last on-screen slot.
+    expect(arrangeOrder(tiles, tiles, 6, null, 'quad')).toEqual([0, 1, 2, 6, 4, 5, 3, 7]);
+  });
+
+  it('benches tiles past the layout count and keeps new tiles at the end', () => {
+    // Fewer slots than tiles: Focus shows the featured tile, the rest wait off-screen.
+    const order = arrangeOrder([3, 1], [1, 3, 5], 5, 3, 'focus');
+    expect(order[0]).toBe(5);
+    expect(order).toHaveLength(3);
+    expect(order.slice(layoutInfo('focus').tiles)).toEqual([1, 3]);
+    expect(arrangeOrder([0, 1], [0, 1, 2], null, null, 'grid8')).toEqual([0, 1, 2]);
+  });
+
+  it('swaps two tiles for the swap picker and the bench', () => {
+    expect(swapInOrder([0, 1, 2, 3], 1, 3)).toEqual([0, 3, 2, 1]);
+    expect(swapInOrder([0, 1], 1, 9)).toEqual([0, 1]);
+  });
+});

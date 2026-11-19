@@ -33,6 +33,8 @@ pub(crate) fn recognize(sample: &OcrSample) -> Outcome {
 }
 
 /// Map a word box from a band image into fractions of the full picture.
+// Only the Windows reader (and the tests) place words; other platforms build it unused.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn place_word(
     x: f32,
     y: f32,

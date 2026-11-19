@@ -313,18 +313,6 @@ function StreamDelay({
   );
 }
 
-/** Mini multiview for the "Tiles in break" cards. */
-function MiniGrid({ collapse }: { collapse: boolean }) {
-  return (
-    <span className={`mvmini ${collapse ? 'col' : 'dim'}`}>
-      <i />
-      <i />
-      {collapse ? <i /> : <i className="bk" />}
-      {collapse ? <i className="bk" /> : <i />}
-    </span>
-  );
-}
-
 export function SettingsPanel({
   bridge,
   settings: s,
@@ -398,7 +386,7 @@ export function SettingsPanel({
     fav: `${s.favoriteSports.length} sports · ${s.favoriteTeams.length} teams`,
     dir: `${sens} · ${dwell}s`,
     bb: s.baseballNoHitWatch ? 'No-hit on' : '—',
-    brk: `${s.breakPresentation === 'dim' ? 'Dim' : 'Bar'}${s.spoilerFree ? ' · SF' : ''}`,
+    brk: s.spoilerFree ? 'Spoiler-free' : 'Scores on',
     delay: delayTile ? `T${delayTile.index + 1} ${formatKnob(delayTile.delayMs)}` : '—',
     news: `${s.newsFeeds.length} ${s.newsFeeds.length === 1 ? 'feed' : 'feeds'}`,
   };
@@ -646,30 +634,10 @@ export function SettingsPanel({
     brk: () => (
       <>
         <SectionHead id="brk" n="05" title="Breaks & display">
-          How a tile in a commercial break looks, and whether the grid shows scores.
+          Whether the grid shows scores. A tile in a commercial break keeps its picture: a lower-third shows
+          the break, and the sound comes back on its own when play resumes.
         </SectionHead>
         <div className="grid2">
-          <Box span title="Tiles in break">
-            <PictureCards
-              label="Tiles in break"
-              value={s.breakPresentation}
-              options={[
-                {
-                  value: 'dim',
-                  title: 'Dim in place',
-                  sub: 'tile keeps its slot, muted',
-                  icon: <MiniGrid collapse={false} />,
-                },
-                {
-                  value: 'collapse',
-                  title: 'Collapse to a bar',
-                  sub: 'live games get the room',
-                  icon: <MiniGrid collapse />,
-                },
-              ]}
-              onChange={(v) => void save({ breakPresentation: v })}
-            />
-          </Box>
           <Box
             span
             title="Spoiler-free (beta)"

@@ -13,7 +13,8 @@ Room "for now"**. Other looks should remain possible.
   data). Components never hard-code colours.
 - Shared structure every direction has: top bar, ticker, stage, caption, break overlays, rail
   (leverage list + news), clip strip, footer key legend.
-- Break presentation is a setting: **dim in place** (default) or **collapse**.
+- Break presentation was a setting: **dim in place** (default) or **collapse**. Superseded on
+  2026-11-18, see the update below.
 
 ## Consequences
 Adding Gazette/Blitz later is a theme file plus small layout variants, not a rewrite.
@@ -34,3 +35,12 @@ Control Room tokens stay as the root defaults the Floodlight block overrides.
   transition runs, and headings render settled.
 - Components still never hard-code colours; team colours come from data as CSS variables.
 
+## Update (2026-11-18): multiview v3; break presentation is a lower-third
+
+Spectra approved the multiview redesign on 2026-11-18. Breaks are no longer a presentation
+choice: a commercial, halftime, intermission or weather delay draws a lower-third band (a
+gradient on the bottom ≈45% of the tile) over the still-visible stream, never a full overlay,
+dim or filter. The **collapse** presentation ("Collapse to a bar"), its Settings chooser and the
+`breakPresentation` setting are removed; a stored `"collapse"` loads as the default without an
+error. Multiview chrome (tiles, overlays, control bar, popovers, sheet) lives in
+`src/styles/multiview.css` and uses theme tokens only.

@@ -2,8 +2,8 @@
 
 EndZone is a local, ad-free "whiparound" multiview desktop app for college football. The user adds
 their own streams (the app ships with **none**). A deterministic director picks the featured game,
-enlarges it, moves audio to it and explains why ("Why we're here"). Games in a commercial break dim
-and mute with a "back after break" countdown.
+enlarges it, moves audio to it and explains why ("Why we're here"). Games in a commercial break mute
+under a lower-third "back after break" band, with the stream still visible.
 
 ## Hard rules (portfolio-safe rails) — never break these
 

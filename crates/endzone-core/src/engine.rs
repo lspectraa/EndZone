@@ -20,9 +20,6 @@ use crate::model::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
-/// How long a stream stays up after its game goes final.
-const FINAL_CLOSE_MS: Millis = 10 * 60 * 1000;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EngineMode {
@@ -118,9 +115,14 @@ pub struct TileView {
     #[serde(default)]
     pub picture: PictureStatus,
     pub matched_by: Option<String>,
-    /// Milliseconds until a final stream closes. Absent when it is staying up.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub closes_in_ms: Option<u64>,
+    /// The game is final and the user chose Keep watching. A kept final is not auto-muted
+    /// while it holds the audio (R11). Old snapshots default to false.
+    #[serde(default)]
+    pub kept: bool,
+    /// The game is final and this tile held the audio on the tick it went final, so Keep
+    /// watching hands the sound straight back. Old snapshots default to false.
+    #[serde(default)]
+    pub had_audio: bool,
     /// Clock read off the scorebug, such as "Q3 12:04". Absent until a frame shows one.
     /// The score on the player uses this instead of the feed clock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -222,7 +224,8 @@ pub enum Command {
     SetAudioTile { tile: u8 },
     /// Mute the tile that currently has audio.
     ClearAudio,
-    /// Leave a final stream up. Cancels the ten-minute close.
+    /// Keep watching a final (K). The tile stays up and is no longer auto-muted while it
+    /// holds the audio (R11). Finals never close on their own.
     KeepStream { tile: u8 },
     /// Delay −/+ in the sources table. Locks the delay so the picture stops overwriting it.
     NudgeDelay { tile: u8, delta_ms: i64 },
@@ -275,11 +278,10 @@ pub struct Engine {
     next_toast: u64,
     last: Option<DirectorOutput>,
     pictures: BTreeMap<u8, PictureWatch>,
-    /// When a decoded final is confirmed off-screen, close the stream at this time.
-    closing: BTreeMap<u8, Millis>,
-    /// Tiles the user asked to keep after the game went final.
+    /// Tiles the user asked to keep watching after the game went final (R11).
     close_hold: BTreeSet<u8>,
-    pending_close: Vec<u8>,
+    /// Tiles whose game is final, and whether each held the audio when it went final.
+    went_final: BTreeMap<u8, bool>,
 }
 
 /// Field position label from the scoreboard's view ("IWS 4", "GBU 38", "50").
@@ -423,43 +425,23 @@ impl Engine {
             next_toast: 1,
             last: None,
             pictures: BTreeMap::new(),
-            closing: BTreeMap::new(),
             close_hold: BTreeSet::new(),
-            pending_close: Vec::new(),
+            went_final: BTreeMap::new(),
         }
     }
 
-    /// Stream closes that came due on the last tick. The shell unassigns those tiles
-    /// and leaves the source in the library.
-    pub fn take_pending_closes(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.pending_close)
-    }
-
-    /// A tile whose game has been final for ten minutes drops its source. The shell
-    /// closes that stream. "Keep stream" holds the tile.
-    fn arm_final_closes(&mut self, now: Millis) {
-        for t in &self.tiles {
-            if t.source_id.is_none() || self.close_hold.contains(&t.index) {
-                continue;
-            }
-            // The live feed going final is not enough. The detector only enters Final once
-            // the stream's own clock has reached it and, for a decoded broadcast, the
-            // picture has left the game.
-            let final_game = self.detector.state(t.index) == BreakState::Final;
-            if final_game {
-                self.closing.entry(t.index).or_insert(now + FINAL_CLOSE_MS);
+    /// Note which tiles just went final and whether each held the audio at that moment.
+    /// Runs before the director, so `audio_tile` is still the one from before this tick.
+    /// Finals never close on their own: the user keeps, swaps or removes the tile.
+    fn note_finals(&mut self, views: &BTreeMap<u8, TileBreakView>) {
+        for (index, v) in views {
+            if v.state == BreakState::Final {
+                let held = self.audio_tile == Some(*index);
+                self.went_final.entry(*index).or_insert(held);
+            } else {
+                self.went_final.remove(index);
             }
         }
-        let due: Vec<u8> = self
-            .closing
-            .iter()
-            .filter(|(_, at)| now >= **at)
-            .map(|(i, _)| *i)
-            .collect();
-        for i in &due {
-            self.closing.remove(i);
-        }
-        self.pending_close.extend(due);
     }
 
     /// Replace the tile layout (sources panel changes). A tile keeps its picture watch
@@ -479,17 +461,11 @@ impl Engine {
         for index in released {
             self.detector.unbind(index);
             self.pictures.remove(&index);
-            self.closing.remove(&index);
             self.close_hold.remove(&index);
-            self.pending_close.retain(|i| *i != index);
+            self.went_final.remove(&index);
         }
         self.pictures
             .retain(|idx, _| tiles.iter().any(|t| t.index == *idx));
-        self.closing.retain(|idx, _| {
-            tiles
-                .iter()
-                .any(|t| t.index == *idx && t.source_id.is_some())
-        });
         self.tiles = tiles;
         self.sources = sources;
     }
@@ -731,24 +707,21 @@ impl Engine {
                 }
             }
             Command::Unpin => self.director.unpin(now),
-            Command::ItsBack { tile } => {
-                self.closing.remove(&tile);
-                match self.detector.manual_back(tile, now) {
-                    Some(ex) => {
-                        let m = format!(
-                            "{} marked back by you · logged for detector tuning",
-                            matchup(self, tile)
-                        );
-                        self.toast(now, ToastKind::Info, m.clone());
-                        res.message = Some(m);
-                        res.label = Some(ex);
-                    }
-                    None => {
-                        res.ok = false;
-                        res.message = Some("That tile isn't in a break".into());
-                    }
+            Command::ItsBack { tile } => match self.detector.manual_back(tile, now) {
+                Some(ex) => {
+                    let m = format!(
+                        "{} marked back by you · logged for detector tuning",
+                        matchup(self, tile)
+                    );
+                    self.toast(now, ToastKind::Info, m.clone());
+                    res.message = Some(m);
+                    res.label = Some(ex);
                 }
-            }
+                None => {
+                    res.ok = false;
+                    res.message = Some("That tile isn't in a break".into());
+                }
+            },
             Command::NotABreak { tile } => match self.detector.not_a_break(tile, now) {
                 Some(ex) => {
                     let m = format!("Not a break · {} stays live", matchup(self, tile));
@@ -788,8 +761,12 @@ impl Engine {
                 self.audio_tile = None;
             }
             Command::KeepStream { tile } => {
-                self.close_hold.insert(tile);
-                self.closing.remove(&tile);
+                if self.detector.state(tile) == BreakState::Final {
+                    self.close_hold.insert(tile);
+                } else {
+                    res.ok = false;
+                    res.message = Some("That tile isn't final".into());
+                }
             }
             Command::NudgeDelay { tile, delta_ms } => {
                 if let Some(t) = self.tiles.iter_mut().find(|t| t.index == tile) {
@@ -837,9 +814,8 @@ impl Engine {
                     res.ok = false;
                 }
                 if changed {
-                    self.closing.remove(&tile);
                     self.close_hold.remove(&tile);
-                    self.pending_close.retain(|i| *i != tile);
+                    self.went_final.remove(&tile);
                 }
             }
         }
@@ -1011,7 +987,7 @@ impl Engine {
                 .tick(t.index, now, game, t.delay_ms, t.detection);
             views.insert(t.index, v);
         }
-        self.arm_final_closes(now);
+        self.note_finals(&views);
         // Director. With no matched games, keep the first stream large and audible
         // so the grid is usable before a scoreboard arrives.
         let cands = self.candidates();
@@ -1097,7 +1073,13 @@ impl Engine {
             .iter()
             .map(|t| {
                 let brk = views.get(&t.index).cloned().expect("view per tile");
-                let audible = self.audio_tile == Some(t.index) && !brk.muted;
+                // R1 + R2: only the audio tile is heard, and not while its game is off.
+                // R11: a final the user chose to keep watching is the one exception. The
+                // detector still reports it muted, so its own state stays honest.
+                let kept = brk.state == BreakState::Final && self.close_hold.contains(&t.index);
+                let audible = self.audio_tile == Some(t.index) && (!brk.muted || kept);
+                let had_audio = brk.state == BreakState::Final
+                    && self.went_final.get(&t.index).copied().unwrap_or(false);
                 TileView {
                     index: t.index,
                     game_id: t.game_id.clone(),
@@ -1125,7 +1107,8 @@ impl Engine {
                         self.pictures.get(&t.index),
                     ),
                     matched_by: t.matched_by.clone(),
-                    closes_in_ms: self.closing.get(&t.index).map(|at| at.saturating_sub(now)),
+                    kept,
+                    had_audio,
                     screen_clock: self.pictures.get(&t.index).and_then(|w| {
                         let sport = t
                             .game_id
@@ -1832,7 +1815,7 @@ mod tests {
     }
 
     #[test]
-    fn a_final_game_closes_after_ten_minutes() {
+    fn a_final_game_never_closes_on_its_own() {
         let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
         let mut g = game("g");
         g.status = GameStatus::Final;
@@ -1843,10 +1826,16 @@ mod tests {
         let first = e.tick(1_000);
         assert_eq!(first.tiles[0].brk.state, BreakState::Final);
         assert!(first.tiles[0].brk.muted);
-        let left = first.tiles[0].closes_in_ms.expect("final starts the close");
-        assert!(left > 9 * 60 * 1000 && left <= FINAL_CLOSE_MS);
-        e.tick(1_000 + FINAL_CLOSE_MS);
-        assert_eq!(e.take_pending_closes(), vec![0]);
+        assert!(!first.tiles[0].kept);
+        // Far past the old ten-minute close: the stream is still on its tile.
+        for at in [11 * 60 * 1000, 60 * 60 * 1000, 4 * 60 * 60 * 1000] {
+            let snap = e.tick(at);
+            assert_eq!(snap.tiles.len(), 1);
+            assert_eq!(snap.tiles[0].brk.state, BreakState::Final);
+            assert_eq!(e.tiles[0].source_id.as_deref(), Some("src-1"));
+        }
+        let json = serde_json::to_string(&e.tick(5 * 60 * 60 * 1000)).unwrap();
+        assert!(!json.contains("closesInMs"), "{json}");
     }
 
     #[test]
@@ -1960,10 +1949,9 @@ mod tests {
         e.ingest_scoreboard(1_000, vec![g]);
         let early = e.tick(1_000);
         assert_ne!(early.tiles[0].brk.state, BreakState::Final);
-        assert!(early.tiles[0].closes_in_ms.is_none());
         let later = e.tick(61_000);
         assert_eq!(later.tiles[0].brk.state, BreakState::Final);
-        assert!(later.tiles[0].closes_in_ms.is_some());
+        assert!(later.tiles[0].brk.muted);
     }
 
     #[test]
@@ -1989,11 +1977,11 @@ mod tests {
         e.ingest_scoreboard(0, vec![g]);
         let snap = e.tick(1_000);
         assert_ne!(snap.tiles[0].brk.state, BreakState::Final);
-        assert!(snap.tiles[0].closes_in_ms.is_none());
+        assert!(!snap.tiles[0].kept && !snap.tiles[0].had_audio);
     }
 
     #[test]
-    fn its_back_does_not_hold_a_later_final_closed() {
+    fn its_back_does_not_keep_a_later_final() {
         let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
         let mut g = game("g");
         g.period = 1;
@@ -2022,11 +2010,205 @@ mod tests {
         let fin = e.tick(51_000 + 30_000);
         assert_eq!(fin.tiles[0].brk.state, BreakState::Final);
         assert!(
-            fin.tiles[0].closes_in_ms.is_some(),
-            "marking a break over does not hold the stream when the game ends"
+            !fin.tiles[0].kept && fin.tiles[0].brk.muted && !fin.tiles[0].audible,
+            "marking a break over does not keep the final or bring its sound back"
         );
-        e.tick(51_000 + 30_000 + FINAL_CLOSE_MS);
-        assert_eq!(e.take_pending_closes(), vec![0]);
+    }
+
+    /// Put tile `tile` (game `game`) into a commercial break at `at`, seen on the tick at
+    /// `at + 50s` (the same path the detector tests use).
+    fn into_break(e: &mut Engine, tile: u8, game: &str, at: Millis) -> UiSnapshot {
+        let period = e.slate.game(game).map_or(1, |g| g.period);
+        e.detector.bind(tile, game, at);
+        e.detector.on_event(
+            tile,
+            &SlateEvent::PeriodEnd {
+                at,
+                game_id: game.into(),
+                period,
+            },
+            at,
+        );
+        e.tick(at + 40_000);
+        // The picture leaves the game too, so a decoded tile confirms the commercial.
+        e.detector.mark_picture_off(tile, at + 45_000, None);
+        e.tick(at + 50_000)
+    }
+
+    /// Game `game` goes final on the feed at `at`; the tile enters Final after the 30 s buffer.
+    fn into_final(e: &mut Engine, game: &str, at: Millis) -> UiSnapshot {
+        let mut g = e.slate.game(game).unwrap().clone();
+        g.status = GameStatus::Final;
+        e.ingest_scoreboard(at, vec![g]);
+        e.tick(at + crate::breaks::PERIOD_BUFFER_MS + 1_000)
+    }
+
+    #[test]
+    fn auto_mute_rules_r1_to_r10_are_unchanged() {
+        // R1 + R6: follow is on by default, only the featured audio tile is heard.
+        let mut e = engine();
+        let s = e.tick(0);
+        assert!(s.audio_follow);
+        assert_eq!((s.featured, s.audio_tile), (Some(0), Some(0)));
+        assert_eq!(s.tiles.iter().filter(|t| t.audible).count(), 1);
+        // R4: a likely break never mutes (covered in detail by
+        // plays_route_to_detector_and_break_mutes_audio); here R2 + R7 + R8: the on-air game
+        // goes to commercial, it is muted, the director cuts away and the audio moves with it.
+        let s = into_break(&mut e, 0, "a", 1_000);
+        assert_eq!(s.tiles[0].brk.state, BreakState::Break);
+        assert!(s.tiles[0].brk.muted && !s.tiles[0].audible);
+        assert_eq!(s.featured, Some(1), "the director never features a break");
+        assert_eq!(s.audio_tile, Some(1));
+        assert!(s.tiles[1].audible);
+        // R8: when the first game comes back it does not take the audio back by itself.
+        assert!(e.command(52_000, Command::ItsBack { tile: 0 }).ok);
+        let s = e.tick(52_000);
+        assert_eq!(s.tiles[0].brk.state, BreakState::Live);
+        assert_eq!(s.audio_tile, Some(1));
+        assert!(!s.tiles[0].audible && s.tiles[1].audible);
+
+        // R9 + R2 + R3: follow off, the audio stays on its tile, a break silences it and
+        // "It's back" brings the sound back on its own. The audio tile is never cleared.
+        let mut e = engine();
+        e.tick(0);
+        e.command(1_000, Command::SetAudioFollow { on: false });
+        let s = into_break(&mut e, 0, "a", 1_000);
+        assert_eq!(
+            s.audio_tile,
+            Some(0),
+            "a break never moves or clears the audio"
+        );
+        assert!(!s.audio_follow);
+        assert!(!s.tiles[0].audible && !s.tiles[1].audible);
+        assert!(e.command(52_000, Command::ItsBack { tile: 0 }).ok);
+        let s = e.tick(52_000);
+        assert!(s.tiles[0].audible, "R3: the sound comes back by itself");
+
+        // R10: manual picks turn follow off.
+        let mut e = engine();
+        e.tick(0);
+        e.command(1_000, Command::SetAudioTile { tile: 1 });
+        let s = e.tick(1_000);
+        assert!(!s.audio_follow && s.tiles[1].audible && !s.tiles[0].audible);
+        e.command(2_000, Command::SetAudioFollow { on: true });
+        assert_eq!(
+            e.tick(2_000).audio_tile,
+            Some(0),
+            "A snaps back to the featured tile"
+        );
+        e.command(3_000, Command::ClearAudio);
+        let s = e.tick(3_000);
+        assert!(!s.audio_follow && s.audio_tile.is_none());
+        assert!(s.tiles.iter().all(|t| !t.audible));
+    }
+
+    #[test]
+    fn r5_a_final_stays_muted_unless_kept() {
+        let mut e = engine();
+        e.tick(0);
+        e.command(1_000, Command::SetAudioFollow { on: false });
+        let s = into_final(&mut e, "a", 1_000);
+        assert_eq!(s.tiles[0].brk.state, BreakState::Final);
+        assert_eq!(s.audio_tile, Some(0));
+        assert!(s.tiles[0].brk.muted && !s.tiles[0].audible && !s.tiles[0].kept);
+        assert!(s.tiles[0].had_audio);
+        // "It's back" can't hold a final live, so its audio stays muted.
+        e.command(40_000, Command::ItsBack { tile: 0 });
+        for at in [41_000, 10 * 60 * 1000, 30 * 60 * 1000] {
+            let s = e.tick(at);
+            assert_eq!(s.tiles[0].brk.state, BreakState::Final);
+            assert!(!s.tiles[0].audible);
+        }
+    }
+
+    #[test]
+    fn r11_keep_watching_a_final_you_were_hearing_plays_with_sound() {
+        // Follow off: the audio stays on the final, so Keep watching brings the sound back
+        // straight away and follow is untouched.
+        let mut e = engine();
+        e.tick(0);
+        e.command(1_000, Command::SetAudioFollow { on: false });
+        into_final(&mut e, "a", 1_000);
+        assert!(e.command(40_000, Command::KeepStream { tile: 0 }).ok);
+        let s = e.tick(40_000);
+        assert!(s.tiles[0].kept && s.tiles[0].audible);
+        assert!(
+            s.tiles[0].brk.muted,
+            "the detector still reports the final as muted"
+        );
+        assert_eq!(s.tiles[0].brk.state, BreakState::Final);
+        assert!(!s.audio_follow);
+        assert_ne!(s.featured, Some(0), "R7: a kept final is never featured");
+        assert!(!s.tiles[1].audible, "still only one tile is heard");
+
+        // Follow on: the director cuts away from the final and the audio moves. The tile held
+        // the audio when it went final, so the UI sends set_audio_tile after Keep watching;
+        // that is a manual pick, so follow turns off (R10).
+        let mut e = engine();
+        e.tick(0);
+        let s = into_final(&mut e, "a", 1_000);
+        assert_eq!((s.featured, s.audio_tile), (Some(1), Some(1)));
+        assert!(s.tiles[0].had_audio && !s.tiles[1].had_audio);
+        assert!(e.command(40_000, Command::KeepStream { tile: 0 }).ok);
+        let s = e.tick(40_000);
+        assert!(
+            s.tiles[0].kept && !s.tiles[0].audible,
+            "keeping alone takes no audio"
+        );
+        e.command(40_000, Command::SetAudioTile { tile: 0 });
+        let s = e.tick(40_000);
+        assert!(s.tiles[0].audible && !s.tiles[1].audible);
+        assert!(!s.audio_follow);
+        // Follow on again: the director won't move the audio back to the kept final.
+        e.command(41_000, Command::SetAudioFollow { on: true });
+        let s = e.tick(41_000);
+        assert_eq!(s.audio_tile, Some(1));
+        assert!(!s.tiles[0].audible && s.tiles[0].kept);
+    }
+
+    #[test]
+    fn r11_keep_watching_a_final_you_were_not_hearing_keeps_the_picture_only() {
+        let mut e = engine();
+        e.tick(0);
+        let s = into_final(&mut e, "b", 1_000);
+        assert_eq!(s.audio_tile, Some(0));
+        assert!(!s.tiles[1].had_audio);
+        assert!(e.command(40_000, Command::KeepStream { tile: 1 }).ok);
+        let s = e.tick(40_000);
+        assert!(s.tiles[1].kept && !s.tiles[1].audible);
+        assert!(
+            s.tiles[0].audible && s.audio_follow,
+            "the live game keeps the sound"
+        );
+        // Listen on the kept final (a manual pick) gives it the sound.
+        e.command(41_000, Command::SetAudioTile { tile: 1 });
+        let s = e.tick(41_000);
+        assert!(s.tiles[1].audible && !s.tiles[0].audible && !s.audio_follow);
+    }
+
+    #[test]
+    fn keep_stream_only_applies_to_a_final_and_the_director_never_features_one() {
+        let mut e = engine();
+        e.tick(0);
+        let r = e.command(500, Command::KeepStream { tile: 1 });
+        assert!(!r.ok, "a live tile can't be kept as a final");
+        into_final(&mut e, "a", 1_000);
+        e.command(40_000, Command::KeepStream { tile: 0 });
+        for at in (40_000..=20 * 60 * 1000).step_by(60_000) {
+            let s = e.tick(at);
+            assert_ne!(s.featured, Some(0), "featured a final at {at}");
+            let lev = s.leverage.iter().find(|l| l.tile == 0);
+            assert!(lev.is_none_or(|l| l.break_state == BreakState::Final));
+        }
+        // Remapping the tile drops the kept flag.
+        e.command(
+            21 * 60 * 1000,
+            Command::MapTile {
+                tile: 0,
+                game_id: Some("b".into()),
+            },
+        );
+        assert!(!e.tick(21 * 60 * 1000).tiles[0].kept);
     }
 
     #[test]

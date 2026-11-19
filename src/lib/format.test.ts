@@ -47,6 +47,17 @@ describe('format helpers', () => {
     expect(tileAriaLabel(tile(2, 'a'), undefined)).toBe('Tile 3: no game assigned');
     expect(tileAriaLabel(tile(0, 'a'), game('a', { status: 'final' }))).toContain('final');
   });
+
+  it('says a kept final is still streaming, with audio when R11 gives it sound', () => {
+    const kept = tile(0, 'a', {
+      kept: true,
+      audible: true,
+      brk: { ...liveBrk, state: 'final', muted: true },
+    });
+    expect(tileAriaLabel(kept, game('a', { status: 'final' }))).toBe(
+      'Tile 1: Coldwater Tech 17, Ironwood State 20, final, still streaming, audio on',
+    );
+  });
 });
 
 describe('baseball words', () => {

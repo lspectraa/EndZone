@@ -10,8 +10,16 @@ export interface Player {
   readonly isExternalWindow: boolean;
   attach(container: HTMLElement): void;
   setMuted(muted: boolean): void;
+  /** Master volume, 0–1, for every stream (a client gain on top of mute). */
+  setVolume(volume: number): void;
   /** Featured tiles may use full quality; small tiles request ≈720p. */
   setQuality(q: 'featured' | 'small'): void;
+  /** Quality menu: cap every visible tile at this height (null = Auto, by tile size). */
+  setMaxHeight?(height: number | null): void;
+  /** Broadcast closed captions (608/708) on or off. Not the director's caption. */
+  setCaptions?(on: boolean): void;
+  /** Pop the picture out (picture-in-picture) or bring it back. */
+  setPictureInPicture?(on: boolean): void;
   /**
    * One downscaled grayscale frame, or null when the picture isn't readable
    * (not ready, or the canvas is tainted). Provider windows never implement this.

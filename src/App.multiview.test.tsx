@@ -1,0 +1,132 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { App } from './App';
+import { DEFAULT_SETTINGS } from './bridge';
+import { liveBrk, mockBridge, snapshot, tile } from './test/fixtures';
+import type { Settings, UiSnapshot } from './types';
+
+async function setup(snap: UiSnapshot = snapshot(), settings: Settings = DEFAULT_SETTINGS) {
+  localStorage.removeItem('endzone.rail');
+  localStorage.removeItem('endzone.layout');
+  localStorage.removeItem('endzone.dock');
+  const bridge = mockBridge(snap, settings);
+  const user = userEvent.setup();
+  render(<App bridge={bridge} />);
+  await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
+  await screen.findByRole('slider', { name: 'Volume, all streams' });
+  return { bridge, user };
+}
+
+const commands = (bridge: ReturnType<typeof mockBridge>) =>
+  (bridge.command as unknown as { mock: { calls: [{ type: string; tile?: number }][] } }).mock.calls.map(
+    (c) => c[0],
+  );
+
+describe('Multiview keys', () => {
+  it('M mutes and unmutes all streams and saves it', async () => {
+    const { bridge, user } = await setup();
+    const bar = screen.getByRole('region', { name: 'Player controls' });
+    await user.keyboard('m');
+    expect(within(bar).getByRole('button', { name: 'Unmute all' })).toBeInTheDocument();
+    expect(screen.getByText('All streams muted')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(bridge.saveSettings).toHaveBeenCalledWith({ masterVolume: 100, masterMuted: true }),
+    );
+    // M is a client-side mute: it never clears the engine's audio tile.
+    expect(commands(bridge).some((c) => c.type === 'clear_audio')).toBe(false);
+    await user.keyboard('m');
+    expect(within(bar).getByRole('button', { name: 'Mute all' })).toBeInTheDocument();
+  });
+
+  it('↑ and ↓ step the master volume by 5 and save it', async () => {
+    const { bridge, user } = await setup(snapshot(), { ...DEFAULT_SETTINGS, masterVolume: 60 });
+    const slider = screen.getByRole('slider', { name: 'Volume, all streams' });
+    expect(slider).toHaveAttribute('aria-valuenow', '60');
+    await user.keyboard('{ArrowUp}{ArrowUp}{ArrowDown}');
+    expect(slider).toHaveAttribute('aria-valuenow', '65');
+    await waitFor(() =>
+      expect(bridge.saveSettings).toHaveBeenCalledWith({ masterVolume: 65, masterMuted: false }),
+    );
+  });
+
+  it('G steps through the layouts and remembers the pick', async () => {
+    const { user } = await setup();
+    const stage = screen.getByRole('main', { name: 'Multiview grid' });
+    expect(stage).toHaveAttribute('data-layout', 'main3');
+    await user.keyboard('g');
+    expect(stage).toHaveAttribute('data-layout', 'quad');
+    expect(localStorage.getItem('endzone.layout')).toBe('quad');
+    for (let i = 0; i < 5; i++) await user.keyboard('g');
+    expect(stage).toHaveAttribute('data-layout', 'focus');
+    // Focus shows one tile; the other three wait off-screen.
+    expect(document.querySelectorAll('.tile.offscreen')).toHaveLength(3);
+  });
+
+  it('H collapses the control bar to the strip and back', async () => {
+    const { user } = await setup();
+    await user.keyboard('h');
+    const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
+    expect(strip).toHaveAttribute('data-up', 'true');
+    expect(localStorage.getItem('endzone.dock')).toBe('collapsed');
+    await user.keyboard('h');
+    expect(screen.getByRole('region', { name: 'Player controls' })).toHaveAttribute('data-up', 'true');
+  });
+
+  it('? opens the shortcuts sheet and Esc closes it', async () => {
+    const { user } = await setup();
+    await user.keyboard('?');
+    expect(screen.getByRole('dialog', { name: 'Shortcuts' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Shortcuts' })).toBeNull();
+  });
+});
+
+describe('Keep watching a final (K)', () => {
+  const withFinal = (hadAudio: boolean) => {
+    const s = snapshot();
+    return {
+      ...s,
+      tiles: [
+        ...s.tiles.slice(0, 1),
+        tile(1, 'g2', { hadAudio, brk: { ...liveBrk, state: 'final', muted: true } }),
+        ...s.tiles.slice(2),
+      ],
+    };
+  };
+
+  it('brings the sound back when the final had the audio (R11; audio-follow turns off)', async () => {
+    const { bridge, user } = await setup(withFinal(true));
+    await user.keyboard('2');
+    await user.keyboard('k');
+    await waitFor(() =>
+      expect(commands(bridge).filter((c) => c.type !== 'set_view')).toEqual(
+        expect.arrayContaining([
+          { type: 'keep_stream', tile: 1 },
+          { type: 'set_audio_tile', tile: 1 },
+        ]),
+      ),
+    );
+    const sent = commands(bridge).map((c) => c.type);
+    expect(sent.indexOf('keep_stream')).toBeLessThan(sent.indexOf('set_audio_tile'));
+    expect(screen.getByText(/sound back on · audio-follow off/)).toBeInTheDocument();
+  });
+
+  it('keeps the picture only when the final did not have the audio', async () => {
+    const { bridge, user } = await setup(withFinal(false));
+    await user.keyboard('2');
+    await user.keyboard('k');
+    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'keep_stream', tile: 1 }));
+    expect(commands(bridge).some((c) => c.type === 'set_audio_tile')).toBe(false);
+    expect(screen.getByText(/press Listen for its sound/)).toBeInTheDocument();
+  });
+
+  it('removes a final at once with a toast (no undo)', async () => {
+    const { bridge, user } = await setup(withFinal(false));
+    vi.mocked(bridge.assignSource).mockResolvedValue({ sources: [], tiles: [] });
+    await user.click(screen.getByRole('button', { name: 'Remove tile 2' }));
+    expect(bridge.assignSource).toHaveBeenCalledWith(1, null);
+    expect(screen.getByText('Tile 2 removed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /undo/i })).toBeNull();
+  });
+});

@@ -286,12 +286,15 @@ describe('SettingsPanel', () => {
     expect(d).toContainElement(document.activeElement as HTMLElement);
   });
 
-  it('defaults to dim-in-place and can switch to collapse', async () => {
-    const { bridge, user } = open();
+  it('has no break-presentation chooser: breaks are always a lower-third', async () => {
+    const { user } = open();
     await user.click(tab('Breaks & display'));
-    expect(screen.getByRole('radio', { name: 'Dim in place' })).toHaveAttribute('aria-checked', 'true');
-    await user.click(screen.getByRole('radio', { name: 'Collapse to a bar' }));
-    expect(bridge.saveSettings).toHaveBeenCalledWith({ breakPresentation: 'collapse' });
+    expect(screen.queryByText('Tiles in break')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Dim in place' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Collapse to a bar' })).toBeNull();
+    expect(screen.queryByText(/Collapse to a bar/)).toBeNull();
+    expect(screen.queryByText(/^(Dim|Bar)( · SF)?$/)).toBeNull();
+    expect(screen.getByText(/lower-third/)).toBeInTheDocument();
   });
 
   it('moves picture-card radios with the arrow keys', async () => {

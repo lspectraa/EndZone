@@ -76,16 +76,6 @@ pub enum DataAdapterId {
     Espn,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BreakPresentation {
-    /// Dim and mute in place (Control Room mockup, default).
-    #[default]
-    Dim,
-    /// Collapse break tiles to a bar.
-    Collapse,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct NewsFeed {
@@ -103,7 +93,8 @@ pub struct Prefs {
     pub sensitivity: u8,
     pub min_dwell_s: u32,
     pub red_zone_lock: bool,
-    pub break_presentation: BreakPresentation,
+    // Breaks are always a lower-third over the live picture. The old `breakPresentation`
+    // setting ("dim" / "collapse") is gone; a stored value is an unknown key and is ignored.
     pub featured_break_policy: FeaturedBreakPolicy,
     pub pin_mode: PinMode,
     pub spoiler_free: bool,
@@ -123,6 +114,11 @@ pub struct Prefs {
     pub baseball_no_hit_watch: bool,
     /// Baseball: treat a pitching change inside a half-inning as a likely commercial.
     pub baseball_pitching_change_breaks: bool,
+    /// One volume for every stream, 0–100. A client gain applied after the audio rules; the
+    /// engine never sees it.
+    pub master_volume: u8,
+    /// Mute all (M). A client mute that leaves the audio tile and audio-follow alone.
+    pub master_muted: bool,
 }
 
 impl Default for Prefs {
@@ -133,7 +129,6 @@ impl Default for Prefs {
             sensitivity: 4,
             min_dwell_s: 20,
             red_zone_lock: true,
-            break_presentation: BreakPresentation::Dim,
             featured_break_policy: FeaturedBreakPolicy::SwapToNextBest,
             pin_mode: PinMode::PauseForTile,
             spoiler_free: false,
@@ -147,6 +142,8 @@ impl Default for Prefs {
             espn_sport_paths: vec![],
             baseball_no_hit_watch: true,
             baseball_pitching_change_breaks: true,
+            master_volume: 100,
+            master_muted: false,
         }
     }
 }
@@ -200,6 +197,7 @@ impl Prefs {
     pub fn sanitize(&mut self) {
         self.sensitivity = self.sensitivity.clamp(1, 7);
         self.min_dwell_s = self.min_dwell_s.clamp(5, 120);
+        self.master_volume = self.master_volume.min(100);
         self.news_feeds
             .retain(|f| sources::url::parse_http_url(&f.url).is_ok());
         for f in &mut self.news_feeds {
@@ -880,7 +878,9 @@ mod tests {
     fn prefs_default_matches_the_ui_defaults() {
         let v = serde_json::to_value(Prefs::default()).unwrap();
         assert_eq!(v["dataAdapter"], "demo");
-        assert_eq!(v["breakPresentation"], "dim");
+        assert!(v.get("breakPresentation").is_none());
+        assert_eq!(v["masterVolume"], 100);
+        assert_eq!(v["masterMuted"], false);
         assert_eq!(v["featuredBreakPolicy"], "swap_to_next_best");
         assert_eq!(v["pinMode"], "pause_for_tile");
         assert_eq!(v["sensitivity"], 4);
@@ -894,6 +894,7 @@ mod tests {
         let p = Prefs::default()
             .patched(&serde_json::json!({
                 "sensitivity": 11, "minDwellS": 1, "breakPresentation": "collapse",
+                "masterVolume": 250, "masterMuted": true,
                 "cfbdKeyHint": "set (…zzzz)", "unknownKey": true,
                 "newsFeeds": [{"label": "Mine", "url": "https://news.example.org/rss"},
                               {"label": "Bad", "url": "file:///etc/passwd"}],
@@ -907,7 +908,12 @@ mod tests {
             .unwrap();
         assert_eq!(p.sensitivity, 7);
         assert_eq!(p.min_dwell_s, 5);
-        assert_eq!(p.break_presentation, BreakPresentation::Collapse);
+        assert!(serde_json::to_value(&p)
+            .unwrap()
+            .get("breakPresentation")
+            .is_none());
+        assert_eq!(p.master_volume, 100, "volume clamps to 0-100");
+        assert!(p.master_muted);
         assert_eq!(p.news_feeds.len(), 1);
         assert_eq!(p.clip_playlists, vec!["PLabc_123".to_string()]);
         assert_eq!(p.saved_addons.len(), 1);
@@ -916,6 +922,31 @@ mod tests {
             p.saved_addons[0].url,
             "https://addons.example.net/events/manifest.json"
         );
+    }
+
+    #[test]
+    fn a_stored_collapse_presentation_loads_as_the_default() {
+        for stored in ["collapse", "dim"] {
+            let p: Prefs = serde_json::from_value(serde_json::json!({
+                "sensitivity": 5, "breakPresentation": stored, "masterVolume": 35
+            }))
+            .expect("an old break presentation is not an error");
+            assert_eq!(p.sensitivity, 5, "the rest of the prefs survive");
+            assert_eq!(p.master_volume, 35);
+            assert!(!p.master_muted);
+            let v = serde_json::to_value(&p).unwrap();
+            assert!(v.get("breakPresentation").is_none());
+        }
+        let p: Prefs = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!((p.master_volume, p.master_muted), (100, false));
+    }
+
+    #[test]
+    fn master_volume_stays_out_of_the_engine() {
+        let p = Prefs::default()
+            .patched(&serde_json::json!({"masterVolume": 20, "masterMuted": true}))
+            .unwrap();
+        assert_eq!(p.engine_config(), Prefs::default().engine_config());
     }
 
     #[test]

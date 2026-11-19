@@ -2,6 +2,69 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Multiview v3: layouts, control bar, lower-third breaks, finals (2026-11-18)
+
+Approved by Spectra on 2026-11-18. Spec: the multiview NOTES "Implementation brief" and mockup.
+
+### Layouts
+
+- **Up to 8 tiles, 8 layouts:** Focus, Side by side (with an "Also live" bench), 1 + 3, Quad,
+  1 + 5, Six, 1 + 7 and Eight (3 · 3 · 2). Every tile is exactly 16:9. The Layout menu in the
+  control bar groups them by tile count (1 · 2 · 4 · 6 · 8); `G` steps through. Until the user
+  picks one, the layout follows the tile count (the main-plus shape). Tiles past a layout's
+  count stay mounted off-screen, muted, so swapping one in is instant.
+- **Swap:** the hover swap button and `W` open a picker that trades slots with another tile or
+  opens a live game that is on no tile. `Z` / double-click makes a tile main.
+
+### Control bar
+
+- Score sync (−/+ 0.5 s, AUTO), **one master volume for all streams** (slider, `M`, `↑`/`↓`,
+  saved as `masterVolume`/`masterMuted` in settings), "Audio on T#" with the audio-follow
+  switch, Layout, Director auto-switch, Quality, CC, PiP and Fullscreen. There is no
+  play/pause, no Go live and no LIVE indicator.
+- The bar collapses to a slim strip (handle or `H`; the choice is remembered) and idles to the
+  strip after 2.6 s, never while a menu is open or the bar is hovered or focused.
+- `M` is a client-side master mute; it never clears the engine's audio tile. The auto
+  mute/unmute rules (R1–R10) are unchanged. `?` opens the shortcuts sheet.
+
+### Breaks: a lower-third, never a full overlay
+
+- A commercial, halftime, intermission or weather delay draws a lower-third band over the
+  still-visible stream: a gradient on the bottom ≈45% of the tile, the title, the held score
+  (dashes in spoiler-free), time in break with a meter, the clock and audio state, It's back
+  (`B`) and Listen to the best live game. Compact tiles get one line: title, timer, It's back.
+  Nothing dims, blurs or filters the picture.
+- **Removed (2026-11-18): "Collapse to a bar".** The `collapse` break presentation, its
+  Settings chooser ("Tiles in break") and the Dim/Bar summary are gone. A stored
+  `"breakPresentation": "collapse"` is ignored and loads as the default without an error.
+
+### Finals: the user decides
+
+- **Changed (2026-11-18): no auto-close.** `FINAL_CLOSE_MS` (a final tile closed itself after
+  10 minutes) is removed; a final stays until the user acts. The final card offers Keep
+  watching (`K`), Swap in a live game and Remove tile. The director never features a final.
+- **R11 (new):** a final the user keeps watching plays with sound when it had the audio
+  (engine `audible` exception; the shell sends `keep_stream`, then `set_audio_tile`, which turns
+  audio-follow off until `A`). If the user wasn't hearing it, Keep watching keeps the picture
+  only and the audio chip offers Listen. A final that isn't kept stays muted.
+- Remove tile removes at once with a confirmation toast (no undo).
+
+### Defaults for the six minor questions (mockup defaults)
+
+1. No separate director-caption toggle: CC means broadcast captions; the director caption
+   always shows on the large main tile.
+2. `M` is a client-side master mute, not `clear_audio`.
+3. Remove tile on a final removes immediately, with a toast and no undo.
+4. Keep watching a final you weren't hearing keeps the picture only; the chip offers Listen.
+5. Audio-follow turns off after Keep watching brings the sound back (manual pick, until `A`).
+6. The break gradient is the ≈45% bottom band, as mocked.
+
+### Tooling
+
+- `src-tauri/src/ocr.rs`: `place_word` is Windows-only; it now carries
+  `#[cfg_attr(not(windows), allow(dead_code))]` (clippy `-D warnings` failed on Linux on
+  `main`).
+
 ## [Unreleased] — Floodlight v3 and team logos (2026-11-17)
 
 ### Floodlight v3 (Home and Settings)

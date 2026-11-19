@@ -31,6 +31,7 @@ vi.mock('../players', async (orig) => {
         isExternalWindow: backend === 'mpv' || backend === 'provider',
         attach: () => undefined,
         setMuted: () => undefined,
+        setVolume: () => undefined,
         setQuality: () => undefined,
         onError: (cb) => (rec.onErr = cb),
         destroy: () => (rec.destroyed = true),
@@ -161,12 +162,11 @@ describe('Tile stream errors', () => {
     expect(onPin).not.toHaveBeenCalled();
   });
 
-  it('closes a final immediately and can keep the stream', async () => {
+  it('offers Remove tile and Keep watching on a final', async () => {
     const onRemove = vi.fn();
     const onKeep = vi.fn();
     const t = tile(0, 'g1', {
       brk: { ...liveBrk, state: 'final', muted: true, evidence: 'game is final' },
-      closesInMs: 9 * 60 * 1000,
     });
     const user = userEvent.setup();
     render(
@@ -189,9 +189,10 @@ describe('Tile stream errors', () => {
       />,
     );
     expect(screen.queryByRole('button', { name: /It’s back/ })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Close now' }));
+    expect(screen.getByRole('button', { name: 'Swap in a live game' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Remove tile 1' }));
     expect(onRemove).toHaveBeenCalledWith(0);
-    await user.click(screen.getByRole('button', { name: 'Keep stream' }));
+    await user.click(screen.getByRole('button', { name: /^Keep watching/ }));
     expect(onKeep).toHaveBeenCalledWith(0);
   });
 
@@ -416,7 +417,7 @@ describe('Tile baseball bug', () => {
       baseballGame('b1', { status: 'delayed', clockLabel: 'DELAY', situationLabel: '' }),
     );
     expect(screen.getByText('Weather delay')).toBeInTheDocument();
-    expect(screen.getByText('Back when play resumes')).toBeInTheDocument();
+    expect(screen.getByText(/Back when play resumes/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Tile 1:/ }).getAttribute('aria-label')).toContain(
       'in a weather delay, muted',
     );
@@ -424,7 +425,7 @@ describe('Tile baseball bug', () => {
       tile(1, 'b2', { brk: { ...liveBrk, state: 'final', muted: true } }),
       baseballGame('b2', { status: 'postponed', clockLabel: 'PPD', situationLabel: '' }),
     );
-    expect(screen.getByText('Postponed')).toBeInTheDocument();
+    expect(screen.getAllByText('Postponed').length).toBeGreaterThan(0);
     expect(screen.queryByText('Final')).toBeNull();
     expect(screen.getByRole('button', { name: /^Tile 2:/ }).getAttribute('aria-label')).toContain(
       'postponed',

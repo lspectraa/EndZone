@@ -210,6 +210,7 @@ export class DemoFieldPlayer implements Player {
   }
 
   setMuted(): void {}
+  setVolume(): void {}
   setQuality(): void {}
 
   destroy(): void {
