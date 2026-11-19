@@ -822,27 +822,14 @@ impl Runtime {
         if self.reconcile_board(now) {
             self.refresh_tiles();
         }
+        // Finals never close on their own: the user keeps, swaps or removes the tile.
         let mut snap = match &mut self.mode {
             Mode::Demo { driver, started } => {
                 driver.snapshot_at(started.elapsed().as_millis() as u64)
             }
             Mode::Live { engine, .. } => engine.tick(now),
         };
-        let due = match &mut self.mode {
-            Mode::Live { engine, .. } => engine.take_pending_closes(),
-            Mode::Demo { .. } => Vec::new(),
-        };
         self.prune_failed_mirrors(now);
-        if !due.is_empty() {
-            for tile in &due {
-                let _ = self.stored.session.assign(*tile, None);
-            }
-            let _ = self.store.save(&self.stored);
-            self.refresh_tiles();
-            if let Mode::Live { engine, .. } = &mut self.mode {
-                snap = engine.tick(now);
-            }
-        }
         snap.data_status = self.data_status(now);
         if let Some(text) = self.notice.take() {
             snap.toasts.insert(
@@ -1704,10 +1691,14 @@ mod tests {
         let v = r
             .save_settings(
                 NOW,
-                &serde_json::json!({"sensitivity": 6, "breakPresentation": "collapse"}),
+                &serde_json::json!({
+                    "sensitivity": 6, "breakPresentation": "collapse",
+                    "masterVolume": 40, "masterMuted": true
+                }),
             )
             .unwrap();
         assert_eq!(v.prefs.sensitivity, 6);
+        assert_eq!((v.prefs.master_volume, v.prefs.master_muted), (40, true));
         assert!(r.is_demo());
         assert!(r
             .save_settings(NOW, &serde_json::json!({"dataAdapter": "espn"}))
