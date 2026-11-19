@@ -31,6 +31,7 @@ vi.mock('../players', async (orig) => {
         isExternalWindow: backend === 'mpv' || backend === 'provider',
         attach: () => undefined,
         setMuted: () => undefined,
+        setVolume: () => undefined,
         setQuality: () => undefined,
         onError: (cb) => (rec.onErr = cb),
         destroy: () => (rec.destroyed = true),
@@ -161,12 +162,11 @@ describe('Tile stream errors', () => {
     expect(onPin).not.toHaveBeenCalled();
   });
 
-  it('closes a final immediately and can keep the stream', async () => {
+  it('offers Remove tile and Keep watching on a final', async () => {
     const onRemove = vi.fn();
     const onKeep = vi.fn();
     const t = tile(0, 'g1', {
       brk: { ...liveBrk, state: 'final', muted: true, evidence: 'game is final' },
-      closesInMs: 9 * 60 * 1000,
     });
     const user = userEvent.setup();
     render(
@@ -189,9 +189,9 @@ describe('Tile stream errors', () => {
       />,
     );
     expect(screen.queryByRole('button', { name: /It’s back/ })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Close now' }));
+    await user.click(screen.getByRole('button', { name: 'Remove tile' }));
     expect(onRemove).toHaveBeenCalledWith(0);
-    await user.click(screen.getByRole('button', { name: 'Keep stream' }));
+    await user.click(screen.getByRole('button', { name: 'Keep watching' }));
     expect(onKeep).toHaveBeenCalledWith(0);
   });
 

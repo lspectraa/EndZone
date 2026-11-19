@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useRef, useState, type CSSProperties } from 'rea
 import { createPortal } from 'react-dom';
 import type { BaseballView, Caption as CaptionT, DwellView, GameView, TileView } from '../types';
 import { canEmbed } from '../lib/embed';
-import { gameOff, inningMark, mmss, tileAriaLabel } from '../lib/format';
+import { gameOff, inningMark, tileAriaLabel } from '../lib/format';
 import {
   PICTURE_MODES,
   loadPicture,
@@ -33,7 +33,7 @@ export interface TileActions {
   onToggleMute: (tile: number) => void;
   /** Take the stream off this tile. */
   onRemove: (tile: number) => void;
-  /** Cancel the ten-minute close after a final. */
+  /** Keep watching a final (it stays up; finals never close on their own). */
   onKeep: (tile: number) => void;
   /** The stream failed to load. Try another saved mirror of this game. */
   onPlaybackFailed?: (tile: number) => void;
@@ -453,27 +453,23 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
             <MuteIcon />
             <span>{away}</span>
           </div>
-          <div className="brk-cd">
-            {st === 'final' && t.closesInMs != null
-              ? `Closing in ${mmss(t.closesInMs / 1000)}`
-              : t.brk.countdown}
-          </div>
+          <div className="brk-cd">{t.brk.countdown}</div>
           <div className="brk-meta">Muted · {t.brk.evidence}</div>
           <div className="brk-conf" aria-hidden="true">
             <i style={{ width: `${Math.round(t.brk.confidence * 100)}%` }} />
           </div>
           {st === 'final' ? (
             <button tabIndex={-1} onClick={() => p.onRemove(t.index)}>
-              Close now
+              Remove tile
             </button>
           ) : (
             <button tabIndex={-1} onClick={() => p.onBack(t.index)}>
               It’s back <kbd>B</kbd>
             </button>
           )}
-          {st === 'final' && t.closesInMs != null && (
+          {st === 'final' && !t.kept && (
             <button tabIndex={-1} onClick={() => p.onKeep(t.index)}>
-              Keep stream
+              Keep watching
             </button>
           )}
         </div>
@@ -644,9 +640,9 @@ function TileMenu({
           It’s back
         </button>
       )}
-      {t.brk.state === 'final' && t.closesInMs != null && (
+      {t.brk.state === 'final' && !t.kept && (
         <button role="menuitem" onClick={() => act(onKeep)}>
-          Keep stream
+          Keep watching
         </button>
       )}
       {t.source && (
@@ -661,41 +657,5 @@ function TileMenu({
       )}
     </div>,
     document.body,
-  );
-}
-
-/** Collapse-mode bar for a tile in break (NOTES open question 2). */
-export function BreakBar({
-  tile,
-  game,
-  onBack,
-  spoilerFree = false,
-}: {
-  tile: TileView;
-  game: GameView | undefined;
-  onBack: (t: number) => void;
-  spoilerFree?: boolean;
-}) {
-  return (
-    <div
-      className="tile bar"
-      role="button"
-      tabIndex={0}
-      data-tile={tile.index}
-      aria-label={tileAriaLabel(tile, game, spoilerFree)}
-      onKeyDown={(e) => {
-        if (e.key === 'b' || e.key === 'B') onBack(tile.index);
-      }}
-    >
-      <MuteIcon />
-      <span>
-        {game ? `${game.away.abbr}–${game.home.abbr}` : `Tile ${tile.index + 1}`} ·{' '}
-        {awayTitle(tile, game) ?? 'Commercial'}
-      </span>
-      <span className="bar-cd">{tile.brk.countdown}</span>
-      <button className="x" tabIndex={-1} onClick={() => onBack(tile.index)}>
-        It’s back <kbd>B</kbd>
-      </button>
-    </div>
   );
 }

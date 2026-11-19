@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest';
+import type { UiSnapshot } from '../types';
+import { audibleTile, BrowserBridge } from './browser';
+
+/** A frozen browser bridge on the demo timeline plus capture switches. Frame 36: tile 4
+ * (index 3) is featured with the audio, tile 2 (index 1) is in a commercial. */
+async function open(query: string) {
+  const b = new BrowserBridge(2000, `?frame=36&freeze=1&${query}`);
+  let last: UiSnapshot | null = null;
+  const stop = b.subscribe((s) => (last = s));
+  await new Promise<void>((ok) => {
+    const wait = () => (last ? ok() : setTimeout(wait, 5));
+    wait();
+  });
+  return { b, snap: () => last!, stop };
+}
+const tile = (s: UiSnapshot, i: number) => s.tiles.find((t) => t.index === i)!;
+
+describe('browser bridge audio rules (mirror of engine.rs)', () => {
+  it('R1 + R6: only the featured audio tile is heard with follow on', async () => {
+    const { snap, stop } = await open('');
+    const s = snap();
+    expect(s.audioFollow).toBe(true);
+    expect(s.audioTile).toBe(s.featured);
+    expect(s.tiles.filter((t) => t.audible).map((t) => t.index)).toEqual([s.featured]);
+    stop();
+  });
+
+  it('R2 + R3 + R9: a break silences the audio tile and It’s back brings the sound back', async () => {
+    const { b, snap, stop } = await open('audio=2');
+    expect(snap().audioFollow).toBe(false);
+    expect(tile(snap(), 1).brk.state).toBe('break');
+    expect(tile(snap(), 1).audible).toBe(false);
+    expect(snap().audioTile).toBe(1);
+    await b.command({ type: 'its_back', tile: 1 });
+    expect(tile(snap(), 1).audible).toBe(true);
+    expect(snap().audioTile).toBe(1);
+    stop();
+  });
+
+  it('R4: a likely break does not mute', async () => {
+    const { snap, stop } = await open('t4=likely&audio=4');
+    expect(tile(snap(), 3).brk.state).toBe('likely_break');
+    expect(tile(snap(), 3).audible).toBe(true);
+    stop();
+  });
+
+  it('R10: manual picks turn follow off, clear_audio leaves nothing on air', async () => {
+    const { b, snap, stop } = await open('');
+    await b.command({ type: 'set_audio_tile', tile: 0 });
+    expect(snap().audioFollow).toBe(false);
+    expect(tile(snap(), 0).audible).toBe(true);
+    await b.command({ type: 'clear_audio' });
+    expect(snap().audioTile).toBeNull();
+    expect(snap().tiles.some((t) => t.audible)).toBe(false);
+    stop();
+  });
+
+  it('R5: a final stays muted unless kept, and It’s back cannot hold it live', async () => {
+    const { b, snap, stop } = await open('t2=final&audio=2');
+    expect(tile(snap(), 1).brk.state).toBe('final');
+    expect(tile(snap(), 1).audible).toBe(false);
+    const r = await b.command({ type: 'its_back', tile: 1 });
+    expect(r.ok).toBe(false);
+    expect(tile(snap(), 1).brk.state).toBe('final');
+    expect(tile(snap(), 1).audible).toBe(false);
+    stop();
+  });
+
+  it('R11: keep watching a final you were hearing plays with sound', async () => {
+    const { b, snap, stop } = await open('t2=final&audio=2');
+    expect(tile(snap(), 1).hadAudio).toBe(true);
+    await b.command({ type: 'keep_stream', tile: 1 });
+    const t = tile(snap(), 1);
+    expect(t.kept).toBe(true);
+    expect(t.brk.muted).toBe(true);
+    expect(t.audible).toBe(true);
+    expect(snap().tiles.filter((x) => x.audible)).toHaveLength(1);
+    stop();
+  });
+
+  it('R11: keep watching a final you were not hearing keeps the picture only', async () => {
+    const { b, snap, stop } = await open('t1=final');
+    expect(tile(snap(), 0).hadAudio).toBe(false);
+    await b.command({ type: 'keep_stream', tile: 0 });
+    expect(tile(snap(), 0).kept).toBe(true);
+    expect(tile(snap(), 0).audible).toBe(false);
+    expect(snap().audioFollow).toBe(true);
+    // Listen = a manual pick.
+    await b.command({ type: 'set_audio_tile', tile: 0 });
+    expect(tile(snap(), 0).audible).toBe(true);
+    expect(snap().audioFollow).toBe(false);
+    stop();
+  });
+
+  it('keep_stream only applies to finals; the preview director never features a final', async () => {
+    const { b, snap, stop } = await open('t4=final');
+    expect(snap().featured).not.toBe(3);
+    expect(tile(snap(), 3).hadAudio).toBe(true);
+    const r = await b.command({ type: 'keep_stream', tile: 0 });
+    expect(r.ok).toBe(false);
+    expect(tile(snap(), 0).kept).toBe(false);
+    stop();
+  });
+
+  it('adds an eighth fictional tile for 8-up captures', async () => {
+    const { snap, stop } = await open('tiles=8');
+    expect(snap().tiles.map((t) => t.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(snap().games.some((g) => g.id === 'preview-8')).toBe(true);
+    stop();
+  });
+
+  it('audibleTile matches the engine check', () => {
+    const brk = (state: 'live' | 'break' | 'final', muted: boolean) =>
+      ({ index: 2, brk: { state, muted } }) as Parameters<typeof audibleTile>[0];
+    expect(audibleTile(brk('live', false), 2, false)).toBe(true);
+    expect(audibleTile(brk('live', false), 1, false)).toBe(false);
+    expect(audibleTile(brk('break', true), 2, true)).toBe(false);
+    expect(audibleTile(brk('final', true), 2, false)).toBe(false);
+    expect(audibleTile(brk('final', true), 2, true)).toBe(true);
+    expect(audibleTile(brk('final', true), 1, true)).toBe(false);
+  });
+});

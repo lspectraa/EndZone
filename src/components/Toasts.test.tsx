@@ -35,10 +35,31 @@ describe('Toasts', () => {
 
 describe('previewParams', () => {
   it('reads the capture frame and freeze flag', () => {
-    expect(previewParams('?frame=36&freeze=1')).toEqual({ frame: 36, freeze: true, logos: false });
-    expect(previewParams('?logos=demo')).toEqual({ frame: 0, freeze: false, logos: true });
-    expect(previewParams('')).toEqual({ frame: 0, freeze: false, logos: false });
-    expect(previewParams('?frame=-4&freeze=yes')).toEqual({ frame: 0, freeze: false, logos: false });
-    expect(previewParams('?frame=abc')).toEqual({ frame: 0, freeze: false, logos: false });
+    const base = (q: string) => {
+      const { frame, freeze, logos } = previewParams(q);
+      return { frame, freeze, logos };
+    };
+    expect(base('?frame=36&freeze=1')).toEqual({ frame: 36, freeze: true, logos: false });
+    expect(base('?logos=demo')).toEqual({ frame: 0, freeze: false, logos: true });
+    expect(base('')).toEqual({ frame: 0, freeze: false, logos: false });
+    expect(base('?frame=-4&freeze=yes')).toEqual({ frame: 0, freeze: false, logos: false });
+    expect(base('?frame=abc')).toEqual({ frame: 0, freeze: false, logos: false });
+  });
+
+  it('reads the multiview capture switches', () => {
+    const p = previewParams('?tiles=8&t2=final&t3=break&t9=final&t4=bogus&kept=5&audio=3&main=2');
+    expect(p.tiles8).toBe(true);
+    expect([...p.states]).toEqual([
+      [1, 'final'],
+      [2, 'break'],
+    ]);
+    expect(p.kept).toEqual([5]);
+    expect(p.audio).toBe(3);
+    expect(p.follow).toBe(false);
+    expect(p.main).toBe(2);
+    const none = previewParams('');
+    expect(none.states.size).toBe(0);
+    expect(none.follow).toBe(true);
+    expect(previewParams('?follow=0').follow).toBe(false);
   });
 });

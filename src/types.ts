@@ -6,7 +6,7 @@ import type { FavoriteTeam } from './lib/favorites';
 export type Side = 'home' | 'away';
 export type GameStatus =
   'scheduled' | 'in_progress' | 'halftime' | 'intermission' | 'final' | 'delayed' | 'postponed';
-/** `delay`: a weather delay. The game is off (dimmed, muted) until play resumes. */
+/** `delay`: a weather delay. The game is off (lower-third, muted) until play resumes. */
 export type BreakState = 'live' | 'likely_break' | 'break' | 'halftime' | 'intermission' | 'delay' | 'final';
 export type DetectionMode = 'data_and_scorebug' | 'data_only';
 export type ReasonId =
@@ -145,8 +145,10 @@ export interface TileView {
   /** What a decoded picture is doing. Absent on older snapshots. */
   picture?: PictureStatus;
   matchedBy: string | null;
-  /** Milliseconds until a final stream closes. Absent when it is staying up. */
-  closesInMs?: number | null;
+  /** Final and the user picked Keep watching: not auto-muted while it holds the audio (R11). */
+  kept?: boolean;
+  /** Final, and this tile held the audio on the tick it went final. */
+  hadAudio?: boolean;
   /** Clock read off the stream, such as "Q3 12:04". Absent until a frame shows one. */
   screenClock?: string | null;
 }
@@ -288,7 +290,6 @@ export interface CommandResult {
 
 // ---- settings & sources (src-tauri/src/settings.rs, sources commands) ----
 
-export type BreakPresentation = 'dim' | 'collapse';
 export type DataAdapterId = 'demo' | 'cfbd' | 'espn';
 /** Sports an extra scoreboard path may be tagged with (core `Prefs::espn_paths`). */
 export type ExtraBoardSport = 'pro_football' | 'hockey' | 'pro_basketball' | 'baseball';
@@ -309,7 +310,6 @@ export interface Settings {
   sensitivity: number;
   minDwellS: number;
   redZoneLock: boolean;
-  breakPresentation: BreakPresentation;
   featuredBreakPolicy: 'swap_to_next_best' | 'hold_slate';
   pinMode: 'pause_for_tile' | 'turn_director_off';
   spoilerFree: boolean;
@@ -331,6 +331,10 @@ export interface Settings {
   baseballPitchingChangeBreaks: boolean;
   /** Extra scoreboards for the ESPN adapter. Empty means the college board only. */
   espnSportPaths: EspnSportPath[];
+  /** One volume for every stream, 0–100 (client gain, applied after the audio rules). */
+  masterVolume: number;
+  /** Mute all (M). Leaves the audio tile and audio-follow alone. */
+  masterMuted: boolean;
 }
 
 export interface UserSource {

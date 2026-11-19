@@ -382,7 +382,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           featured={snap.featured}
           caption={snap.caption}
           dwell={snap.dwell}
-          presentation={settings.breakPresentation}
           reducedMotion={rm}
           useMpvForTuners={settings.useMpvForTuners}
           spoilerFree={settings.spoilerFree}

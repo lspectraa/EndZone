@@ -10,6 +10,8 @@ export interface Player {
   readonly isExternalWindow: boolean;
   attach(container: HTMLElement): void;
   setMuted(muted: boolean): void;
+  /** Master volume, 0–1, for every stream (a client gain on top of mute). */
+  setVolume(volume: number): void;
   /** Featured tiles may use full quality; small tiles request ≈720p. */
   setQuality(q: 'featured' | 'small'): void;
   /**

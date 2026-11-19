@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 import { nextSlotOrder } from '../lib/slots';
 import { snapshot } from '../test/fixtures';
@@ -47,7 +47,6 @@ describe('Stage', () => {
         featured={0}
         caption={s.caption}
         dwell={s.dwell}
-        presentation="dim"
         reducedMotion
         useMpvForTuners={false}
         {...actions}
@@ -70,7 +69,6 @@ describe('Stage', () => {
         featured={0}
         caption={null}
         dwell={null}
-        presentation="dim"
         reducedMotion
         useMpvForTuners={false}
         {...actions}
@@ -87,7 +85,6 @@ describe('Stage', () => {
         featured={null}
         caption={null}
         dwell={null}
-        presentation="dim"
         reducedMotion
         useMpvForTuners={false}
         {...actions}
@@ -105,7 +102,6 @@ describe('Stage', () => {
         featured={0}
         caption={null}
         dwell={null}
-        presentation="dim"
         reducedMotion
         useMpvForTuners={false}
         {...actions}
@@ -114,35 +110,6 @@ describe('Stage', () => {
     const t = screen.getByRole('button', { name: /^Tile 3:/ });
     expect(t).toHaveClass('is-break');
     expect(screen.queryByLabelText('Games in break')).not.toBeInTheDocument();
-  });
-
-  it('collapses break tiles to bars in collapse mode', () => {
-    const s = snapshot();
-    const onBack = vi.fn();
-    render(
-      <Stage
-        tiles={s.tiles}
-        games={s.games}
-        featured={0}
-        caption={null}
-        dwell={null}
-        presentation="collapse"
-        reducedMotion
-        useMpvForTuners={false}
-        {...actions}
-        onBack={onBack}
-      />,
-    );
-    expect(screen.getByRole('main', { name: 'Multiview grid' })).toHaveClass('n3');
-    expect(screen.queryByText('Empty slot · press S to add a source')).not.toBeInTheDocument();
-    const strip = screen.getByLabelText('Games in break');
-    const bar = within(strip).getByRole('button', { name: /^Tile 3:/ });
-    expect(bar).toHaveClass('bar');
-    expect(within(bar).getByText('SAM–HPU · Commercial')).toBeInTheDocument();
-    within(bar)
-      .getByRole('button', { name: /It’s back/ })
-      .click();
-    expect(onBack).toHaveBeenCalledWith(2);
   });
 
   it('uses the 8-tile layout when there are 8 tiles', () => {
@@ -160,7 +127,6 @@ describe('Stage', () => {
         featured={0}
         caption={null}
         dwell={null}
-        presentation="dim"
         reducedMotion
         useMpvForTuners={false}
         {...actions}
@@ -192,7 +158,6 @@ describe('Stage', () => {
         featured={0}
         caption={null}
         dwell={null}
-        presentation="dim"
         reducedMotion
         useMpvForTuners={false}
         {...actions}

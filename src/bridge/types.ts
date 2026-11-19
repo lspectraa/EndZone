@@ -56,7 +56,6 @@ export const DEFAULT_SETTINGS: Settings = {
   sensitivity: 4,
   minDwellS: 20,
   redZoneLock: true,
-  breakPresentation: 'dim',
   featuredBreakPolicy: 'swap_to_next_best',
   pinMode: 'pause_for_tile',
   spoilerFree: false,
@@ -71,6 +70,8 @@ export const DEFAULT_SETTINGS: Settings = {
   baseballNoHitWatch: true,
   baseballPitchingChangeBreaks: true,
   espnSportPaths: [],
+  masterVolume: 100,
+  masterMuted: false,
 };
 
 export class BridgeError extends Error {}

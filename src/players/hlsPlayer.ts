@@ -93,6 +93,11 @@ export class HlsPlayer implements Player {
     this.video.muted = muted;
   }
 
+  setVolume(volume: number): void {
+    const v = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1;
+    if (this.video.volume !== v) this.video.volume = v;
+  }
+
   setQuality(q: 'featured' | 'small'): void {
     this.quality = q;
     this.applyQuality();

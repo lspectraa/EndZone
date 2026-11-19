@@ -15,6 +15,7 @@ export class NotePlayer implements Player {
   ) {}
   attach(): void {}
   setMuted(): void {}
+  setVolume(): void {}
   setQuality(): void {}
   destroy(): void {}
 }

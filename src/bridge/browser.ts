@@ -1,5 +1,15 @@
 import { gameOff } from '../lib/format';
-import type { Command, CommandResult, Settings, SourcesState, UiSnapshot } from '../types';
+import type {
+  BreakState,
+  Command,
+  CommandResult,
+  GameView,
+  Settings,
+  SourcesState,
+  TileBreakView,
+  TileView,
+  UiSnapshot,
+} from '../types';
 import { BridgeError, DEFAULT_SETTINGS, validateHttpUrl, type Bridge } from './types';
 import { placeholderLogo } from '../lib/placeholderLogo';
 
@@ -17,25 +27,47 @@ interface Overrides {
   audioTile: number | null;
   forcedLive: Set<number>;
   hidden: Set<number>;
+  /** Finals the user chose to keep watching (the engine's `close_hold`). */
+  kept: Set<number>;
+}
+
+/**
+ * R1 + R2 (engine.rs audible check): only the audio tile is heard, and not while its game is
+ * off. R11: a final the user kept watching is the one exception.
+ */
+export function audibleTile(t: Pick<TileView, 'index' | 'brk'>, audioTile: number | null, kept: boolean): boolean {
+  const keptFinal = t.brk.state === 'final' && kept;
+  return t.index === audioTile && (!t.brk.muted || keptFinal);
 }
 
 function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
   let featured = o.chosen ?? s.featured;
   if (o.pinned != null) featured = o.pinned;
   else if (!o.directorOn && o.frozenFeatured != null) featured = o.frozenFeatured;
+  // The director never features a game that's off (R7). Recorded frames already obey it;
+  // this covers states forced by the capture switches.
+  const off = (i: number | null) => {
+    const st = s.tiles.find((t) => t.index === i)?.brk.state;
+    return st != null && gameOff(st) && !o.forcedLive.has(i!);
+  };
+  if (o.directorOn && o.pinned == null && o.chosen == null && off(featured)) {
+    featured = s.tiles.find((t) => !gameOff(t.brk.state) && !o.hidden.has(t.index))?.index ?? featured;
+  }
   const audioTile = o.audioFollow ? featured : o.audioTile;
   const tiles = s.tiles
     .map((t) => {
-      const forced = o.forcedLive.has(t.index) && t.brk.state !== 'live';
+      const forced = o.forcedLive.has(t.index) && t.brk.state !== 'live' && t.brk.state !== 'final';
       const brk = forced
         ? { ...t.brk, state: 'live' as const, muted: false, countdown: null, chip: '' }
         : t.brk;
+      const kept = brk.state === 'final' && o.kept.has(t.index);
       return {
         ...t,
         brk,
         featured: t.index === featured,
         pinned: t.index === o.pinned,
-        audible: t.index === audioTile && !brk.muted,
+        audible: audibleTile({ index: t.index, brk }, audioTile, kept),
+        kept,
       };
     })
     .filter((t) => !o.hidden.has(t.index));
@@ -67,14 +99,188 @@ function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
  * gives the fictional teams generated placeholder logos (the demo slate has none, so the
  * monogram fallback shows by default).
  */
-export function previewParams(search: string): { frame: number; freeze: boolean; logos: boolean } {
+export type PreviewState = 'live' | 'likely' | 'break' | 'half' | 'delay' | 'final';
+const PREVIEW_STATES: PreviewState[] = ['live', 'likely', 'break', 'half', 'delay', 'final'];
+
+export interface PreviewParams {
+  frame: number;
+  freeze: boolean;
+  logos: boolean;
+  /** `tiles=8`: add a synthetic eighth tile (fictional game) so 8-up layouts fill. */
+  tiles8: boolean;
+  /** `t1..t8=live|likely|break|half|delay|final`: force a tile's break state (0-based keys). */
+  states: Map<number, PreviewState>;
+  /** `kept=2,5`: finals already kept (1-based, like the mockup). */
+  kept: number[];
+  /** `audio=N`: tile N (1-based) has the audio, follow off. */
+  audio: number | null;
+  /** `follow=0`: audio-follow off. */
+  follow: boolean;
+  /** `main=N`: feature tile N (1-based). */
+  main: number | null;
+}
+
+/**
+ * Capture controls for the browser preview (used by scripts/screenshots.mjs and the review
+ * captures): `?frame=N` starts the demo timeline at frame N, `&freeze=1` holds it there,
+ * `&logos=demo` gives the fictional teams generated placeholder logos (the demo slate has none,
+ * so the monogram fallback shows by default). The tile switches mirror the multiview mockup's.
+ * Placeholder data only.
+ */
+export function previewParams(search: string): PreviewParams {
   const q = new URLSearchParams(search);
   const n = Number.parseInt(q.get('frame') ?? '', 10);
+  const num = (k: string) => {
+    const v = Number.parseInt(q.get(k) ?? '', 10);
+    return Number.isFinite(v) && v >= 1 && v <= 8 ? v : null;
+  };
+  const states = new Map<number, PreviewState>();
+  for (let i = 1; i <= 8; i++) {
+    const v = q.get(`t${i}`) as PreviewState | null;
+    if (v && PREVIEW_STATES.includes(v)) states.set(i - 1, v);
+  }
+  const kept = (q.get('kept') ?? '')
+    .split(',')
+    .map((x) => Number.parseInt(x, 10))
+    .filter((x) => Number.isFinite(x) && x >= 1 && x <= 8);
   return {
     frame: Number.isFinite(n) && n >= 0 ? n : 0,
     freeze: q.get('freeze') === '1',
     logos: q.get('logos') === 'demo',
+    tiles8: q.get('tiles') === '8',
+    states,
+    kept,
+    audio: num('audio'),
+    follow: q.get('follow') !== '0' && num('audio') == null,
+    main: num('main'),
   };
+}
+
+/** Fictional eighth game for `tiles=8` captures. */
+const EXTRA_GAME: Omit<GameView, 'breakState'> = {
+  id: 'preview-8',
+  away: { id: 'pv-sma', abbr: 'SMA', name: 'Saltmarsh A&M', color: '#2f6f9f', rank: null },
+  home: { id: 'pv-pnh', abbr: 'PNH', name: 'Pine Hollow', color: '#8a3b2e', rank: 19 },
+  awayScore: 21,
+  homeScore: 17,
+  status: 'in_progress',
+  period: 3,
+  clockSecs: 8 * 60 + 41,
+  clockLabel: 'Q3 8:41',
+  situationLabel: '2nd & 7 · PNH 38',
+  possession: 'away',
+  homeWp: 0.42,
+  redZone: false,
+};
+
+function forcedBreak(base: TileBreakView, st: PreviewState, now: number): TileBreakView {
+  const quiet = { countdown: null, countdownMs: null, chip: '', backFlash: null, halftime: false };
+  switch (st) {
+    case 'live':
+      return { ...base, ...quiet, state: 'live', muted: false, cause: null, evidence: '' };
+    case 'likely':
+      return {
+        ...base,
+        ...quiet,
+        state: 'likely_break',
+        muted: false,
+        confidence: 0.55,
+        cause: 'change_of_possession',
+        chip: 'Likely break · change of possession · no snap 38s',
+        evidence: 'no snap 38s',
+        since: now - 38_000,
+      };
+    case 'break':
+      return {
+        ...base,
+        ...quiet,
+        state: 'break',
+        muted: true,
+        confidence: 0.94,
+        cause: 'score_pat',
+        evidence: '94% sure · scorebug gone 3/3 · no snap 12s',
+        countdown: 'Back in ~0:48',
+        countdownMs: 48_000,
+        since: now - 102_000,
+      };
+    case 'half':
+      return {
+        ...base,
+        ...quiet,
+        state: 'halftime',
+        halftime: true,
+        muted: true,
+        confidence: 1,
+        cause: 'halftime',
+        evidence: 'data feed: End of Half',
+        countdown: 'Back in ~13:48',
+        countdownMs: 828_000,
+        since: now - 372_000,
+      };
+    case 'delay':
+      return {
+        ...base,
+        ...quiet,
+        state: 'delay',
+        muted: true,
+        confidence: 1,
+        cause: 'weather_delay',
+        evidence: 'data feed: weather delay',
+        since: now - 1_140_000,
+      };
+    case 'final':
+      return { ...base, ...quiet, state: 'final', muted: true, confidence: 1, cause: null, evidence: 'data feed: Final', since: now - 60_000 };
+  }
+}
+
+const STATUS_FOR: Partial<Record<BreakState, GameView['status']>> = {
+  halftime: 'halftime',
+  delay: 'delayed',
+  final: 'final',
+};
+const CLOCK_FOR: Partial<Record<BreakState, string>> = { halftime: 'HALF', delay: 'DELAY', final: 'FINAL' };
+
+/** Apply the capture switches to a recorded frame (8th tile, forced states). */
+function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
+  let games = s.games;
+  let tiles = s.tiles;
+  if (p.tiles8 && !tiles.some((t) => t.index === 7) && tiles[0]) {
+    const base = tiles[0];
+    games = [...games, { ...EXTRA_GAME, breakState: 'live' }];
+    tiles = [
+      ...tiles,
+      {
+        ...base,
+        index: 7,
+        gameId: EXTRA_GAME.id,
+        featured: false,
+        audible: false,
+        pinned: false,
+        redZone: false,
+        brk: forcedBreak(base.brk, 'live', s.now),
+        source: base.source ? { ...base.source, id: 'preview-src-8', label: 'Demo stream 8' } : null,
+      },
+    ];
+  }
+  if (p.states.size === 0) return { ...s, games, tiles };
+  tiles = tiles.map((t) => {
+    const st = p.states.get(t.index);
+    return st ? { ...t, brk: forcedBreak(t.brk, st, s.now), redZone: st === 'live' && t.redZone } : t;
+  });
+  games = games.map((g) => {
+    const t = tiles.find((x) => x.gameId === g.id);
+    if (!t || !p.states.has(t.index)) return g;
+    const st = t.brk.state;
+    return {
+      ...g,
+      breakState: st,
+      status: STATUS_FOR[st] ?? (g.status === 'final' ? 'in_progress' : g.status),
+      clockLabel: CLOCK_FOR[st] ?? g.clockLabel,
+      situationLabel: st === 'live' || st === 'likely_break' ? g.situationLabel : '',
+      redZone: st === 'live' && g.redZone,
+    };
+  });
+  return { ...s, games, tiles };
 }
 
 function withPlaceholderLogos(s: UiSnapshot): UiSnapshot {
@@ -104,7 +310,12 @@ export class BrowserBridge implements Bridge {
     audioTile: null,
     forcedLive: new Set(),
     hidden: new Set(),
+    kept: new Set(),
   };
+  private preview: PreviewParams;
+  /** Tiles whose game is final, and whether each held the audio when it went final. */
+  private wentFinal = new Map<number, boolean>();
+  private lastAudio: number | null = null;
   private sources: SourcesState = { sources: [], tiles: [] };
   private loading: Promise<void> | null = null;
 
@@ -116,9 +327,21 @@ export class BrowserBridge implements Bridge {
     search: string = typeof location !== 'undefined' ? location.search : '',
   ) {
     const p = previewParams(search);
+    this.preview = p;
     this.i = p.frame;
     this.freeze = p.freeze;
     this.logos = p.logos;
+    p.kept.forEach((k) => {
+      this.o.kept.add(k - 1);
+      if (!p.states.has(k - 1)) p.states.set(k - 1, 'final');
+    });
+    if (p.audio != null) {
+      this.o.audioFollow = false;
+      this.o.audioTile = p.audio - 1;
+    } else if (!p.follow) {
+      this.o.audioFollow = false;
+    }
+    if (p.main != null) this.o.chosen = p.main - 1;
   }
 
   private async load() {
@@ -126,6 +349,10 @@ export class BrowserBridge implements Bridge {
       this.loading = import('../demo/timeline.json').then((m) => {
         this.frames = (m.default as unknown as UiSnapshot[]) ?? [];
         if (this.i >= this.frames.length) this.i = 0;
+        // `follow=0`: the audio stays where the recording had it.
+        if (!this.preview.follow && this.o.audioTile == null) {
+          this.o.audioTile = this.frames[this.i]?.audioTile ?? null;
+        }
       });
     }
     return this.loading;
@@ -134,13 +361,34 @@ export class BrowserBridge implements Bridge {
   private current(): UiSnapshot | null {
     const f = this.frames[this.i];
     if (!f) return null;
-    const s = applyOverrides(f, this.o);
+    const s = this.annotateFinals(applyOverrides(withPreview(f, this.preview), this.o), f.audioTile);
     return this.logos ? withPlaceholderLogos(s) : s;
+  }
+
+  /** Mirror of the engine's `had_audio`: did the tile hold the audio when it went final? */
+  private annotateFinals(s: UiSnapshot, recordedAudio: number | null): UiSnapshot {
+    const tiles = s.tiles.map((t) => {
+      if (t.brk.state !== 'final') {
+        this.wentFinal.delete(t.index);
+        return { ...t, hadAudio: false };
+      }
+      if (!this.wentFinal.has(t.index)) {
+        // A capture switch can start a tile final; then the audio tile from before the
+        // switch (the `audio=` switch, else the recording's) counts as the one it held.
+        const before = this.lastAudio ?? (this.preview.audio != null ? this.preview.audio - 1 : recordedAudio);
+        this.wentFinal.set(t.index, before === t.index);
+      }
+      return { ...t, hadAudio: this.wentFinal.get(t.index) ?? false };
+    });
+    return { ...s, tiles };
   }
 
   private emit() {
     const s = this.current();
-    if (s) this.listeners.forEach((l) => l(s));
+    if (s) {
+      this.lastAudio = s.audioTile;
+      this.listeners.forEach((l) => l(s));
+    }
   }
 
   subscribe(onSnapshot: (s: UiSnapshot) => void): () => void {
@@ -204,12 +452,21 @@ export class BrowserBridge implements Bridge {
         this.o.audioFollow = false;
         this.o.audioTile = null;
         break;
-      case 'keep_stream':
+      case 'keep_stream': {
+        const t = cur?.tiles.find((x) => x.index === cmd.tile);
+        if (t?.brk.state !== 'final') return { ok: false, message: 'That tile isn’t final' };
+        this.o.kept.add(cmd.tile);
         break;
+      }
       case 'its_back':
-      case 'not_a_break':
+      case 'not_a_break': {
+        // R5: "It's back" can't hold a final live.
+        const t = cur?.tiles.find((x) => x.index === cmd.tile);
+        if (t?.brk.state === 'final') return { ok: false, message: 'That game is final' };
         this.o.forcedLive.add(cmd.tile);
+        this.preview.states.delete(cmd.tile);
         break;
+      }
       case 'map_tile':
         break;
       default:

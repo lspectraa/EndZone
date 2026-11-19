@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
-import type { BreakPresentation, Caption as CaptionT, DwellView, GameView, TileView } from '../types';
-import { gameOff } from '../lib/format';
+import type { Caption as CaptionT, DwellView, GameView, TileView } from '../types';
 import { layoutFor, nextSlotOrder } from '../lib/slots';
-import { BreakBar, Tile, type TileActions } from './Tile';
+import { Tile, type TileActions } from './Tile';
 
 interface Props extends TileActions {
   tiles: TileView[];
@@ -10,7 +9,6 @@ interface Props extends TileActions {
   featured: number | null;
   caption: CaptionT | null;
   dwell: DwellView | null;
-  presentation: BreakPresentation;
   reducedMotion: boolean;
   useMpvForTuners: boolean;
   spoilerFree?: boolean;
@@ -28,19 +26,10 @@ export function Stage(p: Props) {
   order.current = nextSlotOrder(order.current, prevFeatured, indices, p.featured);
   switched.current = prevFeatured != null && p.featured != null && prevFeatured !== p.featured;
 
-  const collapse = p.presentation === 'collapse';
-  const byIndex = new Map(p.tiles.map((t) => [t.index, t]));
   const gameOf = (t: TileView) => p.games.find((g) => g.id === t.gameId);
-  const collapsed = collapse
-    ? order.current.filter((i) => {
-        const st = byIndex.get(i)?.brk.state;
-        return st != null && gameOff(st);
-      })
-    : [];
   // The slot order leaves the featured tile out, so count it on its own when it is still on the grid.
-  const slotted = order.current.filter((i) => !collapsed.includes(i));
-  const featuredVisible =
-    p.featured != null && indices.includes(p.featured) && !collapsed.includes(p.featured);
+  const slotted = order.current;
+  const featuredVisible = p.featured != null && indices.includes(p.featured);
   const featuredIndex = featuredVisible ? p.featured : (slotted[0] ?? null);
   const small = slotted.filter((i) => i !== featuredIndex);
   const count = (featuredIndex != null ? 1 : 0) + small.length;
@@ -113,7 +102,7 @@ export function Stage(p: Props) {
   return (
     <main
       id="stage"
-      className={`stage ${layout.countClass}${collapse ? ' collapse-mode' : ''}`}
+      className={`stage ${layout.countClass}`}
       aria-label="Multiview grid"
       tabIndex={-1}
     >
@@ -125,16 +114,6 @@ export function Stage(p: Props) {
       {count === 0 && (
         <div className="tile empty" style={{ gridArea: layout.featured }}>
           Empty slot · press S to add a source
-        </div>
-      )}
-      {collapse && (
-        <div className="collapsed-strip" aria-label="Games in break">
-          {collapsed.map((i) => {
-            const t = byIndex.get(i);
-            return t ? (
-              <BreakBar key={i} tile={t} game={gameOf(t)} onBack={p.onBack} spoilerFree={p.spoilerFree} />
-            ) : null;
-          })}
         </div>
       )}
     </main>
