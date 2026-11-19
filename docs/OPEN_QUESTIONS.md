@@ -7,7 +7,7 @@ Each entry gives the default and where to change it.
 | # | Question | Status | Shipped default | Configurable? |
 |---|---|---|---|---|
 | 1 | Which visual direction (or mix)? | **Answered: Control Room, for now** | 01 Control Room is the default theme | Theme tokens in `src/theme/tokens.css` keep other looks possible (ADR-008) |
-| 2 | Break tiles: dim in place or collapse? | Default chosen | Dim in place (as in 01) | Settings → Tiles in break → "Collapse to a bar" |
+| 2 | Break tiles: dim in place or collapse? | **Answered 2026-11-18: neither, a lower-third** | A lower-third band over the visible stream (multiview v3) | No. "Collapse to a bar" was removed on 2026-11-18 |
 | 3 | Featured game hits a break: auto-swap or hold a slate? | Default chosen | Swap to the next-best live game | Settings → When the featured game goes to break → "Hold a “back after break” slate" (`FeaturedBreakPolicy::HoldSlate`) |
 | 4 | Pinning: pause for that tile, or turn the director off? | Default chosen | Pause the director for the pinned tile; unpin resumes | Settings → Pinning a tile → "Turns the director off" (`PinMode::TurnDirectorOff`) |
 | 5 | Default minimum dwell and sensitivity? | Default chosen | 20 s minimum dwell, sensitivity 4 of 7, red-zone lock on | Settings → Director (sensitivity 1–7, dwell 5–120 s, lock on/off) |
@@ -34,6 +34,17 @@ Each entry gives the default and where to change it.
 - **Q5:** sensitivity maps to a switch margin of 30/24/18/12/9/6/4 leverage points for levels
   1–7. A challenger has to beat the featured game by that margin, after minimum dwell, and the
   red-zone lock holds a drive until it ends.
+
+- **Q2 (answered 2026-11-18 by Spectra):** breaks are a lower-third band with the stream
+  visible underneath, never a full overlay; "Collapse to a bar" is removed. In the same review:
+  finals are the user's call (Keep watching / Swap in a live game / Remove tile; the 10-minute
+  auto-close is gone), and a kept final plays with sound (R11).
+- **Multiview v3 minor questions (2026-11-18):** built with the mockup defaults: no separate
+  director-caption toggle (CC = broadcast captions; the director caption shows on the main
+  tile); `M` is a client-side master mute, not `clear_audio`; Remove tile on a final is
+  immediate with a toast and no undo; Keep watching a final you weren't hearing keeps the
+  picture only (the chip offers Listen); audio-follow turns off after Keep watching brings the
+  sound back; the break gradient covers the bottom ≈45% of the tile.
 
 ## Other questions raised while building
 

@@ -121,3 +121,20 @@ describe('browser bridge audio rules (mirror of engine.rs)', () => {
     expect(audibleTile(brk('final', true), 1, true)).toBe(false);
   });
 });
+
+describe('browser bridge settings', () => {
+  it('loads a stored "collapse" break presentation as the default, without an error', async () => {
+    localStorage.setItem(
+      'endzone.preview.settings',
+      JSON.stringify({ breakPresentation: 'collapse', spoilerFree: true, masterVolume: 40 }),
+    );
+    try {
+      const s = await new BrowserBridge(2000, '?freeze=1').getSettings();
+      expect(s.spoilerFree).toBe(true);
+      expect(s.masterVolume).toBe(40);
+      expect(s.masterMuted).toBe(false);
+    } finally {
+      localStorage.removeItem('endzone.preview.settings');
+    }
+  });
+});

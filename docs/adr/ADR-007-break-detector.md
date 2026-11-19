@@ -40,11 +40,21 @@ a stoppage the way a snap does.
 - **Review**: an on-air hold. The tile goes LIKELY with the chip showing but never mutes, and
   the next pitch clears it.
 - **Mound visit**: not a stoppage.
-- **Weather delay**: `BreakState::Delay`, dimmed and muted with "Back when play resumes" and no
-  countdown. It respects the stream delay going in and coming out.
-- **Postponed**: closes like a final.
+- **Weather delay**: `BreakState::Delay`, muted, with a lower-third band "Back when play
+  resumes" and no countdown. It respects the stream delay going in and coming out.
+- **Postponed**: handled like a final (final card; the user decides).
 
 A run never takes the football try/score path. Inning numbers are not halftimes.
 
 Decoded baseball tiles have no game clock to line up against, so the picture can't learn their
 stream delay; the user sets it per tile.
+
+## Update (2026-11-18): finals stay until the user decides
+
+Approved by Spectra on 2026-11-18. A final tile no longer closes itself after 10 minutes
+(`FINAL_CLOSE_MS` and the pending-close path are removed). The final card offers Keep watching,
+Swap in a live game and Remove tile; the director still never features a final. The audio rules
+R1–R10 are unchanged, with one exception (R11): a final the user keeps watching is audible when
+it holds the audio tile. `keep_stream` only applies to a final. If the final had the audio when
+it went final, the UI follows `keep_stream` with `set_audio_tile` (audio-follow turns off);
+otherwise Keep watching keeps the picture only.

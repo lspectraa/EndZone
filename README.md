@@ -2,10 +2,12 @@
 
 A local, ad-free **whiparound multiview for college football** on the desktop.
 
-You add your own streams. EndZone shows 4–8 of them at once, and a deterministic **director**
+You add your own streams. EndZone shows up to 8 of them at once in eight 16:9 layouts, and a deterministic **director**
 picks the featured game, enlarges it, moves the audio to it and tells you *why we're here*
 ("Red zone · CWT 1st & Goal at the IWS 4 · down 3 · 2:11 left"). When a game goes to a commercial
-break, its tile dims and mutes with a "back in ~2:08" countdown, and the director never features it.
+break, its tile mutes and a lower-third band with a "back in ~2:08" countdown runs over the still-visible
+picture, and the director never features it. A final waits for you: keep watching, swap in a live game or
+remove the tile.
 Around the stage: a score ticker with win-probability bars, a news rail (headlines, link-out), a
 highlight clip strip (embedded player, link-out) and a sources panel.
 
@@ -60,7 +62,7 @@ scoring position as baseball's red zone, with a scoring-position lock. It also w
 close-and-late spots, the tying or go-ahead run, walk-off chances, no-hit and perfect-game bids,
 and win-probability swings. Half-inning ends and mid-inning pitching changes are commercial
 breaks. Mound visits stay live, a review is held on screen without muting, and a weather delay
-dims the tile until play resumes. Two toggles under Settings → Baseball:
+mutes the tile under a lower-third band until play resumes. Two toggles under Settings → Baseball:
 
 - **No-hit watch** (on by default)
 - **Pitching changes are breaks** (on by default)

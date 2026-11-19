@@ -100,7 +100,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - Breaks: a half-inning end (prior 0.95, pod 2:15, called after 20 s with no pitch on a
     data-only tile) and a mid-inning pitching change (0.8, toggle) are commercials. A review
     is an on-air hold that never mutes, a mound visit is not a stoppage, a weather delay is
-    `BreakState::Delay` ("Back when play resumes"), and a postponement closes like a final.
+    `BreakState::Delay` ("Back when play resumes"), and a postponement is handled like a final
+    (final card; the user decides).
 - **Health** (`health.rs`): data-feed health. It classifies failed requests (offline,
   timeout, rate limited, refused key, server or parse error) and backs off polling: 15 s
   doubling to 5 min for outages, `Retry-After` or 1 min doubling to 10 min for rate limits, and
@@ -167,19 +168,30 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches, the
   NO SPOILERS reveal, and a knob for each tile's real stream delay). Esc closes it and focus
   returns to the gear.
-- **Stage.** It uses a 4×3 grid; the featured tile spans 3×2 and wears the red "PGM · Featured"
-  tally.
-  - Layout: there is an 8-tile layout, and FLIP animations run unless reduced motion is on.
-  - Slots: when the featured tile changes, the old featured tile swaps into the vacated slot,
-    so nothing else moves.
-  - Breaks: tiles dim in place by default; "collapse to a bar" is a setting.
+- **Stage (multiview v3, 2026-11-18).** Up to 8 tiles in eight named layouts (Focus, Side by
+  side, 1 + 3, Quad, 1 + 5, Six, 1 + 7, Eight); `src/lib/slots.ts` computes exact 16:9 rects
+  for the measured stage and the slot order. The featured tile wears the red PGM tally.
+  - Layout: auto by tile count until the user picks one (persisted); `G` cycles. Tiles past
+    the layout's count stay mounted off-screen, muted and inert (Side by side lists them on a
+    bench). Positions animate unless reduced motion is on.
+  - Slots: in 1 + N layouts the featured tile takes slot 0 and the old main takes its slot, so
+    nothing else moves; equal layouts (Quad, Six, Eight) don't reorder.
+  - Control bar (`Dock.tsx`): score sync, one master volume (client gain on every player,
+    `masterVolume`/`masterMuted` in settings), audio-follow, layout, director and view
+    controls; it collapses to a strip (`useDockState`). No play/pause, Go live or LIVE.
+  - Breaks: a lower-third band over the visible stream (`TileOverlays.tsx`); the picture is
+    never dimmed. The "collapse to a bar" presentation was removed on 2026-11-18.
+  - Finals: a final card (Keep watching / Swap in a live game / Remove tile); nothing closes
+    on its own (`FINAL_CLOSE_MS` removed 2026-11-18). A kept final is audible when it holds
+    the audio tile (rule R11 in `engine.rs`).
 - **Players** (`src/players`):
   - hls.js loads lazily and is capped at 720p on small tiles.
   - Demo tiles draw a canvas field.
   - Provider-window tiles show a remote-control note.
   - Tuner and MPEG-TS URLs show a "Needs mpv" note, because the webview can't play them.
 - **Accessibility**:
-  - keyboard map: 1–8, Enter/Space, Esc, B, N, D, A, S
+  - keyboard map: 1–8, Enter/Space, Esc, B, N, D, A, S, plus (multiview v3) M, ↑/↓, V, G, H,
+    Z, W, K, Q, C, P, F, R, `,`/`.` and `?` for the shortcuts sheet
   - focus-trapped dialogs
   - `aria-pressed` and `aria-checked` on toggles
   - labelled win-probability images
