@@ -83,3 +83,224 @@ export function nextSlotOrder(
   for (const t of tiles) if (t !== featured && !order.includes(t)) order.push(t);
   return order;
 }
+
+// ---- Named layouts (multiview v3): picked from the Layout menu, `G` cycles. ----
+// They sit next to the count-based n1…n8 above. Every tile stays 16:9.
+
+export type NamedLayout = 'focus' | 'two' | 'main3' | 'quad' | 'main5' | 'grid6' | 'main7' | 'grid8';
+
+export interface LayoutInfo {
+  id: NamedLayout;
+  label: string;
+  /** Short line under the label in the menu. */
+  desc: string;
+  /** Tiles on screen. The rest wait off-screen, muted. */
+  tiles: number;
+  /** Equal layouts don't reorder when another tile becomes main; it only gets the tally. */
+  equal: boolean;
+}
+
+export const NAMED_LAYOUTS: readonly LayoutInfo[] = [
+  { id: 'focus', label: 'Focus', desc: 'one game', tiles: 1, equal: false },
+  { id: 'two', label: 'Side by side', desc: 'two + bench', tiles: 2, equal: false },
+  { id: 'main3', label: '1 + 3', desc: 'main + three', tiles: 4, equal: false },
+  { id: 'quad', label: 'Quad', desc: '2 × 2', tiles: 4, equal: true },
+  { id: 'main5', label: '1 + 5', desc: 'main + five', tiles: 6, equal: false },
+  { id: 'grid6', label: 'Six', desc: '3 × 2', tiles: 6, equal: true },
+  { id: 'main7', label: '1 + 7', desc: 'main + seven', tiles: 8, equal: false },
+  { id: 'grid8', label: 'Eight', desc: '3 · 3 · 2', tiles: 8, equal: true },
+];
+
+/** The Layout menu, grouped by tile count (1 · 2 · 4 · 6 · 8). */
+export const LAYOUT_GROUPS: readonly (readonly [number, readonly NamedLayout[]])[] = [
+  [1, ['focus']],
+  [2, ['two']],
+  [4, ['main3', 'quad']],
+  [6, ['main5', 'grid6']],
+  [8, ['main7', 'grid8']],
+];
+
+export function isNamedLayout(v: unknown): v is NamedLayout {
+  return typeof v === 'string' && NAMED_LAYOUTS.some((l) => l.id === v);
+}
+
+export function layoutInfo(id: NamedLayout): LayoutInfo {
+  return NAMED_LAYOUTS.find((l) => l.id === id) ?? NAMED_LAYOUTS[0]!;
+}
+
+/**
+ * The layout used until the user picks one: a main tile plus the rest, sized for the tile count
+ * (the same shape as the count-based grid).
+ */
+export function autoLayout(count: number): NamedLayout {
+  if (count <= 1) return 'focus';
+  if (count === 2) return 'two';
+  if (count <= 4) return 'main3';
+  if (count <= 6) return 'main5';
+  return 'main7';
+}
+
+/** `G`: the next layout, 1 → 8 tiles, then back to Focus. */
+export function nextLayout(id: NamedLayout): NamedLayout {
+  const i = NAMED_LAYOUTS.findIndex((l) => l.id === id);
+  return NAMED_LAYOUTS[(i + 1) % NAMED_LAYOUTS.length]!.id;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Slot rectangles for a stage of `width` × `height` px, slot 0 first (the main tile in the
+ * 1 + N layouts). Every slot is 16:9 and the group is centred. Side by side also returns the
+ * area under the two tiles for the "Also live" bench.
+ */
+export function layoutGeometry(
+  id: NamedLayout,
+  width: number,
+  height: number,
+  gap = 8,
+): { rects: Rect[]; bench: Rect | null } {
+  const W = Math.max(0, width);
+  const H = Math.max(0, height);
+  const G = gap;
+  const r: Rect[] = [];
+  let bench: Rect | null = null;
+  const put = (x: number, y: number, w: number, h: number) => r.push({ x, y, w, h });
+  /** The largest 16:9 cell that fits `cols` × `rows` with gaps. */
+  const cell = (cols: number, rows: number): [number, number] => {
+    const h = Math.max(0, Math.min((H - (rows - 1) * G) / rows, ((W - (cols - 1) * G) / cols) * (9 / 16)));
+    return [(h * 16) / 9, h];
+  };
+  /**
+   * A 16:9 main tile `span` small rows tall with a column of small tiles on its right, in a
+   * grid `rows` small tiles tall (rows > span adds a row of small tiles underneath).
+   */
+  const mainPlus = (span: number, rows: number) => {
+    const k = 16 / 9;
+    // Width: main ((span·h + (span-1)·G)·k) + G + one small tile (h·k).
+    const byW = (W - G - (span - 1) * G * k) / ((span + 1) * k);
+    const byH = (H - (rows - 1) * G) / rows;
+    const h = Math.max(0, Math.min(byW, byH));
+    const w = h * k;
+    const mh = span * h + (span - 1) * G;
+    const mw = mh * k;
+    return { w, h, mw, mh, x0: (W - (mw + G + w)) / 2 };
+  };
+  switch (id) {
+    case 'focus': {
+      let w = W;
+      let h = (w * 9) / 16;
+      if (h > H) {
+        h = H;
+        w = (h * 16) / 9;
+      }
+      put((W - w) / 2, 0, w, h);
+      break;
+    }
+    case 'two': {
+      let w = (W - G) / 2;
+      let h = (w * 9) / 16;
+      if (h > H) {
+        h = H;
+        w = (h * 16) / 9;
+      }
+      const x0 = (W - (2 * w + G)) / 2;
+      put(x0, 0, w, h);
+      put(x0 + w + G, 0, w, h);
+      bench = { x: 0, y: h + 20, w: W, h: Math.max(0, H - h - 20) };
+      break;
+    }
+    case 'main3': {
+      const { w, h, mw, mh, x0 } = mainPlus(3, 3);
+      put(x0, 0, mw, mh);
+      for (let k = 0; k < 3; k++) put(x0 + mw + G, k * (h + G), w, h);
+      break;
+    }
+    case 'quad': {
+      const [w, h] = cell(2, 2);
+      const x0 = (W - (2 * w + G)) / 2;
+      for (let k = 0; k < 4; k++) put(x0 + (k % 2) * (w + G), Math.floor(k / 2) * (h + G), w, h);
+      break;
+    }
+    case 'main5': {
+      const { w, h, mw, mh, x0 } = mainPlus(2, 3);
+      put(x0, 0, mw, mh);
+      put(x0 + mw + G, 0, w, h);
+      put(x0 + mw + G, h + G, w, h);
+      for (let k = 0; k < 3; k++) put(x0 + k * (w + G), mh + G, w, h);
+      break;
+    }
+    case 'grid6': {
+      const [w, h] = cell(3, 2);
+      const x0 = (W - (3 * w + 2 * G)) / 2;
+      for (let k = 0; k < 6; k++) put(x0 + (k % 3) * (w + G), Math.floor(k / 3) * (h + G), w, h);
+      break;
+    }
+    case 'main7': {
+      const { w, h, mw, mh, x0 } = mainPlus(3, 4);
+      put(x0, 0, mw, mh);
+      for (let k = 0; k < 3; k++) put(x0 + mw + G, k * (h + G), w, h);
+      for (let k = 0; k < 4; k++) put(x0 + k * (w + G), mh + G, w, h);
+      break;
+    }
+    case 'grid8': {
+      // 3 · 3 · 2, the last row centred: larger tiles than a 4 × 2 grid.
+      const [w, h] = cell(3, 3);
+      const x0 = (W - (3 * w + 2 * G)) / 2;
+      for (let k = 0; k < 6; k++) put(x0 + (k % 3) * (w + G), Math.floor(k / 3) * (h + G), w, h);
+      for (let k = 0; k < 2; k++) put(x0 + (w + G) / 2 + k * (w + G), 2 * (h + G), w, h);
+      break;
+    }
+  }
+  return { rects: r, bench };
+}
+
+/**
+ * Slot order for a named layout: every tile, slot 0 first; the first `tiles` are on screen.
+ *
+ * - 1 + N layouts (and Focus, Side by side): the featured tile takes slot 0, and the tile it
+ *   replaces takes the slot it left, so nothing else reshuffles.
+ * - Equal layouts (Quad, Six, Eight): nothing moves when another tile becomes main, unless it
+ *   was off-screen; then it trades places with the old main (or the last slot).
+ * - New tiles join at the end; removed tiles drop out.
+ */
+export function arrangeOrder(
+  prev: readonly number[],
+  tiles: readonly number[],
+  featured: number | null,
+  prevFeatured: number | null,
+  layout: NamedLayout,
+): number[] {
+  const order = prev.filter((t) => tiles.includes(t));
+  for (const t of [...tiles].sort((a, b) => a - b)) if (!order.includes(t)) order.push(t);
+  if (featured == null || !order.includes(featured)) return order;
+  const info = layoutInfo(layout);
+  const at = order.indexOf(featured);
+  const swap = (a: number, b: number) => {
+    const x = order[a]!;
+    order[a] = order[b]!;
+    order[b] = x;
+  };
+  if (!info.equal) {
+    if (at !== 0) swap(0, at);
+  } else if (at >= info.tiles) {
+    const old = prevFeatured != null ? order.indexOf(prevFeatured) : -1;
+    swap(old >= 0 && old < info.tiles ? old : Math.max(0, Math.min(info.tiles, order.length) - 1), at);
+  }
+  return order;
+}
+
+/** Trade the slots of two tiles (the swap picker, "Swap in" on the bench). */
+export function swapInOrder(order: readonly number[], a: number, b: number): number[] {
+  const next = [...order];
+  const i = next.indexOf(a);
+  const j = next.indexOf(b);
+  if (i < 0 || j < 0) return next;
+  next[i] = b;
+  next[j] = a;
+  return next;
+}
