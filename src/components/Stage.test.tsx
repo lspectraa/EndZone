@@ -239,7 +239,49 @@ describe('Stage', () => {
     expect(onOpenGame).toHaveBeenCalledWith('g5', 2, false);
   });
 
-  it('draws a break as a lower-third over the visible stream, never a dimmed tile', () => {
+  it('auto focuses the only game on and grows when a commercial ends', () => {
+    const s = snapshot();
+    const tiles = s.tiles.map((t) =>
+      t.index === 0 ? t : { ...t, brk: { ...t.brk, state: 'break' as const, halftime: false, muted: true } },
+    );
+    const { rerender } = render(<Stage {...base} tiles={tiles} games={s.games} featured={0} />);
+    const stage = screen.getByRole('main', { name: 'Multiview grid' });
+    expect(stage).toHaveAttribute('data-layout', 'focus');
+    expect(document.querySelectorAll('.tile[data-tile]:not(.offscreen)')).toHaveLength(1);
+    const back = tiles.map((t) =>
+      t.index === 1 ? { ...t, brk: { ...t.brk, state: 'live' as const, muted: false } } : t,
+    );
+    rerender(<Stage {...base} tiles={back} games={s.games} featured={0} />);
+    expect(stage).toHaveAttribute('data-layout', 'two');
+    expect(document.querySelectorAll('.tile[data-tile]:not(.offscreen)')).toHaveLength(2);
+  });
+
+  it('hides an intermission in Auto and keeps it on a chosen layout', () => {
+    const s = snapshot();
+    const tiles = s.tiles.map((t) =>
+      t.index === 1
+        ? { ...t, brk: { ...t.brk, state: 'intermission' as const, muted: true } }
+        : t,
+    );
+    const { rerender } = render(<Stage {...base} tiles={tiles} games={s.games} featured={0} />);
+    expect(tileEl(2)).toHaveClass('offscreen');
+    rerender(
+      <Stage {...base} tiles={tiles} games={s.games} featured={0} layout="main3" layoutAuto={false} />,
+    );
+    expect(tileEl(2)).not.toHaveClass('offscreen');
+  });
+
+  it('points at the panel when every stream is between periods', () => {
+    const s = snapshot();
+    const tiles = s.tiles.map((t) => ({
+      ...t,
+      brk: { ...t.brk, state: 'intermission' as const, muted: true },
+    }));
+    render(<Stage {...base} tiles={tiles} games={s.games} featured={0} />);
+    expect(screen.getByText(/still listed in the panel/)).toBeInTheDocument();
+  });
+
+  it('draws a break as a lower-third over the stream', () => {
     const s = snapshot();
     render(<Stage {...base} tiles={s.tiles} games={s.games} featured={0} />);
     const t = screen.getByRole('button', { name: /^Tile 3:/ });

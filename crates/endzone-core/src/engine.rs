@@ -216,6 +216,8 @@ pub enum Command {
     ItsBack { tile: u8 },
     /// N.
     NotABreak { tile: u8 },
+    /// Forget the learned scorebug on this tile and search the picture again.
+    ResetScorebug { tile: u8 },
     /// D.
     SetDirector { on: bool },
     /// A.
@@ -722,6 +724,18 @@ impl Engine {
                     res.message = Some("That tile isn't in a break".into());
                 }
             },
+            Command::ResetScorebug { tile } => {
+                if self.tiles.iter().any(|t| t.index == tile) {
+                    self.pictures.remove(&tile);
+                    if let Some(t) = self.tiles.iter_mut().find(|t| t.index == tile) {
+                        t.bug_box = None;
+                    }
+                    self.toast(now, ToastKind::Info, "Scorebug search reset".into());
+                } else {
+                    res.ok = false;
+                    res.message = Some("No such tile".into());
+                }
+            }
             Command::NotABreak { tile } => match self.detector.not_a_break(tile, now) {
                 Some(ex) => {
                     let m = format!("Not a break · {} stays live", matchup(self, tile));
@@ -1566,6 +1580,22 @@ mod tests {
         // A football snapshot carries no baseball block.
         let foot = serde_json::to_string(&engine().tick(0).games[0]).unwrap();
         assert!(!foot.contains("\"baseball\""), "{foot}");
+    }
+
+    #[test]
+    fn resetting_the_scorebug_forgets_the_saved_box() {
+        use crate::model::BugBox;
+        let mut e = engine();
+        e.tiles[0].bug_box = Some(BugBox {
+            x: 0.1,
+            y: 0.0,
+            w: 0.3,
+            h: 0.2,
+        });
+        let r = e.command(1_000, Command::ResetScorebug { tile: 0 });
+        assert!(r.ok);
+        assert!(e.tiles[0].bug_box.is_none());
+        assert!(!e.command(1_001, Command::ResetScorebug { tile: 9 }).ok);
     }
 
     #[test]

@@ -80,20 +80,18 @@ kbd {
   min-width: 1180px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--rail-w);
-  grid-template-rows: var(--top-h) var(--ticker-h) minmax(0, 1fr) var(--note-h);
+  grid-template-rows: var(--top-h) var(--ticker-h) minmax(0, 1fr);
   grid-template-areas:
     'top top'
     'ticker ticker'
-    'stage rail'
-    'note note';
+    'stage rail';
 }
 .app.rail-off {
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
     'top'
     'ticker'
-    'stage'
-    'note';
+    'stage';
 }
 
 /* ---------- top bar ---------- */
@@ -1091,36 +1089,11 @@ sup {
   text-overflow: ellipsis;
 }
 
-/* ---------- footer ---------- */
-.note {
-  grid-area: note;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  font-size: 11px;
-  color: var(--mut);
-  white-space: nowrap;
-  min-width: 0;
-  overflow: hidden;
-  padding: 0 14px;
-  border-top: 1px solid var(--line);
-  background: var(--footer-bg);
-}
-.note .ph {
-  font-weight: 600;
-  color: var(--likely-ink);
-}
-.note .keys {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* ---------- toasts ---------- */
 .toasts {
   position: fixed;
   left: 50%;
-  bottom: 52px;
+  bottom: 16px;
   transform: translateX(-50%);
   z-index: 60;
   display: flex;

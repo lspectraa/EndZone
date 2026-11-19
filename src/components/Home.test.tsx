@@ -76,7 +76,9 @@ describe('Home', () => {
     const football = screen.getByRole('region', { name: 'Football' });
     expect(within(football).getByRole('heading', { name: /^College/ })).toBeInTheDocument();
     expect(within(football).getByRole('heading', { name: /^Pro/ })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Hockey' })).toBeInTheDocument();
+    expect(football.querySelector('[data-sport="football"]')).toBeTruthy();
+    const hockey = screen.getByRole('region', { name: 'Hockey' });
+    expect(hockey.querySelector('[data-sport="hockey"]')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Hockey' }));
     expect(screen.queryByRole('region', { name: 'Football' })).toBeNull();
     expect(screen.getByRole('region', { name: 'Hockey' })).toBeInTheDocument();
@@ -296,6 +298,8 @@ describe('Home', () => {
     );
     const live = screen.getByRole('heading', { name: 'Pro basketball' });
     const college = screen.getByRole('heading', { name: 'College football' });
+    expect(live.closest('.lgh')?.querySelector('[data-sport="basketball"]')).toBeTruthy();
+    expect(college.closest('.lgh')?.querySelector('[data-sport="football"]')).toBeTruthy();
     expect(live.compareDocumentPosition(college) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(
       screen.getAllByRole('checkbox', { name: 'Select Ember Ridge at Lakeshire' }).length,
@@ -346,6 +350,7 @@ describe('Home', () => {
     expect(screen.queryByRole('region', { name: 'Football' })).toBeNull();
     const baseball = screen.getByRole('region', { name: 'Baseball' });
     expect(within(baseball).getByRole('heading', { name: /^Pro/ })).toBeInTheDocument();
+    expect(baseball.querySelector('[data-sport="baseball"]')).toBeTruthy();
     expect(within(baseball).getByText('Game 1')).toBeInTheDocument();
     expect(within(baseball).getByText(/Game 2/)).toBeInTheDocument();
     expect(within(baseball).getByText(kickoffLabel(second))).toBeInTheDocument();

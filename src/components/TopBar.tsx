@@ -5,13 +5,10 @@ import { GearIcon, PlugIcon } from './icons';
 interface Props {
   mode: EngineMode;
   directorOn: boolean;
-  audioFollow: boolean;
   pinnedLabel: string | null;
   sourceCount: number;
   dataStatus?: DataStatus | null;
   onRetryData?: () => void;
-  onDirector: () => void;
-  onAudio: () => void;
   onSources: () => void;
   onSettings: () => void;
   onHome: () => void;
@@ -65,16 +62,6 @@ export function TopBar(p: Props) {
         <span className="pinstate" aria-live="polite">
           {pinState}
         </span>
-        <button className="sw" role="switch" aria-checked={p.directorOn} onClick={p.onDirector}>
-          <span className="knob" aria-hidden="true" />
-          <span>Director</span>
-          <kbd>D</kbd>
-        </button>
-        <button className="sw" role="switch" aria-checked={p.audioFollow} onClick={p.onAudio}>
-          <span className="knob" aria-hidden="true" />
-          <span>Audio follows</span>
-          <kbd>A</kbd>
-        </button>
         <button className="btn ib" aria-pressed={p.railOpen} onClick={p.onToggleRail}>
           Panel
         </button>

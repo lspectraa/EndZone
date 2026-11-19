@@ -472,6 +472,8 @@ export class BrowserBridge implements Bridge {
         this.o.kept.add(cmd.tile);
         break;
       }
+      case 'reset_scorebug':
+        break;
       case 'its_back':
       case 'not_a_break': {
         // R5: "It's back" can't hold a final live.

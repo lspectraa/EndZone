@@ -234,6 +234,20 @@ describe('Master volume on the players', () => {
     onFocusTile: noop,
   };
 
+  it('resets scorebug detection from the tile menu', () => {
+    const onResetScorebug = vi.fn();
+    render(
+      <Tile
+        {...props}
+        tile={tile(0, 'g1', { source: stream })}
+        onResetScorebug={onResetScorebug}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reset scorebug' }));
+    expect(onResetScorebug).toHaveBeenCalledWith(0);
+  });
+
   it('applies one gain to every player and the master mute on top of R1', () => {
     players.length = 0;
     const heard = tile(0, 'g1', { audible: true, source: stream });
@@ -283,6 +297,7 @@ describe('Control bar', () => {
     audioFollow: true,
     onFollow: vi.fn(),
     layout: 'main3',
+    layoutAuto: false,
     onLayout: vi.fn(),
     menu: null,
     onMenu: vi.fn(),
@@ -324,10 +339,11 @@ describe('Control bar', () => {
     render(<Dock {...p} />);
     const group = screen.getByRole('radiogroup', { name: 'Layout' });
     const radios = within(group).getAllByRole('radio');
-    expect(radios).toHaveLength(8);
+    expect(radios).toHaveLength(9);
     expect(
       [...group.querySelectorAll('.lrow')].map((r) => r.querySelectorAll('[role="radio"]').length),
-    ).toEqual([1, 1, 2, 2, 2]);
+    ).toEqual([1, 1, 1, 2, 2, 2]);
+    expect(within(group).getByRole('radio', { name: /^Auto/ })).toHaveAttribute('aria-checked', 'false');
     expect(within(group).getByRole('radio', { name: /1 \+ 3/ })).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(within(group).getByRole('radio', { name: /Eight/ }));
     expect(p.onLayout).toHaveBeenCalledWith('grid8');

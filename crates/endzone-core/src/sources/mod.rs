@@ -12,6 +12,7 @@ pub mod url;
 
 use crate::model::{Source, SourceKind};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Shown persistently in the sources panel and on first run.
 pub const AUTHORIZED_NOTICE: &str = "Only add sources you're authorized to use.";
@@ -90,6 +91,10 @@ pub struct SourceList {
     pub sources: Vec<Source>,
     #[serde(default)]
     next_id: u32,
+    /// Other addresses from the same add-on channel, in the order to try them.
+    /// Kept with the source so a later session can switch mirrors after one fails.
+    #[serde(default)]
+    mirrors: BTreeMap<String, Vec<SourceKind>>,
 }
 
 impl SourceList {
@@ -234,7 +239,25 @@ impl SourceList {
     pub fn remove(&mut self, id: &str) -> bool {
         let n = self.sources.len();
         self.sources.retain(|s| s.id != id);
+        self.mirrors.remove(id);
         n != self.sources.len()
+    }
+
+    /// Remember the other addresses of this channel. An empty list clears them.
+    pub fn set_mirrors(&mut self, id: &str, kinds: Vec<SourceKind>) {
+        if kinds.is_empty() {
+            self.mirrors.remove(id);
+        } else {
+            self.mirrors.insert(id.to_string(), kinds);
+        }
+    }
+
+    pub fn mirrors_of(&self, id: &str) -> Vec<SourceKind> {
+        self.mirrors.get(id).cloned().unwrap_or_default()
+    }
+
+    pub fn clear_mirrors(&mut self, id: &str) {
+        self.mirrors.remove(id);
     }
 
     /// Point an existing source at a new address. The id stays, so a tile assignment does too.

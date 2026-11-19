@@ -425,7 +425,11 @@ impl Runtime {
                     endzone_core::model::GameStatus::InProgress
                     | endzone_core::model::GameStatus::Halftime
                     | endzone_core::model::GameStatus::Intermission => live.push(id),
-                    endzone_core::model::GameStatus::Final if t.source_id.is_some() => {
+                    endzone_core::model::GameStatus::Final
+                        if t.source_id
+                            .as_ref()
+                            .is_some_and(|s| !self.watched.contains(s)) =>
+                    {
                         finished.push((t.index, id));
                     }
                     _ => {}
@@ -469,6 +473,7 @@ impl Runtime {
             &self.stored.session.tiles,
             &self.stored.session.sources.sources,
             &games,
+            &self.watched,
         );
         let mut changed = false;
         for index in extra {
@@ -744,7 +749,52 @@ impl Runtime {
     }
 
     /// Save one channel's chosen mirror and return the tile it landed on.
+    ///
+    /// A saved stream can be taken straight back off the tile (another copy of the game
+    /// was already up, or the board reconciled before the tile was held). This tries the
+    /// chosen mirror, then the other streams from that channel, until one stays.
     pub fn open_fetched(
+        &mut self,
+        now: Millis,
+        channel_name: &str,
+        description: &str,
+        stream: &AcceptedStream,
+        siblings: &[AcceptedStream],
+    ) -> Result<u8, String> {
+        let mut queue = Vec::new();
+        queue.push(stream.clone());
+        for next in siblings {
+            if queue.iter().any(|s| s.kind == next.kind) {
+                continue;
+            }
+            queue.push(next.clone());
+        }
+        let mut last = "The stream could not be saved".to_string();
+        for candidate in queue.into_iter().take(4) {
+            let rest: Vec<AcceptedStream> = siblings
+                .iter()
+                .filter(|s| s.kind != candidate.kind)
+                .cloned()
+                .collect();
+            match self.open_one(now, channel_name, description, &candidate, &rest) {
+                Ok(index) => return Ok(index),
+                Err(e) if e == "All 8 tiles are in use" => return Err(e),
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    }
+
+    fn tile_of(&self, id: &str) -> Option<u8> {
+        self.stored
+            .session
+            .tiles
+            .iter()
+            .find(|t| t.source_id.as_deref() == Some(id))
+            .map(|t| t.index)
+    }
+
+    fn open_one(
         &mut self,
         now: Millis,
         channel_name: &str,
@@ -775,14 +825,7 @@ impl Runtime {
         let Some(id) = id else {
             return Err("The stream could not be saved".into());
         };
-        if let Some(index) = self
-            .stored
-            .session
-            .tiles
-            .iter()
-            .find(|t| t.source_id.as_deref() == Some(id.as_str()))
-            .map(|t| t.index)
-        {
+        if let Some(index) = self.tile_of(&id) {
             return Ok(index);
         }
         let room = self
@@ -792,6 +835,13 @@ impl Runtime {
             .iter()
             .any(|t| t.source_id.is_none())
             || self.stored.session.tiles.len() < endzone_core::sources::MAX_TILES;
+        if room && self.place(&id).is_ok() {
+            self.hold(&id);
+            self.after_sources_change(now)?;
+            if let Some(index) = self.tile_of(&id) {
+                return Ok(index);
+            }
+        }
         if room {
             return Err("The stream was saved, but it did not stay on a tile".into());
         }
@@ -1148,19 +1198,43 @@ impl Runtime {
             .collect();
         if next.is_empty() {
             self.failover.remove(source_id);
+            self.stored.session.sources.clear_mirrors(source_id);
         } else {
+            let kinds = next.iter().map(|s| s.kind.clone()).collect();
             self.failover.insert(source_id.to_string(), next);
+            self.stored.session.sources.set_mirrors(source_id, kinds);
         }
     }
 
+    /// Mirrors saved with the source. Used when this process has not seen the channel yet.
+    fn saved_mirrors(&self, id: &str) -> Vec<AcceptedStream> {
+        self.stored
+            .session
+            .sources
+            .mirrors_of(id)
+            .into_iter()
+            .filter(|k| !matches!(k, endzone_core::model::SourceKind::Demo))
+            .map(|kind| AcceptedStream {
+                label: String::new(),
+                match_text: String::new(),
+                kind,
+                not_web_ready: false,
+                handled_as: String::new(),
+            })
+            .collect()
+    }
+
     /// Put the next untried stream from the same add-on channel into the library.
-    fn take_sibling(
-        &mut self,
-        current: &str,
-        game_id: Option<&str>,
-        games: &[endzone_core::model::Game],
-    ) -> Option<String> {
-        let mut rest = self.failover.remove(current)?;
+    /// These addresses were saved with the channel, so a title that does not repeat
+    /// the matchup is still an alternate of the stream already on the tile.
+    fn take_sibling(&mut self, current: &str) -> Option<String> {
+        let mut rest = match self.failover.remove(current) {
+            Some(list) => list,
+            None => self.saved_mirrors(current),
+        };
+        if rest.is_empty() {
+            return None;
+        }
         let current_kind = self
             .stored
             .session
@@ -1186,17 +1260,6 @@ impl Runtime {
             if current_kind.as_ref().is_some_and(|k| k == &stream.kind) {
                 continue;
             }
-            if let Some(gid) = game_id {
-                if !endzone_core::sources::matching::stream_fits_game(
-                    &stream.label,
-                    &stream.match_text,
-                    &name,
-                    gid,
-                    games,
-                ) {
-                    continue;
-                }
-            }
             let existing_id = self
                 .stored
                 .session
@@ -1208,6 +1271,7 @@ impl Runtime {
             if let Some(id) = existing_id {
                 if id != current && !on_tiles.contains(&id) {
                     self.remember_failover(&id, &rest);
+                    self.stored.session.sources.clear_mirrors(current);
                     return Some(id);
                 }
                 continue;
@@ -1220,9 +1284,30 @@ impl Runtime {
                 .id
                 .clone();
             self.remember_failover(&id, &rest);
+            self.stored.session.sources.clear_mirrors(current);
             return Some(id);
         }
+        self.stored.session.sources.clear_mirrors(current);
         None
+    }
+
+    /// Another saved source from the same channel, already in the library.
+    fn same_channel_mirror(&self, current: &str, skip: &BTreeSet<String>) -> Option<String> {
+        let source = self.stored.session.sources.get(current)?;
+        let hint = source.broadcast_hint.clone().filter(|h| !h.is_empty())?;
+        let kind = source.kind.clone();
+        self.stored
+            .session
+            .sources
+            .sources
+            .iter()
+            .find(|s| {
+                s.id != current
+                    && !skip.contains(&s.id)
+                    && s.broadcast_hint.as_deref() == Some(hint.as_str())
+                    && s.kind != kind
+            })
+            .map(|s| s.id.clone())
     }
 
     /// Remember the channels last read from a tuner or playlist (capped).
@@ -1292,22 +1377,27 @@ impl Runtime {
                 .or_default()
                 .insert(current.clone(), now);
         }
+        let mut skip = game_id
+            .as_deref()
+            .map(|g| self.failed_ids(g, now))
+            .unwrap_or_default();
+        for t in &self.stored.session.tiles {
+            if t.index != tile {
+                if let Some(id) = &t.source_id {
+                    skip.insert(id.clone());
+                }
+            }
+        }
         let games = match &self.mode {
             Mode::Live { engine, .. } => engine.slate.games().cloned().collect::<Vec<_>>(),
             Mode::Demo { .. } => Vec::new(),
         };
-        let next = if let Some(id) = self.take_sibling(&current, game_id.as_deref(), &games) {
+        let next = if let Some(id) = self.take_sibling(&current) {
+            id
+        } else if let Some(id) = self.same_channel_mirror(&current, &skip) {
             id
         } else {
             let game_id = game_id.ok_or("No other stream for this game")?;
-            let mut skip = self.failed_ids(&game_id, now);
-            for t in &self.stored.session.tiles {
-                if t.index != tile {
-                    if let Some(id) = &t.source_id {
-                        skip.insert(id.clone());
-                    }
-                }
-            }
             endzone_core::sources::matching::next_mirror(
                 &self.stored.session.sources.sources,
                 &games,
@@ -1321,8 +1411,10 @@ impl Runtime {
             .session
             .swap_source(tile, &next)
             .map_err(|e| e.to_string())?;
-        // The failed address stays in the library. It is skipped until the failure expires.
+        // Keep the replacement through a period break, and drop the failed address's list.
+        self.hold(&next);
         self.failover.remove(&current);
+        self.stored.session.sources.clear_mirrors(&current);
         self.after_sources_change(now)
     }
 
@@ -1862,6 +1954,90 @@ mod tests {
         }
         let again = r.try_mirror(NOW + MIRROR_FAIL_TTL_MS + 4, 0).unwrap();
         assert_eq!(again.sources.len(), 3);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_mapped_game_tries_a_mirror_whose_title_does_not_name_it() {
+        let (mut r, d) = rt("mirror-generic");
+        let first = stream("https://stream.example.org/a.m3u8", "Mirror A");
+        let second = stream("https://stream.example.org/b.m3u8", "Mirror B");
+        r.add_addon_stream(NOW, &first, "Example at Home", "", &[second])
+            .unwrap();
+        let game = Game {
+            id: "g".into(),
+            sport: Sport::CollegeFootball,
+            home: Team {
+                id: "iws".into(),
+                abbr: "IWS".into(),
+                name: "Ironwood State".into(),
+                color: "#888888".into(),
+                rank: None,
+                short_name: String::new(),
+                logo: None,
+            },
+            away: Team {
+                id: "cwt".into(),
+                abbr: "CWT".into(),
+                name: "Coldwater Tech".into(),
+                color: "#888888".into(),
+                rank: None,
+                short_name: String::new(),
+                logo: None,
+            },
+            home_score: 0,
+            away_score: 0,
+            status: GameStatus::InProgress,
+            period: 1,
+            clock_secs: 900,
+            situation: Situation::default(),
+            win_prob: Some(WinProb::new(0.5)),
+            pregame: None,
+            broadcasts: vec![],
+            last_play_text: None,
+            starts_at: None,
+            baseball: None,
+        };
+        if let Mode::Live { engine, .. } = &mut r.mode {
+            engine.ingest_scoreboard(NOW, vec![game]);
+        }
+        r.stored.session.tiles[0].game_id = Some("g".into());
+        let st = r.try_mirror(NOW + 1, 0).unwrap();
+        let tile_id = st.tiles[0].source_id.as_deref();
+        let playing = st.sources.iter().find(|s| Some(s.id.as_str()) == tile_id);
+        match playing.map(|s| &s.kind) {
+            Some(SourceKind::StreamUrl { url, .. }) => {
+                assert_eq!(url, "https://stream.example.org/b.m3u8");
+            }
+            other => panic!("unexpected source {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_channel_mirror_is_tried_after_the_memory_list_is_gone() {
+        let (mut r, d) = rt("mirror-kept");
+        let first = stream("https://stream.example.org/a.m3u8", "Mirror A");
+        let second = stream("https://stream.example.org/b.m3u8", "Mirror B");
+        r.add_addon_stream(
+            NOW,
+            &first,
+            "Coldwater Tech at Ironwood State",
+            "",
+            &[second],
+        )
+        .unwrap();
+        r.failover.clear();
+        let st = r.try_mirror(NOW + 1, 0).unwrap();
+        let tile_id = st.tiles[0].source_id.clone().unwrap();
+        assert!(r.watched.contains(&tile_id));
+        let playing = st.sources.iter().find(|s| s.id == tile_id);
+        match playing.map(|s| &s.kind) {
+            Some(SourceKind::StreamUrl { url, .. }) => {
+                assert_eq!(url, "https://stream.example.org/b.m3u8");
+            }
+            other => panic!("unexpected source {other:?}"),
+        }
         let _ = std::fs::remove_dir_all(d);
     }
 }

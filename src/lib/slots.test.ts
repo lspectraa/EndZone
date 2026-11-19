@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   arrangeOrder,
+  autoBoard,
   autoLayout,
+  autoPresence,
   isNamedLayout,
   LAYOUT_GROUPS,
   layoutFor,
@@ -63,6 +65,49 @@ describe('named layouts', () => {
       'main7',
       'main7',
     ]);
+  });
+
+  it('sizes Auto from games on, hides intermissions, and focuses a single game', () => {
+    const on = (index: number) => ({ index, source: {}, brk: { state: 'live' as const, halftime: false } });
+    const ad = (index: number) => ({
+      index,
+      source: {},
+      brk: { state: 'break' as const, halftime: false },
+    });
+    const away = (index: number, state: 'intermission' | 'halftime' | 'delay') => ({
+      index,
+      source: {},
+      brk: { state, halftime: false },
+    });
+    expect(autoPresence(on(0))).toBe('on');
+    expect(autoPresence({ ...on(0), brk: { state: 'likely_break', halftime: false } })).toBe('on');
+    expect(autoPresence(ad(0))).toBe('commercial');
+    expect(autoPresence({ index: 0, source: {}, brk: { state: 'break', halftime: true } })).toBe('away');
+    expect(autoPresence(away(0, 'intermission'))).toBe('away');
+    expect(autoPresence({ index: 0, source: null, brk: { state: 'live', halftime: false } })).toBe('empty');
+
+    const one = autoBoard([on(0), ad(1), ad(2), away(3, 'intermission')], 2);
+    expect(one.layout).toBe('focus');
+    expect(one.order).toEqual([0]);
+
+    const two = autoBoard([on(0), on(1), ad(2), away(3, 'halftime')], 0);
+    expect(two.layout).toBe('two');
+    expect(two.order).toEqual([0, 1]);
+
+    // Three games on leave one spare slot in 1 + 3, so one commercial stays up.
+    const spare = autoBoard([on(0), on(1), on(4), ad(2), ad(3), away(5, 'delay')], 0);
+    expect(spare.layout).toBe('main3');
+    expect(spare.order).toEqual([0, 1, 2, 4]);
+
+    // Every game in a commercial: the layout follows those, then shrinks when one returns.
+    const ads = autoBoard([ad(0), ad(1), ad(2)], 1);
+    expect(ads.layout).toBe('main3');
+    expect(ads.order[0]).toBe(1);
+    const back = autoBoard([on(1), ad(0), ad(2)], 1, ads.order);
+    expect(back.layout).toBe('focus');
+    expect(back.order).toEqual([1]);
+
+    expect(autoBoard([away(0, 'intermission'), away(1, 'halftime')], 0).order).toEqual([]);
   });
 
   for (const [W, H] of [

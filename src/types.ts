@@ -258,6 +258,7 @@ export type Command =
   | { type: 'unpin' }
   | { type: 'its_back'; tile: number }
   | { type: 'not_a_break'; tile: number }
+  | { type: 'reset_scorebug'; tile: number }
   | { type: 'set_director'; on: boolean }
   | { type: 'set_audio_follow'; on: boolean }
   | { type: 'set_audio_tile'; tile: number }

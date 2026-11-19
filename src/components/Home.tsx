@@ -7,6 +7,7 @@ import { fieldSpot, liveSummary, pickHero } from '../lib/hero';
 import { recommendGames } from '../lib/recommend';
 import { Heading } from './Heading';
 import { Hero, SelectMark } from './Hero';
+import { SportIcon } from './SportIcon';
 import { TeamLogo } from './TeamLogo';
 
 export interface OpenTile {
@@ -323,6 +324,7 @@ function League({
   return (
     <section className="home-league" aria-labelledby={heading}>
       <div className="lgh">
+        <SportIcon sport={board.sport} />
         <h4 id={heading}>
           {board.league} {board.sport.toLowerCase()}
         </h4>

@@ -117,6 +117,8 @@ pub struct PictureWatch {
     delay_samples: Vec<u64>,
     /// Last clock, period, overtime, and halftime read off the scorebug.
     screen_clock: Option<u32>,
+    /// A reading that jumped too far to trust. A second reading near it is accepted.
+    clock_hold: Option<u32>,
     screen_period: Option<u8>,
     screen_ot: Option<u8>,
     screen_half: bool,
@@ -222,6 +224,29 @@ impl PictureWatch {
     /// The scorebug read as a halftime.
     pub fn screen_halftime(&self) -> bool {
         self.screen_half
+    }
+
+    /// Keep the previous clock when one sample jumps. A new period may jump, and a
+    /// second sample near the new time means the clock really moved.
+    fn accept_clock(&mut self, secs: u32, period_changed: bool) -> u32 {
+        const JUMP: u32 = 20;
+        let Some(prev) = self.screen_clock else {
+            self.clock_hold = None;
+            return secs;
+        };
+        if period_changed || secs.abs_diff(prev) <= JUMP {
+            self.clock_hold = None;
+            return secs;
+        }
+        if self
+            .clock_hold
+            .is_some_and(|held| secs.abs_diff(held) <= JUMP)
+        {
+            self.clock_hold = None;
+            return secs;
+        }
+        self.clock_hold = Some(secs);
+        prev
     }
 
     pub fn push(&mut self, frame: &GrayFrame) -> PictureUpdate {
@@ -340,7 +365,7 @@ impl PictureWatch {
             }
             (text_hit, parsed, digits)
         };
-        let clock_secs = if read.is_some() {
+        let raw_clock = if read.is_some() {
             parsed.clock
         } else {
             parsed.clock.or(learned_clock)
@@ -348,6 +373,12 @@ impl PictureWatch {
         let period = parsed.period;
         let overtime = parsed.overtime;
         let halftime = parsed.halftime;
+        let period_changed = period.is_some_and(|p| self.screen_period.is_some_and(|old| old != p))
+            || overtime.is_some_and(|n| self.screen_ot.is_some_and(|old| old != n))
+            || (overtime.is_some() && self.screen_ot.is_none() && self.screen_period.is_some());
+        // A score or a power-play clock can be tens of seconds off the game. One wild
+        // sample keeps the previous time; a second sample near that new time is real.
+        let clock_secs = raw_clock.map(|secs| self.accept_clock(secs, period_changed));
         let marks_still = score_marks(&self.marks, frame) == Some(true);
         let text_still = text_hit.as_ref().is_some_and(|h| {
             self.prev.as_ref().is_some_and(|prev| {
@@ -374,11 +405,13 @@ impl PictureWatch {
         }
         if bug_present == Some(false) {
             self.screen_clock = None;
+            self.clock_hold = None;
             self.screen_half = false;
             self.screen_ot = None;
         } else if halftime {
             self.screen_half = true;
             self.screen_clock = None;
+            self.clock_hold = None;
         } else if let Some(secs) = clock_secs {
             self.screen_clock = Some(secs);
             self.screen_half = false;
@@ -1970,32 +2003,7 @@ fn parse_row(toks: &[text::Token]) -> LineRead {
     if !cur.is_empty() {
         words.push(cur);
     }
-    let mut clock = None;
-    let mut period = None;
-    let mut overtime = None;
-    let mut halftime = false;
-    for pair in words.windows(2) {
-        if let Some(secs) = clock_pair(&pair[0], &pair[1]) {
-            clock = Some(secs);
-        }
-    }
-    for w in &words {
-        if let Some(secs) = clock_packed(w) {
-            clock = Some(secs);
-        }
-        match period_word(w) {
-            Some(PeriodWord::Number(n)) => period = Some(n),
-            Some(PeriodWord::Overtime(n)) => overtime = Some(n),
-            Some(PeriodWord::Halftime) => halftime = true,
-            None => {}
-        }
-    }
-    LineRead {
-        clock,
-        period,
-        overtime,
-        halftime,
-    }
+    line_from_words(&words)
 }
 
 /// Words from the system text engine. A colon may arrive as its own word or as a dot.
@@ -2003,7 +2011,7 @@ fn parse_read_words(raw: &[String]) -> LineRead {
     let mut words = Vec::new();
     for w in raw {
         for part in w.split_whitespace() {
-            let t = part.to_ascii_uppercase().replace(';', ":");
+            let t = part.to_ascii_uppercase().replace(';', ":").replace('-', "");
             let t = t
                 .trim_matches(|c: char| matches!(c, ',' | '"' | '\'' | '|' | '·'))
                 .to_string();
@@ -2028,19 +2036,14 @@ fn parse_read_words(raw: &[String]) -> LineRead {
         merged.push(words[i].clone());
         i += 1;
     }
-    let mut clock = None;
+    line_from_words(&merged)
+}
+
+fn line_from_words(words: &[String]) -> LineRead {
     let mut period = None;
     let mut overtime = None;
     let mut halftime = false;
-    for pair in merged.windows(2) {
-        if let Some(secs) = clock_pair(&pair[0], &pair[1]) {
-            clock = Some(secs);
-        }
-    }
-    for w in &merged {
-        if let Some(secs) = clock_marked(w).or_else(|| clock_packed(w)) {
-            clock = Some(secs);
-        }
+    for w in words {
         match period_word(w) {
             Some(PeriodWord::Number(n)) => period = Some(n),
             Some(PeriodWord::Overtime(n)) => overtime = Some(n),
@@ -2049,15 +2052,90 @@ fn parse_read_words(raw: &[String]) -> LineRead {
         }
     }
     LineRead {
-        clock,
+        clock: game_clock(words),
         period,
         overtime,
         halftime,
     }
 }
 
+/// The game clock in one scorebug read.
+///
+/// A time with a separator (`4:06`, `:25.4`) wins. A bare score (`115`), a
+/// power-play clock, and a score read next to shots on goal do not.
+fn game_clock(words: &[String]) -> Option<u32> {
+    let mut marked = None;
+    let mut packed = None;
+    for (i, w) in words.iter().enumerate() {
+        if penalty_clock(words, i) || shot_number(words, i) {
+            continue;
+        }
+        if let Some(secs) = clock_marked(w).or_else(|| clock_tenths(w)) {
+            marked = Some(secs);
+        } else if let Some(secs) = clock_packed_game(w) {
+            packed = Some(secs);
+        }
+    }
+    if marked.is_some() {
+        return marked;
+    }
+    let mut paired = None;
+    for i in 0..words.len().saturating_sub(1) {
+        if penalty_clock(words, i)
+            || penalty_clock(words, i + 1)
+            || shot_number(words, i)
+            || shot_number(words, i + 1)
+        {
+            continue;
+        }
+        if let Some(secs) = clock_pair(&words[i], &words[i + 1]) {
+            paired = Some(secs);
+        }
+    }
+    packed.or(paired)
+}
+
+fn is_penalty(w: &str) -> bool {
+    matches!(
+        w,
+        "POWER" | "PLAY" | "POWERPLAY" | "PP" | "PENALTY" | "PEN" | "ADVANTAGE" | "PK"
+    )
+}
+
+fn is_shots(w: &str) -> bool {
+    matches!(w, "SOG" | "SHOTS" | "SHOT")
+}
+
+fn is_number(w: &str) -> bool {
+    !w.is_empty() && w.chars().all(|c| c.is_ascii_digit())
+}
+
+/// A clock written on a power play or a penalty, not the period clock.
+fn penalty_clock(words: &[String], i: usize) -> bool {
+    let near = |j: usize| words.get(j).is_some_and(|w| is_penalty(w));
+    near(i.saturating_sub(1)) || (i >= 2 && near(i - 2)) || near(i + 1)
+}
+
+/// A score or a shot total sitting against an SOG label.
+fn shot_number(words: &[String], i: usize) -> bool {
+    if !words.get(i).is_some_and(|w| is_number(w)) {
+        return false;
+    }
+    let label = |j: usize| words.get(j).is_some_and(|w| is_shots(w));
+    if label(i + 1) || (i > 0 && label(i - 1)) {
+        return true;
+    }
+    // "2" "18" "SOG": the score is two tokens before the label.
+    i + 2 < words.len() && is_number(&words[i + 1]) && label(i + 2)
+}
+
 fn clock_marked(w: &str) -> Option<u32> {
-    let (mins, secs) = w.split_once([':', '.'])?;
+    let (mins, rest) = w.split_once([':', '.'])?;
+    // "4:06.1" is still 4:06. "25.4" has a one-digit seconds field and is not this form.
+    let secs = match rest.split_once('.') {
+        Some((secs, frac)) if frac.len() == 1 && frac.chars().all(|c| c.is_ascii_digit()) => secs,
+        _ => rest,
+    };
     clock_pair(mins, secs)
 }
 
@@ -2077,6 +2155,37 @@ fn clock_packed(w: &str) -> Option<u32> {
     let n: u32 = w.parse().ok()?;
     let (m, s) = (n / 100, n % 100);
     (s < 60 && m <= 20).then_some(m * 60 + s)
+}
+
+/// A packed clock that is not a three-digit score in the `1:00`–`1:59` range.
+/// `059` is `0:59` and `852` is `8:52`. `115` is a score.
+fn clock_packed_game(w: &str) -> Option<u32> {
+    let secs = clock_packed(w)?;
+    if w.len() == 3 && (100..160).contains(&w.parse::<u32>().ok()?) {
+        return None;
+    }
+    Some(secs)
+}
+
+/// A clock under a minute, written `:25.4`, `:25`, or `25.4`.
+fn clock_tenths(w: &str) -> Option<u32> {
+    if let Some(body) = w.strip_prefix(':') {
+        let secs = body.split_once('.').map(|(s, _)| s).unwrap_or(body);
+        return short_seconds(secs);
+    }
+    let (secs, frac) = w.split_once('.')?;
+    if frac.len() != 1 {
+        return None;
+    }
+    short_seconds(secs)
+}
+
+fn short_seconds(secs: &str) -> Option<u32> {
+    if !(1..=2).contains(&secs.len()) || !secs.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let s: u32 = secs.parse().ok()?;
+    (s < 60).then_some(s)
 }
 
 enum PeriodWord {
@@ -2677,6 +2786,101 @@ mod tests {
         assert_eq!(second.bug_present, Some(true));
         assert_eq!(second.clock_secs, Some(12 * 60 + 4));
         assert_eq!(second.period, Some(3));
+    }
+
+    fn line(texts: &[&str]) -> Vec<ScreenWord> {
+        texts
+            .iter()
+            .enumerate()
+            .map(|(i, t)| ScreenWord {
+                text: (*t).into(),
+                x: 0.02 + i as f32 * 0.06,
+                y: 0.04,
+                w: 0.05,
+                h: 0.06,
+            })
+            .collect()
+    }
+
+    fn read_line(watch: &mut PictureWatch, texts: &[&str]) -> PictureUpdate {
+        let frame = GrayFrame::filled(192, 108, 40);
+        let words = line(texts);
+        watch.push_read(&frame, Some(&words))
+    }
+
+    #[test]
+    fn a_score_does_not_replace_the_game_clock() {
+        let mut watch = PictureWatch::default();
+        let up = read_line(&mut watch, &["4TH", "4:06", "CWT", "113", "IWS", "115"]);
+        assert_eq!(up.clock_secs, Some(4 * 60 + 6));
+        assert_eq!(up.period, Some(4));
+        let only = read_line(&mut PictureWatch::default(), &["115"]);
+        assert!(only.clock_secs.is_none());
+    }
+
+    #[test]
+    fn a_power_play_and_shots_are_not_the_game_clock() {
+        let mut watch = PictureWatch::default();
+        let up = read_line(
+            &mut watch,
+            &[
+                "2ND", ":25.4", "CWT", "2", "18", "SOG", "IWS", "2", "19", "SOG", "POWER", "PLAY",
+                "1:00",
+            ],
+        );
+        assert_eq!(up.clock_secs, Some(25));
+        assert_eq!(up.period, Some(2));
+        let dotted = read_line(
+            &mut PictureWatch::default(),
+            &["2ND", "25.4", "CWT", "2", "18", "SOG", "POWERPLAY", "1:00"],
+        );
+        assert_eq!(dotted.clock_secs, Some(25));
+    }
+
+    #[test]
+    fn one_wild_clock_keeps_the_previous_time() {
+        let mut watch = PictureWatch::default();
+        assert_eq!(
+            read_line(&mut watch, &["4TH", "4:06"]).clock_secs,
+            Some(4 * 60 + 6)
+        );
+        assert_eq!(
+            read_line(&mut watch, &["4TH", "1:15"]).clock_secs,
+            Some(4 * 60 + 6)
+        );
+        assert_eq!(watch.screen_clock_secs(), Some(4 * 60 + 6));
+        assert_eq!(
+            read_line(&mut watch, &["4TH", "4:05"]).clock_secs,
+            Some(4 * 60 + 5)
+        );
+    }
+
+    #[test]
+    fn a_repeated_new_clock_is_accepted() {
+        let mut watch = PictureWatch::default();
+        read_line(&mut watch, &["4TH", "4:06"]);
+        assert_eq!(
+            read_line(&mut watch, &["4TH", "2:00"]).clock_secs,
+            Some(4 * 60 + 6)
+        );
+        assert_eq!(
+            read_line(&mut watch, &["4TH", "1:58"]).clock_secs,
+            Some(60 + 58)
+        );
+    }
+
+    #[test]
+    fn a_new_period_may_reset_the_clock() {
+        let mut watch = PictureWatch::default();
+        read_line(&mut watch, &["2ND", ":25"]);
+        assert_eq!(
+            read_line(&mut watch, &["3RD", "20:00"]).clock_secs,
+            Some(20 * 60)
+        );
+        assert_eq!(
+            read_line(&mut watch, &["OT", "5:00"]).clock_secs,
+            Some(5 * 60)
+        );
     }
 
     #[test]

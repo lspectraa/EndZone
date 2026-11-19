@@ -50,6 +50,14 @@ describe('Multiview keys', () => {
     );
   });
 
+  it('follows how many games have a stream until a layout is chosen', async () => {
+    const s = snapshot();
+    const tiles = s.tiles.map((t, i) => (i < 2 ? t : { ...t, source: null }));
+    await setup({ ...s, tiles });
+    expect(screen.getByRole('main', { name: 'Multiview grid' })).toHaveAttribute('data-layout', 'two');
+    expect(screen.getByRole('button', { name: /Layout: Auto/ })).toBeInTheDocument();
+  });
+
   it('G steps through the layouts and remembers the pick', async () => {
     const { user } = await setup();
     const stage = screen.getByRole('main', { name: 'Multiview grid' });
@@ -61,6 +69,31 @@ describe('Multiview keys', () => {
     expect(stage).toHaveAttribute('data-layout', 'focus');
     // Focus shows one tile; the other three wait off-screen.
     expect(document.querySelectorAll('.tile.offscreen')).toHaveLength(3);
+  });
+
+  it('focuses the one game on and keeps an intermission in the panel', async () => {
+    const s = snapshot();
+    const tiles = s.tiles.map((t) => {
+      if (t.index === 0) return t;
+      if (t.index === 1) return { ...t, brk: { ...liveBrk, state: 'intermission' as const, muted: true } };
+      return { ...t, brk: { ...liveBrk, state: 'break' as const, muted: true } };
+    });
+    await setup({ ...s, tiles });
+    expect(screen.getByRole('main', { name: 'Multiview grid' })).toHaveAttribute('data-layout', 'focus');
+    expect(document.querySelectorAll('.tile[data-tile]:not(.offscreen)')).toHaveLength(1);
+    const rail = screen.getByRole('complementary', { name: 'Director and news' });
+    expect(within(rail).getByText('Intermission')).toBeInTheDocument();
+  });
+
+  it('Auto clears a saved layout and follows the games again', async () => {
+    const { user } = await setup();
+    await user.keyboard('g');
+    expect(localStorage.getItem('endzone.layout')).toBe('quad');
+    await user.click(screen.getByRole('button', { name: /^Layout:/ }));
+    await user.click(screen.getByRole('radio', { name: /^Auto/ }));
+    expect(localStorage.getItem('endzone.layout')).toBeNull();
+    expect(screen.getByRole('main', { name: 'Multiview grid' })).toHaveAttribute('data-layout', 'main3');
+    expect(screen.getByRole('button', { name: /Layout: Auto/ })).toBeInTheDocument();
   });
 
   it('H collapses the control bar to the strip and back', async () => {

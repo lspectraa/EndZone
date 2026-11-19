@@ -17,7 +17,7 @@ import { setReducedMotion } from './players/demoField';
 import type { CapturedFrame } from './players';
 import { showsOnHome } from './lib/boards';
 import { gameOff, matchup } from './lib/format';
-import { autoLayout, isNamedLayout, layoutInfo, nextLayout, type NamedLayout } from './lib/slots';
+import { autoBoard, isNamedLayout, layoutInfo, nextLayout, type NamedLayout } from './lib/slots';
 import { useDockState } from './lib/useDockState';
 import { favoriteKey, type FavoriteTeam } from './lib/favorites';
 import { breakNotice } from './lib/recommend';
@@ -319,12 +319,20 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   );
 
   // ---- multiview v3 actions ----
-  const layout: NamedLayout = layoutPref ?? autoLayout(snap?.tiles.length ?? 0);
+  const layoutAuto = layoutPref == null;
+  const layout: NamedLayout =
+    layoutPref ?? autoBoard(snap?.tiles ?? [], snap?.featured ?? null).layout;
   const setLayout = useCallback(
-    (id: NamedLayout) => {
+    (id: NamedLayout | 'auto') => {
+      setMenu(null);
+      if (id === 'auto') {
+        setLayoutPref(null);
+        savePref('endzone.layout', null);
+        toast('Layout · Auto');
+        return;
+      }
       setLayoutPref(id);
       savePref('endzone.layout', id);
-      setMenu(null);
       const info = layoutInfo(id);
       toast(`Layout · ${info.label} · ${info.tiles} on screen`);
     },
@@ -370,9 +378,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     (c: boolean) => {
       dock.setCollapsed(c);
       if (c) setMenu(null);
-      toast(c ? 'Controls collapsed · H to expand' : 'Controls expanded · H to collapse');
     },
-    [dock, toast],
+    [dock],
   );
   /** A manual pick gives this tile the audio (follow off, R10); it also lifts the master mute. */
   const giveAudio = useCallback(
@@ -600,6 +607,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     audioFollow: snap?.audioFollow ?? true,
     onFollow: () => snap && void send({ type: 'set_audio_follow', on: !snap.audioFollow }),
     layout,
+    layoutAuto,
     onLayout: setLayout,
     menu,
     onMenu: openMenu,
@@ -637,15 +645,12 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       <TopBar
         mode={snap?.mode ?? 'demo'}
         directorOn={snap?.directorOn ?? true}
-        audioFollow={snap?.audioFollow ?? true}
         pinnedLabel={pinnedGame ? matchup(pinnedGame) : null}
         sourceCount={sourceCount}
         dataStatus={snap?.dataStatus ?? null}
         onRetryData={() =>
           void bridge.retryData().catch((e) => toast(e instanceof Error ? e.message : String(e)))
         }
-        onDirector={() => snap && void send({ type: 'set_director', on: !snap.directorOn })}
-        onAudio={() => snap && void send({ type: 'set_audio_follow', on: !snap.audioFollow })}
         onSources={() => setPanel('sources')}
         onSettings={openSettings}
         onHome={() => setScreen('home')}
@@ -654,7 +659,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         railOpen={railOpen}
         onToggleRail={() => setRailOpen((on) => !on)}
       />
-      <Ticker games={games.filter(showsOnHome)} featuredGame={featuredTile?.gameId ?? null} />
+      <Ticker games={games.filter((g) => showsOnHome(g))} featuredGame={featuredTile?.gameId ?? null} />
       {screen === 'home' && snap ? (
         <Home
           games={games}
@@ -714,6 +719,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           useMpvForTuners={settings.useMpvForTuners}
           spoilerFree={settings.spoilerFree}
           layout={layout}
+          layoutAuto={layoutAuto}
           now={snap.now}
           audioTile={snap.audioTile}
           audioFollow={snap.audioFollow}
@@ -743,6 +749,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           }}
           onBack={(tile) => void send({ type: 'its_back', tile })}
           onNotBreak={(tile) => void send({ type: 'not_a_break', tile })}
+          onResetScorebug={(tile) => void send({ type: 'reset_scorebug', tile })}
           onOpenProvider={(tile, url) =>
             void bridge.openProviderWindow(tile, url).catch((e) => toast(String(e)))
           }
@@ -759,12 +766,17 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           }}
           onRemove={removeWithToast}
           onKeep={(tile) => void keepWatching(tile)}
-          onPlaybackFailed={(tile) => {
-            void bridge
-              .tryMirror(tile)
-              .then(() => toast('Trying another stream'))
-              .catch((e) => toast(e instanceof Error ? e.message : 'No other stream for this game'));
-          }}
+          onPlaybackFailed={(tile) =>
+            bridge.tryMirror(tile).then(
+              () => {
+                toast('Trying another stream');
+              },
+              (e: unknown) => {
+                toast(e instanceof Error ? e.message : 'No other stream for this game');
+                return Promise.reject(e instanceof Error ? e : new Error('No other stream for this game'));
+              },
+            )
+          }
         />
       ) : (
         <main id="stage" className="stagew stage" aria-label="Multiview grid" aria-busy="true" tabIndex={-1}>
@@ -791,18 +803,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onOpen={(url) => void bridge.openExternal(url)}
         />
       )}
-      <footer className="note">
-        <span className="ph">
-          {snap?.mode === 'live'
-            ? 'Live data · streams you added'
-            : 'Placeholder data — fictional schools, scores & simulated video'}
-        </span>
-        <span className="keys">
-          <kbd>1</kbd>–<kbd>8</kbd> focus · <kbd>Enter</kbd> pin · <kbd>Esc</kbd> unpin · <kbd>B</kbd> it’s
-          back · <kbd>N</kbd> not a break · <kbd>D</kbd> director · <kbd>A</kbd> audio · <kbd>M</kbd> mute all
-          · <kbd>G</kbd> layout · <kbd>S</kbd> sources · <kbd>?</kbd> all keys
-        </span>
-      </footer>
       <Toasts items={toasts} ready={snap != null} />
       {panel === 'sources' && (
         <SourcesPanel

@@ -1,3 +1,5 @@
+import type { BreakState } from '../types';
+
 /** Grid placement for however many tiles are actually on screen. */
 export interface StageLayout {
   /** Class on the stage element, `n1` … `n8`. */
@@ -138,6 +140,76 @@ export function autoLayout(count: number): NamedLayout {
   if (count <= 4) return 'main3';
   if (count <= 6) return 'main5';
   return 'main7';
+}
+
+/** A tile Auto can size a layout from. Tiles with no stream are ignored. */
+export interface AutoTile {
+  index: number;
+  source: unknown;
+  kept?: boolean;
+  brk: { state: BreakState; halftime: boolean };
+}
+
+/**
+ * Whether Auto puts this stream on the grid.
+ * `on` is play, or a final (the picture stays so it can be kept). A commercial does not count
+ * toward the layout. Halftime, intermission, and a weather delay stay off the grid.
+ */
+export function autoPresence(t: AutoTile): 'on' | 'commercial' | 'away' | 'empty' {
+  if (t.source == null) return 'empty';
+  switch (t.brk.state) {
+    case 'live':
+    case 'likely_break':
+    case 'final':
+      return 'on';
+    case 'break':
+      return t.brk.halftime ? 'away' : 'commercial';
+    case 'halftime':
+    case 'intermission':
+    case 'delay':
+      return 'away';
+    default: {
+      const never: never = t.brk.state;
+      return never;
+    }
+  }
+}
+
+/**
+ * Auto's grid: sized by games actually on. Commercials do not raise the count; they fill a
+ * spare slot of that layout when one is left. Intermissions, halftimes, and delays stay off
+ * the grid (the panel still lists them). A final stays up. One game on is Focus until another
+ * is on. When every game is in a commercial, the layout follows those.
+ */
+export function autoBoard(
+  tiles: readonly AutoTile[],
+  featured: number | null,
+  prev: readonly number[] = [],
+): { layout: NamedLayout; order: number[] } {
+  const on: number[] = [];
+  const commercial: number[] = [];
+  for (const t of [...tiles].sort((a, b) => a.index - b.index)) {
+    const presence = autoPresence(t);
+    if (presence === 'on') on.push(t.index);
+    else if (presence === 'commercial') commercial.push(t.index);
+  }
+  const count = on.length > 0 ? on.length : commercial.length;
+  if (count === 0) return { layout: 'focus', order: [] };
+  const layout = autoLayout(count);
+  const spare = Math.max(0, layoutInfo(layout).tiles - (on.length > 0 ? on.length : 0));
+  const commercialShown =
+    on.length > 0
+      ? [...prev.filter((i) => commercial.includes(i)), ...commercial.filter((i) => !prev.includes(i))].slice(
+          0,
+          spare,
+        )
+      : commercial;
+  const pool = on.length > 0 ? [...on, ...commercialShown] : commercialShown;
+  const main =
+    featured != null && (on.length > 0 ? on.includes(featured) : pool.includes(featured))
+      ? featured
+      : (on[0] ?? pool[0] ?? null);
+  return { layout, order: arrangeOrder(prev, pool, main, null, layout) };
 }
 
 /** `G`: the next layout, 1 → 8 tiles, then back to Focus. */

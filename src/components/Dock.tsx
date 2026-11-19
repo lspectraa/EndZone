@@ -40,7 +40,9 @@ export interface DockProps {
   audioFollow: boolean;
   onFollow: () => void;
   layout: NamedLayout;
-  onLayout: (id: NamedLayout) => void;
+  /** No saved pick: the layout follows how many games have a stream. */
+  layoutAuto: boolean;
+  onLayout: (id: NamedLayout | 'auto') => void;
   menu: DockMenu;
   onMenu: (m: DockMenu) => void;
   directorOn: boolean;
@@ -94,11 +96,37 @@ function onRadioKeys(e: ReactKeyboardEvent<HTMLElement>) {
   items[next]?.focus();
 }
 
-export function LayoutMenu({ layout, onPick }: { layout: NamedLayout; onPick: (id: NamedLayout) => void }) {
+export function LayoutMenu({
+  layout,
+  auto,
+  onPick,
+}: {
+  layout: NamedLayout;
+  auto: boolean;
+  onPick: (id: NamedLayout | 'auto') => void;
+}) {
   return (
     <div className="pop lmenu" role="dialog" aria-label="Layouts" id="lmenu">
       <KickerLine label="Layout" stat="up to 8 tiles · all 16:9" decorative />
       <div role="radiogroup" aria-label="Layout" className="lrows" onKeyDown={onRadioKeys}>
+        <div className="lrow">
+          <span className="ln" aria-hidden="true">
+            A
+          </span>
+          <button
+            type="button"
+            className="lopt"
+            role="radio"
+            aria-checked={auto}
+            tabIndex={auto ? 0 : -1}
+            onClick={() => onPick('auto')}
+          >
+            <span className="t">
+              <b>Auto</b>
+              <small>follows the games on</small>
+            </span>
+          </button>
+        </div>
         {LAYOUT_GROUPS.map(([n, ids]) => (
           <div className="lrow" key={n}>
             <span className="ln" aria-hidden="true">
@@ -112,8 +140,8 @@ export function LayoutMenu({ layout, onPick }: { layout: NamedLayout; onPick: (i
                   type="button"
                   className="lopt"
                   role="radio"
-                  aria-checked={layout === id}
-                  tabIndex={layout === id ? 0 : -1}
+                  aria-checked={!auto && layout === id}
+                  tabIndex={!auto && layout === id ? 0 : -1}
                   data-layout={id}
                   onClick={() => onPick(id)}
                 >
@@ -129,7 +157,8 @@ export function LayoutMenu({ layout, onPick }: { layout: NamedLayout; onPick: (i
         ))}
       </div>
       <p className="pnote">
-        Tiles past the layout’s count wait off-screen, muted. <kbd>G</kbd> steps through.
+        Auto follows how many games are on and keeps a main tile plus the rest. <kbd>G</kbd> steps
+        through.
       </p>
     </div>
   );
@@ -346,24 +375,26 @@ export function Dock(p: DockProps) {
         </button>
       </div>
       <div className="grp lgrp">
-        <span className="gl">Layout · {info.tiles} tiles</span>
+        <span className="gl">{p.layoutAuto ? 'Layout · Auto' : `Layout · ${info.tiles} tiles`}</span>
         <button
           type="button"
           className="db laybtn"
           aria-expanded={p.menu === 'layout'}
           aria-controls="lmenu"
           aria-haspopup="dialog"
-          aria-label={`Layout: ${info.label}`}
+          aria-label={p.layoutAuto ? `Layout: Auto, ${info.label}` : `Layout: ${info.label}`}
           onClick={() => p.onMenu(p.menu === 'layout' ? null : 'layout')}
         >
           <LayoutGlyph id={p.layout} />
-          <span>{info.label}</span>
+          <span>{p.layoutAuto ? 'Auto' : info.label}</span>
           <span className="car" aria-hidden="true">
             ▾
           </span>
           <Tip text="Layouts" k="G" />
         </button>
-        {p.menu === 'layout' && <LayoutMenu layout={p.layout} onPick={p.onLayout} />}
+        {p.menu === 'layout' && (
+          <LayoutMenu layout={p.layout} auto={p.layoutAuto} onPick={p.onLayout} />
+        )}
       </div>
       <div className="grp">
         <span className="gl">Director</span>

@@ -235,6 +235,7 @@ async fn read_manifest(url: String) -> Result<ManifestRead, String> {
     .await
 }
 
+#[derive(Clone)]
 struct AddonChannel {
     id: String,
     kind: String,
@@ -306,13 +307,13 @@ fn channel_score(
     match_score(&source, game)
 }
 
-/// Catalogs first, then at most two stream lists: the best channel, and one
-/// fallback when that list has nothing we can play.
-fn find_channel(
+/// Catalogs first. Stream lists are fetched one channel at a time by the caller,
+/// so a channel that stays on a tile does not pull the rest.
+fn rank_channels(
     urls: &[String],
     game: &endzone_core::model::Game,
     games: &[endzone_core::model::Game],
-) -> Result<FoundChannel, String> {
+) -> Result<Vec<(String, AddonChannel)>, String> {
     let mut ranked = Vec::new();
     for url in urls {
         let Ok(channels) = addon_channels(url) else {
@@ -330,21 +331,23 @@ fn find_channel(
         return Err("No stream in your sources for this game".into());
     }
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.2.name.cmp(&b.2.name)));
-    for (_, url, channel) in ranked.into_iter().take(2) {
-        let Ok(triage) = fetch_triage(&url, &channel.kind, &channel.id) else {
-            continue;
-        };
-        let Some((stream, siblings)) = addon::choose_mirror(&triage.accepted) else {
-            continue;
-        };
-        return Ok(FoundChannel {
-            name: channel.name,
-            description: channel.description,
-            stream,
-            siblings,
-        });
-    }
-    Err("No playable stream for this game".into())
+    Ok(ranked
+        .into_iter()
+        .map(|(_, url, channel)| (url, channel))
+        .collect())
+}
+
+fn load_found(url: &str, channel: &AddonChannel) -> Result<FoundChannel, String> {
+    let triage = fetch_triage(url, &channel.kind, &channel.id)?;
+    let Some((stream, siblings)) = addon::choose_mirror(&triage.accepted) else {
+        return Err("No playable stream for this game".into());
+    };
+    Ok(FoundChannel {
+        name: channel.name.clone(),
+        description: channel.description.clone(),
+        stream,
+        siblings,
+    })
 }
 
 /// Look up one stream for one game. Saved sources are used as they are. A
@@ -358,14 +361,41 @@ async fn watch_game(state: State<'_, AppState>, game_id: String) -> Result<u8, S
         runtime::WatchStep::Playing(tile) => Ok(tile),
         runtime::WatchStep::Saved(id) => state.lock().assign_saved(now_ms(), &id),
         runtime::WatchStep::Search { game, games, urls } => {
-            let found = blocking(move || find_channel(&urls, &game, &games)).await?;
-            state.lock().open_fetched(
-                now_ms(),
-                &found.name,
-                &found.description,
-                &found.stream,
-                &found.siblings,
-            )
+            let ranked = blocking({
+                let urls = urls.clone();
+                let game = (*game).clone();
+                let games = games.clone();
+                move || rank_channels(&urls, &game, &games)
+            })
+            .await?;
+            let mut last = "No playable stream for this game".to_string();
+            for (url, channel) in ranked.into_iter().take(4) {
+                let loaded = blocking({
+                    let url = url.clone();
+                    let channel = channel.clone();
+                    move || load_found(&url, &channel)
+                })
+                .await;
+                let found = match loaded {
+                    Ok(found) => found,
+                    Err(e) => {
+                        last = e;
+                        continue;
+                    }
+                };
+                match state.lock().open_fetched(
+                    now_ms(),
+                    &found.name,
+                    &found.description,
+                    &found.stream,
+                    &found.siblings,
+                ) {
+                    Ok(tile) => return Ok(tile),
+                    Err(e) if e == "All 8 tiles are in use" => return Err(e),
+                    Err(e) => last = e,
+                }
+            }
+            Err(last)
         }
     }
 }
@@ -508,8 +538,17 @@ fn assign_source(
 }
 
 #[tauri::command]
-fn try_mirror(state: State<'_, AppState>, tile: u8) -> Result<SourcesState, String> {
-    state.lock().try_mirror(now_ms(), tile)
+fn try_mirror(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    tile: u8,
+) -> Result<SourcesState, String> {
+    let mut rt = state.lock();
+    let res = rt.try_mirror(now_ms(), tile);
+    if res.is_ok() {
+        let _ = app.emit("snapshot", rt.snapshot(now_ms()));
+    }
+    res
 }
 
 // ---- outside the app ----

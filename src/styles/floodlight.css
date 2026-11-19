@@ -1,5 +1,5 @@
 /*
- * Floodlight layout (mockup "Floodlight v3", Nov 16 2026): top bar, ticker, rail and footer chrome,
+ * Floodlight layout (mockup "Floodlight v3", Nov 16 2026): top bar, ticker and rail chrome,
  * the Home screen with the featured-game hero, the full-screen Settings scene, the Home ⇄ Settings
  * wipe, and reduced motion. Colours and fonts come from the [data-theme='floodlight'] tokens.
  * Scoped to the theme so the Control Room look stays one attribute away.
@@ -443,19 +443,6 @@
 }
 [data-theme='floodlight'] .rail a:hover .nh {
   color: var(--amber);
-}
-
-/* ---------- footer ---------- */
-[data-theme='floodlight'] footer.note {
-  padding: 0 18px;
-  font-size: 11.5px;
-  background: var(--bg);
-  position: relative;
-  z-index: 2;
-}
-[data-theme='floodlight'] footer.note .ph {
-  color: var(--amber);
-  font-weight: 700;
 }
 
 /* ---------- wipe (Home ⇄ Settings) ---------- */
@@ -1229,6 +1216,11 @@
   color: var(--on-paper);
   padding: 2px 12px 1px;
   clip-path: var(--shard);
+}
+.lgh .sport-icon {
+  display: block;
+  flex: none;
+  color: var(--ink);
 }
 .lgh span {
   font: 600 12px var(--f-num);

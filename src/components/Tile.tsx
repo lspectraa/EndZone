@@ -35,10 +35,16 @@ export interface TileActions {
   onToggleMute: (tile: number) => void;
   /** Take the stream off this tile. */
   onRemove: (tile: number) => void;
+  /** Forget the learned scorebug and search the picture again. */
+  onResetScorebug?: (tile: number) => void;
   /** Keep watching a final (it stays up; finals never close on their own). */
   onKeep: (tile: number) => void;
-  /** The stream failed to load. Try another saved mirror of this game. */
-  onPlaybackFailed?: (tile: number) => void;
+  /**
+   * The stream failed to load. Try another source for this game.
+   * Resolve when a different source was put on the tile. Reject when none is left,
+   * and the tile then shows the error.
+   */
+  onPlaybackFailed?: (tile: number) => void | Promise<void>;
   /** Make this tile the main game (it also pins, so the director won't switch straight away). */
   onMakeMain?: (tile: number) => void;
   /** Open the swap picker for this tile (`liveOnly` from a final card). */
@@ -234,27 +240,55 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     const pl = createPlayer(t.source.kind, t.index, { useMpvForTuners: p.useMpvForTuners });
     const sourceId = t.source.id;
     const kind = t.source.kind.kind;
-    const report = () => {
-      if (!sourceId || reported.current === sourceId) return;
+    let giveUp = 0;
+    let cancel = false;
+    // Ask for another source before showing the error. A second failure of the
+    // same address, or no other source, is what the overlay is for.
+    const fail = (msg: string) => {
+      if (giveUp) {
+        window.clearTimeout(giveUp);
+        giveUp = 0;
+      }
+      const tryNext =
+        (pl.backend === 'hls' || pl.backend === 'unsupported') &&
+        !!sourceId &&
+        reported.current !== sourceId;
+      if (!tryNext) {
+        if (!cancel) setPlayError(msg);
+        return;
+      }
       reported.current = sourceId;
-      p.onPlaybackFailed?.(t.index);
+      const pending = p.onPlaybackFailed?.(t.index);
+      if (pending == null) {
+        if (!cancel) setPlayError(msg);
+        return;
+      }
+      void Promise.resolve(pending).then(
+        () => undefined,
+        () => {
+          if (!cancel) setPlayError(msg);
+        },
+      );
     };
     pl.onError?.((msg) => {
-      setPlayError(msg);
-      if (pl.backend === 'hls') report();
+      if (pl.backend === 'hls' || pl.backend === 'unsupported') fail(msg);
+      else if (!cancel) setPlayError(msg);
     });
     pl.attach(el);
     player.current = pl;
-    let giveUp = 0;
     if (pl.backend === 'hls' && (kind === 'stream_url' || kind === 'tuner')) {
       // A stream that never delivers a frame is the same as a fatal error.
       giveUp = window.setTimeout(() => {
         const video = el.querySelector('video');
         if (video && video.readyState >= 1) return;
-        report();
+        fail("Couldn't load the stream. Check the URL, or whether the server is up and reachable.");
       }, 20_000);
     }
+    if (pl.backend === 'unsupported' && (kind === 'stream_url' || kind === 'tuner')) {
+      fail("Couldn't load the stream. Check the URL, or whether the server is up and reachable.");
+    }
     return () => {
+      cancel = true;
       if (giveUp) window.clearTimeout(giveUp);
       pl.destroy();
       player.current = null;
@@ -572,7 +606,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       )}
       {cropOpen &&
         cropBtn.current &&
-        // Menus render on <body>: the tile's cut corner (clip-path) would clip them.
+        // Menus render on <body>: the tile's overflow would clip them.
         createPortal(
           <CropMenu
             anchor={cropBtn.current}
@@ -599,6 +633,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
             onKeep={() => p.onKeep(t.index)}
             onBack={() => p.onBack(t.index)}
             onNotBreak={() => p.onNotBreak(t.index)}
+            onResetScorebug={p.onResetScorebug ? () => p.onResetScorebug?.(t.index) : undefined}
             onOpenSources={p.onOpenSources}
           />,
           document.body,
@@ -686,6 +721,7 @@ function TileMenu({
   onKeep,
   onBack,
   onNotBreak,
+  onResetScorebug,
   onOpenSources,
 }: {
   tile: TileView;
@@ -698,6 +734,7 @@ function TileMenu({
   onKeep: () => void;
   onBack: () => void;
   onNotBreak: () => void;
+  onResetScorebug?: () => void;
   onOpenSources?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -745,6 +782,11 @@ function TileMenu({
       {t.brk.state === 'final' && !t.kept && (
         <button role="menuitem" onClick={() => act(onKeep)}>
           Keep watching
+        </button>
+      )}
+      {t.source && onResetScorebug && (
+        <button role="menuitem" onClick={() => act(onResetScorebug)}>
+          Reset scorebug
         </button>
       )}
       {t.source && (

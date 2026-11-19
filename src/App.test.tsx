@@ -14,6 +14,15 @@ async function setup(snap = snapshot()) {
 }
 
 describe('App shell', () => {
+  it('keeps a live game that started today on the score ribbon', async () => {
+    const s = snapshot();
+    const games = s.games.map((g, i) => (i === 0 ? { ...g, startsAt: Date.now() } : g));
+    await setup({ ...s, games });
+    const ribbon = screen.getByRole('region', { name: 'Live scores' });
+    expect(within(ribbon).getAllByText('Q4 2:11').length).toBeGreaterThan(0);
+    expect(within(ribbon).getAllByText(/CWT/).length).toBeGreaterThan(0);
+  });
+
   it('renders the common regions with placeholder data', async () => {
     await setup();
     expect(screen.getByText('EndZone')).toBeInTheDocument();
@@ -22,7 +31,7 @@ describe('App shell', () => {
     expect(screen.getByRole('main', { name: 'Multiview grid' })).toBeInTheDocument();
     expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Highlights/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/Placeholder data — fictional schools/)).toBeInTheDocument();
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Skip to games' })).toHaveAttribute('href', '#stage');
   });
 
@@ -39,12 +48,9 @@ describe('App shell', () => {
   it('exposes switches with aria-checked and the sources count', async () => {
     await setup();
     const top = screen.getByRole('banner');
-    expect(within(top).getByRole('switch', { name: /Director/ })).toHaveAttribute('aria-checked', 'true');
-    expect(within(top).getByRole('switch', { name: /Audio follows/ })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    // The control bar repeats both as slab switches.
+    expect(within(top).queryByRole('switch', { name: /Director/ })).not.toBeInTheDocument();
+    expect(within(top).queryByRole('switch', { name: /Audio follows/ })).not.toBeInTheDocument();
+    // The control bar keeps both as slab switches.
     const bar = screen.getByRole('region', { name: 'Player controls' });
     expect(within(bar).getByRole('switch', { name: 'Director auto-switch' })).toHaveAttribute(
       'aria-checked',

@@ -176,7 +176,9 @@ impl PollPlanner {
                 ..Default::default()
             };
         }
-        let sb_every = (self.cfg.scoreboard_interval_ms as f32 * stretch) as Millis;
+        // Play-by-play may stretch with the budget. Scores and clocks stay within a minute.
+        let stretched = (self.cfg.scoreboard_interval_ms as f32 * stretch) as Millis;
+        let sb_every = stretched.min(60_000);
         let pl_every = (self.cfg.plays_interval_ms as f32 * stretch) as Millis;
         // Under budget pressure, also shrink the cap (at least 1 game).
         let cap = if stretch > 1.0 {
@@ -301,6 +303,23 @@ mod tests {
         // scoreboard 960 + 3 games × 960 plays + 3 × 480 wp = 5,280 max.
         assert!(used <= 5_280, "used {used}");
         assert!(used < naive);
+    }
+
+    #[test]
+    fn scoreboard_refreshes_within_a_minute_when_the_budget_stretches() {
+        let cfg = BudgetConfig {
+            monthly_call_budget: 5_000,
+            ..Default::default()
+        };
+        let mut p = PollPlanner::new(cfg, 4_000);
+        assert!(
+            p.stretch_for(4.0) > 4.0,
+            "this fixture has to stretch the 15s plan past a minute"
+        );
+        let s = slate();
+        assert!(p.plan(0, &s, 4.0).scoreboard);
+        assert!(!p.plan(30_000, &s, 4.0).scoreboard);
+        assert!(p.plan(60_000, &s, 4.0).scoreboard);
     }
 
     #[test]

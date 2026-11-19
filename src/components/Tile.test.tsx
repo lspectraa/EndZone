@@ -96,6 +96,53 @@ describe('Tile stream errors', () => {
     expect(screen.queryByText('Stream won’t play')).toBeNull();
   });
 
+  it('tries another source before showing the error, and shows it when none is left', async () => {
+    const message = "Couldn't load the stream. Check the URL, or whether the server is up and reachable.";
+    const withId = tile(0, 'g1', {
+      source: {
+        id: 'src-1',
+        label: 'Add-on channel',
+        typeLabel: 'HLS stream URL',
+        detail: '',
+        kind: { kind: 'stream_url', url: 'https://stream.example.org/a.m3u8' },
+      },
+    });
+    const props = {
+      tile: withId,
+      game: game('g1'),
+      caption: null,
+      dwell: null,
+      captionDelayed: false,
+      useMpvForTuners: false,
+      onPin: noop,
+      onFeature: noop,
+      onToggleMute: noop,
+      onRemove: noop,
+      onKeep: noop,
+      onBack: noop,
+      onNotBreak: noop,
+      onOpenProvider: noop,
+      onFocusTile: noop,
+    };
+    made.length = 0;
+    const swapped = vi.fn(() => Promise.resolve());
+    const { unmount } = render(<Tile {...props} onPlaybackFailed={swapped} />);
+    await act(async () => {
+      made[0]!.onErr!(message);
+    });
+    expect(swapped).toHaveBeenCalledWith(0);
+    expect(screen.queryByText('Stream won’t play')).toBeNull();
+    unmount();
+
+    made.length = 0;
+    const none = vi.fn(() => Promise.reject(new Error('No other stream for this game')));
+    render(<Tile {...props} onPlaybackFailed={none} />);
+    await act(async () => {
+      made[0]!.onErr!(message);
+    });
+    expect(screen.getByText('Stream won’t play')).toBeInTheDocument();
+  });
+
   it('right-click opens pin, mute, and remove without pinning on the menu click', async () => {
     const onPin = vi.fn();
     const onToggleMute = vi.fn();
@@ -194,6 +241,41 @@ describe('Tile stream errors', () => {
     expect(onRemove).toHaveBeenCalledWith(0);
     await user.click(screen.getByRole('button', { name: /^Keep watching/ }));
     expect(onKeep).toHaveBeenCalledWith(0);
+  });
+
+  it('tries the next mirror when the built-in player cannot start this address', () => {
+    const swapped = vi.fn(() => Promise.resolve());
+    const t = tile(0, 'g1', {
+      source: {
+        id: 'src-1',
+        label: 'Add-on channel',
+        typeLabel: 'HLS stream URL',
+        detail: '',
+        kind: { kind: 'stream_url', url: 'https://stream.example.org/a.ts' },
+      },
+    });
+    render(
+      <Tile
+        tile={t}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onPlaybackFailed={swapped}
+      />,
+    );
+    expect(swapped).toHaveBeenCalledWith(0);
+    expect(screen.queryByText('Stream won’t play')).toBeNull();
   });
 
   it('does not retire a tuner when mpv is selected and the player never starts', () => {

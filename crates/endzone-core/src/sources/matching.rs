@@ -458,6 +458,29 @@ pub fn fits_game(source: &Source, game: &Game, games: &[Game]) -> bool {
     })
 }
 
+/// The stream's own title names a different game more strongly than `game_id`.
+/// A generic mirror title does not, and a game missing from the slate does not block it.
+pub fn names_other_game(label: &str, match_text: &str, game_id: &str, games: &[Game]) -> bool {
+    let Some(game) = games.iter().find(|g| g.id == game_id) else {
+        return false;
+    };
+    let own = Source {
+        id: String::new(),
+        label: label.to_string(),
+        kind: SourceKind::Demo,
+        broadcast_hint: None,
+        match_text: match_text.to_string(),
+        origin: String::new(),
+    };
+    let mine = match_score(&own, game);
+    games.iter().any(|other| {
+        other.id != game.id
+            && other.status != GameStatus::Final
+            && match_score(&own, other) >= 2
+            && match_score(&own, other) > mine
+    })
+}
+
 /// A stream offered as a mirror. Its own title has to be this game, or be unlabeled
 /// while the channel title is. A title that names another sport is not a mirror.
 pub fn stream_fits_game(
@@ -507,10 +530,17 @@ pub fn next_mirror<'a>(
         .find(|s| !skip.contains(&s.id) && fits_game(s, game, games))
 }
 
-/// Tiles after the first that are showing the same game. Their sources stay saved.
-pub fn extra_tiles_for_same_game(tiles: &[Tile], sources: &[Source], games: &[Game]) -> Vec<u8> {
-    let mut seen: BTreeSet<GameId> = BTreeSet::new();
-    let mut extra = Vec::new();
+/// Tiles showing a game that already has a stream. Their sources stay saved.
+///
+/// `prefer` is the stream the user just opened. That tile stays, and the other copy
+/// steps aside. With nothing preferred, the first tile for the game stays.
+pub fn extra_tiles_for_same_game(
+    tiles: &[Tile],
+    sources: &[Source],
+    games: &[Game],
+    prefer: &BTreeSet<String>,
+) -> Vec<u8> {
+    let mut groups: Vec<(GameId, Vec<u8>)> = Vec::new();
     for t in tiles {
         let Some(sid) = t.source_id.as_deref() else {
             continue;
@@ -530,8 +560,29 @@ pub fn extra_tiles_for_same_game(tiles: &[Tile], sources: &[Source], games: &[Ga
         let Some(id) = game else {
             continue;
         };
-        if !seen.insert(id) {
-            extra.push(t.index);
+        if let Some((_, indexes)) = groups.iter_mut().find(|(gid, _)| gid == &id) {
+            indexes.push(t.index);
+        } else {
+            groups.push((id, vec![t.index]));
+        }
+    }
+    let mut extra = Vec::new();
+    for (_, indexes) in groups {
+        if indexes.len() < 2 {
+            continue;
+        }
+        let keep = indexes
+            .iter()
+            .position(|idx| {
+                tiles.iter().any(|t| {
+                    t.index == *idx && t.source_id.as_ref().is_some_and(|id| prefer.contains(id))
+                })
+            })
+            .unwrap_or(0);
+        for (i, idx) in indexes.iter().enumerate() {
+            if i != keep {
+                extra.push(*idx);
+            }
         }
     }
     extra
@@ -1032,6 +1083,13 @@ mod tests {
             url: "https://stream.example.org/b.m3u8".into(),
             headers: vec![],
         };
+        assert!(names_other_game(
+            "Lakeshire at Ember Ridge",
+            "Lakeshire at Ember Ridge",
+            "fb",
+            &games,
+        ));
+        assert!(!names_other_game("CDN", "", "fb", &games));
         assert!(!stream_fits_game(
             "Lakeshire at Ember Ridge",
             "Lakeshire at Ember Ridge",
@@ -1049,6 +1107,32 @@ mod tests {
         let sources = [hockey_stream, same];
         let next = next_mirror(&sources, &games, "fb", &BTreeSet::new()).unwrap();
         assert_eq!(next.id, "b");
+    }
+
+    #[test]
+    fn the_stream_just_opened_stays_when_the_game_is_already_showing() {
+        let game = g("g", "Ch 4.1");
+        let sources = [
+            src("old", "Add-on channel · Coldwater Tech", None),
+            src("new", "Add-on channel · Coldwater Tech", None),
+        ];
+        let mut first = Tile::new(0);
+        first.source_id = Some("old".into());
+        first.game_id = Some("g".into());
+        let mut second = Tile::new(1);
+        second.source_id = Some("new".into());
+        second.game_id = Some("g".into());
+        let tiles = [first, second];
+        let games = [game];
+        assert_eq!(
+            extra_tiles_for_same_game(&tiles, &sources, &games, &BTreeSet::new()),
+            vec![1]
+        );
+        let prefer = BTreeSet::from(["new".to_string()]);
+        assert_eq!(
+            extra_tiles_for_same_game(&tiles, &sources, &games, &prefer),
+            vec![0]
+        );
     }
 
     #[test]
