@@ -69,8 +69,15 @@ mutes the tile under a lower-third band until play resumes. Two toggles under Se
 
 ## Run it
 
-Prerequisites: Rust stable, Node 24, and the Tauri 2 system dependencies for your OS
-(Linux: webkit2gtk-4.1, libsoup3, gtk3).
+Prerequisites: Rust stable and Node 24.
+
+System dependencies:
+
+- **macOS:** Xcode Command Line Tools (`xcode-select --install`). EndZone uses WKWebView,
+  which ships with the OS. Scorebug text is read with the Vision framework.
+- **Linux:** webkit2gtk-4.1, libsoup3 and gtk3. Scorebug text uses the built-in reader.
+- **Windows:** WebView2, included with Windows 11. Scorebug text is read with
+  `Windows.Media.Ocr`.
 
 ```sh
 npm install

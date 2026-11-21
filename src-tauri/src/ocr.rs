@@ -1,31 +1,31 @@
 //! System text recognition for a scorebug.
 //!
-//! The webview captures the top and bottom bands of a decoded frame. On Windows
-//! those bands are read with `Windows.Media.Ocr`, the operating system's text
-//! engine. The core then requires both that read and a patch that held still.
-//! Other targets leave the read empty, and the core's built-in reader is used.
+//! The webview captures the top and bottom bands of a decoded frame. Windows reads
+//! those bands with `Windows.Media.Ocr`. macOS reads them with Vision. The core then
+//! requires both that read and a patch that held still. Other targets leave the read
+//! empty, and the core's built-in reader is used.
 
 use endzone_core::breaks::picture::ScreenWord;
 use endzone_core::engine::OcrSample;
 
 pub(crate) enum Outcome {
     /// Constructed where the system text engine is available.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
     Words(Vec<ScreenWord>),
     /// The engine was available and the sample could not be read. The frame is skipped.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
     Failed,
     /// This build has no system text engine.
-    #[cfg_attr(windows, allow(dead_code))]
+    #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
     Unavailable,
 }
 
 pub(crate) fn recognize(sample: &OcrSample) -> Outcome {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
-        win::recognize(sample)
+        recognize_sample(sample)
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = sample;
         Outcome::Unavailable
@@ -33,8 +33,8 @@ pub(crate) fn recognize(sample: &OcrSample) -> Outcome {
 }
 
 /// Map a word box from a band image into fractions of the full picture.
-// Only the Windows reader (and the tests) place words; other platforms build it unused.
-#[cfg_attr(not(windows), allow(dead_code))]
+// Windows and macOS place words. Other platforms keep this for the tests.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 fn place_word(
     x: f32,
     y: f32,
@@ -80,108 +80,170 @@ fn place_word(
     })
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+const MAX_W: usize = 1280;
+#[cfg(any(windows, target_os = "macos"))]
+const MAX_H: usize = 800;
+
+#[cfg(any(windows, target_os = "macos"))]
+struct RawWord {
+    text: String,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn recognize_sample(sample: &OcrSample) -> Outcome {
+    let w = usize::from(sample.width);
+    let h = usize::from(sample.height);
+    let top = usize::from(sample.top);
+    if w == 0 || h == 0 || w > MAX_W || h > MAX_H || top > h || sample.gray.len() > 1_400_000 {
+        return Outcome::Failed;
+    }
+    let Some(bytes) = decode_b64(&sample.gray) else {
+        return Outcome::Failed;
+    };
+    if bytes.len() != w * h {
+        return Outcome::Failed;
+    }
+    let mut words = Vec::new();
+    if top >= 8 {
+        match platform::read_band(&bytes[..top * w], w, top) {
+            Ok(found) => map_into(
+                &mut words,
+                &found,
+                w,
+                top,
+                sample.top_frac,
+                sample.bottom_frac,
+                true,
+            ),
+            Err(()) => return Outcome::Failed,
+        }
+    }
+    let bot = h - top;
+    if bot >= 8 {
+        match platform::read_band(&bytes[top * w..], w, bot) {
+            Ok(found) => map_into(
+                &mut words,
+                &found,
+                w,
+                bot,
+                sample.top_frac,
+                sample.bottom_frac,
+                false,
+            ),
+            Err(()) => return Outcome::Failed,
+        }
+    }
+    Outcome::Words(words)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn map_into(
+    out: &mut Vec<ScreenWord>,
+    found: &[RawWord],
+    img_w: usize,
+    band_h: usize,
+    top_frac: f32,
+    bottom_frac: f32,
+    top_band: bool,
+) {
+    for word in found {
+        let Some(mut placed) = place_word(
+            word.x,
+            word.y,
+            word.w,
+            word.h,
+            img_w as f32,
+            band_h as f32,
+            top_frac,
+            bottom_frac,
+            top_band,
+        ) else {
+            continue;
+        };
+        placed.text = word.text.clone();
+        if placed.text.chars().count() > 32 {
+            placed.text = placed.text.chars().take(32).collect();
+        }
+        out.push(placed);
+        if out.len() == 48 {
+            break;
+        }
+    }
+}
+
+/// A short band is scaled up so the system engine can see the glyphs.
+#[cfg(any(windows, target_os = "macos"))]
+fn scale_up(gray: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize, f32) {
+    if h >= 64 || w > MAX_W / 2 {
+        return (gray.to_vec(), w, h, 1.0);
+    }
+    let nw = w * 2;
+    let nh = h * 2;
+    if nw > MAX_W || nh > MAX_H {
+        return (gray.to_vec(), w, h, 1.0);
+    }
+    let mut out = vec![0u8; nw * nh];
+    for y in 0..nh {
+        for x in 0..nw {
+            out[y * nw + x] = gray[(y / 2) * w + (x / 2)];
+        }
+    }
+    (out, nw, nh, 2.0)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn decode_b64(s: &str) -> Option<Vec<u8>> {
+    fn val(c: u8) -> Option<u8> {
+        match c {
+            b'A'..=b'Z' => Some(c - b'A'),
+            b'a'..=b'z' => Some(c - b'a' + 26),
+            b'0'..=b'9' => Some(c - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let bytes = s.as_bytes();
+    if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+    for chunk in bytes.chunks(4) {
+        let (a, b, c, d) = (chunk[0], chunk[1], chunk[2], chunk[3]);
+        let (Some(a), Some(b)) = (val(a), val(b)) else {
+            return None;
+        };
+        out.push((a << 2) | (b >> 4));
+        if c != b'=' {
+            let c = val(c)?;
+            out.push((b << 4) | (c >> 2));
+            if d != b'=' {
+                let d = val(d)?;
+                out.push((c << 6) | d);
+            }
+        }
+    }
+    Some(out)
+}
+
 #[cfg(windows)]
-mod win {
-    use super::{place_word, Outcome};
-    use endzone_core::breaks::picture::ScreenWord;
-    use endzone_core::engine::OcrSample;
+mod platform {
+    use super::RawWord;
     use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
     use windows::Media::Ocr::OcrEngine;
     use windows::Security::Cryptography::CryptographicBuffer;
 
-    const MAX_W: usize = 1280;
-    const MAX_H: usize = 800;
-
-    pub(super) fn recognize(sample: &OcrSample) -> Outcome {
-        let w = usize::from(sample.width);
-        let h = usize::from(sample.height);
-        let top = usize::from(sample.top);
-        if w == 0 || h == 0 || w > MAX_W || h > MAX_H || top > h || sample.gray.len() > 1_400_000 {
-            return Outcome::Failed;
-        }
-        let Some(bytes) = decode_b64(&sample.gray) else {
-            return Outcome::Failed;
-        };
-        if bytes.len() != w * h {
-            return Outcome::Failed;
-        }
-        let mut words = Vec::new();
-        if top >= 8 {
-            match read_band(&bytes[..top * w], w, top) {
-                Ok(found) => map_into(
-                    &mut words,
-                    &found,
-                    w,
-                    top,
-                    sample.top_frac,
-                    sample.bottom_frac,
-                    true,
-                ),
-                Err(_) => return Outcome::Failed,
-            }
-        }
-        let bot = h - top;
-        if bot >= 8 {
-            match read_band(&bytes[top * w..], w, bot) {
-                Ok(found) => map_into(
-                    &mut words,
-                    &found,
-                    w,
-                    bot,
-                    sample.top_frac,
-                    sample.bottom_frac,
-                    false,
-                ),
-                Err(_) => return Outcome::Failed,
-            }
-        }
-        Outcome::Words(words)
+    pub(super) fn read_band(gray: &[u8], w: usize, h: usize) -> Result<Vec<RawWord>, ()> {
+        read_band_win(gray, w, h).map_err(|_| ())
     }
 
-    pub(super) struct RawWord {
-        pub(super) text: String,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-    }
-
-    fn map_into(
-        out: &mut Vec<ScreenWord>,
-        found: &[RawWord],
-        img_w: usize,
-        band_h: usize,
-        top_frac: f32,
-        bottom_frac: f32,
-        top_band: bool,
-    ) {
-        for word in found {
-            let Some(mut placed) = place_word(
-                word.x,
-                word.y,
-                word.w,
-                word.h,
-                img_w as f32,
-                band_h as f32,
-                top_frac,
-                bottom_frac,
-                top_band,
-            ) else {
-                continue;
-            };
-            placed.text = word.text.clone();
-            if placed.text.chars().count() > 32 {
-                placed.text = placed.text.chars().take(32).collect();
-            }
-            out.push(placed);
-            if out.len() == 48 {
-                break;
-            }
-        }
-    }
-
-    fn read_band(gray: &[u8], w: usize, h: usize) -> windows::core::Result<Vec<RawWord>> {
-        let (pixels, w, h, scale) = scale_up(gray, w, h);
+    fn read_band_win(gray: &[u8], w: usize, h: usize) -> windows::core::Result<Vec<RawWord>> {
+        let (pixels, w, h, scale) = super::scale_up(gray, w, h);
         let engine = OcrEngine::TryCreateFromUserProfileLanguages()?;
         let bgra = gray_bgra(&pixels);
         let buffer = CryptographicBuffer::CreateFromByteArray(&bgra)?;
@@ -212,25 +274,6 @@ mod win {
         Ok(words)
     }
 
-    /// A short band is scaled up so the system engine can see the glyphs.
-    fn scale_up(gray: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize, f32) {
-        if h >= 64 || w > MAX_W / 2 {
-            return (gray.to_vec(), w, h, 1.0);
-        }
-        let nw = w * 2;
-        let nh = h * 2;
-        if nw > MAX_W || nh > MAX_H {
-            return (gray.to_vec(), w, h, 1.0);
-        }
-        let mut out = vec![0u8; nw * nh];
-        for y in 0..nh {
-            for x in 0..nw {
-                out[y * nw + x] = gray[(y / 2) * w + (x / 2)];
-            }
-        }
-        (out, nw, nh, 2.0)
-    }
-
     fn gray_bgra(gray: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(gray.len() * 4);
         for p in gray {
@@ -238,48 +281,105 @@ mod win {
         }
         out
     }
+}
 
-    fn decode_b64(s: &str) -> Option<Vec<u8>> {
-        fn val(c: u8) -> Option<u8> {
-            match c {
-                b'A'..=b'Z' => Some(c - b'A'),
-                b'a'..=b'z' => Some(c - b'a' + 26),
-                b'0'..=b'9' => Some(c - b'0' + 52),
-                b'+' => Some(62),
-                b'/' => Some(63),
-                _ => None,
+#[cfg(target_os = "macos")]
+mod platform {
+    use super::RawWord;
+
+    /// Keep this layout in step with `EzOcrWord` in `ocr_vision.m`.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct EzOcrWord {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        text: [u8; 96],
+    }
+
+    unsafe extern "C" {
+        fn ez_ocr_gray(
+            gray: *const u8,
+            width: i32,
+            height: i32,
+            out: *mut EzOcrWord,
+            cap: i32,
+        ) -> i32;
+        #[cfg(test)]
+        fn ez_ocr_draw_clock(out: *mut u8, width: i32, height: i32) -> i32;
+    }
+
+    pub(super) fn read_band(gray: &[u8], w: usize, h: usize) -> Result<Vec<RawWord>, ()> {
+        let (pixels, sw, sh, scale) = super::scale_up(gray, w, h);
+        let mut found = recognize_pixels(&pixels, sw, sh)?;
+        if scale != 1.0 {
+            for word in &mut found {
+                word.x /= scale;
+                word.y /= scale;
+                word.w /= scale;
+                word.h /= scale;
             }
         }
-        let bytes = s.as_bytes();
-        if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
-            return None;
+        found.sort_by(|a, b| a.y.total_cmp(&b.y).then_with(|| a.x.total_cmp(&b.x)));
+        Ok(found)
+    }
+
+    fn recognize_pixels(gray: &[u8], w: usize, h: usize) -> Result<Vec<RawWord>, ()> {
+        let (Ok(width), Ok(height)) = (i32::try_from(w), i32::try_from(h)) else {
+            return Err(());
+        };
+        if gray.len() != w.saturating_mul(h) {
+            return Err(());
         }
-        let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-        for chunk in bytes.chunks(4) {
-            let (a, b, c, d) = (chunk[0], chunk[1], chunk[2], chunk[3]);
-            let (Some(a), Some(b)) = (val(a), val(b)) else {
-                return None;
-            };
-            out.push((a << 2) | (b >> 4));
-            if c != b'=' {
-                let c = val(c)?;
-                out.push((b << 4) | (c >> 2));
-                if d != b'=' {
-                    let d = val(d)?;
-                    out.push((c << 6) | d);
-                }
+        const CAP: usize = 48;
+        let mut buf = [EzOcrWord {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+            text: [0; 96],
+        }; CAP];
+        let Ok(cap) = i32::try_from(CAP) else {
+            return Err(());
+        };
+        // Vision writes at most `CAP` words into `buf`. A negative return means the read failed.
+        let n = unsafe { ez_ocr_gray(gray.as_ptr(), width, height, buf.as_mut_ptr(), cap) };
+        let Ok(n) = usize::try_from(n) else {
+            return Err(());
+        };
+        if n > CAP {
+            return Err(());
+        }
+        let mut words = Vec::with_capacity(n);
+        for word in buf.into_iter().take(n) {
+            let text = text_of(&word.text);
+            if text.is_empty() {
+                continue;
             }
+            words.push(RawWord {
+                text,
+                x: word.x,
+                y: word.y,
+                w: word.w,
+                h: word.h,
+            });
         }
-        Some(out)
+        Ok(words)
+    }
+
+    fn text_of(bytes: &[u8]) -> String {
+        let n = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+        String::from_utf8_lossy(&bytes[..n]).trim().to_string()
     }
 
     #[cfg(test)]
-    pub(super) fn read_gray(
-        gray: &[u8],
-        w: usize,
-        h: usize,
-    ) -> windows::core::Result<Vec<RawWord>> {
-        read_band(gray, w, h)
+    pub(super) fn draw_clock(out: &mut [u8], w: usize, h: usize) -> i32 {
+        assert_eq!(out.len(), w * h);
+        let (Ok(width), Ok(height)) = (i32::try_from(w), i32::try_from(h)) else {
+            return -1;
+        };
+        unsafe { ez_ocr_draw_clock(out.as_mut_ptr(), width, height) }
     }
 }
 
@@ -302,11 +402,11 @@ mod tests {
         assert!((word.h - 0.10).abs() < 0.001, "h {}", word.h);
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn the_system_engine_reads_a_clock_line() {
-        let (gray, w, h) = draw_clock_line();
-        let words = super::win::read_gray(&gray, w, h).expect("system text engine");
+        let (gray, w, h) = clock_line();
+        let words = super::platform::read_band(&gray, w, h).expect("system text engine");
         let text = words
             .iter()
             .map(|word| word.text.as_str())
@@ -317,6 +417,32 @@ mod tests {
             upper.contains("8:52") || upper.contains("8.52") || upper.contains("852"),
             "system engine read {text:?}"
         );
+        #[cfg(target_os = "macos")]
+        assert!(
+            words.iter().any(|word| word.y < h as f32 / 2.0),
+            "the clock should be placed in the top half: {text:?}"
+        );
+    }
+
+    #[cfg(windows)]
+    fn clock_line() -> (Vec<u8>, usize, usize) {
+        draw_clock_line()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn clock_line() -> (Vec<u8>, usize, usize) {
+        let width = 640usize;
+        let height = 120usize;
+        let mut gray = vec![255u8; width * height];
+        let rc = super::platform::draw_clock(&mut gray, width, height);
+        assert_eq!(rc, 0, "could not draw the clock line");
+        let dark = |rows: &[u8]| rows.iter().filter(|p| **p < 200).count();
+        let mid = gray.len() / 2;
+        assert!(
+            dark(&gray[..mid]) > dark(&gray[mid..]),
+            "the drawn line should sit in the top half"
+        );
+        (gray, width, height)
     }
 
     #[cfg(windows)]

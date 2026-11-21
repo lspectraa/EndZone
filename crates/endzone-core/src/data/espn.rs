@@ -5,9 +5,10 @@
 //! labelled "personal use only". It is useful because the scoreboard carries an explicit red-zone
 //! flag and a live win probability per game.
 //!
-//! - `GET {base}/scoreboard?limit=300` — the current football week. A single `dates=` day is empty
-//!   on the other days of that week, so the slate looks disconnected. Other sports still pass
-//!   `dates=YYYYMMDD`.
+//! - `GET {base}/scoreboard?groups=80&limit=300` — the current college week, every fbs school.
+//!   Without that division group the undated board is a short featured list. A single `dates=`
+//!   day is empty on the other days of that week, so football omits it. Other sports still pass
+//!   `dates=YYYYMMDD`. A higher `limit` makes this host shrink the page, so it stays at 300.
 //! - `GET {base}/summary?event={id}` — drives with plays, and per-play win probability.
 //!
 //! The host is `site.web.api.espn.com`. `site.api.espn.com` serves the same routes and then
@@ -303,6 +304,9 @@ impl EspnAdapter {
 }
 
 const COLLEGE_PATH: &str = "football/college-football";
+/// Division group for the college scoreboard. Without it an undated board is a short featured
+/// list instead of every fbs school that week.
+const COLLEGE_DIVISION_GROUP: &str = "80";
 const HEADER_URL: &str = "https://site.web.api.espn.com/apis/v2/scoreboard/header";
 const CATALOG_HOST: &str = "sports.core.api.espn.com";
 
@@ -996,7 +1000,11 @@ fn number_doubleheaders(games: &mut [Game], rows: &[(usize, Option<String>, Opti
 
 /// Football is a week, not a calendar day. `dates=YYYYMMDD` on a weekday inside that week
 /// returns no events. Other sports are a day and still pass `dates` when we have one.
+/// College football also names its division group; without that the week is a short featured list.
 fn scoreboard_query(sport: Sport, date: Option<&str>) -> String {
+    if sport == Sport::CollegeFootball {
+        return format!("?groups={COLLEGE_DIVISION_GROUP}&limit=300");
+    }
     if sport.is_football() {
         return "?limit=300".to_string();
     }
@@ -1364,7 +1372,7 @@ mod tests {
             date: Some("20261114".into()),
         });
         assert!(r.url.starts_with("https://site.web.api.espn.com/"));
-        assert!(r.url.ends_with("/scoreboard?limit=300"));
+        assert!(r.url.ends_with("/scoreboard?groups=80&limit=300"));
         assert!(!r.url.contains("dates="));
         assert!(r.headers.iter().all(|h| !h.is_sensitive()));
         assert!(a.win_prob_request("1").is_none());
@@ -1384,7 +1392,7 @@ mod tests {
         assert!(only[0]
             .1
             .url
-            .ends_with("/football/college-football/scoreboard?limit=300"));
+            .ends_with("/football/college-football/scoreboard?groups=80&limit=300"));
         assert!(!only[0].1.url.contains("dates="));
         let a = EspnAdapter::new(true).with_sport_paths([
             (Sport::ProFootball, "gridiron/pro".into()),

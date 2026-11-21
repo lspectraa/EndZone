@@ -33,4 +33,23 @@ fn main() {
             .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),
     )
     .expect("failed to run tauri-build");
+    compile_vision_ocr();
+}
+
+/// macOS scorebug text uses Vision. The Windows build calls `Windows.Media.Ocr` instead,
+/// and other targets keep the core's built-in reader.
+fn compile_vision_ocr() {
+    println!("cargo:rerun-if-changed=src/ocr_vision.m");
+    let target = std::env::var("TARGET").unwrap_or_default();
+    if !target.contains("apple-darwin") {
+        return;
+    }
+    cc::Build::new()
+        .file("src/ocr_vision.m")
+        .flag("-fobjc-arc")
+        .compile("endzone_ocr_vision");
+    println!("cargo:rustc-link-lib=framework=Foundation");
+    println!("cargo:rustc-link-lib=framework=CoreGraphics");
+    println!("cargo:rustc-link-lib=framework=CoreText");
+    println!("cargo:rustc-link-lib=framework=Vision");
 }
