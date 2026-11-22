@@ -59,7 +59,6 @@ export const DEFAULT_SETTINGS: Settings = {
   featuredBreakPolicy: 'swap_to_next_best',
   pinMode: 'pause_for_tile',
   spoilerFree: false,
-  audioFollow: true,
   newsFeeds: [],
   clipPlaylists: [],
   youtubeKeyHint: 'not set',

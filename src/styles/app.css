@@ -674,45 +674,6 @@ sup {
   color: var(--chip-ink);
   border-left: 1px solid rgba(255, 255, 255, 0.08);
 }
-.flash {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-  z-index: 5;
-  animation: flash-in 2.4s ease forwards;
-}
-.flash span {
-  background: var(--flash-bg);
-  color: #fff;
-  font-family: var(--f-disp);
-  font-weight: 700;
-  font-size: 22px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  padding: 6px 18px;
-}
-.compact .flash span {
-  font-size: 15px;
-}
-@keyframes flash-in {
-  0% {
-    opacity: 0;
-    transform: scale(1.06);
-  }
-  10% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  80% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
 /* ---------- caption ---------- */
 .caption {
   position: absolute;
@@ -1087,43 +1048,6 @@ sup {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-/* ---------- toasts ---------- */
-.toasts {
-  position: fixed;
-  left: 50%;
-  bottom: 16px;
-  transform: translateX(-50%);
-  z-index: 60;
-  display: flex;
-  flex-direction: column-reverse;
-  gap: 6px;
-  align-items: center;
-  pointer-events: none;
-}
-.toast {
-  padding: 8px 14px;
-  font-size: 12px;
-  max-width: 70vw;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  background: var(--toast-bg);
-  color: var(--toast-ink);
-  border-radius: 3px;
-  font-weight: 600;
-  animation: toast-in 0.25s ease both;
-}
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
 }
 
 /* ---------- dialogs (sources, settings, clip player) ---------- */
@@ -1639,9 +1563,7 @@ sup {
     animation: none;
   }
   .caption,
-  .toast,
-  .panel,
-  .flash {
+  .panel {
     animation-duration: var(--t-fast) !important;
   }
   .caption {
@@ -1657,10 +1579,6 @@ sup {
 .rm .caption {
   animation: fade-in var(--t-fast) both;
 }
-.rm .flash {
-  animation: fade-in var(--t-fast) both;
-}
-.rm .toast,
 .rm .panel {
   animation: fade-in var(--t-fast) both;
 }

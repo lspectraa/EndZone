@@ -128,21 +128,13 @@ describe('Keep watching a final (K)', () => {
     };
   };
 
-  it('brings the sound back when the final had the audio (R11; audio-follow turns off)', async () => {
+  it('keeps a final that had the audio without pulling the sound off the director', async () => {
     const { bridge, user } = await setup(withFinal(true));
     await user.keyboard('2');
     await user.keyboard('k');
-    await waitFor(() =>
-      expect(commands(bridge).filter((c) => c.type !== 'set_view')).toEqual(
-        expect.arrayContaining([
-          { type: 'keep_stream', tile: 1 },
-          { type: 'set_audio_tile', tile: 1 },
-        ]),
-      ),
-    );
-    const sent = commands(bridge).map((c) => c.type);
-    expect(sent.indexOf('keep_stream')).toBeLessThan(sent.indexOf('set_audio_tile'));
-    expect(screen.getByText(/sound back on · audio-follow off/)).toBeInTheDocument();
+    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'keep_stream', tile: 1 }));
+    expect(commands(bridge).some((c) => c.type === 'set_audio_tile')).toBe(false);
+    expect(screen.getByText(/Tile 2 keeps playing$/)).toBeInTheDocument();
   });
 
   it('keeps the picture only when the final did not have the audio', async () => {
@@ -151,7 +143,7 @@ describe('Keep watching a final (K)', () => {
     await user.keyboard('k');
     await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'keep_stream', tile: 1 }));
     expect(commands(bridge).some((c) => c.type === 'set_audio_tile')).toBe(false);
-    expect(screen.getByText(/press Listen for its sound/)).toBeInTheDocument();
+    expect(screen.getByText(/Tile 2 keeps playing$/)).toBeInTheDocument();
   });
 
   it('removes a final at once with a toast (no undo)', async () => {

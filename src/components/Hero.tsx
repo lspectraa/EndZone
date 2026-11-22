@@ -113,30 +113,31 @@ export function Hero({
   const paused = pausedWord(g.status);
   const spot = fieldSpot(g);
   const rz = redZoneSpan(g);
-  const wp = spoilerFree ? null : wpPercents(g);
-  const zone = g.redZone ? 'Red zone' : g.scoringPosition ? 'Scoring position' : null;
+  const hide = spoilerFree || !!g.scorePending;
+  const wp = hide ? null : wpPercents(g);
+  const zone = hide ? null : g.redZone ? 'Red zone' : g.scoringPosition ? 'Scoring position' : null;
   const reason = gameReason(g, spoilerFree)
     .split(' · ')
     .filter((b) => b && b !== zone)
     .join(' · ');
-  const trail = (mine: number, theirs: number) => (!spoilerFree && mine < theirs ? ' trail' : '');
+  const trail = (mine: number, theirs: number) => (!hide && mine < theirs ? ' trail' : '');
   const score = (side: Side) => {
     const n = side === 'away' ? g.awayScore : g.homeScore;
     const other = side === 'away' ? g.homeScore : g.awayScore;
-    const flashing = !spoilerFree && flash.side === side && flash.key > 0;
+    const flashing = !hide && flash.side === side && flash.key > 0;
     return (
       <div
         key={flashing ? `${side}-${flash.key}` : side}
         className={`score ${side === 'away' ? 'a' : 'h'}${trail(n, other)}${flashing ? ' flash' : ''}`}
         data-spoiler="score"
       >
-        {spoilerFree ? '–' : n}
+        {hide ? '–' : n}
       </div>
     );
   };
   const style = { ['--a' as string]: g.away.color, ['--h' as string]: g.home.color } as CSSProperties;
   const where = program && tile ? `On program · tile ${tile}` : tile ? `Top pick · tile ${tile}` : 'Top pick';
-  const callout = g.situationLabel.trim() || paused || g.clockLabel;
+  const callout = hide ? paused || '' : g.situationLabel.trim() || paused || g.clockLabel;
   const headingId = `hero-${g.id}`;
   return (
     <article className="feat" aria-labelledby={headingId} style={style} data-game={g.id}>
@@ -150,7 +151,7 @@ export function Hero({
         {zone ? <span className="tag">▲ {zone}</span> : null}
         {reason ? <span className="tag amber">{reason}</span> : null}
         {paused ? <span className="tag paper">{paused}</span> : null}
-        {JUST_SCORED_CHIP && flash.justScored && !spoilerFree ? (
+        {JUST_SCORED_CHIP && flash.justScored && !hide ? (
           <span className="tag concept">Just scored</span>
         ) : null}
         <span className="clk">{g.clockLabel}</span>

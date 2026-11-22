@@ -58,12 +58,12 @@ function Item({ g, on }: { g: GameView; on: boolean }) {
         <span className="tk-t">
           {safeLogoSrc(g.away.logo) ? <img src={safeLogoSrc(g.away.logo) ?? undefined} alt="" /> : null}
           {g.away.rank ? <sup>{g.away.rank}</sup> : null}
-          {g.away.abbr} <b>{g.awayScore}</b>
+          {g.away.abbr} <b data-spoiler="score">{g.scorePending ? '–' : g.awayScore}</b>
         </span>
         <span className="tk-t">
           {safeLogoSrc(g.home.logo) ? <img src={safeLogoSrc(g.home.logo) ?? undefined} alt="" /> : null}
           {g.home.rank ? <sup>{g.home.rank}</sup> : null}
-          {g.home.abbr} <b>{g.homeScore}</b>
+          {g.home.abbr} <b data-spoiler="score">{g.scorePending ? '–' : g.homeScore}</b>
         </span>
       </div>
       <div className="tk-m">
@@ -77,7 +77,7 @@ function Item({ g, on }: { g: GameView; on: boolean }) {
         )}
         {g.breakState !== 'final' && g.status === 'postponed' && <em className="tk-b">Postponed</em>}
         {g.breakState === 'likely_break' && <em className="tk-l">Likely break</em>}
-        {!diamond && <span>{g.situationLabel}</span>}
+        {!diamond && !g.scorePending && <span>{g.situationLabel}</span>}
       </div>
       <div className="tk-w">
         <WinProbBar g={g} />

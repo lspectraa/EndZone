@@ -46,7 +46,8 @@ export function BreakLowerThird(p: LowerThirdProps) {
         : (g?.clockLabel ?? 'Clock unknown');
   const next =
     kind === 'commercial'
-      ? (p.tile.brk.countdown ?? (g?.situationLabel ? `Up next: ${g.situationLabel}` : null))
+      ? (p.tile.brk.countdown ??
+        (g?.situationLabel && !g.scorePending ? `Up next: ${g.situationLabel}` : null))
       : kind === 'delay'
         ? 'Resumes when the feed says play is back'
         : null;
@@ -69,15 +70,15 @@ export function BreakLowerThird(p: LowerThirdProps) {
               className={`held${p.spoilerFree ? ' sf' : ''}`}
               role="img"
               aria-label={
-                p.spoilerFree
+                p.spoilerFree || g.scorePending
                   ? 'Score hidden'
                   : `Score held, ${g.away.abbr} ${g.awayScore}, ${g.home.abbr} ${g.homeScore}`
               }
             >
               <TeamLogo team={g.away} size={22} />
-              <b data-spoiler="score-held">{p.spoilerFree ? '–' : g.awayScore}</b>
-              <i>{p.spoilerFree ? 'hidden' : 'held'}</i>
-              <b data-spoiler="score-held">{p.spoilerFree ? '–' : g.homeScore}</b>
+              <b data-spoiler="score-held">{p.spoilerFree || g.scorePending ? '–' : g.awayScore}</b>
+              <i>{p.spoilerFree || g.scorePending ? 'hidden' : 'held'}</i>
+              <b data-spoiler="score-held">{p.spoilerFree || g.scorePending ? '–' : g.homeScore}</b>
               <TeamLogo team={g.home} size={22} />
             </div>
           )}
@@ -166,7 +167,7 @@ interface FinalProps {
 export function FinalCard(p: FinalProps) {
   const [revealed, setRevealed] = useState(false);
   const g = p.game;
-  const hidden = p.spoilerFree && !revealed;
+  const hidden = (p.spoilerFree && !revealed) || !!g?.scorePending;
   const postponed = g?.status === 'postponed';
   const title = postponed ? 'Postponed' : 'Final';
   const side = (which: 'away' | 'home') => {
@@ -303,6 +304,44 @@ interface ChipProps {
 export function AudioChip(p: ChipProps) {
   const { tile: t } = p;
   const st = t.brk.state;
+  // The director owns the audio. The chip shows where it is and does not offer a separate pick.
+  if (p.audioFollow) {
+    if (t.audible) {
+      const mm = p.masterMuted;
+      const np = p.noSignal;
+      return (
+        <span
+          className={`achip on${mm ? ' mm' : ''}${np ? ' np' : ''}`}
+          aria-label={`Audio on tile ${t.index + 1}${mm ? ', all streams muted' : ''}, follows the director`}
+        >
+          {mm || np ? <MuteIcon /> : <EqBars />}
+          <span className="lbl" aria-hidden="true">
+            {np ? 'No sound' : mm ? 'Muted' : 'Audio'}
+          </span>
+          <span className="at" aria-hidden="true">
+            Auto
+          </span>
+        </span>
+      );
+    }
+    if (p.isAudioTile && t.brk.muted) {
+      return (
+        <span
+          className="achip am"
+          aria-label={`Tile ${t.index + 1} audio auto-muted, ${OFF_WORDS[st] ?? 'off'}; it unmutes when play is back`}
+        >
+          <MuteIcon />
+          <span className="lbl" aria-hidden="true">
+            Auto-muted
+          </span>
+          <span className="why" aria-hidden="true">
+            {OFF_WORDS[st] ?? ''}
+          </span>
+        </span>
+      );
+    }
+    return null;
+  }
   if (t.audible) {
     const mm = p.masterMuted;
     const np = p.noSignal;
@@ -318,11 +357,6 @@ export function AudioChip(p: ChipProps) {
         <span className="lbl" aria-hidden="true">
           {np ? 'No sound' : mm ? 'Muted' : 'Audio'}
         </span>
-        {p.audioFollow ? (
-          <span className="at" aria-hidden="true">
-            Auto
-          </span>
-        ) : null}
       </button>
     );
   }

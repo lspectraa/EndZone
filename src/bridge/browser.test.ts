@@ -45,8 +45,13 @@ describe('browser bridge audio rules (mirror of engine.rs)', () => {
     stop();
   });
 
-  it('R10: manual picks turn follow off, clear_audio leaves nothing on air', async () => {
+  it('a manual pick is ignored while the director is on, and works once it is off', async () => {
     const { b, snap, stop } = await open('');
+    const featured = snap().featured;
+    await b.command({ type: 'set_audio_tile', tile: 0 });
+    expect(snap().audioFollow).toBe(true);
+    expect(snap().audioTile).toBe(featured);
+    await b.command({ type: 'set_director', on: false });
     await b.command({ type: 'set_audio_tile', tile: 0 });
     expect(snap().audioFollow).toBe(false);
     expect(tile(snap(), 0).audible).toBe(true);
@@ -86,7 +91,9 @@ describe('browser bridge audio rules (mirror of engine.rs)', () => {
     expect(tile(snap(), 0).kept).toBe(true);
     expect(tile(snap(), 0).audible).toBe(false);
     expect(snap().audioFollow).toBe(true);
-    // Listen = a manual pick.
+    await b.command({ type: 'set_audio_tile', tile: 0 });
+    expect(tile(snap(), 0).audible).toBe(false);
+    await b.command({ type: 'set_director', on: false });
     await b.command({ type: 'set_audio_tile', tile: 0 });
     expect(tile(snap(), 0).audible).toBe(true);
     expect(snap().audioFollow).toBe(false);

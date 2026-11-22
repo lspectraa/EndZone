@@ -19,8 +19,7 @@ const GROUPS: [string, Row[]][] = [
     [
       [['M'], 'Mute / unmute all streams', true],
       [['↑', '↓'], 'Volume ±5, all streams', true],
-      [['V'], 'Audio to the focused tile', true],
-      [['A'], 'Audio follows the director'],
+      [['V'], 'Hear the focused tile, when the director is off', true],
     ],
   ],
   [

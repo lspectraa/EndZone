@@ -23,7 +23,7 @@ interface Overrides {
   pinned: number | null;
   /** Clicked tile. Featured, but not pinned. */
   chosen: number | null;
-  audioFollow: boolean;
+  /** Heard tile while the director is off. Null while the director is on. */
   audioTile: number | null;
   forcedLive: Set<number>;
   hidden: Set<number>;
@@ -57,7 +57,7 @@ function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
   if (o.directorOn && o.pinned == null && o.chosen == null && off(featured)) {
     featured = s.tiles.find((t) => !gameOff(t.brk.state) && !o.hidden.has(t.index))?.index ?? featured;
   }
-  const audioTile = o.audioFollow ? featured : o.audioTile;
+  const audioTile = o.directorOn ? featured : o.audioTile;
   const tiles = s.tiles
     .map((t) => {
       const forced = o.forcedLive.has(t.index) && t.brk.state !== 'live' && t.brk.state !== 'final';
@@ -91,7 +91,7 @@ function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
     featured,
     pinned: o.pinned,
     directorOn: o.directorOn,
-    audioFollow: o.audioFollow,
+    audioFollow: o.directorOn,
     audioTile,
     caption,
   };
@@ -116,9 +116,9 @@ export interface PreviewParams {
   states: Map<number, PreviewState>;
   /** `kept=2,5`: finals already kept (1-based, like the mockup). */
   kept: number[];
-  /** `audio=N`: tile N (1-based) has the audio, follow off. */
+  /** `audio=N`: director off, tile N (1-based) has the audio. */
   audio: number | null;
-  /** `follow=0`: audio-follow off. */
+  /** `follow=0`: director off. The audio stays where the frame left it. */
   follow: boolean;
   /** `main=N`: feature tile N (1-based). */
   main: number | null;
@@ -319,7 +319,6 @@ export class BrowserBridge implements Bridge {
     frozenFeatured: null,
     pinned: null,
     chosen: null,
-    audioFollow: true,
     audioTile: null,
     forcedLive: new Set(),
     hidden: new Set(),
@@ -349,10 +348,10 @@ export class BrowserBridge implements Bridge {
       if (!p.states.has(k - 1)) p.states.set(k - 1, 'final');
     });
     if (p.audio != null) {
-      this.o.audioFollow = false;
+      this.o.directorOn = false;
       this.o.audioTile = p.audio - 1;
     } else if (!p.follow) {
-      this.o.audioFollow = false;
+      this.o.directorOn = false;
     }
     if (p.main != null) this.o.chosen = p.main - 1;
   }
@@ -452,19 +451,19 @@ export class BrowserBridge implements Bridge {
         break;
       case 'set_director':
         this.o.directorOn = cmd.on;
-        this.o.frozenFeatured = cmd.on ? null : (cur?.featured ?? null);
-        break;
-      case 'set_audio_follow':
-        this.o.audioFollow = cmd.on;
-        this.o.audioTile = cur?.audioTile ?? null;
+        if (cmd.on) {
+          this.o.audioTile = null;
+          this.o.frozenFeatured = null;
+        } else {
+          this.o.frozenFeatured = cur?.featured ?? null;
+          this.o.audioTile = cur?.audioTile ?? cur?.featured ?? null;
+        }
         break;
       case 'set_audio_tile':
-        this.o.audioFollow = false;
-        this.o.audioTile = cmd.tile;
+        if (!this.o.directorOn) this.o.audioTile = cmd.tile;
         break;
       case 'clear_audio':
-        this.o.audioFollow = false;
-        this.o.audioTile = null;
+        if (!this.o.directorOn) this.o.audioTile = null;
         break;
       case 'keep_stream': {
         const t = cur?.tiles.find((x) => x.index === cmd.tile);

@@ -10,9 +10,11 @@
 //!    A number on pixels that moved is not a scorebug, and a still patch with no number is
 //!    not one either. The plate around the glyphs is what has to hold still, so a ticking
 //!    clock does not erase the bug. When the shell supplies a read from the system text
-//!    engine, that read is the number and the clock. The built-in reader runs only for a
-//!    frame that arrived with no read. Once the box is known it is saved on the tile, and
-//!    later samples read only that area of the stream.
+//!    engine, that read is the number, the clock, and the score. The built-in reader runs
+//!    only for a frame that arrived with no read. Once the box is known it is saved on the
+//!    tile, and later samples read only that area of the stream. A readable clock, a score
+//!    that belongs to this game, or overtime with no clock (football) means the graphic is
+//!    still up.
 //!
 //! Samples that are unreadable are skipped. A miss is reported only after a scorebug has been
 //! learned and then fails the number check.
@@ -69,7 +71,7 @@ impl Mark {
 pub struct PictureUpdate {
     pub bug_present: Option<bool>,
     pub clock_secs: Option<u32>,
-    /// Away and home totals read from the scorebug, once the clock's digits are known.
+    /// Away and home totals read from the scorebug.
     pub score: Option<(u16, u16)>,
     /// Scorebug box in normalized frame coordinates, once its position on the stream is known.
     pub bug_box: Option<BugBox>,
@@ -201,9 +203,18 @@ impl PictureWatch {
         Some(sum / self.delay_samples.len() as u64)
     }
 
-    /// The scorebug still shows a running clock, so the stream has not reached a break.
+    /// The scorebug still shows the game, so the stream has not reached a break.
+    ///
+    /// A clock that is still counting does that. Football overtime does not put a clock
+    /// on the scorebug; the overtime mark means the graphic is still the game.
     pub fn stream_still_playing(&self) -> bool {
-        !self.screen_half && self.screen_clock.is_some_and(|s| s > 0)
+        if self.screen_half {
+            return false;
+        }
+        if self.screen_clock.is_some_and(|s| s > 0) {
+            return true;
+        }
+        self.screen_ot.is_some()
     }
 
     /// Period last read from the scorebug.
@@ -343,7 +354,7 @@ impl PictureWatch {
             self.pending_marks.clear();
         }
         let learned_clock = self.clock.and_then(|clock| self.read_clock(frame, clock));
-        let score = self.clock.and_then(|clock| self.read_score(frame, clock));
+        let glyph_score = self.clock.and_then(|clock| self.read_score(frame, clock));
         let (text_hit, parsed, digits) = if let Some(words) = read {
             match read_scorebug(words, frame, self.locked) {
                 Some(found) => {
@@ -360,7 +371,8 @@ impl PictureWatch {
                 &self.protos,
             );
             let mut digits = text_hit.as_ref().map(|h| h.digits).unwrap_or(0);
-            if parsed.clock.or(learned_clock).is_some() {
+            let clockless_ot = parsed.overtime.is_some() && parsed.clock.is_none();
+            if parsed.clock.or(learned_clock).is_some() || parsed.score.is_some() || clockless_ot {
                 digits = digits.max(1);
             }
             (text_hit, parsed, digits)
@@ -373,6 +385,13 @@ impl PictureWatch {
         let period = parsed.period;
         let overtime = parsed.overtime;
         let halftime = parsed.halftime;
+        // The system read is the score when the shell supplied one. The glyph reader
+        // fills in only for a frame that arrived with no read.
+        let score = if read.is_some() {
+            parsed.score
+        } else {
+            parsed.score.or(glyph_score)
+        };
         let period_changed = period.is_some_and(|p| self.screen_period.is_some_and(|old| old != p))
             || overtime.is_some_and(|n| self.screen_ot.is_some_and(|old| old != n))
             || (overtime.is_some() && self.screen_ot.is_none() && self.screen_period.is_some());
@@ -1032,7 +1051,8 @@ fn read_scorebug(
             .flat_map(|t| t.chars())
             .filter(|c| c.is_ascii_digit())
             .count() as u16;
-        if digits == 0 {
+        // "OT" has no digit. Football overtime is still the scorebug.
+        if digits == 0 && line.overtime.is_none() && !line.halftime && line.score.is_none() {
             continue;
         }
         let letters = texts
@@ -1043,6 +1063,9 @@ fn read_scorebug(
         let mut score = i32::from(digits) * 10 + i32::from(letters);
         if line.clock.is_some() {
             score += 80;
+        }
+        if line.score.is_some() {
+            score += 40;
         }
         if line.period.is_some() || line.overtime.is_some() || line.halftime {
             score += 30;
@@ -1148,6 +1171,9 @@ fn find_scorebug_text(
                     // A game clock beats a lower-third full of jersey numbers.
                     if line.clock.is_some() {
                         score += 80;
+                    }
+                    if line.score.is_some() {
+                        score += 40;
                     }
                     if line.period.is_some() || line.overtime.is_some() || line.halftime {
                         score += 30;
@@ -1887,6 +1913,7 @@ struct LineRead {
     period: Option<u8>,
     overtime: Option<u8>,
     halftime: bool,
+    score: Option<(u16, u16)>,
 }
 
 fn scorebug_line(
@@ -1895,7 +1922,15 @@ fn scorebug_line(
     learned: &[Option<Glyph>; 10],
 ) -> LineRead {
     if let Some(at) = region {
-        return read_scorebug_line(frame, at, learned);
+        // The hit is one slice of the row. The rest of that row is the same
+        // scorebug: the score and a clockless overtime mark sit beside it.
+        let row = PxBox {
+            x: 0,
+            y: at.y,
+            w: frame.width.max(1),
+            h: at.h.max(1),
+        };
+        return read_scorebug_line(frame, row, learned);
     }
     let bands = [
         (0usize, (frame.height * 3 / 10).max(8)),
@@ -1903,12 +1938,7 @@ fn scorebug_line(
     ];
     let win_w = (frame.width * 2 / 5).clamp(24, frame.width.max(1));
     let step = (win_w / 2).max(8);
-    let mut best = LineRead {
-        clock: None,
-        period: None,
-        overtime: None,
-        halftime: false,
-    };
+    let mut best = LineRead::default();
     for (y, bh) in bands {
         if bh < 5 || y >= frame.height {
             continue;
@@ -1917,11 +1947,7 @@ fn scorebug_line(
         while x < frame.width {
             let w = win_w.min(frame.width - x);
             let read = read_scorebug_line(frame, PxBox { x, y, w, h: bh }, learned);
-            let useful = read.clock.is_some()
-                || read.period.is_some()
-                || read.overtime.is_some()
-                || read.halftime;
-            if useful && (read.clock.is_some() || best.clock.is_none()) {
+            if better_line(&read, &best) {
                 best = read;
             }
             if x + w >= frame.width {
@@ -1933,14 +1959,32 @@ fn scorebug_line(
     best
 }
 
+/// A clock beats a line without one. Otherwise the line with more of the
+/// scorebug (overtime, score, period) wins, and a tie keeps the later window.
+fn better_line(next: &LineRead, best: &LineRead) -> bool {
+    let rank = |line: &LineRead| {
+        let mut n = 0;
+        if line.overtime.is_some() {
+            n += 3;
+        }
+        if line.score.is_some() {
+            n += 2;
+        }
+        if line.period.is_some() || line.halftime {
+            n += 1;
+        }
+        n
+    };
+    match (next.clock.is_some(), best.clock.is_some()) {
+        (true, false) => true,
+        (false, true) => false,
+        _ => rank(next) > 0 && rank(next) >= rank(best),
+    }
+}
+
 fn read_scorebug_line(frame: &GrayFrame, at: PxBox, learned: &[Option<Glyph>; 10]) -> LineRead {
     if at.w == 0 || at.h == 0 || at.x >= frame.width || at.y >= frame.height {
-        return LineRead {
-            clock: None,
-            period: None,
-            overtime: None,
-            halftime: false,
-        };
+        return LineRead::default();
     }
     let crop = frame.crop_px(at.x, at.y, at.w, at.h);
     parse_tokens(&text::tokens(&crop, learned))
@@ -1962,12 +2006,7 @@ fn parse_tokens(toks: &[text::Token]) -> LineRead {
             rows.push(vec![t]);
         }
     }
-    let mut merged = LineRead {
-        clock: None,
-        period: None,
-        overtime: None,
-        halftime: false,
-    };
+    let mut merged = LineRead::default();
     for row in &mut rows {
         row.sort_by_key(|t| t.x);
         let one = parse_row(row);
@@ -1979,6 +2018,9 @@ fn parse_tokens(toks: &[text::Token]) -> LineRead {
         }
         if one.overtime.is_some() {
             merged.overtime = one.overtime;
+        }
+        if one.score.is_some() {
+            merged.score = one.score;
         }
         merged.halftime |= one.halftime;
     }
@@ -2056,7 +2098,80 @@ fn line_from_words(words: &[String]) -> LineRead {
         period,
         overtime,
         halftime,
+        score: score_pair(words),
     }
+}
+
+/// Away and home totals in one scorebug read.
+///
+/// A number beside a team mark is a score. A clock, a shot total, and the yards
+/// in "1st & 10" are not. Two totals, left then right, are the pair.
+fn score_pair(words: &[String]) -> Option<(u16, u16)> {
+    let mut beside_team = Vec::new();
+    let mut bare = Vec::new();
+    for (i, w) in words.iter().enumerate() {
+        if is_distance(words, i) || is_shot_total(words, i) {
+            continue;
+        }
+        let Some(n) = score_number(w) else {
+            continue;
+        };
+        if i > 0 && is_teamish(&words[i - 1]) {
+            beside_team.push(n);
+        } else {
+            bare.push(n);
+        }
+    }
+    let pair = if beside_team.len() >= 2 {
+        (beside_team[0], beside_team[1])
+    } else if beside_team.len() == 1 && !bare.is_empty() {
+        (beside_team[0], bare[0])
+    } else if beside_team.is_empty() && bare.len() >= 2 {
+        (bare[0], bare[1])
+    } else {
+        return None;
+    };
+    Some(pair)
+}
+
+fn score_number(w: &str) -> Option<u16> {
+    if is_clock_token(w) || !is_number(w) {
+        return None;
+    }
+    let n: u16 = w.parse().ok()?;
+    (n <= 200).then_some(n)
+}
+
+fn is_clock_token(w: &str) -> bool {
+    clock_marked(w).is_some() || clock_tenths(w).is_some() || clock_packed_game(w).is_some()
+}
+
+/// Yards to go, not a score. "1st & 10", "and 10", "goal".
+fn is_distance(words: &[String], i: usize) -> bool {
+    let Some(prev) = i.checked_sub(1).and_then(|j| words.get(j)) else {
+        return false;
+    };
+    matches!(prev.as_str(), "&" | "AND" | "GOAL")
+}
+
+/// The number immediately beside a shots label. The score sits one token further out.
+fn is_shot_total(words: &[String], i: usize) -> bool {
+    let shots = |j: usize| words.get(j).is_some_and(|w| is_shots(w));
+    shots(i + 1) || (i > 0 && shots(i - 1))
+}
+
+/// A short team mark. Period words, overtime, and stat labels are not teams.
+fn is_teamish(w: &str) -> bool {
+    let n = w.chars().count();
+    (2..=5).contains(&n)
+        && w.chars().all(|c| c.is_ascii_alphabetic())
+        && period_word(w).is_none()
+        && !is_penalty(w)
+        && !is_shots(w)
+        && !matches!(
+            w,
+            "AND" | "GOAL" | "BALL" | "DOWN" | "YDS" | "YARD" | "YARDS" | "FLAG" | "SAFETY"
+        )
 }
 
 /// The game clock in one scorebug read.
@@ -2198,6 +2313,9 @@ fn period_word(w: &str) -> Option<PeriodWord> {
     if matches!(w, "HT" | "HALF" | "HALFTIME") {
         return Some(PeriodWord::Halftime);
     }
+    if w == "OVERTIME" {
+        return Some(PeriodWord::Overtime(1));
+    }
     if w == "0T" {
         return Some(PeriodWord::Overtime(1));
     }
@@ -2310,6 +2428,60 @@ pub fn delay_for_picture_score(
     (1_000..=crate::model::MAX_STREAM_DELAY_MS)
         .contains(&delay)
         .then_some(delay)
+}
+
+/// Totals the feed has shown for this game. `showing` is the one the stream
+/// should be on; `history` is the earlier ones, oldest first.
+#[derive(Clone, Copy)]
+pub struct ShownScores<'a> {
+    pub history: &'a [(u16, u16)],
+    pub showing: (u16, u16),
+}
+
+/// Whether this frame shows the game graphic.
+///
+/// `Some(true)` when a game clock is readable, the score matches this game, or
+/// the scorebug says overtime and there is no clock (football). `Some(false)`
+/// when a score was read and it is not this game, and neither a clock nor an
+/// overtime mark is there. `None` when the frame does not say.
+pub fn game_graphic_on(update: &PictureUpdate, scores: Option<ShownScores<'_>>) -> Option<bool> {
+    if update.halftime {
+        return update.bug_present;
+    }
+    let score_ok = score_shows_game(update.score, scores);
+    // Overtime with no clock is still the game. College football keeps the
+    // scorebug up and takes the clock away. A score that is not this game
+    // does not count: the mark has to belong to the broadcast we are watching.
+    if update.overtime.is_some() && update.clock_secs.is_none() && score_ok != Some(false) {
+        return Some(true);
+    }
+    // A readable clock, including 0:00, means the scorebug is on the screen.
+    if update.clock_secs.is_some() {
+        return Some(true);
+    }
+    match score_ok {
+        Some(true) => Some(true),
+        // Digits that are not this game's score are not the scorebug.
+        Some(false) => update.bug_present.map(|_| false),
+        None => update.bug_present,
+    }
+}
+
+/// `Some(true)` when the read score is one this game has shown. `Some(false)`
+/// when it is not. `None` when this frame has no score.
+///
+/// 0–0 only counts while the feed is still 0–0. Every game starts there, so an
+/// old 0–0 is not evidence later.
+fn score_shows_game(read: Option<(u16, u16)>, scores: Option<ShownScores<'_>>) -> Option<bool> {
+    let read = read?;
+    let Some(scores) = scores else {
+        return Some(true);
+    };
+    let same = |pair: (u16, u16)| pair == read || (pair.1, pair.0) == read;
+    if read == (0, 0) {
+        return Some(scores.showing == (0, 0));
+    }
+    Some(same(scores.showing) || scores.history.iter().copied().any(same))
 }
 
 #[cfg(test)]
@@ -2727,6 +2899,85 @@ mod tests {
         let up = PictureWatch::default().push(&extra);
         assert_eq!(up.overtime, Some(1));
         assert_eq!(up.clock_secs, Some(5 * 60));
+
+        let mut clockless = GrayFrame::filled(192, 108, 30);
+        crate::breaks::text::paint(&mut clockless, 8, 8, "CWT 24 IWS 21 OT");
+        let up = PictureWatch::default().push(&clockless);
+        assert_eq!(up.overtime, Some(1));
+        assert_eq!(up.score, Some((24, 21)));
+        assert!(up.clock_secs.is_none());
+    }
+
+    #[test]
+    fn the_clock_the_score_and_clockless_overtime_decide_the_graphic() {
+        let history = [(0u16, 0u16), (7, 0), (24, 21)];
+        let board = ShownScores {
+            history: &history,
+            showing: (24, 21),
+        };
+        let mut up = PictureUpdate {
+            bug_present: Some(false),
+            clock_secs: Some(125),
+            score: None,
+            bug_box: None,
+            period: Some(4),
+            overtime: None,
+            halftime: false,
+        };
+        assert_eq!(game_graphic_on(&up, Some(board)), Some(true));
+        up.clock_secs = Some(0);
+        assert_eq!(
+            game_graphic_on(&up, Some(board)),
+            Some(true),
+            "0:00 is still the scorebug"
+        );
+        up.clock_secs = None;
+        up.score = Some((24, 21));
+        assert_eq!(game_graphic_on(&up, Some(board)), Some(true));
+        up.score = Some((21, 24));
+        assert_eq!(
+            game_graphic_on(&up, Some(board)),
+            Some(true),
+            "either side of the scorebug"
+        );
+        up.score = Some((7, 0));
+        assert_eq!(
+            game_graphic_on(&up, Some(board)),
+            Some(true),
+            "a delayed stream can still show the previous total"
+        );
+        up.score = Some((0, 0));
+        up.bug_present = Some(true);
+        assert_eq!(
+            game_graphic_on(&up, Some(board)),
+            Some(false),
+            "0-0 is not this game once someone has scored"
+        );
+        up.score = Some((99, 1));
+        assert_eq!(game_graphic_on(&up, Some(board)), Some(false));
+        up.overtime = Some(1);
+        up.score = Some((24, 21));
+        up.bug_present = Some(false);
+        assert_eq!(game_graphic_on(&up, Some(board)), Some(true));
+        up.score = None;
+        assert_eq!(
+            game_graphic_on(&up, Some(board)),
+            Some(true),
+            "overtime with no clock and no score read is still the graphic"
+        );
+        up.score = Some((3, 0));
+        assert_eq!(
+            game_graphic_on(&up, Some(board)),
+            Some(false),
+            "overtime plus someone else's score is not this broadcast"
+        );
+        up.overtime = None;
+        up.score = Some((24, 21));
+        up.halftime = true;
+        up.bug_present = Some(false);
+        assert_eq!(game_graphic_on(&up, Some(board)), Some(false));
+        up.halftime = false;
+        assert_eq!(game_graphic_on(&up, None), Some(true));
     }
 
     #[test]
@@ -2814,8 +3065,34 @@ mod tests {
         let up = read_line(&mut watch, &["4TH", "4:06", "CWT", "113", "IWS", "115"]);
         assert_eq!(up.clock_secs, Some(4 * 60 + 6));
         assert_eq!(up.period, Some(4));
+        assert_eq!(up.score, Some((113, 115)));
         let only = read_line(&mut PictureWatch::default(), &["115"]);
         assert!(only.clock_secs.is_none());
+        assert!(only.score.is_none());
+    }
+
+    #[test]
+    fn football_overtime_has_no_clock_and_the_score_stays_readable() {
+        let mut watch = PictureWatch::default();
+        let up = read_line(
+            &mut watch,
+            &["CWT", "24", "IWS", "21", "OT", "1ST", "&", "10"],
+        );
+        assert!(up.clock_secs.is_none());
+        assert_eq!(up.overtime, Some(1));
+        assert_eq!(up.score, Some((24, 21)));
+        assert!(watch.stream_still_playing());
+        let second = read_line(&mut watch, &["CWT", "17", "IWS", "17", "2OT"]);
+        assert_eq!(second.overtime, Some(2));
+        assert_eq!(second.score, Some((17, 17)));
+        assert!(second.clock_secs.is_none());
+        let word = read_line(
+            &mut PictureWatch::default(),
+            &["OVERTIME", "CWT", "10", "IWS", "7"],
+        );
+        assert_eq!(word.overtime, Some(1));
+        assert_eq!(word.score, Some((10, 7)));
+        assert!(word.clock_secs.is_none());
     }
 
     #[test]
@@ -2830,6 +3107,7 @@ mod tests {
         );
         assert_eq!(up.clock_secs, Some(25));
         assert_eq!(up.period, Some(2));
+        assert_eq!(up.score, Some((2, 2)));
         let dotted = read_line(
             &mut PictureWatch::default(),
             &["2ND", "25.4", "CWT", "2", "18", "SOG", "POWERPLAY", "1:00"],

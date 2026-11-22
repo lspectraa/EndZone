@@ -69,6 +69,8 @@ export interface GameView {
   baseball?: BaseballView | null;
   /** Kickoff or first pitch, unix milliseconds. Absent when the feed didn't say. */
   startsAt?: number | null;
+  /** The stream delay is known and this score and down have not reached the picture yet. */
+  scorePending?: boolean;
 }
 
 export type Sport = 'college_football' | 'pro_football' | 'hockey' | 'basketball' | 'baseball';
@@ -260,7 +262,6 @@ export type Command =
   | { type: 'not_a_break'; tile: number }
   | { type: 'reset_scorebug'; tile: number }
   | { type: 'set_director'; on: boolean }
-  | { type: 'set_audio_follow'; on: boolean }
   | { type: 'set_audio_tile'; tile: number }
   | { type: 'clear_audio' }
   | { type: 'keep_stream'; tile: number }
@@ -314,7 +315,6 @@ export interface Settings {
   featuredBreakPolicy: 'swap_to_next_best' | 'hold_slate';
   pinMode: 'pause_for_tile' | 'turn_director_off';
   spoilerFree: boolean;
-  audioFollow: boolean;
   newsFeeds: { label: string; url: string }[];
   /** Video-platform playlist ids for the clip strip (user-supplied; none bundled). */
   clipPlaylists: string[];
@@ -334,7 +334,7 @@ export interface Settings {
   espnSportPaths: EspnSportPath[];
   /** One volume for every stream, 0–100 (client gain, applied after the audio rules). */
   masterVolume: number;
-  /** Mute all (M). Leaves the audio tile and audio-follow alone. */
+  /** Mute all (M). Leaves which tile has the audio alone. */
   masterMuted: boolean;
 }
 

@@ -50,16 +50,14 @@ describe('App shell', () => {
     const top = screen.getByRole('banner');
     expect(within(top).queryByRole('switch', { name: /Director/ })).not.toBeInTheDocument();
     expect(within(top).queryByRole('switch', { name: /Audio follows/ })).not.toBeInTheDocument();
-    // The control bar keeps both as slab switches.
     const bar = screen.getByRole('region', { name: 'Player controls' });
     expect(within(bar).getByRole('switch', { name: 'Director auto-switch' })).toHaveAttribute(
       'aria-checked',
       'true',
     );
-    expect(within(bar).getByRole('switch', { name: /^Audio follows the director/ })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
+    expect(within(bar).queryByRole('switch', { name: /Audio follows/ })).not.toBeInTheDocument();
+    expect(within(bar).queryByText(/Follows director/)).not.toBeInTheDocument();
+    expect(within(bar).queryByText(/^Audio on/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Sources/ })).toHaveTextContent('0');
   });
 
@@ -74,20 +72,13 @@ describe('App shell', () => {
     expect(screen.getByRole('button', { name: /^Tile 4:/ })).toHaveAccessibleName(/likely going to break/);
   });
 
-  it('shows the caption with reason chip, kicker, headline, context and dwell meter', async () => {
+  it('does not show the why-we-are-here card', async () => {
     await setup();
     const featured = screen.getByRole('button', { name: /^Tile 1:/ });
-    expect(within(featured).getByText('Red zone')).toBeInTheDocument();
-    expect(within(featured).getByText("Why we're here")).toBeInTheDocument();
+    expect(within(featured).queryByText("Why we're here")).not.toBeInTheDocument();
     expect(
-      within(featured).getByText('CWT 1st & Goal at the IWS 4 · down 3 · 2:11 left'),
-    ).toBeInTheDocument();
-    expect(within(featured).getByText(/Red-zone lock on/)).toBeInTheDocument();
-    expect(within(featured).getByRole('progressbar', { name: 'Minimum dwell' })).toHaveAttribute(
-      'aria-valuenow',
-      '10',
-    );
-    expect(within(featured).getByText('Min dwell · 0:18 more')).toBeInTheDocument();
+      within(featured).queryByText('CWT 1st & Goal at the IWS 4 · down 3 · 2:11 left'),
+    ).not.toBeInTheDocument();
   });
 
   it('renders win-probability bars as labelled images with numbers', async () => {
@@ -150,12 +141,13 @@ describe('keyboard map', () => {
     expect(bridge.command).toHaveBeenCalledTimes(2);
   });
 
-  it('D toggles the director and A toggles audio-follow', async () => {
+  it('D toggles the director and A does not split the audio', async () => {
     const { bridge, user } = await setup();
     await user.keyboard('d');
     expect(bridge.command).toHaveBeenCalledWith({ type: 'set_director', on: false });
     await user.keyboard('a');
-    expect(bridge.command).toHaveBeenCalledWith({ type: 'set_audio_follow', on: false });
+    expect(bridge.command).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'set_audio_follow' }));
+    expect(bridge.command).toHaveBeenCalledTimes(1);
   });
 
   it('B and N act on the focused tile', async () => {

@@ -59,6 +59,7 @@ function closeness(margin: number, unit: number): number {
 }
 
 function reasonFor(game: GameView, margin: number, unit: number, spoilerFree = false): string {
+  if (game.scorePending) return '';
   const steps = margin / unit;
   const ranks = [game.away.rank, game.home.rank].filter((r): r is number => r != null && r >= 1 && r <= 25);
   const best = ranks.length > 0 ? Math.min(...ranks) : null;

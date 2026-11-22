@@ -1611,7 +1611,7 @@
   font-size: 18px;
   padding: 10px 0 6px;
 }
-/* slab switches: director, audio-follow */
+/* slab switch: director */
 .dsw {
   position: relative;
   display: flex;
@@ -1655,13 +1655,6 @@
   left: 28px;
   background: var(--tally);
   color: var(--on-acc);
-}
-.afw[aria-checked='true'] .bigsw {
-  background: var(--sw-on-amber);
-}
-.afw[aria-checked='true'] .bigsw::after {
-  background: var(--amber);
-  color: var(--amber-ink);
 }
 .dsw .lb {
   display: flex;

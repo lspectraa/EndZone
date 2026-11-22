@@ -191,7 +191,8 @@ export function inningMark(g: GameView, b: BaseballView): string {
 export function tileAriaLabel(t: TileView, g: GameView | undefined, spoilerFree = false): string {
   const n = `Tile ${t.index + 1}`;
   if (!g) return `${n}: no game assigned`;
-  const who = spoilerFree
+  const hideScore = spoilerFree || !!g.scorePending;
+  const who = hideScore
     ? `${g.away.name} at ${g.home.name}`
     : `${g.away.name} ${g.awayScore}, ${g.home.name} ${g.homeScore}`;
   const state =

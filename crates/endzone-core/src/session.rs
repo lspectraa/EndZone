@@ -98,7 +98,6 @@ pub struct Prefs {
     pub featured_break_policy: FeaturedBreakPolicy,
     pub pin_mode: PinMode,
     pub spoiler_free: bool,
-    pub audio_follow: bool,
     pub news_feeds: Vec<NewsFeed>,
     pub clip_playlists: Vec<String>,
     pub use_mpv_for_tuners: bool,
@@ -132,7 +131,6 @@ impl Default for Prefs {
             featured_break_policy: FeaturedBreakPolicy::SwapToNextBest,
             pin_mode: PinMode::PauseForTile,
             spoiler_free: false,
-            audio_follow: true,
             news_feeds: vec![],
             clip_playlists: vec![],
             use_mpv_for_tuners: false,
@@ -312,7 +310,6 @@ impl Prefs {
             cfg.director.weights.no_hitter = 0.0;
         }
         cfg.breaks.pitching_change_breaks = self.baseball_pitching_change_breaks;
-        cfg.audio_follow = self.audio_follow;
         cfg
     }
 
@@ -1123,7 +1120,6 @@ mod tests {
             red_zone_lock: false,
             featured_break_policy: FeaturedBreakPolicy::HoldSlate,
             pin_mode: PinMode::TurnDirectorOff,
-            audio_follow: false,
             ..Prefs::default()
         };
         let c = p.engine_config();
@@ -1132,7 +1128,6 @@ mod tests {
         assert!(!c.director.red_zone_lock);
         assert_eq!(c.director.on_featured_break, FeaturedBreakPolicy::HoldSlate);
         assert_eq!(c.director.pin_mode, PinMode::TurnDirectorOff);
-        assert!(!c.audio_follow);
     }
 
     #[test]

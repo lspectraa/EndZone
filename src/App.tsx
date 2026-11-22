@@ -64,13 +64,6 @@ function savePref(key: string, v: string | null) {
   }
 }
 const isQuality = (v: string): v is Quality => ['auto', '1080', '720', '480'].includes(v);
-const OFF_REASON: Record<string, string> = {
-  break: 'commercial',
-  halftime: 'halftime',
-  intermission: 'intermission',
-  delay: 'weather delay',
-  final: 'final',
-};
 const short = (g: GameView | undefined, i: number) => (g ? `${g.away.abbr}–${g.home.abbr}` : `Tile ${i + 1}`);
 
 export function App({ bridge: injected }: { bridge?: Bridge }) {
@@ -381,19 +374,17 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     },
     [dock],
   );
-  /** A manual pick gives this tile the audio (follow off, R10); it also lifts the master mute. */
+  /** Hear this tile while the director is off. It also lifts the master mute. */
   const giveAudio = useCallback(
     (tile: number) => {
+      if (snapRef.current?.directorOn) return;
       const t = snapRef.current?.tiles.find((x) => x.index === tile);
       if (settingsRef.current.masterMuted) setMaster({ masterMuted: false });
       void send({ type: 'set_audio_tile', tile });
       const g = snapRef.current?.games.find((x) => x.id === t?.gameId);
       if (t && t.brk.muted && !(t.brk.state === 'final' && t.kept))
         toast(`Audio → tile ${tile + 1} · auto-muted until it’s back`);
-      else
-        toast(
-          `Audio → tile ${tile + 1} · ${short(g, tile)}${snapRef.current?.audioFollow ? ' · audio-follow off' : ''}`,
-        );
+      else toast(`Audio → tile ${tile + 1} · ${short(g, tile)}`);
     },
     [send, setMaster, toast],
   );
@@ -405,10 +396,12 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       if (!t || t.brk.state !== 'final') return;
       await send({ type: 'keep_stream', tile });
       if (s?.audioTile === tile) toast(`Tile ${tile + 1} keeps playing · sound on`);
-      else if (t.hadAudio) {
+      else if (t.hadAudio && !s?.directorOn) {
         await send({ type: 'set_audio_tile', tile });
-        toast(`Tile ${tile + 1} keeps playing · sound back on · audio-follow off`);
-      } else toast(`Tile ${tile + 1} keeps playing · press Listen for its sound`);
+        toast(`Tile ${tile + 1} keeps playing · sound back on`);
+      } else if (!s?.directorOn)
+        toast(`Tile ${tile + 1} keeps playing · press Listen for its sound`);
+      else toast(`Tile ${tile + 1} keeps playing`);
     },
     [send, toast],
   );
@@ -469,7 +462,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const syncTile = snap?.tiles.find((t) => t.index === syncIndex) ?? null;
 
   // Keyboard map (NOTES "Keyboard map"): 1–8 focus, Enter pin (on the tile), Z make main, W swap,
-  // G next layout, Esc closes a menu then unpins · M mute all, ↑/↓ volume, V audio here, A follow ·
+  // G next layout, Esc closes a menu then unpins · M mute all, ↑/↓ volume, V hear this tile
+  // (only while the director is off; otherwise the audio follows the director) ·
   // H controls, , / . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, ?.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -500,8 +494,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       if (k === 'arrowup' || k === 'arrowdown') {
         if (inside('.dock, .strip, .pop, [role="menu"], [role="slider"]')) return;
         nudgeVolume(k === 'arrowup' ? 5 : -5);
-      } else if (k === 'd' && snap) void send({ type: 'set_director', on: !snap.directorOn });
-      else if (k === 'a' && snap) void send({ type: 'set_audio_follow', on: !snap.audioFollow });
+      }       else if (k === 'd' && snap) void send({ type: 'set_director', on: !snap.directorOn });
       else if (k === 's') setPanel('sources');
       else if (k === 'b' || k === 'n') {
         const ft = focusedTile();
@@ -520,8 +513,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         else toast('No final card on this tile');
       } else if (k === 'z') {
         if (needTile()) makeMain(t!);
-      } else if (k === 'v') {
-        if (needTile()) giveAudio(t!);
+      }       else if (k === 'v') {
+        if (!snap?.directorOn && needTile()) giveAudio(t!);
       } else if (k === 'w') {
         if (needTile()) {
           const btn = document.querySelector<HTMLElement>(`[data-tile="${t}"] [aria-label^="Swap the game"]`);
@@ -567,23 +560,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const audio: AudioReadout = (() => {
     const a = snap?.audioTile ?? null;
     const at = snap?.tiles.find((x) => x.index === a);
-    if (a == null || !at)
-      return { tile: 'none', who: 'Nothing on air', why: 'Pick a tile or press A', autoMuted: false };
-    const g = snap?.games.find((x) => x.id === at.gameId);
-    const who = short(g, a);
-    if (gameOff(at.brk.state) && !(at.brk.state === 'final' && at.kept))
-      return {
-        tile: `T${a + 1}`,
-        who,
-        why: `Auto-muted · ${OFF_REASON[at.brk.state] ?? 'off'}`,
-        autoMuted: true,
-      };
-    return {
-      tile: `T${a + 1}`,
-      who,
-      why: snap?.audioFollow ? 'Follows director' : 'Stays on this tile',
-      autoMuted: false,
-    };
+    if (a == null || !at) return { tile: 'none', autoMuted: false };
+    const held = at.brk.state === 'final' && at.kept;
+    return { tile: `T${a + 1}`, autoMuted: gameOff(at.brk.state) && !held };
   })();
 
   const dockProps = {
@@ -604,8 +583,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       setMaster({ masterVolume: v, ...(settings.masterMuted && v > 0 ? { masterMuted: false } : {}) }),
     onMute: toggleMute,
     audio,
-    audioFollow: snap?.audioFollow ?? true,
-    onFollow: () => snap && void send({ type: 'set_audio_follow', on: !snap.audioFollow }),
     layout,
     layoutAuto,
     onLayout: setLayout,
@@ -713,7 +690,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           tiles={snap.tiles}
           games={games}
           featured={snap.featured}
-          caption={snap.caption}
+          caption={null}
           dwell={snap.dwell}
           reducedMotion={rm}
           useMpvForTuners={settings.useMpvForTuners}
@@ -722,7 +699,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           layoutAuto={layoutAuto}
           now={snap.now}
           audioTile={snap.audioTile}
-          audioFollow={snap.audioFollow}
+          audioFollow={snap.directorOn}
           masterVolume={settings.masterVolume}
           masterMuted={settings.masterMuted}
           quality={quality}
@@ -760,6 +737,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onOpenSources={() => setPanel('sources')}
           onFrame={onFrame}
           onToggleMute={(tile) => {
+            if (snap.directorOn) return;
             const audible = snap.tiles.some((t) => t.index === tile && t.audible);
             if (audible) void send({ type: 'clear_audio' });
             else giveAudio(tile);

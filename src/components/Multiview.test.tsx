@@ -191,20 +191,21 @@ describe('Audio chip', () => {
     expect(container.querySelector('.achip.on')).toHaveTextContent('AudioAuto');
     unmount();
     chip(undefined, { masterMuted: true });
-    expect(screen.getByRole('button', { name: /Audio on tile 1, all streams muted/ })).toHaveClass('mm');
+    expect(screen.getByLabelText(/Audio on tile 1, all streams muted/)).toHaveClass('mm');
   });
 
   it('shows auto-muted with the reason on the audio tile in a break (R2)', () => {
     chip(breakTile(), {});
-    expect(screen.getByRole('button', { name: /auto-muted, commercial/ })).toHaveClass('am');
+    expect(screen.getByLabelText(/auto-muted, commercial/)).toHaveClass('am');
   });
 
-  it('offers Listen on a muted tile, and a kept final reads as plain muted', () => {
-    const { unmount } = chip(tile(1, 'g2'), { isAudioTile: false });
+  it('offers Listen on a muted tile when the director is off, and a kept final reads as plain muted', () => {
+    const { unmount } = chip(tile(1, 'g2'), { isAudioTile: false, audioFollow: false });
     expect(screen.getByRole('button', { name: 'Listen to tile 2' })).toHaveTextContent('MutedListen');
     unmount();
     chip(tile(1, 'g2', { kept: true, brk: { ...liveBrk, state: 'final', muted: true } }), {
       isAudioTile: false,
+      audioFollow: false,
     });
     expect(screen.getByRole('button', { name: 'Listen to tile 2' })).not.toHaveClass('off');
   });
@@ -293,9 +294,7 @@ describe('Control bar', () => {
     muted: false,
     onVolume: vi.fn(),
     onMute: vi.fn(),
-    audio: { tile: 'T1', who: 'CWT–IWS', why: 'Follows director', autoMuted: false },
-    audioFollow: true,
-    onFollow: vi.fn(),
+    audio: { tile: 'T1', autoMuted: false },
     layout: 'main3',
     layoutAuto: false,
     onLayout: vi.fn(),

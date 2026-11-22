@@ -90,7 +90,8 @@ export function SwapPicker(p: Props) {
   }, []);
 
   const title = p.liveOnly ? 'Swap in a live game' : `Swap tile ${p.tile.index + 1}`;
-  const score = (g: GameView) => (p.spoilerFree ? '' : `${g.awayScore}–${g.homeScore} · `);
+  const score = (g: GameView) =>
+    p.spoilerFree || g.scorePending ? '' : `${g.awayScore}–${g.homeScore} · `;
   return (
     <div
       ref={ref}

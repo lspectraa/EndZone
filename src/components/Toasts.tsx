@@ -6,13 +6,14 @@ export interface ToastItem {
 }
 
 const SHOW_MS = 3500;
-/** One toast at a time (01 Control Room): a stack would cover the clip strip. */
+/** One announcement at a time. */
 const MAX_VISIBLE = 1;
 
 /**
- * Polite live region for director switches, suggestions and confirmations. `items` is newest
- * first. Toasts already in the first snapshot are history (the app just opened), so they are
- * never shown; after that each new toast shows for SHOW_MS, newest on top of the queue.
+ * Screen-reader announcements for director switches, suggestions and confirmations.
+ * Nothing is drawn on the picture or the control bar. `items` is newest first. Toasts
+ * already in the first snapshot are history (the app just opened), so they are never
+ * announced; after that each new toast is announced for SHOW_MS, newest first.
  */
 export function Toasts({ items, ready = true }: { items: ToastItem[]; ready?: boolean }) {
   const seen = useRef<Map<string, number> | null>(null);
@@ -35,11 +36,9 @@ export function Toasts({ items, ready = true }: { items: ToastItem[]; ready?: bo
   });
 
   return (
-    <div className="toasts" role="status" aria-live="polite">
+    <div className="sr-only" role="status" aria-live="polite">
       {visible.map((t) => (
-        <div key={t.id} className="toast">
-          {t.text}
-        </div>
+        <div key={t.id}>{t.text}</div>
       ))}
     </div>
   );

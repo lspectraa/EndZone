@@ -318,15 +318,15 @@ export function Stage(p: Props) {
                   >
                     {g ? (
                       <div className="rows">
-                        <span className={`ln${!sf && g.awayScore < g.homeScore ? ' trail' : ''}`}>
+                        <span className={`ln${!sf && !g.scorePending && g.awayScore < g.homeScore ? ' trail' : ''}`}>
                           <TeamLogo team={g.away} size={24} />
                           {g.away.abbr}
-                          <span data-spoiler="score">{sf ? '–' : g.awayScore}</span>
+                          <span data-spoiler="score">{sf || g.scorePending ? '–' : g.awayScore}</span>
                         </span>
-                        <span className={`ln${!sf && g.homeScore < g.awayScore ? ' trail' : ''}`}>
+                        <span className={`ln${!sf && !g.scorePending && g.homeScore < g.awayScore ? ' trail' : ''}`}>
                           <TeamLogo team={g.home} size={24} />
                           {g.home.abbr}
-                          <span data-spoiler="score">{sf ? '–' : g.homeScore}</span>
+                          <span data-spoiler="score">{sf || g.scorePending ? '–' : g.homeScore}</span>
                         </span>
                       </div>
                     ) : (

@@ -201,6 +201,7 @@ function Card({
   const starred = (id: string) =>
     favorites.some((t) => favoriteKey(t.sport, t.id) === favoriteKey(sportId, id));
   const title = matchName(game);
+  const hide = spoilerFree || !!game.scorePending;
   const tone = over ? ' is-final' : paused ? ' is-paused' : upcoming ? ' is-soon' : '';
   const when = upcoming ? kickoffLabel(game.startsAt) : null;
   const spot = game.status === 'in_progress' ? fieldSpot(game) : null;
@@ -220,7 +221,7 @@ function Card({
           </b>
           <small>{nick ?? t.abbr}</small>
         </span>
-        <Score n={n} spoilerFree={spoilerFree} className={`s${!spoilerFree && n < other ? ' trail' : ''}`} />
+        <Score n={n} spoilerFree={hide} className={`s${!hide && n < other ? ' trail' : ''}`} />
         <Star team={t} sportId={sportId} on={starred(t.id)} onToggle={onToggleTeam} />
       </div>
     );
@@ -257,7 +258,7 @@ function Card({
         ) : when != null ? (
           <span className="hm-wait">Starts {when}</span>
         ) : (
-          <span className="hm-sit">{game.situationLabel}</span>
+          <span className="hm-sit">{game.scorePending ? '' : game.situationLabel}</span>
         )}
         {!over && game.status !== 'scheduled' ? (
           <>
@@ -530,8 +531,10 @@ export function Home({
                         <span className="lbl">
                           {game ? (
                             <>
-                              {game.away.abbr} <Score n={game.awayScore} spoilerFree={spoilerFree} /> ·{' '}
-                              {game.home.abbr} <Score n={game.homeScore} spoilerFree={spoilerFree} />
+                              {game.away.abbr}{' '}
+                              <Score n={game.awayScore} spoilerFree={spoilerFree || !!game.scorePending} /> ·{' '}
+                              {game.home.abbr}{' '}
+                              <Score n={game.homeScore} spoilerFree={spoilerFree || !!game.scorePending} />
                             </>
                           ) : (
                             (t.label ?? `Tile ${t.index + 1}`)
@@ -564,9 +567,15 @@ export function Home({
                       <small>
                         {game ? (
                           <>
-                            {game.status === 'final' ? 'Final' : game.clockLabel} · {game.away.abbr}{' '}
-                            <Score n={game.awayScore} spoilerFree={spoilerFree} />–
-                            <Score n={game.homeScore} spoilerFree={spoilerFree} /> {game.home.abbr}
+                            {game.scorePending
+                              ? game.away.abbr + ' at ' + game.home.abbr
+                              : `${game.status === 'final' ? 'Final' : game.clockLabel} · ${game.away.abbr} `}
+                            {game.scorePending ? null : (
+                              <>
+                                <Score n={game.awayScore} spoilerFree={spoilerFree} />–
+                                <Score n={game.homeScore} spoilerFree={spoilerFree} /> {game.home.abbr}
+                              </>
+                            )}
                           </>
                         ) : (
                           `${team.abbr} · no game today`
@@ -619,7 +628,8 @@ export function Home({
           <ul className="recs">
             {picks.map((pick) => {
               const g = pick.game;
-              const lead = (mine: number, theirs: number) => (!spoilerFree && mine < theirs ? ' trail' : '');
+              const held = spoilerFree || !!g.scorePending;
+              const lead = (mine: number, theirs: number) => (!held && mine < theirs ? ' trail' : '');
               return (
                 <li key={g.id} className={`rec${selected.has(g.id) ? ' is-picked' : ''}`} style={teamVars(g)}>
                   <span className="why">
@@ -629,12 +639,12 @@ export function Home({
                     <span className={`ln${lead(g.awayScore, g.homeScore)}`}>
                       <TeamLogo team={g.away} size={26} />
                       {g.away.abbr}
-                      <Score n={g.awayScore} spoilerFree={spoilerFree} className="n" />
+                      <Score n={g.awayScore} spoilerFree={held} className="n" />
                     </span>
                     <span className={`ln${lead(g.homeScore, g.awayScore)}`}>
                       <TeamLogo team={g.home} size={26} />
                       {g.home.abbr}
-                      <Score n={g.homeScore} spoilerFree={spoilerFree} className="n" />
+                      <Score n={g.homeScore} spoilerFree={held} className="n" />
                     </span>
                   </div>
                   <div className="act">
@@ -652,8 +662,8 @@ export function Home({
                     />
                   </div>
                   <small>
-                    {g.clockLabel}
-                    {g.situationLabel ? ` · ${g.situationLabel}` : ''}
+                    {g.scorePending ? '' : g.clockLabel}
+                    {!g.scorePending && g.situationLabel ? ` · ${g.situationLabel}` : ''}
                   </small>
                 </li>
               );

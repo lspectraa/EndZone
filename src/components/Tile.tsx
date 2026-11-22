@@ -14,8 +14,8 @@ import {
   type PictureMode,
 } from '../lib/picture';
 import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Player } from '../players';
-import { Caption } from './Caption';
 import { MakeMainIcon, PinOutlineIcon, SwapIcon } from './icons';
+import { Caption } from './Caption';
 import { TeamLogo } from './TeamLogo';
 import { AudioChip, BreakLowerThird, FinalCard, KeptFinalTag, LikelyChip } from './TileOverlays';
 
@@ -167,16 +167,19 @@ function Bug({
   const live = st === 'live' || st === 'likely_break';
   const fin = st === 'final';
   const mark = size.tiny ? 18 : size.compact ? 20 : 26;
+  const hideScore = spoilerFree || !!g.scorePending;
   const team = (tm: GameView['home'], s: number, o: number, side: 'home' | 'away') => (
     <span
-      className={`tm${!spoilerFree && s < o ? ' trail' : ''}`}
+      className={`tm${!hideScore && s < o ? ' trail' : ''}`}
       style={{ ['--c' as string]: tm.color } as CSSProperties}
     >
       <TeamLogo team={tm} size={mark} />
       {tm.rank && !size.compact ? <sup>{tm.rank}</sup> : null}
       <b className="ab">{tm.abbr}</b>
-      {live && g.possession === side && !size.compact ? <i className="pos" /> : null}
-      <s className="sc">{s}</s>
+      {live && g.possession === side && !size.compact && !g.scorePending ? <i className="pos" /> : null}
+      <s className="sc" data-spoiler="score">
+        {hideScore ? '–' : s}
+      </s>
     </span>
   );
   const b = g.baseball;
@@ -184,7 +187,7 @@ function Bug({
   let label = clock || g.clockLabel;
   if (fin) label = g.status === 'postponed' ? 'PPD' : 'FINAL';
   else if (st === 'break' && !t.brk.halftime) label = `${label} · BRK`;
-  const dd = live && !size.compact && g.situationLabel && !b ? g.situationLabel : '';
+  const dd = live && !size.compact && g.situationLabel && !b && !g.scorePending ? g.situationLabel : '';
   return (
     <div className="bug" aria-hidden="true">
       <span className="num">
@@ -377,7 +380,6 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     '--safe': `${p.safe ?? 0}px`,
   } as CSSProperties;
   const showCaption = t.featured && p.caption && (p.isMain ?? true) && !size.compact && st === 'live';
-
   return (
     <div
       ref={setRefs}
@@ -596,11 +598,6 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         </div>
       )}
       {kept && <KeptFinalTag soundOn={heard} compact={size.compact} />}
-      {t.brk.backFlash && st === 'live' && (
-        <div className="flash" aria-hidden="true">
-          <span>{t.brk.backFlash}</span>
-        </div>
-      )}
       {st === 'likely_break' && (
         <LikelyChip tile={t} compact={size.compact} onNotBreak={() => p.onNotBreak(t.index)} />
       )}

@@ -10,14 +10,10 @@ import { CaptionsIcon, ChevronIcon, FullscreenIcon, MuteIcon, PopOutIcon, Speake
 
 export type DockMenu = 'layout' | 'quality' | null;
 
-/** "Audio on T#" read-out (NOTES "How the mockup shows these rules": bar and strip). */
+/** Which tile is heard, shown on the collapsed strip. */
 export interface AudioReadout {
   /** "T3", or "none". */
   tile: string;
-  /** "CWT–IWS", or "Nothing on air". */
-  who: string;
-  /** "Follows director" / "Stays on this tile" / "Auto-muted · commercial" / "Pick a tile or press A". */
-  why: string;
   /** The audio tile's game is off, so R2 holds it muted. */
   autoMuted: boolean;
 }
@@ -37,8 +33,6 @@ export interface DockProps {
   onVolume: (v: number) => void;
   onMute: () => void;
   audio: AudioReadout;
-  audioFollow: boolean;
-  onFollow: () => void;
   layout: NamedLayout;
   /** No saved pick: the layout follows how many games have a stream. */
   layoutAuto: boolean;
@@ -356,24 +350,6 @@ export function Dock(p: DockProps) {
           </div>
         </div>
       </div>
-      <div className="grp">
-        <span className="gl">Audio on {p.audio.tile}</span>
-        <button
-          type="button"
-          className="dsw afw has-tip"
-          role="switch"
-          aria-checked={p.audioFollow}
-          aria-label={`Audio follows the director. Audio on ${p.audio.tile}, ${p.audio.who}, ${p.audio.why}`}
-          onClick={p.onFollow}
-        >
-          <span className="bigsw" aria-hidden="true" />
-          <span className="lb" aria-hidden="true">
-            <span>{p.audio.who}</span>
-            <small>{p.audio.why}</small>
-          </span>
-          <Tip text="Audio follows director" k="A" />
-        </button>
-      </div>
       <div className="grp lgrp">
         <span className="gl">{p.layoutAuto ? 'Layout · Auto' : `Layout · ${info.tiles} tiles`}</span>
         <button
@@ -504,7 +480,7 @@ export function DockStrip(p: DockProps) {
       <span className="sa">
         <span className="k">Audio</span>
         <b>{p.audio.tile}</b>
-        {p.audio.autoMuted ? <em className="amu">auto-muted</em> : p.audioFollow ? <em>auto</em> : null}
+        {p.audio.autoMuted ? <em className="amu">auto-muted</em> : null}
       </span>
       <span className="sl">
         <LayoutGlyph id={p.layout} />

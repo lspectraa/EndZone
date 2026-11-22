@@ -28,22 +28,11 @@ pub enum EngineMode {
     Replay,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineConfig {
     pub director: DirectorConfig,
     pub breaks: BreakConfig,
-    pub audio_follow: bool,
-}
-
-impl Default for EngineConfig {
-    fn default() -> Self {
-        Self {
-            director: DirectorConfig::default(),
-            breaks: BreakConfig::default(),
-            audio_follow: true,
-        }
-    }
 }
 
 /// How a tile is shown in the sources table and which player it needs.
@@ -90,6 +79,10 @@ pub struct GameView {
     /// Kickoff or first pitch, unix milliseconds. Absent when the feed didn't say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starts_at: Option<u64>,
+    /// The stream delay is known, and the feed's score and down have not reached the
+    /// picture yet. Scores and `situation_label` on this view are not for display.
+    #[serde(default)]
+    pub score_pending: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -172,6 +165,9 @@ pub struct UiSnapshot {
     pub featured: Option<u8>,
     pub pinned: Option<u8>,
     pub director_on: bool,
+    /// True while the director is on: the audio tile is the featured tile. There is
+    /// no separate follow switch. False while the director is off, when a manual pick
+    /// can hold the audio on one tile.
     pub audio_follow: bool,
     pub audio_tile: Option<u8>,
     pub caption: Option<Caption>,
@@ -220,11 +216,10 @@ pub enum Command {
     ResetScorebug { tile: u8 },
     /// D.
     SetDirector { on: bool },
-    /// A.
-    SetAudioFollow { on: bool },
-    /// Click a tile's speaker while audio-follow is off.
+    /// Hear this tile. Ignored while the director is on: the audio stays on the
+    /// featured game.
     SetAudioTile { tile: u8 },
-    /// Mute the tile that currently has audio.
+    /// Silence the current audio tile. Ignored while the director is on.
     ClearAudio,
     /// Keep watching a final (K). The tile stays up and is no longer auto-muted while it
     /// holds the audio (R11). Finals never close on their own.
@@ -271,7 +266,6 @@ pub struct Engine {
     pub director: Director,
     pub tiles: Vec<Tile>,
     sources: BTreeMap<u8, TileSource>,
-    audio_follow: bool,
     audio_tile: Option<u8>,
     has_pbp: HashSet<GameId>,
     news: VecDeque<NewsItem>,
@@ -354,7 +348,6 @@ fn screen_clock_label(sport: Sport, watch: &PictureWatch) -> Option<String> {
     if watch.screen_halftime() {
         return Some("HALF".into());
     }
-    let secs = watch.screen_clock_secs()?;
     let prefix = if let Some(n) = watch.screen_overtime() {
         if n <= 1 {
             "OT".into()
@@ -365,6 +358,10 @@ fn screen_clock_label(sport: Sport, watch: &PictureWatch) -> Option<String> {
         sport.period_label(p)
     } else {
         String::new()
+    };
+    // Football overtime has no clock. The mark on its own is the label.
+    let Some(secs) = watch.screen_clock_secs() else {
+        return watch.screen_overtime().map(|_| prefix);
     };
     let time = clock(secs);
     Some(if prefix.is_empty() {
@@ -418,7 +415,6 @@ impl Engine {
             director: Director::new(cfg.director),
             tiles: vec![],
             sources: BTreeMap::new(),
-            audio_follow: cfg.audio_follow,
             audio_tile: None,
             has_pbp: HashSet::new(),
             news: VecDeque::new(),
@@ -671,13 +667,13 @@ impl Engine {
                 let sourced = self.sources.contains_key(&tile);
                 let known = self.tiles.iter().any(|t| t.index == tile);
                 if known && !matched && sourced {
-                    if self.director.feature_manual(tile, now) && self.audio_follow {
+                    if self.director.feature_manual(tile, now) && self.director.cfg.enabled {
                         self.audio_tile = Some(tile);
                     }
                 } else {
                     match self.director.toggle_pin(tile, now, &self.slate, &cands) {
                         Ok(()) => {
-                            if self.audio_follow && self.director.pinned() == Some(tile) {
+                            if self.director.cfg.enabled && self.director.pinned() == Some(tile) {
                                 self.audio_tile = Some(tile);
                             }
                         }
@@ -703,7 +699,7 @@ impl Engine {
                     res.message = Some("No such tile".into());
                 } else {
                     self.director.feature(tile, now, &matchup(self, tile));
-                    if self.audio_follow {
+                    if self.director.cfg.enabled {
                         self.audio_tile = Some(tile);
                     }
                 }
@@ -748,31 +744,21 @@ impl Engine {
                     res.message = Some("No likely break on that tile".into());
                 }
             },
-            Command::SetDirector { on } => self.director.set_enabled(on),
-            Command::SetAudioFollow { on } => {
-                self.audio_follow = on;
+            Command::SetDirector { on } => {
+                self.director.set_enabled(on);
                 if on {
                     self.audio_tile = self.director.featured();
-                    self.toast(
-                        now,
-                        ToastKind::Info,
-                        "Audio follows the featured game".into(),
-                    );
-                } else {
-                    let who = self
-                        .audio_tile
-                        .map(|t| matchup(self, t))
-                        .unwrap_or_else(|| "this tile".into());
-                    self.toast(now, ToastKind::Info, format!("Audio stays on {who}"));
                 }
             }
             Command::SetAudioTile { tile } => {
-                self.audio_follow = false;
-                self.audio_tile = Some(tile);
+                if !self.director.cfg.enabled {
+                    self.audio_tile = Some(tile);
+                }
             }
             Command::ClearAudio => {
-                self.audio_follow = false;
-                self.audio_tile = None;
+                if !self.director.cfg.enabled {
+                    self.audio_tile = None;
+                }
             }
             Command::KeepStream { tile } => {
                 if self.detector.state(tile) == BreakState::Final {
@@ -951,13 +937,36 @@ impl Engine {
                 }
             }
         }
-        let clock_running = update.clock_secs.is_some_and(|s| s > 0);
-        if clock_running {
-            self.detector.on_bug_sample(tile, now, true);
-        } else if let Some(present) = update.bug_present {
-            self.detector.on_bug_sample(tile, now, present);
-        } else if self.pictures.get(&tile).and_then(|w| w.game_on()) == Some(false) {
-            self.detector.mark_picture_off(tile, now, status);
+        // The clock, a score that matches this game, and overtime with no clock
+        // all mean the scorebug is up. A score that is not this game, with neither
+        // of those, means it is not.
+        let history: Vec<(u16, u16)> = game_id
+            .as_deref()
+            .map(|id| {
+                self.slate
+                    .score_history(id)
+                    .into_iter()
+                    .map(|(_, away, home)| (away, home))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let showing = game_id.as_deref().and_then(|id| {
+            self.slate
+                .game_as_of(id, now.saturating_sub(delay))
+                .or_else(|| self.slate.game(id))
+                .map(|g| (g.away_score, g.home_score))
+        });
+        let scores = showing.map(|showing| picture::ShownScores {
+            history: &history,
+            showing,
+        });
+        match picture::game_graphic_on(&update, scores) {
+            Some(present) => self.detector.on_bug_sample(tile, now, present),
+            None => {
+                if self.pictures.get(&tile).and_then(|w| w.game_on()) == Some(false) {
+                    self.detector.mark_picture_off(tile, now, status);
+                }
+            }
         }
         true
     }
@@ -1022,7 +1031,7 @@ impl Engine {
         for Toast { kind, text } in out.toasts.clone() {
             self.toast(now, kind, text);
         }
-        if self.audio_follow {
+        if self.director.cfg.enabled {
             if let Some(f) = out.featured {
                 self.audio_tile = Some(f);
             }
@@ -1033,8 +1042,8 @@ impl Engine {
             .iter()
             .filter_map(|t| Some((t.game_id.as_deref()?, t.index)))
             .collect();
-        // A tile shows the scoreboard from `now - delay`, so a score that has not
-        // reached the stream yet is not drawn on it.
+        // A tile shows the scoreboard from `now - delay`. A poll at time T is on the
+        // stream at T + delay. Until that moment the score and the down stay off the view.
         let live_games: Vec<Game> = self.slate.games().cloned().collect();
         let games: Vec<GameView> = live_games
             .iter()
@@ -1045,35 +1054,59 @@ impl Engine {
                     .find(|t| t.game_id.as_deref() == Some(live.id.as_str()))
                     .map(|t| t.delay_ms)
                     .unwrap_or(0);
-                let g = if delay == 0 {
-                    live
-                } else {
-                    let at = now.saturating_sub(delay);
-                    self.slate
-                        .game_as_of(&live.id, at)
-                        .or_else(|| self.slate.earliest(&live.id).map(|(_, g)| g))
-                        .unwrap_or(live)
-                };
+                let board = board_for_stream(&self.slate, &live.id, delay, now);
+                let score_pending = delay > 0 && board.is_none();
+                let g = board.unwrap_or(live);
                 GameView {
                     id: g.id.clone(),
                     home: g.home.clone(),
                     away: g.away.clone(),
-                    home_score: g.home_score,
-                    away_score: g.away_score,
-                    status: g.status,
+                    home_score: if score_pending { 0 } else { g.home_score },
+                    away_score: if score_pending { 0 } else { g.away_score },
+                    status: if score_pending
+                        && matches!(
+                            g.status,
+                            GameStatus::Halftime | GameStatus::Intermission | GameStatus::Final
+                        ) {
+                        GameStatus::InProgress
+                    } else {
+                        g.status
+                    },
                     period: g.period,
-                    clock_secs: g.clock_secs,
-                    clock_label: clock_label(g),
-                    situation_label: situation_label(g),
-                    possession: g.situation.possession,
-                    home_wp: g.win_prob.map(|w| (w.home * 1000.0).round() / 1000.0),
-                    red_zone: g.status == GameStatus::InProgress
+                    clock_secs: if score_pending { 0 } else { g.clock_secs },
+                    clock_label: if score_pending {
+                        String::new()
+                    } else {
+                        clock_label(g)
+                    },
+                    situation_label: if score_pending {
+                        String::new()
+                    } else {
+                        situation_label(g)
+                    },
+                    possession: if score_pending {
+                        None
+                    } else {
+                        g.situation.possession
+                    },
+                    home_wp: if score_pending {
+                        None
+                    } else {
+                        g.win_prob.map(|w| (w.home * 1000.0).round() / 1000.0)
+                    },
+                    red_zone: !score_pending
+                        && g.status == GameStatus::InProgress
                         && g.situation.in_red_zone()
                         && g.situation.possession.is_some(),
                     sport: g.sport,
-                    scoring_position: scoring_position_now(g),
-                    baseball: g.diamond().cloned(),
+                    scoring_position: !score_pending && scoring_position_now(g),
+                    baseball: if score_pending {
+                        None
+                    } else {
+                        g.diamond().cloned()
+                    },
                     starts_at: g.starts_at,
+                    score_pending,
                     break_state: tile_of_game
                         .get(g.id.as_str())
                         .map(|t| self.detector.state(*t))
@@ -1179,9 +1212,11 @@ impl Engine {
             featured: out.featured,
             pinned: out.pinned,
             director_on: out.enabled,
-            audio_follow: self.audio_follow,
+            audio_follow: self.director.cfg.enabled,
             audio_tile: self.audio_tile,
-            caption: out.caption.clone(),
+            // The "Why we're here" card names the score and the down. It stays off
+            // until it can wait for the stream the way the scoreboard does.
+            caption: None,
             dwell,
             lock_on: out.lock_on,
             leverage: out.leverage.clone(),
@@ -1207,12 +1242,6 @@ impl Engine {
             ..cfg.director.clone()
         };
         self.detector.cfg = cfg.breaks.clone();
-        if self.audio_follow != cfg.audio_follow {
-            self.audio_follow = cfg.audio_follow;
-            if cfg.audio_follow {
-                self.audio_tile = self.director.featured();
-            }
-        }
     }
 
     /// Mode label for the top bar (demo vs live).
@@ -1267,6 +1296,20 @@ fn decoded_broadcast(mode: EngineMode, sources: &BTreeMap<u8, TileSource>, t: &T
                 SourceKind::StreamUrl { .. } | SourceKind::Tuner { .. }
             )
         })
+}
+
+/// The scoreboard a stream delayed by `delay` is showing at `now`.
+///
+/// A poll stored at time T reaches the picture at T + delay. Before the first stored
+/// board has had that long, there is nothing to show: the live board would spoil the score.
+fn board_for_stream<'a>(slate: &'a Slate, id: &str, delay: u64, now: Millis) -> Option<&'a Game> {
+    if delay == 0 {
+        return slate.game(id);
+    }
+    if now < delay {
+        return None;
+    }
+    slate.game_as_of(id, now - delay)
 }
 
 /// The board the stream is showing. A decoded broadcast that is still on screen keeps the
@@ -1351,7 +1394,7 @@ mod tests {
         assert_eq!(s.games[0].clock_label, "Q4 5:00");
         assert_eq!(s.games[0].situation_label, "1st & Goal · IWS 4");
         assert!(s.games[0].red_zone);
-        assert_eq!(s.caption.as_ref().unwrap().reason_label, "Red zone");
+        assert!(s.caption.is_none(), "the why-we're-here card is off");
         assert_eq!(s.dwell.as_ref().unwrap().label, "Min dwell · 0:20 more");
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"clockLabel\":\"Q4 5:00\""));
@@ -1373,9 +1416,8 @@ mod tests {
         let s = e.tick(2_500);
         assert_eq!(s.featured, Some(0));
         assert_eq!(s.pinned, None, "a click switches without pinning");
-        // Audio-follow off keeps audio where it is.
-        e.command(3_000, Command::SetAudioFollow { on: false });
-        e.command(3_000, Command::SetAudioTile { tile: 0 });
+        // The director is on, so a request to hear another tile does not split the audio.
+        e.command(3_000, Command::SetAudioTile { tile: 1 });
         assert_eq!(e.tick(3_000).audio_tile, Some(0));
         let r = e.command(3_000, Command::ItsBack { tile: 0 });
         assert!(!r.ok);
@@ -1565,9 +1607,7 @@ mod tests {
         assert_eq!(v.baseball.as_ref().unwrap().doubleheader_game, Some(2));
         assert!(s.tiles[0].scoring_position);
         assert_eq!(s.featured, Some(0));
-        let cap = s.caption.as_ref().unwrap();
-        assert_eq!(cap.reason, crate::director::Reason::ScoringPosition);
-        assert!(cap.spoiler_safe.is_some());
+        assert!(s.caption.is_none());
         let s = e.tick(21_000);
         assert!(s.lock_on);
         assert_eq!(
@@ -1673,6 +1713,120 @@ mod tests {
         let snap = e.tick(1_000);
         assert_eq!(snap.games[0].clock_label, "Q4 5:00");
         assert_eq!(snap.tiles[0].screen_clock.as_deref(), Some("Q3 12:04"));
+    }
+
+    fn observe_words(e: &mut Engine, at: Millis, texts: &[&str]) {
+        use crate::breaks::picture::{encode_gray, ScreenWord};
+        use crate::breaks::scorebug::GrayFrame;
+        let frame = GrayFrame::filled(192, 108, 40);
+        let read: Vec<ScreenWord> = texts
+            .iter()
+            .enumerate()
+            .map(|(i, t)| ScreenWord {
+                text: (*t).into(),
+                x: 0.02 + i as f32 * 0.06,
+                y: 0.04,
+                w: 0.05,
+                h: 0.06,
+            })
+            .collect();
+        assert!(
+            e.command(
+                at,
+                Command::ObserveFrame {
+                    tile: 0,
+                    width: frame.width as u16,
+                    height: frame.height as u16,
+                    gray: encode_gray(&frame.pixels),
+                    read: Some(read),
+                    ocr: None,
+                },
+            )
+            .ok
+        );
+    }
+
+    fn scored(away: u16, home: u16) -> Engine {
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        let mut g = game("g");
+        g.period = 4;
+        g.clock_secs = 5 * 60;
+        g.away_score = away;
+        g.home_score = home;
+        e.set_tiles(vec![tile(0, "g")], BTreeMap::new());
+        e.ingest_scoreboard(0, vec![g]);
+        e
+    }
+
+    #[test]
+    fn a_matching_score_keeps_the_game_on_when_the_clock_is_gone() {
+        let mut e = scored(24, 21);
+        for n in 0..6u64 {
+            observe_words(&mut e, 1_000 + n * 1_000, &["CWT", "24", "IWS", "21"]);
+        }
+        let snap = e.tick(7_000);
+        assert_eq!(snap.tiles[0].brk.state, BreakState::Live);
+        assert!(!snap.tiles[0].brk.muted);
+    }
+
+    #[test]
+    fn a_score_from_another_game_is_a_commercial() {
+        let mut e = scored(24, 21);
+        for n in 0..12u64 {
+            observe_words(&mut e, 1_000 + n * 1_000, &["CWT", "3", "IWS", "0"]);
+        }
+        assert_eq!(e.tick(13_000).tiles[0].brk.state, BreakState::Break);
+    }
+
+    #[test]
+    fn clockless_overtime_is_the_game_until_the_scorebug_leaves() {
+        let mut e = scored(24, 21);
+        for n in 0..4u64 {
+            observe_words(&mut e, 1_000 + n * 1_000, &["CWT", "24", "IWS", "21", "OT"]);
+        }
+        let on = e.tick(5_000);
+        assert_eq!(on.tiles[0].brk.state, BreakState::Live);
+        assert_eq!(on.tiles[0].screen_clock.as_deref(), Some("OT"));
+        for n in 0..8u64 {
+            observe_words(&mut e, 6_000 + n * 1_000, &[]);
+        }
+        assert_eq!(e.tick(14_000).tiles[0].brk.state, BreakState::Break);
+    }
+
+    #[test]
+    fn clockless_overtime_holds_a_feed_halftime_while_the_scorebug_is_up() {
+        let stream = TileSource {
+            id: "s".into(),
+            label: "HLS stream URL".into(),
+            type_label: "HLS stream URL".into(),
+            detail: String::new(),
+            kind: SourceKind::StreamUrl {
+                url: "https://stream.example.org/a.m3u8".into(),
+                headers: vec![],
+            },
+        };
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        let mut g = game("g");
+        g.away_score = 24;
+        g.home_score = 21;
+        g.period = 4;
+        g.clock_secs = 0;
+        let mut t = tile(0, "g");
+        t.source_id = Some("s".into());
+        e.set_tiles(vec![t], [(0, stream)].into_iter().collect());
+        e.ingest_scoreboard(0, vec![g.clone()]);
+        for n in 0..3u64 {
+            observe_words(&mut e, 1_000 + n * 1_000, &["CWT", "24", "IWS", "21", "OT"]);
+        }
+        g.status = GameStatus::Halftime;
+        e.ingest_scoreboard(4_000, vec![g]);
+        observe_words(&mut e, 5_000, &["CWT", "24", "IWS", "21", "OT"]);
+        // Past the 30s buffer. The overtime mark keeps the pending halftime from firing.
+        assert_ne!(
+            e.tick(40_000).tiles[0].brk.state,
+            BreakState::Halftime,
+            "the scorebug still shows overtime"
+        );
     }
 
     #[test]
@@ -2097,37 +2251,34 @@ mod tests {
         assert_eq!(s.audio_tile, Some(1));
         assert!(!s.tiles[0].audible && s.tiles[1].audible);
 
-        // R9 + R2 + R3: follow off, the audio stays on its tile, a break silences it and
-        // "It's back" brings the sound back on its own. The audio tile is never cleared.
+        // With the director off, a break silences the tile that has the audio and
+        // "It's back" brings the sound back. The director does not move it.
         let mut e = engine();
         e.tick(0);
-        e.command(1_000, Command::SetAudioFollow { on: false });
+        e.command(1_000, Command::SetDirector { on: false });
         let s = into_break(&mut e, 0, "a", 1_000);
-        assert_eq!(
-            s.audio_tile,
-            Some(0),
-            "a break never moves or clears the audio"
-        );
+        assert_eq!(s.audio_tile, Some(0), "a break does not clear the audio");
         assert!(!s.audio_follow);
         assert!(!s.tiles[0].audible && !s.tiles[1].audible);
         assert!(e.command(52_000, Command::ItsBack { tile: 0 }).ok);
         let s = e.tick(52_000);
-        assert!(s.tiles[0].audible, "R3: the sound comes back by itself");
+        assert!(s.tiles[0].audible, "the sound comes back by itself");
 
-        // R10: manual picks turn follow off.
+        // While the director is on, hearing another tile is ignored. With it off, a
+        // pick holds, and turning the director back on returns the audio to the picture.
         let mut e = engine();
         e.tick(0);
         e.command(1_000, Command::SetAudioTile { tile: 1 });
-        let s = e.tick(1_000);
+        assert_eq!(e.tick(1_000).audio_tile, Some(0));
+        e.command(2_000, Command::SetDirector { on: false });
+        e.command(2_000, Command::SetAudioTile { tile: 1 });
+        let s = e.tick(2_000);
         assert!(!s.audio_follow && s.tiles[1].audible && !s.tiles[0].audible);
-        e.command(2_000, Command::SetAudioFollow { on: true });
-        assert_eq!(
-            e.tick(2_000).audio_tile,
-            Some(0),
-            "A snaps back to the featured tile"
-        );
-        e.command(3_000, Command::ClearAudio);
-        let s = e.tick(3_000);
+        e.command(3_000, Command::SetDirector { on: true });
+        assert_eq!(e.tick(3_000).audio_tile, Some(0));
+        e.command(4_000, Command::SetDirector { on: false });
+        e.command(4_000, Command::ClearAudio);
+        let s = e.tick(4_000);
         assert!(!s.audio_follow && s.audio_tile.is_none());
         assert!(s.tiles.iter().all(|t| !t.audible));
     }
@@ -2136,7 +2287,7 @@ mod tests {
     fn r5_a_final_stays_muted_unless_kept() {
         let mut e = engine();
         e.tick(0);
-        e.command(1_000, Command::SetAudioFollow { on: false });
+        e.command(1_000, Command::SetDirector { on: false });
         let s = into_final(&mut e, "a", 1_000);
         assert_eq!(s.tiles[0].brk.state, BreakState::Final);
         assert_eq!(s.audio_tile, Some(0));
@@ -2153,11 +2304,10 @@ mod tests {
 
     #[test]
     fn r11_keep_watching_a_final_you_were_hearing_plays_with_sound() {
-        // Follow off: the audio stays on the final, so Keep watching brings the sound back
-        // straight away and follow is untouched.
+        // Director off: the audio stays on the final, so Keep watching brings the sound back.
         let mut e = engine();
         e.tick(0);
-        e.command(1_000, Command::SetAudioFollow { on: false });
+        e.command(1_000, Command::SetDirector { on: false });
         into_final(&mut e, "a", 1_000);
         assert!(e.command(40_000, Command::KeepStream { tile: 0 }).ok);
         let s = e.tick(40_000);
@@ -2168,32 +2318,21 @@ mod tests {
         );
         assert_eq!(s.tiles[0].brk.state, BreakState::Final);
         assert!(!s.audio_follow);
-        assert_ne!(s.featured, Some(0), "R7: a kept final is never featured");
         assert!(!s.tiles[1].audible, "still only one tile is heard");
 
-        // Follow on: the director cuts away from the final and the audio moves. The tile held
-        // the audio when it went final, so the UI sends set_audio_tile after Keep watching;
-        // that is a manual pick, so follow turns off (R10).
+        // Director on: the cut away from the final takes the audio with it. Asking to
+        // hear the kept final does not split them.
         let mut e = engine();
         e.tick(0);
         let s = into_final(&mut e, "a", 1_000);
         assert_eq!((s.featured, s.audio_tile), (Some(1), Some(1)));
         assert!(s.tiles[0].had_audio && !s.tiles[1].had_audio);
         assert!(e.command(40_000, Command::KeepStream { tile: 0 }).ok);
-        let s = e.tick(40_000);
-        assert!(
-            s.tiles[0].kept && !s.tiles[0].audible,
-            "keeping alone takes no audio"
-        );
         e.command(40_000, Command::SetAudioTile { tile: 0 });
         let s = e.tick(40_000);
-        assert!(s.tiles[0].audible && !s.tiles[1].audible);
-        assert!(!s.audio_follow);
-        // Follow on again: the director won't move the audio back to the kept final.
-        e.command(41_000, Command::SetAudioFollow { on: true });
-        let s = e.tick(41_000);
+        assert!(s.tiles[0].kept && !s.tiles[0].audible);
         assert_eq!(s.audio_tile, Some(1));
-        assert!(!s.tiles[0].audible && s.tiles[0].kept);
+        assert!(s.audio_follow);
     }
 
     #[test]
@@ -2210,9 +2349,13 @@ mod tests {
             s.tiles[0].audible && s.audio_follow,
             "the live game keeps the sound"
         );
-        // Listen on the kept final (a manual pick) gives it the sound.
+        // While the director is on, Listen cannot move the audio onto the final.
         e.command(41_000, Command::SetAudioTile { tile: 1 });
         let s = e.tick(41_000);
+        assert!(s.tiles[0].audible && !s.tiles[1].audible && s.audio_follow);
+        e.command(42_000, Command::SetDirector { on: false });
+        e.command(42_000, Command::SetAudioTile { tile: 1 });
+        let s = e.tick(42_000);
         assert!(s.tiles[1].audible && !s.tiles[0].audible && !s.audio_follow);
     }
 
@@ -2242,15 +2385,61 @@ mod tests {
     }
 
     #[test]
-    fn pinning_with_audio_follow_off_leaves_the_audio_tile() {
+    fn pinning_moves_the_audio_only_while_the_director_is_on() {
         let mut e = engine();
         e.tick(0);
-        e.command(1_000, Command::SetAudioFollow { on: false });
-        assert_eq!(e.tick(1_000).audio_tile, Some(0));
         assert!(e.command(2_000, Command::TogglePin { tile: 1 }).ok);
         let s = e.tick(2_000);
         assert_eq!(s.featured, Some(1));
         assert_eq!(s.pinned, Some(1));
+        assert_eq!(s.audio_tile, Some(1));
+        e.command(3_000, Command::SetDirector { on: false });
+        e.command(3_000, Command::Unpin);
+        e.command(3_000, Command::SetAudioTile { tile: 0 });
+        assert!(e.command(4_000, Command::TogglePin { tile: 1 }).ok);
+        let s = e.tick(4_000);
+        assert_eq!(s.featured, Some(1));
         assert_eq!(s.audio_tile, Some(0));
+    }
+
+    #[test]
+    fn a_known_delay_holds_the_score_and_the_down_until_the_stream_catches_up() {
+        let mut e = engine();
+        e.tiles[0].delay_ms = 30_000;
+        let mut g = e.slate.game("a").unwrap().clone();
+        g.away_score = 7;
+        g.situation.down = Some(2);
+        g.situation.distance = Some(8);
+        g.situation.goal_to_go = false;
+        g.situation.yards_to_goal = Some(40);
+        e.ingest_scoreboard(1_000, vec![g.clone()]);
+        let early = e.tick(1_000);
+        let view = early.games.iter().find(|x| x.id == "a").unwrap();
+        assert!(view.score_pending);
+        assert_eq!(view.away_score, 0);
+        assert!(view.situation_label.is_empty());
+        assert!(view.clock_label.is_empty());
+        assert!(view.home_wp.is_none());
+        // The board from t = 0 is what a 30s delay is showing at t = 30s.
+        let at_delay = e.tick(30_000);
+        let view = at_delay.games.iter().find(|x| x.id == "a").unwrap();
+        assert!(!view.score_pending);
+        assert_eq!(view.away_score, 0);
+        assert_eq!(view.situation_label, "1st & Goal · IWS 4");
+        // The 7-point board was polled at t = 1s, so it arrives on the stream one delay later.
+        g.away_score = 14;
+        g.situation.down = Some(1);
+        g.situation.distance = Some(10);
+        e.ingest_scoreboard(31_000, vec![g]);
+        let caught = e.tick(31_000);
+        let view = caught.games.iter().find(|x| x.id == "a").unwrap();
+        assert!(!view.score_pending);
+        assert_eq!(view.away_score, 7);
+        assert!(view.situation_label.starts_with("2nd & 8"));
+        let b = caught.games.iter().find(|x| x.id == "b").unwrap();
+        assert!(
+            !b.score_pending,
+            "a tile with no delay shows the live board"
+        );
     }
 }
