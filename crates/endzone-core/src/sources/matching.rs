@@ -38,8 +38,17 @@ pub fn text_matches_game(text: &str, game: &Game) -> bool {
     match_score(&source, game) >= 2
 }
 
-/// How strongly a source matches a game's broadcasts (0 = no match).
-pub fn match_score(source: &Source, game: &Game) -> u8 {
+/// Points keep the old 0–3 scale. `tags` breaks a tie toward the school whose campus
+/// tag is written in the title ("Ember (CW)" over the untagged "Ember").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MatchRank {
+    pub points: u8,
+    pub tags: u8,
+}
+
+/// How strongly a source matches a game. Campus tags are compared against `games`
+/// so two schools that share a name stay apart.
+pub fn match_rank(source: &Source, game: &Game, games: &[Game]) -> MatchRank {
     let hints: Vec<String> = source
         .broadcast_hint
         .iter()
@@ -79,7 +88,16 @@ pub fn match_score(source: &Source, game: &Game) -> u8 {
             }
         }
     }
-    best.max(team_name_score(&hints, game))
+    let (points, tags) = team_name_score(&hints, game, games);
+    MatchRank {
+        points: best.max(points),
+        tags: if points >= best { tags } else { 0 },
+    }
+}
+
+/// How strongly a source matches a game's broadcasts (0 = no match).
+pub fn match_score(source: &Source, game: &Game) -> u8 {
+    match_rank(source, game, &[]).points
 }
 
 fn token_eq(hay: &str, word: &str) -> bool {
@@ -87,28 +105,92 @@ fn token_eq(hay: &str, word: &str) -> bool {
     words(hay).iter().any(|t| t == &want)
 }
 
-fn push_word(out: &mut Vec<String>, cur: &mut String) {
-    if !cur.is_empty() {
-        out.push(std::mem::take(cur));
-    }
-}
-
 fn is_dash(c: char) -> bool {
     matches!(c, '-' | '\u{2013}' | '\u{2014}')
 }
 
+struct TitleWords {
+    words: Vec<String>,
+    /// Parallel to `words`: this token was written inside parentheses.
+    paren: Vec<bool>,
+    /// Parallel to `words`: this token was glued on with a dash ("Ember-ER").
+    glued: Vec<bool>,
+}
+
+fn push_token(
+    words: &mut Vec<String>,
+    paren: &mut Vec<bool>,
+    glued: &mut Vec<bool>,
+    cur: &mut String,
+    in_paren: &mut bool,
+    glue_next: &mut bool,
+) {
+    if cur.is_empty() {
+        return;
+    }
+    paren.push(*in_paren);
+    glued.push(*glue_next);
+    *in_paren = false;
+    *glue_next = false;
+    words.push(std::mem::take(cur));
+}
+
+fn push_fixed(words: &mut Vec<String>, paren: &mut Vec<bool>, glued: &mut Vec<bool>, word: &str) {
+    words.push(word.into());
+    paren.push(false);
+    glued.push(false);
+}
+
 /// Tokens of a title. `@` and a spaced dash are "versus" ("Lakeshire @ Harbor",
 /// "Lakeshire - Harbor"). A dash before a number stays a plain split ("Game - 2").
-fn words(s: &str) -> Vec<String> {
+/// A parenthetical token keeps a flag so a campus tag can be told from a longer name.
+fn tokenize(s: &str) -> TitleWords {
     let chars: Vec<char> = s.chars().collect();
-    let mut out = Vec::new();
+    let mut words = Vec::new();
+    let mut paren = Vec::new();
+    let mut glued = Vec::new();
     let mut cur = String::new();
+    let mut in_paren = false;
+    let mut glue_next = false;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
+        if c == '(' {
+            push_token(
+                &mut words,
+                &mut paren,
+                &mut glued,
+                &mut cur,
+                &mut in_paren,
+                &mut glue_next,
+            );
+            in_paren = true;
+            i += 1;
+            continue;
+        }
+        if c == ')' {
+            push_token(
+                &mut words,
+                &mut paren,
+                &mut glued,
+                &mut cur,
+                &mut in_paren,
+                &mut glue_next,
+            );
+            in_paren = false;
+            i += 1;
+            continue;
+        }
         if c == '@' {
-            push_word(&mut out, &mut cur);
-            out.push("vs".into());
+            push_token(
+                &mut words,
+                &mut paren,
+                &mut glued,
+                &mut cur,
+                &mut in_paren,
+                &mut glue_next,
+            );
+            push_fixed(&mut words, &mut paren, &mut glued, "vs");
             i += 1;
             continue;
         }
@@ -120,22 +202,57 @@ fn words(s: &str) -> Vec<String> {
                 .iter()
                 .find(|ch| !ch.is_whitespace())
                 .copied();
-            push_word(&mut out, &mut cur);
+            push_token(
+                &mut words,
+                &mut paren,
+                &mut glued,
+                &mut cur,
+                &mut in_paren,
+                &mut glue_next,
+            );
             if spaced && next.is_some_and(|c| c.is_ascii_alphabetic()) {
-                out.push("vs".into());
+                push_fixed(&mut words, &mut paren, &mut glued, "vs");
+            } else {
+                // "Ember-ER" keeps the tag attached. "Ember - Harbor" is versus.
+                glue_next = true;
             }
             i += 1;
             continue;
         }
         if c.is_ascii_alphanumeric() {
             cur.push(c.to_ascii_lowercase());
+        } else if c.is_whitespace() && in_paren && cur.is_empty() {
+            i += 1;
+            continue;
         } else {
-            push_word(&mut out, &mut cur);
+            push_token(
+                &mut words,
+                &mut paren,
+                &mut glued,
+                &mut cur,
+                &mut in_paren,
+                &mut glue_next,
+            );
         }
         i += 1;
     }
-    push_word(&mut out, &mut cur);
-    out
+    push_token(
+        &mut words,
+        &mut paren,
+        &mut glued,
+        &mut cur,
+        &mut in_paren,
+        &mut glue_next,
+    );
+    TitleWords {
+        words,
+        paren,
+        glued,
+    }
+}
+
+fn words(s: &str) -> Vec<String> {
+    tokenize(s).words
 }
 
 /// Words that end a team name inside a title ("Ironwood State at Coldwater Tech").
@@ -169,10 +286,6 @@ fn tokens_match(hay: &[String], parts: &[String], min_letters: usize) -> bool {
     })
 }
 
-fn name_tokens_match(hay: &[String], name: &str) -> bool {
-    tokens_match(hay, &words(name), 6)
-}
-
 /// A leading part of a longer feed name ("Lakeshire" for "Lakeshire Gulls"), ended by
 /// versus / at / the end of the title. "Lakeshire" does not match inside "Lakeshire State".
 fn name_prefix_match(hay: &[String], name: &str) -> bool {
@@ -183,14 +296,169 @@ fn name_prefix_match(hay: &[String], name: &str) -> bool {
     (1..parts.len()).any(|len| tokens_match(hay, &parts[..len], 4))
 }
 
+/// Parentheticals that mark picture quality or a language, not a second campus.
+const NOT_A_CAMPUS: &[&str] = &["hd", "sd", "en", "cc", "tv", "uk", "us"];
+
+/// Two letters that disambiguate two schools sharing a name ("Ember" and "Ember (CW)").
+fn is_campus_word(word: &str) -> bool {
+    word.len() == 2
+        && word.bytes().all(|c| c.is_ascii_alphabetic())
+        && !NAME_SEPS.contains(&word)
+        && !NOT_A_CAMPUS.contains(&word)
+}
+
+/// A one-word school can be four letters. A longer name keeps the six-letter floor so a
+/// short piece of it is only a prefix.
+fn name_letter_min(parts: &[String]) -> usize {
+    if parts.len() == 1 {
+        4
+    } else {
+        6
+    }
+}
+
+/// Trailing "(CW)" on a school name. Empty when the name has no campus tag.
+fn campus_tag(name: &str) -> Option<String> {
+    let s = name.trim();
+    let close = s.rfind(')')?;
+    if close + 1 != s.len() {
+        return None;
+    }
+    let open = s[..close].rfind('(')?;
+    let inner = s[open + 1..close].trim().to_ascii_lowercase();
+    if !is_campus_word(&inner) {
+        return None;
+    }
+    let before = s[..open].trim();
+    if before.is_empty() {
+        return None;
+    }
+    Some(inner)
+}
+
+fn campus_base(name: &str) -> &str {
+    let s = name.trim();
+    if campus_tag(s).is_none() {
+        return s;
+    }
+    let open = s.rfind('(').unwrap_or(s.len());
+    s[..open].trim()
+}
+
+fn base_key(name: &str) -> String {
+    words(campus_base(name)).join(" ")
+}
+
+/// Another school on the slate uses this base name with this campus tag.
+fn other_owns(games: &[Game], team: &Team, tag: &str) -> bool {
+    let base = base_key(&team.name);
+    games.iter().any(|g| {
+        [&g.away, &g.home].into_iter().any(|other| {
+            other.id != team.id
+                && base_key(&other.name) == base
+                && campus_tag(&other.name).as_deref() == Some(tag)
+        })
+    })
+}
+
+fn followed_by_campus<'a>(tw: &'a TitleWords, base: &[String]) -> Vec<&'a str> {
+    tw.words
+        .windows(base.len())
+        .enumerate()
+        .filter_map(|(i, w)| {
+            if w != base {
+                return None;
+            }
+            let next = tw.words.get(i + base.len())?;
+            is_campus_word(next).then_some(next.as_str())
+        })
+        .collect()
+}
+
+/// The title puts a different campus tag on this school's base ("Ember (ER)" is not "Ember (CW)").
+/// An agreeing mention keeps the title: the two campuses can play each other.
+fn contradicts(tw: &TitleWords, team: &Team) -> bool {
+    let Some(tag) = campus_tag(&team.name) else {
+        return false;
+    };
+    let base = words(campus_base(&team.name));
+    if base.is_empty() {
+        return false;
+    }
+    let tags = followed_by_campus(tw, &base);
+    tags.iter().any(|t| *t != tag) && !tags.iter().any(|t| *t == tag)
+}
+
+fn hint_contradicts(hint: &str, game: &Game) -> bool {
+    let tw = tokenize(hint);
+    contradicts(&tw, &game.away) || contradicts(&tw, &game.home)
+}
+
+/// Base name immediately followed by this school's campus tag, in parentheses or not.
+fn tag_in_title(tw: &TitleWords, name: &str) -> bool {
+    let Some(tag) = campus_tag(name) else {
+        return false;
+    };
+    let base = words(campus_base(name));
+    let letters: usize = base.iter().map(|t| t.len()).sum::<usize>() + tag.len();
+    if base.is_empty() || letters < name_letter_min(&base) {
+        return false;
+    }
+    tw.words.windows(base.len()).enumerate().any(|(i, w)| {
+        w == base.as_slice() && tw.words.get(i + base.len()).is_some_and(|n| n == &tag)
+    })
+}
+
+/// The token ends the school: a separator, a parenthetical, or a dash-glued campus tag.
+fn closes_name(tw: &TitleWords, next_i: usize, next: &str, games: &[Game], team: &Team) -> bool {
+    if NAME_SEPS.contains(&next) {
+        return true;
+    }
+    let paren = tw.paren.get(next_i).copied().unwrap_or(false);
+    let glued = tw.glued.get(next_i).copied().unwrap_or(false);
+    if !is_campus_word(next) {
+        return paren;
+    }
+    if !(paren || glued) {
+        return false;
+    }
+    !other_owns(games, team, next)
+}
+
+/// The school name, ended by versus / the end of the title / a parenthetical.
+/// A campus tag in parentheses or after a dash ("Ember (ER)", "Ember-ER") still names
+/// the untagged school, unless another school on the slate owns that tag.
+fn untagged_in_title(tw: &TitleWords, team: &Team, games: &[Game]) -> bool {
+    if campus_tag(&team.name).is_some() {
+        return false;
+    }
+    let base = words(&team.name);
+    let letters: usize = base.iter().map(|t| t.len()).sum();
+    if base.is_empty() || letters < name_letter_min(&base) {
+        return false;
+    }
+    tw.words.windows(base.len()).enumerate().any(|(i, w)| {
+        if w != base.as_slice() {
+            return false;
+        }
+        let next_i = i + base.len();
+        match tw.words.get(next_i) {
+            None => true,
+            Some(next) => closes_name(tw, next_i, next, games, team),
+        }
+    })
+}
+
 struct NameHit {
     name: bool,
     abbr: bool,
     nick: bool,
     prefix: bool,
+    /// Campus tag on this school that the title also used.
+    tags: u8,
 }
 
-fn name_hit(hints: &[String], team: &Team) -> NameHit {
+fn name_hit(hints: &[&str], team: &Team, games: &[Game]) -> NameHit {
     let abbr = team.abbr.to_ascii_lowercase();
     let nick = team.short_name.trim();
     let mut hit = NameHit {
@@ -198,13 +466,17 @@ fn name_hit(hints: &[String], team: &Team) -> NameHit {
         abbr: false,
         nick: false,
         prefix: false,
+        tags: 0,
     };
     for h in hints {
-        let ws = words(h);
-        if name_tokens_match(&ws, &team.name) {
+        let tw = tokenize(h);
+        if tag_in_title(&tw, &team.name) {
+            hit.name = true;
+            hit.tags = hit.tags.saturating_add(1);
+        } else if untagged_in_title(&tw, team, games) {
             hit.name = true;
         }
-        if name_prefix_match(&ws, &team.name) {
+        if name_prefix_match(&tw.words, &team.name) {
             hit.prefix = true;
         }
         if abbr.len() >= 3 && token_eq(h, &abbr) {
@@ -220,10 +492,15 @@ fn name_hit(hints: &[String], team: &Team) -> NameHit {
 /// School and club names in the channel label or stream title.
 /// One nickname on its own is not enough. Both nicknames, or a full name, are.
 /// A leading piece of a longer feed name counts less than the full name, so the
-/// exact title wins when both are on the board.
-fn team_name_score(hints: &[String], game: &Game) -> u8 {
-    let away = name_hit(hints, &game.away);
-    let home = name_hit(hints, &game.home);
+/// exact title wins when both are on the board. `tags` counts campus tags that agreed.
+fn team_name_score(hints: &[String], game: &Game, games: &[Game]) -> (u8, u8) {
+    let usable: Vec<&str> = hints
+        .iter()
+        .map(String::as_str)
+        .filter(|h| !hint_contradicts(h, game))
+        .collect();
+    let away = name_hit(&usable, &game.away, games);
+    let home = name_hit(&usable, &game.home, games);
     let lone_nick = !away.name
         && !away.abbr
         && !away.prefix
@@ -232,17 +509,17 @@ fn team_name_score(hints: &[String], game: &Game) -> u8 {
         && !home.prefix
         && (away.nick ^ home.nick);
     if lone_nick {
-        return 0;
+        return (0, 0);
     }
     let mut score = 0u8;
-    for h in [away, home] {
+    for h in [&away, &home] {
         if h.name || h.nick {
             score = score.saturating_add(2);
         } else if h.abbr || h.prefix {
             score = score.saturating_add(1);
         }
     }
-    score.min(3)
+    (score.min(3), away.tags.saturating_add(home.tags))
 }
 
 fn extends_title(existing: &str, base: &str) -> bool {
@@ -336,11 +613,11 @@ fn covered_game(source: &Source, games: &[Game]) -> Option<GameId> {
     games
         .iter()
         .filter(|g| g.status != GameStatus::Final && g.status != GameStatus::Postponed)
-        .map(|g| (match_score(source, g), g))
-        .filter(|(sc, _)| *sc >= 2)
-        .max_by_key(|(sc, g)| {
+        .map(|g| (match_rank(source, g, games), g))
+        .filter(|(rank, _)| rank.points >= 2)
+        .max_by_key(|(rank, g)| {
             (
-                *sc,
+                *rank,
                 doubleheader_pref(source, g),
                 std::cmp::Reverse(g.id.clone()),
             )
@@ -428,7 +705,7 @@ pub fn stale_addon_ids(sources: &[Source], games: &[Game], keep: &BTreeSet<Strin
         games.iter().any(|g| {
             g.status != GameStatus::Final
                 && g.status != GameStatus::Postponed
-                && match_score(s, g) >= 2
+                && match_rank(s, g, games).points >= 2
         })
     };
     sources
@@ -442,16 +719,16 @@ pub fn stale_addon_ids(sources: &[Source], games: &[Game], keep: &BTreeSet<Strin
 
 /// The source names this game, and it does not name a different sport's game.
 pub fn fits_game(source: &Source, game: &Game, games: &[Game]) -> bool {
-    let mine = match_score(source, game);
-    if mine < 2 {
+    let mine = match_rank(source, game, games);
+    if mine.points < 2 {
         return false;
     }
     games.iter().all(|other| {
         if other.id == game.id || other.status == GameStatus::Final {
             return true;
         }
-        let n = match_score(source, other);
-        if other.sport != game.sport && n >= 2 {
+        let n = match_rank(source, other, games);
+        if other.sport != game.sport && n.points >= 2 {
             return false;
         }
         n <= mine
@@ -472,12 +749,10 @@ pub fn names_other_game(label: &str, match_text: &str, game_id: &str, games: &[G
         match_text: match_text.to_string(),
         origin: String::new(),
     };
-    let mine = match_score(&own, game);
+    let mine = match_rank(&own, game, games);
     games.iter().any(|other| {
-        other.id != game.id
-            && other.status != GameStatus::Final
-            && match_score(&own, other) >= 2
-            && match_score(&own, other) > mine
+        let n = match_rank(&own, other, games);
+        other.id != game.id && other.status != GameStatus::Final && n.points >= 2 && n > mine
     })
 }
 
@@ -501,13 +776,12 @@ pub fn stream_fits_game(
         match_text: match_text.to_string(),
         origin: String::new(),
     };
-    if match_score(&own, game) >= 2 && fits_game(&own, game, games) {
+    if match_rank(&own, game, games).points >= 2 && fits_game(&own, game, games) {
         return true;
     }
-    if games
-        .iter()
-        .any(|g| g.id != game.id && g.status != GameStatus::Final && match_score(&own, g) >= 2)
-    {
+    if games.iter().any(|g| {
+        g.id != game.id && g.status != GameStatus::Final && match_rank(&own, g, games).points >= 2
+    }) {
         return false;
     }
     let stamped = Source {
@@ -1197,6 +1471,72 @@ mod tests {
         assign_games(&mut tiles, &sources, &games, &BTreeMap::new());
         assert_eq!(tiles[0].game_id.as_deref(), Some("g1"));
         assert_eq!(tiles[1].game_id, None);
+    }
+
+    #[test]
+    fn a_campus_tag_in_parentheses_picks_the_school_it_names() {
+        let mut primary = game("primary");
+        primary.away = crate::model::test_support::team("EBR", "Ember");
+        primary.home = crate::model::test_support::team("HBR", "Harbor Point");
+        let mut other = game("other");
+        other.away = crate::model::test_support::team("EMC", "Ember (CW)");
+        other.home = crate::model::test_support::team("IWS", "Ironwood State");
+        let games = [primary.clone(), other.clone()];
+        let pick = |label: &str| {
+            let mut tiles = vec![Tile {
+                source_id: Some("s".into()),
+                ..Tile::new(0)
+            }];
+            assign_games(
+                &mut tiles,
+                &[src("s", label, None)],
+                &games,
+                &BTreeMap::new(),
+            );
+            tiles[0].game_id.clone()
+        };
+        // A parenthetical that no school owns still names the untagged school.
+        assert_eq!(
+            pick("Ember (ER) at Harbor Point").as_deref(),
+            Some("primary")
+        );
+        assert_eq!(
+            pick("Ember (CW) at Ironwood State").as_deref(),
+            Some("other")
+        );
+        // The tag without parentheses, and a mascot after the tag, still name that campus.
+        assert_eq!(pick("Ember CW at Ironwood State").as_deref(), Some("other"));
+        assert_eq!(pick("Ember-ER at Harbor Point").as_deref(), Some("primary"));
+        assert_eq!(pick("Ember-CW at Ironwood State").as_deref(), Some("other"));
+        assert_eq!(
+            pick("Ember (CW) Gulls at Ironwood State").as_deref(),
+            Some("other")
+        );
+        // Bare name prefers the untagged school over the campus that merely starts with it.
+        assert_eq!(pick("Ember at Harbor Point").as_deref(), Some("primary"));
+        // Same opponent as the untagged school: the tag still wins.
+        assert_eq!(pick("Ember (CW) at Harbor Point").as_deref(), Some("other"));
+        assert!(fits_game(
+            &src("s", "Ember (ER) at Harbor Point", None),
+            &primary,
+            &games
+        ));
+        assert!(!fits_game(
+            &src("s", "Ember (CW) at Harbor Point", None),
+            &primary,
+            &games
+        ));
+        assert!(!text_matches_game("Ember (ER) at Ironwood State", &other));
+        assert!(text_matches_game(
+            "Coldwater Tech (HD) at Ironwood State",
+            &game("g")
+        ));
+        // A one-word school of five letters still matches. Three letters stay on the abbreviation.
+        assert!(text_matches_game("Ember", &primary));
+        let mut tiny = game("tiny");
+        tiny.away = crate::model::test_support::team("ELX", "Elm");
+        tiny.home = crate::model::test_support::team("NRW", "Northwind");
+        assert!(!text_matches_game("Elm", &tiny));
     }
 
     #[test]

@@ -574,10 +574,10 @@ impl Runtime {
             };
             if let Some(g) = playing
                 .iter()
-                .filter(|g| endzone_core::sources::matching::match_score(src, g) >= 2)
+                .filter(|g| endzone_core::sources::matching::match_rank(src, g, games).points >= 2)
                 .max_by_key(|g| {
                     (
-                        endzone_core::sources::matching::match_score(src, g),
+                        endzone_core::sources::matching::match_rank(src, g, games),
                         std::cmp::Reverse(g.id.clone()),
                     )
                 })
@@ -596,10 +596,12 @@ impl Runtime {
             .filter_map(|s| {
                 let g = playing
                     .iter()
-                    .filter(|g| endzone_core::sources::matching::match_score(s, g) >= 2)
+                    .filter(|g| {
+                        endzone_core::sources::matching::match_rank(s, g, games).points >= 2
+                    })
                     .max_by_key(|g| {
                         (
-                            endzone_core::sources::matching::match_score(s, g),
+                            endzone_core::sources::matching::match_rank(s, g, games),
                             std::cmp::Reverse(g.id.clone()),
                         )
                     })?;
@@ -721,7 +723,7 @@ impl Runtime {
             .iter()
             .filter(|s| !busy.contains(s.id.as_str()))
             .filter(|s| endzone_core::sources::matching::fits_game(s, game, games))
-            .max_by_key(|s| endzone_core::sources::matching::match_score(s, game))
+            .max_by_key(|s| endzone_core::sources::matching::match_rank(s, game, games))
             .map(|s| s.id.clone())
     }
 

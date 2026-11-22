@@ -70,6 +70,39 @@ describe('matchGame', () => {
     expect(matchScore('Ridge highlights', hockey)).toBe(0);
   });
 
+  it('uses a parenthetical campus tag to tell two schools apart', () => {
+    const primary = game({
+      id: 'primary',
+      sport: 'college_football',
+      away: { id: 'ebr', abbr: 'EBR', name: 'Ember', color: '#123456', rank: null },
+      home: { id: 'hbr', abbr: 'HBR', name: 'Harbor Point', color: '#654321', rank: null },
+    });
+    const other = game({
+      id: 'other',
+      sport: 'college_football',
+      away: { id: 'emc', abbr: 'EMC', name: 'Ember (CW)', color: '#123456', rank: null },
+      home: { id: 'iws', abbr: 'IWS', name: 'Ironwood State', color: '#654321', rank: null },
+    });
+    const board = [primary, other];
+    expect(matchGame('Ember (ER) at Harbor Point', board)?.id).toBe('primary');
+    expect(matchGame('Ember (CW) at Ironwood State', board)?.id).toBe('other');
+    expect(matchGame('Ember CW at Ironwood State', board)?.id).toBe('other');
+    expect(matchGame('Ember-ER at Harbor Point', board)?.id).toBe('primary');
+    expect(matchGame('Ember-CW at Ironwood State', board)?.id).toBe('other');
+    expect(matchGame('Ember (CW) Gulls at Ironwood State', board)?.id).toBe('other');
+    expect(matchGame('Ember at Harbor Point', board)?.id).toBe('primary');
+    expect(matchGame('Ember (CW) at Harbor Point', board)?.id).toBe('other');
+    expect(matchScore('Coldwater Tech (HD) at Ironwood State', football)).toBeGreaterThanOrEqual(2);
+    expect(matchScore('Ember', primary)).toBeGreaterThanOrEqual(2);
+    const tiny = game({
+      id: 'tiny',
+      sport: 'college_football',
+      away: { id: 'elx', abbr: 'ELX', name: 'Elm', color: '#123456', rank: null },
+      home: { id: 'nrw', abbr: 'NRW', name: 'Northwind', color: '#654321', rank: null },
+    });
+    expect(matchScore('Elm', tiny)).toBe(0);
+  });
+
   it('matches a short school name to the longer feed name', () => {
     const long = game({
       id: 'long',

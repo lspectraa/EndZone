@@ -2,27 +2,60 @@ import type { GameView, UserSource } from '../types';
 
 const NAME_SEPS = new Set(['at', 'vs', 'v', 'versus', 'and', 'on', 'with', 'the', 'a', 'an', 'featuring']);
 
+/** Parentheticals that mark picture quality or a language, not a second campus. */
+const NOT_A_CAMPUS = new Set(['hd', 'sd', 'en', 'cc', 'tv', 'uk', 'us']);
+
 function isDash(c: string): boolean {
   return c === '-' || c === '\u2013' || c === '\u2014';
 }
 
+interface TitleWords {
+  words: string[];
+  /** Parallel to `words`: this token was written inside parentheses. */
+  paren: boolean[];
+  /** Parallel to `words`: this token was glued on with a dash ("Ember-ER"). */
+  glued: boolean[];
+}
+
 /** Tokens of a title. `@` and a spaced dash are "versus". A dash before a number stays a split. */
-function words(s: string): string[] {
-  const out: string[] = [];
+function tokenize(s: string): TitleWords {
+  const words: string[] = [];
+  const paren: boolean[] = [];
+  const glued: boolean[] = [];
   let cur = '';
+  let inParen = false;
+  let glueNext = false;
   const chars = Array.from(s);
   const push = () => {
-    if (cur.length > 0) {
-      out.push(cur);
-      cur = '';
-    }
+    if (cur.length === 0) return;
+    paren.push(inParen);
+    glued.push(glueNext);
+    inParen = false;
+    glueNext = false;
+    words.push(cur);
+    cur = '';
+  };
+  const pushFixed = (word: string) => {
+    words.push(word);
+    paren.push(false);
+    glued.push(false);
   };
   for (let i = 0; i < chars.length; i += 1) {
     const c = chars[i];
     if (c == null) continue;
+    if (c === '(') {
+      push();
+      inParen = true;
+      continue;
+    }
+    if (c === ')') {
+      push();
+      inParen = false;
+      continue;
+    }
     if (c === '@') {
       push();
-      out.push('vs');
+      pushFixed('vs');
       continue;
     }
     if (isDash(c)) {
@@ -38,14 +71,20 @@ function words(s: string): string[] {
         }
       }
       push();
-      if (spaced && /[a-z]/i.test(next)) out.push('vs');
+      if (spaced && /[a-z]/i.test(next)) pushFixed('vs');
+      else glueNext = true;
       continue;
     }
     if (/[a-z0-9]/i.test(c)) cur += c.toLowerCase();
+    else if (/\s/.test(c) && inParen && cur.length === 0) continue;
     else push();
   }
   push();
-  return out;
+  return { words, paren, glued };
+}
+
+function words(s: string): string[] {
+  return tokenize(s).words;
 }
 
 function tokenEq(hay: string, word: string): boolean {
@@ -65,8 +104,116 @@ function tokensMatch(hay: string[], parts: string[], minLetters: number): boolea
   return false;
 }
 
-function nameTokensMatch(hay: string[], name: string): boolean {
-  return tokensMatch(hay, words(name), 6);
+/** Two letters that disambiguate two schools sharing a name. */
+function isCampusWord(word: string): boolean {
+  return word.length === 2 && /^[a-z]+$/.test(word) && !NAME_SEPS.has(word) && !NOT_A_CAMPUS.has(word);
+}
+
+/** A one-word school can be four letters. A longer name keeps the six-letter floor. */
+function nameLetterMin(parts: string[]): number {
+  return parts.length === 1 ? 4 : 6;
+}
+
+/** Trailing "(CW)" on a school name. */
+function campusTag(name: string): string | undefined {
+  const s = name.trim();
+  if (!s.endsWith(')')) return undefined;
+  const open = s.lastIndexOf('(');
+  if (open <= 0) return undefined;
+  const inner = s.slice(open + 1, -1).trim().toLowerCase();
+  if (!isCampusWord(inner)) return undefined;
+  if (s.slice(0, open).trim().length === 0) return undefined;
+  return inner;
+}
+
+function campusBase(name: string): string {
+  const s = name.trim();
+  if (campusTag(s) == null) return s;
+  const open = s.lastIndexOf('(');
+  return s.slice(0, open).trim();
+}
+
+function baseKey(name: string): string {
+  return words(campusBase(name)).join(' ');
+}
+
+function otherOwns(games: GameView[], team: GameView['home'], tag: string): boolean {
+  const base = baseKey(team.name);
+  return games.some((g) =>
+    [g.away, g.home].some(
+      (other) => other.id !== team.id && baseKey(other.name) === base && campusTag(other.name) === tag,
+    ),
+  );
+}
+
+function followedByCampus(tw: TitleWords, base: string[]): string[] {
+  const out: string[] = [];
+  if (base.length === 0) return out;
+  for (let i = 0; i + base.length <= tw.words.length; i += 1) {
+    const window = tw.words.slice(i, i + base.length);
+    if (!window.every((w, j) => w === base[j])) continue;
+    const next = tw.words[i + base.length];
+    if (next != null && isCampusWord(next)) out.push(next);
+  }
+  return out;
+}
+
+/** The title puts a different campus tag on this school's base. An agreeing mention keeps it. */
+function contradicts(tw: TitleWords, team: GameView['home']): boolean {
+  const tag = campusTag(team.name);
+  if (tag == null) return false;
+  const base = words(campusBase(team.name));
+  const tags = followedByCampus(tw, base);
+  return tags.some((t) => t !== tag) && !tags.some((t) => t === tag);
+}
+
+function tagInTitle(tw: TitleWords, name: string): boolean {
+  const tag = campusTag(name);
+  if (tag == null) return false;
+  const base = words(campusBase(name));
+  const letters = base.reduce((n, t) => n + t.length, 0) + tag.length;
+  if (base.length === 0 || letters < nameLetterMin(base)) return false;
+  for (let i = 0; i + base.length <= tw.words.length; i += 1) {
+    const window = tw.words.slice(i, i + base.length);
+    if (window.every((w, j) => w === base[j]) && tw.words[i + base.length] === tag) return true;
+  }
+  return false;
+}
+
+/** A separator, a parenthetical, or a dash-glued campus tag ends the school name. */
+function closesName(
+  tw: TitleWords,
+  nextI: number,
+  next: string,
+  games: GameView[],
+  team: GameView['home'],
+): boolean {
+  if (NAME_SEPS.has(next)) return true;
+  const paren = tw.paren[nextI] === true;
+  const glued = tw.glued[nextI] === true;
+  if (!isCampusWord(next)) return paren;
+  if (!(paren || glued)) return false;
+  return !otherOwns(games, team, next);
+}
+
+/**
+ * The school name, ended by versus, the end of the title, or a parenthetical.
+ * A campus tag in parentheses or after a dash ("Ember (ER)", "Ember-ER") still
+ * names the untagged school, unless another school on the slate owns that tag.
+ */
+function untaggedInTitle(tw: TitleWords, team: GameView['home'], games: GameView[]): boolean {
+  if (campusTag(team.name) != null) return false;
+  const base = words(team.name);
+  const letters = base.reduce((n, t) => n + t.length, 0);
+  if (base.length === 0 || letters < nameLetterMin(base)) return false;
+  for (let i = 0; i + base.length <= tw.words.length; i += 1) {
+    const window = tw.words.slice(i, i + base.length);
+    if (!window.every((w, j) => w === base[j])) continue;
+    const nextI = i + base.length;
+    const next = tw.words[nextI];
+    if (next == null || closesName(tw, nextI, next, games, team)) return true;
+  }
+  return false;
 }
 
 function namePrefixMatch(hay: string[], name: string): boolean {
@@ -83,13 +230,24 @@ interface Hit {
   abbr: boolean;
   nick: boolean;
   prefix: boolean;
+  tags: number;
 }
 
-function hit(text: string, team: GameView['home']): Hit {
-  const out: Hit = { name: false, abbr: false, nick: false, prefix: false };
-  const ws = words(text);
-  if (nameTokensMatch(ws, team.name)) out.name = true;
-  if (namePrefixMatch(ws, team.name)) out.prefix = true;
+interface Rank {
+  points: number;
+  tags: number;
+}
+
+function hit(text: string, team: GameView['home'], games: GameView[]): Hit {
+  const out: Hit = { name: false, abbr: false, nick: false, prefix: false, tags: 0 };
+  const tw = tokenize(text);
+  if (tagInTitle(tw, team.name)) {
+    out.name = true;
+    out.tags += 1;
+  } else if (untaggedInTitle(tw, team, games)) {
+    out.name = true;
+  }
+  if (namePrefixMatch(tw.words, team.name)) out.prefix = true;
   if (team.abbr.length >= 3 && tokenEq(text, team.abbr)) out.abbr = true;
   const nick = team.shortName?.trim() ?? '';
   if (nick.length >= 4 && nick.toLowerCase() !== team.name.toLowerCase() && tokenEq(text, nick)) {
@@ -98,11 +256,13 @@ function hit(text: string, team: GameView['home']): Hit {
   return out;
 }
 
-/** How well `text` names this game. 0 means no match. Mirrors the core scorer. */
-export function matchScore(text: string, game: GameView): number {
-  if (!text.trim()) return 0;
-  const away = hit(text, game.away);
-  const home = hit(text, game.home);
+/** How well `text` names this game. `tags` breaks a tie toward the campus written in the title. */
+function rank(text: string, game: GameView, games: GameView[]): Rank {
+  if (!text.trim() || contradicts(tokenize(text), game.away) || contradicts(tokenize(text), game.home)) {
+    return { points: 0, tags: 0 };
+  }
+  const away = hit(text, game.away, games);
+  const home = hit(text, game.home, games);
   const loneNick =
     !away.name &&
     !away.abbr &&
@@ -111,22 +271,29 @@ export function matchScore(text: string, game: GameView): number {
     !home.abbr &&
     !home.prefix &&
     away.nick !== home.nick;
-  if (loneNick) return 0;
-  let score = 0;
+  if (loneNick) return { points: 0, tags: 0 };
+  let points = 0;
   for (const h of [away, home]) {
-    if (h.name || h.nick) score += 2;
-    else if (h.abbr || h.prefix) score += 1;
+    if (h.name || h.nick) points += 2;
+    else if (h.abbr || h.prefix) points += 1;
   }
-  return Math.min(3, score);
+  return { points: Math.min(3, points), tags: away.tags + home.tags };
+}
+
+/** How well `text` names this game. 0 means no match. Mirrors the core scorer. */
+export function matchScore(text: string, game: GameView): number {
+  return rank(text, game, []).points;
 }
 
 export function matchGame(text: string, games: GameView[]): GameView | undefined {
   let best: GameView | undefined;
   let score = 0;
+  let tags = 0;
   for (const g of games) {
-    const s = matchScore(text, g);
-    if (s >= 2 && s > score) {
-      score = s;
+    const s = rank(text, g, games);
+    if (s.points >= 2 && (s.points > score || (s.points === score && s.tags > tags))) {
+      score = s.points;
+      tags = s.tags;
       best = g;
     }
   }
@@ -139,13 +306,13 @@ export function sourceText(s: UserSource): string {
 
 /** The text names this game and does not name a different sport's game. */
 export function sourceFits(text: string, game: GameView, games: GameView[]): boolean {
-  const score = matchScore(text, game);
-  if (score < 2) return false;
+  const score = rank(text, game, games);
+  if (score.points < 2) return false;
   return !games.some((other) => {
     if (other.id === game.id || other.status === 'final') return false;
-    const n = matchScore(text, other);
-    if (other.sport !== game.sport && n >= 2) return true;
-    return n > score;
+    const n = rank(text, other, games);
+    if (other.sport !== game.sport && n.points >= 2) return true;
+    return n.points > score.points || (n.points === score.points && n.tags > score.tags);
   });
 }
 
@@ -157,12 +324,14 @@ export function bestSource(
 ): UserSource | undefined {
   let best: UserSource | undefined;
   let score = 0;
+  let tags = 0;
   for (const s of sources) {
     const text = sourceText(s);
     if (!sourceFits(text, game, games)) continue;
-    const n = matchScore(text, game);
-    if (n > score) {
-      score = n;
+    const n = rank(text, game, games);
+    if (n.points > score || (n.points === score && n.tags > tags)) {
+      score = n.points;
+      tags = n.tags;
       best = s;
     }
   }

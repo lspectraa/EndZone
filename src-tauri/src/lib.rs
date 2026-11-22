@@ -290,9 +290,9 @@ fn channel_score(
     text: &str,
     game: &endzone_core::model::Game,
     games: &[endzone_core::model::Game],
-) -> u8 {
+) -> endzone_core::sources::matching::MatchRank {
     use endzone_core::model::{Source, SourceKind};
-    use endzone_core::sources::matching::{fits_game, match_score};
+    use endzone_core::sources::matching::{fits_game, match_rank, MatchRank};
     let source = Source {
         id: String::new(),
         label: text.to_string(),
@@ -302,9 +302,9 @@ fn channel_score(
         origin: String::new(),
     };
     if !fits_game(&source, game, games) {
-        return 0;
+        return MatchRank { points: 0, tags: 0 };
     }
-    match_score(&source, game)
+    match_rank(&source, game, games)
 }
 
 /// Catalogs first. Stream lists are fetched one channel at a time by the caller,
@@ -322,7 +322,7 @@ fn rank_channels(
         for channel in channels {
             let blob = addon::channel_blob(&channel.name, &channel.description);
             let score = channel_score(&blob, game, games);
-            if score >= 2 {
+            if score.points >= 2 {
                 ranked.push((score, url.clone(), channel));
             }
         }
