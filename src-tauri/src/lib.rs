@@ -322,7 +322,7 @@ fn rank_channels(
         for channel in channels {
             let blob = addon::channel_blob(&channel.name, &channel.description);
             let score = channel_score(&blob, game, games);
-            if score.points >= 2 {
+            if score.points >= 1 {
                 ranked.push((score, url.clone(), channel));
             }
         }

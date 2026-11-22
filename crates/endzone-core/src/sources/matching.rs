@@ -115,30 +115,67 @@ struct TitleWords {
     paren: Vec<bool>,
     /// Parallel to `words`: this token was glued on with a dash ("Ember-ER").
     glued: Vec<bool>,
+    /// Parallel to `words`: every letter in the token was uppercase ("CWT", "M-OH").
+    caps: Vec<bool>,
 }
 
-fn push_token(
-    words: &mut Vec<String>,
-    paren: &mut Vec<bool>,
-    glued: &mut Vec<bool>,
-    cur: &mut String,
-    in_paren: &mut bool,
-    glue_next: &mut bool,
-) {
-    if cur.is_empty() {
-        return;
+struct Tok {
+    words: Vec<String>,
+    paren: Vec<bool>,
+    glued: Vec<bool>,
+    caps: Vec<bool>,
+    cur: String,
+    in_paren: bool,
+    glue_next: bool,
+    cur_caps: bool,
+    cur_letter: bool,
+}
+
+impl Tok {
+    fn new() -> Self {
+        Self {
+            words: Vec::new(),
+            paren: Vec::new(),
+            glued: Vec::new(),
+            caps: Vec::new(),
+            cur: String::new(),
+            in_paren: false,
+            glue_next: false,
+            cur_caps: true,
+            cur_letter: false,
+        }
     }
-    paren.push(*in_paren);
-    glued.push(*glue_next);
-    *in_paren = false;
-    *glue_next = false;
-    words.push(std::mem::take(cur));
-}
 
-fn push_fixed(words: &mut Vec<String>, paren: &mut Vec<bool>, glued: &mut Vec<bool>, word: &str) {
-    words.push(word.into());
-    paren.push(false);
-    glued.push(false);
+    fn push(&mut self) {
+        if self.cur.is_empty() {
+            return;
+        }
+        self.paren.push(self.in_paren);
+        self.glued.push(self.glue_next);
+        self.caps.push(self.cur_letter && self.cur_caps);
+        self.in_paren = false;
+        self.glue_next = false;
+        self.cur_caps = true;
+        self.cur_letter = false;
+        self.words.push(std::mem::take(&mut self.cur));
+    }
+
+    fn push_fixed(&mut self, word: &str) {
+        self.words.push(word.into());
+        self.paren.push(false);
+        self.glued.push(false);
+        self.caps.push(false);
+    }
+
+    fn finish(mut self) -> TitleWords {
+        self.push();
+        TitleWords {
+            words: self.words,
+            paren: self.paren,
+            glued: self.glued,
+            caps: self.caps,
+        }
+    }
 }
 
 /// Tokens of a title. `@` and a spaced dash are "versus" ("Lakeshire @ Harbor",
@@ -146,51 +183,25 @@ fn push_fixed(words: &mut Vec<String>, paren: &mut Vec<bool>, glued: &mut Vec<bo
 /// A parenthetical token keeps a flag so a campus tag can be told from a longer name.
 fn tokenize(s: &str) -> TitleWords {
     let chars: Vec<char> = s.chars().collect();
-    let mut words = Vec::new();
-    let mut paren = Vec::new();
-    let mut glued = Vec::new();
-    let mut cur = String::new();
-    let mut in_paren = false;
-    let mut glue_next = false;
+    let mut tok = Tok::new();
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
         if c == '(' {
-            push_token(
-                &mut words,
-                &mut paren,
-                &mut glued,
-                &mut cur,
-                &mut in_paren,
-                &mut glue_next,
-            );
-            in_paren = true;
+            tok.push();
+            tok.in_paren = true;
             i += 1;
             continue;
         }
         if c == ')' {
-            push_token(
-                &mut words,
-                &mut paren,
-                &mut glued,
-                &mut cur,
-                &mut in_paren,
-                &mut glue_next,
-            );
-            in_paren = false;
+            tok.push();
+            tok.in_paren = false;
             i += 1;
             continue;
         }
         if c == '@' {
-            push_token(
-                &mut words,
-                &mut paren,
-                &mut glued,
-                &mut cur,
-                &mut in_paren,
-                &mut glue_next,
-            );
-            push_fixed(&mut words, &mut paren, &mut glued, "vs");
+            tok.push();
+            tok.push_fixed("vs");
             i += 1;
             continue;
         }
@@ -202,53 +213,33 @@ fn tokenize(s: &str) -> TitleWords {
                 .iter()
                 .find(|ch| !ch.is_whitespace())
                 .copied();
-            push_token(
-                &mut words,
-                &mut paren,
-                &mut glued,
-                &mut cur,
-                &mut in_paren,
-                &mut glue_next,
-            );
+            tok.push();
             if spaced && next.is_some_and(|c| c.is_ascii_alphabetic()) {
-                push_fixed(&mut words, &mut paren, &mut glued, "vs");
+                tok.push_fixed("vs");
             } else {
                 // "Ember-ER" keeps the tag attached. "Ember - Harbor" is versus.
-                glue_next = true;
+                tok.glue_next = true;
             }
             i += 1;
             continue;
         }
         if c.is_ascii_alphanumeric() {
-            cur.push(c.to_ascii_lowercase());
-        } else if c.is_whitespace() && in_paren && cur.is_empty() {
+            if c.is_ascii_alphabetic() {
+                tok.cur_letter = true;
+                if c.is_ascii_lowercase() {
+                    tok.cur_caps = false;
+                }
+            }
+            tok.cur.push(c.to_ascii_lowercase());
+        } else if c.is_whitespace() && tok.in_paren && tok.cur.is_empty() {
             i += 1;
             continue;
         } else {
-            push_token(
-                &mut words,
-                &mut paren,
-                &mut glued,
-                &mut cur,
-                &mut in_paren,
-                &mut glue_next,
-            );
+            tok.push();
         }
         i += 1;
     }
-    push_token(
-        &mut words,
-        &mut paren,
-        &mut glued,
-        &mut cur,
-        &mut in_paren,
-        &mut glue_next,
-    );
-    TitleWords {
-        words,
-        paren,
-        glued,
-    }
+    tok.finish()
 }
 
 fn words(s: &str) -> Vec<String> {
@@ -449,6 +440,101 @@ fn untagged_in_title(tw: &TitleWords, team: &Team, games: &[Game]) -> bool {
     })
 }
 
+/// Words that are not part of a school's acronym ("Coldwater Tech" → "ct", not "of").
+const ACRONYM_SKIP: &[&str] = &["of", "the", "and", "at", "a", "an"];
+
+/// The feed abbreviation, the initials of a multi-word name, and a campus tag.
+/// Punctuation is stripped so "E-CW" and "ECW" are the same acronym.
+fn team_acronyms(team: &Team) -> Vec<String> {
+    let mut out = Vec::new();
+    let abbr = norm(&team.abbr);
+    if abbr.len() >= 2 && !NAME_SEPS.contains(&abbr.as_str()) {
+        out.push(abbr);
+    }
+    let parts: Vec<String> = words(campus_base(&team.name))
+        .into_iter()
+        .filter(|w| !ACRONYM_SKIP.contains(&w.as_str()))
+        .collect();
+    if parts.len() >= 2 {
+        let initials: String = parts
+            .iter()
+            .filter_map(|w| w.chars().next())
+            .take(4)
+            .collect();
+        if initials.len() >= 2
+            && !NAME_SEPS.contains(&initials.as_str())
+            && !out.contains(&initials)
+        {
+            out.push(initials);
+        }
+    }
+    if let Some(tag) = campus_tag(&team.name) {
+        if !out.contains(&tag) {
+            out.push(tag);
+        }
+    }
+    out
+}
+
+fn single_cap(tw: &TitleWords, i: usize) -> bool {
+    tw.words.get(i).is_some_and(|w| {
+        w.len() == 1
+            && w.chars().all(|c| c.is_ascii_alphabetic())
+            && tw.caps.get(i).copied().unwrap_or(false)
+    })
+}
+
+/// `acronym` is a token, a run of single capitals ("C.W.T."), or a dashed form ("E-CW").
+/// Two-letter acronyms have to be written in capitals so an ordinary word does not count.
+fn acronym_in_title(tw: &TitleWords, acronym: &str) -> bool {
+    if acronym.len() < 2 || NAME_SEPS.contains(&acronym) {
+        return false;
+    }
+    let short = acronym.len() < 3;
+    if tw
+        .words
+        .iter()
+        .enumerate()
+        .any(|(i, w)| w == acronym && (!short || tw.caps.get(i).copied().unwrap_or(false)))
+    {
+        return true;
+    }
+    let mut i = 0;
+    while i < tw.words.len() {
+        if !single_cap(tw, i) {
+            i += 1;
+            continue;
+        }
+        let mut built = String::new();
+        let mut j = i;
+        while single_cap(tw, j) {
+            built.push_str(&tw.words[j]);
+            j += 1;
+        }
+        if built == acronym {
+            return true;
+        }
+        i = j;
+    }
+    for i in 0..tw.words.len() {
+        if tw.glued.get(i).copied().unwrap_or(false) {
+            continue;
+        }
+        let mut built = tw.words[i].clone();
+        let mut caps_ok = tw.caps.get(i).copied().unwrap_or(false);
+        let mut j = i + 1;
+        while j < tw.words.len() && tw.glued.get(j).copied().unwrap_or(false) {
+            built.push_str(&tw.words[j]);
+            caps_ok = caps_ok && tw.caps.get(j).copied().unwrap_or(false);
+            j += 1;
+        }
+        if j > i + 1 && built == acronym && (!short || caps_ok) {
+            return true;
+        }
+    }
+    false
+}
+
 struct NameHit {
     name: bool,
     abbr: bool,
@@ -459,7 +545,7 @@ struct NameHit {
 }
 
 fn name_hit(hints: &[&str], team: &Team, games: &[Game]) -> NameHit {
-    let abbr = team.abbr.to_ascii_lowercase();
+    let acronyms = team_acronyms(team);
     let nick = team.short_name.trim();
     let mut hit = NameHit {
         name: false,
@@ -479,7 +565,7 @@ fn name_hit(hints: &[&str], team: &Team, games: &[Game]) -> NameHit {
         if name_prefix_match(&tw.words, &team.name) {
             hit.prefix = true;
         }
-        if abbr.len() >= 3 && token_eq(h, &abbr) {
+        if acronyms.iter().any(|a| acronym_in_title(&tw, a)) {
             hit.abbr = true;
         }
         if nick.len() >= 4 && !nick.eq_ignore_ascii_case(&team.name) && token_eq(h, nick) {
@@ -609,12 +695,28 @@ fn dedupe_key(source: &Source) -> Option<String> {
     stream_key(&source.kind)
 }
 
-fn covered_game(source: &Source, games: &[Game]) -> Option<GameId> {
-    games
-        .iter()
-        .filter(|g| g.status != GameStatus::Final && g.status != GameStatus::Postponed)
-        .map(|g| (match_rank(source, g, games), g))
-        .filter(|(rank, _)| rank.points >= 2)
+fn is_matchable(g: &Game) -> bool {
+    g.status != GameStatus::Final && g.status != GameStatus::Postponed
+}
+
+/// Both schools (or one full name) outrank a single acronym. When nothing on the
+/// candidate list reaches that, one school is enough.
+pub fn best_matched<'a, I>(source: &Source, candidates: I, slate: &[Game]) -> Option<&'a Game>
+where
+    I: IntoIterator<Item = &'a Game>,
+{
+    let ranked: Vec<(MatchRank, &'a Game)> = candidates
+        .into_iter()
+        .map(|g| (match_rank(source, g, slate), g))
+        .collect();
+    let floor = if ranked.iter().any(|(r, _)| r.points >= 2) {
+        2
+    } else {
+        1
+    };
+    ranked
+        .into_iter()
+        .filter(|(rank, _)| rank.points >= floor)
         .max_by_key(|(rank, g)| {
             (
                 *rank,
@@ -622,7 +724,11 @@ fn covered_game(source: &Source, games: &[Game]) -> Option<GameId> {
                 std::cmp::Reverse(g.id.clone()),
             )
         })
-        .map(|(_, g)| g.id.clone())
+        .map(|(_, g)| g)
+}
+
+fn covered_game(source: &Source, games: &[Game]) -> Option<GameId> {
+    best_matched(source, games.iter().filter(|g| is_matchable(g)), games).map(|g| g.id.clone())
 }
 
 /// Tie-break between the two games of a baseball doubleheader, which name the same teams:
@@ -705,7 +811,7 @@ pub fn stale_addon_ids(sources: &[Source], games: &[Game], keep: &BTreeSet<Strin
         games.iter().any(|g| {
             g.status != GameStatus::Final
                 && g.status != GameStatus::Postponed
-                && match_rank(s, g, games).points >= 2
+                && match_rank(s, g, games).points >= 1
         })
     };
     sources
@@ -720,7 +826,16 @@ pub fn stale_addon_ids(sources: &[Source], games: &[Game], keep: &BTreeSet<Strin
 /// The source names this game, and it does not name a different sport's game.
 pub fn fits_game(source: &Source, game: &Game, games: &[Game]) -> bool {
     let mine = match_rank(source, game, games);
-    if mine.points < 2 {
+    let floor = if games
+        .iter()
+        .filter(|g| is_matchable(g))
+        .any(|g| match_rank(source, g, games).points >= 2)
+    {
+        2
+    } else {
+        1
+    };
+    if mine.points < floor {
         return false;
     }
     games.iter().all(|other| {
@@ -752,7 +867,7 @@ pub fn names_other_game(label: &str, match_text: &str, game_id: &str, games: &[G
     let mine = match_rank(&own, game, games);
     games.iter().any(|other| {
         let n = match_rank(&own, other, games);
-        other.id != game.id && other.status != GameStatus::Final && n.points >= 2 && n > mine
+        other.id != game.id && other.status != GameStatus::Final && n.points >= 1 && n > mine
     })
 }
 
@@ -776,11 +891,11 @@ pub fn stream_fits_game(
         match_text: match_text.to_string(),
         origin: String::new(),
     };
-    if match_rank(&own, game, games).points >= 2 && fits_game(&own, game, games) {
+    if fits_game(&own, game, games) {
         return true;
     }
     if games.iter().any(|g| {
-        g.id != game.id && g.status != GameStatus::Final && match_rank(&own, g, games).points >= 2
+        g.id != game.id && g.status != GameStatus::Final && match_rank(&own, g, games).points >= 1
     }) {
         return false;
     }
@@ -1537,6 +1652,45 @@ mod tests {
         tiny.away = crate::model::test_support::team("ELX", "Elm");
         tiny.home = crate::model::test_support::team("NRW", "Northwind");
         assert!(!text_matches_game("Elm", &tiny));
+    }
+
+    #[test]
+    fn school_acronyms_match_and_one_school_is_enough_when_nothing_names_both() {
+        let mut both = game("both");
+        both.away = crate::model::test_support::team("CWT", "Coldwater Tech");
+        both.home = crate::model::test_support::team("IWS", "Ironwood State");
+        let mut one = game("one");
+        one.away = crate::model::test_support::team("CWT", "Coldwater Tech");
+        one.home = crate::model::test_support::team("NRW", "Northwind");
+        let mut hyphen = game("hyphen");
+        hyphen.away = crate::model::test_support::team("E-CW", "Ember (CW)");
+        hyphen.home = crate::model::test_support::team("HBR", "Harbor Point");
+        let pick = |label: &str, games: &[Game]| {
+            let mut tiles = vec![Tile {
+                source_id: Some("s".into()),
+                ..Tile::new(0)
+            }];
+            assign_games(
+                &mut tiles,
+                &[src("s", label, None)],
+                games,
+                &BTreeMap::new(),
+            );
+            tiles[0].game_id.clone()
+        };
+        let board = [both.clone(), one.clone()];
+        assert_eq!(pick("CT at IS", &board).as_deref(), Some("both"));
+        assert_eq!(
+            pick("C.W.T. at I.W.S.", &[both.clone()]).as_deref(),
+            Some("both")
+        );
+        assert_eq!(pick("cwt at iws", &[both.clone()]).as_deref(), Some("both"));
+        assert_eq!(pick("ct at is", &[both.clone()]), None);
+        assert_eq!(pick("E-CW at HBR", &[hyphen]).as_deref(), Some("hyphen"));
+        // The title names both schools of `one` and only one school of `both`.
+        assert_eq!(pick("CT vs Northwind", &board).as_deref(), Some("one"));
+        // Nothing names both schools, so the one acronym still selects the game.
+        assert_eq!(pick("CT vs Somebody", &[both]).as_deref(), Some("both"));
     }
 
     #[test]

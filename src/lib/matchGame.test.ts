@@ -103,6 +103,34 @@ describe('matchGame', () => {
     expect(matchScore('Elm', tiny)).toBe(0);
   });
 
+  it('matches school acronyms and falls back to one school', () => {
+    const both = game({
+      id: 'both',
+      sport: 'college_football',
+      away: { id: 'cwt', abbr: 'CWT', name: 'Coldwater Tech', color: '#123456', rank: null },
+      home: { id: 'iws', abbr: 'IWS', name: 'Ironwood State', color: '#654321', rank: null },
+    });
+    const one = game({
+      id: 'one',
+      sport: 'college_football',
+      away: { id: 'cwt', abbr: 'CWT', name: 'Coldwater Tech', color: '#123456', rank: null },
+      home: { id: 'nrw', abbr: 'NRW', name: 'Northwind', color: '#654321', rank: null },
+    });
+    const hyphen = game({
+      id: 'hyphen',
+      sport: 'college_football',
+      away: { id: 'ecw', abbr: 'E-CW', name: 'Ember (CW)', color: '#123456', rank: null },
+      home: { id: 'hbr', abbr: 'HBR', name: 'Harbor Point', color: '#654321', rank: null },
+    });
+    expect(matchGame('CT at IS', [both, one])?.id).toBe('both');
+    expect(matchGame('C.W.T. at I.W.S.', [both])?.id).toBe('both');
+    expect(matchGame('cwt at iws', [both])?.id).toBe('both');
+    expect(matchGame('ct at is', [both])).toBeUndefined();
+    expect(matchGame('E-CW at HBR', [hyphen])?.id).toBe('hyphen');
+    expect(matchGame('CT vs Northwind', [both, one])?.id).toBe('one');
+    expect(matchGame('CT vs Somebody', [both])?.id).toBe('both');
+  });
+
   it('matches a short school name to the longer feed name', () => {
     const long = game({
       id: 'long',
@@ -123,7 +151,7 @@ describe('matchGame', () => {
     expect(matchScore('Lakeshire Gulls vs Harbor Point Lanterns', exact)).toBe(0);
     expect(matchScore('Lakeshire vs Harbor Point', exact)).toBe(3);
     expect(matchGame('Lakeshire vs Harbor Point', [long, exact])?.id).toBe('exact');
-    expect(matchGame('LKG', [long])).toBeUndefined();
+    expect(matchGame('LKG', [long])?.id).toBe('long');
   });
 
   it('lines a saved channel up with the game it names', () => {

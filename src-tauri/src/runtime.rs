@@ -572,15 +572,8 @@ impl Runtime {
             else {
                 continue;
             };
-            if let Some(g) = playing
-                .iter()
-                .filter(|g| endzone_core::sources::matching::match_rank(src, g, games).points >= 2)
-                .max_by_key(|g| {
-                    (
-                        endzone_core::sources::matching::match_rank(src, g, games),
-                        std::cmp::Reverse(g.id.clone()),
-                    )
-                })
+            if let Some(g) =
+                endzone_core::sources::matching::best_matched(src, playing.iter(), games)
             {
                 taken.insert(g.id.clone());
             }
@@ -594,17 +587,7 @@ impl Runtime {
             .filter(|s| s.origin != "Add-on manifest")
             .filter(|s| !assigned.contains(&s.id))
             .filter_map(|s| {
-                let g = playing
-                    .iter()
-                    .filter(|g| {
-                        endzone_core::sources::matching::match_rank(s, g, games).points >= 2
-                    })
-                    .max_by_key(|g| {
-                        (
-                            endzone_core::sources::matching::match_rank(s, g, games),
-                            std::cmp::Reverse(g.id.clone()),
-                        )
-                    })?;
+                let g = endzone_core::sources::matching::best_matched(s, playing.iter(), games)?;
                 Some((s.id.clone(), g.id.clone()))
             })
             .collect();
