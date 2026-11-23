@@ -38,11 +38,12 @@ const SIZES = [
   [1440, 900],
   [1280, 800],
 ];
-// Frame 36 of src/demo/timeline.json: red-zone feature with "Min dwell · 0:12 more", one tile in
-// a commercial break, one at halftime and one likely-break (the 01 mockup's moment).
+// Frame 47 of src/demo/timeline.json: a goal-to-go feature with the director rail's feature
+// scores, one tile in a commercial break and one at halftime; `t3=likely` adds the likely-break
+// chip so the capture matches the 01 mockup's moment.
 const SHOTS = MOCKUP
   ? [{ name: 'mockup', query: '?capture=1' }]
-  : [{ name: 'control-room', query: '?frame=36&freeze=1' }];
+  : [{ name: 'control-room', query: '?frame=47&freeze=1&t3=likely' }];
 
 // Regions compared with the mockup (selectors exist in both the app and 01-control-room.html).
 const REGIONS = {

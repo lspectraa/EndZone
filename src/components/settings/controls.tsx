@@ -1,14 +1,12 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import {
   DELAY_MAX_MS,
-  DWELL_MAX,
-  DWELL_MIN,
-  DWELL_STEP,
   KNOB_ARC_S,
-  SENSITIVITY_LABELS,
   formatKnob,
+  formatMeter,
   knobValueText,
-  sensitivityText,
+  snapMeter,
+  type MeterSpec,
 } from '../../lib/settingsControls';
 
 /**
@@ -116,214 +114,98 @@ export function BigSwitch({
   );
 }
 
-/* ---------- director dial: seven lamps on an arc, a needle and a slammed readout ---------- */
-
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** Re-run a CSS entrance on change (not on mount): returns a key and whether to animate. */
-function useChangeKey(value: unknown): [number, boolean] {
-  const first = useRef(true);
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    setN((k) => k + 1);
-  }, [value]);
-  return [n, n > 0];
-}
+/* ---------- director tunables: shot-clock meter ---------- */
 
-function DialSvg({ value, onPick }: { value: number; onPick: (v: number) => void }) {
-  const cx = 150;
-  const cy = 168;
-  const r1 = 96;
-  const r2 = 140;
-  const n = 7;
-  const P = (a: number, r: number) =>
-    `${(cx + r * Math.cos(a)).toFixed(1)},${(cy - r * Math.sin(a)).toFixed(1)}`;
-  const parts: ReactNode[] = [];
-  for (let i = 0; i < n; i++) {
-    const a0 = Math.PI * (1 - i / n) - 0.035;
-    const a1 = Math.PI * (1 - (i + 1) / n) + 0.035;
-    const on = i < value;
-    const hot = i >= 5;
-    const am = (a0 + a1) / 2;
-    parts.push(
-      <path
-        key={`s${i}`}
-        className={`lamp${on ? ' on' : ''}${hot ? ' hot' : ''}`}
-        data-i={i + 1}
-        d={`M${P(a0, r1)} L${P(a0, r2)} A${r2},${r2} 0 0 1 ${P(a1, r2)} L${P(a1, r1)} A${r1},${r1} 0 0 0 ${P(a0, r1)}Z`}
-        onClick={() => onPick(i + 1)}
-      />,
-      <text
-        key={`t${i}`}
-        className={`num${i + 1 === value ? ' cur' : ''}`}
-        x={cx + (r2 + 16) * Math.cos(am)}
-        y={cy - (r2 + 16) * Math.sin(am) + 4}
-        textAnchor="middle"
-      >
-        {i + 1}
-      </text>,
-    );
-  }
-  const ang = -90 + ((value - 0.5) / n) * 180;
-  return (
-    <svg viewBox="0 -14 300 196" aria-hidden="true">
-      {parts}
-      <g className="needle" style={{ transform: `rotate(${ang}deg)` }}>
-        <path d={`M${cx - 6},${cy} L${cx},${cy - 88} L${cx + 6},${cy}Z`} />
-      </g>
-      <circle className="hub" cx={cx} cy={cy} r="10" />
-    </svg>
-  );
-}
-
-/** Director sensitivity 1–7 (role slider): arrows, Home/End, click a lamp, or the −/+ steps. */
-export function Dial({ value, onChange }: { value: number; onChange: (v: number) => void }) {
-  const set = (v: number) => {
-    const next = clamp(v, 1, 7);
-    if (next !== value) onChange(next);
-  };
-  const [key, pop] = useChangeKey(value);
-  const onKey = (e: KeyboardEvent) => {
-    const map: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
-    if (e.key in map) set(value + (map[e.key] ?? 0));
-    else if (e.key === 'Home') set(1);
-    else if (e.key === 'End') set(7);
-    else return;
-    e.preventDefault();
-  };
-  const text = sensitivityText(value);
-  return (
-    <div className="dialwrap">
-      <div
-        className="dial"
-        role="slider"
-        tabIndex={0}
-        aria-label="Director sensitivity"
-        aria-valuemin={1}
-        aria-valuemax={7}
-        aria-valuenow={value}
-        aria-valuetext={`${value}, ${SENSITIVITY_LABELS[value] ?? ''}`}
-        onKeyDown={onKey}
-      >
-        <DialSvg value={value} onPick={set} />
-        <div className="read" aria-hidden="true">
-          <b key={key} className={pop ? 'pop' : undefined}>
-            {value}
-          </b>
-          <small>{SENSITIVITY_LABELS[value]}</small>
-        </div>
-      </div>
-      <div className="dialside">
-        <p className="desc">
-          <b>{text.lead}</b> {text.rest}
-        </p>
-        <div className="dial-steps">
-          <button
-            type="button"
-            aria-label="Lower sensitivity"
-            onClick={() => set(value - 1)}
-            disabled={value <= 1}
-          >
-            −
-          </button>
-          <button
-            type="button"
-            aria-label="Raise sensitivity"
-            onClick={() => set(value + 1)}
-            disabled={value >= 7}
-          >
-            +
-          </button>
-        </div>
-        <div className="scale" aria-hidden="true">
-          <span>1 · calm</span>
-          <span>4</span>
-          <span>7 · twitchy</span>
-        </div>
-        <p className="hint">Arrow keys, Home/End, or click a lamp.</p>
-      </div>
-    </div>
-  );
-}
-
-/* ---------- minimum-dwell shot-clock meter ---------- */
-
-/** Minimum dwell 5–120 s in 5 s steps (role slider): arrows ±5, PgUp/PgDn ±30, Home/End, click. */
-export function Meter({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+/**
+ * One director tunable (margin, stickiness, highlight discount) as a role slider: arrows step,
+ * PgUp/PgDn take the big step, Home/End jump to the ends, a click on the track sets it.
+ */
+export function Meter({
+  spec,
+  value,
+  onChange,
+}: {
+  spec: MeterSpec;
+  value: number;
+  onChange: (v: number) => void;
+}) {
   const trk = useRef<HTMLDivElement>(null);
   const set = (v: number) => {
-    const next = clamp(Math.round(v / DWELL_STEP) * DWELL_STEP, DWELL_MIN, DWELL_MAX);
+    const next = snapMeter(spec, v);
     if (next !== value) onChange(next);
   };
   const onKey = (e: KeyboardEvent) => {
-    const map: Record<string, number> = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5 };
+    const map: Record<string, number> = {
+      ArrowRight: spec.step,
+      ArrowUp: spec.step,
+      ArrowLeft: -spec.step,
+      ArrowDown: -spec.step,
+    };
     if (e.key in map) set(value + (map[e.key] ?? 0));
-    else if (e.key === 'PageUp') set(value + 30);
-    else if (e.key === 'PageDown') set(value - 30);
-    else if (e.key === 'Home') set(DWELL_MIN);
-    else if (e.key === 'End') set(DWELL_MAX);
+    else if (e.key === 'PageUp') set(value + spec.bigStep);
+    else if (e.key === 'PageDown') set(value - spec.bigStep);
+    else if (e.key === 'Home') set(spec.min);
+    else if (e.key === 'End') set(spec.max);
     else return;
     e.preventDefault();
   };
-  const pct = ((value - DWELL_MIN) / (DWELL_MAX - DWELL_MIN)) * 100;
+  const pct = ((value - spec.min) / (spec.max - spec.min)) * 100;
+  const shown = formatMeter(spec, value);
+  const step = formatMeter(spec, spec.step);
   return (
     <>
       <div
         className="meter"
         role="slider"
         tabIndex={0}
-        aria-label="Minimum dwell"
-        aria-valuemin={DWELL_MIN}
-        aria-valuemax={DWELL_MAX}
+        aria-label={spec.label}
+        aria-valuemin={spec.min}
+        aria-valuemax={spec.max}
         aria-valuenow={value}
-        aria-valuetext={`${value} seconds`}
+        aria-valuetext={`${shown} ${spec.unit === '×' ? 'times' : 'points'}`}
         onKeyDown={onKey}
         onClick={(e) => {
           const r = trk.current?.getBoundingClientRect();
           if (!r || r.width <= 0) return;
           const f = clamp((e.clientX - r.left) / r.width, 0, 1);
-          set(DWELL_MIN + f * (DWELL_MAX - DWELL_MIN));
+          set(spec.min + f * (spec.max - spec.min));
         }}
       >
         <div className="trk" ref={trk}>
           <div className="fill" style={{ width: `${pct}%` }} />
         </div>
         <div className="ticks" aria-hidden="true">
-          <span>5</span>
-          <span>30</span>
-          <span>60</span>
-          <span>90</span>
-          <span>120</span>
+          {spec.ticks.map((t) => (
+            <span key={t}>{formatMeter(spec, t)}</span>
+          ))}
         </div>
         <div className="val" aria-hidden="true">
-          <span>{value}</span>
-          <small>s</small>
+          <span>{shown}</span>
+          <small>{spec.unit}</small>
         </div>
       </div>
       <div className="inrow meter-steps">
         <button
           type="button"
           className="fbtn sm"
-          aria-label="−5s dwell"
-          onClick={() => set(value - 5)}
-          disabled={value <= DWELL_MIN}
+          aria-label={`−${step} ${spec.noun}`}
+          onClick={() => set(value - spec.step)}
+          disabled={value <= spec.min}
         >
-          −5s
+          −{step}
         </button>
         <button
           type="button"
           className="fbtn sm"
-          aria-label="+5s dwell"
-          onClick={() => set(value + 5)}
-          disabled={value >= DWELL_MAX}
+          aria-label={`+${step} ${spec.noun}`}
+          onClick={() => set(value + spec.step)}
+          disabled={value >= spec.max}
         >
-          +5s
+          +{step}
         </button>
-        <span className="hint">Shot-clock meter: ←/→ step 5s, PgUp/PgDn 30s.</span>
+        <span className="hint">{spec.hint}</span>
       </div>
     </>
   );

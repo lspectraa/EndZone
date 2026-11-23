@@ -43,11 +43,13 @@
   --pinned-ink: #0a0c0f;
   --scrim: rgba(2, 3, 5, 0.55);
   /* reason colours (always paired with an icon + label) */
+  --r-decider: #ff7ab8;
+  --r-close-late: #ffb020;
   --r-red-zone: #ff5a4f;
   --r-wp-swing: #4cc2ff;
-  --r-close-late: #ffb020;
   --r-upset: #c99bff;
-  --r-just-scored: #4ade80;
+  --r-favorite: #4ade80;
+  --r-best: var(--chip-ink);
   --r-pinned: #e9eef4;
   /* baseball: scoring position is the red-zone analog; no-hit watch gets its own hue */
   --r-scoring-position: var(--r-red-zone);

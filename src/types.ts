@@ -9,15 +9,48 @@ export type GameStatus =
 /** `delay`: a weather delay. The game is off (lower-third, muted) until play resumes. */
 export type BreakState = 'live' | 'likely_break' | 'break' | 'halftime' | 'intermission' | 'delay' | 'final';
 export type DetectionMode = 'data_and_scorebug' | 'data_only';
+/** Why a game is featured (core `director::situations::Reason`; SPEC priority tiers P1–P9). */
 export type ReasonId =
+  // P1 sudden-death deciders
+  | 'ot_two_point_round'
+  | 'shootout'
+  | 'playoff_overtime'
+  | 'walk_off'
+  // P2 final two minutes, one score
+  | 'two_minute_drill'
+  | 'one_possession_late'
+  | 'last_shot'
+  // P3 late high leverage
+  | 'empty_net'
+  | 'late_high_leverage'
+  // P4 overtime / extra innings
+  | 'overtime'
+  | 'extra_innings'
+  // P5 big single play
+  | 'two_point_try'
+  | 'onside_kick'
+  | 'five_on_three'
+  // P6 and the sport-tuned scoring chances
+  | 'power_play'
+  | 'goal_to_go'
   | 'red_zone'
-  | 'wp_swing'
+  | 'fourth_down'
+  | 'high_leverage'
+  | 'tying_run_up'
+  // P7 historic watch
+  | 'no_hitter'
+  // P8 close and late
   | 'close_late'
+  // P9 context
   | 'upset'
-  | 'just_scored'
-  | 'pinned'
-  | 'scoring_position'
-  | 'no_hitter';
+  | 'ranked'
+  // additive cues and fallbacks
+  | 'wp_swing'
+  | 'favorite_team'
+  | 'best_available'
+  | 'pinned';
+/** What a stream is showing (core `director::content::ContentType`, SPEC §2.5). */
+export type ContentType = 'live_gameplay' | 'highlight_or_replay' | 'unknown' | 'other';
 export type Stoppage =
   | 'kickoff'
   | 'score_pat'
@@ -163,6 +196,10 @@ export interface Caption {
   kicker: string;
   headline: string;
   context: string;
+  /** Live gameplay, a highlight or unknown: the reason string carries it (SPEC §3.8). */
+  content: ContentType;
+  /** Short reason with the content type, such as "Live — CWT two-minute drill". */
+  reasonText: string;
   /** The same card without scores, margins or win probability (baseball captions). */
   spoilerSafe?: SpoilerSafeCaption | null;
 }
@@ -173,21 +210,52 @@ export interface SpoilerSafeCaption {
   context: string;
 }
 
+/** How firmly the featured tile is held (core `engine::DwellView`). */
 export interface DwellView {
-  remainingMs: number;
-  minMs: number;
-  progressPermille: number;
+  /** How long the tile has been featured. */
+  onAirMs: number;
+  /** Points a challenger needs over the featured FeatureScore (stickiness + margin, or 0). */
+  barrier: number;
+  /** The featured game's moment ended, it went to garbage time or its picture degraded. */
+  free: boolean;
+  /** Best challenger's score over what it would need, in thousandths (the meter fill). */
+  pressurePermille: number;
   label: string;
 }
 
+/** One FeatureScore with its parts (core `director::score::FeatureBreakdown`, SPEC §3). */
+export interface FeatureBreakdown {
+  situation: number;
+  sportWeight: number;
+  playoff: number;
+  liveness: number;
+  content: number;
+  userTeam: number;
+  userSport: number;
+  anticipation: number;
+  swing: number;
+  upsetRanked: number;
+  highImplication: number;
+  total: number;
+}
+
+/** One row of the director rail (core `director::TileScore`). */
 export interface TileScore {
   tile: number;
   gameId: string;
   matchup: string;
-  leverage: number;
+  /** FeatureScore, rounded to 0.1. Unbounded: playoff and sport multipliers can pass 100. */
+  score: number;
   reason: ReasonId;
+  reasonText: string;
+  content: ContentType;
+  /** The delayed-stream lookahead bonus is part of this score. */
+  anticipation: boolean;
+  /** Garbage time (sticky until the margin comes back under the line). */
+  garbage: boolean;
   excluded: boolean;
   breakState: BreakState;
+  breakdown: FeatureBreakdown;
 }
 
 export interface ToastView {
@@ -245,8 +313,8 @@ export interface UiSnapshot {
   audioTile: number | null;
   caption: Caption | null;
   dwell: DwellView | null;
-  lockOn: boolean;
-  leverage: TileScore[];
+  /** The director rail: every tile's FeatureScore, best first, excluded tiles last. */
+  scores: TileScore[];
   toasts: ToastView[];
   news: NewsItem[];
   clips: Clip[];
@@ -309,9 +377,16 @@ export interface Settings {
   cfbdKeyHint: string;
   /** User acknowledged the personal-use-only notice for the ESPN adapter. */
   espnPersonalUseAck: boolean;
-  sensitivity: number;
-  minDwellS: number;
-  redZoneLock: boolean;
+  /** Points a challenger must beat the featured game by (hysteresis margin, 0–40). */
+  directorMargin: number;
+  /** Stickiness bonus the featured game keeps (0–20). */
+  directorStickiness: number;
+  /** Score multiplier for a highlight or replay (0.1–1.0; 1 turns the discount off). */
+  highlightDiscount: number;
+  /** Look ahead of delayed streams and switch early for a big moment. */
+  directorLookahead: boolean;
+  /** Always feature a favorite team's close, late game. */
+  favoriteMustFeature: boolean;
   featuredBreakPolicy: 'swap_to_next_best' | 'hold_slate';
   pinMode: 'pause_for_tile' | 'turn_director_off';
   spoilerFree: boolean;
@@ -322,9 +397,9 @@ export interface Settings {
   useMpvForTuners: boolean;
   /** Add-on manifests the user saved. Empty until they save one. */
   savedAddons: { name: string; url: string }[];
-  /** Favorite-sport ids. Stored for a later bias; not applied yet. */
+  /** Favorite-sport ids, first pick first. The director gives the first a UserSportBonus. */
   favoriteSports: string[];
-  /** Teams the user starred. Stored for a later bias; not applied yet. */
+  /** Teams the user starred. The director adds a UserTeamBonus when they play. */
   favoriteTeams: FavoriteTeam[];
   /** Baseball: feature late no-hit and perfect-game bids. */
   baseballNoHitWatch: boolean;

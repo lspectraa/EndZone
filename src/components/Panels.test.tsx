@@ -329,54 +329,70 @@ describe('SettingsPanel', () => {
     expect(field).toHaveValue('');
   });
 
-  it('turns the sensitivity dial 1–7 from the keyboard, the steps and the lamps', async () => {
-    const { bridge, user } = open();
+  it('has the spec tunables and none of the old director controls', async () => {
+    const { user } = open();
     await user.click(tab('Director'));
-    const dial = screen.getByRole('slider', { name: 'Director sensitivity' });
-    expect(dial).toHaveAttribute('aria-valuemin', '1');
-    expect(dial).toHaveAttribute('aria-valuemax', '7');
-    expect(dial).toHaveAttribute('aria-valuenow', '4');
-    expect(dial).toHaveAttribute('aria-valuetext', '4, Balanced');
-    dial.focus();
-    await user.keyboard('{ArrowRight}');
-    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ sensitivity: 5 });
-    expect(dial).toHaveAttribute('aria-valuenow', '5');
-    await user.keyboard('{End}');
-    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ sensitivity: 7 });
-    expect(screen.getByRole('button', { name: 'Raise sensitivity' })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Lower sensitivity' }));
-    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ sensitivity: 6 });
-    await user.click(dial.querySelector('.lamp[data-i="2"]')!);
-    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ sensitivity: 2 });
+    for (const name of ['Switch margin', 'Stickiness', 'Highlight discount']) {
+      expect(screen.getByRole('slider', { name })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole('slider', { name: 'Director sensitivity' })).toBeNull();
+    expect(screen.queryByRole('slider', { name: 'Minimum dwell' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Red-zone lock' })).toBeNull();
   });
 
-  it('steps the minimum-dwell meter in 5 s, 30 s with PgUp/PgDn, within 5–120', async () => {
+  it('steps the switch margin by 1, 5 with PgUp/PgDn, within 0–40', async () => {
     const { bridge, user } = open();
     await user.click(tab('Director'));
-    const meter = screen.getByRole('slider', { name: 'Minimum dwell' });
-    expect(meter).toHaveAttribute('aria-valuenow', '20');
-    expect(meter).toHaveAttribute('aria-valuetext', '20 seconds');
+    const meter = screen.getByRole('slider', { name: 'Switch margin' });
+    expect(meter).toHaveAttribute('aria-valuenow', '12');
+    expect(meter).toHaveAttribute('aria-valuetext', '12 points');
     meter.focus();
     await user.keyboard('{ArrowRight}');
-    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ minDwellS: 25 });
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ directorMargin: 13 });
     await user.keyboard('{PageUp}');
-    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ minDwellS: 55 });
-    await user.keyboard('{Home}');
-    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ minDwellS: 5 });
-    await user.click(screen.getByRole('button', { name: '+5s dwell' }));
-    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ minDwellS: 10 });
-    meter.focus();
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ directorMargin: 18 });
     await user.keyboard('{End}');
-    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ minDwellS: 120 });
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ directorMargin: 40 });
+    expect(screen.getByRole('button', { name: '+1 margin' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: '−1 margin' }));
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ directorMargin: 39 });
+    meter.focus();
+    await user.keyboard('{Home}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ directorMargin: 0 });
   });
 
-  it('saves the red-zone lock and the mpv switch', async () => {
+  it('saves stickiness and the highlight discount without float noise', async () => {
     const { bridge, user } = open();
     await user.click(tab('Director'));
-    const lock = screen.getByRole('switch', { name: 'Red-zone lock' });
-    expect(lock).toBeChecked();
-    await user.click(lock);
-    expect(bridge.saveSettings).toHaveBeenCalledWith({ redZoneLock: false });
+    const sticky = screen.getByRole('slider', { name: 'Stickiness' });
+    expect(sticky).toHaveAttribute('aria-valuenow', '10');
+    sticky.focus();
+    await user.keyboard('{PageDown}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ directorStickiness: 5 });
+    const hl = screen.getByRole('slider', { name: 'Highlight discount' });
+    expect(hl).toHaveAttribute('aria-valuenow', '0.55');
+    expect(hl).toHaveAttribute('aria-valuetext', '0.55 times');
+    hl.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ highlightDiscount: 0.6 });
+    await user.keyboard('{End}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ highlightDiscount: 1 });
+    await user.keyboard('{Home}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ highlightDiscount: 0.1 });
+  });
+
+  it('saves the lookahead, the must-feature override and the mpv switch', async () => {
+    const { bridge, user } = open();
+    await user.click(tab('Director'));
+    const look = screen.getByRole('switch', { name: 'Look ahead of delayed streams' });
+    expect(look).toBeChecked();
+    await user.click(look);
+    expect(bridge.saveSettings).toHaveBeenCalledWith({ directorLookahead: false });
+    await user.click(tab('Favorites'));
+    const must = screen.getByRole('switch', { name: 'Always feature my team when close and late' });
+    expect(must).not.toBeChecked();
+    await user.click(must);
+    expect(bridge.saveSettings).toHaveBeenCalledWith({ favoriteMustFeature: true });
     await user.click(tab('Breaks & display'));
     await user.click(screen.getByRole('switch', { name: /Use mpv/ }));
     expect(bridge.saveSettings).toHaveBeenCalledWith({ useMpvForTuners: true });

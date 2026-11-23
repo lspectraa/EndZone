@@ -1,3 +1,4 @@
+import { reasonFamily } from '../lib/reasons';
 import type { ReasonId } from '../types';
 
 // Inline icons (aria-hidden; every icon is paired with a text label).
@@ -57,47 +58,31 @@ export function PlayIcon() {
   );
 }
 
+/** One icon per reason family (see `reasonFamily`); always paired with a text label. */
 export function ReasonIcon({ reason }: { reason: ReasonId }) {
-  switch (reason) {
-    case 'red_zone':
+  const family = reasonFamily(reason);
+  switch (family) {
+    case 'decider':
+      // A bolt: the next score ends it.
       return (
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="8.5" {...P} />
-          <circle cx="12" cy="12" r="4" fill="currentColor" />
+          <path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="currentColor" />
         </svg>
       );
-    case 'wp_swing':
-      return (
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3 16l5-5 4 4 8-9" {...P} strokeWidth={2.4} strokeLinejoin="round" />
-          <path d="M15 6h5v5" {...P} strokeWidth={2.4} />
-        </svg>
-      );
-    case 'close_late':
+    case 'late':
       return (
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="13" r="8" {...P} />
           <path d="M12 9v4l3 2M9 2h6" {...P} />
         </svg>
       );
-    case 'upset':
+    case 'scoring':
       return (
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 3l10 18H2z" {...P} strokeLinejoin="round" />
-          <path d="M12 10v5M12 18v.5" {...P} strokeWidth={2.4} />
+          <circle cx="12" cy="12" r="8.5" {...P} />
+          <circle cx="12" cy="12" r="4" fill="currentColor" />
         </svg>
       );
-    case 'just_scored':
-      return (
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"
-            fill="currentColor"
-          />
-        </svg>
-      );
-    case 'pinned':
-      return <PinIcon />;
     case 'scoring_position':
       // The infield diamond with a runner on second (filled) and on third.
       return (
@@ -117,8 +102,40 @@ export function ReasonIcon({ reason }: { reason: ReasonId }) {
           <path d="M4 20L20 4" {...P} strokeWidth={2.4} />
         </svg>
       );
+    case 'upset':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3l10 18H2z" {...P} strokeLinejoin="round" />
+          <path d="M12 10v5M12 18v.5" {...P} strokeWidth={2.4} />
+        </svg>
+      );
+    case 'wp_swing':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 16l5-5 4 4 8-9" {...P} strokeWidth={2.4} strokeLinejoin="round" />
+          <path d="M15 6h5v5" {...P} strokeWidth={2.4} />
+        </svg>
+      );
+    case 'favorite':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"
+            fill="currentColor"
+          />
+        </svg>
+      );
+    case 'best':
+      // Three bars, tallest first: the best game on the slate right now.
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 20V6M12 20V10M18 20v-6" {...P} strokeWidth={2.4} />
+        </svg>
+      );
+    case 'pinned':
+      return <PinIcon />;
     default: {
-      const never: never = reason;
+      const never: never = family;
       return never;
     }
   }

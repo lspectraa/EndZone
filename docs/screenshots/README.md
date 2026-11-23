@@ -5,26 +5,32 @@ fields.
 
 | File | What |
 |---|---|
-| `control-room-1440x900.png` | Browser preview of the demo at 1440×900, timeline frame 36 |
+| `control-room-1440x900.png` | Browser preview of the demo at 1440×900, timeline frame 47 with `t3=likely` |
 | `control-room-1280x800.png` | Same frame at 1280×800 |
 | `layout-report.json` | Layout audit for both sizes: region boxes, type scale, clipped text, overlaps, offscreen regions |
-| `comparison.md` | Region and type-scale comparison with the 01 Control Room mockup |
+| `comparison.md` | Region and type-scale comparison with the 01 Control Room mockup (hardening pass 1) |
 | `endzone-demo-control-room.png` | The real Tauri shell under Xvfb (hardening pass 1 build: strict CSP + command ACL) |
 | `endzone-live-streams-only-status.png` | The real shell under Xvfb (pass 2) in live mode, with one placeholder stream and no data adapter. It shows the data-feed status line ("Streams only" · Open settings) in the top bar |
 
-The browser-preview timeline (`src/demo/timeline.json`) is still the pass 1 export
-(`replay --export-timeline src/demo/timeline.json --seconds 120`). It's kept as a curated UI
-fixture because its frame 36 matches the mockup. The pass 2 director features a different game
-at that point, so a fresh export would lose this moment. The desktop demo always runs the
-current engine.
+The browser-preview timeline (`src/demo/timeline.json`) is a fresh export from the FeatureScore
+director (`replay --export-timeline src/demo/timeline.json --seconds 120 --every-ms 2000`).
+The pass 1 export it replaces was kept for its frame 36, which matched the mockup, but its
+snapshots carried the old director's leverage list and dwell meter. The current detector
+doesn't put a tile in LIKELY_BREAK during these two minutes, so the capture adds the
+likely-break chip with the preview's `t3=likely` switch (the same switches the mockup review
+uses).
 
-Frame 36 is the mockup's moment:
+Frame 47 with `t3=likely` is the mockup's moment:
 
-- a red-zone feature with "Min dwell · 0:12 more"
-- one tile in a commercial break (evidence line and confidence bar)
-- one tile at halftime
-- one likely-break chip
-- break rows in the leverage list
+- a goal-to-go feature (tile 4)
+- one tile in a commercial break (tile 2) and one at halftime (tile 7)
+- one likely-break chip (tile 3)
+- the director rail: every tile's FeatureScore, the featured game's reason, and break rows
+
+The captures from this pass show 13 `overflow` entries in `layout-report.json` at each size
+(1 px screen-reader-only labels and the tiles' hover "Fill" buttons). The base commit
+(005a4d4) shows the same 13 with the old director, so they come from earlier UI changes, not
+from the rail.
 
 ## Regenerate
 
@@ -44,7 +50,7 @@ dependencies.
 How it captures:
 
 - `?frame=N&freeze=1` pins a frame of the browser-preview demo timeline, so every run captures
-  the same state.
+  the same state. `tN=likely|break|…` forces a tile's break state.
 - Reduced motion is emulated, so no frame is caught mid-transition.
 
 ## Pixel-match status (hardening pass 1)

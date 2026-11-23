@@ -1224,7 +1224,7 @@ impl Director {
                 s.lookahead_reason.unwrap_or(s.reason).label()
             )
         } else {
-            format!("Switched to {who} — {}", s.reason_text())
+            format!("Switched to {who} · {}", s.reason_text())
         };
         Toast {
             kind: ToastKind::Switch,
