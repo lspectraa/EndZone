@@ -213,14 +213,10 @@ pub enum MissReason {
     CutAwayBeforeStream,
     /// The scoring game's tile was in LIKELY_BREAK/BREAK, so it could not be featured.
     TileNotLive,
-    /// The scoring game was the top-rated game, but the featured game was held by the red-zone
-    /// lock.
-    RedZoneLock,
-    /// The cut was queued but the minimum dwell had not run out.
-    MinDwell,
-    /// The cut was queued behind the target stream's delay hold.
-    StreamDelayHold,
-    /// The scoring game was the top-rated game, but not by the switch margin.
+    /// The cut to the scoring game was queued behind a hold on the featured stream (its own score
+    /// in flight, or its likely break still reaching the stream).
+    CutQueued,
+    /// The scoring game was the top-rated game, but not by the hysteresis (stickiness + margin).
     WithinMargin,
     /// A long touchdown from outside the red zone, or a safety, while another game rated higher:
     /// no scoring threat in the data before the play.
@@ -230,12 +226,10 @@ pub enum MissReason {
 }
 
 impl MissReason {
-    pub const ALL: [MissReason; 8] = [
+    pub const ALL: [MissReason; 6] = [
         MissReason::CutAwayBeforeStream,
         MissReason::TileNotLive,
-        MissReason::RedZoneLock,
-        MissReason::MinDwell,
-        MissReason::StreamDelayHold,
+        MissReason::CutQueued,
         MissReason::WithinMargin,
         MissReason::NoWarning,
         MissReason::Outranked,
@@ -245,9 +239,7 @@ impl MissReason {
         match self {
             MissReason::CutAwayBeforeStream => "cut_away_before_stream",
             MissReason::TileNotLive => "tile_not_live",
-            MissReason::RedZoneLock => "red_zone_lock",
-            MissReason::MinDwell => "min_dwell",
-            MissReason::StreamDelayHold => "stream_delay_hold",
+            MissReason::CutQueued => "cut_queued",
             MissReason::WithinMargin => "within_margin",
             MissReason::NoWarning => "no_warning",
             MissReason::Outranked => "outranked",
@@ -260,10 +252,10 @@ impl MissReason {
                 "Featured, but cut away before the play hit the stream"
             }
             MissReason::TileNotLive => "Tile was in a (likely) break",
-            MissReason::RedZoneLock => "Featured game held by the red-zone (scoring-position) lock",
-            MissReason::MinDwell => "Cut queued behind the minimum dwell",
-            MissReason::StreamDelayHold => "Cut queued behind the stream-delay hold",
-            MissReason::WithinMargin => "Top-rated, but inside the switch margin",
+            MissReason::CutQueued => {
+                "Cut queued behind a hold on the featured stream (score or break still reaching it)"
+            }
+            MissReason::WithinMargin => "Top-rated, but inside the hysteresis (stickiness + margin)",
             MissReason::NoWarning => "No scoring threat in the data (long touchdown, safety, or a run with nobody on second or third)",
             MissReason::Outranked => "Another game rated higher",
         }
@@ -285,12 +277,12 @@ pub struct Miss {
     pub look_in: bool,
     /// The game that was featured instead (when the play reached the stream).
     pub featured_instead: Option<GameId>,
-    /// Leverage of the scoring game just before the play.
+    /// FeatureScore of the scoring game just before the play.
     #[serde(default)]
-    pub leverage: Option<f32>,
-    /// Leverage and reason of the featured game just before the play.
+    pub score: Option<f32>,
+    /// FeatureScore and reason of the featured game just before the play.
     #[serde(default)]
-    pub featured_leverage: Option<f32>,
+    pub featured_score: Option<f32>,
     #[serde(default)]
     pub featured_reason: Option<crate::director::Reason>,
 }
@@ -299,10 +291,8 @@ pub struct Miss {
 struct TickState {
     t: Millis,
     featured: Option<u8>,
-    lock_on: bool,
     pending: Option<crate::director::Pending>,
-    dwell_remaining_ms: u64,
-    /// (tile, leverage, eligible)
+    /// (tile, FeatureScore, eligible)
     rows: Vec<(u8, f32, bool)>,
     featured_reason: Option<crate::director::Reason>,
 }
@@ -341,16 +331,7 @@ fn classify_miss_with(st: Option<&TickState>, tile: u8, big_play: bool) -> MissR
         .fold(f32::MIN, f32::max);
     if lev + 1e-3 >= top {
         if st.pending.as_ref().is_some_and(|p| p.tile == tile) {
-            if st.dwell_remaining_ms > 0 {
-                return MissReason::MinDwell;
-            }
-            if st.lock_on {
-                return MissReason::RedZoneLock;
-            }
-            return MissReason::StreamDelayHold;
-        }
-        if st.lock_on {
-            return MissReason::RedZoneLock;
+            return MissReason::CutQueued;
         }
         return MissReason::WithinMargin;
     }
@@ -374,7 +355,7 @@ pub struct Metrics {
     /// Switches that left a featured game because it went to break or ended.
     #[serde(default)]
     pub switches_leave_break: usize,
-    /// Leverage cuts away from a live game whose offense was in the opponent's half.
+    /// FeatureScore cuts away from a live game whose offense was in the opponent's half.
     #[serde(default)]
     pub mid_drive_cutaways: usize,
     pub red_zone_trips: usize,
@@ -439,7 +420,11 @@ pub struct DecisionRow {
     pub tile: u8,
     pub matchup: String,
     pub reason: String,
-    pub leverage: f32,
+    /// FeatureScore of the target.
+    pub score: f32,
+    /// A preemptive (lookahead-driven) switch.
+    #[serde(default)]
+    pub preemptive: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -598,7 +583,7 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
         feed_stream_signals(&mut e, fx, t, opts);
         let snap = e.tick(t);
         if let Some(out) = e.last_output() {
-            // A leverage cut away from a live game driving in the opponent's half.
+            // A FeatureScore cut away from a live game driving in the opponent's half.
             if let (Some(pf), Some(nf)) = (prev_featured, out.featured) {
                 if pf != nf && out.switched {
                     let from = snap
@@ -628,13 +613,11 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
             states.push(TickState {
                 t,
                 featured: out.featured,
-                lock_on: out.lock_on,
                 pending: out.pending.clone(),
-                dwell_remaining_ms: out.dwell.map_or(0, |d| d.remaining_ms),
                 rows: out
-                    .leverage
+                    .scores
                     .iter()
-                    .map(|r| (r.tile, r.leverage, !r.excluded))
+                    .map(|r| (r.tile, r.score, !r.excluded))
                     .collect(),
                 featured_reason: out.caption.as_ref().map(|c| c.reason),
             });
@@ -779,10 +762,10 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
                     reason,
                     look_in,
                     featured_instead: featured_at(on_stream).cloned(),
-                    leverage: pre
+                    score: pre
                         .and_then(|p| p.rows.iter().find(|r| r.0 == spec.index))
                         .map(|r| r.1),
-                    featured_leverage: pre
+                    featured_score: pre
                         .and_then(|p| p.rows.iter().find(|r| Some(r.0) == p.featured).map(|r| r.1)),
                     featured_reason: pre.and_then(|p| p.featured_reason),
                 });
@@ -887,7 +870,8 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
                 .map(|g| g.matchup())
                 .unwrap_or_default(),
             reason: d.reason.label().to_string(),
-            leverage: (d.leverage * 10.0).round() / 10.0,
+            score: (d.score * 10.0).round() / 10.0,
+            preemptive: d.preemptive,
         })
         .collect();
 
@@ -1002,10 +986,10 @@ fn baseball_metrics<'a>(
                     reason,
                     look_in,
                     featured_instead: featured_at(on_stream).cloned(),
-                    leverage: pre
+                    score: pre
                         .and_then(|p| p.rows.iter().find(|r| r.0 == spec.index))
                         .map(|r| r.1),
-                    featured_leverage: pre
+                    featured_score: pre
                         .and_then(|p| p.rows.iter().find(|r| Some(r.0) == p.featured).map(|r| r.1)),
                     featured_reason: pre.and_then(|p| p.featured_reason),
                 });
@@ -1175,7 +1159,7 @@ impl ReplayReport {
             "a drive in the opponent's half"
         };
         s.push_str(&format!(
-            "| Switches | {} ({} per live hour; {} left a break) |\n| Median dwell on a featured game | {:.0} s |\n| Leverage cuts away from {cutaway} | {} |\n",
+            "| Switches | {} ({} per live hour; {} left a break) |\n| Median dwell on a featured game | {:.0} s |\n| FeatureScore cuts away from {cutaway} | {} |\n",
             m.switches, m.switches_per_hour, m.switches_leave_break, m.median_dwell_s, m.mid_drive_cutaways
         ));
         s.push_str(&format!(
@@ -1233,16 +1217,17 @@ impl ReplayReport {
             }
             s.push('\n');
         }
-        s.push_str("## First decisions\n\n| t (s) | Kind | Tile | Game | Reason | Leverage |\n|---|---|---|---|---|---|\n");
+        s.push_str("## First decisions\n\n| t (s) | Kind | Tile | Game | Reason | Score |\n|---|---|---|---|---|---|\n");
         for d in &self.first_decisions {
             s.push_str(&format!(
-                "| {} | {:?} | {} | {} | {} | {} |\n",
+                "| {} | {:?}{} | {} | {} | {} | {} |\n",
                 d.at_s,
                 d.kind,
+                if d.preemptive { " (early)" } else { "" },
                 d.tile + 1,
                 d.matchup,
                 d.reason,
-                d.leverage
+                d.score
             ));
         }
         s
@@ -1426,9 +1411,7 @@ mod tests {
         TickState {
             t: 0,
             featured,
-            lock_on: false,
             pending: None,
-            dwell_remaining_ms: 0,
             rows,
             featured_reason: None,
         }
@@ -1487,24 +1470,13 @@ mod tests {
             classify_miss(Some(&st(Some(0), top.clone())), 1, &td),
             MissReason::WithinMargin
         );
-        let mut locked = st(Some(0), top.clone());
-        locked.lock_on = true;
-        assert_eq!(
-            classify_miss(Some(&locked), 1, &td),
-            MissReason::RedZoneLock
-        );
         let mut queued = st(Some(0), top);
         queued.pending = Some(Pending {
             tile: 1,
             ready_at: 9,
             reason: Reason::RedZone,
         });
-        assert_eq!(
-            classify_miss(Some(&queued), 1, &td),
-            MissReason::StreamDelayHold
-        );
-        queued.dwell_remaining_ms = 5_000;
-        assert_eq!(classify_miss(Some(&queued), 1, &td), MissReason::MinDwell);
+        assert_eq!(classify_miss(Some(&queued), 1, &td), MissReason::CutQueued);
         assert_eq!(classify_miss(None, 1, &long_td), MissReason::NoWarning);
         // Every reason has a distinct key.
         let mut keys: Vec<_> = MissReason::ALL.iter().map(|r| r.key()).collect();

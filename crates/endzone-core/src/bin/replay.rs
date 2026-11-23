@@ -12,8 +12,9 @@
 //!   --export-timeline PATH  write demo UI snapshots (browser fallback) and exit
 //!   --seconds N             timeline length in demo seconds (default 240)
 //!   --every-ms N            timeline spacing (default 2000)
-//!   --sensitivity N         director sensitivity 1-7 (default 4)
-//!   --min-dwell-s N         director minimum dwell (default 20)
+//!   --margin N              director hysteresis margin (default 12)
+//!   --stickiness N          director stickiness bonus (default 10)
+//!   --director-config PATH  JSON `DirectorConfig` with any featured-game tunables (SPEC §6)
 //!   --sweep N               eval sweep over seeds 1..=N (writes sweep.md + sweep.json)
 //!   --write-baseline PATH   with --sweep: write the regression-gate baseline JSON
 //!   --check-baseline PATH   with --sweep: compare with a baseline, exit non-zero on a regression
@@ -32,8 +33,9 @@ struct Args {
     export_timeline: Option<PathBuf>,
     seconds: u64,
     every_ms: u64,
-    sensitivity: Option<u8>,
-    min_dwell_s: Option<u64>,
+    margin: Option<f32>,
+    stickiness: Option<f32>,
+    director_config: Option<PathBuf>,
     games: Option<usize>,
     minutes: Option<u64>,
     sweep: Option<u64>,
@@ -43,7 +45,7 @@ struct Args {
 }
 
 fn usage() -> &'static str {
-    "usage: replay [--fixture PATH | --cfbd-dir DIR] [--seed N] [--sport football|baseball] [--out DIR]\n              [--export-fixture PATH [--games N --minutes M]] [--export-timeline PATH --seconds N --every-ms N]\n              [--sensitivity 1-7] [--min-dwell-s N]\n              [--sweep N [--write-baseline PATH | --check-baseline PATH]]"
+    "usage: replay [--fixture PATH | --cfbd-dir DIR] [--seed N] [--sport football|baseball] [--out DIR]\n              [--export-fixture PATH [--games N --minutes M]] [--export-timeline PATH --seconds N --every-ms N]\n              [--margin N] [--stickiness N] [--director-config PATH]\n              [--sweep N [--write-baseline PATH | --check-baseline PATH]]"
 }
 
 fn parse() -> Result<Args, String> {
@@ -56,8 +58,9 @@ fn parse() -> Result<Args, String> {
         export_timeline: None,
         seconds: 240,
         every_ms: 2_000,
-        sensitivity: None,
-        min_dwell_s: None,
+        margin: None,
+        stickiness: None,
+        director_config: None,
         games: None,
         minutes: None,
         sweep: None,
@@ -77,12 +80,9 @@ fn parse() -> Result<Args, String> {
             "--export-timeline" => a.export_timeline = Some(val()?.into()),
             "--seconds" => a.seconds = val()?.parse().map_err(|_| "bad --seconds")?,
             "--every-ms" => a.every_ms = val()?.parse().map_err(|_| "bad --every-ms")?,
-            "--sensitivity" => {
-                a.sensitivity = Some(val()?.parse().map_err(|_| "bad --sensitivity")?)
-            }
-            "--min-dwell-s" => {
-                a.min_dwell_s = Some(val()?.parse().map_err(|_| "bad --min-dwell-s")?)
-            }
+            "--margin" => a.margin = Some(val()?.parse().map_err(|_| "bad --margin")?),
+            "--stickiness" => a.stickiness = Some(val()?.parse().map_err(|_| "bad --stickiness")?),
+            "--director-config" => a.director_config = Some(val()?.into()),
             "--games" => a.games = Some(val()?.parse().map_err(|_| "bad --games")?),
             "--minutes" => a.minutes = Some(val()?.parse().map_err(|_| "bad --minutes")?),
             "--sweep" => a.sweep = Some(val()?.parse().map_err(|_| "bad --sweep")?),
@@ -131,11 +131,16 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     let mut engine = endzone_core::engine::EngineConfig::default();
-    if let Some(s) = args.sensitivity {
-        engine.director.sensitivity = s.clamp(1, 7);
+    if let Some(p) = &args.director_config {
+        let text = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        engine.director =
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
     }
-    if let Some(d) = args.min_dwell_s {
-        engine.director.min_dwell_ms = d * 1000;
+    if let Some(m) = args.margin {
+        engine.director.hysteresis.margin = m.max(0.0);
+    }
+    if let Some(s) = args.stickiness {
+        engine.director.hysteresis.stickiness = s.max(0.0);
     }
     if let Some(n) = args.sweep {
         return sweep(&args, n, &engine);
@@ -201,7 +206,7 @@ fn sweep(args: &Args, n: u64, engine: &endzone_core::engine::EngineConfig) -> Re
     if let Some(p) = &args.write_baseline {
         if *engine != endzone_core::engine::EngineConfig::default() {
             return Err(
-                "the baseline is for the default engine config; drop --sensitivity/--min-dwell-s"
+                "the baseline is for the default engine config; drop --margin/--stickiness/--director-config"
                     .into(),
             );
         }

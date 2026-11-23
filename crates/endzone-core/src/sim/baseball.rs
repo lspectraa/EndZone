@@ -667,6 +667,7 @@ fn scheduled_game(spec: &BaseballGameSpec) -> Game {
             game_id: spec.id.clone(),
             home_wp,
             spread: None,
+            season_type: None,
         }),
         broadcasts: vec![Broadcast {
             name: spec.broadcast.clone(),
@@ -677,6 +678,7 @@ fn scheduled_game(spec: &BaseballGameSpec) -> Game {
             doubleheader_game: spec.doubleheader_game,
             ..Default::default()
         }),
+        season_type: None,
     }
 }
 

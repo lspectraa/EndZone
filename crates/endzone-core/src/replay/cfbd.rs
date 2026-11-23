@@ -198,6 +198,7 @@ pub fn load_dir(dir: &Path, max_tiles: usize) -> Result<Fixture, ImportError> {
             last_play_text: None,
             starts_at: kickoff,
             baseball: None,
+            season_type: None,
         };
         games.push(game.clone());
         let mut t_prev: Option<Millis> = None;

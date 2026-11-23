@@ -3,6 +3,7 @@ import type { Bridge } from '../bridge';
 import { DEFAULT_SETTINGS } from '../bridge';
 import type {
   BaseballView,
+  FeatureBreakdown,
   GameView,
   Settings,
   SourcesState,
@@ -12,6 +13,26 @@ import type {
 } from '../types';
 
 // Fictional placeholder data only.
+
+/** A FeatureScore that is all situation (no multipliers or bonuses). */
+export function breakdown(total: number, over: Partial<FeatureBreakdown> = {}): FeatureBreakdown {
+  return {
+    situation: total,
+    sportWeight: 1,
+    playoff: 1,
+    liveness: 1,
+    content: 1,
+    userTeam: 0,
+    userSport: 0,
+    anticipation: 0,
+    swing: 0,
+    upsetRanked: 0,
+    highImplication: 0,
+    total,
+    ...over,
+  };
+}
+
 const team = (abbr: string, name: string, color: string, rank: number | null = null) => ({
   id: abbr.toLowerCase(),
   abbr,
@@ -177,41 +198,63 @@ export function snapshot(over: Partial<UiSnapshot> = {}): UiSnapshot {
     audioFollow: true,
     audioTile: 0,
     caption: {
-      reason: 'red_zone',
-      reasonLabel: 'Red zone',
+      reason: 'two_minute_drill',
+      reasonLabel: 'Two-minute drill',
       kicker: "Why we're here",
       headline: 'CWT 1st & Goal at the IWS 4 · down 3 · 2:11 left',
-      context: "Red-zone lock on: director won't cut away mid-drive",
+      context: 'One score decides it',
+      content: 'live_gameplay',
+      reasonText: 'Live — CWT two-minute drill',
     },
-    dwell: { remainingMs: 18000, minMs: 20000, progressPermille: 100, label: 'Min dwell · 0:18 more' },
-    lockOn: true,
-    leverage: [
+    dwell: {
+      onAirMs: 42000,
+      barrier: 22,
+      free: false,
+      pressurePermille: 300,
+      label: 'On air 0:42 · a cut needs +22',
+    },
+    scores: [
       {
         tile: 0,
         gameId: 'g1',
         matchup: 'CWT–IWS',
-        leverage: 93,
-        reason: 'red_zone',
+        score: 112.5,
+        reason: 'two_minute_drill',
+        reasonText: 'Live — CWT two-minute drill',
+        content: 'live_gameplay',
+        anticipation: false,
+        garbage: false,
         excluded: false,
         breakState: 'live',
+        breakdown: breakdown(112.5),
       },
       {
         tile: 1,
         gameId: 'g2',
         matchup: 'ERU–LKS',
-        leverage: 70,
+        score: 70,
         reason: 'upset',
+        reasonText: 'Highlight — ERU upset in progress',
+        content: 'highlight_or_replay',
+        anticipation: true,
+        garbage: false,
         excluded: false,
         breakState: 'live',
+        breakdown: breakdown(70),
       },
       {
         tile: 2,
         gameId: 'g3',
         matchup: 'SAM–HPU',
-        leverage: 12,
+        score: 12,
         reason: 'close_late',
+        reasonText: 'Live feed — SAM–HPU close and late',
+        content: 'unknown',
+        anticipation: false,
+        garbage: false,
         excluded: true,
         breakState: 'break',
+        breakdown: breakdown(12),
       },
     ],
     toasts: [],

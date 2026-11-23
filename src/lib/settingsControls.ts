@@ -1,21 +1,71 @@
 /** Shared values for the Floodlight Settings controls (kept out of component files). */
 
-export const SENSITIVITY_LABELS = ['', 'Calm', 'Steady', 'Easy', 'Balanced', 'Eager', 'Quick', 'Twitchy'];
-
-export function sensitivityText(v: number): { lead: string; rest: string } {
-  if (v <= 2) return { lead: 'Calm.', rest: 'Cuts only for big swings and red-zone drives. Long holds.' };
-  if (v <= 4)
-    return {
-      lead: 'Balanced.',
-      rest: 'Follows leverage, respects dwell, cuts for scores and late close games.',
-    };
-  if (v <= 6) return { lead: 'Eager.', rest: 'Jumps sooner on rising leverage and upset alerts.' };
-  return { lead: 'Twitchy.', rest: 'Chases every high-leverage snap the dwell allows.' };
+/** One director tunable shown as a shot-clock meter slider (SPEC §6 knobs exposed in Settings). */
+export interface MeterSpec {
+  /** Accessible name of the slider. */
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  /** PgUp/PgDn step. */
+  bigStep: number;
+  /** Small unit after the value. */
+  unit: string;
+  /** Evenly spaced tick labels under the track. */
+  ticks: number[];
+  /** Short noun for the −/+ step buttons ("margin" → "+1 margin"). */
+  noun: string;
+  hint: string;
 }
 
-export const DWELL_MIN = 5;
-export const DWELL_MAX = 120;
-export const DWELL_STEP = 5;
+/** Hysteresis margin: points a challenger must beat the featured game by (SPEC §4.4, 10–15). */
+export const MARGIN_METER: MeterSpec = {
+  label: 'Switch margin',
+  min: 0,
+  max: 40,
+  step: 1,
+  bigStep: 5,
+  unit: 'pts',
+  ticks: [0, 10, 20, 30, 40],
+  noun: 'margin',
+  hint: '←/→ step 1, PgUp/PgDn 5.',
+};
+
+/** Stickiness: bonus points the featured game keeps (SPEC §4.4, 5–15). */
+export const STICKINESS_METER: MeterSpec = {
+  label: 'Stickiness',
+  min: 0,
+  max: 20,
+  step: 1,
+  bigStep: 5,
+  unit: 'pts',
+  ticks: [0, 5, 10, 15, 20],
+  noun: 'stickiness',
+  hint: '←/→ step 1, PgUp/PgDn 5.',
+};
+
+/** ContentTypeMultiplier for a highlight or replay (SPEC §3.8; 1 turns the discount off). */
+export const HIGHLIGHT_METER: MeterSpec = {
+  label: 'Highlight discount',
+  min: 0.1,
+  max: 1,
+  step: 0.05,
+  bigStep: 0.25,
+  unit: '×',
+  ticks: [0.1, 0.4, 0.7, 1],
+  noun: 'discount',
+  hint: '←/→ step 0.05, PgUp/PgDn 0.25. 1× scores a highlight like live play.',
+};
+
+/** Snap to the meter's step and range, without float noise (0.55, not 0.5500000001). */
+export function snapMeter(spec: MeterSpec, v: number): number {
+  const snapped = Math.round(v / spec.step) * spec.step;
+  return Number(Math.min(spec.max, Math.max(spec.min, snapped)).toFixed(2));
+}
+
+export function formatMeter(spec: MeterSpec, v: number): string {
+  return spec.step < 1 ? v.toFixed(2) : String(Math.round(v));
+}
 
 /** The arc spans 0–60 s; longer delays pin the arc and read m:ss. The shell allows up to 10 min. */
 export const KNOB_ARC_S = 60;

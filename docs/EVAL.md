@@ -26,7 +26,8 @@ cargo run -p endzone-core --bin replay -- --sweep 24 \
 cargo run -p endzone-core --bin replay -- --seed 11
 ```
 
-`--sensitivity` and `--min-dwell-s` work with `--sweep` to try settings, but `--write-baseline`
+`--margin`, `--stickiness` and `--director-config PATH` (a JSON `DirectorConfig`; any field
+left out keeps its default) work with `--sweep` to try settings, but `--write-baseline`
 refuses anything other than the default engine config, and it refuses a release build.
 
 ## How the gate works
@@ -46,7 +47,11 @@ the mean falls through an absolute floor (for example data-only recall under 50%
 | missing | A metric is in the code but not in the baseline, or the other way round | **yes** |
 
 `replay --write-baseline` refuses to replace the file when the new sweep is a regression or
-breaks a hard rule. An improvement can be written.
+breaks a hard rule. An improvement can be written. Replacing the director itself (ADR-010) was
+an intended regression on some metrics: the old files were moved aside, the new ones written
+from a debug build, and the before and after are in
+[Baseline refresh for the FeatureScore director](#baseline-refresh-for-the-featurescore-director-2026-11-22).
+The floors and tolerances did not change.
 
 The seed list also has to match. Everything is deterministic (simulator, scorebug dropouts and
 engine all derive from the seed), so the same tree always gives the same numbers, and the
@@ -58,16 +63,15 @@ Failing on improvements is deliberate. It works like a ratchet: when a change ma
 better, the PR also carries the new baseline, so the diff shows the before and after, and a later
 change can't quietly fall back to the old level.
 
-The test file also proves the gate works. Two tests run the sweep with deliberately bad configs
-and assert that the gate fails:
+The test file also proves the gate works. Two football tests run the sweep with deliberately
+bad configs and assert that the gate fails:
 
-- **Red-zone weight 55 → 5.** Flagged as a regression on red-zone trips featured
-  (90.5% → 73.7%), scoring caught live (74.5% → 63.7%) and scoring seen (78.8% → 71.0%).
-- **Sensitivity 7 with a 5 s dwell.** Flagged as a regression on switches per hour.
+- **Football scoring chances 35–45 → 5** (red zone, goal to go and 4th down priorities).
+  Flagged as a regression on red-zone trips featured.
+- **No stickiness and no margin.** Flagged as a regression on switches per hour.
 
-In pass 1 I also checked the gate by hand: changing `Weights::default().red_zone` to 5 in
-`signals.rs` made `cargo test --workspace` fail with those three regressions, and reverting the
-change made it pass again.
+(Before ADR-010 the probes were "red-zone weight 55 → 5" and "sensitivity 7 with a 5 s dwell";
+those knobs no longer exist.)
 
 ## Metrics
 
@@ -81,7 +85,7 @@ game is in progress.
 | `scoringCaughtLive` | Scoring plays caught live | higher | ±2 pp | Share of scoring plays (TD, FG, safety) where that game was the featured tile at the moment the play reached the stream (data time + the tile's stream delay). This is the headline number. |
 | `scoringSeen` | Scoring plays seen | higher | ±2 pp | As above, but also counting a "look-in": the game became featured within 60 s after the play reached the stream. |
 | `redZoneFeatured` | Red-zone trips featured | higher | ±2 pp | Share of red-zone possessions (offense inside the 20, not a try) during which that game was featured at some point before the trip ended on the stream. A trip ends with a scoring play, a change of possession or leaving the red zone. (Before pass 2 a touchdown didn't end the trip, because the feed keeps the drive's down and distance until the try; a look-in after the score counted. Under the stricter rule the pass 1 director scores 84.8%, not 87.5%.) |
-| `switchesPerHour` | Switches per live hour | lower | ±1.5 | Director switches (including leaving a break) per hour of live time. High means frantic. The reports split them into forced leaves (the featured game went to break) and leverage cuts. |
+| `switchesPerHour` | Switches per live hour | lower | ±1.5 | Director switches (including leaving a break) per hour of live time. High means frantic. The reports split them into forced leaves (the featured game went to break) and FeatureScore cuts. |
 | `medianDwellS` | Median dwell | higher | ±3 s | Median length of a run where one game stayed featured. The last run is skipped because the end of the slate cuts it short. |
 | `featuredInBreakS` | Featured while muted in a break | **0** | hard rule | Seconds a BREAK (muted) tile was featured while a live alternative existed and nothing was pinned. Must be 0 on every seed. |
 | `featuredLikelyShare` | Featured while LIKELY_BREAK, no scorebug on screen | lower | ±1 pp | Share of live time the featured tile sat in LIKELY_BREAK with no scorebug on screen: the stream-delay hold before the director leaves, or a data-only tile. The viewer can't tell whether it's a break. Since pass 2 the director holds a decoded tile through a weak stoppage while its scorebug is still showing (the game is visibly on); that time is reported separately and not gated. Under the pass 1 definition, which counted all LIKELY time, the pass 2 director would score 18.2% (2.6% without the scorebug + 15.6% held with it on screen), against 8.0% before. |
@@ -113,14 +117,15 @@ report totals them.
 |---|---|
 | `cut_away_before_stream` | The game was featured when the play happened, but the director cut away before the play reached the stream (usually a forced leave: a replay hid the scorebug and the tile muted for a moment). |
 | `tile_not_live` | The scoring game's tile was in LIKELY_BREAK or BREAK, so it couldn't be featured. |
-| `red_zone_lock` | The scoring game was top-rated, but the featured game was held by the red-zone lock (baseball: the scoring-position lock). |
-| `min_dwell` | The cut was queued behind the minimum dwell. |
-| `stream_delay_hold` | The cut was queued behind the target stream's delay hold. |
-| `within_margin` | Top-rated, but not by the switch margin. |
+| `cut_queued` | The cut was queued behind a hold on the featured stream: its own score still reaching the stream, or its likely break still inside the stream delay. |
+| `within_margin` | Top-rated, but not by the hysteresis (stickiness + margin). |
 | `no_warning` | A touchdown from outside the red zone, or a safety, while another game rated higher: the data showed no scoring threat before the play. |
 | `outranked` | Another game rated higher. |
 
 ## Pass 2, item 4: catching more scores
+
+_Pass 2 items 4 and 5 describe the 2026-11-14 director (ADR-006), which ADR-010 replaced. They
+are kept as history; the current numbers are in the baseline sections below._
 
 Changes to the director (all deterministic, all from data):
 
@@ -214,38 +219,116 @@ Across the sweep that is 1,078 scoring plays and 991 red-zone trips.
 
 | Metric | Mean ± sd | Range (worst–best seed) |
 |---|---|---|
-| Scoring plays caught live | 74.7% ± 6.1 pp | 62.5% – 86.8% |
-| Scoring plays seen (live or look-in) | 79.8% ± 5.8 pp | 67.5% – 90.5% |
-| Red-zone trips featured | 90.9% ± 4.9 pp | 81.6% – 100.0% |
-| Switches per live hour | 25.4 ± 2.3 | 32.1 – 21.1 |
-| Median dwell | 112.6 s ± 13.1 | 81.0 s – 140.0 s |
+| Scoring plays caught live | 59.7% ± 7.3 pp | 40.4% – 76.2% |
+| Scoring plays seen (live or look-in) | 64.4% ± 7.4 pp | 48.1% – 76.3% |
+| Red-zone trips featured | 77.2% ± 6.2 pp | 63.0% – 88.2% |
+| Switches per live hour | 26.6 ± 2.1 | 30.6 – 21.9 |
+| Median dwell | 94.1 s ± 10.9 | 73.0 s – 121.0 s |
 | Featured while muted in a break | 0 s on every seed | — |
-| Featured while LIKELY_BREAK | 1.8% ± 0.6 pp | 3.1% – 0.8% |
-| Featured stream really in a break | 5.5% ± 1.5 pp | 8.3% – 2.2% |
+| Featured while LIKELY_BREAK | 1.5% ± 0.6 pp | 2.6% – 0.4% |
+| Featured stream really in a break | 4.8% ± 1.4 pp | 7.2% – 2.2% |
 | Precision, data + scorebug | 98.6% ± 0.1 pp | 98.4% – 98.7% |
 | Recall, data + scorebug | 96.7% ± 0.1 pp | 96.5% – 97.0% |
 | Short false episodes, data + scorebug | 7.9% ± 2.5 pp | 15.0% – 4.0% |
 | Detect / return lag, data + scorebug | 6.9 s / 2.5 s | — |
 | Precision, data only | 67.3% ± 1.8 pp | 64.3% – 71.4% |
-| Recall, data only | 78.8% ± 2.0 pp | 74.8% – 82.4% |
-| Detect lag, data only | 36.9 s ± 1.8 | 42.1 s – 34.1 s |
+| Recall, data only | 78.7% ± 2.0 pp | 74.8% – 82.4% |
+| Detect lag, data only | 37.0 s ± 1.8 | 42.1 s – 34.1 s |
 | Return lag, data only | 41.3 s ± 7.2 | 72.2 s – 35.5 s |
 
-Refreshed 2026-11-16 after restoring data-only commercial breaks. The previous file still
-described an older detector (data-only recall 82.1%, scorebug detect lag 2.5 s). On current
-`main`, before this restore, the same 24 seeds scored data-only recall at 32.9% and scorebug
-detect lag at 6.9 s. After the restore, data-only recall is 78.8% and the scorebug lag is
-unchanged at 6.9 s.
+Refreshed 2026-11-22 for the FeatureScore director (ADR-010); see the next section. The
+detector rows moved by less than their tolerance (data-only recall 78.8% → 78.7%, detect lag
+36.9 s → 37.0 s); the scorebug rows are unchanged.
 
 ### What the baseline says
 
-- **Scoring caught live is 74.7%.** Most of the remaining misses are long scores with no
-  scoring threat in the data.
-- **Churn is 25.4 switches per hour with a median dwell of 112.6 s.**
+- **Scoring caught live is 59.7%.** Of the 436 misses, 40% had no scoring threat in the data,
+  34% were outranked by a game with more at stake, 19% were top-rated but inside the
+  hysteresis, and 5% were on a tile in a break.
+- **Churn is 26.6 switches per hour with a median dwell of 94.1 s.** 36% of the switches are
+  forced leaves (the featured game went to break).
 - **The scorebug detector rarely false-mutes:** 7.9% of mute episodes are short false ones.
 - **Data-only tiles enter a commercial after a named stoppage and 45 s with no snap.** Recall
-  is 78.8% and precision is 67.3%. Return lag stays 41.3 s (worst seed 72.2 s).
+  is 78.7% and precision is 67.3%. Return lag stays 41.3 s (worst seed 72.2 s).
 - **The hard rule holds on all 24 seeds.**
+
+## Baseline refresh for the FeatureScore director (2026-11-22)
+
+ADR-010 replaced the director, so both baselines were rewritten from a debug build with the
+default config. The old files are not in the tree any more; their numbers are below. Floors
+and tolerances are unchanged, every new mean clears its floor, and `featuredInBreakS` is 0 on
+every seed of both suites.
+
+**Football** (24 seeds, 1,078 scoring plays):
+
+| Metric | Old director | FeatureScore | Floor |
+|---|---|---|---|
+| Scoring plays caught live | 74.7% | 59.7% | 40% |
+| Scoring plays seen | 79.8% | 64.4% | 45% |
+| Red-zone trips featured | 90.9% | 77.2% | 50% |
+| Switches per live hour | 25.4 | 26.6 | ≤ 40 |
+| Median dwell | 112.6 s | 94.1 s | 60 s |
+| Featured while LIKELY_BREAK | 1.8% | 1.5% | — |
+| Featured stream really in a break | 5.5% | 4.8% | — |
+| Featured while muted in a break | 0 s | 0 s | 0 (hard rule) |
+
+**Baseball** (24 days, 856 run-scoring plays):
+
+| Metric | Old director | FeatureScore | Floor |
+|---|---|---|---|
+| Run-scoring plays caught live | 57.9% | 48.8% | 35% |
+| Run-scoring plays seen | 72.7% | 60.6% | 40% |
+| Half-innings with a runner in scoring position featured | 73.3% | 61.8% | 40% |
+| Late, close spots featured | 86.0% | **90.8%** | 50% |
+| Switches per live hour | 13.4 | 16.2 | ≤ 40 |
+| Median dwell | 150.0 s | 121.8 s | 60 s |
+| Featured while muted in a break | 0 s | 0 s | 0 (hard rule) |
+
+Why the scoring metrics fell, and why that is the intended trade:
+
+- **The old weights were tuned to these metrics.** Red zone 55, a scoring-threat signal of 50,
+  a red-zone lock, a 20 s minimum dwell and a 20-point switch cost were all added in pass 2 to
+  raise scoring caught live and dwell. The spec ranks by what is at stake: P1–P3 late-game
+  deciders, overtime, close and late, playoff stakes and the user's teams come first, and a
+  red zone is a 35-point situation, level with the top of close and late (P8, 15–35) and below
+  every late-game decider. A third of the football misses are now "outranked": another game had
+  more at stake when the score happened. Baseball's late, close spots featured went up
+  (86.0% → 90.8%).
+- **No red-zone lock, no minimum dwell, no switch cost.** The spec's only anti-thrash is
+  stickiness + margin (22 points), waived when the featured game's moment ends. Dwell is
+  shorter and churn slightly higher, both well inside their floors.
+- **Data-only tiles are "unknown" content (×0.75).** Two of the eight tiles have no frames, so
+  they need a bigger situation to win the feature than a decoded tile with its scorebug.
+- **Tuning tried before settling on the defaults** (24-seed sweeps; the spec gives no number
+  for football's scoring chances, so these are the sport-tuned scores):
+
+  | Variant | Caught live | Red-zone trips | Switches/h | Median dwell |
+  |---|---|---|---|---|
+  | **Shipped:** red zone 35, goal to go 45, 4th down 45, stickiness 10 | 59.7% | 77.2% | 26.6 | 94.1 s |
+  | Stickiness 5 | 61.1% | 80.0% | 28.2 | 89.2 s |
+  | Stickiness 8 | 59.9% | 78.3% | 27.1 | 93.2 s |
+  | Red zone 45 | 61.1% | 80.6% | 27.1 | 94.2 s |
+
+  Lower stickiness and a bigger red-zone score both catch about 1.4 pp more scores, and both
+  cost churn. Stickiness 5, the bottom of the spec's +5 to +10 range, adds 1.6 switches an hour
+  and cuts 5 s of dwell. Red zone 45 ranks any red zone above every close-and-late spot. The
+  shipped defaults keep the spec's ordering and its strongest anti-thrash. (Rows re-measured on
+  the final code with `replay --sweep 24 --stickiness N` and a `--director-config` override for
+  the red zone; an earlier draft of this table came from a pre-review build.)
+
+**Review fixes (same day).** The final commit adds an in-flight hold, a stable must-feature
+override, a garbage line that only moves down and a hold-slate exit for a final (ADR-010). The
+football baseline was rewritten again: caught live 59.76% → 59.68%, seen 64.43% → 64.36%,
+switches 26.67 → 26.63 per hour (worst seed 31.0 → 30.6), median dwell 93.9 s → 94.1 s. The
+other rows and the whole baseball baseline are unchanged.
+
+The gate still catches a bad change to the new director: cutting the football scoring-chance
+priorities to 5 fails red-zone trips featured, and dropping stickiness and margin to 0 fails
+switches per hour (both suites). The baseball probe changed: with no leverage index
+(`LeverageConfig::approximate_when_missing = false`), runs caught live and runs seen regress.
+Cutting the two baseball scoring-chance priorities to 5 alone does not fail the gate, because
+the leverage-index points carry runners in scoring position; that probe was dropped rather
+than kept as a test that doesn't test anything.
 
 ## Baseball suite (scoreboard-only)
 
@@ -304,29 +387,29 @@ counts as a mid-drive cutaway.
 **Gate tests** (`tests/eval_gate.rs`):
 
 - The current tree passes.
-- Dropping the scoring-position weight from 50 to 5 fails `rispFeatured`.
-- A twitchy director (sensitivity 7, 5 s dwell) fails `switchesPerHour`.
+- No leverage index (`approximate_when_missing = false`) fails `runsCaughtLive`.
+- A twitchy director (stickiness 0, margin 0) fails `switchesPerHour`.
 
 ### Baseball baseline (24 seeds, default config)
 
 From `fixtures/replay/baseline-baseball.json`, debug build: 856 run-scoring plays and 1,268
-half-innings with a runner in scoring position.
+half-innings with a runner in scoring position. Refreshed 2026-11-22 for ADR-010.
 
 | Metric | Mean ± sd | Range |
 |---|---|---|
-| Run-scoring plays caught live | 57.9% ± 6.9 pp | 45.0% – 78.1% |
-| Run-scoring plays seen (live or look-in) | 72.7% ± 6.1 pp | 60.0% – 87.5% |
-| Half-innings with a runner in scoring position featured | 73.3% ± 4.8 pp | 65.4% – 83.0% |
-| Late, close spots featured | 86.0% ± 9.9 pp | 58.3% – 100.0% |
-| Switches per live hour | 13.4 ± 1.7 | 10.7 – 17.0 |
-| Median dwell | 150.0 s ± 16.8 | 114.0 s – 179.0 s |
+| Run-scoring plays caught live | 48.8% ± 9.1 pp | 28.9% – 65.6% |
+| Run-scoring plays seen (live or look-in) | 60.6% ± 8.5 pp | 42.2% – 74.2% |
+| Half-innings with a runner in scoring position featured | 61.8% ± 6.3 pp | 46.2% – 77.2% |
+| Late, close spots featured | 90.8% ± 8.9 pp | 66.7% – 100.0% |
+| Switches per live hour | 16.2 ± 2.3 | 12.5 – 20.4 |
+| Median dwell | 121.8 s ± 14.8 | 95.0 s – 151.0 s |
 | Featured while muted in a break | 0 s on every seed | — |
-| Featured while LIKELY_BREAK, no scorebug | 2.7% ± 0.7 pp | 1.6% – 4.0% |
-| Featured stream really in a break | 12.0% ± 2.0 pp | 7.7% – 14.2% |
+| Featured while LIKELY_BREAK, no scorebug | 2.5% ± 0.7 pp | 1.4% – 3.9% |
+| Featured stream really in a break | 11.7% ± 2.1 pp | 7.4% – 14.0% |
 | Precision / recall, data + scorebug | 98.8% / 95.2% | — |
 | Short false episodes, data + scorebug | 8.9% ± 2.9 pp | 3.6% – 15.0% |
 | Detect / return lag, data + scorebug | 7.3 s / 1.8 s | — |
-| Precision / recall, data only | 87.1% / 98.3% | — |
+| Precision / recall, data only | 86.2% / 98.3% | — |
 | Detect / return lag, data only | 2.4 s / 17.2 s | return worst 68.5 s (a weather delay) |
 
 What the numbers say:
@@ -334,16 +417,16 @@ What the numbers say:
 - **Runs are harder to catch live than touchdowns.** About half the misses have no warning in
   the data, such as a solo home run or a two-out double that scores a runner from first. Most
   of the rest are outranked by a better spot elsewhere.
-- **The featured stream is in a real break 12% of live time, against football's 5.5%.**
+- **The featured stream is in a real break 11.7% of live time, against football's 4.8%.**
   Half-inning breaks fill about a third of every game, and with eight games staggered over an
   hour there is often no live alternative. That time is reported separately.
 - **Data-only tiles do well in baseball.** The third out is an explicit cue, and the next pitch
   is an explicit return. The return lag is the time from the end of the commercial to the first
   pitch of the next half.
 
-### Football is unchanged by the baseball work
+### Football is unchanged by the baseball work (2026-11-16)
 
-The football `baseline.json` was not refreshed. A 24-seed debug sweep of `main` (77719a3) and
+At the time, the football `baseline.json` was not refreshed. A 24-seed debug sweep of `main` (77719a3) and
 of this branch match on every seed, every gated metric, the miss reasons and the switch counts.
 Before → after: scoring caught live 74.7% → 74.7%, red-zone featured 90.9% → 90.9%, switches
 25.4/h → 25.4/h, median dwell 112.6 s → 112.6 s, data-only recall 78.8% → 78.8%, scorebug

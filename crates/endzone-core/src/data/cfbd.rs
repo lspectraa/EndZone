@@ -17,7 +17,8 @@ use super::parse::{
 use super::{AdapterKind, DataAdapter, DataError, PlaysUpdate, SlateQuery};
 use crate::http::{encode_query, CallKind, Header, HttpRequest};
 use crate::model::{
-    Broadcast, Game, GameStatus, Play, Pregame, Side, Situation, Sport, Team, WinProb, WinProbPoint,
+    Broadcast, Game, GameStatus, Play, Pregame, SeasonType, Side, Situation, Sport, Team, WinProb,
+    WinProbPoint,
 };
 use crate::secret::Secret;
 use serde::Deserialize;
@@ -200,6 +201,9 @@ struct PregameRow {
     #[serde(default)]
     spread: Option<f32>,
     home_win_probability: f32,
+    /// "regular" or "postseason".
+    #[serde(default)]
+    season_type: Option<String>,
 }
 
 fn id_string(v: &serde_json::Value) -> String {
@@ -327,6 +331,7 @@ impl DataAdapter for CfbdAdapter {
                         game_id: id_string(&r.id),
                         home_wp: wp,
                         spread: b.spread,
+                        season_type: None,
                     })
                 });
                 Game {
@@ -354,6 +359,7 @@ impl DataAdapter for CfbdAdapter {
                         r.start_date.as_deref().and_then(parse_iso8601_ms)
                     },
                     baseball: None,
+                    season_type: None,
                 }
             })
             .collect())
@@ -481,6 +487,7 @@ impl DataAdapter for CfbdAdapter {
                 game_id: id_string(&r.game_id),
                 home_wp: WinProb::new(r.home_win_probability).home,
                 spread: r.spread,
+                season_type: r.season_type.as_deref().and_then(SeasonType::from_label),
             })
             .collect())
     }

@@ -12,7 +12,7 @@ Room "for now"**. Other looks should remain possible.
 - The shipped default theme is **Control Room** (dark broadcast truck, red PGM tally, monospace
   data). Components never hard-code colours.
 - Shared structure every direction has: top bar, ticker, stage, caption, break overlays, rail
-  (leverage list + news), clip strip, footer key legend.
+  (director score list + news), clip strip, footer key legend.
 - Break presentation was a setting: **dim in place** (default) or **collapse**. Superseded on
   2026-11-18, see the update below.
 

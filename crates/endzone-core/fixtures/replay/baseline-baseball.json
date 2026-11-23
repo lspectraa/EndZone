@@ -37,9 +37,9 @@
       "unit": "share",
       "better": "higher",
       "tolerance": 0.04,
-      "mean": 0.8595,
-      "sd": 0.0991,
-      "min": 0.5833,
+      "mean": 0.9079,
+      "sd": 0.0893,
+      "min": 0.6667,
       "max": 1.0
     },
     "dataOnlyDetectLagS": {
@@ -57,10 +57,10 @@
       "unit": "share",
       "better": "higher",
       "tolerance": 0.02,
-      "mean": 0.8706,
-      "sd": 0.0143,
-      "min": 0.845,
-      "max": 0.894
+      "mean": 0.8624,
+      "sd": 0.0136,
+      "min": 0.839,
+      "max": 0.885
     },
     "dataOnlyRecall": {
       "label": "Break recall, data only",
@@ -97,60 +97,60 @@
       "unit": "share",
       "better": "lower",
       "tolerance": 0.01,
-      "mean": 0.0269,
-      "sd": 0.0066,
-      "min": 0.0163,
-      "max": 0.0397
+      "mean": 0.0254,
+      "sd": 0.0071,
+      "min": 0.0138,
+      "max": 0.0386
     },
     "featuredTrueBreakShare": {
       "label": "Share of live time the featured stream really showed a break",
       "unit": "share",
       "better": "lower",
       "tolerance": 0.01,
-      "mean": 0.1198,
-      "sd": 0.0202,
-      "min": 0.0769,
-      "max": 0.142
+      "mean": 0.117,
+      "sd": 0.0205,
+      "min": 0.0737,
+      "max": 0.1397
     },
     "medianDwellS": {
       "label": "Median dwell on a featured game",
       "unit": "s",
       "better": "higher",
       "tolerance": 3.0,
-      "mean": 150.0208,
-      "sd": 16.8136,
-      "min": 114.0,
-      "max": 179.0
+      "mean": 121.8333,
+      "sd": 14.7914,
+      "min": 95.0,
+      "max": 151.0
     },
     "rispFeatured": {
       "label": "Half-innings with a runner in scoring position featured",
       "unit": "share",
       "better": "higher",
       "tolerance": 0.03,
-      "mean": 0.7326,
-      "sd": 0.0482,
-      "min": 0.6538,
-      "max": 0.8302
+      "mean": 0.6175,
+      "sd": 0.0627,
+      "min": 0.4615,
+      "max": 0.7719
     },
     "runsCaughtLive": {
       "label": "Run-scoring plays caught live",
       "unit": "share",
       "better": "higher",
       "tolerance": 0.03,
-      "mean": 0.5787,
-      "sd": 0.0691,
-      "min": 0.45,
-      "max": 0.7813
+      "mean": 0.4882,
+      "sd": 0.0913,
+      "min": 0.2889,
+      "max": 0.6563
     },
     "runsSeen": {
       "label": "Run-scoring plays seen (live or look-in ≤ 60 s)",
       "unit": "share",
       "better": "higher",
       "tolerance": 0.03,
-      "mean": 0.7268,
-      "sd": 0.0606,
-      "min": 0.6,
-      "max": 0.875
+      "mean": 0.6061,
+      "sd": 0.0853,
+      "min": 0.4222,
+      "max": 0.7419
     },
     "scorebugDetectLagS": {
       "label": "Detect lag, data + scorebug",
@@ -207,10 +207,10 @@
       "unit": "/h",
       "better": "lower",
       "tolerance": 1.5,
-      "mean": 13.4,
-      "sd": 1.6998,
-      "min": 10.7,
-      "max": 17.0
+      "mean": 16.1708,
+      "sd": 2.307,
+      "min": 12.5,
+      "max": 20.4
     }
   }
 }

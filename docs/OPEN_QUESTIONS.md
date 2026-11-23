@@ -8,10 +8,10 @@ Each entry gives the default and where to change it.
 |---|---|---|---|---|
 | 1 | Which visual direction (or mix)? | **Answered: Control Room, for now** | 01 Control Room is the default theme | Theme tokens in `src/theme/tokens.css` keep other looks possible (ADR-008) |
 | 2 | Break tiles: dim in place or collapse? | **Answered 2026-11-18: neither, a lower-third** | A lower-third band over the visible stream (multiview v3) | No. "Collapse to a bar" was removed on 2026-11-18 |
-| 3 | Featured game hits a break: auto-swap or hold a slate? | Default chosen | Swap to the next-best live game | Settings → When the featured game goes to break → "Hold a “back after break” slate" (`FeaturedBreakPolicy::HoldSlate`) |
-| 4 | Pinning: pause for that tile, or turn the director off? | Default chosen | Pause the director for the pinned tile; unpin resumes | Settings → Pinning a tile → "Turns the director off" (`PinMode::TurnDirectorOff`) |
-| 5 | Default minimum dwell and sensitivity? | Default chosen | 20 s minimum dwell, sensitivity 4 of 7, red-zone lock on | Settings → Director (sensitivity 1–7, dwell 5–120 s, lock on/off) |
-| 6 | Is "Just scored" its own reason? | Default chosen | Yes, its own reason chip and caption ("Just scored" look-in), weight 25 | Weight in `director::Weights` (not exposed in the UI) |
+| 3 | Featured game hits a break: auto-swap or hold a slate? | Default chosen (kept under ADR-010) | Swap to the best live game by FeatureScore (the fallback order when nothing passes the filter) | Settings → When the featured game goes to break → "Hold a “back after break” slate" (`FeaturedBreakPolicy::HoldSlate`; a game that is over is still left) |
+| 4 | Pinning: pause for that tile, or turn the director off? | Default chosen (kept under ADR-010) | Pause the director for the pinned tile; unpin resumes. A game that beats the pinned one by stickiness + margin shows as a suggestion toast | Settings → Pinning a tile → "Turns the director off" (`PinMode::TurnDirectorOff`) |
+| 5 | Default minimum dwell and sensitivity? | **Superseded 2026-11-22 (ADR-010)** | No minimum dwell, sensitivity or red-zone lock. Anti-thrash is stickiness 10 + margin 12 (a cut needs +22), waived when the featured game's moment ends, it enters garbage time or its picture degrades | Settings → Director: switch margin 0–40, stickiness 0–20, highlight discount 0.1–1, lookahead on/off; Favorites → must-feature override. Every other knob is in `director/config.rs` |
+| 6 | Is "Just scored" its own reason? | **Superseded 2026-11-22 (ADR-010)** | No. The spec has no "just scored" tier: a big win-probability swing is the "just happened" cue (`RecentSwingBonus` 10–15, `wp_swing` reason), and a score in the data still holds the cut until the featured stream has shown it | `SwingConfig` in `director/config.rs` |
 | 7 | Spoiler-free mode for MVP or later? | Default chosen | Shipped as a **beta** setting, off by default: hides scores and win probability in the grid and ticker | Settings → "Spoiler-free (beta)". Captions, news and clips still mention scores; a full pass is follow-up work |
 | 8 | Is the app name OK? | Default chosen | **EndZone**, from the repository name (the notes' "Endline" was a placeholder) | Rename is a find-and-replace of the product name plus `src-tauri/tauri.conf.json` `productName`/`identifier` |
 | 9 | Per-tile delay: manual only, or auto-calibrate? | Default chosen | Manual only: −/+ 0.5 s per click in the sources table, clamped 0–120 s | Auto-calibration from scoring-play timestamps is follow-up work (the replay harness already reports delay-hold time) |
@@ -24,16 +24,21 @@ Each entry gives the default and where to change it.
   - director and audio-follow switches, plus the Sources count, in the top bar
   - monospace ticker with win-probability bars
   - 4×3 stage with the red "PGM · Featured" tally
-  - caption box with reason chip, "Why we're here" and dwell meter
-  - director leverage list and news on the right rail
+  - caption box with reason chip, "Why we're here" and dwell meter (now a switch-pressure
+    meter)
+  - director leverage list and news on the right rail (now each tile's FeatureScore)
   - highlights strip
   - footer with the placeholder note and key legend
 
   Because 01 dims in place, dim-in-place stays the default (Q2).
 - **Q3/Q4** follow the mockup's "current behaviour" lines in the notes.
-- **Q5:** sensitivity maps to a switch margin of 30/24/18/12/9/6/4 leverage points for levels
-  1–7. A challenger has to beat the featured game by that margin, after minimum dwell, and the
-  red-zone lock holds a drive until it ends.
+- **Q5 (2026-11-14, superseded 2026-11-22):** sensitivity mapped to a switch margin of
+  30/24/18/12/9/6/4 leverage points for levels 1–7, after a 20 s minimum dwell, with a red-zone
+  lock. Spectra's featured game algorithm (ADR-010) replaced all three with the spec's
+  stickiness + margin. Stored `sensitivity`, `minDwellS` and `redZoneLock` values are ignored on
+  load.
+- **Q6 (superseded 2026-11-22):** the "Just scored" reason and its weight went with the old
+  scorer. The swing bonus and the score-in-flight hold cover what it did.
 
 - **Q2 (answered 2026-11-18 by Spectra):** breaks are a lower-third band with the stream
   visible underneath, never a full overlay; "Collapse to a bar" is removed. In the same review:
@@ -60,3 +65,30 @@ Each entry gives the default and where to change it.
   against a real response with your own key.
 - **News and clips in demo mode.** The user's feeds and playlists are polled in live mode only.
   Demo mode keeps its placeholder headlines so the demo stays fictional.
+
+## Featured game algorithm: stubs and follow-ups (2026-11-22)
+
+The FeatureScore director (ADR-010) implements SPEC v1.1 for the sports the app tags. These
+inputs are in no feed yet, so each is an explicit stub with a documented default. None of them
+falls back to the old scorer.
+
+| Stub | Default today | To complete it |
+|---|---|---|
+| Network-watermark detector (`WatermarkSource::Unavailable`, `Candidate::watermark_on_screen`) | No highlight is ever detected; a decoded tile without its scorebug, a provider window and an embed are Unknown (0.75) | A per-frame watermark read from PictureWatch, then `WatermarkSource::Candidate`. Confidence thresholds belong with it (SPEC §6) |
+| Leverage index (`LeverageConfig::approximate_when_missing`) | Approximated from the expected win-probability swing of the next score; baseball from the run value and the base/out state | An adapter that ingests a feed LI. The approximation drives baseball's P3 and high-leverage triggers, so check it against real LI |
+| Win probability when the feed has none (`WinProbConfig::estimate_when_missing`) | Logistic estimate from margin and time left, used for tension and LI only; never printed, never used for garbage time | Nothing, if every board carries WP. Turning it off makes tension 0 for those games |
+| Series stakes and "high implication" (`inputs::stakes`) | Postseason from the feed's season type (pro football postseason = elimination); no clinch / decider multiplier, no +15 flat bonus | Series state and seeding / rivalry data on the game |
+| Hockey strength and empty net (`inputs::hockey_strength`) | Power play, 5-on-3 and empty-net triggers never fire | Strength and empty-net fields from a hockey board |
+| Onside kick (`inputs::onside_kick`) | Never fires | A kickoff type on the play feed |
+
+Not modelled, needs model fields first:
+
+- **Soccer** (SPEC §5): match minute + added time, format / stage, aggregate score, red cards,
+  VAR, penalties, shootout. Follow-up.
+- **College basketball**: halves, the safe-lead garbage rule and bonus fouls. Today only the
+  four-quarter basketball model exists (`Sport::Basketball`).
+- **Lower-priority sports** (SPEC §5 analogs).
+- **API vs. stream desync** (SPEC §7): the director trusts the feed for anticipation, but the
+  core has no log to record a discrepancy. A replay metric would be the place for it.
+- **Cadence:** the director re-scores on every engine tick (1 s in the shell), not every 5–10 s.
+  It is cheap and deterministic, so there was no reason to slow it down.

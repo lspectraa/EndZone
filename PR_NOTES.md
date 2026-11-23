@@ -7,7 +7,8 @@ or your own authorised content only.
 ## Build
 
 - [ ] **Linux:** `npm ci && npm run tauri dev` opens EndZone in demo mode. The DEMO badge shows,
-      tiles animate, and the director caption changes within a minute or two.
+      tiles animate, and the Director rail's feature scores and the featured tile change within a
+      minute or two.
 - [ ] **Windows 11** (WebView2): `npm run tauri dev`. Same checks. Window minimum size is
       1180×720.
 - [ ] **macOS** (WKWebView): `npm run tauri dev`. Same checks.

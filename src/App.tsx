@@ -766,10 +766,12 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       {railOpen && (
         <Rail
           now={snap?.now ?? 0}
-          leverage={snap?.leverage ?? []}
+          scores={snap?.scores ?? []}
           featured={snap?.featured ?? null}
-          minDwellS={settings.minDwellS}
-          redZoneLock={settings.redZoneLock}
+          stickiness={settings.directorStickiness}
+          margin={settings.directorMargin}
+          highlightDiscount={settings.highlightDiscount}
+          lookahead={settings.directorLookahead}
           news={snap?.news ?? []}
           tiles={snap?.tiles ?? []}
           games={games}

@@ -1,0 +1,855 @@
+//! Every tunable of the featured-game algorithm, in one place (SPEC §6).
+//!
+//! Defaults are the SPEC's suggested defaults. Where the SPEC gives a range ("+5 to +10"), the
+//! default is one value inside that range and the doc comment says so. Situation thresholds come
+//! from the 2026-11-18 situation research; each one is labelled with its basis:
+//! **official** (a rulebook), **convention** (a published stats definition), **heuristic** (a
+//! published rule of thumb) or **suggested default** (a number chosen for EndZone, to tune).
+//! Nothing outside this module hard-codes an algorithm number.
+//!
+//! The struct serializes as camelCase JSON, so the whole table can be externalized. The user-facing
+//! subset (favorites, hysteresis, highlight discount, anticipation, pin/break policies, no-hit watch)
+//! is written by `session::Prefs::engine_config`.
+
+use crate::model::Sport;
+use serde::{Deserialize, Serialize};
+
+/// What to do when the featured game goes to break (open question 3). Product policy, not scoring.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FeaturedBreakPolicy {
+    /// Swap in the best live game (default).
+    #[default]
+    SwapToNextBest,
+    /// Keep the big tile on the game and show a "back after break" slate.
+    HoldSlate,
+}
+
+/// What pinning pauses (open question 4). Product policy, not scoring.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PinMode {
+    /// Pinning pauses the director for that tile only; unpinning resumes (default).
+    #[default]
+    PauseForTile,
+    /// Pinning turns the director off until it is switched back on.
+    TurnDirectorOff,
+}
+
+/// A team the user starred (SPEC §2.2 `favoriteTeams`). `key` is `"<sport favorite id>:<team id>"`
+/// (see [`Sport::favorite_id`]) so the same number in two sports is two teams.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FavoriteTeamRef {
+    pub key: String,
+    /// Optional priority weight (SPEC §2.2, default 1.0). Scales the user-team bonus before the cap.
+    #[serde(default = "one")]
+    pub weight: f32,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+/// Base scores for the cross-sport priority list (SPEC §3.1 table).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PriorityScores {
+    /// P1 sudden-death decider (shootout, college 3rd-OT+ two-point round, playoff hockey OT, walk-off).
+    pub p1_sudden_death: f32,
+    /// P2 one-possession game in the final 2:00, or a two-minute drill with the trailing team in
+    /// the red zone or on 4th down.
+    pub p2_final_two_minutes: f32,
+    /// P3 hockey pulled goalie down one, baseball LI >= 2.0 with the tying/winning run involved.
+    pub p3_late_leverage: f32,
+    /// P4 any other overtime or extra innings.
+    pub p4_overtime: f32,
+    /// P5 two-point try that ties/takes the lead, onside kick, hockey 5-on-3 in a close game.
+    pub p5_big_single_play: f32,
+    /// P6 hockey power play in a one-goal game (VAR/red card are soccer, not modelled).
+    pub p6_power_play: f32,
+    /// P7 no-hitter / perfect-game watch: 25 at the first watched inning, rising to 40
+    /// (SPEC "25–40, higher from 7th inning").
+    pub p7_no_hitter_min: f32,
+    pub p7_no_hitter_max: f32,
+    /// Points the no-hit score rises per inning after the first watched one.
+    pub p7_no_hitter_per_inning: f32,
+    /// P8 close and late with no higher trigger: 15 at the start of the late window, 35 at the
+    /// end (SPEC "15–35, scaled by remaining time").
+    pub p8_close_late_min: f32,
+    pub p8_close_late_max: f32,
+    /// P9 upset in progress (top of SPEC's "10–20").
+    pub p9_upset: f32,
+    /// P9 a ranked team is playing (bottom of SPEC's "10–20").
+    pub p9_ranked: f32,
+    /// Sport-tuned variants for football director-table triggers the cross-sport list does not
+    /// name (SPEC §3.1 "their priority score (or a sport-tuned variant)"): goal to go and 4th down
+    /// in a one-score game are single decisive snaps (P5 tier, like a two-point try or a 5-on-3);
+    /// the red zone is a scoring chance (P6 tier, football's power play).
+    pub football_goal_to_go: f32,
+    pub football_red_zone: f32,
+    pub football_fourth_down: f32,
+    /// Sport-tuned variants for baseball director-table triggers: LI >= 2.0 without the late
+    /// tying run (P6 tier) and the tying/go-ahead run up from the 7th (P6 tier).
+    pub baseball_high_leverage: f32,
+    pub baseball_tying_run_up: f32,
+}
+
+impl Default for PriorityScores {
+    fn default() -> Self {
+        Self {
+            p1_sudden_death: 100.0,
+            p2_final_two_minutes: 85.0,
+            p3_late_leverage: 70.0,
+            p4_overtime: 55.0,
+            p5_big_single_play: 45.0,
+            p6_power_play: 35.0,
+            p7_no_hitter_min: 25.0,
+            p7_no_hitter_max: 40.0,
+            p7_no_hitter_per_inning: 5.0,
+            p8_close_late_min: 15.0,
+            p8_close_late_max: 35.0,
+            p9_upset: 20.0,
+            p9_ranked: 10.0,
+            football_goal_to_go: 45.0,
+            football_red_zone: 35.0,
+            football_fourth_down: 45.0,
+            baseball_high_leverage: 35.0,
+            baseball_tying_run_up: 35.0,
+        }
+    }
+}
+
+/// "Use the highest active priority as the base, then add smaller contributions from secondary
+/// active situations" (SPEC §3.1, §7). Triggers implied by the primary one (a two-minute drill
+/// in the red zone is already a red-zone trip) do not count again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SecondaryConfig {
+    /// Share of each secondary trigger's score that is added. Suggested default.
+    pub share: f32,
+    /// Most points secondary situations can add. Suggested default.
+    pub cap: f32,
+}
+
+impl Default for SecondaryConfig {
+    fn default() -> Self {
+        Self {
+            share: 0.10,
+            cap: 10.0,
+        }
+    }
+}
+
+/// Continuous modifiers inside SituationScore (SPEC §3.1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ModifierConfig {
+    /// Win-probability tension: up to this many points, `max × (1 − |2·wp − 1|)`.
+    pub tension_max: f32,
+    /// Leverage index: up to this many points for high LI.
+    pub leverage_max: f32,
+    /// LI at or below this adds nothing (1.0 is an average situation by definition).
+    pub leverage_floor: f32,
+    /// LI at which the full bonus is reached. Suggested default.
+    pub leverage_full: f32,
+}
+
+impl Default for ModifierConfig {
+    fn default() -> Self {
+        Self {
+            tension_max: 15.0,
+            leverage_max: 20.0,
+            leverage_floor: 1.0,
+            leverage_full: 3.0,
+        }
+    }
+}
+
+/// SportBaseWeight (SPEC §3.3).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SportWeightConfig {
+    pub default: f32,
+    /// The user's first favorite sport.
+    pub primary_favorite: f32,
+    /// Any other favorite sport.
+    pub secondary_favorite: f32,
+}
+
+impl Default for SportWeightConfig {
+    fn default() -> Self {
+        Self {
+            default: 1.0,
+            primary_favorite: 1.3,
+            secondary_favorite: 1.15,
+        }
+    }
+}
+
+/// PlayoffMultiplier (SPEC §3.4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PlayoffConfig {
+    pub regular: f32,
+    pub playoff: f32,
+    /// Loser is out.
+    pub elimination: f32,
+    /// Series clinch opportunity or a deciding game.
+    pub clinch_or_decider: f32,
+    /// Flat bonus for a "high implication" game (SPEC "+10–20"; middle of the range). No feed
+    /// carries this yet: see `inputs::stakes` (stub).
+    pub high_implication_bonus: f32,
+}
+
+impl Default for PlayoffConfig {
+    fn default() -> Self {
+        Self {
+            regular: 1.0,
+            playoff: 1.6,
+            elimination: 2.2,
+            clinch_or_decider: 2.5,
+            high_implication_bonus: 15.0,
+        }
+    }
+}
+
+/// LivenessMultiplier (SPEC §3.2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LivenessConfig {
+    /// Multiplier for a game in garbage / blowout time (SPEC "0.1 (or 0.05)").
+    pub garbage: f32,
+}
+
+impl Default for LivenessConfig {
+    fn default() -> Self {
+        Self { garbage: 0.1 }
+    }
+}
+
+/// Where the network-watermark signal comes from (SPEC §2.3, §3.8).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WatermarkSource {
+    /// STUB (default): no watermark detector is wired. PictureWatch learns corner marks only as a
+    /// scorebug fallback and does not report a network watermark per frame, so every candidate
+    /// carries `watermark_on_screen: None` and a missing scorebug classifies as Unknown, never
+    /// HighlightOrReplay. Completing it needs a per-frame watermark presence read with a
+    /// confidence threshold (see docs/OPEN_QUESTIONS.md).
+    #[default]
+    Unavailable,
+    /// Trust `Candidate::watermark_on_screen` when a detector fills it.
+    Candidate,
+}
+
+/// ContentTypeMultiplier and the stream classifier (SPEC §2.5, §3, §3.8).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ContentConfig {
+    pub live_gameplay: f32,
+    /// The highlight discount.
+    pub highlight_or_replay: f32,
+    pub unknown: f32,
+    /// SPEC "0.1 or excluded".
+    pub other: f32,
+    /// Other / non-content (a commercial, a studio shot) is excluded outright. Product contract:
+    /// the director never features a commercial.
+    pub exclude_other: bool,
+    /// A new classification must hold this long before it replaces the old one (SPEC "1–2 s of
+    /// consistent signal"). A commercial from the break detector applies at once.
+    pub smoothing_ms: u64,
+    pub watermark: WatermarkSource,
+}
+
+impl Default for ContentConfig {
+    fn default() -> Self {
+        Self {
+            live_gameplay: 1.0,
+            highlight_or_replay: 0.55,
+            unknown: 0.75,
+            other: 0.1,
+            exclude_other: true,
+            smoothing_ms: 1_500,
+            watermark: WatermarkSource::Unavailable,
+        }
+    }
+}
+
+/// UserTeamBonus and UserSportBonus (SPEC §3.5).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UserBonusConfig {
+    /// A favorite team is playing (or the highlight is of the team).
+    pub team_base: f32,
+    /// Extra when the game is close and late.
+    pub team_close_late: f32,
+    /// Extra when the favorite trails or is tied in a high-leverage situation. The two extras
+    /// do not stack: the larger applies (the SPEC's worked example counts "favorite + close/late
+    /// + trailing" as +35).
+    pub team_trailing_high_leverage: f32,
+    pub team_cap: f32,
+    /// A trigger at least this strong counts as "high leverage" for the extra (P6 and up).
+    pub high_leverage_score: f32,
+    /// Additive favorite-sport bonus (SPEC "+5 to +15, or use the SportBaseWeight multiplier").
+    /// 0 by default because the multiplier form is used, as in the SPEC's worked example.
+    pub sport_bonus: f32,
+    /// Optional "must feature my team if close and late" override (SPEC §3.5). Off by default.
+    pub must_feature_close_late: bool,
+}
+
+impl Default for UserBonusConfig {
+    fn default() -> Self {
+        Self {
+            team_base: 20.0,
+            team_close_late: 15.0,
+            team_trailing_high_leverage: 10.0,
+            team_cap: 50.0,
+            high_leverage_score: 35.0,
+            sport_bonus: 0.0,
+            must_feature_close_late: false,
+        }
+    }
+}
+
+/// AnticipationBonus: delayed-stream lookahead (SPEC §3.6).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AnticipationConfig {
+    pub enabled: bool,
+    /// Bonus when a P1 / P2 / P3 trigger is in the freshest data but not yet on the stream
+    /// (SPEC "+30 to +50").
+    pub p1_bonus: f32,
+    pub p2_bonus: f32,
+    pub p3_bonus: f32,
+    /// Full bonus while the moment reaches the stream within this long.
+    pub full_lead_ms: u64,
+    /// The scorer looks at most this far ahead of a stream, and the bonus fades to 0 here. A
+    /// stream minutes behind the data is not cut to minutes early.
+    pub max_lead_ms: u64,
+    /// Smaller proactive bonus when the game is approaching a known trigger window (clock nearing
+    /// the final 2:00, 3rd down in the red zone, the pull-the-goalie window).
+    pub proactive_bonus: f32,
+}
+
+impl Default for AnticipationConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            p1_bonus: 50.0,
+            p2_bonus: 40.0,
+            p3_bonus: 30.0,
+            full_lead_ms: 60_000,
+            max_lead_ms: 120_000,
+            proactive_bonus: 10.0,
+        }
+    }
+}
+
+/// RecentSwingBonus: the "just happened" cue (SPEC §3.1 / §3.7, counted once).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SwingConfig {
+    /// Swing in win probability (0..1) within the window that counts (SPEC ">= 10 points").
+    pub min_swing: f32,
+    /// Plays looked back (SPEC "within last 3 plays").
+    pub window_plays: usize,
+    /// Bonus at `min_swing`.
+    pub min_bonus: f32,
+    /// Bonus at `full_swing` and above.
+    pub max_bonus: f32,
+    pub full_swing: f32,
+    /// A swing whose last point is older than this no longer "just happened".
+    pub fresh_ms: u64,
+}
+
+impl Default for SwingConfig {
+    fn default() -> Self {
+        Self {
+            min_swing: 0.10,
+            window_plays: 3,
+            min_bonus: 10.0,
+            max_bonus: 15.0,
+            full_swing: 0.30,
+            fresh_ms: 150_000,
+        }
+    }
+}
+
+/// UpsetOrRankedBonus (SPEC §3.7) and the P9 static situations.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UpsetConfig {
+    pub bonus: f32,
+    /// Pregame win probability at or below which a team is a significant underdog. Heuristic.
+    pub underdog_max_pregame_wp: f32,
+    /// Rank at or above which a team is "highly ranked" for the bonus. Suggested default.
+    pub highly_ranked: u8,
+}
+
+impl Default for UpsetConfig {
+    fn default() -> Self {
+        Self {
+            bonus: 10.0,
+            underdog_max_pregame_wp: 0.35,
+            highly_ranked: 10,
+        }
+    }
+}
+
+/// Switching logic (SPEC §4.4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HysteresisConfig {
+    /// Stickiness bonus the featured item keeps (SPEC "+5 to +10"; top of the range).
+    pub stickiness: f32,
+    /// A challenger must beat the featured item (with its stickiness) by this much (SPEC "e.g. +12").
+    pub margin: f32,
+}
+
+impl Default for HysteresisConfig {
+    fn default() -> Self {
+        Self {
+            stickiness: 10.0,
+            margin: 12.0,
+        }
+    }
+}
+
+/// Win-probability input (SPEC §2.1 `winProb`, §7 missing fields).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WinProbConfig {
+    /// STUB: when the feed has no win probability for a game, estimate it from margin and time
+    /// left (see `inputs::home_wp`). The estimate feeds tension and the pro football 95% garbage rule
+    /// only; captions never print an estimated number.
+    pub estimate_when_missing: bool,
+    /// Football: spread of the final margin over a full game (points). Suggested default.
+    pub football_sd: f32,
+    /// Basketball: spread of the final margin over a full game (points). Suggested default.
+    pub basketball_sd: f32,
+    /// Hockey: spread of the final margin over a full game (goals). Suggested default.
+    pub hockey_sd: f32,
+    /// Baseball: spread of the final margin per remaining inning, scaled by sqrt(innings).
+    pub baseball_sd_per_inning: f32,
+}
+
+impl Default for WinProbConfig {
+    fn default() -> Self {
+        Self {
+            estimate_when_missing: true,
+            football_sd: 13.5,
+            basketball_sd: 12.0,
+            hockey_sd: 1.9,
+            baseball_sd_per_inning: 1.9,
+        }
+    }
+}
+
+/// Leverage-index input (SPEC §2.1 `leverageIndex`, §3.1, §7).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LeverageConfig {
+    /// STUB: no feed in the repo carries a leverage index. When true, approximate it from the
+    /// expected win-probability swing of the next score (SPEC §7; see `inputs::leverage_index`).
+    pub approximate_when_missing: bool,
+    /// Baseball: swing that counts as LI 1.0, calibrated so a mid-game tie with a runner on second
+    /// is about 1.4 and a bottom-9th tie with a runner on third about 5 (FanGraphs ranges).
+    pub baseball_reference_swing: f32,
+}
+
+impl Default for LeverageConfig {
+    fn default() -> Self {
+        Self {
+            approximate_when_missing: true,
+            baseball_reference_swing: 0.036,
+        }
+    }
+}
+
+/// Football close / late / garbage thresholds and director-table triggers (pro and college).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FootballRules {
+    /// Close: one score, margin 8 or less. Convention.
+    pub close_margin: i32,
+    /// Late: last 5:00 of Q4, plus OT. Suggested default (the 2:00 mark itself is official).
+    pub late_secs: u32,
+    /// Two-minute warning / Two-Minute Timeout at 2:00 of Q2 and Q4. Official.
+    pub two_minute_secs: u32,
+    /// Red zone: inside the opponent's 20. Convention.
+    pub red_zone_yards: u8,
+    /// 4th down counts inside the opponent's 40 in a one-score game. The feed has no play call,
+    /// so "going for it, or a 45+ yard kick" is approximated by field position. Heuristic.
+    pub fourth_down_max_yards_to_goal: u8,
+    /// College overtime: from this OT period every series is a single two-point try. Official.
+    pub cfb_two_point_round_from_ot: u8,
+    /// Pro football garbage: lead of 17 or more in Q4. Suggested default (no official definition).
+    pub pro_garbage_margin: i32,
+    /// Pro football garbage: leader win probability of 95% or more. Suggested default.
+    pub pro_garbage_wp: f32,
+    /// College garbage: margin over 38 in Q2, over 28 in Q3, over 22 in Q4. Convention (CFBD).
+    pub cfb_garbage_over_q2: i32,
+    pub cfb_garbage_over_q3: i32,
+    pub cfb_garbage_over_q4: i32,
+}
+
+impl Default for FootballRules {
+    fn default() -> Self {
+        Self {
+            close_margin: 8,
+            late_secs: 300,
+            two_minute_secs: 120,
+            red_zone_yards: 20,
+            fourth_down_max_yards_to_goal: 40,
+            cfb_two_point_round_from_ot: 3,
+            pro_garbage_margin: 17,
+            pro_garbage_wp: 0.95,
+            cfb_garbage_over_q2: 38,
+            cfb_garbage_over_q3: 28,
+            cfb_garbage_over_q4: 22,
+        }
+    }
+}
+
+/// Basketball thresholds. The app's `Basketball` sport is the four-quarter pro game.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BasketballRules {
+    /// Clutch: within 5 in the last 5:00 of Q4 or OT. Convention.
+    pub close_margin: i32,
+    pub late_secs: u32,
+    /// Last Two Minute trigger: lead of 3 or less in the last 2:00. Official.
+    pub one_possession_margin: i32,
+    pub last_two_secs: u32,
+    /// End-of-game possession: 24 s or less, trailing or tied team has the ball. Heuristic.
+    pub last_shot_secs: u32,
+    /// Garbage (Q4 only, margin part only): 25+ with more than 9:00 left, 20+ with more than
+    /// 6:00 left, 10+ under 6:00. Convention, margin-only form is a suggested default.
+    pub garbage_early_secs: u32,
+    pub garbage_early_margin: i32,
+    pub garbage_mid_secs: u32,
+    pub garbage_mid_margin: i32,
+    pub garbage_late_margin: i32,
+}
+
+impl Default for BasketballRules {
+    fn default() -> Self {
+        Self {
+            close_margin: 5,
+            late_secs: 300,
+            one_possession_margin: 3,
+            last_two_secs: 120,
+            last_shot_secs: 24,
+            garbage_early_secs: 540,
+            garbage_early_margin: 25,
+            garbage_mid_secs: 360,
+            garbage_mid_margin: 20,
+            garbage_late_margin: 10,
+        }
+    }
+}
+
+/// Hockey thresholds (top pro league rules).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HockeyRules {
+    /// Close: one-goal game or tied. Convention.
+    pub close_margin: i32,
+    /// Late: last 6:00 of the 3rd, plus OT and the shootout. Suggested default (anchored on the
+    /// model-optimal goalie pull at about 6:10).
+    pub late_secs: u32,
+    /// Blowout: lead of 3 or more. Convention.
+    pub blowout_margin: i32,
+    /// Pull-the-goalie window used by the proactive anticipation bonus: down one with this much
+    /// of the 3rd left or less. Suggested default. (Empty net itself is not in any feed.)
+    pub pull_window_secs: u32,
+}
+
+impl Default for HockeyRules {
+    fn default() -> Self {
+        Self {
+            close_margin: 1,
+            late_secs: 360,
+            blowout_margin: 3,
+            pull_window_secs: 480,
+        }
+    }
+}
+
+/// Baseball thresholds (top pro league rules).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BaseballRules {
+    /// Late: 7th inning on. Convention.
+    pub late_inning: u8,
+    /// Close: a one-run game. Convention.
+    pub close_runs: i32,
+    /// Save situation: a lead of 3 or less (or the tying run on deck, at bat or on base). Official
+    /// scoring rule.
+    pub save_lead: i32,
+    /// Blowout: lead of 5 or more from the 7th. Suggested default.
+    pub blowout_inning: u8,
+    pub blowout_margin: i32,
+    /// Blowout: LI below 0.85 ("low leverage", convention) with a 95% win probability (suggested).
+    pub blowout_leverage: f32,
+    pub blowout_wp: f32,
+    /// High leverage: LI 2.0 or more. Convention.
+    pub high_leverage: f32,
+    /// Start the no-hit watch in this inning. Suggested default.
+    pub no_hit_from_inning: u8,
+    /// Turn the no-hit watch off (Settings → Baseball).
+    pub no_hit_watch: bool,
+}
+
+impl Default for BaseballRules {
+    fn default() -> Self {
+        Self {
+            late_inning: 7,
+            close_runs: 1,
+            save_lead: 3,
+            blowout_inning: 7,
+            blowout_margin: 5,
+            blowout_leverage: 0.85,
+            blowout_wp: 0.95,
+            high_leverage: 2.0,
+            no_hit_from_inning: 6,
+            no_hit_watch: true,
+        }
+    }
+}
+
+/// Per-sport situation tables (SPEC §5, §6 "the exact numbers from SITUATIONS.md").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SituationRules {
+    pub football: FootballRules,
+    pub basketball: BasketballRules,
+    pub hockey: HockeyRules,
+    pub baseball: BaseballRules,
+}
+
+/// Safeguards the director keeps around the score (product contracts, not scoring).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SafeguardConfig {
+    /// A scoring play in the data holds the featured stream until it has been on screen this long.
+    pub score_on_stream_grace_ms: u64,
+    /// The featured tile stays through a LIKELY_BREAK while its scorebug is on screen if the
+    /// stoppage's break prior is at most this; it leaves when the bug goes. 0 turns this off.
+    pub likely_hold_max_prior: f32,
+    /// Minimum gap between repeated suggestion toasts for the same tile and reason.
+    pub suggestion_cooldown_ms: u64,
+}
+
+impl Default for SafeguardConfig {
+    fn default() -> Self {
+        Self {
+            score_on_stream_grace_ms: 6_000,
+            likely_hold_max_prior: 0.85,
+            suggestion_cooldown_ms: 30_000,
+        }
+    }
+}
+
+/// The director: runtime policy plus every featured-game tunable.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DirectorConfig {
+    pub enabled: bool,
+    pub pin_mode: PinMode,
+    pub on_featured_break: FeaturedBreakPolicy,
+    /// Starred teams (SPEC §2.2).
+    pub favorite_teams: Vec<FavoriteTeamRef>,
+    /// Favorite sports, most favorite first (SPEC §2.2 "ranked").
+    pub favorite_sports: Vec<Sport>,
+    pub priorities: PriorityScores,
+    pub secondary: SecondaryConfig,
+    pub modifiers: ModifierConfig,
+    pub sport_weight: SportWeightConfig,
+    pub playoff: PlayoffConfig,
+    pub liveness: LivenessConfig,
+    pub content: ContentConfig,
+    pub user: UserBonusConfig,
+    pub anticipation: AnticipationConfig,
+    pub swing: SwingConfig,
+    pub upset: UpsetConfig,
+    pub hysteresis: HysteresisConfig,
+    /// Items below this FeatureScore are not featured unless they are a favorite team's game
+    /// (SPEC §4.3 "e.g. 10").
+    pub min_feature_score: f32,
+    pub win_prob: WinProbConfig,
+    pub leverage: LeverageConfig,
+    pub rules: SituationRules,
+    pub safeguards: SafeguardConfig,
+}
+
+impl Default for DirectorConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            pin_mode: PinMode::default(),
+            on_featured_break: FeaturedBreakPolicy::default(),
+            favorite_teams: vec![],
+            favorite_sports: vec![],
+            priorities: PriorityScores::default(),
+            secondary: SecondaryConfig::default(),
+            modifiers: ModifierConfig::default(),
+            sport_weight: SportWeightConfig::default(),
+            playoff: PlayoffConfig::default(),
+            liveness: LivenessConfig::default(),
+            content: ContentConfig::default(),
+            user: UserBonusConfig::default(),
+            anticipation: AnticipationConfig::default(),
+            swing: SwingConfig::default(),
+            upset: UpsetConfig::default(),
+            hysteresis: HysteresisConfig::default(),
+            min_feature_score: 10.0,
+            win_prob: WinProbConfig::default(),
+            leverage: LeverageConfig::default(),
+            rules: SituationRules::default(),
+            safeguards: SafeguardConfig::default(),
+        }
+    }
+}
+
+impl DirectorConfig {
+    /// Points a challenger needs over the featured item's FeatureScore (stickiness + margin).
+    pub fn switch_barrier(&self) -> f32 {
+        self.hysteresis.stickiness + self.hysteresis.margin
+    }
+
+    /// SportBaseWeight for `sport` (SPEC §3.3).
+    pub fn sport_weight(&self, sport: Sport) -> f32 {
+        match self.favorite_sports.iter().position(|s| *s == sport) {
+            Some(0) => self.sport_weight.primary_favorite,
+            Some(_) => self.sport_weight.secondary_favorite,
+            None => self.sport_weight.default,
+        }
+    }
+
+    /// Favorite weight of a team (`None` when the team is not a favorite).
+    pub fn favorite_weight(&self, sport: Sport, team_id: &str) -> Option<f32> {
+        let key = format!("{}:{team_id}", sport.favorite_id());
+        self.favorite_teams
+            .iter()
+            .find(|f| f.key == key)
+            .map(|f| f.weight)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_the_spec() {
+        let c = DirectorConfig::default();
+        // §3.1 priority table.
+        let p = &c.priorities;
+        assert_eq!(
+            [
+                p.p1_sudden_death,
+                p.p2_final_two_minutes,
+                p.p3_late_leverage,
+                p.p4_overtime,
+                p.p5_big_single_play,
+                p.p6_power_play
+            ],
+            [100.0, 85.0, 70.0, 55.0, 45.0, 35.0]
+        );
+        assert_eq!((p.p7_no_hitter_min, p.p7_no_hitter_max), (25.0, 40.0));
+        assert_eq!((p.p8_close_late_min, p.p8_close_late_max), (15.0, 35.0));
+        assert_eq!((p.p9_ranked, p.p9_upset), (10.0, 20.0));
+        // §3 ContentTypeMultiplier.
+        assert_eq!(c.content.live_gameplay, 1.0);
+        assert_eq!(c.content.highlight_or_replay, 0.55);
+        assert_eq!(c.content.unknown, 0.75);
+        assert_eq!(c.content.other, 0.1);
+        // §3.1 continuous modifiers.
+        assert_eq!(
+            (c.modifiers.tension_max, c.modifiers.leverage_max),
+            (15.0, 20.0)
+        );
+        // §3.2, §3.3, §3.4.
+        assert_eq!(c.liveness.garbage, 0.1);
+        assert_eq!(
+            (
+                c.sport_weight.default,
+                c.sport_weight.primary_favorite,
+                c.sport_weight.secondary_favorite
+            ),
+            (1.0, 1.3, 1.15)
+        );
+        assert_eq!(
+            (
+                c.playoff.regular,
+                c.playoff.playoff,
+                c.playoff.elimination,
+                c.playoff.clinch_or_decider
+            ),
+            (1.0, 1.6, 2.2, 2.5)
+        );
+        // §3.5.
+        assert_eq!(
+            (
+                c.user.team_base,
+                c.user.team_close_late,
+                c.user.team_trailing_high_leverage,
+                c.user.team_cap
+            ),
+            (20.0, 15.0, 10.0, 50.0)
+        );
+        // §3.6 "+30 to +50".
+        assert!(c.anticipation.p3_bonus >= 30.0 && c.anticipation.p1_bonus <= 50.0);
+        // §3.7.
+        assert_eq!(c.upset.bonus, 10.0);
+        assert_eq!((c.swing.min_bonus, c.swing.max_bonus), (10.0, 15.0));
+        // §4.3, §4.4.
+        assert_eq!(c.min_feature_score, 10.0);
+        assert_eq!(c.hysteresis.margin, 12.0);
+        assert!((5.0..=10.0).contains(&c.hysteresis.stickiness));
+        assert_eq!(c.switch_barrier(), 22.0);
+    }
+
+    #[test]
+    fn sport_weight_follows_the_ranked_favorites() {
+        let c = DirectorConfig {
+            favorite_sports: vec![Sport::ProFootball, Sport::Hockey],
+            ..Default::default()
+        };
+        assert_eq!(c.sport_weight(Sport::ProFootball), 1.3);
+        assert_eq!(c.sport_weight(Sport::Hockey), 1.15);
+        assert_eq!(c.sport_weight(Sport::Baseball), 1.0);
+    }
+
+    #[test]
+    fn favorites_are_keyed_by_sport_and_team() {
+        let c = DirectorConfig {
+            favorite_teams: vec![FavoriteTeamRef {
+                key: "college_football:cwt".into(),
+                weight: 1.0,
+            }],
+            ..Default::default()
+        };
+        assert_eq!(c.favorite_weight(Sport::CollegeFootball, "cwt"), Some(1.0));
+        assert_eq!(c.favorite_weight(Sport::Hockey, "cwt"), None);
+        assert_eq!(c.favorite_weight(Sport::CollegeFootball, "iws"), None);
+    }
+
+    #[test]
+    fn config_round_trips_as_json_and_old_keys_are_ignored() {
+        let c = DirectorConfig::default();
+        let v = serde_json::to_value(&c).unwrap();
+        assert_eq!(v["hysteresis"]["margin"], 12.0);
+        let back: DirectorConfig = serde_json::from_value(v).unwrap();
+        assert_eq!(back, c);
+        // A config saved by the old director (sensitivity, weights, switch cost) loads as defaults.
+        let old: DirectorConfig = serde_json::from_str(
+            r#"{"sensitivity": 7, "minDwellMs": 5000, "redZoneLock": false,
+                "switchCost": 20, "weights": {"redZone": 55}}"#,
+        )
+        .unwrap();
+        assert_eq!(old, DirectorConfig::default());
+    }
+}

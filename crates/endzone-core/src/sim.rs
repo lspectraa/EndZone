@@ -582,6 +582,7 @@ pub fn simulate(cfg: &SimConfig) -> Fixture {
                 game_id: spec.id.clone(),
                 home_wp,
                 spread: Some(spec.spread_home),
+                season_type: None,
             }),
             broadcasts: vec![Broadcast {
                 name: spec.broadcast.clone(),
@@ -589,6 +590,7 @@ pub fn simulate(cfg: &SimConfig) -> Fixture {
             last_play_text: None,
             starts_at: None,
             baseball: None,
+            season_type: None,
         };
         games.push(g.clone());
         let sim = GameSim {

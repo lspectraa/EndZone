@@ -1,0 +1,154 @@
+# ADR-010: Featured game algorithm (FeatureScore)
+
+**Status:** Accepted · 2026-11-22 · supersedes [ADR-006](ADR-006-director.md)
+
+## Context
+
+The 2026-11-14 director (ADR-006) scored each game with weighted leverage signals and protected
+the feature with a sensitivity-scaled margin, a fading switch cost, a minimum dwell and a
+red-zone lock. Its weights were tuned to the replay metrics, not to what is at stake in a game.
+Spectra's Featured Game Algorithm spec (v1.1, 2026-11-21) replaces it: rank every stream by a
+continuous `FeatureScore` built from the situation rules for each sport, then layer playoff
+stakes, the user's favourites, a delayed-stream lookahead and a highlight discount on top.
+
+The old scorer is gone, not hidden behind a flag. `director/signals.rs`, `Weights`, the
+leverage list, sensitivity, minimum dwell, the switch cost and the red-zone lock were removed.
+The façade stayed: `Director::tick` (featured tile, caption, score list, dwell, pin, toasts),
+`set_director`, `toggle_pin`, `feature`, `unpin`.
+
+## Decision
+
+Everything lives in `crates/endzone-core/src/director/`:
+
+| Module | Role |
+|---|---|
+| `config.rs` | The one tunables module. Every SPEC §6 knob with its default, and the per-sport close / late / garbage constants, each labelled official, convention or suggested default. Serialisable (`replay --director-config`). |
+| `situations.rs` | Curated situation rules: 28 `Reason`s on the P1–P9 tiers, close / late, the sticky garbage line, per sport (college and pro football, basketball, hockey, baseball). |
+| `inputs.rs` | Input providers: win probability, leverage index, stakes, recent swing, excitement, favourites. A missing feed is a named stub. |
+| `content.rs` | Live / highlight / unknown / non-content classification with smoothing. |
+| `score.rs` | `SituationScore` and `FeatureScore`, returned as a `FeatureBreakdown`. |
+| `mod.rs` | Views, filter, ranking, hysteresis, anticipation flag, product safeguards. |
+| `caption.rs` | Captions for the new reasons; numbers come from data only. |
+
+### Score (SPEC §3)
+
+```
+FeatureScore = SituationScore × SportBaseWeight × PlayoffMultiplier × LivenessMultiplier
+               × ContentTypeMultiplier
+             + UserTeamBonus + UserSportBonus + AnticipationBonus + RecentSwingBonus
+             + UpsetOrRankedBonus (+ high-implication bonus, stub: 0)
+
+SituationScore = top trigger score
+               + 10% of each other trigger it doesn't subsume (cap 10)
+               + tension 15 × (1 − |2·wp − 1|)
+               + leverage 20 × clamp((LI − 1) / 2)
+```
+
+- **Tiers:** P1 100, P2 85, P3 70, P4 55, P5 45, P6 35, P7 25–40 (+5 per inning from the 6th),
+  P8 15–35 (scaled by time left), P9 upset 20 / ranked 10. Scoring chances are sport-tuned
+  variants: football goal to go 45, 4th down 45, red zone 35; baseball high leverage 35, tying
+  run up 35.
+- **Multipliers:** favourite sport 1.3 (primary) / 1.15 (secondary); playoff 1.6, elimination
+  2.2, clinch or decider 2.5; garbage 0.1; live 1.0, highlight 0.55, unknown 0.75, non-content
+  0.1 and excluded.
+- **Bonuses:** favourite team 20 + max(close and late 15, trailing or tied in a high-leverage
+  spot 10) × team weight, capped at 50; favourite sport 0 by default (the multiplier carries it);
+  anticipation P1 50 / P2 40 / P3 30, full when the moment reaches the stream within 60 s,
+  fading to 0 at 120 s, plus 10 for a game about to enter a trigger window; recent swing 10–15
+  for a win-probability swing of 10+ points over 3 plays (scaled to 15 at 30 points); upset or
+  ranked 10.
+
+### Selection (SPEC §4)
+
+1. Each tile is scored on three views of its game: what the stream shows now (`now − delay`),
+   the fresh view (state that reaches the stream within 60 s) and the ahead view (within 120 s).
+   Challengers are rated on the fresh view plus the anticipation bonus. The featured game keeps
+   the higher of its stream and fresh scores, so the director never drops a moment before it is
+   on screen. A moment that ends in the data before the stream shows it (a drill ended by an
+   interception 45 s ahead of the picture) is held: the featured game keeps that moment's
+   score until its stream has caught up to it.
+2. Filter: a live, eligible tile with FeatureScore ≥ 10, or any favourite. A garbage-time game
+   passes only for a favourite when no clean game is left. If nothing passes: favourite, then
+   the smallest margin, then the highest excitement index (SPEC §7).
+3. Rank: FeatureScore, then leverage index, then the game that finishes sooner, then the user
+   bonus, then live over highlight, then excitement, then the lower tile number.
+4. Hysteresis: a challenger must beat featured + stickiness 10 + margin 12 (a barrier of 22).
+   The barrier is waived when the featured game entered garbage time, its strongest trigger
+   since the cut ended, or its picture degraded (live → unknown → highlight). The first two
+   waivers wait while a held moment is still on its way to the stream. With the must-feature
+   override on, the user's close-and-late game is cut to at once and then held: only another
+   must-feature game can take over, and only past the barrier.
+5. Output: featured tile, reason with content type ("Live — CWT two-minute drill"), the whole
+   score list for the rail, a dwell view (time on air, barrier, switch pressure), and a
+   preemptive flag plus a "Switched early" toast when the lookahead drove the cut.
+
+### Product contracts kept
+
+Never feature a tile in BREAK and never cut to one in LIKELY break; leave a featured game in
+LIKELY break only after its stream delay (the hold-slate policy keeps a featured game through a
+break, but not past the end of the game); hold a cut while a score in the data hasn't reached
+the featured stream (+6 s grace); pin pauses the director for that tile (or turns it off), and a
+manual feature, director off and pinned modes turn suggestions into toasts; same inputs give the
+same decisions; captions never invent numbers (win probability is printed only from the feed);
+audio follows the featured tile while the director is on (e1445af).
+
+### Interpretation decisions
+
+The spec leaves these open. Each is a tunable or a comment at its call site.
+
+1. **Lookahead window.** SituationScore uses the freshest state within `full_lead_ms` (60 s) of
+   the stream, and anticipation looks to `max_lead_ms` (120 s). This matches the worked example
+   (the score comes from the feed while the stream shows an older highlight) and keeps a
+   long-delay stream from being cut to minutes early. Turning the lookahead off scores what the
+   stream shows.
+2. **Incumbent score** is the max of the stream and fresh views (see Selection 1).
+3. **P9 is upset / ranked only.** A favourite team is not a P9 trigger; it is the capped user
+   bonus. Letting it into the multiplied SituationScore would get around the +50 cap.
+4. **User-team extras take the max** of close-and-late (+15) and trailing-in-high-leverage
+   (+10), so the worked example's "favourite + close/late + trailing = +35" holds.
+5. **The recent swing is counted once**, as the additive RecentSwingBonus (§3.1 and §3.7
+   describe the same cue).
+6. **Secondary triggers** count only when the top trigger doesn't subsume them (a two-minute
+   drill subsumes red zone, goal to go, 4th down and close-and-late).
+7. **Garbage time uses feed win probability only.** The pro-football 95% rule never reads the
+   stub estimate, which would otherwise mark late one-score games as garbage.
+8. **Ranges get one default** inside the spec's range (stickiness 10, swing 10–15, P7, P8, P9,
+   anticipation 30–50), named in `config.rs`.
+9. **No minimum dwell, red-zone lock or switch cost.** The spec's anti-thrash is stickiness +
+   margin. "Protect the current drive" is listed only as a future extension (§9).
+10. **The two-minute drill is a 4th-quarter trigger.** P2 reads "final ~2:00", so the drill
+    (trailing or tied offense in a one-score game, in the red zone or on 4th down, inside the
+    official 2:00 mark) fires only in the final quarter. Before halftime the same spot scores
+    as goal to go, red zone or 4th down.
+11. **"Situation ended" means ended on screen.** The waiver for a sharp drop compares the
+    featured game's strongest tier with its peak since the cut. A moment the data showed before
+    the stream did is held until the stream reaches it (`InFlight` in `mod.rs`), so the waiver
+    never fires on a moment the viewer hasn't seen. The held score leaves out the lookahead
+    bonus. A degraded picture still waives the barrier at once.
+
+### Stubs
+
+No feed in the repo carries these inputs yet. Each is a named provider or config flag with a
+documented default; nothing falls back to the old scorer.
+
+| Stub | Where | Default behaviour |
+|---|---|---|
+| Network watermark detector | `ContentConfig::watermark = WatermarkSource::Unavailable`, `Candidate::watermark_on_screen = None` | A decoded tile without its scorebug is Unknown (0.75), never a highlight. Provider windows and embeds (no frames) are Unknown too. `WatermarkSource::Candidate` switches the classifier on once a detector fills the field. |
+| Win probability when the feed has none | `WinProbConfig::estimate_when_missing = true`, `inputs::estimate_home_wp` | A logistic estimate from margin and time left feeds tension only. Captions and the garbage rules never use it. |
+| Leverage index | `LeverageConfig::approximate_when_missing = true`, `inputs::leverage_index` | No adapter ingests LI. It is approximated as the expected win-probability swing of the next score over an average one (SPEC §7); in baseball, the value of a run times the chance a run scores from the base/out state. |
+| Series stakes and high implication | `inputs::stakes` | Postseason comes from the feed's season type (pro football's postseason is elimination by rule). Elimination / clinch / deciding games in a series and the +15 high-implication bonus never apply. |
+| Hockey strength and empty net | `inputs::hockey_strength` → `None` | The power-play, 5-on-3 and empty-net triggers never fire. |
+| Onside kick | `inputs::onside_kick` → `None` | The onside-kick trigger never fires. |
+| Soccer, college basketball, lower-priority sports | not modelled (no `Sport` tag, no model fields) | Follow-ups in docs/OPEN_QUESTIONS.md. |
+
+## Consequences
+
+- Every decision still replays identically from a fixture, so the replay harness scores the new
+  director. The baselines were refreshed for this change (docs/EVAL.md has the before and after
+  and the rationale). Against the old director, football scoring plays caught live went from
+  74.7% to 59.7% and baseball's late, close spots featured went from 86.0% to 90.8%: the spec
+  ranks stakes over raw scoring-play capture. The no-break hard rule still holds on every seed.
+- Settings expose the spec's knobs (switch margin, stickiness, highlight discount, lookahead,
+  must-feature override). The retired prefs (`sensitivity`, `minDwellS`, `redZoneLock`) and the
+  old `DirectorConfig` keys are unknown keys now and are ignored on load.
+- The rail shows each tile's FeatureScore and reason, and a per-row formula tooltip.

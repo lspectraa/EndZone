@@ -45,11 +45,13 @@ fn current_tree_passes_the_gate() {
 }
 
 #[test]
-fn gate_fails_on_a_deliberately_bad_weight_change() {
-    // Red-zone weight 55 -> 5: the director stops prioritising red-zone trips.
+fn gate_fails_on_a_deliberately_bad_priority_change() {
+    // Red zone / goal to go / 4th down 35-45 -> 5: the director stops prioritising scoring chances.
     let b = baseline();
     let mut cfg = EngineConfig::default();
-    cfg.director.weights.red_zone = 5.0;
+    cfg.director.priorities.football_red_zone = 5.0;
+    cfg.director.priorities.football_goal_to_go = 5.0;
+    cfg.director.priorities.football_fourth_down = 5.0;
     let gate = eval::compare(&b, &eval::sweep(&b.seeds, &cfg));
     assert!(!gate.passed());
     let keys: Vec<&str> = gate.regressions().iter().map(|f| f.key.as_str()).collect();
@@ -58,11 +60,11 @@ fn gate_fails_on_a_deliberately_bad_weight_change() {
 
 #[test]
 fn gate_fails_when_the_director_gets_twitchy() {
-    // Sensitivity 7 + 5 s dwell: churn goes up, dwell goes down.
+    // No stickiness and no margin: churn goes up, dwell goes down.
     let b = baseline();
     let mut cfg = EngineConfig::default();
-    cfg.director.sensitivity = 7;
-    cfg.director.min_dwell_ms = 5_000;
+    cfg.director.hysteresis.stickiness = 0.0;
+    cfg.director.hysteresis.margin = 0.0;
     let gate = eval::compare(&b, &eval::sweep(&b.seeds, &cfg));
     let keys: Vec<&str> = gate.regressions().iter().map(|f| f.key.as_str()).collect();
     assert!(keys.contains(&"switchesPerHour"), "{}", gate.summary());
@@ -116,22 +118,23 @@ fn current_tree_passes_the_baseball_gate() {
 }
 
 #[test]
-fn baseball_gate_fails_when_scoring_position_stops_mattering() {
-    // Scoring-position weight 50 -> 5: runners on second and third stop pulling the director.
+fn baseball_gate_fails_when_leverage_stops_mattering() {
+    // No leverage index: the leverage points and the LI-gated high-leverage trigger go away, so
+    // the director stops leaning toward the spots where runs are likely.
     let b = baseball_baseline();
     let mut cfg = EngineConfig::default();
-    cfg.director.weights.scoring_position = 5.0;
+    cfg.director.leverage.approximate_when_missing = false;
     let gate = eval::compare(&b, &baseball_sweep(&cfg));
     let keys: Vec<&str> = gate.regressions().iter().map(|f| f.key.as_str()).collect();
-    assert!(keys.contains(&"rispFeatured"), "{}", gate.summary());
+    assert!(keys.contains(&"runsCaughtLive"), "{}", gate.summary());
 }
 
 #[test]
 fn baseball_gate_fails_when_the_director_gets_twitchy() {
     let b = baseball_baseline();
     let mut cfg = EngineConfig::default();
-    cfg.director.sensitivity = 7;
-    cfg.director.min_dwell_ms = 5_000;
+    cfg.director.hysteresis.stickiness = 0.0;
+    cfg.director.hysteresis.margin = 0.0;
     let gate = eval::compare(&b, &baseball_sweep(&cfg));
     let keys: Vec<&str> = gate.regressions().iter().map(|f| f.key.as_str()).collect();
     assert!(keys.contains(&"switchesPerHour"), "{}", gate.summary());

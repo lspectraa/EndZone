@@ -431,8 +431,10 @@ fn m3u_and_lineup_parsers_only_return_valid_channels() {
 fn settings_patches_from_the_ui_are_clamped() {
     let mut rng = Rng::new(0x5E77);
     let keys = [
+        "directorMargin",
+        "directorStickiness",
+        "highlightDiscount",
         "sensitivity",
-        "minDwellS",
         "dataAdapter",
         "espnPersonalUseAck",
         "newsFeeds",
@@ -461,8 +463,9 @@ fn settings_patches_from_the_ui_are_clamped() {
             patch.insert(k.into(), v);
         }
         if let Ok(p) = Prefs::default().patched(&Value::Object(patch.clone())) {
-            assert!((1..=7).contains(&p.sensitivity), "{patch:?}");
-            assert!((5..=120).contains(&p.min_dwell_s), "{patch:?}");
+            assert!((0.0..=40.0).contains(&p.director_margin), "{patch:?}");
+            assert!((0.0..=20.0).contains(&p.director_stickiness), "{patch:?}");
+            assert!((0.1..=1.0).contains(&p.highlight_discount), "{patch:?}");
             assert!(p.data_adapter != DataAdapterId::Espn || p.espn_personal_use_ack);
             assert!(p.news_feeds.len() <= 20 && p.clip_playlists.len() <= 10);
             for f in &p.news_feeds {

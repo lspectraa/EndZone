@@ -516,13 +516,15 @@ describe('Tile baseball bug', () => {
 
   it('shows the spoiler-safe caption only in spoiler-free mode', () => {
     const caption = {
-      reason: 'scoring_position' as const,
-      reasonLabel: 'Scoring position',
+      reason: 'high_leverage' as const,
+      reasonLabel: 'High leverage',
       kicker: "Why we're here",
       headline: 'LKS down 1 · runners on 2nd & 3rd · 1 out, bottom 8th',
       context: 'Win probability 44%',
+      content: 'live_gameplay' as const,
+      reasonText: 'Live — LKS high leverage',
       spoilerSafe: {
-        reasonLabel: 'Scoring position',
+        reasonLabel: 'High leverage',
         headline: 'Runners on 2nd & 3rd · 1 out, bottom 8th',
         context: 'A big at-bat',
       },

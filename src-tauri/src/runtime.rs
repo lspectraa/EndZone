@@ -1769,12 +1769,12 @@ mod tests {
             .save_settings(
                 NOW,
                 &serde_json::json!({
-                    "sensitivity": 6, "breakPresentation": "collapse",
+                    "directorMargin": 6, "breakPresentation": "collapse",
                     "masterVolume": 40, "masterMuted": true
                 }),
             )
             .unwrap();
-        assert_eq!(v.prefs.sensitivity, 6);
+        assert_eq!(v.prefs.director_margin, 6.0);
         assert_eq!((v.prefs.master_volume, v.prefs.master_muted), (40, true));
         assert!(r.is_demo());
         assert!(r
@@ -1929,6 +1929,7 @@ mod tests {
             last_play_text: None,
             starts_at: None,
             baseball: None,
+            season_type: None,
         };
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![game]);
@@ -1982,6 +1983,7 @@ mod tests {
             last_play_text: None,
             starts_at: None,
             baseball: None,
+            season_type: None,
         };
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![game]);

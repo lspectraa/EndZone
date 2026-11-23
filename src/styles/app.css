@@ -717,6 +717,13 @@ sup {
   font-weight: 500;
   color: var(--mut);
 }
+.cap-tag {
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-weight: 600;
+  color: var(--mut);
+}
 .cap-m {
   font-size: 17px;
   font-weight: 600;
@@ -751,29 +758,36 @@ sup {
   height: 100%;
   background: var(--rc);
 }
-.r-red_zone {
-  --rc: var(--r-red-zone);
+/* one colour per reason family (src/lib/reasons.ts) */
+.r-decider {
+  --rc: var(--r-decider);
 }
-.r-wp_swing {
-  --rc: var(--r-wp-swing);
-}
-.r-close_late {
+.r-late {
   --rc: var(--r-close-late);
 }
-.r-upset {
-  --rc: var(--r-upset);
-}
-.r-just_scored {
-  --rc: var(--r-just-scored);
-}
-.r-pinned {
-  --rc: var(--r-pinned);
+.r-scoring {
+  --rc: var(--r-red-zone);
 }
 .r-scoring_position {
   --rc: var(--r-scoring-position);
 }
 .r-no_hitter {
   --rc: var(--r-no-hitter);
+}
+.r-upset {
+  --rc: var(--r-upset);
+}
+.r-wp_swing {
+  --rc: var(--r-wp-swing);
+}
+.r-favorite {
+  --rc: var(--r-favorite);
+}
+.r-best {
+  --rc: var(--r-best);
+}
+.r-pinned {
+  --rc: var(--r-pinned);
 }
 .compact .caption {
   display: none;
@@ -911,6 +925,24 @@ sup {
 }
 .dl-v {
   text-align: right;
+}
+.dl-why {
+  grid-column: 1 / -1;
+  margin-top: -2px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--f-ui);
+  color: var(--mut);
+}
+.dl-tag {
+  margin-left: 6px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.dl.on .dl-tag {
+  border-color: var(--rc, var(--acc));
 }
 .rules {
   font-size: 11px;

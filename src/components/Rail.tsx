@@ -1,12 +1,18 @@
 import { matchup } from '../lib/format';
+import { formula, reasonFamily } from '../lib/reasons';
 import type { BreakState, GameStatus, GameView, NewsItem, TileScore, TileView } from '../types';
 
 interface Props {
   now: number;
-  leverage: TileScore[];
+  /** Every tile's FeatureScore, best first (the snapshot's `scores`). */
+  scores: TileScore[];
   featured: number | null;
-  minDwellS: number;
-  redZoneLock: boolean;
+  /** Hysteresis: a challenger needs stickiness + margin more than the featured game. */
+  stickiness: number;
+  margin: number;
+  /** Score multiplier for a highlight or replay. */
+  highlightDiscount: number;
+  lookahead: boolean;
   news: NewsItem[];
   tiles: TileView[];
   games: GameView[];
@@ -62,6 +68,19 @@ function paused(label: string): boolean {
   return label !== 'Live';
 }
 
+/** Markers after the reason: what kind of picture, and why the score is what it is. */
+function markers(r: TileScore): string[] {
+  const m: string[] = [];
+  if (r.content === 'highlight_or_replay') m.push('Highlight');
+  if (r.anticipation) m.push('Coming up');
+  if (r.garbage) m.push('Garbage time');
+  return m;
+}
+
+function fmt(n: number): string {
+  return String(Number(n.toFixed(2)));
+}
+
 function ago(ms: number): string {
   const m = Math.max(0, Math.round(ms / 60000));
   return m < 1 ? 'now' : m < 60 ? `${m}m` : `${Math.round(m / 60)}h`;
@@ -70,10 +89,12 @@ function ago(ms: number): string {
 /** Right rail: open tiles, the director list, and news headlines (link-out only). */
 export function Rail({
   now,
-  leverage,
+  scores,
   featured,
-  minDwellS,
-  redZoneLock,
+  stickiness,
+  margin,
+  highlightDiscount,
+  lookahead,
   news,
   tiles,
   games,
@@ -85,6 +106,8 @@ export function Rail({
     .filter((t) => t.source)
     .slice()
     .sort((a, b) => a.index - b.index);
+  // Scores are unbounded (playoff and sport multipliers), so bars scale to the top score.
+  const top = Math.max(100, ...scores.map((r) => (r.excluded ? 0 : r.score)));
   return (
     <aside className="rail" aria-label="Director and news">
       <section className="rail-streams" aria-labelledby="streams-h">
@@ -134,34 +157,54 @@ export function Rail({
       </section>
       <section aria-labelledby="dir-h">
         <h2 id="dir-h">
-          <b>Director</b> <span>leverage now</span>
+          <b>Director</b> <span>feature score now</span>
         </h2>
         <ol className="dl-list">
-          {leverage.map((r) => {
+          {scores.map((r) => {
             const label = r.excluded
               ? r.breakState === 'live'
                 ? 'off'
                 : 'break'
-              : String(Math.round(r.leverage));
+              : String(Math.round(r.score));
+            const tags = r.excluded ? [] : markers(r);
             return (
               <li
                 key={r.tile}
-                className={`dl${r.tile === featured ? ' on' : ''}${r.excluded ? ' ex' : ''}`}
-                aria-label={`${r.matchup}: ${r.excluded ? 'excluded, ' + label : 'leverage ' + label}${
+                className={`dl r-${reasonFamily(r.reason)}${r.tile === featured ? ' on' : ''}${
+                  r.excluded ? ' ex' : ''
+                }`}
+                title={r.excluded ? undefined : formula(r.breakdown, r.content)}
+                aria-label={`${r.matchup}: ${
+                  r.excluded ? 'excluded, ' + label : `feature score ${label}, ${r.reasonText}`
+                }${tags.length ? ', ' + tags.join(', ').toLowerCase() : ''}${
                   r.tile === featured ? ', featured' : ''
                 }`}
               >
                 <span className="dl-n">{r.matchup}</span>
                 <span className="dl-bar" aria-hidden="true">
-                  <i style={{ width: `${r.excluded ? 0 : Math.min(100, r.leverage)}%` }} />
+                  <i style={{ width: `${r.excluded ? 0 : (100 * Math.max(0, r.score)) / top}%` }} />
                 </span>
                 <span className="dl-v">{label}</span>
+                {!r.excluded && (r.tile === featured || tags.length > 0) && (
+                  <span className="dl-why" aria-hidden="true">
+                    {r.reasonText}
+                    {tags.map((t) => (
+                      <span key={t} className="dl-tag">
+                        {t}
+                      </span>
+                    ))}
+                  </span>
+                )}
               </li>
             );
           })}
         </ol>
-        <p className="rules">
-          Min dwell {minDwellS} s{redZoneLock ? ' · red-zone lock' : ''} · tiles in break are never featured
+        <p
+          className="rules"
+          title={`Stickiness ${fmt(stickiness)} + margin ${fmt(margin)}. Hover a row for its score.`}
+        >
+          A cut needs +{fmt(stickiness + margin)} · highlights ×{fmt(highlightDiscount)}
+          {lookahead ? ' · looks ahead' : ''} · breaks never featured
         </p>
       </section>
       <section className="news-sec" aria-labelledby="news-h">

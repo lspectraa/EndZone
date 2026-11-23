@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { UiSnapshot } from '../types';
 import { audibleTile, BrowserBridge } from './browser';
 
-/** A frozen browser bridge on the demo timeline plus capture switches. Frame 36: tile 4
+/** A frozen browser bridge on the demo timeline plus capture switches. Frame 47: tile 4
  * (index 3) is featured with the audio, tile 2 (index 1) is in a commercial. */
 async function open(query: string) {
-  const b = new BrowserBridge(2000, `?frame=36&freeze=1&${query}`);
+  const b = new BrowserBridge(2000, `?frame=47&freeze=1&${query}`);
   let last: UiSnapshot | null = null;
   const stop = b.subscribe((s) => (last = s));
   await new Promise<void>((ok) => {

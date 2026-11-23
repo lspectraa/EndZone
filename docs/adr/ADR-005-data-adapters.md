@@ -17,7 +17,7 @@ Polling 8 games' plays every 15 s for 4 hours ≈ 7,680 calls, most of a monthly
 - **ESPN** adapter is opt-in, off by default, labelled "personal use only".
 - **Polling budget** (`data::budget`): one scoreboard call per interval covers every game;
   play-by-play and WP are fetched only for high-leverage games (red zone, close & late, recent
-  scoring, featured) up to a per-interval cap, with a monthly call budget that widens intervals as
+  scoring, featured, or a director FeatureScore of 50 or more) up to a per-interval cap, with a monthly call budget that widens intervals as
   the budget runs down.
 
 ## Consequences

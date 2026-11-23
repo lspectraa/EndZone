@@ -9,63 +9,150 @@
         "x": 0,
         "y": 0,
         "w": 1440,
-        "h": 48
+        "h": 58
       },
       "ticker": {
         "x": 0,
-        "y": 48,
+        "y": 58,
         "w": 1440,
-        "h": 54
+        "h": 40
       },
       "stage": {
         "x": 0,
-        "y": 102,
+        "y": 98,
         "w": 1140,
-        "h": 656
+        "h": 802
       },
       "featured": {
-        "x": 6,
+        "x": 12,
         "y": 108,
-        "w": 845,
-        "h": 427
-      },
-      "caption": {
-        "x": 20,
-        "y": 420,
-        "w": 502,
-        "h": 101
+        "w": 743,
+        "h": 418
       },
       "rail": {
         "x": 1140,
-        "y": 102,
+        "y": 98,
         "w": 300,
-        "h": 772
-      },
-      "clips": {
-        "x": 0,
-        "y": 758,
-        "w": 1140,
-        "h": 116
-      },
-      "footer": {
-        "x": 0,
-        "y": 874,
-        "w": 1440,
-        "h": 26
+        "h": 802
       }
     },
-    "overflow": [],
+    "overflow": [
+      {
+        "text": "EndZone",
+        "cls": "sr-only",
+        "x": 55,
+        "y": 28,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "1GBUGBU14MVUMVU20Q4 4:05FillBREAKCommercial break0:19It’s ba",
+        "cls": "stagew stage n6 l-main5",
+        "x": 0,
+        "y": 98,
+        "w": 1140,
+        "h": 802
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 255,
+        "y": 536,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Commercial break",
+        "cls": "sr-only",
+        "x": 790,
+        "y": 294,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 1006,
+        "y": 110,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 1006,
+        "y": 323,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 707,
+        "y": 114,
+        "w": 12,
+        "h": 38
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 627,
+        "y": 536,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 1000,
+        "y": 536,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Score sync",
+        "cls": "sr-only",
+        "x": 259,
+        "y": 851,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "Quality",
+        "cls": "sr-only",
+        "x": 780,
+        "y": 851,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "percent volume",
+        "cls": "sr-only",
+        "x": 518,
+        "y": 942,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "on screen, 1 + 5",
+        "cls": "sr-only",
+        "x": 706,
+        "y": 942,
+        "w": 1,
+        "h": 1
+      }
+    ],
     "overlaps": [],
     "offscreen": [],
     "type": {
-      "wordmark": "13px",
-      "ticker": "12px",
-      "captionHeadline": "17px",
-      "captionContext": "12px",
-      "railHeading": "11px",
+      "wordmark": "14px",
+      "ticker": "12.5px",
+      "captionHeadline": null,
+      "captionContext": null,
+      "railHeading": "17px",
       "leverageRow": "11px",
-      "newsHeadline": "12.5px",
-      "footer": "11px"
+      "newsHeadline": "13px",
+      "footer": null
     }
   },
   "control-room-1280x800": {
@@ -78,63 +165,150 @@
         "x": 0,
         "y": 0,
         "w": 1280,
-        "h": 48
+        "h": 58
       },
       "ticker": {
         "x": 0,
-        "y": 48,
+        "y": 58,
         "w": 1280,
-        "h": 54
+        "h": 40
       },
       "stage": {
         "x": 0,
-        "y": 102,
+        "y": 98,
         "w": 980,
-        "h": 556
+        "h": 702
       },
       "featured": {
-        "x": 6,
+        "x": 12,
         "y": 108,
-        "w": 725,
-        "h": 361
-      },
-      "caption": {
-        "x": 20,
-        "y": 354,
-        "w": 502,
-        "h": 101
+        "w": 637,
+        "h": 358
       },
       "rail": {
         "x": 980,
-        "y": 102,
+        "y": 98,
         "w": 300,
-        "h": 672
-      },
-      "clips": {
-        "x": 0,
-        "y": 658,
-        "w": 980,
-        "h": 116
-      },
-      "footer": {
-        "x": 0,
-        "y": 774,
-        "w": 1280,
-        "h": 26
+        "h": 702
       }
     },
-    "overflow": [],
+    "overflow": [
+      {
+        "text": "EndZone",
+        "cls": "sr-only",
+        "x": 55,
+        "y": 28,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "1GBUGBU14MVUMVU20Q4 4:05FillBREAKCommercial break0:19It’s ba",
+        "cls": "stagew stage n6 l-main5",
+        "x": 0,
+        "y": 98,
+        "w": 980,
+        "h": 702
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 201,
+        "y": 476,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Commercial break",
+        "cls": "sr-only",
+        "x": 684,
+        "y": 264,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 846,
+        "y": 110,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 846,
+        "y": 293,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 601,
+        "y": 114,
+        "w": 12,
+        "h": 38
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 521,
+        "y": 476,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 840,
+        "y": 476,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Score sync",
+        "cls": "sr-only",
+        "x": 179,
+        "y": 751,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "Quality",
+        "cls": "sr-only",
+        "x": 700,
+        "y": 751,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "percent volume",
+        "cls": "sr-only",
+        "x": 438,
+        "y": 842,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "on screen, 1 + 5",
+        "cls": "sr-only",
+        "x": 626,
+        "y": 842,
+        "w": 1,
+        "h": 1
+      }
+    ],
     "overlaps": [],
     "offscreen": [],
     "type": {
-      "wordmark": "13px",
-      "ticker": "12px",
-      "captionHeadline": "17px",
-      "captionContext": "12px",
-      "railHeading": "11px",
+      "wordmark": "14px",
+      "ticker": "12.5px",
+      "captionHeadline": null,
+      "captionContext": null,
+      "railHeading": "17px",
       "leverageRow": "11px",
-      "newsHeadline": "12.5px",
-      "footer": "11px"
+      "newsHeadline": "13px",
+      "footer": null
     }
   }
 }

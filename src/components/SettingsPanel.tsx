@@ -7,8 +7,8 @@ import { favoriteGroups, favoriteKey, teamsFromGames, type FavoriteTeam } from '
 import { Dialog } from './Dialog';
 import { Heading, KickerLine } from './Heading';
 import { TeamLogo } from './TeamLogo';
-import { formatKnob } from '../lib/settingsControls';
-import { BigSwitch, Dial, Knob, Meter, PictureCards } from './settings/controls';
+import { HIGHLIGHT_METER, MARGIN_METER, STICKINESS_METER, formatKnob } from '../lib/settingsControls';
+import { BigSwitch, Knob, Meter, PictureCards } from './settings/controls';
 import { Box, RevealSwitch, SectionHead, type SectionId } from './settings/parts';
 
 interface Props {
@@ -332,11 +332,13 @@ export function SettingsPanel({
   const [feedUrl, setFeedUrl] = useState('');
   const [playlist, setPlaylist] = useState('');
   const [err, setErr] = useState<string | null>(null);
-  // Dial and meter move at once; the saved value follows from the shell.
-  const [sens, setSens] = useState(s.sensitivity);
-  const [dwell, setDwell] = useState(s.minDwellS);
-  useEffect(() => setSens(s.sensitivity), [s.sensitivity]);
-  useEffect(() => setDwell(s.minDwellS), [s.minDwellS]);
+  // The meters move at once; the saved value follows from the shell.
+  const [margin, setMargin] = useState(s.directorMargin);
+  const [sticky, setSticky] = useState(s.directorStickiness);
+  const [highlight, setHighlight] = useState(s.highlightDiscount);
+  useEffect(() => setMargin(s.directorMargin), [s.directorMargin]);
+  useEffect(() => setSticky(s.directorStickiness), [s.directorStickiness]);
+  useEffect(() => setHighlight(s.highlightDiscount), [s.highlightDiscount]);
   // Entrance motion plays once per open, never under reduced motion.
   const [enter] = useState(!reducedMotion);
   const [panelKey, setPanelKey] = useState(0);
@@ -384,7 +386,7 @@ export function SettingsPanel({
   const summary: Record<SectionId, string> = {
     data: { demo: 'Demo', cfbd: 'CFBD', espn: 'ESPN' }[s.dataAdapter],
     fav: `${s.favoriteSports.length} sports · ${s.favoriteTeams.length} teams`,
-    dir: `${sens} · ${dwell}s`,
+    dir: `+${sticky + margin} to cut`,
     bb: s.baseballNoHitWatch ? 'No-hit on' : '—',
     brk: s.spoilerFree ? 'Spoiler-free' : 'Scores on',
     delay: delayTile ? `T${delayTile.index + 1} ${formatKnob(delayTile.delayMs)}` : '—',
@@ -473,8 +475,9 @@ export function SettingsPanel({
     fav: () => (
       <>
         <SectionHead id="fav" n="02" title="Favorites">
-          Star the sports you follow. Pick teams from the scoreboard, grouped by sport. A game gets a stream
-          when you press Watch.
+          Star the sports you follow. Pick teams from the scoreboard, grouped by sport. The director gives
+          your teams a bonus (more when they are close and late), and the first sport you star a smaller one.
+          A game gets a stream when you press Watch.
         </SectionHead>
         <div className="grid2">
           <Box span title="Sports">
@@ -528,39 +531,60 @@ export function SettingsPanel({
               }}
             />
           </Box>
+          <Box span>
+            <BigSwitch
+              label="Always feature my team when close and late"
+              description="Overrides the scores while a starred team's game is close in the final minutes"
+              checked={s.favoriteMustFeature}
+              onChange={(on) => void save({ favoriteMustFeature: on })}
+            />
+          </Box>
         </div>
       </>
     ),
     dir: () => (
       <>
         <SectionHead id="dir" n="03" title="Director">
-          How eagerly EndZone cuts between games.
+          The director scores every game on what is at stake right now (late and close, overtime, a scoring
+          chance, playoffs, your teams) and features the best one. These set how hard it is to cut away.
         </SectionHead>
         <div className="grid2">
-          <Box span title="Sensitivity" aside="1 calm … 7 twitchy">
-            <Dial
-              value={sens}
+          <Box title="Switch margin" aside="points a challenger must win by · 0–40">
+            <Meter
+              spec={MARGIN_METER}
+              value={margin}
               onChange={(v) => {
-                setSens(v);
-                void save({ sensitivity: v });
+                setMargin(v);
+                void save({ directorMargin: v });
               }}
             />
           </Box>
-          <Box span title="Minimum dwell" aside="seconds before the director may cut again · 5–120">
+          <Box title="Stickiness" aside="bonus the featured game keeps · 0–20">
             <Meter
-              value={dwell}
+              spec={STICKINESS_METER}
+              value={sticky}
               onChange={(v) => {
-                setDwell(v);
-                void save({ minDwellS: v });
+                setSticky(v);
+                void save({ directorStickiness: v });
+              }}
+            />
+          </Box>
+          <Box span title="Highlight discount" aside="score multiplier for a highlight or replay · 0.1–1">
+            <Meter
+              spec={HIGHLIGHT_METER}
+              value={highlight}
+              onChange={(v) => {
+                setHighlight(v);
+                void save({ highlightDiscount: v });
               }}
             />
           </Box>
           <Box span>
             <BigSwitch
-              label="Red-zone lock"
-              description="Don’t cut away mid-drive in the red zone"
-              checked={s.redZoneLock}
-              onChange={(on) => void save({ redZoneLock: on })}
+              label="Look ahead of delayed streams"
+              description="Switch early when a big moment is about to reach a delayed stream"
+              checked={s.directorLookahead}
+              onChange={(on) => void save({ directorLookahead: on })}
             />
           </Box>
           <Box title="When the featured game goes to break">
