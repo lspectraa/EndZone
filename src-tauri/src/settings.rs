@@ -334,7 +334,8 @@ mod tests {
         let dir = tmp_dir("edited");
         fs::create_dir_all(&dir).unwrap();
         let body = serde_json::json!({
-            "prefs": { "sensitivity": 99, "minDwellS": 1, "dataAdapter": "espn" },
+            "prefs": { "directorMargin": 99, "highlightDiscount": 0, "sensitivity": 99,
+                       "minDwellS": 1, "dataAdapter": "espn" },
             "session": {
                 "sources": {
                     "sources": [
@@ -353,8 +354,8 @@ mod tests {
         });
         fs::write(dir.join(FILE_NAME), body.to_string()).unwrap();
         let s = Store::new(&dir).load();
-        assert_eq!(s.prefs.sensitivity, 7);
-        assert_eq!(s.prefs.min_dwell_s, 5);
+        assert_eq!(s.prefs.director_margin, 40.0);
+        assert_eq!(s.prefs.highlight_discount, 0.1);
         assert_eq!(
             serde_json::to_value(s.view()).unwrap()["dataAdapter"],
             "demo",

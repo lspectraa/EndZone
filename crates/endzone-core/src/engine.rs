@@ -136,13 +136,18 @@ pub enum PictureStatus {
     Held,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// How firmly the director holds the featured tile (the caption card's meter).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DwellView {
-    pub remaining_ms: u64,
-    pub min_ms: u64,
-    /// Fraction 0..1 of the minimum dwell elapsed.
-    pub progress_permille: u16,
+    /// How long the tile has been featured.
+    pub on_air_ms: u64,
+    /// Points a challenger needs over the featured FeatureScore (stickiness + margin, or 0 when
+    /// the featured game's situation ended, it entered garbage time or its picture degraded).
+    pub barrier: f32,
+    pub free: bool,
+    /// Best challenger's score over what it would need, in thousandths (the meter fill).
+    pub pressure_permille: u16,
     pub label: String,
 }
 
@@ -172,8 +177,8 @@ pub struct UiSnapshot {
     pub audio_tile: Option<u8>,
     pub caption: Option<Caption>,
     pub dwell: Option<DwellView>,
-    pub lock_on: bool,
-    pub leverage: Vec<TileScore>,
+    /// The director rail: every tile's FeatureScore, best first, excluded tiles last.
+    pub scores: Vec<TileScore>,
     pub toasts: Vec<ToastView>,
     pub news: Vec<NewsItem>,
     pub clips: Vec<Clip>,
@@ -611,6 +616,10 @@ impl Engine {
                     cause: self.detector.cause(t.index),
                     bug_on_screen: self.detector.bug_on_screen(t.index),
                     clock_ready: self.clock_ready(t),
+                    detection: t.detection,
+                    // STUB: PictureWatch does not report a network watermark per frame yet
+                    // (`director::config::WatermarkSource::Unavailable`).
+                    watermark_on_screen: None,
                 })
             })
             .collect()
@@ -1170,36 +1179,25 @@ impl Engine {
             .collect();
 
         let dwell = out.dwell.map(|d| {
+            let on_air_ms = now.saturating_sub(d.since);
+            let on_air = clock((on_air_ms / 1000) as u32);
             let label = if out.pinned.is_some() {
                 "Pinned · director paused".to_string()
             } else if !out.enabled {
                 "Director off · suggestions only".to_string()
-            } else if d.remaining_ms > 0 {
-                format!(
-                    "Min dwell · {} more",
-                    clock(d.remaining_ms.div_ceil(1000) as u32)
-                )
-            } else if out.lock_on {
-                let baseball = out
-                    .featured_game
-                    .as_deref()
-                    .and_then(|g| self.slate.game(g))
-                    .is_some_and(|g| g.sport.is_baseball());
-                if baseball {
-                    "Dwell met · scoring-position lock holds".to_string()
-                } else {
-                    "Dwell met · red-zone lock holds".to_string()
-                }
+            } else if d.free {
+                format!("On air {on_air} · free to switch")
             } else {
-                "Dwell met · free to switch".to_string()
+                format!(
+                    "On air {on_air} · a cut needs +{}",
+                    d.barrier.round() as u32
+                )
             };
-            let elapsed = d.min_ms.saturating_sub(d.remaining_ms);
             DwellView {
-                remaining_ms: d.remaining_ms,
-                min_ms: d.min_ms,
-                progress_permille: (elapsed * 1000)
-                    .checked_div(d.min_ms)
-                    .map_or(1000, |v| v.min(1000)) as u16,
+                on_air_ms,
+                barrier: d.barrier,
+                free: d.free,
+                pressure_permille: (d.pressure.clamp(0.0, 1.0) * 1000.0).round() as u16,
                 label,
             }
         });
@@ -1218,8 +1216,7 @@ impl Engine {
             // until it can wait for the stream the way the scoreboard does.
             caption: None,
             dwell,
-            lock_on: out.lock_on,
-            leverage: out.leverage.clone(),
+            scores: out.scores.clone(),
             toasts: self.toasts.iter().cloned().collect(),
             news: self.news.iter().cloned().collect(),
             clips: self.clips.iter().cloned().collect(),
@@ -1250,33 +1247,28 @@ impl Engine {
     }
 
     /// Polling priorities for every game on the slate (feeds [`crate::data::budget`]). Tiled
-    /// games use the director's last leverage; others are scored from their signals.
+    /// games use the director's last FeatureScore; others are rated from their own state.
     pub fn poll_priorities(&self, now: Millis) -> Vec<crate::data::budget::GamePriority> {
-        use crate::director::signals;
         let featured_game = self.last.as_ref().and_then(|o| o.featured_game.clone());
-        let fav = &self.director.cfg.favorites;
         self.slate
             .games()
             .map(|g| {
-                let sig = signals::compute(g, &self.slate, now, fav);
+                let (rated, eval) = self.director.rate_untiled(&self.slate, g, now);
                 let tiled = self.last.as_ref().and_then(|o| {
-                    o.leverage
+                    o.scores
                         .iter()
                         .find(|l| l.game_id == g.id)
-                        .map(|l| (l.leverage, l.break_state))
+                        .map(|l| (l.score, l.break_state))
                 });
-                let (leverage, brk) = tiled.unwrap_or_else(|| {
-                    (
-                        signals::score(sig.clone(), &self.director.cfg.weights).leverage,
-                        BreakState::Live,
-                    )
-                });
+                let (score, brk) = tiled.unwrap_or((rated, BreakState::Live));
                 crate::data::budget::GamePriority {
                     game_id: g.id.clone(),
-                    leverage,
+                    score,
                     in_red_zone: g.situation.in_red_zone() || scoring_position_now(g),
-                    close_and_late: sig.is_close_and_late,
-                    just_scored: sig.just_scored > 0.0,
+                    close_and_late: eval.close_late,
+                    just_scored: self.slate.last_score_as_of(&g.id, now).is_some_and(|ls| {
+                        now.saturating_sub(ls.at) <= crate::data::budget::JUST_SCORED_WINDOW_MS
+                    }),
                     featured: featured_game.as_deref() == Some(g.id.as_str()),
                     in_break: brk.game_off(),
                     live: g.status.is_live(),
@@ -1395,7 +1387,11 @@ mod tests {
         assert_eq!(s.games[0].situation_label, "1st & Goal · IWS 4");
         assert!(s.games[0].red_zone);
         assert!(s.caption.is_none(), "the why-we're-here card is off");
-        assert_eq!(s.dwell.as_ref().unwrap().label, "Min dwell · 0:20 more");
+        assert_eq!(
+            s.dwell.as_ref().unwrap().label,
+            "On air 0:00 · a cut needs +22"
+        );
+        assert_eq!(s.scores[0].tile, 0);
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"clockLabel\":\"Q4 5:00\""));
     }
@@ -1578,7 +1574,7 @@ mod tests {
     }
 
     #[test]
-    fn a_baseball_snapshot_has_the_inning_count_runners_and_lock_label() {
+    fn a_baseball_snapshot_has_the_inning_count_runners_and_hold_label() {
         let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
         let mut g = crate::model::test_support::baseball_game("bb");
         g.period = 8;
@@ -1609,11 +1605,13 @@ mod tests {
         assert_eq!(s.featured, Some(0));
         assert!(s.caption.is_none());
         let s = e.tick(21_000);
-        assert!(s.lock_on);
-        assert_eq!(
-            s.dwell.as_ref().unwrap().label,
-            "Dwell met · scoring-position lock holds"
-        );
+        assert_eq!(s.featured, Some(0));
+        assert!(s
+            .dwell
+            .as_ref()
+            .unwrap()
+            .label
+            .starts_with("On air 0:21 · "));
         let json = serde_json::to_string(&s.games[0]).unwrap();
         assert!(json.contains("\"scoringPosition\":true"), "{json}");
         assert!(json.contains("\"half\":\"bottom\""), "{json}");
@@ -2244,12 +2242,17 @@ mod tests {
         assert_eq!(s.featured, Some(1), "the director never features a break");
         assert_eq!(s.audio_tile, Some(1));
         assert!(s.tiles[1].audible);
-        // R8: when the first game comes back it does not take the audio back by itself.
+        // R8: when the first game comes back it does not take the audio back by itself: the
+        // audio stays with the featured tile, and only a director cut can move it.
         assert!(e.command(52_000, Command::ItsBack { tile: 0 }).ok);
         let s = e.tick(52_000);
         assert_eq!(s.tiles[0].brk.state, BreakState::Live);
-        assert_eq!(s.audio_tile, Some(1));
-        assert!(!s.tiles[0].audible && s.tiles[1].audible);
+        assert_eq!(s.audio_tile, s.featured);
+        assert_eq!(s.tiles.iter().filter(|t| t.audible).count(), 1);
+        if s.featured == Some(0) {
+            let last = e.director.decisions().last().unwrap();
+            assert_eq!(last.kind, crate::director::DecisionKind::Switch);
+        }
 
         // With the director off, a break silences the tile that has the audio and
         // "It's back" brings the sound back. The director does not move it.
@@ -2370,7 +2373,7 @@ mod tests {
         for at in (40_000..=20 * 60 * 1000).step_by(60_000) {
             let s = e.tick(at);
             assert_ne!(s.featured, Some(0), "featured a final at {at}");
-            let lev = s.leverage.iter().find(|l| l.tile == 0);
+            let lev = s.scores.iter().find(|l| l.tile == 0);
             assert!(lev.is_none_or(|l| l.break_state == BreakState::Final));
         }
         // Remapping the tile drops the kept flag.

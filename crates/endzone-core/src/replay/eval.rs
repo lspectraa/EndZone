@@ -920,7 +920,7 @@ impl Sweep {
                 "a drive in the opponent's half"
             };
             s.push_str(&format!(
-                "\n## Switches\n\n- {switches} switches: {leave} left a featured game in a break, {} were leverage cuts\n- {mid} leverage cuts left {left}\n",
+                "\n## Switches\n\n- {switches} switches: {leave} left a featured game in a break, {} were FeatureScore cuts\n- {mid} FeatureScore cuts left {left}\n",
                 switches - leave
             ));
         }

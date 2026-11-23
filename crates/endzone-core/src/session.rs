@@ -6,7 +6,8 @@
 
 use crate::data::budget::{BudgetConfig, PollPlanner};
 use crate::data::{AdapterKind, DataAdapter, DataError, SlateQuery};
-use crate::director::{FeaturedBreakPolicy, PinMode};
+use crate::director::config::FavoriteTeamRef;
+use crate::director::{DirectorConfig, FeaturedBreakPolicy, PinMode};
 use crate::engine::{Engine, EngineConfig, TileSource};
 use crate::health::{DataHealth, FetchFailure};
 use crate::http::HttpRequest;
@@ -33,8 +34,8 @@ pub struct EspnSportPath {
     pub path: String,
 }
 
-/// A team the user marked. Stored for a later bias on the featured game and on
-/// which streams open by themselves. Names come from the user or the live feed.
+/// A team the user marked. The director gives its games the user-team bonus (SPEC §3.5).
+/// Names come from the user or the live feed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct FavoriteTeam {
@@ -65,6 +66,18 @@ pub const FAVORITE_SPORTS: &[&str] = &[
 
 const MAX_FAVORITE_TEAMS: usize = 40;
 
+/// The engine sport for a [`FAVORITE_SPORTS`] id, when the app can score that sport.
+pub fn sport_for_favorite(id: &str) -> Option<Sport> {
+    Some(match id {
+        "college_football" => Sport::CollegeFootball,
+        "pro_football" => Sport::ProFootball,
+        "hockey" => Sport::Hockey,
+        "pro_basketball" => Sport::Basketball,
+        "baseball" => Sport::Baseball,
+        _ => return None,
+    })
+}
+
 /// Which data adapter the user picked. Demo needs nothing; CFBD needs the user's key; ESPN
 /// needs the personal-use acknowledgement.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,9 +103,19 @@ pub struct NewsFeed {
 pub struct Prefs {
     pub data_adapter: DataAdapterId,
     pub espn_personal_use_ack: bool,
-    pub sensitivity: u8,
-    pub min_dwell_s: u32,
-    pub red_zone_lock: bool,
+    // The 2026-11-14 director's `sensitivity` (1–7), `minDwellS` and `redZoneLock` are gone
+    // with it: a stored value is an unknown key and is ignored on load (like the old
+    // `breakPresentation`). The featured-game algorithm's own knobs follow.
+    /// Points a challenger must beat the featured game by (hysteresis margin, SPEC §4.4).
+    pub director_margin: f32,
+    /// Stickiness bonus the featured game keeps (SPEC §4.4).
+    pub director_stickiness: f32,
+    /// ContentTypeMultiplier for a highlight or replay (SPEC §3 "the highlight discount").
+    pub highlight_discount: f32,
+    /// Look ahead of delayed streams (SPEC §3.6 AnticipationBonus).
+    pub director_lookahead: bool,
+    /// "Must feature my team if close and late" (SPEC §3.5 optional override).
+    pub favorite_must_feature: bool,
     // Breaks are always a lower-third over the live picture. The old `breakPresentation`
     // setting ("dim" / "collapse") is gone; a stored value is an unknown key and is ignored.
     pub featured_break_policy: FeaturedBreakPolicy,
@@ -103,9 +126,10 @@ pub struct Prefs {
     pub use_mpv_for_tuners: bool,
     /// Manifests the user saved from the sources panel. Never shipped with the app.
     pub saved_addons: Vec<SavedAddon>,
-    /// [`FAVORITE_SPORTS`] ids the user turned on. The scoreboard polls the ones it can score.
+    /// [`FAVORITE_SPORTS`] ids the user turned on, first pick first. The scoreboard polls the
+    /// ones it can score; the director weights the first as the primary favorite (SPEC §3.3).
     pub favorite_sports: Vec<String>,
-    /// Teams the user starred. Not applied to the director yet.
+    /// Teams the user starred (SPEC §3.5 user-team bonus).
     pub favorite_teams: Vec<FavoriteTeam>,
     /// Extra scoreboard paths. Empty means the college board only.
     pub espn_sport_paths: Vec<EspnSportPath>,
@@ -125,9 +149,11 @@ impl Default for Prefs {
         Self {
             data_adapter: DataAdapterId::Demo,
             espn_personal_use_ack: false,
-            sensitivity: 4,
-            min_dwell_s: 20,
-            red_zone_lock: true,
+            director_margin: DirectorConfig::default().hysteresis.margin,
+            director_stickiness: DirectorConfig::default().hysteresis.stickiness,
+            highlight_discount: DirectorConfig::default().content.highlight_or_replay,
+            director_lookahead: true,
+            favorite_must_feature: false,
             featured_break_policy: FeaturedBreakPolicy::SwapToNextBest,
             pin_mode: PinMode::PauseForTile,
             spoiler_free: false,
@@ -193,8 +219,13 @@ pub enum PrefsError {
 impl Prefs {
     /// Clamp ranges and drop feeds/playlists that aren't usable.
     pub fn sanitize(&mut self) {
-        self.sensitivity = self.sensitivity.clamp(1, 7);
-        self.min_dwell_s = self.min_dwell_s.clamp(5, 120);
+        let finite = |x: f32, d: f32| if x.is_finite() { x } else { d };
+        let d = DirectorConfig::default();
+        self.director_margin = finite(self.director_margin, d.hysteresis.margin).clamp(0.0, 40.0);
+        self.director_stickiness =
+            finite(self.director_stickiness, d.hysteresis.stickiness).clamp(0.0, 20.0);
+        self.highlight_discount =
+            finite(self.highlight_discount, d.content.highlight_or_replay).clamp(0.1, 1.0);
         self.master_volume = self.master_volume.min(100);
         self.news_feeds
             .retain(|f| sources::url::parse_http_url(&f.url).is_ok());
@@ -224,12 +255,11 @@ impl Prefs {
             }
         }
         self.saved_addons.truncate(MAX_ADDONS);
-        self.favorite_sports
-            .retain(|id| FAVORITE_SPORTS.contains(&id.as_str()));
-        let mut sports = Vec::new();
-        for id in FAVORITE_SPORTS {
-            if self.favorite_sports.iter().any(|s| s == id) && !sports.iter().any(|s| s == id) {
-                sports.push((*id).to_string());
+        // Known ids only, once each, in the order the user picked them (the first is primary).
+        let mut sports: Vec<String> = Vec::new();
+        for id in std::mem::take(&mut self.favorite_sports) {
+            if FAVORITE_SPORTS.contains(&id.as_str()) && !sports.contains(&id) {
+                sports.push(id);
             }
         }
         self.favorite_sports = sports;
@@ -301,14 +331,38 @@ impl Prefs {
 
     pub fn engine_config(&self) -> EngineConfig {
         let mut cfg = EngineConfig::default();
-        cfg.director.sensitivity = self.sensitivity.clamp(1, 7);
-        cfg.director.min_dwell_ms = u64::from(self.min_dwell_s.clamp(5, 120)) * 1_000;
-        cfg.director.red_zone_lock = self.red_zone_lock;
-        cfg.director.on_featured_break = self.featured_break_policy;
-        cfg.director.pin_mode = self.pin_mode;
-        if !self.baseball_no_hit_watch {
-            cfg.director.weights.no_hitter = 0.0;
-        }
+        let d = &mut cfg.director;
+        d.hysteresis.margin = self.director_margin.clamp(0.0, 40.0);
+        d.hysteresis.stickiness = self.director_stickiness.clamp(0.0, 20.0);
+        d.content.highlight_or_replay = self.highlight_discount.clamp(0.1, 1.0);
+        d.anticipation.enabled = self.director_lookahead;
+        d.user.must_feature_close_late = self.favorite_must_feature;
+        d.on_featured_break = self.featured_break_policy;
+        d.pin_mode = self.pin_mode;
+        d.rules.baseball.no_hit_watch = self.baseball_no_hit_watch;
+        d.favorite_sports = self
+            .favorite_sports
+            .iter()
+            .filter_map(|id| sport_for_favorite(id))
+            .fold(Vec::new(), |mut v, s| {
+                if !v.contains(&s) {
+                    v.push(s);
+                }
+                v
+            });
+        // A team saved without a sport can't be told apart from the same id in another sport,
+        // so it gives no bonus until the user picks its sport.
+        d.favorite_teams = self
+            .favorite_teams
+            .iter()
+            .filter_map(|t| {
+                let sport = sport_for_favorite(&t.sport)?;
+                Some(FavoriteTeamRef {
+                    key: format!("{}:{}", sport.favorite_id(), t.id),
+                    weight: 1.0,
+                })
+            })
+            .collect();
         cfg.breaks.pitching_change_breaks = self.baseball_pitching_change_breaks;
         cfg
     }
@@ -880,8 +934,14 @@ mod tests {
         assert_eq!(v["masterMuted"], false);
         assert_eq!(v["featuredBreakPolicy"], "swap_to_next_best");
         assert_eq!(v["pinMode"], "pause_for_tile");
-        assert_eq!(v["sensitivity"], 4);
-        assert_eq!(v["minDwellS"], 20);
+        assert_eq!(v["directorMargin"], 12.0);
+        assert_eq!(v["directorStickiness"], 10.0);
+        assert!((v["highlightDiscount"].as_f64().unwrap() - 0.55).abs() < 1e-6);
+        assert_eq!(v["directorLookahead"], true);
+        assert_eq!(v["favoriteMustFeature"], false);
+        for gone in ["sensitivity", "minDwellS", "redZoneLock"] {
+            assert!(v.get(gone).is_none(), "{gone}");
+        }
         assert_eq!(v["espnPersonalUseAck"], false);
         assert!(v.get("cfbdKey").is_none());
     }
@@ -890,6 +950,7 @@ mod tests {
     fn patch_merges_ignores_hints_and_clamps() {
         let p = Prefs::default()
             .patched(&serde_json::json!({
+                "directorMargin": 99, "directorStickiness": -4, "highlightDiscount": 0.0,
                 "sensitivity": 11, "minDwellS": 1, "breakPresentation": "collapse",
                 "masterVolume": 250, "masterMuted": true,
                 "cfbdKeyHint": "set (…zzzz)", "unknownKey": true,
@@ -903,12 +964,13 @@ mod tests {
                 ]
             }))
             .unwrap();
-        assert_eq!(p.sensitivity, 7);
-        assert_eq!(p.min_dwell_s, 5);
-        assert!(serde_json::to_value(&p)
-            .unwrap()
-            .get("breakPresentation")
-            .is_none());
+        assert_eq!(p.director_margin, 40.0);
+        assert_eq!(p.director_stickiness, 0.0);
+        assert_eq!(p.highlight_discount, 0.1);
+        let v = serde_json::to_value(&p).unwrap();
+        for gone in ["breakPresentation", "sensitivity", "minDwellS"] {
+            assert!(v.get(gone).is_none(), "{gone}");
+        }
         assert_eq!(p.master_volume, 100, "volume clamps to 0-100");
         assert!(p.master_muted);
         assert_eq!(p.news_feeds.len(), 1);
@@ -925,10 +987,10 @@ mod tests {
     fn a_stored_collapse_presentation_loads_as_the_default() {
         for stored in ["collapse", "dim"] {
             let p: Prefs = serde_json::from_value(serde_json::json!({
-                "sensitivity": 5, "breakPresentation": stored, "masterVolume": 35
+                "directorMargin": 16, "breakPresentation": stored, "masterVolume": 35
             }))
             .expect("an old break presentation is not an error");
-            assert_eq!(p.sensitivity, 5, "the rest of the prefs survive");
+            assert_eq!(p.director_margin, 16.0, "the rest of the prefs survive");
             assert_eq!(p.master_volume, 35);
             assert!(!p.master_muted);
             let v = serde_json::to_value(&p).unwrap();
@@ -1059,7 +1121,59 @@ mod tests {
         assert_eq!(p.favorite_teams[2].sport, "pro_football");
         assert_eq!(p.favorite_teams[2].id, "t1");
         assert_eq!(p.favorite_teams[3].id, "t3");
-        assert!(p.engine_config().director.favorites.is_empty());
+        // Favorites reach the director, keyed by sport; a team with no sport gives no bonus.
+        let d = p.engine_config().director;
+        let keys: Vec<&str> = d.favorite_teams.iter().map(|f| f.key.as_str()).collect();
+        assert_eq!(keys, vec!["hockey:t1", "pro_football:t1", "hockey:t3"]);
+        assert_eq!(d.favorite_sports, vec![Sport::Hockey, Sport::Baseball]);
+    }
+
+    #[test]
+    fn the_first_favorite_sport_is_primary_and_order_is_kept() {
+        let mut p = Prefs {
+            favorite_sports: vec![
+                "baseball".into(),
+                "college_basketball".into(),
+                "hockey".into(),
+            ],
+            ..Prefs::default()
+        };
+        p.sanitize();
+        assert_eq!(
+            p.favorite_sports,
+            vec![
+                "baseball".to_string(),
+                "college_basketball".into(),
+                "hockey".into()
+            ]
+        );
+        let d = p.engine_config().director;
+        // College basketball is not a sport the engine scores yet; it is skipped.
+        assert_eq!(d.favorite_sports, vec![Sport::Baseball, Sport::Hockey]);
+        assert_eq!(d.sport_weight(Sport::Baseball), 1.3);
+        assert_eq!(d.sport_weight(Sport::Hockey), 1.15);
+    }
+
+    #[test]
+    fn retired_director_settings_are_ignored_on_load() {
+        // A settings file written for the 2026-11-14 director.
+        let old: Prefs = serde_json::from_str(
+            r#"{"sensitivity": 7, "minDwellS": 5, "redZoneLock": false, "pinMode": "turn_director_off"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            old.pin_mode,
+            PinMode::TurnDirectorOff,
+            "a kept key still loads"
+        );
+        let c = old.engine_config().director;
+        let fresh = Prefs {
+            pin_mode: PinMode::TurnDirectorOff,
+            ..Prefs::default()
+        }
+        .engine_config()
+        .director;
+        assert_eq!(c, fresh, "the retired keys drive nothing");
     }
 
     #[test]
@@ -1067,10 +1181,10 @@ mod tests {
         let p = Prefs::default();
         assert!(p.baseball_no_hit_watch && p.baseball_pitching_change_breaks);
         let c = p.engine_config();
-        assert!(c.director.weights.no_hitter > 0.0);
+        assert!(c.director.rules.baseball.no_hit_watch);
         assert!(c.breaks.pitching_change_breaks);
         // Older settings files without the keys keep the defaults.
-        let old: Prefs = serde_json::from_str(r#"{"sensitivity": 5}"#).unwrap();
+        let old: Prefs = serde_json::from_str(r#"{"masterVolume": 5}"#).unwrap();
         assert!(old.baseball_no_hit_watch && old.baseball_pitching_change_breaks);
         let off = p
             .patched(&serde_json::json!({
@@ -1079,11 +1193,12 @@ mod tests {
             }))
             .unwrap();
         let c = off.engine_config();
-        assert_eq!(c.director.weights.no_hitter, 0.0);
+        assert!(!c.director.rules.baseball.no_hit_watch);
         assert!(!c.breaks.pitching_change_breaks);
         assert_eq!(
-            c.director.weights.red_zone, 55.0,
-            "football weights untouched"
+            c.director.priorities,
+            DirectorConfig::default().priorities,
+            "priority scores untouched"
         );
     }
 
@@ -1115,19 +1230,26 @@ mod tests {
     #[test]
     fn engine_config_follows_prefs() {
         let p = Prefs {
-            sensitivity: 6,
-            min_dwell_s: 30,
-            red_zone_lock: false,
+            director_margin: 20.0,
+            director_stickiness: 6.0,
+            highlight_discount: 0.4,
+            director_lookahead: false,
+            favorite_must_feature: true,
             featured_break_policy: FeaturedBreakPolicy::HoldSlate,
             pin_mode: PinMode::TurnDirectorOff,
             ..Prefs::default()
         };
         let c = p.engine_config();
-        assert_eq!(c.director.sensitivity, 6);
-        assert_eq!(c.director.min_dwell_ms, 30_000);
-        assert!(!c.director.red_zone_lock);
+        assert_eq!(c.director.hysteresis.margin, 20.0);
+        assert_eq!(c.director.hysteresis.stickiness, 6.0);
+        assert_eq!(c.director.content.highlight_or_replay, 0.4);
+        assert!(!c.director.anticipation.enabled);
+        assert!(c.director.user.must_feature_close_late);
         assert_eq!(c.director.on_featured_break, FeaturedBreakPolicy::HoldSlate);
         assert_eq!(c.director.pin_mode, PinMode::TurnDirectorOff);
+        // The defaults are the spec's.
+        let d = Prefs::default().engine_config().director;
+        assert_eq!(d, DirectorConfig::default());
     }
 
     #[test]

@@ -365,6 +365,26 @@ pub struct WinProbPoint {
     pub home: f32,
 }
 
+/// Regular season or postseason, when a feed says (CFBD pregame rows carry `seasonType`; ESPN
+/// scoreboards carry `season.type`). Drives the director's playoff multiplier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeasonType {
+    Regular,
+    Postseason,
+}
+
+impl SeasonType {
+    /// Parse a feed label ("regular", "postseason", "post"). Anything else is unknown.
+    pub fn from_label(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "regular" => Some(SeasonType::Regular),
+            "postseason" | "post" | "playoffs" | "playoff" => Some(SeasonType::Postseason),
+            _ => None,
+        }
+    }
+}
+
 /// Pregame expectation for a game (CFBD `/metrics/wp/pregame`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -374,6 +394,9 @@ pub struct Pregame {
     pub home_wp: f32,
     /// Home spread (negative = home favoured), if known.
     pub spread: Option<f32>,
+    /// Season type from the pregame row, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub season_type: Option<SeasonType>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -476,6 +499,9 @@ pub struct Game {
     /// Inning half, outs, count and runners. Only baseball games carry this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseball: Option<BaseballState>,
+    /// Regular season or postseason, when the scoreboard says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub season_type: Option<SeasonType>,
 }
 
 impl Game {
@@ -708,6 +734,7 @@ pub(crate) mod test_support {
             last_play_text: None,
             starts_at: None,
             baseball: None,
+            season_type: None,
         }
     }
 

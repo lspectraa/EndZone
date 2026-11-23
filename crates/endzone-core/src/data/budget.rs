@@ -9,6 +9,9 @@ use crate::model::{GameId, Millis};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+/// A game that scored this recently gets play-by-play polls (to catch the try and the swing).
+pub const JUST_SCORED_WINDOW_MS: Millis = 120_000;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BudgetConfig {
@@ -24,6 +27,14 @@ pub struct BudgetConfig {
     pub reserve_fraction: f32,
     /// Whether play-by-play is available at all (e.g. the user's tier).
     pub plays_enabled: bool,
+    /// Director FeatureScore at which a game is worth play-by-play (and win-probability) calls on
+    /// its own: about a scoring-chance trigger in a live game.
+    #[serde(default = "default_high_score")]
+    pub high_score: f32,
+}
+
+fn default_high_score() -> f32 {
+    50.0
 }
 
 impl Default for BudgetConfig {
@@ -36,6 +47,7 @@ impl Default for BudgetConfig {
             monthly_call_budget: 30_000,
             reserve_fraction: 0.10,
             plays_enabled: true,
+            high_score: default_high_score(),
         }
     }
 }
@@ -45,8 +57,8 @@ impl Default for BudgetConfig {
 #[serde(rename_all = "camelCase")]
 pub struct GamePriority {
     pub game_id: GameId,
-    /// Director leverage 0..100.
-    pub leverage: f32,
+    /// Director FeatureScore (unbounded).
+    pub score: f32,
     pub in_red_zone: bool,
     pub close_and_late: bool,
     pub just_scored: bool,
@@ -57,13 +69,13 @@ pub struct GamePriority {
 
 impl GamePriority {
     /// Worth spending play-by-play calls on.
-    pub fn is_high_leverage(&self) -> bool {
+    pub fn is_high_leverage(&self, high_score: f32) -> bool {
         self.live
             && (self.featured
                 || self.in_red_zone
                 || self.close_and_late
                 || self.just_scored
-                || self.leverage >= 60.0)
+                || self.score >= high_score)
     }
 
     fn rank_key(&self) -> (u8, i64) {
@@ -80,7 +92,7 @@ impl GamePriority {
         } else {
             5
         };
-        (tier, -(self.leverage * 100.0) as i64)
+        (tier, -(self.score * 100.0) as i64)
     }
 }
 
@@ -197,8 +209,10 @@ impl PollPlanner {
         let mut plays = Vec::new();
         let mut win_prob = Vec::new();
         if self.cfg.plays_enabled {
-            let mut cands: Vec<&GamePriority> =
-                games.iter().filter(|g| g.is_high_leverage()).collect();
+            let mut cands: Vec<&GamePriority> = games
+                .iter()
+                .filter(|g| g.is_high_leverage(self.cfg.high_score))
+                .collect();
             cands.sort_by_key(|g| (g.rank_key(), g.game_id.clone()));
             for g in cands.into_iter().take(cap) {
                 let due = self
@@ -235,7 +249,7 @@ mod tests {
     fn gp(id: &str, lev: f32) -> GamePriority {
         GamePriority {
             game_id: id.into(),
-            leverage: lev,
+            score: lev,
             in_red_zone: false,
             close_and_late: false,
             just_scored: false,
@@ -250,7 +264,7 @@ mod tests {
         v[0].featured = true;
         v[3].in_red_zone = true;
         v[5].close_and_late = true;
-        v[6].leverage = 75.0;
+        v[6].score = 75.0;
         v
     }
 
@@ -259,7 +273,7 @@ mod tests {
         let mut p = PollPlanner::new(BudgetConfig::default(), 0);
         let plan = p.plan(0, &slate(), 4.0);
         assert!(plan.scoreboard);
-        // Only high-leverage games, capped at 3, ranked featured > red zone > close&late > leverage.
+        // Only high-leverage games, capped at 3, ranked featured > red zone > close&late > score.
         assert_eq!(plan.plays, vec!["g0", "g3", "g5"]);
         assert_eq!(plan.calls(), 1 + 3 + 3);
     }

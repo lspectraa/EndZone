@@ -461,8 +461,27 @@ struct Event {
     /// False when the listed start is a placeholder. Absent means the date is real.
     #[serde(default, rename = "timeValid")]
     time_valid: Option<bool>,
+    /// `type`: 1 preseason, 2 regular season, 3 postseason.
+    #[serde(default)]
+    season: Option<EventSeason>,
     #[serde(default)]
     competitions: Vec<Competition>,
+}
+
+#[derive(Debug, Deserialize)]
+struct EventSeason {
+    #[serde(default, rename = "type")]
+    kind: Option<u8>,
+}
+
+impl EventSeason {
+    fn season_type(&self) -> Option<crate::model::SeasonType> {
+        match self.kind? {
+            2 => Some(crate::model::SeasonType::Regular),
+            3 => Some(crate::model::SeasonType::Postseason),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -1082,6 +1101,7 @@ impl DataAdapter for EspnAdapter {
         let mut dh: Vec<(usize, Option<String>, Option<String>)> = Vec::new();
         for ev in sb.events {
             let time_valid = ev.time_valid;
+            let season_type = ev.season.as_ref().and_then(EventSeason::season_type);
             let Some(comp) = ev.competitions.into_iter().next() else {
                 continue;
             };
@@ -1204,6 +1224,7 @@ impl DataAdapter for EspnAdapter {
                 last_play_text,
                 starts_at,
                 baseball,
+                season_type,
             });
         }
         number_doubleheaders(&mut games, &dh);

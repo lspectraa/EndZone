@@ -1,7 +1,66 @@
+//! Director tests: the featured-game algorithm (SPEC §3–§4, §8) and the product contracts kept
+//! around it (never feature a break, don't cut away before the play is on screen, pin / off /
+//! manual feature, determinism).
+
+use super::config::{FavoriteTeamRef, WatermarkSource};
 use super::*;
 use crate::model::test_support::{game, team};
-use crate::model::{Game, Side, WinProb};
+use crate::model::{Game, SeasonType, Side, Sport, WinProb};
 
+const EPS: f32 = 1e-3;
+
+fn approx(a: f32, b: f32) -> bool {
+    (a - b).abs() < EPS
+}
+
+/// A decoded tile with its scorebug on screen: live gameplay (content multiplier 1.0).
+fn cand(tile: u8, id: &str) -> Candidate {
+    Candidate {
+        tile,
+        game_id: id.into(),
+        break_state: BreakState::Live,
+        break_since: 0,
+        delay_ms: 0,
+        cause: None,
+        bug_on_screen: true,
+        clock_ready: true,
+        detection: DetectionMode::DataAndScorebug,
+        watermark_on_screen: None,
+    }
+}
+
+fn slate_of(games: Vec<Game>) -> Slate {
+    let mut s = Slate::new();
+    s.apply_scoreboard(0, games);
+    s
+}
+
+fn update(s: &mut Slate, now: Millis, g: Game) {
+    s.apply_scoreboard(now, vec![g]);
+}
+
+/// No win-probability estimate and no leverage approximation (the two documented stubs), so the
+/// arithmetic in a test is exactly the SPEC's.
+fn plain() -> DirectorConfig {
+    let mut c = DirectorConfig::default();
+    c.win_prob.estimate_when_missing = false;
+    c.leverage.approximate_when_missing = false;
+    c
+}
+
+fn row(out: &DirectorOutput, tile: u8) -> &TileScore {
+    out.scores.iter().find(|r| r.tile == tile).unwrap()
+}
+
+/// 1st quarter, tied, feed WP 50%: nothing happening (tension only).
+fn quiet(id: &str) -> Game {
+    let mut g = game(id);
+    g.home = team(&format!("H{id}"), "Tamarack");
+    g.away = team(&format!("A{id}"), "Prairie Lantern");
+    g
+}
+
+/// College 3rd quarter, 31-point margin: garbage time (over 28 in Q3).
 fn blowout(id: &str) -> Game {
     let mut g = game(id);
     g.home = team(&format!("H{id}"), "Tamarack");
@@ -14,6 +73,7 @@ fn blowout(id: &str) -> Game {
     g
 }
 
+/// Q4 5:00, down 3, away ball in its own end: close and late (15) + tension 13.5 = 28.5.
 fn close_late(id: &str) -> Game {
     let mut g = game(id);
     g.home = team(&format!("H{id}"), "Marrow Valley");
@@ -30,6 +90,7 @@ fn close_late(id: &str) -> Game {
     g
 }
 
+/// Q4 2:11, CWT down 3, 1st & Goal at the 4: goal to go (45) + close-late secondary + tension.
 fn red_zone(id: &str) -> Game {
     let mut g = game(id);
     g.period = 4;
@@ -44,129 +105,560 @@ fn red_zone(id: &str) -> Game {
     g
 }
 
-fn cand(tile: u8, id: &str) -> Candidate {
-    Candidate {
-        tile,
-        game_id: id.into(),
-        break_state: BreakState::Live,
-        break_since: 0,
-        delay_ms: 0,
-        cause: None,
-        bug_on_screen: false,
-        clock_ready: true,
-    }
+/// `red_zone` under `plain()`: 45 + 0.1 × (15 + 20 × (1 − 131/300)) + 15 × (1 − |0.7 − 1|).
+fn red_zone_situation() -> f32 {
+    45.0 + 0.1 * (15.0 + 20.0 * (1.0 - 131.0 / 300.0)) + 10.5
 }
 
-fn slate_of(games: Vec<Game>) -> Slate {
-    let mut s = Slate::new();
-    s.apply_scoreboard(0, games);
-    s
-}
-
-fn update(s: &mut Slate, now: Millis, g: Game) {
-    s.apply_scoreboard(now, vec![g]);
-}
+// ---------- 1. scoring ----------
 
 #[test]
-fn initial_pick_is_highest_leverage_and_logged() {
+fn initial_pick_is_the_highest_feature_score_and_logged() {
     let s = slate_of(vec![blowout("a"), close_late("b"), red_zone("c")]);
     let cands = vec![cand(0, "a"), cand(1, "b"), cand(2, "c")];
     let mut d = Director::new(DirectorConfig::default());
     let out = d.tick(0, &s, &cands);
     assert_eq!(out.featured, Some(2));
-    assert_eq!(out.caption.as_ref().unwrap().reason, Reason::RedZone);
     assert_eq!(d.decisions()[0].kind, DecisionKind::Initial);
-    // Leverage list: sorted descending, featured first.
-    assert_eq!(out.leverage[0].tile, 2);
-    assert!(out
-        .leverage
-        .windows(2)
-        .all(|w| w[0].leverage >= w[1].leverage));
+    assert_eq!(d.decisions()[0].reason, Reason::GoalToGo);
+    assert_eq!(out.scores[0].tile, 2);
+    assert!(out.scores.windows(2).all(|w| w[0].score >= w[1].score));
+    for r in &out.scores {
+        assert!(approx(r.breakdown.total, r.score), "{r:?}");
+    }
+    assert!(row(&out, 0).garbage);
 }
 
 #[test]
-fn min_dwell_blocks_then_allows_switch() {
-    let mut s = slate_of(vec![blowout("a"), close_late("b")]);
-    let cands = vec![cand(0, "a"), cand(1, "b")];
-    let mut d = Director::new(DirectorConfig::default());
-    assert_eq!(d.tick(0, &s, &cands).featured, Some(1));
-    // Game a turns into a red-zone thriller at t=5s; b goes quiet.
-    let mut a = red_zone("a");
-    a.home = team("Ha", "Tamarack");
-    a.away = team("Aa", "Prairie Lantern");
-    update(&mut s, 5_000, a);
-    update(&mut s, 5_000, blowout("b"));
-    let out = d.tick(5_000, &s, &cands);
-    assert_eq!(out.featured, Some(1), "dwell not met");
-    let p = out.pending.unwrap();
-    assert_eq!((p.tile, p.ready_at), (0, 20_000));
-    assert!(out.dwell.unwrap().remaining_ms == 15_000);
-    assert_eq!(d.tick(19_999, &s, &cands).featured, Some(1));
-    let out = d.tick(20_000, &s, &cands);
-    assert_eq!(out.featured, Some(0));
-    assert!(out.switched);
-    assert!(out.toasts.iter().any(|t| t.kind == ToastKind::Switch));
-    assert_eq!(d.decisions().last().unwrap().kind, DecisionKind::Switch);
+fn feature_score_follows_the_spec_formula() {
+    // College playoff game, the user's favorite team (home, tied) has 1st & Goal at the 4 in the 1st
+    // quarter; college football is the user's first favorite sport.
+    let mut g = quiet("f");
+    g.season_type = Some(SeasonType::Postseason);
+    g.home_score = 7;
+    g.away_score = 7;
+    g.situation.possession = Some(Side::Home);
+    g.situation.down = Some(1);
+    g.situation.goal_to_go = true;
+    g.situation.yards_to_goal = Some(4);
+    let s = slate_of(vec![g]);
+    let mut cfg = plain();
+    cfg.favorite_teams = vec![FavoriteTeamRef {
+        key: "college_football:hf".into(),
+        weight: 1.0,
+    }];
+    cfg.favorite_sports = vec![Sport::CollegeFootball];
+    let mut d = Director::new(cfg);
+    let mut data_only = cand(1, "f");
+    data_only.detection = DetectionMode::DataOnly;
+    data_only.bug_on_screen = false;
+    let out = d.tick(0, &s, &[cand(0, "f"), data_only]);
+    let b = row(&out, 0).breakdown;
+    // SituationScore: goal to go 45 (red zone is part of it) + tension 15 at 50%.
+    assert_eq!(b.situation, 60.0);
+    assert_eq!(b.sport_weight, 1.3);
+    assert_eq!(b.playoff, 1.6);
+    assert_eq!(b.liveness, 1.0);
+    assert_eq!(b.content, 1.0);
+    // Favorite playing (+20), tied in a high-leverage spot (+10).
+    assert_eq!(b.user_team, 30.0);
+    assert_eq!(
+        (b.user_sport, b.anticipation, b.swing, b.upset_ranked),
+        (0.0, 0.0, 0.0, 0.0)
+    );
+    assert!(
+        approx(b.total, 60.0 * 1.3 * 1.6 * 1.0 * 1.0 + 30.0),
+        "{}",
+        b.total
+    );
+    // No frames to read: Unknown, a slight discount on the multiplied part only.
+    let u = row(&out, 1).breakdown;
+    assert_eq!(u.content, 0.75);
+    assert!(
+        approx(u.total, 60.0 * 1.3 * 1.6 * 0.75 + 30.0),
+        "{}",
+        u.total
+    );
+    assert_eq!(row(&out, 1).content, ContentType::Unknown);
 }
 
+// ---------- 2. hysteresis and anti-thrash ----------
+
 #[test]
-fn hysteresis_depends_on_sensitivity() {
-    // Identical games; b's away team is a favourite (+10 leverage).
-    let s = slate_of(vec![close_late("a"), close_late("b")]);
-    let cands = vec![cand(0, "a"), cand(1, "b")];
-    let run = |sensitivity: u8| {
-        let mut d = Director::new(DirectorConfig {
-            sensitivity,
-            favorites: vec!["college_football:ab".into()],
-            switch_cost: 0.0, // margin only (the cost has its own tests)
-            ..Default::default()
-        });
-        d.tick(0, &s, &[cand(0, "a")]); // initial onto a
-        d.tick(60_000, &s, &cands).featured
+fn hysteresis_needs_the_stickiness_plus_the_margin() {
+    // Identical close games; b's away team becomes a favorite with weight `w`: its user-team
+    // bonus is (20 + 15 close-and-late) × w.
+    let run = |w: f32, margin: f32| {
+        let s = slate_of(vec![close_late("a"), close_late("b")]);
+        let mut cfg = plain();
+        cfg.hysteresis.margin = margin;
+        let mut d = Director::new(cfg);
+        d.tick(0, &s, &[cand(0, "a")]);
+        d.cfg.favorite_teams = vec![FavoriteTeamRef {
+            key: "college_football:ab".into(),
+            weight: w,
+        }];
+        let out = d.tick(1_000, &s, &[cand(0, "a"), cand(1, "b")]);
+        (out.featured, out.dwell.unwrap())
     };
-    assert_eq!(run(4), Some(0), "+10 < margin 12 at default sensitivity");
-    assert_eq!(run(7), Some(1), "+10 > margin 4 at sensitivity 7");
-    assert_eq!(run(1), Some(0));
-    assert_eq!(DirectorConfig::default().switch_margin(), 12.0);
+    let (f, dwell) = run(1.0, 12.0);
+    assert_eq!(f, Some(1), "+35 clears stickiness 10 + margin 12");
+    assert_eq!(dwell.since, 1_000);
+    let (f, hold) = run(0.6, 12.0);
+    assert_eq!(f, Some(0), "+21 does not clear 22");
+    assert_eq!(hold.barrier, 22.0);
+    assert!(!hold.free && hold.pressure > 0.5);
+    assert_eq!(run(1.0, 30.0).0, Some(0), "+35 does not clear 10 + 30");
 }
 
 #[test]
-fn red_zone_lock_holds_until_drive_ends() {
-    let mut s = slate_of(vec![red_zone("a"), blowout("b")]);
+fn small_swings_never_thrash() {
+    let mut s = slate_of(vec![close_late("a"), close_late("b")]);
     let cands = vec![cand(0, "a"), cand(1, "b")];
-    let mut d = Director::new(DirectorConfig {
-        min_dwell_ms: 0,
-        ..Default::default()
-    });
-    let out = d.tick(0, &s, &cands);
-    assert_eq!(out.featured, Some(0));
-    assert!(out.lock_on);
-    assert!(out.caption.unwrap().context.contains("Red-zone lock on"));
-
-    // b becomes a red-zone game with bigger leverage (ranked teams, closer WP).
-    let mut b = red_zone("b");
-    b.home = team("Hb", "Tamarack");
-    b.away = team("Ab", "Prairie Lantern");
-    b.away.rank = Some(1);
-    b.win_prob = Some(WinProb::new(0.5));
-    update(&mut s, 1_000, b);
-    let out = d.tick(1_000, &s, &cands);
-    assert_eq!(out.featured, Some(0), "locked mid-drive");
-    assert!(out.lock_on);
-
-    // Drive ends: turnover, the other side has the ball deep in its own end.
-    let mut a = red_zone("a");
-    a.situation.possession = Some(Side::Home);
-    a.situation.goal_to_go = false;
-    a.situation.down = Some(1);
-    a.situation.distance = Some(10);
-    a.situation.yards_to_goal = Some(97);
-    a.win_prob = Some(WinProb::new(0.8));
-    update(&mut s, 2_000, a);
-    let out = d.tick(2_000, &s, &cands);
-    assert!(!out.lock_on || out.featured == Some(1));
-    assert_eq!(d.tick(3_000, &s, &cands).featured, Some(1));
+    let mut d = Director::new(plain());
+    for i in 0..120u64 {
+        let t = i * 5_000;
+        let (wa, wb) = if i % 2 == 0 { (0.5, 0.4) } else { (0.4, 0.5) };
+        let mut a = close_late("a");
+        a.win_prob = Some(WinProb::new(wa));
+        let mut b = close_late("b");
+        b.win_prob = Some(WinProb::new(wb));
+        update(&mut s, t, a);
+        update(&mut s, t, b);
+        d.tick(t, &s, &cands);
+    }
+    let cuts = d
+        .decisions()
+        .iter()
+        .filter(|x| x.kind == DecisionKind::Switch)
+        .count();
+    assert_eq!(cuts, 0, "{:?}", d.decisions());
 }
+
+#[test]
+fn a_sharp_drop_waives_the_hysteresis() {
+    // b: close and late at 2:00 (27) + tension 13.5 = 40.5.
+    let mut b = close_late("b");
+    b.clock_secs = 120;
+    // a after its drive ends: turnover, IWS ball at its own 3, still close and late.
+    let mut after = red_zone("a");
+    after.situation.possession = Some(Side::Home);
+    after.situation.goal_to_go = false;
+    after.situation.distance = Some(10);
+    after.situation.yards_to_goal = Some(97);
+    after.win_prob = Some(WinProb::new(0.8));
+    let cands = vec![cand(0, "a"), cand(1, "b")];
+
+    // Featured during the drive; the drive ends; b is only ~8 points better.
+    let mut s = slate_of(vec![red_zone("a"), b.clone()]);
+    let mut d = Director::new(plain());
+    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+    update(&mut s, 5_000, after.clone());
+    let out = d.tick(5_000, &s, &cands);
+    let (fa, fb) = (row(&out, 0).score, row(&out, 1).score);
+    assert!(fb > fa && fb - fa < 22.0, "{fa} {fb}");
+    assert_eq!(
+        out.featured,
+        Some(1),
+        "situation ended: the margin is waived"
+    );
+    assert!(out.switched);
+
+    // The same scores without a drop: a was never more than close and late, so b can't take over.
+    let s2 = slate_of(vec![after, b]);
+    let mut d2 = Director::new(plain());
+    d2.tick(0, &s2, &[cand(0, "a")]);
+    let out = d2.tick(5_000, &s2, &cands);
+    assert_eq!(out.featured, Some(0));
+    assert!(!out.dwell.unwrap().free);
+}
+
+#[test]
+fn a_degraded_picture_waives_the_hysteresis() {
+    let s = slate_of(vec![close_late("a"), close_late("b")]);
+    let mut cfg = plain();
+    cfg.content.watermark = WatermarkSource::Candidate;
+    let mut d = Director::new(cfg);
+    let mut ca = cand(0, "a");
+    let mut cb = cand(1, "b");
+    cb.bug_on_screen = false; // b's picture is Unknown (0.75)
+    d.tick(0, &s, std::slice::from_ref(&ca));
+    assert_eq!(
+        d.tick(1_000, &s, &[ca.clone(), cb.clone()]).featured,
+        Some(0)
+    );
+    // a's scorebug goes and a network watermark stays: a highlight, sustained past smoothing.
+    ca.bug_on_screen = false;
+    ca.watermark_on_screen = Some(true);
+    cb.bug_on_screen = true;
+    d.tick(2_000, &s, &[ca.clone(), cb.clone()]);
+    let out = d.tick(4_000, &s, &[ca, cb]);
+    assert_eq!(row(&out, 0).content, ContentType::HighlightOrReplay);
+    assert_eq!(
+        out.featured,
+        Some(1),
+        "content degraded: any higher challenger takes over"
+    );
+}
+
+// ---------- 3. garbage time ----------
+
+#[test]
+fn garbage_time_is_sticky_until_the_margin_falls_back_below_the_line() {
+    let mut g = game("n");
+    g.sport = Sport::ProFootball;
+    g.period = 3;
+    g.clock_secs = 600;
+    g.home_score = 21;
+    g.away_score = 7;
+    g.win_prob = Some(WinProb::new(0.96));
+    let mut s = slate_of(vec![g.clone(), quiet("q")]);
+    let cands = vec![cand(0, "n"), cand(1, "q")];
+    let mut d = Director::new(DirectorConfig::default());
+    let out = d.tick(0, &s, &cands);
+    assert!(row(&out, 0).garbage, "95% leader (suggested default)");
+    assert_eq!(row(&out, 0).breakdown.liveness, 0.1);
+    // Win probability dips under 95% but the 14-point margin holds: still garbage (sticky).
+    g.win_prob = Some(WinProb::new(0.93));
+    update(&mut s, 5_000, g.clone());
+    assert!(row(&d.tick(5_000, &s, &cands), 0).garbage);
+    // The margin falls back below the line it crossed.
+    g.home_score = 17;
+    g.win_prob = Some(WinProb::new(0.9));
+    update(&mut s, 10_000, g);
+    let out = d.tick(10_000, &s, &cands);
+    assert!(!row(&out, 0).garbage);
+    assert_eq!(row(&out, 0).breakdown.liveness, 1.0);
+}
+
+#[test]
+fn a_garbage_game_is_only_featured_for_a_favorite_or_as_a_last_resort() {
+    let cfg = DirectorConfig {
+        favorite_teams: vec![FavoriteTeamRef {
+            key: "college_football:ha".into(),
+            weight: 1.0,
+        }],
+        ..Default::default()
+    };
+    // A favorite's blowout loses to any clean game that passes the filter.
+    let s = slate_of(vec![blowout("a"), quiet("q")]);
+    let mut d = Director::new(cfg.clone());
+    assert_eq!(
+        d.tick(0, &s, &[cand(0, "a"), cand(1, "q")]).featured,
+        Some(1)
+    );
+    // With only blowouts left, the favorite's is featured.
+    let mut other = blowout("b");
+    other.home_score = 3;
+    other.away_score = 33;
+    let s = slate_of(vec![blowout("a"), other]);
+    let mut d = Director::new(cfg);
+    assert_eq!(
+        d.tick(0, &s, &[cand(0, "a"), cand(1, "b")]).featured,
+        Some(0)
+    );
+    // No favorites and all blowouts: the closest game.
+    let mut d = Director::new(DirectorConfig::default());
+    assert_eq!(
+        d.tick(0, &s, &[cand(0, "a"), cand(1, "b")]).featured,
+        Some(1)
+    );
+}
+
+// ---------- 4. highlight discount ----------
+
+#[test]
+fn a_highlight_is_discounted_but_its_bonuses_are_not() {
+    let s = slate_of(vec![red_zone("g"), quiet("q")]);
+    let mut cfg = plain();
+    cfg.content.watermark = WatermarkSource::Candidate;
+    cfg.favorite_teams = vec![FavoriteTeamRef {
+        key: "college_football:cwt".into(),
+        weight: 1.0,
+    }];
+    let mut highlight = cand(1, "g");
+    highlight.bug_on_screen = false;
+    highlight.watermark_on_screen = Some(true);
+    let mut d = Director::new(cfg.clone());
+    let out = d.tick(0, &s, &[cand(0, "g"), highlight.clone(), cand(2, "q")]);
+    let (live, hl) = (row(&out, 0), row(&out, 1));
+    assert_eq!(live.content, ContentType::LiveGameplay);
+    assert_eq!(hl.content, ContentType::HighlightOrReplay);
+    assert_eq!(hl.breakdown.content, 0.55);
+    // CWT trails, close and late: 20 + 15 on both, untouched by the discount.
+    assert_eq!(
+        (live.breakdown.user_team, hl.breakdown.user_team),
+        (35.0, 35.0)
+    );
+    // 2:11 left, trailing side driving: the two-minute window is approaching (+10 proactive).
+    assert_eq!(
+        (live.breakdown.anticipation, hl.breakdown.anticipation),
+        (10.0, 10.0)
+    );
+    let sit = red_zone_situation();
+    let round = |x: f32| (x * 10.0).round() / 10.0;
+    assert!(
+        approx(live.score, round(sit + 35.0 + 10.0)),
+        "{}",
+        live.score
+    );
+    assert!(
+        approx(hl.score, round(sit * 0.55 + 35.0 + 10.0)),
+        "{}",
+        hl.score
+    );
+    assert!(hl
+        .reason_text
+        .starts_with("Highlight — CWT goal to go (your team)"));
+    // Live beats the same game's highlight; the favorite's highlight beats a quiet live game.
+    assert_eq!(out.featured, Some(0));
+    let mut d = Director::new(cfg);
+    assert_eq!(d.tick(0, &s, &[highlight, cand(2, "q")]).featured, Some(1));
+}
+
+#[test]
+fn without_a_watermark_detector_a_missing_scorebug_is_unknown_not_a_highlight() {
+    let s = slate_of(vec![close_late("a")]);
+    let mut c = cand(0, "a");
+    c.bug_on_screen = false;
+    c.watermark_on_screen = Some(true);
+    let mut d = Director::new(DirectorConfig::default());
+    let out = d.tick(0, &s, &[c]);
+    assert_eq!(row(&out, 0).content, ContentType::Unknown);
+    assert_eq!(row(&out, 0).breakdown.content, 0.75);
+}
+
+// ---------- 5. anticipation ----------
+
+/// Pro football, CWT (away) down 4. At 0 s: 2:30 left, 2nd & 8 at the 30. At 45 s: 1:45 left, 3rd & 6 at
+/// the 12 — a two-minute drill in the red zone (P2).
+fn drill_slate() -> Slate {
+    let mut before = game("d");
+    before.sport = Sport::ProFootball;
+    before.win_prob = None;
+    before.period = 4;
+    before.clock_secs = 150;
+    before.home_score = 24;
+    before.away_score = 20;
+    before.situation.possession = Some(Side::Away);
+    before.situation.down = Some(2);
+    before.situation.distance = Some(8);
+    before.situation.yards_to_goal = Some(30);
+    let mut after = before.clone();
+    after.clock_secs = 105;
+    after.situation.down = Some(3);
+    after.situation.distance = Some(6);
+    after.situation.yards_to_goal = Some(12);
+    let mut s = slate_of(vec![before, quiet("q")]);
+    update(&mut s, 45_000, after);
+    s
+}
+
+#[test]
+fn anticipation_switches_early_for_a_p2_moment_on_a_delayed_stream() {
+    let s = drill_slate();
+    let mut delayed = cand(1, "d");
+    delayed.delay_ms = 45_000;
+    let cands = vec![cand(0, "q"), delayed];
+    let mut d = Director::new(plain());
+    d.tick(0, &s, &cands[..1]);
+    assert_eq!(d.featured(), Some(0));
+    // The stream still shows 2:30 at the 30; the data shows the drill.
+    let out = d.tick(45_000, &s, &cands);
+    let r = row(&out, 1);
+    assert_eq!(r.reason, Reason::TwoMinuteDrill);
+    assert!(r.anticipation);
+    // The moment reaches the stream in 45 s: full P2 lookahead bonus.
+    assert_eq!(r.breakdown.anticipation, 40.0);
+    assert_eq!(r.breakdown.situation, 85.0);
+    assert_eq!(out.featured, Some(1));
+    assert!(out.preemptive);
+    let last = d.decisions().last().unwrap();
+    assert!(last.preemptive && last.kind == DecisionKind::Switch);
+    assert!(out
+        .toasts
+        .iter()
+        .any(|t| t.text.starts_with("Switched early")));
+}
+
+#[test]
+fn anticipation_is_time_aware_and_can_be_turned_off() {
+    let s = drill_slate();
+    // 100 s behind: the drill reaches the stream in 100 s, so the bonus is a third of 40, and
+    // SituationScore still scores the stream's near future (close and late at 2:30 = 25).
+    let mut far = cand(1, "d");
+    far.delay_ms = 100_000;
+    let mut d = Director::new(plain());
+    d.tick(0, &s, &[cand(0, "q")]);
+    let out = d.tick(45_000, &s, &[cand(0, "q"), far.clone()]);
+    let r = row(&out, 1);
+    assert!(
+        approx(
+            r.breakdown.anticipation,
+            (40.0f32 / 3.0 * 10.0).round() / 10.0
+        ),
+        "{}",
+        r.breakdown.anticipation
+    );
+    assert_eq!(r.breakdown.situation, 25.0);
+    // 40 s later the drill is within the full window.
+    let out = d.tick(85_000, &s, &[cand(0, "q"), far]);
+    let r = row(&out, 1);
+    assert_eq!(
+        (r.breakdown.anticipation, r.breakdown.situation),
+        (40.0, 85.0)
+    );
+
+    // Lookahead off: the director follows the stream and cuts when the drill is on screen.
+    let mut cfg = plain();
+    cfg.anticipation.enabled = false;
+    let mut delayed = cand(1, "d");
+    delayed.delay_ms = 45_000;
+    let cands = vec![cand(0, "q"), delayed];
+    let mut d = Director::new(cfg);
+    d.tick(0, &s, &cands[..1]);
+    let out = d.tick(45_000, &s, &cands);
+    assert_eq!(out.featured, Some(0));
+    assert_eq!(row(&out, 1).breakdown.anticipation, 0.0);
+    let out = d.tick(90_000, &s, &cands);
+    assert_eq!(out.featured, Some(1));
+    assert!(!out.preemptive);
+}
+
+#[test]
+fn a_long_delay_is_not_cut_to_minutes_early() {
+    // Rewired stream-delay hold: a stream three minutes behind the data is cut to at most the
+    // full lookahead window (60 s) before the moment reaches it.
+    let mut s = slate_of(vec![close_late("a"), blowout("b")]);
+    let mut cands = vec![cand(0, "a"), cand(1, "b")];
+    cands[1].delay_ms = 180_000;
+    let mut d = Director::new(DirectorConfig::default());
+    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+    let mut red = red_zone("b");
+    red.home = team("Hb", "Tamarack");
+    red.away = team("Ab", "Prairie Lantern");
+    update(&mut s, 30_000, red);
+    update(&mut s, 60_000, blowout("b"));
+    for t in [30_000, 90_000, 149_000] {
+        assert_eq!(d.tick(t, &s, &cands).featured, Some(0), "t={t}");
+    }
+    assert_eq!(d.tick(150_000, &s, &cands).featured, Some(1));
+    assert_eq!(d.decisions().last().unwrap().reason, Reason::GoalToGo);
+}
+
+// ---------- 6. the SPEC §8 worked example ----------
+
+/// SPEC §8: the user's favorite pro football team is in a playoff game, trailing by 4 with 1:45 left in
+/// Q4, on offense in the red zone (the 12). The stream is 45 s behind and shows a highlight
+/// (scorebug gone, network watermark on). The data already shows the two-minute drill.
+fn worked_example(cfg: DirectorConfig) -> DirectorOutput {
+    let mut s = drill_slate();
+    // Make it a playoff game in both samples, and add the comparison games.
+    let before = s.game_as_of("d", 0).cloned().unwrap();
+    let after = s.game("d").cloned().unwrap();
+    let mut s2 = Slate::new();
+    let mut b0 = before;
+    b0.season_type = Some(SeasonType::Postseason);
+    s2.apply_scoreboard(0, vec![b0, quiet("q")]);
+    let mut a0 = after;
+    a0.season_type = Some(SeasonType::Postseason);
+    // An equivalent, live, in-sync playoff two-minute drill between two other teams.
+    let mut eq = a0.clone();
+    eq.id = "e".into();
+    eq.home = team("HE", "Tamarack");
+    eq.away = team("AE", "Prairie Lantern");
+    // A live, regular-season close-and-late game with nothing else going on.
+    let mut cl = game("c");
+    cl.sport = Sport::ProFootball;
+    cl.win_prob = None;
+    cl.period = 4;
+    cl.clock_secs = 120;
+    cl.home_score = 17;
+    cl.away_score = 14;
+    cl.home = team("HC", "Marrow Valley");
+    cl.away = team("AC", "Granite Bluff");
+    s2.apply_scoreboard(45_000, vec![a0, eq, cl]);
+    s = s2;
+    let mut cfg = cfg;
+    cfg.favorite_teams = vec![FavoriteTeamRef {
+        key: "pro_football:cwt".into(),
+        weight: 1.0,
+    }];
+    cfg.favorite_sports = vec![Sport::ProFootball];
+    // The test supplies the watermark read the runtime stub can't yet.
+    cfg.content.watermark = WatermarkSource::Candidate;
+    let mut fav = cand(0, "d");
+    fav.delay_ms = 45_000;
+    fav.bug_on_screen = false;
+    fav.watermark_on_screen = Some(true);
+    let cands = vec![fav, cand(1, "e"), cand(2, "c")];
+    let mut d = Director::new(cfg);
+    d.tick(45_000, &s, &cands)
+}
+
+#[test]
+fn the_spec_worked_example_numbers_and_pick() {
+    // The SPEC's walkthrough leaves out win probability and leverage, so they are off here.
+    let out = worked_example(plain());
+    let ex = row(&out, 0);
+    let b = ex.breakdown;
+    assert_eq!(ex.reason, Reason::TwoMinuteDrill);
+    assert_eq!(ex.content, ContentType::HighlightOrReplay);
+    assert_eq!(
+        b.situation, 85.0,
+        "SituationScore ≈ 85 (P2: two-minute drill + red zone + close)"
+    );
+    assert_eq!(b.playoff, 2.2, "PlayoffMultiplier = 2.2");
+    assert_eq!(
+        b.user_team, 35.0,
+        "UserTeamBonus = +35 (favorite + close/late + trailing)"
+    );
+    assert_eq!(b.anticipation, 40.0, "AnticipationBonus = +40");
+    assert_eq!(b.sport_weight, 1.3, "SportBaseWeight = 1.3");
+    assert_eq!(b.content, 0.55, "ContentTypeMultiplier = 0.55");
+    assert_eq!(b.liveness, 1.0);
+    let expected: f32 = 85.0 * 1.3 * 2.2 * 1.0 * 0.55 + 35.0 + 40.0;
+    assert!(
+        approx(b.total, (expected * 10.0).round() / 10.0),
+        "{} vs {expected}",
+        b.total
+    );
+    assert!(approx(ex.score, 208.7));
+    // "Would lose to an equivalent live stream of another interesting game": 85 × 1.3 × 2.2.
+    let equivalent = row(&out, 1);
+    assert!(approx(equivalent.score, 243.1), "{}", equivalent.score);
+    assert_eq!(out.featured, Some(1));
+    // "Remains competitive": it beats a live regular-season close-and-late game.
+    let close = row(&out, 2);
+    assert!(ex.score > close.score, "{} vs {}", ex.score, close.score);
+    assert!(approx(
+        close.score,
+        ((15.0 + 20.0 * 0.6) * 1.3 * 10.0f32).round() / 10.0
+    ));
+}
+
+#[test]
+fn the_worked_example_holds_with_the_default_modifiers() {
+    // With the documented WP estimate and leverage approximation on, SituationScore gains tension
+    // and leverage; the listed multipliers and bonuses, and the ranking, do not change.
+    let out = worked_example(DirectorConfig::default());
+    let b = row(&out, 0).breakdown;
+    assert!(b.situation > 85.0);
+    assert_eq!(
+        (
+            b.playoff,
+            b.user_team,
+            b.anticipation,
+            b.sport_weight,
+            b.content
+        ),
+        (2.2, 35.0, 40.0, 1.3, 0.55)
+    );
+    assert_eq!(out.featured, Some(1));
+    assert!(row(&out, 0).score > row(&out, 2).score);
+}
+
+// ---------- product contracts ----------
 
 #[test]
 fn never_features_a_tile_in_likely_break_or_break() {
@@ -176,22 +668,20 @@ fn never_features_a_tile_in_likely_break_or_break() {
     let mut d = Director::new(DirectorConfig::default());
     let out = d.tick(0, &s, &cands);
     assert_eq!(out.featured, Some(1));
-    let ex = out.leverage.iter().find(|t| t.tile == 0).unwrap();
-    assert!(ex.excluded);
+    assert!(row(&out, 0).excluded);
     assert_eq!(
-        out.leverage.last().unwrap().tile,
+        out.scores.last().unwrap().tile,
         0,
         "excluded tiles sort last"
     );
     cands[0].break_state = BreakState::Break;
     for t in (0..600_000).step_by(5_000) {
-        let out = d.tick(t, &s, &cands);
-        assert_ne!(out.featured, Some(0));
+        assert_ne!(d.tick(t, &s, &cands).featured, Some(0));
     }
 }
 
 #[test]
-fn featured_break_forces_leave_ignoring_dwell_and_lock() {
+fn featured_break_forces_an_immediate_leave() {
     let s = slate_of(vec![red_zone("a"), close_late("b")]);
     let mut cands = vec![cand(0, "a"), cand(1, "b")];
     let mut d = Director::new(DirectorConfig::default());
@@ -218,229 +708,70 @@ fn likely_break_leave_waits_for_stream_delay() {
     assert_eq!(d.tick(16_000, &s, &cands).featured, Some(1));
 }
 
-#[test]
-fn cut_is_held_by_target_stream_delay() {
-    let mut s = slate_of(vec![close_late("a"), blowout("b")]);
-    let mut cands = vec![cand(0, "a"), cand(1, "b")];
-    cands[1].delay_ms = 8_000;
-    let mut d = Director::new(DirectorConfig {
-        min_dwell_ms: 0,
-        red_zone_lock: false,
-        ..Default::default()
-    });
-    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
-    let mut b = red_zone("b");
-    b.away.rank = Some(2);
-    b.win_prob = Some(WinProb::new(0.5));
-    update(&mut s, 30_000, b);
-    let out = d.tick(30_000, &s, &cands);
-    assert_eq!(
-        out.featured,
-        Some(0),
-        "the stream is still on the earlier clock"
-    );
-    assert!(out.pending.is_none());
-    assert_eq!(d.tick(37_999, &s, &cands).featured, Some(0));
-    assert_eq!(d.tick(38_000, &s, &cands).featured, Some(1));
+fn likely(c: &mut Candidate, cause: Stoppage, bug: bool, since: Millis) {
+    c.break_state = BreakState::LikelyBreak;
+    c.cause = Some(cause);
+    c.bug_on_screen = bug;
+    c.break_since = since;
 }
 
 #[test]
-fn a_few_minutes_of_delay_follows_the_game_clock_not_the_live_feed() {
-    let mut s = slate_of(vec![close_late("a"), blowout("b")]);
+fn featured_tile_holds_a_weak_likely_while_the_scorebug_is_on_screen() {
+    let s = slate_of(vec![close_late("a"), close_late("b")]);
     let mut cands = vec![cand(0, "a"), cand(1, "b")];
-    cands[1].delay_ms = 180_000;
-    let mut d = Director::new(DirectorConfig {
-        min_dwell_ms: 0,
-        red_zone_lock: false,
-        ..Default::default()
-    });
-    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
-    let mut red = red_zone("b");
-    red.away.rank = Some(2);
-    red.win_prob = Some(WinProb::new(0.5));
-    update(&mut s, 30_000, red);
-    // The data has moved on, but this stream is still three minutes behind that moment.
-    update(&mut s, 60_000, blowout("b"));
-    assert_eq!(d.tick(30_000, &s, &cands).featured, Some(0));
-    assert_eq!(d.tick(209_999, &s, &cands).featured, Some(0));
-    let out = d.tick(210_000, &s, &cands);
-    assert_eq!(out.featured, Some(1));
-    assert_eq!(
-        d.decisions().last().unwrap().reason,
-        Reason::RedZone,
-        "the stream's clock is the red-zone picture, not the later blowout"
-    );
-}
-
-#[test]
-fn pin_pauses_director_and_turns_suggestions_into_toasts() {
-    let mut s = slate_of(vec![blowout("a"), close_late("b")]);
-    let cands = vec![cand(0, "a"), cand(1, "b")];
+    cands[0].delay_ms = 6_000;
     let mut d = Director::new(DirectorConfig::default());
-    d.tick(0, &s, &cands);
-    d.toggle_pin(0, 1_000, &s, &cands).unwrap();
-    let out = d.tick(1_000, &s, &cands);
-    assert_eq!(out.featured, Some(0));
-    assert_eq!(out.pinned, Some(0));
-    assert_eq!(out.caption.as_ref().unwrap().reason, Reason::Pinned);
-    assert!(out.toasts.iter().any(|t| t.text.starts_with("Pinned")));
-    let mut b = red_zone("b");
-    b.home = team("Hb", "Marrow Valley");
-    update(&mut s, 2_000, b);
-    let out = d.tick(60_000, &s, &cands);
-    assert_eq!(out.featured, Some(0));
-    assert!(out
-        .toasts
-        .iter()
-        .any(|t| t.kind == ToastKind::Suggestion && t.text.contains("you've pinned a game")));
-    // Same suggestion isn't repeated within the cooldown.
-    assert!(d.tick(65_000, &s, &cands).toasts.is_empty());
-    // Toggle unpins and the director resumes after dwell.
-    d.toggle_pin(0, 70_000, &s, &cands).unwrap();
-    assert_eq!(d.pinned(), None);
-    assert_eq!(d.tick(70_000, &s, &cands).featured, Some(0));
-    assert_eq!(d.tick(90_000, &s, &cands).featured, Some(1));
-}
-
-#[test]
-fn cannot_pin_a_tile_in_break() {
-    let s = slate_of(vec![blowout("a"), close_late("b")]);
-    let mut cands = vec![cand(0, "a"), cand(1, "b")];
+    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+    likely(&mut cands[0], Stoppage::ChangeOfPossession, true, 10_000);
+    for t in [16_000, 30_000, 50_000] {
+        let out = d.tick(t, &s, &cands);
+        assert_eq!(out.featured, Some(0), "t={t}");
+        assert!(!row(&out, 0).excluded);
+    }
     cands[0].break_state = BreakState::Break;
-    let mut d = Director::new(DirectorConfig::default());
-    let err = d.toggle_pin(0, 0, &s, &cands).unwrap_err();
-    assert!(matches!(err, PinError::InBreak(_)));
-    assert!(err.to_string().contains("press B"));
-    assert!(matches!(
-        d.toggle_pin(5, 0, &s, &cands),
-        Err(PinError::NoGame(5))
-    ));
+    cands[0].bug_on_screen = false;
+    let out = d.tick(51_000, &s, &cands);
+    assert_eq!(out.featured, Some(1));
+    assert_eq!(d.decisions().last().unwrap().kind, DecisionKind::LeaveBreak);
 }
 
 #[test]
-fn manual_feature_holds_a_tile_with_no_game() {
-    let mut d = Director::new(DirectorConfig::default());
-    assert!(d.feature_manual(2, 0));
-    assert_eq!(d.pinned(), Some(2));
-    assert_eq!(d.featured(), Some(2));
-    let out = d.tick(1_000, &slate_of(vec![]), &[]);
-    assert_eq!(out.featured, Some(2));
-    assert!(out
-        .toasts
-        .iter()
-        .any(|t| t.text.contains("no matched game")));
-    assert!(!d.feature_manual(2, 2_000));
-    assert_eq!(d.pinned(), None);
-    assert_eq!(d.featured(), Some(2));
+fn strong_likely_or_no_scorebug_still_leaves_after_the_delay() {
+    for (cause, bug, prior_cap) in [
+        (Stoppage::TwoMinuteMark, true, 0.85),
+        (Stoppage::ChangeOfPossession, false, 0.85),
+        (Stoppage::ChangeOfPossession, true, 0.0),
+    ] {
+        let s = slate_of(vec![close_late("a"), close_late("b")]);
+        let mut cands = vec![cand(0, "a"), cand(1, "b")];
+        cands[0].delay_ms = 6_000;
+        let mut cfg = DirectorConfig::default();
+        cfg.safeguards.likely_hold_max_prior = prior_cap;
+        let mut d = Director::new(cfg);
+        assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+        likely(&mut cands[0], cause, bug, 10_000);
+        assert_eq!(d.tick(15_999, &s, &cands).featured, Some(0), "{cause:?}");
+        assert_eq!(d.tick(16_000, &s, &cands).featured, Some(1), "{cause:?}");
+    }
 }
 
 #[test]
-fn pin_mode_turn_director_off() {
-    let s = slate_of(vec![blowout("a"), close_late("b")]);
-    let cands = vec![cand(0, "a"), cand(1, "b")];
-    let mut d = Director::new(DirectorConfig {
-        pin_mode: PinMode::TurnDirectorOff,
-        ..Default::default()
-    });
-    d.tick(0, &s, &cands);
-    d.toggle_pin(0, 0, &s, &cands).unwrap();
-    assert!(!d.cfg.enabled);
-    d.unpin(10);
-    assert_eq!(d.tick(100_000, &s, &cands).featured, Some(0), "stays off");
-}
-
-#[test]
-fn director_off_keeps_grid_and_suggests() {
-    let mut s = slate_of(vec![blowout("a"), close_late("b")]);
-    let cands = vec![cand(0, "a"), cand(1, "b")];
-    let mut d = Director::new(DirectorConfig::default());
-    d.tick(0, &s, &[cand(0, "a")]);
-    d.set_enabled(false);
-    let out = d.tick(30_000, &s, &cands);
-    assert!(!out.enabled);
-    assert_eq!(out.featured, Some(0));
-    assert!(out
-        .toasts
-        .iter()
-        .any(|t| t.text.starts_with("Director off")));
-    assert!(out.toasts.iter().any(|t| t.kind == ToastKind::Suggestion));
-    // Featured goes to break with director off: still no move, just a suggestion.
-    let mut c2 = cands.clone();
-    c2[0].break_state = BreakState::Break;
-    update(&mut s, 31_000, blowout("a"));
-    assert_eq!(d.tick(100_000, &s, &c2).featured, Some(0));
-}
-
-#[test]
-fn hold_slate_policy_keeps_featured_in_break() {
+fn never_cuts_to_a_likely_tile_even_with_the_scorebug_on_screen() {
     let s = slate_of(vec![red_zone("a"), close_late("b")]);
     let mut cands = vec![cand(0, "a"), cand(1, "b")];
-    let mut d = Director::new(DirectorConfig {
-        on_featured_break: FeaturedBreakPolicy::HoldSlate,
-        ..Default::default()
-    });
-    d.tick(0, &s, &cands);
-    cands[0].break_state = BreakState::Break;
-    assert_eq!(d.tick(50_000, &s, &cands).featured, Some(0));
-}
-
-#[test]
-fn score_then_pat_then_leave_before_kickoff_break() {
-    let mut s = slate_of(vec![red_zone("a"), close_late("b")]);
-    let mut cands = vec![cand(0, "a"), cand(1, "b")];
+    likely(&mut cands[0], Stoppage::ChangeOfPossession, true, 0);
     let mut d = Director::new(DirectorConfig::default());
-    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
-    // Touchdown CWT at t=30s.
-    let mut a = red_zone("a");
-    a.away_score = 23;
-    a.situation.down = None;
-    a.situation.is_try = true;
-    a.situation.yards_to_goal = Some(3);
-    a.win_prob = Some(WinProb::new(0.12));
-    update(&mut s, 30_000, a.clone());
-    let out = d.tick(30_000, &s, &cands);
-    assert_eq!(out.featured, Some(0));
-    let cap = out.caption.unwrap();
-    assert_eq!(cap.reason, Reason::JustScored);
-    assert!(
-        cap.headline.starts_with("Score CWT · now leads 23–20"),
-        "{}",
-        cap.headline
-    );
-    // Try is good; break detector flags "score + PAT · kickoff next".
-    a.away_score = 24;
-    update(&mut s, 60_000, a);
-    cands[0].break_state = BreakState::LikelyBreak;
-    cands[0].break_since = 60_000;
-    let out = d.tick(60_000, &s, &cands);
-    assert_eq!(out.featured, Some(1), "moved off before the kickoff break");
+    for t in (0..120_000).step_by(5_000) {
+        assert_eq!(d.tick(t, &s, &cands).featured, Some(1));
+    }
 }
 
-#[test]
-fn decisions_are_deterministic() {
-    let run = || {
-        let mut s = slate_of(vec![blowout("a"), close_late("b"), red_zone("c")]);
-        let mut cands = vec![cand(0, "a"), cand(1, "b"), cand(2, "c")];
-        let mut d = Director::new(DirectorConfig::default());
-        for t in (0..300_000u64).step_by(5_000) {
-            if t == 100_000 {
-                cands[2].break_state = BreakState::Break;
-                cands[2].break_since = t;
-            }
-            if t == 200_000 {
-                cands[2].break_state = BreakState::Live;
-                let mut a = red_zone("a");
-                a.home = team("Ha", "Tamarack");
-                update(&mut s, t, a);
-            }
-            d.tick(t, &s, &cands);
-        }
-        d.decisions().to_vec()
-    };
-    assert_eq!(run(), run());
-}
-
-fn play(id: &str, seq: u32, play_type: crate::model::PlayType, at: Millis) -> crate::model::Play {
+fn scoring_play(
+    id: &str,
+    seq: u32,
+    play_type: crate::model::PlayType,
+    at: Millis,
+) -> crate::model::Play {
     crate::model::Play {
         id: format!("{id}-{seq}"),
         game_id: id.into(),
@@ -471,89 +802,26 @@ fn apply_play(s: &mut Slate, at: Millis, id: &str, p: crate::model::Play) {
     );
 }
 
-/// 1st & 10 at the 18: in the red zone, but no score imminent.
-fn red_zone_far(id: &str) -> Game {
-    let mut g = red_zone(id);
-    g.situation.goal_to_go = false;
-    g.situation.distance = Some(10);
-    g.situation.yards_to_goal = Some(18);
-    g
-}
-
-/// 4th & 6 at the 28: the field goal is next.
-fn fourth_down_fg(id: &str) -> Game {
-    let mut g = red_zone(id);
-    g.home = team(&format!("H{id}"), "Tamarack");
-    g.away = team(&format!("A{id}"), "Prairie Lantern");
-    g.situation.goal_to_go = false;
-    g.situation.down = Some(4);
-    g.situation.distance = Some(6);
-    g.situation.yards_to_goal = Some(28);
-    g
-}
-
-#[test]
-fn imminent_score_breaks_a_lock_on_a_drive_that_isnt() {
-    let run = |imminent_cut: bool| {
-        let mut s = slate_of(vec![red_zone_far("a"), blowout("b")]);
-        let cands = vec![cand(0, "a"), cand(1, "b")];
-        let mut d = Director::new(DirectorConfig {
-            min_dwell_ms: 0,
-            imminent_cut,
-            ..Default::default()
-        });
-        let out = d.tick(0, &s, &cands);
-        assert_eq!(out.featured, Some(0));
-        assert!(out.lock_on);
-        update(&mut s, 1_000, fourth_down_fg("b"));
-        d.tick(1_000, &s, &cands).featured
-    };
-    assert_eq!(
-        run(true),
-        Some(1),
-        "field goal next beats 1st & 10 at the 18"
-    );
-    assert_eq!(run(false), Some(0), "without the rule the lock holds");
-}
-
-#[test]
-fn imminent_score_does_not_break_a_lock_on_an_imminent_drive() {
-    // Goal to go on the featured game: it is just as close to scoring, so the lock holds.
-    let mut s = slate_of(vec![red_zone("a"), blowout("b")]);
-    let cands = vec![cand(0, "a"), cand(1, "b")];
-    let mut d = Director::new(DirectorConfig {
-        min_dwell_ms: 0,
-        ..Default::default()
-    });
-    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
-    let mut b = fourth_down_fg("b");
-    b.away.rank = Some(1);
-    update(&mut s, 1_000, b);
-    let out = d.tick(1_000, &s, &cands);
-    assert_eq!(out.featured, Some(0));
-    assert!(out.lock_on);
-}
-
 #[test]
 fn score_in_flight_holds_the_featured_game_until_it_is_on_screen() {
-    let mut s = slate_of(vec![red_zone("a"), blowout("b")]);
+    let mut s = slate_of(vec![red_zone("a"), quiet("b")]);
     let mut cands = vec![cand(0, "a"), cand(1, "b")];
     cands[0].delay_ms = 8_000;
-    let mut d = Director::new(DirectorConfig {
-        min_dwell_ms: 0,
-        red_zone_lock: false,
-        ..Default::default()
-    });
+    let mut d = Director::new(DirectorConfig::default());
     assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
-    // The touchdown reaches the data at 10 s; the featured stream shows it at 18 s.
+    // The touchdown reaches the data at 10 s; the featured stream shows it at 18 s. Meanwhile b
+    // turns into a playoff overtime two-point round that clears any hysteresis.
     apply_play(
         &mut s,
         10_000,
         "a",
-        play("a", 1, crate::model::PlayType::Touchdown, 10_000),
+        scoring_play("a", 1, crate::model::PlayType::Touchdown, 10_000),
     );
-    let mut b = fourth_down_fg("b");
-    b.away.rank = Some(1);
+    let mut b = quiet("b");
+    b.period = 7;
+    b.home_score = 30;
+    b.away_score = 30;
+    b.season_type = Some(SeasonType::Postseason);
     update(&mut s, 10_000, b);
     let out = d.tick(12_000, &s, &cands);
     assert_eq!(
@@ -561,17 +829,15 @@ fn score_in_flight_holds_the_featured_game_until_it_is_on_screen() {
         Some(0),
         "the viewer hasn't seen the touchdown yet"
     );
-    assert!(
-        out.pending.is_none(),
-        "the stream clock is still in the red zone"
+    let grace = d.cfg.safeguards.score_on_stream_grace_ms;
+    assert_eq!(
+        out.pending.unwrap(),
+        Pending {
+            tile: 1,
+            ready_at: 18_000 + grace,
+            reason: Reason::OtTwoPointRound,
+        }
     );
-    let at_score = d.tick(18_000, &s, &cands);
-    assert_eq!(at_score.featured, Some(0));
-    assert!(
-        at_score.pending.is_some_and(|p| p.tile == 1),
-        "the score is on screen, and the kick has not finished"
-    );
-    let grace = SCORE_ON_STREAM_GRACE_MS;
     assert_eq!(d.tick(18_000 + grace - 1, &s, &cands).featured, Some(0));
     assert_eq!(d.tick(18_000 + grace, &s, &cands).featured, Some(1));
 }
@@ -583,139 +849,239 @@ fn likely_break_leave_waits_for_a_field_goal_to_reach_the_stream() {
     cands[0].delay_ms = 6_000;
     let mut d = Director::new(DirectorConfig::default());
     assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
-    // The kick is the stoppage: LIKELY from the moment it reaches the data.
     apply_play(
         &mut s,
         10_000,
         "a",
-        play("a", 1, crate::model::PlayType::FieldGoalGood, 10_000),
+        scoring_play("a", 1, crate::model::PlayType::FieldGoalGood, 10_000),
     );
     cands[0].break_state = BreakState::LikelyBreak;
     cands[0].break_since = 10_000;
     let out = d.tick(16_000, &s, &cands);
     assert_eq!(out.featured, Some(0), "kick only just reached the stream");
-    let ready = 16_000 + SCORE_ON_STREAM_GRACE_MS;
+    let ready = 16_000 + d.cfg.safeguards.score_on_stream_grace_ms;
     assert_eq!(out.pending.unwrap().ready_at, ready);
     assert_eq!(d.tick(ready, &s, &cands).featured, Some(1));
 }
 
-fn likely(c: &mut Candidate, cause: crate::breaks::Stoppage, bug: bool, since: Millis) {
-    c.break_state = BreakState::LikelyBreak;
-    c.cause = Some(cause);
-    c.bug_on_screen = bug;
-    c.break_since = since;
-}
-
 #[test]
-fn featured_tile_holds_a_weak_likely_while_the_scorebug_is_on_screen() {
-    use crate::breaks::Stoppage;
-    let s = slate_of(vec![close_late("a"), close_late("b")]);
+fn score_then_try_then_leave_before_the_kickoff_break() {
+    let mut s = slate_of(vec![red_zone("a"), close_late("b")]);
     let mut cands = vec![cand(0, "a"), cand(1, "b")];
-    cands[0].delay_ms = 6_000;
     let mut d = Director::new(DirectorConfig::default());
     assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
-    // A punt: weak stoppage, bug still on screen. Stay past the delay hold.
-    likely(&mut cands[0], Stoppage::ChangeOfPossession, true, 10_000);
-    for t in [16_000, 30_000, 50_000] {
-        let out = d.tick(t, &s, &cands);
-        assert_eq!(out.featured, Some(0), "t={t}");
-        assert!(!out.leverage.iter().find(|x| x.tile == 0).unwrap().excluded);
-    }
-    // The bug goes (the detector mutes it): leave at once.
+    let mut a = red_zone("a");
+    a.away_score = 23;
+    a.situation.down = None;
+    a.situation.is_try = true;
+    a.situation.yards_to_goal = Some(3);
+    a.win_prob = Some(WinProb::new(0.12));
+    update(&mut s, 30_000, a.clone());
+    assert_eq!(d.tick(30_000, &s, &cands).featured, Some(0));
+    a.away_score = 24;
+    update(&mut s, 60_000, a);
+    cands[0].break_state = BreakState::LikelyBreak;
+    cands[0].break_since = 60_000;
+    assert_eq!(
+        d.tick(60_000, &s, &cands).featured,
+        Some(1),
+        "moved off before the kickoff break"
+    );
+}
+
+#[test]
+fn pin_pauses_director_and_turns_suggestions_into_toasts() {
+    let mut s = slate_of(vec![blowout("a"), close_late("b")]);
+    let cands = vec![cand(0, "a"), cand(1, "b")];
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    d.toggle_pin(0, 1_000, &s, &cands).unwrap();
+    let out = d.tick(1_000, &s, &cands);
+    assert_eq!((out.featured, out.pinned), (Some(0), Some(0)));
+    assert_eq!(out.caption.as_ref().unwrap().reason, Reason::Pinned);
+    assert!(out.toasts.iter().any(|t| t.text.starts_with("Pinned")));
+    let mut b = red_zone("b");
+    b.home = team("Hb", "Marrow Valley");
+    update(&mut s, 2_000, b);
+    let out = d.tick(60_000, &s, &cands);
+    assert_eq!(out.featured, Some(0));
+    assert!(out
+        .toasts
+        .iter()
+        .any(|t| t.kind == ToastKind::Suggestion && t.text.contains("you've pinned a game")));
+    assert!(
+        d.tick(65_000, &s, &cands).toasts.is_empty(),
+        "no repeat inside the cooldown"
+    );
+    // Unpinned: the director resumes; the blowout is garbage, so the cut needs no margin.
+    d.toggle_pin(0, 70_000, &s, &cands).unwrap();
+    assert_eq!(d.pinned(), None);
+    assert_eq!(d.tick(70_000, &s, &cands).featured, Some(1));
+}
+
+#[test]
+fn cannot_pin_a_tile_in_break() {
+    let s = slate_of(vec![blowout("a"), close_late("b")]);
+    let mut cands = vec![cand(0, "a"), cand(1, "b")];
     cands[0].break_state = BreakState::Break;
-    cands[0].bug_on_screen = false;
-    let out = d.tick(51_000, &s, &cands);
+    let mut d = Director::new(DirectorConfig::default());
+    let err = d.toggle_pin(0, 0, &s, &cands).unwrap_err();
+    assert!(matches!(err, PinError::InBreak(_)));
+    assert!(err.to_string().contains("press B"));
+    assert!(matches!(
+        d.toggle_pin(5, 0, &s, &cands),
+        Err(PinError::NoGame(5))
+    ));
+}
+
+#[test]
+fn manual_feature_holds_a_tile_with_no_game() {
+    let mut d = Director::new(DirectorConfig::default());
+    assert!(d.feature_manual(2, 0));
+    assert_eq!((d.pinned(), d.featured()), (Some(2), Some(2)));
+    let out = d.tick(1_000, &slate_of(vec![]), &[]);
+    assert_eq!(out.featured, Some(2));
+    assert!(out
+        .toasts
+        .iter()
+        .any(|t| t.text.contains("no matched game")));
+    assert!(!d.feature_manual(2, 2_000));
+    assert_eq!((d.pinned(), d.featured()), (None, Some(2)));
+}
+
+#[test]
+fn a_clicked_tile_is_featured_and_the_director_moves_on_only_past_the_hysteresis() {
+    let s = slate_of(vec![close_late("a"), close_late("b")]);
+    let cands = vec![cand(0, "a"), cand(1, "b")];
+    let mut d = Director::new(plain());
+    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+    d.feature(1, 1_000, "AB–HB");
+    let out = d.tick(1_000, &s, &cands);
     assert_eq!(out.featured, Some(1));
-    assert_eq!(d.decisions().last().unwrap().kind, DecisionKind::LeaveBreak);
+    assert!(out.toasts.iter().any(|t| t.text == "Watching AB–HB"));
+    assert_eq!(
+        d.tick(60_000, &s, &cands).featured,
+        Some(1),
+        "equal games: no thrash back"
+    );
 }
 
 #[test]
-fn strong_likely_or_no_scorebug_still_leaves_after_the_delay() {
-    use crate::breaks::Stoppage;
-    for (cause, bug, prior_cap) in [
-        (Stoppage::TwoMinuteMark, true, 0.85),
-        (Stoppage::ChangeOfPossession, false, 0.85),
-        (Stoppage::ChangeOfPossession, true, 0.0),
-    ] {
-        let s = slate_of(vec![close_late("a"), close_late("b")]);
-        let mut cands = vec![cand(0, "a"), cand(1, "b")];
-        cands[0].delay_ms = 6_000;
-        let mut d = Director::new(DirectorConfig {
-            likely_hold_max_prior: prior_cap,
-            ..Default::default()
-        });
-        assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
-        likely(&mut cands[0], cause, bug, 10_000);
-        assert_eq!(d.tick(15_999, &s, &cands).featured, Some(0), "{cause:?}");
-        assert_eq!(d.tick(16_000, &s, &cands).featured, Some(1), "{cause:?}");
-    }
+fn pin_mode_turn_director_off() {
+    let s = slate_of(vec![blowout("a"), close_late("b")]);
+    let cands = vec![cand(0, "a"), cand(1, "b")];
+    let cfg = DirectorConfig {
+        pin_mode: PinMode::TurnDirectorOff,
+        ..Default::default()
+    };
+    let mut d = Director::new(cfg);
+    d.tick(0, &s, &cands);
+    d.toggle_pin(0, 0, &s, &cands).unwrap();
+    assert!(!d.cfg.enabled);
+    d.unpin(10);
+    assert_eq!(d.tick(100_000, &s, &cands).featured, Some(0), "stays off");
 }
 
 #[test]
-fn never_cuts_to_a_likely_tile_even_with_the_scorebug_on_screen() {
-    use crate::breaks::Stoppage;
+fn director_off_keeps_grid_and_suggests() {
+    let mut s = slate_of(vec![blowout("a"), close_late("b")]);
+    let cands = vec![cand(0, "a"), cand(1, "b")];
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &[cand(0, "a")]);
+    d.set_enabled(false);
+    let out = d.tick(30_000, &s, &cands);
+    assert!(!out.enabled);
+    assert_eq!(out.featured, Some(0));
+    assert!(out
+        .toasts
+        .iter()
+        .any(|t| t.text.starts_with("Director off")));
+    assert!(out.toasts.iter().any(|t| t.kind == ToastKind::Suggestion));
+    let mut c2 = cands.clone();
+    c2[0].break_state = BreakState::Break;
+    update(&mut s, 31_000, blowout("a"));
+    assert_eq!(d.tick(100_000, &s, &c2).featured, Some(0));
+}
+
+#[test]
+fn hold_slate_policy_keeps_featured_in_break() {
     let s = slate_of(vec![red_zone("a"), close_late("b")]);
     let mut cands = vec![cand(0, "a"), cand(1, "b")];
-    likely(&mut cands[0], Stoppage::ChangeOfPossession, true, 0);
-    let mut d = Director::new(DirectorConfig::default());
-    for t in (0..120_000).step_by(5_000) {
-        assert_eq!(d.tick(t, &s, &cands).featured, Some(1));
-    }
-}
-
-#[test]
-fn switch_cost_fades_and_red_zone_challengers_skip_it() {
-    let cfg = DirectorConfig::default();
-    assert_eq!(cfg.switch_cost_at(0, Reason::CloseLate), 20.0);
-    assert_eq!(cfg.switch_cost_at(90_000, Reason::WpSwing), 10.0);
-    assert_eq!(cfg.switch_cost_at(180_000, Reason::Upset), 0.0);
-    assert_eq!(cfg.switch_cost_at(400_000, Reason::Upset), 0.0);
-    assert_eq!(cfg.switch_cost_at(0, Reason::RedZone), 0.0);
-    let off = DirectorConfig {
-        switch_cost_fade_ms: 0,
+    let cfg = DirectorConfig {
+        on_featured_break: FeaturedBreakPolicy::HoldSlate,
         ..Default::default()
     };
-    assert_eq!(off.switch_cost_at(0, Reason::CloseLate), 0.0);
+    let mut d = Director::new(cfg);
+    d.tick(0, &s, &cands);
+    cands[0].break_state = BreakState::Break;
+    assert_eq!(d.tick(50_000, &s, &cands).featured, Some(0));
 }
 
 #[test]
-fn switch_cost_delays_a_marginal_cut() {
-    // b beats a by the sensitivity margin but not by margin + cost: the cut waits for the cost
-    // to fade.
-    let mut s = slate_of(vec![close_late("a"), blowout("b")]);
+fn must_feature_my_team_when_close_and_late() {
+    let s = slate_of(vec![red_zone("a"), close_late("b")]);
     let cands = vec![cand(0, "a"), cand(1, "b")];
-    let mut d = Director::new(DirectorConfig {
-        min_dwell_ms: 0,
-        favorites: vec!["college_football:ab".into()],
-        ..Default::default()
-    });
-    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
-    let mut b = close_late("b");
-    b.away.rank = Some(1); // +6 ranked, +10 favourite = 16 over a, margin 12
-    update(&mut s, 1_000, b);
-    let out = d.tick(1_000, &s, &cands);
-    assert_eq!(out.featured, Some(0), "cost 20 not yet faded");
-    let free = DirectorConfig {
-        switch_cost: 0.0,
-        min_dwell_ms: 0,
-        favorites: vec!["college_football:ab".into()],
+    let mut cfg = DirectorConfig {
+        favorite_teams: vec![FavoriteTeamRef {
+            key: "college_football:ab".into(),
+            weight: 1.0,
+        }],
         ..Default::default()
     };
-    let mut d2 = Director::new(free);
-    d2.tick(0, &slate_of(vec![close_late("a"), blowout("b")]), &cands);
-    assert_eq!(d2.tick(1_000, &s, &cands).featured, Some(1));
-    // Once the cost has faded below 4 points the cut goes through.
-    assert_eq!(d.tick(150_000, &s, &cands).featured, Some(1));
+    let mut d = Director::new(cfg.clone());
+    assert_eq!(
+        d.tick(0, &s, &cands).featured,
+        Some(0),
+        "the red zone outscores it"
+    );
+    cfg.user.must_feature_close_late = true;
+    let mut d = Director::new(cfg);
+    assert_eq!(
+        d.tick(0, &s, &cands).featured,
+        Some(1),
+        "the override flag wins"
+    );
 }
 
 #[test]
-fn a_blowout_does_not_wear_a_close_and_late_card() {
-    let s = slate_of(vec![blowout("c")]);
-    let cands = vec![cand(0, "c")];
+fn decisions_are_deterministic() {
+    let run = || {
+        let mut s = slate_of(vec![blowout("a"), close_late("b"), red_zone("c")]);
+        let mut cands = vec![cand(0, "a"), cand(1, "b"), cand(2, "c")];
+        cands[1].delay_ms = 30_000;
+        let mut d = Director::new(DirectorConfig::default());
+        let mut outs = vec![];
+        for t in (0..300_000u64).step_by(5_000) {
+            if t == 100_000 {
+                cands[2].break_state = BreakState::Break;
+                cands[2].break_since = t;
+            }
+            if t == 200_000 {
+                cands[2].break_state = BreakState::Live;
+                let mut a = red_zone("a");
+                a.home = team("Ha", "Tamarack");
+                update(&mut s, t, a);
+            }
+            outs.push(d.tick(t, &s, &cands).scores);
+        }
+        (d.decisions().to_vec(), outs)
+    };
+    assert_eq!(run(), run());
+}
+
+#[test]
+fn an_unsynced_stream_cannot_win_the_feature_on_a_moment() {
+    let s = slate_of(vec![red_zone("a"), quiet("b")]);
+    let mut cands = vec![cand(0, "a"), cand(1, "b")];
+    cands[0].clock_ready = false;
     let mut d = Director::new(DirectorConfig::default());
     let out = d.tick(0, &s, &cands);
-    assert_eq!(out.featured, Some(0));
-    assert!(out.caption.is_none());
+    assert_eq!(
+        row(&out, 0).breakdown.situation,
+        10.5,
+        "tension only: no triggers, no leverage"
+    );
+    assert!(row(&out, 0).score < row(&out, 1).score);
 }
 
 #[test]
@@ -724,20 +1090,26 @@ fn a_commercial_does_not_show_why_were_here() {
     let mut cands = vec![cand(0, "a")];
     cands[0].break_state = BreakState::Break;
     let mut d = Director::new(DirectorConfig::default());
-    let out = d.tick(0, &s, &cands);
-    assert!(out.caption.is_none());
+    assert!(d.tick(0, &s, &cands).caption.is_none());
 }
 
 #[test]
-fn an_unsynced_stream_cannot_win_the_feature_on_a_moment() {
-    let s = slate_of(vec![close_late("a"), blowout("b")]);
-    let mut cands = vec![cand(0, "a"), cand(1, "b")];
-    cands[0].clock_ready = false;
+fn a_blowout_does_not_wear_a_card_and_a_live_moment_does() {
+    let s = slate_of(vec![blowout("c")]);
     let mut d = Director::new(DirectorConfig::default());
-    let out = d.tick(0, &s, &cands);
-    let close = out.leverage.iter().find(|t| t.tile == 0).unwrap();
-    assert!(close.leverage < 15.0, "{}", close.leverage);
+    let out = d.tick(0, &s, &[cand(0, "c")]);
+    assert_eq!(out.featured, Some(0));
     assert!(out.caption.is_none());
+    let s = slate_of(vec![red_zone("r")]);
+    let mut d = Director::new(DirectorConfig::default());
+    let cap = d.tick(0, &s, &[cand(0, "r")]).caption.unwrap();
+    assert_eq!(cap.reason, Reason::GoalToGo);
+    assert_eq!(cap.content, ContentType::LiveGameplay);
+    assert_eq!(
+        cap.headline,
+        "CWT 1st & Goal at the IWS 4 · down 3 · 2:11 left"
+    );
+    assert_eq!(cap.context, "CWT win prob 65%");
 }
 
 // ---------- baseball ----------
@@ -757,61 +1129,22 @@ fn ball(id: &str, inning: u8, f: impl FnOnce(&mut Game)) -> Game {
     g
 }
 
-fn risp(g: &mut Game) {
-    let b = g.baseball.as_mut().unwrap();
-    b.on_second = true;
-    b.on_third = true;
-}
-
 #[test]
-fn a_scoring_position_game_takes_the_feature_and_holds_the_lock_until_the_half_ends() {
-    let quiet = ball("q", 3, |g| g.home_score = 5);
-    let hot = ball("h", 8, |g| {
+fn a_walk_off_spot_takes_the_feature_from_a_quiet_game() {
+    let quiet_bb = ball("q", 3, |g| g.home_score = 5);
+    let hot = ball("h", 9, |g| {
         g.home_score = 2;
         g.away_score = 2;
-        risp(g);
+        let b = g.baseball.as_mut().unwrap();
+        b.half = crate::model::InningHalf::Bottom;
+        b.on_second = true;
     });
-    let mut s = slate_of(vec![quiet.clone(), hot.clone()]);
-    let cands = vec![cand(0, "q"), cand(1, "h")];
+    let s = slate_of(vec![quiet_bb, hot]);
     let mut d = Director::new(DirectorConfig::default());
-    let out = d.tick(0, &s, &cands);
+    let out = d.tick(0, &s, &[cand(0, "q"), cand(1, "h")]);
     assert_eq!(out.featured, Some(1));
-    assert_eq!(
-        out.caption.as_ref().unwrap().reason,
-        Reason::ScoringPosition
-    );
-    assert!(out.lock_on, "a scoring chance holds like a red-zone drive");
-    // Another game gets interesting: the lock holds the featured at-bat.
-    let challenger = ball("q", 9, |g| {
-        g.home_score = 3;
-        g.away_score = 3;
-        g.baseball.as_mut().unwrap().half = crate::model::InningHalf::Bottom;
-        g.baseball.as_mut().unwrap().on_first = true;
-    });
-    update(&mut s, 30_000, challenger);
-    let out = d.tick(30_000, &s, &cands);
-    assert_eq!(out.featured, Some(1));
-    // The third out: batting side changes, the lock lets go.
-    let mut over = hot.clone();
-    {
-        let b = over.baseball.as_mut().unwrap();
-        b.half = crate::model::InningHalf::Middle;
-        b.on_second = false;
-        b.on_third = false;
-        b.outs = 3;
-    }
-    over.situation.possession = None;
-    update(&mut s, 60_000, over);
-    let out = d.tick(60_000, &s, &cands);
-    assert!(!out.lock_on);
-}
-
-#[test]
-fn scoring_position_challengers_skip_the_switch_cost() {
-    let cfg = DirectorConfig::default();
-    assert_eq!(cfg.switch_cost_at(0, Reason::ScoringPosition), 0.0);
-    assert_eq!(cfg.switch_cost_at(0, Reason::RedZone), 0.0);
-    assert!(cfg.switch_cost_at(0, Reason::NoHitter) > 0.0);
+    assert_eq!(row(&out, 1).reason, Reason::WalkOff);
+    assert!(out.caption.unwrap().spoiler_safe.is_some());
 }
 
 #[test]
@@ -819,7 +1152,9 @@ fn a_review_keeps_the_featured_game_even_on_a_data_only_tile() {
     let hot = ball("h", 8, |g| {
         g.home_score = 2;
         g.away_score = 2;
-        risp(g);
+        let b = g.baseball.as_mut().unwrap();
+        b.on_second = true;
+        b.on_third = true;
     });
     let other = ball("o", 4, |g| g.home_score = 1);
     let s = slate_of(vec![hot, other]);
@@ -829,22 +1164,21 @@ fn a_review_keeps_the_featured_game_even_on_a_data_only_tile() {
     cands[0].break_state = BreakState::LikelyBreak;
     cands[0].cause = Some(Stoppage::Review);
     cands[0].break_since = 25_000;
-    let out = d.tick(30_000, &s, &cands);
-    assert_eq!(out.featured, Some(0), "the review is on the air");
-    // A half-inning break on the same tile is left.
+    assert_eq!(
+        d.tick(30_000, &s, &cands).featured,
+        Some(0),
+        "the review is on the air"
+    );
     cands[0].cause = Some(Stoppage::HalfInning);
     cands[0].break_state = BreakState::Break;
-    let out = d.tick(40_000, &s, &cands);
-    assert_eq!(out.featured, Some(1));
+    assert_eq!(d.tick(40_000, &s, &cands).featured, Some(1));
 }
 
 #[test]
-fn baseball_reasons_have_labels_and_football_still_names_the_red_zone() {
-    assert_eq!(Reason::ScoringPosition.label(), "Scoring position");
+fn reasons_have_labels() {
+    assert_eq!(Reason::TwoMinuteDrill.label(), "Two-minute drill");
     assert_eq!(Reason::NoHitter.label(), "No-hit watch");
-    assert_eq!(Reason::ALL.len(), 8);
-    let s = slate_of(vec![red_zone("c"), blowout("a")]);
-    let mut d = Director::new(DirectorConfig::default());
-    let out = d.tick(0, &s, &[cand(0, "a"), cand(1, "c")]);
-    assert_eq!(out.caption.unwrap().reason, Reason::RedZone);
+    for r in Reason::ALL {
+        assert!(!r.label().is_empty());
+    }
 }
