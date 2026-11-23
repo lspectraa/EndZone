@@ -64,7 +64,9 @@ SituationScore = top trigger score
    the fresh view (state that reaches the stream within 60 s) and the ahead view (within 120 s).
    Challengers are rated on the fresh view plus the anticipation bonus. The featured game keeps
    the higher of its stream and fresh scores, so the director never drops a moment before it is
-   on screen.
+   on screen. A moment that ends in the data before the stream shows it (a drill ended by an
+   interception 45 s ahead of the picture) is held: the featured game keeps that moment's
+   score until its stream has caught up to it.
 2. Filter: a live, eligible tile with FeatureScore ≥ 10, or any favourite. A garbage-time game
    passes only for a favourite when no clean game is left. If nothing passes: favourite, then
    the smallest margin, then the highest excitement index (SPEC §7).
@@ -72,7 +74,10 @@ SituationScore = top trigger score
    bonus, then live over highlight, then excitement, then the lower tile number.
 4. Hysteresis: a challenger must beat featured + stickiness 10 + margin 12 (a barrier of 22).
    The barrier is waived when the featured game entered garbage time, its strongest trigger
-   since the cut ended, or its picture degraded (live → unknown → highlight).
+   since the cut ended, or its picture degraded (live → unknown → highlight). The first two
+   waivers wait while a held moment is still on its way to the stream. With the must-feature
+   override on, the user's close-and-late game is cut to at once and then held: only another
+   must-feature game can take over, and only past the barrier.
 5. Output: featured tile, reason with content type ("Live — CWT two-minute drill"), the whole
    score list for the rail, a dwell view (time on air, barrier, switch pressure), and a
    preemptive flag plus a "Switched early" toast when the lookahead drove the cut.
@@ -80,7 +85,8 @@ SituationScore = top trigger score
 ### Product contracts kept
 
 Never feature a tile in BREAK and never cut to one in LIKELY break; leave a featured game in
-LIKELY break only after its stream delay; hold a cut while a score in the data hasn't reached
+LIKELY break only after its stream delay (the hold-slate policy keeps a featured game through a
+break, but not past the end of the game); hold a cut while a score in the data hasn't reached
 the featured stream (+6 s grace); pin pauses the director for that tile (or turns it off), and a
 manual feature, director off and pinned modes turn suggestions into toasts; same inputs give the
 same decisions; captions never invent numbers (win probability is printed only from the feed);
@@ -110,6 +116,15 @@ The spec leaves these open. Each is a tunable or a comment at its call site.
    anticipation 30–50), named in `config.rs`.
 9. **No minimum dwell, red-zone lock or switch cost.** The spec's anti-thrash is stickiness +
    margin. "Protect the current drive" is listed only as a future extension (§9).
+10. **The two-minute drill is a 4th-quarter trigger.** P2 reads "final ~2:00", so the drill
+    (trailing or tied offense in a one-score game, in the red zone or on 4th down, inside the
+    official 2:00 mark) fires only in the final quarter. Before halftime the same spot scores
+    as goal to go, red zone or 4th down.
+11. **"Situation ended" means ended on screen.** The waiver for a sharp drop compares the
+    featured game's strongest tier with its peak since the cut. A moment the data showed before
+    the stream did is held until the stream reaches it (`InFlight` in `mod.rs`), so the waiver
+    never fires on a moment the viewer hasn't seen. The held score leaves out the lookahead
+    bonus. A degraded picture still waives the barrier at once.
 
 ### Stubs
 
@@ -131,7 +146,7 @@ documented default; nothing falls back to the old scorer.
 - Every decision still replays identically from a fixture, so the replay harness scores the new
   director. The baselines were refreshed for this change (docs/EVAL.md has the before and after
   and the rationale). Against the old director, football scoring plays caught live went from
-  74.7% to 59.8% and baseball's late, close spots featured went from 86.0% to 90.8%: the spec
+  74.7% to 59.7% and baseball's late, close spots featured went from 86.0% to 90.8%: the spec
   ranks stakes over raw scoring-play capture. The no-break hard rule still holds on every seed.
 - Settings expose the spec's knobs (switch margin, stickiness, highlight discount, lookahead,
   must-feature override). The retired prefs (`sensitivity`, `minDwellS`, `redZoneLock`) and the

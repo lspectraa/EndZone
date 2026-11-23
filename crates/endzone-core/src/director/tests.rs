@@ -301,6 +301,51 @@ fn a_degraded_picture_waives_the_hysteresis() {
     );
 }
 
+#[test]
+fn a_moment_in_the_data_airs_before_the_director_cuts_away() {
+    // The featured stream is 45 s behind. Its data shows CWT's red-zone two-minute drill from 10 s
+    // to 20 s, then an interception (IWS ball at its own 20, up 4, 1:40 left): the stream shows the
+    // drill from 55 s to 65 s. c is close and late at 2:00 (27) + tension 13.5 = 40.5.
+    let base = drill_slate();
+    let before = base.game_as_of("d", 0).cloned().unwrap();
+    let drill = base.game("d").cloned().unwrap();
+    let mut picked = drill.clone();
+    picked.clock_secs = 100;
+    picked.situation.possession = Some(Side::Home);
+    picked.situation.down = Some(1);
+    picked.situation.distance = Some(10);
+    picked.situation.yards_to_goal = Some(80);
+    let mut c = close_late("c");
+    c.clock_secs = 120;
+    let mut s = slate_of(vec![before, c]);
+    let mut cands = vec![cand(0, "d"), cand(1, "c")];
+    cands[0].delay_ms = 45_000;
+    let mut d = Director::new(plain());
+    assert_eq!(d.tick(0, &s, &cands[..1]).featured, Some(0));
+    for t in (1_000..=64_000).step_by(1_000) {
+        if t == 10_000 {
+            update(&mut s, t, drill.clone());
+        }
+        if t == 20_000 {
+            update(&mut s, t, picked.clone());
+        }
+        let out = d.tick(t, &s, &cands);
+        if t == 20_000 {
+            // The drill ended in the data before the stream showed it. Without the hold, the
+            // "situation ended" waiver would hand the feature to c right here.
+            let (fd, fc) = (row(&out, 0).score, row(&out, 1).score);
+            assert!(fd < fc && fc < fd + 22.0, "{fd} {fc}");
+            let dwell = out.dwell.unwrap();
+            assert!(!dwell.free && dwell.barrier == 22.0, "{dwell:?}");
+        }
+        assert_eq!(out.featured, Some(0), "t={t}: the drill hasn't aired yet");
+    }
+    // 65 s: the stream has shown the whole drill and now shows the interception.
+    let out = d.tick(65_000, &s, &cands);
+    assert_eq!(out.featured, Some(1));
+    assert!(out.switched);
+}
+
 // ---------- 3. garbage time ----------
 
 #[test]
@@ -329,6 +374,49 @@ fn garbage_time_is_sticky_until_the_margin_falls_back_below_the_line() {
     let out = d.tick(10_000, &s, &cands);
     assert!(!row(&out, 0).garbage);
     assert_eq!(row(&out, 0).breakdown.liveness, 1.0);
+}
+
+#[test]
+fn a_growing_lead_does_not_raise_the_garbage_line() {
+    // Enters garbage time at a 10-point lead (95% leader rule), then the lead grows to 24.
+    let mut g = game("n");
+    g.sport = Sport::ProFootball;
+    g.period = 3;
+    g.clock_secs = 600;
+    g.home_score = 17;
+    g.away_score = 7;
+    g.win_prob = Some(WinProb::new(0.96));
+    let mut s = slate_of(vec![g.clone()]);
+    let cands = vec![cand(0, "n")];
+    let mut d = Director::new(DirectorConfig::default());
+    assert!(row(&d.tick(0, &s, &cands), 0).garbage);
+    g.home_score = 31;
+    g.win_prob = Some(WinProb::new(0.99));
+    update(&mut s, 5_000, g.clone());
+    assert!(row(&d.tick(5_000, &s, &cands), 0).garbage);
+    // Back to a 17-point lead under 95%: still past the 10-point line it crossed.
+    g.away_score = 14;
+    g.win_prob = Some(WinProb::new(0.9));
+    update(&mut s, 10_000, g.clone());
+    assert!(
+        row(&d.tick(10_000, &s, &cands), 0).garbage,
+        "the line stayed at 10"
+    );
+    // The polling budget's rating agrees while the game is in garbage time...
+    let unseen = |s: &Slate, g: &Game, at| {
+        Director::new(DirectorConfig::default())
+            .rate_untiled(s, g, at)
+            .0
+    };
+    assert!(d.rate_untiled(&s, &g, 10_000).0 < unseen(&s, &g, 10_000));
+    // ...and, off the grid, stops discounting it once the margin falls back below the line.
+    g.away_score = 28;
+    g.win_prob = Some(WinProb::new(0.6));
+    update(&mut s, 15_000, g.clone());
+    assert!(approx(
+        d.rate_untiled(&s, &g, 15_000).0,
+        unseen(&s, &g, 15_000)
+    ));
 }
 
 #[test]
@@ -1018,6 +1106,30 @@ fn hold_slate_policy_keeps_featured_in_break() {
 }
 
 #[test]
+fn hold_slate_still_leaves_a_game_that_is_over() {
+    let mut s = slate_of(vec![red_zone("a"), close_late("b")]);
+    let mut cands = vec![cand(0, "a"), cand(1, "b")];
+    let cfg = DirectorConfig {
+        on_featured_break: FeaturedBreakPolicy::HoldSlate,
+        ..Default::default()
+    };
+    let mut d = Director::new(cfg);
+    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+    let mut a = red_zone("a");
+    a.status = GameStatus::Final;
+    update(&mut s, 10_000, a);
+    cands[0].break_state = BreakState::Final;
+    cands[0].break_since = 10_000;
+    let out = d.tick(10_000, &s, &cands);
+    assert_eq!(
+        out.featured,
+        Some(1),
+        "a final is not a break to sit through"
+    );
+    assert_eq!(d.decisions().last().unwrap().kind, DecisionKind::LeaveBreak);
+}
+
+#[test]
 fn must_feature_my_team_when_close_and_late() {
     let s = slate_of(vec![red_zone("a"), close_late("b")]);
     let cands = vec![cand(0, "a"), cand(1, "b")];
@@ -1040,6 +1152,41 @@ fn must_feature_my_team_when_close_and_late() {
         d.tick(0, &s, &cands).featured,
         Some(1),
         "the override flag wins"
+    );
+}
+
+#[test]
+fn must_feature_holds_my_team_across_ticks_without_flip_flopping() {
+    // A playoff red-zone game clears the hysteresis against the user's close-and-late game, but
+    // the override keeps the user's game on screen tick after tick.
+    let mut a = red_zone("a");
+    a.season_type = Some(SeasonType::Postseason);
+    let s = slate_of(vec![a, close_late("b")]);
+    let cands = vec![cand(0, "a"), cand(1, "b")];
+    let mut cfg = DirectorConfig {
+        favorite_teams: vec![FavoriteTeamRef {
+            key: "college_football:ab".into(),
+            weight: 1.0,
+        }],
+        ..Default::default()
+    };
+    cfg.user.must_feature_close_late = true;
+    let mut d = Director::new(cfg);
+    let out = d.tick(0, &s, &cands);
+    assert_eq!(out.featured, Some(1));
+    let (fa, fb) = (row(&out, 0).score, row(&out, 1).score);
+    assert!(fa > fb + d.cfg.switch_barrier(), "{fa} {fb}");
+    for t in (1_000..=20_000).step_by(1_000) {
+        let out = d.tick(t, &s, &cands);
+        assert_eq!(out.featured, Some(1), "t={t}");
+        assert_eq!(out.dwell.unwrap().pressure, 0.0);
+    }
+    assert!(
+        d.decisions()
+            .iter()
+            .all(|x| x.kind == DecisionKind::Initial),
+        "{:?}",
+        d.decisions()
     );
 }
 
@@ -1091,6 +1238,29 @@ fn a_commercial_does_not_show_why_were_here() {
     cands[0].break_state = BreakState::Break;
     let mut d = Director::new(DirectorConfig::default());
     assert!(d.tick(0, &s, &cands).caption.is_none());
+}
+
+#[test]
+fn a_swing_caption_uses_the_swing_the_stream_shows() {
+    // The data moves home win prob from 50% to 80% at 40 s; the stream is 30 s behind.
+    let mut s = slate_of(vec![quiet("q")]);
+    s.push_win_prob_at("q", 0.5, 0);
+    let mut c = cand(0, "q");
+    c.delay_ms = 30_000;
+    let mut d = Director::new(plain());
+    d.tick(0, &s, std::slice::from_ref(&c));
+    let mut g = quiet("q");
+    g.win_prob = Some(WinProb::new(0.8));
+    update(&mut s, 40_000, g);
+    s.push_win_prob_at("q", 0.8, 40_000);
+    // 45 s: the stream (at 15 s) hasn't shown the swing. No card: mixing the data's +30 with the
+    // stream's 50% would print "20% → 50%", numbers no feed ever had.
+    let out = d.tick(45_000, &s, std::slice::from_ref(&c));
+    assert!(out.caption.is_none(), "{:?}", out.caption);
+    // 70 s: the stream shows the swing, with the feed's own numbers.
+    let cap = d.tick(70_000, &s, &[c]).caption.unwrap();
+    assert_eq!(cap.reason, Reason::WpSwing);
+    assert!(cap.headline.contains("50% → 80%"), "{}", cap.headline);
 }
 
 #[test]

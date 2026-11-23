@@ -219,11 +219,11 @@ Across the sweep that is 1,078 scoring plays and 991 red-zone trips.
 
 | Metric | Mean ± sd | Range (worst–best seed) |
 |---|---|---|
-| Scoring plays caught live | 59.8% ± 7.3 pp | 40.4% – 76.2% |
-| Scoring plays seen (live or look-in) | 64.4% ± 7.5 pp | 48.1% – 76.3% |
+| Scoring plays caught live | 59.7% ± 7.3 pp | 40.4% – 76.2% |
+| Scoring plays seen (live or look-in) | 64.4% ± 7.4 pp | 48.1% – 76.3% |
 | Red-zone trips featured | 77.2% ± 6.2 pp | 63.0% – 88.2% |
-| Switches per live hour | 26.7 ± 2.1 | 31.0 – 21.9 |
-| Median dwell | 93.9 s ± 11.1 | 73.0 s – 121.0 s |
+| Switches per live hour | 26.6 ± 2.1 | 30.6 – 21.9 |
+| Median dwell | 94.1 s ± 10.9 | 73.0 s – 121.0 s |
 | Featured while muted in a break | 0 s on every seed | — |
 | Featured while LIKELY_BREAK | 1.5% ± 0.6 pp | 2.6% – 0.4% |
 | Featured stream really in a break | 4.8% ± 1.4 pp | 7.2% – 2.2% |
@@ -242,10 +242,10 @@ detector rows moved by less than their tolerance (data-only recall 78.8% → 78.
 
 ### What the baseline says
 
-- **Scoring caught live is 59.8%.** Of the 435 misses, 40% had no scoring threat in the data,
-  34% were outranked by a game with more at stake, 20% were top-rated but inside the
+- **Scoring caught live is 59.7%.** Of the 436 misses, 40% had no scoring threat in the data,
+  34% were outranked by a game with more at stake, 19% were top-rated but inside the
   hysteresis, and 5% were on a tile in a break.
-- **Churn is 26.7 switches per hour with a median dwell of 93.9 s.** 36% of the switches are
+- **Churn is 26.6 switches per hour with a median dwell of 94.1 s.** 36% of the switches are
   forced leaves (the featured game went to break).
 - **The scorebug detector rarely false-mutes:** 7.9% of mute episodes are short false ones.
 - **Data-only tiles enter a commercial after a named stoppage and 45 s with no snap.** Recall
@@ -263,11 +263,11 @@ every seed of both suites.
 
 | Metric | Old director | FeatureScore | Floor |
 |---|---|---|---|
-| Scoring plays caught live | 74.7% | 59.8% | 40% |
+| Scoring plays caught live | 74.7% | 59.7% | 40% |
 | Scoring plays seen | 79.8% | 64.4% | 45% |
 | Red-zone trips featured | 90.9% | 77.2% | 50% |
-| Switches per live hour | 25.4 | 26.7 | ≤ 40 |
-| Median dwell | 112.6 s | 93.9 s | 60 s |
+| Switches per live hour | 25.4 | 26.6 | ≤ 40 |
+| Median dwell | 112.6 s | 94.1 s | 60 s |
 | Featured while LIKELY_BREAK | 1.8% | 1.5% | — |
 | Featured stream really in a break | 5.5% | 4.8% | — |
 | Featured while muted in a break | 0 s | 0 s | 0 (hard rule) |
@@ -304,13 +304,23 @@ Why the scoring metrics fell, and why that is the intended trade:
 
   | Variant | Caught live | Red-zone trips | Switches/h | Median dwell |
   |---|---|---|---|---|
-  | **Shipped:** red zone 35, goal to go 45, 4th down 45, stickiness 10 | 59.8% | 77.2% | 26.7 | 93.9 s |
-  | Stickiness 5 | 58.8% | 77.0% | 26.9 | 95.1 s |
-  | Stickiness 8 | 60.0% | 78.3% | 27.2 | 92.9 s |
-  | Red zone 45 | 62.3% | 81.8% | 27.3 | 93.1 s |
+  | **Shipped:** red zone 35, goal to go 45, 4th down 45, stickiness 10 | 59.7% | 77.2% | 26.6 | 94.1 s |
+  | Stickiness 5 | 61.1% | 80.0% | 28.2 | 89.2 s |
+  | Stickiness 8 | 59.9% | 78.3% | 27.1 | 93.2 s |
+  | Red zone 45 | 61.1% | 80.6% | 27.1 | 94.2 s |
 
-  Red zone 45 catches more scores, but it ranks any red zone above every close-and-late spot
-  and costs churn. The shipped scores keep the spec's ordering.
+  Lower stickiness and a bigger red-zone score both catch about 1.4 pp more scores, and both
+  cost churn. Stickiness 5, the bottom of the spec's +5 to +10 range, adds 1.6 switches an hour
+  and cuts 5 s of dwell. Red zone 45 ranks any red zone above every close-and-late spot. The
+  shipped defaults keep the spec's ordering and its strongest anti-thrash. (Rows re-measured on
+  the final code with `replay --sweep 24 --stickiness N` and a `--director-config` override for
+  the red zone; an earlier draft of this table came from a pre-review build.)
+
+**Review fixes (same day).** The final commit adds an in-flight hold, a stable must-feature
+override, a garbage line that only moves down and a hold-slate exit for a final (ADR-010). The
+football baseline was rewritten again: caught live 59.76% → 59.68%, seen 64.43% → 64.36%,
+switches 26.67 → 26.63 per hour (worst seed 31.0 → 30.6), median dwell 93.9 s → 94.1 s. The
+other rows and the whole baseball baseline are unchanged.
 
 The gate still catches a bad change to the new director: cutting the football scoring-chance
 priorities to 5 fails red-zone trips featured, and dropping stickiness and margin to 0 fails

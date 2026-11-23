@@ -26,9 +26,14 @@ supersedes ADR-006.
   (excluded), smoothed over 1.5 s. The network-watermark detector is a stub, so highlights are
   not detected yet.
 - **Anti-thrash:** stickiness 10 + margin 12. Waived when the featured game's moment ends, it
-  enters garbage time or its picture degrades.
+  enters garbage time or its picture degrades. A moment that ended in the data before the
+  featured stream showed it is held until it airs, and the must-feature override holds the
+  user's game instead of flip-flopping.
 - **Kept:** never feature a break, the stream-delay hold, the score-in-flight hold, pin /
   manual feature / director off, determinism, data-only captions, audio follows the director.
+- **Fixed:** the hold-slate break policy no longer keeps a finished game featured; a swing
+  caption uses the swing the stream shows, so its numbers match the printed win probability;
+  a garbage-time line no longer rises with a growing lead.
 - **Removed:** the leverage scorer (`signals.rs`, `Weights`), sensitivity 1–7, minimum dwell,
   the fading switch cost, the red-zone and scoring-position locks, and the "Just scored" and
   "Scoring position" reasons. Red zone, Close & late, Upset, Win-prob swing, No-hit watch and
@@ -51,7 +56,7 @@ supersedes ADR-006.
 ### Eval
 
 - Both replay baselines refreshed for the intended change (docs/EVAL.md has the before and
-  after). Football scoring caught live 74.7% → 59.8%, red-zone trips 90.9% → 77.2%; baseball
+  after). Football scoring caught live 74.7% → 59.7%, red-zone trips 90.9% → 77.2%; baseball
   late, close spots 86.0% → 90.8%. Floors and tolerances unchanged; no break featured on any
   seed. `replay` takes `--margin`, `--stickiness` and `--director-config`.
 

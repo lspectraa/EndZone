@@ -18,8 +18,9 @@
 //!    a margin, unless the featured item's score dropped sharply (it entered garbage time, its
 //!    situation ended, or its content type degraded).
 //! 6. **Don't cut away before the play is on screen** — the featured game is judged on the better
-//!    of its stream's state and its freshest state, and a score in the data holds the cut until
-//!    the stream has shown it.
+//!    of its stream's state and its freshest state, a moment that ended in the data before the
+//!    stream showed it keeps its score until the stream catches up (`InFlight`), and a score in
+//!    the data holds the cut until the stream has shown it.
 //!
 //! Deterministic and explainable: no clock reads, no randomness, no model call. Every score carries
 //! its [`FeatureBreakdown`].
@@ -252,7 +253,11 @@ struct Scored<'a> {
     garbage: bool,
     favorite: bool,
     lookahead_reason: Option<Reason>,
-    swing: Option<Swing>,
+    /// A stronger situation in the scored state than on the stream: what it is worth and when
+    /// the stream reaches it.
+    in_flight: Option<InFlight>,
+    /// The recent swing as of what the stream shows (captions; the score uses the fresh view's).
+    swing_stream: Option<Swing>,
     leverage_index: Option<f32>,
     /// Baseball: the side held hitless in the stream's state.
     hitless_stream: Option<(Side, bool)>,
@@ -373,6 +378,29 @@ fn fallback_rank(a: &Scored, b: &Scored) -> Ordering {
         .then_with(|| rank(a, b, |s| s.challenger.total))
 }
 
+/// A moment the featured game's data showed before its stream did. Until the stream reaches it
+/// (`until`), the featured game keeps at least `total` and the "situation ended" and garbage-time
+/// waivers wait, so the director never drops a moment the viewer hasn't seen yet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct InFlight {
+    /// FeatureScore of the moment as the scorer saw it, without the lookahead bonus.
+    total: f32,
+    until: Millis,
+}
+
+/// Add a moment to the held set, keeping only entries that no other entry covers (a bigger score
+/// held at least as long).
+fn hold_moment(held: &mut Vec<InFlight>, m: InFlight) {
+    if held
+        .iter()
+        .any(|h| h.total >= m.total && h.until >= m.until)
+    {
+        return;
+    }
+    held.retain(|h| !(h.total <= m.total && h.until <= m.until));
+    held.push(m);
+}
+
 #[derive(Debug, Clone)]
 pub struct Director {
     pub cfg: DirectorConfig,
@@ -384,6 +412,8 @@ pub struct Director {
     peak_tier: Option<u8>,
     /// Best content class the featured tile has shown since the cut ("content degraded").
     peak_content: Option<ContentType>,
+    /// Moments of the featured game still on their way to its stream.
+    in_flight: Vec<InFlight>,
     content: ContentTracker,
     /// Sticky garbage time: game → the margin line it must fall back below.
     garbage: HashMap<GameId, i32>,
@@ -404,6 +434,7 @@ impl Director {
             pinned: None,
             peak_tier: None,
             peak_content: None,
+            in_flight: vec![],
             content: ContentTracker::default(),
             garbage: HashMap::new(),
             fresh_since: HashMap::new(),
@@ -448,6 +479,16 @@ impl Director {
     fn reset_hold(&mut self) {
         self.peak_tier = None;
         self.peak_content = None;
+        self.in_flight.clear();
+    }
+
+    /// The biggest moment of the featured game that its stream hasn't reached yet.
+    fn held_moment(&self, now: Millis) -> Option<f32> {
+        self.in_flight
+            .iter()
+            .filter(|h| now < h.until)
+            .map(|h| h.total)
+            .reduce(f32::max)
     }
 
     /// Pin a tile (or unpin if it's already pinned).
@@ -673,11 +714,15 @@ impl Director {
     }
 
     /// Sticky garbage time (SPEC §3.2): once in, a game stays in until its margin falls back below
-    /// the line it crossed.
+    /// the line it crossed. The stored line only ever moves down: a lead that grows while the
+    /// game is in garbage time does not raise the bar for leaving it.
     fn garbage_now(&mut self, g: &Game, eval: &SituationEval) -> bool {
         match eval.garbage_line {
             Some(line) => {
-                self.garbage.insert(g.id.clone(), line);
+                self.garbage
+                    .entry(g.id.clone())
+                    .and_modify(|l| *l = (*l).min(line))
+                    .or_insert(line);
                 true
             }
             None => match self.garbage.get(&g.id) {
@@ -786,6 +831,15 @@ impl Director {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         };
+        // The scored state shows a stronger situation than the stream does: the stream reaches it
+        // at `fresh.at + delay`. Held for the featured game so the moment airs before a cut.
+        let tier_rank = |t: Option<u8>| t.unwrap_or(u8::MAX);
+        let in_flight = (fresh.at > stream.at
+            && tier_rank(eval_fresh.top_tier()) < tier_rank(eval_stream.top_tier()))
+        .then(|| InFlight {
+            total: challenger.total - challenger.anticipation,
+            until: fresh.at + c.delay_ms,
+        });
         let favorite = !inputs::favorite_sides(fresh.game, &self.cfg).is_empty();
         let reason = match eval_fresh.primary() {
             Some(p) => p.reason,
@@ -826,7 +880,8 @@ impl Director {
             garbage,
             favorite,
             lookahead_reason,
-            swing,
+            in_flight,
+            swing_stream,
             eligible,
             cut_ok,
         })
@@ -837,7 +892,11 @@ impl Director {
         let v = View { game: g, at: now };
         let ctx = self.eval_ctx(slate, v);
         let eval = situations::evaluate(g, &ctx, &self.cfg);
-        let garbage = eval.garbage_line.is_some() || self.garbage.contains_key(&g.id);
+        let garbage = eval.garbage_line.is_some()
+            || self
+                .garbage
+                .get(&g.id)
+                .is_some_and(|line| eval.margin >= *line);
         let approaching = situations::approaching_window(g, &eval, &self.cfg);
         let anticipation = score::anticipation_bonus(None, approaching, &self.cfg);
         let swing = inputs::recent_swing(slate, &g.id, now, &self.cfg);
@@ -916,6 +975,8 @@ impl Director {
             .and_then(|f| scored.iter().find(|s| s.c.tile == f).cloned());
         let barrier = cfg.switch_barrier();
         let mut free = false;
+        // The challenger the featured game is measured against (the dwell's switch pressure).
+        let mut rival: Option<(u8, f32)> = best.as_ref().map(|b| (b.c.tile, b.challenger.total));
 
         if let Some(p) = self.pinned {
             // Pinned: grid stays; suggestions become toasts.
@@ -955,8 +1016,13 @@ impl Director {
                     }
                     _ => now,
                 };
+                // Hold-slate keeps a featured game through a break, never past its end (SPEC §7:
+                // a game that is over leaves the feature).
+                let game_over = f.c.break_state == BreakState::Final
+                    || f.stream.game.status != GameStatus::InProgress;
                 let hold_slate = cfg.on_featured_break == FeaturedBreakPolicy::HoldSlate
-                    && f.c.break_state != BreakState::Live;
+                    && f.c.break_state != BreakState::Live
+                    && !game_over;
                 let target = must
                     .clone()
                     .or_else(|| best.clone())
@@ -989,19 +1055,35 @@ impl Director {
                 let content_degraded = self
                     .peak_content
                     .is_some_and(|c0| f.content.rank() > c0.rank());
-                free = f.garbage || situation_ended || content_degraded;
+                // A moment still on its way to the featured stream keeps its score, and the
+                // drop waivers wait until it has aired. A degraded picture still frees the cut:
+                // the stream isn't showing the game.
+                let held = self.held_moment(now);
+                let incumbent_total = held.map_or(f.incumbent.total, |h| h.max(f.incumbent.total));
+                free = (held.is_none() && (f.garbage || situation_ended)) || content_degraded;
                 let required = if free {
-                    f.incumbent.total
+                    incumbent_total
                 } else {
-                    f.incumbent.total + barrier
+                    incumbent_total + barrier
                 };
+                // The must-feature override (SPEC §3.5) holds the featured game while it is the
+                // user's close-and-late game: only another must-feature game may take over, and
+                // only past the hysteresis. Otherwise the next tick would force it straight back.
                 let featured_is_must =
                     cfg.user.must_feature_close_late && f.favorite && f.eval_fresh.close_late;
                 let forced = must
                     .as_ref()
                     .filter(|m| m.c.tile != f.c.tile && !featured_is_must)
                     .cloned();
-                let challenger = forced.clone().or_else(|| best.clone());
+                let challenger = if featured_is_must {
+                    must.clone().filter(|m| m.c.tile != f.c.tile)
+                } else {
+                    forced.clone().or_else(|| best.clone())
+                };
+                rival = challenger
+                    .as_ref()
+                    .filter(|b| b.c.tile != f.c.tile)
+                    .map(|b| (b.c.tile, b.challenger.total));
                 if let Some(b) = challenger {
                     let wins = forced.is_some() || b.challenger.total > required;
                     if b.c.tile != f.c.tile && wins {
@@ -1054,8 +1136,15 @@ impl Director {
                 {
                     self.peak_content = Some(f.content);
                 }
+                self.in_flight.retain(|h| now < h.until);
+                if let Some(m) = f.in_flight {
+                    hold_moment(&mut self.in_flight, m);
+                }
             }
             self.reason = f.reason;
+        }
+        if switched {
+            free = false;
         }
 
         // 4. Output.
@@ -1092,15 +1181,17 @@ impl Director {
                 .then(a.tile.cmp(&b.tile))
         });
 
+        let held = self.held_moment(now);
         let dwell = self.featured.map(|ft| {
             let f_score = scored
                 .iter()
                 .find(|s| s.c.tile == ft)
-                .map_or(0.0, |s| s.incumbent.total);
+                .map_or(0.0, |s| s.incumbent.total)
+                .max(held.unwrap_or(0.0));
             let need = if free { f_score } else { f_score + barrier };
-            let pressure = best.as_ref().filter(|b| b.c.tile != ft).map_or(0.0, |b| {
-                (b.challenger.total / need.max(1.0)).clamp(0.0, 1.0)
-            });
+            let pressure = rival
+                .filter(|(tile, _)| *tile != ft)
+                .map_or(0.0, |(_, total)| (total / need.max(1.0)).clamp(0.0, 1.0));
             Dwell {
                 since: self.featured_since,
                 barrier: if free { 0.0 } else { barrier },
@@ -1142,14 +1233,19 @@ impl Director {
             (p.reason, false)
         } else if let Some(r) = f.lookahead_reason {
             (r, true)
-        } else if f.swing.is_some_and(|w| w.abs >= self.cfg.swing.min_swing) {
+        } else if f
+            .swing_stream
+            .is_some_and(|w| w.abs >= self.cfg.swing.min_swing)
+        {
             (Reason::WpSwing, false)
         } else {
             return None;
         };
+        // The swing as of what each stream shows, so it agrees with the win probability printed
+        // beside it.
         let max_swing = all
             .iter()
-            .filter_map(|s| s.swing.map(|w| w.abs))
+            .filter_map(|s| s.swing_stream.map(|w| w.abs))
             .fold(0.0f32, f32::max);
         let facts = CaptionFacts {
             game: g,
@@ -1158,9 +1254,9 @@ impl Director {
             coming_up,
             favorite: f.favorite,
             feed_wp: g.win_prob.map(|w| w.home),
-            swing: f.swing,
+            swing: f.swing_stream,
             biggest_swing: f
-                .swing
+                .swing_stream
                 .is_some_and(|w| w.abs >= max_swing && max_swing >= self.cfg.swing.min_swing),
             hitless: f.hitless_stream,
         };
@@ -1200,6 +1296,7 @@ impl Director {
         self.reason = s.reason;
         self.peak_tier = s.eval_fresh.top_tier();
         self.peak_content = Some(s.content);
+        self.in_flight = s.in_flight.into_iter().collect();
         self.push_log(Decision {
             at: now,
             kind,

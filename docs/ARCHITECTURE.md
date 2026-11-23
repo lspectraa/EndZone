@@ -78,12 +78,16 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - Hysteresis: a challenger must beat the featured score by stickiness 10 + margin 12. The
     bar drops to 0 when the featured game enters garbage time, its moment ends, or its picture
     degrades. The featured game keeps the higher of what its stream shows and what is about to
-    arrive, so it is never dropped before the moment is on screen.
+    arrive, so it is never dropped before the moment is on screen. A moment that ended in the
+    data before the stream showed it keeps its score until the stream catches up, and the
+    garbage / moment-ended waivers wait for it. The must-feature override holds the user's
+    close-and-late game; only another must-feature game can take over.
   - Content type: a decoded tile with its scorebug is live gameplay; a provider window or embed
     is unknown. The network-watermark detector is a stub, so a highlight is never detected yet.
     A change of class must hold 1.5 s (a commercial applies at once).
   - Safeguards: a tile in BREAK is never featured, and the director never cuts to a tile in
-    LIKELY break. A featured tile in LIKELY break is left once its stream delay has passed. A
+    LIKELY break. A featured tile in LIKELY break is left once its stream delay has passed. The
+    hold-slate policy sits through a break but leaves a game that is over. A
     score in the data stays on screen until the featured stream has shown it (+6 s). Captions
     are deterministic, print numbers from data only (win probability only from the feed) and
     keep the headline to 70 characters or fewer.
