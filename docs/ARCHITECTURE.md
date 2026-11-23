@@ -22,7 +22,7 @@ I/O. A React 19 UI renders snapshots and sends commands. Design records are in [
 ┌───────────────┴────────── crates/endzone-core (pure Rust) ▼───────────────────┐
 │  data/      CFBD (default) · ESPN (opt-in) adapters, slate, polling budget    │
 │  breaks/    hybrid break FSM + scorebug matcher (NCC, black/silence)          │
-│  director/  signals → leverage → hysteresis/dwell/locks → captions            │
+│  director/  situations → FeatureScore → filter/rank/hysteresis → captions     │
 │  engine.rs  one tick: data → breaks → director → UiSnapshot                   │
 │  session.rs prefs → EngineConfig, sources ↔ tiles, LivePoller, civil date    │
 │  sources/   URL rules, add-on client, tuner/M3U, auto-match, mpv args         │
@@ -41,39 +41,55 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   and `Display`, so they can't leak through logs or panics.
 - **Polling budget** (`data::budget::PollPlanner`): one scoreboard call every 15 s covers every
   game. Play-by-play and win probability are fetched only for high-leverage games (featured, red
-  zone, close and late, just scored, leverage ≥ 60), capped at 3 games. Intervals stretch when
-  the monthly budget runs low.
+  zone, close and late, just scored in the last 2 min, or a director FeatureScore ≥ 50), capped
+  at 3 games. Intervals stretch when the monthly budget runs low.
 - **Engine** (`engine::Engine`): ingest scoreboard, plays and win probability, then `tick(now)`.
   A tick runs the break detector per tile, then the director, and returns a `UiSnapshot`. That
-  snapshot is the whole UI state: games, tiles, caption, dwell, leverage list, toasts, news and
-  clips. Live mode, demo mode and replay all drive this same type (ADR-009).
-- **Director** (ADR-006). Leverage combines these weighted signals:
-  - red zone 55
-  - scoring threat 50 (field-goal range, 3rd/4th down there, two-minute drive past midfield;
-    adds leverage but never names the reason)
-  - close and late 25
-  - win-probability swing 20
-  - upset 20
-  - just scored 10
-  - rank 6
-  - favourite 10
+  snapshot is the whole UI state: games, tiles, caption, dwell, the director's score list,
+  toasts, news and clips. Live mode, demo mode and replay all drive this same type (ADR-009).
+- **Director** (ADR-010, which supersedes ADR-006). Each tile gets a `FeatureScore` (SPEC v1.1):
 
-  Red-zone and scoring-threat signals are off on the dead ball after a score or try.
+  ```
+  (SituationScore × SportBaseWeight × PlayoffMultiplier × LivenessMultiplier × ContentType)
+    + UserTeamBonus + UserSportBonus + AnticipationBonus + RecentSwingBonus + UpsetOrRankedBonus
+  ```
 
-  Behaviour rules:
-  - Switching uses hysteresis: the margin comes from sensitivity 1–7 (default 4 gives 12
-    points), plus a switch cost of 20 points that fades over 3 minutes after each cut
-    (red-zone challengers skip it).
-  - Minimum dwell is 20 s, and the red-zone lock keeps a drive on screen. An imminent score
-    elsewhere (goal to go, or 4th down in field-goal range) needs half the margin and can break
-    the lock on a drive that isn't itself imminent.
-  - A score in the data stays on screen until the featured stream has shown it.
-  - A tile in BREAK is never featured, and the director never cuts to a tile in LIKELY break.
-    A featured decoded tile stays through a weak LIKELY (punt, kickoff, timeout, score + PAT,
-    quarter end) while its scorebug is on screen, and leaves the moment the bug goes.
-  - Switches account for stream delay.
-  - Captions are deterministic, use numbers from data only, and keep the headline to 70
-    characters or fewer.
+  - `director/config.rs` holds every tunable with its spec default; nothing else has numbers.
+  - `director/situations.rs` evaluates each sport's triggers on the P1–P9 tiers (sudden-death
+    decider 100, final two minutes one score 85, late high leverage 70, overtime 55, big single
+    play 45, power play 35, no-hit watch 25–40, close and late 15–35, upset / ranked 10–20;
+    football goal to go and 4th down 45, red zone 35; baseball high leverage and tying run up
+    35), close / late, and the sticky garbage line. SituationScore is the top trigger, plus 10%
+    of the other triggers it doesn't subsume (cap 10), plus win-probability tension (up to 15)
+    and leverage index points (up to 20). Scoring chances are off on the dead ball after a score
+    or try.
+  - Multipliers: favourite sport 1.3 / 1.15, postseason 1.6 / elimination 2.2 / clinch 2.5,
+    garbage time 0.1, and content type: live 1.0, highlight 0.55, unknown 0.75, commercial or
+    studio excluded. Bonuses: favourite team 20 + 15 close and late or + 10 trailing in a big
+    spot (cap 50), recent swing 10–15, upset or ranked 10.
+  - Lookahead (`AnticipationBonus`): the director reads the data ahead of each stream's delay.
+    A P1–P3 moment the stream hasn't shown yet adds 50 / 40 / 30 when it lands within 60 s,
+    fading to 0 at 120 s; a game about to enter a trigger window adds 10. A cut the lookahead
+    drove is flagged preemptive and toasts "Switched early to … — … coming up on this stream".
+  - Filter and rank: FeatureScore ≥ 10 unless a favourite plays; garbage time only for a
+    favourite with no clean game left; ties go to leverage, then the game that ends sooner,
+    then the user bonus, then live over highlight. If nothing passes, the favourite, then the
+    closest game, then the wildest one.
+  - Hysteresis: a challenger must beat the featured score by stickiness 10 + margin 12. The
+    bar drops to 0 when the featured game enters garbage time, its moment ends, or its picture
+    degrades. The featured game keeps the higher of what its stream shows and what is about to
+    arrive, so it is never dropped before the moment is on screen.
+  - Content type: a decoded tile with its scorebug is live gameplay; a provider window or embed
+    is unknown. The network-watermark detector is a stub, so a highlight is never detected yet.
+    A change of class must hold 1.5 s (a commercial applies at once).
+  - Safeguards: a tile in BREAK is never featured, and the director never cuts to a tile in
+    LIKELY break. A featured tile in LIKELY break is left once its stream delay has passed. A
+    score in the data stays on screen until the featured stream has shown it (+6 s). Captions
+    are deterministic, print numbers from data only (win probability only from the feed) and
+    keep the headline to 70 characters or fewer.
+  - Missing inputs are named stubs (ADR-010): watermark detector, leverage index (approximated),
+    win probability when the feed has none (estimated, tension only), series stakes, hockey
+    strength and empty net, onside kicks.
 - **Break detector** (ADR-007). It is a per-tile LIVE → LIKELY → BREAK state machine. Inputs:
   - stoppage priors from the play feed
   - "no snap" timers
@@ -92,11 +108,13 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   and doubleheader number. Status adds `Delayed` and `Postponed`. There is no play feed: the
   slate turns consecutive boards into pitch "snaps" and `SlateEvent::Cue`s (half-inning end,
   pitching change, review, mound visit), and keeps the board's win probability as history.
-  - Director: runners in scoring position are baseball's red zone (`ScoringPosition` reason,
-    weight 50, same lock). It also weighs close and late (the 7th on, tying run on base, at
-    bat or on deck), walk-off chances, tying/go-ahead pressure and no-hit/perfect-game bids
-    (`NoHitter`, weight 30, toggle). Captions use inning, outs, runners and count, and each
-    baseball caption has a spoiler-safe twin with no score or win probability.
+  - Director: baseball's triggers are a walk-off chance (P1), leverage index ≥ 2.0 with the
+    tying run up late (P3), extra innings (P4), high leverage (LI ≥ 2.0) and the tying run up
+    from the 7th (35 each), no-hit and perfect-game bids from the 6th (P7, toggle) and close
+    and late (the 7th on; a one-run game, a save-situation lead in the 9th, or the tying run on
+    deck, at bat or on base). The leverage index is approximated from the base/out state. Captions use
+    inning, outs, runners and count, and each baseball caption has a spoiler-safe twin with no
+    score or win probability.
   - Breaks: a half-inning end (prior 0.95, pod 2:15, called after 20 s with no pitch on a
     data-only tile) and a mid-inning pitching change (0.8, toggle) are commercials. A review
     is an on-air hold that never mutes, a mound visit is not a stoppage, a weather delay is

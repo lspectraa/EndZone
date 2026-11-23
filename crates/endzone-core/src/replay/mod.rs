@@ -1159,7 +1159,7 @@ impl ReplayReport {
             "a drive in the opponent's half"
         };
         s.push_str(&format!(
-            "| Switches | {} ({} per live hour; {} left a break) |\n| Median dwell on a featured game | {:.0} s |\n| Leverage cuts away from {cutaway} | {} |\n",
+            "| Switches | {} ({} per live hour; {} left a break) |\n| Median dwell on a featured game | {:.0} s |\n| FeatureScore cuts away from {cutaway} | {} |\n",
             m.switches, m.switches_per_hour, m.switches_leave_break, m.median_dwell_s, m.mid_drive_cutaways
         ));
         s.push_str(&format!(

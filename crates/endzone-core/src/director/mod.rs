@@ -1,4 +1,4 @@
-//! The director: EndZone's featured-game algorithm (SPEC v1.1, ADR-006).
+//! The director: EndZone's featured-game algorithm (SPEC v1.1, ADR-010, which supersedes ADR-006).
 //!
 //! Every tick it computes a FeatureScore for each tile ([`score`]) from the situation triggers of
 //! the game's freshest state ([`situations`]), the stream's content type ([`content`]), the user's

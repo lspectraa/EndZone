@@ -1,6 +1,13 @@
 # ADR-006: Deterministic, explainable director
 
-**Status:** Accepted · 2026-11-14
+**Status:** Superseded by [ADR-010](ADR-010-featured-game-algorithm.md) · 2026-11-22 (accepted
+2026-11-14)
+
+> **Superseded.** The leverage scorer, sensitivity, minimum dwell, switch cost, red-zone lock
+> and this reason taxonomy were removed and replaced by the FeatureScore algorithm in ADR-010.
+> The principles below still hold and carry over: deterministic decisions that replay from a
+> fixture, numbers in captions only from data, no LLM in the loop, never feature a commercial,
+> and the stream-delay and score-in-flight holds. The rest of this record is kept as history.
 
 ## Context
 The director must be cheap, testable and explainable, and must never spoil a play or feature a

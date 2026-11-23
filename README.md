@@ -4,7 +4,7 @@ A local, ad-free **whiparound multiview for college football** on the desktop.
 
 You add your own streams. EndZone shows up to 8 of them at once in eight 16:9 layouts, and a deterministic **director**
 picks the featured game, enlarges it, moves the audio to it and tells you *why we're here*
-("Red zone · CWT 1st & Goal at the IWS 4 · down 3 · 2:11 left"). When a game goes to a commercial
+("Live — CWT two-minute drill"). When a game goes to a commercial
 break, its tile mutes and a lower-third band with a "back in ~2:08" countdown runs over the still-visible
 picture, and the director never features it. A final waits for you: keep watching, swap in a live game or
 remove the tile.
@@ -15,6 +15,20 @@ highlight clip strip (embedded player, link-out) and a sources panel.
 
 > **Placeholder data.** Every school, score, headline and clip in this repo, its screenshots and
 > its demo mode is fictional.
+
+## How the director picks
+
+Every second the director gives each game a **feature score** and features the best one
+(ADR-010). The score starts from what is happening: a sudden-death decider, a one-score game in
+the final two minutes, a late high-leverage spot, overtime, a scoring chance, a no-hit bid, a
+close and late game. Playoff stakes multiply it, your favourite teams and sports add to it, and
+a highlight or replay counts for a bit more than half of live play (highlights aren't detected
+yet: the network-watermark detector is a stub, ADR-010). Garbage time drops a game
+to a tenth, and it stays there until the margin comes back. The director also reads the data
+ahead of each stream's delay, so it can switch early when a big moment is about to arrive. A
+new game has to beat the featured one by a clear margin, so the stage doesn't flicker. The
+Director rail shows every game's score and why; Settings → Director sets the margin, the
+stickiness, the highlight discount and the lookahead.
 
 ## The no-sources stance
 
@@ -57,10 +71,10 @@ a baseball board:
    sport as a favorite.
 
 Baseball reads the scoreboard only: inning and half, outs, count, runners, pitcher, hits and
-errors, delays and postponements, and doubleheader game numbers. The director treats runners in
-scoring position as baseball's red zone, with a scoring-position lock. It also weighs
-close-and-late spots, the tying or go-ahead run, walk-off chances, no-hit and perfect-game bids,
-and win-probability swings. Half-inning ends and mid-inning pitching changes are commercial
+errors, delays and postponements, and doubleheader game numbers. The director scores walk-off
+chances, high-leverage spots (the leverage index, approximated from the base/out state), the
+tying run up late, extra innings, close-and-late spots and no-hit and perfect-game bids, and a
+big win-probability swing adds a bonus. Half-inning ends and mid-inning pitching changes are commercial
 breaks. Mound visits stay live, a review is held on screen without muting, and a weather delay
 mutes the tile under a lower-third band until play resumes. Two toggles under Settings → Baseball:
 
@@ -113,7 +127,7 @@ scripts/smoke-xvfb.sh target/debug/endzone shot.png
 
 ## Docs
 
-- [Architecture](docs/ARCHITECTURE.md) and [ADRs](docs/adr/)
+- [Architecture](docs/ARCHITECTURE.md) and [ADRs](docs/adr/) (the director: ADR-010)
 - [Open questions](docs/OPEN_QUESTIONS.md) (Q1 answered: Control Room)
 - [Sample replay report](docs/replay/sample-report.md)
 - [Changelog](CHANGELOG.md) and [manual PR checklist](PR_NOTES.md)

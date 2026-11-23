@@ -448,7 +448,7 @@ pub struct SeedResult {
     /// Total director switches (not gated).
     #[serde(default)]
     pub switches: usize,
-    /// Leverage cuts away from a drive in the opponent's half (not gated).
+    /// FeatureScore cuts away from a drive in the opponent's half (not gated).
     #[serde(default)]
     pub mid_drive_cutaways: usize,
 }

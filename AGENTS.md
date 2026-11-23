@@ -1,9 +1,10 @@
 # AGENTS.md — EndZone project rules
 
 EndZone is a local, ad-free "whiparound" multiview desktop app for college football. The user adds
-their own streams (the app ships with **none**). A deterministic director picks the featured game,
-enlarges it, moves audio to it and explains why ("Why we're here"). Games in a commercial break mute
-under a lower-third "back after break" band, with the stream still visible.
+their own streams (the app ships with **none**). A deterministic director picks the featured game
+by its FeatureScore (ADR-010), enlarges it, moves audio to it and explains why ("Why we're
+here"). Games in a commercial break mute under a lower-third "back after break" band, with the
+stream still visible.
 
 ## Hard rules (portfolio-safe rails) — never break these
 
@@ -43,9 +44,10 @@ under a lower-third "back after break" band, with the stream still visible.
 - Multi-sport boards are intentional. The college board is the only built-in scoreboard.
   Extra boards use paths the user types in settings (generic names only; no league slugs in code).
 - `crates/endzone-core` — pure Rust, no Tauri/webview/network deps. Models, data adapters
-  (request descriptors + JSON parsing), polling budget, director, break detector, scorebug
-  matcher, sources (URL validation, add-on client, M3U, tuner lineup, auto-match), demo slate,
-  engine (one tick = data → breaks → director → UI snapshot), replay harness + `replay` binary.
+  (request descriptors + JSON parsing), polling budget, director (every tunable in
+  `director/config.rs`), break detector, scorebug matcher, sources (URL validation, add-on
+  client, M3U, tuner lineup, auto-match), demo slate, engine (one tick = data → breaks →
+  director → UI snapshot), replay harness + `replay` binary.
 - `src-tauri` — thin Tauri 2 shell: commands, events, settings store, HTTP fetch, polling loop.
 - `src/` — React 19 + TypeScript UI. Player abstraction (`src/players`), theme tokens
   (`src/theme`), components. Talks to the shell through `src/bridge`; in a plain browser (dev,

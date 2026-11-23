@@ -2,6 +2,59 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Featured game algorithm: the FeatureScore director (2026-11-22)
+
+Spectra's Featured Game Algorithm spec (v1.1, 2026-11-21) replaces the director. ADR-010
+supersedes ADR-006.
+
+### Director
+
+- **One score per stream:** `FeatureScore = SituationScore × SportBaseWeight ×
+  PlayoffMultiplier × LivenessMultiplier × ContentTypeMultiplier + UserTeamBonus +
+  UserSportBonus + AnticipationBonus + RecentSwingBonus + UpsetOrRankedBonus`, returned with its
+  breakdown.
+- **Situation rules per sport** on the P1–P9 tiers (100 … 10), for college and pro football,
+  basketball, hockey and baseball, with close / late definitions and a sticky garbage line.
+  The top trigger counts in full, the others it doesn't subsume add 10% (cap 10), plus
+  win-probability tension (≤ 15) and leverage index points (≤ 20).
+- **Playoffs and favourites:** postseason 1.6, elimination 2.2, clinch 2.5; favourite sport
+  1.3 / 1.15; favourite team +20, +15 close and late or +10 trailing in a big spot, cap 50;
+  optional "always feature my team when close and late".
+- **Lookahead of delayed streams:** a P1–P3 moment that hasn't reached a stream yet adds
+  50 / 40 / 30, fading with how far ahead it is. A cut it drives toasts "Switched early to …".
+- **Highlights:** content type is live (1.0), highlight (0.55), unknown (0.75) or non-content
+  (excluded), smoothed over 1.5 s. The network-watermark detector is a stub, so highlights are
+  not detected yet.
+- **Anti-thrash:** stickiness 10 + margin 12. Waived when the featured game's moment ends, it
+  enters garbage time or its picture degrades.
+- **Kept:** never feature a break, the stream-delay hold, the score-in-flight hold, pin /
+  manual feature / director off, determinism, data-only captions, audio follows the director.
+- **Removed:** the leverage scorer (`signals.rs`, `Weights`), sensitivity 1–7, minimum dwell,
+  the fading switch cost, the red-zone and scoring-position locks, and the "Just scored" and
+  "Scoring position" reasons. Red zone, Close & late, Upset, Win-prob swing, No-hit watch and
+  Pinned carry over into the new 28-reason set. No flag brings the old director back.
+- **Stubs** (named, documented, listed in ADR-010 and docs/OPEN_QUESTIONS.md): watermark
+  detector, leverage index (approximated), win probability when the feed has none (estimated),
+  series stakes / high implication, hockey strength and empty net, onside kicks. Soccer,
+  college basketball and the lower-priority sports are follow-ups.
+
+### UI
+
+- **Director rail:** "feature score now", bars scaled to the top score, the featured game's
+  reason ("Live — CWT two-minute drill"), Highlight / Coming up / Garbage time markers, a
+  formula tooltip per row, and the hysteresis rule in place of "Min dwell · red-zone lock".
+- **Caption:** a switch-pressure meter replaces the dwell countdown; a highlight is tagged.
+- **Settings → Director:** switch margin (0–40), stickiness (0–20), highlight discount (0.1–1),
+  lookahead on/off. **Favorites:** "Always feature my team when close and late". The
+  sensitivity dial, minimum-dwell meter and red-zone lock are gone; stored values are ignored.
+
+### Eval
+
+- Both replay baselines refreshed for the intended change (docs/EVAL.md has the before and
+  after). Football scoring caught live 74.7% → 59.8%, red-zone trips 90.9% → 77.2%; baseball
+  late, close spots 86.0% → 90.8%. Floors and tolerances unchanged; no break featured on any
+  seed. `replay` takes `--margin`, `--stickiness` and `--director-config`.
+
 ## [Unreleased] — Multiview v3: layouts, control bar, lower-third breaks, finals (2026-11-18)
 
 Approved by Spectra on 2026-11-18. Spec: the multiview NOTES "Implementation brief" and mockup.
