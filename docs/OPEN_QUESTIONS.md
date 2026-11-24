@@ -74,7 +74,6 @@ falls back to the old scorer.
 
 | Stub | Default today | To complete it |
 |---|---|---|
-| Network-watermark detector (`WatermarkSource::Unavailable`, `Candidate::watermark_on_screen`) | No highlight is ever detected; a decoded tile without its scorebug, a provider window and an embed are Unknown (0.75) | A per-frame watermark read from PictureWatch, then `WatermarkSource::Candidate`. Confidence thresholds belong with it (SPEC §6) |
 | Leverage index (`LeverageConfig::approximate_when_missing`) | Approximated from the expected win-probability swing of the next score; baseball from the run value and the base/out state | An adapter that ingests a feed LI. The approximation drives baseball's P3 and high-leverage triggers, so check it against real LI |
 | Win probability when the feed has none (`WinProbConfig::estimate_when_missing`) | Logistic estimate from margin and time left, used for tension and LI only; never printed, never used for garbage time | Nothing, if every board carries WP. Turning it off makes tension 0 for those games |
 | Series stakes and "high implication" (`inputs::stakes`) | Postseason from the feed's season type (pro football postseason = elimination); no clinch / decider multiplier, no +15 flat bonus | Series state and seeding / rivalry data on the game |
@@ -90,5 +89,11 @@ Not modelled, needs model fields first:
 - **Lower-priority sports** (SPEC §5 analogs).
 - **API vs. stream desync** (SPEC §7): the director trusts the feed for anticipation, but the
   core has no log to record a discrepancy. A replay metric would be the place for it.
-- **Cadence:** the director re-scores on every engine tick (1 s in the shell), not every 5–10 s.
-  It is cheap and deterministic, so there was no reason to slow it down.
+- **Cadence:** the director re-scores on every engine tick, not every 5–10 s. The shell ticks
+  every `min(commercial check, 1 s)` (Settings → Timing, ADR-011). It is cheap and
+  deterministic, so there was no reason to slow it down.
+- **Watermark reader follow-ups (ADR-011, 2026-11-23).** The network-watermark stub is resolved.
+  Open: linking a detected replay to the play it shows (SPEC §9), translucent marks with little
+  edge contrast, stylised tag fonts on platforms without a system text engine (Linux), and
+  whether the network mark alone should ever count as "not a commercial" (today only a tag
+  does). Hockey strength is still a stub, so the power-play imminent bonus never fires.

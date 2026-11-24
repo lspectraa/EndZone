@@ -9,6 +9,7 @@ fields.
 | `control-room-1280x800.png` | Same frame at 1280×800 |
 | `big-moment-cut-1280x800.png` | Timeline frame 16 at 1280×800: the director has just cut to tile 6 for a touchdown the feed reported before the stream showed it (rail: "Live — QHU touchdown · coming up") |
 | `settings-timing-1280x800.png` | Settings → 08 Timing at 1280×800 (frame 16 behind it): commercial check, big-moment hold, scoreboard and play-by-play polls, default stream delay |
+| `settings-watermark-1280x800.png` | Settings → 03 Director at 1280×800, scrolled to the highlight discount and the new watermark confidence meter (ADR-011) |
 | `layout-report.json` | Layout audit for every capture: region boxes, type scale, clipped text, overlaps, offscreen regions |
 | `comparison.md` | Region and type-scale comparison with the 01 Control Room mockup (hardening pass 1) |
 | `endzone-demo-control-room.png` | The real Tauri shell under Xvfb (hardening pass 1 build: strict CSP + command ACL) |
@@ -37,8 +38,9 @@ director cut before the stream reached the play. The rail says "coming up" until
 The control-room captures show 13 `overflow` entries in `layout-report.json` at each size
 (1 px screen-reader-only labels and the tiles' hover "Fill" buttons). The base commit
 (005a4d4) shows the same 13 with the old director, so they come from earlier UI changes, not
-from the rail. The big-moment capture shows 12 of the same kind. The Timing capture shows 16:
-screen-reader-only labels plus the settings pages, which scroll by design.
+from the rail. The big-moment capture shows 12 of the same kind. The Timing and watermark
+captures show 16 each: screen-reader-only labels plus the settings pages, which scroll by
+design.
 
 ## Regenerate
 
@@ -59,7 +61,9 @@ How it captures:
 
 - `?frame=N&freeze=1` pins a frame of the browser-preview demo timeline, so every run captures
   the same state. `tN=likely|break|…` forces a tile's break state.
-- The Timing capture clicks the Settings button, then the Timing tab, before it shoots.
+- The Timing capture clicks the Settings button, then the Timing tab, before it shoots. The
+  watermark capture clicks the Director tab and scrolls the watermark confidence meter into
+  view.
 - Reduced motion is emulated, so no frame is caught mid-transition.
 
 ## Pixel-match status (hardening pass 1)

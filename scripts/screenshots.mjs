@@ -53,12 +53,27 @@ const OPEN_TIMING = `(async () => {
   await wait(600);
   return Boolean(tab);
 })()`;
+// Settings → 03 Director, scrolled to the watermark confidence meter (ADR-011).
+const OPEN_DIRECTOR = `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  document.querySelector('button[aria-label="Settings"]')?.click();
+  await wait(900);
+  const tab = [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent.includes('Director'));
+  tab?.click();
+  tab?.focus();
+  await wait(600);
+  const meter = document.querySelector('[role="slider"][aria-label="Watermark confidence"]');
+  meter?.scrollIntoView({ block: 'center' });
+  await wait(300);
+  return Boolean(tab && meter);
+})()`;
 const SHOTS = MOCKUP
   ? [{ name: 'mockup', query: '?capture=1' }]
   : [
       { name: 'control-room', query: '?frame=47&freeze=1&t3=likely' },
       { name: 'big-moment-cut', query: '?frame=16&freeze=1', sizes: ['1280x800'] },
       { name: 'settings-timing', query: '?frame=16&freeze=1', sizes: ['1280x800'], setup: OPEN_TIMING },
+      { name: 'settings-watermark', query: '?frame=16&freeze=1', sizes: ['1280x800'], setup: OPEN_DIRECTOR },
     ];
 
 // Regions compared with the mockup (selectors exist in both the app and 01-control-room.html).
