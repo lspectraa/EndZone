@@ -3,9 +3,10 @@
 //! director → snapshot). Every fixture is fictional.
 
 use super::{apply_event, engine_for, Fixture, FixtureEvent, TileSpec};
-use crate::engine::{EngineConfig, EngineMode, UiSnapshot};
-use crate::model::test_support::{game, team};
-use crate::model::{DetectionMode, Game, Millis, Play, PlayType, Side, WinProb};
+use crate::director::{DecisionKind, MomentKind, MomentOutcome};
+use crate::engine::{Engine, EngineConfig, EngineMode, UiSnapshot};
+use crate::model::test_support::{baseball_game, game, team};
+use crate::model::{DetectionMode, Game, InningHalf, Millis, Play, PlayType, Side, Sport, WinProb};
 
 const TICK: Millis = 1_000;
 
@@ -41,6 +42,11 @@ fn fixture(
 
 /// Replay `fx` tick by tick and return every snapshot.
 fn replay(fx: &Fixture, cfg: EngineConfig) -> Vec<UiSnapshot> {
+    replay_engine(fx, cfg).0
+}
+
+/// Replay `fx` and return every snapshot and the engine (decision and moment logs).
+fn replay_engine(fx: &Fixture, cfg: EngineConfig) -> (Vec<UiSnapshot>, Engine) {
     let mut e = engine_for(fx, EngineMode::Replay, cfg);
     let mut cursor = 0;
     let mut out = Vec::new();
@@ -53,8 +59,54 @@ fn replay(fx: &Fixture, cfg: EngineConfig) -> Vec<UiSnapshot> {
         out.push(e.tick(t));
         t += TICK;
     }
+    (out, e)
+}
+
+/// When the featured tile changed, and to what.
+fn cuts(snaps: &[UiSnapshot]) -> Vec<(Millis, Option<u8>)> {
+    snaps
+        .windows(2)
+        .filter(|w| w[0].featured != w[1].featured)
+        .map(|w| (w[1].now, w[1].featured))
+        .collect()
+}
+
+/// Scoreboard polls every `every` ms up to `end`: each game's clock runs, and `edit` changes a
+/// board from a given time (a score, a new count). Data-only tiles stay live on the snaps.
+fn polls(
+    games: &[Game],
+    every: Millis,
+    end: Millis,
+    edit: impl Fn(Millis, &mut Game),
+) -> Vec<FixtureEvent> {
+    let mut out = Vec::new();
+    let mut t = 0;
+    while t <= end {
+        let boards = games
+            .iter()
+            .map(|g0| {
+                let mut g = g0.clone();
+                if g.sport.has_game_clock() {
+                    g.clock_secs = g.clock_secs.saturating_sub((t / 1000) as u32);
+                }
+                if let Some(b) = g.baseball.as_mut() {
+                    // A new count on every poll: a pitch.
+                    b.balls = ((t / every) % 4) as u8;
+                }
+                edit(t, &mut g);
+                g
+            })
+            .collect();
+        out.push(FixtureEvent::Scoreboard {
+            at: t,
+            games: boards,
+        });
+        t += every;
+    }
     out
 }
+
+const HOLD: Millis = 15_000;
 
 fn featured_at(snaps: &[UiSnapshot], t: Millis) -> Option<u8> {
     snaps
@@ -180,4 +232,444 @@ fn a_touchdown_in_a_game_that_is_not_featured_is_cut_to_before_the_stream_shows_
         (td_at..=air).contains(&cut),
         "cut at {cut}, window {td_at}..={air}"
     );
+}
+
+/// The cut is scheduled against the stream delay (air − pre-roll), held for the configured time
+/// after the touchdown airs, and logged as a preemptive big-moment decision.
+#[test]
+fn football_cut_lands_inside_the_latency_window_and_the_hold_is_respected() {
+    let delay = 40_000;
+    let td_at = 60_000;
+    let a = close_late("a");
+    let b = midfield("b");
+    let scored = after_touchdown(b.clone());
+    let fx = fixture(
+        vec![a.clone(), b.clone()],
+        vec![tile(0, "a", delay), tile(1, "b", delay)],
+        vec![
+            FixtureEvent::Scoreboard {
+                at: 0,
+                games: vec![a, b],
+            },
+            FixtureEvent::Play {
+                at: td_at,
+                play: football_play(&scored, 1, PlayType::Touchdown, td_at),
+                game: Box::new(scored),
+                home_wp: None,
+            },
+        ],
+        240_000,
+    );
+    let cfg = EngineConfig::default();
+    let pre_roll = cfg.director.big_moment.pre_roll_ms;
+    assert_eq!(cfg.director.big_moment.hold_ms, HOLD);
+    let (snaps, e) = replay_engine(&fx, cfg);
+    let air = td_at + delay;
+    // Not cut minutes early: the stream is 40 s behind, so the cut waits for air − pre-roll.
+    assert_eq!(featured_at(&snaps, air - pre_roll - TICK), Some(0));
+    assert_eq!(featured_at(&snaps, air - pre_roll), Some(1));
+    // Held from the cut through air + hold.
+    for t in (air - pre_roll..air + HOLD).step_by(TICK as usize) {
+        assert_eq!(featured_at(&snaps, t), Some(1), "t={t}");
+    }
+    let d = e
+        .director
+        .decisions()
+        .iter()
+        .find(|d| d.kind == DecisionKind::BigMoment)
+        .unwrap();
+    assert!(d.preemptive);
+    let m = d.big_moment.as_ref().unwrap();
+    assert_eq!(
+        (m.kind, m.air_at, m.lead_ms),
+        (MomentKind::Touchdown, air, pre_roll as i64)
+    );
+    assert_eq!(m.label, "Go-ahead touchdown");
+    // The dwell explains the hold while it lasts.
+    let held = snaps.iter().find(|s| s.now == air).unwrap();
+    let dwell = held.dwell.as_ref().unwrap();
+    assert_eq!(dwell.hold_ms, Some(HOLD));
+    assert!(dwell.label.contains("big moment"), "{}", dwell.label);
+    assert!(held
+        .toasts
+        .iter()
+        .any(|t| t.text.contains("Go-ahead touchdown coming up")));
+}
+
+/// Two touchdowns a second apart in two games that are not featured: one cut, held; the second
+/// is cut to only after the hold (late, logged), never back and forth.
+#[test]
+fn two_simultaneous_touchdowns_do_not_thrash() {
+    let delay = 25_000;
+    let a = close_late("a");
+    let b = midfield("b");
+    let mut c = midfield("c");
+    c.home = team("Hc", "Juniper Flats");
+    c.away = team("Ac", "Quarry Hill");
+    let sb = after_touchdown(b.clone());
+    let sc = after_touchdown(c.clone());
+    let fx = fixture(
+        vec![a.clone(), b.clone(), c.clone()],
+        vec![
+            tile(0, "a", delay),
+            tile(1, "b", delay),
+            tile(2, "c", delay),
+        ],
+        vec![
+            FixtureEvent::Scoreboard {
+                at: 0,
+                games: vec![a, b, c],
+            },
+            FixtureEvent::Play {
+                at: 60_000,
+                play: football_play(&sb, 1, PlayType::Touchdown, 60_000),
+                game: Box::new(sb),
+                home_wp: None,
+            },
+            FixtureEvent::Play {
+                at: 61_000,
+                play: football_play(&sc, 1, PlayType::Touchdown, 61_000),
+                game: Box::new(sc),
+                home_wp: None,
+            },
+        ],
+        200_000,
+    );
+    let (snaps, e) = replay_engine(&fx, EngineConfig::default());
+    let changes: Vec<_> = cuts(&snaps)
+        .into_iter()
+        .filter(|(t, _)| (60_000..=200_000).contains(t))
+        .collect();
+    // b airs first (85 s): cut at 75 s and held to 100 s; c (aired 86 s) is cut at 100 s.
+    assert_eq!(changes[0], (75_000, Some(1)), "{changes:?}");
+    assert_eq!(changes[1], (100_000, Some(2)), "{changes:?}");
+    assert_eq!(featured_at(&snaps, 85_000), Some(1));
+    // No tile is cut to twice and nothing returns inside c's hold.
+    assert!(changes
+        .iter()
+        .all(|(t, _)| *t < 100_000 + HOLD || *t >= 115_000));
+    let big: Vec<_> = e
+        .director
+        .decisions()
+        .iter()
+        .filter(|d| d.kind == DecisionKind::BigMoment)
+        .collect();
+    assert_eq!(big.len(), 2, "{big:?}");
+    assert!(
+        big[1].big_moment.as_ref().unwrap().lead_ms < 0,
+        "c was cut after it aired"
+    );
+    assert!(e.director.moment_log().iter().any(|r| matches!(
+        r.outcome,
+        MomentOutcome::Late {
+            late_ms: 14_000,
+            ..
+        }
+    )));
+}
+
+/// A moment the feed reports only after the stream showed it still cuts, logged as late.
+#[test]
+fn a_late_report_still_cuts_and_is_logged() {
+    let delay = 20_000;
+    let a = close_late("a");
+    let b = midfield("b");
+    let scored = after_touchdown(b.clone());
+    // The play is stamped at 30 s but only arrives at 60 s (a slow play feed).
+    let fx = fixture(
+        vec![a.clone(), b.clone()],
+        vec![tile(0, "a", delay), tile(1, "b", delay)],
+        vec![
+            FixtureEvent::Scoreboard {
+                at: 0,
+                games: vec![a, b],
+            },
+            FixtureEvent::Play {
+                at: 60_000,
+                play: football_play(&scored, 1, PlayType::Touchdown, 30_000),
+                game: Box::new(scored),
+                home_wp: None,
+            },
+        ],
+        120_000,
+    );
+    let (snaps, e) = replay_engine(&fx, EngineConfig::default());
+    assert_eq!(featured_at(&snaps, 59_000), Some(0));
+    assert_eq!(featured_at(&snaps, 60_000), Some(1));
+    let r = e.director.moment_log().last().unwrap();
+    assert_eq!(
+        r.outcome,
+        MomentOutcome::Late {
+            at: 60_000,
+            late_ms: 10_000
+        }
+    );
+    assert!(snaps[60]
+        .toasts
+        .iter()
+        .any(|t| t.text.contains("(just aired)")));
+}
+
+/// A pinned tile is never left for a big moment: the director suggests it instead.
+#[test]
+fn a_pin_wins_over_a_big_moment() {
+    let delay = 25_000;
+    let a = close_late("a");
+    let b = midfield("b");
+    let scored = after_touchdown(b.clone());
+    let fx = fixture(
+        vec![a.clone(), b.clone()],
+        vec![tile(0, "a", delay), tile(1, "b", delay)],
+        vec![
+            FixtureEvent::Scoreboard {
+                at: 0,
+                games: vec![a, b],
+            },
+            FixtureEvent::Play {
+                at: 60_000,
+                play: football_play(&scored, 1, PlayType::Touchdown, 60_000),
+                game: Box::new(scored),
+                home_wp: None,
+            },
+        ],
+        120_000,
+    );
+    let mut e = engine_for(&fx, EngineMode::Replay, EngineConfig::default());
+    let mut cursor = 0;
+    let mut toasts = Vec::new();
+    for t in (0..=120_000).step_by(TICK as usize) {
+        while cursor < fx.events.len() && fx.events[cursor].at() <= t {
+            apply_event(&mut e, &fx.events[cursor], t);
+            cursor += 1;
+        }
+        if t == 10_000 {
+            assert!(
+                e.command(t, crate::engine::Command::TogglePin { tile: 0 })
+                    .ok
+            );
+        }
+        let s = e.tick(t);
+        assert_eq!(s.featured, Some(0), "t={t}");
+        toasts.extend(s.toasts.into_iter().map(|x| x.text));
+    }
+    assert!(toasts
+        .iter()
+        .any(|t| t.starts_with("Director suggests") && t.contains("touchdown")));
+}
+
+// ---------- other sports (scoreboard only) ----------
+
+/// Hockey: a go-ahead goal in a game that is not featured.
+#[test]
+fn hockey_goal_in_a_game_that_is_not_featured() {
+    let delay = 30_000;
+    // A playoff game (1.6×) leads the board before the goal.
+    let mut a = game("a");
+    a.sport = Sport::Hockey;
+    a.season_type = Some(crate::model::SeasonType::Postseason);
+    a.period = 3;
+    a.clock_secs = 600;
+    a.home_score = 2;
+    a.away_score = 1;
+    let mut b = game("b");
+    b.sport = Sport::Hockey;
+    b.home = team("Hb", "Tamarack");
+    b.away = team("Ab", "Prairie Lantern");
+    b.period = 2;
+    b.clock_secs = 900;
+    b.home_score = 1;
+    b.away_score = 1;
+    let goal_at = 40_000;
+    let events = polls(&[a.clone(), b.clone()], 10_000, 160_000, |t, g| {
+        if g.id == "b" && t >= goal_at {
+            g.away_score = 2;
+        }
+    });
+    let fx = fixture(
+        vec![a, b],
+        vec![tile(0, "a", delay), tile(1, "b", delay)],
+        events,
+        160_000,
+    );
+    let (snaps, e) = replay_engine(&fx, EngineConfig::default());
+    assert_eq!(featured_at(&snaps, goal_at - TICK), Some(0));
+    let air = goal_at + delay;
+    assert_eq!(featured_at(&snaps, air), Some(1));
+    let d = e.director.decisions().last().unwrap();
+    assert_eq!(d.kind, DecisionKind::BigMoment);
+    let m = d.big_moment.as_ref().unwrap();
+    assert_eq!(
+        (m.kind, m.label.as_str()),
+        (MomentKind::Goal, "Go-ahead goal")
+    );
+    assert!(m.lead_ms > 0);
+    for t in (air..air + HOLD).step_by(TICK as usize) {
+        assert_eq!(featured_at(&snaps, t), Some(1), "t={t}");
+    }
+}
+
+/// Basketball: a go-ahead basket in the late window cuts; a basket that only extends a lead
+/// does not.
+#[test]
+fn basketball_go_ahead_basket_cuts_and_a_routine_basket_does_not() {
+    let delay = 20_000;
+    let mut a = game("a");
+    a.sport = Sport::Basketball;
+    a.period = 4;
+    a.clock_secs = 290;
+    a.home_score = 98;
+    a.away_score = 95;
+    let mut b = game("b");
+    b.sport = Sport::Basketball;
+    b.home = team("Hb", "Tamarack");
+    b.away = team("Ab", "Prairie Lantern");
+    b.period = 4;
+    b.clock_secs = 600;
+    b.home_score = 80;
+    b.away_score = 70;
+    let run = |go_ahead: bool| {
+        let (mut a, mut b) = (a.clone(), b.clone());
+        if go_ahead {
+            // b is now a one-point game at 4:50 and the away side scores to lead.
+            b.clock_secs = 340;
+            b.home_score = 90;
+            b.away_score = 89;
+            a.clock_secs = 600;
+            a.home_score = 70;
+            a.away_score = 69;
+            a.period = 3;
+            // A playoff game (1.6×) leads the board before the basket.
+            a.season_type = Some(crate::model::SeasonType::Postseason);
+        }
+        let events = polls(&[a.clone(), b.clone()], 10_000, 120_000, |t, g| {
+            if g.id == "b" && t >= 40_000 {
+                g.away_score += 2;
+            }
+        });
+        let fx = fixture(
+            vec![a, b],
+            vec![tile(0, "a", delay), tile(1, "b", delay)],
+            events,
+            120_000,
+        );
+        replay_engine(&fx, EngineConfig::default())
+    };
+    // A routine basket in a ten-point game: nothing moves.
+    let (snaps, e) = run(false);
+    assert!(snaps.iter().all(|s| s.featured == Some(0)));
+    assert!(e.director.moment_log().is_empty());
+    // A go-ahead basket at 4:50 of the 4th in a game that is not featured.
+    let (snaps, e) = run(true);
+    let air = 40_000 + delay;
+    assert_eq!(featured_at(&snaps, 39_000), Some(0), "{:?}", cuts(&snaps));
+    assert_eq!(featured_at(&snaps, air), Some(1));
+    let d = e.director.decisions().last().unwrap();
+    let m = d.big_moment.as_ref().unwrap();
+    assert_eq!(
+        (m.kind, m.label.as_str()),
+        (MomentKind::Basket, "Go-ahead basket")
+    );
+}
+
+/// Baseball: a home run in a game that is not featured.
+#[test]
+fn baseball_home_run_in_a_game_that_is_not_featured() {
+    let delay = 15_000;
+    let mut a = baseball_game("a");
+    a.period = 7;
+    a.home_score = 3;
+    a.away_score = 2;
+    {
+        let s = a.baseball.as_mut().unwrap();
+        s.half = InningHalf::Top;
+        s.outs = 1;
+        s.home_hits = 6;
+        s.away_hits = 5;
+    }
+    let mut b = baseball_game("b");
+    b.home = team("Hb", "Tamarack");
+    b.away = team("Ab", "Prairie Lantern");
+    b.period = 4;
+    b.home_score = 2;
+    b.away_score = 0;
+    {
+        let s = b.baseball.as_mut().unwrap();
+        s.half = InningHalf::Top;
+        s.home_hits = 4;
+        s.away_hits = 2;
+    }
+    let hr_at = 60_000;
+    let events = polls(&[a.clone(), b.clone()], 15_000, 150_000, |t, g| {
+        if g.id == "b" && t >= hr_at {
+            g.away_score = 1;
+            g.last_play_text = Some("Solo home run to left field".into());
+            g.baseball.as_mut().unwrap().away_hits = 3;
+        }
+    });
+    let fx = fixture(
+        vec![a, b],
+        vec![tile(0, "a", delay), tile(1, "b", delay)],
+        events,
+        150_000,
+    );
+    let (snaps, e) = replay_engine(&fx, EngineConfig::default());
+    assert_eq!(featured_at(&snaps, hr_at - TICK), Some(0));
+    let air = hr_at + delay;
+    assert_eq!(featured_at(&snaps, air), Some(1), "{:?}", cuts(&snaps));
+    let m = e
+        .director
+        .decisions()
+        .iter()
+        .rev()
+        .find_map(|d| d.big_moment.clone())
+        .unwrap();
+    assert_eq!(
+        (m.kind, m.label.as_str()),
+        (MomentKind::HomeRun, "Home run")
+    );
+    assert!(m.lead_ms > 0);
+    for t in (air..air + HOLD).step_by(TICK as usize) {
+        assert_eq!(featured_at(&snaps, t), Some(1), "t={t}");
+    }
+}
+
+/// A featured game in a decisive spot of its own (P2, final two minutes of a one-score game) is
+/// not left for a routine touchdown elsewhere.
+#[test]
+fn a_decisive_featured_game_is_kept_for_a_routine_touchdown() {
+    let delay = 25_000;
+    let mut a = close_late("a");
+    a.clock_secs = 100;
+    a.situation.yards_to_goal = Some(15);
+    a.situation.down = Some(1);
+    let b = midfield("b");
+    let scored = after_touchdown(b.clone());
+    let fx = fixture(
+        vec![a.clone(), b.clone()],
+        vec![tile(0, "a", delay), tile(1, "b", delay)],
+        vec![
+            FixtureEvent::Scoreboard {
+                at: 0,
+                games: vec![a, b],
+            },
+            FixtureEvent::Play {
+                at: 60_000,
+                play: football_play(&scored, 1, PlayType::Touchdown, 60_000),
+                game: Box::new(scored),
+                home_wp: None,
+            },
+        ],
+        150_000,
+    );
+    let (snaps, e) = replay_engine(&fx, EngineConfig::default());
+    assert!(
+        snaps.iter().all(|s| s.featured == Some(0)),
+        "{:?}",
+        cuts(&snaps)
+    );
+    assert!(e
+        .director
+        .moment_log()
+        .iter()
+        .any(|r| r.outcome == MomentOutcome::Missed));
 }

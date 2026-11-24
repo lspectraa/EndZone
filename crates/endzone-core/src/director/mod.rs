@@ -1681,9 +1681,16 @@ impl Director {
         }
         let mut ready = best.cut_at;
         if let Some(f) = featured.and_then(|f| scored.iter().find(|x| x.c.tile == f)) {
-            // A featured tile in a break is left at once; otherwise its own score airs first and
-            // its hold lets only a stronger moment through.
+            // A featured tile in a break is left at once; otherwise its own score airs first, its
+            // hold lets only a stronger moment through, and a decisive spot of its own (P1/P2)
+            // yields only to a decisive moment.
             if !f.c.break_state.game_off() {
+                let protected = f.eligible
+                    && f.incumbent_tier
+                        .is_some_and(|t| t <= bm.protect_situation_tier);
+                if protected && best.m.tier > 1 {
+                    return MomentStep::Idle;
+                }
                 if self.score_in_flight(slate, &f.c, now) {
                     let shown = slate.last_score(&f.c.game_id).map_or(now, |ls| {
                         ls.at + f.c.delay_ms + self.cfg.safeguards.score_on_stream_grace_ms

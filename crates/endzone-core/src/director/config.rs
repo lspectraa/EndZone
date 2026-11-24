@@ -645,15 +645,11 @@ pub struct BigMomentConfig {
     /// A moment the director only learns about after the stream has shown it still cuts (and is
     /// logged as late) up to this long after it aired. Later than that it is let go.
     pub late_window_ms: u64,
-    /// FeatureScore bonus while a moment is due on a game (from the scheduled cut until the hold
-    /// ends), by tier: 1 decisive (walk-off, overtime winner, go-ahead or tying score in the
-    /// final window), 2 lead change / touchdown / goal / home run, 3 any other big score. Mirrors
-    /// the P1–P3 anticipation bonuses so the rail explains the cut.
-    pub tier1_bonus: f32,
-    pub tier2_bonus: f32,
-    pub tier3_bonus: f32,
     /// Football field goals and safeties count as big moments (tier 3).
     pub football_field_goals: bool,
+    /// A featured game whose own situation is this tier or stronger (1 sudden death, 2 final
+    /// two minutes of a one-score game) is only left for a decisive (tier 1) moment.
+    pub protect_situation_tier: u8,
 }
 
 impl BigMomentConfig {
@@ -663,14 +659,6 @@ impl BigMomentConfig {
         max: 120_000,
         default: 15_000,
     };
-
-    pub fn bonus(&self, tier: u8) -> f32 {
-        match tier {
-            1 => self.tier1_bonus,
-            2 => self.tier2_bonus,
-            _ => self.tier3_bonus,
-        }
-    }
 }
 
 impl Default for BigMomentConfig {
@@ -680,10 +668,8 @@ impl Default for BigMomentConfig {
             hold_ms: Self::HOLD.default,
             pre_roll_ms: 10_000,
             late_window_ms: 30_000,
-            tier1_bonus: 50.0,
-            tier2_bonus: 40.0,
-            tier3_bonus: 30.0,
             football_field_goals: true,
+            protect_situation_tier: 2,
         }
     }
 }
@@ -711,7 +697,7 @@ pub struct ImminentConfig {
 impl Default for ImminentConfig {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             goal_to_go: 10.0,
             red_zone: 5.0,
             power_play: 8.0,

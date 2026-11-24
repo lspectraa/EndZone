@@ -1363,3 +1363,195 @@ fn reasons_have_labels() {
         assert!(!r.label().is_empty());
     }
 }
+
+// ---------- big moments (ADR-010 amendment, 2026-11-23) ----------
+
+/// `quiet` with the away side up by `lead` in the 2nd quarter.
+fn second_quarter(id: &str, away: u16, home: u16) -> Game {
+    let mut g = quiet(id);
+    g.period = 2;
+    g.away_score = away;
+    g.home_score = home;
+    g
+}
+
+/// a: close and late (featured); b, c: quiet second-quarter games.
+fn moment_slate() -> Slate {
+    slate_of(vec![
+        close_late("a"),
+        second_quarter("b", 7, 7),
+        second_quarter("c", 3, 0),
+    ])
+}
+
+fn moment_cands(delay: u64) -> Vec<Candidate> {
+    let mut v = vec![cand(0, "a"), cand(1, "b"), cand(2, "c")];
+    for c in &mut v {
+        c.delay_ms = delay;
+    }
+    v
+}
+
+#[test]
+fn director_off_turns_a_big_moment_into_a_suggestion() {
+    let mut s = moment_slate();
+    let cands = moment_cands(0);
+    let mut d = Director::new(DirectorConfig::default());
+    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+    d.set_enabled(false);
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    let out = d.tick(10_000, &s, &cands);
+    assert_eq!(out.featured, Some(0));
+    assert!(out
+        .toasts
+        .iter()
+        .any(|t| t.kind == ToastKind::Suggestion && t.text.contains("Go-ahead touchdown")));
+    assert_eq!(d.moment_log()[0].outcome, MomentOutcome::Suggested);
+}
+
+#[test]
+fn a_click_wins_over_big_moments_for_one_hold() {
+    // c is as good a game as a, so the hysteresis alone keeps the click.
+    let mut s = slate_of(vec![
+        close_late("a"),
+        second_quarter("b", 7, 7),
+        close_late("c"),
+    ]);
+    let cands = moment_cands(0);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    d.feature(2, 5_000, "c");
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    let out = d.tick(10_000, &s, &cands);
+    assert_eq!(out.featured, Some(2), "the user's pick stays");
+    assert!(out
+        .toasts
+        .iter()
+        .any(|t| t.text.contains("you picked a game")));
+    // After the hold a new moment cuts again.
+    let hold = d.cfg.big_moment.hold_ms;
+    update(&mut s, 5_000 + hold + 1_000, second_quarter("a", 24, 30));
+    let mut late = close_late("a");
+    late.away_score = 31;
+    update(&mut s, 5_000 + hold + 2_000, late);
+    let out = d.tick(5_000 + hold + 2_000, &s, &cands);
+    assert_eq!(out.featured, Some(0));
+}
+
+#[test]
+fn a_big_moment_never_cuts_to_a_tile_in_a_break() {
+    let mut s = moment_slate();
+    let mut cands = moment_cands(0);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    cands[1].break_state = BreakState::Break;
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    for t in (10_000..60_000).step_by(1_000) {
+        assert_eq!(d.tick(t, &s, &cands).featured, Some(0), "t={t}");
+    }
+    assert_eq!(
+        d.moment_log().last().unwrap().outcome,
+        MomentOutcome::Missed
+    );
+}
+
+#[test]
+fn a_decisive_moment_preempts_a_routine_hold_and_a_routine_one_waits() {
+    let mut s = moment_slate();
+    let cands = moment_cands(20_000);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    // b: a go-ahead touchdown (tier 2) at 10 s → cut at 20 s (air 30 s − pre-roll), held to 45 s.
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    assert_eq!(d.tick(19_000, &s, &cands).featured, Some(0));
+    assert_eq!(d.tick(20_000, &s, &cands).featured, Some(1));
+    // c: a field goal (tier 3) at 21 s waits behind the hold.
+    update(&mut s, 21_000, second_quarter("c", 6, 0));
+    let out = d.tick(32_000, &s, &cands);
+    assert_eq!(out.featured, Some(1));
+    assert_eq!(out.pending.as_ref().unwrap().tile, 2);
+    assert_eq!(out.pending.as_ref().unwrap().ready_at, 45_000);
+    assert_eq!(out.dwell.unwrap().hold_until, Some(45_000));
+    // a: a go-ahead touchdown with 4:50 left is decisive only in the final 2:00; make it 1:30.
+    let mut a = close_late("a");
+    a.clock_secs = 90;
+    update(&mut s, 33_000, a.clone());
+    a.away_score = 30;
+    update(&mut s, 34_000, a);
+    // Decisive (tier 1): cuts through b's hold at air − pre-roll = 44 s.
+    assert_eq!(d.tick(43_000, &s, &cands).featured, Some(1));
+    assert_eq!(d.tick(44_000, &s, &cands).featured, Some(0));
+    let last = d.decisions().last().unwrap();
+    assert_eq!(last.big_moment.as_ref().unwrap().tier, 1);
+}
+
+#[test]
+fn a_featured_break_is_left_for_a_big_moment() {
+    let mut s = moment_slate();
+    let mut cands = moment_cands(0);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    cands[0].break_state = BreakState::Break;
+    cands[0].break_since = 5_000;
+    update(&mut s, 5_000, second_quarter("b", 13, 7));
+    let out = d.tick(5_000, &s, &cands);
+    assert_eq!(out.featured, Some(1));
+    assert_eq!(d.decisions().last().unwrap().kind, DecisionKind::BigMoment);
+}
+
+#[test]
+fn big_moments_can_be_turned_off() {
+    let mut s = moment_slate();
+    let cands = moment_cands(0);
+    let mut cfg = DirectorConfig::default();
+    cfg.big_moment.enabled = false;
+    let mut d = Director::new(cfg);
+    d.tick(0, &s, &cands);
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    assert_eq!(d.tick(10_000, &s, &cands).featured, Some(0));
+    assert!(d.moment_log().is_empty());
+}
+
+#[test]
+fn imminent_signals_raise_priority_without_preempting() {
+    let cfg = DirectorConfig::default();
+    // Goal to go: +10 on top of the SPEC score; the red zone alone: +5.
+    let s = slate_of(vec![red_zone("g")]);
+    let mut d = Director::new(cfg.clone());
+    let out = d.tick(0, &s, &[cand(0, "g")]);
+    assert_eq!(row(&out, 0).breakdown.imminent, 10.0);
+    let mut rz = red_zone("r");
+    rz.situation.goal_to_go = false;
+    rz.situation.yards_to_goal = Some(15);
+    rz.situation.distance = Some(5);
+    rz.clock_secs = 600;
+    rz.period = 2;
+    let s = slate_of(vec![rz]);
+    let out = Director::new(cfg.clone()).tick(0, &s, &[cand(0, "r")]);
+    assert_eq!(row(&out, 0).breakdown.imminent, 5.0);
+    // Baseball: a runner on third with one out in a one-run game.
+    let mut b = ball("bb", 5, |g| {
+        g.away_score = 2;
+        g.home_score = 1;
+    });
+    {
+        let st = b.baseball.as_mut().unwrap();
+        st.on_third = true;
+        st.outs = 1;
+    }
+    let s = slate_of(vec![b]);
+    let out = Director::new(cfg.clone()).tick(0, &s, &[cand(0, "bb")]);
+    assert_eq!(row(&out, 0).breakdown.imminent, 6.0);
+    // Off: nothing.
+    let mut off = cfg.clone();
+    off.imminent.enabled = false;
+    let s = slate_of(vec![red_zone("g")]);
+    let out = Director::new(off).tick(0, &s, &[cand(0, "g")]);
+    assert_eq!(row(&out, 0).breakdown.imminent, 0.0);
+    // No preemption: the barrier is the same with or without the bonus.
+    let s = slate_of(vec![close_late("a"), red_zone("g")]);
+    let mut d = Director::new(cfg);
+    d.tick(0, &s, &[cand(0, "a")]);
+    let out = d.tick(1_000, &s, &[cand(0, "a"), cand(1, "g")]);
+    assert_eq!(out.dwell.unwrap().barrier, 22.0);
+}
