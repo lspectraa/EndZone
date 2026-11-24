@@ -155,6 +155,8 @@ describe('browser bridge settings', () => {
       const again = await b.getSettings();
       expect(again.bigMomentHoldMs).toBe(30_000);
       expect(again.defaultStreamDelayMs).toBe(0);
+      const wm = await b.saveSettings({ watermarkConfidence: 2 });
+      expect(wm.watermarkConfidence).toBe(0.95);
     } finally {
       localStorage.removeItem('endzone.preview.settings');
     }

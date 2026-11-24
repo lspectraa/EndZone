@@ -9,7 +9,10 @@
 mod big_moments;
 pub mod cfbd;
 pub mod eval;
+#[cfg(test)]
+mod watermark;
 
+use crate::breaks::watermark::{MarkRead, Tag};
 use crate::breaks::{Hint, LabelKind};
 use crate::data::PlaysUpdate;
 use crate::director::DecisionKind;
@@ -144,6 +147,11 @@ pub struct ReplayOptions {
     pub simulate_scorebug: bool,
     /// Probability per second that a replay/close-up hides the bug for a few seconds.
     pub bug_dropout_rate: f32,
+    /// Also simulate the watermark reader (off by default, so the eval baselines are
+    /// unchanged): the network mark is up during the game and gone in a commercial, and half
+    /// of the scorebug dropouts are replays with a REPLAY tag (the other half close-ups).
+    #[serde(default)]
+    pub simulate_watermark: bool,
     pub seed: u64,
     pub engine: EngineConfig,
 }
@@ -154,6 +162,7 @@ impl Default for ReplayOptions {
             tick_ms: 1_000,
             simulate_scorebug: true,
             bug_dropout_rate: 0.01,
+            simulate_watermark: false,
             seed: 1,
             engine: EngineConfig::default(),
         }
@@ -168,10 +177,12 @@ pub fn simulated_bug_present(
     rate: f32,
     seed: u64,
 ) -> bool {
-    if fx.truth_on_stream(tile, t) {
-        return false;
-    }
-    // Dropouts: a 3–6 s window starting with probability `rate` at each second.
+    !fx.truth_on_stream(tile, t) && simulated_dropout(tile, t, rate, seed).is_none()
+}
+
+/// The second a simulated dropout (a replay or a close-up hiding the scorebug) started, if one
+/// covers `t`: a 3–6 s window starting with probability `rate` at each second.
+fn simulated_dropout(tile: &TileSpec, t: Millis, rate: f32, seed: u64) -> Option<u64> {
     let sec = t / 1000;
     for back in 0..6u64 {
         let s = sec.saturating_sub(back);
@@ -179,11 +190,27 @@ pub fn simulated_bug_present(
         if h < rate {
             let len = 3 + (hash01(seed, s ^ 0xABCD) * 4.0) as u64;
             if back < len {
-                return false;
+                return Some(s);
             }
         }
     }
-    true
+    None
+}
+
+/// What the watermark reader would see on `tile` at `t` ([`ReplayOptions::simulate_watermark`]).
+fn simulated_mark(fx: &Fixture, tile: &TileSpec, t: Millis, opts: &ReplayOptions) -> MarkRead {
+    if fx.truth_on_stream(tile, t) {
+        return MarkRead {
+            tag: None,
+            network: Some(0.0),
+        };
+    }
+    let replay = simulated_dropout(tile, t, opts.bug_dropout_rate, opts.seed)
+        .filter(|s| hash01(opts.seed ^ 0x5EED, *s) < 0.5);
+    MarkRead {
+        tag: replay.map(|_| (Tag::Replay, 1.0)),
+        network: Some(1.0),
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -542,6 +569,9 @@ pub fn feed_stream_signals(e: &mut Engine, fx: &Fixture, t: Millis, opts: &Repla
         if !live {
             continue;
         }
+        if opts.simulate_watermark {
+            e.watermark_sample(tile.index, t, simulated_mark(fx, tile, t, opts));
+        }
         let present = simulated_bug_present(fx, tile, t, opts.bug_dropout_rate, opts.seed);
         e.bug_sample(tile.index, t, present);
         // Black frame at the start of half the breaks.
@@ -729,6 +759,7 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
         let key = match r.outcome {
             crate::director::MomentOutcome::Cut { .. } => "cut_before_air",
             crate::director::MomentOutcome::Late { .. } => "cut_late",
+            crate::director::MomentOutcome::Replay { .. } => "cut_into_replay",
             crate::director::MomentOutcome::Held => "held_on_featured",
             crate::director::MomentOutcome::Suggested => "suggested",
             crate::director::MomentOutcome::Missed => "missed",

@@ -33,6 +33,7 @@ pub mod moments;
 pub mod score;
 pub mod situations;
 
+use crate::breaks::watermark::WatermarkSignal;
 use crate::breaks::Stoppage;
 use crate::data::slate::Slate;
 use crate::model::{
@@ -78,9 +79,10 @@ pub struct Candidate {
     /// Whether the tile has frames to read (decoded / simulated) or is data only.
     #[serde(default = "data_only")]
     pub detection: DetectionMode,
-    /// Network watermark on screen. STUB: no detector fills this yet (`WatermarkSource`).
+    /// The watermark reader's state for this tile (REPLAY / HIGHLIGHT / LIVE tag, network mark
+    /// on screen or gone) with its confidence. Unknown when the tile has no recent frame.
     #[serde(default)]
-    pub watermark_on_screen: Option<bool>,
+    pub watermark: WatermarkSignal,
 }
 
 fn yes() -> bool {
@@ -170,6 +172,9 @@ pub enum MomentOutcome {
     /// Cut `late_ms` after the moment aired: the director learned of it late, or it waited
     /// behind a hold or the featured game's own score. Still cut, inside the late window.
     Late { at: Millis, late_ms: u64 },
+    /// Cut late, and the stream was already showing a replay: the viewer sees the moment
+    /// again in the replay instead of live.
+    Replay { at: Millis, late_ms: u64 },
     /// It happened on the featured game: held there until it played out.
     Held,
     /// Director off, a pin or a manual pick: shown as a suggestion only.
@@ -202,6 +207,13 @@ pub struct MomentHold {
     pub side: Side,
     /// When the moment reaches the stream (the rail says "coming up" until then).
     pub air_at: Millis,
+    /// The hold's own end. `until` runs past it only while the held stream shows a replay
+    /// (`BigMomentConfig::replay_hold_max_ms`).
+    #[serde(default)]
+    pub base_until: Millis,
+    /// The hold is running past `base_until` because the held stream is on a replay.
+    #[serde(default)]
+    pub replay: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -268,6 +280,9 @@ pub struct Dwell {
     /// A big moment holds the featured tile until this time.
     #[serde(default)]
     pub hold_until: Option<Millis>,
+    /// The hold is running on through a replay of the moment.
+    #[serde(default)]
+    pub hold_replay: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -506,6 +521,9 @@ pub struct Director {
     peak_tier: Option<u8>,
     /// Best content class the featured tile has shown since the cut ("content degraded").
     peak_content: Option<ContentType>,
+    /// Since when the featured tile has been on a replay or highlight (the waiver waits for
+    /// `ContentConfig::replay_waiver_ms`).
+    replay_since: Option<Millis>,
     /// Moments of the featured game still on their way to its stream.
     in_flight: Vec<InFlight>,
     content: ContentTracker,
@@ -535,6 +553,7 @@ impl Director {
             pinned: None,
             peak_tier: None,
             peak_content: None,
+            replay_since: None,
             in_flight: vec![],
             content: ContentTracker::default(),
             garbage: HashMap::new(),
@@ -594,6 +613,7 @@ impl Director {
     fn reset_hold(&mut self) {
         self.peak_tier = None;
         self.peak_content = None;
+        self.replay_since = None;
         self.in_flight.clear();
         self.hold = None;
     }
@@ -892,10 +912,14 @@ impl Director {
             eval_ahead.triggers.clear();
         }
         let garbage = self.garbage_now(fresh.game, &eval_fresh);
-        let raw = content::classify(c, &self.cfg.content);
-        let content = self
-            .content
-            .update(c.tile, raw, now, self.cfg.content.smoothing_ms);
+        let raw = content::classify(c);
+        let content = self.content.update(
+            c.tile,
+            raw,
+            now,
+            self.cfg.content.smoothing_ms,
+            c.break_state.game_off(),
+        );
 
         // Delayed-stream lookahead: the strongest P1–P3 trigger in the data ahead of the stream
         // that the stream does not show yet, and when it will.
@@ -1053,11 +1077,12 @@ impl Director {
         writer: Option<&dyn CaptionWriter>,
     ) -> DirectorOutput {
         let mut toasts = std::mem::take(&mut self.pending_toasts);
-        if self
-            .hold
-            .as_ref()
-            .is_some_and(|h| now >= h.until || self.featured != Some(h.tile))
-        {
+        let replay_max = self.cfg.big_moment.replay_hold_max_ms;
+        if self.hold.as_ref().is_some_and(|h| {
+            self.featured != Some(h.tile)
+                || now >= h.base_until.saturating_add(replay_max)
+                || (now >= h.until && replay_max == 0)
+        }) {
             self.hold = None;
         }
         let tiles: Vec<u8> = cands.iter().map(|c| c.tile).collect();
@@ -1072,6 +1097,7 @@ impl Director {
             }
         }
         let cfg = self.cfg.clone();
+        self.hold_through_replay(now, &scored);
 
         // 2. Filter and rank the challengers (SPEC §4.3).
         let any_clean = scored.iter().any(|s| s.cut_ok && !s.garbage);
@@ -1225,12 +1251,32 @@ impl Director {
                 // the stream isn't showing the game.
                 let held = self.held_moment(now);
                 let incumbent_total = held.map_or(f.incumbent.total, |h| h.max(f.incumbent.total));
-                free = (held.is_none() && (f.garbage || situation_ended)) || content_degraded;
-                let required = if free {
+                let dropped = held.is_none() && (f.garbage || situation_ended);
+                // A replay or highlight waives the barrier only once it has lasted: an in-game
+                // replay is part of the broadcast, a highlight package is not live action. A
+                // picture that is lost (Unknown) or off (Other) frees the cut at once.
+                let replay = f.content == ContentType::HighlightOrReplay;
+                let since = if replay {
+                    *self.replay_since.get_or_insert(now)
+                } else {
+                    self.replay_since = None;
+                    now
+                };
+                let degraded = content_degraded
+                    && (!replay || now.saturating_sub(since) >= cfg.content.replay_waiver_ms);
+                free = dropped || degraded;
+                let mut required = if free {
                     incumbent_total
                 } else {
                     incumbent_total + barrier
                 };
+                if replay && !dropped && cfg.content.replay_rebound_guard {
+                    // The challenger must also be within the barrier of the featured game's
+                    // live-picture score, or the end of the replay would cut straight back
+                    // (two cuts for one replay).
+                    let live = f.incumbent.with_content(cfg.content.live_gameplay);
+                    required = required.max(live - barrier);
+                }
                 // The must-feature override (SPEC §3.5) holds the featured game while it is the
                 // user's close-and-late game: only another must-feature game may take over, and
                 // only past the hysteresis. Otherwise the next tick would force it straight back.
@@ -1381,11 +1427,9 @@ impl Director {
                 .map_or(0.0, |s| s.incumbent.total)
                 .max(held.unwrap_or(0.0));
             let need = if free { f_score } else { f_score + barrier };
-            let hold_until = self
-                .hold
-                .as_ref()
-                .filter(|h| h.tile == ft && now < h.until)
-                .map(|h| h.until);
+            let hold = self.hold.as_ref().filter(|h| h.tile == ft && now < h.until);
+            let hold_until = hold.map(|h| h.until);
+            let hold_replay = hold.is_some_and(|h| h.replay);
             let pressure = rival
                 .filter(|(tile, _)| *tile != ft)
                 .map_or(0.0, |(_, total)| (total / need.max(1.0)).clamp(0.0, 1.0));
@@ -1395,6 +1439,7 @@ impl Director {
                 free,
                 pressure,
                 hold_until,
+                hold_replay,
             }
         });
 
@@ -1494,6 +1539,7 @@ impl Director {
         self.reason = s.reason;
         self.peak_tier = s.eval_fresh.top_tier();
         self.peak_content = Some(s.content);
+        self.replay_since = None;
         self.in_flight = s.in_flight.into_iter().collect();
         self.hold = None;
         self.push_log(Decision {
@@ -1539,6 +1585,8 @@ impl Director {
             Some(h) if h.tile == tile => {
                 if until > h.until {
                     h.until = until;
+                    h.base_until = until;
+                    h.replay = false;
                     h.label = m.label();
                     h.side = m.side;
                     h.air_at = air_at;
@@ -1553,8 +1601,36 @@ impl Director {
                     label: m.label(),
                     side: m.side,
                     air_at,
+                    base_until: until,
+                    replay: false,
                 });
             }
+        }
+    }
+
+    /// Hold through the replay (ADR-010 amendment): a hold that ends while the held stream shows
+    /// a replay or highlight (most often the replay of the moment itself) runs on until the
+    /// stream is back to live play, at most `replay_hold_max_ms` past its own end. Otherwise an
+    /// ended hold is dropped. The extension never starts again once the stream was live at the
+    /// end of the hold.
+    fn hold_through_replay(&mut self, now: Millis, scored: &[Scored]) {
+        let max = self.cfg.big_moment.replay_hold_max_ms;
+        let Some(h) = self.hold.as_mut() else {
+            return;
+        };
+        if now < h.until {
+            return;
+        }
+        let replay = scored
+            .iter()
+            .find(|s| s.c.tile == h.tile)
+            .is_some_and(|s| s.content == ContentType::HighlightOrReplay);
+        let cap = h.base_until.saturating_add(max);
+        if replay && now < cap {
+            h.until = now.saturating_add(1);
+            h.replay = true;
+        } else {
+            self.hold = None;
         }
     }
 
@@ -1625,6 +1701,18 @@ impl Director {
             }
         }
         let featured = self.featured;
+        // Two tiles on one game: one moment, on the featured tile if it is one of them, else the
+        // tile whose picture is live play rather than a replay, then the one that airs first.
+        due.sort_by(|a, b| {
+            let (sa, sb) = (&scored[a.idx], &scored[b.idx]);
+            (a.m.game_id.as_str(), a.m.at)
+                .cmp(&(b.m.game_id.as_str(), b.m.at))
+                .then((Some(sb.c.tile) == featured).cmp(&(Some(sa.c.tile) == featured)))
+                .then(sa.content.rank().cmp(&sb.content.rank()))
+                .then(a.air_at.cmp(&b.air_at))
+                .then(sa.c.tile.cmp(&sb.c.tile))
+        });
+        due.dedup_by(|b, a| a.m.game_id == b.m.game_id && a.m.at == b.m.at);
         let mut rest: Vec<DueMoment> = Vec::new();
         for d in due {
             let tile = scored[d.idx].c.tile;
@@ -1749,6 +1837,11 @@ impl Director {
                 at: now,
                 lead_ms: lead as u64,
             }
+        } else if s.content == ContentType::HighlightOrReplay {
+            MomentOutcome::Replay {
+                at: now,
+                late_ms: lead.unsigned_abs(),
+            }
         } else {
             MomentOutcome::Late {
                 at: now,
@@ -1766,6 +1859,8 @@ impl Director {
         let what = m.label();
         let text = if lead_ms > 0 {
             format!("Switched early to {who} — {what} coming up on this stream")
+        } else if lead_ms < 0 && s.content == ContentType::HighlightOrReplay {
+            format!("Switched to {who} · replay of the {}", what.to_lowercase())
         } else if lead_ms < 0 {
             format!("Switched to {who} · {what} (just aired)")
         } else {

@@ -388,6 +388,11 @@ export interface Settings {
   directorStickiness: number;
   /** Score multiplier for a highlight or replay (0.1–1.0; 1 turns the discount off). */
   highlightDiscount: number;
+  /**
+   * How sure the watermark reader must be before it calls a REPLAY / HIGHLIGHT / LIVE tag or the
+   * network mark (0.5–0.95; core `WatermarkConfig::enter`).
+   */
+  watermarkConfidence: number;
   /** Look ahead of delayed streams and switch early for a big moment. */
   directorLookahead: boolean;
   /** Always feature a favorite team's close, late game. */

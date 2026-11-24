@@ -16,6 +16,7 @@
 pub mod picture;
 pub mod scorebug;
 mod text;
+pub mod watermark;
 
 use crate::data::slate::{Cue, SlateEvent};
 use crate::model::{BreakState, DetectionMode, Game, GameStatus, Millis, PlayType, Sport};

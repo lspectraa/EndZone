@@ -228,19 +228,61 @@ impl Default for LivenessConfig {
     }
 }
 
-/// Where the network-watermark signal comes from (SPEC §2.3, §3.8).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WatermarkSource {
-    /// STUB (default): no watermark detector is wired. PictureWatch learns corner marks only as a
-    /// scorebug fallback and does not report a network watermark per frame, so every candidate
-    /// carries `watermark_on_screen: None` and a missing scorebug classifies as Unknown, never
-    /// HighlightOrReplay. Completing it needs a per-frame watermark presence read with a
-    /// confidence threshold (see docs/OPEN_QUESTIONS.md).
-    #[default]
-    Unavailable,
-    /// Trust `Candidate::watermark_on_screen` when a detector fills it.
-    Candidate,
+/// The watermark reader's confidence thresholds and smoothing (SPEC §6 "visual recognition
+/// confidence thresholds", §7 "use confidence thresholds and temporal smoothing").
+/// `breaks::watermark` reads the cues per frame; `WatermarkTracker` applies these.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WatermarkConfig {
+    /// A cue's running confidence must reach this before its state is reported (Settings →
+    /// Director "Watermark confidence"). Suggested default.
+    pub enter: f32,
+    /// A reported state holds until its confidence falls below this. Always kept at least 0.1
+    /// under `enter` (hysteresis). Suggested default.
+    pub exit: f32,
+    /// Weight of the newest frame in the running confidence (exponential average). 0.5 means a
+    /// cue seen on two frames in a row reaches 0.75. Suggested default.
+    pub smoothing: f32,
+    /// A new state must be wanted this long before it is reported (SPEC "1–2 s of consistent
+    /// signal"). Suggested default.
+    pub hold_ms: u64,
+    /// No frame for this long (or three commercial-check intervals, if longer): the reading is
+    /// Unknown again.
+    pub stale_ms: u64,
+}
+
+impl WatermarkConfig {
+    /// Settings bounds for [`WatermarkConfig::enter`].
+    pub const CONFIDENCE_MIN: f32 = 0.5;
+    pub const CONFIDENCE_MAX: f32 = 0.95;
+    pub const CONFIDENCE_DEFAULT: f32 = 0.7;
+
+    /// `(enter, exit)` with both in range and `exit` at least 0.1 under `enter`.
+    pub fn thresholds(&self) -> (f32, f32) {
+        let enter = if self.enter.is_finite() {
+            self.enter.clamp(0.2, 1.0)
+        } else {
+            Self::CONFIDENCE_DEFAULT
+        };
+        let exit = if self.exit.is_finite() {
+            self.exit
+        } else {
+            0.4
+        };
+        (enter, exit.clamp(0.05, enter - 0.1))
+    }
+}
+
+impl Default for WatermarkConfig {
+    fn default() -> Self {
+        Self {
+            enter: Self::CONFIDENCE_DEFAULT,
+            exit: 0.4,
+            smoothing: 0.5,
+            hold_ms: 1_000,
+            stale_ms: 5_000,
+        }
+    }
 }
 
 /// ContentTypeMultiplier and the stream classifier (SPEC §2.5, §3, §3.8).
@@ -250,6 +292,8 @@ pub struct ContentConfig {
     pub live_gameplay: f32,
     /// The highlight discount.
     pub highlight_or_replay: f32,
+    /// No usable reading (a provider window, an embed, or a decoded stream the reader can't
+    /// place yet). SPEC "treated conservatively (slight discount)".
     pub unknown: f32,
     /// SPEC "0.1 or excluded".
     pub other: f32,
@@ -259,7 +303,16 @@ pub struct ContentConfig {
     /// A new classification must hold this long before it replaces the old one (SPEC "1–2 s of
     /// consistent signal"). A commercial from the break detector applies at once.
     pub smoothing_ms: u64,
-    pub watermark: WatermarkSource,
+    pub watermark: WatermarkConfig,
+    /// The featured game on a replay or highlight: its content degraded (SPEC §4.4), but the
+    /// barrier is waived only once the replay has lasted this long. An in-game replay (a few
+    /// seconds) is part of the broadcast; a highlight package is not live action. A lost
+    /// picture (Unknown) still waives at once. Suggested default.
+    pub replay_waiver_ms: u64,
+    /// The featured game on a replay or highlight: a challenger must also be within the
+    /// barrier of the featured game's live-picture score. Otherwise its return to live play
+    /// would clear the barrier straight back, and one replay would cost two cuts.
+    pub replay_rebound_guard: bool,
 }
 
 impl Default for ContentConfig {
@@ -271,7 +324,9 @@ impl Default for ContentConfig {
             other: 0.1,
             exclude_other: true,
             smoothing_ms: 1_500,
-            watermark: WatermarkSource::Unavailable,
+            watermark: WatermarkConfig::default(),
+            replay_waiver_ms: 8_000,
+            replay_rebound_guard: true,
         }
     }
 }
@@ -650,6 +705,10 @@ pub struct BigMomentConfig {
     /// A featured game whose own situation is this tier or stronger (1 sudden death, 2 final
     /// two minutes of a one-score game) is only left for a decisive (tier 1) moment.
     pub protect_situation_tier: u8,
+    /// The held game's stream shows a replay or highlight when the hold would end (usually the
+    /// replay of the moment): keep holding until it is back to live play, at most this long
+    /// past the hold. 0 ends the hold on time. Suggested default.
+    pub replay_hold_max_ms: u64,
 }
 
 impl BigMomentConfig {
@@ -670,6 +729,7 @@ impl Default for BigMomentConfig {
             late_window_ms: 30_000,
             football_field_goals: true,
             protect_situation_tier: 2,
+            replay_hold_max_ms: 20_000,
         }
     }
 }

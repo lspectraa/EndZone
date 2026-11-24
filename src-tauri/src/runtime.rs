@@ -1809,7 +1809,8 @@ mod tests {
                 NOW + 6_000,
                 &serde_json::json!({
                     "scoreboardPollMs": 5_000, "playsPollMs": 45_000, "breakCheckMs": 500,
-                    "bigMomentHoldMs": 25_000, "defaultStreamDelayMs": 30_000
+                    "bigMomentHoldMs": 25_000, "defaultStreamDelayMs": 30_000,
+                    "watermarkConfidence": 0.85
                 }),
             )
             .unwrap();
@@ -1823,6 +1824,7 @@ mod tests {
         assert_eq!(engine.detector.cfg.check_interval_ms, 500);
         assert_eq!(engine.director.cfg.big_moment.hold_ms, 25_000);
         assert_eq!(engine.director.cfg.latency.default_stream_delay_ms, 30_000);
+        assert_eq!(engine.director.cfg.content.watermark.enter, 0.85);
         // The faster scoreboard is due at once (5 s since the last one).
         assert!(polls(&mut r, NOW + 6_000));
         // Stored and clamped: a reload keeps them, and an out-of-range save is clamped.

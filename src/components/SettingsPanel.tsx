@@ -12,6 +12,7 @@ import {
   COMMERCIAL_CHECK_METER,
   DEFAULT_DELAY_METER,
   HIGHLIGHT_METER,
+  WATERMARK_METER,
   MARGIN_METER,
   PLAYS_POLL_METER,
   SCOREBOARD_POLL_METER,
@@ -378,9 +379,11 @@ export function SettingsPanel({
   const [margin, setMargin] = useState(s.directorMargin);
   const [sticky, setSticky] = useState(s.directorStickiness);
   const [highlight, setHighlight] = useState(s.highlightDiscount);
+  const [wmConf, setWmConf] = useState(s.watermarkConfidence);
   useEffect(() => setMargin(s.directorMargin), [s.directorMargin]);
   useEffect(() => setSticky(s.directorStickiness), [s.directorStickiness]);
   useEffect(() => setHighlight(s.highlightDiscount), [s.highlightDiscount]);
+  useEffect(() => setWmConf(s.watermarkConfidence), [s.watermarkConfidence]);
   // Entrance motion plays once per open, never under reduced motion.
   const [enter] = useState(!reducedMotion);
   const [panelKey, setPanelKey] = useState(0);
@@ -621,6 +624,25 @@ export function SettingsPanel({
                 void save({ highlightDiscount: v });
               }}
             />
+          </Box>
+          <Box
+            span
+            title="Watermark confidence"
+            aside="how sure the replay reader must be · 0.5–0.95"
+          >
+            <Meter
+              spec={WATERMARK_METER}
+              value={wmConf}
+              onChange={(v) => {
+                setWmConf(v);
+                void save({ watermarkConfidence: v });
+              }}
+            />
+            <p className="hint">
+              A decoded stream showing a REPLAY or HIGHLIGHT tag, or its network mark without the
+              scorebug, is scored as a highlight (the discount above). A LIVE tag or the scorebug
+              is live play.
+            </p>
           </Box>
           <Box span>
             <BigSwitch

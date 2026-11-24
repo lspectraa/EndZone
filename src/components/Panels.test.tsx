@@ -447,6 +447,24 @@ describe('SettingsPanel', () => {
     expect(bridge.saveSettings).toHaveBeenLastCalledWith({ highlightDiscount: 0.1 });
   });
 
+  it('saves the watermark confidence inside its bounds', async () => {
+    const { bridge, user } = open();
+    await user.click(tab('Director'));
+    const wm = screen.getByRole('slider', { name: 'Watermark confidence' });
+    expect(wm).toHaveAttribute('aria-valuenow', '0.7');
+    expect(wm).toHaveAttribute('aria-valuetext', '0.70 confidence');
+    expect(wm).toHaveAttribute('aria-valuemin', '0.5');
+    expect(wm).toHaveAttribute('aria-valuemax', '0.95');
+    wm.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ watermarkConfidence: 0.75 });
+    await user.keyboard('{End}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ watermarkConfidence: 0.95 });
+    await user.keyboard('{Home}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ watermarkConfidence: 0.5 });
+    expect(screen.getByText(/REPLAY or HIGHLIGHT tag/)).toBeInTheDocument();
+  });
+
   it('saves the lookahead, the must-feature override and the mpv switch', async () => {
     const { bridge, user } = open();
     await user.click(tab('Director'));

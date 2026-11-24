@@ -248,6 +248,13 @@ pub struct FeatureBreakdown {
 }
 
 impl FeatureBreakdown {
+    /// The same score with another ContentTypeMultiplier: what a tile showing a replay would
+    /// score on a live picture. The bonuses are additive and do not change.
+    pub fn with_content(&self, content: f32) -> f32 {
+        let base = self.situation * self.sport_weight * self.playoff * self.liveness;
+        self.total - base * (self.content - content)
+    }
+
     /// Every number rounded to 0.1, for the snapshot.
     pub fn rounded(self) -> Self {
         let r = |x: f32| (x * 10.0).round() / 10.0;

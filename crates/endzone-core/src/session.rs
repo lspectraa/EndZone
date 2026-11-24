@@ -7,7 +7,7 @@
 use crate::breaks::BreakConfig;
 use crate::data::budget::{BudgetConfig, PollPlanner};
 use crate::data::{AdapterKind, DataAdapter, DataError, SlateQuery};
-use crate::director::config::{BigMomentConfig, FavoriteTeamRef, LatencyConfig};
+use crate::director::config::{BigMomentConfig, FavoriteTeamRef, LatencyConfig, WatermarkConfig};
 use crate::director::{DirectorConfig, FeaturedBreakPolicy, PinMode};
 use crate::engine::{Engine, EngineConfig, TileSource};
 use crate::health::{DataHealth, FetchFailure};
@@ -113,6 +113,11 @@ pub struct Prefs {
     pub director_stickiness: f32,
     /// ContentTypeMultiplier for a highlight or replay (SPEC §3 "the highlight discount").
     pub highlight_discount: f32,
+    /// How sure the watermark reader must be before it calls a REPLAY / HIGHLIGHT / LIVE tag or
+    /// the network mark (SPEC §6 "visual recognition confidence thresholds";
+    /// `WatermarkConfig::enter`).
+    #[serde(deserialize_with = "confidence_or")]
+    pub watermark_confidence: f32,
     /// Look ahead of delayed streams (SPEC §3.6 AnticipationBonus).
     pub director_lookahead: bool,
     /// "Must feature my team if close and late" (SPEC §3.5 optional override).
@@ -164,6 +169,19 @@ pub struct Prefs {
     pub default_stream_delay_ms: u64,
 }
 
+/// A stored confidence: any JSON number (`sanitize` clamps it); anything else falls back to the
+/// default, so one bad value can't drop the rest of the prefs.
+fn confidence_or<'de, D>(d: D) -> Result<f32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(match v.as_f64() {
+        Some(x) if x.is_finite() => x as f32,
+        _ => WatermarkConfig::CONFIDENCE_DEFAULT,
+    })
+}
+
 /// A stored duration in ms: any JSON number (rounded, negative → 0; `sanitize` clamps it), and
 /// anything else falls back to `DEFAULT`, so one bad value can't drop the rest of the prefs.
 fn ms_or<'de, D, const DEFAULT: u64>(d: D) -> Result<u64, D::Error>
@@ -185,6 +203,7 @@ impl Default for Prefs {
             director_margin: DirectorConfig::default().hysteresis.margin,
             director_stickiness: DirectorConfig::default().hysteresis.stickiness,
             highlight_discount: DirectorConfig::default().content.highlight_or_replay,
+            watermark_confidence: WatermarkConfig::CONFIDENCE_DEFAULT,
             director_lookahead: true,
             favorite_must_feature: false,
             featured_break_policy: FeaturedBreakPolicy::SwapToNextBest,
@@ -267,6 +286,14 @@ impl Prefs {
             finite(self.director_stickiness, d.hysteresis.stickiness).clamp(0.0, 20.0);
         self.highlight_discount =
             finite(self.highlight_discount, d.content.highlight_or_replay).clamp(0.1, 1.0);
+        self.watermark_confidence = finite(
+            self.watermark_confidence,
+            WatermarkConfig::CONFIDENCE_DEFAULT,
+        )
+        .clamp(
+            WatermarkConfig::CONFIDENCE_MIN,
+            WatermarkConfig::CONFIDENCE_MAX,
+        );
         self.master_volume = self.master_volume.min(100);
         self.break_check_ms = BreakConfig::CHECK_INTERVAL.clamp(self.break_check_ms);
         self.scoreboard_poll_ms = BudgetConfig::SCOREBOARD_INTERVAL.clamp(self.scoreboard_poll_ms);
@@ -382,6 +409,14 @@ impl Prefs {
         d.hysteresis.margin = self.director_margin.clamp(0.0, 40.0);
         d.hysteresis.stickiness = self.director_stickiness.clamp(0.0, 20.0);
         d.content.highlight_or_replay = self.highlight_discount.clamp(0.1, 1.0);
+        d.content.watermark.enter = if self.watermark_confidence.is_finite() {
+            self.watermark_confidence.clamp(
+                WatermarkConfig::CONFIDENCE_MIN,
+                WatermarkConfig::CONFIDENCE_MAX,
+            )
+        } else {
+            WatermarkConfig::CONFIDENCE_DEFAULT
+        };
         d.anticipation.enabled = self.director_lookahead;
         d.user.must_feature_close_late = self.favorite_must_feature;
         d.on_featured_break = self.featured_break_policy;
@@ -1761,6 +1796,39 @@ mod tests {
             .patched(&serde_json::json!({"breakCheckMs": 400}))
             .unwrap();
         assert_eq!(fast.loop_interval_ms(), 400);
+    }
+
+    #[test]
+    fn watermark_confidence_is_stored_clamped_and_reaches_the_reader() {
+        let d = Prefs::default();
+        assert_eq!(d.watermark_confidence, 0.7);
+        assert!(serde_json::to_value(&d)
+            .unwrap()
+            .get("watermarkConfidence")
+            .is_some());
+        assert_eq!(
+            d.engine_config().director.content.watermark,
+            WatermarkConfig::default()
+        );
+        let p = d
+            .patched(&serde_json::json!({"watermarkConfidence": 0.9}))
+            .unwrap();
+        assert_eq!(p.engine_config().director.content.watermark.enter, 0.9);
+        let low = d
+            .patched(&serde_json::json!({"watermarkConfidence": 0.1}))
+            .unwrap();
+        assert_eq!(low.watermark_confidence, 0.5);
+        let high = d
+            .patched(&serde_json::json!({"watermarkConfidence": 3}))
+            .unwrap();
+        assert_eq!(high.watermark_confidence, 0.95);
+        // A bad type falls back for that key only.
+        let mut odd: Prefs = serde_json::from_value(serde_json::json!({
+            "directorMargin": 18, "watermarkConfidence": "very"
+        }))
+        .unwrap();
+        odd.sanitize();
+        assert_eq!((odd.director_margin, odd.watermark_confidence), (18.0, 0.7));
     }
 
     #[test]

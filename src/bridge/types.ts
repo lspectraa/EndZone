@@ -56,6 +56,7 @@ export const DEFAULT_SETTINGS: Settings = {
   directorMargin: 12,
   directorStickiness: 10,
   highlightDiscount: 0.55,
+  watermarkConfidence: 0.7,
   directorLookahead: true,
   favoriteMustFeature: false,
   featuredBreakPolicy: 'swap_to_next_best',

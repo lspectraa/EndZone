@@ -67,6 +67,24 @@ export const HIGHLIGHT_METER: MeterSpec = {
 };
 
 /**
+ * Watermark reader confidence (SPEC §6 "visual recognition confidence thresholds"): how sure the
+ * reader must be of a REPLAY / HIGHLIGHT / LIVE tag or the network mark before the director
+ * treats the picture as a replay or as live play. Mirrors `WatermarkConfig::CONFIDENCE_*`.
+ */
+export const WATERMARK_METER: MeterSpec = {
+  label: 'Watermark confidence',
+  min: 0.5,
+  max: 0.95,
+  step: 0.05,
+  bigStep: 0.15,
+  unit: '',
+  ticks: [0.5, 0.65, 0.8, 0.95],
+  noun: 'confidence',
+  hint: '←/→ step 0.05, PgUp/PgDn 0.15. Higher waits for a clearer tag or mark; lower reacts sooner.',
+  spoken: 'confidence',
+};
+
+/**
  * Timing tunables (Settings → Timing). Stored in ms; the meters read seconds. The bounds and
  * defaults mirror the core's `MsBounds` (`BreakConfig::CHECK_INTERVAL`,
  * `BudgetConfig::SCOREBOARD_INTERVAL` / `PLAYS_INTERVAL`, `BigMomentConfig::HOLD`,
@@ -169,6 +187,14 @@ export function timingMs(spec: TimingSpec, raw: unknown): number {
 export function clampTiming(s: Settings): Settings {
   const out = { ...s };
   for (const spec of TIMING_METERS) out[spec.key] = timingMs(spec, s[spec.key]);
+  return out;
+}
+
+/** Every stored value the shell clamps, clamped the same way (the browser preview's store). */
+export function clampSettings(s: Settings): Settings {
+  const out = clampTiming(s);
+  const wm = Number(s.watermarkConfidence);
+  out.watermarkConfidence = snapMeter(WATERMARK_METER, Number.isFinite(wm) ? wm : 0.7);
   return out;
 }
 

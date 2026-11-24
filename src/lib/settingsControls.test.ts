@@ -5,6 +5,8 @@ import {
   DEFAULT_DELAY_METER,
   SCOREBOARD_POLL_METER,
   TIMING_METERS,
+  WATERMARK_METER,
+  clampSettings,
   clampTiming,
   formatSeconds,
   snapMeter,
@@ -50,5 +52,20 @@ describe('timing controls', () => {
     expect(formatSeconds(250)).toBe('0.25 s');
     expect(formatSeconds(15_000)).toBe('15 s');
     expect(formatSeconds(150_000)).toBe('2:30');
+  });
+});
+
+describe('watermark confidence', () => {
+  it('defaults to the core value and mirrors its bounds', () => {
+    expect(DEFAULT_SETTINGS.watermarkConfidence).toBe(0.7);
+    expect([WATERMARK_METER.min, WATERMARK_METER.max]).toEqual([0.5, 0.95]);
+    expect(spokenUnit(WATERMARK_METER)).toBe('confidence');
+  });
+
+  it('is clamped and snapped with the rest of the stored settings', () => {
+    const c = clampSettings({ ...DEFAULT_SETTINGS, watermarkConfidence: 0.2, breakCheckMs: 0 });
+    expect([c.watermarkConfidence, c.breakCheckMs]).toEqual([0.5, 250]);
+    expect(clampSettings({ ...DEFAULT_SETTINGS, watermarkConfidence: 0.83 }).watermarkConfidence).toBe(0.85);
+    expect(clampSettings({ ...DEFAULT_SETTINGS, watermarkConfidence: Number.NaN }).watermarkConfidence).toBe(0.7);
   });
 });
