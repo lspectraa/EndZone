@@ -523,6 +523,7 @@ impl Engine {
                 .map(|g| g.sport)
                 .unwrap_or_default();
             for t in &self.tiles {
+                let delay = self.stream_delay(t);
                 if t.game_id.as_deref() == Some(ev.game_id()) {
                     // A final on the feed waits for the stream delay, and a decoded
                     // broadcast also waits until the picture has left the game.
@@ -543,7 +544,7 @@ impl Engine {
                         continue;
                     }
                     self.detector.bind(t.index, ev.game_id(), ev.at());
-                    self.detector.on_event_for(t.index, ev, t.delay_ms, sport);
+                    self.detector.on_event_for(t.index, ev, delay, sport);
                 }
             }
         }
@@ -615,7 +616,7 @@ impl Engine {
                     game_id: t.game_id.clone()?,
                     break_state: self.detector.state(t.index),
                     break_since: self.detector.since(t.index),
-                    delay_ms: t.delay_ms,
+                    delay_ms: self.stream_delay(t),
                     cause: self.detector.cause(t.index),
                     bug_on_screen: self.detector.bug_on_screen(t.index),
                     clock_ready: self.clock_ready(t),
@@ -626,6 +627,24 @@ impl Engine {
                 })
             })
             .collect()
+    }
+
+    /// The tile's delay was measured (the picture clock) or set by the user (−/+ in Sources).
+    fn delay_known(&self, t: &Tile) -> bool {
+        t.delay_locked
+            || t.delay_ms > 0
+            || self.pictures.get(&t.index).is_some_and(|w| w.confident())
+    }
+
+    /// How far this tile's picture runs behind the feed: its own delay when it is known, else
+    /// the default stream delay from Settings (`LatencyConfig`). The learned / locked
+    /// `Tile::delay_ms` itself is never overwritten, so the picture estimator stays the only one.
+    pub fn stream_delay(&self, t: &Tile) -> u64 {
+        if self.delay_known(t) {
+            t.delay_ms
+        } else {
+            self.director.cfg.latency.default_stream_delay_ms
+        }
     }
 
     /// A decoded stream can change the feature only after its picture clock matches the feed.
@@ -653,9 +672,7 @@ impl Engine {
         if no_clock {
             return true;
         }
-        t.delay_locked
-            || t.delay_ms > 0
-            || self.pictures.get(&t.index).is_some_and(|w| w.confident())
+        self.delay_known(t)
     }
 
     pub fn command(&mut self, now: Millis, cmd: Command) -> CommandResult {
@@ -1027,10 +1044,9 @@ impl Engine {
                     .defer_period_break(t.index, now.saturating_add(1_000));
             }
             let decoded = decoded_broadcast(self.mode, &self.sources, t);
-            let game = game_for_breaks(&self.slate, &self.pictures, decoded, t, now);
-            let v = self
-                .detector
-                .tick(t.index, now, game, t.delay_ms, t.detection);
+            let delay = self.stream_delay(t);
+            let game = game_for_breaks(&self.slate, &self.pictures, decoded, t, delay, now);
+            let v = self.detector.tick(t.index, now, game, delay, t.detection);
             views.insert(t.index, v);
         }
         self.note_finals(&views);
@@ -1075,7 +1091,7 @@ impl Engine {
                     .tiles
                     .iter()
                     .find(|t| t.game_id.as_deref() == Some(live.id.as_str()))
-                    .map(|t| t.delay_ms)
+                    .map(|t| self.stream_delay(t))
                     .unwrap_or(0);
                 let board = board_for_stream(&self.slate, &live.id, delay, now);
                 let score_pending = delay > 0 && board.is_none();
@@ -1335,6 +1351,7 @@ fn game_for_breaks<'a>(
     pictures: &BTreeMap<u8, PictureWatch>,
     decoded: bool,
     t: &Tile,
+    delay: u64,
     now: Millis,
 ) -> Option<&'a Game> {
     let id = t.game_id.as_deref()?;
@@ -1345,9 +1362,9 @@ fn game_for_breaks<'a>(
     let live = slate.game(id);
     let shift = match live.map(|g| g.status) {
         Some(GameStatus::Halftime | GameStatus::Intermission | GameStatus::Final) => {
-            t.delay_ms.saturating_add(crate::breaks::PERIOD_BUFFER_MS)
+            delay.saturating_add(crate::breaks::PERIOD_BUFFER_MS)
         }
-        _ => t.delay_ms,
+        _ => delay,
     };
     let at = now.saturating_sub(shift);
     let shown = if shift > 0 {

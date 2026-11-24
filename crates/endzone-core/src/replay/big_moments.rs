@@ -673,3 +673,98 @@ fn a_decisive_featured_game_is_kept_for_a_routine_touchdown() {
         .iter()
         .any(|r| r.outcome == MomentOutcome::Missed));
 }
+
+// ---------- stream latency ----------
+
+/// A tile whose delay nobody measured or set uses the default stream delay from Settings; a tile
+/// with its own delay keeps it. The cut lands at air − pre-roll either way.
+#[test]
+fn the_default_stream_delay_schedules_tiles_without_a_delay_of_their_own() {
+    let td_at = 60_000;
+    let run = |tile_delay: u64, default_delay: u64| {
+        let a = close_late("a");
+        let b = midfield("b");
+        let scored = after_touchdown(b.clone());
+        let fx = fixture(
+            vec![a.clone(), b.clone()],
+            vec![tile(0, "a", tile_delay), tile(1, "b", tile_delay)],
+            vec![
+                FixtureEvent::Scoreboard {
+                    at: 0,
+                    games: vec![a, b],
+                },
+                FixtureEvent::Play {
+                    at: td_at,
+                    play: football_play(&scored, 1, PlayType::Touchdown, td_at),
+                    game: Box::new(scored),
+                    home_wp: None,
+                },
+            ],
+            200_000,
+        );
+        let mut cfg = EngineConfig::default();
+        cfg.director.latency.default_stream_delay_ms = default_delay;
+        let (snaps, e) = replay_engine(&fx, cfg);
+        let cut = cuts(&snaps)
+            .into_iter()
+            .find(|(_, f)| *f == Some(1))
+            .map(|(t, _)| t);
+        let lead = e
+            .director
+            .decisions()
+            .iter()
+            .find_map(|d| d.big_moment.as_ref().map(|m| m.lead_ms));
+        (cut, lead)
+    };
+    let pre_roll = EngineConfig::default().director.big_moment.pre_roll_ms;
+    // No delay of their own, default 45 s: air at 105 s, cut at 95 s.
+    assert_eq!(
+        run(0, 45_000),
+        (Some(td_at + 45_000 - pre_roll), Some(pre_roll as i64))
+    );
+    // Default 0 (the shipped value): level with the feed, so the cut is at once, on air.
+    assert_eq!(run(0, 0), (Some(td_at), Some(0)));
+    // A tile with its own 20 s delay ignores the default: air at 80 s, cut at 70 s.
+    assert_eq!(
+        run(20_000, 45_000),
+        (Some(td_at + 20_000 - pre_roll), Some(pre_roll as i64))
+    );
+}
+
+/// The default stream delay also holds the score off a tile's scoreboard until the stream can
+/// have shown it (the same rule a measured delay follows).
+#[test]
+fn the_default_stream_delay_keeps_a_new_score_off_the_board_until_it_airs() {
+    let a = close_late("a");
+    let b = midfield("b");
+    let scored = after_touchdown(b.clone());
+    let fx = fixture(
+        vec![a.clone(), b.clone()],
+        vec![tile(0, "a", 0), tile(1, "b", 0)],
+        vec![
+            FixtureEvent::Scoreboard {
+                at: 0,
+                games: vec![a, b],
+            },
+            FixtureEvent::Play {
+                at: 60_000,
+                play: football_play(&scored, 1, PlayType::Touchdown, 60_000),
+                game: Box::new(scored),
+                home_wp: None,
+            },
+        ],
+        120_000,
+    );
+    let mut cfg = EngineConfig::default();
+    cfg.director.latency.default_stream_delay_ms = 30_000;
+    let snaps = replay(&fx, cfg);
+    let score_at = |t: Millis| {
+        snaps
+            .iter()
+            .find(|s| s.now == t)
+            .and_then(|s| s.games.iter().find(|g| g.id == "b"))
+            .map(|g| g.away_score)
+    };
+    assert_eq!(score_at(70_000), Some(7), "the stream hasn't shown it yet");
+    assert_eq!(score_at(90_000), Some(13));
+}
