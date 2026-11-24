@@ -1171,7 +1171,8 @@ fn find_scorebug_text(
         (0usize, (frame.height * 3 / 10).max(8)),
         (frame.height * 3 / 4, frame.height - frame.height * 3 / 4),
     ];
-    let win_w = (frame.width * 2 / 5).clamp(24, frame.width.max(1));
+    // At least 24 px, never wider than the frame (a frame narrower than 24 px is read whole).
+    let win_w = (frame.width * 2 / 5).max(24).min(frame.width.max(1));
     let step = (win_w / 2).max(8);
     let mut best: Option<(i32, usize, TextHit)> = None;
     for (y, bh) in bands {
@@ -1956,7 +1957,8 @@ fn scorebug_line(
         (0usize, (frame.height * 3 / 10).max(8)),
         (frame.height * 3 / 4, frame.height - frame.height * 3 / 4),
     ];
-    let win_w = (frame.width * 2 / 5).clamp(24, frame.width.max(1));
+    // At least 24 px, never wider than the frame (a frame narrower than 24 px is read whole).
+    let win_w = (frame.width * 2 / 5).max(24).min(frame.width.max(1));
     let step = (win_w / 2).max(8);
     let mut best = LineRead::default();
     let mut clocks = Vec::new();

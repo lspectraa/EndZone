@@ -252,7 +252,9 @@ impl Runtime {
                 ),
             };
             let used = self.stored.used_this_month(&month_of(now));
-            Box::new(LivePoller::new(adapter, local_slate_query(now), used))
+            let mut poller = LivePoller::new(adapter, local_slate_query(now), used);
+            poller.set_poll_intervals(&self.stored.prefs.budget_config());
+            Box::new(poller)
         });
         // Streams only (no adapter) is explained by the status line in the snapshot.
         if self.live_adapter() == Some(AdapterKind::Espn) {
@@ -898,7 +900,24 @@ impl Runtime {
         }
     }
 
+    /// How long the polling thread sleeps between passes (Settings → Commercial check, never
+    /// slower than 1 s). Read on every pass, so a change applies without a restart.
+    pub fn loop_interval_ms(&self) -> u64 {
+        self.stored.prefs.loop_interval_ms()
+    }
+
     pub fn command(&mut self, now: Millis, mut cmd: Command) -> CommandResult {
+        // A picture sample sooner than the commercial check is dropped before the text read.
+        if let (Command::ObserveFrame { tile, .. }, Mode::Live { engine, .. }) = (&cmd, &self.mode)
+        {
+            if !engine.frame_due(*tile, now) {
+                return CommandResult {
+                    ok: true,
+                    message: None,
+                    label: None,
+                };
+            }
+        }
         if skip_unreadable_frame(&mut cmd) {
             self.tick(now);
             return CommandResult {
@@ -956,10 +975,15 @@ impl Runtime {
             self.rebuild(now);
         } else {
             let cfg = self.stored.prefs.engine_config();
+            let budget = self.stored.prefs.budget_config();
             match &mut self.mode {
                 Mode::Demo { driver, .. } => driver.engine_mut().apply_config(&cfg),
-                Mode::Live { engine, .. } => {
+                Mode::Live { engine, poller } => {
                     engine.apply_config(&cfg);
+                    // Poll intervals apply on the next pass; the month's call count is kept.
+                    if let Some(p) = poller {
+                        p.set_poll_intervals(&budget);
+                    }
                     if feeds_changed {
                         engine.clear_media();
                         self.next_news = 0;
@@ -1757,6 +1781,58 @@ mod tests {
         assert!(snap.toasts.iter().any(|t| t.text.starts_with("Data:")));
         let file = std::fs::read_to_string(d.join(crate::settings::FILE_NAME)).unwrap();
         assert!(file.contains("cfbd-key-not-real-1234"), "stored locally");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn timing_settings_apply_live_without_a_rebuild() {
+        let (mut r, d) = rt("timing");
+        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
+            .unwrap();
+        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-5678")
+            .unwrap();
+        assert!(!r.is_demo());
+        assert_eq!(r.loop_interval_ms(), 1_000, "the old 1 s tick");
+        let generation = r.data_generation;
+        let first = r.due_jobs(NOW);
+        assert!(first
+            .iter()
+            .any(|j| matches!(j.kind, JobKind::Data(PollTarget::Scoreboard(_)))));
+        let polls = |r: &mut Runtime, at: Millis| {
+            r.due_jobs(at)
+                .iter()
+                .any(|j| matches!(j.kind, JobKind::Data(PollTarget::Scoreboard(_))))
+        };
+        assert!(!polls(&mut r, NOW + 6_000), "15 s scoreboard not up yet");
+        let v = r
+            .save_settings(
+                NOW + 6_000,
+                &serde_json::json!({
+                    "scoreboardPollMs": 5_000, "playsPollMs": 45_000, "breakCheckMs": 500,
+                    "bigMomentHoldMs": 25_000, "defaultStreamDelayMs": 30_000
+                }),
+            )
+            .unwrap();
+        assert_eq!(v.prefs.scoreboard_poll_ms, 5_000);
+        assert_eq!(r.data_generation, generation, "no rebuild");
+        assert_eq!(r.loop_interval_ms(), 500);
+        let Mode::Live { engine, poller } = &r.mode else {
+            panic!("live")
+        };
+        assert_eq!(poller.as_ref().unwrap().poll_intervals(), (5_000, 45_000));
+        assert_eq!(engine.detector.cfg.check_interval_ms, 500);
+        assert_eq!(engine.director.cfg.big_moment.hold_ms, 25_000);
+        assert_eq!(engine.director.cfg.latency.default_stream_delay_ms, 30_000);
+        // The faster scoreboard is due at once (5 s since the last one).
+        assert!(polls(&mut r, NOW + 6_000));
+        // Stored and clamped: a reload keeps them, and an out-of-range save is clamped.
+        let v = r
+            .save_settings(NOW + 7_000, &serde_json::json!({"scoreboardPollMs": 1}))
+            .unwrap();
+        assert_eq!(v.prefs.scoreboard_poll_ms, 5_000);
+        let (reloaded, _) = Store::new(&d).load_report();
+        assert_eq!(reloaded.prefs.plays_poll_ms, 45_000);
+        assert_eq!(reloaded.prefs.default_stream_delay_ms, 30_000);
         let _ = std::fs::remove_dir_all(d);
     }
 

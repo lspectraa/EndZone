@@ -286,6 +286,8 @@ pub struct Engine {
     close_hold: BTreeSet<u8>,
     /// Tiles whose game is final, and whether each held the audio when it went final.
     went_final: BTreeMap<u8, bool>,
+    /// When each tile's last picture sample was taken (the commercial-check gate).
+    last_frame: BTreeMap<u8, Millis>,
 }
 
 /// Field position label from the scoreboard's view ("IWS 4", "GBU 38", "50").
@@ -433,7 +435,19 @@ impl Engine {
             pictures: BTreeMap::new(),
             close_hold: BTreeSet::new(),
             went_final: BTreeMap::new(),
+            last_frame: BTreeMap::new(),
         }
+    }
+
+    /// A tile's next picture sample is due (Settings → "Commercial check",
+    /// `BreakConfig::check_interval_ms`). The UI samples on that interval; a sample that comes
+    /// sooner (with a quarter of slack for timer jitter) is dropped, so the shell can skip the
+    /// text read for it too.
+    pub fn frame_due(&self, tile: u8, now: Millis) -> bool {
+        let every = self.detector.cfg.check_interval_ms;
+        self.last_frame
+            .get(&tile)
+            .is_none_or(|at| now.saturating_sub(*at) >= every - every / 4)
     }
 
     /// Note which tiles just went final and whether each held the audio at that moment.
@@ -466,6 +480,7 @@ impl Engine {
             .collect();
         for index in released {
             self.detector.unbind(index);
+            self.last_frame.remove(&index);
             self.pictures.remove(&index);
             self.close_hold.remove(&index);
             self.went_final.remove(&index);
@@ -824,8 +839,11 @@ impl Engine {
                 read,
                 ocr: _,
             } => {
-                if !self.observe_frame(now, tile, width, height, &gray, read.as_deref()) {
-                    res.ok = false;
+                if self.frame_due(tile, now) {
+                    self.last_frame.insert(tile, now);
+                    if !self.observe_frame(now, tile, width, height, &gray, read.as_deref()) {
+                        res.ok = false;
+                    }
                 }
             }
             Command::MapTile { tile, game_id } => {
@@ -1435,6 +1453,58 @@ mod tests {
         assert_eq!(s.scores[0].tile, 0);
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"clockLabel\":\"Q4 5:00\""));
+    }
+
+    #[test]
+    fn picture_samples_follow_the_commercial_check_interval() {
+        let mut e = engine();
+        let gray = picture::encode_gray(&[16u8; 64 * 36]);
+        let frame = |e: &mut Engine, at: Millis| {
+            e.command(
+                at,
+                Command::ObserveFrame {
+                    tile: 0,
+                    width: 64,
+                    height: 36,
+                    gray: gray.clone(),
+                    read: None,
+                    ocr: None,
+                },
+            );
+        };
+        assert!(e.frame_due(0, 0));
+        frame(&mut e, 10_000);
+        // 1 s default, a quarter of slack for timer jitter.
+        assert!(!e.frame_due(0, 10_500));
+        assert!(e.frame_due(0, 10_750));
+        // Settings → Commercial check 4 s: applied live.
+        let mut cfg = EngineConfig::default();
+        cfg.breaks.check_interval_ms = 4_000;
+        e.apply_config(&cfg);
+        assert!(!e.frame_due(0, 11_000));
+        assert!(e.frame_due(0, 13_000));
+        frame(&mut e, 13_000);
+        frame(&mut e, 14_000);
+        assert!(!e.frame_due(0, 15_000), "the 14 s sample was dropped");
+        // Another tile has its own clock.
+        assert!(e.frame_due(1, 14_000));
+    }
+
+    #[test]
+    fn a_frame_narrower_than_the_text_window_does_not_panic() {
+        let mut e = engine();
+        let r = e.command(
+            0,
+            Command::ObserveFrame {
+                tile: 0,
+                width: 2,
+                height: 2,
+                gray: "AAAAAA==".into(),
+                read: None,
+                ocr: None,
+            },
+        );
+        assert!(r.ok);
     }
 
     #[test]

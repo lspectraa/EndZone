@@ -5,7 +5,7 @@
 //! probability) are fetched only for high-leverage games, capped per cycle; when the remaining
 //! monthly budget can't sustain the plan, intervals stretch and the per-cycle cap shrinks.
 
-use crate::model::{GameId, Millis};
+use crate::model::{GameId, Millis, MsBounds};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -37,11 +37,26 @@ fn default_high_score() -> f32 {
     50.0
 }
 
+impl BudgetConfig {
+    /// Settings bounds for [`BudgetConfig::scoreboard_interval_ms`] ("Scoreboard poll").
+    pub const SCOREBOARD_INTERVAL: MsBounds = MsBounds {
+        min: 5_000,
+        max: 120_000,
+        default: 15_000,
+    };
+    /// Settings bounds for [`BudgetConfig::plays_interval_ms`] ("Play-by-play poll").
+    pub const PLAYS_INTERVAL: MsBounds = MsBounds {
+        min: 5_000,
+        max: 120_000,
+        default: 15_000,
+    };
+}
+
 impl Default for BudgetConfig {
     fn default() -> Self {
         Self {
-            scoreboard_interval_ms: 15_000,
-            plays_interval_ms: 15_000,
+            scoreboard_interval_ms: Self::SCOREBOARD_INTERVAL.default,
+            plays_interval_ms: Self::PLAYS_INTERVAL.default,
             wp_every_n: 2,
             max_play_games: 3,
             monthly_call_budget: 30_000,
@@ -188,9 +203,10 @@ impl PollPlanner {
                 ..Default::default()
             };
         }
-        // Play-by-play may stretch with the budget. Scores and clocks stay within a minute.
+        // Play-by-play may stretch with the budget. Scores and clocks stay within a minute,
+        // unless the user asked for a slower scoreboard than that.
         let stretched = (self.cfg.scoreboard_interval_ms as f32 * stretch) as Millis;
-        let sb_every = stretched.min(60_000);
+        let sb_every = stretched.min(self.cfg.scoreboard_interval_ms.max(60_000));
         let pl_every = (self.cfg.plays_interval_ms as f32 * stretch) as Millis;
         // Under budget pressure, also shrink the cap (at least 1 game).
         let cap = if stretch > 1.0 {
@@ -373,6 +389,29 @@ mod tests {
         let mut p = PollPlanner::new(cfg, 1_000);
         let plan = p.plan(0, &slate(), 2.0);
         assert_eq!(plan.calls(), 0);
+    }
+
+    #[test]
+    fn a_user_interval_is_followed_and_can_change_between_plans() {
+        let mut p = PollPlanner::new(
+            BudgetConfig {
+                scoreboard_interval_ms: 90_000,
+                ..Default::default()
+            },
+            0,
+        );
+        let s = slate();
+        assert!(p.plan(0, &s, 4.0).scoreboard);
+        // Slower than the one-minute cap the budget stretch keeps: still followed.
+        assert!(!p.plan(60_000, &s, 4.0).scoreboard);
+        assert!(p.plan(90_000, &s, 4.0).scoreboard);
+        // Live change: a faster scoreboard and play-by-play apply on the next plan.
+        p.cfg.scoreboard_interval_ms = 5_000;
+        p.cfg.plays_interval_ms = 5_000;
+        assert!(p.plan(95_000, &s, 4.0).scoreboard);
+        let plan = p.plan(100_000, &s, 4.0);
+        assert!(plan.scoreboard);
+        assert_eq!(plan.plays.len(), 3);
     }
 
     #[test]

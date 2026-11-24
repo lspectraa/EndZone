@@ -22,8 +22,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
-/// Snapshot cadence for the UI (the engine itself is time-driven, not tick-driven).
-const TICK: Duration = Duration::from_millis(1_000);
 /// Largest M3U text accepted from the UI.
 const MAX_M3U: usize = 2 * 1024 * 1024;
 /// Longest id / name string accepted from the UI (ids are short; names are capped again later).
@@ -606,7 +604,11 @@ fn spawn_loop(app: AppHandle, state: AppState) {
             }
             let snap = state.lock().tick(now_ms());
             let _ = app.emit("snapshot", &snap);
-            std::thread::sleep(TICK);
+            // Loop cadence follows Settings → Commercial check (never slower than 1 s); read
+            // each pass so a change applies at once. Bound first: the lock must not be held
+            // across the sleep.
+            let every = state.lock().loop_interval_ms();
+            std::thread::sleep(Duration::from_millis(every));
         })
         .expect("polling thread");
 }
