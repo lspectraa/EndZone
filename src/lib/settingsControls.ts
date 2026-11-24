@@ -1,5 +1,7 @@
 /** Shared values for the Floodlight Settings controls (kept out of component files). */
 
+import type { Settings } from '../types';
+
 /** One director tunable shown as a shot-clock meter slider (SPEC §6 knobs exposed in Settings). */
 export interface MeterSpec {
   /** Accessible name of the slider. */
@@ -16,6 +18,13 @@ export interface MeterSpec {
   /** Short noun for the −/+ step buttons ("margin" → "+1 margin"). */
   noun: string;
   hint: string;
+  /** Unit in words for screen readers ("seconds"). Defaults by `unit`. */
+  spoken?: string;
+}
+
+/** The unit a screen reader hears after the value. */
+export function spokenUnit(spec: MeterSpec): string {
+  return spec.spoken ?? (spec.unit === '×' ? 'times' : 'points');
 }
 
 /** Hysteresis margin: points a challenger must beat the featured game by (SPEC §4.4, 10–15). */
@@ -56,6 +65,119 @@ export const HIGHLIGHT_METER: MeterSpec = {
   noun: 'discount',
   hint: '←/→ step 0.05, PgUp/PgDn 0.25. 1× scores a highlight like live play.',
 };
+
+/**
+ * Timing tunables (Settings → Timing). Stored in ms; the meters read seconds. The bounds and
+ * defaults mirror the core's `MsBounds` (`BreakConfig::CHECK_INTERVAL`,
+ * `BudgetConfig::SCOREBOARD_INTERVAL` / `PLAYS_INTERVAL`, `BigMomentConfig::HOLD`,
+ * `LatencyConfig::DEFAULT_DELAY`); the shell clamps again on save.
+ */
+export type TimingKey =
+  | 'breakCheckMs'
+  | 'scoreboardPollMs'
+  | 'playsPollMs'
+  | 'bigMomentHoldMs'
+  | 'defaultStreamDelayMs';
+
+export interface TimingSpec extends MeterSpec {
+  key: TimingKey;
+  /** Default in ms (the value the app used before these were settings). */
+  defaultMs: number;
+}
+
+const seconds = { unit: 's', spoken: 'seconds' } as const;
+
+export const COMMERCIAL_CHECK_METER: TimingSpec = {
+  key: 'breakCheckMs',
+  label: 'Commercial check',
+  min: 0.25,
+  max: 5,
+  step: 0.25,
+  bigStep: 1,
+  ...seconds,
+  ticks: [0.25, 1.5, 2.75, 4, 5],
+  noun: 'commercial check',
+  hint: '←/→ step 0.25 s, PgUp/PgDn 1 s.',
+  defaultMs: 1_000,
+};
+
+export const SCOREBOARD_POLL_METER: TimingSpec = {
+  key: 'scoreboardPollMs',
+  label: 'Scoreboard poll',
+  min: 5,
+  max: 120,
+  step: 1,
+  bigStep: 5,
+  ...seconds,
+  ticks: [5, 30, 60, 90, 120],
+  noun: 'scoreboard poll',
+  hint: '←/→ step 1 s, PgUp/PgDn 5 s.',
+  defaultMs: 15_000,
+};
+
+export const PLAYS_POLL_METER: TimingSpec = {
+  ...SCOREBOARD_POLL_METER,
+  key: 'playsPollMs',
+  label: 'Play-by-play poll',
+  noun: 'play-by-play poll',
+  defaultMs: 15_000,
+};
+
+export const BIG_MOMENT_HOLD_METER: TimingSpec = {
+  key: 'bigMomentHoldMs',
+  label: 'Big-moment hold',
+  min: 0,
+  max: 120,
+  step: 1,
+  bigStep: 5,
+  ...seconds,
+  ticks: [0, 30, 60, 90, 120],
+  noun: 'hold',
+  hint: '←/→ step 1 s, PgUp/PgDn 5 s. 0 cuts without holding.',
+  defaultMs: 15_000,
+};
+
+export const DEFAULT_DELAY_METER: TimingSpec = {
+  key: 'defaultStreamDelayMs',
+  label: 'Default stream delay',
+  min: 0,
+  max: 180,
+  step: 1,
+  bigStep: 5,
+  ...seconds,
+  ticks: [0, 45, 90, 135, 180],
+  noun: 'default delay',
+  hint: '←/→ step 1 s, PgUp/PgDn 5 s.',
+  defaultMs: 0,
+};
+
+export const TIMING_METERS: TimingSpec[] = [
+  COMMERCIAL_CHECK_METER,
+  SCOREBOARD_POLL_METER,
+  PLAYS_POLL_METER,
+  BIG_MOMENT_HOLD_METER,
+  DEFAULT_DELAY_METER,
+];
+
+/** A stored timing value in ms, clamped into the meter's range; missing or junk → default. */
+export function timingMs(spec: TimingSpec, raw: unknown): number {
+  const v = typeof raw === 'number' && Number.isFinite(raw) ? raw : spec.defaultMs;
+  return Math.round(Math.min(spec.max * 1000, Math.max(spec.min * 1000, v)));
+}
+
+/** Every timing field clamped (the browser preview's copy of the shell's sanitize). */
+export function clampTiming(s: Settings): Settings {
+  const out = { ...s };
+  for (const spec of TIMING_METERS) out[spec.key] = timingMs(spec, s[spec.key]);
+  return out;
+}
+
+/** "1 s", "0.25 s", "15 s", "2:00". */
+export function formatSeconds(ms: number): string {
+  const s = ms / 1000;
+  if (s >= 120) return `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+  return `${Number(s.toFixed(2))} s`;
+}
 
 /** Snap to the meter's step and range, without float noise (0.55, not 0.5500000001). */
 export function snapMeter(spec: MeterSpec, v: number): number {

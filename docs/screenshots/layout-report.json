@@ -56,7 +56,7 @@
       {
         "text": "Fill",
         "cls": "tb hov crop",
-        "x": 255,
+        "x": 627,
         "y": 536,
         "w": 30,
         "h": 30
@@ -88,18 +88,18 @@
       {
         "text": "Fill",
         "cls": "tb hov crop",
-        "x": 707,
-        "y": 114,
-        "w": 12,
-        "h": 38
+        "x": 255,
+        "y": 536,
+        "w": 30,
+        "h": 30
       },
       {
         "text": "Fill",
         "cls": "tb hov crop",
-        "x": 627,
-        "y": 536,
-        "w": 30,
-        "h": 30
+        "x": 707,
+        "y": 114,
+        "w": 12,
+        "h": 38
       },
       {
         "text": "Fill",
@@ -212,7 +212,7 @@
       {
         "text": "Fill",
         "cls": "tb hov crop",
-        "x": 201,
+        "x": 521,
         "y": 476,
         "w": 30,
         "h": 30
@@ -244,18 +244,18 @@
       {
         "text": "Fill",
         "cls": "tb hov crop",
-        "x": 601,
-        "y": 114,
-        "w": 12,
-        "h": 38
+        "x": 201,
+        "y": 476,
+        "w": 30,
+        "h": 30
       },
       {
         "text": "Fill",
         "cls": "tb hov crop",
-        "x": 521,
-        "y": 476,
-        "w": 30,
-        "h": 30
+        "x": 601,
+        "y": 114,
+        "w": 12,
+        "h": 38
       },
       {
         "text": "Fill",
@@ -294,6 +294,334 @@
         "cls": "sr-only",
         "x": 626,
         "y": 842,
+        "w": 1,
+        "h": 1
+      }
+    ],
+    "overlaps": [],
+    "offscreen": [],
+    "type": {
+      "wordmark": "14px",
+      "ticker": "12.5px",
+      "captionHeadline": null,
+      "captionContext": null,
+      "railHeading": "17px",
+      "leverageRow": "11px",
+      "newsHeadline": "13px",
+      "footer": null
+    }
+  },
+  "big-moment-cut-1280x800": {
+    "viewport": [
+      1280,
+      800
+    ],
+    "regions": {
+      "topbar": {
+        "x": 0,
+        "y": 0,
+        "w": 1280,
+        "h": 58
+      },
+      "ticker": {
+        "x": 0,
+        "y": 58,
+        "w": 1280,
+        "h": 40
+      },
+      "stage": {
+        "x": 0,
+        "y": 98,
+        "w": 980,
+        "h": 702
+      },
+      "featured": {
+        "x": 12,
+        "y": 108,
+        "w": 637,
+        "h": 358
+      },
+      "rail": {
+        "x": 980,
+        "y": 98,
+        "w": 300,
+        "h": 702
+      }
+    },
+    "overflow": [
+      {
+        "text": "EndZone",
+        "cls": "sr-only",
+        "x": 55,
+        "y": 28,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "1GBUGBU14MVUMVU20Q4 4:38Fill2CWTCWT14IWSIWS14Q4 6:57Fill3SAM",
+        "cls": "stagew stage n6 l-main5",
+        "x": 0,
+        "y": 98,
+        "w": 980,
+        "h": 702
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 840,
+        "y": 476,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 846,
+        "y": 110,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 846,
+        "y": 293,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 201,
+        "y": 476,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 521,
+        "y": 476,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 601,
+        "y": 114,
+        "w": 12,
+        "h": 38
+      },
+      {
+        "text": "Score sync",
+        "cls": "sr-only",
+        "x": 179,
+        "y": 751,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "Quality",
+        "cls": "sr-only",
+        "x": 700,
+        "y": 751,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "percent volume",
+        "cls": "sr-only",
+        "x": 438,
+        "y": 842,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "on screen, 1 + 5",
+        "cls": "sr-only",
+        "x": 626,
+        "y": 842,
+        "w": 1,
+        "h": 1
+      }
+    ],
+    "overlaps": [],
+    "offscreen": [],
+    "type": {
+      "wordmark": "14px",
+      "ticker": "12.5px",
+      "captionHeadline": null,
+      "captionContext": null,
+      "railHeading": "17px",
+      "leverageRow": "11px",
+      "newsHeadline": "13px",
+      "footer": null
+    }
+  },
+  "settings-timing-1280x800": {
+    "viewport": [
+      1280,
+      800
+    ],
+    "regions": {
+      "topbar": {
+        "x": 0,
+        "y": 0,
+        "w": 1280,
+        "h": 58
+      },
+      "ticker": {
+        "x": 0,
+        "y": 58,
+        "w": 1280,
+        "h": 40
+      },
+      "stage": {
+        "x": 0,
+        "y": 98,
+        "w": 980,
+        "h": 702
+      },
+      "featured": {
+        "x": 12,
+        "y": 108,
+        "w": 637,
+        "h": 358
+      },
+      "rail": {
+        "x": 980,
+        "y": 98,
+        "w": 300,
+        "h": 702
+      }
+    },
+    "overflow": [
+      {
+        "text": "EndZone",
+        "cls": "sr-only",
+        "x": 55,
+        "y": 28,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "1GBUGBU14MVUMVU20Q4 4:38Fill2CWTCWT14IWSIWS14Q4 6:57Fill3SAM",
+        "cls": "stagew stage n6 l-main5",
+        "x": 0,
+        "y": 98,
+        "w": 980,
+        "h": 702
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 840,
+        "y": 476,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 846,
+        "y": 110,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 846,
+        "y": 293,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 201,
+        "y": 476,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 521,
+        "y": 476,
+        "w": 30,
+        "h": 30
+      },
+      {
+        "text": "Fill",
+        "cls": "tb hov crop",
+        "x": 601,
+        "y": 114,
+        "w": 12,
+        "h": 38
+      },
+      {
+        "text": "Score sync",
+        "cls": "sr-only",
+        "x": 179,
+        "y": 751,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "Quality",
+        "cls": "sr-only",
+        "x": 700,
+        "y": 751,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "percent volume",
+        "cls": "sr-only",
+        "x": 438,
+        "y": 842,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "on screen, 1 + 5",
+        "cls": "sr-only",
+        "x": 626,
+        "y": 842,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "← On now Esc, close settingsControl roomSETTINGSSettingsStor",
+        "cls": "set-screen",
+        "x": 0,
+        "y": 0,
+        "w": 1280,
+        "h": 800
+      },
+      {
+        "text": ", close settings",
+        "cls": "sr-only",
+        "x": 94,
+        "y": 41,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "Settings",
+        "cls": "sr-only",
+        "x": 27,
+        "y": 148,
+        "w": 1,
+        "h": 1
+      },
+      {
+        "text": "Timing",
+        "cls": "sr-only",
+        "x": 543,
+        "y": 107,
         "w": 1,
         "h": 1
       }

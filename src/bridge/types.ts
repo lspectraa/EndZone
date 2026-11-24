@@ -73,6 +73,11 @@ export const DEFAULT_SETTINGS: Settings = {
   espnSportPaths: [],
   masterVolume: 100,
   masterMuted: false,
+  breakCheckMs: 1_000,
+  scoreboardPollMs: 15_000,
+  playsPollMs: 15_000,
+  bigMomentHoldMs: 15_000,
+  defaultStreamDelayMs: 0,
 };
 
 export class BridgeError extends Error {}

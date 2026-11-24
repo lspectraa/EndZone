@@ -294,6 +294,23 @@ fn football_cut_lands_inside_the_latency_window_and_the_hold_is_respected() {
         .toasts
         .iter()
         .any(|t| t.text.contains("Go-ahead touchdown coming up")));
+    // The rail names the moment, and says it is still on its way until it airs.
+    let row = |s: &UiSnapshot| {
+        s.scores
+            .iter()
+            .find(|r| r.tile == 1)
+            .map(|r| (r.reason, r.reason_text.clone()))
+            .unwrap()
+    };
+    let before = snaps.iter().find(|s| s.now == air - 1_000).unwrap();
+    assert_eq!(
+        row(before),
+        (
+            crate::director::Reason::BigMoment,
+            "Live feed — Ab go-ahead touchdown · coming up".to_string()
+        )
+    );
+    assert_eq!(row(held).1, "Live feed — Ab go-ahead touchdown");
 }
 
 /// Two touchdowns a second apart in two games that are not featured: one cut, held; the second

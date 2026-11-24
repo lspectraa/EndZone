@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Heading, KickerLine } from '../Heading';
 import { TeamLogo } from '../TeamLogo';
 
-export type SectionId = 'data' | 'fav' | 'dir' | 'bb' | 'brk' | 'delay' | 'news';
+export type SectionId = 'data' | 'fav' | 'dir' | 'bb' | 'brk' | 'delay' | 'news' | 'time';
 
 /** Section art for the head plate (decoration; colours come from settings.css classes). */
 const SECTION_ICON: Record<SectionId, ReactNode> = {
@@ -54,7 +54,17 @@ const SECTION_ICON: Record<SectionId, ReactNode> = {
       <path className="a" d="M12 30h28v4H12zM12 38h20v4H12z" />
     </svg>
   ),
+  time: (
+    <svg viewBox="0 0 60 60">
+      <path d="M6 44h48v4H6z" />
+      <path className="a" d="M10 36h6v8h-6zM22 28h6v16h-6zM34 20h6v24h-6zM46 12h6v32h-6z" />
+      <path d="M8 8h18v4H8zM8 16h10v4H8z" />
+    </svg>
+  ),
 };
+
+/** "of 08": how many sections there are, from the section list itself. */
+const SECTION_TOTAL = `of ${String(Object.keys(SECTION_ICON).length).padStart(2, '0')}`;
 
 /** Section head: outlined big numeral, amber art plate, kicker and an Endline h3. */
 export function SectionHead({
@@ -77,7 +87,7 @@ export function SectionHead({
         {SECTION_ICON[id]}
       </div>
       <div>
-        <KickerLine label={`Section ${n}`} stat="of 07" decorative />
+        <KickerLine label={`Section ${n}`} stat={SECTION_TOTAL} decorative />
         <Heading as="h3" lines={title} run={160} />
         {children ? <p>{children}</p> : null}
       </div>

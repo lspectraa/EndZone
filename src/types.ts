@@ -416,6 +416,17 @@ export interface Settings {
   masterVolume: number;
   /** Mute all (M). Leaves which tile has the audio alone. */
   masterMuted: boolean;
+  /** Timing (Settings → Timing), all in ms. The shell clamps each into its bounds. */
+  /** How often a decoded stream's picture is checked for a commercial (250–5000). */
+  breakCheckMs: number;
+  /** Scoreboard poll interval (5000–120000). */
+  scoreboardPollMs: number;
+  /** Play-by-play poll interval for the high-leverage games (5000–120000). */
+  playsPollMs: number;
+  /** How long the director stays on a game after its big moment airs (0–120000). */
+  bigMomentHoldMs: number;
+  /** Assumed delay of a stream nobody measured or set (0–180000). */
+  defaultStreamDelayMs: number;
 }
 
 export interface UserSource {

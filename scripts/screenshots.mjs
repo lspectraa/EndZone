@@ -38,12 +38,28 @@ const SIZES = [
   [1440, 900],
   [1280, 800],
 ];
-// Frame 47 of src/demo/timeline.json: a goal-to-go feature with the director rail's feature
-// scores, one tile in a commercial break and one at halftime; `t3=likely` adds the likely-break
-// chip so the capture matches the 01 mockup's moment.
+// Frame 47 of src/demo/timeline.json: the director rail's feature scores, one tile in a commercial
+// break and one at halftime; `t3=likely` adds the likely-break chip (the 01 mockup's layout).
+// Frame 16 is the big-moment cut: the director switched early to a touchdown that is still on its
+// way to the stream. The Timing shot opens Settings → 08 Timing over the same frame.
+// `sizes` limits a shot to some viewports; `setup` runs in the page (awaited) before the capture.
+const OPEN_TIMING = `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  document.querySelector('button[aria-label="Settings"]')?.click();
+  await wait(900);
+  const tab = [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent.includes('Timing'));
+  tab?.click();
+  tab?.focus();
+  await wait(600);
+  return Boolean(tab);
+})()`;
 const SHOTS = MOCKUP
   ? [{ name: 'mockup', query: '?capture=1' }]
-  : [{ name: 'control-room', query: '?frame=47&freeze=1&t3=likely' }];
+  : [
+      { name: 'control-room', query: '?frame=47&freeze=1&t3=likely' },
+      { name: 'big-moment-cut', query: '?frame=16&freeze=1', sizes: ['1280x800'] },
+      { name: 'settings-timing', query: '?frame=16&freeze=1', sizes: ['1280x800'], setup: OPEN_TIMING },
+    ];
 
 // Regions compared with the mockup (selectors exist in both the app and 01-control-room.html).
 const REGIONS = {
@@ -299,10 +315,19 @@ async function main() {
         mobile: false,
       });
       for (const shot of SHOTS) {
+        if (shot.sizes && !shot.sizes.includes(`${w}x${h}`)) continue;
         const loaded = cdp.once('Page.loadEventFired');
         await s('Page.navigate', { url: base + shot.query });
         await loaded;
         await sleep(2500); // lazy timeline chunk + canvas frames
+        if (shot.setup) {
+          const { result: ran } = await s('Runtime.evaluate', {
+            expression: shot.setup,
+            awaitPromise: true,
+            returnByValue: true,
+          });
+          if (ran.value !== true) throw new Error(`${shot.name}: setup did not find its target`);
+        }
         const { result } = await s('Runtime.evaluate', {
           expression: `(${auditInPage.toString()})(${JSON.stringify(REGIONS)})`,
           returnByValue: true,

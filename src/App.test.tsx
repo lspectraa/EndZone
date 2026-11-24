@@ -275,7 +275,7 @@ describe('Floodlight motion', () => {
     const d = await screen.findByRole('dialog', { name: 'Settings' });
     // The dialog moves focus in an effect, which can land just after it mounts.
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Data' })).toHaveFocus());
-    expect(d.querySelectorAll('.set-menu .rise')).toHaveLength(7);
+    expect(d.querySelectorAll('.set-menu .rise')).toHaveLength(8);
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
     await waitFor(() => expect(gear).toHaveFocus());

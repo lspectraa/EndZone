@@ -200,6 +200,8 @@ pub struct MomentHold {
     pub tier: u8,
     pub label: String,
     pub side: Side,
+    /// When the moment reaches the stream (the rail says "coming up" until then).
+    pub air_at: Millis,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1312,7 +1314,8 @@ impl Director {
             }
             self.reason = f.reason;
         }
-        if switched {
+        // A cut just happened, or a big moment holds the tile: nothing is free to take over.
+        if switched || holding.is_some() {
             free = false;
         }
         if moment_pending.is_some() {
@@ -1346,10 +1349,11 @@ impl Director {
                     },
                     reason_text: match moment {
                         Some(h) => format!(
-                            "{} — {} {}",
+                            "{} — {} {}{}",
                             s.content.label(),
                             s.fresh.game.team(h.side).abbr,
-                            h.label.to_lowercase()
+                            h.label.to_lowercase(),
+                            if now < h.air_at { " · coming up" } else { "" }
                         ),
                         None => s.reason_text(),
                     },
@@ -1530,13 +1534,14 @@ impl Director {
         }
     }
 
-    fn extend_hold(&mut self, tile: u8, until: Millis, m: &BigMoment) {
+    fn extend_hold(&mut self, tile: u8, until: Millis, m: &BigMoment, air_at: Millis) {
         match &mut self.hold {
             Some(h) if h.tile == tile => {
                 if until > h.until {
                     h.until = until;
                     h.label = m.label();
                     h.side = m.side;
+                    h.air_at = air_at;
                 }
                 h.tier = h.tier.min(m.tier);
             }
@@ -1547,6 +1552,7 @@ impl Director {
                     tier: m.tier,
                     label: m.label(),
                     side: m.side,
+                    air_at,
                 });
             }
         }
@@ -1625,7 +1631,7 @@ impl Director {
             if Some(tile) == featured {
                 // On the featured stream already: stay until it has aired and played out.
                 let until = d.air_at.max(now).saturating_add(bm.hold_ms);
-                self.extend_hold(tile, until, &d.m);
+                self.extend_hold(tile, until, &d.m, d.air_at);
                 self.finish_moment(&d.m);
                 self.record_moment(&d, tile, MomentOutcome::Held);
             } else if now >= d.air_at.saturating_add(bm.late_window_ms) {
@@ -1736,7 +1742,7 @@ impl Director {
             .air_at
             .max(now)
             .saturating_add(self.cfg.big_moment.hold_ms);
-        self.extend_hold(s.c.tile, until, &d.m);
+        self.extend_hold(s.c.tile, until, &d.m, d.air_at);
         self.finish_moment(&d.m);
         let outcome = if lead >= 0 {
             MomentOutcome::Cut {

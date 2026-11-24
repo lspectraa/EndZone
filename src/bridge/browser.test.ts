@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { UiSnapshot } from '../types';
 import { audibleTile, BrowserBridge } from './browser';
 
-/** A frozen browser bridge on the demo timeline plus capture switches. Frame 47: tile 4
- * (index 3) is featured with the audio, tile 2 (index 1) is in a commercial. */
+/** A frozen browser bridge on the demo timeline plus capture switches. Frame 47: tile 5
+ * (index 4) is featured with the audio, tile 2 (index 1) is in a commercial. */
 async function open(query: string) {
   const b = new BrowserBridge(2000, `?frame=47&freeze=1&${query}`);
   let last: UiSnapshot | null = null;
@@ -101,9 +101,9 @@ describe('browser bridge audio rules (mirror of engine.rs)', () => {
   });
 
   it('keep_stream only applies to finals; the preview director never features a final', async () => {
-    const { b, snap, stop } = await open('t4=final');
-    expect(snap().featured).not.toBe(3);
-    expect(tile(snap(), 3).hadAudio).toBe(true);
+    const { b, snap, stop } = await open('t5=final');
+    expect(snap().featured).not.toBe(4);
+    expect(tile(snap(), 4).hadAudio).toBe(true);
     const r = await b.command({ type: 'keep_stream', tile: 0 });
     expect(r.ok).toBe(false);
     expect(tile(snap(), 0).kept).toBe(false);
@@ -140,6 +140,21 @@ describe('browser bridge settings', () => {
       expect(s.spoilerFree).toBe(true);
       expect(s.masterVolume).toBe(40);
       expect(s.masterMuted).toBe(false);
+      expect(s.scoreboardPollMs).toBe(15_000);
+    } finally {
+      localStorage.removeItem('endzone.preview.settings');
+    }
+  });
+
+  it('clamps timing values like the shell and persists them', async () => {
+    localStorage.removeItem('endzone.preview.settings');
+    try {
+      const b = new BrowserBridge(2000, '?freeze=1');
+      const s = await b.saveSettings({ breakCheckMs: 10, playsPollMs: 600_000, bigMomentHoldMs: 30_000 });
+      expect([s.breakCheckMs, s.playsPollMs, s.bigMomentHoldMs]).toEqual([250, 120_000, 30_000]);
+      const again = await b.getSettings();
+      expect(again.bigMomentHoldMs).toBe(30_000);
+      expect(again.defaultStreamDelayMs).toBe(0);
     } finally {
       localStorage.removeItem('endzone.preview.settings');
     }

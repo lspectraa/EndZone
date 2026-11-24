@@ -11,6 +11,7 @@ import type {
   UiSnapshot,
 } from '../types';
 import { BridgeError, DEFAULT_SETTINGS, validateHttpUrl, type Bridge } from './types';
+import { clampTiming } from '../lib/settingsControls';
 import { placeholderLogo } from '../lib/placeholderLogo';
 
 const DESKTOP_ONLY = 'Available in the desktop app (the browser preview runs the demo only).';
@@ -494,14 +495,16 @@ export class BrowserBridge implements Bridge {
   async getSettings(): Promise<Settings> {
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
-      return raw ? { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) } : DEFAULT_SETTINGS;
+      return raw
+        ? clampTiming({ ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) })
+        : DEFAULT_SETTINGS;
     } catch {
       return DEFAULT_SETTINGS;
     }
   }
 
   async saveSettings(patch: Partial<Settings>): Promise<Settings> {
-    const next = { ...(await this.getSettings()), ...patch, dataAdapter: 'demo' as const };
+    const next = clampTiming({ ...(await this.getSettings()), ...patch, dataAdapter: 'demo' as const });
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
     } catch {

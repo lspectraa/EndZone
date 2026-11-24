@@ -6,6 +6,7 @@ import {
   formatMeter,
   knobValueText,
   snapMeter,
+  spokenUnit,
   type MeterSpec,
 } from '../../lib/settingsControls';
 
@@ -164,7 +165,7 @@ export function Meter({
         aria-valuemin={spec.min}
         aria-valuemax={spec.max}
         aria-valuenow={value}
-        aria-valuetext={`${shown} ${spec.unit === '×' ? 'times' : 'points'}`}
+        aria-valuetext={`${shown} ${spokenUnit(spec)}`}
         onKeyDown={onKey}
         onClick={(e) => {
           const r = trk.current?.getBoundingClientRect();

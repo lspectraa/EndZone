@@ -14,6 +14,7 @@ import {
   type PictureMode,
 } from '../lib/picture';
 import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Player } from '../players';
+import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { MakeMainIcon, PinOutlineIcon, SwapIcon } from './icons';
 import { Caption } from './Caption';
 import { TeamLogo } from './TeamLogo';
@@ -61,6 +62,8 @@ interface Props extends TileActions {
   captionDelayed: boolean;
   style?: CSSProperties;
   useMpvForTuners: boolean;
+  /** How often to sample the picture for the commercial check (ms; Settings → Timing). */
+  breakCheckMs?: number;
   spoilerFree?: boolean;
   /** Slot size from the stage. Measured from the element when absent. */
   size?: { w: number; h: number } | null;
@@ -304,15 +307,16 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   // data feed has called a stoppage, and with no feed at all.
   const kindName = t.source?.kind.kind;
   const sample = t.detection === 'data_and_scorebug' && (kindName === 'stream_url' || kindName === 'tuner');
+  const checkMs = timingMs(COMMERCIAL_CHECK_METER, p.breakCheckMs);
   useEffect(() => {
     const pl = player.current;
     if (!sample || pl?.backend !== 'hls' || !pl.captureFrame) return;
     const timer = window.setInterval(() => {
       const frame = pl.captureFrame?.();
       if (frame) onFrame.current?.(t.index, frame);
-    }, 1000);
+    }, checkMs);
     return () => window.clearInterval(timer);
-  }, [sample, key, t.index, attempt]);
+  }, [sample, key, t.index, attempt, checkMs]);
 
   const masterMuted = p.masterMuted ?? false;
   const volume = (p.masterVolume ?? 100) / 100;
