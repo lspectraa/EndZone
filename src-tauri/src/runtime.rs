@@ -1356,16 +1356,14 @@ impl Runtime {
             let current = t.source_id.clone().ok_or("This tile has no stream")?;
             (t.game_id.clone(), current)
         };
-        if let Some(gid) = &game_id {
-            self.failed_mirrors
-                .entry(gid.clone())
-                .or_default()
-                .insert(current.clone(), now);
-        }
-        let mut skip = game_id
-            .as_deref()
-            .map(|g| self.failed_ids(g, now))
-            .unwrap_or_default();
+        // Failures are kept per game; a tile with no game yet keeps them under its own key, so
+        // the same-channel fallback below doesn't cycle back to an address that just failed.
+        let fail_key = game_id.clone().unwrap_or_else(|| format!("tile:{tile}"));
+        self.failed_mirrors
+            .entry(fail_key.clone())
+            .or_default()
+            .insert(current.clone(), now);
+        let mut skip = self.failed_ids(&fail_key, now);
         for t in &self.stored.session.tiles {
             if t.index != tile {
                 if let Some(id) = &t.source_id {
