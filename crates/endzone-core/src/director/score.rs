@@ -157,7 +157,7 @@ pub fn swing_bonus(swing: Option<Swing>, cfg: &DirectorConfig) -> f32 {
     })
 }
 
-/// ImminentBonus (ADR-010 amendment, 2026-11-23): a score may be one snap, shot or pitch away.
+/// ImminentBonus (ADR-011, 2026-11-23): a score may be one snap, shot or pitch away.
 /// The largest active signal applies: football goal to go, the red zone or 4th down in range,
 /// a hockey power play (stub input), baseball's runner on third with fewer than two outs (or the
 /// bases loaded) in a close game, and any close and late game. It raises priority only: there is

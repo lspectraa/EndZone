@@ -49,7 +49,7 @@ fn update(s: &mut Slate, now: Millis, g: Game) {
 }
 
 /// No win-probability estimate and no leverage approximation (the two documented stubs), and no
-/// imminent bonus (an ADR-010 amendment, not part of the SPEC formula), so the arithmetic in a
+/// imminent bonus (added by ADR-011, not part of the SPEC formula), so the arithmetic in a
 /// test is exactly the SPEC's.
 fn plain() -> DirectorConfig {
     let mut c = DirectorConfig::default();
@@ -1404,7 +1404,7 @@ fn reasons_have_labels() {
     }
 }
 
-// ---------- big moments (ADR-010 amendment, 2026-11-23) ----------
+// ---------- big moments (ADR-011, 2026-11-23) ----------
 
 /// `quiet` with the away side up by `lead` in the 2nd quarter.
 fn second_quarter(id: &str, away: u16, home: u16) -> Game {

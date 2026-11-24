@@ -684,7 +684,7 @@ pub struct SituationRules {
     pub baseball: BaseballRules,
 }
 
-/// The big-moment path (ADR-010 amendment, 2026-11-23): a scoring play or lead change the feed
+/// The big-moment path (ADR-011, 2026-11-23): a scoring play or lead change the feed
 /// reports cuts to its game before the delayed stream shows it, then holds there. Product policy
 /// on top of the FeatureScore, not part of the SPEC formula.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

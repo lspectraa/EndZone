@@ -1138,7 +1138,7 @@ impl Director {
         // The challenger the featured game is measured against (the dwell's switch pressure).
         let mut rival: Option<(u8, f32)> = best.as_ref().map(|b| (b.c.tile, b.challenger.total));
 
-        // Big moments first (ADR-010 amendment): a scoring play or lead change the feed reports
+        // Big moments first (ADR-011): a scoring play or lead change the feed reports
         // cuts to its game before the delayed stream shows it, past the hysteresis.
         let mut moment_pending = None;
         let mut moment_cut = false;
@@ -1608,7 +1608,7 @@ impl Director {
         }
     }
 
-    /// Hold through the replay (ADR-010 amendment): a hold that ends while the held stream shows
+    /// Hold through the replay (ADR-011): a hold that ends while the held stream shows
     /// a replay or highlight (most often the replay of the moment itself) runs on until the
     /// stream is back to live play, at most `replay_hold_max_ms` past its own end. Otherwise an
     /// ended hold is dropped. The extension never starts again once the stream was live at the

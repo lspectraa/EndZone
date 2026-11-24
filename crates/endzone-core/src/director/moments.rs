@@ -1,4 +1,4 @@
-//! Big moments (ADR-010 amendment, 2026-11-23): the scoring plays and lead changes the director
+//! Big moments (ADR-011, 2026-11-23): the scoring plays and lead changes the director
 //! cuts to, read from the slate's score log for each sport.
 //!
 //! The FeatureScore ranks *situations* (a drive in the red zone, a close game late). A score is
