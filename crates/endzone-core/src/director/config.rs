@@ -11,7 +11,7 @@
 //! subset (favorites, hysteresis, highlight discount, anticipation, pin/break policies, no-hit watch)
 //! is written by `session::Prefs::engine_config`.
 
-use crate::model::Sport;
+use crate::model::{MsBounds, Sport};
 use serde::{Deserialize, Serialize};
 
 /// What to do when the featured game goes to break (open question 3). Product policy, not scoring.
@@ -629,6 +629,125 @@ pub struct SituationRules {
     pub baseball: BaseballRules,
 }
 
+/// The big-moment path (ADR-010 amendment, 2026-11-23): a scoring play or lead change the feed
+/// reports cuts to its game before the delayed stream shows it, then holds there. Product policy
+/// on top of the FeatureScore, not part of the SPEC formula.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BigMomentConfig {
+    pub enabled: bool,
+    /// Stay on a game this long after its big moment reaches the stream (Settings → "Big-moment
+    /// hold"). Normal cuts wait; only a stronger moment elsewhere may preempt. Suggested default.
+    pub hold_ms: u64,
+    /// Land the cut this long before the moment reaches the stream, so the viewer sees the snap
+    /// or the build-up, not just the celebration. Suggested default.
+    pub pre_roll_ms: u64,
+    /// A moment the director only learns about after the stream has shown it still cuts (and is
+    /// logged as late) up to this long after it aired. Later than that it is let go.
+    pub late_window_ms: u64,
+    /// FeatureScore bonus while a moment is due on a game (from the scheduled cut until the hold
+    /// ends), by tier: 1 decisive (walk-off, overtime winner, go-ahead or tying score in the
+    /// final window), 2 lead change / touchdown / goal / home run, 3 any other big score. Mirrors
+    /// the P1–P3 anticipation bonuses so the rail explains the cut.
+    pub tier1_bonus: f32,
+    pub tier2_bonus: f32,
+    pub tier3_bonus: f32,
+    /// Football field goals and safeties count as big moments (tier 3).
+    pub football_field_goals: bool,
+}
+
+impl BigMomentConfig {
+    /// Settings bounds for [`BigMomentConfig::hold_ms`].
+    pub const HOLD: MsBounds = MsBounds {
+        min: 0,
+        max: 120_000,
+        default: 15_000,
+    };
+
+    pub fn bonus(&self, tier: u8) -> f32 {
+        match tier {
+            1 => self.tier1_bonus,
+            2 => self.tier2_bonus,
+            _ => self.tier3_bonus,
+        }
+    }
+}
+
+impl Default for BigMomentConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            hold_ms: Self::HOLD.default,
+            pre_roll_ms: 10_000,
+            late_window_ms: 30_000,
+            tier1_bonus: 50.0,
+            tier2_bonus: 40.0,
+            tier3_bonus: 30.0,
+            football_field_goals: true,
+        }
+    }
+}
+
+/// Imminent signals: a scoring chance raises a game's priority without a hard preemption (an
+/// additive FeatureScore bonus; the switch barrier is unchanged).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ImminentConfig {
+    pub enabled: bool,
+    /// Football goal to go. Suggested default.
+    pub goal_to_go: f32,
+    /// Football red zone (inside the 20) or 4th down in range. Suggested default.
+    pub red_zone: f32,
+    /// Hockey power play or 5-on-3. STUB input: no feed reports strength yet
+    /// (`inputs::hockey_strength`), so this never fires today.
+    pub power_play: f32,
+    /// Baseball: a runner on third with fewer than two outs, or the bases loaded, in a close
+    /// game. Suggested default.
+    pub scoring_position: f32,
+    /// Any sport: close and late. Suggested default.
+    pub close_late: f32,
+}
+
+impl Default for ImminentConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            goal_to_go: 10.0,
+            red_zone: 5.0,
+            power_play: 8.0,
+            scoring_position: 6.0,
+            close_late: 4.0,
+        }
+    }
+}
+
+/// How far a stream's picture runs behind the data feed when nothing has measured it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LatencyConfig {
+    /// Assumed stream delay for a tile with no learned or user-set delay (Settings → "Default
+    /// stream delay"). A tile's own delay (picture clock, or −/+ in Sources) always wins. 0
+    /// assumes the stream is level with the feed, which is what the app did before.
+    pub default_stream_delay_ms: u64,
+}
+
+impl LatencyConfig {
+    /// Settings bounds for [`LatencyConfig::default_stream_delay_ms`].
+    pub const DEFAULT_DELAY: MsBounds = MsBounds {
+        min: 0,
+        max: 180_000,
+        default: 0,
+    };
+}
+
+impl Default for LatencyConfig {
+    fn default() -> Self {
+        Self {
+            default_stream_delay_ms: Self::DEFAULT_DELAY.default,
+        }
+    }
+}
+
 /// Safeguards the director keeps around the score (product contracts, not scoring).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -682,6 +801,9 @@ pub struct DirectorConfig {
     pub leverage: LeverageConfig,
     pub rules: SituationRules,
     pub safeguards: SafeguardConfig,
+    pub big_moment: BigMomentConfig,
+    pub imminent: ImminentConfig,
+    pub latency: LatencyConfig,
 }
 
 impl Default for DirectorConfig {
@@ -709,6 +831,9 @@ impl Default for DirectorConfig {
             leverage: LeverageConfig::default(),
             rules: SituationRules::default(),
             safeguards: SafeguardConfig::default(),
+            big_moment: BigMomentConfig::default(),
+            imminent: ImminentConfig::default(),
+            latency: LatencyConfig::default(),
         }
     }
 }

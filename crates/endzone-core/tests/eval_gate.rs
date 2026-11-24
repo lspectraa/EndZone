@@ -118,12 +118,16 @@ fn current_tree_passes_the_baseball_gate() {
 }
 
 #[test]
-fn baseball_gate_fails_when_leverage_stops_mattering() {
-    // No leverage index: the leverage points and the LI-gated high-leverage trigger go away, so
-    // the director stops leaning toward the spots where runs are likely.
+fn baseball_gate_fails_when_the_director_stops_chasing_runs() {
+    // No leverage index (the leverage points and the LI-gated high-leverage trigger go away, so
+    // the director stops leaning toward the spots where runs are likely) and no big-moment cuts
+    // (which catch a run from the score log whatever the leverage). Since the big-moment path
+    // (2026-11-23), leverage alone moves runs caught live by about 1.4 pp, inside the ±3 pp
+    // tolerance, so the probe takes both away.
     let b = baseball_baseline();
     let mut cfg = EngineConfig::default();
     cfg.director.leverage.approximate_when_missing = false;
+    cfg.director.big_moment.enabled = false;
     let gate = eval::compare(&b, &baseball_sweep(&cfg));
     let keys: Vec<&str> = gate.regressions().iter().map(|f| f.key.as_str()).collect();
     assert!(keys.contains(&"runsCaughtLive"), "{}", gate.summary());

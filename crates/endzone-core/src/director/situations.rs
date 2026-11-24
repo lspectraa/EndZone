@@ -54,6 +54,8 @@ pub enum Reason {
     Upset,
     Ranked,
     // Not a situation trigger.
+    /// A scoring play or lead change the feed reported (the big-moment path, `moments.rs`).
+    BigMoment,
     /// A win-probability swing just happened (RecentSwingBonus) with no trigger active.
     WpSwing,
     /// A favorite team is playing (UserTeamBonus) with no trigger active.
@@ -64,7 +66,7 @@ pub enum Reason {
 }
 
 impl Reason {
-    pub const ALL: [Reason; 28] = [
+    pub const ALL: [Reason; 29] = [
         Reason::OtTwoPointRound,
         Reason::Shootout,
         Reason::PlayoffOvertime,
@@ -89,6 +91,7 @@ impl Reason {
         Reason::CloseLate,
         Reason::Upset,
         Reason::Ranked,
+        Reason::BigMoment,
         Reason::WpSwing,
         Reason::FavoriteTeam,
         Reason::BestAvailable,
@@ -121,6 +124,7 @@ impl Reason {
             Reason::CloseLate => "Close & late",
             Reason::Upset => "Upset alert",
             Reason::Ranked => "Ranked matchup",
+            Reason::BigMoment => "Big moment",
             Reason::WpSwing => "Win-prob swing",
             Reason::FavoriteTeam => "Your team",
             Reason::BestAvailable => "Best available",
@@ -149,9 +153,11 @@ impl Reason {
             Reason::NoHitter => 7,
             Reason::CloseLate => 8,
             Reason::Upset | Reason::Ranked => 9,
-            Reason::WpSwing | Reason::FavoriteTeam | Reason::BestAvailable | Reason::Pinned => {
-                return None
-            }
+            Reason::BigMoment
+            | Reason::WpSwing
+            | Reason::FavoriteTeam
+            | Reason::BestAvailable
+            | Reason::Pinned => return None,
         })
     }
 
@@ -972,7 +978,7 @@ mod tests {
         assert_eq!(Reason::WalkOff.tier(), Some(1));
         assert_eq!(Reason::CloseLate.tier(), Some(8));
         assert_eq!(Reason::Pinned.tier(), None);
-        assert_eq!(Reason::ALL.len(), 28);
+        assert_eq!(Reason::ALL.len(), 29);
     }
 
     #[test]

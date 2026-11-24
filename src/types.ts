@@ -45,6 +45,7 @@ export type ReasonId =
   | 'upset'
   | 'ranked'
   // additive cues and fallbacks
+  | 'big_moment'
   | 'wp_swing'
   | 'favorite_team'
   | 'best_available'
@@ -221,6 +222,8 @@ export interface DwellView {
   /** Best challenger's score over what it would need, in thousandths (the meter fill). */
   pressurePermille: number;
   label: string;
+  /** A big moment holds the featured tile for this much longer (absent when no hold). */
+  holdMs?: number | null;
 }
 
 /** One FeatureScore with its parts (core `director::score::FeatureBreakdown`, SPEC §3). */
@@ -236,6 +239,8 @@ export interface FeatureBreakdown {
   swing: number;
   upsetRanked: number;
   highImplication: number;
+  /** ImminentBonus: a score may be one snap, shot or pitch away (older snapshots omit it). */
+  imminent?: number;
   total: number;
 }
 

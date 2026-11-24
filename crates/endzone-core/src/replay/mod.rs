@@ -5,6 +5,8 @@
 //! switches per hour, time featured while muted in a break (must be 0), and break
 //! precision/recall against ground truth (synthetic) or gap-estimated truth (real slates).
 
+#[cfg(test)]
+mod big_moments;
 pub mod cfbd;
 pub mod eval;
 
@@ -358,6 +360,13 @@ pub struct Metrics {
     /// FeatureScore cuts away from a live game whose offense was in the opponent's half.
     #[serde(default)]
     pub mid_drive_cutaways: usize,
+    /// Switches that were big-moment cuts (counted in `switches` too).
+    #[serde(default)]
+    pub switches_big_moment: usize,
+    /// Big moments by outcome: cut before they aired, cut late, held on the featured game,
+    /// suggested only, missed (not gated).
+    #[serde(default)]
+    pub big_moments: BTreeMap<String, usize>,
     pub red_zone_trips: usize,
     pub red_zone_trips_featured: usize,
     pub switches: usize,
@@ -701,12 +710,31 @@ pub fn run(fx: &Fixture, opts: &ReplayOptions) -> ReplayReport {
     let decisions = e.director.decisions().to_vec();
     m.switches = decisions
         .iter()
-        .filter(|d| matches!(d.kind, DecisionKind::Switch | DecisionKind::LeaveBreak))
+        .filter(|d| {
+            matches!(
+                d.kind,
+                DecisionKind::Switch | DecisionKind::LeaveBreak | DecisionKind::BigMoment
+            )
+        })
         .count();
     m.switches_leave_break = decisions
         .iter()
         .filter(|d| d.kind == DecisionKind::LeaveBreak)
         .count();
+    m.switches_big_moment = decisions
+        .iter()
+        .filter(|d| d.kind == DecisionKind::BigMoment)
+        .count();
+    for r in e.director.moment_log() {
+        let key = match r.outcome {
+            crate::director::MomentOutcome::Cut { .. } => "cut_before_air",
+            crate::director::MomentOutcome::Late { .. } => "cut_late",
+            crate::director::MomentOutcome::Held => "held_on_featured",
+            crate::director::MomentOutcome::Suggested => "suggested",
+            crate::director::MomentOutcome::Missed => "missed",
+        };
+        *m.big_moments.entry(key.to_string()).or_default() += 1;
+    }
     m.switches_per_hour = if m.live_hours > 0.0 {
         (m.switches as f32 / m.live_hours * 10.0).round() / 10.0
     } else {
@@ -1159,9 +1187,17 @@ impl ReplayReport {
             "a drive in the opponent's half"
         };
         s.push_str(&format!(
-            "| Switches | {} ({} per live hour; {} left a break) |\n| Median dwell on a featured game | {:.0} s |\n| FeatureScore cuts away from {cutaway} | {} |\n",
-            m.switches, m.switches_per_hour, m.switches_leave_break, m.median_dwell_s, m.mid_drive_cutaways
+            "| Switches | {} ({} per live hour; {} left a break, {} big-moment cuts) |\n| Median dwell on a featured game | {:.0} s |\n| FeatureScore cuts away from {cutaway} | {} |\n",
+            m.switches, m.switches_per_hour, m.switches_leave_break, m.switches_big_moment, m.median_dwell_s, m.mid_drive_cutaways
         ));
+        if !m.big_moments.is_empty() {
+            let parts: Vec<String> = m
+                .big_moments
+                .iter()
+                .map(|(k, n)| format!("{} {n}", k.replace('_', " ")))
+                .collect();
+            s.push_str(&format!("| Big moments | {} |\n", parts.join(" · ")));
+        }
         s.push_str(&format!(
             "| **Time featured while muted in break (must be 0)** | **{} s** |\n",
             m.featured_in_break_s

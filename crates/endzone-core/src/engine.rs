@@ -149,6 +149,9 @@ pub struct DwellView {
     /// Best challenger's score over what it would need, in thousandths (the meter fill).
     pub pressure_permille: u16,
     pub label: String,
+    /// A big moment holds the featured tile this much longer (normal cuts wait).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1192,10 +1195,19 @@ impl Engine {
         let dwell = out.dwell.map(|d| {
             let on_air_ms = now.saturating_sub(d.since);
             let on_air = clock((on_air_ms / 1000) as u32);
+            let hold_ms = d
+                .hold_until
+                .map(|u| u.saturating_sub(now))
+                .filter(|ms| *ms > 0);
             let label = if out.pinned.is_some() {
                 "Pinned · director paused".to_string()
             } else if !out.enabled {
                 "Director off · suggestions only".to_string()
+            } else if let Some(ms) = hold_ms {
+                format!(
+                    "On air {on_air} · big moment, holding {}s",
+                    ms.div_ceil(1000)
+                )
             } else if d.free {
                 format!("On air {on_air} · free to switch")
             } else {
@@ -1210,6 +1222,7 @@ impl Engine {
                 free: d.free,
                 pressure_permille: (d.pressure.clamp(0.0, 1.0) * 1000.0).round() as u16,
                 label,
+                hold_ms,
             }
         });
 

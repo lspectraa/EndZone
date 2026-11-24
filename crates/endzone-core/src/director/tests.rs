@@ -39,12 +39,14 @@ fn update(s: &mut Slate, now: Millis, g: Game) {
     s.apply_scoreboard(now, vec![g]);
 }
 
-/// No win-probability estimate and no leverage approximation (the two documented stubs), so the
-/// arithmetic in a test is exactly the SPEC's.
+/// No win-probability estimate and no leverage approximation (the two documented stubs), and no
+/// imminent bonus (an ADR-010 amendment, not part of the SPEC formula), so the arithmetic in a
+/// test is exactly the SPEC's.
 fn plain() -> DirectorConfig {
     let mut c = DirectorConfig::default();
     c.win_prob.estimate_when_missing = false;
     c.leverage.approximate_when_missing = false;
+    c.imminent.enabled = false;
     c
 }
 
@@ -917,17 +919,20 @@ fn score_in_flight_holds_the_featured_game_until_it_is_on_screen() {
         Some(0),
         "the viewer hasn't seen the touchdown yet"
     );
+    // The touchdown is a big moment on the featured game: the director stays until it has
+    // aired and the hold has run (at least the old 6 s grace).
     let grace = d.cfg.safeguards.score_on_stream_grace_ms;
+    let hold = d.cfg.big_moment.hold_ms.max(grace);
     assert_eq!(
         out.pending.unwrap(),
         Pending {
             tile: 1,
-            ready_at: 18_000 + grace,
+            ready_at: 18_000 + hold,
             reason: Reason::OtTwoPointRound,
         }
     );
-    assert_eq!(d.tick(18_000 + grace - 1, &s, &cands).featured, Some(0));
-    assert_eq!(d.tick(18_000 + grace, &s, &cands).featured, Some(1));
+    assert_eq!(d.tick(18_000 + hold - 1, &s, &cands).featured, Some(0));
+    assert_eq!(d.tick(18_000 + hold, &s, &cands).featured, Some(1));
 }
 
 #[test]
@@ -947,8 +952,14 @@ fn likely_break_leave_waits_for_a_field_goal_to_reach_the_stream() {
     cands[0].break_since = 10_000;
     let out = d.tick(16_000, &s, &cands);
     assert_eq!(out.featured, Some(0), "kick only just reached the stream");
-    let ready = 16_000 + d.cfg.safeguards.score_on_stream_grace_ms;
+    // The field goal is a big moment on the featured game: held for the hold (≥ the grace).
+    let ready = 16_000
+        + d.cfg
+            .big_moment
+            .hold_ms
+            .max(d.cfg.safeguards.score_on_stream_grace_ms);
     assert_eq!(out.pending.unwrap().ready_at, ready);
+    assert_eq!(d.tick(ready - 1, &s, &cands).featured, Some(0));
     assert_eq!(d.tick(ready, &s, &cands).featured, Some(1));
 }
 
