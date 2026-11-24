@@ -10,11 +10,12 @@
 //!    A number on pixels that moved is not a scorebug, and a still patch with no number is
 //!    not one either. The plate around the glyphs is what has to hold still, so a ticking
 //!    clock does not erase the bug. When the shell supplies a read from the system text
-//!    engine, that read is the number, the clock, and the score. The built-in reader runs
-//!    only for a frame that arrived with no read. Once the box is known it is saved on the
-//!    tile, and later samples read only that area of the stream. A readable clock, a score
-//!    that belongs to this game, or overtime with no clock (football) means the graphic is
-//!    still up.
+//!    engine, that read is the number, the clock, and the score. Two times in one read
+//!    (the game clock and a shot or play clock) keep the time nearer the feed. The
+//!    built-in reader runs only for a frame that arrived with no read. Once the box is
+//!    known it is saved on the tile, and later samples read only that area of the stream.
+//!    A readable clock, a score that belongs to this game, or overtime with no clock
+//!    (football) means the graphic is still up.
 //!
 //! Samples that are unreadable are skipped. A miss is reported only after a scorebug has been
 //! learned and then fails the number check.
@@ -261,13 +262,21 @@ impl PictureWatch {
     }
 
     pub fn push(&mut self, frame: &GrayFrame) -> PictureUpdate {
-        self.push_read(frame, None)
+        self.push_read(frame, None, None)
     }
 
     /// One frame. `read` is the system text engine's words, normalized to the picture.
     /// When it is present, those words are the numbers and the clock, and the built-in
     /// reader does not fill in a number the engine did not find.
-    pub fn push_read(&mut self, frame: &GrayFrame, read: Option<&[ScreenWord]>) -> PictureUpdate {
+    ///
+    /// `feed_clock` is the feed's game clock in seconds. It is used only when the
+    /// picture shows more than one time, to keep the one nearer the feed.
+    pub fn push_read(
+        &mut self,
+        frame: &GrayFrame,
+        read: Option<&[ScreenWord]>,
+        feed_clock: Option<u32>,
+    ) -> PictureUpdate {
         self.seen = true;
         self.samples = self.samples.saturating_add(1);
         // A size change (adaptive bitrate) must drop the previous frame too. Keeping it
@@ -356,7 +365,7 @@ impl PictureWatch {
         let learned_clock = self.clock.and_then(|clock| self.read_clock(frame, clock));
         let glyph_score = self.clock.and_then(|clock| self.read_score(frame, clock));
         let (text_hit, parsed, digits) = if let Some(words) = read {
-            match read_scorebug(words, frame, self.locked) {
+            match read_scorebug(words, frame, self.locked, feed_clock) {
                 Some(found) => {
                     let digits = found.hit.digits;
                     (Some(found.hit), found.line, digits)
@@ -364,11 +373,12 @@ impl PictureWatch {
                 None => (None, LineRead::default(), 0),
             }
         } else {
-            let text_hit = find_scorebug_text(frame, self.locked, &self.protos);
+            let text_hit = find_scorebug_text(frame, self.locked, &self.protos, feed_clock);
             let parsed = scorebug_line(
                 frame,
                 text_hit.as_ref().map(|h| h.at).or(self.locked),
                 &self.protos,
+                feed_clock,
             );
             let mut digits = text_hit.as_ref().map(|h| h.digits).unwrap_or(0);
             let clockless_ot = parsed.overtime.is_some() && parsed.clock.is_none();
@@ -1026,6 +1036,7 @@ fn read_scorebug(
     words: &[ScreenWord],
     frame: &GrayFrame,
     region: Option<PxBox>,
+    feed: Option<u32>,
 ) -> Option<ReadFound> {
     let mut placed = Vec::new();
     for word in words.iter().take(48) {
@@ -1043,9 +1054,13 @@ fn read_scorebug(
         }
     }
     let mut best: Option<(i32, ReadFound)> = None;
+    let mut clocks = Vec::new();
     for group in cluster_words(placed, frame.width) {
         let texts: Vec<String> = group.iter().map(|(_, w)| w.text.clone()).collect();
-        let line = parse_read_words(&texts);
+        let line = parse_read_words(&texts, feed);
+        if let Some(clock) = line.clock {
+            clocks.push(clock);
+        }
         let digits = texts
             .iter()
             .flat_map(|t| t.chars())
@@ -1084,7 +1099,10 @@ fn read_scorebug(
             best = Some((score, found));
         }
     }
-    best.map(|(_, found)| found)
+    best.map(|(_, mut found)| {
+        found.line.clock = settle_clock(found.line.clock, &clocks, feed);
+        found
+    })
 }
 
 fn cluster_words(
@@ -1140,6 +1158,7 @@ fn find_scorebug_text(
     frame: &GrayFrame,
     region: Option<PxBox>,
     learned: &[Option<Glyph>; 10],
+    feed: Option<u32>,
 ) -> Option<TextHit> {
     if let Some(r) = region {
         if r.w == 0 || r.h == 0 || r.x >= frame.width || r.y >= frame.height {
@@ -1166,7 +1185,7 @@ fn find_scorebug_text(
             if let Some(hit) = hit_from(&text::read_crop(&crop, learned), x, y, None) {
                 let cy = hit.at.y + hit.at.h / 2;
                 if is_edge(cy, frame.height) {
-                    let line = parse_tokens(&text::tokens(&crop, learned));
+                    let line = parse_tokens(&text::tokens(&crop, learned), feed);
                     let mut score = i32::from(hit.digits) * 10 + i32::from(hit.letters);
                     // A game clock beats a lower-third full of jersey numbers.
                     if line.clock.is_some() {
@@ -1920,6 +1939,7 @@ fn scorebug_line(
     frame: &GrayFrame,
     region: Option<PxBox>,
     learned: &[Option<Glyph>; 10],
+    feed: Option<u32>,
 ) -> LineRead {
     if let Some(at) = region {
         // The hit is one slice of the row. The rest of that row is the same
@@ -1930,7 +1950,7 @@ fn scorebug_line(
             w: frame.width.max(1),
             h: at.h.max(1),
         };
-        return read_scorebug_line(frame, row, learned);
+        return read_scorebug_line(frame, row, learned, feed);
     }
     let bands = [
         (0usize, (frame.height * 3 / 10).max(8)),
@@ -1939,6 +1959,7 @@ fn scorebug_line(
     let win_w = (frame.width * 2 / 5).clamp(24, frame.width.max(1));
     let step = (win_w / 2).max(8);
     let mut best = LineRead::default();
+    let mut clocks = Vec::new();
     for (y, bh) in bands {
         if bh < 5 || y >= frame.height {
             continue;
@@ -1946,7 +1967,10 @@ fn scorebug_line(
         let mut x = 0usize;
         while x < frame.width {
             let w = win_w.min(frame.width - x);
-            let read = read_scorebug_line(frame, PxBox { x, y, w, h: bh }, learned);
+            let read = read_scorebug_line(frame, PxBox { x, y, w, h: bh }, learned, feed);
+            if let Some(clock) = read.clock {
+                clocks.push(clock);
+            }
             if better_line(&read, &best) {
                 best = read;
             }
@@ -1956,6 +1980,7 @@ fn scorebug_line(
             x += step;
         }
     }
+    best.clock = settle_clock(best.clock, &clocks, feed);
     best
 }
 
@@ -1982,15 +2007,20 @@ fn better_line(next: &LineRead, best: &LineRead) -> bool {
     }
 }
 
-fn read_scorebug_line(frame: &GrayFrame, at: PxBox, learned: &[Option<Glyph>; 10]) -> LineRead {
+fn read_scorebug_line(
+    frame: &GrayFrame,
+    at: PxBox,
+    learned: &[Option<Glyph>; 10],
+    feed: Option<u32>,
+) -> LineRead {
     if at.w == 0 || at.h == 0 || at.x >= frame.width || at.y >= frame.height {
         return LineRead::default();
     }
     let crop = frame.crop_px(at.x, at.y, at.w, at.h);
-    parse_tokens(&text::tokens(&crop, learned))
+    parse_tokens(&text::tokens(&crop, learned), feed)
 }
 
-fn parse_tokens(toks: &[text::Token]) -> LineRead {
+fn parse_tokens(toks: &[text::Token], feed: Option<u32>) -> LineRead {
     let mut rows: Vec<Vec<text::Token>> = Vec::new();
     let mut ordered = toks.to_vec();
     ordered.sort_by_key(|t| (t.y, t.x));
@@ -2007,11 +2037,13 @@ fn parse_tokens(toks: &[text::Token]) -> LineRead {
         }
     }
     let mut merged = LineRead::default();
+    let mut clocks = Vec::new();
     for row in &mut rows {
         row.sort_by_key(|t| t.x);
-        let one = parse_row(row);
-        if one.clock.is_some() {
-            merged.clock = one.clock;
+        let one = parse_row(row, feed);
+        if let Some(clock) = one.clock {
+            clocks.push(clock);
+            merged.clock = Some(clock);
         }
         if one.period.is_some() {
             merged.period = one.period;
@@ -2024,10 +2056,11 @@ fn parse_tokens(toks: &[text::Token]) -> LineRead {
         }
         merged.halftime |= one.halftime;
     }
+    merged.clock = settle_clock(merged.clock, &clocks, feed);
     merged
 }
 
-fn parse_row(toks: &[text::Token]) -> LineRead {
+fn parse_row(toks: &[text::Token], feed: Option<u32>) -> LineRead {
     let mut words: Vec<String> = Vec::new();
     let mut cur = String::new();
     let mut prev: Option<&text::Token> = None;
@@ -2045,11 +2078,11 @@ fn parse_row(toks: &[text::Token]) -> LineRead {
     if !cur.is_empty() {
         words.push(cur);
     }
-    line_from_words(&words)
+    line_from_words(&words, feed)
 }
 
 /// Words from the system text engine. A colon may arrive as its own word or as a dot.
-fn parse_read_words(raw: &[String]) -> LineRead {
+fn parse_read_words(raw: &[String], feed: Option<u32>) -> LineRead {
     let mut words = Vec::new();
     for w in raw {
         for part in w.split_whitespace() {
@@ -2078,10 +2111,10 @@ fn parse_read_words(raw: &[String]) -> LineRead {
         merged.push(words[i].clone());
         i += 1;
     }
-    line_from_words(&merged)
+    line_from_words(&merged, feed)
 }
 
-fn line_from_words(words: &[String]) -> LineRead {
+fn line_from_words(words: &[String], feed: Option<u32>) -> LineRead {
     let mut period = None;
     let mut overtime = None;
     let mut halftime = false;
@@ -2094,7 +2127,7 @@ fn line_from_words(words: &[String]) -> LineRead {
         }
     }
     LineRead {
-        clock: game_clock(words),
+        clock: game_clock(words, feed),
         period,
         overtime,
         halftime,
@@ -2176,25 +2209,30 @@ fn is_teamish(w: &str) -> bool {
 
 /// The game clock in one scorebug read.
 ///
-/// A time with a separator (`4:06`, `:25.4`) wins. A bare score (`115`), a
-/// power-play clock, and a score read next to shots on goal do not.
-fn game_clock(words: &[String]) -> Option<u32> {
-    let mut marked = None;
-    let mut packed = None;
+/// A time with a separator (`4:06`, `:25.4`) wins over a packed time. A bare
+/// score (`115`), a power-play clock, and a score read next to shots on goal
+/// do not count. When that leaves two times — the game clock and a shot or
+/// play clock — the one nearer `feed` is kept. With no feed, the last time stands.
+fn game_clock(words: &[String], feed: Option<u32>) -> Option<u32> {
+    let mut marked = Vec::new();
+    let mut packed = Vec::new();
     for (i, w) in words.iter().enumerate() {
         if penalty_clock(words, i) || shot_number(words, i) {
             continue;
         }
         if let Some(secs) = clock_marked(w).or_else(|| clock_tenths(w)) {
-            marked = Some(secs);
+            marked.push(secs);
         } else if let Some(secs) = clock_packed_game(w) {
-            packed = Some(secs);
+            packed.push(secs);
         }
     }
-    if marked.is_some() {
-        return marked;
+    if !marked.is_empty() {
+        return choose_clock(&marked, feed);
     }
-    let mut paired = None;
+    if !packed.is_empty() {
+        return choose_clock(&packed, feed);
+    }
+    let mut paired = Vec::new();
     for i in 0..words.len().saturating_sub(1) {
         if penalty_clock(words, i)
             || penalty_clock(words, i + 1)
@@ -2204,10 +2242,32 @@ fn game_clock(words: &[String]) -> Option<u32> {
             continue;
         }
         if let Some(secs) = clock_pair(&words[i], &words[i + 1]) {
-            paired = Some(secs);
+            paired.push(secs);
         }
     }
-    packed.or(paired)
+    choose_clock(&paired, feed)
+}
+
+/// Several times from one read. The nearest to the feed is the game clock.
+/// The same distance keeps the earlier time. One time, or no feed, keeps the
+/// last time, which is what a single pass used to keep.
+fn choose_clock(times: &[u32], feed: Option<u32>) -> Option<u32> {
+    if times.len() > 1 {
+        if let Some(feed) = feed {
+            return times.iter().copied().min_by_key(|secs| secs.abs_diff(feed));
+        }
+    }
+    times.last().copied()
+}
+
+/// Use the feed to separate times that were read in different groups.
+/// One group, or no feed, keeps the clock that group already chose.
+fn settle_clock(chosen: Option<u32>, times: &[u32], feed: Option<u32>) -> Option<u32> {
+    if feed.is_some() && times.len() > 1 {
+        choose_clock(times, feed)
+    } else {
+        chosen
+    }
 }
 
 fn is_penalty(w: &str) -> bool {
@@ -3029,11 +3089,11 @@ mod tests {
             },
         ];
         let mut watch = PictureWatch::default();
-        let first = watch.push_read(&frame, Some(&words));
+        let first = watch.push_read(&frame, Some(&words), None);
         assert_eq!(first.clock_secs, Some(12 * 60 + 4));
         assert_eq!(first.period, Some(3));
         assert_ne!(first.bug_present, Some(true));
-        let second = watch.push_read(&frame, Some(&words));
+        let second = watch.push_read(&frame, Some(&words), None);
         assert_eq!(second.bug_present, Some(true));
         assert_eq!(second.clock_secs, Some(12 * 60 + 4));
         assert_eq!(second.period, Some(3));
@@ -3054,9 +3114,13 @@ mod tests {
     }
 
     fn read_line(watch: &mut PictureWatch, texts: &[&str]) -> PictureUpdate {
+        read_near(watch, texts, None)
+    }
+
+    fn read_near(watch: &mut PictureWatch, texts: &[&str], feed: Option<u32>) -> PictureUpdate {
         let frame = GrayFrame::filled(192, 108, 40);
         let words = line(texts);
-        watch.push_read(&frame, Some(&words))
+        watch.push_read(&frame, Some(&words), feed)
     }
 
     #[test]
@@ -3116,6 +3180,90 @@ mod tests {
     }
 
     #[test]
+    fn two_clocks_keep_the_time_nearer_the_feed() {
+        let texts = &["4TH", "8:42", ":24", "CWT", "21", "IWS", "17"];
+        let game = read_near(&mut PictureWatch::default(), texts, Some(8 * 60 + 40));
+        assert_eq!(game.clock_secs, Some(8 * 60 + 42));
+        assert_eq!(game.period, Some(4));
+        assert_eq!(game.score, Some((21, 17)));
+        let play = read_near(&mut PictureWatch::default(), texts, Some(22));
+        assert_eq!(play.clock_secs, Some(24));
+        assert_eq!(play.score, Some((21, 17)));
+        // No feed: the last marked time stands.
+        assert_eq!(
+            read_near(&mut PictureWatch::default(), texts, None).clock_secs,
+            Some(24)
+        );
+
+        let shot = &["Q3", "4:12", "0:28"];
+        assert_eq!(
+            read_near(&mut PictureWatch::default(), shot, Some(4 * 60 + 10)).clock_secs,
+            Some(4 * 60 + 12)
+        );
+        assert_eq!(
+            read_near(&mut PictureWatch::default(), shot, Some(30)).clock_secs,
+            Some(28)
+        );
+
+        // A penalty clock stays out even when it sits nearer the feed.
+        let pen = &[
+            "2ND", ":25.4", "CWT", "2", "18", "SOG", "POWER", "PLAY", "1:00",
+        ];
+        assert_eq!(
+            read_near(&mut PictureWatch::default(), pen, Some(58)).clock_secs,
+            Some(25)
+        );
+    }
+
+    #[test]
+    fn a_separated_play_clock_can_be_the_nearer_time() {
+        let frame = GrayFrame::filled(192, 108, 40);
+        let words = [
+            ScreenWord {
+                text: "4TH".into(),
+                x: 0.02,
+                y: 0.04,
+                w: 0.05,
+                h: 0.06,
+            },
+            ScreenWord {
+                text: "8:42".into(),
+                x: 0.08,
+                y: 0.04,
+                w: 0.08,
+                h: 0.06,
+            },
+            ScreenWord {
+                text: "CWT".into(),
+                x: 0.18,
+                y: 0.04,
+                w: 0.05,
+                h: 0.06,
+            },
+            ScreenWord {
+                text: "21".into(),
+                x: 0.24,
+                y: 0.04,
+                w: 0.04,
+                h: 0.06,
+            },
+            ScreenWord {
+                text: ":24".into(),
+                x: 0.78,
+                y: 0.04,
+                w: 0.06,
+                h: 0.06,
+            },
+        ];
+        let game = PictureWatch::default().push_read(&frame, Some(&words), Some(8 * 60 + 40));
+        assert_eq!(game.clock_secs, Some(8 * 60 + 42));
+        assert_eq!(game.period, Some(4));
+        let play = PictureWatch::default().push_read(&frame, Some(&words), Some(20));
+        assert_eq!(play.clock_secs, Some(24));
+        assert_eq!(play.period, Some(4));
+    }
+
+    #[test]
     fn one_wild_clock_keeps_the_previous_time() {
         let mut watch = PictureWatch::default();
         assert_eq!(
@@ -3166,8 +3314,8 @@ mod tests {
         let mut frame = GrayFrame::filled(192, 108, 40);
         crate::breaks::text::paint(&mut frame, 12, 8, "14:02");
         let mut watch = PictureWatch::default();
-        watch.push_read(&frame, Some(&[]));
-        let up = watch.push_read(&frame, Some(&[]));
+        watch.push_read(&frame, Some(&[]), None);
+        let up = watch.push_read(&frame, Some(&[]), None);
         assert_ne!(up.bug_present, Some(true));
         assert!(up.clock_secs.is_none());
     }

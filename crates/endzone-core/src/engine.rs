@@ -855,12 +855,23 @@ impl Engine {
         let game_id = slot.game_id.clone();
         let locked = slot.delay_locked;
         let saved_box = slot.bug_box;
+        let delay_ms = slot.delay_ms;
+        // The feed clock at this stream's delay. A scorebug that also shows a shot
+        // or play clock keeps the time nearer this one.
+        let feed_clock = game_id.as_deref().and_then(|id| {
+            let at = now.saturating_sub(delay_ms);
+            self.slate
+                .game_as_of(id, at)
+                .or_else(|| self.slate.game(id))
+                .filter(|g| g.sport.has_game_clock())
+                .map(|g| g.clock_secs)
+        });
         let update = {
             let watch = self.pictures.entry(tile).or_default();
             if let Some(b) = saved_box {
                 watch.recall(b);
             }
-            watch.push_read(&frame, read)
+            watch.push_read(&frame, read, feed_clock)
         };
         if let Some(b) = update.bug_box {
             if let Some(t) = self.tiles.iter_mut().find(|t| t.index == tile) {
