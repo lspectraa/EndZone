@@ -164,6 +164,27 @@ pub enum WatchStep {
     },
 }
 
+/// Why Watch could not put a stream on a tile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenError {
+    /// Every tile already has a stream. Nothing was saved.
+    BoardFull,
+    Message(String),
+}
+
+impl std::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OpenError::BoardFull => write!(
+                f,
+                "All {} tiles are in use",
+                endzone_core::sources::MAX_TILES
+            ),
+            OpenError::Message(m) => f.write_str(m),
+        }
+    }
+}
+
 /// Read a band sample with the system text engine and attach the words.
 /// A failed read skips the frame, so the built-in matcher does not decide it.
 fn skip_unreadable_frame(cmd: &mut Command) -> bool {
@@ -186,6 +207,7 @@ fn skip_unreadable_frame(cmd: &mut Command) -> bool {
 impl Runtime {
     pub fn new(store: Store, now: Millis) -> Self {
         let (stored, notice) = store.load_report();
+        let watched = stored.session.watched.clone();
         let mut rt = Self {
             store,
             stored,
@@ -204,7 +226,7 @@ impl Runtime {
             seen_live: BTreeSet::new(),
             failed_mirrors: BTreeMap::new(),
             failover: BTreeMap::new(),
-            watched: BTreeSet::new(),
+            watched,
             logos: None,
             data_generation: 0,
             notice,
@@ -270,27 +292,53 @@ impl Runtime {
 
     /// Push the session's tiles to the live engine (after sources change or a scoreboard).
     fn refresh_tiles(&mut self) {
-        let Mode::Live { engine, poller } = &mut self.mode else {
-            return;
-        };
-        let session = &self.stored.session;
-        let mut tiles = session.engine_tiles(poller.is_some());
-        // Keep engine-side manual mapping and delay edits for tiles that still exist.
-        for t in &mut tiles {
-            if let Some(e) = engine.tiles.iter().find(|e| e.index == t.index) {
-                if e.matched_by.as_deref() == Some("manual") {
-                    t.game_id = e.game_id.clone();
-                    t.matched_by = e.matched_by.clone();
+        let released = {
+            let Mode::Live { engine, poller } = &mut self.mode else {
+                return;
+            };
+            let mut tiles = self.stored.session.engine_tiles(poller.is_some());
+            // Keep engine-side manual mapping and delay edits for tiles that still exist.
+            for t in &mut tiles {
+                if let Some(e) = engine.tiles.iter().find(|e| e.index == t.index) {
+                    if e.matched_by.as_deref() == Some("manual") {
+                        t.game_id = e.game_id.clone();
+                        t.matched_by = e.matched_by.clone();
+                    }
+                    t.delay_ms = e.delay_ms;
+                    t.delay_locked = e.delay_locked;
                 }
-                t.delay_ms = e.delay_ms;
-                t.delay_locked = e.delay_locked;
             }
+            let games: Vec<_> = engine.slate.games().cloned().collect();
+            let sources = self.stored.session.sources.sources.clone();
+            session::auto_map(&mut tiles, &sources, &games);
+            let tile_sources = self.stored.session.tile_sources();
+            let previous: Vec<(u8, Option<String>)> = engine
+                .tiles
+                .iter()
+                .map(|t| (t.index, t.source_id.clone()))
+                .collect();
+            engine.set_tiles(tiles, tile_sources);
+            let current = engine.tiles.clone();
+            // A keep stays when only the mapped game changes. It goes when the
+            // stream leaves the tile.
+            previous
+                .into_iter()
+                .filter(|(index, source)| {
+                    current
+                        .iter()
+                        .find(|t| t.index == *index)
+                        .is_none_or(|t| &t.source_id != source)
+                })
+                .map(|(index, _)| index)
+                .collect::<Vec<_>>()
+        };
+        for index in released {
+            self.stored.session.kept.remove(&index);
         }
-        let games: Vec<_> = engine.slate.games().cloned().collect();
-        session::auto_map(&mut tiles, &session.sources.sources, &games);
-        // Decoded tiles keep the source's detection mode so a picture sample can confirm a
-        // break. Provider windows and embeds stay data-only (no frame access).
-        engine.set_tiles(tiles, session.tile_sources());
+        let kept = self.stored.session.kept.clone();
+        if let Mode::Live { engine, .. } = &mut self.mode {
+            engine.restore_kept(&kept);
+        }
     }
 
     /// Re-check the tile↔game mapping after new scoreboard data.
@@ -338,6 +386,7 @@ impl Runtime {
         );
         for id in dupes {
             self.watched.remove(&id);
+            self.stored.session.watched.remove(&id);
             changed |= self.stored.session.remove_source(&id);
         }
         let stale = endzone_core::sources::matching::stale_addon_ids(
@@ -347,6 +396,7 @@ impl Runtime {
         );
         for id in stale {
             self.watched.remove(&id);
+            self.stored.session.watched.remove(&id);
             changed |= self.stored.session.remove_source(&id);
         }
         changed |= self.drop_unopened_finals();
@@ -404,9 +454,8 @@ impl Runtime {
             .unwrap_or(game.status)
     }
 
-    /// A game that is already final, and was never on in this session, leaves the grid
-    /// before its stream starts. The source stays saved. A game that went final while
-    /// it was open keeps the close timer.
+    /// A game that is already final, and was never opened or kept, leaves the grid
+    /// before its stream starts. The source stays saved. A final the user kept stays.
     fn drop_unopened_finals(&mut self) -> bool {
         let (live, finished) = {
             let Mode::Live { engine, .. } = &self.mode else {
@@ -428,7 +477,8 @@ impl Runtime {
                     endzone_core::model::GameStatus::Final
                         if t.source_id
                             .as_ref()
-                            .is_some_and(|s| !self.watched.contains(s)) =>
+                            .is_some_and(|s| !self.watched.contains(s))
+                            && !self.stored.session.kept.contains(&t.index) =>
                     {
                         finished.push((t.index, id));
                     }
@@ -745,7 +795,7 @@ impl Runtime {
         description: &str,
         stream: &AcceptedStream,
         siblings: &[AcceptedStream],
-    ) -> Result<u8, String> {
+    ) -> Result<u8, OpenError> {
         let mut queue = Vec::new();
         queue.push(stream.clone());
         for next in siblings {
@@ -754,7 +804,7 @@ impl Runtime {
             }
             queue.push(next.clone());
         }
-        let mut last = "The stream could not be saved".to_string();
+        let mut last = OpenError::Message("The stream could not be saved".into());
         for candidate in queue.into_iter().take(4) {
             let rest: Vec<AcceptedStream> = siblings
                 .iter()
@@ -763,7 +813,7 @@ impl Runtime {
                 .collect();
             match self.open_one(now, channel_name, description, &candidate, &rest) {
                 Ok(index) => return Ok(index),
-                Err(e) if e == "All 8 tiles are in use" => return Err(e),
+                Err(OpenError::BoardFull) => return Err(OpenError::BoardFull),
                 Err(e) => last = e,
             }
         }
@@ -786,7 +836,7 @@ impl Runtime {
         description: &str,
         stream: &AcceptedStream,
         siblings: &[AcceptedStream],
-    ) -> Result<u8, String> {
+    ) -> Result<u8, OpenError> {
         let name = endzone_core::sources::clean_label(
             channel_name.trim(),
             endzone_core::sources::MAX_LABEL,
@@ -796,7 +846,17 @@ impl Runtime {
             &name,
             &stream.kind,
         );
-        self.add_addon_stream(now, stream, channel_name, description, siblings)?;
+        if let Some(id) = &existing {
+            if let Some(index) = self.tile_of(id) {
+                return Ok(index);
+            }
+        }
+        if !self.has_room() {
+            return Err(OpenError::BoardFull);
+        }
+        let added = existing.is_none();
+        self.add_addon_stream(now, stream, channel_name, description, siblings)
+            .map_err(OpenError::Message)?;
         let id = existing.or_else(|| {
             self.stored
                 .session
@@ -808,29 +868,34 @@ impl Runtime {
                 .map(|s| s.id.clone())
         });
         let Some(id) = id else {
-            return Err("The stream could not be saved".into());
+            return Err(OpenError::Message("The stream could not be saved".into()));
         };
         if let Some(index) = self.tile_of(&id) {
             return Ok(index);
         }
-        let room = self
-            .stored
+        if added {
+            self.forget_source(&id);
+        }
+        Err(OpenError::Message(
+            "The stream was saved, but it did not stay on a tile".into(),
+        ))
+    }
+
+    fn has_room(&self) -> bool {
+        self.stored
             .session
             .tiles
             .iter()
             .any(|t| t.source_id.is_none())
-            || self.stored.session.tiles.len() < endzone_core::sources::MAX_TILES;
-        if room && self.place(&id).is_ok() {
-            self.hold(&id);
-            self.after_sources_change(now)?;
-            if let Some(index) = self.tile_of(&id) {
-                return Ok(index);
-            }
-        }
-        if room {
-            return Err("The stream was saved, but it did not stay on a tile".into());
-        }
-        Err("All 8 tiles are in use".into())
+            || self.stored.session.tiles.len() < endzone_core::sources::MAX_TILES
+    }
+
+    /// Take a source back out when Watch saved it and no tile kept it.
+    fn forget_source(&mut self, id: &str) {
+        self.stored.session.remove_source(id);
+        self.watched.remove(id);
+        self.stored.session.watched.remove(id);
+        let _ = self.store.save(&self.stored);
     }
 
     fn live_games(&self) -> Vec<endzone_core::model::Game> {
@@ -914,9 +979,16 @@ impl Runtime {
             Mode::Live { engine, .. } => {
                 let before = engine.tiles.clone();
                 let r = engine.command(now, cmd);
-                if engine.tiles != before {
+                let kept = engine.kept_tiles();
+                let tiles_changed = engine.tiles != before;
+                if tiles_changed {
                     let tiles = engine.tiles.clone();
                     self.stored.session.sync_from_engine(&tiles);
+                }
+                if self.stored.session.kept != kept {
+                    self.stored.session.kept = kept;
+                    let _ = self.store.save(&self.stored);
+                } else if tiles_changed {
                     let _ = self.store.save(&self.stored);
                 }
                 r
@@ -1015,6 +1087,7 @@ impl Runtime {
     /// This source was put up by the user. A period break leaves it on the grid.
     fn hold(&mut self, id: &str) {
         self.watched.insert(id.to_string());
+        self.stored.session.watched.insert(id.to_string());
     }
 
     pub fn add_stream_url(
@@ -1105,6 +1178,7 @@ impl Runtime {
             .session
             .sources
             .add_addon_stream(stream, &name)
+            .ok_or("The stream could not be saved")?
             .id
             .clone();
         self.keep_channel_text(&id, channel_name, description, stream);
@@ -1261,13 +1335,10 @@ impl Runtime {
                 }
                 continue;
             }
-            let id = self
-                .stored
-                .session
-                .sources
-                .add_addon_stream(&stream, &name)
-                .id
-                .clone();
+            let Some(added) = self.stored.session.sources.add_addon_stream(&stream, &name) else {
+                continue;
+            };
+            let id = added.id.clone();
             self.remember_failover(&id, &rest);
             self.stored.session.sources.clear_mirrors(current);
             return Some(id);
@@ -1276,11 +1347,22 @@ impl Runtime {
         None
     }
 
-    /// Another saved source from the same channel, already in the library.
-    fn same_channel_mirror(&self, current: &str, skip: &BTreeSet<String>) -> Option<String> {
+    /// Another saved add-on stream from the same channel that fits this game.
+    /// A shared hint on two streams the user added is not enough.
+    fn same_channel_mirror(
+        &self,
+        current: &str,
+        skip: &BTreeSet<String>,
+        game_id: Option<&str>,
+        games: &[endzone_core::model::Game],
+    ) -> Option<String> {
         let source = self.stored.session.sources.get(current)?;
+        if source.origin != "Add-on manifest" {
+            return None;
+        }
         let hint = source.broadcast_hint.clone().filter(|h| !h.is_empty())?;
         let kind = source.kind.clone();
+        let game = game_id.and_then(|id| games.iter().find(|g| g.id == id));
         self.stored
             .session
             .sources
@@ -1289,8 +1371,16 @@ impl Runtime {
             .find(|s| {
                 s.id != current
                     && !skip.contains(&s.id)
+                    && s.origin == "Add-on manifest"
                     && s.broadcast_hint.as_deref() == Some(hint.as_str())
                     && s.kind != kind
+                    && game.is_some_and(|g| {
+                        endzone_core::sources::matching::fits_game(s, g, games)
+                            || self.stored.session.tiles.iter().any(|t| {
+                                t.source_id.as_deref() == Some(s.id.as_str())
+                                    && t.game_id.as_deref() == Some(g.id.as_str())
+                            })
+                    })
             })
             .map(|s| s.id.clone())
     }
@@ -1336,6 +1426,7 @@ impl Runtime {
             return Err("No such source".into());
         }
         self.watched.remove(id);
+        self.stored.session.watched.remove(id);
         self.after_sources_change(now)
     }
 
@@ -1379,7 +1470,9 @@ impl Runtime {
         };
         let next = if let Some(id) = self.take_sibling(&current) {
             id
-        } else if let Some(id) = self.same_channel_mirror(&current, &skip) {
+        } else if let Some(id) =
+            self.same_channel_mirror(&current, &skip, game_id.as_deref(), &games)
+        {
             id
         } else {
             let game_id = game_id.ok_or("No other stream for this game")?;
@@ -2026,5 +2119,253 @@ mod tests {
             other => panic!("unexpected source {other:?}"),
         }
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    fn football(id: &str, status: GameStatus) -> Game {
+        Game {
+            id: id.into(),
+            sport: Sport::CollegeFootball,
+            home: Team {
+                id: "iws".into(),
+                abbr: "IWS".into(),
+                name: "Ironwood State".into(),
+                color: "#888888".into(),
+                rank: None,
+                short_name: String::new(),
+                logo: None,
+            },
+            away: Team {
+                id: "cwt".into(),
+                abbr: "CWT".into(),
+                name: "Coldwater Tech".into(),
+                color: "#888888".into(),
+                rank: None,
+                short_name: String::new(),
+                logo: None,
+            },
+            home_score: 17,
+            away_score: 21,
+            status,
+            period: 4,
+            clock_secs: 0,
+            situation: Situation::default(),
+            win_prob: Some(WinProb::new(0.5)),
+            pregame: None,
+            broadcasts: vec![],
+            last_play_text: None,
+            starts_at: None,
+            baseball: None,
+            season_type: None,
+        }
+    }
+
+    #[test]
+    fn a_bad_saved_mirror_is_not_added() {
+        let (mut r, d) = rt("bad-mirror");
+        let first = stream("https://stream.example.org/a.m3u8", "Main");
+        r.add_addon_stream(NOW, &first, "Coldwater Tech at Ironwood State", "", &[])
+            .unwrap();
+        let id = r.stored.session.tiles[0].source_id.clone().unwrap();
+        r.failover.clear();
+        r.stored.session.sources.set_mirrors(
+            &id,
+            vec![SourceKind::StreamUrl {
+                url: "file:///x".into(),
+                headers: vec![],
+            }],
+        );
+        let before = r.stored.session.sources.len();
+        let err = r.try_mirror(NOW + 1, 0).unwrap_err();
+        assert!(err.contains("No other stream"), "{err}");
+        assert_eq!(r.stored.session.sources.len(), before);
+        assert!(r.stored.session.sources.sources.iter().all(
+            |s| !matches!(&s.kind, SourceKind::StreamUrl { url, .. } if url.starts_with("file:"))
+        ));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_same_hint_does_not_swap_a_different_game() {
+        let (mut r, d) = rt("hint");
+        r.add_stream_url(
+            NOW,
+            "https://stream.example.org/a.m3u8",
+            Some("Saturday game".into()),
+        )
+        .unwrap();
+        r.add_stream_url(
+            NOW,
+            "https://stream.example.org/b.m3u8",
+            Some("Saturday game".into()),
+        )
+        .unwrap();
+        let before = r.stored.session.sources.sources.clone();
+        let err = r.try_mirror(NOW + 1, 0).unwrap_err();
+        assert!(err.contains("No other stream"), "{err}");
+        assert_eq!(r.stored.session.sources.sources, before);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn an_addon_sibling_for_the_same_game_is_still_picked() {
+        let (mut r, d) = rt("sibling-game");
+        let first = stream("https://stream.example.org/a.m3u8", "A");
+        let second = stream("https://stream.example.org/b.m3u8", "B");
+        r.add_addon_stream(NOW, &first, "Coldwater Tech", "", &[])
+            .unwrap();
+        r.add_addon_stream(NOW, &second, "Ironwood State", "", &[])
+            .unwrap();
+        if let Mode::Live { engine, .. } = &mut r.mode {
+            engine.ingest_scoreboard(NOW, vec![football("g", GameStatus::InProgress)]);
+        }
+        r.tick(NOW + 1);
+        for s in &mut r.stored.session.sources.sources {
+            s.broadcast_hint = Some("Saturday game".into());
+            s.match_text = "Coldwater Tech at Ironwood State".into();
+            s.origin = "Add-on manifest".into();
+        }
+        r.stored.session.tiles[0].game_id = Some("g".into());
+        if r.stored.session.tiles.len() > 1 {
+            r.stored.session.assign(1, None).unwrap();
+        }
+        r.failover.clear();
+        r.stored
+            .session
+            .sources
+            .clear_mirrors(r.stored.session.tiles[0].source_id.as_deref().unwrap());
+        let st = r.try_mirror(NOW + 2, 0).unwrap();
+        let tile_id = st.tiles[0].source_id.clone().unwrap();
+        let playing = st.sources.iter().find(|s| s.id == tile_id).unwrap();
+        match &playing.kind {
+            SourceKind::StreamUrl { url, .. } => {
+                assert_eq!(url, "https://stream.example.org/b.m3u8");
+            }
+            other => panic!("unexpected source {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_full_board_saves_nothing() {
+        let (mut r, d) = rt("full");
+        for i in 0..8 {
+            r.add_stream_url(
+                NOW,
+                &format!("https://stream.example.org/{i}.m3u8"),
+                Some(format!("Channel {i}")),
+            )
+            .unwrap();
+        }
+        let before = r.stored.session.sources.len();
+        let err = r
+            .open_fetched(
+                NOW,
+                "Coldwater Tech at Ironwood State",
+                "",
+                &stream("https://stream.example.org/extra.m3u8", "Extra"),
+                &[],
+            )
+            .unwrap_err();
+        assert_eq!(err, OpenError::BoardFull);
+        assert_eq!(r.stored.session.sources.len(), before);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_stream_that_does_not_stay_is_not_saved() {
+        let (mut r, d) = rt("rollback");
+        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
+            .unwrap();
+        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
+            .unwrap();
+        if let Mode::Live { engine, .. } = &mut r.mode {
+            engine.ingest_scoreboard(NOW, vec![football("g", GameStatus::InProgress)]);
+        }
+        r.open_fetched(
+            NOW,
+            "Coldwater Tech at Ironwood State",
+            "",
+            &stream("https://stream.example.org/a.m3u8", "A"),
+            &[],
+        )
+        .unwrap();
+        let err = r
+            .open_fetched(
+                NOW + 1,
+                "CWT at IWS",
+                "",
+                &stream("https://stream.example.org/b.m3u8", "B"),
+                &[],
+            )
+            .unwrap_err();
+        assert!(matches!(err, OpenError::Message(_)), "{err}");
+        assert_eq!(r.stored.session.sources.len(), 1);
+        assert!(r.stored.session.sources.sources.iter().all(|s| {
+            !matches!(&s.kind, SourceKind::StreamUrl { url, .. } if url.ends_with("/b.m3u8"))
+        }));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_kept_final_is_still_there_after_a_restart() {
+        let (mut r, d) = rt("kept");
+        let first = stream("https://stream.example.org/a.m3u8", "A");
+        r.add_addon_stream(NOW, &first, "Coldwater Tech at Ironwood State", "", &[])
+            .unwrap();
+        let mut g = football("g", GameStatus::InProgress);
+        if let Mode::Live { engine, .. } = &mut r.mode {
+            engine.ingest_scoreboard(NOW, vec![g.clone()]);
+        }
+        r.stored.session.tiles[0].game_id = Some("g".into());
+        r.stored.session.tiles[0].matched_by = Some("manual".into());
+        r.stored.session.tiles[0].detection = endzone_core::model::DetectionMode::DataOnly;
+        r.refresh_tiles();
+        r.tick(NOW + 1_000);
+        g.status = GameStatus::Final;
+        if let Mode::Live { engine, .. } = &mut r.mode {
+            engine.ingest_scoreboard(NOW + 2_000, vec![g.clone()]);
+        }
+        r.tick(NOW + 40_000);
+        r.tick(NOW + 120_000);
+        let kept = r.command(
+            NOW + 120_000,
+            endzone_core::engine::Command::KeepStream { tile: 0 },
+        );
+        assert!(kept.ok, "keep failed: {kept:?}");
+        let mut again = Runtime::new(Store::new(&d), NOW + 50_000);
+        if let Mode::Live { engine, .. } = &mut again.mode {
+            engine.ingest_scoreboard(NOW + 50_000, vec![g]);
+        }
+        again.tick(NOW + 60_000);
+        let snap = again.tick(NOW + 120_000);
+        let tile = snap.tiles.iter().find(|t| t.index == 0).unwrap();
+        assert!(tile.source.is_some(), "the kept final was dropped");
+        assert!(tile.kept, "the keep did not survive the restart");
+
+        let (mut fresh, d2) = rt("unkept");
+        fresh
+            .add_addon_stream(NOW, &first, "Coldwater Tech at Ironwood State", "", &[])
+            .unwrap();
+        fresh.watched.clear();
+        fresh.stored.session.watched.clear();
+        fresh.stored.session.kept.clear();
+        fresh.stored.session.tiles[0].game_id = Some("g".into());
+        fresh.stored.session.tiles[0].matched_by = Some("manual".into());
+        if let Mode::Live { engine, .. } = &mut fresh.mode {
+            engine.ingest_scoreboard(NOW, vec![football("g", GameStatus::Final)]);
+        }
+        fresh.refresh_tiles();
+        fresh.tick(NOW + 1_000);
+        assert!(
+            fresh
+                .stored
+                .session
+                .tiles
+                .iter()
+                .all(|t| t.source_id.is_none()),
+            "an unkept final stayed on the grid"
+        );
+        let _ = std::fs::remove_dir_all(d);
+        let _ = std::fs::remove_dir_all(d2);
     }
 }

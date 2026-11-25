@@ -30,7 +30,7 @@ export interface TileActions {
   /** Open the sources panel (recovery for a stream that won't play). */
   onOpenSources?: () => void;
   /** A decoded frame, about once a second, including while the game is on. Provider windows never call this. */
-  onFrame?: (tile: number, frame: CapturedFrame) => void;
+  onFrame?: (tile: number, frame: CapturedFrame) => void | Promise<unknown>;
   /** Mute this tile, or give it the audio if it is muted. */
   onToggleMute: (tile: number) => void;
   /** Take the stream off this tile. */
@@ -307,9 +307,18 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   useEffect(() => {
     const pl = player.current;
     if (!sample || pl?.backend !== 'hls' || !pl.captureFrame) return;
+    let busy = false;
     const timer = window.setInterval(() => {
+      if (busy) return;
       const frame = pl.captureFrame?.();
-      if (frame) onFrame.current?.(t.index, frame);
+      if (!frame) return;
+      const sent = onFrame.current?.(t.index, frame);
+      if (sent != null && typeof (sent as Promise<unknown>).then === 'function') {
+        busy = true;
+        void Promise.resolve(sent).finally(() => {
+          busy = false;
+        });
+      }
     }, 1000);
     return () => window.clearInterval(timer);
   }, [sample, key, t.index, attempt]);

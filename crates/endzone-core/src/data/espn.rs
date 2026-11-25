@@ -5,10 +5,11 @@
 //! labelled "personal use only". It is useful because the scoreboard carries an explicit red-zone
 //! flag and a live win probability per game.
 //!
-//! - `GET {base}/scoreboard?groups=80&limit=300` — the current college week, every fbs school.
-//!   Without that division group the undated board is a short featured list. A single `dates=`
-//!   day is empty on the other days of that week, so football omits it. Other sports still pass
-//!   `dates=YYYYMMDD`. A higher `limit` makes this host shrink the page, so it stays at 300.
+//! - `GET {base}/scoreboard?groups=80&limit=300` — the current college week, every school in the
+//!   top division. Without that division group the undated board is a short featured list. A
+//!   single `dates=` day is empty on the other days of that week, so football omits it. Other
+//!   sports still pass `dates=YYYYMMDD`. A higher `limit` makes this host shrink the page, so it
+//!   stays at 300.
 //! - `GET {base}/summary?event={id}` — drives with plays, and per-play win probability.
 //!
 //! The host is `site.web.api.espn.com`. `site.api.espn.com` serves the same routes and then
@@ -305,7 +306,7 @@ impl EspnAdapter {
 
 const COLLEGE_PATH: &str = "football/college-football";
 /// Division group for the college scoreboard. Without it an undated board is a short featured
-/// list instead of every fbs school that week.
+/// list instead of the full top-division list for that week.
 const COLLEGE_DIVISION_GROUP: &str = "80";
 const HEADER_URL: &str = "https://site.web.api.espn.com/apis/v2/scoreboard/header";
 const CATALOG_HOST: &str = "sports.core.api.espn.com";
@@ -461,8 +462,8 @@ struct Event {
     /// False when the listed start is a placeholder. Absent means the date is real.
     #[serde(default, rename = "timeValid")]
     time_valid: Option<bool>,
-    /// `type`: 1 preseason, 2 regular season, 3 postseason.
-    #[serde(default)]
+    /// `type`: 1 preseason, 2 regular season, 3 postseason. A bad type is unknown, not fatal.
+    #[serde(default, deserialize_with = "lenient_season")]
     season: Option<EventSeason>,
     #[serde(default)]
     competitions: Vec<Competition>,
@@ -470,7 +471,7 @@ struct Event {
 
 #[derive(Debug, Deserialize)]
 struct EventSeason {
-    #[serde(default, rename = "type")]
+    #[serde(default, rename = "type", deserialize_with = "lenient_u8")]
     kind: Option<u8>,
 }
 
@@ -630,6 +631,41 @@ fn lenient_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Strin
         Some(serde_json::Value::Number(n)) => Some(n.to_string()),
         _ => None,
     })
+}
+
+/// A small count the feed may send as a number or a numeric string. Out of range is unknown.
+fn lenient_u8<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(season_kind(&v))
+}
+
+fn season_kind(v: &serde_json::Value) -> Option<u8> {
+    match v {
+        serde_json::Value::Number(n) => n
+            .as_u64()
+            .or_else(|| {
+                n.as_f64()
+                    .filter(|f| f.fract() == 0.0 && (0.0..256.0).contains(f))
+                    .map(|f| f as u64)
+            })
+            .and_then(|x| u8::try_from(x).ok()),
+        serde_json::Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+/// A season object that does not parse is unknown. It must not drop the game.
+fn lenient_season<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<EventSeason>, D::Error> {
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    let Some(v) = v else {
+        return Ok(None);
+    };
+    let Some(obj) = v.as_object() else {
+        return Ok(None);
+    };
+    Ok(Some(EventSeason {
+        kind: obj.get("type").and_then(season_kind),
+    }))
 }
 
 /// A count that the feed may send as a number or as a numeric string.
@@ -1398,6 +1434,29 @@ mod tests {
         assert!(r.headers.iter().all(|h| !h.is_sensitive()));
         assert!(a.win_prob_request("1").is_none());
         assert!(PERSONAL_USE_NOTICE.contains("Personal use only"));
+    }
+
+    #[test]
+    fn a_bad_season_type_keeps_the_game() {
+        let a = EspnAdapter::new(true);
+        let body = |season: &str| {
+            format!(
+                r#"{{"events":[{{"id":"1","season":{season},"competitions":[{{"status":{{"type":{{"state":"in"}}}},"competitors":[
+                    {{"homeAway":"home","score":"7","team":{{"id":"1","abbreviation":"IWS","displayName":"Ironwood State"}}}},
+                    {{"homeAway":"away","score":"3","team":{{"id":"2","abbreviation":"CWT","displayName":"Coldwater Tech"}}}}
+                ]}}]}}]}}"#
+            )
+        };
+        let kind = |season: &str| {
+            let games = a.parse_scoreboard(&body(season)).expect(season);
+            assert_eq!(games.len(), 1, "{season}");
+            games[0].season_type
+        };
+        use crate::model::SeasonType;
+        assert_eq!(kind(r#"{"type":"3"}"#), Some(SeasonType::Postseason));
+        assert_eq!(kind(r#"{"type":3.0}"#), Some(SeasonType::Postseason));
+        assert_eq!(kind(r#"{"type":999}"#), None);
+        assert_eq!(kind(r#"{"type":null}"#), None);
     }
 
     #[test]

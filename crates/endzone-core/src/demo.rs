@@ -489,9 +489,11 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         assert!(s.featured.is_some());
-        // The "Why we're here" card is off in the snapshot (it can't wait for the stream yet);
-        // the director still ranks every tile for the rail.
-        assert!(s.caption.is_none());
+        // The card follows the board the stream is showing. Demo has no delay, so it is on.
+        assert_eq!(
+            s.caption.as_ref().map(|c| c.kicker.as_str()),
+            Some("Why we're here")
+        );
         assert_eq!(s.scores.len(), d.engine.tiles.len());
         assert_eq!(s.news.len(), 6);
         assert_eq!(s.clips.len(), 6);

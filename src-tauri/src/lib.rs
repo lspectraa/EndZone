@@ -16,6 +16,7 @@ use endzone_core::sources::url::parse_http_url;
 use runtime::Runtime;
 use serde::Serialize;
 use settings::{SecretKind, SettingsView, Store};
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -39,12 +40,56 @@ fn arg(s: &str, what: &str) -> Result<(), String> {
 }
 
 #[derive(Clone)]
-struct AppState(Arc<Mutex<Runtime>>);
+struct AppState {
+    runtime: Arc<Mutex<Runtime>>,
+    /// Tiles whose frame is being read. A second sample for that tile is skipped.
+    reading: Arc<Mutex<BTreeSet<u8>>>,
+}
 
 impl AppState {
-    fn lock(&self) -> MutexGuard<'_, Runtime> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    fn new(runtime: Runtime) -> Self {
+        Self {
+            runtime: Arc::new(Mutex::new(runtime)),
+            reading: Arc::new(Mutex::new(BTreeSet::new())),
+        }
     }
+
+    fn lock(&self) -> MutexGuard<'_, Runtime> {
+        self.runtime.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// Apply a recognition result. Returns true when the frame should be skipped.
+fn finish_frame(cmd: &mut Command, outcome: ocr::Outcome) -> bool {
+    let Command::ObserveFrame { read, .. } = cmd else {
+        return false;
+    };
+    match outcome {
+        ocr::Outcome::Words(words) => {
+            *read = Some(words);
+            false
+        }
+        ocr::Outcome::Failed => true,
+        ocr::Outcome::Unavailable => false,
+    }
+}
+
+/// Reads the words on a frame. The fake in the tests checks the runtime lock is free.
+#[cfg(test)]
+trait FrameReader {
+    fn read(&self, sample: &endzone_core::engine::OcrSample) -> ocr::Outcome;
+}
+
+/// Recognise before locking `runtime`.
+#[cfg(test)]
+fn read_frame(cmd: &mut Command, reader: &impl FrameReader) -> bool {
+    let Command::ObserveFrame { ocr, .. } = cmd else {
+        return false;
+    };
+    let Some(sample) = ocr.take() else {
+        return false;
+    };
+    finish_frame(cmd, reader.read(&sample))
 }
 
 fn now_ms() -> Millis {
@@ -76,23 +121,100 @@ fn get_snapshot(state: State<'_, AppState>) -> UiSnapshot {
 }
 
 #[tauri::command]
-fn engine_command(app: AppHandle, state: State<'_, AppState>, cmd: Command) -> CommandResult {
+async fn engine_command(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    cmd: Command,
+) -> Result<CommandResult, String> {
     if let Command::MapTile {
         game_id: Some(g), ..
     } = &cmd
     {
         if let Err(e) = arg(g, "game id") {
-            return CommandResult {
+            return Ok(CommandResult {
                 ok: false,
                 message: Some(e),
                 label: None,
-            };
+            });
         }
     }
+    let prepared = prepare_command(&state, cmd).await;
+    let cmd = match prepared {
+        Prepared::Ready(cmd) => cmd,
+        Prepared::Busy => {
+            return Ok(CommandResult {
+                ok: true,
+                message: None,
+                label: None,
+            });
+        }
+        Prepared::Unreadable => {
+            let mut rt = state.lock();
+            rt.tick(now_ms());
+            let snap = rt.snapshot(now_ms());
+            drop(rt);
+            let _ = app.emit("snapshot", snap);
+            return Ok(CommandResult {
+                ok: true,
+                message: None,
+                label: None,
+            });
+        }
+    };
     let mut rt = state.lock();
     let res = rt.command(now_ms(), cmd);
-    let _ = app.emit("snapshot", rt.snapshot(now_ms()));
-    res
+    let snap = rt.snapshot(now_ms());
+    drop(rt);
+    let _ = app.emit("snapshot", snap);
+    Ok(res)
+}
+
+enum Prepared {
+    Ready(Command),
+    /// The system text engine could not read the frame.
+    Unreadable,
+    /// This tile already has a sample being read.
+    Busy,
+}
+
+async fn prepare_command(state: &AppState, mut cmd: Command) -> Prepared {
+    let tile = match &cmd {
+        Command::ObserveFrame {
+            tile, ocr: Some(_), ..
+        } => *tile,
+        _ => return Prepared::Ready(cmd),
+    };
+    {
+        let mut reading = state.reading.lock().unwrap_or_else(|e| e.into_inner());
+        if !reading.insert(tile) {
+            return Prepared::Busy;
+        }
+    }
+    let sample = match &mut cmd {
+        Command::ObserveFrame { ocr, .. } => ocr.take(),
+        _ => None,
+    };
+    let Some(sample) = sample else {
+        state
+            .reading
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&tile);
+        return Prepared::Ready(cmd);
+    };
+    let outcome = tauri::async_runtime::spawn_blocking(move || ocr::recognize(&sample))
+        .await
+        .unwrap_or(ocr::Outcome::Failed);
+    state
+        .reading
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&tile);
+    if finish_frame(&mut cmd, outcome) {
+        Prepared::Unreadable
+    } else {
+        Prepared::Ready(cmd)
+    }
 }
 
 // ---- settings ----
@@ -391,8 +513,10 @@ async fn watch_game(state: State<'_, AppState>, game_id: String) -> Result<u8, S
                     &found.siblings,
                 ) {
                     Ok(tile) => return Ok(tile),
-                    Err(e) if e == "All 8 tiles are in use" => return Err(e),
-                    Err(e) => last = e,
+                    Err(runtime::OpenError::BoardFull) => {
+                        return Err(runtime::OpenError::BoardFull.to_string());
+                    }
+                    Err(e) => last = e.to_string(),
                 }
             }
             Err(last)
@@ -650,10 +774,7 @@ pub fn run() {
         })
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
-            let state = AppState(Arc::new(Mutex::new(Runtime::new(
-                Store::new(&dir),
-                now_ms(),
-            ))));
+            let state = AppState::new(Runtime::new(Store::new(&dir), now_ms()));
             // Team logos from the data feeds, cached on disk and served as `ezlogo:` URLs.
             // Without a cache dir the snapshot keeps no logos and the UI draws monograms.
             if let (Ok(cache), Ok(fetcher)) =
@@ -708,3 +829,80 @@ pub fn run() {
 
 #[cfg(test)]
 mod security_tests;
+
+#[cfg(test)]
+mod frame_tests {
+    use super::{read_frame, FrameReader};
+    use crate::settings::Store;
+    use crate::Runtime;
+    use endzone_core::engine::{Command, OcrSample};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    struct Holding {
+        runtime: Arc<Mutex<Runtime>>,
+        started: Arc<AtomicBool>,
+    }
+
+    impl FrameReader for Holding {
+        fn read(&self, _sample: &OcrSample) -> crate::ocr::Outcome {
+            assert!(
+                self.runtime.try_lock().is_ok(),
+                "recognition ran while the runtime mutex was held"
+            );
+            self.started.store(true, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(200));
+            crate::ocr::Outcome::Unavailable
+        }
+    }
+
+    fn sample() -> OcrSample {
+        OcrSample {
+            width: 2,
+            height: 2,
+            top: 1,
+            top_frac: 0.5,
+            bottom_frac: 0.5,
+            gray: "AAAA".into(),
+        }
+    }
+
+    #[test]
+    fn recognition_does_not_hold_the_runtime_lock() {
+        let dir = std::env::temp_dir().join(format!("endzone-ocr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let runtime = Arc::new(Mutex::new(Runtime::new(Store::new(&dir), 0)));
+        let started = Arc::new(AtomicBool::new(false));
+        let reader = Holding {
+            runtime: Arc::clone(&runtime),
+            started: Arc::clone(&started),
+        };
+        let rt2 = Arc::clone(&runtime);
+        let started2 = Arc::clone(&started);
+        let other = std::thread::spawn(move || {
+            while !started2.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let began = Instant::now();
+            let mut guard = rt2.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = guard.command(1, Command::Unpin);
+            began.elapsed()
+        });
+        let mut cmd = Command::ObserveFrame {
+            tile: 0,
+            width: 2,
+            height: 2,
+            gray: String::new(),
+            read: None,
+            ocr: Some(sample()),
+        };
+        assert!(!read_frame(&mut cmd, &reader));
+        let elapsed = other.join().expect("thread");
+        assert!(
+            elapsed < Duration::from_millis(150),
+            "a non-frame command waited {elapsed:?} on recognition"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -443,14 +443,28 @@ fn untagged_in_title(tw: &TitleWords, team: &Team, games: &[Game]) -> bool {
 /// Words that are not part of a school's acronym ("Coldwater Tech" → "ct", not "of").
 const ACRONYM_SKIP: &[&str] = &["of", "the", "and", "at", "a", "an"];
 
+struct Acronyms {
+    /// The feed's own abbreviation and a campus tag written on the school.
+    strong: Vec<String>,
+    /// Initials of a multi-word name ("Ironwood State" → "is"). Too easy to hit
+    /// inside an unrelated title, so they never match a channel on their own.
+    weak: Vec<String>,
+}
+
 /// The feed abbreviation, the initials of a multi-word name, and a campus tag.
 /// Punctuation is stripped so "E-CW" and "ECW" are the same acronym.
-fn team_acronyms(team: &Team) -> Vec<String> {
-    let mut out = Vec::new();
+fn team_acronyms(team: &Team) -> Acronyms {
+    let mut strong = Vec::new();
     let abbr = norm(&team.abbr);
     if abbr.len() >= 2 && !NAME_SEPS.contains(&abbr.as_str()) {
-        out.push(abbr);
+        strong.push(abbr);
     }
+    if let Some(tag) = campus_tag(&team.name) {
+        if !strong.contains(&tag) {
+            strong.push(tag);
+        }
+    }
+    let mut weak = Vec::new();
     let parts: Vec<String> = words(campus_base(&team.name))
         .into_iter()
         .filter(|w| !ACRONYM_SKIP.contains(&w.as_str()))
@@ -463,17 +477,12 @@ fn team_acronyms(team: &Team) -> Vec<String> {
             .collect();
         if initials.len() >= 2
             && !NAME_SEPS.contains(&initials.as_str())
-            && !out.contains(&initials)
+            && !strong.contains(&initials)
         {
-            out.push(initials);
+            weak.push(initials);
         }
     }
-    if let Some(tag) = campus_tag(&team.name) {
-        if !out.contains(&tag) {
-            out.push(tag);
-        }
-    }
-    out
+    Acronyms { strong, weak }
 }
 
 fn single_cap(tw: &TitleWords, i: usize) -> bool {
@@ -486,11 +495,12 @@ fn single_cap(tw: &TitleWords, i: usize) -> bool {
 
 /// `acronym` is a token, a run of single capitals ("C.W.T."), or a dashed form ("E-CW").
 /// Two-letter acronyms have to be written in capitals so an ordinary word does not count.
-fn acronym_in_title(tw: &TitleWords, acronym: &str) -> bool {
+/// Initials-derived acronyms (`force_caps`) need capitals at any length.
+fn acronym_in_title(tw: &TitleWords, acronym: &str, force_caps: bool) -> bool {
     if acronym.len() < 2 || NAME_SEPS.contains(&acronym) {
         return false;
     }
-    let short = acronym.len() < 3;
+    let short = force_caps || acronym.len() < 3;
     if tw
         .words
         .iter()
@@ -540,6 +550,8 @@ struct NameHit {
     abbr: bool,
     nick: bool,
     prefix: bool,
+    /// Initials of a multi-word name, written in capitals.
+    weak: bool,
     /// Campus tag on this school that the title also used.
     tags: u8,
 }
@@ -552,6 +564,7 @@ fn name_hit(hints: &[&str], team: &Team, games: &[Game]) -> NameHit {
         abbr: false,
         nick: false,
         prefix: false,
+        weak: false,
         tags: 0,
     };
     for h in hints {
@@ -565,8 +578,15 @@ fn name_hit(hints: &[&str], team: &Team, games: &[Game]) -> NameHit {
         if name_prefix_match(&tw.words, &team.name) {
             hit.prefix = true;
         }
-        if acronyms.iter().any(|a| acronym_in_title(&tw, a)) {
+        if acronyms
+            .strong
+            .iter()
+            .any(|a| acronym_in_title(&tw, a, false))
+        {
             hit.abbr = true;
+        }
+        if acronyms.weak.iter().any(|a| acronym_in_title(&tw, a, true)) {
+            hit.weak = true;
         }
         if nick.len() >= 4 && !nick.eq_ignore_ascii_case(&team.name) && token_eq(h, nick) {
             hit.nick = true;
@@ -602,6 +622,22 @@ fn team_name_score(hints: &[String], game: &Game, games: &[Game]) -> (u8, u8) {
         if h.name || h.nick {
             score = score.saturating_add(2);
         } else if h.abbr || h.prefix {
+            score = score.saturating_add(1);
+        }
+    }
+    // Both schools' initials, next to "at" / "vs", name the matchup. One initials
+    // hit does not: "IS" inside an unrelated title is not that school.
+    let versus = usable.iter().any(|h| {
+        tokenize(h)
+            .words
+            .iter()
+            .any(|w| matches!(w.as_str(), "at" | "vs" | "v" | "versus"))
+    });
+    if versus && away.weak && home.weak {
+        if !(away.name || away.nick || away.abbr || away.prefix) {
+            score = score.saturating_add(1);
+        }
+        if !(home.name || home.nick || home.abbr || home.prefix) {
             score = score.saturating_add(1);
         }
     }
@@ -1689,8 +1725,21 @@ mod tests {
         assert_eq!(pick("E-CW at HBR", &[hyphen]).as_deref(), Some("hyphen"));
         // The title names both schools of `one` and only one school of `both`.
         assert_eq!(pick("CT vs Northwind", &board).as_deref(), Some("one"));
-        // Nothing names both schools, so the one acronym still selects the game.
-        assert_eq!(pick("CT vs Somebody", &[both]).as_deref(), Some("both"));
+        // Initials of one school are not enough, even beside "vs".
+        assert_eq!(pick("CT vs Somebody", &[both.clone()]), None);
+        // The feed's own abbreviation still is.
+        assert_eq!(pick("CWT", &[both.clone()]).as_deref(), Some("both"));
+        assert_eq!(pick("IWS at Northwind", &board).as_deref(), Some("one"));
+        assert_eq!(pick("THIS IS GAMEDAY", &[both.clone()]), None);
+        assert!(!fits_game(
+            &src("s", "THIS IS GAMEDAY", None),
+            &both,
+            std::slice::from_ref(&both)
+        ));
+        let mut era = game("era");
+        era.away = crate::model::test_support::team("EMB", "Ember Ridge Academy");
+        era.home = crate::model::test_support::team("HBR", "Harbor Point");
+        assert_eq!(pick("Golden Era Classics", &[era]), None);
     }
 
     #[test]

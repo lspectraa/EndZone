@@ -72,13 +72,13 @@ describe('App shell', () => {
     expect(screen.getByRole('button', { name: /^Tile 4:/ })).toHaveAccessibleName(/likely going to break/);
   });
 
-  it('does not show the why-we-are-here card', async () => {
+  it('shows the why-we-are-here card for the featured game', async () => {
     await setup();
     const featured = screen.getByRole('button', { name: /^Tile 1:/ });
-    expect(within(featured).queryByText("Why we're here")).not.toBeInTheDocument();
+    expect(within(featured).getByText("Why we're here")).toBeInTheDocument();
     expect(
-      within(featured).queryByText('CWT 1st & Goal at the IWS 4 · down 3 · 2:11 left'),
-    ).not.toBeInTheDocument();
+      within(featured).getByText('CWT 1st & Goal at the IWS 4 · down 3 · 2:11 left'),
+    ).toBeInTheDocument();
   });
 
   it('renders win-probability bars as labelled images with numbers', async () => {

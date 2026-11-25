@@ -655,6 +655,34 @@ impl Engine {
             || self.pictures.get(&t.index).is_some_and(|w| w.confident())
     }
 
+    /// Tiles the user chose to keep after the final.
+    pub fn kept_tiles(&self) -> BTreeSet<u8> {
+        self.close_hold.clone()
+    }
+
+    /// Put a saved keep back onto tiles that are still on the grid.
+    pub fn restore_kept(&mut self, kept: &BTreeSet<u8>) {
+        for index in kept {
+            if self.tiles.iter().any(|t| t.index == *index) {
+                self.close_hold.insert(*index);
+            }
+        }
+    }
+
+    /// The featured caption is shown only when its board is the one on the stream.
+    fn caption_on_stream(&self, featured: Option<u8>, now: Millis) -> bool {
+        let Some(tile) = featured.and_then(|i| self.tiles.iter().find(|t| t.index == i)) else {
+            return false;
+        };
+        if !self.clock_ready(tile) {
+            return false;
+        }
+        let Some(id) = tile.game_id.as_deref() else {
+            return false;
+        };
+        board_for_stream(&self.slate, id, tile.delay_ms, now).is_some()
+    }
+
     pub fn command(&mut self, now: Millis, cmd: Command) -> CommandResult {
         let matchup = |e: &Engine, tile: u8| {
             e.tiles
@@ -735,7 +763,12 @@ impl Engine {
                     if let Some(t) = self.tiles.iter_mut().find(|t| t.index == tile) {
                         t.bug_box = None;
                     }
-                    self.toast(now, ToastKind::Info, "Scorebug search reset".into());
+                    self.detector.clear_picture_break(tile, now);
+                    self.toast(
+                        now,
+                        ToastKind::Info,
+                        "Scorebug search reset · delay sync restarts".into(),
+                    );
                 } else {
                     res.ok = false;
                     res.message = Some("No such tile".into());
@@ -760,12 +793,21 @@ impl Engine {
                 }
             }
             Command::SetAudioTile { tile } => {
-                if !self.director.cfg.enabled {
+                if self.director.cfg.enabled {
+                    res.ok = false;
+                    res.message = Some("Director is on · audio follows the featured game".into());
+                } else if self.tiles.iter().any(|t| t.index == tile) {
                     self.audio_tile = Some(tile);
+                } else {
+                    res.ok = false;
+                    res.message = Some("No such tile".into());
                 }
             }
             Command::ClearAudio => {
-                if !self.director.cfg.enabled {
+                if self.director.cfg.enabled {
+                    res.ok = false;
+                    res.message = Some("Director is on · audio follows the featured game".into());
+                } else {
                     self.audio_tile = None;
                 }
             }
@@ -856,15 +898,17 @@ impl Engine {
         let locked = slot.delay_locked;
         let saved_box = slot.bug_box;
         let delay_ms = slot.delay_ms;
-        // The feed clock at this stream's delay. A scorebug that also shows a shot
-        // or play clock keeps the time nearer this one.
+        // The feed clock at this stream's delay, from a sample that is still in effect
+        // there. The live board is not a stand-in: it would pull a ticker toward a
+        // score the stream has not reached. A sample older than one scoreboard cap
+        // is too stale to break a tie.
         let feed_clock = game_id.as_deref().and_then(|id| {
             let at = now.saturating_sub(delay_ms);
-            self.slate
-                .game_as_of(id, at)
-                .or_else(|| self.slate.game(id))
-                .filter(|g| g.sport.has_game_clock())
-                .map(|g| g.clock_secs)
+            let (sample_at, g) = self.slate.board_at(id, at)?;
+            if at.saturating_sub(sample_at) > FEED_CLOCK_MAX_AGE_MS {
+                return None;
+            }
+            g.sport.has_game_clock().then_some(g.clock_secs)
         });
         let update = {
             let watch = self.pictures.entry(tile).or_default();
@@ -941,18 +985,20 @@ impl Engine {
                 }
             }
         }
-        if let Some(secs) = update.clock_secs.filter(|s| *s > 0) {
-            let delay = self
-                .tiles
-                .iter()
-                .find(|t| t.index == tile)
-                .map(|t| t.delay_ms)
-                .unwrap_or(0);
-            if let Some(id) = game_id.as_deref() {
-                let at = now.saturating_sub(delay);
-                if let Some(g) = self.slate.game_as_of(id, at) {
-                    if g.status == GameStatus::InProgress && secs.abs_diff(g.clock_secs) <= 15 {
-                        self.detector.confirm_picture_live(tile, now);
+        if update.clock_in_box {
+            if let Some(secs) = update.clock_secs.filter(|s| *s > 0) {
+                let delay = self
+                    .tiles
+                    .iter()
+                    .find(|t| t.index == tile)
+                    .map(|t| t.delay_ms)
+                    .unwrap_or(0);
+                if let Some(id) = game_id.as_deref() {
+                    let at = now.saturating_sub(delay);
+                    if let Some(g) = self.slate.game_as_of(id, at) {
+                        if g.status == GameStatus::InProgress && secs.abs_diff(g.clock_secs) <= 15 {
+                            self.detector.confirm_picture_live(tile, now);
+                        }
                     }
                 }
             }
@@ -1223,9 +1269,13 @@ impl Engine {
             director_on: out.enabled,
             audio_follow: self.director.cfg.enabled,
             audio_tile: self.audio_tile,
-            // The "Why we're here" card names the score and the down. It stays off
-            // until it can wait for the stream the way the scoreboard does.
-            caption: None,
+            // Only a caption whose facts are the board the stream is showing. The director
+            // builds it from that view; this drops one that had to fall back to a later sample.
+            caption: out
+                .caption
+                .as_ref()
+                .filter(|_| self.caption_on_stream(out.featured, now))
+                .cloned(),
             dwell,
             scores: out.scores.clone(),
             toasts: self.toasts.iter().cloned().collect(),
@@ -1288,6 +1338,9 @@ impl Engine {
             .collect()
     }
 }
+
+/// A feed sample older than one scoreboard cap is not used to break a clock tie.
+const FEED_CLOCK_MAX_AGE_MS: Millis = 60_000;
 
 /// A decoded HLS or tuner stream, as opposed to a demo tile or a provider window.
 fn decoded_broadcast(mode: EngineMode, sources: &BTreeMap<u8, TileSource>, t: &Tile) -> bool {
@@ -1397,7 +1450,10 @@ mod tests {
         assert_eq!(s.games[0].clock_label, "Q4 5:00");
         assert_eq!(s.games[0].situation_label, "1st & Goal · IWS 4");
         assert!(s.games[0].red_zone);
-        assert!(s.caption.is_none(), "the why-we're-here card is off");
+        assert_eq!(
+            s.caption.as_ref().map(|c| c.kicker.as_str()),
+            Some("Why we're here")
+        );
         assert_eq!(
             s.dwell.as_ref().unwrap().label,
             "On air 0:00 · a cut needs +22"
@@ -1614,7 +1670,10 @@ mod tests {
         assert_eq!(v.baseball.as_ref().unwrap().doubleheader_game, Some(2));
         assert!(s.tiles[0].scoring_position);
         assert_eq!(s.featured, Some(0));
-        assert!(s.caption.is_none());
+        assert_eq!(
+            s.caption.as_ref().map(|c| c.kicker.as_str()),
+            Some("Why we're here")
+        );
         let s = e.tick(21_000);
         assert_eq!(s.featured, Some(0));
         assert!(s
@@ -2455,5 +2514,154 @@ mod tests {
             !b.score_pending,
             "a tile with no delay shows the live board"
         );
+    }
+
+    #[test]
+    fn a_ticker_does_not_move_the_delay_when_the_feed_is_not_at_the_stream() {
+        use crate::breaks::picture::{encode_gray, ScreenWord};
+        use crate::breaks::scorebug::GrayFrame;
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        let mut g = game("g");
+        g.period = 4;
+        g.clock_secs = 500;
+        e.set_tiles(vec![tile(0, "g")], BTreeMap::new());
+        e.ingest_scoreboard(10_000, vec![g.clone()]);
+        g.clock_secs = 490;
+        e.ingest_scoreboard(20_000, vec![g]);
+        e.tiles[0].delay_ms = 40_000;
+        let frame = GrayFrame::filled(192, 108, 40);
+        let read = vec![
+            ScreenWord {
+                text: "CWT 21 IWS 17 4TH 8:42".into(),
+                x: 0.02,
+                y: 0.04,
+                w: 0.4,
+                h: 0.06,
+            },
+            ScreenWord {
+                text: "LAK 7 EMB 3 2ND 8:15".into(),
+                x: 0.02,
+                y: 0.82,
+                w: 0.46,
+                h: 0.06,
+            },
+        ];
+        e.command(
+            30_000,
+            Command::ObserveFrame {
+                tile: 0,
+                width: 192,
+                height: 108,
+                gray: encode_gray(&frame.pixels),
+                read: Some(read),
+                ocr: None,
+            },
+        );
+        assert_eq!(e.tiles[0].delay_ms, 40_000);
+    }
+
+    #[test]
+    fn a_delay_near_the_max_keeps_the_board() {
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        e.set_tiles(vec![tile(0, "g")], BTreeMap::new());
+        let delay = 595_000u64;
+        let mut now: Millis = 0;
+        let mut score = 0u16;
+        while now < 700_000 {
+            let mut g = game("g");
+            g.away_score = score;
+            g.period = 2;
+            g.clock_secs = 400;
+            e.ingest_scoreboard(now, vec![g]);
+            score = score.saturating_add(1);
+            now += 14_000 + (now % 4) * 1_000;
+        }
+        e.tiles[0].delay_ms = delay;
+        let mut checks = 0;
+        while now < 900_000 {
+            let mut g = game("g");
+            g.away_score = score;
+            g.period = 2;
+            g.clock_secs = 400;
+            e.ingest_scoreboard(now, vec![g]);
+            let shown = board_for_stream(&e.slate, "g", delay, now).expect("board");
+            let expected = e.slate.game_as_of("g", now - delay).expect("sample");
+            assert_eq!(shown.away_score, expected.away_score);
+            score = score.saturating_add(1);
+            now += 15_000;
+            checks += 1;
+        }
+        assert!(checks > 0);
+        assert!(board_for_stream(&e.slate, "g", delay, delay - 1).is_none());
+    }
+
+    #[test]
+    fn the_caption_uses_the_score_on_the_stream() {
+        let mut e = engine();
+        e.tiles[0].delay_ms = 30_000;
+        let mut g = e.slate.game("a").unwrap().clone();
+        g.away_score = 7;
+        e.ingest_scoreboard(31_000, vec![g]);
+        let held = e.tick(31_000);
+        let cap = held.caption.expect("caption from the board on the stream");
+        assert!(
+            cap.headline.contains("tied"),
+            "live touchdown leaked into {}",
+            cap.headline
+        );
+        let caught = e.tick(61_000);
+        let cap = caught.caption.expect("caption after the delay");
+        assert!(
+            cap.headline.contains("up 7"),
+            "delayed score did not arrive in {}",
+            cap.headline
+        );
+    }
+
+    #[test]
+    fn resetting_the_scorebug_clears_a_picture_break_only() {
+        let mut e = engine();
+        e.tick(0);
+        e.detector.mark_picture_off(0, 60_000, None);
+        assert_eq!(e.detector.state(0), BreakState::Break);
+        assert!(e.command(60_000, Command::ResetScorebug { tile: 0 }).ok);
+        let s = e.tick(61_000);
+        assert_eq!(s.tiles[0].brk.state, BreakState::Live);
+        e.detector.bind(1, "b", 70_000);
+        e.detector.on_event(
+            1,
+            &SlateEvent::PeriodEnd {
+                at: 70_000,
+                game_id: "b".into(),
+                period: 1,
+            },
+            70_000,
+        );
+        let mid = e.tick(120_000);
+        assert_ne!(mid.tiles[1].brk.state, BreakState::Live);
+        let cause = e.detector.cause(1);
+        assert!(cause.is_some());
+        assert!(e.command(120_000, Command::ResetScorebug { tile: 1 }).ok);
+        let still = e.tick(121_000);
+        assert_eq!(still.tiles[1].brk.state, mid.tiles[1].brk.state);
+        assert_eq!(e.detector.cause(1), cause);
+    }
+
+    #[test]
+    fn audio_commands_say_when_they_do_nothing() {
+        let mut e = engine();
+        e.tick(0);
+        let r = e.command(1_000, Command::SetAudioTile { tile: 1 });
+        assert!(!r.ok);
+        assert_eq!(
+            r.message.as_deref(),
+            Some("Director is on · audio follows the featured game")
+        );
+        assert_eq!(e.tick(1_000).audio_tile, Some(0));
+        e.command(2_000, Command::SetDirector { on: false });
+        let r = e.command(2_000, Command::SetAudioTile { tile: 200 });
+        assert!(!r.ok);
+        assert_eq!(r.message.as_deref(), Some("No such tile"));
+        assert_eq!(e.audio_tile, Some(0));
     }
 }

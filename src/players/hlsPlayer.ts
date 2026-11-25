@@ -15,6 +15,23 @@ export function streamErrorMessage(kind: string | number | undefined): string {
   return STREAM_ERRORS.other;
 }
 
+/** Index passed to hls.js `autoLevelCapping`. `-1` means no cap. */
+export function levelCapIndex(levels: { height?: number }[], limit: number | null): number {
+  if (limit == null) return -1;
+  let cap = -1;
+  let lowest = -1;
+  let lowestHeight = Number.POSITIVE_INFINITY;
+  levels.forEach((level, i) => {
+    const height = level.height ?? 0;
+    if (height > 0 && height < lowestHeight) {
+      lowestHeight = height;
+      lowest = i;
+    }
+    if (height <= limit) cap = i;
+  });
+  return cap === -1 ? lowest : cap;
+}
+
 /**
  * Built-in player for HLS/HTTP URLs: hls.js (MSE) where available, native HLS otherwise
  * (WebKit). Small tiles cap the level at ≈720p (GameDay-TV pattern, research §2.5).
@@ -116,12 +133,7 @@ export class HlsPlayer implements Player {
       this.hls.autoLevelCapping = -1;
       return;
     }
-    const levels = this.hls.levels ?? [];
-    let cap = -1;
-    levels.forEach((l, i) => {
-      if ((l.height ?? 0) <= limit) cap = i;
-    });
-    this.hls.autoLevelCapping = cap;
+    this.hls.autoLevelCapping = levelCapIndex(this.hls.levels ?? [], limit);
   }
 
   setCaptions(on: boolean): void {

@@ -6,6 +6,7 @@ import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
 
 // A fake player that lets the test fire a playback error.
 const made: { onErr: ((m: string) => void) | null; destroyed: boolean }[] = [];
+let captured: (() => { width: number; height: number; gray: string } | null) | null = null;
 vi.mock('../players', async (orig) => {
   const real = await orig<typeof import('../players')>();
   return {
@@ -33,6 +34,7 @@ vi.mock('../players', async (orig) => {
         setMuted: () => undefined,
         setVolume: () => undefined,
         setQuality: () => undefined,
+        captureFrame: () => captured?.() ?? null,
         onError: (cb) => (rec.onErr = cb),
         destroy: () => (rec.destroyed = true),
       };
@@ -595,5 +597,47 @@ describe('Tile picture crop', () => {
     expect(surface).toHaveAttribute('data-crop', 'stretch');
     expect(screen.getByRole('button', { name: 'Picture: Stretch' })).toBeInTheDocument();
     expect(screen.queryByRole('menu', { name: 'Picture' })).toBeNull();
+  });
+});
+
+describe('Tile frame samples', () => {
+  it('sends one frame while the previous sample is still in flight', () => {
+    vi.useFakeTimers();
+    captured = () => ({ width: 2, height: 2, gray: 'AA' });
+    const onFrame = vi.fn(() => new Promise<void>(() => undefined));
+    const t = tile(0, 'g1', {
+      source: {
+        label: 'HLS stream URL · stream.example.org',
+        typeLabel: 'HLS stream URL',
+        detail: 'stream.example.org',
+        kind: { kind: 'stream_url', url: 'https://stream.example.org/a.m3u8', headers: [] },
+      },
+    });
+    render(
+      <Tile
+        tile={t}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onFrame={onFrame}
+      />,
+    );
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(onFrame).toHaveBeenCalledTimes(1);
+    captured = null;
+    vi.useRealTimers();
   });
 });

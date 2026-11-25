@@ -176,6 +176,17 @@ impl Slate {
         self.history.get(id)?.first().map(|s| (s.at, &s.game))
     }
 
+    /// The scoreboard picture a stream delayed until `at` would be showing,
+    /// with the time that sample was stored.
+    pub fn board_at(&self, id: &str, at: Millis) -> Option<(Millis, &Game)> {
+        self.history
+            .get(id)?
+            .iter()
+            .rev()
+            .find(|s| s.at <= at)
+            .map(|s| (s.at, &s.game))
+    }
+
     /// The scoreboard picture a stream delayed until `at` would be showing.
     pub fn game_as_of(&self, id: &str, at: Millis) -> Option<&Game> {
         self.history
@@ -566,7 +577,12 @@ impl Slate {
             _ => h.push(GameSample { at, game }),
         }
         let floor = at.saturating_sub(MAX_STREAM_DELAY_MS);
-        h.retain(|s| s.at >= floor);
+        // Keep the newest sample at or before the cutoff. Dropping it makes
+        // `game_as_of` miss for the part of a poll cycle when the delay is near the max.
+        let keep_from = h.iter().rposition(|s| s.at <= floor).unwrap_or(0);
+        if keep_from > 0 {
+            h.drain(0..keep_from);
+        }
     }
 
     /// Copy the current game onto the newest saved picture (win probability arrived later).
