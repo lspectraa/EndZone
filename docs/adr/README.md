@@ -11,4 +11,5 @@
 | [007](ADR-007-break-detector.md) | Hybrid break detector (data prior + scorebug confirmation) | Accepted |
 | [008](ADR-008-theming.md) | Design tokens; Control Room is the default theme | Accepted |
 | [009](ADR-009-demo-and-replay.md) | One engine for live, demo and replay | Accepted |
-| [010](ADR-010-featured-game-algorithm.md) | Featured game algorithm (FeatureScore) | Accepted |
+| [010](ADR-010-featured-game-algorithm.md) | Featured game algorithm (FeatureScore) | Accepted, amended by 011 |
+| [011](ADR-011-big-moments-latency-watermarks.md) | Big moments, stream latency, tunable intervals, watermark detection | Accepted |

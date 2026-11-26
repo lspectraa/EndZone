@@ -434,6 +434,7 @@ fn build_clocked(reason: Reason, f: &CaptionFacts<'_>) -> (String, String) {
             swing_words(f, "plays"),
         ),
         Reason::FavoriteTeam => (score_head(), "Your team is playing".into()),
+        Reason::BigMoment => (score_head(), "Big moment on this stream".into()),
         Reason::Pinned => (
             fit(&score_line(g), &["you pinned this game".to_string()]),
             "Director paused for this tile · press Enter again or Esc to resume".into(),

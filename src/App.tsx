@@ -693,6 +693,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           dwell={snap.dwell}
           reducedMotion={rm}
           useMpvForTuners={settings.useMpvForTuners}
+          breakCheckMs={settings.breakCheckMs}
           spoilerFree={settings.spoilerFree}
           layout={layout}
           layoutAuto={layoutAuto}

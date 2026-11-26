@@ -24,6 +24,7 @@ use crate::breaks::scorebug::GrayFrame;
 use crate::breaks::text::{self, CropText};
 #[cfg(test)]
 pub(crate) use crate::breaks::text::{paint_face, Face};
+use crate::breaks::watermark::{self, MarkRead, NetworkMarks};
 use crate::model::{BugBox, Millis};
 use serde::{Deserialize, Serialize};
 
@@ -39,27 +40,45 @@ const MAX_H: usize = 400;
 pub(crate) type Glyph = u128;
 
 #[derive(Debug, Clone, Copy)]
-struct PxBox {
-    x: usize,
-    y: usize,
-    w: usize,
-    h: usize,
+pub(super) struct PxBox {
+    pub(super) x: usize,
+    pub(super) y: usize,
+    pub(super) w: usize,
+    pub(super) h: usize,
+}
+
+impl PxBox {
+    pub(super) const ZERO: PxBox = PxBox {
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+    };
 }
 
 #[derive(Debug, Clone)]
-struct Mark {
-    x: usize,
-    y: usize,
-    w: usize,
-    h: usize,
+pub(super) struct Mark {
+    pub(super) x: usize,
+    pub(super) y: usize,
+    pub(super) w: usize,
+    pub(super) h: usize,
     pix: Vec<u8>,
     use_px: Vec<bool>,
 }
 
 impl Mark {
+    pub(super) fn px_box(&self) -> PxBox {
+        PxBox {
+            x: self.x,
+            y: self.y,
+            w: self.w,
+            h: self.h,
+        }
+    }
+
     /// `-1` when this frame can't be scored. Otherwise normalized correlation on the
     /// unmasked pixels.
-    fn score(&self, frame: &GrayFrame) -> f32 {
+    pub(super) fn score(&self, frame: &GrayFrame) -> f32 {
         if self.x + self.w > frame.width || self.y + self.h > frame.height {
             return -1.0;
         }
@@ -84,6 +103,9 @@ pub struct PictureUpdate {
     pub halftime: bool,
     /// The clock was read inside the locked scorebug box, not from another graphic.
     pub clock_in_box: bool,
+    /// Watermark evidence on this frame: a REPLAY / HIGHLIGHT / LIVE tag and the learned
+    /// network mark ([`watermark`]).
+    pub mark: MarkRead,
 }
 
 /// Per-tile memory of the clock font, the compact marks, and the saved scorebug box.
@@ -134,6 +156,8 @@ pub struct PictureWatch {
     /// quiet frames with nothing learned. `None` while the picture is still moving and
     /// no scorebug has been learned.
     game_on: Option<bool>,
+    /// The broadcaster's corner mark, learned while the scorebug is up.
+    network: NetworkMarks,
 }
 
 impl PictureWatch {
@@ -473,6 +497,7 @@ impl PictureWatch {
             // is not that: the clock search can miss a top-of-screen scoreboard.
             self.game_on = Some(false);
         }
+        let mark = self.read_mark(frame, read, bug_present == Some(true));
         self.prev = Some(frame.clone());
         PictureUpdate {
             bug_present,
@@ -483,7 +508,32 @@ impl PictureWatch {
             overtime,
             halftime,
             clock_in_box,
+            mark,
         }
+    }
+
+    /// The watermark cues on `frame`: a tag word (the system read when there is one, else the
+    /// built-in reader) and the network mark, which keeps learning while the scorebug is up.
+    fn read_mark(
+        &mut self,
+        frame: &GrayFrame,
+        read: Option<&[ScreenWord]>,
+        bug_up: bool,
+    ) -> MarkRead {
+        let (w, h) = (frame.width, frame.height);
+        let exclude: Vec<PxBox> = [self.locked, self.clock, self.text_at]
+            .into_iter()
+            .flatten()
+            .map(|b| stable_plate(b, w, h))
+            .collect();
+        let network = self
+            .network
+            .observe(self.prev.as_ref(), frame, bug_up, &exclude);
+        let tag = match read {
+            Some(words) => watermark::tag_in_words(words, self.prev.as_ref(), frame),
+            None => watermark::tag_in_frame(self.prev.as_ref(), frame, &self.protos),
+        };
+        MarkRead { tag, network }
     }
 
     fn apply_saved(&mut self, w: usize, h: usize) {
@@ -548,6 +598,7 @@ impl PictureWatch {
         self.bug_hits = 0;
         self.locked = None;
         self.text_at = None;
+        self.network.clear();
     }
 
     /// A corner graphic that stays through three frames is a watermark. Learned only
@@ -924,7 +975,7 @@ fn scorebug_detected(digits: u16, stable: bool) -> bool {
 
 /// The plate around the glyphs. A clock digit changes every second; the plate does not,
 /// and that is the unmoving-pixel check.
-fn stable_plate(b: PxBox, w: usize, h: usize) -> PxBox {
+pub(super) fn stable_plate(b: PxBox, w: usize, h: usize) -> PxBox {
     let p = b.h.max(px(w, 4));
     let x0 = b.x.saturating_sub(p);
     let y0 = b.y.saturating_sub(p);
@@ -938,7 +989,7 @@ fn stable_plate(b: PxBox, w: usize, h: usize) -> PxBox {
     }
 }
 
-fn box_stable(prev: &GrayFrame, curr: &GrayFrame, b: PxBox) -> bool {
+pub(super) fn box_stable(prev: &GrayFrame, curr: &GrayFrame, b: PxBox) -> bool {
     if prev.width != curr.width || prev.height != curr.height {
         return false;
     }
@@ -1014,7 +1065,7 @@ fn hit_from(read: &CropText, ox: usize, oy: usize, keep: Option<PxBox>) -> Optio
     })
 }
 
-fn word_px(word: &ScreenWord, fw: usize, fh: usize) -> Option<PxBox> {
+pub(super) fn word_px(word: &ScreenWord, fw: usize, fh: usize) -> Option<PxBox> {
     if fw == 0 || fh == 0 {
         return None;
     }
@@ -1190,7 +1241,8 @@ fn find_scorebug_text(
         (0usize, (frame.height * 3 / 10).max(8)),
         (frame.height * 3 / 4, frame.height - frame.height * 3 / 4),
     ];
-    let win_w = (frame.width * 2 / 5).clamp(24, frame.width.max(1));
+    // At least 24 px, never wider than the frame (a frame narrower than 24 px is read whole).
+    let win_w = (frame.width * 2 / 5).max(24).min(frame.width.max(1));
     let step = (win_w / 2).max(8);
     let mut best: Option<(i32, usize, TextHit)> = None;
     for (y, bh) in bands {
@@ -1618,7 +1670,6 @@ fn capture_corners(prev: &GrayFrame, curr: &GrayFrame) -> Vec<Mark> {
     if prev.width != w || prev.height != h || w < 8 || h < 8 {
         return Vec::new();
     }
-    let mut mask = vec![false; w * h];
     let cw = (w * 3 / 10).max(8);
     let ch = (h * 36 / 100).max(6);
     let windows = [
@@ -1627,12 +1678,32 @@ fn capture_corners(prev: &GrayFrame, curr: &GrayFrame) -> Vec<Mark> {
         (0, h.saturating_sub(ch), cw, ch.min(h)),
         (w.saturating_sub(cw), h.saturating_sub(ch), cw, ch.min(h)),
     ];
-    for &(x0, y0, rw, rh) in &windows {
+    corner_components(prev, curr, &windows, |_, y| in_bar(y, h), 3, 15.0)
+}
+
+/// Still, high-contrast blobs inside `windows` (x, y, w, h) that held since `prev`: at least
+/// 24 pixels, 4×4, no wider or taller than 1/`max_div` of the frame, with enough tone in them
+/// (`min_stdev`). A row that is more than half still ink is a bar and is dropped. `skip`
+/// leaves pixels out. The two largest come back.
+pub(super) fn corner_components(
+    prev: &GrayFrame,
+    curr: &GrayFrame,
+    windows: &[(usize, usize, usize, usize)],
+    skip: impl Fn(usize, usize) -> bool,
+    max_div: usize,
+    min_stdev: f32,
+) -> Vec<Mark> {
+    let (w, h) = (curr.width, curr.height);
+    if prev.width != w || prev.height != h || w < 8 || h < 8 {
+        return Vec::new();
+    }
+    let mut mask = vec![false; w * h];
+    for &(x0, y0, rw, rh) in windows {
         for y in y0..(y0 + rh).min(h) {
-            if in_bar(y, h) {
-                continue;
-            }
             for x in x0..(x0 + rw).min(w) {
+                if skip(x, y) {
+                    continue;
+                }
                 if prev.get(x, y).abs_diff(curr.get(x, y)) > 18 {
                     continue;
                 }
@@ -1690,7 +1761,7 @@ fn capture_corners(prev: &GrayFrame, curr: &GrayFrame) -> Vec<Mark> {
         }
         let bw = maxx - minx;
         let bh = maxy - miny;
-        if cells.len() < 24 || bw < 4 || bh < 4 || bw * 3 > w || bh * 3 > h {
+        if cells.len() < 24 || bw < 4 || bh < 4 || bw * max_div > w || bh * max_div > h {
             continue;
         }
         let crop = curr.crop_px(minx, miny, bw, bh);
@@ -1702,7 +1773,7 @@ fn capture_corners(prev: &GrayFrame, curr: &GrayFrame) -> Vec<Mark> {
                 }
             }
         }
-        if stdev_masked(&crop.pixels, &use_px) < 15.0 {
+        if stdev_masked(&crop.pixels, &use_px) < min_stdev {
             continue;
         }
         marks.push(Mark {
@@ -1723,7 +1794,7 @@ fn in_rect(x: usize, y: usize, b: PxBox) -> bool {
     x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h
 }
 
-fn rects_overlap(x: usize, y: usize, w: usize, h: usize, b: PxBox) -> bool {
+pub(super) fn rects_overlap(x: usize, y: usize, w: usize, h: usize, b: PxBox) -> bool {
     x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y
 }
 
@@ -1975,7 +2046,8 @@ fn scorebug_line(
         (0usize, (frame.height * 3 / 10).max(8)),
         (frame.height * 3 / 4, frame.height - frame.height * 3 / 4),
     ];
-    let win_w = (frame.width * 2 / 5).clamp(24, frame.width.max(1));
+    // At least 24 px, never wider than the frame (a frame narrower than 24 px is read whole).
+    let win_w = (frame.width * 2 / 5).max(24).min(frame.width.max(1));
     let step = (win_w / 2).max(8);
     let mut best = LineRead::default();
     for (y, bh) in bands {
@@ -2990,6 +3062,7 @@ mod tests {
             overtime: None,
             halftime: false,
             clock_in_box: false,
+            mark: super::MarkRead::default(),
         };
         assert_eq!(game_graphic_on(&up, Some(board)), Some(true));
         up.clock_secs = Some(0);

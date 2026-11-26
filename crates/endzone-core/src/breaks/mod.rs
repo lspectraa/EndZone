@@ -16,6 +16,7 @@
 pub mod picture;
 pub mod scorebug;
 mod text;
+pub mod watermark;
 
 use crate::data::slate::{Cue, SlateEvent};
 use crate::model::{BreakState, DetectionMode, Game, GameStatus, Millis, PlayType, Sport};
@@ -155,6 +156,25 @@ pub struct BreakConfig {
     /// Baseball: a data-only tile calls the half-inning break after this long with no pitch.
     #[serde(default = "default_half_inning_break_ms")]
     pub half_inning_break_ms: u64,
+    /// How often a decoded stream's picture is checked for a commercial (scorebug, black frame)
+    /// and the shell re-runs the detector (Settings → "Commercial check"). Faster costs CPU;
+    /// slower notices a commercial later, since a break is confirmed by a count of samples.
+    #[serde(default = "default_check_interval_ms")]
+    pub check_interval_ms: u64,
+}
+
+fn default_check_interval_ms() -> u64 {
+    BreakConfig::CHECK_INTERVAL.default
+}
+
+impl BreakConfig {
+    /// Settings bounds for [`BreakConfig::check_interval_ms`]. The default is the 1 s frame
+    /// sampler and shell tick the app has always used.
+    pub const CHECK_INTERVAL: crate::model::MsBounds = crate::model::MsBounds {
+        min: 250,
+        max: 5_000,
+        default: 1_000,
+    };
 }
 
 fn default_true() -> bool {
@@ -177,6 +197,7 @@ impl Default for BreakConfig {
             try_wait_ms: 75_000,
             pitching_change_breaks: true,
             half_inning_break_ms: 20_000,
+            check_interval_ms: Self::CHECK_INTERVAL.default,
         }
     }
 }

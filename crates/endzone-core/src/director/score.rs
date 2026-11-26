@@ -12,8 +12,8 @@
 
 use super::config::DirectorConfig;
 use super::inputs::Swing;
-use super::situations::{ActiveTrigger, SituationEval};
-use crate::model::{Game, Side};
+use super::situations::{ActiveTrigger, Reason, SituationEval};
+use crate::model::{Game, GameStatus, Side};
 use serde::{Deserialize, Serialize};
 
 /// SituationScore and its parts (SPEC §3.1).
@@ -157,6 +157,39 @@ pub fn swing_bonus(swing: Option<Swing>, cfg: &DirectorConfig) -> f32 {
     })
 }
 
+/// ImminentBonus (ADR-011, 2026-11-23): a score may be one snap, shot or pitch away.
+/// The largest active signal applies: football goal to go, the red zone or 4th down in range,
+/// a hockey power play (stub input), baseball's runner on third with fewer than two outs (or the
+/// bases loaded) in a close game, and any close and late game. It raises priority only: there is
+/// no preemption, and a challenger with one still has to clear the full switch barrier.
+pub fn imminent_bonus(g: &Game, eval: &SituationEval, cfg: &DirectorConfig) -> f32 {
+    let c = &cfg.imminent;
+    if !c.enabled || g.status != GameStatus::InProgress {
+        return 0.0;
+    }
+    let mut best: f32 = 0.0;
+    if eval.has(Reason::GoalToGo) || eval.has(Reason::TwoMinuteDrill) {
+        best = best.max(c.goal_to_go);
+    }
+    if eval.has(Reason::RedZone) || eval.has(Reason::FourthDown) {
+        best = best.max(c.red_zone);
+    }
+    if eval.has(Reason::PowerPlay) || eval.has(Reason::FiveOnThree) {
+        best = best.max(c.power_play);
+    }
+    if let Some(b) = g.diamond() {
+        let loaded = b.on_first && b.on_second && b.on_third;
+        let threat = b.half.in_play() && b.outs < 2 && (b.on_third || loaded);
+        if threat && eval.close {
+            best = best.max(c.scoring_position);
+        }
+    }
+    if eval.close_late {
+        best = best.max(c.close_late);
+    }
+    best
+}
+
 /// UpsetOrRankedBonus (SPEC §3.7): a significant underdog leading late, or a highly ranked team in
 /// a close game.
 pub fn upset_ranked_bonus(g: &Game, eval: &SituationEval, cfg: &DirectorConfig) -> f32 {
@@ -190,6 +223,8 @@ pub struct FeatureParts {
     pub swing: f32,
     pub upset_ranked: f32,
     pub high_implication: f32,
+    /// ImminentBonus (a score may be one snap away).
+    pub imminent: f32,
 }
 
 /// One FeatureScore with its explanation.
@@ -207,10 +242,19 @@ pub struct FeatureBreakdown {
     pub swing: f32,
     pub upset_ranked: f32,
     pub high_implication: f32,
+    #[serde(default)]
+    pub imminent: f32,
     pub total: f32,
 }
 
 impl FeatureBreakdown {
+    /// The same score with another ContentTypeMultiplier: what a tile showing a replay would
+    /// score on a live picture. The bonuses are additive and do not change.
+    pub fn with_content(&self, content: f32) -> f32 {
+        let base = self.situation * self.sport_weight * self.playoff * self.liveness;
+        self.total - base * (self.content - content)
+    }
+
     /// Every number rounded to 0.1, for the snapshot.
     pub fn rounded(self) -> Self {
         let r = |x: f32| (x * 10.0).round() / 10.0;
@@ -227,6 +271,7 @@ impl FeatureBreakdown {
             swing: r(self.swing),
             upset_ranked: r(self.upset_ranked),
             high_implication: r(self.high_implication),
+            imminent: r(self.imminent),
             total: r(self.total),
         }
     }
@@ -241,7 +286,8 @@ pub fn combine(p: &FeatureParts) -> FeatureBreakdown {
         + p.anticipation
         + p.swing
         + p.upset_ranked
-        + p.high_implication;
+        + p.high_implication
+        + p.imminent;
     FeatureBreakdown {
         situation: p.situation.total,
         sport_weight: p.sport_weight,
@@ -254,6 +300,7 @@ pub fn combine(p: &FeatureParts) -> FeatureBreakdown {
         swing: p.swing,
         upset_ranked: p.upset_ranked,
         high_implication: p.high_implication,
+        imminent: p.imminent,
         total,
     }
 }
@@ -329,6 +376,7 @@ mod tests {
             swing: 12.0,
             upset_ranked: 10.0,
             high_implication: 0.0,
+            imminent: 0.0,
         };
         let b = combine(&parts);
         let expected = 50.0 * 1.15 * 1.6 * 1.0 * 0.75 + 20.0 + 5.0 + 30.0 + 12.0 + 10.0;

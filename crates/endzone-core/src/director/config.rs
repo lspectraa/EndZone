@@ -11,7 +11,7 @@
 //! subset (favorites, hysteresis, highlight discount, anticipation, pin/break policies, no-hit watch)
 //! is written by `session::Prefs::engine_config`.
 
-use crate::model::Sport;
+use crate::model::{MsBounds, Sport};
 use serde::{Deserialize, Serialize};
 
 /// What to do when the featured game goes to break (open question 3). Product policy, not scoring.
@@ -228,19 +228,61 @@ impl Default for LivenessConfig {
     }
 }
 
-/// Where the network-watermark signal comes from (SPEC §2.3, §3.8).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WatermarkSource {
-    /// STUB (default): no watermark detector is wired. PictureWatch learns corner marks only as a
-    /// scorebug fallback and does not report a network watermark per frame, so every candidate
-    /// carries `watermark_on_screen: None` and a missing scorebug classifies as Unknown, never
-    /// HighlightOrReplay. Completing it needs a per-frame watermark presence read with a
-    /// confidence threshold (see docs/OPEN_QUESTIONS.md).
-    #[default]
-    Unavailable,
-    /// Trust `Candidate::watermark_on_screen` when a detector fills it.
-    Candidate,
+/// The watermark reader's confidence thresholds and smoothing (SPEC §6 "visual recognition
+/// confidence thresholds", §7 "use confidence thresholds and temporal smoothing").
+/// `breaks::watermark` reads the cues per frame; `WatermarkTracker` applies these.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WatermarkConfig {
+    /// A cue's running confidence must reach this before its state is reported (Settings →
+    /// Director "Watermark confidence"). Suggested default.
+    pub enter: f32,
+    /// A reported state holds until its confidence falls below this. Always kept at least 0.1
+    /// under `enter` (hysteresis). Suggested default.
+    pub exit: f32,
+    /// Weight of the newest frame in the running confidence (exponential average). 0.5 means a
+    /// cue seen on two frames in a row reaches 0.75. Suggested default.
+    pub smoothing: f32,
+    /// A new state must be wanted this long before it is reported (SPEC "1–2 s of consistent
+    /// signal"). Suggested default.
+    pub hold_ms: u64,
+    /// No frame for this long (or three commercial-check intervals, if longer): the reading is
+    /// Unknown again.
+    pub stale_ms: u64,
+}
+
+impl WatermarkConfig {
+    /// Settings bounds for [`WatermarkConfig::enter`].
+    pub const CONFIDENCE_MIN: f32 = 0.5;
+    pub const CONFIDENCE_MAX: f32 = 0.95;
+    pub const CONFIDENCE_DEFAULT: f32 = 0.7;
+
+    /// `(enter, exit)` with both in range and `exit` at least 0.1 under `enter`.
+    pub fn thresholds(&self) -> (f32, f32) {
+        let enter = if self.enter.is_finite() {
+            self.enter.clamp(0.2, 1.0)
+        } else {
+            Self::CONFIDENCE_DEFAULT
+        };
+        let exit = if self.exit.is_finite() {
+            self.exit
+        } else {
+            0.4
+        };
+        (enter, exit.clamp(0.05, enter - 0.1))
+    }
+}
+
+impl Default for WatermarkConfig {
+    fn default() -> Self {
+        Self {
+            enter: Self::CONFIDENCE_DEFAULT,
+            exit: 0.4,
+            smoothing: 0.5,
+            hold_ms: 1_000,
+            stale_ms: 5_000,
+        }
+    }
 }
 
 /// ContentTypeMultiplier and the stream classifier (SPEC §2.5, §3, §3.8).
@@ -250,6 +292,8 @@ pub struct ContentConfig {
     pub live_gameplay: f32,
     /// The highlight discount.
     pub highlight_or_replay: f32,
+    /// No usable reading (a provider window, an embed, or a decoded stream the reader can't
+    /// place yet). SPEC "treated conservatively (slight discount)".
     pub unknown: f32,
     /// SPEC "0.1 or excluded".
     pub other: f32,
@@ -259,7 +303,16 @@ pub struct ContentConfig {
     /// A new classification must hold this long before it replaces the old one (SPEC "1–2 s of
     /// consistent signal"). A commercial from the break detector applies at once.
     pub smoothing_ms: u64,
-    pub watermark: WatermarkSource,
+    pub watermark: WatermarkConfig,
+    /// The featured game on a replay or highlight: its content degraded (SPEC §4.4), but the
+    /// barrier is waived only once the replay has lasted this long. An in-game replay (a few
+    /// seconds) is part of the broadcast; a highlight package is not live action. A lost
+    /// picture (Unknown) still waives at once. Suggested default.
+    pub replay_waiver_ms: u64,
+    /// The featured game on a replay or highlight: a challenger must also be within the
+    /// barrier of the featured game's live-picture score. Otherwise its return to live play
+    /// would clear the barrier straight back, and one replay would cost two cuts.
+    pub replay_rebound_guard: bool,
 }
 
 impl Default for ContentConfig {
@@ -271,7 +324,9 @@ impl Default for ContentConfig {
             other: 0.1,
             exclude_other: true,
             smoothing_ms: 1_500,
-            watermark: WatermarkSource::Unavailable,
+            watermark: WatermarkConfig::default(),
+            replay_waiver_ms: 8_000,
+            replay_rebound_guard: true,
         }
     }
 }
@@ -629,6 +684,116 @@ pub struct SituationRules {
     pub baseball: BaseballRules,
 }
 
+/// The big-moment path (ADR-011, 2026-11-23): a scoring play or lead change the feed
+/// reports cuts to its game before the delayed stream shows it, then holds there. Product policy
+/// on top of the FeatureScore, not part of the SPEC formula.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BigMomentConfig {
+    pub enabled: bool,
+    /// Stay on a game this long after its big moment reaches the stream (Settings → "Big-moment
+    /// hold"). Normal cuts wait; only a stronger moment elsewhere may preempt. Suggested default.
+    pub hold_ms: u64,
+    /// Land the cut this long before the moment reaches the stream, so the viewer sees the snap
+    /// or the build-up, not just the celebration. Suggested default.
+    pub pre_roll_ms: u64,
+    /// A moment the director only learns about after the stream has shown it still cuts (and is
+    /// logged as late) up to this long after it aired. Later than that it is let go.
+    pub late_window_ms: u64,
+    /// Football field goals and safeties count as big moments (tier 3).
+    pub football_field_goals: bool,
+    /// A featured game whose own situation is this tier or stronger (1 sudden death, 2 final
+    /// two minutes of a one-score game) is only left for a decisive (tier 1) moment.
+    pub protect_situation_tier: u8,
+    /// The held game's stream shows a replay or highlight when the hold would end (usually the
+    /// replay of the moment): keep holding until it is back to live play, at most this long
+    /// past the hold. 0 ends the hold on time. Suggested default.
+    pub replay_hold_max_ms: u64,
+}
+
+impl BigMomentConfig {
+    /// Settings bounds for [`BigMomentConfig::hold_ms`].
+    pub const HOLD: MsBounds = MsBounds {
+        min: 0,
+        max: 120_000,
+        default: 15_000,
+    };
+}
+
+impl Default for BigMomentConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            hold_ms: Self::HOLD.default,
+            pre_roll_ms: 10_000,
+            late_window_ms: 30_000,
+            football_field_goals: true,
+            protect_situation_tier: 2,
+            replay_hold_max_ms: 20_000,
+        }
+    }
+}
+
+/// Imminent signals: a scoring chance raises a game's priority without a hard preemption (an
+/// additive FeatureScore bonus; the switch barrier is unchanged).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ImminentConfig {
+    pub enabled: bool,
+    /// Football goal to go. Suggested default.
+    pub goal_to_go: f32,
+    /// Football red zone (inside the 20) or 4th down in range. Suggested default.
+    pub red_zone: f32,
+    /// Hockey power play or 5-on-3. STUB input: no feed reports strength yet
+    /// (`inputs::hockey_strength`), so this never fires today.
+    pub power_play: f32,
+    /// Baseball: a runner on third with fewer than two outs, or the bases loaded, in a close
+    /// game. Suggested default.
+    pub scoring_position: f32,
+    /// Any sport: close and late. Suggested default.
+    pub close_late: f32,
+}
+
+impl Default for ImminentConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            goal_to_go: 10.0,
+            red_zone: 5.0,
+            power_play: 8.0,
+            scoring_position: 6.0,
+            close_late: 4.0,
+        }
+    }
+}
+
+/// How far a stream's picture runs behind the data feed when nothing has measured it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LatencyConfig {
+    /// Assumed stream delay for a tile with no learned or user-set delay (Settings → "Default
+    /// stream delay"). A tile's own delay (picture clock, or −/+ in Sources) always wins. 0
+    /// assumes the stream is level with the feed, which is what the app did before.
+    pub default_stream_delay_ms: u64,
+}
+
+impl LatencyConfig {
+    /// Settings bounds for [`LatencyConfig::default_stream_delay_ms`].
+    pub const DEFAULT_DELAY: MsBounds = MsBounds {
+        min: 0,
+        max: 180_000,
+        default: 0,
+    };
+}
+
+impl Default for LatencyConfig {
+    fn default() -> Self {
+        Self {
+            default_stream_delay_ms: Self::DEFAULT_DELAY.default,
+        }
+    }
+}
+
 /// Safeguards the director keeps around the score (product contracts, not scoring).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -682,6 +847,9 @@ pub struct DirectorConfig {
     pub leverage: LeverageConfig,
     pub rules: SituationRules,
     pub safeguards: SafeguardConfig,
+    pub big_moment: BigMomentConfig,
+    pub imminent: ImminentConfig,
+    pub latency: LatencyConfig,
 }
 
 impl Default for DirectorConfig {
@@ -709,6 +877,9 @@ impl Default for DirectorConfig {
             leverage: LeverageConfig::default(),
             rules: SituationRules::default(),
             safeguards: SafeguardConfig::default(),
+            big_moment: BigMomentConfig::default(),
+            imminent: ImminentConfig::default(),
+            latency: LatencyConfig::default(),
         }
     }
 }

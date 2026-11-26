@@ -4,6 +4,7 @@
 //! eval exercise exactly the code that runs on a real Saturday.
 
 use crate::breaks::picture::{self, PictureWatch};
+use crate::breaks::watermark::{MarkRead, Watermark, WatermarkSignal, WatermarkTracker};
 use crate::breaks::{BreakConfig, BreakDetector, Hint, LabelledExample, TileBreakView};
 use crate::data::slate::{Slate, SlateEvent};
 use crate::data::PlaysUpdate;
@@ -149,6 +150,9 @@ pub struct DwellView {
     /// Best challenger's score over what it would need, in thousandths (the meter fill).
     pub pressure_permille: u16,
     pub label: String,
+    /// A big moment holds the featured tile this much longer (normal cuts wait).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -279,10 +283,14 @@ pub struct Engine {
     next_toast: u64,
     last: Option<DirectorOutput>,
     pictures: BTreeMap<u8, PictureWatch>,
+    /// Per-tile watermark state (REPLAY / HIGHLIGHT / LIVE tag, network mark) from the frames.
+    marks: BTreeMap<u8, WatermarkTracker>,
     /// Tiles the user asked to keep watching after the game went final (R11).
     close_hold: BTreeSet<u8>,
     /// Tiles whose game is final, and whether each held the audio when it went final.
     went_final: BTreeMap<u8, bool>,
+    /// When each tile's last picture sample was taken (the commercial-check gate).
+    last_frame: BTreeMap<u8, Millis>,
 }
 
 /// Field position label from the scoreboard's view ("IWS 4", "GBU 38", "50").
@@ -428,9 +436,22 @@ impl Engine {
             next_toast: 1,
             last: None,
             pictures: BTreeMap::new(),
+            marks: BTreeMap::new(),
             close_hold: BTreeSet::new(),
             went_final: BTreeMap::new(),
+            last_frame: BTreeMap::new(),
         }
+    }
+
+    /// A tile's next picture sample is due (Settings → "Commercial check",
+    /// `BreakConfig::check_interval_ms`). The UI samples on that interval; a sample that comes
+    /// sooner (with a quarter of slack for timer jitter) is dropped, so the shell can skip the
+    /// text read for it too.
+    pub fn frame_due(&self, tile: u8, now: Millis) -> bool {
+        let every = self.detector.cfg.check_interval_ms;
+        self.last_frame
+            .get(&tile)
+            .is_none_or(|at| now.saturating_sub(*at) >= every - every / 4)
     }
 
     /// Note which tiles just went final and whether each held the audio at that moment.
@@ -463,11 +484,15 @@ impl Engine {
             .collect();
         for index in released {
             self.detector.unbind(index);
+            self.last_frame.remove(&index);
             self.pictures.remove(&index);
+            self.marks.remove(&index);
             self.close_hold.remove(&index);
             self.went_final.remove(&index);
         }
         self.pictures
+            .retain(|idx, _| tiles.iter().any(|t| t.index == *idx));
+        self.marks
             .retain(|idx, _| tiles.iter().any(|t| t.index == *idx));
         self.tiles = tiles;
         self.sources = sources;
@@ -520,6 +545,7 @@ impl Engine {
                 .map(|g| g.sport)
                 .unwrap_or_default();
             for t in &self.tiles {
+                let delay = self.stream_delay(t);
                 if t.game_id.as_deref() == Some(ev.game_id()) {
                     // A final on the feed waits for the stream delay, and a decoded
                     // broadcast also waits until the picture has left the game.
@@ -540,7 +566,7 @@ impl Engine {
                         continue;
                     }
                     self.detector.bind(t.index, ev.game_id(), ev.at());
-                    self.detector.on_event_for(t.index, ev, t.delay_ms, sport);
+                    self.detector.on_event_for(t.index, ev, delay, sport);
                 }
             }
         }
@@ -552,8 +578,52 @@ impl Engine {
             .iter()
             .any(|t| t.index == tile && t.detection == DetectionMode::DataAndScorebug)
         {
+            self.scorebug_sample(tile, at, present);
+        }
+    }
+
+    /// One scorebug read for the break detector. A REPLAY, HIGHLIGHT or LIVE tag on screen is
+    /// the broadcast, not a commercial: the scorebug leaving for a replay is not break evidence.
+    /// (The network mark alone is not enough: some channels keep it up through non-game
+    /// segments, SPEC §2.3.)
+    fn scorebug_sample(&mut self, tile: u8, at: Millis, present: bool) {
+        let tagged = matches!(
+            self.watermark(tile, at).state,
+            Watermark::Replay | Watermark::Highlight | Watermark::Live
+        );
+        if present || !tagged {
             self.detector.on_bug_sample(tile, at, present);
         }
+    }
+
+    /// One frame's watermark evidence for a decoded tile. `observe_frame` calls this with what
+    /// the picture watch read; the replay harness and tests feed it directly, like
+    /// [`Engine::bug_sample`].
+    pub fn watermark_sample(&mut self, tile: u8, at: Millis, read: MarkRead) {
+        if self
+            .tiles
+            .iter()
+            .any(|t| t.index == tile && t.detection == DetectionMode::DataAndScorebug)
+        {
+            let cfg = &self.director.cfg.content.watermark;
+            self.marks.entry(tile).or_default().update(&read, at, cfg);
+        }
+    }
+
+    /// The tile's watermark state at `now`. It goes back to Unknown when no frame arrived for
+    /// `WatermarkConfig::stale_ms`, or three commercial-check intervals if that is longer.
+    pub fn watermark(&self, tile: u8, now: Millis) -> WatermarkSignal {
+        let stale = self
+            .director
+            .cfg
+            .content
+            .watermark
+            .stale_ms
+            .max(self.detector.cfg.check_interval_ms.saturating_mul(3));
+        self.marks
+            .get(&tile)
+            .map(|m| m.signal(now, stale))
+            .unwrap_or_default()
     }
 
     pub fn hint(&mut self, tile: u8, at: Millis, hint: Hint) {
@@ -603,7 +673,7 @@ impl Engine {
         self.toasts.truncate(MAX_TOASTS);
     }
 
-    fn candidates(&self) -> Vec<Candidate> {
+    fn candidates(&self, now: Millis) -> Vec<Candidate> {
         self.tiles
             .iter()
             .filter_map(|t| {
@@ -612,17 +682,33 @@ impl Engine {
                     game_id: t.game_id.clone()?,
                     break_state: self.detector.state(t.index),
                     break_since: self.detector.since(t.index),
-                    delay_ms: t.delay_ms,
+                    delay_ms: self.stream_delay(t),
                     cause: self.detector.cause(t.index),
                     bug_on_screen: self.detector.bug_on_screen(t.index),
                     clock_ready: self.clock_ready(t),
                     detection: t.detection,
-                    // STUB: PictureWatch does not report a network watermark per frame yet
-                    // (`director::config::WatermarkSource::Unavailable`).
-                    watermark_on_screen: None,
+                    watermark: self.watermark(t.index, now),
                 })
             })
             .collect()
+    }
+
+    /// The tile's delay was measured (the picture clock) or set by the user (−/+ in Sources).
+    fn delay_known(&self, t: &Tile) -> bool {
+        t.delay_locked
+            || t.delay_ms > 0
+            || self.pictures.get(&t.index).is_some_and(|w| w.confident())
+    }
+
+    /// How far this tile's picture runs behind the feed: its own delay when it is known, else
+    /// the default stream delay from Settings (`LatencyConfig`). The learned / locked
+    /// `Tile::delay_ms` itself is never overwritten, so the picture estimator stays the only one.
+    pub fn stream_delay(&self, t: &Tile) -> u64 {
+        if self.delay_known(t) {
+            t.delay_ms
+        } else {
+            self.director.cfg.latency.default_stream_delay_ms
+        }
     }
 
     /// A decoded stream can change the feature only after its picture clock matches the feed.
@@ -650,9 +736,7 @@ impl Engine {
         if no_clock {
             return true;
         }
-        t.delay_locked
-            || t.delay_ms > 0
-            || self.pictures.get(&t.index).is_some_and(|w| w.confident())
+        self.delay_known(t)
     }
 
     /// Tiles the user chose to keep after the final.
@@ -680,7 +764,9 @@ impl Engine {
         let Some(id) = tile.game_id.as_deref() else {
             return false;
         };
-        board_for_stream(&self.slate, id, tile.delay_ms, now).is_some()
+        // Same delay the snapshot uses for this tile's board: the learned delay, or the
+        // default stream delay when the picture has not synced yet.
+        board_for_stream(&self.slate, id, self.stream_delay(tile), now).is_some()
     }
 
     pub fn command(&mut self, now: Millis, cmd: Command) -> CommandResult {
@@ -699,7 +785,7 @@ impl Engine {
         };
         match cmd {
             Command::TogglePin { tile } => {
-                let cands = self.candidates();
+                let cands = self.candidates(now);
                 let matched = cands.iter().any(|c| c.tile == tile);
                 let sourced = self.sources.contains_key(&tile);
                 let known = self.tiles.iter().any(|t| t.index == tile);
@@ -760,6 +846,7 @@ impl Engine {
             Command::ResetScorebug { tile } => {
                 if self.tiles.iter().any(|t| t.index == tile) {
                     self.pictures.remove(&tile);
+                    self.marks.remove(&tile);
                     if let Some(t) = self.tiles.iter_mut().find(|t| t.index == tile) {
                         t.bug_box = None;
                     }
@@ -846,8 +933,11 @@ impl Engine {
                 read,
                 ocr: _,
             } => {
-                if !self.observe_frame(now, tile, width, height, &gray, read.as_deref()) {
-                    res.ok = false;
+                if self.frame_due(tile, now) {
+                    self.last_frame.insert(tile, now);
+                    if !self.observe_frame(now, tile, width, height, &gray, read.as_deref()) {
+                        res.ok = false;
+                    }
                 }
             }
             Command::MapTile { tile, game_id } => {
@@ -861,6 +951,7 @@ impl Engine {
                     t.game_id = game_id;
                     self.detector.unbind(tile);
                     self.pictures.remove(&tile);
+                    self.marks.remove(&tile);
                 } else {
                     res.ok = false;
                 }
@@ -922,6 +1013,7 @@ impl Engine {
                 t.bug_box = Some(b);
             }
         }
+        self.watermark_sample(tile, now, update.mark);
         // A running on-screen clock is the game, checked on every sample (about twice a
         // second, so a return is seen well inside five seconds). The feed can be ahead
         // of the stream, so it does not decide that a commercial is over.
@@ -1027,7 +1119,7 @@ impl Engine {
             showing,
         });
         match picture::game_graphic_on(&update, scores) {
-            Some(present) => self.detector.on_bug_sample(tile, now, present),
+            Some(present) => self.scorebug_sample(tile, now, present),
             None => {
                 if self.pictures.get(&tile).and_then(|w| w.game_on()) == Some(false) {
                     self.detector.mark_picture_off(tile, now, status);
@@ -1070,16 +1162,15 @@ impl Engine {
                     .defer_period_break(t.index, now.saturating_add(1_000));
             }
             let decoded = decoded_broadcast(self.mode, &self.sources, t);
-            let game = game_for_breaks(&self.slate, &self.pictures, decoded, t, now);
-            let v = self
-                .detector
-                .tick(t.index, now, game, t.delay_ms, t.detection);
+            let delay = self.stream_delay(t);
+            let game = game_for_breaks(&self.slate, &self.pictures, decoded, t, delay, now);
+            let v = self.detector.tick(t.index, now, game, delay, t.detection);
             views.insert(t.index, v);
         }
         self.note_finals(&views);
         // Director. With no matched games, keep the first stream large and audible
         // so the grid is usable before a scoreboard arrives.
-        let cands = self.candidates();
+        let cands = self.candidates(now);
         if self.director.featured().is_none()
             && self.director.pinned().is_none()
             && cands.is_empty()
@@ -1118,7 +1209,7 @@ impl Engine {
                     .tiles
                     .iter()
                     .find(|t| t.game_id.as_deref() == Some(live.id.as_str()))
-                    .map(|t| t.delay_ms)
+                    .map(|t| self.stream_delay(t))
                     .unwrap_or(0);
                 let board = board_for_stream(&self.slate, &live.id, delay, now);
                 let score_pending = delay > 0 && board.is_none();
@@ -1238,10 +1329,21 @@ impl Engine {
         let dwell = out.dwell.map(|d| {
             let on_air_ms = now.saturating_sub(d.since);
             let on_air = clock((on_air_ms / 1000) as u32);
+            let hold_ms = d
+                .hold_until
+                .map(|u| u.saturating_sub(now))
+                .filter(|ms| *ms > 0);
             let label = if out.pinned.is_some() {
                 "Pinned · director paused".to_string()
             } else if !out.enabled {
                 "Director off · suggestions only".to_string()
+            } else if hold_ms.is_some() && d.hold_replay {
+                format!("On air {on_air} · big moment, holding through the replay")
+            } else if let Some(ms) = hold_ms {
+                format!(
+                    "On air {on_air} · big moment, holding {}s",
+                    ms.div_ceil(1000)
+                )
             } else if d.free {
                 format!("On air {on_air} · free to switch")
             } else {
@@ -1256,6 +1358,7 @@ impl Engine {
                 free: d.free,
                 pressure_permille: (d.pressure.clamp(0.0, 1.0) * 1000.0).round() as u16,
                 label,
+                hold_ms,
             }
         });
 
@@ -1375,6 +1478,7 @@ fn game_for_breaks<'a>(
     pictures: &BTreeMap<u8, PictureWatch>,
     decoded: bool,
     t: &Tile,
+    delay: u64,
     now: Millis,
 ) -> Option<&'a Game> {
     let id = t.game_id.as_deref()?;
@@ -1385,9 +1489,9 @@ fn game_for_breaks<'a>(
     let live = slate.game(id);
     let shift = match live.map(|g| g.status) {
         Some(GameStatus::Halftime | GameStatus::Intermission | GameStatus::Final) => {
-            t.delay_ms.saturating_add(crate::breaks::PERIOD_BUFFER_MS)
+            delay.saturating_add(crate::breaks::PERIOD_BUFFER_MS)
         }
-        _ => t.delay_ms,
+        _ => delay,
     };
     let at = now.saturating_sub(shift);
     let shown = if shift > 0 {
@@ -1410,6 +1514,7 @@ fn game_for_breaks<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::director::ContentType;
     use crate::model::test_support::game;
     use crate::model::{PlayType, Sport, WinProb};
 
@@ -1461,6 +1566,179 @@ mod tests {
         assert_eq!(s.scores[0].tile, 0);
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"clockLabel\":\"Q4 5:00\""));
+    }
+
+    #[test]
+    fn picture_samples_follow_the_commercial_check_interval() {
+        let mut e = engine();
+        let gray = picture::encode_gray(&[16u8; 64 * 36]);
+        let frame = |e: &mut Engine, at: Millis| {
+            e.command(
+                at,
+                Command::ObserveFrame {
+                    tile: 0,
+                    width: 64,
+                    height: 36,
+                    gray: gray.clone(),
+                    read: None,
+                    ocr: None,
+                },
+            );
+        };
+        assert!(e.frame_due(0, 0));
+        frame(&mut e, 10_000);
+        // 1 s default, a quarter of slack for timer jitter.
+        assert!(!e.frame_due(0, 10_500));
+        assert!(e.frame_due(0, 10_750));
+        // Settings → Commercial check 4 s: applied live.
+        let mut cfg = EngineConfig::default();
+        cfg.breaks.check_interval_ms = 4_000;
+        e.apply_config(&cfg);
+        assert!(!e.frame_due(0, 11_000));
+        assert!(e.frame_due(0, 13_000));
+        frame(&mut e, 13_000);
+        frame(&mut e, 14_000);
+        assert!(!e.frame_due(0, 15_000), "the 14 s sample was dropped");
+        // Another tile has its own clock.
+        assert!(e.frame_due(1, 14_000));
+    }
+
+    /// Synthetic frames through the whole path: picture watch → watermark tracker → candidate →
+    /// director. The game with its scorebug teaches the network mark; a replay drops the bug and
+    /// shows a REPLAY tag; the rail scores the tile as a highlight (SPEC §3.8 discount), the
+    /// break detector does not take the missing scorebug for a commercial, and the tile is live
+    /// play again once the scorebug is back.
+    #[test]
+    fn replay_frames_are_discounted_and_are_not_a_commercial() {
+        use crate::breaks::picture::{encode_gray, paint_face, synth, Face};
+        let mut e = engine();
+        let look = |bug: bool| synth::Look {
+            logo: true,
+            bug,
+            bar: false,
+            bar_phase: 0,
+            commercial: false,
+        };
+        let mut clock = 600;
+        let mut now = 0;
+        let mut send = |e: &mut Engine, bug: bool, tag: Option<&str>| {
+            now += 1_000;
+            let mut f = synth::frame(clock, &look(bug));
+            if bug {
+                clock -= 1;
+            }
+            if let Some(word) = tag {
+                paint_face(&mut f, 80, 10, word, Face::Broadcast);
+            }
+            e.command(
+                now,
+                Command::ObserveFrame {
+                    tile: 1,
+                    width: f.width as u16,
+                    height: f.height as u16,
+                    gray: encode_gray(&f.pixels),
+                    read: None,
+                    ocr: None,
+                },
+            );
+            (now, e.tick(now))
+        };
+        let row = |s: &UiSnapshot| s.scores.iter().find(|r| r.tile == 1).cloned().unwrap();
+        let mut last = None;
+        for _ in 0..12 {
+            last = Some(send(&mut e, true, None));
+        }
+        let (t, s) = last.take().unwrap();
+        assert_eq!(row(&s).content, ContentType::LiveGameplay);
+        assert_eq!(e.watermark(1, t).state, Watermark::Network);
+        let live_score = row(&s).score;
+        for _ in 0..10 {
+            last = Some(send(&mut e, false, Some("REPLAY")));
+        }
+        let (t, s) = last.take().unwrap();
+        let w = e.watermark(1, t);
+        assert_eq!(w.state, Watermark::Replay);
+        assert!(w.confidence > 0.9, "{w:?}");
+        let r = row(&s);
+        assert_eq!(r.content, ContentType::HighlightOrReplay);
+        assert_eq!(r.breakdown.content, 0.55);
+        assert!(r.score < live_score, "{} vs {live_score}", r.score);
+        assert!(
+            r.reason_text.starts_with("Highlight — "),
+            "{}",
+            r.reason_text
+        );
+        assert_eq!(
+            s.tiles[1].brk.state,
+            BreakState::Live,
+            "ten seconds without the scorebug, but the REPLAY tag says it is the game"
+        );
+        for _ in 0..6 {
+            last = Some(send(&mut e, true, None));
+        }
+        let (_, s) = last.take().unwrap();
+        assert_eq!(row(&s).content, ContentType::LiveGameplay);
+    }
+
+    /// Six seconds without the scorebug and without a tag: the network mark is still up, so the
+    /// director scores a highlight (SPEC §3.8). The break detector counts the missing scorebug as
+    /// before (the mark alone does not veto a commercial).
+    #[test]
+    fn a_missing_scorebug_under_the_network_mark_is_a_highlight() {
+        use crate::breaks::picture::{encode_gray, synth};
+        let mut e = engine();
+        let mut clock = 600;
+        let mut snap = None;
+        for n in 1..=18u64 {
+            let bug = n <= 12;
+            let f = synth::frame(
+                clock,
+                &synth::Look {
+                    logo: true,
+                    bug,
+                    bar: false,
+                    bar_phase: 0,
+                    commercial: false,
+                },
+            );
+            clock -= 1;
+            e.command(
+                n * 1_000,
+                Command::ObserveFrame {
+                    tile: 1,
+                    width: f.width as u16,
+                    height: f.height as u16,
+                    gray: encode_gray(&f.pixels),
+                    read: None,
+                    ocr: None,
+                },
+            );
+            snap = Some(e.tick(n * 1_000));
+        }
+        let s = snap.unwrap();
+        assert_eq!(e.watermark(1, 18_000).state, Watermark::Network);
+        // Six frames without the scorebug: under the eight a live tile needs for a commercial.
+        assert_eq!(s.tiles[1].brk.state, BreakState::Live);
+        let r = s.scores.iter().find(|r| r.tile == 1).unwrap();
+        assert_eq!(r.content, ContentType::HighlightOrReplay);
+        assert_eq!(r.breakdown.content, 0.55);
+    }
+
+    #[test]
+    fn a_frame_narrower_than_the_text_window_does_not_panic() {
+        let mut e = engine();
+        let r = e.command(
+            0,
+            Command::ObserveFrame {
+                tile: 0,
+                width: 2,
+                height: 2,
+                gray: "AAAAAA==".into(),
+                read: None,
+                ocr: None,
+            },
+        );
+        assert!(r.ok);
     }
 
     #[test]
@@ -1916,7 +2194,7 @@ mod tests {
         let foot = game("foot");
         e.set_tiles(vec![tile(0, "ball"), tile(1, "foot")], sources);
         e.ingest_scoreboard(0, vec![ball, foot]);
-        let c = e.candidates();
+        let c = e.candidates(0);
         assert!(c.iter().find(|c| c.tile == 0).unwrap().clock_ready);
         assert!(
             !c.iter().find(|c| c.tile == 1).unwrap().clock_ready,

@@ -31,6 +31,8 @@ interface Props extends TileActions {
   dwell: DwellView | null;
   reducedMotion: boolean;
   useMpvForTuners: boolean;
+  /** Settings → Timing → Commercial check: how often a decoded tile's picture is sampled (ms). */
+  breakCheckMs?: number;
   spoilerFree?: boolean;
   /** The named layout on screen. With Auto, the stage sizes it from who is actually on. */
   layout?: NamedLayout;
@@ -194,6 +196,7 @@ export function Stage(p: Props) {
     dwell: t.featured ? p.dwell : null,
     captionDelayed: switched && !p.reducedMotion,
     useMpvForTuners: p.useMpvForTuners,
+    breakCheckMs: p.breakCheckMs,
     spoilerFree: p.spoilerFree ?? false,
     offscreen: slot < 0,
     isMain: slot === 0 && !info.equal,

@@ -56,6 +56,7 @@ export const DEFAULT_SETTINGS: Settings = {
   directorMargin: 12,
   directorStickiness: 10,
   highlightDiscount: 0.55,
+  watermarkConfidence: 0.7,
   directorLookahead: true,
   favoriteMustFeature: false,
   featuredBreakPolicy: 'swap_to_next_best',
@@ -73,6 +74,11 @@ export const DEFAULT_SETTINGS: Settings = {
   espnSportPaths: [],
   masterVolume: 100,
   masterMuted: false,
+  breakCheckMs: 1_000,
+  scoreboardPollMs: 15_000,
+  playsPollMs: 15_000,
+  bigMomentHoldMs: 15_000,
+  defaultStreamDelayMs: 0,
 };
 
 export class BridgeError extends Error {}

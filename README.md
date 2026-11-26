@@ -22,13 +22,25 @@ Every second the director gives each game a **feature score** and features the b
 (ADR-010). The score starts from what is happening: a sudden-death decider, a one-score game in
 the final two minutes, a late high-leverage spot, overtime, a scoring chance, a no-hit bid, a
 close and late game. Playoff stakes multiply it, your favourite teams and sports add to it, and
-a highlight or replay counts for a bit more than half of live play (highlights aren't detected
-yet: the network-watermark detector is a stub, ADR-010). Garbage time drops a game
-to a tenth, and it stays there until the margin comes back. The director also reads the data
-ahead of each stream's delay, so it can switch early when a big moment is about to arrive. A
-new game has to beat the featured one by a clear margin, so the stage doesn't flicker. The
-Director rail shows every game's score and why; Settings → Director sets the margin, the
-stickiness, the highlight discount and the lookahead.
+a highlight or replay counts for a bit more than half of live play. Garbage time drops a game
+to a tenth, and it stays there until the margin comes back. A new game has to beat the featured
+one by a clear margin, so the stage doesn't flicker.
+
+**Big moments cut in (ADR-011).** When a touchdown, field goal, goal, home run or lead-changing
+basket happens in another game, the director cuts to it, timed so the cut lands about 10 s
+before the play reaches that stream (the score feed usually runs ahead of the video). It then
+holds that game for a while (15 s by default, longer while the stream shows the replay). Two
+scores at once give one cut, not two, and a pin, director off or your own pick always win.
+
+**Replays are recognised.** On a stream EndZone decodes itself, the picture is read for a
+REPLAY, HIGHLIGHT or LIVE tag and for the broadcaster's corner mark (learned while the scorebug
+is up). A replay is scored as a highlight, a short one doesn't move the feature, and a tagged
+replay isn't mistaken for a commercial.
+
+The Director rail shows every game's score and why. Settings → Director sets the margin, the
+stickiness, the highlight discount, the watermark confidence and the lookahead; Settings →
+Timing sets how often streams are checked for commercials, how often the score feed is polled
+(scoreboard and play-by-play), the big-moment hold and a default stream delay.
 
 ## The no-sources stance
 
@@ -127,7 +139,7 @@ scripts/smoke-xvfb.sh target/debug/endzone shot.png
 
 ## Docs
 
-- [Architecture](docs/ARCHITECTURE.md) and [ADRs](docs/adr/) (the director: ADR-010)
+- [Architecture](docs/ARCHITECTURE.md) and [ADRs](docs/adr/) (the director: ADR-010, amended by ADR-011)
 - [Open questions](docs/OPEN_QUESTIONS.md) (Q1 answered: Control Room)
 - [Sample replay report](docs/replay/sample-report.md)
 - [Changelog](CHANGELOG.md) and [manual PR checklist](PR_NOTES.md)

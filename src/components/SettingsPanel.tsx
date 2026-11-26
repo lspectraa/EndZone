@@ -7,7 +7,21 @@ import { favoriteGroups, favoriteKey, teamsFromGames, type FavoriteTeam } from '
 import { Dialog } from './Dialog';
 import { Heading, KickerLine } from './Heading';
 import { TeamLogo } from './TeamLogo';
-import { HIGHLIGHT_METER, MARGIN_METER, STICKINESS_METER, formatKnob } from '../lib/settingsControls';
+import {
+  BIG_MOMENT_HOLD_METER,
+  COMMERCIAL_CHECK_METER,
+  DEFAULT_DELAY_METER,
+  HIGHLIGHT_METER,
+  WATERMARK_METER,
+  MARGIN_METER,
+  PLAYS_POLL_METER,
+  SCOREBOARD_POLL_METER,
+  STICKINESS_METER,
+  formatKnob,
+  formatSeconds,
+  timingMs,
+  type TimingSpec,
+} from '../lib/settingsControls';
 import { BigSwitch, Knob, Meter, PictureCards } from './settings/controls';
 import { Box, RevealSwitch, SectionHead, type SectionId } from './settings/parts';
 
@@ -35,6 +49,7 @@ const SECTIONS: [SectionId, string, string][] = [
   ['brk', '05', 'Breaks & display'],
   ['delay', '06', 'Stream delay'],
   ['news', '07', 'News & clips'],
+  ['time', '08', 'Timing'],
 ];
 
 const BOARD_SPORTS: [ExtraBoardSport, string][] = [
@@ -212,6 +227,34 @@ function FavoriteTeams({
   );
 }
 
+/**
+ * One timing meter: the shot-clock slider in seconds over a setting stored in ms. The value moves
+ * at once; the saved (clamped) value follows from the shell.
+ */
+function TimingMeter({
+  spec,
+  stored,
+  onSave,
+}: {
+  spec: TimingSpec;
+  stored: number | undefined;
+  onSave: (patch: Partial<Settings>) => void;
+}) {
+  const ms = timingMs(spec, stored);
+  const [shown, setShown] = useState(ms / 1000);
+  useEffect(() => setShown(ms / 1000), [ms]);
+  return (
+    <Meter
+      spec={spec}
+      value={shown}
+      onChange={(v) => {
+        setShown(v);
+        onSave({ [spec.key]: Math.round(v * 1000) });
+      }}
+    />
+  );
+}
+
 /** One tile's delay: tile radios, the knob and the follow-picture switch. */
 function StreamDelay({
   tiles,
@@ -336,9 +379,11 @@ export function SettingsPanel({
   const [margin, setMargin] = useState(s.directorMargin);
   const [sticky, setSticky] = useState(s.directorStickiness);
   const [highlight, setHighlight] = useState(s.highlightDiscount);
+  const [wmConf, setWmConf] = useState(s.watermarkConfidence);
   useEffect(() => setMargin(s.directorMargin), [s.directorMargin]);
   useEffect(() => setSticky(s.directorStickiness), [s.directorStickiness]);
   useEffect(() => setHighlight(s.highlightDiscount), [s.highlightDiscount]);
+  useEffect(() => setWmConf(s.watermarkConfidence), [s.watermarkConfidence]);
   // Entrance motion plays once per open, never under reduced motion.
   const [enter] = useState(!reducedMotion);
   const [panelKey, setPanelKey] = useState(0);
@@ -391,6 +436,7 @@ export function SettingsPanel({
     brk: s.spoilerFree ? 'Spoiler-free' : 'Scores on',
     delay: delayTile ? `T${delayTile.index + 1} ${formatKnob(delayTile.delayMs)}` : '—',
     news: `${s.newsFeeds.length} ${s.newsFeeds.length === 1 ? 'feed' : 'feeds'}`,
+    time: `Scores every ${formatSeconds(timingMs(SCOREBOARD_POLL_METER, s.scoreboardPollMs))}`,
   };
 
   const panels: Record<SectionId, () => ReactNode> = {
@@ -578,6 +624,25 @@ export function SettingsPanel({
                 void save({ highlightDiscount: v });
               }}
             />
+          </Box>
+          <Box
+            span
+            title="Watermark confidence"
+            aside="how sure the replay reader must be · 0.5–0.95"
+          >
+            <Meter
+              spec={WATERMARK_METER}
+              value={wmConf}
+              onChange={(v) => {
+                setWmConf(v);
+                void save({ watermarkConfidence: v });
+              }}
+            />
+            <p className="hint">
+              A decoded stream showing a REPLAY or HIGHLIGHT tag, or its network mark without the
+              scorebug, is scored as a highlight (the discount above). A LIVE tag or the scorebug
+              is live play.
+            </p>
           </Box>
           <Box span>
             <BigSwitch
@@ -804,6 +869,50 @@ export function SettingsPanel({
                 Add playlist
               </button>
             </div>
+          </Box>
+        </div>
+      </>
+    ),
+    time: () => (
+      <>
+        <SectionHead id="time" n="08" title="Timing">
+          How often EndZone checks for commercials and asks your score feed for updates, how long a big moment
+          holds the big tile, and how far behind the feed a stream is assumed to run. Changes apply at once.
+        </SectionHead>
+        <div className="grid2">
+          <Box title="Commercial check" aside="picture check per stream · 0.25–5 s">
+            <TimingMeter spec={COMMERCIAL_CHECK_METER} stored={s.breakCheckMs} onSave={save} />
+            <p className="hint">
+              Faster notices a commercial sooner and uses more CPU. Data-only tiles follow the score feed instead.
+            </p>
+          </Box>
+          <Box title="Big-moment hold" aside="stay after a score airs · 0–120 s">
+            <TimingMeter spec={BIG_MOMENT_HOLD_METER} stored={s.bigMomentHoldMs} onSave={save} />
+            <p className="hint">
+              After a touchdown, goal or home run reaches the stream, the director stays this long before it
+              cuts away again. A stronger moment elsewhere still cuts in.
+            </p>
+          </Box>
+          <Box title="Scoreboard poll" aside="one call covers every game · 5–120 s">
+            <TimingMeter spec={SCOREBOARD_POLL_METER} stored={s.scoreboardPollMs} onSave={save} />
+          </Box>
+          <Box title="Play-by-play poll" aside="close, late and featured games only · 5–120 s">
+            <TimingMeter spec={PLAYS_POLL_METER} stored={s.playsPollMs} onSave={save} />
+          </Box>
+          <Box span>
+            <p className="hint">
+              Faster polls see a score sooner, so a big moment can be cut to before the stream shows it. They
+              also spend your feed&rsquo;s monthly call budget faster; when it runs low, EndZone stretches the
+              intervals on its own.
+            </p>
+          </Box>
+          <Box span title="Default stream delay" aside="for streams whose delay isn’t measured or set · 0–180 s">
+            <TimingMeter spec={DEFAULT_DELAY_METER} stored={s.defaultStreamDelayMs} onSave={save} />
+            <p className="hint">
+              How far a stream&rsquo;s picture runs behind the score feed when nothing has measured it. The
+              director times a big-moment cut to land before the stream shows the play. A tile&rsquo;s own delay
+              (Stream delay, or Sources) always wins.
+            </p>
           </Box>
         </div>
       </>

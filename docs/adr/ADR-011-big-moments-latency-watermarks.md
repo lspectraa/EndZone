@@ -1,0 +1,209 @@
+# ADR-011: Big moments, stream latency, tunable intervals and watermark detection
+
+**Status:** Accepted · 2026-11-23 · amends [ADR-010](ADR-010-featured-game-algorithm.md)
+
+## Context
+
+Spectra tested the FeatureScore director live and reported two problems: a touchdown or goal in
+a game that wasn't featured never caused a cut, even when the data feed reported it before the
+delayed stream showed it; and the commercial-check and data-poll intervals couldn't be tuned.
+A third request came later: replace the watermark stub so highlights and replays are really
+detected, and make the algorithm adjustments the spec ties to them.
+
+### Root cause (base 3acc113)
+
+A scoring play was traced end to end: scoreboard / play-by-play diff → slate event → engine →
+director → snapshot → UI. The pipeline after the director was fine: a decision that is made
+reaches the featured tile and the PGM view. The decision was never made, for five reasons.
+
+1. **No scoring-event input in the FeatureScore.** `Engine::route` (engine.rs ~499–547) sent
+   `SlateEvent::Score` only to the break detector. The director read `Slate::last_score` in
+   three places (director/mod.rs ~1009, ~1092, `score_in_flight` ~1279), and all three *hold*
+   the featured game. Nothing pulled a cut toward the game that scored. ADR-010 removed the old
+   director's `just_scored` signal and its imminent-score cut, and nothing replaced them; EVAL
+   shows football scoring plays caught live falling 74.7% → 59.7% with that change.
+2. **The scoring game's score dropped as it scored.** `dead_ball_after_score` (mod.rs ~661;
+   situations.rs ~324) switches off red zone, goal to go and 4th down on the play after a
+   score, so the one game with a big moment lost its 35–45-point trigger on that tick.
+3. **The only "just happened" cue couldn't clear the bar.** RecentSwingBonus is 10–15 points
+   against a 22-point barrier (stickiness 10 + margin 12), and it needs a win-probability
+   history that football scoreboards don't keep (slate.rs ~397–410).
+4. **The lookahead ignored scores, and there was no lead to use.** AnticipationBonus covers
+   P1–P3 triggers only (mod.rs ~780–799, score.rs ~129–135). A score already in the data that
+   the stream hadn't shown earned nothing. With `delay_ms = 0` (the default for provider
+   windows and for decoded streams until their delay is read), the fresh view equalled the
+   stream view: there was no default stream latency.
+5. **Unsynced decoded streams were muted out of moments.** `clock_ready` was false for a decoded
+   stream until its delay was learned (engine.rs ~629–656), which cleared every trigger. Linux
+   has no system OCR, so a decoded tile could stay unsynced for good.
+
+Not the cause: pin, director off and manual feature (they win, as they should), the BREAK filter,
+the win-probability and leverage stubs (they add points; they don't suppress), and the watermark
+stub (it scaled every decoded tile without a scorebug by the same 0.75).
+
+## Decision
+
+### 1. An explicit big-moment path (`director/moments.rs`, `Director::moment_step`)
+
+- **Detection.** The slate's score log (scoreboard diffs and play-by-play scoring plays) now
+  carries the points and the score after each change. `moments::detect` turns each change into
+  a `BigMoment` (touchdown, field goal, safety, goal, home run, run, basket) with go-ahead,
+  tying and walk-off flags. The same score logged twice within 45 s (the board, then the play)
+  is one moment.
+- **Tiers.** Football: a lead change in overtime or the final 2:00 is tier 1; another lead
+  change or touchdown tier 2; a field goal or safety tier 3 (`football_field_goals`). Hockey:
+  any overtime goal and a late lead change tier 1, other goals tier 2. Baseball: a walk-off or a
+  lead change from the 9th tier 1, a home run or a lead change tier 2, a late run in a close game
+  tier 3; early runs that don't touch the lead are not big moments. Basketball: only lead
+  changes count, tier 1 with 2:00 or less left, otherwise tier 2.
+- **Scheduling against stream latency.** A moment at data time `at` reaches its stream at
+  `air = at + delay`. The cut is scheduled for `air − pre_roll` (10 s, never before the director
+  saw the moment), so the viewer sees the play, not just the celebration. A moment the director
+  learns of after `air` still cuts, up to `air + late_window` (30 s), and is logged as late.
+- **Preempt with guards.** A due moment cuts past the hysteresis. A pin, director off or a click
+  in the last hold turn it into a suggestion toast. The target must be cut-eligible (never a
+  BREAK or LIKELY tile). A score still reaching the featured stream holds the cut (+6 s grace).
+  A hold lets only a strictly stronger tier through. A featured game in its own decisive spot
+  (P1 or P2, `protect_situation_tier`) is left only for a tier-1 moment. A featured game in
+  BREAK is left at once.
+- **Anti-thrash.** One moment per tick: the strongest tier, then the one that airs first, then
+  the higher FeatureScore, then the lower tile. A second moment waits behind the first one's
+  hold; it is cut late if its window is still open, otherwise logged as missed.
+- **Hold.** After a moment airs, the director stays on that game for `hold_ms` (15 s, Settings
+  → Timing). Normal cuts wait for the hold; a likely break waits too; a break still forces a
+  leave. The featured game's own moment extends its hold the same way.
+- **Explanation.** The rail row reads "Live — QHU touchdown · coming up" until the moment airs,
+  the toast reads "Switched early to … — Go-ahead touchdown coming up on this stream", and the
+  dwell reads "big moment, holding Ns". Every moment is logged (`MomentRecord`: cut before air,
+  cut late, cut into a replay, held on the featured game, suggested, missed), and the replay
+  harness counts them.
+
+### 2. Stream latency (`Engine::stream_delay`, `LatencyConfig`)
+
+A tile's own delay is used when it is known: locked by the user, measured from the picture
+clock, or non-zero. Otherwise the default stream delay from Settings applies (0–180 s, default
+0, the old behaviour). The learned or locked `Tile::delay_ms` is never overwritten, so the
+picture estimator stays the only estimator. The same delay drives the director's views, the
+break detector's timing and the board the tile shows. `clock_ready` now asks whether the delay
+is known, so a big moment on an unsynced decoded stream is scheduled with the default delay
+instead of being dropped.
+
+### 3. Imminent signals (`ImminentConfig`, `score::imminent_bonus`)
+
+A scoring chance adds a small FeatureScore bonus and leaves the barrier alone: goal to go +10,
+red zone or 4th down in range +5, baseball runner in scoring position +6, close and late +4,
+hockey power play +8 (stub input: no feed reports strength yet). A half-barrier variant was
+tried and dropped: it raised churn more than it raised red-zone coverage.
+
+### 4. Tunable intervals (Settings → Timing)
+
+| Setting (prefs key) | Default | Bounds | Replaces |
+|---|---|---|---|
+| Commercial check `breakCheckMs` | 1 s | 0.25–5 s | the shell loop's `TICK = 1 s` and the tile sampler's fixed 1 s |
+| Scoreboard poll `scoreboardPollMs` | 15 s | 5–120 s | `BudgetConfig::default()` in `LivePoller` |
+| Play-by-play poll `playsPollMs` | 15 s | 5–120 s | same |
+| Big-moment hold `bigMomentHoldMs` | 15 s | 0–120 s | (new) |
+| Default stream delay `defaultStreamDelayMs` | 0 s | 0–180 s | (new; unknown delay was 0) |
+| Watermark confidence `watermarkConfidence` | 0.70 | 0.50–0.95 | (new; see 5) |
+
+Each bound lives next to its config (`MsBounds`), each stored value is clamped and falls back to
+the default when missing or unreadable, and `save_settings` applies all of them to the running
+engine and poller without a rebuild. The shell loop sleeps `min(commercial check, 1 s)`, and
+the engine drops a frame that arrives before its tile is due.
+
+### 5. Watermark detection (`breaks/watermark.rs`) and the highlight rules
+
+The stub is gone: `WatermarkSource` and `Candidate::watermark_on_screen` were deleted.
+
+- **What is read, per sampled frame.** (a) A REPLAY, HIGHLIGHT(S) or LIVE word in the top 35% or
+  bottom 30% of the picture, on a plate that held still since the previous frame. The system
+  text engine's words are used when the shell sent them (Windows, macOS); otherwise the
+  built-in bitmap reader reads the same bands. Matching allows one wrong letter in REPLAY and
+  two in HIGHLIGHT(S); LIVE must be exact. (b) The broadcaster's network mark: a compact corner
+  graphic that holds still for 5 frames while the scorebug is up (the scorebug's own box left
+  out) is learned, then scored on every frame by masked normalized correlation (0.45 → gone,
+  0.8 → there). A learned mark that goes missing for 4 frames while the scorebug is still up was
+  part of the picture and is forgotten. Nothing is learned from a frame without the scorebug,
+  so a commercial can't teach a mark. No templates of real marks ship.
+- **Confidence and hysteresis** (`WatermarkTracker`, `WatermarkConfig`). Each cue keeps a running
+  confidence (newest frame weighted 0.5). A state is reported once its confidence reaches
+  `enter` (0.7, Settings → Director) and has been wanted for 1 s, and is kept until its
+  confidence falls below `exit` (0.4, always at least 0.1 under `enter`). One odd frame never
+  flips it, and alternating reads never build enough confidence. With no frame for 5 s (or
+  three commercial-check intervals), the state is Unknown with confidence 0.
+- **Classification** (SPEC §2.5, §3.8, §7). Break detector off the board → non-content. No
+  frames (provider window, embed) → unknown. A REPLAY or HIGHLIGHT tag → highlight, even with
+  the scorebug up. A LIVE tag or the scorebug → live play. No scorebug with the network mark up
+  → highlight. No scorebug with the learned mark gone → non-content (smoothed like any other
+  class; only a break from the detector applies at once). Anything else → unknown.
+- **The highlight discount** comes from this signal: a highlight scores ×0.55 (Settings →
+  Director), and the additive bonuses (favourite, anticipation, swing, upset) are not
+  discounted. The rail and toasts say "Highlight — …".
+- **No thrash when a replay starts or ends.** A replay on the featured game is "content
+  degraded" (SPEC §4.4), but it waives the barrier only after it has lasted 8 s
+  (`replay_waiver_ms`): an in-game replay is part of the broadcast, a highlight package is not
+  live action. A lost picture (unknown) still waives at once. While the featured game is on a
+  replay, a challenger must also be within the barrier of the featured game's live-picture
+  score (`replay_rebound_guard`), so the end of the replay can't cut straight back.
+- **Big moments and replays.** A hold that would end while the held stream shows a replay
+  (usually the replay of the moment) runs on until the stream is back to live play, at most
+  20 s past the hold (`replay_hold_max_ms`); the dwell reads "holding through the replay". A
+  late cut that lands on a replay is logged as `cut_into_replay` and toasts "replay of the …".
+  When two tiles carry the moment's game, the cut goes to the one on live play, then the one
+  that airs first.
+- **Break cue.** A REPLAY, HIGHLIGHT or LIVE tag on screen keeps a missing scorebug from
+  counting as a commercial. The network mark alone does not (SPEC §2.3: some channels keep it
+  through non-game segments).
+
+## Product contracts
+
+Kept: never feature a BREAK tile, never cut to a LIKELY tile; director off, pin and a manual
+feature win over automatic cuts; the same inputs give the same decisions; captions print only
+numbers from data; audio follows the director while it is on.
+
+Changed (each is the fix, or a direct consequence of it):
+
+- **Big moments preempt the hysteresis.** A scoring play in another game cuts past stickiness +
+  margin, inside the guards above.
+- **The featured game's own score holds longer:** until it airs plus the big-moment hold (15 s),
+  instead of the 6 s grace.
+- **A click turns big moments into suggestions for one hold** (it used to win until the
+  hysteresis moved on).
+- **An unsynced decoded stream can win the feature on a big moment**, scheduled with the
+  default stream delay.
+- **The default stream delay changes the break detector's and the board's timing** for tiles
+  whose delay is unknown (default 0 keeps the old behaviour).
+- **A replay on the featured game no longer waives the barrier at once** (8 s), and a held
+  stream on a replay keeps the hold up to 20 s longer.
+
+## Interpretation decisions (added to ADR-010's list)
+
+12. **A score is a moment, not a trigger.** Big moments are a separate step before the
+    hysteresis, not a SituationScore reason, so the SPEC's FeatureScore arithmetic is unchanged
+    and the rail stays comparable.
+13. **Imminent signals are bonuses.** "Raise priority without hard preemption" is an additive
+    bonus; the barrier is untouched.
+14. **The network mark is learned, not configured.** The spec says "a known network watermark";
+    knowing it from the stream keeps real marks out of the repo.
+15. **A tag beats the scorebug.** Many broadcasts keep the scorebug over a replay and add a
+    REPLAY tag, so the tag decides.
+16. **Sustained before switching.** The spec smooths classification over 1–2 s and asks for
+    "sustained absence" before a highlight; the replay waiver applies the same idea to the
+    switch itself.
+
+## Consequences
+
+- Football (24 seeds): scoring plays caught live 59.7% → 90.5%, seen 64.4% → 93.9%, red-zone
+  trips featured 77.2% → 90.1%, switches per hour 26.6 → 32.2, median dwell 94.1 s → 75.6 s.
+  Baseball: runs caught live 48.8% → 75.5%, switches 16.2 → 18.0, dwell 121.8 s → 108.0 s.
+  Both baselines were refreshed with the rationale in docs/EVAL.md; the hard rule holds on every
+  seed.
+- The replay harness can simulate the watermark reader (`ReplayOptions::simulate_watermark`,
+  off by default so the baselines don't move). Over 24 seeds with it on: 32.1 → 29.0 switches
+  per hour and 1,077 → 945 false mute episodes, for −0.2 pp scoring caught live and −1.0 pp
+  red-zone trips (a tile on a replay is discounted).
+- Limits: a translucent mark with little edge contrast may not be learned; the built-in reader
+  knows two pixel faces, so a stylised tag needs the system text engine; a replay is not linked
+  to the play it shows (SPEC §9 lists metadata association as future work), so a hold extends
+  through any replay on the held stream; spoiler-free mode does not filter the rail's or the
+  toasts' reason text (true of every reason, before this change too).

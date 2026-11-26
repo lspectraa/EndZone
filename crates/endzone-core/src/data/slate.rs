@@ -123,7 +123,8 @@ pub struct Slate {
     history: HashMap<GameId, Vec<GameSample>>,
 }
 
-/// Summary of the most recent score in a game, for "Just scored" captions.
+/// Summary of the most recent score in a game, for "Just scored" captions and the director's
+/// big-moment path.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LastScore {
     pub at: Millis,
@@ -131,6 +132,21 @@ pub struct LastScore {
     pub play_type: Option<PlayType>,
     /// Scoring team's WP before → after, when known.
     pub wp: Option<(f32, f32)>,
+    /// Points the play scored (0 when the feed didn't say).
+    pub points: u16,
+    /// (away, home) score after the play.
+    pub score_after: (u16, u16),
+}
+
+impl LastScore {
+    /// (away, home) score before the play.
+    pub fn score_before(&self) -> (u16, u16) {
+        let (away, home) = self.score_after;
+        match self.side {
+            Side::Away => (away.saturating_sub(self.points), home),
+            Side::Home => (away, home.saturating_sub(self.points)),
+        }
+    }
 }
 
 impl Slate {
@@ -259,11 +275,14 @@ impl Slate {
 
     pub fn last_score(&self, id: &str) -> Option<LastScore> {
         let t = self.tracks.get(id)?;
+        let logged = t.score_log.last().filter(|s| Some(s.at) == t.last_score_at);
         Some(LastScore {
             at: t.last_score_at?,
             side: t.last_scoring_side?,
             play_type: t.last_scoring_type,
             wp: t.last_scoring_wp,
+            points: logged.map_or(0, |s| s.points),
+            score_after: logged.map_or((0, 0), |s| s.score_after),
         })
     }
 
@@ -273,13 +292,33 @@ impl Slate {
         if let Some(s) = t.score_log.iter().rev().find(|s| s.at <= at) {
             return Some(*s);
         }
-        let ls = LastScore {
-            at: t.last_score_at?,
-            side: t.last_scoring_side?,
-            play_type: t.last_scoring_type,
-            wp: t.last_scoring_wp,
-        };
+        let ls = self.last_score(id)?;
         (ls.at <= at).then_some(ls)
+    }
+
+    /// Scores in the log with `from <= at <= to`, oldest first (the log keeps
+    /// [`MAX_STREAM_DELAY_MS`] of them).
+    pub fn scores_between(&self, id: &str, from: Millis, to: Millis) -> Vec<LastScore> {
+        self.tracks
+            .get(id)
+            .map(|t| {
+                t.score_log
+                    .iter()
+                    .filter(|s| s.at >= from && s.at <= to)
+                    .copied()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The first saved board at or after `at` (the board that shows a score made at `at`), else
+    /// the latest.
+    pub fn game_at_or_after(&self, id: &str, at: Millis) -> Option<&Game> {
+        let h = self.history.get(id)?;
+        h.iter()
+            .find(|s| s.at >= at)
+            .or_else(|| h.last())
+            .map(|s| &s.game)
     }
 
     /// Baseball: whether `side` has had a runner reach base this game. `None` when the app
@@ -348,6 +387,8 @@ impl Slate {
                                 side,
                                 play_type: None,
                                 wp: None,
+                                points,
+                                score_after: (g.away_score, g.home_score),
                             });
                         }
                     }
@@ -448,17 +489,21 @@ impl Slate {
                 p.wallclock = Some(at);
             }
             if p.is_scoring() {
-                let side = p.offense.or_else(|| scoring_side(t.plays.last(), &p));
+                let prev = t.plays.last();
+                let side = p.offense.or_else(|| scoring_side(prev, &p));
                 t.last_score_at = Some(at);
                 t.last_scoring_side = side;
                 t.last_scoring_type = Some(p.play_type);
                 t.last_scoring_wp = None;
                 if let Some(side) = side {
+                    let points = scoring_points(prev, &p, side);
                     t.log_score(LastScore {
                         at,
                         side,
                         play_type: Some(p.play_type),
                         wp: None,
+                        points,
+                        score_after: (p.away_score, p.home_score),
                     });
                 }
             }
@@ -692,6 +737,25 @@ impl GameTrack {
         let floor = score.at.saturating_sub(MAX_STREAM_DELAY_MS);
         self.score_log.push(score);
         self.score_log.retain(|s| s.at >= floor);
+    }
+}
+
+/// Points a scoring play made: the score change from the previous play when there is one, else
+/// the play's usual value (touchdown 6, field goal 3, safety 2).
+fn scoring_points(prev: Option<&Play>, p: &Play, side: Side) -> u16 {
+    let after = |pl: &Play| match side {
+        Side::Home => pl.home_score,
+        Side::Away => pl.away_score,
+    };
+    let by_type = match p.play_type {
+        PlayType::Touchdown => 6,
+        PlayType::FieldGoalGood => 3,
+        PlayType::Safety => 2,
+        _ => 0,
+    };
+    match prev.map(|q| after(p).saturating_sub(after(q))) {
+        Some(d) if d > 0 => d,
+        _ => by_type,
     }
 }
 
