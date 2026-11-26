@@ -2,8 +2,9 @@
 //! around it (never feature a break, don't cut away before the play is on screen, pin / off /
 //! manual feature, determinism).
 
-use super::config::{FavoriteTeamRef, WatermarkSource};
+use super::config::FavoriteTeamRef;
 use super::*;
+use crate::breaks::watermark::Watermark;
 use crate::model::test_support::{game, team};
 use crate::model::{Game, SeasonType, Side, Sport, WinProb};
 
@@ -25,7 +26,15 @@ fn cand(tile: u8, id: &str) -> Candidate {
         bug_on_screen: true,
         clock_ready: true,
         detection: DetectionMode::DataAndScorebug,
-        watermark_on_screen: None,
+        watermark: WatermarkSignal::default(),
+    }
+}
+
+/// What the watermark reader reports for a tile, at a confident 0.9.
+fn mark(state: Watermark) -> WatermarkSignal {
+    WatermarkSignal {
+        state,
+        confidence: 0.9,
     }
 }
 
@@ -39,12 +48,14 @@ fn update(s: &mut Slate, now: Millis, g: Game) {
     s.apply_scoreboard(now, vec![g]);
 }
 
-/// No win-probability estimate and no leverage approximation (the two documented stubs), so the
-/// arithmetic in a test is exactly the SPEC's.
+/// No win-probability estimate and no leverage approximation (the two documented stubs), and no
+/// imminent bonus (added by ADR-011, not part of the SPEC formula), so the arithmetic in a
+/// test is exactly the SPEC's.
 fn plain() -> DirectorConfig {
     let mut c = DirectorConfig::default();
     c.win_prob.estimate_when_missing = false;
     c.leverage.approximate_when_missing = false;
+    c.imminent.enabled = false;
     c
 }
 
@@ -276,9 +287,7 @@ fn a_sharp_drop_waives_the_hysteresis() {
 #[test]
 fn a_degraded_picture_waives_the_hysteresis() {
     let s = slate_of(vec![close_late("a"), close_late("b")]);
-    let mut cfg = plain();
-    cfg.content.watermark = WatermarkSource::Candidate;
-    let mut d = Director::new(cfg);
+    let mut d = Director::new(plain());
     let mut ca = cand(0, "a");
     let mut cb = cand(1, "b");
     cb.bug_on_screen = false; // b's picture is Unknown (0.75)
@@ -287,18 +296,42 @@ fn a_degraded_picture_waives_the_hysteresis() {
         d.tick(1_000, &s, &[ca.clone(), cb.clone()]).featured,
         Some(0)
     );
-    // a's scorebug goes and a network watermark stays: a highlight, sustained past smoothing.
+    // a's picture is lost: no scorebug and nothing the watermark reader can stand behind.
     ca.bug_on_screen = false;
-    ca.watermark_on_screen = Some(true);
     cb.bug_on_screen = true;
     d.tick(2_000, &s, &[ca.clone(), cb.clone()]);
     let out = d.tick(4_000, &s, &[ca, cb]);
-    assert_eq!(row(&out, 0).content, ContentType::HighlightOrReplay);
+    assert_eq!(row(&out, 0).content, ContentType::Unknown);
     assert_eq!(
         out.featured,
         Some(1),
         "content degraded: any higher challenger takes over"
     );
+}
+
+#[test]
+fn a_replay_waives_the_hysteresis_only_once_it_has_lasted() {
+    let s = slate_of(vec![close_late("a"), close_late("b")]);
+    let mut d = Director::new(plain());
+    let mut ca = cand(0, "a");
+    let cb = cand(1, "b");
+    d.tick(0, &s, std::slice::from_ref(&ca));
+    // a's scorebug goes and the network mark stays: a highlight (SPEC §3.8) from 2 s, scored
+    // as one once the 1.5 s smoothing has passed.
+    ca.bug_on_screen = false;
+    ca.watermark = mark(Watermark::Network);
+    let mut first_cut = None;
+    for t in (2_000..=20_000).step_by(1_000) {
+        let out = d.tick(t, &s, &[ca.clone(), cb.clone()]);
+        if t == 4_000 {
+            assert_eq!(row(&out, 0).content, ContentType::HighlightOrReplay);
+        }
+        if out.featured == Some(1) && first_cut.is_none() {
+            first_cut = Some(t);
+        }
+    }
+    // First scored as a highlight at 4 s; the barrier is waived 8 s later.
+    assert_eq!(first_cut, Some(4_000 + d.cfg.content.replay_waiver_ms));
 }
 
 #[test]
@@ -459,14 +492,13 @@ fn a_garbage_game_is_only_featured_for_a_favorite_or_as_a_last_resort() {
 fn a_highlight_is_discounted_but_its_bonuses_are_not() {
     let s = slate_of(vec![red_zone("g"), quiet("q")]);
     let mut cfg = plain();
-    cfg.content.watermark = WatermarkSource::Candidate;
     cfg.favorite_teams = vec![FavoriteTeamRef {
         key: "college_football:cwt".into(),
         weight: 1.0,
     }];
     let mut highlight = cand(1, "g");
     highlight.bug_on_screen = false;
-    highlight.watermark_on_screen = Some(true);
+    highlight.watermark = mark(Watermark::Network);
     let mut d = Director::new(cfg.clone());
     let out = d.tick(0, &s, &[cand(0, "g"), highlight.clone(), cand(2, "q")]);
     let (live, hl) = (row(&out, 0), row(&out, 1));
@@ -505,15 +537,25 @@ fn a_highlight_is_discounted_but_its_bonuses_are_not() {
 }
 
 #[test]
-fn without_a_watermark_detector_a_missing_scorebug_is_unknown_not_a_highlight() {
+fn a_missing_scorebug_is_unknown_only_while_the_reader_has_nothing() {
     let s = slate_of(vec![close_late("a")]);
     let mut c = cand(0, "a");
     c.bug_on_screen = false;
-    c.watermark_on_screen = Some(true);
+    let mut d = Director::new(DirectorConfig::default());
+    let out = d.tick(0, &s, std::slice::from_ref(&c));
+    assert_eq!(row(&out, 0).content, ContentType::Unknown);
+    assert_eq!(
+        row(&out, 0).breakdown.content,
+        0.75,
+        "SPEC §3 Unknown multiplier"
+    );
+    // The reader sees a REPLAY tag: the discount applies from the real signal.
+    c.watermark = mark(Watermark::Replay);
     let mut d = Director::new(DirectorConfig::default());
     let out = d.tick(0, &s, &[c]);
-    assert_eq!(row(&out, 0).content, ContentType::Unknown);
-    assert_eq!(row(&out, 0).breakdown.content, 0.75);
+    assert_eq!(row(&out, 0).content, ContentType::HighlightOrReplay);
+    assert_eq!(row(&out, 0).breakdown.content, 0.55);
+    assert!(row(&out, 0).reason_text.starts_with("Highlight — "));
 }
 
 // ---------- 5. anticipation ----------
@@ -673,12 +715,12 @@ fn worked_example(cfg: DirectorConfig) -> DirectorOutput {
         weight: 1.0,
     }];
     cfg.favorite_sports = vec![Sport::ProFootball];
-    // The test supplies the watermark read the runtime stub can't yet.
-    cfg.content.watermark = WatermarkSource::Candidate;
+    // The stream shows the network mark without its scorebug (SPEC §8 "scorebug gone, network
+    // watermark present").
     let mut fav = cand(0, "d");
     fav.delay_ms = 45_000;
     fav.bug_on_screen = false;
-    fav.watermark_on_screen = Some(true);
+    fav.watermark = mark(Watermark::Network);
     let cands = vec![fav, cand(1, "e"), cand(2, "c")];
     let mut d = Director::new(cfg);
     d.tick(45_000, &s, &cands)
@@ -917,17 +959,20 @@ fn score_in_flight_holds_the_featured_game_until_it_is_on_screen() {
         Some(0),
         "the viewer hasn't seen the touchdown yet"
     );
+    // The touchdown is a big moment on the featured game: the director stays until it has
+    // aired and the hold has run (at least the old 6 s grace).
     let grace = d.cfg.safeguards.score_on_stream_grace_ms;
+    let hold = d.cfg.big_moment.hold_ms.max(grace);
     assert_eq!(
         out.pending.unwrap(),
         Pending {
             tile: 1,
-            ready_at: 18_000 + grace,
+            ready_at: 18_000 + hold,
             reason: Reason::OtTwoPointRound,
         }
     );
-    assert_eq!(d.tick(18_000 + grace - 1, &s, &cands).featured, Some(0));
-    assert_eq!(d.tick(18_000 + grace, &s, &cands).featured, Some(1));
+    assert_eq!(d.tick(18_000 + hold - 1, &s, &cands).featured, Some(0));
+    assert_eq!(d.tick(18_000 + hold, &s, &cands).featured, Some(1));
 }
 
 #[test]
@@ -947,8 +992,14 @@ fn likely_break_leave_waits_for_a_field_goal_to_reach_the_stream() {
     cands[0].break_since = 10_000;
     let out = d.tick(16_000, &s, &cands);
     assert_eq!(out.featured, Some(0), "kick only just reached the stream");
-    let ready = 16_000 + d.cfg.safeguards.score_on_stream_grace_ms;
+    // The field goal is a big moment on the featured game: held for the hold (≥ the grace).
+    let ready = 16_000
+        + d.cfg
+            .big_moment
+            .hold_ms
+            .max(d.cfg.safeguards.score_on_stream_grace_ms);
     assert_eq!(out.pending.unwrap().ready_at, ready);
+    assert_eq!(d.tick(ready - 1, &s, &cands).featured, Some(0));
     assert_eq!(d.tick(ready, &s, &cands).featured, Some(1));
 }
 
@@ -1351,4 +1402,433 @@ fn reasons_have_labels() {
     for r in Reason::ALL {
         assert!(!r.label().is_empty());
     }
+}
+
+// ---------- big moments (ADR-011, 2026-11-23) ----------
+
+/// `quiet` with the away side up by `lead` in the 2nd quarter.
+fn second_quarter(id: &str, away: u16, home: u16) -> Game {
+    let mut g = quiet(id);
+    g.period = 2;
+    g.away_score = away;
+    g.home_score = home;
+    g
+}
+
+/// a: close and late (featured); b, c: quiet second-quarter games.
+fn moment_slate() -> Slate {
+    slate_of(vec![
+        close_late("a"),
+        second_quarter("b", 7, 7),
+        second_quarter("c", 3, 0),
+    ])
+}
+
+fn moment_cands(delay: u64) -> Vec<Candidate> {
+    let mut v = vec![cand(0, "a"), cand(1, "b"), cand(2, "c")];
+    for c in &mut v {
+        c.delay_ms = delay;
+    }
+    v
+}
+
+#[test]
+fn director_off_turns_a_big_moment_into_a_suggestion() {
+    let mut s = moment_slate();
+    let cands = moment_cands(0);
+    let mut d = Director::new(DirectorConfig::default());
+    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+    d.set_enabled(false);
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    let out = d.tick(10_000, &s, &cands);
+    assert_eq!(out.featured, Some(0));
+    assert!(out
+        .toasts
+        .iter()
+        .any(|t| t.kind == ToastKind::Suggestion && t.text.contains("Go-ahead touchdown")));
+    assert_eq!(d.moment_log()[0].outcome, MomentOutcome::Suggested);
+}
+
+#[test]
+fn a_click_wins_over_big_moments_for_one_hold() {
+    // c is as good a game as a, so the hysteresis alone keeps the click.
+    let mut s = slate_of(vec![
+        close_late("a"),
+        second_quarter("b", 7, 7),
+        close_late("c"),
+    ]);
+    let cands = moment_cands(0);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    d.feature(2, 5_000, "c");
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    let out = d.tick(10_000, &s, &cands);
+    assert_eq!(out.featured, Some(2), "the user's pick stays");
+    assert!(out
+        .toasts
+        .iter()
+        .any(|t| t.text.contains("you picked a game")));
+    // After the hold a new moment cuts again.
+    let hold = d.cfg.big_moment.hold_ms;
+    update(&mut s, 5_000 + hold + 1_000, second_quarter("a", 24, 30));
+    let mut late = close_late("a");
+    late.away_score = 31;
+    update(&mut s, 5_000 + hold + 2_000, late);
+    let out = d.tick(5_000 + hold + 2_000, &s, &cands);
+    assert_eq!(out.featured, Some(0));
+}
+
+#[test]
+fn a_big_moment_never_cuts_to_a_tile_in_a_break() {
+    let mut s = moment_slate();
+    let mut cands = moment_cands(0);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    cands[1].break_state = BreakState::Break;
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    for t in (10_000..60_000).step_by(1_000) {
+        assert_eq!(d.tick(t, &s, &cands).featured, Some(0), "t={t}");
+    }
+    assert_eq!(
+        d.moment_log().last().unwrap().outcome,
+        MomentOutcome::Missed
+    );
+}
+
+#[test]
+fn a_decisive_moment_preempts_a_routine_hold_and_a_routine_one_waits() {
+    let mut s = moment_slate();
+    let cands = moment_cands(20_000);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    // b: a go-ahead touchdown (tier 2) at 10 s → cut at 20 s (air 30 s − pre-roll), held to 45 s.
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    assert_eq!(d.tick(19_000, &s, &cands).featured, Some(0));
+    assert_eq!(d.tick(20_000, &s, &cands).featured, Some(1));
+    // c: a field goal (tier 3) at 21 s waits behind the hold.
+    update(&mut s, 21_000, second_quarter("c", 6, 0));
+    let out = d.tick(32_000, &s, &cands);
+    assert_eq!(out.featured, Some(1));
+    assert_eq!(out.pending.as_ref().unwrap().tile, 2);
+    assert_eq!(out.pending.as_ref().unwrap().ready_at, 45_000);
+    assert_eq!(out.dwell.unwrap().hold_until, Some(45_000));
+    // a: a go-ahead touchdown with 4:50 left is decisive only in the final 2:00; make it 1:30.
+    let mut a = close_late("a");
+    a.clock_secs = 90;
+    update(&mut s, 33_000, a.clone());
+    a.away_score = 30;
+    update(&mut s, 34_000, a);
+    // Decisive (tier 1): cuts through b's hold at air − pre-roll = 44 s.
+    assert_eq!(d.tick(43_000, &s, &cands).featured, Some(1));
+    assert_eq!(d.tick(44_000, &s, &cands).featured, Some(0));
+    let last = d.decisions().last().unwrap();
+    assert_eq!(last.big_moment.as_ref().unwrap().tier, 1);
+}
+
+#[test]
+fn a_featured_break_is_left_for_a_big_moment() {
+    let mut s = moment_slate();
+    let mut cands = moment_cands(0);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    cands[0].break_state = BreakState::Break;
+    cands[0].break_since = 5_000;
+    update(&mut s, 5_000, second_quarter("b", 13, 7));
+    let out = d.tick(5_000, &s, &cands);
+    assert_eq!(out.featured, Some(1));
+    assert_eq!(d.decisions().last().unwrap().kind, DecisionKind::BigMoment);
+}
+
+#[test]
+fn big_moments_can_be_turned_off() {
+    let mut s = moment_slate();
+    let cands = moment_cands(0);
+    let mut cfg = DirectorConfig::default();
+    cfg.big_moment.enabled = false;
+    let mut d = Director::new(cfg);
+    d.tick(0, &s, &cands);
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    assert_eq!(d.tick(10_000, &s, &cands).featured, Some(0));
+    assert!(d.moment_log().is_empty());
+}
+
+#[test]
+fn imminent_signals_raise_priority_without_preempting() {
+    let cfg = DirectorConfig::default();
+    // Goal to go: +10 on top of the SPEC score; the red zone alone: +5.
+    let s = slate_of(vec![red_zone("g")]);
+    let mut d = Director::new(cfg.clone());
+    let out = d.tick(0, &s, &[cand(0, "g")]);
+    assert_eq!(row(&out, 0).breakdown.imminent, 10.0);
+    let mut rz = red_zone("r");
+    rz.situation.goal_to_go = false;
+    rz.situation.yards_to_goal = Some(15);
+    rz.situation.distance = Some(5);
+    rz.clock_secs = 600;
+    rz.period = 2;
+    let s = slate_of(vec![rz]);
+    let out = Director::new(cfg.clone()).tick(0, &s, &[cand(0, "r")]);
+    assert_eq!(row(&out, 0).breakdown.imminent, 5.0);
+    // Baseball: a runner on third with one out in a one-run game.
+    let mut b = ball("bb", 5, |g| {
+        g.away_score = 2;
+        g.home_score = 1;
+    });
+    {
+        let st = b.baseball.as_mut().unwrap();
+        st.on_third = true;
+        st.outs = 1;
+    }
+    let s = slate_of(vec![b]);
+    let out = Director::new(cfg.clone()).tick(0, &s, &[cand(0, "bb")]);
+    assert_eq!(row(&out, 0).breakdown.imminent, 6.0);
+    // Off: nothing.
+    let mut off = cfg.clone();
+    off.imminent.enabled = false;
+    let s = slate_of(vec![red_zone("g")]);
+    let out = Director::new(off).tick(0, &s, &[cand(0, "g")]);
+    assert_eq!(row(&out, 0).breakdown.imminent, 0.0);
+    // No preemption: the barrier is the same with or without the bonus.
+    let s = slate_of(vec![close_late("a"), red_zone("g")]);
+    let mut d = Director::new(cfg);
+    d.tick(0, &s, &[cand(0, "a")]);
+    let out = d.tick(1_000, &s, &[cand(0, "a"), cand(1, "g")]);
+    assert_eq!(out.dwell.unwrap().barrier, 22.0);
+}
+
+// ---------- replays and highlights (watermark reader → director) ----------
+
+/// a: a playoff goal-to-go spot (featured); b: the same spot in a regular-season game. With a
+/// on a live picture, b is far behind; with a on a replay, b beats a's discounted score.
+fn replay_pair() -> (Slate, Vec<Candidate>) {
+    let mut a = red_zone("a");
+    a.season_type = Some(SeasonType::Postseason);
+    let s = slate_of(vec![a, red_zone("b")]);
+    (s, vec![cand(0, "a"), cand(1, "b")])
+}
+
+/// Run a 10 s replay on tile 0 from 5 s to 15 s and return the featured tile every second.
+fn run_replay(cfg: DirectorConfig) -> Vec<Option<u8>> {
+    let (s, mut cands) = replay_pair();
+    let mut d = Director::new(cfg);
+    let mut out = Vec::new();
+    for t in (0..=40_000).step_by(1_000) {
+        cands[0].watermark = if (5_000..15_000).contains(&t) {
+            mark(Watermark::Replay)
+        } else {
+            WatermarkSignal::default()
+        };
+        out.push(d.tick(t, &s, &cands).featured);
+    }
+    out
+}
+
+#[test]
+fn a_short_replay_on_the_featured_game_does_not_cost_two_cuts() {
+    let (s, cands) = replay_pair();
+    let mut d = Director::new(plain());
+    let out = d.tick(0, &s, &cands);
+    let (a, b) = (row(&out, 0).score, row(&out, 1).score);
+    let barrier = d.cfg.switch_barrier();
+    let a_replay = (a - 10.0) * 0.55 + 10.0; // the +10 proactive bonus is not discounted
+    assert!(
+        b > a_replay && b < a - barrier,
+        "a {a}, a on replay {a_replay}, b {b}"
+    );
+    // With the guard: the featured game keeps the feature through its replay.
+    let guarded = run_replay(plain());
+    assert!(guarded.iter().all(|f| *f == Some(0)), "{guarded:?}");
+    // Without it, the replay waives the barrier, the director cuts to b, and a's return to live
+    // play clears the barrier straight back: two cuts for one replay.
+    let mut cfg = plain();
+    cfg.content.replay_rebound_guard = false;
+    let bare = run_replay(cfg);
+    let cuts = bare.windows(2).filter(|w| w[0] != w[1]).count();
+    assert_eq!(cuts, 2, "{bare:?}");
+}
+
+#[test]
+fn a_replay_still_frees_the_cut_for_a_game_nearly_as_good() {
+    // b is within the barrier of a's live score, so it clears a's discounted score plus the
+    // barrier during the replay; a's return does not cut back (it would need +22 over b).
+    let mut a = red_zone("a");
+    a.season_type = Some(SeasonType::Postseason);
+    let mut b = red_zone("b");
+    b.season_type = Some(SeasonType::Postseason);
+    b.clock_secs = 140;
+    let s = slate_of(vec![a, b]);
+    let mut cands = vec![cand(0, "a"), cand(1, "b")];
+    let mut d = Director::new(plain());
+    assert_eq!(d.tick(0, &s, &cands).featured, Some(0));
+    let mut seen = Vec::new();
+    for t in (1_000..=30_000).step_by(1_000) {
+        cands[0].watermark = if (5_000..25_000).contains(&t) {
+            mark(Watermark::Replay)
+        } else {
+            WatermarkSignal::default()
+        };
+        seen.push(d.tick(t, &s, &cands).featured);
+    }
+    assert!(seen.contains(&Some(1)), "{seen:?}");
+    assert_eq!(
+        seen.last(),
+        Some(&Some(1)),
+        "no cut back when the replay ends: {seen:?}"
+    );
+    assert_eq!(seen.windows(2).filter(|w| w[0] != w[1]).count(), 1);
+}
+
+#[test]
+fn the_hold_runs_on_through_a_replay_of_the_moment_and_then_lets_go() {
+    let mut s = moment_slate();
+    let mut cands = moment_cands(20_000);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    // b: go-ahead touchdown at 10 s; cut at 20 s, airs at 30 s, held to 45 s.
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    assert_eq!(d.tick(20_000, &s, &cands).featured, Some(1));
+    // The replay of the touchdown runs from 40 s to 55 s on b's stream.
+    let mut log = Vec::new();
+    for t in (21_000..=70_000).step_by(1_000) {
+        cands[1].watermark = if (40_000..55_000).contains(&t) {
+            mark(Watermark::Replay)
+        } else {
+            WatermarkSignal::default()
+        };
+        let out = d.tick(t, &s, &cands);
+        log.push((t, out.featured, out.dwell));
+    }
+    let at = |t: Millis| log.iter().find(|(x, _, _)| *x == t).unwrap();
+    // Past the 15 s hold (45 s), still on b while its replay runs.
+    for t in (45_000..55_000).step_by(1_000) {
+        assert_eq!(at(t).1, Some(1), "t={t}");
+    }
+    let dwell = at(50_000).2.unwrap();
+    assert!(dwell.hold_replay, "{dwell:?}");
+    assert!(dwell.hold_until.is_some());
+    // Back to live play: the hold is over and a, the better game, takes the feature back.
+    let back = log
+        .iter()
+        .find(|(_, f, _)| *f == Some(0))
+        .map(|(t, _, _)| *t)
+        .expect("a comes back");
+    assert!(back > 55_000 && back <= 58_000, "back at {back}");
+    assert!(!at(back).2.unwrap().hold_replay);
+}
+
+#[test]
+fn a_replay_that_never_ends_holds_no_longer_than_the_cap() {
+    let mut s = moment_slate();
+    let mut cands = moment_cands(20_000);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    assert_eq!(d.tick(20_000, &s, &cands).featured, Some(1));
+    cands[1].watermark = mark(Watermark::Highlight);
+    let cap = 45_000 + d.cfg.big_moment.replay_hold_max_ms;
+    let mut left = None;
+    for t in (21_000..=90_000).step_by(1_000) {
+        if d.tick(t, &s, &cands).featured == Some(0) && left.is_none() {
+            left = Some(t);
+        }
+    }
+    assert_eq!(
+        left,
+        Some(cap),
+        "held through the highlight up to the cap, then let go"
+    );
+}
+
+#[test]
+fn a_replay_that_ended_before_the_hold_does_not_extend_it() {
+    let mut s = moment_slate();
+    let mut cands = moment_cands(20_000);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    d.tick(20_000, &s, &cands);
+    for t in (21_000..=60_000).step_by(1_000) {
+        cands[1].watermark = if (32_000..40_000).contains(&t) {
+            mark(Watermark::Replay)
+        } else {
+            WatermarkSignal::default()
+        };
+        let out = d.tick(t, &s, &cands);
+        if t == 44_000 {
+            assert!(!out.dwell.unwrap().hold_replay);
+        }
+        if t == 45_000 {
+            assert_eq!(out.featured, Some(0), "the hold ended on time");
+        }
+    }
+}
+
+#[test]
+fn a_late_cut_into_a_replay_is_logged_as_one() {
+    let mut s = moment_slate();
+    let mut cands = moment_cands(20_000);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    // a's own go-ahead touchdown at 5 s: held on a until it airs (25 s) plus the hold (40 s).
+    let mut a = close_late("a");
+    a.away_score = 30;
+    update(&mut s, 5_000, a);
+    d.tick(6_000, &s, &cands);
+    // b's touchdown at 10 s airs at 30 s, behind a's hold: cut late, at 40 s, into b's replay.
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    let mut cut = None;
+    for t in (7_000..=50_000).step_by(1_000) {
+        if t >= 33_000 {
+            cands[1].watermark = mark(Watermark::Replay);
+        }
+        let out = d.tick(t, &s, &cands);
+        if out.featured == Some(1) && cut.is_none() {
+            cut = Some((t, out.toasts.clone()));
+        }
+    }
+    let (t, toasts) = cut.expect("cut to b");
+    assert_eq!(t, 40_000);
+    assert!(
+        toasts
+            .iter()
+            .any(|x| x.text.contains("replay of the go-ahead touchdown")),
+        "{toasts:?}"
+    );
+    let r = d.moment_log().iter().find(|r| r.tile == 1).unwrap();
+    assert_eq!(
+        r.outcome,
+        MomentOutcome::Replay {
+            at: 40_000,
+            late_ms: 10_000
+        }
+    );
+}
+
+#[test]
+fn one_moment_on_two_tiles_cuts_to_the_live_picture() {
+    let mut s = moment_slate();
+    // Tiles 1 and 3 both carry b. Tile 1 runs 10 s behind and is on a replay; tile 3 runs 20 s
+    // behind on live play. Airing first would pick tile 1; the live picture wins.
+    let mut cands = moment_cands(0);
+    cands[1].delay_ms = 10_000;
+    cands[1].watermark = mark(Watermark::Replay);
+    let mut b2 = cand(3, "b");
+    b2.delay_ms = 20_000;
+    cands.push(b2);
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    update(&mut s, 10_000, second_quarter("b", 13, 7));
+    let mut first = None;
+    for t in (10_000..=40_000).step_by(1_000) {
+        let f = d.tick(t, &s, &cands).featured;
+        if f != Some(0) && first.is_none() {
+            first = Some((t, f));
+        }
+    }
+    assert_eq!(
+        first,
+        Some((20_000, Some(3))),
+        "air 30 s − 10 s pre-roll, on tile 3"
+    );
+    assert_eq!(d.moment_log().len(), 1, "one moment, not one per tile");
 }

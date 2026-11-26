@@ -34,9 +34,12 @@ vi.mock('../players', async (orig) => {
         setMuted: () => undefined,
         setVolume: () => undefined,
         setQuality: () => undefined,
-        captureFrame: () => captured?.() ?? null,
         onError: (cb) => (rec.onErr = cb),
         destroy: () => (rec.destroyed = true),
+        captureFrame:
+          backend === 'hls'
+            ? () => captured?.() ?? { width: 2, height: 2, gray: 'AAAA' }
+            : undefined,
       };
     },
   };
@@ -401,6 +404,82 @@ describe('Tile stream errors', () => {
     expect(ev.defaultPrevented).toBe(true);
     expect(screen.queryByRole('menu')).toBeNull();
     expect(onPin).not.toHaveBeenCalled();
+  });
+});
+
+describe('Tile commercial check', () => {
+  const stream = (breakCheckMs?: number) => {
+    const onFrame = vi.fn();
+    const t = tile(0, 'g1', {
+      source: {
+        label: 'HLS stream URL · stream.example.org',
+        typeLabel: 'HLS stream URL',
+        detail: 'stream.example.org',
+        kind: { kind: 'stream_url', url: 'https://stream.example.org/live/index.m3u8', headers: [] },
+      },
+    });
+    const view = render(
+      <Tile
+        tile={t}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        breakCheckMs={breakCheckMs}
+        onFrame={onFrame}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+      />,
+    );
+    return { onFrame, view, t };
+  };
+
+  it('samples the picture on the Settings interval and follows a change', () => {
+    vi.useFakeTimers();
+    try {
+      const { onFrame } = stream();
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(onFrame).toHaveBeenCalledTimes(10);
+      onFrame.mockClear();
+      const slow = stream(2_500);
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(slow.onFrame).toHaveBeenCalledTimes(4);
+      // A new value from Settings restarts the sampler on it.
+      slow.view.rerender(
+        <Tile
+          tile={slow.t}
+          game={game('g1')}
+          caption={null}
+          dwell={null}
+          captionDelayed={false}
+          useMpvForTuners={false}
+          breakCheckMs={500}
+          onFrame={slow.onFrame}
+          onPin={noop}
+          onFeature={noop}
+          onToggleMute={noop}
+          onRemove={noop}
+          onKeep={noop}
+          onBack={noop}
+          onNotBreak={noop}
+          onOpenProvider={noop}
+          onFocusTile={noop}
+        />,
+      );
+      slow.onFrame.mockClear();
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(slow.onFrame).toHaveBeenCalledTimes(10);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

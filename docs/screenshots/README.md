@@ -7,7 +7,10 @@ fields.
 |---|---|
 | `control-room-1440x900.png` | Browser preview of the demo at 1440×900, timeline frame 47 with `t3=likely` |
 | `control-room-1280x800.png` | Same frame at 1280×800 |
-| `layout-report.json` | Layout audit for both sizes: region boxes, type scale, clipped text, overlaps, offscreen regions |
+| `big-moment-cut-1280x800.png` | Timeline frame 16 at 1280×800: the director has just cut to tile 6 for a touchdown the feed reported before the stream showed it (rail: "Live — QHU touchdown · coming up") |
+| `settings-timing-1280x800.png` | Settings → 08 Timing at 1280×800 (frame 16 behind it): commercial check, big-moment hold, scoreboard and play-by-play polls, default stream delay |
+| `settings-watermark-1280x800.png` | Settings → 03 Director at 1280×800, scrolled to the highlight discount and the new watermark confidence meter (ADR-011) |
+| `layout-report.json` | Layout audit for every capture: region boxes, type scale, clipped text, overlaps, offscreen regions |
 | `comparison.md` | Region and type-scale comparison with the 01 Control Room mockup (hardening pass 1) |
 | `endzone-demo-control-room.png` | The real Tauri shell under Xvfb (hardening pass 1 build: strict CSP + command ACL) |
 | `endzone-live-streams-only-status.png` | The real shell under Xvfb (pass 2) in live mode, with one placeholder stream and no data adapter. It shows the data-feed status line ("Streams only" · Open settings) in the top bar |
@@ -20,17 +23,24 @@ doesn't put a tile in LIKELY_BREAK during these two minutes, so the capture adds
 likely-break chip with the preview's `t3=likely` switch (the same switches the mockup review
 uses).
 
-Frame 47 with `t3=likely` is the mockup's moment:
+The timeline was re-exported again for the big-moment pass (same command), so the director in
+the preview cuts to scores the feed reports before the stream shows them. Frame 47 with
+`t3=likely` still has the mockup's layout:
 
-- a goal-to-go feature (tile 4)
+- a featured game held after a field goal (tile 5; the rail reads "Live — LKS field goal")
 - one tile in a commercial break (tile 2) and one at halftime (tile 7)
 - one likely-break chip (tile 3)
 - the director rail: every tile's FeatureScore, the featured game's reason, and break rows
 
-The captures from this pass show 13 `overflow` entries in `layout-report.json` at each size
+Frame 16 is the touchdown cut: the feed reported the score on tile 6 (QHU–JFS), and the
+director cut before the stream reached the play. The rail says "coming up" until it airs.
+
+The control-room captures show 13 `overflow` entries in `layout-report.json` at each size
 (1 px screen-reader-only labels and the tiles' hover "Fill" buttons). The base commit
 (005a4d4) shows the same 13 with the old director, so they come from earlier UI changes, not
-from the rail.
+from the rail. The big-moment capture shows 12 of the same kind. The Timing and watermark
+captures show 16 each: screen-reader-only labels plus the settings pages, which scroll by
+design.
 
 ## Regenerate
 
@@ -51,6 +61,9 @@ How it captures:
 
 - `?frame=N&freeze=1` pins a frame of the browser-preview demo timeline, so every run captures
   the same state. `tN=likely|break|…` forces a tile's break state.
+- The Timing capture clicks the Settings button, then the Timing tab, before it shoots. The
+  watermark capture clicks the Director tab and scrolls the watermark confidence meter into
+  view.
 - Reduced motion is emulated, so no frame is caught mid-transition.
 
 ## Pixel-match status (hardening pass 1)

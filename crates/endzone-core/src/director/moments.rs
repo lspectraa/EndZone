@@ -1,0 +1,442 @@
+//! Big moments (ADR-011, 2026-11-23): the scoring plays and lead changes the director
+//! cuts to, read from the slate's score log for each sport.
+//!
+//! The FeatureScore ranks *situations* (a drive in the red zone, a close game late). A score is
+//! not a situation, and the dead ball after it switches the scoring game's own triggers off, so
+//! without this module a touchdown in a game that is not featured never moved the director.
+//! Here every logged score is classified per sport and given a tier:
+//!
+//! | Tier | Football | Hockey | Baseball | Basketball |
+//! |---|---|---|---|---|
+//! | 1 decisive | go-ahead or tying score in OT or the final 2:00 | any overtime goal; go-ahead or tying goal in the late window | walk-off; go-ahead or tying run from the 9th | go-ahead or tying basket in the final 2:00 |
+//! | 2 | any other touchdown; any go-ahead or tying score | any other goal | home run; go-ahead or tying run | go-ahead or tying basket in the late window |
+//! | 3 | field goal, safety | — | a run late in a close game | — |
+//!
+//! Anything else (a basket that doesn't change the lead, an early run that doesn't) is not a big
+//! moment. Pure functions of the slate: no clock, no randomness.
+
+use super::config::DirectorConfig;
+use crate::data::slate::{LastScore, Slate};
+use crate::model::{GameId, Millis, PlayType, Side, Sport};
+use serde::{Deserialize, Serialize};
+
+/// Two log entries for the same side this close together are one moment (the scoreboard saw the
+/// score, then play-by-play posted the play with an earlier clock).
+pub const SAME_MOMENT_MS: Millis = 45_000;
+
+/// What kind of score a big moment is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MomentKind {
+    Touchdown,
+    FieldGoal,
+    Safety,
+    Goal,
+    HomeRun,
+    Run,
+    Basket,
+}
+
+impl MomentKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            MomentKind::Touchdown => "touchdown",
+            MomentKind::FieldGoal => "field goal",
+            MomentKind::Safety => "safety",
+            MomentKind::Goal => "goal",
+            MomentKind::HomeRun => "home run",
+            MomentKind::Run => "run",
+            MomentKind::Basket => "basket",
+        }
+    }
+}
+
+/// One big moment in the data.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BigMoment {
+    pub game_id: GameId,
+    /// Data time of the play (the stream shows it one stream delay later).
+    pub at: Millis,
+    pub side: Side,
+    pub kind: MomentKind,
+    /// The scoring side took the lead.
+    pub go_ahead: bool,
+    /// The scoring side tied the game.
+    pub tying: bool,
+    /// Walk-off (baseball) or a score that ends overtime.
+    pub walk_off: bool,
+    /// 1 decisive, 2 lead change / touchdown / goal / home run, 3 any other big score.
+    pub tier: u8,
+}
+
+impl BigMoment {
+    /// "Go-ahead touchdown", "Tying goal", "Walk-off run", "Home run".
+    pub fn label(&self) -> String {
+        let kind = self.kind.label();
+        let text = if self.walk_off {
+            format!("walk-off {kind}")
+        } else if self.go_ahead {
+            format!("go-ahead {kind}")
+        } else if self.tying {
+            format!("tying {kind}")
+        } else {
+            kind.to_string()
+        };
+        let mut c = text.chars();
+        match c.next() {
+            Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+            None => text,
+        }
+    }
+}
+
+fn mentions_home_run(text: Option<&str>) -> bool {
+    let t = text.unwrap_or("").to_ascii_lowercase();
+    t.contains("home run") || t.contains("homer") || t.contains("grand slam")
+}
+
+/// Classify one logged score. `None` when it is not a big moment for its sport.
+pub fn classify(
+    slate: &Slate,
+    game_id: &str,
+    s: &LastScore,
+    cfg: &DirectorConfig,
+) -> Option<BigMoment> {
+    let board = slate.game_at_or_after(game_id, s.at)?;
+    let points = if s.points > 0 {
+        s.points
+    } else {
+        match s.play_type {
+            Some(PlayType::Touchdown) => 6,
+            Some(PlayType::FieldGoalGood) => 3,
+            Some(PlayType::Safety) => 2,
+            _ => 0,
+        }
+    };
+    if points == 0 {
+        return None;
+    }
+    // A play-by-play row without scores: fall back to the board that shows the score.
+    let after = if u32::from(s.score_after.0) + u32::from(s.score_after.1) >= u32::from(points) {
+        s.score_after
+    } else {
+        (board.away_score, board.home_score)
+    };
+    let score = LastScore {
+        points,
+        score_after: after,
+        ..*s
+    };
+    let (away_b, home_b) = score.score_before();
+    let margin = |away: u16, home: u16| -> i32 {
+        let (us, them) = match s.side {
+            Side::Home => (home, away),
+            Side::Away => (away, home),
+        };
+        i32::from(us) - i32::from(them)
+    };
+    let before = margin(away_b, home_b);
+    let now = margin(after.0, after.1);
+    let go_ahead = before <= 0 && now > 0;
+    let tying = before < 0 && now == 0;
+    let lead_change = go_ahead || tying;
+    let periods = board.sport.periods();
+    let ot = board.period > periods;
+    let in_final = board.period == periods;
+    let r = &cfg.rules;
+    let (kind, tier, walk_off) = match board.sport {
+        Sport::CollegeFootball | Sport::ProFootball => {
+            let kind = match s.play_type {
+                Some(PlayType::Touchdown) => MomentKind::Touchdown,
+                Some(PlayType::FieldGoalGood) => MomentKind::FieldGoal,
+                Some(PlayType::Safety) => MomentKind::Safety,
+                // A scoreboard diff: 6–8 is a touchdown (with the try folded in), 3 a field
+                // goal, 2 a safety (a two-point try lands inside the slate's 60 s de-dupe of
+                // the touchdown, so it is not logged on its own). A lone point is the try.
+                _ => match points {
+                    6..=8 => MomentKind::Touchdown,
+                    3 => MomentKind::FieldGoal,
+                    2 => MomentKind::Safety,
+                    _ => return None,
+                },
+            };
+            if kind != MomentKind::Touchdown && !cfg.big_moment.football_field_goals {
+                return None;
+            }
+            let final_window = ot || (in_final && board.clock_secs <= r.football.two_minute_secs);
+            let tier = if lead_change && final_window {
+                1
+            } else if lead_change || kind == MomentKind::Touchdown {
+                2
+            } else {
+                3
+            };
+            (kind, tier, false)
+        }
+        Sport::Hockey => {
+            let late = in_final && board.clock_secs <= r.hockey.late_secs;
+            let tier = if ot || (late && lead_change) { 1 } else { 2 };
+            (MomentKind::Goal, tier, ot && go_ahead)
+        }
+        Sport::Baseball => {
+            let kind = if mentions_home_run(board.last_play_text.as_deref()) {
+                MomentKind::HomeRun
+            } else {
+                MomentKind::Run
+            };
+            let inning = board.period;
+            let walk_off = s.side == Side::Home && go_ahead && inning >= periods;
+            let late = inning >= r.baseball.late_inning;
+            let close = now.abs() <= r.baseball.close_runs;
+            let tier = if walk_off || (lead_change && inning >= periods) {
+                1
+            } else if kind == MomentKind::HomeRun || lead_change {
+                2
+            } else if late && close {
+                3
+            } else {
+                return None;
+            };
+            (kind, tier, walk_off)
+        }
+        Sport::Basketball => {
+            let end = board.period >= periods;
+            let rb = &r.basketball;
+            if !(lead_change && end && board.clock_secs <= rb.late_secs) {
+                return None;
+            }
+            let tier = if board.clock_secs <= rb.last_two_secs {
+                1
+            } else {
+                2
+            };
+            (MomentKind::Basket, tier, false)
+        }
+    };
+    Some(BigMoment {
+        game_id: game_id.to_string(),
+        at: s.at,
+        side: s.side,
+        kind,
+        go_ahead,
+        tying,
+        walk_off,
+        tier,
+    })
+}
+
+/// Big moments for `game_id` whose play happened in `from..=to`, oldest first. Two entries for
+/// the same side within [`SAME_MOMENT_MS`] are one moment (the earlier one, with the play type
+/// if either entry had it).
+pub fn detect(
+    slate: &Slate,
+    game_id: &str,
+    from: Millis,
+    to: Millis,
+    cfg: &DirectorConfig,
+) -> Vec<BigMoment> {
+    let mut log = slate.scores_between(game_id, from, to);
+    log.sort_by_key(|s| s.at);
+    let mut out: Vec<(LastScore, BigMoment)> = Vec::new();
+    for s in log {
+        if let Some((prev, kept)) = out
+            .iter_mut()
+            .rev()
+            .find(|(p, _)| p.side == s.side && s.at.saturating_sub(p.at) <= SAME_MOMENT_MS)
+        {
+            // The later entry may know the play type the earlier one didn't.
+            if prev.play_type.is_none() && s.play_type.is_some() {
+                let merged = LastScore {
+                    at: prev.at,
+                    play_type: s.play_type,
+                    ..s
+                };
+                if let Some(m) = classify(slate, game_id, &merged, cfg) {
+                    *kept = m;
+                    *prev = merged;
+                }
+            }
+            continue;
+        }
+        if let Some(m) = classify(slate, game_id, &s, cfg) {
+            out.push((s, m));
+        }
+    }
+    out.into_iter().map(|(_, m)| m).collect()
+}
+
+/// A board for tests and fixtures: the same game with one side's score raised by `points`.
+#[cfg(test)]
+pub(crate) fn scored(mut g: crate::model::Game, side: Side, points: u16) -> crate::model::Game {
+    match side {
+        Side::Home => g.home_score += points,
+        Side::Away => g.away_score += points,
+    }
+    g
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::test_support::{baseball_game, game};
+    use crate::model::{Game, InningHalf};
+
+    fn slate_with(g0: &Game, at: Millis, g1: Game) -> Slate {
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, vec![g0.clone()]);
+        s.apply_scoreboard(at, vec![g1]);
+        s
+    }
+
+    fn one(s: &Slate, id: &str) -> Option<BigMoment> {
+        let mut v = detect(s, id, 0, u64::MAX, &DirectorConfig::default());
+        assert!(v.len() <= 1, "{v:?}");
+        v.pop()
+    }
+
+    #[test]
+    fn football_touchdowns_field_goals_and_the_decisive_window() {
+        let mut g = game("f");
+        g.period = 2;
+        g.home_score = 7;
+        g.away_score = 7;
+        let s = slate_with(&g, 10_000, scored(g.clone(), Side::Away, 6));
+        let m = one(&s, "f").unwrap();
+        assert_eq!(
+            (m.kind, m.tier, m.go_ahead, m.at),
+            (MomentKind::Touchdown, 2, true, 10_000)
+        );
+        assert_eq!(m.label(), "Go-ahead touchdown");
+        // A field goal that extends a lead is tier 3; a lone point (the try) is nothing.
+        let mut lead = g.clone();
+        lead.away_score = 14;
+        let s = slate_with(&lead, 10_000, scored(lead.clone(), Side::Away, 3));
+        let m = one(&s, "f").unwrap();
+        assert_eq!(
+            (m.kind, m.tier, m.go_ahead),
+            (MomentKind::FieldGoal, 3, false)
+        );
+        let s = slate_with(&lead, 10_000, scored(lead.clone(), Side::Away, 1));
+        assert!(one(&s, "f").is_none());
+        // A tying field goal in the final 2:00 is decisive.
+        let mut late = g.clone();
+        late.period = 4;
+        late.clock_secs = 40;
+        late.home_score = 10;
+        let s = slate_with(&late, 10_000, scored(late.clone(), Side::Away, 3));
+        let m = one(&s, "f").unwrap();
+        assert_eq!((m.tier, m.tying), (1, true));
+        assert_eq!(m.label(), "Tying field goal");
+        // Field goals can be switched off.
+        let mut cfg = DirectorConfig::default();
+        cfg.big_moment.football_field_goals = false;
+        assert!(detect(&s, "f", 0, u64::MAX, &cfg).is_empty());
+    }
+
+    #[test]
+    fn hockey_every_goal_and_overtime_is_decisive() {
+        let mut h = game("h");
+        h.sport = Sport::Hockey;
+        h.period = 2;
+        h.home_score = 2;
+        let s = slate_with(&h, 5_000, scored(h.clone(), Side::Away, 1));
+        let m = one(&s, "h").unwrap();
+        assert_eq!((m.kind, m.tier, m.go_ahead), (MomentKind::Goal, 2, false));
+        h.period = 4;
+        h.away_score = 2;
+        let s = slate_with(&h, 5_000, scored(h.clone(), Side::Home, 1));
+        let m = one(&s, "h").unwrap();
+        assert_eq!((m.tier, m.walk_off), (1, true));
+    }
+
+    #[test]
+    fn baseball_home_runs_lead_changes_and_walk_offs() {
+        let mut b = baseball_game("b");
+        b.period = 3;
+        b.home_score = 0;
+        b.away_score = 3;
+        // An early run that doesn't touch the lead is nothing.
+        let s = slate_with(&b, 5_000, scored(b.clone(), Side::Away, 1));
+        assert!(one(&s, "b").is_none());
+        // A solo homer is tier 2 whatever the score.
+        let mut hr = scored(b.clone(), Side::Away, 1);
+        hr.last_play_text = Some("Solo home run to left".into());
+        let s = slate_with(&b, 5_000, hr);
+        assert_eq!(one(&s, "b").unwrap().kind, MomentKind::HomeRun);
+        // Bottom of the 9th, home takes the lead: walk-off.
+        let mut nine = baseball_game("b");
+        nine.period = 9;
+        nine.home_score = 2;
+        nine.away_score = 2;
+        nine.baseball.as_mut().unwrap().half = InningHalf::Bottom;
+        let s = slate_with(&nine, 5_000, scored(nine.clone(), Side::Home, 1));
+        let m = one(&s, "b").unwrap();
+        assert_eq!((m.tier, m.walk_off), (1, true));
+        assert_eq!(m.label(), "Walk-off run");
+    }
+
+    #[test]
+    fn basketball_only_clutch_lead_changes_count() {
+        let mut k = game("k");
+        k.sport = Sport::Basketball;
+        k.period = 2;
+        k.home_score = 50;
+        k.away_score = 49;
+        let s = slate_with(&k, 5_000, scored(k.clone(), Side::Away, 2));
+        assert!(
+            one(&s, "k").is_none(),
+            "a second-quarter lead change is not a big moment"
+        );
+        k.period = 4;
+        k.clock_secs = 200;
+        let s = slate_with(&k, 5_000, scored(k.clone(), Side::Away, 2));
+        assert_eq!(one(&s, "k").unwrap().tier, 2);
+        k.clock_secs = 20;
+        let s = slate_with(&k, 5_000, scored(k.clone(), Side::Away, 2));
+        assert_eq!(one(&s, "k").unwrap().tier, 1);
+        // Extending a lead late is not.
+        k.away_score = 60;
+        let s = slate_with(&k, 5_000, scored(k.clone(), Side::Away, 2));
+        assert!(one(&s, "k").is_none());
+    }
+
+    #[test]
+    fn a_scoreboard_score_and_its_play_are_one_moment() {
+        let mut g = game("f");
+        g.period = 2;
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, vec![g.clone()]);
+        // The board shows the touchdown at 20 s.
+        s.apply_scoreboard(20_000, vec![scored(g.clone(), Side::Away, 6)]);
+        // Play-by-play arrives later with the play stamped at 14 s.
+        let play = crate::model::Play {
+            id: "p1".into(),
+            game_id: "f".into(),
+            seq: 1,
+            period: 2,
+            clock_secs: 600,
+            play_type: PlayType::Touchdown,
+            offense: Some(Side::Away),
+            down: None,
+            distance: None,
+            yards_to_goal: Some(40),
+            home_score: 0,
+            away_score: 6,
+            text: "touchdown".into(),
+            wallclock: Some(14_000),
+            change_of_possession: false,
+        };
+        s.apply_plays(
+            30_000,
+            "f",
+            crate::data::PlaysUpdate {
+                plays: vec![play],
+                ..Default::default()
+            },
+        );
+        let v = detect(&s, "f", 0, u64::MAX, &DirectorConfig::default());
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert_eq!((v[0].at, v[0].kind), (14_000, MomentKind::Touchdown));
+    }
+}

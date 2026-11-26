@@ -665,6 +665,23 @@ impl Source {
 /// Longest lag a tile's stream can sit behind the data. A few minutes covers a slow feed.
 pub const MAX_STREAM_DELAY_MS: u64 = 10 * 60 * 1000;
 
+/// The range and default of a user-tunable duration in milliseconds. Each config module keeps
+/// its own (`BudgetConfig`, `BreakConfig`, `BigMomentConfig`, `LatencyConfig`); Settings shows
+/// the same numbers and the shell clamps every stored value into them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MsBounds {
+    pub min: u64,
+    pub max: u64,
+    pub default: u64,
+}
+
+impl MsBounds {
+    /// `v` clamped into the range.
+    pub fn clamp(self, v: u64) -> u64 {
+        v.clamp(self.min, self.max)
+    }
+}
+
 /// One multiview slot.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

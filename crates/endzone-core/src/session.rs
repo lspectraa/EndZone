@@ -4,9 +4,10 @@
 //! The Tauri shell owns persistence, secrets and HTTP; everything it decides with lives here so
 //! it can be unit-tested without a webview or a network.
 
+use crate::breaks::BreakConfig;
 use crate::data::budget::{BudgetConfig, PollPlanner};
 use crate::data::{AdapterKind, DataAdapter, DataError, SlateQuery};
-use crate::director::config::FavoriteTeamRef;
+use crate::director::config::{BigMomentConfig, FavoriteTeamRef, LatencyConfig, WatermarkConfig};
 use crate::director::{DirectorConfig, FeaturedBreakPolicy, PinMode};
 use crate::engine::{Engine, EngineConfig, TileSource};
 use crate::health::{DataHealth, FetchFailure};
@@ -112,6 +113,11 @@ pub struct Prefs {
     pub director_stickiness: f32,
     /// ContentTypeMultiplier for a highlight or replay (SPEC §3 "the highlight discount").
     pub highlight_discount: f32,
+    /// How sure the watermark reader must be before it calls a REPLAY / HIGHLIGHT / LIVE tag or
+    /// the network mark (SPEC §6 "visual recognition confidence thresholds";
+    /// `WatermarkConfig::enter`).
+    #[serde(deserialize_with = "confidence_or")]
+    pub watermark_confidence: f32,
     /// Look ahead of delayed streams (SPEC §3.6 AnticipationBonus).
     pub director_lookahead: bool,
     /// "Must feature my team if close and late" (SPEC §3.5 optional override).
@@ -142,6 +148,51 @@ pub struct Prefs {
     pub master_volume: u8,
     /// Mute all (M). A client mute that leaves the audio tile and audio-follow alone.
     pub master_muted: bool,
+    // Timing (Settings → Timing). Each stored value is clamped into its config's `MsBounds`;
+    // a missing or unreadable one falls back to the default (the value the app used before).
+    /// "Commercial check": how often a decoded stream's picture is sampled for a commercial and
+    /// the shell re-runs the detector (`BreakConfig::check_interval_ms`).
+    #[serde(deserialize_with = "ms_or::<_, { BreakConfig::CHECK_INTERVAL.default }>")]
+    pub break_check_ms: u64,
+    /// "Scoreboard poll" (`BudgetConfig::scoreboard_interval_ms`).
+    #[serde(deserialize_with = "ms_or::<_, { BudgetConfig::SCOREBOARD_INTERVAL.default }>")]
+    pub scoreboard_poll_ms: u64,
+    /// "Play-by-play poll" for the high-leverage games (`BudgetConfig::plays_interval_ms`).
+    #[serde(deserialize_with = "ms_or::<_, { BudgetConfig::PLAYS_INTERVAL.default }>")]
+    pub plays_poll_ms: u64,
+    /// "Big-moment hold" (`BigMomentConfig::hold_ms`).
+    #[serde(deserialize_with = "ms_or::<_, { BigMomentConfig::HOLD.default }>")]
+    pub big_moment_hold_ms: u64,
+    /// "Default stream delay" for a stream nobody measured or set
+    /// (`LatencyConfig::default_stream_delay_ms`).
+    #[serde(deserialize_with = "ms_or::<_, { LatencyConfig::DEFAULT_DELAY.default }>")]
+    pub default_stream_delay_ms: u64,
+}
+
+/// A stored confidence: any JSON number (`sanitize` clamps it); anything else falls back to the
+/// default, so one bad value can't drop the rest of the prefs.
+fn confidence_or<'de, D>(d: D) -> Result<f32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(match v.as_f64() {
+        Some(x) if x.is_finite() => x as f32,
+        _ => WatermarkConfig::CONFIDENCE_DEFAULT,
+    })
+}
+
+/// A stored duration in ms: any JSON number (rounded, negative → 0; `sanitize` clamps it), and
+/// anything else falls back to `DEFAULT`, so one bad value can't drop the rest of the prefs.
+fn ms_or<'de, D, const DEFAULT: u64>(d: D) -> Result<u64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(match v.as_f64() {
+        Some(x) if x.is_finite() => x.max(0.0).round().min(u64::MAX as f64) as u64,
+        _ => DEFAULT,
+    })
 }
 
 impl Default for Prefs {
@@ -152,6 +203,7 @@ impl Default for Prefs {
             director_margin: DirectorConfig::default().hysteresis.margin,
             director_stickiness: DirectorConfig::default().hysteresis.stickiness,
             highlight_discount: DirectorConfig::default().content.highlight_or_replay,
+            watermark_confidence: WatermarkConfig::CONFIDENCE_DEFAULT,
             director_lookahead: true,
             favorite_must_feature: false,
             featured_break_policy: FeaturedBreakPolicy::SwapToNextBest,
@@ -168,6 +220,11 @@ impl Default for Prefs {
             baseball_pitching_change_breaks: true,
             master_volume: 100,
             master_muted: false,
+            break_check_ms: BreakConfig::CHECK_INTERVAL.default,
+            scoreboard_poll_ms: BudgetConfig::SCOREBOARD_INTERVAL.default,
+            plays_poll_ms: BudgetConfig::PLAYS_INTERVAL.default,
+            big_moment_hold_ms: BigMomentConfig::HOLD.default,
+            default_stream_delay_ms: LatencyConfig::DEFAULT_DELAY.default,
         }
     }
 }
@@ -193,6 +250,9 @@ impl Prefs {
 }
 
 const MAX_FEEDS: usize = 20;
+/// The shell loop (polls due, engine tick, snapshot) runs at least this often. A slower
+/// commercial check only spaces out the picture samples.
+pub const MAX_LOOP_MS: u64 = 1_000;
 const MAX_PLAYLISTS: usize = 10;
 const MAX_ADDONS: usize = 20;
 /// Keys the UI may send that are display-only (computed by the shell).
@@ -226,7 +286,21 @@ impl Prefs {
             finite(self.director_stickiness, d.hysteresis.stickiness).clamp(0.0, 20.0);
         self.highlight_discount =
             finite(self.highlight_discount, d.content.highlight_or_replay).clamp(0.1, 1.0);
+        self.watermark_confidence = finite(
+            self.watermark_confidence,
+            WatermarkConfig::CONFIDENCE_DEFAULT,
+        )
+        .clamp(
+            WatermarkConfig::CONFIDENCE_MIN,
+            WatermarkConfig::CONFIDENCE_MAX,
+        );
         self.master_volume = self.master_volume.min(100);
+        self.break_check_ms = BreakConfig::CHECK_INTERVAL.clamp(self.break_check_ms);
+        self.scoreboard_poll_ms = BudgetConfig::SCOREBOARD_INTERVAL.clamp(self.scoreboard_poll_ms);
+        self.plays_poll_ms = BudgetConfig::PLAYS_INTERVAL.clamp(self.plays_poll_ms);
+        self.big_moment_hold_ms = BigMomentConfig::HOLD.clamp(self.big_moment_hold_ms);
+        self.default_stream_delay_ms =
+            LatencyConfig::DEFAULT_DELAY.clamp(self.default_stream_delay_ms);
         self.news_feeds
             .retain(|f| sources::url::parse_http_url(&f.url).is_ok());
         for f in &mut self.news_feeds {
@@ -335,6 +409,14 @@ impl Prefs {
         d.hysteresis.margin = self.director_margin.clamp(0.0, 40.0);
         d.hysteresis.stickiness = self.director_stickiness.clamp(0.0, 20.0);
         d.content.highlight_or_replay = self.highlight_discount.clamp(0.1, 1.0);
+        d.content.watermark.enter = if self.watermark_confidence.is_finite() {
+            self.watermark_confidence.clamp(
+                WatermarkConfig::CONFIDENCE_MIN,
+                WatermarkConfig::CONFIDENCE_MAX,
+            )
+        } else {
+            WatermarkConfig::CONFIDENCE_DEFAULT
+        };
         d.anticipation.enabled = self.director_lookahead;
         d.user.must_feature_close_late = self.favorite_must_feature;
         d.on_featured_break = self.featured_break_policy;
@@ -364,7 +446,29 @@ impl Prefs {
             })
             .collect();
         cfg.breaks.pitching_change_breaks = self.baseball_pitching_change_breaks;
+        cfg.breaks.check_interval_ms = BreakConfig::CHECK_INTERVAL.clamp(self.break_check_ms);
+        d.big_moment.hold_ms = BigMomentConfig::HOLD.clamp(self.big_moment_hold_ms);
+        d.latency.default_stream_delay_ms =
+            LatencyConfig::DEFAULT_DELAY.clamp(self.default_stream_delay_ms);
         cfg
+    }
+
+    /// The polling budget with the user's scoreboard and play-by-play intervals.
+    pub fn budget_config(&self) -> BudgetConfig {
+        BudgetConfig {
+            scoreboard_interval_ms: BudgetConfig::SCOREBOARD_INTERVAL
+                .clamp(self.scoreboard_poll_ms),
+            plays_interval_ms: BudgetConfig::PLAYS_INTERVAL.clamp(self.plays_poll_ms),
+            ..BudgetConfig::default()
+        }
+    }
+
+    /// How long the shell's loop sleeps between ticks: the commercial check, but never slower
+    /// than [`MAX_LOOP_MS`], so polls, the director and the snapshot stay on time.
+    pub fn loop_interval_ms(&self) -> u64 {
+        BreakConfig::CHECK_INTERVAL
+            .clamp(self.break_check_ms)
+            .min(MAX_LOOP_MS)
     }
 
     /// The live adapter to run, if any. `None` means demo data.
@@ -726,6 +830,21 @@ impl LivePoller {
 
     pub fn used_this_month(&self) -> u32 {
         self.planner.used_this_month()
+    }
+
+    /// Change the scoreboard and play-by-play intervals now (Settings → Timing). The next
+    /// [`LivePoller::due`] plans with them; nothing is rebuilt and the month's count is kept.
+    pub fn set_poll_intervals(&mut self, budget: &BudgetConfig) {
+        self.planner.cfg.scoreboard_interval_ms = budget.scoreboard_interval_ms;
+        self.planner.cfg.plays_interval_ms = budget.plays_interval_ms;
+    }
+
+    /// The intervals the planner uses now: (scoreboard, play-by-play) in ms.
+    pub fn poll_intervals(&self) -> (u64, u64) {
+        (
+            self.planner.cfg.scoreboard_interval_ms,
+            self.planner.cfg.plays_interval_ms,
+        )
     }
 
     /// Requests to make now.
@@ -1583,6 +1702,165 @@ mod tests {
                 "not json"
             )
             .is_err());
+    }
+
+    #[test]
+    fn live_poller_takes_new_intervals_without_a_rebuild() {
+        let fx = include_str!("../fixtures/cfbd/scoreboard.json");
+        let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
+        let adapter = CfbdAdapter::new(Secret::new("test-key-not-real"));
+        let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0), 120);
+        assert_eq!(p.poll_intervals(), (15_000, 15_000), "the old fixed values");
+        let sb = |jobs: &[PollJob]| {
+            jobs.iter()
+                .any(|j| j.target == PollTarget::Scoreboard(Sport::CollegeFootball))
+        };
+        assert!(sb(&p.due(1_000, &engine)));
+        p.ingest(
+            &mut engine,
+            1_000,
+            &PollTarget::Scoreboard(Sport::CollegeFootball),
+            fx,
+        )
+        .unwrap();
+        assert!(!sb(&p.due(7_000, &engine)), "15 s not up");
+        // Settings → Scoreboard poll 5 s: the next plan uses it.
+        let prefs = Prefs::default()
+            .patched(&serde_json::json!({"scoreboardPollMs": 5_000, "playsPollMs": 30_000}))
+            .unwrap();
+        p.set_poll_intervals(&prefs.budget_config());
+        assert_eq!(p.poll_intervals(), (5_000, 30_000));
+        assert!(sb(&p.due(7_000, &engine)));
+        assert!(!sb(&p.due(9_000, &engine)));
+        assert!(sb(&p.due(12_000, &engine)));
+        assert!(p.used_this_month() > 120, "the month's count is kept");
+    }
+
+    #[test]
+    fn timing_prefs_default_to_the_old_values_clamp_and_reach_the_runtime() {
+        let d = Prefs::default();
+        // Defaults are the values the app hard-coded before: the 1 s frame sampler and shell
+        // tick, the 15 s scoreboard and play-by-play polls, and a stream level with the feed.
+        assert_eq!(
+            (
+                d.break_check_ms,
+                d.scoreboard_poll_ms,
+                d.plays_poll_ms,
+                d.default_stream_delay_ms
+            ),
+            (1_000, 15_000, 15_000, 0)
+        );
+        assert_eq!(d.big_moment_hold_ms, 15_000);
+        let v = serde_json::to_value(&d).unwrap();
+        for k in [
+            "breakCheckMs",
+            "scoreboardPollMs",
+            "playsPollMs",
+            "bigMomentHoldMs",
+            "defaultStreamDelayMs",
+        ] {
+            assert!(v.get(k).is_some(), "{k}");
+        }
+        assert_eq!(d.budget_config(), BudgetConfig::default());
+        assert_eq!(d.engine_config(), EngineConfig::default());
+        assert_eq!(d.loop_interval_ms(), 1_000);
+        // Out of range clamps to the bounds.
+        let p = d
+            .patched(&serde_json::json!({
+                "breakCheckMs": 10, "scoreboardPollMs": 999_999, "playsPollMs": 1,
+                "bigMomentHoldMs": 500_000, "defaultStreamDelayMs": -40
+            }))
+            .unwrap();
+        assert_eq!(
+            (
+                p.break_check_ms,
+                p.scoreboard_poll_ms,
+                p.plays_poll_ms,
+                p.big_moment_hold_ms,
+                p.default_stream_delay_ms
+            ),
+            (250, 120_000, 5_000, 120_000, 0)
+        );
+        // In range: reaches the engine, the budget and the loop.
+        let p = d
+            .patched(&serde_json::json!({
+                "breakCheckMs": 2_500, "scoreboardPollMs": 20_000, "playsPollMs": 10_000,
+                "bigMomentHoldMs": 30_000, "defaultStreamDelayMs": 45_000
+            }))
+            .unwrap();
+        let cfg = p.engine_config();
+        assert_eq!(cfg.breaks.check_interval_ms, 2_500);
+        assert_eq!(cfg.director.big_moment.hold_ms, 30_000);
+        assert_eq!(cfg.director.latency.default_stream_delay_ms, 45_000);
+        let b = p.budget_config();
+        assert_eq!(
+            (b.scoreboard_interval_ms, b.plays_interval_ms),
+            (20_000, 10_000)
+        );
+        assert_eq!(p.loop_interval_ms(), 1_000, "never slower than 1 s");
+        let fast = d
+            .patched(&serde_json::json!({"breakCheckMs": 400}))
+            .unwrap();
+        assert_eq!(fast.loop_interval_ms(), 400);
+    }
+
+    #[test]
+    fn watermark_confidence_is_stored_clamped_and_reaches_the_reader() {
+        let d = Prefs::default();
+        assert_eq!(d.watermark_confidence, 0.7);
+        assert!(serde_json::to_value(&d)
+            .unwrap()
+            .get("watermarkConfidence")
+            .is_some());
+        assert_eq!(
+            d.engine_config().director.content.watermark,
+            WatermarkConfig::default()
+        );
+        let p = d
+            .patched(&serde_json::json!({"watermarkConfidence": 0.9}))
+            .unwrap();
+        assert_eq!(p.engine_config().director.content.watermark.enter, 0.9);
+        let low = d
+            .patched(&serde_json::json!({"watermarkConfidence": 0.1}))
+            .unwrap();
+        assert_eq!(low.watermark_confidence, 0.5);
+        let high = d
+            .patched(&serde_json::json!({"watermarkConfidence": 3}))
+            .unwrap();
+        assert_eq!(high.watermark_confidence, 0.95);
+        // A bad type falls back for that key only.
+        let mut odd: Prefs = serde_json::from_value(serde_json::json!({
+            "directorMargin": 18, "watermarkConfidence": "very"
+        }))
+        .unwrap();
+        odd.sanitize();
+        assert_eq!((odd.director_margin, odd.watermark_confidence), (18.0, 0.7));
+    }
+
+    #[test]
+    fn stored_timing_values_that_are_missing_or_unreadable_fall_back() {
+        // An older settings file has no timing keys: the defaults.
+        let mut old: Prefs =
+            serde_json::from_value(serde_json::json!({"directorMargin": 16})).unwrap();
+        old.sanitize();
+        assert_eq!(old.director_margin, 16.0);
+        assert_eq!(old.scoreboard_poll_ms, 15_000);
+        // A bad type falls back for that key only; the rest of the prefs survive.
+        let mut odd: Prefs = serde_json::from_value(serde_json::json!({
+            "directorMargin": 18, "scoreboardPollMs": "fast", "playsPollMs": null,
+            "breakCheckMs": 1234.6, "bigMomentHoldMs": true, "defaultStreamDelayMs": 9e99
+        }))
+        .unwrap();
+        odd.sanitize();
+        assert_eq!(odd.director_margin, 18.0);
+        assert_eq!(odd.scoreboard_poll_ms, 15_000);
+        assert_eq!(odd.plays_poll_ms, 15_000);
+        assert_eq!(odd.break_check_ms, 1_235);
+        assert_eq!(odd.big_moment_hold_ms, 15_000);
+        assert_eq!(
+            odd.default_stream_delay_ms, 180_000,
+            "huge clamps to the max"
+        );
     }
 
     #[test]

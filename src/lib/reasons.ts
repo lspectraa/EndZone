@@ -1,7 +1,7 @@
 import type { ContentType, FeatureBreakdown, ReasonId } from '../types';
 
 /**
- * The director has 28 reasons (SPEC priority tiers P1–P9 plus the additive cues). The UI groups
+ * The director has 29 reasons (SPEC priority tiers P1–P9 plus the additive cues). The UI groups
  * them into a few families, each with one icon and one theme colour (`--r-*` in the tokens).
  */
 export type ReasonFamily =
@@ -39,6 +39,7 @@ export function reasonFamily(reason: ReasonId): ReasonFamily {
     case 'goal_to_go':
     case 'red_zone':
     case 'fourth_down':
+    case 'big_moment':
       return 'scoring';
     case 'high_leverage':
     case 'tying_run_up':
@@ -107,6 +108,7 @@ export function formula(b: FeatureBreakdown, content: ContentType): string {
     ['swing', b.swing],
     ['upset/ranked', b.upsetRanked],
     ['stakes', b.highImplication],
+    ['imminent', b.imminent ?? 0],
   ];
   for (const [label, v] of add) if (v !== 0) parts.push(`+ ${label} ${n(v)}`);
   return `${parts.join(' ')} = ${n(b.total)}`;

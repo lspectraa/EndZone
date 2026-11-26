@@ -451,6 +451,12 @@ pub struct SeedResult {
     /// FeatureScore cuts away from a drive in the opponent's half (not gated).
     #[serde(default)]
     pub mid_drive_cutaways: usize,
+    /// Big-moment cuts (in `switches` too; not gated).
+    #[serde(default)]
+    pub switches_big_moment: usize,
+    /// Big moments by outcome (not gated).
+    #[serde(default)]
+    pub big_moments: BTreeMap<String, usize>,
 }
 
 /// A sweep over many seeds.
@@ -505,6 +511,8 @@ pub fn run_suite_seed(suite: Suite, seed: u64, engine: &EngineConfig) -> SeedRes
         switches_leave_break: r.metrics.switches_leave_break,
         switches: r.metrics.switches,
         mid_drive_cutaways: r.metrics.mid_drive_cutaways,
+        switches_big_moment: r.metrics.switches_big_moment,
+        big_moments: r.metrics.big_moments.clone(),
     }
 }
 
@@ -919,10 +927,23 @@ impl Sweep {
             } else {
                 "a drive in the opponent's half"
             };
+            let big: usize = self.per_seed.iter().map(|r| r.switches_big_moment).sum();
             s.push_str(&format!(
-                "\n## Switches\n\n- {switches} switches: {leave} left a featured game in a break, {} were FeatureScore cuts\n- {mid} FeatureScore cuts left {left}\n",
-                switches - leave
+                "\n## Switches\n\n- {switches} switches: {leave} left a featured game in a break, {big} were big-moment cuts, {} were FeatureScore cuts\n- {mid} cuts left {left}\n",
+                switches.saturating_sub(leave + big)
             ));
+            let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
+            for r in &self.per_seed {
+                for (k, n) in &r.big_moments {
+                    *outcomes.entry(k.clone()).or_default() += n;
+                }
+            }
+            if !outcomes.is_empty() {
+                s.push_str("\n## Big moments\n\n| Outcome | Count |\n|---|---|\n");
+                for (k, n) in outcomes {
+                    s.push_str(&format!("| {} | {n} |\n", k.replace('_', " ")));
+                }
+            }
         }
         s
     }

@@ -231,7 +231,7 @@ describe('SettingsPanel', () => {
   }
   const tab = (name: string) => screen.getByRole('tab', { name });
 
-  it('is a full-screen dialog with seven sections in a vertical tablist', () => {
+  it('is a full-screen dialog with eight sections in a vertical tablist', () => {
     open();
     const d = screen.getByRole('dialog', { name: 'Settings' });
     expect(d).toHaveClass('set-screen');
@@ -249,6 +249,7 @@ describe('SettingsPanel', () => {
       expect.stringMatching(/^Breaks & display/),
       expect.stringMatching(/^Stream delay/),
       expect.stringMatching(/^News & clips/),
+      expect.stringMatching(/^Timing/),
     ]);
     expect(tab('Data')).toHaveAttribute('aria-selected', 'true');
     expect(tab('Data')).toHaveFocus();
@@ -263,11 +264,11 @@ describe('SettingsPanel', () => {
     expect(tab('Favorites')).toHaveFocus();
     expect(screen.getByRole('tabpanel', { name: 'Favorites' })).toBeInTheDocument();
     await user.keyboard('{End}');
-    expect(tab('News & clips')).toHaveFocus();
+    expect(tab('Timing')).toHaveFocus();
     await user.keyboard('{ArrowDown}');
     expect(tab('Data')).toHaveFocus();
     await user.keyboard('{ArrowUp}');
-    expect(tab('News & clips')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Timing')).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{Home}');
     expect(tab('Data')).toHaveAttribute('aria-selected', 'true');
   });
@@ -329,6 +330,71 @@ describe('SettingsPanel', () => {
     expect(field).toHaveValue('');
   });
 
+  it('has the timing controls with their defaults, units and bounds', async () => {
+    const { user } = open();
+    await user.click(tab('Timing'));
+    expect(screen.getByRole('heading', { level: 3, name: 'Timing' })).toBeInTheDocument();
+    const want: [string, string, string, string][] = [
+      ['Commercial check', '1', '0.25', '5'],
+      ['Scoreboard poll', '15', '5', '120'],
+      ['Play-by-play poll', '15', '5', '120'],
+      ['Big-moment hold', '15', '0', '120'],
+      ['Default stream delay', '0', '0', '180'],
+    ];
+    for (const [name, now, min, max] of want) {
+      const m = screen.getByRole('slider', { name });
+      expect(m).toHaveAttribute('aria-valuenow', now);
+      expect(m).toHaveAttribute('aria-valuemin', min);
+      expect(m).toHaveAttribute('aria-valuemax', max);
+      expect(m.getAttribute('aria-valuetext')).toMatch(/ seconds$/);
+    }
+    expect(tab('Timing')).toHaveAccessibleDescription('Scores every 15 s');
+  });
+
+  it('saves timing changes in ms and keeps them inside the bounds', async () => {
+    const { bridge, user } = open();
+    await user.click(tab('Timing'));
+    const check = screen.getByRole('slider', { name: 'Commercial check' });
+    check.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ breakCheckMs: 1250 });
+    await user.keyboard('{Home}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ breakCheckMs: 250 });
+    const sb = screen.getByRole('slider', { name: 'Scoreboard poll' });
+    sb.focus();
+    await user.keyboard('{PageDown}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ scoreboardPollMs: 10_000 });
+    await user.keyboard('{PageDown}{PageDown}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ scoreboardPollMs: 5_000 });
+    expect(screen.getByRole('button', { name: '−1 scoreboard poll' })).toBeDisabled();
+    const pbp = screen.getByRole('slider', { name: 'Play-by-play poll' });
+    pbp.focus();
+    await user.keyboard('{End}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ playsPollMs: 120_000 });
+    await user.click(screen.getByRole('button', { name: '+1 hold' }));
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ bigMomentHoldMs: 16_000 });
+    const delay = screen.getByRole('slider', { name: 'Default stream delay' });
+    delay.focus();
+    await user.keyboard('{PageUp}{PageUp}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ defaultStreamDelayMs: 10_000 });
+  });
+
+  it('shows stored timing values clamped, and junk as the default', async () => {
+    const { user } = open({
+      ...DEFAULT_SETTINGS,
+      breakCheckMs: 99_999,
+      scoreboardPollMs: 30_000,
+      bigMomentHoldMs: Number.NaN,
+      playsPollMs: undefined as unknown as number,
+    });
+    await user.click(tab('Timing'));
+    expect(screen.getByRole('slider', { name: 'Commercial check' })).toHaveAttribute('aria-valuenow', '5');
+    expect(screen.getByRole('slider', { name: 'Scoreboard poll' })).toHaveAttribute('aria-valuenow', '30');
+    expect(screen.getByRole('slider', { name: 'Big-moment hold' })).toHaveAttribute('aria-valuenow', '15');
+    expect(screen.getByRole('slider', { name: 'Play-by-play poll' })).toHaveAttribute('aria-valuenow', '15');
+    expect(tab('Timing')).toHaveAccessibleDescription('Scores every 30 s');
+  });
+
   it('has the spec tunables and none of the old director controls', async () => {
     const { user } = open();
     await user.click(tab('Director'));
@@ -379,6 +445,24 @@ describe('SettingsPanel', () => {
     expect(bridge.saveSettings).toHaveBeenLastCalledWith({ highlightDiscount: 1 });
     await user.keyboard('{Home}');
     expect(bridge.saveSettings).toHaveBeenLastCalledWith({ highlightDiscount: 0.1 });
+  });
+
+  it('saves the watermark confidence inside its bounds', async () => {
+    const { bridge, user } = open();
+    await user.click(tab('Director'));
+    const wm = screen.getByRole('slider', { name: 'Watermark confidence' });
+    expect(wm).toHaveAttribute('aria-valuenow', '0.7');
+    expect(wm).toHaveAttribute('aria-valuetext', '0.70 confidence');
+    expect(wm).toHaveAttribute('aria-valuemin', '0.5');
+    expect(wm).toHaveAttribute('aria-valuemax', '0.95');
+    wm.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ watermarkConfidence: 0.75 });
+    await user.keyboard('{End}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ watermarkConfidence: 0.95 });
+    await user.keyboard('{Home}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ watermarkConfidence: 0.5 });
+    expect(screen.getByText(/REPLAY or HIGHLIGHT tag/)).toBeInTheDocument();
   });
 
   it('saves the lookahead, the must-feature override and the mpv switch', async () => {

@@ -1,6 +1,8 @@
 # ADR-010: Featured game algorithm (FeatureScore)
 
-**Status:** Accepted · 2026-11-22 · supersedes [ADR-006](ADR-006-director.md)
+**Status:** Accepted · 2026-11-22 · supersedes [ADR-006](ADR-006-director.md) · amended by
+[ADR-011](ADR-011-big-moments-latency-watermarks.md) (big moments, stream latency, imminent
+signals, tunable intervals, watermark detection)
 
 ## Context
 
@@ -25,7 +27,8 @@ Everything lives in `crates/endzone-core/src/director/`:
 | `config.rs` | The one tunables module. Every SPEC §6 knob with its default, and the per-sport close / late / garbage constants, each labelled official, convention or suggested default. Serialisable (`replay --director-config`). |
 | `situations.rs` | Curated situation rules: 28 `Reason`s on the P1–P9 tiers, close / late, the sticky garbage line, per sport (college and pro football, basketball, hockey, baseball). |
 | `inputs.rs` | Input providers: win probability, leverage index, stakes, recent swing, excitement, favourites. A missing feed is a named stub. |
-| `content.rs` | Live / highlight / unknown / non-content classification with smoothing. |
+| `content.rs` | Live / highlight / unknown / non-content classification with smoothing, from the scorebug and the watermark reader (`breaks/watermark.rs`, ADR-011). |
+| `moments.rs` | Big moments from the score log: kind, go-ahead / tying / walk-off, tier (ADR-011). |
 | `score.rs` | `SituationScore` and `FeatureScore`, returned as a `FeatureBreakdown`. |
 | `mod.rs` | Views, filter, ranking, hysteresis, anticipation flag, product safeguards. |
 | `caption.rs` | Captions for the new reasons; numbers come from data only. |
@@ -87,7 +90,8 @@ SituationScore = top trigger score
 Never feature a tile in BREAK and never cut to one in LIKELY break; leave a featured game in
 LIKELY break only after its stream delay (the hold-slate policy keeps a featured game through a
 break, but not past the end of the game); hold a cut while a score in the data hasn't reached
-the featured stream (+6 s grace); pin pauses the director for that tile (or turns it off), and a
+the featured stream (+6 s grace; ADR-011 holds the featured game's own score until it airs plus
+the big-moment hold); pin pauses the director for that tile (or turns it off), and a
 manual feature, director off and pinned modes turn suggestions into toasts; same inputs give the
 same decisions; captions never invent numbers (win probability is printed only from the feed);
 audio follows the featured tile while the director is on (e1445af).
@@ -133,7 +137,7 @@ documented default; nothing falls back to the old scorer.
 
 | Stub | Where | Default behaviour |
 |---|---|---|
-| Network watermark detector | `ContentConfig::watermark = WatermarkSource::Unavailable`, `Candidate::watermark_on_screen = None` | A decoded tile without its scorebug is Unknown (0.75), never a highlight. Provider windows and embeds (no frames) are Unknown too. `WatermarkSource::Candidate` switches the classifier on once a detector fills the field. |
+| ~~Network watermark detector~~ | **Resolved by ADR-011** (`breaks/watermark.rs`, `Candidate::watermark`) | REPLAY / HIGHLIGHT / LIVE tags and the learned network mark, with confidence and hysteresis, drive the classifier. Provider windows and embeds (no frames) are still Unknown (0.75, SPEC §3). |
 | Win probability when the feed has none | `WinProbConfig::estimate_when_missing = true`, `inputs::estimate_home_wp` | A logistic estimate from margin and time left feeds tension only. Captions and the garbage rules never use it. |
 | Leverage index | `LeverageConfig::approximate_when_missing = true`, `inputs::leverage_index` | No adapter ingests LI. It is approximated as the expected win-probability swing of the next score over an average one (SPEC §7); in baseball, the value of a run times the chance a run scores from the base/out state. |
 | Series stakes and high implication | `inputs::stakes` | Postseason comes from the feed's season type (pro football's postseason is elimination by rule). Elimination / clinch / deciding games in a series and the +15 high-implication bonus never apply. |

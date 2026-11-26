@@ -2,6 +2,61 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Big moments, tunable intervals and watermark detection (2026-11-23)
+
+ADR-011 amends ADR-010.
+
+### Director
+
+- **Fixed: big moments never caused a cut.** Scoring events never reached the FeatureScore
+  director: `Engine::route` sent them only to the break detector, the scoring game's own
+  triggers switched off on the dead ball after the score, the swing bonus couldn't clear the
+  22-point barrier, the lookahead ignored scores, and an unsynced decoded stream had its
+  triggers cleared (ADR-011 has the file references).
+- **Big-moment path:** a touchdown, field goal, safety, goal, home run, run or lead-changing
+  basket in another game is a moment with a tier per sport. It preempts the hysteresis and is
+  scheduled for 10 s before it reaches that tile's stream (the feed's lead over the video is
+  used, not wasted). A moment learned too late still cuts up to 30 s after it aired, logged as
+  late. Guards: pin, director off and a recent click make it a suggestion; never a BREAK or
+  LIKELY tile; a hold lets only a stronger moment through; a featured decisive spot yields only
+  to a decisive moment; two simultaneous scores give one cut, not two.
+- **Big-moment hold:** after the moment airs the director stays on that game for 15 s (longer
+  while its stream shows the replay, up to 20 s). The rail says "… touchdown · coming up" until
+  it airs, the dwell says "big moment, holding Ns".
+- **Stream latency:** each tile uses its own learned or locked delay, else the new default
+  stream delay. Unsynced decoded streams can now win the feature on a big moment.
+- **Imminent signals:** goal to go +10, red zone +5, runner in scoring position +6, close and
+  late +4 (hockey power play +8 once a feed reports strength). Priority only; the barrier is
+  unchanged.
+- **Watermark detection replaces the stub:** REPLAY / HIGHLIGHT / LIVE tags (system text read
+  or the built-in reader) and the network mark learned while the scorebug is up, with
+  confidence and hysteresis. A replay or highlight gets the 0.55 discount from the real signal;
+  a replay on the featured game waives the barrier only after 8 s and never costs two cuts; a
+  late cut into a replay is logged as one; a tagged replay is not taken for a commercial.
+
+### Settings
+
+- **08 Timing:** commercial check (0.25–5 s, default 1 s), scoreboard poll and play-by-play poll
+  (5–120 s, default 15 s), big-moment hold (0–120 s, default 15 s), default stream delay
+  (0–180 s, default 0). Stored, clamped, and applied to the running app without a restart. The
+  old fixed 1 s shell tick and frame sampler and the fixed 15 s polls are gone.
+- **Director → Watermark confidence** (0.50–0.95, default 0.70; SPEC §6).
+
+### Fixed
+
+- Mirror failover cycled back to a failed address on a tile that wasn't mapped to a game
+  (`runtime::tests::a_failed_addon_stream_tries_the_next_mirror_from_that_channel` passes).
+- A frame narrower than 24 px no longer panics the picture watch.
+- The Settings section kicker read "of 07" after a section was added; it now counts sections.
+
+### Eval
+
+- Football (24 seeds): scoring plays caught live 59.7% → 90.5%, red-zone trips featured
+  77.2% → 90.1%, switches per hour 26.6 → 32.2, median dwell 94.1 s → 75.6 s. Baseball: runs
+  caught live 48.8% → 75.5%. Both baselines refreshed with the rationale in docs/EVAL.md; the
+  baseball probe test now turns big moments off too. New report rows: big-moment cuts and
+  outcomes.
+
 ## [Unreleased] — Featured game algorithm: the FeatureScore director (2026-11-22)
 
 Spectra's Featured Game Algorithm spec (v1.1, 2026-11-21) replaces the director. ADR-010

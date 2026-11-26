@@ -2,8 +2,8 @@
 
 EndZone is a local, ad-free "whiparound" multiview desktop app for college football. The user adds
 their own streams (the app ships with **none**). A deterministic director picks the featured game
-by its FeatureScore (ADR-010), enlarges it, moves audio to it and explains why ("Why we're
-here"). Games in a commercial break mute under a lower-third "back after break" band, with the
+by its FeatureScore (ADR-010), cuts to big moments before the delayed stream shows them
+(ADR-011), enlarges it, moves audio to it and explains why ("Why we're here"). Games in a commercial break mute under a lower-third "back after break" band, with the
 stream still visible.
 
 ## Hard rules (portfolio-safe rails) — never break these
@@ -45,7 +45,9 @@ stream still visible.
   Extra boards use paths the user types in settings (generic names only; no league slugs in code).
 - `crates/endzone-core` — pure Rust, no Tauri/webview/network deps. Models, data adapters
   (request descriptors + JSON parsing), polling budget, director (every tunable in
-  `director/config.rs`), break detector, scorebug matcher, sources (URL validation, add-on
+  `director/config.rs`; timing bounds next to their config as `MsBounds`), break detector,
+  scorebug matcher, watermark reader (learns the broadcaster's mark from the stream at
+  runtime; never ship templates of real marks), sources (URL validation, add-on
   client, M3U, tuner lineup, auto-match), demo slate, engine (one tick = data → breaks →
   director → UI snapshot), replay harness + `replay` binary.
 - `src-tauri` — thin Tauri 2 shell: commands, events, settings store, HTTP fetch, polling loop.

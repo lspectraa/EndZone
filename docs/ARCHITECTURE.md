@@ -42,12 +42,15 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **Polling budget** (`data::budget::PollPlanner`): one scoreboard call every 15 s covers every
   game. Play-by-play and win probability are fetched only for high-leverage games (featured, red
   zone, close and late, just scored in the last 2 min, or a director FeatureScore ≥ 50), capped
-  at 3 games. Intervals stretch when the monthly budget runs low.
+  at 3 games. Intervals stretch when the monthly budget runs low. Both intervals are Settings →
+  Timing values (5–120 s, `BudgetConfig::SCOREBOARD_INTERVAL` / `PLAYS_INTERVAL`), applied to
+  the running poller.
 - **Engine** (`engine::Engine`): ingest scoreboard, plays and win probability, then `tick(now)`.
   A tick runs the break detector per tile, then the director, and returns a `UiSnapshot`. That
   snapshot is the whole UI state: games, tiles, caption, dwell, the director's score list,
   toasts, news and clips. Live mode, demo mode and replay all drive this same type (ADR-009).
-- **Director** (ADR-010, which supersedes ADR-006). Each tile gets a `FeatureScore` (SPEC v1.1):
+- **Director** (ADR-010, which supersedes ADR-006, amended by ADR-011). Each tile gets a
+  `FeatureScore` (SPEC v1.1):
 
   ```
   (SituationScore × SportBaseWeight × PlayoffMultiplier × LivenessMultiplier × ContentType)
@@ -66,7 +69,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - Multipliers: favourite sport 1.3 / 1.15, postseason 1.6 / elimination 2.2 / clinch 2.5,
     garbage time 0.1, and content type: live 1.0, highlight 0.55, unknown 0.75, commercial or
     studio excluded. Bonuses: favourite team 20 + 15 close and late or + 10 trailing in a big
-    spot (cap 50), recent swing 10–15, upset or ranked 10.
+    spot (cap 50), recent swing 10–15, upset or ranked 10, and an imminent bonus for a scoring
+    chance (goal to go 10, red zone 5, runner in scoring position 6, close and late 4; ADR-011)
+    that raises priority without touching the barrier.
   - Lookahead (`AnticipationBonus`): the director reads the data ahead of each stream's delay.
     A P1–P3 moment the stream hasn't shown yet adds 50 / 40 / 30 when it lands within 60 s,
     fading to 0 at 120 s; a game about to enter a trigger window adds 10. A cut the lookahead
@@ -82,18 +87,33 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     data before the stream showed it keeps its score until the stream catches up, and the
     garbage / moment-ended waivers wait for it. The must-feature override holds the user's
     close-and-late game; only another must-feature game can take over.
-  - Content type: a decoded tile with its scorebug is live gameplay; a provider window or embed
-    is unknown. The network-watermark detector is a stub, so a highlight is never detected yet.
-    A change of class must hold 1.5 s (a commercial applies at once).
+  - Content type (ADR-011): the watermark reader (`breaks/watermark.rs`) reads REPLAY /
+    HIGHLIGHT / LIVE tags and the network mark learned while the scorebug is up, with confidence
+    and hysteresis. A tag decides (a replay with the scorebug kept up is a highlight); otherwise
+    the scorebug is live play, the network mark without it a highlight, and neither a
+    commercial. A provider window or embed is unknown. A change of class must hold 1.5 s (a
+    commercial from the break detector applies at once). A replay on the featured game waives
+    the barrier only after 8 s, and a challenger must also be within the barrier of its
+    live-picture score, so a replay never costs two cuts.
+  - Big moments (ADR-011, `director/moments.rs`): a touchdown, field goal, safety, goal, home
+    run, run or lead-changing basket in the score log is a moment with a tier. The cut is
+    scheduled for `air − 10 s`, where `air` is the data time plus the tile's stream delay (its
+    own, else Settings → Timing's default stream delay), and preempts the hysteresis; a late
+    moment still cuts up to 30 s after it aired. Guards: pin, director off and a recent click
+    make it a suggestion, the target must be cut-eligible, a hold lets only a stronger tier
+    through, and a featured decisive spot yields only to a decisive moment. The game is then
+    held for the big-moment hold (15 s, Settings → Timing), longer while its stream shows the
+    replay (up to 20 s).
   - Safeguards: a tile in BREAK is never featured, and the director never cuts to a tile in
     LIKELY break. A featured tile in LIKELY break is left once its stream delay has passed. The
     hold-slate policy sits through a break but leaves a game that is over. A
-    score in the data stays on screen until the featured stream has shown it (+6 s). Captions
+    score in the data stays on screen until the featured stream has shown it (+6 s), and the
+    featured game's own big moment until it has aired plus the big-moment hold. Captions
     are deterministic, print numbers from data only (win probability only from the feed) and
     keep the headline to 70 characters or fewer.
-  - Missing inputs are named stubs (ADR-010): watermark detector, leverage index (approximated),
-    win probability when the feed has none (estimated, tension only), series stakes, hockey
-    strength and empty net, onside kicks.
+  - Missing inputs are named stubs (ADR-010): leverage index (approximated), win probability
+    when the feed has none (estimated, tension only), series stakes, hockey strength and empty
+    net, onside kicks. The watermark detector is no longer a stub (ADR-011).
 - **Break detector** (ADR-007). It is a per-tile LIVE → LIKELY → BREAK state machine. Inputs:
   - stoppage priors from the play feed
   - "no snap" timers
@@ -102,7 +122,10 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 
   It mutes only at confidence ≥ 0.6, and an unknown cause never mutes. On a decoded tile the
   scorebug decides: 3 missing samples confirm a break after a strong stoppage, and 7 after a
-  weak one (prior below 0.75), so replays don't mute. Countdowns use pod
+  weak one (prior below 0.75), so replays don't mute. A REPLAY, HIGHLIGHT or LIVE tag on screen
+  (ADR-011) keeps a missing scorebug from counting at all. The picture is sampled every
+  commercial-check interval (Settings → Timing, 0.25–5 s, `BreakConfig::check_interval_ms`);
+  a frame that arrives early is dropped. Countdowns use pod
   lengths: 2:00, 2:30 after a score or at the 2:00 mark, 2:45 at a quarter end, 18:00 at
   halftime. They show "Back any moment" instead of going negative. User overrides (B "It's
   back", N "Not a break") are recorded as labelled examples.
@@ -151,8 +174,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - Streams with no data show the tiles plus a toast that points to Settings.
   - Live tiles currently run **data-only** break detection, because the scorebug matcher has no
     frame sampler from the players yet.
-- **Loop.** A background thread asks the runtime for due jobs about once a second. Each request
-  runs on its own short-lived thread. Then it ticks the engine and emits a `snapshot` event.
+- **Loop.** A background thread asks the runtime for due jobs every `min(commercial check, 1 s)`
+  (Settings → Timing). Each request runs on its own short-lived thread. Then it ticks the engine and emits a `snapshot` event.
   Errors become rate-limited toasts with the key scrubbed. Bodies are capped at 8 MB, and
   requests time out after 12 s.
 - **Commands** mirror `src/bridge/types.ts`:
@@ -186,8 +209,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **Home.** "On now": the Endline ON NOW title, a featured-game hero (team-colour split, amber
   slash, logo slots, big scores, field strip), On the multiview and Your teams cards, Picks and
   all games by sport. Spoiler-free blacks out scores (dashes) and drops score-based reasons.
-- **Settings.** A full-screen control room: seven sections in a vertical tablist, each control
-  wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches, the
+- **Settings.** A full-screen control room: eight sections in a vertical tablist (08 Timing:
+  commercial check, scoreboard and play-by-play polls, big-moment hold, default stream delay;
+  Director also has the watermark confidence), each control wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches, the
   NO SPOILERS reveal, and a knob for each tile's real stream delay). Esc closes it and focus
   returns to the gear.
 - **Stage (multiview v3, 2026-11-18).** Up to 8 tiles in eight named layouts (Focus, Side by
@@ -243,6 +267,12 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - shell tests for settings, runtime and net helpers
 - UI: Vitest with Testing Library covers the shell regions, keyboard map, dialogs, sources and
   settings panels, stage layout, and format helpers.
+- Big moments and replays (ADR-011): `replay/big_moments.rs` feeds fixture scoring plays for
+  football, hockey, basketball and baseball through the engine and checks the cut lands inside
+  the latency window, the hold, and that two simultaneous scores don't thrash.
+  `breaks/watermark/tests.rs` draws synthetic frames (REPLAY / HIGHLIGHT / LIVE tags, the
+  network mark, a commercial) and checks the reader's confidence and hysteresis;
+  `replay/watermark.rs` runs the harness with the reader simulated.
 - Replay: `cargo run -p endzone-core --bin replay` scores the director and break detector on a
   synthetic Saturday, or on a CFBD-format slate you download yourself. It exits non-zero if the
   featured tile was ever shown during a muted break. A sample report is in
