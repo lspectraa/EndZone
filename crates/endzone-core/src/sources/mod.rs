@@ -152,10 +152,16 @@ impl SourceList {
         ))
     }
 
-    /// Add a stream accepted from an add-on.
-    pub fn add_addon_stream(&mut self, s: &addon::AcceptedStream, channel_name: &str) -> &Source {
+    /// Add a stream accepted from an add-on. A kind that would not pass [`Self::sanitize`]
+    /// is refused, so a saved mirror cannot enter the library through failover.
+    pub fn add_addon_stream(
+        &mut self,
+        s: &addon::AcceptedStream,
+        channel_name: &str,
+    ) -> Option<&Source> {
+        let kind = sanitized_mirror(&s.kind)?;
         let channel_name = clean_label(channel_name, MAX_LABEL);
-        let kind_label = match s.kind {
+        let kind_label = match kind {
             SourceKind::ProviderWindow { .. } => "Provider window",
             SourceKind::VideoEmbed { .. } => "Video embed",
             _ => "Add-on channel",
@@ -167,7 +173,7 @@ impl SourceList {
         let id = {
             let source = self.add(
                 format!("{kind_label} · {channel_name}"),
-                s.kind.clone(),
+                kind,
                 Some(channel_name),
                 "Add-on manifest",
             );
@@ -176,10 +182,7 @@ impl SourceList {
         if let Some(stored) = self.sources.iter_mut().find(|src| src.id == id) {
             stored.match_text = text;
         }
-        self.sources
-            .iter()
-            .find(|src| src.id == id)
-            .expect("just added")
+        self.sources.iter().find(|src| src.id == id)
     }
 
     /// Add a tuner/M3U channel. Copy-protected channels and bad URLs are refused.
@@ -216,10 +219,12 @@ impl SourceList {
         Some(self.add(label, kind, Some(c.name.clone()), "Local tuner"))
     }
 
-    /// Re-check sources loaded from disk against the current rules: drop any whose URL no
-    /// longer validates and clean their headers. Returns how many were dropped.
+    /// Re-check sources and saved mirrors loaded from disk. Drop a source whose URL no
+    /// longer validates, a mirror that is not an http(s) address, a video id, or a provider
+    /// window, and any mirror whose source was dropped. Returns how many entries were dropped.
     pub fn sanitize(&mut self) -> usize {
-        let n = self.sources.len();
+        let sources_before = self.sources.len();
+        let mirrors_before: usize = self.mirrors.values().map(|v| v.len()).sum();
         self.sources.retain(|s| match &s.kind {
             SourceKind::StreamUrl { url, .. }
             | SourceKind::Tuner { url, .. }
@@ -233,7 +238,21 @@ impl SourceList {
                 *headers = clean_headers(headers);
             }
         }
-        n - self.sources.len()
+        let kept: std::collections::BTreeSet<String> =
+            self.sources.iter().map(|s| s.id.clone()).collect();
+        self.mirrors.retain(|id, _| kept.contains(id));
+        for kinds in self.mirrors.values_mut() {
+            let mut next = Vec::new();
+            for kind in kinds.drain(..) {
+                if let Some(kind) = sanitized_mirror(&kind) {
+                    next.push(kind);
+                }
+            }
+            *kinds = next;
+        }
+        self.mirrors.retain(|_, kinds| !kinds.is_empty());
+        let mirrors_after: usize = self.mirrors.values().map(|v| v.len()).sum();
+        sources_before - self.sources.len() + mirrors_before - mirrors_after
     }
 
     pub fn remove(&mut self, id: &str) -> bool {
@@ -298,6 +317,32 @@ pub fn type_label(kind: &SourceKind) -> &'static str {
         SourceKind::ProviderWindow { .. } => "Provider window",
         SourceKind::Tuner { .. } => "Antenna tuner",
         SourceKind::Demo => "Demo graphics",
+    }
+}
+
+/// A mirror may only be an http(s) stream, a video id, or a provider window.
+/// Headers are cleaned the same way as a source the user added.
+fn sanitized_mirror(kind: &SourceKind) -> Option<SourceKind> {
+    match kind {
+        SourceKind::StreamUrl { url, headers } => {
+            url::parse_http_url(url).ok()?;
+            Some(SourceKind::StreamUrl {
+                url: url.clone(),
+                headers: clean_headers(headers),
+            })
+        }
+        SourceKind::ProviderWindow { external_url } => {
+            url::parse_http_url(external_url).ok()?;
+            Some(SourceKind::ProviderWindow {
+                external_url: external_url.clone(),
+            })
+        }
+        SourceKind::VideoEmbed { video_id } if addon::video_id_ok(video_id) => {
+            Some(SourceKind::VideoEmbed {
+                video_id: video_id.clone(),
+            })
+        }
+        _ => None,
     }
 }
 
@@ -471,12 +516,55 @@ mod tests {
             "protected channel refused"
         );
         let t = addon::parse_streams(include_str!("../../fixtures/addon/streams_tv.json")).unwrap();
-        let s = l.add_addon_stream(&t.accepted[3], "Example 2");
+        let s = l
+            .add_addon_stream(&t.accepted[3], "Example 2")
+            .expect("playable stream");
         assert_eq!(s.label, "Provider window · Example 2");
         assert_eq!(s.detection_mode(), DetectionMode::DataOnly);
         assert_eq!(type_label(&s.kind), "Provider window");
         // Ids are unique.
         let ids: std::collections::HashSet<_> = l.sources.iter().map(|s| &s.id).collect();
         assert_eq!(ids.len(), l.len());
+    }
+
+    #[test]
+    fn saved_mirrors_are_rechecked() {
+        let mut l = SourceList::default();
+        let id = l
+            .add_stream_url("https://example.org/main.m3u8", Some("Main".into()))
+            .unwrap()
+            .id
+            .clone();
+        l.set_mirrors(
+            &id,
+            vec![
+                SourceKind::StreamUrl {
+                    url: "file:///x".into(),
+                    headers: vec![],
+                },
+                SourceKind::StreamUrl {
+                    url: "https://example.org/a.m3u8".into(),
+                    headers: vec![("X-Note".into(), "a,b".into())],
+                },
+            ],
+        );
+        l.set_mirrors(
+            "gone",
+            vec![SourceKind::StreamUrl {
+                url: "https://example.org/gone.m3u8".into(),
+                headers: vec![],
+            }],
+        );
+        assert_eq!(l.sanitize(), 2);
+        let left = l.mirrors_of(&id);
+        assert_eq!(left.len(), 1);
+        match &left[0] {
+            SourceKind::StreamUrl { url, headers } => {
+                assert_eq!(url, "https://example.org/a.m3u8");
+                assert!(headers.is_empty(), "a broken header is stripped");
+            }
+            other => panic!("expected a stream url, got {other:?}"),
+        }
+        assert!(l.mirrors_of("gone").is_empty());
     }
 }

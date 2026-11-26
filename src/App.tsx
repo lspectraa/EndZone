@@ -225,8 +225,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
 
   // Picture samples can fail closed (no readable frame). Don't toast that once a second.
   const onFrame = useCallback(
-    (tile: number, frame: CapturedFrame) => {
-      void bridge
+    (tile: number, frame: CapturedFrame) =>
+      bridge
         .command({
           type: 'observe_frame',
           tile,
@@ -235,8 +235,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           gray: frame.gray,
           ocr: frame.ocr ?? null,
         })
-        .catch(() => undefined);
-    },
+        .catch(() => undefined),
     [bridge],
   );
 
@@ -690,7 +689,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           tiles={snap.tiles}
           games={games}
           featured={snap.featured}
-          caption={null}
+          caption={snap.caption}
           dwell={snap.dwell}
           reducedMotion={rm}
           useMpvForTuners={settings.useMpvForTuners}

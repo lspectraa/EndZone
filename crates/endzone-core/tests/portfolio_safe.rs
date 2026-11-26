@@ -48,6 +48,8 @@ const DENY_WORDS: &[&str] = &[
     "wnba",
     "mls",
     "ncaa",
+    // The top-division acronym. The data adapter's classification query is the one exception.
+    "fbs",
     // Baseball: league and minor-league slugs, tracking and network brands.
     "milb",
     "mlbtv",
@@ -77,7 +79,7 @@ const DENY_WORDS: &[&str] = &[
 /// Acronyms (whole words, case-sensitive, so code like `acc` / `sec` doesn't trip it).
 const DENY_UPPER: &[&str] = &[
     "NFL", "NCAA", "SEC", "ACC", "ABC", "CBS", "NBC", "FOX", "TNT", "ESPN2", "ESPNU", "LSU", "MLB",
-    "TBS", "FS1", "SNY",
+    "TBS", "FS1", "SNY", "FBS",
 ];
 
 /// Brand names checked only in prose (docs, HTML): code may name the `RedZone` reason enum.
@@ -197,7 +199,11 @@ fn no_real_names_or_piracy_terms_anywhere() {
             continue;
         };
         let ws = words(&text);
+        let provider_query = f.ends_with("data/cfbd.rs");
         for d in DENY_WORDS {
+            if provider_query && *d == "fbs" {
+                continue;
+            }
             if ws.iter().any(|w| w == d) {
                 hits.push(format!("{}: word '{d}'", f.display()));
             }
@@ -206,6 +212,9 @@ fn no_real_names_or_piracy_terms_anywhere() {
             .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
             .collect();
         for d in DENY_UPPER {
+            if provider_query && *d == "FBS" {
+                continue;
+            }
             if raw.iter().any(|w| w == d) {
                 hits.push(format!("{}: acronym '{d}'", f.display()));
             }

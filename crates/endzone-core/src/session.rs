@@ -16,7 +16,7 @@ use crate::model::{
 };
 use crate::sources::{self, SourceList, MAX_TILES};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// An add-on manifest the user asked to keep, so they can browse it again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -406,6 +406,10 @@ pub const DATA_ONLY_TILES: usize = 4;
 pub struct Session {
     pub sources: SourceList,
     pub tiles: Vec<Tile>,
+    /// Sources the user put on a tile. Restored so a kept final is not treated as unopened.
+    pub watched: BTreeSet<String>,
+    /// Tile indexes the user kept after the final (`KeepStream`).
+    pub kept: BTreeSet<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -732,6 +736,8 @@ impl LivePoller {
         let prios = engine.poll_priorities(now);
         let live = prios.iter().filter(|p| p.live).count();
         let hours_left = if live > 0 { 3.0 } else { 1.0 };
+        let boards = self.adapter.scoreboard_requests(&self.query).len() as u32;
+        self.planner.set_boards(boards);
         let plan = self.planner.plan(now, &prios, hours_left);
         let mut jobs = Vec::new();
         if plan.scoreboard {

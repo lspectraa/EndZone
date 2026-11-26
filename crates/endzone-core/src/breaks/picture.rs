@@ -82,6 +82,8 @@ pub struct PictureUpdate {
     pub overtime: Option<u8>,
     /// The scorebug reads as a halftime.
     pub halftime: bool,
+    /// The clock was read inside the locked scorebug box, not from another graphic.
+    pub clock_in_box: bool,
 }
 
 /// Per-tile memory of the clock font, the compact marks, and the saved scorebug box.
@@ -422,6 +424,7 @@ impl PictureWatch {
         if detected && digits >= 2 {
             self.saw_number = true;
         }
+        let clock_in_box = region.is_some() && clock_secs.is_some();
         let bug_present = if detected {
             Some(true)
         } else if knew_scorebug {
@@ -479,6 +482,7 @@ impl PictureWatch {
             period,
             overtime,
             halftime,
+            clock_in_box,
         }
     }
 
@@ -1054,55 +1058,70 @@ fn read_scorebug(
         }
     }
     let mut best: Option<(i32, ReadFound)> = None;
-    let mut clocks = Vec::new();
-    for group in cluster_words(placed, frame.width) {
-        let texts: Vec<String> = group.iter().map(|(_, w)| w.text.clone()).collect();
-        let line = parse_read_words(&texts, feed);
-        if let Some(clock) = line.clock {
-            clocks.push(clock);
-        }
-        let digits = texts
-            .iter()
-            .flat_map(|t| t.chars())
-            .filter(|c| c.is_ascii_digit())
-            .count() as u16;
-        // "OT" has no digit. Football overtime is still the scorebug.
-        if digits == 0 && line.overtime.is_none() && !line.halftime && line.score.is_none() {
-            continue;
-        }
-        let letters = texts
-            .iter()
-            .flat_map(|t| t.chars())
-            .filter(|c| c.is_ascii_alphabetic())
-            .count() as u16;
-        let mut score = i32::from(digits) * 10 + i32::from(letters);
-        if line.clock.is_some() {
-            score += 80;
-        }
-        if line.score.is_some() {
-            score += 40;
-        }
-        if line.period.is_some() || line.overtime.is_some() || line.halftime {
-            score += 30;
-        }
-        let at = union_box(group.iter().map(|(b, _)| *b));
-        let found = ReadFound {
-            hit: TextHit {
-                at,
-                digits,
-                letters,
-            },
-            line,
-        };
-        let better = best.as_ref().is_none_or(|(s, _)| score > *s);
-        if better {
-            best = Some((score, found));
+    for row in word_rows(placed) {
+        for group in cluster_words(row, frame.width) {
+            let texts: Vec<String> = group.iter().map(|(_, w)| w.text.clone()).collect();
+            // The feed breaks a game-clock / play-clock tie inside this group only.
+            // A time from another group (a ticker, a different bug) cannot replace it.
+            let line = parse_read_words(&texts, feed);
+            let digits = texts
+                .iter()
+                .flat_map(|t| t.chars())
+                .filter(|c| c.is_ascii_digit())
+                .count() as u16;
+            // "OT" has no digit. Football overtime is still the scorebug.
+            if digits == 0 && line.overtime.is_none() && !line.halftime && line.score.is_none() {
+                continue;
+            }
+            let letters = texts
+                .iter()
+                .flat_map(|t| t.chars())
+                .filter(|c| c.is_ascii_alphabetic())
+                .count() as u16;
+            let mut score = i32::from(digits) * 10 + i32::from(letters);
+            if line.clock.is_some() {
+                score += 80;
+            }
+            if line.score.is_some() {
+                score += 40;
+            }
+            if line.period.is_some() || line.overtime.is_some() || line.halftime {
+                score += 30;
+            }
+            let at = union_box(group.iter().map(|(b, _)| *b));
+            let found = ReadFound {
+                hit: TextHit {
+                    at,
+                    digits,
+                    letters,
+                },
+                line,
+            };
+            let better = best.as_ref().is_none_or(|(s, _)| score > *s);
+            if better {
+                best = Some((score, found));
+            }
         }
     }
-    best.map(|(_, mut found)| {
-        found.line.clock = settle_clock(found.line.clock, &clocks, feed);
-        found
-    })
+    best.map(|(_, found)| found)
+}
+
+/// Words on one horizontal band. A top scorebug and a bottom ticker stay apart.
+fn word_rows(mut items: Vec<(PxBox, &ScreenWord)>) -> Vec<Vec<(PxBox, &ScreenWord)>> {
+    items.sort_by_key(|(b, _)| b.y);
+    let mut rows: Vec<Vec<(PxBox, &ScreenWord)>> = Vec::new();
+    for item in items {
+        let same = rows.last().is_some_and(|row| {
+            let (b, _) = &row[0];
+            item.0.y < b.y + b.h && b.y < item.0.y + item.0.h
+        });
+        if same {
+            rows.last_mut().expect("row").push(item);
+        } else {
+            rows.push(vec![item]);
+        }
+    }
+    rows
 }
 
 fn cluster_words(
@@ -1959,7 +1978,6 @@ fn scorebug_line(
     let win_w = (frame.width * 2 / 5).clamp(24, frame.width.max(1));
     let step = (win_w / 2).max(8);
     let mut best = LineRead::default();
-    let mut clocks = Vec::new();
     for (y, bh) in bands {
         if bh < 5 || y >= frame.height {
             continue;
@@ -1968,9 +1986,6 @@ fn scorebug_line(
         while x < frame.width {
             let w = win_w.min(frame.width - x);
             let read = read_scorebug_line(frame, PxBox { x, y, w, h: bh }, learned, feed);
-            if let Some(clock) = read.clock {
-                clocks.push(clock);
-            }
             if better_line(&read, &best) {
                 best = read;
             }
@@ -1980,7 +1995,6 @@ fn scorebug_line(
             x += step;
         }
     }
-    best.clock = settle_clock(best.clock, &clocks, feed);
     best
 }
 
@@ -2037,13 +2051,15 @@ fn parse_tokens(toks: &[text::Token], feed: Option<u32>) -> LineRead {
         }
     }
     let mut merged = LineRead::default();
-    let mut clocks = Vec::new();
+    let mut clock_row = LineRead::default();
+    let mut saw_clock = false;
     for row in &mut rows {
         row.sort_by_key(|t| t.x);
         let one = parse_row(row, feed);
-        if let Some(clock) = one.clock {
-            clocks.push(clock);
-            merged.clock = Some(clock);
+        // The feed already broke ties inside this row. Another row's time does not replace it.
+        if one.clock.is_some() && (!saw_clock || better_line(&one, &clock_row)) {
+            clock_row = one;
+            saw_clock = true;
         }
         if one.period.is_some() {
             merged.period = one.period;
@@ -2056,7 +2072,7 @@ fn parse_tokens(toks: &[text::Token], feed: Option<u32>) -> LineRead {
         }
         merged.halftime |= one.halftime;
     }
-    merged.clock = settle_clock(merged.clock, &clocks, feed);
+    merged.clock = clock_row.clock;
     merged
 }
 
@@ -2258,16 +2274,6 @@ fn choose_clock(times: &[u32], feed: Option<u32>) -> Option<u32> {
         }
     }
     times.last().copied()
-}
-
-/// Use the feed to separate times that were read in different groups.
-/// One group, or no feed, keeps the clock that group already chose.
-fn settle_clock(chosen: Option<u32>, times: &[u32], feed: Option<u32>) -> Option<u32> {
-    if feed.is_some() && times.len() > 1 {
-        choose_clock(times, feed)
-    } else {
-        chosen
-    }
 }
 
 fn is_penalty(w: &str) -> bool {
@@ -2983,6 +2989,7 @@ mod tests {
             period: Some(4),
             overtime: None,
             halftime: false,
+            clock_in_box: false,
         };
         assert_eq!(game_graphic_on(&up, Some(board)), Some(true));
         up.clock_secs = Some(0);
@@ -3258,9 +3265,43 @@ mod tests {
         let game = PictureWatch::default().push_read(&frame, Some(&words), Some(8 * 60 + 40));
         assert_eq!(game.clock_secs, Some(8 * 60 + 42));
         assert_eq!(game.period, Some(4));
+        // The play clock is a different group. The feed does not pull it over the scorebug.
         let play = PictureWatch::default().push_read(&frame, Some(&words), Some(20));
-        assert_eq!(play.clock_secs, Some(24));
+        assert_eq!(play.clock_secs, Some(8 * 60 + 42));
         assert_eq!(play.period, Some(4));
+    }
+
+    #[test]
+    fn a_ticker_clock_does_not_replace_the_scorebug() {
+        let frame = GrayFrame::filled(192, 108, 40);
+        let words = [
+            ScreenWord {
+                text: "CWT 21 IWS 17 4TH 8:42".into(),
+                x: 0.02,
+                y: 0.04,
+                w: 0.40,
+                h: 0.06,
+            },
+            ScreenWord {
+                text: "LAK 7 EMB 3 2ND 8:40".into(),
+                x: 0.02,
+                y: 0.82,
+                w: 0.46,
+                h: 0.06,
+            },
+        ];
+        let up = PictureWatch::default().push_read(&frame, Some(&words), Some(8 * 60 + 39));
+        assert_eq!(up.clock_secs, Some(8 * 60 + 42));
+        assert_eq!(up.score, Some((21, 17)));
+    }
+
+    #[test]
+    fn a_play_clock_in_the_scorebug_still_loses_to_the_nearer_game_clock() {
+        let texts = &["4TH", "8:42", ":07"];
+        assert_eq!(
+            read_near(&mut PictureWatch::default(), texts, Some(8 * 60 + 40)).clock_secs,
+            Some(8 * 60 + 42)
+        );
     }
 
     #[test]

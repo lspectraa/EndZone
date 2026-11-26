@@ -877,6 +877,33 @@ impl BreakDetector {
         }
     }
 
+    /// Forget picture evidence for a scorebug the user just reset.
+    /// A break that came only from that picture goes back to live. A break the
+    /// feed named (a quarter, a timeout) is left as it is.
+    pub fn clear_picture_break(&mut self, tile: u8, now: Millis) {
+        let picture_only = self.tiles.get(&tile).is_some_and(|f| {
+            matches!(f.state, BreakState::LikelyBreak | BreakState::Break)
+                && f.cause.is_none_or(|c| c == Stoppage::Unknown)
+        });
+        if !picture_only {
+            return;
+        }
+        if let Some(f) = self.tiles.get_mut(&tile) {
+            f.bug_missing = 0;
+            f.bug_present = 0;
+            f.picture_off = false;
+            f.bug_active = false;
+        }
+        self.set(
+            tile,
+            now,
+            BreakState::Live,
+            None,
+            1.0,
+            "scorebug search reset".into(),
+        );
+    }
+
     fn enter_final(&mut self, tile: u8, at: Millis, evidence: &str) {
         if self.state(tile) != BreakState::Final {
             self.set(tile, at, BreakState::Final, None, 1.0, evidence.into());

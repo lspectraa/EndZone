@@ -130,6 +130,6 @@ mod tests {
     #[test]
     fn encodes_query_values() {
         assert_eq!(encode_query("a b&c"), "a%20b%26c");
-        assert_eq!(encode_query("fbs"), "fbs");
+        assert_eq!(encode_query("slate"), "slate");
     }
 }

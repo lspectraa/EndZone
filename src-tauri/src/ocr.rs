@@ -234,9 +234,30 @@ fn decode_b64(s: &str) -> Option<Vec<u8>> {
 #[cfg(windows)]
 mod platform {
     use super::RawWord;
+    use std::cell::RefCell;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
     use windows::Media::Ocr::OcrEngine;
     use windows::Security::Cryptography::CryptographicBuffer;
+
+    pub(super) static ENGINE_CREATES: AtomicUsize = AtomicUsize::new(0);
+
+    thread_local! {
+        static ENGINE: RefCell<Option<OcrEngine>> = const { RefCell::new(None) };
+    }
+
+    fn with_engine<T>(
+        f: impl FnOnce(&OcrEngine) -> windows::core::Result<T>,
+    ) -> windows::core::Result<T> {
+        ENGINE.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if slot.is_none() {
+                *slot = Some(OcrEngine::TryCreateFromUserProfileLanguages()?);
+                ENGINE_CREATES.fetch_add(1, Ordering::SeqCst);
+            }
+            f(slot.as_ref().expect("engine"))
+        })
+    }
 
     pub(super) fn read_band(gray: &[u8], w: usize, h: usize) -> Result<Vec<RawWord>, ()> {
         read_band_win(gray, w, h).map_err(|_| ())
@@ -244,7 +265,6 @@ mod platform {
 
     fn read_band_win(gray: &[u8], w: usize, h: usize) -> windows::core::Result<Vec<RawWord>> {
         let (pixels, w, h, scale) = super::scale_up(gray, w, h);
-        let engine = OcrEngine::TryCreateFromUserProfileLanguages()?;
         let bgra = gray_bgra(&pixels);
         let buffer = CryptographicBuffer::CreateFromByteArray(&bgra)?;
         let bitmap = SoftwareBitmap::CreateCopyFromBuffer(
@@ -253,25 +273,27 @@ mod platform {
             w as i32,
             h as i32,
         )?;
-        let result = engine.RecognizeAsync(&bitmap)?.get()?;
-        let mut words = Vec::new();
-        for line in result.Lines()? {
-            for word in line.Words()? {
-                let text = word.Text()?.to_string();
-                if text.trim().is_empty() {
-                    continue;
+        with_engine(|engine| {
+            let result = engine.RecognizeAsync(&bitmap)?.get()?;
+            let mut words = Vec::new();
+            for line in result.Lines()? {
+                for word in line.Words()? {
+                    let text = word.Text()?.to_string();
+                    if text.trim().is_empty() {
+                        continue;
+                    }
+                    let r = word.BoundingRect()?;
+                    words.push(RawWord {
+                        text,
+                        x: r.X / scale,
+                        y: r.Y / scale,
+                        w: r.Width / scale,
+                        h: r.Height / scale,
+                    });
                 }
-                let r = word.BoundingRect()?;
-                words.push(RawWord {
-                    text,
-                    x: r.X / scale,
-                    y: r.Y / scale,
-                    w: r.Width / scale,
-                    h: r.Height / scale,
-                });
             }
-        }
-        Ok(words)
+            Ok(words)
+        })
     }
 
     fn gray_bgra(gray: &[u8]) -> Vec<u8> {
@@ -512,5 +534,19 @@ mod tests {
             let _ = DeleteDC(dc);
             (gray, width as usize, height as usize)
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn two_reads_share_one_engine() {
+        use std::sync::atomic::Ordering;
+        let before = super::platform::ENGINE_CREATES.load(Ordering::SeqCst);
+        let _ = super::platform::read_band(&[0; 16], 4, 4);
+        let _ = super::platform::read_band(&[0; 16], 4, 4);
+        let created = super::platform::ENGINE_CREATES.load(Ordering::SeqCst) - before;
+        assert!(
+            created <= 1,
+            "each band built its own text engine ({created})"
+        );
     }
 }

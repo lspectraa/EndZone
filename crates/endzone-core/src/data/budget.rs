@@ -119,6 +119,8 @@ pub struct PollPlanner {
     last_scoreboard: Option<Millis>,
     last_plays: HashMap<GameId, Millis>,
     play_polls: HashMap<GameId, u32>,
+    /// Scoreboard calls one refresh costs. One built-in board until the session says otherwise.
+    boards: u32,
 }
 
 impl PollPlanner {
@@ -129,6 +131,7 @@ impl PollPlanner {
             last_scoreboard: None,
             last_plays: HashMap::new(),
             play_polls: HashMap::new(),
+            boards: 1,
         }
     }
 
@@ -144,6 +147,12 @@ impl PollPlanner {
     /// Count calls `plan` didn't know about (extra scoreboards for other sports).
     pub fn charge(&mut self, calls: u32) {
         self.used_this_month += calls;
+    }
+
+    /// How many scoreboard calls one refresh makes. Extra sport boards are charged
+    /// separately, but the interval has to leave room for them.
+    pub fn set_boards(&mut self, boards: u32) {
+        self.boards = boards.max(1);
     }
 
     /// Calls still spendable (after the reserve).
@@ -188,9 +197,24 @@ impl PollPlanner {
                 ..Default::default()
             };
         }
-        // Play-by-play may stretch with the budget. Scores and clocks stay within a minute.
-        let stretched = (self.cfg.scoreboard_interval_ms as f32 * stretch) as Millis;
-        let sb_every = stretched.min(60_000);
+        // The scoreboard never polls faster than once a minute, so its cost does not
+        // shrink with `stretch`. Once the allowance cannot pay that floor (times the
+        // number of boards), slow the scoreboard further and skip play-by-play.
+        // Otherwise the tail of the month is a hard stop.
+        let sb_floor_per_hour = 60.0 * self.boards as f32;
+        let allowed_per_hour = if hours_left > 0.0 {
+            self.spendable() as f32 / hours_left
+        } else {
+            f32::INFINITY
+        };
+        let tight = allowed_per_hour > 0.0 && allowed_per_hour < sb_floor_per_hour;
+        let sb_every = if tight {
+            let raw = (self.boards as f32 * 3_600_000.0 / allowed_per_hour).ceil() as Millis;
+            raw.max(60_000)
+        } else {
+            let stretched = (self.cfg.scoreboard_interval_ms as f32 * stretch) as Millis;
+            stretched.min(60_000)
+        };
         let pl_every = (self.cfg.plays_interval_ms as f32 * stretch) as Millis;
         // Under budget pressure, also shrink the cap (at least 1 game).
         let cap = if stretch > 1.0 {
@@ -208,7 +232,7 @@ impl PollPlanner {
 
         let mut plays = Vec::new();
         let mut win_prob = Vec::new();
-        if self.cfg.plays_enabled {
+        if self.cfg.plays_enabled && !tight {
             let mut cands: Vec<&GamePriority> = games
                 .iter()
                 .filter(|g| g.is_high_leverage(self.cfg.high_score))
@@ -385,5 +409,45 @@ mod tests {
         let plan = p.plan(0, &slate(), 4.0);
         assert!(plan.scoreboard);
         assert!(plan.plays.is_empty());
+    }
+
+    #[test]
+    fn a_tight_budget_keeps_a_slow_scoreboard() {
+        let cfg = BudgetConfig {
+            monthly_call_budget: 150,
+            reserve_fraction: 0.0,
+            ..Default::default()
+        };
+        let run = |boards: u32| {
+            let mut p = PollPlanner::new(cfg.clone(), 0);
+            p.set_boards(boards);
+            let s = slate();
+            let end = 3 * 3_600_000;
+            let mut t = 0;
+            let mut late = 0u32;
+            while t < end {
+                let plan = p.plan(t, &s, 3.0);
+                if plan.scoreboard {
+                    if boards > 1 {
+                        p.charge(boards - 1);
+                    }
+                    if t >= end - 30 * 60_000 {
+                        late += 1;
+                    }
+                }
+                t += 1_000;
+            }
+            assert!(
+                p.used_this_month() <= 150,
+                "boards {boards} used {}",
+                p.used_this_month()
+            );
+            assert!(
+                late >= 1,
+                "boards {boards} had no scoreboard in the last 30 min"
+            );
+        };
+        run(1);
+        run(3);
     }
 }

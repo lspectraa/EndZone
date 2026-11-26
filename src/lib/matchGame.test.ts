@@ -128,7 +128,24 @@ describe('matchGame', () => {
     expect(matchGame('ct at is', [both])).toBeUndefined();
     expect(matchGame('E-CW at HBR', [hyphen])?.id).toBe('hyphen');
     expect(matchGame('CT vs Northwind', [both, one])?.id).toBe('one');
-    expect(matchGame('CT vs Somebody', [both])?.id).toBe('both');
+    expect(matchGame('CT vs Somebody', [both])).toBeUndefined();
+    expect(matchGame('CWT', [both])?.id).toBe('both');
+    expect(matchGame('IWS at Northwind', [both, one])?.id).toBe('one');
+    expect(matchGame('THIS IS GAMEDAY', [both])).toBeUndefined();
+    const era = game({
+      id: 'era',
+      sport: 'college_football',
+      away: { id: 'emb', abbr: 'EMB', name: 'Ember Ridge Academy', color: '#123456', rank: null },
+      home: { id: 'hbr', abbr: 'HBR', name: 'Harbor Point', color: '#654321', rank: null },
+    });
+    expect(matchGame('Golden Era Classics', [era])).toBeUndefined();
+    const harbor = game({
+      id: 'harbor',
+      sport: 'college_football',
+      away: { id: 'cwt', abbr: 'CWT', name: 'Coldwater Tech', color: '#123456', rank: null },
+      home: { id: 'hbr', abbr: 'HBR', name: 'Harbor Point', color: '#654321', rank: null },
+    });
+    expect(matchGame('CWT vs Harbor Point', [harbor])?.id).toBe('harbor');
   });
 
   it('matches a short school name to the longer feed name', () => {

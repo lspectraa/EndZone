@@ -245,22 +245,25 @@ function normAcronym(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-/** Feed abbreviation, initials of a multi-word name, and a campus tag. */
-function teamAcronyms(team: GameView['home']): string[] {
-  const out: string[] = [];
+/** Feed abbreviation and a campus tag are strong. Initials of a multi-word name are weak. */
+function teamAcronyms(team: GameView['home']): { strong: string[]; weak: string[] } {
+  const strong: string[] = [];
   const abbr = normAcronym(team.abbr);
-  if (abbr.length >= 2 && !NAME_SEPS.has(abbr)) out.push(abbr);
+  if (abbr.length >= 2 && !NAME_SEPS.has(abbr)) strong.push(abbr);
+  const tag = campusTag(team.name);
+  if (tag != null && !strong.includes(tag)) strong.push(tag);
+  const weak: string[] = [];
   const parts = words(campusBase(team.name)).filter((w) => !ACRONYM_SKIP.has(w));
   if (parts.length >= 2) {
     const initials = parts
       .map((w) => w[0] ?? '')
       .join('')
       .slice(0, 4);
-    if (initials.length >= 2 && !NAME_SEPS.has(initials) && !out.includes(initials)) out.push(initials);
+    if (initials.length >= 2 && !NAME_SEPS.has(initials) && !strong.includes(initials)) {
+      weak.push(initials);
+    }
   }
-  const tag = campusTag(team.name);
-  if (tag != null && !out.includes(tag)) out.push(tag);
-  return out;
+  return { strong, weak };
 }
 
 function singleCap(tw: TitleWords, i: number): boolean {
@@ -269,9 +272,9 @@ function singleCap(tw: TitleWords, i: number): boolean {
 }
 
 /** A token, a run of single capitals ("C.W.T."), or a dashed form ("E-CW"). */
-function acronymInTitle(tw: TitleWords, acronym: string): boolean {
+function acronymInTitle(tw: TitleWords, acronym: string, forceCaps: boolean): boolean {
   if (acronym.length < 2 || NAME_SEPS.has(acronym)) return false;
-  const short = acronym.length < 3;
+  const short = forceCaps || acronym.length < 3;
   if (tw.words.some((w, i) => w === acronym && (!short || tw.caps[i] === true))) return true;
   let i = 0;
   while (i < tw.words.length) {
@@ -308,6 +311,7 @@ interface Hit {
   abbr: boolean;
   nick: boolean;
   prefix: boolean;
+  weak: boolean;
   tags: number;
 }
 
@@ -317,7 +321,7 @@ interface Rank {
 }
 
 function hit(text: string, team: GameView['home'], games: GameView[]): Hit {
-  const out: Hit = { name: false, abbr: false, nick: false, prefix: false, tags: 0 };
+  const out: Hit = { name: false, abbr: false, nick: false, prefix: false, weak: false, tags: 0 };
   const tw = tokenize(text);
   if (tagInTitle(tw, team.name)) {
     out.name = true;
@@ -326,7 +330,9 @@ function hit(text: string, team: GameView['home'], games: GameView[]): Hit {
     out.name = true;
   }
   if (namePrefixMatch(tw.words, team.name)) out.prefix = true;
-  if (teamAcronyms(team).some((a) => acronymInTitle(tw, a))) out.abbr = true;
+  const acronyms = teamAcronyms(team);
+  if (acronyms.strong.some((a) => acronymInTitle(tw, a, false))) out.abbr = true;
+  if (acronyms.weak.some((a) => acronymInTitle(tw, a, true))) out.weak = true;
   const nick = team.shortName?.trim() ?? '';
   if (nick.length >= 4 && nick.toLowerCase() !== team.name.toLowerCase() && tokenEq(text, nick)) {
     out.nick = true;
@@ -354,6 +360,13 @@ function rank(text: string, game: GameView, games: GameView[]): Rank {
   for (const h of [away, home]) {
     if (h.name || h.nick) points += 2;
     else if (h.abbr || h.prefix) points += 1;
+  }
+  const versus = tokenize(text).words.some(
+    (w) => w === 'at' || w === 'vs' || w === 'v' || w === 'versus',
+  );
+  if (versus && away.weak && home.weak) {
+    if (!(away.name || away.nick || away.abbr || away.prefix)) points += 1;
+    if (!(home.name || home.nick || home.abbr || home.prefix)) points += 1;
   }
   return { points: Math.min(3, points), tags: away.tags + home.tags };
 }

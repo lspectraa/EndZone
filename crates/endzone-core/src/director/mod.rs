@@ -218,7 +218,9 @@ struct View<'a> {
 
 /// The scoreboard from `now − (delay − lead)` (never later than now). With `lead = 0` this is what
 /// the stream is showing; with the lookahead it is the freshest state that reaches the stream
-/// within `lead`. Before the history reaches that far back, the earliest sample stands in.
+/// within `lead`. While the history is still shorter than the delay, the earliest sample stands
+/// in. Once history covers the delay, `game_as_of` keeps the sample that was in effect then,
+/// including the one sitting on the retention boundary.
 fn view<'a>(slate: &'a Slate, id: &str, delay: u64, lead: u64, now: Millis) -> Option<View<'a>> {
     let back = delay.saturating_sub(lead);
     if back == 0 {
