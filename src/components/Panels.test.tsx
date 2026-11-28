@@ -80,8 +80,8 @@ describe('SourcesPanel', () => {
       ],
       handling: [{ text: 'Direct URL → built-in player', supported: true }],
       channels: [
-        { id: 'ex:1', type: 'sport', name: 'Example game', catalog: 'Example live' },
-        { id: 'ex:2', type: 'sport', name: 'Later game', catalog: 'Example later' },
+        { id: 'ex:1', type: 'sport', name: 'Example game', catalog: 'Example live', role: 'game' },
+        { id: 'ex:2', type: 'sport', name: 'Later game', catalog: 'Example later', role: 'game' },
       ],
     });
     vi.mocked(bridge.readChannelStreams).mockResolvedValue({

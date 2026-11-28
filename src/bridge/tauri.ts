@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import type {
   Command,
   CommandResult,
+  LinearChannel,
   ManifestRead,
   Settings,
   SourcesState,
@@ -97,6 +98,12 @@ export class TauriBridge implements Bridge {
   }
   watchGame(gameId: string): Promise<number> {
     return call('watch_game', { gameId });
+  }
+  listLinearChannels(): Promise<LinearChannel[]> {
+    return call('list_linear_channels');
+  }
+  watchChannel(manifestUrl: string, channelId: string, contentType: string, name: string): Promise<number> {
+    return call('watch_channel', { manifestUrl, channelId, contentType, name });
   }
   tryMirror(tile: number): Promise<SourcesState> {
     return call('try_mirror', { tile });

@@ -1,6 +1,7 @@
 import type {
   Command,
   CommandResult,
+  LinearChannel,
   ManifestRead,
   Settings,
   SourcesState,
@@ -43,6 +44,10 @@ export interface Bridge {
    * first, then one channel in a saved add-on.
    */
   watchGame(gameId: string): Promise<number>;
+  /** Linear networks from saved add-ons. Empty when none are saved or none list a channel. */
+  listLinearChannels(): Promise<LinearChannel[]>;
+  /** Open one linear network on a tile. Commercial detection stays off for it. */
+  watchChannel(manifestUrl: string, channelId: string, contentType: string, name: string): Promise<number>;
   /** Swap this tile to another saved stream of the same game. */
   tryMirror(tile: number): Promise<SourcesState>;
   openExternal(url: string): Promise<void>;

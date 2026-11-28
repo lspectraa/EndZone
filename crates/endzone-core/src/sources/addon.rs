@@ -222,6 +222,114 @@ struct StreamsResp {
     streams: Vec<RawStream>,
 }
 
+/// Whether a catalog card is a game or a linear network.
+///
+/// Add-ons list both in the same catalog, with the same fields. A matchup title
+/// ("Away at Home", "Away vs Home", "Away @ Home") is a game. Any other title is a
+/// network the user can watch when no game is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CatalogRole {
+    Game,
+    Channel,
+}
+
+/// Letters and digits only, lowercased. Used to compare channel titles.
+fn channel_key(name: &str) -> String {
+    name.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
+/// Where a channel sits in the list. A smaller rank is higher.
+///
+/// The first ranks are the widely carried national feeds (matched on the title the
+/// add-on sends). Every other channel shares the last rank and is ordered by name.
+fn featured_rank(norm: &str) -> Option<u16> {
+    // Longer stems first, so a numbered feed is not filed under the parent name.
+    const FAMILIES: &[(&str, u16)] = &[
+        ("espn2", 1),
+        ("espnu", 2),
+        ("espnews", 3),
+        ("espnnews", 3),
+        ("espn", 0),
+        ("foxsports2", 6),
+        ("foxsports1", 5),
+        ("foxsports", 4),
+        ("fs2", 6),
+        ("fs1", 5),
+        ("fox", 4),
+    ];
+    for (stem, rank) in FAMILIES {
+        let Some(rest) = norm.strip_prefix(stem) else {
+            continue;
+        };
+        if rest.is_empty() || rest == "hd" {
+            return Some(*rank);
+        }
+    }
+    None
+}
+
+/// Sort key for the channel list: national feeds first, in a fixed order, then
+/// every other channel alphabetically by its title.
+pub fn channel_list_key(name: &str) -> (u16, String) {
+    let rank = featured_rank(&channel_key(name)).unwrap_or(u16::MAX);
+    (rank, name.trim().to_ascii_lowercase())
+}
+
+/// Classify a catalog card by its title. The description is not used: a network can
+/// mention a game it is showing without becoming that game.
+pub fn catalog_role(title: &str) -> CatalogRole {
+    if is_matchup_title(title) {
+        CatalogRole::Game
+    } else {
+        CatalogRole::Channel
+    }
+}
+
+/// `title` names two sides ("Coldwater Tech at Ironwood State", "CWT vs IWS").
+fn is_matchup_title(title: &str) -> bool {
+    let lower = title.to_ascii_lowercase();
+    for sep in [" vs. ", " vs ", " v. ", " @ ", " at "] {
+        let Some((left, right)) = split_sep(&lower, sep) else {
+            continue;
+        };
+        if side_names_a_side(left) && side_names_a_side(right) {
+            return true;
+        }
+    }
+    false
+}
+
+fn split_sep<'a>(text: &'a str, sep: &str) -> Option<(&'a str, &'a str)> {
+    let i = text.find(sep)?;
+    let left = text[..i].trim();
+    let right = text[i + sep.len()..].trim();
+    if left.is_empty() || right.is_empty() {
+        None
+    } else {
+        Some((left, right))
+    }
+}
+
+/// A side of a matchup has a word of at least two letters, so "News at 6" is not one.
+fn side_names_a_side(side: &str) -> bool {
+    let mut run = 0u32;
+    for c in side.chars() {
+        if c.is_ascii_alphabetic() {
+            run += 1;
+            if run >= 2 {
+                return true;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    false
+}
+
 /// Channel title plus its description, which is what a catalog card is matched on.
 /// A mirror's own label is not part of this.
 pub fn channel_blob(name: &str, description: &str) -> String {
@@ -342,15 +450,29 @@ impl AddonClient {
     }
 
     pub fn catalog_request(&self, kind: &str, catalog_id: &str) -> HttpRequest {
-        HttpRequest::get(
-            CallKind::Addon,
+        self.catalog_page(kind, catalog_id, 0)
+    }
+
+    /// One page of a catalog. `skip` 0 is the first page. Later pages use the extra
+    /// add-ons append when a catalog is longer than one response.
+    pub fn catalog_page(&self, kind: &str, catalog_id: &str, skip: usize) -> HttpRequest {
+        let path = if skip == 0 {
             format!(
                 "{}/catalog/{}/{}.json",
                 self.base,
                 seg(kind),
                 seg(catalog_id)
-            ),
-        )
+            )
+        } else {
+            format!(
+                "{}/catalog/{}/{}/skip={}.json",
+                self.base,
+                seg(kind),
+                seg(catalog_id),
+                skip
+            )
+        };
+        HttpRequest::get(CallKind::Addon, path)
     }
 
     pub fn meta_request(&self, kind: &str, id: &str) -> HttpRequest {
@@ -513,6 +635,10 @@ mod tests {
             "https://addons.example.net/my-channels/catalog/tv/example-live.json"
         );
         assert_eq!(
+            c.catalog_page("tv", "example-live", 100).url,
+            "https://addons.example.net/my-channels/catalog/tv/example-live/skip=100.json"
+        );
+        assert_eq!(
             c.catalog_request("sport", "example-live").url,
             "https://addons.example.net/my-channels/catalog/sport/example-live.json"
         );
@@ -568,6 +694,49 @@ mod tests {
         assert!(!is_listable_type("series"));
         assert!(!is_listable_type("../secret"));
         assert!(is_listable_type("channel"));
+    }
+
+    #[test]
+    fn a_matchup_title_is_a_game_and_a_network_title_is_a_channel() {
+        assert_eq!(
+            catalog_role("Coldwater Tech at Ironwood State"),
+            CatalogRole::Game
+        );
+        assert_eq!(catalog_role("CWT vs IWS"), CatalogRole::Game);
+        assert_eq!(catalog_role("Lakeshore @ Harbor Point"), CatalogRole::Game);
+        assert_eq!(
+            catalog_role("Ember Ridge v. Granite Bluff"),
+            CatalogRole::Game
+        );
+        assert_eq!(catalog_role("Lakeshore Sports"), CatalogRole::Channel);
+        assert_eq!(catalog_role("Harbor Network HD"), CatalogRole::Channel);
+        assert_eq!(catalog_role("Example 1"), CatalogRole::Channel);
+        assert_eq!(catalog_role("News at 6"), CatalogRole::Channel);
+        for meta in parse_catalog(CATALOG).unwrap() {
+            assert_eq!(catalog_role(&meta.name), CatalogRole::Channel);
+        }
+    }
+
+    #[test]
+    fn national_feeds_sort_ahead_of_other_channels_and_those_are_alphabetical() {
+        let ahead = |hi: &str, lo: &str| {
+            assert!(
+                channel_list_key(hi) < channel_list_key(lo),
+                "{hi} should sort ahead of {lo}"
+            );
+        };
+        ahead("espn", "Harbor Network");
+        ahead("espn hd", "espn2");
+        ahead("espn2", "fox");
+        ahead("fox", "fs1");
+        ahead("fs1", "fs2");
+        ahead("fs2", "Granite Bluff TV");
+        let mut rest = ["Marrow Feed", "Harbor Network", "Granite Bluff TV"];
+        rest.sort_by_key(|n| channel_list_key(n));
+        assert_eq!(rest, ["Granite Bluff TV", "Harbor Network", "Marrow Feed"]);
+        // A title that merely starts with the same letters is not that feed.
+        assert_eq!(channel_list_key("foxtrot local").0, u16::MAX);
+        assert_eq!(channel_list_key("espn lakeshore").0, u16::MAX);
     }
 
     #[test]

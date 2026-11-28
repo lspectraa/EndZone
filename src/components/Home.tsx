@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import type { DataAdapterId, EngineMode, GameView } from '../types';
+import type { DataAdapterId, EngineMode, GameView, LinearChannel } from '../types';
 import { boardFor, showsOnBoard, sportSections, type LeagueGroup } from '../lib/boards';
 import { favoriteKey, type FavoriteTeam } from '../lib/favorites';
 import { kickoffLabel } from '../lib/format';
@@ -361,6 +361,10 @@ function liveFirst<T extends { on: GameView[] } | { leagues: { on: GameView[] }[
   return [...items].sort((a, b) => Number(playing(b)) - Number(playing(a)));
 }
 
+function channelKey(ch: LinearChannel): string {
+  return `ch:${ch.manifestUrl}:${ch.id}`;
+}
+
 /** Games that are on, grouped by sport. A stream is looked up when Watch is pressed. */
 export function Home({
   games,
@@ -369,10 +373,12 @@ export function Home({
   mode = 'demo',
   favorites = [],
   pendingId = null,
+  channels = [],
   spoilerFree = false,
   animateTitle = false,
   onPlay,
   onWatch,
+  onWatchChannel,
   onToggleTeam,
   onTitlePlayed,
 }: {
@@ -382,14 +388,17 @@ export function Home({
   adapter: DataAdapterId;
   mode?: EngineMode;
   favorites?: FavoriteTeam[];
-  /** The one game whose stream is being looked up. */
+  /** The one game or channel whose stream is being looked up. */
   pendingId?: string | null;
+  /** Linear networks from a saved add-on, shown when no game is on. */
+  channels?: LinearChannel[];
   /** Hide every score and win probability on this page. */
   spoilerFree?: boolean;
   /** Roll the ON NOW title in (first Home render of the session only). */
   animateTitle?: boolean;
   onPlay: (games: GameView[]) => void;
   onWatch: () => void;
+  onWatchChannel?: (channel: LinearChannel) => void;
   onToggleTeam?: (team: FavoriteTeam) => void;
   /** Told once Home has mounted, so the title entrance never replays. */
   onTitlePlayed?: () => void;
@@ -470,7 +479,11 @@ export function Home({
           </div>
         ) : (
           <div className="feat feat-empty rise d1">
-            <p>Nothing is in play right now. Games on the scoreboard show up here when they start.</p>
+            <p>
+              {channels.length > 0
+                ? 'Nothing is in play right now. A sports channel from an add-on you saved is below.'
+                : 'Nothing is in play right now. Games on the scoreboard show up here when they start.'}
+            </p>
           </div>
         )}
       </section>
@@ -618,6 +631,42 @@ export function Home({
           )}
         </section>
       </section>
+
+      {hero == null && channels.length > 0 && (
+        <section className="home-rec" aria-labelledby="home-ch-t">
+          <div className="sh">
+            <Heading id="home-ch-t" lines="Channels" label="Recommended" run={0} />
+            <p>No game is on. Every sports channel from the add-ons you saved, with the widely carried feeds first.</p>
+          </div>
+          <ul className="recs recs-channels">
+            {channels.map((ch) => {
+              const pending = pendingId === channelKey(ch);
+              return (
+                <li key={channelKey(ch)} className="rec rec-channel">
+                  <span className="why">
+                    <span className="tag amber">Sports channel</span>
+                  </span>
+                  <div className="rows">
+                    <span className="ln">{ch.name}</span>
+                  </div>
+                  <div className="act">
+                    <button
+                      type="button"
+                      className="fbtn sm pri"
+                      aria-label={pending ? `Finding a stream for ${ch.name}` : `Watch ${ch.name}`}
+                      disabled={pending || pendingId != null}
+                      onClick={() => onWatchChannel?.(ch)}
+                    >
+                      {pending ? 'Finding a stream' : 'Watch'}
+                    </button>
+                  </div>
+                  <small>On while no game is in play</small>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {picks.length > 0 && (
         <section className="home-rec" aria-labelledby="home-rec-t">

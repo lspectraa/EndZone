@@ -649,6 +649,10 @@ pub struct Source {
     pub match_text: String,
     /// Where the source came from ("HLS stream URL", "Add-on manifest", "Local tuner").
     pub origin: String,
+    /// A linear network, not a game stream. Commercial detection stays off for these:
+    /// the network mark is learned only while a scorebug is up, and a channel has none.
+    #[serde(default)]
+    pub linear: bool,
 }
 
 impl Source {
@@ -698,6 +702,9 @@ pub struct Tile {
     #[serde(default)]
     pub delay_locked: bool,
     pub detection: DetectionMode,
+    /// A linear network. The break detector stays off (see [`Source::linear`]).
+    #[serde(default)]
+    pub linear: bool,
     pub bug_box: Option<BugBox>,
 }
 
@@ -711,6 +718,7 @@ impl Tile {
             delay_ms: 0,
             delay_locked: false,
             detection: DetectionMode::DataOnly,
+            linear: false,
             bug_box: None,
         }
     }
@@ -850,6 +858,7 @@ mod tests {
             broadcast_hint: None,
             match_text: String::new(),
             origin: "Add-on manifest".into(),
+            linear: false,
         };
         assert_eq!(s.detection_mode(), DetectionMode::DataOnly);
     }

@@ -540,7 +540,11 @@ export function SourcesPanel(p: Props) {
                                     : wasAdded
                                       ? 'Added'
                                       : 'Show sources'}
-                                  {hit ? ` · ${sportLabel(hit.sport)} ${hit.away.abbr}–${hit.home.abbr}` : ''}
+                                  {hit
+                                    ? ` · ${sportLabel(hit.sport)} ${hit.away.abbr}–${hit.home.abbr}`
+                                    : c.role === 'channel'
+                                      ? ' · sports channel'
+                                      : ''}
                                 </small>
                               </button>
                             </li>

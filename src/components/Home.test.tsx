@@ -511,6 +511,56 @@ describe('Home', () => {
       expect(screen.getAllByTestId('eh')[0]).not.toHaveClass('go');
     });
 
+    it('recommends a sports channel when nothing is in play', async () => {
+      const user = userEvent.setup();
+      const onWatchChannel = vi.fn();
+      render(
+        <Home
+          games={[]}
+          channels={[
+            {
+              id: 'ln:1',
+              type: 'channel',
+              name: 'Lakeshore Sports',
+              description: '',
+              manifestUrl: 'https://addons.example.net/events/manifest.json',
+            },
+            {
+              id: 'ln:2',
+              type: 'channel',
+              name: 'Harbor Network',
+              description: '',
+              manifestUrl: 'https://addons.example.net/events/manifest.json',
+            },
+            {
+              id: 'ln:3',
+              type: 'channel',
+              name: 'Granite Bluff TV',
+              description: '',
+              manifestUrl: 'https://addons.example.net/events/manifest.json',
+            },
+            {
+              id: 'ln:4',
+              type: 'channel',
+              name: 'Marrow Feed',
+              description: '',
+              manifestUrl: 'https://addons.example.net/events/manifest.json',
+            },
+          ]}
+          adapter="espn"
+          onPlay={noop}
+          onWatch={noop}
+          onWatchChannel={onWatchChannel}
+        />,
+      );
+      expect(screen.getByText(/Every sports channel/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Watch Harbor Network' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Watch Granite Bluff TV' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Watch Marrow Feed' })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Watch Lakeshore Sports' }));
+      expect(onWatchChannel).toHaveBeenCalledTimes(1);
+    });
+
     it('leads with the program tile and colours the split from the data', () => {
       const onWatch = vi.fn();
       render(

@@ -21,7 +21,7 @@ import { autoBoard, isNamedLayout, layoutInfo, nextLayout, type NamedLayout } fr
 import { useDockState } from './lib/useDockState';
 import { favoriteKey, type FavoriteTeam } from './lib/favorites';
 import { breakNotice } from './lib/recommend';
-import type { Command, GameView, Settings, UiSnapshot } from './types';
+import type { Command, GameView, LinearChannel, Settings, UiSnapshot } from './types';
 
 function usePrefersReducedMotion(): boolean {
   const query =
@@ -74,6 +74,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [panel, setPanel] = useState<'sources' | 'settings' | null>(null);
   const [screen, setScreen] = useState<'home' | 'watch'>('watch');
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [channels, setChannels] = useState<LinearChannel[]>([]);
   const [railOpen, setRailOpen] = useState(() => {
     try {
       return localStorage.getItem('endzone.rail') !== '0';
@@ -211,6 +212,26 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
   }, [bridge, toast]);
 
+  const addonKey = settings.savedAddons.map((a) => a.url).join('\n');
+  useEffect(() => {
+    if (addonKey === '') {
+      setChannels([]);
+      return;
+    }
+    let stop = false;
+    void bridge
+      .listLinearChannels()
+      .then((list) => {
+        if (!stop) setChannels(list);
+      })
+      .catch(() => {
+        if (!stop) setChannels([]);
+      });
+    return () => {
+      stop = true;
+    };
+  }, [bridge, addonKey]);
+
   const send = useCallback(
     async (cmd: Command) => {
       try {
@@ -293,6 +314,22 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         }
       } finally {
         findingRef.current = false;
+        setPendingId(null);
+      }
+    },
+    [bridge, send, toast],
+  );
+
+  const watchChannel = useCallback(
+    async (ch: LinearChannel) => {
+      setPendingId(`ch:${ch.manifestUrl}:${ch.id}`);
+      try {
+        const tile = await bridge.watchChannel(ch.manifestUrl, ch.id, ch.type, ch.name);
+        await send({ type: 'feature', tile });
+        setScreen('watch');
+      } catch (e) {
+        toast(e instanceof Error ? e.message : `No stream for ${ch.name}`);
+      } finally {
         setPendingId(null);
       }
     },
@@ -657,7 +694,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onTitlePlayed={() => setTitlePlayed(true)}
           favorites={settingsReady ? settings.favoriteTeams : []}
           pendingId={pendingId}
+          channels={channels}
           onPlay={(list) => void play(list)}
+          onWatchChannel={(ch) => void watchChannel(ch)}
           onToggleTeam={
             settingsReady
               ? (team: FavoriteTeam) => {

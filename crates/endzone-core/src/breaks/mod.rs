@@ -312,6 +312,27 @@ pub struct TileBreakView {
     pub back_flash: Option<String>,
 }
 
+impl TileBreakView {
+    /// Live and unmuted. A linear channel uses this: the network mark is learned only
+    /// while a scorebug is up, and a channel has no scorebug, so a missing bug is not a commercial.
+    pub fn on_air(mode: DetectionMode) -> Self {
+        Self {
+            state: BreakState::Live,
+            since: 0,
+            confidence: 0.0,
+            cause: None,
+            evidence: String::new(),
+            chip: String::new(),
+            countdown: None,
+            countdown_ms: None,
+            muted: false,
+            halftime: false,
+            mode,
+            back_flash: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Fsm {
     game_id: String,

@@ -126,6 +126,7 @@ impl SourceList {
             broadcast_hint: hint,
             match_text: String::new(),
             origin: origin.into(),
+            linear: false,
         });
         self.sources.last().expect("just pushed")
     }
@@ -183,6 +184,15 @@ impl SourceList {
             stored.match_text = text;
         }
         self.sources.iter().find(|src| src.id == id)
+    }
+
+    /// Mark a saved add-on stream as a linear network, or clear that mark.
+    pub fn set_linear(&mut self, id: &str, linear: bool) -> bool {
+        let Some(s) = self.sources.iter_mut().find(|s| s.id == id) else {
+            return false;
+        };
+        s.linear = linear;
+        true
     }
 
     /// Add a tuner/M3U channel. Copy-protected channels and bad URLs are refused.

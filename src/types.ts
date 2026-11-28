@@ -463,12 +463,25 @@ export interface HandlingLine {
   supported: boolean;
 }
 
+export type CatalogRole = 'game' | 'channel';
+
 export interface ListedChannel {
   id: string;
   type: string;
   name: string;
   description?: string | null;
   catalog: string;
+  /** A matchup is a game. Anything else in the catalog is a linear network. */
+  role: CatalogRole;
+}
+
+/** A sports network from a saved add-on, offered when no game is on. */
+export interface LinearChannel {
+  id: string;
+  type: string;
+  name: string;
+  description: string;
+  manifestUrl: string;
 }
 
 export interface ManifestRead {

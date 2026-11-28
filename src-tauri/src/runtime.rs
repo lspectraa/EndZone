@@ -115,12 +115,26 @@ fn siblings_after(accepted: &[AcceptedStream], index: usize) -> Vec<AcceptedStre
     out
 }
 
+/// One linear network from a saved add-on, remembered for this session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedChannel {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    pub description: String,
+    pub manifest_url: String,
+}
+
 pub struct Runtime {
     store: Store,
     pub stored: Stored,
     mode: Mode,
     last: Option<UiSnapshot>,
-    triage: Option<((String, String, String), StreamTriage)>,
+    /// Stream lists read this session, keyed by manifest URL, content type, and channel id.
+    /// Kept until the process exits. Not written to the settings file.
+    stream_cache: BTreeMap<(String, String, String), StreamTriage>,
+    /// Channel cards from the last catalog read, for this set of manifest URLs.
+    channel_list: Option<(Vec<String>, Vec<CachedChannel>)>,
     /// Channels the shell itself read from a tuner or an M3U playlist. `add_channel` only takes
     /// one of these, so the webview can't invent a URL or clear a channel's DRM flag.
     offered: Vec<Channel>,
@@ -216,7 +230,8 @@ impl Runtime {
                 started: Instant::now(),
             },
             last: None,
-            triage: None,
+            stream_cache: BTreeMap::new(),
+            channel_list: None,
             offered: Vec::new(),
             next_news: 0,
             next_clips: 0,
@@ -681,7 +696,16 @@ impl Runtime {
         placed
     }
 
-    fn slate_games(&self) -> Vec<endzone_core::model::Game> {
+    pub fn addon_manifest_urls(&self) -> Vec<String> {
+        self.stored
+            .prefs
+            .saved_addons
+            .iter()
+            .map(|a| a.url.clone())
+            .collect()
+    }
+
+    pub fn slate_games(&self) -> Vec<endzone_core::model::Game> {
         match &self.mode {
             Mode::Live { engine, .. } => engine.slate.games().cloned().collect(),
             Mode::Demo { driver, .. } => driver.engine().slate.games().cloned().collect(),
@@ -797,6 +821,7 @@ impl Runtime {
         description: &str,
         stream: &AcceptedStream,
         siblings: &[AcceptedStream],
+        linear: bool,
     ) -> Result<u8, OpenError> {
         let mut queue = Vec::new();
         queue.push(stream.clone());
@@ -813,7 +838,7 @@ impl Runtime {
                 .filter(|s| s.kind != candidate.kind)
                 .cloned()
                 .collect();
-            match self.open_one(now, channel_name, description, &candidate, &rest) {
+            match self.open_one(now, channel_name, description, &candidate, &rest, linear) {
                 Ok(index) => return Ok(index),
                 Err(OpenError::BoardFull) => return Err(OpenError::BoardFull),
                 Err(e) => last = e,
@@ -838,6 +863,7 @@ impl Runtime {
         description: &str,
         stream: &AcceptedStream,
         siblings: &[AcceptedStream],
+        linear: bool,
     ) -> Result<u8, OpenError> {
         let name = endzone_core::sources::clean_label(
             channel_name.trim(),
@@ -850,6 +876,8 @@ impl Runtime {
         );
         if let Some(id) = &existing {
             if let Some(index) = self.tile_of(id) {
+                self.apply_linear(id, linear);
+                let _ = self.after_sources_change(now);
                 return Ok(index);
             }
         }
@@ -857,7 +885,7 @@ impl Runtime {
             return Err(OpenError::BoardFull);
         }
         let added = existing.is_none();
-        self.add_addon_stream(now, stream, channel_name, description, siblings)
+        self.add_addon_stream(now, stream, channel_name, description, siblings, linear)
             .map_err(OpenError::Message)?;
         let id = existing.or_else(|| {
             self.stored
@@ -1153,10 +1181,39 @@ impl Runtime {
         channel_id: &str,
         t: StreamTriage,
     ) {
-        self.triage = Some((
-            (manifest_url.into(), content_type.into(), channel_id.into()),
+        self.stream_cache.insert(
+            (
+                manifest_url.to_string(),
+                content_type.to_string(),
+                channel_id.to_string(),
+            ),
             t,
-        ));
+        );
+    }
+
+    pub fn cached_triage(
+        &self,
+        manifest_url: &str,
+        content_type: &str,
+        channel_id: &str,
+    ) -> Option<StreamTriage> {
+        self.stream_cache
+            .get(&(
+                manifest_url.to_string(),
+                content_type.to_string(),
+                channel_id.to_string(),
+            ))
+            .cloned()
+    }
+
+    /// The channel cards already read for these manifests, in list order.
+    pub fn cached_channels(&self, urls: &[String]) -> Option<Vec<CachedChannel>> {
+        let (cached_urls, channels) = self.channel_list.as_ref()?;
+        (cached_urls == urls).then(|| channels.clone())
+    }
+
+    pub fn store_channels(&mut self, urls: Vec<String>, channels: Vec<CachedChannel>) {
+        self.channel_list = Some((urls, channels));
     }
 
     /// The chosen stream and the other streams from that channel, later ones first.
@@ -1167,10 +1224,7 @@ impl Runtime {
         channel_id: &str,
         index: usize,
     ) -> Option<(AcceptedStream, Vec<AcceptedStream>)> {
-        let ((m, kind, c), t) = self.triage.as_ref()?;
-        if m != manifest_url || kind != content_type || c != channel_id {
-            return None;
-        }
+        let t = self.cached_triage(manifest_url, content_type, channel_id)?;
         let stream = t.accepted.get(index)?.clone();
         Some((stream, siblings_after(&t.accepted, index)))
     }
@@ -1182,6 +1236,7 @@ impl Runtime {
         channel_name: &str,
         description: &str,
         siblings: &[AcceptedStream],
+        linear: bool,
     ) -> Result<session::SourcesState, String> {
         let name = endzone_core::sources::clean_label(
             channel_name.trim(),
@@ -1193,6 +1248,7 @@ impl Runtime {
             &stream.kind,
         ) {
             self.refresh_saved(&id, stream, siblings, channel_name, description);
+            self.apply_linear(&id, linear);
             let on_tile = self
                 .stored
                 .session
@@ -1217,11 +1273,30 @@ impl Runtime {
             .id
             .clone();
         self.keep_channel_text(&id, channel_name, description, stream);
+        self.apply_linear(&id, linear);
         self.remember_failover(&id, siblings);
         if self.place(&id).is_ok() {
             self.hold(&id);
         }
         self.after_sources_change(now)
+    }
+
+    /// Remember whether this stream is a linear network, and keep that tile unmapped.
+    fn apply_linear(&mut self, id: &str, linear: bool) {
+        self.stored.session.sources.set_linear(id, linear);
+        if let Some(t) = self
+            .stored
+            .session
+            .tiles
+            .iter_mut()
+            .find(|t| t.source_id.as_deref() == Some(id))
+        {
+            t.linear = linear;
+            if linear && t.matched_by.as_deref() != Some("manual") {
+                t.game_id = None;
+                t.matched_by = Some("channel".into());
+            }
+        }
     }
 
     /// Remember the channel title, not the mirror's network label.
@@ -1370,10 +1445,19 @@ impl Runtime {
                 }
                 continue;
             }
-            let Some(added) = self.stored.session.sources.add_addon_stream(&stream, &name) else {
-                continue;
+            let was_linear = self
+                .stored
+                .session
+                .sources
+                .get(current)
+                .is_some_and(|s| s.linear);
+            let id = match self.stored.session.sources.add_addon_stream(&stream, &name) {
+                Some(added) => added.id.clone(),
+                None => continue,
             };
-            let id = added.id.clone();
+            if was_linear {
+                self.stored.session.sources.set_linear(&id, true);
+            }
             self.remember_failover(&id, &rest);
             self.stored.session.sources.clear_mirrors(current);
             return Some(id);
@@ -2044,7 +2128,7 @@ mod tests {
         let first = stream("https://stream.example.org/a.m3u8", "Mirror A");
         let second = stream("https://stream.example.org/b.m3u8", "Mirror B");
         let third = stream("https://stream.example.org/c.m3u8", "Mirror C");
-        r.add_addon_stream(NOW, &first, "Example at Home", "", &[second, third])
+        r.add_addon_stream(NOW, &first, "Example at Home", "", &[second, third], false)
             .unwrap();
         let st = r.try_mirror(NOW + 1, 0).unwrap();
         assert!(
@@ -2128,7 +2212,7 @@ mod tests {
         let (mut r, d) = rt("mirror-generic");
         let first = stream("https://stream.example.org/a.m3u8", "Mirror A");
         let second = stream("https://stream.example.org/b.m3u8", "Mirror B");
-        r.add_addon_stream(NOW, &first, "Example at Home", "", &[second])
+        r.add_addon_stream(NOW, &first, "Example at Home", "", &[second], false)
             .unwrap();
         let game = Game {
             id: "g".into(),
@@ -2192,6 +2276,7 @@ mod tests {
             "Coldwater Tech at Ironwood State",
             "",
             &[second],
+            false,
         )
         .unwrap();
         r.failover.clear();
@@ -2250,8 +2335,15 @@ mod tests {
     fn a_bad_saved_mirror_is_not_added() {
         let (mut r, d) = rt("bad-mirror");
         let first = stream("https://stream.example.org/a.m3u8", "Main");
-        r.add_addon_stream(NOW, &first, "Coldwater Tech at Ironwood State", "", &[])
-            .unwrap();
+        r.add_addon_stream(
+            NOW,
+            &first,
+            "Coldwater Tech at Ironwood State",
+            "",
+            &[],
+            false,
+        )
+        .unwrap();
         let id = r.stored.session.tiles[0].source_id.clone().unwrap();
         r.failover.clear();
         r.stored.session.sources.set_mirrors(
@@ -2298,9 +2390,9 @@ mod tests {
         let (mut r, d) = rt("sibling-game");
         let first = stream("https://stream.example.org/a.m3u8", "A");
         let second = stream("https://stream.example.org/b.m3u8", "B");
-        r.add_addon_stream(NOW, &first, "Coldwater Tech", "", &[])
+        r.add_addon_stream(NOW, &first, "Coldwater Tech", "", &[], false)
             .unwrap();
-        r.add_addon_stream(NOW, &second, "Ironwood State", "", &[])
+        r.add_addon_stream(NOW, &second, "Ironwood State", "", &[], false)
             .unwrap();
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![football("g", GameStatus::InProgress)]);
@@ -2351,6 +2443,7 @@ mod tests {
                 "",
                 &stream("https://stream.example.org/extra.m3u8", "Extra"),
                 &[],
+                false,
             )
             .unwrap_err();
         assert_eq!(err, OpenError::BoardFull);
@@ -2374,6 +2467,7 @@ mod tests {
             "",
             &stream("https://stream.example.org/a.m3u8", "A"),
             &[],
+            false,
         )
         .unwrap();
         let err = r
@@ -2383,6 +2477,7 @@ mod tests {
                 "",
                 &stream("https://stream.example.org/b.m3u8", "B"),
                 &[],
+                false,
             )
             .unwrap_err();
         assert!(matches!(err, OpenError::Message(_)), "{err}");
@@ -2397,8 +2492,15 @@ mod tests {
     fn a_kept_final_is_still_there_after_a_restart() {
         let (mut r, d) = rt("kept");
         let first = stream("https://stream.example.org/a.m3u8", "A");
-        r.add_addon_stream(NOW, &first, "Coldwater Tech at Ironwood State", "", &[])
-            .unwrap();
+        r.add_addon_stream(
+            NOW,
+            &first,
+            "Coldwater Tech at Ironwood State",
+            "",
+            &[],
+            false,
+        )
+        .unwrap();
         let mut g = football("g", GameStatus::InProgress);
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![g.clone()]);
@@ -2431,7 +2533,14 @@ mod tests {
 
         let (mut fresh, d2) = rt("unkept");
         fresh
-            .add_addon_stream(NOW, &first, "Coldwater Tech at Ironwood State", "", &[])
+            .add_addon_stream(
+                NOW,
+                &first,
+                "Coldwater Tech at Ironwood State",
+                "",
+                &[],
+                false,
+            )
             .unwrap();
         fresh.watched.clear();
         fresh.stored.session.watched.clear();

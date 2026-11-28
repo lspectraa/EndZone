@@ -34,6 +34,7 @@ pub fn text_matches_game(text: &str, game: &Game) -> bool {
         broadcast_hint: None,
         match_text: text.to_string(),
         origin: String::new(),
+        linear: false,
     };
     match_score(&source, game) >= 2
 }
@@ -674,6 +675,19 @@ pub fn channel_text_to_keep(
     let blob = super::addon::channel_blob(name, description);
     let mirror = mirror_text.trim();
     let have = existing.trim();
+    // The listing is the game. A mirror named like a network does not replace it.
+    if super::addon::catalog_role(name) == super::addon::CatalogRole::Game {
+        return super::clean_label(name, 240);
+    }
+    // The listing is a channel name and the nested source text is the matchup.
+    // A line break in that text would glue the network name onto the school name.
+    if super::addon::catalog_role(mirror) == super::addon::CatalogRole::Game {
+        let flat: String = mirror
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        return super::clean_label(&flat, 240);
+    }
     let hit = |t: &str| !t.is_empty() && games.iter().any(|g| text_matches_game(t, g));
     let chosen = if hit(name) {
         name.to_string()
@@ -837,8 +851,59 @@ pub fn duplicate_source_ids(sources: &[Source], keep: &BTreeSet<String>) -> Vec<
     drop_ids
 }
 
+/// A saved stream whose title is a matchup is a game, even when an earlier pass marked
+/// it linear because the mirror was named like a network.
+fn source_names_matchup(src: &Source) -> bool {
+    let role = super::addon::catalog_role;
+    role(&src.match_text) == super::addon::CatalogRole::Game
+        || src
+            .broadcast_hint
+            .as_deref()
+            .is_some_and(|h| role(h) == super::addon::CatalogRole::Game)
+}
+
+/// A catalog title to watch on its own: not a matchup, and not a broadcast name already
+/// attached to a game that is still on the board.
+///
+/// `streams` are the nested source label and its full text. A game whose mirror is
+/// named like a network ("Harbor Network") stays a game when the listing or that
+/// text is a matchup. A network whose own text has no matchup stays a channel.
+pub fn is_linear_source(title: &str, streams: &[&str], games: &[Game]) -> bool {
+    let game_text = super::addon::catalog_role(title) == super::addon::CatalogRole::Game
+        || streams
+            .iter()
+            .any(|s| super::addon::catalog_role(s) == super::addon::CatalogRole::Game);
+    if game_text {
+        return false;
+    }
+    is_linear_listing(title, games)
+}
+
+/// A catalog title to watch on its own: not a matchup, and not a broadcast name already
+/// attached to a game that is still on the board.
+pub fn is_linear_listing(title: &str, games: &[Game]) -> bool {
+    if super::addon::catalog_role(title) != super::addon::CatalogRole::Channel {
+        return false;
+    }
+    let source = Source {
+        id: String::new(),
+        label: title.to_string(),
+        kind: SourceKind::Demo,
+        broadcast_hint: Some(title.to_string()),
+        match_text: title.to_string(),
+        origin: String::new(),
+        linear: false,
+    };
+    !games.iter().any(|g| {
+        g.status != GameStatus::Final
+            && g.status != GameStatus::Postponed
+            && match_rank(&source, g, games).points >= 1
+    })
+}
+
 /// Add-on streams that are not on a tile and do not name a game still on the board.
 /// An empty slate removes nothing: the feed may simply be down.
+/// A linear network is kept: it is not supposed to name a game.
 pub fn stale_addon_ids(sources: &[Source], games: &[Game], keep: &BTreeSet<String>) -> Vec<String> {
     if games.is_empty() {
         return Vec::new();
@@ -853,6 +918,7 @@ pub fn stale_addon_ids(sources: &[Source], games: &[Game], keep: &BTreeSet<Strin
     sources
         .iter()
         .filter(|s| s.origin == "Add-on manifest")
+        .filter(|s| !s.linear)
         .filter(|s| !keep.contains(&s.id))
         .filter(|s| !still_on(s))
         .map(|s| s.id.clone())
@@ -899,6 +965,7 @@ pub fn names_other_game(label: &str, match_text: &str, game_id: &str, games: &[G
         broadcast_hint: None,
         match_text: match_text.to_string(),
         origin: String::new(),
+        linear: false,
     };
     let mine = match_rank(&own, game, games);
     games.iter().any(|other| {
@@ -926,6 +993,7 @@ pub fn stream_fits_game(
         broadcast_hint: None,
         match_text: match_text.to_string(),
         origin: String::new(),
+        linear: false,
     };
     if fits_game(&own, game, games) {
         return true;
@@ -1066,6 +1134,18 @@ pub fn assign_games(
         else {
             continue;
         };
+        let matchup = source_names_matchup(src);
+        t.linear = src.linear && !matchup;
+        // A linear network is not a game. Leave a manual mapping alone; otherwise keep it unmapped
+        // so the break detector stays off (a channel has no scorebug for the network mark to learn from).
+        // A matchup that was marked linear because its mirror is a network name is still a game.
+        if src.linear && !matchup {
+            if t.matched_by.as_deref() != Some("manual") {
+                t.game_id = None;
+                t.matched_by = Some("channel".into());
+            }
+            continue;
+        }
         // Score every live game, including ones already on a tile. A taken best
         // match leaves this tile unmapped instead of falling through to a weaker game.
         if let Some(id) = covered_game(src, games) {
@@ -1107,6 +1187,7 @@ mod tests {
             broadcast_hint: hint.map(Into::into),
             match_text: String::new(),
             origin: "HLS stream URL".into(),
+            linear: false,
         }
     }
 
@@ -1300,6 +1381,26 @@ mod tests {
             channel_text_to_keep("Feed 2", "", "Lakeshire vs Harbor Point", "", &games),
             "Lakeshire vs Harbor Point"
         );
+        assert_eq!(
+            channel_text_to_keep(
+                "Lakeshire vs Harbor Point",
+                "",
+                "Harbor Network",
+                "",
+                &games
+            ),
+            "Lakeshire vs Harbor Point"
+        );
+        assert_eq!(
+            channel_text_to_keep(
+                "Live sports",
+                "",
+                "Harbor Network\nLakeshire vs Harbor Point",
+                "",
+                &[]
+            ),
+            "Harbor Network Lakeshire vs Harbor Point"
+        );
     }
 
     #[test]
@@ -1454,6 +1555,60 @@ mod tests {
         assert!(!drop.contains(&"watch".to_string()));
         assert!(!drop.contains(&"paste".to_string()));
         assert!(stale_addon_ids(&sources, &[], &BTreeSet::new()).is_empty());
+    }
+
+    #[test]
+    fn a_linear_network_is_not_matched_to_a_game_and_is_not_dropped() {
+        let games = vec![game("1")];
+        assert!(is_linear_listing("Lakeshore Sports", &games));
+        assert!(is_linear_listing("Harbor Network HD", &[]));
+        assert!(!is_linear_listing(
+            "Coldwater Tech at Ironwood State",
+            &games
+        ));
+        assert!(!is_linear_listing("Coldwater Tech", &games));
+        assert!(!is_linear_source(
+            "Coldwater Tech at Ironwood State",
+            &["Harbor Network"],
+            &games
+        ));
+        assert!(!is_linear_source(
+            "Live sports",
+            &["Harbor Network\nColdwater Tech vs Ironwood State"],
+            &games
+        ));
+        assert!(is_linear_source(
+            "Lakeshore Sports",
+            &["Harbor Network HD"],
+            &games
+        ));
+        let mut misfiled = src(
+            "game",
+            "Add-on channel · Harbor Network",
+            Some("Harbor Network"),
+        );
+        misfiled.linear = true;
+        misfiled.match_text = "Coldwater Tech vs Ironwood State".into();
+        misfiled.origin = "Add-on manifest".into();
+        let mut tiles = vec![Tile::new(0)];
+        tiles[0].source_id = Some(misfiled.id.clone());
+        assign_games(&mut tiles, &[misfiled], &games, &BTreeMap::new());
+        assert!(!tiles[0].linear);
+        assert_eq!(tiles[0].game_id.as_deref(), Some("1"));
+        let mut channel = src(
+            "ch",
+            "Add-on channel · Lakeshore Sports",
+            Some("Lakeshore Sports"),
+        );
+        channel.linear = true;
+        channel.origin = "Add-on manifest".into();
+        let mut tiles = vec![Tile::new(0)];
+        tiles[0].source_id = Some(channel.id.clone());
+        assign_games(&mut tiles, &[channel.clone()], &games, &BTreeMap::new());
+        assert!(tiles[0].linear);
+        assert!(tiles[0].game_id.is_none());
+        assert_eq!(tiles[0].matched_by.as_deref(), Some("channel"));
+        assert!(stale_addon_ids(&[channel], &games, &BTreeSet::new()).is_empty());
     }
 
     #[test]

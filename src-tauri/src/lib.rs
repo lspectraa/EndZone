@@ -17,7 +17,7 @@ use runtime::Runtime;
 use serde::Serialize;
 use settings::{SecretKind, SettingsView, Store};
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
@@ -42,6 +42,11 @@ struct AppState {
     runtime: Arc<Mutex<Runtime>>,
     /// Tiles whose frame is being read. A second sample for that tile is skipped.
     reading: Arc<Mutex<BTreeSet<u8>>>,
+    /// A stream-list prefetch is already walking the channel cache.
+    prefetching: Arc<AtomicBool>,
+    /// The channel list the prefetch thread should walk next. A newer list replaces
+    /// one that has not been taken yet, so a second read is not dropped.
+    prefetch_next: Arc<Mutex<Option<Vec<LinearChannel>>>>,
 }
 
 impl AppState {
@@ -49,6 +54,8 @@ impl AppState {
         Self {
             runtime: Arc::new(Mutex::new(runtime)),
             reading: Arc::new(Mutex::new(BTreeSet::new())),
+            prefetching: Arc::new(AtomicBool::new(false)),
+            prefetch_next: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -293,6 +300,8 @@ struct ListedChannel {
     name: String,
     description: Option<String>,
     catalog: String,
+    /// "game" for a matchup title, "channel" for a linear network.
+    role: addon::CatalogRole,
 }
 
 #[tauri::command]
@@ -338,9 +347,10 @@ async fn read_manifest(url: String) -> Result<ManifestRead, String> {
                 channels.push(ListedChannel {
                     id: m.id,
                     kind,
-                    name: m.name,
+                    name: m.name.clone(),
                     description: m.description,
                     catalog: catalog_name.clone(),
+                    role: addon::catalog_role(&m.name),
                 });
             }
         }
@@ -425,6 +435,7 @@ fn channel_score(
         broadcast_hint: Some(text.to_string()),
         match_text: text.to_string(),
         origin: String::new(),
+        linear: false,
     };
     if !fits_game(&source, game, games) {
         return MatchRank { points: 0, tags: 0 };
@@ -514,6 +525,7 @@ async fn watch_game(state: State<'_, AppState>, game_id: String) -> Result<u8, S
                     &found.description,
                     &found.stream,
                     &found.siblings,
+                    false,
                 ) {
                     Ok(tile) => return Ok(tile),
                     Err(runtime::OpenError::BoardFull) => {
@@ -585,6 +597,9 @@ async fn add_addon_stream(
                 channel_id.clone(),
             );
             let t = blocking(move || fetch_triage(&m, &k, &c)).await?;
+            state
+                .lock()
+                .cache_triage(&manifest_url, &content_type, &channel_id, t.clone());
             let stream = t
                 .accepted
                 .get(index)
@@ -596,9 +611,287 @@ async fn add_addon_stream(
             (stream, siblings)
         }
     };
+    let linear = {
+        let games = state.lock().slate_games();
+        endzone_core::sources::matching::is_linear_source(
+            &channel_name,
+            &[&stream.label, &stream.match_text],
+            &games,
+        )
+    };
     state
         .lock()
-        .add_addon_stream(now_ms(), &stream, &channel_name, "", &siblings)
+        .add_addon_stream(now_ms(), &stream, &channel_name, "", &siblings, linear)
+}
+
+/// How many cards one catalog page is assumed to hold. A shorter page is the last one.
+const CATALOG_PAGE: usize = 100;
+/// Safety stop so a catalog that ignores `skip` cannot be requested forever.
+const CATALOG_PAGES: usize = 20;
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LinearChannel {
+    id: String,
+    #[serde(rename = "type")]
+    kind: String,
+    name: String,
+    description: String,
+    manifest_url: String,
+}
+
+impl From<runtime::CachedChannel> for LinearChannel {
+    fn from(c: runtime::CachedChannel) -> Self {
+        Self {
+            id: c.id,
+            kind: c.kind,
+            name: c.name,
+            description: c.description,
+            manifest_url: c.manifest_url,
+        }
+    }
+}
+
+impl From<&LinearChannel> for runtime::CachedChannel {
+    fn from(c: &LinearChannel) -> Self {
+        Self {
+            id: c.id.clone(),
+            kind: c.kind.clone(),
+            name: c.name.clone(),
+            description: c.description.clone(),
+            manifest_url: c.manifest_url.clone(),
+        }
+    }
+}
+
+fn sort_channels(channels: &mut [LinearChannel]) {
+    channels.sort_by(|a, b| {
+        addon::channel_list_key(&a.name)
+            .cmp(&addon::channel_list_key(&b.name))
+            .then(a.manifest_url.cmp(&b.manifest_url))
+            .then(a.id.cmp(&b.id))
+    });
+}
+
+/// Every page of one catalog. The first short page, an error, or a page with no new
+/// cards ends the walk.
+fn catalog_metas(client: &AddonClient, kind: &str, catalog_id: &str) -> Vec<addon::MetaPreview> {
+    let mut all = Vec::new();
+    let mut seen = BTreeSet::new();
+    for page in 0..CATALOG_PAGES {
+        let skip = page * CATALOG_PAGE;
+        let req = client.catalog_page(kind, catalog_id, skip);
+        let Ok(body) = net::fetch(&req) else {
+            break;
+        };
+        let Ok(metas) = addon::parse_catalog(&body) else {
+            break;
+        };
+        if metas.is_empty() {
+            break;
+        }
+        let mut added = 0usize;
+        for meta in metas.iter() {
+            if seen.insert(meta.id.clone()) {
+                added += 1;
+            }
+        }
+        if added == 0 {
+            break;
+        }
+        let full = metas.len() >= CATALOG_PAGE;
+        all.extend(metas);
+        if !full {
+            break;
+        }
+    }
+    all
+}
+
+fn linear_from_manifest(url: &str) -> Vec<LinearChannel> {
+    let Ok(client) = AddonClient::from_manifest_url(url) else {
+        return Vec::new();
+    };
+    let Ok(body) = net::fetch(&client.manifest_request()) else {
+        return Vec::new();
+    };
+    let Ok(manifest) = addon::parse_manifest(&body) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for catalog in manifest.summary().catalogs {
+        for meta in catalog_metas(&client, &catalog.kind, &catalog.id) {
+            if !seen.insert(meta.id.clone()) {
+                continue;
+            }
+            if addon::catalog_role(&meta.name) != addon::CatalogRole::Channel {
+                continue;
+            }
+            let kind = if addon::is_listable_type(&meta.kind) {
+                meta.kind
+            } else {
+                catalog.kind.clone()
+            };
+            out.push(LinearChannel {
+                id: meta.id,
+                kind,
+                name: meta.name,
+                description: meta.description.unwrap_or_default(),
+                manifest_url: url.to_string(),
+            });
+        }
+    }
+    out
+}
+
+fn prefetch_streams(state: AppState, channels: Vec<LinearChannel>) {
+    *state
+        .prefetch_next
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(channels);
+    if state
+        .prefetching
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    std::thread::spawn(move || loop {
+        let batch = state
+            .prefetch_next
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        let Some(batch) = batch else {
+            state.prefetching.store(false, Ordering::Release);
+            let queued = state
+                .prefetch_next
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some();
+            if queued
+                && state
+                    .prefetching
+                    .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok()
+            {
+                continue;
+            }
+            break;
+        };
+        for channel in batch {
+            if state
+                .lock()
+                .cached_triage(&channel.manifest_url, &channel.kind, &channel.id)
+                .is_some()
+            {
+                continue;
+            }
+            let Ok(triage) = fetch_triage(&channel.manifest_url, &channel.kind, &channel.id) else {
+                continue;
+            };
+            state
+                .lock()
+                .cache_triage(&channel.manifest_url, &channel.kind, &channel.id, triage);
+        }
+    });
+}
+
+/// Network listings from the user's saved add-ons. Matchup titles are left out;
+/// those stay on the game path. The list and each channel's stream list stay in
+/// memory until the app exits.
+#[tauri::command]
+async fn list_linear_channels(state: State<'_, AppState>) -> Result<Vec<LinearChannel>, String> {
+    let urls = state.lock().addon_manifest_urls();
+    let cached = state.lock().cached_channels(&urls);
+    let listed = if let Some(cached) = cached {
+        cached.into_iter().map(LinearChannel::from).collect()
+    } else {
+        let urls_for_fetch = urls.clone();
+        let mut found = blocking(move || {
+            let mut out = Vec::new();
+            for url in &urls_for_fetch {
+                out.extend(linear_from_manifest(url));
+            }
+            sort_channels(&mut out);
+            Ok(out)
+        })
+        .await?;
+        sort_channels(&mut found);
+        state.lock().store_channels(
+            urls,
+            found.iter().map(runtime::CachedChannel::from).collect(),
+        );
+        found
+    };
+    prefetch_streams(state.inner().clone(), listed.clone());
+    Ok(listed)
+}
+
+/// Open one linear network on a tile. Commercial detection stays off for it.
+#[tauri::command]
+async fn watch_channel(
+    state: State<'_, AppState>,
+    manifest_url: String,
+    channel_id: String,
+    content_type: String,
+    name: String,
+) -> Result<u8, String> {
+    arg(&channel_id, "channel id")?;
+    arg(&content_type, "content type")?;
+    arg(&name, "channel name")?;
+    if addon::catalog_role(&name) != addon::CatalogRole::Channel {
+        return Err("That listing is a game".into());
+    }
+    let cached = state
+        .lock()
+        .cached_triage(&manifest_url, &content_type, &channel_id);
+    let triage = match cached {
+        Some(t) => t,
+        None => {
+            let (url, kind, id) = (
+                manifest_url.clone(),
+                content_type.clone(),
+                channel_id.clone(),
+            );
+            let t = blocking(move || fetch_triage(&url, &kind, &id)).await?;
+            state
+                .lock()
+                .cache_triage(&manifest_url, &content_type, &channel_id, t.clone());
+            t
+        }
+    };
+    let Some((stream, siblings)) = addon::choose_mirror(&triage.accepted) else {
+        return Err("No playable stream for this channel".into());
+    };
+    // A game whose mirror is named like a network stays a game. The matchup text
+    // is what gets matched; the network name is only the mirror.
+    let stream_is_game = addon::catalog_role(&stream.match_text) == addon::CatalogRole::Game
+        || addon::catalog_role(&stream.label) == addon::CatalogRole::Game;
+    let open_name =
+        if stream_is_game && addon::catalog_role(&stream.match_text) == addon::CatalogRole::Game {
+            stream.match_text.clone()
+        } else {
+            name
+        };
+    let found = FoundChannel {
+        name: open_name,
+        description: String::new(),
+        stream,
+        siblings,
+    };
+    state
+        .lock()
+        .open_fetched(
+            now_ms(),
+            &found.name,
+            &found.description,
+            &found.stream,
+            &found.siblings,
+            !stream_is_game,
+        )
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -827,6 +1120,8 @@ pub fn run() {
             assign_source,
             try_mirror,
             watch_game,
+            list_linear_channels,
+            watch_channel,
             open_external,
             open_provider_window,
         ])

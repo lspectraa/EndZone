@@ -24,6 +24,8 @@
     "allow-assign-source",
     "allow-try-mirror",
     "allow-watch-game",
+    "allow-list-linear-channels",
+    "allow-watch-channel",
     "allow-open-external",
     "allow-open-provider-window"
   ]

@@ -580,6 +580,14 @@ export class BrowserBridge implements Bridge {
     throw new BridgeError('Add a stream in Sources. Looking up an add-on channel is desktop only.');
   }
 
+  async listLinearChannels(): Promise<never> {
+    throw new BridgeError(DESKTOP_ONLY);
+  }
+
+  async watchChannel(): Promise<number> {
+    throw new BridgeError(DESKTOP_ONLY);
+  }
+
   async assignSource(tile: number, sourceId: string | null): Promise<SourcesState> {
     while (this.sources.tiles.length <= tile && this.sources.tiles.length < 8) {
       const index = this.sources.tiles.length;

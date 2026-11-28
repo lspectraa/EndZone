@@ -554,11 +554,16 @@ impl Session {
         let same_stream = t.source_id.as_deref() == Some(src.id.as_str());
         t.source_id = Some(src.id.clone());
         t.detection = src.detection_mode();
+        t.linear = src.linear;
         // The scorebug sits in a different place on a different stream.
         if !same_stream {
             t.bug_box = None;
         }
-        if t.matched_by.as_deref() != Some("manual") {
+        if src.linear && t.matched_by.as_deref() != Some("manual") {
+            // No game, so the break detector stays off. A channel has no scorebug.
+            t.game_id = None;
+            t.matched_by = Some("channel".into());
+        } else if t.matched_by.as_deref() != Some("manual") {
             t.game_id = None;
             t.matched_by = None;
         }
@@ -647,6 +652,11 @@ impl Session {
                 t.source_id = None;
                 t.detection = DetectionMode::DataOnly;
             }
+            t.linear = t
+                .source_id
+                .as_deref()
+                .and_then(|id| self.sources.get(id))
+                .is_some_and(|s| s.linear);
         }
         self.trim();
         dropped
@@ -1510,6 +1520,7 @@ mod tests {
             broadcast_hint: Some("Coldwater Tech at Ironwood State".into()),
             match_text: String::new(),
             origin: "Add-on manifest".into(),
+            linear: false,
         };
         let unmatched = Source {
             id: "s2".into(),
@@ -1521,6 +1532,7 @@ mod tests {
             broadcast_hint: Some("Example 3".into()),
             match_text: String::new(),
             origin: "Add-on manifest".into(),
+            linear: false,
         };
         let mut tiles = vec![Tile::new(0), Tile::new(1), Tile::new(2)];
         tiles[0].source_id = Some("s1".into());

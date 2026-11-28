@@ -23,6 +23,8 @@ const COMMANDS: &[&str] = &[
     "assign_source",
     "try_mirror",
     "watch_game",
+    "list_linear_channels",
+    "watch_channel",
     "open_external",
     "open_provider_window",
 ];

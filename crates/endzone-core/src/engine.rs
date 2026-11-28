@@ -1014,6 +1014,11 @@ impl Engine {
             }
         }
         self.watermark_sample(tile, now, update.mark);
+        // A linear channel has no scorebug. The network mark is learned only while a scorebug
+        // is up, so that reader cannot call a commercial here. Leave the tile live.
+        if self.tiles.iter().any(|t| t.index == tile && t.linear) {
+            return true;
+        }
         // A running on-screen clock is the game, checked on every sample (about twice a
         // second, so a return is seen well inside five seconds). The feed can be ahead
         // of the stream, so it does not decide that a commercial is over.
@@ -1150,6 +1155,13 @@ impl Engine {
         // Break detector per tile.
         let mut views: BTreeMap<u8, TileBreakView> = BTreeMap::new();
         for t in &self.tiles {
+            if t.linear {
+                // Same reason as observe_frame: no scorebug, so the watermark cannot
+                // learn a mark, and the data-prior break detector does not apply.
+                self.detector.unbind(t.index);
+                views.insert(t.index, TileBreakView::on_air(t.detection));
+                continue;
+            }
             if let Some(gid) = &t.game_id {
                 self.detector.bind(t.index, gid, now);
             }
@@ -1566,6 +1578,22 @@ mod tests {
         assert_eq!(s.scores[0].tile, 0);
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"clockLabel\":\"Q4 5:00\""));
+    }
+
+    #[test]
+    fn a_linear_channel_stays_live_when_the_picture_has_no_scorebug() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut t = Tile::new(0);
+        t.linear = true;
+        t.source_id = Some("src-1".into());
+        t.detection = DetectionMode::DataAndScorebug;
+        e.set_tiles(vec![t], BTreeMap::new());
+        e.detector.ensure(0, 0);
+        e.detector.mark_picture_off(0, 1_000, None);
+        assert_eq!(e.detector.state(0), BreakState::Break);
+        let snap = e.tick(2_000);
+        assert_eq!(snap.tiles[0].brk.state, BreakState::Live);
+        assert!(!snap.tiles[0].brk.muted);
     }
 
     #[test]

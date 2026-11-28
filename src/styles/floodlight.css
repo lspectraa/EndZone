@@ -1103,6 +1103,13 @@
   gap: 12px;
   margin-bottom: 26px;
 }
+.recs-channels {
+  max-height: min(70vh, 720px);
+  overflow: auto;
+  align-content: start;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+}
 .rec {
   position: relative;
   display: grid;
@@ -1154,6 +1161,10 @@
 }
 .rec .ln.trail {
   color: var(--mut);
+}
+.rec-channel .ln {
+  font-size: 18px;
+  line-height: 1.15;
 }
 .rec small {
   grid-column: 1 / -1;
