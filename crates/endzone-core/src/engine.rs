@@ -2249,6 +2249,49 @@ mod tests {
     }
 
     #[test]
+    fn clockless_second_overtime_holds_a_feed_halftime() {
+        let stream = TileSource {
+            id: "s".into(),
+            label: "HLS stream URL".into(),
+            type_label: "HLS stream URL".into(),
+            detail: String::new(),
+            kind: SourceKind::StreamUrl {
+                url: "https://stream.example.org/a.m3u8".into(),
+                headers: vec![],
+            },
+        };
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        let mut g = game("g");
+        g.away_score = 24;
+        g.home_score = 21;
+        g.period = 4;
+        g.clock_secs = 0;
+        let mut t = tile(0, "g");
+        t.source_id = Some("s".into());
+        e.set_tiles(vec![t], [(0, stream)].into_iter().collect());
+        e.ingest_scoreboard(0, vec![g.clone()]);
+        for n in 0..3u64 {
+            observe_words(
+                &mut e,
+                1_000 + n * 1_000,
+                &["CWT", "24", "IWS", "21", "2nd", "OT", "1ST", "&", "10"],
+            );
+        }
+        let on = e.tick(4_000);
+        assert_eq!(on.tiles[0].brk.state, BreakState::Live);
+        assert_eq!(on.tiles[0].screen_clock.as_deref(), Some("OT2"));
+        g.status = GameStatus::Halftime;
+        e.ingest_scoreboard(4_000, vec![g]);
+        observe_words(&mut e, 5_000, &["CWT", "24", "IWS", "21", "2nd OT"]);
+        assert_ne!(
+            e.tick(40_000).tiles[0].brk.state,
+            BreakState::Halftime,
+            "the scorebug still shows 2nd overtime"
+        );
+        assert_eq!(e.tick(40_000).tiles[0].screen_clock.as_deref(), Some("OT2"));
+    }
+
+    #[test]
     fn a_decoded_baseball_stream_does_not_wait_for_a_game_clock() {
         let stream = TileSource {
             id: "s".into(),

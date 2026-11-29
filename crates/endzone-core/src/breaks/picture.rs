@@ -15,7 +15,7 @@
 //!    built-in reader runs only for a frame that arrived with no read. Once the box is
 //!    known it is saved on the tile, and later samples read only that area of the stream.
 //!    A readable clock, a score that belongs to this game, or overtime with no clock
-//!    (football) means the graphic is still up.
+//!    (football: "OT", "2OT", "2nd OT", "overtime") means the graphic is still up.
 //!
 //! Samples that are unreadable are skipped. A miss is reported only after a scorebug has been
 //! learned and then fails the number check.
@@ -1110,7 +1110,10 @@ fn read_scorebug(
     }
     let mut best: Option<(i32, ReadFound)> = None;
     for row in word_rows(placed) {
-        for group in cluster_words(row, frame.width) {
+        let groups = cluster_words(row, frame.width);
+        let mut texts_in_row = Vec::new();
+        let mut row_best: Option<(i32, ReadFound)> = None;
+        for group in groups {
             let texts: Vec<String> = group.iter().map(|(_, w)| w.text.clone()).collect();
             // The feed breaks a game-clock / play-clock tie inside this group only.
             // A time from another group (a ticker, a different bug) cannot replace it.
@@ -1120,25 +1123,17 @@ fn read_scorebug(
                 .flat_map(|t| t.chars())
                 .filter(|c| c.is_ascii_digit())
                 .count() as u16;
-            // "OT" has no digit. Football overtime is still the scorebug.
-            if digits == 0 && line.overtime.is_none() && !line.halftime && line.score.is_none() {
-                continue;
-            }
             let letters = texts
                 .iter()
                 .flat_map(|t| t.chars())
                 .filter(|c| c.is_ascii_alphabetic())
                 .count() as u16;
-            let mut score = i32::from(digits) * 10 + i32::from(letters);
-            if line.clock.is_some() {
-                score += 80;
+            texts_in_row.push(texts);
+            // "OT" has no digit. Football overtime is still the scorebug.
+            if digits == 0 && line.overtime.is_none() && !line.halftime && line.score.is_none() {
+                continue;
             }
-            if line.score.is_some() {
-                score += 40;
-            }
-            if line.period.is_some() || line.overtime.is_some() || line.halftime {
-                score += 30;
-            }
+            let score = line_rank(&line, digits, letters);
             let at = union_box(group.iter().map(|(b, _)| *b));
             let found = ReadFound {
                 hit: TextHit {
@@ -1148,13 +1143,81 @@ fn read_scorebug(
                 },
                 line,
             };
-            let better = best.as_ref().is_none_or(|(s, _)| score > *s);
-            if better {
-                best = Some((score, found));
+            if row_best.as_ref().is_none_or(|(s, _)| score > *s) {
+                row_best = Some((score, found));
             }
+        }
+        let Some((mut score, mut found)) = row_best else {
+            continue;
+        };
+        let had_mark =
+            found.line.period.is_some() || found.line.overtime.is_some() || found.line.halftime;
+        // The score outranks "2nd OT" (more digits, no clock). The mark is still on this row.
+        adopt_clockless_overtime(&mut found.line, &texts_in_row);
+        if !had_mark && found.line.overtime.is_some() {
+            score += 30;
+        }
+        if found.line.overtime.is_some() && found.line.clock.is_none() {
+            found.hit.digits = found.hit.digits.max(1);
+        }
+        if best.as_ref().is_none_or(|(s, _)| score > *s) {
+            best = Some((score, found));
         }
     }
     best.map(|(_, found)| found)
+}
+
+fn line_rank(line: &LineRead, digits: u16, letters: u16) -> i32 {
+    let mut score = i32::from(digits) * 10 + i32::from(letters);
+    if line.clock.is_some() {
+        score += 80;
+    }
+    if line.score.is_some() {
+        score += 40;
+    }
+    if line.period.is_some() || line.overtime.is_some() || line.halftime {
+        score += 30;
+    }
+    score
+}
+
+/// Pull a clockless overtime mark from the rest of the row onto the winning group.
+///
+/// A score cluster beats "2nd OT": the score has more digits, and football overtime
+/// does not put up a clock to win the rank. The label still says which extra period
+/// this is. A row that already has a clock keeps its own read, so a far "2OT" does
+/// not rename a running quarter.
+fn adopt_clockless_overtime(line: &mut LineRead, groups: &[Vec<String>]) {
+    if line.clock.is_some() {
+        return;
+    }
+    let Some(n) = overtime_across(groups) else {
+        return;
+    };
+    if line.overtime.is_none_or(|cur| n > cur) {
+        line.overtime = Some(n);
+    }
+    // "2nd" beside "OT" is the extra period, not the second quarter.
+    if line.period == Some(n) {
+        line.period = None;
+    }
+}
+
+fn overtime_across(groups: &[Vec<String>]) -> Option<u8> {
+    let mut raw = Vec::new();
+    for group in groups {
+        for w in group {
+            for part in w.split_whitespace() {
+                if !part.is_empty() {
+                    raw.push(part.to_string());
+                }
+            }
+        }
+    }
+    if raw.is_empty() {
+        return None;
+    }
+    line_from_words(&raw, None).overtime
 }
 
 /// Words on one horizontal band. A top scorebug and a bottom ticker stay apart.
@@ -2174,53 +2237,252 @@ fn parse_read_words(raw: &[String], feed: Option<u32>) -> LineRead {
     let mut words = Vec::new();
     for w in raw {
         for part in w.split_whitespace() {
-            let t = part.to_ascii_uppercase().replace(';', ":").replace('-', "");
-            let t = t
-                .trim_matches(|c: char| matches!(c, ',' | '"' | '\'' | '|' | '·'))
-                .to_string();
-            if t.is_empty() || t == ":" {
-                continue;
+            if !part.is_empty() {
+                words.push(part.to_string());
             }
-            words.push(t);
         }
     }
-    let mut merged = Vec::new();
-    let mut i = 0;
-    while i < words.len() {
-        let suffix = i + 1 < words.len()
-            && words[i].len() == 1
-            && words[i].chars().all(|c| c.is_ascii_digit())
-            && matches!(words[i + 1].as_str(), "ST" | "ND" | "RD" | "TH");
-        if suffix {
-            merged.push(format!("{}{}", words[i], words[i + 1]));
-            i += 2;
-            continue;
-        }
-        merged.push(words[i].clone());
-        i += 1;
-    }
-    line_from_words(&merged, feed)
+    line_from_words(&words, feed)
 }
 
 fn line_from_words(words: &[String], feed: Option<u32>) -> LineRead {
+    let words = prepare_words(words);
     let mut period = None;
     let mut overtime = None;
     let mut halftime = false;
-    for w in words {
-        match period_word(w) {
+    let mut i = 0;
+    while i < words.len() {
+        // "1st & 10" is the down, not the first quarter. Leaving it as a period
+        // clears a clockless overtime mark on the next read.
+        if down_ordinal(&words, i) {
+            i += 1;
+            continue;
+        }
+        if let Some((n, used)) = overtime_phrase(&words, i) {
+            overtime = Some(n);
+            i += used;
+            continue;
+        }
+        match period_word(&words[i]) {
             Some(PeriodWord::Number(n)) => period = Some(n),
             Some(PeriodWord::Overtime(n)) => overtime = Some(n),
             Some(PeriodWord::Halftime) => halftime = true,
             None => {}
         }
+        i += 1;
     }
     LineRead {
-        clock: game_clock(words, feed),
+        clock: game_clock(&words, feed),
         period,
         overtime,
         halftime,
-        score: score_pair(words),
+        score: score_pair(&words),
     }
+}
+
+/// One token, uppercased, with the punctuation a text engine glues on.
+fn canonical_word(w: &str) -> String {
+    let mut upper = String::with_capacity(w.len());
+    for c in w.chars() {
+        match c {
+            ';' => upper.push(':'),
+            '-' | '\u{2013}' | '\u{2014}' | '\u{2212}' => {}
+            other => upper.extend(other.to_uppercase()),
+        }
+    }
+    let trimmed = upper
+        .trim_matches(|c: char| matches!(c, '.' | ',' | '!' | '?' | '"' | '\'' | '|' | '·'))
+        .to_string();
+    let squeezed = if trimmed.contains('.')
+        && trimmed.chars().any(|c| c.is_ascii_alphabetic())
+        && trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.')
+    {
+        trimmed.chars().filter(|c| *c != '.').collect()
+    } else {
+        trimmed
+    };
+    // "O/T" and "2/OT" are overtime. "1/2" is not, and stays as it was.
+    if squeezed.contains('/') {
+        let flat: String = squeezed.chars().filter(|c| *c != '/').collect();
+        if overtime_token(&flat).is_some() {
+            return flat;
+        }
+    }
+    squeezed
+}
+
+fn prepare_words(raw: &[String]) -> Vec<String> {
+    let mut words = Vec::new();
+    for w in raw {
+        let t = canonical_word(w);
+        if t.is_empty() || t == ":" {
+            continue;
+        }
+        words.push(t);
+    }
+    let mut joined = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        let ordinal = i + 1 < words.len()
+            && words[i].len() == 1
+            && words[i].chars().all(|c| c.is_ascii_digit())
+            && matches!(words[i + 1].as_str(), "ST" | "ND" | "RD" | "TH");
+        if ordinal {
+            joined.push(format!("{}{}", words[i], words[i + 1]));
+            i += 2;
+            continue;
+        }
+        // The text engine sometimes splits the overtime mark into two letters.
+        if words[i].as_str() == "O" && words.get(i + 1).is_some_and(|w| w == "T") {
+            joined.push("OT".into());
+            i += 2;
+            continue;
+        }
+        joined.push(words[i].clone());
+        i += 1;
+    }
+    joined
+}
+
+fn is_plain_ot(w: &str) -> bool {
+    matches!(w, "OT" | "0T" | "OVERTIME")
+}
+
+/// A single overtime token: "OT", "2OT", "OT2", "2NDOT", "0T", "OVERTIME".
+fn overtime_token(w: &str) -> Option<u8> {
+    if is_plain_ot(w) {
+        return Some(1);
+    }
+    if let Some(rest) = w.strip_suffix("OT").or_else(|| w.strip_suffix("0T")) {
+        return ot_number(rest);
+    }
+    if let Some(rest) = w.strip_prefix("OT").or_else(|| w.strip_prefix("0T")) {
+        return ot_number(rest);
+    }
+    None
+}
+
+fn ot_number(rest: &str) -> Option<u8> {
+    if rest.is_empty() {
+        return Some(1);
+    }
+    if let Some(n) = ordinal_number(rest) {
+        return Some(n);
+    }
+    if rest.chars().all(|c| c.is_ascii_digit()) {
+        let n: u8 = rest.parse().ok()?;
+        return (1..=9).contains(&n).then_some(n);
+    }
+    None
+}
+
+fn ordinal_number(w: &str) -> Option<u8> {
+    for suf in ["ST", "ND", "RD", "TH"] {
+        let Some(num) = w.strip_suffix(suf) else {
+            continue;
+        };
+        if num.len() == 1 && num.chars().all(|c| c.is_ascii_digit()) {
+            let n: u8 = num.parse().ok()?;
+            return (1..=9).contains(&n).then_some(n);
+        }
+    }
+    None
+}
+
+/// One digit, the overtime index in "2 OT" or "OT 2". A score is two digits or sits on a team.
+fn bare_ot_num(w: &str) -> Option<u8> {
+    if w.len() != 1 {
+        return None;
+    }
+    let n: u8 = w.parse().ok()?;
+    (1..=9).contains(&n).then_some(n)
+}
+
+fn spelled_ot_count(w: &str) -> Option<u8> {
+    match w {
+        "DOUBLE" => Some(2),
+        "TRIPLE" => Some(3),
+        _ => None,
+    }
+}
+
+fn bare_number(w: &str) -> bool {
+    !w.is_empty() && w.chars().all(|c| c.is_ascii_digit())
+}
+
+/// "1st & 10" / "2nd and goal". The ordinal is the down.
+fn down_ordinal(words: &[String], i: usize) -> bool {
+    words.get(i).is_some_and(|w| ordinal_number(w).is_some())
+        && words
+            .get(i + 1)
+            .is_some_and(|w| matches!(w.as_str(), "&" | "AND" | "GOAL"))
+}
+
+/// Overtime written across words, and how many of those words it uses.
+///
+/// "2nd OT", "2nd overtime", "2 OT", "OT 2", "double OT", "over time".
+/// "OT 1st & 10" stays the first extra period: the ordinal is the down.
+/// "IWS 3 OT" stays the first extra period: the 3 is the score.
+fn overtime_phrase(words: &[String], i: usize) -> Option<(u8, usize)> {
+    if let Some(n) = phrase_index(words, i) {
+        if let Some(tail) = ot_tail(words, i + 1) {
+            return Some((n, 1 + tail));
+        }
+    }
+    let w = words.get(i)?;
+    if is_plain_ot(w) {
+        if let Some(n) = trailing_ot_index(words, i + 1) {
+            return Some((n, 2));
+        }
+    }
+    if w == "OVER" && words.get(i + 1).is_some_and(|n| n == "TIME") {
+        if let Some(n) = trailing_ot_index(words, i + 2) {
+            return Some((n, 3));
+        }
+        return Some((1, 2));
+    }
+    None
+}
+
+fn phrase_index(words: &[String], i: usize) -> Option<u8> {
+    let w = words.get(i)?;
+    if let Some(n) = ordinal_number(w).or_else(|| spelled_ot_count(w)) {
+        return Some(n);
+    }
+    let n = bare_ot_num(w)?;
+    if i > 0 && is_teamish(&words[i - 1]) {
+        return None;
+    }
+    Some(n)
+}
+
+fn ot_tail(words: &[String], i: usize) -> Option<usize> {
+    let w = words.get(i)?;
+    if is_plain_ot(w) {
+        return Some(1);
+    }
+    if w == "OVER" && words.get(i + 1).is_some_and(|n| n == "TIME") {
+        return Some(2);
+    }
+    None
+}
+
+fn trailing_ot_index(words: &[String], i: usize) -> Option<u8> {
+    if down_ordinal(words, i) {
+        return None;
+    }
+    let w = words.get(i)?;
+    if let Some(n) = ordinal_number(w) {
+        return Some(n);
+    }
+    let n = bare_ot_num(w)?;
+    // "OT 7 3" is a score, not the 7th overtime.
+    if words.get(i + 1).is_some_and(|next| bare_number(next)) {
+        return None;
+    }
+    Some(n)
 }
 
 /// Away and home totals in one scorebug read.
@@ -2448,28 +2710,12 @@ enum PeriodWord {
 }
 
 fn period_word(w: &str) -> Option<PeriodWord> {
-    if matches!(w, "HT" | "HALF" | "HALFTIME") {
+    let w = canonical_word(w);
+    if matches!(w.as_str(), "HT" | "HALF" | "HALFTIME") {
         return Some(PeriodWord::Halftime);
     }
-    if w == "OVERTIME" {
-        return Some(PeriodWord::Overtime(1));
-    }
-    if w == "0T" {
-        return Some(PeriodWord::Overtime(1));
-    }
-    if let Some(rest) = w.strip_prefix("OT") {
-        let n = if rest.is_empty() {
-            1
-        } else {
-            rest.parse().ok()?
-        };
-        return (1..=9).contains(&n).then_some(PeriodWord::Overtime(n));
-    }
-    if let Some(rest) = w.strip_suffix("OT") {
-        if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
-            let n: u8 = rest.parse().ok()?;
-            return (1..=9).contains(&n).then_some(PeriodWord::Overtime(n));
-        }
+    if let Some(n) = overtime_token(&w) {
+        return Some(PeriodWord::Overtime(n));
     }
     if let Some(d) = w
         .strip_prefix('Q')
@@ -2481,15 +2727,7 @@ fn period_word(w: &str) -> Option<PeriodWord> {
             return (1..=9).contains(&n).then_some(PeriodWord::Number(n));
         }
     }
-    for suf in ["ST", "ND", "RD", "TH"] {
-        if let Some(num) = w.strip_suffix(suf) {
-            if num.len() == 1 {
-                let n: u8 = num.parse().ok()?;
-                return (1..=9).contains(&n).then_some(PeriodWord::Number(n));
-            }
-        }
-    }
-    None
+    ordinal_number(&w).map(PeriodWord::Number)
 }
 
 /// Wall-clock lag for a clock read off the picture.
@@ -3237,6 +3475,146 @@ mod tests {
         assert_eq!(word.overtime, Some(1));
         assert_eq!(word.score, Some((10, 7)));
         assert!(word.clock_secs.is_none());
+    }
+
+    #[test]
+    fn clockless_overtime_labels_name_the_extra_period() {
+        let cases: &[(&[&str], u8)] = &[
+            (&["2nd", "OT"], 2),
+            (&["2nd OT"], 2),
+            (&["1ST", "OT"], 1),
+            (&["3RD", "OT"], 3),
+            (&["4TH", "OVERTIME"], 4),
+            (&["2ND", "OVER", "TIME"], 2),
+            (&["2OT"], 2),
+            (&["OT2"], 2),
+            (&["2NDOT"], 2),
+            (&["2-OT"], 2),
+            (&["2/OT"], 2),
+            (&["O.T."], 1),
+            (&["2ND", "O.T."], 2),
+            (&["overtime."], 1),
+            (&["0T"], 1),
+            (&["O", "T"], 1),
+            (&["2", "OT"], 2),
+            (&["OT", "2"], 2),
+            (&["OT", "2ND"], 2),
+            (&["DOUBLE", "OT"], 2),
+            (&["TRIPLE", "OVERTIME"], 3),
+        ];
+        for (words, n) in cases {
+            let mut watch = PictureWatch::default();
+            let up = read_line(&mut watch, words);
+            assert_eq!(up.overtime, Some(*n), "{words:?}");
+            assert!(up.period.is_none(), "{words:?}");
+            assert!(up.clock_secs.is_none(), "{words:?}");
+            assert_eq!(watch.screen_overtime(), Some(*n), "{words:?}");
+            assert!(watch.stream_still_playing(), "{words:?}");
+        }
+
+        // The digit beside the team is the score. The mark is still the first extra period.
+        let scored = read_line(
+            &mut PictureWatch::default(),
+            &["CWT", "7", "IWS", "3", "OT"],
+        );
+        assert_eq!(scored.overtime, Some(1));
+        assert_eq!(scored.score, Some((7, 3)));
+
+        // Two bare numbers after the mark are a score, not the 7th overtime.
+        let pair = read_line(&mut PictureWatch::default(), &["OT", "7", "3"]);
+        assert_eq!(pair.overtime, Some(1));
+        assert_eq!(pair.score, Some((7, 3)));
+
+        // A down beside the mark is not a quarter, and it does not rename the extra period.
+        let down = read_line(
+            &mut PictureWatch::default(),
+            &["CWT", "24", "IWS", "21", "OT", "1ST", "&", "10"],
+        );
+        assert_eq!(down.overtime, Some(1));
+        assert!(down.period.is_none());
+        let second_down = read_line(
+            &mut PictureWatch::default(),
+            &["2ND", "OT", "1ST", "&", "GOAL"],
+        );
+        assert_eq!(second_down.overtime, Some(2));
+        assert!(second_down.period.is_none());
+
+        // A quarter with a clock is still that quarter. Overtime does not stick to it.
+        let mut watch = PictureWatch::default();
+        read_line(&mut watch, &["2ND", "OT"]);
+        assert_eq!(watch.screen_overtime(), Some(2));
+        let quarter = read_line(&mut watch, &["3RD", "12:04"]);
+        assert_eq!(quarter.period, Some(3));
+        assert!(quarter.overtime.is_none());
+        assert_eq!(quarter.clock_secs, Some(12 * 60 + 4));
+        assert_eq!(watch.screen_overtime(), None);
+        assert_eq!(watch.screen_period(), Some(3));
+
+        // "1st & 10" on its own is not a period, so it does not wipe an overtime mark.
+        let mut watch = PictureWatch::default();
+        read_line(&mut watch, &["OVERTIME"]);
+        let only_down = read_line(&mut watch, &["1ST", "&", "10"]);
+        assert!(only_down.period.is_none());
+        assert!(only_down.overtime.is_none());
+        assert_eq!(watch.screen_overtime(), Some(1));
+        assert!(watch.stream_still_playing());
+
+        // Hockey and basketball keep a clock in overtime.
+        let timed = read_line(&mut PictureWatch::default(), &["2OT", "5:00"]);
+        assert_eq!(timed.overtime, Some(2));
+        assert_eq!(timed.clock_secs, Some(5 * 60));
+    }
+
+    #[test]
+    fn a_clockless_overtime_mark_across_the_bug_still_names_the_period() {
+        let frame = GrayFrame::filled(192, 108, 40);
+        let at = |text: &str, x: f32, w: f32| ScreenWord {
+            text: text.into(),
+            x,
+            y: 0.04,
+            w,
+            h: 0.06,
+        };
+        let words = [
+            at("CWT", 0.02, 0.05),
+            at("24", 0.08, 0.04),
+            at("IWS", 0.14, 0.05),
+            at("21", 0.20, 0.04),
+            at("1ST & 10", 0.42, 0.10),
+            at("2nd OT", 0.78, 0.12),
+        ];
+        let mut watch = PictureWatch::default();
+        let up = watch.push_read(&frame, Some(&words), None);
+        assert_eq!(up.score, Some((24, 21)));
+        assert_eq!(up.overtime, Some(2));
+        assert!(up.period.is_none());
+        assert!(up.clock_secs.is_none());
+        assert_eq!(game_graphic_on(&up, None), Some(true));
+        assert_eq!(watch.screen_overtime(), Some(2));
+        assert!(watch.stream_still_playing());
+
+        // A running quarter keeps its clock. A far "2OT" does not rename it.
+        let timed = [
+            at("3RD", 0.02, 0.05),
+            at("12:04", 0.10, 0.08),
+            at("2OT", 0.80, 0.06),
+        ];
+        let up = PictureWatch::default().push_read(&frame, Some(&timed), None);
+        assert_eq!(up.period, Some(3));
+        assert_eq!(up.clock_secs, Some(12 * 60 + 4));
+        assert!(up.overtime.is_none());
+    }
+
+    #[test]
+    fn overtime_with_no_digits_is_still_the_scorebug() {
+        let mut watch = PictureWatch::default();
+        let first = read_line(&mut watch, &["OVERTIME"]);
+        assert_eq!(first.overtime, Some(1));
+        assert_ne!(first.bug_present, Some(true));
+        let second = read_line(&mut watch, &["OVERTIME"]);
+        assert_eq!(second.overtime, Some(1));
+        assert_eq!(second.bug_present, Some(true));
+        assert!(watch.stream_still_playing());
     }
 
     #[test]
