@@ -1,20 +1,19 @@
-//! Add-on manifest client (research §7.1), portfolio-safe (§7.4).
+//! Add-on manifest client.
 //!
 //! An add-on is an HTTP service: `GET {base}/manifest.json`, then
 //! `GET {base}/{resource}/{type}/{id}.json` for `catalog`, `meta` and `stream`. The `{type}`
 //! segment is the one the manifest declares (`tv`, `channel`, `sport`, …). Movie and series
-//! catalogs are video-on-demand and are not listed. EndZone only reads add-ons the user pastes,
-//! and only uses three stream kinds:
+//! catalogs are video-on-demand and are not listed. EndZone reads add-ons the user pastes.
+//! The player opens three kinds of result. A peer-to-peer, usenet, or archive field on the
+//! same result does not refuse it; when a plain URL is present, that URL is what plays.
 //!
-//! | stream field  | EndZone                                   |
-//! |---------------|-------------------------------------------|
-//! | `url`         | built-in player (with `proxyHeaders`)     |
-//! | `ytId`        | embedded video player                     |
-//! | `externalUrl` | provider window (remote-control mode)     |
-//! | `infoHash`    | **ignored** — peer-to-peer is not supported |
-//! | usenet fields | **ignored**                               |
+//! | stream field  | EndZone                               |
+//! |---------------|---------------------------------------|
+//! | `url`         | built-in player (with `proxyHeaders`) |
+//! | `ytId`        | embedded video player                 |
+//! | `externalUrl` | provider window (remote-control mode) |
 //!
-//! There is no account import, no token reading and no local streaming server.
+//! A result with none of those is skipped: the player has nothing it can open.
 
 use super::url::{parse_http_url, validate_manifest_url, StreamHint, UrlError};
 use crate::http::{CallKind, HttpRequest};
@@ -112,7 +111,6 @@ pub fn handling_lines() -> Vec<HandlingLine> {
         ("Direct URL → built-in player", true),
         ("Video embed → embedded player", true),
         ("External link → provider window (remote-control)", true),
-        ("Peer-to-peer & usenet results → ignored", false),
     ]
     .into_iter()
     .map(|(t, s)| HandlingLine {
@@ -187,16 +185,6 @@ struct RawStream {
     yt_id: Option<String>,
     #[serde(default)]
     external_url: Option<String>,
-    #[serde(default)]
-    info_hash: Option<String>,
-    #[serde(default)]
-    nzb_url: Option<String>,
-    #[serde(default)]
-    servers: Option<serde_json::Value>,
-    #[serde(default)]
-    rar_urls: Option<serde_json::Value>,
-    #[serde(default)]
-    zip_urls: Option<serde_json::Value>,
     #[serde(default)]
     behavior_hints: Option<BehaviorHints>,
 }
@@ -384,9 +372,6 @@ pub struct AcceptedStream {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IgnoredReason {
-    PeerToPeer,
-    Usenet,
-    Archive,
     BadUrl,
     NoSource,
 }
@@ -394,9 +379,6 @@ pub enum IgnoredReason {
 impl IgnoredReason {
     pub fn words(self) -> &'static str {
         match self {
-            IgnoredReason::PeerToPeer => "Peer-to-peer result ignored",
-            IgnoredReason::Usenet => "Usenet result ignored",
-            IgnoredReason::Archive => "Archive result ignored",
             IgnoredReason::BadUrl => "Unsupported URL ignored",
             IgnoredReason::NoSource => "No playable source",
         }
@@ -511,8 +493,9 @@ pub fn parse_meta(body: &str) -> Result<MetaPreview, AddonError> {
     Ok(serde_json::from_str::<MetaResp>(body)?.meta)
 }
 
-/// Sort streams into accepted (url / ytId / externalUrl) and ignored (peer-to-peer, usenet,
-/// archives, bad URLs).
+/// Sort streams into ones the player can open (`url`, `ytId`, `externalUrl`) and ones it
+/// cannot. A peer-to-peer, usenet, or archive field does not refuse a result. A plain URL
+/// is preferred when one is present. A result with nothing the player can open is skipped.
 pub fn parse_streams(body: &str) -> Result<StreamTriage, AddonError> {
     let resp: StreamsResp = serde_json::from_str(body)?;
     let mut out = StreamTriage::default();
@@ -543,19 +526,6 @@ pub fn parse_streams(body: &str) -> Result<StreamTriage, AddonError> {
         .collect::<Vec<_>>()
         .join(" ");
         let match_text = super::clean_label(&match_text, 240);
-        // Refuse anything carrying a peer-to-peer or usenet source, even alongside a URL.
-        if s.info_hash.is_some() {
-            out.ignored.push((label, IgnoredReason::PeerToPeer));
-            continue;
-        }
-        if s.nzb_url.is_some() || s.servers.is_some() {
-            out.ignored.push((label, IgnoredReason::Usenet));
-            continue;
-        }
-        if s.rar_urls.is_some() || s.zip_urls.is_some() {
-            out.ignored.push((label, IgnoredReason::Archive));
-            continue;
-        }
         let hints = s.behavior_hints.unwrap_or_default();
         if let Some(url) = s.url {
             match parse_http_url(&url) {
@@ -662,9 +632,8 @@ mod tests {
         assert!(s.has_streams);
         assert_eq!(s.catalogs.len(), 1);
         assert_eq!(s.catalogs[0].kind, "tv");
-        assert_eq!(s.handling.len(), 4);
-        assert!(!s.handling[3].supported);
-        assert!(s.handling[3].text.contains("ignored"));
+        assert_eq!(s.handling.len(), 3);
+        assert!(s.handling.iter().all(|h| h.supported));
     }
 
     #[test]
@@ -748,9 +717,9 @@ mod tests {
     }
 
     #[test]
-    fn triages_streams_and_refuses_peer_to_peer_and_usenet() {
+    fn triages_playable_streams_and_skips_what_the_player_cannot_open() {
         let t = parse_streams(STREAMS).unwrap();
-        assert_eq!(t.accepted.len(), 4);
+        assert_eq!(t.accepted.len(), 5);
         let kinds: Vec<_> = t.accepted.iter().map(|a| a.handled_as.as_str()).collect();
         assert_eq!(
             kinds,
@@ -759,6 +728,7 @@ mod tests {
                 "Direct URL → built-in player",
                 "Video embed → embedded player",
                 "External link → provider window (remote-control)",
+                "Direct URL → built-in player",
             ]
         );
         match &t.accepted[0].kind {
@@ -770,17 +740,80 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(t.accepted[1].not_web_ready);
+        match &t.accepted[4].kind {
+            SourceKind::StreamUrl { url, .. } => {
+                assert_eq!(url, "https://stream.example.org/x.m3u8");
+            }
+            other => panic!("{other:?}"),
+        }
         let reasons: Vec<_> = t.ignored.iter().map(|(_, r)| *r).collect();
         assert_eq!(
             reasons,
             vec![
-                IgnoredReason::PeerToPeer,
-                IgnoredReason::PeerToPeer,
-                IgnoredReason::Usenet,
+                IgnoredReason::NoSource,
+                IgnoredReason::NoSource,
                 IgnoredReason::BadUrl,
                 IgnoredReason::NoSource
             ]
         );
+        assert!(t.ignored.iter().all(|(_, r)| {
+            let words = r.words().to_ascii_lowercase();
+            !words.contains("peer") && !words.contains("usenet") && !words.contains("archive")
+        }));
+    }
+
+    #[test]
+    fn peer_usenet_and_archive_fields_do_not_refuse_a_playable_result() {
+        let body = r#"{
+            "streams": [
+                {
+                    "name": "peer and url",
+                    "infoHash": "0123456789abcdef0123456789abcdef01234567",
+                    "url": "https://stream.example.org/peer.m3u8"
+                },
+                {
+                    "name": "usenet and url",
+                    "nzbUrl": "https://indexer.example.org/x.nzb",
+                    "servers": ["nntps://news.example.org"],
+                    "url": "https://stream.example.org/usenet.m3u8"
+                },
+                {
+                    "name": "archive and url",
+                    "rarUrls": ["https://files.example.org/a.rar"],
+                    "zipUrls": ["https://files.example.org/a.zip"],
+                    "url": "https://stream.example.org/archive.m3u8"
+                },
+                {
+                    "name": "peer and embed",
+                    "infoHash": "abcdef0123456789abcdef0123456789abcdef01",
+                    "ytId": "abcDEF12345"
+                },
+                { "name": "peer only", "infoHash": "0123456789abcdef0123456789abcdef01234567" },
+                { "name": "usenet only", "nzbUrl": "https://indexer.example.org/y.nzb" },
+                { "name": "archive only", "zipUrls": ["https://files.example.org/b.zip"] }
+            ]
+        }"#;
+        let t = parse_streams(body).unwrap();
+        let urls: Vec<_> = t
+            .accepted
+            .iter()
+            .map(|a| match &a.kind {
+                SourceKind::StreamUrl { url, .. } => url.as_str(),
+                SourceKind::VideoEmbed { video_id } => video_id.as_str(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            urls,
+            vec![
+                "https://stream.example.org/peer.m3u8",
+                "https://stream.example.org/usenet.m3u8",
+                "https://stream.example.org/archive.m3u8",
+                "abcDEF12345",
+            ]
+        );
+        assert_eq!(t.ignored.len(), 3);
+        assert!(t.ignored.iter().all(|(_, r)| *r == IgnoredReason::NoSource));
     }
 
     fn url_stream(url: &str, ready: bool) -> AcceptedStream {

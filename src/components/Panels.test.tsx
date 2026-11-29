@@ -93,7 +93,7 @@ describe('SourcesPanel', () => {
           handledAs: 'Direct URL → built-in player',
         },
       ],
-      ignored: [['Example peer result', 'peer_to_peer']],
+      ignored: [['Example leftover', 'no_source']],
     });
     vi.mocked(bridge.addAddonStream).mockResolvedValue({ sources: [], tiles: [] });
     await user.click(screen.getByRole('tab', { name: 'Add-on manifest' }));
@@ -116,7 +116,7 @@ describe('SourcesPanel', () => {
 
     await user.click(screen.getByRole('button', { name: /Example game/ }));
     expect(await screen.findByText('Example feed')).toBeInTheDocument();
-    expect(screen.getByText(/peer to peer · ignored/)).toBeInTheDocument();
+    expect(screen.getByText(/no source · ignored/)).toBeInTheDocument();
     expect(bridge.readChannelStreams).toHaveBeenCalledWith(
       'https://addons.example.net/events/manifest.json',
       'ex:1',
@@ -211,11 +211,10 @@ describe('SourcesPanel', () => {
     expect(onFollowPicture).toHaveBeenCalledWith(0, false);
   });
 
-  it('shows account import off and disabled', () => {
+  it('keeps the authorized-sources notice and has no account-import control', () => {
     open();
-    const box = screen.getByRole('checkbox', { name: /Import add-ons from an account/ });
-    expect(box).toBeDisabled();
-    expect(box).not.toBeChecked();
+    expect(screen.getByText(/Only add sources you’re authorized to use/)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /Import add-ons from an account/ })).not.toBeInTheDocument();
   });
 });
 

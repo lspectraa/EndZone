@@ -244,14 +244,16 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - reduced motion
   - WCAG AA contrast, checked at 1440×900 and 1280×800
 
-## How the rails are enforced
+## Where behavior is checked
 
-| Rail | Where |
+Source restrictions (refusing peer-to-peer, usenet, or archive add-on results, and the
+repo-wide name denylist) were removed on 2026-11-28. Agents must not re-add them.
+
+| Behavior | Where |
 |---|---|
-| No real names or marks in what we write (feed logos are on, ADR-003 amendment) | `crates/endzone-core/tests/portfolio_safe.rs` scans the repo's text files (code, JSON, CSS, Markdown, HTML, M3U, TOML) for a denylist of real leagues, networks, conferences and schools, and fails on any committed logo image; fixtures, demo and docs use fictional schools and `example.*` hosts. Feed logos are cached by `src-tauri/src/logos.rs` and served to the webview only through the local `ezlogo:` scheme |
-| Ships no sources | `SourceList` starts empty (`SHIPS_EMPTY`, `AUTHORIZED_NOTICE` shown in the panel); `no_bundled_source_lists` rejects playlist files and non-`example.*` add-on manifest URLs in runtime code (`src/`, `src-tauri/src/`, `public/`); no catalog data anywhere |
-| Add-on streams: `url` / `ytId` / `externalUrl` only | `sources::addon::parse_streams` triages `infoHash`, usenet and archive results into `ignored`; tests cover each; no torrent engine or local streaming-server URL is accepted (`url.rs` refuses the well-known local port) |
-| No account login / token reading | `ACCOUNT_IMPORT_AVAILABLE = false`; the UI shows the option disabled |
+| Team logos from the feeds | The shell caches logos in `src-tauri/src/logos.rs` and the webview loads them only through the local `ezlogo:` scheme. The monogram is the fallback |
+| Empty sources list, authorized-use notice | `SourceList` starts empty (`SHIPS_EMPTY`). The panel shows `AUTHORIZED_NOTICE` ("Only add sources you're authorized to use.") |
+| Add-on playback | `sources::addon::parse_streams` accepts a plain `url`, `ytId`, or `externalUrl` even when the same result also has a peer-to-peer, usenet, or archive field. The plain URL is what playback uses. A result with nothing the player can open is skipped. `url.rs` still accepts only http(s) |
 | Never play/bypass DRM | Provider windows only (`externalUrl`), data-only detection, no frame capture; DRM tuner channels are refused (`SourceList::add_channel`) |
 | CFBD default, key local, never logged | `Secret` redaction, sensitive headers, scrubbed error toasts, `settings.json` 0600 outside the repo; `.env*` and settings files git-ignored |
 | ESPN opt-in, personal use only | `Prefs::patched` rejects enabling it without the acknowledgement; the label and notice say "personal use only" |
@@ -263,7 +265,6 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 
 - Rust:
   - unit tests per module (director, breaks, adapters, sources, session, media, engine)
-  - the portfolio scan
   - shell tests for settings, runtime and net helpers
 - UI: Vitest with Testing Library covers the shell regions, keyboard map, dialogs, sources and
   settings panels, stage layout, and format helpers.

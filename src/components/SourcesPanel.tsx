@@ -732,13 +732,6 @@ export function SourcesPanel(p: Props) {
         does not, so a commercial still dims the tile. Hold keeps a delay you set yourself. Provider windows
         stay data-only.
       </p>
-
-      <div className="panel-foot">
-        <label className="chk">
-          <input type="checkbox" disabled checked={false} readOnly /> Import add-ons from an account{' '}
-          <em>off · explicit sign-in, later</em>
-        </label>
-      </div>
     </Dialog>
   );
 }

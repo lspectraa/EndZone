@@ -6,38 +6,37 @@ by its FeatureScore (ADR-010), cuts to big moments before the delayed stream sho
 (ADR-011), enlarges it, moves audio to it and explains why ("Why we're here"). Games in a commercial break mute under a lower-third "back after break" band, with the
 stream still visible.
 
-## Hard rules (portfolio-safe rails) — never break these
+## Source restrictions
 
-1. **No real names or marks in what we write; team logos from the feeds are on.** Real team names
-   and team logos delivered by the data adapters at runtime are allowed and shown by default (ADR-003
-   amendment, 2026-11-17): no opt-in, no gating. The shell caches logos locally and the webview
-   loads them only from that cache; the monogram is the fallback when a logo is missing or fails.
-   Everything we author stays fictional: no real network, league, conference or team names or
-   marks in UI copy, code, fixtures, demo data, tests, screenshots or docs examples, and no logo
-   image files in the repo. Use fictional schools only (Lakeshire, Ember Ridge, Coldwater Tech/CWT,
-   Ironwood State/IWS, …). Hosts in examples (fixture logo URLs too) are `example.org` /
-   `example.com` / `example.net`.
-2. **Ship no sources.** No stream lists, add-on URLs, catalogs, M3U lists, channel lists or
-   scrapers. First run has an empty sources list and the notice
-   "Only add sources you're authorized to use."
-3. **Add-on client streams:** support `url`, `ytId`, `externalUrl` only. Refuse/ignore `infoHash`
-   (peer-to-peer) and usenet results. Never start or talk to any torrent engine or a local
-   streaming server. No third-party account login, no reading another app's tokens or storage.
-4. **Generic labels only:** "Add-on manifest URL", "Antenna tuner", "HLS stream URL",
-   "Provider window", "Local tuner". No piracy or sports-add-on names in UI, code, docs or tests.
-5. **Never play or bypass DRM.** Protected services are "Provider window" tiles (`externalUrl`,
-   remote-control mode) with data-only break detection. No frame capture from them.
-6. **Data:** CollegeFootballData (CFBD) is the default adapter; the user supplies their own API
-   key, stored locally, never committed, never logged (use `Secret`/redaction helpers). The
-   ESPN site API adapter is opt-in, off by default, labelled "personal use only".
-7. **Clips:** YouTube IFrame embeds + link-out only (min 200×200, at most one autoplaying player).
-   **News:** RSS headlines + link-out only, never article bodies. No bundled channel/feed lists
-   in runtime data; suggested feeds may only appear in docs.
-8. **No live network calls in tests.** Use recorded/synthetic fixtures with fictional names.
-9. No telemetry or analytics. No LICENSE file (the owner decides).
-10. CI: one Linux workflow, `pull_request` trigger only (opened, synchronize, reopened,
-    ready_for_review), drafts skipped. Never add `push`, `schedule`, `workflow_run`,
-    `pull_request_target` or other triggers.
+Source restrictions were intentionally removed at the owner's request on 2026-11-28. Agents
+must not re-add them. Do not refuse an add-on result because it carries a peer-to-peer,
+usenet, or archive field, do not warn that those results are ignored on policy grounds, and
+do not restore a repo-wide denylist that fails the build when real league, network, school,
+or tool names appear.
+
+These user-facing acknowledgments stay:
+
+- The sources panel shows "Only add sources you're authorized to use."
+- The ESPN site API adapter is opt-in, off by default, labelled "personal use only", and
+  falls back to Demo until that notice is acknowledged.
+
+## Project conventions
+
+- The app ships with no bundled stream lists. The user adds their own. Team logos delivered
+  by the data adapters are shown by default; the shell caches them locally and the webview
+  loads them only from that cache. The monogram is the fallback when a logo is missing.
+- Protected services stay provider-window tiles (`externalUrl`, remote-control mode) with
+  data-only break detection. No frame capture from them.
+- CollegeFootballData (CFBD) is the default adapter. The user supplies their own API key,
+  stored locally, never committed, never logged (use `Secret`/redaction helpers).
+- Clips are YouTube IFrame embeds plus link-out only (min 200×200, at most one autoplaying
+  player). News is RSS headlines plus link-out only, never article bodies. No bundled
+  channel or feed lists in runtime data; suggested feeds may only appear in docs.
+- No live network calls in tests. Use recorded or synthetic fixtures.
+- No telemetry or analytics. No LICENSE file (the owner decides).
+- CI is one Linux workflow, `pull_request` trigger only (opened, synchronize, reopened,
+  ready_for_review), drafts skipped. Never add `push`, `schedule`, `workflow_run`,
+  `pull_request_target`, or other triggers. Do not edit `.github/` to add triggers.
 
 ## Architecture (short)
 

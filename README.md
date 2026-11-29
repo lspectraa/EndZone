@@ -48,8 +48,8 @@ EndZone is **a player, not a content provider.**
 
 - It ships with **no** stream lists, add-ons, catalogs, playlists or scrapers. The sources list is
   empty on first run, with the notice *"Only add sources you're authorized to use."*
-- You can add: an **HLS stream URL**, an **add-on manifest URL** you paste (only direct URLs, video
-  embeds and external links are used; peer-to-peer and usenet results are ignored), or a
+- You can add: an **HLS stream URL**, an **add-on manifest URL** you paste (a direct URL, video
+  embed, or external link is what plays; a result the player cannot open is skipped), or a
   **local tuner** lineup (antenna tuner / M3U).
 - EndZone **never plays or bypasses DRM**. Protected services open as **provider windows**; the
   director only uses score data for them.

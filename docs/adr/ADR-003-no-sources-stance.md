@@ -1,6 +1,8 @@
-# ADR-003: Ship no sources; portfolio-safe rails
+# ADR-003: Ship no sources
 
-**Status:** Accepted · 2026-11-14 · Amended 2026-11-17 (real team logos, see below)
+**Status:** Accepted · 2026-11-14 · Amended 2026-11-17 (real team logos) · Amended 2026-11-28 (source restrictions removed, see below)
+
+**Current:** source restrictions (refusing peer-to-peer, usenet, or archive add-on results, and the repo-wide name denylist) were removed at the owner's request on 2026-11-28. Agents must not re-add them. The empty sources list and the notice "Only add sources you're authorized to use." stay.
 
 ## Context
 Multiview players that stay clean describe themselves as "a player, not a content provider".
@@ -13,14 +15,16 @@ results are mostly unlicensed. This is also a portfolio project.
 - Accepted inputs: HLS/HTTP stream URL, an add-on manifest URL the user pastes, a local tuner
   lineup (antenna tuner `lineup.json`) or an M3U file/URL the user supplies.
 - Add-on streams: `url` → built-in player, `ytId` → embedded video player, `externalUrl` →
-  provider window. `infoHash` (peer-to-peer) and usenet results are refused and reported as
-  "ignored". No torrent engine, no local streaming server, no account login or token reading.
-  "Import add-ons from an account" is shown off and disabled.
+  provider window. The 2026-11-14 text also refused `infoHash` and usenet results and showed
+  "Import add-ons from an account" off and disabled. That refusal is withdrawn; see the
+  2026-11-28 amendment.
 - No real team/network/league names or logos anywhere (UI, fixtures, demo, docs, screenshots).
+  The logo half of this bullet was amended on 2026-11-17. The denylist half was withdrawn on
+  2026-11-28.
 - Generic labels in UI copy and code ("Add-on manifest URL", "Antenna tuner", "HLS stream URL",
   "Provider window").
-- Enforced by tests: the add-on client rejects peer-to-peer/usenet streams; a repo test scans
-  fixtures and UI strings for a denylist of terms.
+- The 2026-11-14 text was enforced by an add-on client that rejected peer-to-peer and usenet
+  streams and by `portfolio_safe.rs`. Both are withdrawn; see the 2026-11-28 amendment.
 
 ## Consequences
 Users must bring legal sources (an antenna tuner is the cleanest). Demo mode uses fictional data so
@@ -42,13 +46,27 @@ The original text above is kept as the record of the first decision. From this a
   limited redirects, no cookies, re-fetch after a week) and the UI loads it through the local
   `ezlogo:` URI scheme. The CSP `img-src` gains only that local scheme (see `docs/SECURITY.md`).
 - **The monogram is the fallback only**: drawn when a team has no logo or the image fails to load.
-- **Unchanged:** everything else in this ADR. No bundled stream lists, add-on URLs, catalogs,
-  playlists, channel lists or scrapers; no peer-to-peer or usenet; no DRM workarounds; generic
-  source labels; no network, league or conference names or marks in UI copy, code, docs or
-  tests. The built-in demo slate, test fixtures, screenshots and docs examples stay fictional
-  (fixture logo URLs use `example.org` / `example.com`), no logo image files are committed, and
-  tests make no live network calls.
-- **Enforcement:** `crates/endzone-core/tests/portfolio_safe.rs` keeps every term and source
-  check; it does not block logo fields or the logo cache, and it now also fails if a logo image
-  file is committed under the app's source or public folders.
+- **Still true after 2026-11-28:** the app ships with no bundled stream lists. The sources
+  notice "Only add sources you're authorized to use." stays. Tests make no live network calls.
+  The peer-to-peer and usenet refusal, and `portfolio_safe.rs`, do not.
+
+## Amendment (2026-11-28): source restrictions removed
+
+**Decision by Spectra (owner), 2026-11-28:** get rid of the source restrictions; keep the
+acknowledgements.
+
+From this amendment on:
+
+- An add-on result is not refused because it carries `infoHash`, a usenet field (`nzbUrl`,
+  `servers`), or an archive field (`rarUrls`, `zipUrls`). When a plain `url` is present, that
+  URL is what playback uses. A result with nothing the player can open is skipped, with no
+  policy warning.
+- The disabled "Import add-ons from an account" control is removed. Account import was never
+  implemented.
+- `crates/endzone-core/tests/portfolio_safe.rs` is deleted. Agents must not re-add that
+  denylist or the refusals above.
+- **Unchanged acknowledgments:** the first run still shows an empty sources list and "Only add
+  sources you're authorized to use." The ESPN adapter stays opt-in, off by default, and
+  labelled "personal use only" (ADR-005), and falls back to Demo until that notice is
+  acknowledged.
 

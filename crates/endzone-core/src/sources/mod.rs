@@ -1,8 +1,9 @@
-//! Sources the user adds. EndZone ships with none (ADR-003).
+//! Sources the user adds. EndZone ships with none.
 //!
-//! Inputs: an HLS stream URL, an add-on manifest URL (only `url` / `ytId` / `externalUrl`
-//! streams), or a local tuner lineup / M3U. Nothing here talks to the network: requests are
-//! described and responses parsed.
+//! Inputs: an HLS stream URL, an add-on manifest URL, or a local tuner lineup / M3U.
+//! Playback uses a plain `url`, a `ytId`, or an `externalUrl`. Other fields on an add-on
+//! result do not refuse it. Nothing here talks to the network: requests are described and
+//! responses parsed.
 
 pub mod addon;
 pub mod lineup;
@@ -19,8 +20,6 @@ pub const AUTHORIZED_NOTICE: &str = "Only add sources you're authorized to use."
 pub const DRM_NOTICE: &str = "EndZone never bypasses DRM; protected services open in their own \
      window and the director only focuses, mutes and resizes them.";
 pub const SHIPS_EMPTY: &str = "EndZone ships with no sources. Everything here was added by you.";
-/// Account import is intentionally unavailable (explicit sign-in may come later).
-pub const ACCOUNT_IMPORT_AVAILABLE: bool = false;
 /// Maximum tiles on the stage.
 pub const MAX_TILES: usize = 8;
 
@@ -369,7 +368,6 @@ mod tests {
             AUTHORIZED_NOTICE,
             "Only add sources you're authorized to use."
         );
-        const { assert!(!ACCOUNT_IMPORT_AVAILABLE) };
     }
 
     fn h(k: &str, v: &str) -> (String, String) {

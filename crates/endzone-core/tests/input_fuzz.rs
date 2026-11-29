@@ -286,35 +286,47 @@ fn random_stream(rng: &mut Rng) -> Value {
 }
 
 #[test]
-fn addon_streams_only_ever_accept_url_ytid_or_external_url() {
+fn addon_streams_are_not_refused_for_peer_usenet_or_archive_fields() {
     let mut rng = Rng::new(0xADD0);
     let mut accepted = 0;
+    let mut extra_fields_kept = 0;
     for _ in 0..3_000 {
         let streams: Vec<Value> = (0..1 + rng.next_u64() % 6)
             .map(|_| random_stream(&mut rng))
             .collect();
         let body = json!({ "streams": streams }).to_string();
         let t = addon::parse_streams(&body).expect("well-formed body parses");
-        assert_eq!(t.accepted.len() + t.ignored.len(), streams.len());
-        let refused = streams
-            .iter()
-            .filter(|s| {
-                ["infoHash", "nzbUrl", "servers", "rarUrls", "zipUrls"]
-                    .iter()
-                    .any(|k| s.get(k).is_some())
-            })
-            .count();
-        let refused_reasons = t
-            .ignored
-            .iter()
-            .filter(|(_, r)| {
-                matches!(
-                    r,
-                    IgnoredReason::PeerToPeer | IgnoredReason::Usenet | IgnoredReason::Archive
-                )
-            })
-            .count();
-        assert_eq!(refused, refused_reasons, "{body}");
+        assert!(t.accepted.len() + t.ignored.len() <= streams.len());
+        for (_, reason) in &t.ignored {
+            assert!(matches!(
+                reason,
+                IgnoredReason::BadUrl | IgnoredReason::NoSource
+            ));
+            let words = reason.words().to_ascii_lowercase();
+            assert!(
+                !words.contains("peer") && !words.contains("usenet") && !words.contains("archive")
+            );
+        }
+        for s in &streams {
+            let has_extra = ["infoHash", "nzbUrl", "servers", "rarUrls", "zipUrls"]
+                .iter()
+                .any(|k| s.get(*k).is_some());
+            let Some(url) = s.get("url").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let Ok(parsed) = url::parse_http_url(url) else {
+                continue;
+            };
+            if has_extra {
+                extra_fields_kept += 1;
+                assert!(
+                    t.accepted.iter().any(|a| {
+                        matches!(&a.kind, SourceKind::StreamUrl { url, .. } if url == &parsed.url)
+                    }),
+                    "{body}"
+                );
+            }
+        }
         for a in &t.accepted {
             accepted += 1;
             assert!(a.label.chars().count() <= MAX_LABEL && !a.label.is_empty());
@@ -333,6 +345,7 @@ fn addon_streams_only_ever_accept_url_ytid_or_external_url() {
         }
     }
     assert!(accepted > 500, "{accepted}");
+    assert!(extra_fields_kept > 0, "{extra_fields_kept}");
 }
 
 #[test]
