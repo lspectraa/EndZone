@@ -11,7 +11,8 @@
 //! 3. **Never feature a break** — a featured tile that enters BREAK is left at once; one in
 //!    LIKELY_BREAK after its stream delay (a weak stoppage with the scorebug on screen, or a
 //!    review, is held). Tiles in LIKELY_BREAK are never cut *to*. A tile that just came back
-//!    from a commercial is not cut to until the next commercial check still shows the game.
+//!    from a commercial is not cut to until the next commercial check still shows the game,
+//!    unless the featured tile is itself off the air: a known break is left for that game.
 //! 4. **Filter and rank** — items below the minimum FeatureScore, and garbage-time games, are not
 //!    featured unless they are a favorite team's (or nothing better exists). Ties: higher
 //!    leverage, then the game that finishes sooner, then user preference, then live over a
@@ -1230,11 +1231,28 @@ impl Director {
                 let hold_slate = cfg.on_featured_break == FeaturedBreakPolicy::HoldSlate
                     && f.c.break_state != BreakState::Live
                     && !game_over;
-                let target = must
+                let mut target = must
                     .clone()
                     .or_else(|| best.clone())
                     .or_else(|| fallback.clone())
                     .filter(|t| t.c.tile != f.c.tile);
+                // The feature has to leave a game that is off even when the only other live
+                // game just came back and is waiting on its confirming check. Staying puts
+                // the break on the feature while a game is on somewhere else. The next check
+                // still drops a false return. A likely break is not game-off, so it keeps
+                // its delay.
+                if target.is_none() && f.c.break_state.game_off() {
+                    target = scored
+                        .iter()
+                        .filter(|s| {
+                            s.c.tile != f.c.tile
+                                && s.c.break_state.is_live()
+                                && s.stream.game.status == GameStatus::InProgress
+                                && !(cfg.content.exclude_other && s.content == ContentType::Other)
+                        })
+                        .max_by(|a, b| rank(a, b, |s| s.challenger.total))
+                        .cloned();
+                }
                 if cfg.enabled && !hold_slate {
                     if now >= ready_at {
                         if let Some(t) = target {
@@ -1333,6 +1351,11 @@ impl Director {
                                 ready_at,
                                 reason: b.reason,
                             });
+                        } else if moment_pending.as_ref().is_some_and(|p| p.tile == b.c.tile) {
+                            // This score is already a big moment that is not due to cut yet.
+                            // Switching on the score now would land on the game without the
+                            // moment, and the moment would then only hold a game it did not cut to.
+                            pending = moment_pending.clone();
                         } else {
                             // Preemptive: the reason is still ahead of the target's stream, or
                             // the lookahead bonus is what cleared the bar (SPEC §3.6, §4.5).

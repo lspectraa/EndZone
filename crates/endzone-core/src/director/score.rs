@@ -160,8 +160,10 @@ pub fn swing_bonus(swing: Option<Swing>, cfg: &DirectorConfig) -> f32 {
 /// ImminentBonus (ADR-011, 2026-11-23): a score may be one snap, shot or pitch away.
 /// The largest scoring-chance signal applies: football goal to go, the red zone or 4th down in
 /// range, a hockey power play (stub input), baseball's runner on third with fewer than two outs
-/// (or the bases loaded) in a close game, and any close and late game. A close game then adds
-/// its own bonus on top, so a one-score game outranks a ranked team that is not close. It raises
+/// (or the bases loaded) in a close game, and any close and late game. A close game in a timed
+/// sport then adds its own bonus, so a one-score game outranks a ranked team that is not close.
+/// Baseball does not take that extra bonus: the scoring-position signal already covers a close
+/// inning, and adding it on top of every one-run game misses runs. It raises
 /// priority only: there is no preemption, and a challenger with one still has to clear the full
 /// switch barrier.
 pub fn imminent_bonus(g: &Game, eval: &SituationEval, cfg: &DirectorConfig) -> f32 {
@@ -189,7 +191,7 @@ pub fn imminent_bonus(g: &Game, eval: &SituationEval, cfg: &DirectorConfig) -> f
     if eval.close_late {
         best = best.max(c.close_late);
     }
-    if eval.close {
+    if eval.close && !g.sport.is_baseball() {
         best += c.close;
     }
     best
