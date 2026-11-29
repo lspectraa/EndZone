@@ -792,6 +792,24 @@ fn the_worked_example_holds_with_the_default_modifiers() {
 // ---------- product contracts ----------
 
 #[test]
+fn a_commercial_is_left_when_the_only_live_game_just_returned() {
+    let s = slate_of(vec![red_zone("a"), close_late("b")]);
+    let mut d = Director::new(DirectorConfig::default());
+    assert_eq!(
+        d.tick(0, &s, &[cand(0, "a"), cand(1, "b")]).featured,
+        Some(0)
+    );
+    let mut on_break = cand(0, "a");
+    on_break.break_state = BreakState::Break;
+    on_break.break_since = 1_000;
+    let mut back = cand(1, "b");
+    back.return_confirmed = false;
+    let out = d.tick(1_000, &s, &[on_break, back]);
+    assert_eq!(out.featured, Some(1));
+    assert_eq!(d.decisions().last().unwrap().kind, DecisionKind::LeaveBreak);
+}
+
+#[test]
 fn a_return_from_commercial_is_not_featured_until_the_next_check() {
     let s = slate_of(vec![red_zone("a"), close_late("b")]);
     let mut back = cand(0, "a");
@@ -1653,7 +1671,9 @@ fn imminent_signals_raise_priority_without_preempting() {
     let s = slate_of(vec![rz]);
     let out = Director::new(cfg.clone()).tick(0, &s, &[cand(0, "r")]);
     assert_eq!(row(&out, 0).breakdown.imminent, 13.0);
-    // Baseball: a runner on third with one out in a one-run game.
+    // Baseball: a runner on third with one out in a one-run game. The scoring-position
+    // signal only. The close bonus is for timed sports; on a baseball board it pulls
+    // the feature off the inning where the run scores.
     let mut b = ball("bb", 5, |g| {
         g.away_score = 2;
         g.home_score = 1;
@@ -1665,7 +1685,7 @@ fn imminent_signals_raise_priority_without_preempting() {
     }
     let s = slate_of(vec![b]);
     let out = Director::new(cfg.clone()).tick(0, &s, &[cand(0, "bb")]);
-    assert_eq!(row(&out, 0).breakdown.imminent, 14.0);
+    assert_eq!(row(&out, 0).breakdown.imminent, 6.0);
     // Off: nothing.
     let mut off = cfg.clone();
     off.imminent.enabled = false;

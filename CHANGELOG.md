@@ -2,6 +2,16 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Source restrictions removed (2026-11-28)
+
+- Add-on results are no longer dropped because they include a peer-to-peer, usenet, or archive
+  field. A plain URL, video id, or external link is used for playback. A result with nothing
+  the player can open is skipped, with no policy warning.
+- The disabled "Import add-ons from an account" control is removed. Account import was never
+  implemented.
+- The repo-wide `portfolio_safe.rs` denylist is removed. The "Only add sources you're authorized
+  to use." notice and the ESPN "personal use only" acknowledgement stay.
+
 ## [Unreleased] — Big moments, tunable intervals and watermark detection (2026-11-23)
 
 ADR-011 amends ADR-010.

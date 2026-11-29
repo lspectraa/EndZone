@@ -19,8 +19,7 @@ or your own authorised content only.
 ## First run and rails
 
 - [ ] Sources (S) shows "EndZone ships with no sources…" and "Only add sources you're authorized
-      to use." The list is empty.
-- [ ] "Import add-ons from an account" is visible but disabled and off.
+      to use." The list is empty. There is no "Import add-ons from an account" control.
 - [ ] Settings → Score data source → ESPN refuses to turn on until the personal-use notice is
       ticked, and says "personal use only".
 - [ ] The settings file is created only after a change. It lives in the OS app-config dir:
@@ -55,8 +54,6 @@ or your own authorised content only.
       own page. Clicking it again focuses the same window.
 - [ ] In that window's dev tools, IPC calls to EndZone's commands are rejected (the capability
       covers the `main` window only).
-- [ ] Peer-to-peer and usenet results in the manifest's stream list appear under "ignored".
-
 ## CFBD key and live data
 
 - [ ] Settings → Data → paste your own CFBD key → Save key. The field clears and the hint shows

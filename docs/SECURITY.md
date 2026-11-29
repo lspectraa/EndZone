@@ -118,7 +118,7 @@ worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';
   An IPv4 host must be a canonical dotted quad. Forms like `2130706433`, `0x7f000001` and
   `127.1` are rejected, because the HTTP client's URL parser would turn them into loopback
   addresses that the local-address check doesn't recognise.
-- **Port 11470 is refused on every host**, not only loopback and not only manifests (rail 3).
+- **Port 11470 is refused on every host**, not only loopback and not only manifests.
   A name the core cannot resolve is refused too, so a DNS name cannot sneak past the check.
   Local addresses are still rejected on other ports: `localhost`, `*.localhost`, `*.local`,
   127/8, 10/8, 172.16/12, 192.168/16, 169.254/16, 0/8, `::1`, `fc00::/7`, `fe80::/10`,
@@ -144,9 +144,10 @@ credential headers. At most 5 hops.
 and labels are trimmed and capped at 80 characters (16 for channel numbers). The UI renders
 text through React, so there is no HTML injection path; no `dangerouslySetInnerHTML` is used.
 
-**Add-on stream triage:** only `url`, `ytId` and `externalUrl` are accepted. Anything that also
-carries `infoHash`, `nzbUrl`, `servers` or `rarUrls`/`zipUrls` is ignored with a reason, even
-when it has a URL too. Video ids must be 1–64 characters of `[A-Za-z0-9_-]`.
+**Add-on stream triage:** a plain `url`, `ytId`, or `externalUrl` is accepted. `infoHash`,
+usenet fields (`nzbUrl`, `servers`), and archive fields (`rarUrls`, `zipUrls`) do not refuse
+that result; the plain URL is what playback uses. A result with nothing the player can open
+is skipped. Video ids must be 1–64 characters of `[A-Za-z0-9_-]`.
 
 **Property and fuzz tests:** `crates/endzone-core/tests/input_fuzz.rs` uses the core's
 deterministic RNG, with no new dependencies. Each run covers:
@@ -164,7 +165,7 @@ They check invariants, not just "no panic":
 
 - Accepted URLs keep every rule above, and parsing is idempotent.
 - Allowed redirects keep keyed requests on their host.
-- Refused add-on results always land in "ignored".
+- Add-on results that also carry peer-to-peer, usenet, or archive fields are still accepted when they have a playable URL.
 - Every channel URL validates and every header set is clean.
 - Settings stay in range.
 - A secret never shows up in `Debug`, `Display` or its hint.
@@ -190,7 +191,7 @@ They check invariants, not just "no panic":
 | # | Severity | Finding | Fix | Test |
 |---|---|---|---|---|
 | 1 | High | `add_channel` trusted the whole channel object from the webview. A compromised UI could clear the DRM flag on a copy-protected channel or add raw headers | The shell caches the channels it read; `add_channel` only accepts one of those and uses the shell's copy | `runtime::copy_protected_channels_are_refused` |
-| 2 | High (rail 3) | The local streaming-server port was refused only for manifest URLs. A stream URL, playlist entry or redirect could still reach it | Refused for every URL, and checked on every redirect hop | `url::rejects_…`, `net::redirect_hops_are_checked`, fuzz |
+| 2 | High | The local streaming-server port was refused only for manifest URLs. A stream URL, playlist entry or redirect could still reach it | Refused for every URL, and checked on every redirect hop | `url::rejects_…`, `net::redirect_hops_are_checked`, fuzz |
 | 3 | Medium | Redirects were followed without checks: cross-host (forwarding the video API key header), https → http, odd targets | Custom redirect policy. Keyed requests stay on the same host | `net::redirect_hops_are_checked`, `url::redirects_follow_the_same_rules`, fuzz |
 | 4 | Medium | URLs with credentials were accepted, stored in plain text, and their userinfo appeared in error messages | Rejected; `host_of` strips userinfo | `url::rejects_…`, `net::host_only_in_messages` |
 | 5 | Medium | Add-on `proxyHeaders` and M3U headers were passed through unchecked (CR/LF, `Host`, `Cookie`, …) | `clean_headers` everywhere headers enter or leave | `sources::untrusted_headers_are_cleaned`, fuzz |
