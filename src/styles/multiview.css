@@ -860,6 +860,7 @@
 .ov.fin {
   overflow: hidden;
   isolation: isolate;
+  container-type: inline-size;
 }
 .ov.fin .pa,
 .ov.fin .ph {
@@ -907,10 +908,16 @@
   transition: inset 0.35s var(--snap);
 }
 .fside {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 14px;
   min-width: 0;
+  container-type: inline-size;
+}
+.fside .lg,
+.fside .sc {
+  flex: none;
 }
 .fside.h {
   flex-direction: row-reverse;
@@ -921,24 +928,63 @@
 }
 .fside .nm b {
   display: block;
-  font: 900 clamp(18px, 4.2cqw, 40px) / 0.9 var(--f-disp);
+  overflow: hidden;
+  font: 900 40px / 0.9 var(--f-disp);
   text-transform: uppercase;
+  white-space: nowrap;
 }
 .fside .nm small {
   font: 600 12px var(--f-ui);
   opacity: 0.85;
 }
 .fside .sc {
-  font: 900 clamp(44px, 13cqw, 128px) / 0.8 var(--f-disp);
+  font: 900 clamp(32px, 34cqi, 128px) / 0.8 var(--f-disp);
   font-variant-numeric: tabular-nums;
   color: rgba(255, 255, 255, 0.55);
 }
-.ov.fin .fside .sc,
+.ov.fin .nm {
+  position: relative;
+  isolation: isolate;
+  padding: 4px 14px 5px;
+  background: none;
+}
+.ov.fin .nm::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--band);
+  border-top: 2px solid var(--amber);
+  border-bottom: 2px solid var(--amber);
+  transform: skewX(-10deg);
+  box-shadow: 3px 3px 0 var(--shadow-hard);
+}
 .ov.fin .nm b,
 .ov.fin .nm small {
-  text-shadow:
-    0 2px 0 rgba(0, 0, 0, 0.55),
-    0 0 18px rgba(0, 0, 0, 0.45);
+  text-shadow: none;
+  white-space: nowrap;
+}
+.ov.fin .nm.off,
+.ov.fin .fside .sc.off {
+  position: absolute;
+  width: max-content;
+  max-width: none;
+  visibility: hidden;
+  pointer-events: none;
+}
+.ov.fin .nm small {
+  color: var(--ink-2);
+  opacity: 1;
+}
+.ov.fin .fside:not(.win) .sc {
+  color: var(--ink);
+  background: var(--band);
+  border-top: 2px solid var(--amber);
+  border-bottom: 2px solid var(--amber);
+  padding: 0.04em 0.14em 0;
+  transform: skewX(-8deg);
+  box-shadow: 4px 4px 0 var(--shadow-hard);
+  text-shadow: none;
 }
 .ov.fin .fside.win .sc {
   color: var(--on-paper);
@@ -961,17 +1007,35 @@
   letter-spacing: 0.06em;
 }
 .fmid {
+  position: relative;
+  isolation: isolate;
   min-width: 0;
   max-width: 52cqw;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
+  padding: 10px 26px 12px;
   text-align: center;
+  background: none;
+}
+.fmid::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 -6px;
+  background: var(--band);
+  border-top: 2px solid var(--amber);
+  border-bottom: 2px solid var(--amber);
+  transform: skewX(-12deg);
+  box-shadow: 5px 5px 0 var(--shadow-hard);
 }
 .fmid .kick {
   justify-content: center;
   white-space: nowrap;
+}
+.fmid .kick .m {
+  color: var(--ink);
 }
 .fmid .ttl {
   font-size: clamp(28px, 8cqw, 58px);
@@ -979,9 +1043,7 @@
 }
 .fmid .cl {
   font: 700 11px var(--f-num);
-  background: var(--black-plate);
   color: var(--ink-2);
-  padding: 3px 8px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;

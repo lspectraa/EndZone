@@ -6,10 +6,12 @@
 //! ([`Director::tick`]):
 //!
 //! 1. **Pin** — a pinned tile stays featured; suggestions become toasts.
-//! 2. **Director off** — the grid stays put; suggestions become toasts.
+//! 2. **Director off** — the grid stays put; suggestions become toasts. A game the user
+//!    picked holds for `manual_hold_ms` (a commercial on that tile still leaves at once).
 //! 3. **Never feature a break** — a featured tile that enters BREAK is left at once; one in
 //!    LIKELY_BREAK after its stream delay (a weak stoppage with the scorebug on screen, or a
-//!    review, is held). Tiles in LIKELY_BREAK are never cut *to*.
+//!    review, is held). Tiles in LIKELY_BREAK are never cut *to*. A tile that just came back
+//!    from a commercial is not cut to until the next commercial check still shows the game.
 //! 4. **Filter and rank** — items below the minimum FeatureScore, and garbage-time games, are not
 //!    featured unless they are a favorite team's (or nothing better exists). Ties: higher
 //!    leverage, then the game that finishes sooner, then user preference, then live over a
@@ -83,6 +85,10 @@ pub struct Candidate {
     /// on screen or gone) with its confidence. Unknown when the tile has no recent frame.
     #[serde(default)]
     pub watermark: WatermarkSignal,
+    /// False after a decoded tile leaves a commercial, until the next commercial check still
+    /// shows the game. Older snapshots and tiles that did not just return default to ready.
+    #[serde(default = "yes")]
+    pub return_confirmed: bool,
 }
 
 fn yes() -> bool {
@@ -540,7 +546,8 @@ pub struct Director {
     moments: BTreeMap<(GameId, Millis), MomentState>,
     /// The big-moment hold on the featured tile.
     hold: Option<MomentHold>,
-    /// A click (manual feature) turns big moments into suggestions until this time.
+    /// A click (manual feature) holds this tile until this time. Big moments become
+    /// suggestions, and a challenger cannot cut in. A commercial on the tile still leaves.
     manual_until: Millis,
     moment_log: Vec<MomentRecord>,
 }
@@ -710,8 +717,11 @@ impl Director {
     }
 
     /// Show this tile large without pinning it. A pin on another tile is released so the switch
-    /// sticks; the director can cut away when a challenger clears the hysteresis.
+    /// sticks. The director stays off this game for [`DirectorConfig::manual_hold_ms`], except
+    /// when the game goes to a commercial, which leaves at once. Clicking the game already
+    /// on screen restarts that hold.
     pub fn feature(&mut self, tile: u8, now: Millis, matchup: &str) {
+        self.manual_until = now.saturating_add(self.cfg.manual_hold_ms);
         if self.featured == Some(tile) {
             return;
         }
@@ -721,8 +731,6 @@ impl Director {
         self.featured_since = now;
         self.reason = Reason::BestAvailable;
         self.reset_hold();
-        // The user's pick wins over big moments for one hold: they show as suggestions.
-        self.manual_until = now.saturating_add(self.cfg.big_moment.hold_ms);
         self.push_log(Decision {
             at: now,
             kind: DecisionKind::Switch,
@@ -1005,7 +1013,9 @@ impl Director {
         // playing on a delayed stream.
         let stream_on = stream.game.status == GameStatus::InProgress;
         let live_tile = c.break_state.is_live() || (is_featured && self.watchable_likely(c));
-        let cut_ok = c.break_state.is_live() && stream_on && content_ok;
+        // A commercial that just ended is live, but the next check has to agree before a cut.
+        // Cutting on the first return puts an ad on the featured tile when the scorebug flash was wrong.
+        let cut_ok = c.break_state.is_live() && stream_on && content_ok && c.return_confirmed;
         let eligible = if is_featured {
             live_tile && stream_on && content_ok
         } else {
@@ -1182,17 +1192,21 @@ impl Director {
                 }
             }
         } else if self.featured.is_none() || featured_entry.is_none() {
-            // Initial pick (not a cut): the best item, else the fallback, else the first tile.
+            // Initial pick (not a cut): the best item, else the fallback, else the first tile
+            // that is not waiting on a commercial-return check.
             let pick = must
                 .clone()
                 .or_else(|| best.clone())
                 .or_else(|| fallback.clone())
-                .or_else(|| scored.first().cloned());
+                .or_else(|| scored.iter().find(|s| s.c.return_confirmed).cloned());
             if let Some(s) = pick {
                 self.cut(now, None, &s, DecisionKind::Initial, false);
             }
         } else if let Some(f) = featured_entry.clone() {
-            if !f.eligible {
+            // The user's pick holds the tile. A commercial is the one cut still allowed, so a
+            // click never sits on an ad.
+            let user_hold = now < self.manual_until && f.c.break_state != BreakState::Break;
+            if !user_hold && !f.eligible {
                 // Featured tile is in (likely) break, off air, or the game ended.
                 let ready_at = match f.c.break_state {
                     BreakState::LikelyBreak => {
@@ -1240,7 +1254,7 @@ impl Director {
                         self.suggest(now, t, slate, "director off", &mut toasts);
                     }
                 }
-            } else {
+            } else if !user_hold {
                 // Hysteresis (SPEC §4.4), waived when the featured item's score dropped sharply.
                 let situation_ended = self
                     .peak_tier

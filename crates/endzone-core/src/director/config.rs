@@ -80,7 +80,8 @@ pub struct PriorityScores {
     pub p8_close_late_max: f32,
     /// P9 upset in progress (top of SPEC's "10–20").
     pub p9_upset: f32,
-    /// P9 a ranked team is playing (bottom of SPEC's "10–20").
+    /// P9 a ranked team is playing. The spec's range is 10–20; the product uses 4 so a
+    /// ranking does not pull the feature off a close game.
     pub p9_ranked: f32,
     /// Sport-tuned variants for football director-table triggers the cross-sport list does not
     /// name (SPEC §3.1 "their priority score (or a sport-tuned variant)"): goal to go and 4th down
@@ -110,7 +111,7 @@ impl Default for PriorityScores {
             p8_close_late_min: 15.0,
             p8_close_late_max: 35.0,
             p9_upset: 20.0,
-            p9_ranked: 10.0,
+            p9_ranked: 4.0,
             football_goal_to_go: 45.0,
             football_red_zone: 35.0,
             football_fourth_down: 45.0,
@@ -435,7 +436,11 @@ impl Default for SwingConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UpsetConfig {
+    /// Underdog leading late.
     pub bonus: f32,
+    /// Highly ranked team in a close game. Smaller than [`Self::bonus`]: a ranking is
+    /// context, and a close game is the reason to watch.
+    pub ranked_bonus: f32,
     /// Pregame win probability at or below which a team is a significant underdog. Heuristic.
     pub underdog_max_pregame_wp: f32,
     /// Rank at or above which a team is "highly ranked" for the bonus. Suggested default.
@@ -446,6 +451,7 @@ impl Default for UpsetConfig {
     fn default() -> Self {
         Self {
             bonus: 10.0,
+            ranked_bonus: 4.0,
             underdog_max_pregame_wp: 0.35,
             highly_ranked: 10,
         }
@@ -750,7 +756,9 @@ pub struct ImminentConfig {
     /// Baseball: a runner on third with fewer than two outs, or the bases loaded, in a close
     /// game. Suggested default.
     pub scoring_position: f32,
-    /// Any sport: close and late. Suggested default.
+    /// Any close game, added on top of the largest scoring-chance signal.
+    pub close: f32,
+    /// Any sport: close and late, inside the max with the scoring-chance signals.
     pub close_late: f32,
 }
 
@@ -762,7 +770,8 @@ impl Default for ImminentConfig {
             red_zone: 5.0,
             power_play: 8.0,
             scoring_position: 6.0,
-            close_late: 4.0,
+            close: 8.0,
+            close_late: 12.0,
         }
     }
 }
@@ -817,6 +826,10 @@ impl Default for SafeguardConfig {
     }
 }
 
+fn default_manual_hold_ms() -> u64 {
+    30_000
+}
+
 /// The director: runtime policy plus every featured-game tunable.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -848,6 +861,10 @@ pub struct DirectorConfig {
     pub rules: SituationRules,
     pub safeguards: SafeguardConfig,
     pub big_moment: BigMomentConfig,
+    /// How long a game the user picked stays featured before the director may cut away.
+    /// A commercial on that tile still leaves at once. Suggested default.
+    #[serde(default = "default_manual_hold_ms")]
+    pub manual_hold_ms: u64,
     pub imminent: ImminentConfig,
     pub latency: LatencyConfig,
 }
@@ -878,6 +895,7 @@ impl Default for DirectorConfig {
             rules: SituationRules::default(),
             safeguards: SafeguardConfig::default(),
             big_moment: BigMomentConfig::default(),
+            manual_hold_ms: default_manual_hold_ms(),
             imminent: ImminentConfig::default(),
             latency: LatencyConfig::default(),
         }
@@ -931,7 +949,7 @@ mod tests {
         );
         assert_eq!((p.p7_no_hitter_min, p.p7_no_hitter_max), (25.0, 40.0));
         assert_eq!((p.p8_close_late_min, p.p8_close_late_max), (15.0, 35.0));
-        assert_eq!((p.p9_ranked, p.p9_upset), (10.0, 20.0));
+        assert_eq!((p.p9_ranked, p.p9_upset), (4.0, 20.0));
         // §3 ContentTypeMultiplier.
         assert_eq!(c.content.live_gameplay, 1.0);
         assert_eq!(c.content.highlight_or_replay, 0.55);
@@ -974,7 +992,8 @@ mod tests {
         // §3.6 "+30 to +50".
         assert!(c.anticipation.p3_bonus >= 30.0 && c.anticipation.p1_bonus <= 50.0);
         // §3.7.
-        assert_eq!(c.upset.bonus, 10.0);
+        assert_eq!((c.upset.bonus, c.upset.ranked_bonus), (10.0, 4.0));
+        assert_eq!((c.imminent.close, c.imminent.close_late), (8.0, 12.0));
         assert_eq!((c.swing.min_bonus, c.swing.max_bonus), (10.0, 15.0));
         // §4.3, §4.4.
         assert_eq!(c.min_feature_score, 10.0);

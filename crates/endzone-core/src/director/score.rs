@@ -158,10 +158,12 @@ pub fn swing_bonus(swing: Option<Swing>, cfg: &DirectorConfig) -> f32 {
 }
 
 /// ImminentBonus (ADR-011, 2026-11-23): a score may be one snap, shot or pitch away.
-/// The largest active signal applies: football goal to go, the red zone or 4th down in range,
-/// a hockey power play (stub input), baseball's runner on third with fewer than two outs (or the
-/// bases loaded) in a close game, and any close and late game. It raises priority only: there is
-/// no preemption, and a challenger with one still has to clear the full switch barrier.
+/// The largest scoring-chance signal applies: football goal to go, the red zone or 4th down in
+/// range, a hockey power play (stub input), baseball's runner on third with fewer than two outs
+/// (or the bases loaded) in a close game, and any close and late game. A close game then adds
+/// its own bonus on top, so a one-score game outranks a ranked team that is not close. It raises
+/// priority only: there is no preemption, and a challenger with one still has to clear the full
+/// switch barrier.
 pub fn imminent_bonus(g: &Game, eval: &SituationEval, cfg: &DirectorConfig) -> f32 {
     let c = &cfg.imminent;
     if !c.enabled || g.status != GameStatus::InProgress {
@@ -187,11 +189,14 @@ pub fn imminent_bonus(g: &Game, eval: &SituationEval, cfg: &DirectorConfig) -> f
     if eval.close_late {
         best = best.max(c.close_late);
     }
+    if eval.close {
+        best += c.close;
+    }
     best
 }
 
-/// UpsetOrRankedBonus (SPEC §3.7): a significant underdog leading late, or a highly ranked team in
-/// a close game.
+/// UpsetOrRankedBonus (SPEC §3.7): a significant underdog leading late, or a smaller bonus when a
+/// highly ranked team is in a close game. The larger of the two applies.
 pub fn upset_ranked_bonus(g: &Game, eval: &SituationEval, cfg: &DirectorConfig) -> f32 {
     let u = &cfg.upset;
     let dog_leading_late = super::inputs::underdog(g)
@@ -201,11 +206,14 @@ pub fn upset_ranked_bonus(g: &Game, eval: &SituationEval, cfg: &DirectorConfig) 
             .into_iter()
             .flatten()
             .any(|r| r <= u.highly_ranked);
-    if dog_leading_late || ranked_close {
-        u.bonus
-    } else {
-        0.0
+    let mut bonus = 0.0_f32;
+    if dog_leading_late {
+        bonus = bonus.max(u.bonus);
     }
+    if ranked_close {
+        bonus = bonus.max(u.ranked_bonus);
+    }
+    bonus
 }
 
 /// Every factor of one FeatureScore.
@@ -511,7 +519,7 @@ mod tests {
             close: true,
             ..Default::default()
         };
-        assert_eq!(upset_ranked_bonus(&g, &close, &cfg), 10.0);
+        assert_eq!(upset_ranked_bonus(&g, &close, &cfg), 4.0);
         g.away.rank = Some(18);
         assert_eq!(upset_ranked_bonus(&g, &close, &cfg), 0.0);
     }

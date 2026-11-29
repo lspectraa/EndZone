@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { GameView, TileView } from '../types';
+import { finalSideFit } from '../lib/finalFit';
 import { mmss } from '../lib/format';
 import { breakKind, BREAK_KINDS, meterSegments, secondsInBreak, type TileSize } from '../lib/multiview';
 import { Heading, KickerLine } from './Heading';
@@ -148,6 +149,95 @@ export function LikelyChip({
   );
 }
 
+/** Width of an element as laid out at its full text, ignoring the box it has been squeezed into. */
+function intrinsicWidth(el: HTMLElement | null): number {
+  if (!el?.parentElement) return 0;
+  const probe = el.cloneNode(true) as HTMLElement;
+  probe.classList.remove('off');
+  probe.style.position = 'absolute';
+  probe.style.visibility = 'hidden';
+  probe.style.display = 'block';
+  probe.style.width = 'max-content';
+  probe.style.maxWidth = 'none';
+  probe.style.pointerEvents = 'none';
+  el.parentElement.appendChild(probe);
+  const width = probe.offsetWidth;
+  probe.remove();
+  return width;
+}
+
+function FinalSide(p: {
+  which: 'away' | 'home';
+  game: GameView;
+  hidden: boolean;
+  logoSize: number;
+  /** False on a mid tile, where the name is already omitted. */
+  showName: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState({ name: p.showName, score: true });
+  const team = p.game[p.which];
+  const score = p.which === 'away' ? p.game.awayScore : p.game.homeScore;
+  const other = p.which === 'away' ? p.game.homeScore : p.game.awayScore;
+  const win = !p.hidden && score > other;
+
+  useLayoutEffect(() => {
+    const side = ref.current;
+    if (!side) return;
+    let cancelled = false;
+    const measure = () => {
+      if (cancelled) return;
+      const gap = Number.parseFloat(getComputedStyle(side).columnGap);
+      const next = finalSideFit(
+        side.clientWidth,
+        side.querySelector<HTMLElement>('.lg')?.offsetWidth ?? 0,
+        intrinsicWidth(side.querySelector('.sc')),
+        Number.isFinite(gap) ? gap : 0,
+        p.showName ? intrinsicWidth(side.querySelector('.nm')) : 0,
+      );
+      const name = p.showName && next.name;
+      setFit((prev) => (prev.name === name && prev.score === next.score ? prev : { name, score: next.score }));
+    };
+    measure();
+    let ro: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(measure);
+      ro.observe(side);
+    }
+    const fonts = document.fonts;
+    if (fonts) void fonts.ready.then(measure);
+    return () => {
+      cancelled = true;
+      ro?.disconnect();
+    };
+  }, [p.showName, p.hidden, score, team.name, team.shortName, win]);
+
+  return (
+    <div
+      ref={ref}
+      className={`fside ${p.which === 'away' ? 'a' : 'h'} ${p.hidden ? '' : win ? 'win' : 'lose'}`}
+    >
+      <TeamLogo team={team} size={p.logoSize} sticker />
+      {p.showName && (
+        <div className={`nm${fit.name ? '' : ' off'}`} aria-hidden={fit.name ? undefined : true}>
+          <b>
+            {win ? <span className="w">W</span> : null}
+            {team.name}
+          </b>
+          {team.shortName ? <small>{team.shortName}</small> : null}
+        </div>
+      )}
+      <span
+        className={`sc${fit.score ? '' : ' off'}`}
+        data-spoiler="score-final"
+        aria-hidden={fit.score ? undefined : true}
+      >
+        {p.hidden ? '–' : score}
+      </span>
+    </div>
+  );
+}
+
 interface FinalProps {
   tile: TileView;
   game: GameView | undefined;
@@ -161,8 +251,11 @@ interface FinalProps {
 }
 
 /**
- * A final: the user decides. Translucent, so the postgame picture shows through. Keep watching
- * (default, K) · Swap in a live game · Remove tile. Nothing closes or swaps on its own.
+ * A final: the user decides. The postgame picture shows through the team split. The words sit
+ * on a plate so they stay readable on a bright frame. A team name is left off when it would
+ * clip, and the score follows if the number itself would clip, so the logo is what remains.
+ * Keep watching (default, K) · Swap in a live game · Remove tile. Nothing closes or swaps
+ * on its own.
  */
 export function FinalCard(p: FinalProps) {
   const [revealed, setRevealed] = useState(false);
@@ -170,30 +263,7 @@ export function FinalCard(p: FinalProps) {
   const hidden = (p.spoilerFree && !revealed) || !!g?.scorePending;
   const postponed = g?.status === 'postponed';
   const title = postponed ? 'Postponed' : 'Final';
-  const side = (which: 'away' | 'home') => {
-    if (!g) return null;
-    const team = g[which];
-    const s = which === 'away' ? g.awayScore : g.homeScore;
-    const o = which === 'away' ? g.homeScore : g.awayScore;
-    const win = !hidden && s > o;
-    return (
-      <div className={`fside ${which === 'away' ? 'a' : 'h'} ${hidden ? '' : win ? 'win' : 'lose'}`}>
-        <TeamLogo team={team} size={p.size.short ? 34 : p.size.compact ? 44 : 84} sticker />
-        {!p.size.mid && (
-          <div className="nm">
-            <b>
-              {win ? <span className="w">W</span> : null}
-              {team.name}
-            </b>
-            {team.shortName ? <small>{team.shortName}</small> : null}
-          </div>
-        )}
-        <span className="sc" data-spoiler="score-final">
-          {hidden ? '–' : s}
-        </span>
-      </div>
-    );
-  };
+  const logoSize = p.size.short ? 34 : p.size.compact ? 44 : 84;
   const margin =
     g && !hidden && g.awayScore !== g.homeScore
       ? `${g.awayScore > g.homeScore ? g.away.abbr : g.home.abbr} by ${Math.abs(g.awayScore - g.homeScore)}`
@@ -220,7 +290,7 @@ export function FinalCard(p: FinalProps) {
       <div className="fshade" aria-hidden="true" />
       <div className="slash" aria-hidden="true" />
       <div className="fi">
-        {side('away')}
+        {g && <FinalSide which="away" game={g} hidden={hidden} logoSize={logoSize} showName={!p.size.mid} />}
         <div className="fmid">
           {!p.size.short && <KickerLine label={title} stat={margin} decorative />}
           <Heading lines={title} as="h3" tone="amber" run={0} className="ttl" />
@@ -236,7 +306,7 @@ export function FinalCard(p: FinalProps) {
             </span>
           )}
         </div>
-        {side('home')}
+        {g && <FinalSide which="home" game={g} hidden={hidden} logoSize={logoSize} showName={!p.size.mid} />}
         <div className="facts">
           <button type="button" className="fbtn pri sm" onClick={p.onKeep}>
             <EyeIcon />

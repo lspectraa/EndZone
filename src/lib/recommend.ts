@@ -1,6 +1,9 @@
 import type { GameView, Sport } from '../types';
 
-/** A game worth putting on: close, or a ranked matchup that is still in doubt. */
+/**
+ * A game worth putting on. The scoreboard orders live games by how close they are.
+ * The director's FeatureScore chooses the featured tile; this list does not.
+ */
 export interface Recommended {
   game: GameView;
   /** Short, from the scoreboard only. */
@@ -48,14 +51,17 @@ function isLate(game: GameView): boolean {
   }
 }
 
-function rankPoints(rank: number | null): number {
-  if (rank == null || rank < 1 || rank > 25) return 0;
-  return 26 - rank;
+/** How close the game is. A tie leads; each score of margin steps it down. */
+function closeness(margin: number, unit: number): number {
+  if (margin <= 0) return 70;
+  return Math.max(0, 58 - (margin / unit) * 22);
 }
 
-function closeness(margin: number, unit: number): number {
-  if (margin <= 0) return 48;
-  return Math.max(0, 40 - (margin / unit) * 16);
+/** A small bump for a ranked team. It does not outweigh a closer game. */
+function rankBonus(game: GameView): number {
+  const ranks = [game.away.rank, game.home.rank].filter((r): r is number => r != null && r >= 1 && r <= 25);
+  if (ranks.length === 0) return 0;
+  return Math.min(...ranks) <= 10 ? 8 : 3;
 }
 
 function reasonFor(game: GameView, margin: number, unit: number, spoilerFree = false): string {
@@ -85,20 +91,22 @@ export function gameReason(game: GameView, spoilerFree = false): string {
 function interest(game: GameView): number {
   const unit = oneScore(game.sport);
   const margin = Math.abs(game.awayScore - game.homeScore);
-  const steps = margin / unit;
-  const close = closeness(margin, unit);
-  let quality = rankPoints(game.away.rank) + rankPoints(game.home.rank);
-  if (rankPoints(game.away.rank) > 0 && rankPoints(game.home.rank) > 0) quality += 8;
-  if (steps >= 2.5) quality *= 0.35;
-  const wp = game.homeWp == null ? 0 : Math.max(0, 1 - Math.abs(game.homeWp - 0.5) * 2) * 14;
-  const spot = game.redZone ? 12 : game.scoringPosition ? 8 : 0;
-  const late = isLate(game) ? 6 : 0;
-  return close + quality + wp + spot + late;
+  return closeness(margin, unit) + rankBonus(game);
+}
+
+/** In play, not in a commercial, and not waiting on the second return check. */
+function onOffer(game: GameView): boolean {
+  if (game.status !== 'in_progress') return false;
+  if (game.breakState === 'break') return false;
+  if (game.returnConfirmed === false) return false;
+  return true;
 }
 
 /**
- * Live games to offer first. A tied or one-score game leads. A ranked matchup follows
- * when it is not a blowout. Games already on a tile are left out.
+ * Live games to offer first. A tied or one-score game leads. A ranked team gets a
+ * small bump and does not lead on its own. A commercial, and a game that just came
+ * back until its next commercial check, stay off the list. Games already on a tile
+ * are left out.
  */
 export function recommendGames(
   games: GameView[],
@@ -107,7 +115,7 @@ export function recommendGames(
   spoilerFree = false,
 ): Recommended[] {
   const ranked = games
-    .filter((g) => g.status === 'in_progress' && !exclude.has(g.id))
+    .filter((g) => onOffer(g) && !exclude.has(g.id))
     .map((game) => ({ game, score: interest(game) }))
     .filter((row) => row.score >= FLOOR)
     .sort((a, b) => b.score - a.score || a.game.id.localeCompare(b.game.id));

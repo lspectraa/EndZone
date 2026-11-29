@@ -144,6 +144,67 @@ describe('Final card', () => {
     expect(onRemove).toHaveBeenCalledTimes(1);
   });
 
+  it('drops text that would clip and keeps the team logo', () => {
+    const client = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    const offset = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+    const widths = { side: 220, logo: 84, score: 90, name: 180 };
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get() {
+        return (this as HTMLElement).classList.contains('fside') ? widths.side : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+      configurable: true,
+      get() {
+        const el = this as HTMLElement;
+        if (el.classList.contains('lg')) return widths.logo;
+        if (el.classList.contains('sc')) return widths.score;
+        if (el.classList.contains('nm')) return widths.name;
+        return 0;
+      },
+    });
+    const draw = () =>
+      render(
+        <FinalCard
+          tile={final}
+          game={g}
+          size={big}
+          spoilerFree={false}
+          soundBack={false}
+          onKeep={noop}
+          onSwap={noop}
+          onRemove={noop}
+        />,
+      );
+    try {
+      const clippedName = draw();
+      expect(clippedName.container.querySelectorAll('.nm.off')).toHaveLength(2);
+      expect(clippedName.container.querySelectorAll('.sc.off')).toHaveLength(0);
+      expect(clippedName.container.querySelectorAll('.lg')).toHaveLength(2);
+      clippedName.unmount();
+
+      widths.side = 500;
+      const roomy = draw();
+      expect(roomy.container.querySelectorAll('.nm.off')).toHaveLength(0);
+      expect(roomy.container.querySelector('.nm')).toHaveTextContent('Coldwater Tech');
+      roomy.unmount();
+
+      widths.side = 160;
+      widths.score = 120;
+      const clippedScore = draw();
+      expect(clippedScore.container.querySelectorAll('.nm.off')).toHaveLength(2);
+      expect(clippedScore.container.querySelectorAll('.sc.off')).toHaveLength(2);
+      expect(clippedScore.container.querySelectorAll('.lg')).toHaveLength(2);
+      clippedScore.unmount();
+    } finally {
+      if (client) Object.defineProperty(HTMLElement.prototype, 'clientWidth', client);
+      else Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+      if (offset) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', offset);
+      else Reflect.deleteProperty(HTMLElement.prototype, 'offsetWidth');
+    }
+  });
+
   it('hides the result in spoiler-free mode until Reveal', () => {
     render(
       <FinalCard

@@ -137,6 +137,35 @@ fn a_commercial_returns_when_the_scorebug_is_back() {
 }
 
 #[test]
+fn a_commercial_return_waits_for_a_second_check_before_it_can_be_featured() {
+    let (mut d, g) = setup();
+    d.mark_picture_off(T, 1_000, Some(g.status));
+    assert_eq!(d.state(T), BreakState::Break);
+    assert!(d.return_confirmed(T));
+    d.on_bug_sample(T, 2_000, true);
+    assert_eq!(d.state(T), BreakState::Break, "one sample is not back");
+    d.on_bug_sample(T, 3_000, true);
+    assert_eq!(d.state(T), BreakState::Live);
+    assert!(
+        !d.return_confirmed(T),
+        "the check that ended the commercial is not enough"
+    );
+    d.on_bug_sample(T, 4_000, false);
+    assert!(
+        !d.return_confirmed(T),
+        "a miss does not confirm the game is on"
+    );
+    d.on_bug_sample(T, 5_000, true);
+    assert!(d.return_confirmed(T));
+    // The viewer marking it back does not wait for another check.
+    d.mark_picture_off(T, 6_000, Some(g.status));
+    assert_eq!(d.state(T), BreakState::Break);
+    d.manual_back(T, 7_000);
+    assert_eq!(d.state(T), BreakState::Live);
+    assert!(d.return_confirmed(T));
+}
+
+#[test]
 fn visible_scorebug_keeps_a_decoded_tile_live() {
     let (mut d, g) = setup();
     d.on_event(T, &play(1, PlayType::Punt, 0), 0);

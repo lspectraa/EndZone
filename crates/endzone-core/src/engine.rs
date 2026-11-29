@@ -84,6 +84,14 @@ pub struct GameView {
     /// picture yet. Scores and `situation_label` on this view are not for display.
     #[serde(default)]
     pub score_pending: bool,
+    /// False after a decoded tile leaves a commercial, until the next commercial check
+    /// still shows the game. Older snapshots default to ready.
+    #[serde(default = "default_true")]
+    pub return_confirmed: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -688,6 +696,7 @@ impl Engine {
                     clock_ready: self.clock_ready(t),
                     detection: t.detection,
                     watermark: self.watermark(t.index, now),
+                    return_confirmed: self.detector.return_confirmed(t.index),
                 })
             })
             .collect()
@@ -1276,6 +1285,9 @@ impl Engine {
                     },
                     starts_at: g.starts_at,
                     score_pending,
+                    return_confirmed: tile_of_game
+                        .get(g.id.as_str())
+                        .is_none_or(|t| self.detector.return_confirmed(*t)),
                     break_state: tile_of_game
                         .get(g.id.as_str())
                         .map(|t| self.detector.state(*t))
@@ -1578,6 +1590,39 @@ mod tests {
         assert_eq!(s.scores[0].tile, 0);
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"clockLabel\":\"Q4 5:00\""));
+    }
+
+    #[test]
+    fn a_commercial_return_is_not_featured_until_the_next_check() {
+        let mut e = engine();
+        assert_eq!(e.tick(0).featured, Some(0));
+        e.detector.mark_picture_off(0, 500, None);
+        assert_eq!(e.tick(1_000).featured, Some(1));
+        e.bug_sample(0, 2_000, true);
+        e.bug_sample(0, 3_000, true);
+        assert_eq!(e.detector.state(0), BreakState::Live);
+        assert!(!e.detector.return_confirmed(0));
+        let held = e.tick(3_000);
+        assert_eq!(held.featured, Some(1));
+        assert!(
+            !held
+                .games
+                .iter()
+                .find(|g| g.id == "a")
+                .unwrap()
+                .return_confirmed
+        );
+        e.bug_sample(0, 4_000, true);
+        assert!(e.detector.return_confirmed(0));
+        let snap = e.tick(4_000);
+        assert!(
+            snap.games
+                .iter()
+                .find(|g| g.id == "a")
+                .unwrap()
+                .return_confirmed
+        );
+        assert_eq!(snap.featured, Some(0));
     }
 
     #[test]

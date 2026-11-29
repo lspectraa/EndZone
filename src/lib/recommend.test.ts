@@ -68,6 +68,43 @@ describe('recommendGames', () => {
     expect(picks).toEqual([]);
   });
 
+  it('puts a close game ahead of a ranked team that is not close', () => {
+    const close = game('close', {
+      status: 'in_progress',
+      awayScore: 14,
+      homeScore: 14,
+      away: team('SAM', 'Saltmarsh'),
+      home: team('HPU', 'Harbor Point'),
+      redZone: false,
+      homeWp: null,
+    });
+    const ranked = game('ranked', {
+      status: 'in_progress',
+      awayScore: 35,
+      homeScore: 7,
+      period: 2,
+      away: team('ERU', 'Ember Ridge', 1),
+      home: team('LKS', 'Lakeshire', 4),
+      redZone: true,
+      homeWp: 0.08,
+    });
+    const picks = recommendGames([ranked, close]);
+    expect(picks.map((p) => p.game.id)).toEqual(['close']);
+  });
+
+  it('leaves a commercial and an unconfirmed return off the list', () => {
+    const ad = game('ad', { status: 'in_progress', awayScore: 7, homeScore: 7, breakState: 'break' });
+    const back = game('back', {
+      status: 'in_progress',
+      awayScore: 7,
+      homeScore: 7,
+      returnConfirmed: false,
+    });
+    const live = game('live', { status: 'in_progress', awayScore: 10, homeScore: 7 });
+    const picks = recommendGames([ad, back, live]);
+    expect(picks.map((p) => p.game.id)).toEqual(['live']);
+  });
+
   it('treats a one-run baseball game as close', () => {
     const picks = recommendGames([
       baseballGame('b', { awayScore: 3, homeScore: 2, period: 8, homeWp: 0.48, redZone: false }),
