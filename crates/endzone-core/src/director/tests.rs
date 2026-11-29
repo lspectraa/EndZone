@@ -27,6 +27,7 @@ fn cand(tile: u8, id: &str) -> Candidate {
         clock_ready: true,
         detection: DetectionMode::DataAndScorebug,
         watermark: WatermarkSignal::default(),
+        return_confirmed: true,
     }
 }
 
@@ -791,6 +792,40 @@ fn the_worked_example_holds_with_the_default_modifiers() {
 // ---------- product contracts ----------
 
 #[test]
+fn a_return_from_commercial_is_not_featured_until_the_next_check() {
+    let s = slate_of(vec![red_zone("a"), close_late("b")]);
+    let mut back = cand(0, "a");
+    back.return_confirmed = false;
+    let mut d = Director::new(DirectorConfig::default());
+    let out = d.tick(0, &s, &[back.clone(), cand(1, "b")]);
+    assert_eq!(out.featured, Some(1));
+    assert!(row(&out, 0).excluded);
+    back.return_confirmed = true;
+    let out = d.tick(1_000, &s, &[back, cand(1, "b")]);
+    assert_eq!(
+        out.featured,
+        Some(0),
+        "the second check confirmed the game, so it can be featured"
+    );
+}
+
+#[test]
+fn a_close_game_outranks_a_ranked_team_that_is_not_close() {
+    let close = close_late("c");
+    let mut ranked = game("r");
+    ranked.period = 2;
+    ranked.clock_secs = 600;
+    ranked.home_score = 28;
+    ranked.away_score = 7;
+    ranked.home.rank = Some(2);
+    ranked.win_prob = Some(WinProb::new(0.9));
+    let s = slate_of(vec![close, ranked]);
+    let out = Director::new(DirectorConfig::default()).tick(0, &s, &[cand(0, "c"), cand(1, "r")]);
+    assert_eq!(out.featured, Some(0));
+    assert!(row(&out, 0).score > row(&out, 1).score);
+}
+
+#[test]
 fn never_features_a_tile_in_likely_break_or_break() {
     let s = slate_of(vec![red_zone("a"), close_late("b"), blowout("c")]);
     let mut cands = vec![cand(0, "a"), cand(1, "b"), cand(2, "c")];
@@ -1086,6 +1121,54 @@ fn manual_feature_holds_a_tile_with_no_game() {
         .any(|t| t.text.contains("no matched game")));
     assert!(!d.feature_manual(2, 2_000));
     assert_eq!((d.pinned(), d.featured()), (None, Some(2)));
+}
+
+#[test]
+fn a_manual_pick_holds_the_director_for_thirty_seconds_unless_it_is_a_commercial() {
+    let s = slate_of(vec![blowout("a"), close_late("b")]);
+    let mut cands = vec![cand(0, "a"), cand(1, "b")];
+    let mut d = Director::new(DirectorConfig::default());
+    assert_eq!(d.tick(0, &s, &cands).featured, Some(1));
+    d.feature(0, 1_000, "a");
+    assert_eq!(d.tick(1_000, &s, &cands).featured, Some(0));
+    let until = 1_000 + d.cfg.manual_hold_ms;
+    assert_eq!(d.cfg.manual_hold_ms, 30_000);
+    assert_eq!(
+        d.tick(until - 1, &s, &cands).featured,
+        Some(0),
+        "a better game waits out the pick"
+    );
+    assert_eq!(d.tick(until, &s, &cands).featured, Some(1));
+
+    let mut held = Director::new(DirectorConfig::default());
+    held.tick(0, &s, &cands);
+    held.feature(0, 1_000, "a");
+    cands[0].break_state = BreakState::LikelyBreak;
+    assert_eq!(
+        held.tick(5_000, &s, &cands).featured,
+        Some(0),
+        "a likely break is not a commercial"
+    );
+    cands[0].break_state = BreakState::Break;
+    assert_eq!(
+        held.tick(6_000, &s, &cands).featured,
+        Some(1),
+        "a commercial leaves at once"
+    );
+
+    // The close game is on tile 0, so a click on the blowout can be repeated.
+    let swapped = slate_of(vec![close_late("a"), blowout("b")]);
+    let live = vec![cand(0, "a"), cand(1, "b")];
+    let mut pick = Director::new(DirectorConfig::default());
+    assert_eq!(pick.tick(0, &swapped, &live).featured, Some(0));
+    pick.feature(1, 1_000, "b");
+    pick.feature(1, 10_000, "b");
+    assert_eq!(
+        pick.tick(10_000 + pick.cfg.manual_hold_ms - 1, &swapped, &live)
+            .featured,
+        Some(1),
+        "clicking the game again restarts the hold"
+    );
 }
 
 #[test]
@@ -1468,8 +1551,8 @@ fn a_click_wins_over_big_moments_for_one_hold() {
         .toasts
         .iter()
         .any(|t| t.text.contains("you picked a game")));
-    // After the hold a new moment cuts again.
-    let hold = d.cfg.big_moment.hold_ms;
+    // After the manual hold a new moment cuts again.
+    let hold = d.cfg.manual_hold_ms;
     update(&mut s, 5_000 + hold + 1_000, second_quarter("a", 24, 30));
     let mut late = close_late("a");
     late.away_score = 31;
@@ -1555,11 +1638,12 @@ fn big_moments_can_be_turned_off() {
 #[test]
 fn imminent_signals_raise_priority_without_preempting() {
     let cfg = DirectorConfig::default();
-    // Goal to go: +10 on top of the SPEC score; the red zone alone: +5.
+    // Goal to go in a close, late game: the close-and-late signal (12) plus the close bonus (8).
+    // A red zone that is close but not late: the red-zone signal (5) plus the close bonus (8).
     let s = slate_of(vec![red_zone("g")]);
     let mut d = Director::new(cfg.clone());
     let out = d.tick(0, &s, &[cand(0, "g")]);
-    assert_eq!(row(&out, 0).breakdown.imminent, 10.0);
+    assert_eq!(row(&out, 0).breakdown.imminent, 20.0);
     let mut rz = red_zone("r");
     rz.situation.goal_to_go = false;
     rz.situation.yards_to_goal = Some(15);
@@ -1568,7 +1652,7 @@ fn imminent_signals_raise_priority_without_preempting() {
     rz.period = 2;
     let s = slate_of(vec![rz]);
     let out = Director::new(cfg.clone()).tick(0, &s, &[cand(0, "r")]);
-    assert_eq!(row(&out, 0).breakdown.imminent, 5.0);
+    assert_eq!(row(&out, 0).breakdown.imminent, 13.0);
     // Baseball: a runner on third with one out in a one-run game.
     let mut b = ball("bb", 5, |g| {
         g.away_score = 2;
@@ -1581,7 +1665,7 @@ fn imminent_signals_raise_priority_without_preempting() {
     }
     let s = slate_of(vec![b]);
     let out = Director::new(cfg.clone()).tick(0, &s, &[cand(0, "bb")]);
-    assert_eq!(row(&out, 0).breakdown.imminent, 6.0);
+    assert_eq!(row(&out, 0).breakdown.imminent, 14.0);
     // Off: nothing.
     let mut off = cfg.clone();
     off.imminent.enabled = false;

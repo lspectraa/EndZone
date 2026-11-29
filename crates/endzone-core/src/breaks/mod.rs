@@ -355,6 +355,11 @@ struct Fsm {
     bug_missing: u8,
     bug_present: u8,
     bug_active: bool,
+    /// Picture samples still required before the director may cut here, after a commercial.
+    /// The sample that ends the commercial is the first check; one more sample that still
+    /// shows the game clears it. A false return (an ad that looked like the scorebug) does
+    /// not get featured.
+    return_checks_owed: u8,
     /// The picture confirmed the game graphic left, so a feed update cannot bring it back.
     picture_off: bool,
     last_clock: Option<(u8, u32)>,
@@ -386,6 +391,7 @@ impl Fsm {
             bug_missing: 0,
             bug_present: 0,
             bug_active: false,
+            return_checks_owed: 0,
             picture_off: false,
             last_clock: None,
             back_flash: None,
@@ -456,6 +462,14 @@ impl BreakDetector {
             .and_then(|f| f.cause)
     }
 
+    /// A decoded tile that just left a commercial is not ready to be featured until the next
+    /// picture sample still shows the game. Every other tile is ready.
+    pub fn return_confirmed(&self, tile: u8) -> bool {
+        self.tiles
+            .get(&tile)
+            .is_none_or(|f| f.return_checks_owed == 0)
+    }
+
     /// The tile is sampled for a scorebug and the bug has not been confirmed gone (fewer than
     /// `bug_missing_likely` misses in a row), so the stream is still showing the game. A replay
     /// hiding the bug for a second or two doesn't flip this; a real cut to commercial does, and
@@ -497,6 +511,17 @@ impl BreakDetector {
         let from = f.state;
         if from.game_off() && to == BreakState::Live {
             f.back_flash = Some((at, format!("Back · {ev}")));
+        }
+        if from != to {
+            if to != BreakState::Live {
+                f.return_checks_owed = 0;
+            } else if from == BreakState::Break && f.bug_active {
+                // The picture check that ended the commercial is not enough to feature
+                // the game. The next check has to still show it.
+                f.return_checks_owed = 1;
+            } else {
+                f.return_checks_owed = 0;
+            }
         }
         f.state = to;
         f.since = at;
@@ -886,6 +911,15 @@ impl BreakDetector {
             // A final stays final. A mark on the postgame is not the game coming back.
             _ => {}
         }
+        // The sample that flipped a commercial to live does not count again. A later
+        // sample that still shows the game is the second check.
+        if state == BreakState::Live && present {
+            if let Some(f) = self.tiles.get_mut(&tile) {
+                if f.state == BreakState::Live {
+                    f.return_checks_owed = f.return_checks_owed.saturating_sub(1);
+                }
+            }
+        }
     }
 
     /// Insert a tile record if sampling started before a game was bound. Does not reset.
@@ -1052,6 +1086,8 @@ impl BreakDetector {
             f.grace_until = now.saturating_add(BACK_GRACE_MS);
             f.bug_missing = 0;
             f.bug_present = 0;
+            // The viewer watched the return. It does not wait for another check.
+            f.return_checks_owed = 0;
         }
         Some(ex)
     }

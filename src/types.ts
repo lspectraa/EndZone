@@ -105,6 +105,11 @@ export interface GameView {
   startsAt?: number | null;
   /** The stream delay is known and this score and down have not reached the picture yet. */
   scorePending?: boolean;
+  /**
+   * False after a decoded tile leaves a commercial, until the next commercial check
+   * still shows the game. Absent on older snapshots, which are confirmed.
+   */
+  returnConfirmed?: boolean;
 }
 
 export type Sport = 'college_football' | 'pro_football' | 'hockey' | 'basketball' | 'baseball';

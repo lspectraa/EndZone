@@ -84,6 +84,14 @@ pub struct GameView {
     /// picture yet. Scores and `situation_label` on this view are not for display.
     #[serde(default)]
     pub score_pending: bool,
+    /// False after a decoded tile leaves a commercial, until the next commercial check
+    /// still shows the game. Older snapshots default to ready.
+    #[serde(default = "default_true")]
+    pub return_confirmed: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -688,6 +696,7 @@ impl Engine {
                     clock_ready: self.clock_ready(t),
                     detection: t.detection,
                     watermark: self.watermark(t.index, now),
+                    return_confirmed: self.detector.return_confirmed(t.index),
                 })
             })
             .collect()
@@ -1276,6 +1285,9 @@ impl Engine {
                     },
                     starts_at: g.starts_at,
                     score_pending,
+                    return_confirmed: tile_of_game
+                        .get(g.id.as_str())
+                        .is_none_or(|t| self.detector.return_confirmed(*t)),
                     break_state: tile_of_game
                         .get(g.id.as_str())
                         .map(|t| self.detector.state(*t))
@@ -1578,6 +1590,39 @@ mod tests {
         assert_eq!(s.scores[0].tile, 0);
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"clockLabel\":\"Q4 5:00\""));
+    }
+
+    #[test]
+    fn a_commercial_return_is_not_featured_until_the_next_check() {
+        let mut e = engine();
+        assert_eq!(e.tick(0).featured, Some(0));
+        e.detector.mark_picture_off(0, 500, None);
+        assert_eq!(e.tick(1_000).featured, Some(1));
+        e.bug_sample(0, 2_000, true);
+        e.bug_sample(0, 3_000, true);
+        assert_eq!(e.detector.state(0), BreakState::Live);
+        assert!(!e.detector.return_confirmed(0));
+        let held = e.tick(3_000);
+        assert_eq!(held.featured, Some(1));
+        assert!(
+            !held
+                .games
+                .iter()
+                .find(|g| g.id == "a")
+                .unwrap()
+                .return_confirmed
+        );
+        e.bug_sample(0, 4_000, true);
+        assert!(e.detector.return_confirmed(0));
+        let snap = e.tick(4_000);
+        assert!(
+            snap.games
+                .iter()
+                .find(|g| g.id == "a")
+                .unwrap()
+                .return_confirmed
+        );
+        assert_eq!(snap.featured, Some(0));
     }
 
     #[test]
@@ -2201,6 +2246,49 @@ mod tests {
             BreakState::Halftime,
             "the scorebug still shows overtime"
         );
+    }
+
+    #[test]
+    fn clockless_second_overtime_holds_a_feed_halftime() {
+        let stream = TileSource {
+            id: "s".into(),
+            label: "HLS stream URL".into(),
+            type_label: "HLS stream URL".into(),
+            detail: String::new(),
+            kind: SourceKind::StreamUrl {
+                url: "https://stream.example.org/a.m3u8".into(),
+                headers: vec![],
+            },
+        };
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        let mut g = game("g");
+        g.away_score = 24;
+        g.home_score = 21;
+        g.period = 4;
+        g.clock_secs = 0;
+        let mut t = tile(0, "g");
+        t.source_id = Some("s".into());
+        e.set_tiles(vec![t], [(0, stream)].into_iter().collect());
+        e.ingest_scoreboard(0, vec![g.clone()]);
+        for n in 0..3u64 {
+            observe_words(
+                &mut e,
+                1_000 + n * 1_000,
+                &["CWT", "24", "IWS", "21", "2nd", "OT", "1ST", "&", "10"],
+            );
+        }
+        let on = e.tick(4_000);
+        assert_eq!(on.tiles[0].brk.state, BreakState::Live);
+        assert_eq!(on.tiles[0].screen_clock.as_deref(), Some("OT2"));
+        g.status = GameStatus::Halftime;
+        e.ingest_scoreboard(4_000, vec![g]);
+        observe_words(&mut e, 5_000, &["CWT", "24", "IWS", "21", "2nd OT"]);
+        assert_ne!(
+            e.tick(40_000).tiles[0].brk.state,
+            BreakState::Halftime,
+            "the scorebug still shows 2nd overtime"
+        );
+        assert_eq!(e.tick(40_000).tiles[0].screen_clock.as_deref(), Some("OT2"));
     }
 
     #[test]
