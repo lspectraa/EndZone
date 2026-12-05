@@ -54,6 +54,20 @@ Check everything with `npm run android:doctor`.
 2. *Settings › Developer options* → **USB debugging** on.
 3. Plug in over USB-C, accept **Allow USB debugging** on the phone. `adb devices` lists it.
 
+### Wireless debugging (no cable)
+
+Android 11 and newer, the S26 Ultra included:
+
+1. Phone and PC on the same Wi-Fi. *Settings › Developer options* → **Wireless debugging** on.
+2. Tap **Pair device with pairing code**. On the PC: `adb pair <ip>:<pairing-port>`, then type
+   the six-digit code.
+3. `adb connect <ip>:<port>`, using the port on the *Wireless debugging* screen (not the
+   pairing port). `adb devices` lists the phone.
+4. Everything below works the same as over USB (`android:dev`, `android:install`, `android:logcat`):
+   `adb reverse` runs over the wireless connection. If the phone shows a white screen anyway,
+   use **Android: Dev on the phone (Wi-Fi)**, which serves Vite on the PC's LAN address; allow
+   Node through the Windows firewall for private networks when it asks.
+
 ## Run it from Cursor (or VS Code)
 
 Open the repo folder. Run and Debug (Ctrl+Shift+D) has:
@@ -152,18 +166,30 @@ Run these on the phone before relying on the app; none of them has been run on a
 2. Add your own HLS stream (http and https) in Settings › Sources; it plays in a tile.
 3. Multiview: 1 + 3 and 2 × 2; controls hide after ~4 s; a tap brings them back; double-tap
    opens the Player; long-press opens the tile menu.
-4. A director promotion shows the toast; **Keep** puts the old game back.
+4. Director: a promotion shows the toast; **Keep** puts the old game back and it stays back for
+   about 20 s. A pinned tile and the tile you hear are never taken off; a new tile stays at least
+   20 s; a big moment (ADR-011) comes on at once.
 5. Commercial break: lower-third, audio auto-mutes, comes back on its own.
-6. Screen off with a game playing: audio keeps going; the notification shows the game; Mute /
-   Unmute and Stop work; lock-screen and Bluetooth buttons mute/unmute.
-7. Home button with a game playing: PiP window; Mute in PiP; expanding returns to the Player;
-   closing the PiP window mutes.
-8. Side keys change the media volume; Settings › Phone shows the phone level; EndZone volume
-   and mute stay on top.
-9. Headphones out → muted. A phone call → muted, then sound comes back.
-10. Mobile data: only the chosen number of tiles play (Settings › Phone), 720p cap.
-11. Scorebug OCR: a real broadcast's scorebug is read (logcat shows no repeated ML Kit errors).
-12. Rotate to landscape; safe areas around the punch-hole and gesture bar.
+6. Background audio: with a game playing, (a) screen off and (b) switch to another app with
+   Auto picture-in-picture off. Audio keeps going in both cases.
+7. Notification and media session: the notification shows the game and score; Mute / Unmute
+   and Stop work; the lock-screen controls and a headset's play/pause button mute and unmute.
+8. Picture-in-picture: Home or swipe up with a game playing → a 16:9 window opens on its own;
+   Mute in PiP works; expanding returns to the Player; closing the PiP window mutes.
+9. Volume: the side keys change the media volume (also in the background); Settings › Phone
+   shows the phone level; EndZone volume and mute stay on top.
+10. Bluetooth: connecting a headset moves the sound to it; its buttons work (item 7);
+    disconnecting it or pulling wired headphones mutes. A phone call mutes, then sound comes back.
+11. Scorebug OCR: real broadcasts' scorebugs are read (score sync follows the game; logcat
+    shows no repeated ML Kit errors).
+12. Release build: `npm run android:build`, install it, and play an `http://` stream and a LAN
+    tuner/IPTV URL. Cleartext must work in release, not just debug.
+13. Rotate to landscape and back; safe areas around the punch-hole and gesture bar. Swipe the
+    app away and reopen it: your sources and settings are still there. Leave it idle with the
+    screen off for ~30 min with a game playing (Doze): audio keeps going, or note when it stops.
+14. Battery and heat: 4 tiles on Wi-Fi for 30 min. Note the battery drop and whether the phone
+    gets hot or throttles. Mobile data: only the chosen number of tiles play (Settings › Phone),
+    720p cap.
 
 ## Troubleshooting
 
