@@ -290,16 +290,18 @@ fn ui_uses_only_granted_commands() {
     .join("\n");
     let handlers = handler_commands();
     let mut used = BTreeSet::new();
-    // Every `call('name', …)` / `call<T>('name')` in the bridge.
-    for (i, _) in bridge.match_indices("call") {
-        let rest = &bridge[i + 4..];
-        let rest = match rest.strip_prefix('<') {
-            Some(r) => &r[r.find('>').unwrap() + 1..],
-            None => rest,
-        };
-        if let Some(r) = rest.strip_prefix("('") {
-            let name = &r[..r.find('\'').unwrap()];
-            used.insert(name.to_string());
+    // Every `call('name', …)` / `call<T>('name')` / `invoke<T>('name', …)` in the bridges.
+    for word in ["call", "invoke"] {
+        for (i, _) in bridge.match_indices(word) {
+            let rest = &bridge[i + word.len()..];
+            let rest = match rest.strip_prefix('<') {
+                Some(r) => &r[r.find('>').unwrap() + 1..],
+                None => rest,
+            };
+            if let Some(r) = rest.strip_prefix("('") {
+                let name = &r[..r.find('\'').unwrap()];
+                used.insert(name.to_string());
+            }
         }
     }
     assert!(used.len() >= 10, "{used:?}");
