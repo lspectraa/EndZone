@@ -5,14 +5,16 @@
 //   node scripts/android.mjs init              doctor + add the Rust Android target
 //   node scripts/android.mjs dev [--wifi]      run on a connected phone with live reload
 //   node scripts/android.mjs build [--debug]   build an APK (release by default)
+//   node scripts/android.mjs build --debug-signed   release APK signed with the debug key (sideload)
 //   node scripts/android.mjs install [--release]  adb install the last built APK
 //   node scripts/android.mjs reverse           adb reverse for Vite (1420) and HMR (1421)
 //   node scripts/android.mjs logcat            EndZone, Tauri and WebView logs
 //
 // The Gradle project (src-tauri/gen/android) is committed: `init` never regenerates it unless
 // you pass --regenerate (that overwrites MainActivity, the manifest and the media plugin).
-// Release APKs are signed with gen/android/keystore.properties when it exists (git-ignored),
-// otherwise with the debug key so they still install for sideloading. No keystore is created.
+// Release APKs are signed with gen/android/keystore.properties (git-ignored). Without it a release
+// build stops with a clear error, unless you ask for a debug-signed release to sideload
+// (`build --debug-signed`, which sets ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1). No keystore is created.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
@@ -175,17 +177,28 @@ switch (cmd) {
   }
   case 'build': {
     const debug = flag('--debug');
+    const debugSigned =
+      !debug && (flag('--debug-signed') || process.env.ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE === '1');
+    const keystore = existsSync(join(root, 'src-tauri', 'gen', 'android', 'keystore.properties'));
+    // Same rule as gen/android/app/build.gradle.kts (checkReleaseSigning), checked before the long build.
+    if (!debug && !keystore && !debugSigned) {
+      fail(
+        'No release keystore (src-tauri/gen/android/keystore.properties). Add one (docs/android.md, ' +
+          'Release signing), build a debug APK with --debug, or a debug-signed release to sideload ' +
+          'with --debug-signed.',
+      );
+    }
     const argv = ['tauri', 'android', 'build', '--apk', '--target', TARGET];
     if (debug) argv.push('--debug');
     if (flag('--ci')) argv.push('--ci');
-    const status = run('npx', argv);
+    const status = run('npx', argv, {
+      env: { ...env().e, ...(debugSigned ? { ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE: '1' } : {}) },
+    });
     if (status !== 0) process.exit(status);
     const apk = apkPath(!debug);
     console.log(apk ? `\nAPK: ${apk}` : '\nBuild finished; APK not found in the usual place.');
-    if (!debug && !existsSync(join(root, 'src-tauri', 'gen', 'android', 'keystore.properties'))) {
-      console.log(
-        'No keystore.properties: the release APK is signed with the debug key (fine for sideloading).',
-      );
+    if (debugSigned && !keystore) {
+      console.log("Signed with this machine's DEBUG key (sideload only; updates must use the same key).");
     }
     break;
   }
@@ -226,7 +239,7 @@ switch (cmd) {
     console.log(
       [
         'Usage: node scripts/android.mjs <command>',
-        '  doctor | init [--regenerate] | dev [--wifi] | build [--debug] | install [--release] | reverse | logcat',
+        '  doctor | init [--regenerate] | dev [--wifi] | build [--debug|--debug-signed] | install [--release] | reverse | logcat',
       ].join('\n'),
     );
 }

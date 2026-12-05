@@ -1,0 +1,339 @@
+//! Android project invariants (Dec 4 audit E6, E11, E12; docs/SECURITY.md, docs/android.md).
+//!
+//! Reads the committed Gradle project under `gen/android` and fails `cargo test` when:
+//! - the app's data (settings.json holds the user's API keys) could go to a backup or a device
+//!   transfer (E6);
+//! - anything but the launcher activity is exported, a FileProvider or a broad shared path comes
+//!   back (E11);
+//! - a release build could be signed with the debug key without the explicit opt-in, or the
+//!   Gradle download isn't pinned to a checksum (E12);
+//! - one of the owner's stream choices is lost: cleartext in every build type, system + user CAs,
+//!   mixed content allowed (ADR-012 §4). These are pinned so nobody "hardens" them by accident.
+
+const MANIFEST: &str = include_str!("../gen/android/app/src/main/AndroidManifest.xml");
+const BACKUP_RULES: &str = include_str!("../gen/android/app/src/main/res/xml/backup_rules.xml");
+const EXTRACTION_RULES: &str =
+    include_str!("../gen/android/app/src/main/res/xml/data_extraction_rules.xml");
+const NSC: &str = include_str!("../gen/android/app/src/main/res/xml/network_security_config.xml");
+const MAIN_ACTIVITY: &str =
+    include_str!("../gen/android/app/src/main/java/app/endzone/desktop/MainActivity.kt");
+const APP_GRADLE: &str = include_str!("../gen/android/app/build.gradle.kts");
+const WRAPPER: &str = include_str!("../gen/android/gradle/wrapper/gradle-wrapper.properties");
+const GITIGNORE: &str = include_str!("../gen/android/.gitignore");
+
+/// One start tag: name and `attr="value"` pairs, comments and closing tags skipped.
+#[derive(Debug)]
+struct Tag {
+    name: String,
+    attrs: Vec<(String, String)>,
+}
+
+impl Tag {
+    fn attr(&self, name: &str) -> Option<&str> {
+        self.attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+/// A tiny XML start-tag reader, enough for these hand-written resource files.
+fn tags(xml: &str) -> Vec<Tag> {
+    let mut text = String::new();
+    let mut rest = xml;
+    while let Some(i) = rest.find("<!--") {
+        text.push_str(&rest[..i]);
+        let end = rest[i..].find("-->").expect("closed comment") + i + 3;
+        rest = &rest[end..];
+    }
+    text.push_str(rest);
+    let mut out = Vec::new();
+    for chunk in text.split('<').skip(1) {
+        if chunk.starts_with('/') || chunk.starts_with('?') || chunk.starts_with('!') {
+            continue;
+        }
+        let body = &chunk[..chunk.find('>').expect("closed tag")];
+        let body = body.trim_end_matches('/');
+        let name_end = body.find(|c: char| c.is_whitespace()).unwrap_or(body.len());
+        let name = body[..name_end].to_string();
+        let mut attrs = Vec::new();
+        let mut a = &body[name_end..];
+        while let Some(eq) = a.find("=\"") {
+            let key = a[..eq].trim().to_string();
+            let close = a[eq + 2..].find('"').expect("closed attribute") + eq + 2;
+            attrs.push((key, a[eq + 2..close].to_string()));
+            a = &a[close + 1..];
+        }
+        out.push(Tag { name, attrs });
+    }
+    out
+}
+
+fn application() -> Tag {
+    tags(MANIFEST)
+        .into_iter()
+        .find(|t| t.name == "application")
+        .expect("<application>")
+}
+
+const ALL_DOMAINS: [&str; 5] = ["root", "file", "database", "sharedpref", "external"];
+
+/// The `<exclude domain=… path=…>` pairs of a rules file, or of one section of it.
+fn excludes(tags: &[Tag]) -> Vec<(String, String)> {
+    tags.iter()
+        .filter(|t| t.name == "exclude")
+        .map(|t| {
+            (
+                t.attr("domain").unwrap_or_default().to_string(),
+                t.attr("path").unwrap_or_default().to_string(),
+            )
+        })
+        .collect()
+}
+
+fn excludes_everything(tags: &[Tag], what: &str) {
+    assert!(
+        tags.iter().all(|t| t.name != "include"),
+        "{what}: no <include>, it would back up only what it names, and keys could be named"
+    );
+    let ex = excludes(tags);
+    for domain in ALL_DOMAINS {
+        assert!(
+            ex.contains(&(domain.to_string(), ".".to_string())),
+            "{what} must exclude the whole {domain} domain: {ex:?}"
+        );
+    }
+}
+
+#[test]
+fn android_backups_never_copy_the_settings_file() {
+    let app = application();
+    assert_eq!(app.attr("android:allowBackup"), Some("false"));
+    assert_eq!(
+        app.attr("android:fullBackupContent"),
+        Some("@xml/backup_rules")
+    );
+    assert_eq!(
+        app.attr("android:dataExtractionRules"),
+        Some("@xml/data_extraction_rules")
+    );
+
+    let backup = tags(BACKUP_RULES);
+    assert_eq!(backup[0].name, "full-backup-content");
+    excludes_everything(&backup, "backup_rules.xml");
+
+    // API 31+: both sections, each excluding every domain (device transfer ignores allowBackup).
+    let rules = tags(EXTRACTION_RULES);
+    assert_eq!(rules[0].name, "data-extraction-rules");
+    for section in ["cloud-backup", "device-transfer"] {
+        let start = rules
+            .iter()
+            .position(|t| t.name == section)
+            .unwrap_or_else(|| panic!("<{section}> in data_extraction_rules.xml"));
+        let end = rules[start + 1..]
+            .iter()
+            .position(|t| t.name != "exclude" && t.name != "include")
+            .map_or(rules.len(), |n| start + 1 + n);
+        excludes_everything(&rules[start + 1..end], section);
+    }
+}
+
+#[test]
+fn android_manifest_exports_only_the_launcher_activity() {
+    let all = tags(MANIFEST);
+    let exported: Vec<String> = all
+        .iter()
+        .filter(|t| t.attr("android:exported") == Some("true"))
+        .map(|t| format!("{} {}", t.name, t.attr("android:name").unwrap_or_default()))
+        .collect();
+    assert_eq!(exported, ["activity .MainActivity"]);
+    // Every component states it explicitly.
+    for t in all
+        .iter()
+        .filter(|t| ["activity", "service", "receiver", "provider"].contains(&t.name.as_str()))
+    {
+        assert!(t.attr("android:exported").is_some(), "{t:?}");
+    }
+    assert!(
+        all.iter().all(|t| t.name != "provider"),
+        "no FileProvider: nothing shares files (add a narrow cache-path if that changes)"
+    );
+}
+
+#[test]
+fn no_broad_file_provider_paths() {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("gen/android/app/src/main/res/xml");
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        names.push(path.file_name().unwrap().to_string_lossy().into_owned());
+        let xml = std::fs::read_to_string(&path).unwrap();
+        for t in tags(&xml) {
+            if [
+                "root-path",
+                "external-path",
+                "files-path",
+                "cache-path",
+                "external-files-path",
+            ]
+            .contains(&t.name.as_str())
+            {
+                let p = t.attr("path").unwrap_or_default();
+                assert!(
+                    t.name != "root-path" && !matches!(p, "" | "." | "/"),
+                    "{}: {} path=\"{p}\" shares a whole directory",
+                    path.display(),
+                    t.name
+                );
+            }
+        }
+    }
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "backup_rules.xml",
+            "data_extraction_rules.xml",
+            "network_security_config.xml"
+        ]
+    );
+}
+
+#[test]
+fn the_ui_has_no_file_inputs() {
+    // The generated WebChromeClient's camera-capture path needs a FileProvider; with no file
+    // input in the UI it is never reached (see the manifest comment).
+    fn walk(dir: &std::path::Path, hits: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, hits);
+            } else if path
+                .extension()
+                .is_some_and(|e| e == "tsx" || e == "ts" || e == "html")
+            {
+                let text = std::fs::read_to_string(&path).unwrap();
+                if text.contains("type=\"file\"") || text.contains("type: 'file'") {
+                    hits.push(path.display().to_string());
+                }
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut hits = Vec::new();
+    walk(&root.join("src"), &mut hits);
+    let index = std::fs::read_to_string(root.join("index.html")).unwrap();
+    if index.contains("type=\"file\"") {
+        hits.push("index.html".into());
+    }
+    assert!(hits.is_empty(), "{hits:?}");
+}
+
+#[test]
+fn android_keeps_the_owner_stream_choices() {
+    // Owner decisions (ADR-012 §4, 2026-12-04): http in every build type, system + user CAs,
+    // mixed content allowed. Pinned so they aren't "hardened" by accident.
+    let app = application();
+    assert_eq!(app.attr("android:usesCleartextTraffic"), Some("true"));
+    assert_eq!(
+        app.attr("android:networkSecurityConfig"),
+        Some("@xml/network_security_config")
+    );
+    let nsc = tags(NSC);
+    let base = nsc
+        .iter()
+        .find(|t| t.name == "base-config")
+        .expect("<base-config>");
+    assert_eq!(base.attr("cleartextTrafficPermitted"), Some("true"));
+    let anchors: Vec<&str> = nsc
+        .iter()
+        .filter(|t| t.name == "certificates")
+        .filter_map(|t| t.attr("src"))
+        .collect();
+    assert_eq!(anchors, ["system", "user"]);
+    assert!(
+        nsc.iter().all(|t| t.name != "domain-config"),
+        "no per-domain rules"
+    );
+    assert!(MAIN_ACTIVITY.contains("mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW"));
+}
+
+#[test]
+fn release_builds_need_a_keystore_or_an_explicit_debug_signing_opt_in() {
+    // The opt-in is explicit (env or Gradle property) and the check runs before every release
+    // flavor; without either, the release signing config is null, never the debug key.
+    assert!(APP_GRADLE.contains(
+        "providers.environmentVariable(\"ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE\").orNull == \"1\""
+    ));
+    assert!(APP_GRADLE.contains(
+        "providers.gradleProperty(\"endzone.allowDebugSignedRelease\").orNull == \"true\""
+    ));
+    assert!(APP_GRADLE.contains("if (problem != null) throw GradleException(problem)"));
+    assert!(APP_GRADLE.contains(
+        "if (name.startsWith(\"pre\") && name.endsWith(\"ReleaseBuild\")) dependsOn(checkReleaseSigning)"
+    ));
+    let debug_key = APP_GRADLE
+        .lines()
+        .filter(|l| l.contains("signingConfigs.getByName(\"debug\")"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        debug_key,
+        ["                    allowDebugSignedRelease -> signingConfigs.getByName(\"debug\")"]
+    );
+    assert!(APP_GRADLE.contains("else -> null"));
+    // All four keystore keys are checked before use.
+    assert!(APP_GRADLE
+        .contains("listOf(\"storeFile\", \"storePassword\", \"keyAlias\", \"keyPassword\")"));
+    for f in [
+        "keystore.properties",
+        "*.jks",
+        "*.keystore",
+        "local.properties",
+        "*.apk",
+        "*.aab",
+        "*.so",
+    ] {
+        assert!(
+            GITIGNORE.lines().any(|l| l == f),
+            "{f} must stay git-ignored"
+        );
+    }
+}
+
+#[test]
+fn gradle_download_is_pinned_to_a_checksum() {
+    let prop = |k: &str| {
+        WRAPPER
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("{k}=")))
+            .unwrap_or_else(|| panic!("{k} in gradle-wrapper.properties"))
+    };
+    let url = prop("distributionUrl");
+    assert!(
+        url.starts_with("https\\://services.gradle.org/distributions/gradle-"),
+        "{url}"
+    );
+    let sum = prop("distributionSha256Sum");
+    assert_eq!(sum.len(), 64, "{sum}");
+    assert!(sum
+        .chars()
+        .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+    // Pinned with the version: a new distributionUrl needs its own checksum.
+    if url.ends_with("gradle-9.6.1-bin.zip") {
+        assert_eq!(
+            sum,
+            "9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14"
+        );
+    }
+}
+
+#[test]
+fn tag_reader_skips_comments_and_reads_attributes() {
+    let t = tags("<!-- <provider a=\"x\"/> --><a b=\"1\" c=\"two words\"/><d></d>");
+    assert_eq!(t.len(), 2);
+    assert_eq!(t[0].name, "a");
+    assert_eq!(t[0].attr("b"), Some("1"));
+    assert_eq!(t[0].attr("c"), Some("two words"));
+    assert_eq!(t[1].name, "d");
+}

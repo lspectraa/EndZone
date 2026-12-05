@@ -34,8 +34,10 @@ class MainActivity : TauriActivity() {
     web = webView
     // Floodlight --bg, so the first frame isn't white.
     webView.setBackgroundColor(Color.parseColor("#07080A"))
-    // The app origin is http://tauri.localhost, so http and https streams are not mixed content.
-    // Allow it anyway, so a stream type that plays on the desktop is never blocked here.
+    // Owner decision (ADR-012 §4, "streams are never blocked", 2026-12-04): mixed content stays
+    // allowed. Today the origin is http://tauri.localhost, so nothing is mixed and this changes
+    // nothing; it keeps http streams playing if the app origin ever moves to https. Pinned by
+    // src-tauri/src/android_config_tests.rs; don't remove it without the owner.
     webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
     // Streams start without a tap (the director switches audio between tiles).
     webView.settings.mediaPlaybackRequiresUserGesture = false

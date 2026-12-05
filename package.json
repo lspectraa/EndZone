@@ -23,6 +23,7 @@
     "android:dev:win": "powershell -ExecutionPolicy Bypass -File ./scripts/android-dev.ps1",
     "android:build:debug": "node scripts/android.mjs build --debug",
     "android:build": "node scripts/android.mjs build",
+    "android:build:sideload": "node scripts/android.mjs build --debug-signed",
     "android:install": "node scripts/android.mjs install",
     "android:logcat": "node scripts/android.mjs logcat"
   },

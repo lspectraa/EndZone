@@ -1186,6 +1186,9 @@ pub fn run() {
 mod security_tests;
 
 #[cfg(test)]
+mod android_config_tests;
+
+#[cfg(test)]
 mod frame_tests {
     use super::{read_frame, FrameReader};
     use crate::settings::Store;

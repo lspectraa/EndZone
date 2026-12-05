@@ -13,8 +13,15 @@
     <!--
       Cleartext (http://) streams and data are allowed in every build type, through the network
       security config (all domains, system + user CAs). Streams play the same as on the desktop.
+
+      No backups: settings.json holds the user's API keys in plain JSON, so nothing of the app's
+      data goes to cloud backup or device-to-device transfer (allowBackup for API < 31 and
+      adb backup, fullBackupContent for API 23-30, dataExtractionRules for API 31+).
     -->
     <application
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
@@ -41,14 +48,10 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
-        <provider
-          android:name="androidx.core.content.FileProvider"
-          android:authorities="${applicationId}.fileprovider"
-          android:exported="false"
-          android:grantUriPermissions="true">
-          <meta-data
-            android:name="android.support.FILE_PROVIDER_PATHS"
-            android:resource="@xml/file_paths" />
-        </provider>
+        <!--
+          No FileProvider: nothing shares files. (The template's provider exposed the whole
+          shared-storage root and cache dir. The UI has no file inputs, so the generated
+          WebChromeClient's camera-capture path, the only user, is never reached.)
+        -->
     </application>
 </manifest>
