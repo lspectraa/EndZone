@@ -53,9 +53,10 @@ These user-facing acknowledgments stay:
 - `src/` — React 19 + TypeScript UI. Player abstraction (`src/players`), theme tokens
   (`src/theme`), components. Talks to the shell through `src/bridge`; in a plain browser (dev,
   tests) it falls back to an in-browser demo driver.
-- `src/mobile` — the phone UI (Android app, or `?mobile=1`), chosen at boot. Its 4-tile layer
-  (`lib/tileSlots.ts`) is pure logic on the engine clock with vitest tests. The desktop UI must
-  stay unchanged when phone work lands.
+- `src/mobile` — the phone UI (Android app, or `?mobile=1`), chosen at boot. Which ≤ 4 tiles
+  play is decided in the core (`director/slots.rs`, engine clock, Rust tests), switched on by the
+  phone's `set_slots` command and shown from `snap.slots`; `lib/tileSlots.ts` only adapts that
+  view. The desktop UI must stay unchanged when phone work lands.
 - `src-tauri/gen/android` — the committed Gradle project, incl. the Kotlin media plugin,
   playback service and ML Kit OCR plugin (`app/src/main/java/app/endzone/desktop/`) and their
   JVM tests. Provider sign-in windows are desktop-only. Never commit keystores,

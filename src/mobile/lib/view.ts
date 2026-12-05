@@ -2,8 +2,7 @@ import { boardFor } from '../../lib/boards';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { matchup, mmss } from '../../lib/format';
 import { webPlayable } from '../../players';
-import type { GameView, TileView, UiSnapshot } from '../../types';
-import type { Promotion } from './tileSlots';
+import type { GameView, Promotion, TileView, UiSnapshot } from '../../types';
 
 /** Why a tile's stream can't play on the phone (null: it can). */
 export type Unplayable = 'no_source' | 'desktop_only' | 'needs_mpv';

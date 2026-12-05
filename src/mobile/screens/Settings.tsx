@@ -1,13 +1,8 @@
 import type { SectionId } from '../../components/settings/parts';
-import type { Settings } from '../../types';
+import { MARGIN_METER } from '../../lib/settingsControls';
+import type { Settings, SlotsView } from '../../types';
 import type { NativeView } from '../lib/useNativeMedia';
-import { SENSITIVITY_LABELS, type MobilePrefs, type NetKind } from '../lib/prefs';
-import {
-  DEFAULT_SLOT_CONFIG,
-  marginForSensitivity,
-  SENSITIVITY_MAX,
-  SENSITIVITY_MIN,
-} from '../lib/tileSlots';
+import type { MobilePrefs, NetKind } from '../lib/prefs';
 import { Icon, Meter, PageHead, Sec, Segmented, Switch, type IconName } from '../parts';
 
 export type SettingsPage = SectionId | 'director' | 'phone' | 'sources';
@@ -41,7 +36,7 @@ export function SettingsList({
   const summary: Partial<Record<SettingsPage, string>> = {
     data: { demo: 'Demo', cfbd: 'CFBD', espn: 'ESPN' }[settings.dataAdapter],
     fav: `${settings.favoriteSports.length} sports · ${settings.favoriteTeams.length} teams`,
-    director: `${prefs.sensitivity} · ${SENSITIVITY_LABELS[prefs.sensitivity] ?? ''}`,
+    director: `Switch margin ${settings.directorMargin}`,
     bb: settings.baseballNoHitWatch ? 'No-hit on' : '—',
     brk: settings.spoilerFree ? 'Spoiler-free' : 'Scores on',
     news: `${settings.newsFeeds.length} ${settings.newsFeeds.length === 1 ? 'feed' : 'feeds'}`,
@@ -104,60 +99,82 @@ function SubHead({ n, title, onBack }: { n: string; title: string; onBack: () =>
   );
 }
 
-/** 03 Director (phone): how eagerly off-screen games take a screen, and the director switch. */
+/** Steps of the phone's margin buttons (the desktop meter moves by 1). */
+const MARGIN_STEP = 2;
+
+const secs = (ms: number) => Math.round(ms / 1000);
+
+/**
+ * 03 Director (phone): the director's switch margin (shared with the desktop), who stays on
+ * screen, and the director switch. The numbers come from the core's slot layer.
+ */
 export function DirectorPage({
-  prefs,
+  settings,
+  slots,
   directorOn,
-  onPrefs,
+  onMargin,
   onDirector,
   onMore,
   onBack,
 }: {
-  prefs: MobilePrefs;
+  settings: Settings;
+  slots: SlotsView | null;
   directorOn: boolean;
-  onPrefs: (p: Partial<MobilePrefs>) => void;
+  onMargin: (v: number) => void;
   onDirector: (on: boolean) => void;
   onMore: () => void;
   onBack: () => void;
 }) {
-  const s = prefs.sensitivity;
-  const margin = marginForSensitivity(s);
-  const steps = Array.from({ length: SENSITIVITY_MAX - SENSITIVITY_MIN + 1 }, (_, i) => i + SENSITIVITY_MIN);
+  const m = settings.directorMargin;
+  const clamp = (v: number) => Math.max(MARGIN_METER.min, Math.min(MARGIN_METER.max, v));
   return (
     <div className="m-page-in m-subpage">
       <SubHead n="03" title="Director" onBack={onBack} />
       <div className="m-card">
-        <Sec title="Sensitivity" aside="1 calm · 7 twitchy" />
-        <div className="m-sens">
-          <span className="m-sens-n" aria-hidden="true">
-            {s}
+        <Sec title="Switch margin" aside={`${MARGIN_METER.min}–${MARGIN_METER.max} points`} />
+        <div className="m-margin" role="group" aria-label="Switch margin">
+          <span className="m-margin-n" aria-hidden="true">
+            {m}
           </span>
-          <Segmented
-            label="Director sensitivity"
-            value={s}
-            onChange={(v) => onPrefs({ sensitivity: v })}
-            options={steps.map((v) => ({
-              value: v,
-              label: String(v),
-              aria: `${v}, ${SENSITIVITY_LABELS[v]}`,
-            }))}
-            className="m-seg-7"
-          />
+          <button
+            type="button"
+            className="m-ib"
+            aria-label="Smaller switch margin"
+            disabled={m <= MARGIN_METER.min}
+            onClick={() => onMargin(clamp(m - MARGIN_STEP))}
+          >
+            <Icon name="minus" />
+          </button>
+          <button
+            type="button"
+            className="m-ib"
+            aria-label="Larger switch margin"
+            disabled={m >= MARGIN_METER.max}
+            onClick={() => onMargin(clamp(m + MARGIN_STEP))}
+          >
+            <Icon name="plus" />
+          </button>
         </div>
-        <p className="m-hint">
-          <b>{SENSITIVITY_LABELS[s]}.</b> A game off screen takes the weakest screen when it scores{' '}
-          <b>{margin} points</b> more.
+        <p className="m-hint" aria-live="polite">
+          A game off screen takes the weakest screen when it scores <b>{m} points</b> more. The same margin
+          sets how hard it is for the director to cut away, here and on the desktop.
         </p>
       </div>
       <div className="m-card">
         <Sec title="Who stays on screen" />
         <ul className="m-facts">
           <li>The game you’re hearing and the program are never taken off.</li>
-          <li>Pinned tiles stay. One screen always stays free for the director.</li>
-          <li>A game that just came on stays at least {DEFAULT_SLOT_CONFIG.protectMs / 1000} s.</li>
+          <li>Pinned tiles stay. Pins always leave room for the program and the game you’re hearing.</li>
           <li>
-            A screen in a commercial keeps its place for {DEFAULT_SLOT_CONFIG.breakGraceMs / 60_000} min;
-            auto-mute handles the sound.
+            {slots
+              ? `A game that just came on stays at least ${secs(slots.protectMs)} s.`
+              : 'A game that just came on stays a little while.'}
+          </li>
+          <li>
+            {slots
+              ? `A screen in a break (likely break, commercial, halftime) keeps its place for ${Math.round(slots.breakGraceMs / 60_000)} min. Back from a commercial, it stays until the picture confirms the game (up to ${secs(slots.returnGraceMs)} s).`
+              : 'A screen in a break keeps its place for a while, and stays when the game comes back.'}{' '}
+            Auto-mute handles the sound.
           </li>
           <li>The director’s cuts, big moments included, come on at once.</li>
         </ul>

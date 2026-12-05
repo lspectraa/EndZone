@@ -330,6 +330,57 @@ export interface UiSnapshot {
   clips: Clip[];
   /** Absent when the data feed is healthy (and always in demo mode). */
   dataStatus?: DataStatus | null;
+  /** The phone's screens (core `director/slots.rs`). Absent until the phone sends `set_slots`. */
+  slots?: SlotsView | null;
+}
+
+// ---- the phone's screens (crates/endzone-core/src/director/slots.rs) ----
+
+export type SlotPhase = 'live' | 'break' | 'returning';
+
+export interface SlotCandidate {
+  tile: number;
+  /** Comparable director score (core `slot_score`). */
+  score: number;
+  phase: SlotPhase;
+  /** Engine time the phase began. */
+  since: number;
+  keptFinal: boolean;
+}
+
+export type PromotionKind = 'margin' | 'program' | 'listening' | 'manual';
+
+export interface Promotion {
+  id: number;
+  at: number;
+  kind: PromotionKind;
+  incoming: number;
+  outgoing: number;
+}
+
+/** Why a shown tile can't be replaced right now. */
+export type SlotGuard = 'pinned' | 'listening' | 'program' | 'new' | 'break' | 'returning' | 'kept';
+
+export interface SlotsView {
+  capacity: number;
+  /** Swap margin: the director's switch margin (`directorMargin`). */
+  margin: number;
+  protectMs: number;
+  breakGraceMs: number;
+  returnGraceMs: number;
+  removeMs: number;
+  /** Tiles on screen, in screen order. */
+  order: number[];
+  pins: number[];
+  /** The newest promotion (the toast). */
+  last: Promotion | null;
+  /** Every tile that can play here, with its slot score. */
+  candidates: SlotCandidate[];
+  /** Score a waiting game needs to come on screen, or null. */
+  cutLine: number | null;
+  next: { tile: number; score: number } | null;
+  /** Guarded shown tiles; a tile that is absent is replaceable. */
+  guards: Partial<Record<number, SlotGuard>>;
 }
 
 export type Command =
@@ -361,7 +412,14 @@ export type Command =
         gray: string;
       } | null;
     }
-  | { type: 'map_tile'; tile: number; game_id: string | null };
+  | { type: 'map_tile'; tile: number; game_id: string | null }
+  /** The phone's screens: capacity 1–4 turns the layer on, 0 off. */
+  | { type: 'set_slots'; capacity: number; unplayable: number[] }
+  | { type: 'keep_slot'; id: number }
+  | { type: 'pin_slot'; tile: number }
+  | { type: 'swap_slot'; outgoing: number; incoming: number }
+  | { type: 'add_slot'; tile: number }
+  | { type: 'remove_slot'; tile: number };
 
 export interface CommandResult {
   ok: boolean;

@@ -1,16 +1,11 @@
-import {
-  MAX_MOBILE_TILES,
-  SENSITIVITY_DEFAULT,
-  SENSITIVITY_MAX,
-  SENSITIVITY_MIN,
-  type Layout,
-} from './tileSlots';
+import { MAX_MOBILE_TILES, type Layout } from './tileSlots';
 
-/** Phone-only preferences, stored on the phone (localStorage). Nothing here is secret. */
+/**
+ * Phone-only preferences, stored on the phone (localStorage). Nothing here is secret. The swap
+ * margin is not here: the phone uses the director's shared switch margin (`directorMargin`).
+ */
 export interface MobilePrefs {
   layout: Layout;
-  /** Director sensitivity 1–7: how eagerly a waiting game takes a screen (swap margin). */
-  sensitivity: number;
   /** Screens that play on mobile data (Wi-Fi always plays 4). */
   cellularTiles: 1 | 2 | 4;
   /** Cap streams at 720p on mobile data. */
@@ -27,7 +22,6 @@ export const PREFS_KEY = 'endzone.mobile.prefs';
 
 export const DEFAULT_PREFS: MobilePrefs = {
   layout: 'one_plus_three',
-  sensitivity: SENSITIVITY_DEFAULT,
   cellularTiles: 2,
   cellularCap720: true,
   backgroundAudio: true,
@@ -35,7 +29,11 @@ export const DEFAULT_PREFS: MobilePrefs = {
   hintSeen: false,
 };
 
-/** Validate stored prefs; unknown or bad fields fall back to the defaults. */
+/**
+ * Validate stored prefs; unknown or bad fields fall back to the defaults. The director dial an
+ * earlier build saved is an unknown key now and is dropped: the phone's swap margin is the shared
+ * `directorMargin` setting (ADR-012).
+ */
 export function parsePrefs(raw: string | null): MobilePrefs {
   let o: Record<string, unknown> = {};
   try {
@@ -45,12 +43,9 @@ export function parsePrefs(raw: string | null): MobilePrefs {
     // Corrupt value: defaults.
   }
   const bool = (k: keyof MobilePrefs) => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_PREFS[k]);
-  const s =
-    typeof o.sensitivity === 'number' && Number.isFinite(o.sensitivity) ? Math.round(o.sensitivity) : null;
   const ct = o.cellularTiles;
   return {
     layout: o.layout === 'grid' || o.layout === 'one_plus_three' ? o.layout : DEFAULT_PREFS.layout,
-    sensitivity: s !== null && s >= SENSITIVITY_MIN && s <= SENSITIVITY_MAX ? s : DEFAULT_PREFS.sensitivity,
     cellularTiles: ct === 1 || ct === 2 || ct === 4 ? ct : DEFAULT_PREFS.cellularTiles,
     cellularCap720: bool('cellularCap720') as boolean,
     backgroundAudio: bool('backgroundAudio') as boolean,
@@ -90,13 +85,3 @@ export function currentNet(): NetKind {
   if (c.type === 'wifi' || c.type === 'ethernet') return 'wifi';
   return 'unknown';
 }
-
-export const SENSITIVITY_LABELS: Record<number, string> = {
-  1: 'Calm',
-  2: 'Steady',
-  3: 'Patient',
-  4: 'Balanced',
-  5: 'Keen',
-  6: 'Eager',
-  7: 'Twitchy',
-};

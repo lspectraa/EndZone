@@ -332,7 +332,10 @@ impl DemoDriver {
     }
 
     fn rebuild(&mut self) {
+        // The phone's screens survive the loop; the layer resets its times on the new clock.
+        let slots = self.engine.slot_layer().clone();
         self.engine = engine_for(&self.fx, EngineMode::Demo, self.cfg.clone());
+        self.engine.set_slot_layer(slots);
         self.cursor = 0;
         self.media_seq = 0;
         let mut t = self.fx.start_ms;
@@ -459,6 +462,15 @@ impl DemoDriver {
 /// Snapshots every `every_ms` for `seconds` of demo time (browser fallback timeline).
 pub fn export_timeline(seed: u64, seconds: u64, every_ms: u64) -> Vec<UiSnapshot> {
     let mut d = DemoDriver::new(seed, EngineConfig::default());
+    // Frames carry the phone's screens (4, every demo stream plays) for the phone preview; the
+    // desktop UI ignores them.
+    d.command(
+        0,
+        Command::SetSlots {
+            capacity: crate::director::SlotConfig::MAX_SCREENS,
+            unplayable: vec![],
+        },
+    );
     let mut out = vec![];
     let mut e = 0;
     while e <= seconds * 1000 {

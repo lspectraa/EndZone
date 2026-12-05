@@ -803,6 +803,67 @@ impl Default for LatencyConfig {
     }
 }
 
+/// The phone's screens (ADR-012): which of the engine's tiles a phone decodes (`slots.rs`). The
+/// swap margin is not here: it is the director's own [`HysteresisConfig::margin`] (Settings →
+/// "Switch margin", `directorMargin`), so the phone and the desktop share one knob.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SlotConfig {
+    /// A tile that just came on screen can't be replaced for this long; also the Keep window.
+    /// Suggested default.
+    pub protect_ms: u64,
+    /// A tile in a break (likely break, commercial, halftime, intermission, delay) keeps its
+    /// screen until the break is this old. A commercial runs about two and a half minutes:
+    /// don't drop a tile just before it returns. Suggested default.
+    pub break_grace_ms: u64,
+    /// A tile back from a commercial keeps its screen while the next commercial check has not
+    /// confirmed the game yet, at most this long after the return. Suggested default.
+    pub return_grace_ms: u64,
+    /// A tile the user removed stays off screen this long (unless it becomes the program or the
+    /// audio tile). Suggested default.
+    pub remove_ms: u64,
+}
+
+impl SlotConfig {
+    /// A phone decodes at most this many tiles at once (Spectra's decision 6).
+    pub const MAX_SCREENS: u8 = 4;
+    /// Bounds for [`SlotConfig::protect_ms`].
+    pub const PROTECT: MsBounds = MsBounds {
+        min: 0,
+        max: 120_000,
+        default: 20_000,
+    };
+    /// Bounds for [`SlotConfig::break_grace_ms`].
+    pub const BREAK_GRACE: MsBounds = MsBounds {
+        min: 0,
+        max: 600_000,
+        default: 180_000,
+    };
+    /// Bounds for [`SlotConfig::return_grace_ms`].
+    pub const RETURN_GRACE: MsBounds = MsBounds {
+        min: 0,
+        max: 120_000,
+        default: 30_000,
+    };
+    /// Bounds for [`SlotConfig::remove_ms`].
+    pub const REMOVE: MsBounds = MsBounds {
+        min: 0,
+        max: 1_800_000,
+        default: 300_000,
+    };
+}
+
+impl Default for SlotConfig {
+    fn default() -> Self {
+        Self {
+            protect_ms: Self::PROTECT.default,
+            break_grace_ms: Self::BREAK_GRACE.default,
+            return_grace_ms: Self::RETURN_GRACE.default,
+            remove_ms: Self::REMOVE.default,
+        }
+    }
+}
+
 /// Safeguards the director keeps around the score (product contracts, not scoring).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -867,6 +928,8 @@ pub struct DirectorConfig {
     pub manual_hold_ms: u64,
     pub imminent: ImminentConfig,
     pub latency: LatencyConfig,
+    /// The phone's 4-screen layer (`slots.rs`).
+    pub slots: SlotConfig,
 }
 
 impl Default for DirectorConfig {
@@ -898,6 +961,7 @@ impl Default for DirectorConfig {
             manual_hold_ms: default_manual_hold_ms(),
             imminent: ImminentConfig::default(),
             latency: LatencyConfig::default(),
+            slots: SlotConfig::default(),
         }
     }
 }

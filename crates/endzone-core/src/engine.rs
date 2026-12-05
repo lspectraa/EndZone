@@ -9,6 +9,7 @@ use crate::breaks::{BreakConfig, BreakDetector, Hint, LabelledExample, TileBreak
 use crate::data::slate::{Slate, SlateEvent};
 use crate::data::PlaysUpdate;
 use crate::director::caption::{clock, Caption};
+use crate::director::slots::{SlotAction, SlotLayer, SlotsView};
 pub use crate::director::ToastKind;
 use crate::director::{
     Candidate, Director, DirectorConfig, DirectorOutput, PinError, TileScore, Toast,
@@ -198,6 +199,10 @@ pub struct UiSnapshot {
     /// health). Absent when everything is fine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_status: Option<crate::health::DataStatus>,
+    /// The phone's screens (`director::slots`): which tiles the phone decodes. Absent unless the
+    /// phone turned the layer on with `set_slots` (the desktop never does).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slots: Option<SlotsView>,
 }
 
 /// Top and bottom bands of a decoded frame, for the system text engine.
@@ -261,6 +266,23 @@ pub enum Command {
     },
     /// Manual game mapping for a tile (None = back to auto).
     MapTile { tile: u8, game_id: Option<GameId> },
+    /// The phone's screens: turn the layer on with this many screens (1–4, capped at 4); 0
+    /// turns it off. `unplayable`: tiles whose stream this device can't play.
+    SetSlots {
+        capacity: u8,
+        #[serde(default)]
+        unplayable: Vec<u8>,
+    },
+    /// Keep on the phone's promotion toast: undo promotion `id`.
+    KeepSlot { id: u64 },
+    /// Pin or unpin a tile on the phone's screens.
+    PinSlot { tile: u8 },
+    /// Put `incoming` on the phone screen where `outgoing` is.
+    SwapSlot { outgoing: u8, incoming: u8 },
+    /// Put a tile on the phone's screens (a free screen, else the weakest unpinned one).
+    AddSlot { tile: u8 },
+    /// Take a tile off the phone's screens for a while.
+    RemoveSlot { tile: u8 },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -299,6 +321,8 @@ pub struct Engine {
     went_final: BTreeMap<u8, bool>,
     /// When each tile's last picture sample was taken (the commercial-check gate).
     last_frame: BTreeMap<u8, Millis>,
+    /// The phone's screens (off unless the phone turns them on).
+    slots: SlotLayer,
 }
 
 /// Field position label from the scoreboard's view ("IWS 4", "GBU 38", "50").
@@ -448,7 +472,18 @@ impl Engine {
             close_hold: BTreeSet::new(),
             went_final: BTreeMap::new(),
             last_frame: BTreeMap::new(),
+            slots: SlotLayer::default(),
         }
+    }
+
+    /// The phone's screen layer, to carry over when the engine is rebuilt (Demo ↔ Live, the
+    /// demo loop). The layer resets its times when the new engine's clock is behind.
+    pub fn slot_layer(&self) -> &SlotLayer {
+        &self.slots
+    }
+
+    pub fn set_slot_layer(&mut self, layer: SlotLayer) {
+        self.slots = layer;
     }
 
     /// A tile's next picture sample is due (Settings → "Commercial check",
@@ -969,8 +1004,31 @@ impl Engine {
                     self.went_final.remove(&tile);
                 }
             }
+            Command::SetSlots {
+                capacity,
+                unplayable,
+            } => {
+                let unplayable = unplayable.into_iter().take(crate::sources::MAX_TILES);
+                self.slots.configure(capacity, unplayable);
+            }
+            Command::KeepSlot { id } => self.slot_action(now, SlotAction::Keep { id }, &mut res),
+            Command::PinSlot { tile } => self.slot_action(now, SlotAction::Pin { tile }, &mut res),
+            Command::SwapSlot { outgoing, incoming } => {
+                self.slot_action(now, SlotAction::Swap { outgoing, incoming }, &mut res)
+            }
+            Command::AddSlot { tile } => self.slot_action(now, SlotAction::Add { tile }, &mut res),
+            Command::RemoveSlot { tile } => {
+                self.slot_action(now, SlotAction::Remove { tile }, &mut res)
+            }
         }
         res
+    }
+
+    fn slot_action(&mut self, now: Millis, action: SlotAction, res: &mut CommandResult) {
+        if let Err(why) = self.slots.act(now, &self.director.cfg, action) {
+            res.ok = false;
+            res.message = Some(why.message().into());
+        }
     }
 
     /// Learn the on-screen clock and the compact marks from one downscaled frame.
@@ -1409,7 +1467,10 @@ impl Engine {
             news: self.news.iter().cloned().collect(),
             clips: self.clips.iter().cloned().collect(),
             data_status: None,
+            slots: None,
         };
+        let mut snap = snap;
+        snap.slots = self.slots.tick(&snap, &self.director.cfg);
         self.last = Some(out);
         snap
     }

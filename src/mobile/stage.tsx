@@ -1,9 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { TeamLogo } from '../components/TeamLogo';
-import type { GameView, TileScore, TileView, UiSnapshot } from '../types';
+import type { GameView, SlotGuard, TileScore, TileView, UiSnapshot } from '../types';
 import { MobileTile, type TileHandlers, type TileRole } from './MobileTile';
 import { Icon, Meter, type IconName } from './parts';
-import type { SlotInsight } from './lib/tileSlots';
 import { gameFor, isCommercial, meterPct, scoreLine, statusLine, tileName } from './lib/view';
 
 export type Tab = 'home' | 'games' | 'multiview' | 'settings';
@@ -75,10 +74,11 @@ export function Wall({
   );
 }
 
-/** Guard tags under a bench row ("Pinned", "New", "In break"). */
-const GUARD_TEXT: Record<string, string | undefined> = {
+/** Guard tags under a bench row ("Pinned", "Break grace", "Just back"). */
+const GUARD_TEXT: Partial<Record<SlotGuard, string>> = {
   pinned: 'Pinned',
   break: 'Break grace',
+  returning: 'Just back',
   kept: 'Kept',
 };
 
@@ -105,7 +105,7 @@ export function BenchInfo({
   snap: UiSnapshot;
   score: number;
   position: number;
-  guard: string | null;
+  guard: SlotGuard | null;
   spoilerFree: boolean;
   listening: boolean;
   a: RowActions;
@@ -220,7 +220,7 @@ export function DirectorQueue({
   rows,
   shown,
   slotScores,
-  insight,
+  cutLine,
   spoilerFree,
   onPick,
 }: {
@@ -228,7 +228,8 @@ export function DirectorQueue({
   rows: TileScore[];
   shown: number[];
   slotScores: Map<number, number>;
-  insight: SlotInsight | null;
+  /** Score an off-screen game needs to come on (core slot insight), or null. */
+  cutLine: number | null;
   spoilerFree: boolean;
   onPick: (tile: number) => void;
 }) {
@@ -239,11 +240,7 @@ export function DirectorQueue({
     <section className="m-queue" aria-labelledby="m-queue-h">
       <div className="m-queue-h">
         <h2 id="m-queue-h">Director’s queue</h2>
-        <small>
-          {insight?.cutLine != null
-            ? `off-screen games need ${insight.cutLine}`
-            : 'leverage now · tap to switch'}
-        </small>
+        <small>{cutLine != null ? `off-screen games need ${cutLine}` : 'leverage now · tap to switch'}</small>
       </div>
       {list.length === 0 && <p className="m-empty">No other live game right now.</p>}
       <ul>

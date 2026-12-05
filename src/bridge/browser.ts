@@ -13,6 +13,13 @@ import type {
 import { BridgeError, DEFAULT_SETTINGS, validateHttpUrl, type Bridge } from './types';
 import { clampSettings } from '../lib/settingsControls';
 import { placeholderLogo } from '../lib/placeholderLogo';
+import {
+  applySlots,
+  initialSlotOverrides,
+  isSlotCommand,
+  slotCommand,
+  type SlotOverrides,
+} from './browserSlots';
 
 const DESKTOP_ONLY = 'Available in the desktop app (the browser preview runs the demo only).';
 const SETTINGS_KEY = 'endzone.preview.settings';
@@ -123,6 +130,8 @@ export interface PreviewParams {
   follow: boolean;
   /** `main=N`: feature tile N (1-based). */
   main: number | null;
+  /** `promo=1`: the phone's screens show one director promotion (the Keep toast). */
+  promo: boolean;
 }
 
 /**
@@ -158,6 +167,7 @@ export function previewParams(search: string): PreviewParams {
     audio: num('audio'),
     follow: q.get('follow') !== '0' && num('audio') == null,
     main: num('main'),
+    promo: q.get('promo') === '1',
   };
 }
 
@@ -326,6 +336,7 @@ export class BrowserBridge implements Bridge {
     kept: new Set(),
   };
   private preview: PreviewParams;
+  private slots: SlotOverrides;
   /** Tiles whose game is final, and whether each held the audio when it went final. */
   private wentFinal = new Map<number, boolean>();
   private lastAudio: number | null = null;
@@ -341,6 +352,7 @@ export class BrowserBridge implements Bridge {
   ) {
     const p = previewParams(search);
     this.preview = p;
+    this.slots = initialSlotOverrides(p.promo);
     this.i = p.frame;
     this.freeze = p.freeze;
     this.logos = p.logos;
@@ -374,7 +386,10 @@ export class BrowserBridge implements Bridge {
   private current(): UiSnapshot | null {
     const f = this.frames[this.i];
     if (!f) return null;
-    const s = this.annotateFinals(applyOverrides(withPreview(f, this.preview), this.o), f.audioTile);
+    const s = applySlots(
+      this.annotateFinals(applyOverrides(withPreview(f, this.preview), this.o), f.audioTile),
+      this.slots,
+    );
     return this.logos ? withPlaceholderLogos(s) : s;
   }
 
@@ -431,6 +446,11 @@ export class BrowserBridge implements Bridge {
   async command(cmd: Command): Promise<CommandResult> {
     const cur = this.current();
     const ok = (message: string | null = null): CommandResult => ({ ok: true, message });
+    if (isSlotCommand(cmd)) {
+      const r = slotCommand(cur, this.slots, cmd);
+      if (r.ok) this.emit();
+      return r;
+    }
     switch (cmd.type) {
       case 'toggle_pin': {
         const t = cur?.tiles.find((x) => x.index === cmd.tile);

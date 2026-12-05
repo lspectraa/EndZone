@@ -12,17 +12,17 @@ import type { CapturedFrame } from '../players';
 import type { Command, GameView, Settings, UiSnapshot } from '../types';
 import { capacityFor, currentNet, loadPrefs, savePrefs, type MobilePrefs, type NetKind } from './lib/prefs';
 import {
-  DEFAULT_SLOT_CONFIG,
   displayOrder,
-  marginForSensitivity,
+  guardOf,
+  setSlots,
+  slotScores as scoresOf,
+  unplayableTiles,
   type Layout,
-  type SlotConfig,
 } from './lib/tileSlots';
 import { useAutoHide } from './lib/useAutoHide';
 import { useNativeMedia } from './lib/useNativeMedia';
-import { REFUSAL_TEXT, useTileSlots } from './lib/useTileSlots';
 import { INITIAL_FOCUS, onFocus, ownChange, userMuteChanged, type FocusState } from './lib/focusPolicy';
-import { gameFor, isCommercial, promotionText, sessionLine, tileName } from './lib/view';
+import { gameFor, isCommercial, playableHere, promotionText, sessionLine, tileName } from './lib/view';
 import type { TileRole } from './MobileTile';
 import { ControlsSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
 import { Icon, PageHead, Segmented } from './parts';
@@ -64,7 +64,6 @@ interface MobilePreview {
   sheet: 'controls' | 'slab' | 'swap' | null;
   page: SettingsPage | null;
   layout: Layout | null;
-  promo: boolean;
   chrome: 'hidden' | null;
   hint: boolean;
 }
@@ -83,7 +82,6 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
     sheet: sheet === 'controls' || sheet === 'slab' || sheet === 'swap' ? sheet : null,
     page: page && PAGES.includes(page) ? (page as SettingsPage) : null,
     layout: get('layout') === 'grid' ? 'grid' : get('layout') === '1p3' ? 'one_plus_three' : null,
-    promo: get('promo') === '1',
     chrome: get('chrome') === 'hidden' ? 'hidden' : null,
     hint: get('hint') === '1',
   };
@@ -128,7 +126,6 @@ export function MobileApp({
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [hint, setHint] = useState(preview.hint);
   const [docHidden, setDocHidden] = useState(typeof document !== 'undefined' && document.hidden);
-  const [promoDone, setPromoDone] = useState(false);
   const snapRef = useRef(snap);
   snapRef.current = snap;
 
@@ -240,30 +237,36 @@ export function MobileApp({
     [setMaster],
   );
 
-  // ---- the 4-tile layer ----
+  // ---- the 4-tile layer (core director/slots.rs; this UI only shows it and sends commands) ----
   const capacity = capacityFor(prefs, net);
-  const cfg = useMemo<SlotConfig>(() => {
-    const base = { ...DEFAULT_SLOT_CONFIG, capacity, margin: marginForSensitivity(prefs.sensitivity) };
-    // Preview only: force one real promotion so the toast can be captured.
-    return preview.promo && !promoDone ? { ...base, protectMs: 0, margin: -1000 } : base;
-  }, [capacity, prefs.sensitivity, preview.promo, promoDone]);
-  const slots = useTileSlots(snap, cfg);
-  const last = slots.state.last;
+  const unplayable = useMemo(() => (snap ? unplayableTiles(snap.tiles, playableHere).join(',') : ''), [snap]);
+  const hasSnap = snap != null;
+  const slotsOn = snap?.slots != null;
   useEffect(() => {
-    if (!last) return;
-    if (preview.promo) setPromoDone(true);
-    if (last.kind === 'manual') return;
-    setPromoId(last.id);
+    if (!hasSnap) return;
+    // Idempotent in the core; sent again if a rebuilt engine came up without the layer.
+    void send(setSlots(capacity, unplayable ? unplayable.split(',').map(Number) : []));
+  }, [hasSnap, slotsOn, capacity, unplayable, send]);
+  const slots = snap?.slots ?? null;
+  const last = slots?.last ?? null;
+  const lastId = last?.id ?? null;
+  // Only a promotion the director made just now gets the Keep toast (not one replayed on reload).
+  const lastFresh = useRef(false);
+  lastFresh.current = !!last && !!snap && last.kind !== 'manual' && snap.now - last.at <= PROMO_TOAST_MS;
+  useEffect(() => {
+    if (lastId == null || !lastFresh.current) return;
+    setPromoId(lastId);
     if (frozen) return;
-    const id = window.setTimeout(() => setPromoId((x) => (x === last.id ? null : x)), PROMO_TOAST_MS);
+    const id = window.setTimeout(() => setPromoId((x) => (x === lastId ? null : x)), PROMO_TOAST_MS);
     return () => window.clearTimeout(id);
-  }, [last, preview.promo, frozen]);
+  }, [lastId, frozen]);
 
   const program = snap?.featured ?? null;
   const listening = snap ? (snap.audioTile ?? snap.featured) : null;
+  const shownOrder = slots?.order;
   const order = useMemo(
-    () => displayOrder(slots.state.order, program, prefs.layout),
-    [slots.state.order, program, prefs.layout],
+    () => displayOrder(shownOrder ?? [], program, prefs.layout),
+    [shownOrder, program, prefs.layout],
   );
 
   // Preview: open a sheet once the tiles are up.
@@ -279,7 +282,8 @@ export function MobileApp({
   // ---- native media (Android) ----
   const lt = snap?.tiles.find((t) => t.index === listening);
   const lg = snap ? gameFor(snap, lt) : undefined;
-  const sessionUp = !!lt && slots.state.order.includes(lt.index) && prefs.backgroundAudio;
+  const onScreen = !!lt && !!shownOrder?.includes(lt.index);
+  const sessionUp = onScreen && prefs.backgroundAudio;
   // A session start or an audio move is our own doing: a focus loss right after it is the WebView.
   useEffect(() => {
     if (sessionUp) focusMemo.current = ownChange(focusMemo.current, performance.now());
@@ -287,7 +291,7 @@ export function MobileApp({
   const native = useNativeMedia({
     media,
     session: {
-      active: !!lt && slots.state.order.includes(lt.index),
+      active: onScreen,
       title: lt ? tileName(lt, lg) : 'EndZone',
       subtitle: lt ? sessionLine(lg, lt, settings.spoilerFree) : '',
       muted: settings.masterMuted || !!lt?.brk.muted,
@@ -359,10 +363,6 @@ export function MobileApp({
     },
     [view, openPlayer, autoHide, send],
   );
-  const refuse = useCallback(
-    (r: string | null) => r && toast(REFUSAL_TEXT[r as keyof typeof REFUSAL_TEXT]),
-    [toast],
-  );
   const keepWatching = useCallback(
     async (tile: number) => {
       const s = snapRef.current;
@@ -375,12 +375,26 @@ export function MobileApp({
     [send, toast],
   );
   const removeFromScreen = useCallback(
-    (tile: number) => {
-      const r = slots.remove(tile);
-      if (r) refuse(r);
-      else toast(`Tile ${tile + 1} off screen · the next best game fills it`);
+    (tile: number) =>
+      void send({ type: 'remove_slot', tile }).then(
+        (ok) => ok && toast(`Tile ${tile + 1} off screen · the next best game fills it`),
+      ),
+    [send, toast],
+  );
+  const setMargin = useCallback(
+    (v: number) => {
+      const next = { ...settingsRef.current, directorMargin: v };
+      settingsRef.current = next;
+      setSettings(next);
+      void bridge.saveSettings({ directorMargin: v }).then(
+        (saved) => {
+          settingsRef.current = saved;
+          setSettings(saved);
+        },
+        (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
+      );
     },
-    [slots, refuse, toast],
+    [bridge, toast],
   );
   const watchGame = useCallback(
     async (g: GameView, then: (tile: number) => void) => {
@@ -401,14 +415,15 @@ export function MobileApp({
   // A found stream goes on screen once the engine shows it.
   const [pendingAdd, setPendingAdd] = useState<{ tile: number; replace: number | null } | null>(null);
   useEffect(() => {
-    if (!pendingAdd || !slots.input?.candidates.some((c) => c.tile === pendingAdd.tile)) return;
-    const r =
-      pendingAdd.replace != null
-        ? slots.swap(pendingAdd.replace, pendingAdd.tile)
-        : slots.add(pendingAdd.tile);
-    if (r && r !== 'already_shown') refuse(r);
+    if (!pendingAdd || !slots?.candidates.some((c) => c.tile === pendingAdd.tile)) return;
     setPendingAdd(null);
-  }, [pendingAdd, slots, refuse]);
+    if (slots.order.includes(pendingAdd.tile)) return;
+    void send(
+      pendingAdd.replace != null
+        ? { type: 'swap_slot', outgoing: pendingAdd.replace, incoming: pendingAdd.tile }
+        : { type: 'add_slot', tile: pendingAdd.tile },
+    );
+  }, [pendingAdd, slots, send]);
 
   const onFrame = useCallback(
     (tile: number, frame: CapturedFrame) =>
@@ -467,9 +482,8 @@ export function MobileApp({
               ? {
                   label: keep,
                   run: () => {
-                    const r = slots.keep(last.id);
                     setPromoId(null);
-                    if (r) refuse(r);
+                    void send({ type: 'keep_slot', id: last.id });
                   },
                 }
               : undefined,
@@ -495,7 +509,7 @@ export function MobileApp({
   }
 
   // ---- wall ----
-  const shown = slots.state.order;
+  const shown = shownOrder ?? [];
   const playerTile = program != null && shown.includes(program) ? program : (order[0] ?? null);
   const pipTile = listening != null && shown.includes(listening) ? listening : playerTile;
   const roleFor = (tile: number, pos: number): TileRole => {
@@ -513,7 +527,7 @@ export function MobileApp({
         game: gameFor(snap, t),
         role: roleFor(i, pos),
         position: pos,
-        pinned: slots.state.pins.includes(i),
+        pinned: !!slots?.pins.includes(i),
         promoted: !!last && last.kind !== 'manual' && last.incoming === i && snap.now - last.at < STAMP_MS,
       },
     ];
@@ -525,7 +539,7 @@ export function MobileApp({
       : role === 'main' || role === 'pip'
         ? checkMs
         : Math.max(checkMs, role === 'hidden' ? 3000 : 2000);
-  const slotScores = new Map((slots.input?.candidates ?? []).map((c) => [c.tile, c.score]));
+  const slotScores = scoresOf(slots);
   const rowActions: RowActions = {
     onMenu: (tile) => setOverlay({ kind: 'slab', tile }),
     onKeep: (tile) => void keepWatching(tile),
@@ -563,12 +577,12 @@ export function MobileApp({
         },
         {
           id: 'pin',
-          label: slots.state.pins.includes(slabTile.index) ? 'Unpin tile' : 'Pin tile',
-          sub: slots.state.pins.includes(slabTile.index)
+          label: slots?.pins.includes(slabTile.index) ? 'Unpin tile' : 'Pin tile',
+          sub: slots?.pins.includes(slabTile.index)
             ? 'The director may swap it again'
             : 'Director won’t take it off',
           icon: 'pin',
-          run: () => refuse(slots.pin(slabTile.index)),
+          run: () => void send({ type: 'pin_slot', tile: slabTile.index }),
         },
         {
           id: 'swap',
@@ -721,7 +735,7 @@ export function MobileApp({
                   snap={snap}
                   score={slotScores.get(i) ?? 0}
                   position={k + 1}
-                  guard={slots.insight?.guard[i] ?? null}
+                  guard={guardOf(slots, i)}
                   spoilerFree={settings.spoilerFree}
                   listening={listening === i}
                   a={rowActions}
@@ -782,7 +796,7 @@ export function MobileApp({
               rows={snap.scores}
               shown={shown}
               slotScores={slotScores}
-              insight={slots.insight}
+              cutLine={slots?.cutLine ?? null}
               spoilerFree={settings.spoilerFree}
               onPick={(tile) => void send({ type: 'feature', tile })}
             />
@@ -825,11 +839,9 @@ export function MobileApp({
               settings={settings}
               shown={shown}
               pendingId={pendingId}
-              onAdd={(tile) => {
-                const r = slots.add(tile);
-                if (r) refuse(r);
-                else toast(`Tile ${tile + 1} on screen`);
-              }}
+              onAdd={(tile) =>
+                void send({ type: 'add_slot', tile }).then((ok) => ok && toast(`Tile ${tile + 1} on screen`))
+              }
               onFind={(g) => void watchGame(g, (tile) => setPendingAdd({ tile, replace: null }))}
               onOpenTile={(tile) => openPlayer(tile)}
               onMultiview={() => setTab('multiview')}
@@ -848,9 +860,10 @@ export function MobileApp({
           )}
           {tab === 'settings' && page === 'director' && (
             <DirectorPage
-              prefs={prefs}
+              settings={settings}
+              slots={slots}
               directorOn={snap.directorOn}
-              onPrefs={setPrefs}
+              onMargin={setMargin}
               onDirector={(on) => void send({ type: 'set_director', on })}
               onMore={() => setPage('dir')}
               onBack={() => setPage(null)}
@@ -932,8 +945,11 @@ export function MobileApp({
           onClose={() => setOverlay(null)}
           onPick={(incoming) => {
             setOverlay(null);
-            const r = overlay.tile == null ? slots.add(incoming) : slots.swap(overlay.tile, incoming);
-            if (r) refuse(r);
+            void send(
+              overlay.tile == null
+                ? { type: 'add_slot', tile: incoming }
+                : { type: 'swap_slot', outgoing: overlay.tile, incoming },
+            );
           }}
           onFind={(g) => {
             const replace = overlay.tile;

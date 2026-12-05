@@ -35,6 +35,7 @@ pub mod inputs;
 pub mod moments;
 pub mod score;
 pub mod situations;
+pub mod slots;
 
 use crate::breaks::watermark::WatermarkSignal;
 use crate::breaks::Stoppage;
@@ -44,7 +45,7 @@ use crate::model::{
     MAX_STREAM_DELAY_MS,
 };
 use caption::{Caption, CaptionFacts, CaptionWriter};
-pub use config::{DirectorConfig, FeaturedBreakPolicy, PinMode};
+pub use config::{DirectorConfig, FeaturedBreakPolicy, PinMode, SlotConfig};
 use content::ContentTracker;
 pub use content::ContentType;
 use inputs::Swing;

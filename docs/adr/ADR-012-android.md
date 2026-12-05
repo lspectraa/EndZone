@@ -27,14 +27,23 @@ report proposed several options; Spectra decided the points below, and they over
    removal stands).
 5. **TLS:** on Android the shell uses rustls with `webpki-root-certs` (as TM2 does) in `net.rs`
    and `logos.rs`; desktop TLS is unchanged.
-6. **Four tiles at most, no held queue.** A pure TypeScript layer over the engine
-   (`src/mobile/lib/tileSlots.ts`, engine clock, vitest) decides which tiles play:
-   FeatureScore order; a swap must beat the weakest screen by the swap margin (8 at sensitivity
-   4, `8 + 2 × (4 − s)` for 1–7); 20 s protection after a swap; 3 min grace for a screen in a
-   commercial; pinned and listening tiles (and the program) are never demoted; big-moment cuts
-   (ADR-011) come on at once; every director promotion shows a toast with Keep, which reverts it
-   and suppresses it for the protection window. Pins are capped at capacity − 1 so the director
-   always has a screen. On mobile data the capacity drops to the user's choice (1, 2 or 4).
+6. **Four tiles at most, no held queue.** A deterministic slot layer decides which tiles play:
+   FeatureScore order; a swap must beat the weakest screen by the director's switch margin;
+   20 s protection after a swap; 3 min grace for a screen in a commercial, at halftime or in
+   another stoppage, 30 s for a tile back from a commercial whose return isn't confirmed yet;
+   pinned and listening tiles (and the program) are never demoted; big-moment cuts (ADR-011)
+   come on at once; every director promotion shows a toast with Keep, which reverts it and
+   suppresses it for the protection window. Pins always leave room for the program and the
+   tile you hear, and one screen stays unpinned for the director. On mobile data the capacity
+   drops to the user's choice (1, 2 or 4).
+
+   *Amended 2026-12-05 (Dec 4 audit, E1–E5):* the layer moved from the phone UI
+   (`src/mobile/lib/tileSlots.ts`) into the core (`crates/endzone-core/src/director/slots.rs`,
+   run by `Engine::tick`, tunables in `SlotConfig`). It scores tiles from the director's real
+   rows, so a game in a break keeps its score and gets the grace instead of counting as 0. The
+   separate "sensitivity 1–7" dial is gone; the swap margin is the existing `directorMargin`
+   setting (default 12). Clock restarts reset the timers, suppressions outlive a blip in the
+   candidate list, and a forced cut never bounces a fresh tile straight back.
 7. **Volume:** the phone's standard media stream (`STREAM_MUSIC`, `USAGE_MEDIA`); no remote
    playback volume provider. One master EndZone volume + mute on top; auto-mute and unmute stay.
 8. **Background audio and PiP** through a Kotlin plugin: a foreground `mediaPlayback` service

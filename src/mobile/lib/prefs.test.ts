@@ -1,14 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  capacityFor,
-  DEFAULT_PREFS,
-  loadPrefs,
-  parsePrefs,
-  PREFS_KEY,
-  savePrefs,
-  SENSITIVITY_LABELS,
-} from './prefs';
-import { MAX_MOBILE_TILES, SENSITIVITY_MAX, SENSITIVITY_MIN } from './tileSlots';
+import { capacityFor, DEFAULT_PREFS, loadPrefs, parsePrefs, PREFS_KEY, savePrefs } from './prefs';
+import { MAX_MOBILE_TILES } from './tileSlots';
 
 describe('parsePrefs', () => {
   it('falls back to the defaults for missing, corrupt or non-object values', () => {
@@ -22,7 +14,6 @@ describe('parsePrefs', () => {
     const p = parsePrefs(
       JSON.stringify({
         layout: 'grid',
-        sensitivity: 6.4,
         cellularTiles: 3,
         cellularCap720: false,
         backgroundAudio: 'yes',
@@ -33,24 +24,17 @@ describe('parsePrefs', () => {
     expect(p).toEqual({
       ...DEFAULT_PREFS,
       layout: 'grid',
-      sensitivity: 6,
       cellularCap720: false,
       autoPip: false,
       hintSeen: true,
     });
   });
 
-  it('keeps sensitivity inside 1–7', () => {
-    expect(parsePrefs(JSON.stringify({ sensitivity: SENSITIVITY_MIN - 1 })).sensitivity).toBe(
-      DEFAULT_PREFS.sensitivity,
-    );
-    expect(parsePrefs(JSON.stringify({ sensitivity: SENSITIVITY_MAX + 1 })).sensitivity).toBe(
-      DEFAULT_PREFS.sensitivity,
-    );
-    expect(parsePrefs(JSON.stringify({ sensitivity: 'NaN' })).sensitivity).toBe(DEFAULT_PREFS.sensitivity);
-    for (let s = SENSITIVITY_MIN; s <= SENSITIVITY_MAX; s++) {
-      expect(parsePrefs(JSON.stringify({ sensitivity: s })).sensitivity).toBe(s);
-      expect(SENSITIVITY_LABELS[s]).toBeTruthy();
+  it('drops a sensitivity saved by an earlier build (the dial is gone; the margin is shared)', () => {
+    for (const sensitivity of [1, 4, 7, 'NaN']) {
+      const p = parsePrefs(JSON.stringify({ layout: 'grid', sensitivity }));
+      expect(p).toEqual({ ...DEFAULT_PREFS, layout: 'grid' });
+      expect(p).not.toHaveProperty('sensitivity');
     }
   });
 
@@ -80,7 +64,7 @@ describe('load and save', () => {
 
   it('round-trips through localStorage', () => {
     expect(loadPrefs()).toEqual(DEFAULT_PREFS);
-    savePrefs({ ...DEFAULT_PREFS, layout: 'grid', sensitivity: 2 });
-    expect(loadPrefs()).toEqual({ ...DEFAULT_PREFS, layout: 'grid', sensitivity: 2 });
+    savePrefs({ ...DEFAULT_PREFS, layout: 'grid', cellularTiles: 1 });
+    expect(loadPrefs()).toEqual({ ...DEFAULT_PREFS, layout: 'grid', cellularTiles: 1 });
   });
 });

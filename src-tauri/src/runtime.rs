@@ -265,18 +265,32 @@ impl Runtime {
     }
 
     /// Recreate the engine for the current settings (mode or adapter changed).
+    /// The engine the UI is talking to (demo or live).
+    fn engine_ref(&self) -> &Engine {
+        match &self.mode {
+            Mode::Demo { driver, .. } => driver.engine(),
+            Mode::Live { engine, .. } => engine,
+        }
+    }
+
     pub fn rebuild(&mut self, now: Millis) {
         self.data_generation = self.data_generation.saturating_add(1);
         let cfg = self.stored.prefs.engine_config();
+        // The phone's screens carry over to the new engine; the layer resets its times when the
+        // new clock is behind the old one.
+        let slots = self.engine_ref().slot_layer().clone();
         if !self.wants_live() {
+            let mut driver = Box::new(DemoDriver::new(DEMO_SEED, cfg));
+            driver.engine_mut().set_slot_layer(slots);
             self.mode = Mode::Demo {
-                driver: Box::new(DemoDriver::new(DEMO_SEED, cfg)),
+                driver,
                 started: Instant::now(),
             };
             self.last = None;
             return;
         }
         let mut engine = Engine::new(EngineMode::Live, cfg);
+        engine.set_slot_layer(slots);
         let poller = self.live_adapter().map(|kind| {
             let adapter: Box<dyn DataAdapter> = match kind {
                 AdapterKind::Cfbd => {

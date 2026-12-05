@@ -15,7 +15,7 @@ tiles, a Player view, background audio and picture-in-picture. Decisions are in
 |---|---|---|
 | Tiles | Up to 4 playing (fewer on mobile data, see Settings › Phone) | Up to 8 |
 | Layouts | 1 + 3 (program + bench) and 2 × 2 | Eight named layouts |
-| Director | Same engine. A phone layer picks which 4 tiles are on screen: by FeatureScore, a swap must beat the weakest screen by the swap margin (8 at sensitivity 4), a new tile stays at least 20 s, a screen in a commercial keeps its place for 3 min, pinned tiles and the tile you hear are never taken off, big-moment cuts (ADR-011) come on at once. Every director change shows a toast with **Keep** (puts the old game back and holds that choice) | Director picks the featured tile |
+| Director | Same engine. The core's slot layer picks which 4 tiles are on screen: by FeatureScore, a swap must beat the weakest screen by the director's switch margin (12 by default, Settings › Director), a new tile stays at least 20 s, a screen in a commercial, at halftime or in a delay keeps its place for 3 min (30 s just after a commercial until the return is confirmed), pinned tiles and the tile you hear are never taken off, big-moment cuts (ADR-011) come on at once. Every director change shows a toast with **Keep** (puts the old game back and holds that choice) | Director picks the featured tile |
 | Audio | One EndZone volume + mute on top of the phone's media volume (side keys, Bluetooth) | Master volume + mute |
 | Background | Keeps playing with the screen off or in another app (media notification with Mute/Unmute and Stop) — **needs a device test** | n/a |
 | Picture-in-picture | The game you hear shrinks to a 16:9 window when you leave the app (auto-enter on Android 12+), with a Mute button — **needs a device test** | n/a |
@@ -135,10 +135,11 @@ and fails on overlaps (toast vs dock, final card vs toast, stage under the nav) 
 
 - **Boot.** `src/main.tsx` loads `src/mobile` (dynamic import) when `src/mobile/boot.ts` says
   so: the Tauri app on an Android user agent, or `?mobile=1`. The desktop UI is untouched.
-- **The 4-tile layer** (`src/mobile/lib/tileSlots.ts`) is pure TypeScript with the engine's
-  clock: required tiles (the one you hear, the program), pins, silent fills, at most one margin
-  promotion per snapshot, Keep = revert + suppress. Swap margin by sensitivity 1–7:
-  `8 + 2 × (4 − s)` (calm 14 … twitchy 2).
+- **The 4-tile layer** runs in the core (`crates/endzone-core/src/director/slots.rs`) on the
+  engine clock: required tiles (the one you hear, the program), pins, silent fills, at most one
+  margin promotion per tick, break grace, Keep = revert + suppress. The phone turns it on with
+  `set_slots` and reads `snap.slots`; Keep, pin, swap, add and remove are engine commands. The
+  swap margin is the director's switch margin (`directorMargin`, 0–40, default 12).
 - **One wall.** All playing tiles live in one grid ordered with CSS `order`, so a stream never
   reloads when you switch between Multiview, Player and PiP.
 - **Native media plugin** (`src-tauri/gen/android/.../EndZoneMediaPlugin.kt`), reached only

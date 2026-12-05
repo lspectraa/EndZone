@@ -2,9 +2,9 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NoNativeMedia, type MediaCommand, type NativeEvent, type NativeMedia } from '../bridge/mobileNative';
-import { breakdown, game, mockBridge, snapshot, tile } from '../test/fixtures';
+import { breakdown, game, mockBridge, slotsView, snapshot, tile } from '../test/fixtures';
 import type { Bridge } from '../bridge';
-import type { TileScore, UiSnapshot } from '../types';
+import type { SlotsView, TileScore, UiSnapshot } from '../types';
 import { PREFS_KEY } from './lib/prefs';
 import { MobileApp } from './MobileApp';
 
@@ -12,8 +12,12 @@ import { MobileApp } from './MobileApp';
 const ABBR = ['AAA', 'BBB', 'CCC', 'DDD', 'EEE'];
 const T0 = 1_000_000;
 
-/** Five live games on five tiles; tile 0 is the program and has the audio. */
-function five(now: number, scores: number[]): UiSnapshot {
+/**
+ * Five live games on five tiles; tile 0 is the program and has the audio. `slots` is the core's
+ * slot view (director/slots.rs decides; these tests only check that the phone shows it and sends
+ * the user's actions as engine commands). Default: tiles 0–3 on screen.
+ */
+function five(now: number, scores: number[], slots: Partial<SlotsView> | null = {}): UiSnapshot {
   const base = snapshot();
   const games = scores.map((_, i) =>
     game(`g${i}`, {
@@ -44,6 +48,7 @@ function five(now: number, scores: number[]): UiSnapshot {
     featured: 0,
     audioTile: 0,
     scores: rows,
+    slots: slots && slotsView(scores, [0, 1, 2, 3], { guards: { 0: 'listening' }, ...slots }),
   };
 }
 
@@ -74,9 +79,9 @@ const shownTiles = () =>
     .sort();
 
 const commands = (bridge: Bridge) =>
-  (bridge.command as unknown as { mock: { calls: [{ type: string; tile?: number }][] } }).mock.calls.map(
-    (c) => c[0],
-  );
+  (
+    bridge.command as unknown as { mock: { calls: [{ type: string; [k: string]: unknown }][] } }
+  ).mock.calls.map((c) => c[0]);
 
 describe('MobileApp', () => {
   beforeEach(() => {
@@ -97,10 +102,21 @@ describe('MobileApp', () => {
     expect(screen.getByRole('main', { name: 'Multiview' })).not.toHaveAttribute('aria-hidden');
   });
 
-  it('plays four tiles at most: the best four, with the program and audio tile on screen', async () => {
-    await setup();
+  it('turns the core slot layer on and shows the tiles it picks, the program on the big screen', async () => {
+    const { bridge } = await setup();
+    await waitFor(() =>
+      expect(commands(bridge)).toContainEqual({ type: 'set_slots', capacity: 4, unplayable: [] }),
+    );
     expect(shownTiles()).toEqual([0, 1, 2, 3]);
     expect(document.querySelector('.m-tile.r-main')).toHaveAttribute('data-tile', '0');
+  });
+
+  it('asks again when a snapshot arrives without the slot layer (rebuilt engine)', async () => {
+    const { bridge, push } = await setup();
+    await waitFor(() => expect(commands(bridge).filter((c) => c.type === 'set_slots')).toHaveLength(1));
+    push(five(T0 + 2_000, [100, 70, 50, 40, 10], null));
+    expect(shownTiles()).toEqual([]);
+    await waitFor(() => expect(commands(bridge).filter((c) => c.type === 'set_slots')).toHaveLength(2));
   });
 
   it('switches between 1+3 and 2×2 and remembers it', async () => {
@@ -139,20 +155,70 @@ describe('MobileApp', () => {
     expect(screen.getByRole('button', { name: 'Back to multiview' })).toBeInTheDocument();
   });
 
-  it('a director promotion shows a toast; Keep puts the old game back', async () => {
+  it('a director promotion shows a toast; Keep sends keep_slot and the core puts the old game back', async () => {
     const { push, user, nav, bridge } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
-    // 25 s later the game off screen beats the weakest screen by more than the margin.
-    push(five(T0 + 25_000, [100, 70, 50, 40, 80]));
+    // The core promoted tile 4 over tile 3 (it beat the weakest screen by the margin).
+    const last = { id: 7, at: T0 + 25_000, kind: 'margin' as const, incoming: 4, outgoing: 3 };
+    push(five(T0 + 25_000, [100, 70, 50, 40, 80], { order: [0, 1, 2, 4], last }));
     expect(shownTiles()).toEqual([0, 1, 2, 4]);
     expect(screen.getByText('Director: EEE–HOM in, DDD–HOM out')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Keep DDD' }));
+    expect(commands(bridge)).toContainEqual({ type: 'keep_slot', id: 7 });
+    expect(screen.queryByText('Director: EEE–HOM in, DDD–HOM out')).not.toBeInTheDocument();
+    // The core's answer arrives with the next snapshot.
+    push(five(T0 + 26_000, [100, 70, 50, 40, 80], { order: [0, 1, 2, 3] }));
     expect(shownTiles()).toEqual([0, 1, 2, 3]);
-    // Kept: the same game doesn't come straight back.
-    push(five(T0 + 30_000, [100, 70, 50, 40, 85]));
-    expect(shownTiles()).toEqual([0, 1, 2, 3]);
-    // The phone layer never sends engine commands for its own swaps.
-    expect(commands(bridge).filter((c) => c.type !== 'observe_frame')).toEqual([]);
+  });
+
+  it('a promotion from before the app opened gets no toast', async () => {
+    const last = { id: 3, at: T0 - 60_000, kind: 'margin' as const, incoming: 3, outgoing: 4 };
+    await setup(five(T0, [100, 70, 50, 40, 10], { last }));
+    expect(screen.queryByText(/^Director:/)).not.toBeInTheDocument();
+  });
+
+  it('pins through the engine and shows its refusal', async () => {
+    const { user, nav, bridge } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const refusal = 'Screens stay free for the director and the audio tile. Unpin a tile first';
+    (bridge.command as ReturnType<typeof vi.fn>).mockImplementation(async (c: { type: string }) =>
+      c.type === 'pin_slot' ? { ok: false, message: refusal } : { ok: true, message: null },
+    );
+    const t3 = screen.getByRole('button', { name: /^Tile 3:/ });
+    t3.focus();
+    await user.keyboard('{ContextMenu}');
+    const menu = screen.getByRole('dialog', { name: /Tile 3/ });
+    await user.click(within(menu).getByRole('button', { name: /Pin tile/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'pin_slot', tile: 2 });
+    expect(await screen.findByText(refusal)).toBeInTheDocument();
+  });
+
+  it('removing a tile is an engine command too', async () => {
+    const { user, nav, bridge } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const t3 = screen.getByRole('button', { name: /^Tile 3:/ });
+    t3.focus();
+    await user.keyboard('{ContextMenu}');
+    await user.click(
+      within(screen.getByRole('dialog', { name: /Tile 3/ })).getByRole('button', { name: /Remove tile/ }),
+    );
+    expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 2 });
+    expect(await screen.findByText('Tile 3 off screen · the next best game fills it')).toBeInTheDocument();
+  });
+
+  it('Director page: the switch margin is the shared directorMargin setting, no sensitivity dial', async () => {
+    const { user, nav, bridge } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Settings/ }));
+    await user.click(screen.getByRole('button', { name: /Director/ }));
+    const group = screen.getByRole('group', { name: 'Switch margin' });
+    expect(within(group).getByText('12')).toBeInTheDocument();
+    await user.click(within(group).getByRole('button', { name: 'Larger switch margin' }));
+    await waitFor(() => expect(bridge.saveSettings).toHaveBeenCalledWith({ directorMargin: 14 }));
+    expect(within(group).getByText('14')).toBeInTheDocument();
+    // The core's timings, not hard-coded UI numbers.
+    expect(screen.getByText('A game that just came on stays at least 20 s.')).toBeInTheDocument();
+    expect(screen.queryByText(/sensitivity/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /^[1-7]$/ })).not.toBeInTheDocument();
   });
 
   it('the master mute saves to the shared settings', async () => {

@@ -1972,12 +1972,12 @@
   color: transparent;
   -webkit-text-stroke: 1.5px var(--line-2);
 }
-.m-sens {
+.m-margin {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-.m-sens-n {
+.m-margin-n {
   display: grid;
   place-items: center;
   width: 56px;
@@ -1986,13 +1986,6 @@
   color: var(--on-paper);
   font: 900 34px var(--f-disp);
   clip-path: var(--shard);
-}
-.m-seg-7 {
-  flex: 1;
-  gap: 2px;
-}
-.m-seg-7 button {
-  padding: 4px 2px;
 }
 .m-facts {
   margin: 0;

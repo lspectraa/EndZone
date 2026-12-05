@@ -253,15 +253,22 @@ ADR-012; build and run steps in [`android.md`](android.md).
 - **Boot.** `src/main.tsx` loads `src/mobile` when `src/mobile/boot.ts` picks the phone UI (the
   Android app, or `?mobile=1` / `localStorage` `endzone.ui` in a browser). Same bridge, engine and
   snapshot as the desktop.
-- **Four tiles.** `src/mobile/lib/tileSlots.ts` (pure, engine clock, vitest) chooses the ≤ 4
-  playing tiles from the snapshot's FeatureScores: required (listening, program), pins
-  (≤ capacity − 1), silent fills, at most one margin promotion per snapshot (margin from
-  sensitivity, 20 s protection, 3 min break grace), Keep = revert + suppress. Capacity drops on
-  mobile data (`prefs.ts`).
+- **Four tiles.** The core's slot layer (`crates/endzone-core/src/director/slots.rs`, pure,
+  engine clock, Rust tests incl. real-director scenarios) chooses the ≤ 4 playing tiles inside
+  `Engine::tick` from the director's own rows: required (listening, program), pins (they always
+  leave room for the required tiles and one unpinned screen), silent fills, at most one margin
+  promotion per tick (the director's switch margin `directorMargin`), 20 s protection, break
+  grace for commercials, halftime and other stoppages (3 min) and for an unconfirmed return
+  (30 s), Keep = revert + suppress. Tunables in `SlotConfig` (`director/config.rs`). It is off
+  until the phone sends `set_slots` (capacity from `prefs.ts`, lower on mobile data, plus the
+  tiles it can't play); the result rides on the snapshot as `slots`, and Keep / pin / swap /
+  add / remove are engine commands. The desktop never turns it on, so its snapshot has no
+  `slots`. `src/mobile/lib/tileSlots.ts` is a thin adapter; the browser preview mirrors the
+  commands approximately over the recorded frames (`src/bridge/browserSlots.ts`).
 - **Screens.** `MobileApp.tsx` (orchestrator), `stage.tsx` (one persistent wall ordered with CSS
   `order`, so streams never remount; dock, nav, toast lane), `MobileTile.tsx` (player lifecycle,
   overlays), `overlays.tsx` (Controls sheet, slab menu, swap sheet), `screens/` (On now, Games,
-  Settings incl. Director sensitivity and Phone). Tokens in `src/theme/mobile.css`, layout in
+  Settings incl. the Director page with the shared switch margin, and Phone). Tokens in `src/theme/mobile.css`, layout in
   `src/styles/mobile.css`. The stage ends above the nav, dock and toast lane, so the toast, the
   final card and the dock never overlap.
 - **Native media.** `src/bridge/mobileNative.ts` → shell command `mobile_media`
