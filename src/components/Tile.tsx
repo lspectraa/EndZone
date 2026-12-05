@@ -15,6 +15,7 @@ import {
 } from '../lib/picture';
 import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Player } from '../players';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
+import { onAndroidShell } from '../bridge/mobileNative';
 import { MakeMainIcon, PinOutlineIcon, SwapIcon } from './icons';
 import { Caption } from './Caption';
 import { TeamLogo } from './TeamLogo';
@@ -433,9 +434,14 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
             <b>Provider window</b>
             Plays in the provider’s own window (remote-control mode). Data-only break detection.
             <br />
-            <button className="btn" onClick={() => p.onOpenProvider(t.index, kind.external_url)}>
-              Open window
-            </button>
+            {onAndroidShell() ? (
+              // The phone has no provider windows (desktop capability only).
+              <span>Opens in the desktop app.</span>
+            ) : (
+              <button className="btn" onClick={() => p.onOpenProvider(t.index, kind.external_url)}>
+                Open window
+              </button>
+            )}
           </div>
         </div>
       )}

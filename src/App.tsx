@@ -767,7 +767,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onNotBreak={(tile) => void send({ type: 'not_a_break', tile })}
           onResetScorebug={(tile) => void send({ type: 'reset_scorebug', tile })}
           onOpenProvider={(tile, url) =>
-            void bridge.openProviderWindow(tile, url).catch((e) => toast(String(e)))
+            void bridge
+              .openProviderWindow(tile, url)
+              .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)))
           }
           onFocusTile={(t) => {
             focused.current = t;

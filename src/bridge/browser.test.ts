@@ -162,3 +162,15 @@ describe('browser bridge settings', () => {
     }
   });
 });
+
+describe('browser preview switches', () => {
+  it('provider=N makes tile N a provider-window source (placeholder URL)', async () => {
+    const { snap, stop } = await open('provider=3');
+    expect(tile(snap(), 2).source?.kind).toEqual({
+      kind: 'provider_window',
+      external_url: 'https://provider.example.com/watch',
+    });
+    expect(tile(snap(), 1).source?.kind.kind).toBe('demo');
+    stop();
+  });
+});

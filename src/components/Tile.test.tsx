@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import type { Player } from '../players';
 import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
 
@@ -718,5 +718,51 @@ describe('Tile frame samples', () => {
     expect(onFrame).toHaveBeenCalledTimes(1);
     captured = null;
     vi.useRealTimers();
+  });
+});
+
+describe('Tile provider window (E10)', () => {
+  const providerTile = tile(0, 'g1', {
+    source: {
+      label: 'Provider',
+      typeLabel: 'Provider window',
+      detail: '',
+      kind: { kind: 'provider_window', external_url: 'https://provider.example.com/watch' },
+    },
+  });
+  const props = {
+    tile: providerTile,
+    game: game('g1'),
+    caption: null,
+    dwell: null,
+    captionDelayed: false,
+    useMpvForTuners: false,
+    onPin: noop,
+    onFeature: noop,
+    onToggleMute: noop,
+    onRemove: noop,
+    onKeep: noop,
+    onBack: noop,
+    onNotBreak: noop,
+    onFocusTile: noop,
+  };
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    vi.unstubAllGlobals();
+  });
+
+  it('offers Open window on the desktop', async () => {
+    const onOpenProvider = vi.fn();
+    render(<Tile {...props} onOpenProvider={onOpenProvider} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open window' }));
+    expect(onOpenProvider).toHaveBeenCalledWith(0, 'https://provider.example.com/watch');
+  });
+
+  it('has no Open window in the Android app, only a plain note', () => {
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (Linux; Android 16; SM-S948B) Mobile' });
+    render(<Tile {...props} onOpenProvider={noop} />);
+    expect(screen.queryByRole('button', { name: 'Open window' })).toBeNull();
+    expect(screen.getByText('Opens in the desktop app.')).toBeInTheDocument();
   });
 });

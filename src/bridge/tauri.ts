@@ -13,11 +13,28 @@ import type {
 } from '../types';
 import { BridgeError, type Bridge } from './types';
 
+/** What to say when this platform's capability doesn't grant a command (desktop-only, phone-only). */
+const NOT_HERE: Record<string, string> = {
+  open_provider_window: 'Provider windows open in the desktop app.',
+  mobile_media: 'Phone features are only in the Android app.',
+};
+
+/**
+ * The text a failed command shows. Tauri's ACL refusal ("open_provider_window not allowed on
+ * window …, referenced by: capability: desktop …") becomes a plain sentence; other errors pass
+ * through unchanged.
+ */
+export function bridgeErrorText(cmd: string, e: unknown): string {
+  const raw = typeof e === 'string' ? e : e instanceof Error ? e.message : 'Command failed';
+  const denied = raw.startsWith(`${cmd} not allowed`) || raw.startsWith('command not allowed on any window');
+  return denied ? (NOT_HERE[cmd] ?? 'That isn’t available in this version of the app.') : raw;
+}
+
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   try {
     return await invoke<T>(cmd, args);
   } catch (e) {
-    throw new BridgeError(typeof e === 'string' ? e : e instanceof Error ? e.message : 'Command failed');
+    throw new BridgeError(bridgeErrorText(cmd, e));
   }
 }
 

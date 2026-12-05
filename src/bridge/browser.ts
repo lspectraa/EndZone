@@ -132,6 +132,8 @@ export interface PreviewParams {
   main: number | null;
   /** `promo=1`: the phone's screens show one director promotion (the Keep toast). */
   promo: boolean;
+  /** `provider=N`: tile N (1-based) is a provider-window source (placeholder URL). */
+  provider: number | null;
 }
 
 /**
@@ -168,6 +170,7 @@ export function previewParams(search: string): PreviewParams {
     follow: q.get('follow') !== '0' && num('audio') == null,
     main: num('main'),
     promo: q.get('promo') === '1',
+    provider: num('provider'),
   };
 }
 
@@ -285,6 +288,22 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
         source: base.source ? { ...base.source, id: 'preview-src-8', label: 'Demo stream 8' } : null,
       },
     ];
+  }
+  if (p.provider != null) {
+    const at = p.provider - 1;
+    tiles = tiles.map((t) =>
+      t.index === at
+        ? {
+            ...t,
+            source: {
+              label: 'Provider window',
+              typeLabel: 'Provider window',
+              detail: '',
+              kind: { kind: 'provider_window' as const, external_url: 'https://provider.example.com/watch' },
+            },
+          }
+        : t,
+    );
   }
   if (p.states.size === 0) return { ...s, games, tiles };
   tiles = tiles.map((t) => {

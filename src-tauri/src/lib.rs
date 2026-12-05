@@ -1017,6 +1017,10 @@ fn provider_window(app: &AppHandle, tile: u8, target: tauri::Url) -> Result<(), 
         .map_err(|e| e.to_string())
 }
 
+/// Phone builds: provider windows are desktop-only. The webview never gets here, because only the
+/// desktop capability grants `open_provider_window`, so Tauri's ACL refuses the call first (the
+/// UI hides the button on Android and turns the refusal into plain text). The stub keeps the
+/// command list the same on every platform.
 #[cfg(mobile)]
 fn provider_window(_app: &AppHandle, _tile: u8, _target: tauri::Url) -> Result<(), String> {
     Err("Provider windows open in the desktop app".into())
