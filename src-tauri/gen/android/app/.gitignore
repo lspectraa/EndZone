@@ -1,0 +1,8 @@
+# Generated on every Tauri build (TM2 keeps the same list out of git).
+/src/main/**/generated
+/src/main/jniLibs/**/*.so
+/src/main/assets/tauri.conf.json
+/tauri.build.gradle.kts
+/proguard-tauri.pro
+/tauri.properties
+/build

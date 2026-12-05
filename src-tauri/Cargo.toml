@@ -25,6 +25,11 @@ tauri-plugin-opener = "2.5.5"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# Android: rustls' platform verifier needs JNI setup the shell doesn't do and panics without it.
+# The HTTP clients trust the webpki root set instead (the fix Texture Manager 2 ships).
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-root-certs = "1"
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [
     "Globalization",

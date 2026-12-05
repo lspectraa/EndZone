@@ -955,6 +955,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
+ "webpki-root-certs",
  "windows 0.61.3",
 ]
 

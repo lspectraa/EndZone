@@ -2,6 +2,7 @@
 //! All decision logic lives in `endzone-core`; this file only wires it to the webview.
 
 mod logos;
+mod mobile;
 mod net;
 mod ocr;
 mod runtime;
@@ -20,7 +21,7 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 /// Largest M3U text accepted from the UI.
@@ -984,7 +985,8 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
 
 /// Provider window: the service's own page in a separate window (remote-control mode). It has
 /// no IPC access (capabilities cover the main window only), can only navigate to http(s)
-/// pages, and is never frame-captured.
+/// pages, and is never frame-captured. Desktop only: mobile has no second window, and the
+/// mobile capability doesn't grant this command (provider sign-in isn't offered on Android).
 #[tauri::command]
 async fn open_provider_window(app: AppHandle, tile: u8, url: String) -> Result<(), String> {
     let p = parse_http_url(&url).map_err(|e| e.to_string())?;
@@ -992,19 +994,58 @@ async fn open_provider_window(app: AppHandle, tile: u8, url: String) -> Result<(
     if usize::from(tile) >= endzone_core::sources::MAX_TILES {
         return Err("No such tile".into());
     }
+    provider_window(&app, tile, target)
+}
+
+#[cfg(desktop)]
+fn provider_window(app: &AppHandle, tile: u8, target: tauri::Url) -> Result<(), String> {
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
     let label = format!("provider-{tile}");
     if let Some(w) = app.get_webview_window(&label) {
         w.navigate(target).map_err(|e| e.to_string())?;
         let _ = w.set_focus();
         return Ok(());
     }
-    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(target))
+    WebviewWindowBuilder::new(app, label, WebviewUrl::External(target))
         .title(format!("Provider window · Tile {}", u16::from(tile) + 1))
         .inner_size(960.0, 540.0)
         .on_navigation(|u| matches!(u.scheme(), "http" | "https"))
         .build()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+#[cfg(mobile)]
+fn provider_window(_app: &AppHandle, _tile: u8, _target: tauri::Url) -> Result<(), String> {
+    Err("Provider windows open in the desktop app".into())
+}
+
+// ---- phone ----
+
+/// The Android media bridge (see `mobile.rs`). Granted by the Android capability only.
+#[tauri::command]
+async fn mobile_media(
+    app: AppHandle,
+    cmd: mobile::MediaCommand,
+) -> Result<serde_json::Value, String> {
+    cmd.validate()?;
+    native_media(&app, cmd).await
+}
+
+#[cfg(not(target_os = "android"))]
+async fn native_media(
+    _app: &AppHandle,
+    _cmd: mobile::MediaCommand,
+) -> Result<serde_json::Value, String> {
+    Err("Phone features are only in the Android app".into())
+}
+
+#[cfg(target_os = "android")]
+async fn native_media(
+    _app: &AppHandle,
+    cmd: mobile::MediaCommand,
+) -> Result<serde_json::Value, String> {
+    Err(format!("{} isn't available in this build", cmd.method()))
 }
 
 // ---- polling loop ----
@@ -1124,6 +1165,7 @@ pub fn run() {
             watch_channel,
             open_external,
             open_provider_window,
+            mobile_media,
         ])
         .run(tauri::generate_context!())
         .expect("error while running EndZone");

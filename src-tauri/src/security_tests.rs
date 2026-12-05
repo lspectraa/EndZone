@@ -9,6 +9,9 @@ use std::collections::BTreeSet;
 
 const CONF: &str = include_str!("../tauri.conf.json");
 const CAPABILITY: &str = include_str!("../capabilities/default.json");
+const DESKTOP_CAPABILITY: &str = include_str!("../capabilities/desktop.json");
+const MOBILE_CAPABILITY: &str = include_str!("../capabilities/mobile.json");
+const ANDROID_CONF: &str = include_str!("../tauri.android.conf.json");
 const LIB_RS: &str = include_str!("lib.rs");
 const BUILD_RS: &str = include_str!("../build.rs");
 const CARGO_TOML: &str = include_str!("../Cargo.toml");
@@ -158,12 +161,34 @@ fn build_commands() -> BTreeSet<String> {
         .collect()
 }
 
+/// Plain permission ids of one capability file.
+fn grants(cap: &Value) -> BTreeSet<String> {
+    cap["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p.as_str().expect("plain permission ids only").to_string())
+        .collect()
+}
+
+fn caps() -> [(&'static str, Value); 3] {
+    [
+        ("default", serde_json::from_str(CAPABILITY).unwrap()),
+        ("desktop", serde_json::from_str(DESKTOP_CAPABILITY).unwrap()),
+        ("mobile", serde_json::from_str(MOBILE_CAPABILITY).unwrap()),
+    ]
+}
+
 #[test]
 fn every_command_is_declared_and_granted_to_the_main_window_only() {
-    let cap: Value = serde_json::from_str(CAPABILITY).unwrap();
-    assert_eq!(cap["windows"], serde_json::json!(["main"]));
-    assert!(cap.get("remote").is_none(), "no remote origins get IPC");
-    assert!(cap.get("webviews").is_none());
+    for (name, cap) in caps() {
+        assert_eq!(cap["windows"], serde_json::json!(["main"]), "{name}");
+        assert!(
+            cap.get("remote").is_none(),
+            "no remote origins get IPC ({name})"
+        );
+        assert!(cap.get("webviews").is_none(), "{name}");
+    }
 
     let handlers = handler_commands();
     assert_eq!(
@@ -171,12 +196,10 @@ fn every_command_is_declared_and_granted_to_the_main_window_only() {
         build_commands(),
         "build.rs COMMANDS vs generate_handler!"
     );
-    let granted: BTreeSet<String> = cap["permissions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| p.as_str().expect("plain permission ids only").to_string())
-        .collect();
+    let [(_, default), (_, desktop), (_, mobile)] = caps();
+    let mut granted = grants(&default);
+    granted.extend(grants(&desktop));
+    granted.extend(grants(&mobile));
     let mut expected: BTreeSet<String> = handlers
         .iter()
         .map(|c| format!("allow-{}", c.replace('_', "-")))
@@ -187,18 +210,84 @@ fn every_command_is_declared_and_granted_to_the_main_window_only() {
 }
 
 #[test]
-fn only_one_capability_file_exists() {
+fn platform_only_commands_stay_on_their_platform() {
+    let [(_, default), (_, desktop), (_, mobile)] = caps();
+    // The shared file applies everywhere, so it must not name a platform or a platform command.
+    assert!(default.get("platforms").is_none());
+    let shared = grants(&default);
+    assert!(!shared.contains("allow-open-provider-window"));
+    assert!(!shared.contains("allow-mobile-media"));
+    assert_eq!(
+        desktop["platforms"],
+        serde_json::json!(["linux", "macOS", "windows"])
+    );
+    assert_eq!(
+        grants(&desktop),
+        BTreeSet::from(["allow-open-provider-window".to_string()])
+    );
+    assert_eq!(mobile["platforms"], serde_json::json!(["android"]));
+    assert_eq!(
+        grants(&mobile),
+        BTreeSet::from(["allow-mobile-media".to_string()])
+    );
+}
+
+#[test]
+fn only_the_three_capability_files_exist() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
-    let files: Vec<_> = std::fs::read_dir(dir)
+    let mut files: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
-    assert_eq!(files, ["default.json"]);
+    files.sort();
+    assert_eq!(files, ["default.json", "desktop.json", "mobile.json"]);
+}
+
+#[test]
+fn android_overrides_keep_the_production_csp() {
+    let android: Value = serde_json::from_str(ANDROID_CONF).unwrap();
+    let sec = &android["app"]["security"];
+    // Release builds use the shared CSP; only the dev server host for adb reverse is added.
+    assert!(
+        sec.get("csp").is_none(),
+        "Android must not override the release CSP"
+    );
+    assert!(sec.get("capabilities").is_none());
+    assert!(sec.get("dangerousDisableAssetCspModification").is_none());
+    let dev = sec["devCsp"].as_str().expect("Android devCsp");
+    let prod = directives(&csp("csp"));
+    let dev = directives(dev);
+    assert_eq!(prod.len(), dev.len());
+    for ((pn, pv), (dn, dv)) in prod.iter().zip(&dev) {
+        assert_eq!(pn, dn);
+        let extra: Vec<&String> = dv.iter().filter(|s| !pv.contains(s)).collect();
+        match pn.as_str() {
+            "style-src" => assert_eq!(extra, ["'unsafe-inline'"]),
+            "connect-src" => {
+                assert!(
+                    !extra.is_empty()
+                        && extra.iter().all(|s| s.starts_with("ws://localhost:")
+                            || s.starts_with("ws://127.0.0.1:")),
+                    "{extra:?}"
+                )
+            }
+            _ => assert!(
+                extra.is_empty(),
+                "{pn} differs in the Android devCsp: {extra:?}"
+            ),
+        }
+        assert!(pv.iter().all(|s| dv.contains(s)), "{pn}");
+    }
 }
 
 #[test]
 fn ui_uses_only_granted_commands() {
-    let bridge = include_str!("../../src/bridge/tauri.ts");
+    // The desktop bridge and the phone bridge are the only files that invoke commands.
+    let bridge = [
+        include_str!("../../src/bridge/tauri.ts"),
+        include_str!("../../src/bridge/mobileNative.ts"),
+    ]
+    .join("\n");
     let handlers = handler_commands();
     let mut used = BTreeSet::new();
     // Every `call('name', …)` / `call<T>('name')` in the bridge.
@@ -228,6 +317,7 @@ fn smoke_hook_and_logs_print_no_secrets() {
         .chain(include_str!("net.rs").lines())
         .chain(include_str!("settings.rs").lines())
         .chain(include_str!("logos.rs").lines())
+        .chain(include_str!("mobile.rs").lines())
         .filter(|l| {
             let t = l.trim_start();
             !t.starts_with("//")

@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "mobile",
+  "description": "Android-only command for the main window: the native media bridge (background audio session, picture-in-picture, insets, system media volume).",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": ["allow-mobile-media"]
+}

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main EndZone window only: event listen/unlisten plus the app's own commands. No plugin permissions (the opener is used from Rust only), no window/app/path APIs, no remote origins.",
+  "description": "Main EndZone window on every platform: event listen/unlisten plus the app's shared commands. No plugin permissions (the opener is used from Rust only), no window/app/path APIs, no remote origins. Platform-only commands live in desktop.json and mobile.json.",
   "windows": ["main"],
   "permissions": [
     "core:event:allow-listen",
@@ -26,7 +26,6 @@
     "allow-watch-game",
     "allow-list-linear-channels",
     "allow-watch-channel",
-    "allow-open-external",
-    "allow-open-provider-window"
+    "allow-open-external"
   ]
 }

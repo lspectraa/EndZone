@@ -43,12 +43,27 @@ fn policy(keyed: bool) -> reqwest::redirect::Policy {
 }
 
 fn build(keyed: bool) -> reqwest::blocking::Client {
-    reqwest::blocking::Client::builder()
+    let builder = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(12))
         .connect_timeout(Duration::from_secs(6))
-        .redirect(policy(keyed))
-        .build()
-        .expect("HTTP client")
+        .redirect(policy(keyed));
+    tls_roots(builder).build().expect("HTTP client")
+}
+
+/// Desktop keeps rustls' platform verifier (the OS trust store).
+#[cfg(not(target_os = "android"))]
+pub(crate) fn tls_roots(b: reqwest::blocking::ClientBuilder) -> reqwest::blocking::ClientBuilder {
+    b
+}
+
+/// Android: the platform verifier panics without JNI setup, so trust the webpki roots instead.
+/// Plain http:// (LAN tuners, local add-ons) never touches TLS and works the same as desktop.
+#[cfg(target_os = "android")]
+pub(crate) fn tls_roots(b: reqwest::blocking::ClientBuilder) -> reqwest::blocking::ClientBuilder {
+    let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS
+        .iter()
+        .filter_map(|der| reqwest::tls::Certificate::from_der(der.as_ref()).ok());
+    b.tls_certs_only(roots)
 }
 
 /// This host answers 403 when the request names the app. A plain library UA is accepted.

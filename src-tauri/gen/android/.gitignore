@@ -1,0 +1,23 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+build
+/captures
+.externalNativeBuild
+.cxx
+.kotlin
+/.tauri
+# Generated on every Tauri build.
+/tauri.settings.gradle
+# Machine and signing files: never commit.
+local.properties
+key.properties
+keystore.properties
+*.jks
+*.keystore
+# Build outputs.
+*.apk
+*.aab
+*.so
