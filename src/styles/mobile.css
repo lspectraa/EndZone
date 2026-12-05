@@ -96,6 +96,21 @@
 .m-page-in {
   padding-bottom: 8px;
 }
+/* Status-bar scrim: content scrolled up never sits under the clock and status icons. */
+.m-app::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 25;
+  height: var(--m-top);
+  pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+}
+.m-app[data-view='pip']::after {
+  display: none;
+}
 
 /* page head: kicker + Endline title */
 .m-head {
