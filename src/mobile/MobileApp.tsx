@@ -436,6 +436,11 @@ export function MobileApp({
     [bridge, toast],
   );
   const fullscreen = useCallback(() => {
+    // The Android WebView has no document full screen: hide the system bars natively instead.
+    if (native.available) {
+      native.setImmersive(!native.immersive);
+      return;
+    }
     const el = document.documentElement;
     if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
     else
@@ -447,7 +452,7 @@ export function MobileApp({
           ),
         )
         .catch(() => toast('Full screen isn’t available here'));
-  }, [toast]);
+  }, [toast, native]);
 
   // ---- toast lane ----
   const promoToast: LaneToast | null =

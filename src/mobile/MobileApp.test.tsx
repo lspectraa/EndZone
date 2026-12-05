@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NoNativeMedia } from '../bridge/mobileNative';
+import { NoNativeMedia, type MediaCommand, type NativeEvent, type NativeMedia } from '../bridge/mobileNative';
 import { breakdown, game, mockBridge, snapshot, tile } from '../test/fixtures';
 import type { Bridge } from '../bridge';
 import type { TileScore, UiSnapshot } from '../types';
@@ -163,5 +163,46 @@ describe('MobileApp', () => {
     await waitFor(() =>
       expect(bridge.saveSettings).toHaveBeenCalledWith({ masterVolume: 100, masterMuted: true }),
     );
+  });
+
+  it('on the phone: a session for the heard game, PiP when allowed, events mute, Full screen hides the bars', async () => {
+    const sent: MediaCommand[] = [];
+    let emit: (e: NativeEvent) => void = () => undefined;
+    const phone: NativeMedia = {
+      available: true,
+      command: vi.fn(async (c: MediaCommand) => {
+        sent.push(c);
+        return null;
+      }),
+      subscribe: (f) => {
+        emit = f;
+        return () => undefined;
+      },
+    };
+    const { bridge } = pushBridge(five(T0, [100, 70, 50, 40, 10]));
+    const user = userEvent.setup();
+    render(<MobileApp bridge={bridge} media={phone} />);
+    await screen.findByRole('navigation', { name: 'Main' });
+    await waitFor(() =>
+      expect(sent).toContainEqual({
+        type: 'set_session',
+        active: true,
+        title: 'AAA–HOM',
+        subtitle: 'AAA 17 · HOM 20 · Live',
+        muted: false,
+      }),
+    );
+    expect(sent).toContainEqual({ type: 'set_pip', allowed: true });
+    // Headphones out: everything mutes, and the session says so.
+    act(() => emit({ type: 'noisy' }));
+    await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: 'set_session', muted: true }));
+    // Full screen (Player) uses the phone's immersive mode.
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const t1 = screen.getByRole('button', { name: /^Tile 1:/ });
+    t1.focus();
+    await user.keyboard('{Enter}{Enter}');
+    await user.click(await screen.findByRole('button', { name: 'Full screen' }));
+    expect(sent).toContainEqual({ type: 'set_immersive', on: true });
   });
 });

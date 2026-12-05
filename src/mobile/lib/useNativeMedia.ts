@@ -38,6 +38,9 @@ export interface NativeView {
   setSystemVolume: (level: number) => void;
   enterPip: () => void;
   requestNotifications: () => void;
+  /** Hide or show the system bars (the phone's full screen). */
+  immersive: boolean;
+  setImmersive: (on: boolean) => void;
 }
 
 /** Writes the phone's system-bar and cutout insets into CSS (env() is unreliable in the WebView). */
@@ -54,6 +57,7 @@ export function useNativeMedia(o: Options): NativeView {
   const [state, setState] = useState<NativeState | null>(null);
   const [pip, setPip] = useState(false);
   const [background, setBackground] = useState(false);
+  const [immersive, setImmersiveState] = useState(false);
   const cb = useRef(o);
   cb.current = o;
 
@@ -126,6 +130,14 @@ export function useNativeMedia(o: Options): NativeView {
       [media, take],
     ),
     enterPip: useCallback(() => void media.command({ type: 'enter_pip' }).then(take), [media, take]),
+    immersive,
+    setImmersive: useCallback(
+      (on: boolean) => {
+        setImmersiveState(on);
+        void media.command({ type: 'set_immersive', on }).then(take);
+      },
+      [media, take],
+    ),
     requestNotifications: useCallback(
       () => void media.command({ type: 'request_notifications' }).then(take),
       [media, take],
