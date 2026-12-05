@@ -1,6 +1,8 @@
 //! EndZone Tauri shell. Commands, events, settings store and the polling loop.
 //! All decision logic lives in `endzone-core`; this file only wires it to the webview.
 
+#[cfg(target_os = "android")]
+mod android_ca;
 mod logos;
 mod mobile;
 mod net;

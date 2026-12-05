@@ -26,9 +26,18 @@ tauri-plugin-opener = "2.5.5"
 libc = "0.2"
 
 # Android: rustls' platform verifier needs JNI setup the shell doesn't do and panics without it.
-# The HTTP clients trust the webpki root set instead (the fix Texture Manager 2 ships).
+# The HTTP clients trust an explicit root set instead: the webpki roots plus the device's CA store
+# (system + user-added CAs, read over JNI), each parsed with rustls first (net.rs, android_ca.rs).
 [target.'cfg(target_os = "android")'.dependencies]
 webpki-root-certs = "1"
+rustls = { version = "0.23", default-features = false, features = ["std"] }
+jni = "0.21"
+ndk-context = "0.1"
+
+[dev-dependencies]
+# The Android root-set helper is also compiled and tested on the host.
+webpki-root-certs = "1"
+rustls = { version = "0.23", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [

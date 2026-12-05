@@ -415,7 +415,8 @@ impl HttpFetcher {
             .connect_timeout(Duration::from_secs(5))
             .redirect(policy)
             .https_only(true);
-        // Same trust roots as the data fetcher (webpki roots on Android, the OS store elsewhere).
+        // Same trust roots as the data fetcher (on Android the webpki roots plus the device CA
+        // store with user-added CAs; the OS store elsewhere).
         let client = crate::net::tls_roots(builder)
             .build()
             .map_err(|e| e.to_string())?;
