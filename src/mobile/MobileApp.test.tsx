@@ -1,7 +1,13 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NoNativeMedia, type MediaCommand, type NativeEvent, type NativeMedia } from '../bridge/mobileNative';
+import {
+  NoNativeMedia,
+  parseNativeState,
+  type MediaCommand,
+  type NativeEvent,
+  type NativeMedia,
+} from '../bridge/mobileNative';
 import { breakdown, game, mockBridge, slotsView, snapshot, tile } from '../test/fixtures';
 import type { Bridge } from '../bridge';
 import type { SlotsView, TileScore, UiSnapshot } from '../types';
@@ -236,9 +242,10 @@ describe('MobileApp', () => {
     let emit: (e: NativeEvent) => void = () => undefined;
     const phone: NativeMedia = {
       available: true,
+      lastError: null,
       command: vi.fn(async (c: MediaCommand) => {
         sent.push(c);
-        return null;
+        return parseNativeState({ pipSupported: true, systemVolume: 7, systemMax: 15 });
       }),
       subscribe: (f) => {
         emit = f;
@@ -270,5 +277,24 @@ describe('MobileApp', () => {
     await user.keyboard('{Enter}{Enter}');
     await user.click(await screen.findByRole('button', { name: 'Full screen' }));
     expect(sent).toContainEqual({ type: 'set_immersive', on: true });
+  });
+
+  it('on the phone: no session or PiP calls while the plugin does not answer get_state', async () => {
+    const sent: MediaCommand[] = [];
+    const phone: NativeMedia = {
+      available: true,
+      lastError: 'The phone media plugin isn’t loaded',
+      command: vi.fn(async (c: MediaCommand) => {
+        sent.push(c);
+        return null;
+      }),
+      subscribe: () => () => undefined,
+    };
+    const { bridge } = pushBridge(five(T0, [100, 70, 50, 40, 10]));
+    render(<MobileApp bridge={bridge} media={phone} />);
+    await screen.findByRole('navigation', { name: 'Main' });
+    await waitFor(() => expect(sent).toEqual([{ type: 'get_state' }]));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sent.map((c) => c.type)).toEqual(['get_state']);
   });
 });

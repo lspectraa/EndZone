@@ -49,10 +49,18 @@ export type NativeEvent =
   | { type: 'lifecycle'; state: 'foreground' | 'background' };
 
 export interface NativeMedia {
-  /** True in the Android app. */
+  /**
+   * True in the Android app until the plugin turns out not to answer (a failed `get_state`
+   * probe). The UI waits for a probe that returns a state before it uses the phone features.
+   */
   readonly available: boolean;
-  /** Runs a command; resolves to the phone's state, or null where there is no phone. */
+  /**
+   * Runs a command; resolves to the phone's state, or null where there is no phone or the call
+   * failed (then `lastError` says why, and the dev console has a warning).
+   */
   command(cmd: MediaCommand): Promise<NativeState | null>;
+  /** Why the last command failed; null after a call that worked. */
+  readonly lastError: string | null;
   /** Listen for phone events. Returns an unsubscribe function. */
   subscribe(onEvent: (e: NativeEvent) => void): () => void;
 }
@@ -110,29 +118,63 @@ export function parseNativeEvent(v: unknown): NativeEvent | null {
   }
 }
 
-async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  return invoke<T>(cmd, args);
+const errorText = (e: unknown): string =>
+  e instanceof Error ? e.message : typeof e === 'string' ? e : 'Unknown error';
+
+/** Highest media volume any phone reports (STREAM_MUSIC is 15–25 steps; some go to 150). */
+const MAX_SYSTEM_VOLUME = 1000;
+
+/** The phone's media volume as the shell takes it: a whole number in 0…max. */
+export function clampSystemVolume(level: number, max: number | null): number {
+  const top = max != null && max > 0 ? max : MAX_SYSTEM_VOLUME;
+  return Number.isFinite(level) ? Math.max(0, Math.min(top, Math.round(level))) : 0;
 }
 
-class AndroidMedia implements NativeMedia {
-  readonly available = true;
+/** The Android app: the shell's `mobile_media` command and the `mobile-media` event. */
+export class AndroidMedia implements NativeMedia {
+  /** null until the first `get_state` answers. */
+  private answered: boolean | null = null;
+  private max: number | null = null;
+  lastError: string | null = null;
+
+  get available(): boolean {
+    return this.answered !== false;
+  }
+
   async command(cmd: MediaCommand): Promise<NativeState | null> {
+    const sent: MediaCommand =
+      cmd.type === 'set_system_volume' ? { ...cmd, level: clampSystemVolume(cmd.level, this.max) } : cmd;
     try {
-      return parseNativeState(await call<unknown>('mobile_media', { cmd }));
-    } catch {
+      const s = parseNativeState(await invoke<unknown>('mobile_media', { cmd: sent }));
+      this.answered = true;
+      this.lastError = null;
+      if (s.systemMax > 0) this.max = s.systemMax;
+      return s;
+    } catch (e) {
+      this.lastError = errorText(e);
+      // The probe failed before anything worked: the plugin isn't in this build.
+      if (cmd.type === 'get_state' && this.answered !== true) this.answered = false;
+      console.warn(`EndZone phone media: ${cmd.type} failed: ${this.lastError}`);
       return null;
     }
   }
+
   subscribe(onEvent: (e: NativeEvent) => void): () => void {
     let unlisten: (() => void) | null = null;
     let closed = false;
-    void listen<unknown>('mobile-media', (e) => {
+    listen<unknown>('mobile-media', (e) => {
       const ev = parseNativeEvent(e.payload);
       if (ev) onEvent(ev);
-    }).then((u) => {
-      if (closed) u();
-      else unlisten = u;
-    });
+    }).then(
+      (u) => {
+        if (closed) u();
+        else unlisten = u;
+      },
+      (e: unknown) => {
+        this.lastError = errorText(e);
+        console.warn(`EndZone phone media: no phone events: ${this.lastError}`);
+      },
+    );
     return () => {
       closed = true;
       unlisten?.();
@@ -143,7 +185,8 @@ class AndroidMedia implements NativeMedia {
 /** No phone: desktop, the browser preview and tests. */
 export class NoNativeMedia implements NativeMedia {
   readonly available = false;
-  async command(): Promise<NativeState | null> {
+  readonly lastError = null;
+  async command(_cmd: MediaCommand): Promise<NativeState | null> {
     return null;
   }
   subscribe(): () => void {

@@ -58,6 +58,8 @@ export function useNativeMedia(o: Options): NativeView {
   const [pip, setPip] = useState(false);
   const [background, setBackground] = useState(false);
   const [immersive, setImmersiveState] = useState(false);
+  // The phone features turn on once the plugin answers `get_state` (E9: no blind calls).
+  const [ready, setReady] = useState(false);
   const cb = useRef(o);
   cb.current = o;
 
@@ -70,8 +72,12 @@ export function useNativeMedia(o: Options): NativeView {
 
   useEffect(() => {
     if (!media.available) return;
-    void media.command({ type: 'get_state' }).then(take);
-    return media.subscribe((e: NativeEvent) => {
+    let live = true;
+    void media.command({ type: 'get_state' }).then((s) => {
+      take(s);
+      if (live) setReady(s !== null);
+    });
+    const off = media.subscribe((e: NativeEvent) => {
       switch (e.type) {
         case 'pip':
           setPip(e.active);
@@ -101,23 +107,27 @@ export function useNativeMedia(o: Options): NativeView {
           break;
       }
     });
+    return () => {
+      live = false;
+      off();
+    };
   }, [media, take]);
 
   // Keep the phone's media session in step with what plays.
   const { active, title, subtitle, muted } = o.session;
   const sessionOn = active && o.background;
   useEffect(() => {
-    if (!media.available) return;
+    if (!ready) return;
     void media.command({ type: 'set_session', active: sessionOn, title, subtitle, muted }).then(take);
-  }, [media, sessionOn, title, subtitle, muted, take]);
+  }, [media, ready, sessionOn, title, subtitle, muted, take]);
 
   useEffect(() => {
-    if (!media.available) return;
+    if (!ready) return;
     void media.command({ type: 'set_pip', allowed: o.pipAllowed && active }).then(take);
-  }, [media, o.pipAllowed, active, take]);
+  }, [media, ready, o.pipAllowed, active, take]);
 
   return {
-    available: media.available,
+    available: ready,
     pip: pip || !!o.forcePip,
     pipSupported: state?.pipSupported ?? false,
     systemVolume: state ? state.systemVolume : null,
@@ -125,8 +135,7 @@ export function useNativeMedia(o: Options): NativeView {
     notifications: state?.notifications ?? 'unknown',
     background,
     setSystemVolume: useCallback(
-      (level: number) =>
-        void media.command({ type: 'set_system_volume', level: Math.max(0, Math.round(level)) }).then(take),
+      (level: number) => void media.command({ type: 'set_system_volume', level }).then(take),
       [media, take],
     ),
     enterPip: useCallback(() => void media.command({ type: 'enter_pip' }).then(take), [media, take]),
