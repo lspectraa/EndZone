@@ -102,7 +102,9 @@ export function parseNativeEvent(v: unknown): NativeEvent | null {
     case 'insets':
       return { type: 'insets', insets: parseInsets(o.insets) };
     case 'lifecycle':
-      return o.state === 'foreground' || o.state === 'background' ? { type: 'lifecycle', state: o.state } : null;
+      return o.state === 'foreground' || o.state === 'background'
+        ? { type: 'lifecycle', state: o.state }
+        : null;
     default:
       return null;
   }
