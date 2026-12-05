@@ -102,6 +102,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-process:2.10.0")
     // Media session + MediaStyle notification for background audio.
     implementation("androidx.media:media:1.7.0")
+    // Scorebug OCR: ML Kit Text Recognition v2, Latin model bundled in the APK (no download).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")

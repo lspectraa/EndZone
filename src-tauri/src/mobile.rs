@@ -87,18 +87,53 @@ pub fn event_payload(raw: &str) -> Option<serde_json::Value> {
     Some(v)
 }
 
-/// The Kotlin side (`EndZoneMediaPlugin`, `MediaPlaybackService`) behind an inline plugin.
+/// The Kotlin side (`EndZoneMediaPlugin`, `MediaPlaybackService`, `ScorebugOcrPlugin`) behind
+/// two inline plugins.
 #[cfg(target_os = "android")]
 pub mod android {
-    use std::sync::Arc;
+    use std::sync::{mpsc, Arc, OnceLock};
+    use std::time::Duration;
     use tauri::ipc::{Channel, InvokeResponseBody};
     use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
-    use tauri::{Emitter, Manager, Runtime};
+    use tauri::{Emitter, Manager, Runtime, Wry};
 
     /// App event the UI listens to (`src/bridge/mobileNative.ts`).
     pub const EVENT: &str = "mobile-media";
 
     pub struct Media<R: Runtime>(pub Arc<PluginHandle<R>>);
+
+    /// The ML Kit scorebug reader (`ScorebugOcrPlugin`), used from `ocr.rs` off the main thread.
+    static OCR: OnceLock<Arc<PluginHandle<Wry>>> = OnceLock::new();
+
+    /// Registers `ScorebugOcrPlugin` under its own plugin name.
+    pub fn init_ocr() -> TauriPlugin<Wry> {
+        Builder::new("endzone-ocr")
+            .setup(|_app, api| {
+                let handle =
+                    api.register_android_plugin("app.endzone.desktop", "ScorebugOcrPlugin")?;
+                let _ = OCR.set(Arc::new(handle));
+                Ok(())
+            })
+            .build()
+    }
+
+    /// Read one band on the phone. Blocking, with a timeout: the call runs on its own thread and
+    /// a late answer is dropped (ocr.rs rests the reader after repeated failures).
+    pub fn recognize(args: serde_json::Value, timeout: Duration) -> Result<serde_json::Value, ()> {
+        let handle = Arc::clone(OCR.get().ok_or(())?);
+        let (tx, rx) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("endzone-ocr".into())
+            .spawn(move || {
+                let r = handle.run_mobile_plugin::<serde_json::Value>("recognize", args);
+                let _ = tx.send(r);
+            })
+            .map_err(|_| ())?;
+        match rx.recv_timeout(timeout) {
+            Ok(Ok(v)) => Ok(v),
+            _ => Err(()),
+        }
+    }
 
     /// No JS-callable plugin commands are granted: the UI goes through `mobile_media` only.
     pub fn init<R: Runtime>() -> TauriPlugin<R> {

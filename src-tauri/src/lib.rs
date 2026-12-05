@@ -1113,7 +1113,9 @@ fn smoke_exit(app: &AppHandle) {
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(mobile::android::init());
+    let builder = builder
+        .plugin(mobile::android::init())
+        .plugin(mobile::android::init_ocr());
     builder
         .register_uri_scheme_protocol(logos::SCHEME, |ctx, request| {
             let cache = ctx
