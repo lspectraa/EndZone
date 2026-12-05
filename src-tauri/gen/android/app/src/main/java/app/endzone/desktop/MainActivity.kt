@@ -5,7 +5,6 @@ import android.app.PictureInPictureParams
 import android.app.RemoteAction
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.media.AudioManager
 import android.os.Build
@@ -15,6 +14,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 
 class MainActivity : TauriActivity() {
@@ -32,8 +32,8 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     web = webView
-    // Floodlight --bg, so the first frame isn't white.
-    webView.setBackgroundColor(Color.parseColor("#07080A"))
+    // Floodlight --bg (res/values/colors.xml, same token as the window), so the first frame isn't white.
+    webView.setBackgroundColor(ContextCompat.getColor(this, R.color.floodlight_bg))
     // Owner decision (ADR-012 §4, "streams are never blocked", 2026-12-04): mixed content stays
     // allowed. Today the origin is http://tauri.localhost, so nothing is mixed and this changes
     // nothing; it keeps http streams playing if the app origin ever moves to https. Pinned by

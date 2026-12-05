@@ -126,6 +126,7 @@ Checks:
 ```sh
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 npm run lint && npx tsc --noEmit && npx vitest run && npm run build
+npm run clippy:android     # Android-only Rust code (needs the NDK and the aarch64-linux-android target)
 ```
 
 Replay / eval harness (scores the director and break detector against a recorded slate):

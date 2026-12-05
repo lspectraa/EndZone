@@ -328,6 +328,156 @@ fn gradle_download_is_pinned_to_a_checksum() {
     }
 }
 
+fn repo_root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+/// `docs/….md` paths named in `text` (only where `docs/` starts a path), each with the heading
+/// given right after it in parentheses, as in "See docs/android.md (Release signing).".
+fn doc_refs(text: &str) -> Vec<(String, Option<String>)> {
+    let path_char = |c: char| c.is_ascii_alphanumeric() || "_./-".contains(c);
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(i) = text[from..].find("docs/").map(|i| from + i) {
+        let tail = &text[i..];
+        let len = tail.find(|c| !path_char(c)).unwrap_or(tail.len());
+        let starts_path = !text[..i].ends_with(path_char);
+        let path = tail[..len].trim_end_matches('.');
+        if starts_path && path.ends_with(".md") {
+            let heading = tail[path.len()..]
+                .strip_prefix(" (")
+                .and_then(|h| h.find(')').map(|end| h[..end].to_string()));
+            out.push((path.to_string(), heading));
+        }
+        from = i + len.max("docs/".len());
+    }
+    out
+}
+
+/// Text files of the committed Android project and the scripts (build output and generated
+/// code skipped).
+fn android_project_files() -> Vec<std::path::PathBuf> {
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        const SKIP: &[&str] = &[
+            "build",
+            ".gradle",
+            ".idea",
+            "generated",
+            "jniLibs",
+            "assets",
+        ];
+        const EXTS: &[&str] = &["kts", "kt", "xml", "properties", "pro", "mjs", "ps1", "sh"];
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            if path.is_dir() {
+                if !SKIP.contains(&name.as_str()) {
+                    walk(&path, out);
+                }
+            } else if path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| EXTS.contains(&e))
+            {
+                out.push(path);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&repo_root().join("src-tauri/gen/android"), &mut out);
+    walk(&repo_root().join("scripts"), &mut out);
+    out
+}
+
+#[test]
+fn docs_the_android_project_points_to_exist() {
+    // Error messages and comments send people to docs/android.md (Release signing) etc. A renamed
+    // doc or heading must not leave them pointing at nothing (Dec 4 audit E14).
+    let mut checked = Vec::new();
+    for file in android_project_files() {
+        let text = std::fs::read_to_string(&file).unwrap();
+        for (path, heading) in doc_refs(&text) {
+            let doc = std::fs::read_to_string(repo_root().join(&path))
+                .unwrap_or_else(|_| panic!("{} names {path}, which doesn't exist", file.display()));
+            if let Some(h) = &heading {
+                assert!(
+                    doc.lines()
+                        .any(|l| l.starts_with('#') && l.trim_start_matches('#').trim() == h),
+                    "{} names {path} ({h}), but that heading isn't there",
+                    file.display()
+                );
+            }
+            checked.push(format!("{path} {heading:?}"));
+        }
+    }
+    assert!(
+        checked
+            .iter()
+            .any(|c| c == "docs/android.md Some(\"Release signing\")"),
+        "{checked:?}"
+    );
+}
+
+#[test]
+fn doc_refs_reads_paths_and_headings() {
+    assert_eq!(
+        doc_refs("See docs/android.md (Release signing). Also docs/SECURITY.md, docs/adr/x.md."),
+        [
+            (
+                "docs/android.md".to_string(),
+                Some("Release signing".to_string())
+            ),
+            ("docs/SECURITY.md".to_string(), None),
+            ("docs/adr/x.md".to_string(), None),
+        ]
+    );
+    // Not a repo docs path, or not markdown.
+    assert!(doc_refs("site/docs/a.md docs/ docs/img.png").is_empty());
+}
+
+#[test]
+fn android_doc_covers_signing_and_the_android_lint() {
+    let doc = std::fs::read_to_string(repo_root().join("docs/android.md")).unwrap();
+    let package = std::fs::read_to_string(repo_root().join("package.json")).unwrap();
+    for needle in [
+        "ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1",
+        "-Pendzone.allowDebugSignedRelease=true",
+        "npm run android:build:sideload",
+        "npm run clippy:android",
+        "keystore.properties",
+    ] {
+        assert!(
+            doc.contains(needle),
+            "docs/android.md should mention {needle}"
+        );
+    }
+    for script in ["\"android:build:sideload\":", "\"clippy:android\":"] {
+        assert!(package.contains(script), "package.json {script}");
+    }
+}
+
+#[test]
+fn the_webview_background_uses_the_theme_colour() {
+    // One source for the window colour: the Floodlight --bg token, mirrored in colors.xml.
+    assert!(MAIN_ACTIVITY.contains("ContextCompat.getColor(this, R.color.floodlight_bg)"));
+    assert!(!MAIN_ACTIVITY.contains("parseColor"));
+    let colors = include_str!("../gen/android/app/src/main/res/values/colors.xml");
+    let tokens = include_str!("../../src/theme/tokens.css");
+    let floodlight = &tokens[tokens.find("[data-theme='floodlight']").unwrap()..];
+    let bg = floodlight
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("--bg:"))
+        .unwrap()
+        .trim()
+        .trim_end_matches(';')
+        .trim_start_matches('#')
+        .to_ascii_uppercase();
+    assert!(
+        colors.contains(&format!("<color name=\"floodlight_bg\">#FF{bg}</color>")),
+        "colors.xml floodlight_bg should be the Floodlight --bg (#{bg})"
+    );
+}
+
 #[test]
 fn tag_reader_skips_comments_and_reads_attributes() {
     let t = tags("<!-- <provider a=\"x\"/> --><a b=\"1\" c=\"two words\"/><d></d>");

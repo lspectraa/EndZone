@@ -20,19 +20,25 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 ## IPC surface
 
-The shell exposes **18 commands** (17 in pass 1; pass 2 added `retry_data`, which takes no
-arguments and only clears the data-feed backoff), and the UI calls every one of them (a test
-checks this against `src/bridge/tauri.ts`; the Android app adds `mobile_media`, called from
-`src/bridge/mobileNative.ts`):
+The shell exposes **23 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
+pass 2 added `retry_data`, which takes no arguments and only clears the data-feed backoff; the
+mirror, game and linear-channel commands came with the source work; the Android app added
+`mobile_media`. The UI calls every one of them (a test checks this against `src/bridge/tauri.ts`
+and `src/bridge/mobileNative.ts`, and another checks that this page names each one):
 
-- **Engine:** `get_snapshot`, `engine_command`
+- **Engine:** `get_snapshot`, `engine_command`. Engine commands are a validated tagged enum
+  (`Command` in `endzone-core/src/engine.rs`). Besides the director controls it carries the
+  phone's tile commands, `set_slots`, `keep_slot`, `pin_slot`, `swap_slot`, `add_slot` and
+  `remove_slot`; they only touch the core's slot layer, which bounds them (at most 4 screens,
+  pins that fit) and refuses anything else with a fixed message (`SlotRefusal`).
 - **Settings:** `get_settings`, `save_settings`, `set_secret`
 - **Data feed:** `retry_data`
 - **Sources:** `list_sources`, `add_stream_url`, `read_manifest`, `read_channel_streams`,
   `add_addon_stream`, `read_tuner`, `import_m3u`, `add_channel`, `remove_source`,
-  `assign_source`
+  `assign_source`, `try_mirror`
+- **Games and channels:** `watch_game`, `list_linear_channels`, `watch_channel`
 - **Outside the app:** `open_external`, `open_provider_window` (desktop only)
-- **Phone:** `mobile_media` (Android only; validated tagged enum, text ≤ 160 characters)
+- **Phone:** `mobile_media` (Android only)
 
 How the surface is controlled:
 
@@ -44,9 +50,25 @@ How the surface is controlled:
   `mobile_media` on Android only (2026-12-04, ADR-012). None grants `core:default` (window, app,
   path, menu or tray APIs), plugin permissions or `remote` origins. The Android media and OCR
   plugins (Kotlin) are reached from Rust only; their plugin commands are not granted.
-- **Android network.** Cleartext and mixed content are allowed on purpose (the user's own
-  streams play as on the desktop): `usesCleartextTraffic`, a network security config for all
-  domains trusting system and user CAs. The CSP is the same as on the desktop.
+- **Android network.** These are the owner's decisions (ADR-012), kept on purpose so the user's
+  own streams, tuners and add-ons work as on the desktop:
+  - Cleartext HTTP is allowed in every build type: `usesCleartextTraffic="true"` and a network
+    security config (`res/xml/network_security_config.xml`) for all domains that permits
+    cleartext and trusts the system and user-added CAs.
+  - The WebView allows mixed content (`MIXED_CONTENT_ALWAYS_ALLOW` in `MainActivity.kt`). The
+    app page is `http://tauri.localhost` today, so nothing is mixed; the setting keeps http
+    streams and tuners playing if the origin ever moves to https.
+  - The shell's own HTTP (data feeds, add-ons, tuners, playlists, logos) uses rustls with the
+    bundled webpki roots **plus** every certificate in the phone's `AndroidCAStore` (system and
+    user-added CAs), read once over JNI, parsed and validated by rustls and de-duplicated
+    (`src-tauri/src/net.rs`, `android_ca.rs`). A home-lab CA the user installed works for Rust
+    fetches the same way it does for the WebView. If the read fails, the bundled roots still
+    work. The desktop keeps the bundled roots only.
+  - The CSP is the same as on the desktop.
+- **Android backups.** `allowBackup="false"`, and `res/xml/backup_rules.xml` (Android ≤ 11)
+  and `data_extraction_rules.xml` (12+, cloud backup and device-to-device transfer) exclude
+  every domain, so `settings.json` with the API keys never leaves the phone that way.
+- **No FileProvider.** The Android app shares no files; the manifest declares no provider.
 - **The opener plugin** runs from Rust only (`open_external`, http(s) URLs only). The webview
   has no `opener:*` permission.
 - **Verified in the real shell.** The headless smoke run prints `ui_ipc_calls=N`, the number
@@ -66,7 +88,9 @@ Input checks on the commands:
 | `save_settings` | known keys only; ranges clamped; feed URLs validated; ESPN needs the acknowledgement |
 | `set_secret` | ≤ 256 characters, no control characters. It never returns the value; the UI only gets "set (…last 4)" |
 | `open_external` | http(s) only, strict URL rules |
-| `open_provider_window` | strict URL rules, tile < 8. The window navigates only to http(s) and has no IPC |
+| `open_provider_window` | strict URL rules, tile < 8. The window navigates only to http(s) and has no IPC. Not built on Android (the mobile stub is never granted) |
+| `engine_command` | a tagged enum; unknown types fail to deserialize. Slot commands are bounded by the core's slot layer |
+| `mobile_media` | Android only. A validated tagged enum (`src-tauri/src/mobile.rs`): title and subtitle ≤ 160 characters; the volume level is an unsigned integer that the UI clamps to 0…the phone's maximum before sending, and Android clamps it again |
 
 ## Content Security Policy
 
@@ -105,11 +129,20 @@ worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';
   XHR/fetch. Tuners on the LAN are plain http.
 - **`devCsp`** is the same policy plus `style-src 'unsafe-inline'` and
   `ws://localhost:1420`, because the Vite dev server injects styles and uses an HMR socket.
-  A test checks that it differs only in those two places.
+  A test checks that it differs only in those two places. The Android override
+  (`tauri.android.conf.json`) also allows `ws://*:1421`, the HMR socket on the computer's LAN
+  address when `npm run android:dev -- --wifi` runs the phone over Wi-Fi. That is the dev
+  policy only; release builds use the production CSP above.
 - **Tests:** `src-tauri/src/security_tests.rs` checks every directive above, checks that no
   dangerous switches are set (asset protocol, `withGlobalTauri`, remote IPC, extra tauri
-  features), and checks that the command list matches across `build.rs`,
-  `generate_handler!`, the capability and the UI bridge.
+  features) in the desktop config **and** in the Android config merged over it (RFC 7396, as
+  the Tauri CLI does), allows the Android override to change only `bundle.targets` and
+  `app.security.devCsp`, and checks that the command list matches across `build.rs`,
+  `generate_handler!`, the capabilities, the UI bridge and this page.
+  `src-tauri/src/android_config_tests.rs` checks the Android project: backups off and every
+  domain excluded, no FileProvider, the network security config and cleartext as documented,
+  release builds that fail without a keystore unless explicitly opted in, and a pinned Gradle
+  checksum.
 - **Checked in the real webview:** the custom-protocol build renders the full Control Room
   under this CSP in the Xvfb smoke run.
 
@@ -205,7 +238,7 @@ They check invariants, not just "no panic":
 | 6 | Medium | Loose URL parsing: control characters, out-of-range ports silently ignored, numeric/hex host forms that bypass the local check, non-ASCII hosts | Strict host and port rules; wider local-range detection | `url::rejects_…`, `url::private_ranges`, fuzz |
 | 7 | Low | The settings `Secrets` struct derived `Debug`, so a stray `{:?}` would print keys | Redacted `Debug` | `settings::debug_output_never_contains_keys` |
 | 8 | Low | Error toasts scrubbed only the CFBD key | Scrub both keys | (code review; covered by the host-only error format) |
-| 9 | Low | Every app command was callable without an ACL; `core:default` granted window, app, path, menu and tray APIs; `core_version` was exposed but unused | App-manifest ACL; exactly 17 commands plus listen/unlisten for `main`; unused command removed | `security_tests::*`, smoke deny check |
+| 9 | Low | Every app command was callable without an ACL; `core:default` granted window, app, path, menu and tray APIs; `core_version` was exposed but unused | App-manifest ACL; only the declared commands (17 at the time, 23 now) plus listen/unlisten for `main`; unused command removed | `security_tests::*`, smoke deny check |
 | 10 | Low | CSP allowed inline styles and remote images, `base-uri 'self'`, and had no `form-action` or `frame-ancestors` | Tightened; separate `devCsp` | `security_tests::production_csp_is_tight`, `dev_csp_only_relaxes…` |
 | 11 | Low | Provider windows could navigate to non-http schemes; the tile index wasn't bounded | `on_navigation` allows http(s) only; tile < 8 | (shell code; needs a display to test) |
 | 12 | Low | Webview string arguments were unbounded | 256-byte cap | (shell code) |
@@ -228,6 +261,13 @@ They check invariants, not just "no panic":
   `main`.
 - **Main-window navigation.** The main window isn't navigation-locked beyond the CSP. A
   remote page loaded there would have no IPC, since there is no `remote` capability.
+- **Android cleartext, mixed content and user-added CAs.** Allowed in every build type by the
+  owner's choice (see the IPC section). Someone who can install a CA on the phone can read
+  the app's https traffic; that is the same trust the phone's browser gives that CA.
+- **Generated WebView client.** Tauri's generated `RustWebChromeClient.kt` (git-ignored,
+  regenerated per build) still names a `.fileprovider` authority for camera capture from
+  `<input type=file capture>`. The app declares no provider and the UI has no file inputs
+  (`android_config_tests::the_ui_has_no_file_inputs`), so that path is unreachable.
 - **Smoke hook.** `ENDZONE_SMOKE_EXIT_MS` is honoured in all builds. It only exits the app
   after a delay and prints counts.
 - **npm advisories.** `npm audit --omit=dev` reports 0. The full `npm audit` reports 7

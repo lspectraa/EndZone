@@ -469,6 +469,48 @@ fn ui_uses_only_granted_commands() {
 }
 
 #[test]
+fn security_and_architecture_docs_match_the_commands() {
+    // docs/SECURITY.md is the IPC inventory: it must name every command, the count, every
+    // capability file and the phone's engine slot commands (Dec 4 audit E14).
+    let security = include_str!("../../docs/SECURITY.md");
+    let architecture = include_str!("../../docs/ARCHITECTURE.md");
+    let commands = build_commands();
+    for c in &commands {
+        let quoted = format!("`{c}`");
+        assert!(
+            security.contains(&quoted),
+            "docs/SECURITY.md should list {quoted}"
+        );
+        assert!(
+            architecture.contains(&quoted),
+            "docs/ARCHITECTURE.md should list {quoted}"
+        );
+    }
+    let count = format!("**{} commands**", commands.len());
+    assert!(
+        security.contains(&count),
+        "docs/SECURITY.md should say {count}"
+    );
+    for file in ["default.json", "desktop.json", "mobile.json"] {
+        assert!(security.contains(&format!("`{file}`")), "{file}");
+        assert!(architecture.contains(&format!("`{file}`")), "{file}");
+    }
+    let engine = include_str!("../../crates/endzone-core/src/engine.rs");
+    for (variant, wire) in [
+        ("SetSlots", "set_slots"),
+        ("KeepSlot", "keep_slot"),
+        ("PinSlot", "pin_slot"),
+        ("SwapSlot", "swap_slot"),
+        ("AddSlot", "add_slot"),
+        ("RemoveSlot", "remove_slot"),
+    ] {
+        assert!(engine.contains(&format!("    {variant} {{")), "{variant}");
+        assert!(security.contains(&format!("`{wire}`")), "{wire}");
+    }
+    assert!(security.contains("`mobile_media` | Android only"));
+}
+
+#[test]
 fn smoke_hook_and_logs_print_no_secrets() {
     // The only println! in the shell is the smoke line, which prints counts and the mode.
     let prints: Vec<&str> = LIB_RS

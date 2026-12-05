@@ -2,6 +2,48 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Android audit fixes (2026-12-05)
+
+Fixes for the Dec 4 audit of the Android work (E1–E14). Built and tested on the build machine;
+device behaviour still needs the checklist in `docs/android.md` (items 15–21 are new).
+
+- **The phone's four tiles moved into the core** (`crates/endzone-core/src/director/slots.rs`,
+  `SlotConfig`, run by `Engine::tick`, Rust tests incl. real-engine scenarios). The phone turns
+  it on with the `set_slots` engine command and reads `snap.slots`; Keep, pin, swap, add and
+  remove are engine commands. `src/mobile/lib/tileSlots.ts` is a thin adapter; the browser
+  preview mirrors it approximately (`src/bridge/browserSlots.ts`).
+- **Fixed: a game in a break scored 0 and lost its screen.** Tiles keep the director's real
+  score; commercials, halftime and other stoppages get 3 min of grace, an unconfirmed return
+  30 s. Pins always leave room for the program, the tile you hear and one director screen, and
+  re-trim when capacity drops. Keep suppressions last until they expire, clock restarts reset
+  the timers, and a forced cut never bounces a fresh tile straight back.
+- **One margin.** The separate "Director sensitivity 1–7" dial is gone; the swap margin is the
+  director's switch margin (`directorMargin`, Settings › Director).
+- **Backups off.** `allowBackup="false"` plus backup and data-extraction rules that exclude
+  every domain, so `settings.json` and its API keys stay out of cloud backup and device
+  transfer. The unused FileProvider is removed.
+- **TLS trusts the phone's CAs.** On Android the shell's own HTTP trusts the bundled webpki roots
+  plus the phone's `AndroidCAStore` (system and user-added CAs, read over JNI, validated and
+  de-duplicated). Nothing is restricted; desktop TLS is unchanged.
+- **Release signing fails loudly.** A release build without a complete `keystore.properties`
+  stops with a clear error unless you ask for a debug-signed sideload build
+  (`npm run android:build:sideload`, `ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1` or
+  `-Pendzone.allowDebugSignedRelease=true`). The Gradle download is pinned with
+  `distributionSha256Sum`.
+- **`npm run clippy:android`** lints the Android-only Rust code for `aarch64-linux-android`
+  with `-D warnings` (CI wiring is the owner's call).
+- **Phone media bridge** probes the native plugin before use, surfaces failures (`lastError`,
+  a console warning) and clamps the volume.
+- **Provider tiles on Android** say "Opens in the desktop app." instead of offering a button
+  that hits Tauri's ACL error; refused commands show plain text.
+- **Config checks.** Every key in `tauri.android.conf.json` is checked against an allowlist, and
+  the dangerous-switch checks run on the merged Android config. The Android dev CSP allows
+  `ws://*:1421` for live reload over Wi-Fi.
+- **Docs.** `docs/android.md` (signing table, the sideload opt-in, `clippy:android`, new device
+  checks), `docs/SECURITY.md` (23 commands, three capabilities, `mobile_media` limits, Android
+  TLS, backups), `docs/ARCHITECTURE.md` and ADR-012 amendments; tests keep the command list and
+  doc references in sync. `MainActivity` takes its background from the theme colour resource.
+
 ## [Unreleased] — Android app (2026-12-04)
 
 ADR-012. Built and unit-tested; device behaviour still needs a test on the phone
@@ -11,17 +53,19 @@ ADR-012. Built and unit-tested; device behaviour still needs a test on the phone
   (`src-tauri/gen/android`), `tauri.android.conf.json`, capabilities split into `default`,
   `desktop` (provider windows) and `mobile` (`mobile_media`). Cleartext and mixed content are
   allowed in every build type (all domains, system + user CAs), so streams play as on the
-  desktop. TLS on Android uses rustls with `webpki-root-certs`; desktop TLS is unchanged.
-  Release APKs use an optional, git-ignored `keystore.properties`, else the debug key.
+  desktop. TLS on Android uses rustls with `webpki-root-certs` (2026-12-05: plus the phone's CA
+  store); desktop TLS is unchanged. Release APKs use an optional, git-ignored
+  `keystore.properties` (2026-12-05: required for release builds unless explicitly opted out).
 - **Phone UI** (`src/mobile`, chosen at boot; `?mobile=1` in a browser): On now, Games,
   Multiview (1 + 3 / 2 × 2), Player and Settings. Controls hide ~4 s after the last touch, a tap
   reveals them, double-tap opens the Player, long-press opens the tile menu. One persistent wall,
   so streams never reload between views. The toast lane, the final card and the dock never
   overlap; safe areas respected. Provider-window tiles say "Opens on the desktop".
 - **Four tiles, no held queue.** A pure layer over the engine picks the four playing tiles by
-  FeatureScore: swap margin 8 (sensitivity 1–7 in Settings › Director), 20 s protection, 3 min
-  break grace, pinned and listening tiles never demoted, big-moment cuts at once, and a toast
-  with **Keep** for every director promotion. Fewer tiles on mobile data (Settings › Phone).
+  FeatureScore: a swap margin (2026-12-05: the director's `directorMargin`; the sensitivity dial
+  was removed), 20 s protection, 3 min break grace, pinned and listening tiles never demoted,
+  big-moment cuts at once, and a toast with **Keep** for every director promotion. Fewer tiles on
+  mobile data (Settings › Phone). Moved into the core on 2026-12-05 (above).
 - **Background audio and PiP.** A Kotlin media plugin: foreground `mediaPlayback` service with a
   media session and notification (Mute/Unmute, Stop), audio focus (calls mute and restore),
   headphones-out mute, the WebView kept running in the background and in PiP, PiP with

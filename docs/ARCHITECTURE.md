@@ -180,20 +180,24 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   (Settings → Timing). Each request runs on its own short-lived thread. Then it ticks the engine and emits a `snapshot` event.
   Errors become rate-limited toasts with the key scrubbed. Bodies are capped at 8 MB, and
   requests time out after 12 s.
-- **Commands** mirror `src/bridge/types.ts`:
-  - `get_snapshot`, `engine_command`
-  - `get_settings`, `save_settings`, `set_secret`
+- **Commands** mirror `src/bridge/types.ts` (23, the `COMMANDS` list in `build.rs`):
+  - `get_snapshot`, `engine_command` (a tagged enum; includes the phone's slot commands)
+  - `get_settings`, `save_settings`, `set_secret`, `retry_data`
   - `list_sources`, `add_stream_url`, `read_manifest`, `read_channel_streams`,
     `add_addon_stream`, `read_tuner`, `import_m3u`, `add_channel`, `remove_source`,
-    `assign_source`
-  - `open_external`, `open_provider_window`
+    `assign_source`, `try_mirror`
+  - `watch_game`, `list_linear_channels`, `watch_channel`
+  - `open_external`, `open_provider_window` (desktop only)
+  - `mobile_media` (Android only)
 - **Settings store.** `settings.json` lives in the OS app-config dir. It is written atomically,
   is owner-only on Unix, and keys are returned to the UI only as hints ("set (…7f2a)").
 - **Provider windows** are separate webview windows that load the service's own page. The
   capability file grants IPC to the `main` window only, so remote pages can't call commands. No
   frames are captured from them.
-- **ACL.** `build.rs` declares the commands above, so Tauri's ACL covers them. The one
-  capability grants exactly those commands plus event listen/unlisten, for `main` only.
+- **ACL.** `build.rs` declares the commands above, so Tauri's ACL covers them. Three
+  capabilities, all for `main` only: `default.json` (every platform) grants the shared commands
+  plus event listen/unlisten; `desktop.json` adds `open_provider_window` on Linux, macOS and
+  Windows; `mobile.json` adds `mobile_media` on Android. Nothing else is granted.
 - **CSP**:
   - scripts and styles: self only
   - images: self, `data:`, `blob:` and the local `ezlogo:` logo cache only (no remote hosts)
@@ -282,7 +286,16 @@ ADR-012; build and run steps in [`android.md`](android.md).
   Latin model) through the inline plugin `endzone-ocr`, with a 3 s limit; on Android a failed
   read falls back to the core reader and five failures rest the reader for 60 s.
 - **Network.** Cleartext and mixed content allowed (network security config: all domains,
-  system + user CAs); rustls with `webpki-root-certs` for the shell's own requests.
+  system + user CAs; owner decision). The shell's own requests use rustls with the bundled
+  `webpki-root-certs` plus the phone's `AndroidCAStore` (system and user-added CAs, read once
+  over JNI in `android_ca.rs`, validated and de-duplicated in `net.rs`).
+- **Backups.** `allowBackup="false"` and backup/data-extraction rules that exclude every domain,
+  so `settings.json` (with the keys) stays out of cloud backup and device transfer.
+- **Release signing.** `gen/android/app/build.gradle.kts` signs with `keystore.properties`;
+  without it a release build fails (`checkReleaseSigning`) unless
+  `ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1` asks for a debug-signed sideload build.
+- **Android-only Rust** (`cfg(target_os = "android")` / `cfg(mobile)`) is type-checked by
+  `npm run clippy:android`, since `cargo clippy --workspace` only builds the host.
 
 ## Where behavior is checked
 
@@ -319,7 +332,8 @@ repo-wide name denylist) were removed on 2026-11-28. Agents must not re-add them
   featured tile was ever shown during a muted break. A sample report is in
   [`replay/sample-report.md`](replay/sample-report.md).
 - Security: `docs/SECURITY.md` lists the IPC surface, CSP and input rules.
-  `src-tauri/src/security_tests.rs` checks the config, and
+  `src-tauri/src/security_tests.rs` checks the config (desktop and the merged Android config),
+  `src-tauri/src/android_config_tests.rs` the Android project (backups, providers, signing), and
   `crates/endzone-core/tests/input_fuzz.rs` property-tests every parser of untrusted input.
 - Eval gate: `replay --sweep 24` replays 24 seeds and reports the mean and spread per metric.
   `crates/endzone-core/tests/eval_gate.rs` compares that sweep with

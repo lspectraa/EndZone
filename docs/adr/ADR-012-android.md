@@ -25,8 +25,14 @@ report proposed several options; Spectra decided the points below, and they over
    (`usesCleartextTraffic`, a network security config for all domains trusting system and user
    CAs), the WebView allows mixed content, and there are no source restrictions (the 2026-11-28
    removal stands).
-5. **TLS:** on Android the shell uses rustls with `webpki-root-certs` (as TM2 does) in `net.rs`
-   and `logos.rs`; desktop TLS is unchanged.
+5. **TLS:** on Android the shell uses rustls with `webpki-root-certs` in `net.rs` and
+   `logos.rs`; desktop TLS is unchanged.
+
+   *Amended 2026-12-05 (Dec 4 audit, E7):* the Android root set is the bundled webpki roots
+   **plus** every certificate in the phone's `AndroidCAStore` (system and user-added CAs), read
+   once over JNI (`android_ca.rs`), validated by rustls and de-duplicated, so a CA the user
+   installed is trusted by Rust fetches as it already was by the WebView. This only adds trust;
+   if the store can't be read the bundled roots still work, and nothing panics.
 6. **Four tiles at most, no held queue.** A deterministic slot layer decides which tiles play:
    FeatureScore order; a swap must beat the weakest screen by the director's switch margin;
    20 s protection after a swap; 3 min grace for a screen in a commercial, at halftime or in
@@ -54,9 +60,17 @@ report proposed several options; Spectra decided the points below, and they over
 9. **Scorebug OCR on Android:** ML Kit Text Recognition v2 with the bundled Latin model, same
    bands and result shape as the desktop readers; the core reader is the fallback.
 10. **Tooling:** `.vscode` launch/tasks extended (desktop entries kept), `scripts/android-dev.ps1`
-    (TM2-style) and `scripts/android.mjs` (cross-platform), `adb reverse` + `adb install`, npm
+    (PowerShell) and `scripts/android.mjs` (cross-platform), `adb reverse` + `adb install`, npm
     `android:*` scripts. Debug signing only in the repo; an optional, git-ignored
     `keystore.properties` signs releases.
+
+    *Amended 2026-12-05 (Dec 4 audit, E6, E8, E12):* a release build without a complete
+    `keystore.properties` now fails (`checkReleaseSigning`) unless a debug-signed sideload build
+    is asked for explicitly (`ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1`,
+    `-Pendzone.allowDebugSignedRelease=true`, or `npm run android:build:sideload`). The Gradle
+    download is pinned with `distributionSha256Sum`. Backups are off and every backup domain is
+    excluded, so `settings.json` and its keys never leave the phone. `npm run clippy:android`
+    lints the Android-only Rust code; wiring it into CI is the owner's call.
 
 ## Consequences
 
