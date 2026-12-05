@@ -15,7 +15,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "tauri": "tauri",
-    "screenshots": "node scripts/screenshots.mjs"
+    "screenshots": "node scripts/screenshots.mjs",
+    "screenshots:mobile": "node scripts/mobile-screenshots.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",

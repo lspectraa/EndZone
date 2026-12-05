@@ -1,0 +1,134 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Insets, NativeEvent, NativeMedia, NativeState } from '../../bridge/mobileNative';
+
+export interface MediaSessionInfo {
+  /** A game is playing with sound (or would be, but for the mute): keep the session up. */
+  active: boolean;
+  title: string;
+  subtitle: string;
+  muted: boolean;
+}
+
+interface Options {
+  media: NativeMedia;
+  session: MediaSessionInfo;
+  /** Background audio is on (Settings › Phone). */
+  background: boolean;
+  /** Auto picture-in-picture when leaving the app. */
+  pipAllowed: boolean;
+  /** Notification / headset / PiP buttons: mute or unmute everything. */
+  onMute: (muted: boolean) => void;
+  /** The session's Stop button: mute and drop the session. */
+  onStop: () => void;
+  /** An event to the focus policy (phase 4 hook-in). */
+  onFocus?: (state: 'gain' | 'loss' | 'loss_transient' | 'duck') => void;
+  /** Browser preview: `?pip=1` draws the PiP layout. */
+  forcePip?: boolean;
+}
+
+export interface NativeView {
+  available: boolean;
+  pip: boolean;
+  pipSupported: boolean;
+  /** Phone media volume (STREAM_MUSIC) and its maximum; null where there is no phone. */
+  systemVolume: number | null;
+  systemMax: number | null;
+  notifications: NativeState['notifications'];
+  background: boolean;
+  setSystemVolume: (level: number) => void;
+  enterPip: () => void;
+  requestNotifications: () => void;
+}
+
+/** Writes the phone's system-bar and cutout insets into CSS (env() is unreliable in the WebView). */
+export function applyInsets(i: Insets, root: HTMLElement = document.documentElement): void {
+  root.style.setProperty('--m-native-top', `${i.top}px`);
+  root.style.setProperty('--m-native-bottom', `${i.bottom}px`);
+  root.style.setProperty('--m-native-left', `${i.left}px`);
+  root.style.setProperty('--m-native-right', `${i.right}px`);
+}
+
+/** The Android media plugin, seen from the phone UI: session, PiP, insets, phone volume. */
+export function useNativeMedia(o: Options): NativeView {
+  const { media } = o;
+  const [state, setState] = useState<NativeState | null>(null);
+  const [pip, setPip] = useState(false);
+  const [background, setBackground] = useState(false);
+  const cb = useRef(o);
+  cb.current = o;
+
+  const take = useCallback((s: NativeState | null) => {
+    if (!s) return;
+    setState(s);
+    setPip(s.pip);
+    applyInsets(s.insets);
+  }, []);
+
+  useEffect(() => {
+    if (!media.available) return;
+    void media.command({ type: 'get_state' }).then(take);
+    return media.subscribe((e: NativeEvent) => {
+      switch (e.type) {
+        case 'pip':
+          setPip(e.active);
+          break;
+        case 'insets':
+          applyInsets(e.insets);
+          setState((s) => (s ? { ...s, insets: e.insets } : s));
+          break;
+        case 'volume':
+          setState((s) => (s ? { ...s, systemVolume: e.level, systemMax: e.max } : s));
+          break;
+        case 'media_action':
+          if (e.action === 'stop') cb.current.onStop();
+          else if (e.action === 'mute') cb.current.onMute(true);
+          else if (e.action === 'unmute') cb.current.onMute(false);
+          else cb.current.onMute(!cb.current.session.muted);
+          break;
+        case 'noisy':
+          // Headphones out: mute before the speaker plays.
+          cb.current.onMute(true);
+          break;
+        case 'focus':
+          cb.current.onFocus?.(e.state);
+          break;
+        case 'lifecycle':
+          setBackground(e.state === 'background');
+          break;
+      }
+    });
+  }, [media, take]);
+
+  // Keep the phone's media session in step with what plays.
+  const { active, title, subtitle, muted } = o.session;
+  const sessionOn = active && o.background;
+  useEffect(() => {
+    if (!media.available) return;
+    void media.command({ type: 'set_session', active: sessionOn, title, subtitle, muted }).then(take);
+  }, [media, sessionOn, title, subtitle, muted, take]);
+
+  useEffect(() => {
+    if (!media.available) return;
+    void media.command({ type: 'set_pip', allowed: o.pipAllowed && active }).then(take);
+  }, [media, o.pipAllowed, active, take]);
+
+  return {
+    available: media.available,
+    pip: pip || !!o.forcePip,
+    pipSupported: state?.pipSupported ?? false,
+    systemVolume: state ? state.systemVolume : null,
+    systemMax: state ? state.systemMax : null,
+    notifications: state?.notifications ?? 'unknown',
+    background,
+    setSystemVolume: useCallback(
+      (level: number) =>
+        void media.command({ type: 'set_system_volume', level: Math.max(0, Math.round(level)) }).then(take),
+      [media, take],
+    ),
+    enterPip: useCallback(() => void media.command({ type: 'enter_pip' }).then(take), [media, take]),
+    requestNotifications: useCallback(
+      () => void media.command({ type: 'request_notifications' }).then(take),
+      [media, take],
+    ),
+  };
+}

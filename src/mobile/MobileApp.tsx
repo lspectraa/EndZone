@@ -1,0 +1,1008 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { createBridge, DEFAULT_SETTINGS, type Bridge } from '../bridge';
+import { previewParams } from '../bridge/browser';
+import { createNativeMedia, type NativeMedia } from '../bridge/mobileNative';
+import { SettingsPanel } from '../components/SettingsPanel';
+import { SourcesPanel } from '../components/SourcesPanel';
+import type { SectionId } from '../components/settings/parts';
+import { matchup } from '../lib/format';
+import type { Quality } from '../lib/multiview';
+import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
+import type { CapturedFrame } from '../players';
+import type { Command, GameView, Settings, UiSnapshot } from '../types';
+import { capacityFor, currentNet, loadPrefs, savePrefs, type MobilePrefs, type NetKind } from './lib/prefs';
+import {
+  DEFAULT_SLOT_CONFIG,
+  displayOrder,
+  marginForSensitivity,
+  type Layout,
+  type SlotConfig,
+} from './lib/tileSlots';
+import { useAutoHide } from './lib/useAutoHide';
+import { useNativeMedia } from './lib/useNativeMedia';
+import { REFUSAL_TEXT, useTileSlots } from './lib/useTileSlots';
+import { gameFor, isCommercial, promotionText, statusLine, tileName } from './lib/view';
+import type { TileRole } from './MobileTile';
+import { ControlsSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
+import { Icon, PageHead, Segmented } from './parts';
+import { Games } from './screens/Games';
+import { Home } from './screens/Home';
+import { DirectorPage, PhonePage, SettingsList, type SettingsPage } from './screens/Settings';
+import {
+  BenchInfo,
+  BreakCard,
+  DirectorQueue,
+  Dock,
+  GridRows,
+  NavBar,
+  ToastLane,
+  Wall,
+  type LaneToast,
+  type RowActions,
+  type Tab,
+  type WallTile,
+} from './stage';
+
+type Overlay =
+  | { kind: 'controls' }
+  | { kind: 'slab'; tile: number }
+  | { kind: 'swap'; tile: number | null; liveOnly: boolean }
+  | null;
+
+const TABS: Tab[] = ['home', 'games', 'multiview', 'settings'];
+const PROMO_TOAST_MS = 8_000;
+const INFO_TOAST_MS = 3_500;
+const DOUBLE_TAP_MS = 350;
+const STAMP_MS = 3_000;
+
+/** Browser-preview switches (`?mobile=1&tab=multiview&player=1…`) for screenshots and dev. */
+interface MobilePreview {
+  tab: Tab | null;
+  player: boolean;
+  pip: boolean;
+  sheet: 'controls' | 'slab' | 'swap' | null;
+  page: SettingsPage | null;
+  layout: Layout | null;
+  promo: boolean;
+  chrome: 'hidden' | null;
+  hint: boolean;
+}
+
+function mobilePreview(search: string, browser: boolean): MobilePreview {
+  const q = new URLSearchParams(search);
+  const get = (k: string) => (browser ? q.get(k) : null);
+  const tab = get('tab');
+  const sheet = get('sheet');
+  const page = get('page');
+  const PAGES = ['data', 'fav', 'dir', 'bb', 'brk', 'delay', 'news', 'time', 'director', 'phone', 'sources'];
+  return {
+    tab: TABS.includes(tab as Tab) ? (tab as Tab) : null,
+    player: get('player') === '1',
+    pip: get('pip') === '1',
+    sheet: sheet === 'controls' || sheet === 'slab' || sheet === 'swap' ? sheet : null,
+    page: page && PAGES.includes(page) ? (page as SettingsPage) : null,
+    layout: get('layout') === 'grid' ? 'grid' : get('layout') === '1p3' ? 'one_plus_three' : null,
+    promo: get('promo') === '1',
+    chrome: get('chrome') === 'hidden' ? 'hidden' : null,
+    hint: get('hint') === '1',
+  };
+}
+
+export function MobileApp({
+  bridge: injected,
+  media: injectedMedia,
+}: {
+  bridge?: Bridge;
+  media?: NativeMedia;
+}) {
+  const bridge = useMemo(() => injected ?? createBridge(), [injected]);
+  const media = useMemo(() => injectedMedia ?? createNativeMedia(), [injectedMedia]);
+  const browser = bridge.kind === 'browser';
+  const preview = useMemo(
+    () => mobilePreview(typeof location === 'undefined' ? '' : location.search, browser),
+    [browser],
+  );
+  const frozen = useMemo(
+    () => browser && typeof location !== 'undefined' && previewParams(location.search).freeze,
+    [browser],
+  );
+
+  const [snap, setSnap] = useState<UiSnapshot | null>(null);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const [prefs, setPrefsState] = useState<MobilePrefs>(() => {
+    const p = loadPrefs();
+    return preview.layout ? { ...p, layout: preview.layout } : p;
+  });
+  const [net, setNet] = useState<NetKind>(() => currentNet());
+  const [tab, setTab] = useState<Tab>(preview.tab ?? 'home');
+  const [player, setPlayer] = useState(preview.player);
+  const [overlay, setOverlay] = useState<Overlay>(null);
+  const [page, setPage] = useState<SettingsPage | null>(preview.page);
+  const [quality, setQuality] = useState<Quality>('auto');
+  const [infos, setInfos] = useState<LaneToast[]>([]);
+  const [promoId, setPromoId] = useState<number | null>(null);
+  const [sourceCount, setSourceCount] = useState(0);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [hint, setHint] = useState(preview.hint);
+  const [docHidden, setDocHidden] = useState(typeof document !== 'undefined' && document.hidden);
+  const [promoDone, setPromoDone] = useState(false);
+  const snapRef = useRef(snap);
+  snapRef.current = snap;
+
+  // ---- data ----
+  useEffect(() => bridge.subscribe(setSnap), [bridge]);
+  const toastSeq = useRef(0);
+  const toast = useCallback((text: string) => {
+    toastSeq.current += 1;
+    const id = `i${toastSeq.current}`;
+    setInfos((xs) => [...xs, { id, text, kind: 'info' as const }].slice(-3));
+  }, []);
+  useEffect(() => {
+    void bridge
+      .getSettings()
+      .then((s) => {
+        settingsRef.current = s;
+        setSettings(s);
+      })
+      .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
+  }, [bridge, toast]);
+  useEffect(() => {
+    let stop = false;
+    const pull = () =>
+      void bridge
+        .listSources()
+        .then((s) => !stop && setSourceCount(s.sources.length))
+        .catch(() => undefined);
+    pull();
+    const id = window.setInterval(pull, 5000);
+    return () => {
+      stop = true;
+      window.clearInterval(id);
+    };
+  }, [bridge]);
+  useEffect(() => {
+    const c = (navigator as Navigator & { connection?: EventTarget }).connection;
+    const on = () => setNet(currentNet());
+    c?.addEventListener?.('change', on);
+    const vis = () => setDocHidden(document.hidden);
+    document.addEventListener('visibilitychange', vis);
+    return () => {
+      c?.removeEventListener?.('change', on);
+      document.removeEventListener('visibilitychange', vis);
+    };
+  }, []);
+  // Engine toasts with information the user asked for (It's back, keep watching…).
+  const seenEngineToast = useRef(0);
+  useEffect(() => {
+    if (!snap) return;
+    for (const t of snap.toasts) {
+      if (t.id > seenEngineToast.current) {
+        seenEngineToast.current = t.id;
+        if (t.kind === 'info') toast(t.text);
+      }
+    }
+  }, [snap, toast]);
+
+  const setPrefs = useCallback((patch: Partial<MobilePrefs>) => {
+    setPrefsState((p) => {
+      const next = { ...p, ...patch };
+      savePrefs(next);
+      return next;
+    });
+  }, []);
+
+  const send = useCallback(
+    async (cmd: Command) => {
+      try {
+        const r = await bridge.command(cmd);
+        if (!r.ok && r.message) toast(r.message);
+        return r.ok;
+      } catch (e) {
+        toast(e instanceof Error ? e.message : 'Command failed');
+        return false;
+      }
+    },
+    [bridge, toast],
+  );
+
+  // ---- master volume (shared with the desktop settings) ----
+  const saveTimer = useRef<number | null>(null);
+  const setMaster = useCallback(
+    (patch: { masterVolume?: number; masterMuted?: boolean }) => {
+      const next = { ...settingsRef.current, ...patch };
+      settingsRef.current = next;
+      setSettings(next);
+      if (saveTimer.current != null) window.clearTimeout(saveTimer.current);
+      saveTimer.current = window.setTimeout(() => {
+        void bridge
+          .saveSettings({ masterVolume: next.masterVolume, masterMuted: next.masterMuted })
+          .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
+      }, 400);
+    },
+    [bridge, toast],
+  );
+  useEffect(() => () => void (saveTimer.current != null && window.clearTimeout(saveTimer.current)), []);
+  const toggleMute = useCallback(
+    () => setMaster({ masterMuted: !settingsRef.current.masterMuted }),
+    [setMaster],
+  );
+  const setVolume = useCallback(
+    (v: number) =>
+      setMaster({
+        masterVolume: v,
+        ...(settingsRef.current.masterMuted && v > 0 ? { masterMuted: false } : {}),
+      }),
+    [setMaster],
+  );
+
+  // ---- the 4-tile layer ----
+  const capacity = capacityFor(prefs, net);
+  const cfg = useMemo<SlotConfig>(() => {
+    const base = { ...DEFAULT_SLOT_CONFIG, capacity, margin: marginForSensitivity(prefs.sensitivity) };
+    // Preview only: force one real promotion so the toast can be captured.
+    return preview.promo && !promoDone ? { ...base, protectMs: 0, margin: -1000 } : base;
+  }, [capacity, prefs.sensitivity, preview.promo, promoDone]);
+  const slots = useTileSlots(snap, cfg);
+  const last = slots.state.last;
+  useEffect(() => {
+    if (!last) return;
+    if (preview.promo) setPromoDone(true);
+    if (last.kind === 'manual') return;
+    setPromoId(last.id);
+    if (frozen) return;
+    const id = window.setTimeout(() => setPromoId((x) => (x === last.id ? null : x)), PROMO_TOAST_MS);
+    return () => window.clearTimeout(id);
+  }, [last, preview.promo, frozen]);
+
+  const program = snap?.featured ?? null;
+  const listening = snap ? (snap.audioTile ?? snap.featured) : null;
+  const order = useMemo(
+    () => displayOrder(slots.state.order, program, prefs.layout),
+    [slots.state.order, program, prefs.layout],
+  );
+
+  // Preview: open a sheet once the tiles are up.
+  const sheetDone = useRef(false);
+  useEffect(() => {
+    if (sheetDone.current || !preview.sheet || order.length === 0) return;
+    sheetDone.current = true;
+    if (preview.sheet === 'controls') setOverlay({ kind: 'controls' });
+    else if (preview.sheet === 'slab') setOverlay({ kind: 'slab', tile: order[1] ?? order[0] ?? 0 });
+    else setOverlay({ kind: 'swap', tile: order[order.length - 1] ?? null, liveOnly: false });
+  }, [preview.sheet, order]);
+
+  // ---- native media (Android) ----
+  const lt = snap?.tiles.find((t) => t.index === listening);
+  const lg = snap ? gameFor(snap, lt) : undefined;
+  const native = useNativeMedia({
+    media,
+    session: {
+      active: !!lt && slots.state.order.includes(lt.index),
+      title: lt ? tileName(lt, lg) : 'EndZone',
+      subtitle: lt && snap ? statusLine(lg, lt, snap.now) : '',
+      muted: settings.masterMuted || !!lt?.brk.muted,
+    },
+    background: prefs.backgroundAudio,
+    pipAllowed: prefs.autoPip,
+    onMute: (m) => setMaster({ masterMuted: m }),
+    onStop: () => setMaster({ masterMuted: true }),
+    forcePip: preview.pip,
+  });
+  const pip = native.pip;
+
+  // ---- view and chrome ----
+  const view: 'mv' | 'player' | 'pip' = pip ? 'pip' : player ? 'player' : 'mv';
+  const covered = view === 'mv' && tab !== 'multiview';
+  const autoHide = useAutoHide({
+    enabled: view === 'mv' && tab === 'multiview' && !frozen && page == null,
+    holdOpen: overlay != null,
+  });
+  const chromeUp = preview.chrome === 'hidden' ? false : autoHide.up;
+  const hintShown = useRef(false);
+  useEffect(() => {
+    if (chromeUp || prefs.hintSeen || hintShown.current || view !== 'mv' || tab !== 'multiview') return;
+    hintShown.current = true;
+    setHint(true);
+    setPrefs({ hintSeen: true });
+    const id = window.setTimeout(() => setHint(false), 4_000);
+    return () => window.clearTimeout(id);
+  }, [chromeUp, prefs.hintSeen, view, tab, setPrefs]);
+
+  // ---- actions ----
+  const listen = useCallback(
+    (tile: number) => {
+      const s = snapRef.current;
+      if (!s) return;
+      if (settingsRef.current.masterMuted) setMaster({ masterMuted: false });
+      void send(s.directorOn ? { type: 'feature', tile } : { type: 'set_audio_tile', tile });
+    },
+    [send, setMaster],
+  );
+  const openPlayer = useCallback(
+    (tile: number) => {
+      if (snapRef.current?.featured !== tile) void send({ type: 'feature', tile });
+      setPlayer(true);
+      setOverlay(null);
+    },
+    [send],
+  );
+  const lastTap = useRef<{ tile: number; at: number } | null>(null);
+  const onTap = useCallback(
+    (tile: number) => {
+      const t = performance.now();
+      const prev = lastTap.current;
+      lastTap.current = { tile, at: t };
+      if (view !== 'mv') return;
+      if (prev && prev.tile === tile && t - prev.at < DOUBLE_TAP_MS) {
+        openPlayer(tile);
+        return;
+      }
+      if (autoHide.touch()) return; // the first tap only reveals the controls
+      if (snapRef.current?.featured !== tile) void send({ type: 'feature', tile });
+    },
+    [view, openPlayer, autoHide, send],
+  );
+  const refuse = useCallback(
+    (r: string | null) => r && toast(REFUSAL_TEXT[r as keyof typeof REFUSAL_TEXT]),
+    [toast],
+  );
+  const keepWatching = useCallback(
+    async (tile: number) => {
+      const s = snapRef.current;
+      const t = s?.tiles.find((x) => x.index === tile);
+      if (!t || t.brk.state !== 'final') return;
+      await send({ type: 'keep_stream', tile });
+      if (t.hadAudio && !s?.directorOn) await send({ type: 'set_audio_tile', tile });
+      toast(`Tile ${tile + 1} keeps playing`);
+    },
+    [send, toast],
+  );
+  const removeFromScreen = useCallback(
+    (tile: number) => {
+      const r = slots.remove(tile);
+      if (r) refuse(r);
+      else toast(`Tile ${tile + 1} off screen · the next best game fills it`);
+    },
+    [slots, refuse, toast],
+  );
+  const watchGame = useCallback(
+    async (g: GameView, then: (tile: number) => void) => {
+      setPendingId(g.id);
+      try {
+        const tile = await bridge.watchGame(g.id);
+        const mapped = await bridge.command({ type: 'map_tile', tile, game_id: g.id });
+        if (!mapped.ok) toast(mapped.message ?? `Could not open ${matchup(g)}`);
+        else then(tile);
+      } catch (e) {
+        toast(e instanceof Error ? e.message : `No stream for ${matchup(g)}`);
+      } finally {
+        setPendingId(null);
+      }
+    },
+    [bridge, toast],
+  );
+  // A found stream goes on screen once the engine shows it.
+  const [pendingAdd, setPendingAdd] = useState<{ tile: number; replace: number | null } | null>(null);
+  useEffect(() => {
+    if (!pendingAdd || !slots.input?.candidates.some((c) => c.tile === pendingAdd.tile)) return;
+    const r =
+      pendingAdd.replace != null
+        ? slots.swap(pendingAdd.replace, pendingAdd.tile)
+        : slots.add(pendingAdd.tile);
+    if (r && r !== 'already_shown') refuse(r);
+    setPendingAdd(null);
+  }, [pendingAdd, slots, refuse]);
+
+  const onFrame = useCallback(
+    (tile: number, frame: CapturedFrame) =>
+      bridge
+        .command({
+          type: 'observe_frame',
+          tile,
+          width: frame.width,
+          height: frame.height,
+          gray: frame.gray,
+          ocr: frame.ocr ?? null,
+        })
+        .catch(() => undefined),
+    [bridge],
+  );
+  const onPlaybackFailed = useCallback(
+    (tile: number) =>
+      bridge.tryMirror(tile).then(
+        () => toast('Trying another stream'),
+        (e: unknown) => {
+          toast(e instanceof Error ? e.message : 'No other stream for this game');
+          return Promise.reject(e instanceof Error ? e : new Error('No other stream for this game'));
+        },
+      ),
+    [bridge, toast],
+  );
+  const fullscreen = useCallback(() => {
+    const el = document.documentElement;
+    if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
+    else
+      void el
+        .requestFullscreen?.()
+        .then(() =>
+          (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.(
+            'landscape',
+          ),
+        )
+        .catch(() => toast('Full screen isn’t available here'));
+  }, [toast]);
+
+  // ---- toast lane ----
+  const promoToast: LaneToast | null =
+    promoId != null && last && last.id === promoId && snap
+      ? (() => {
+          const { text, keep } = promotionText(last, snap);
+          return {
+            id: `p${last.id}`,
+            kind: 'promo' as const,
+            text,
+            action: keep
+              ? {
+                  label: keep,
+                  run: () => {
+                    const r = slots.keep(last.id);
+                    setPromoId(null);
+                    if (r) refuse(r);
+                  },
+                }
+              : undefined,
+          };
+        })()
+      : null;
+  const info = infos[0] ?? null;
+  useEffect(() => {
+    if (!info) return;
+    const id = window.setTimeout(() => setInfos((xs) => xs.filter((x) => x.id !== info.id)), INFO_TOAST_MS);
+    return () => window.clearTimeout(id);
+  }, [info]);
+  const laneToast = view === 'pip' ? null : (promoToast ?? info);
+
+  if (!snap) {
+    return (
+      <div className="m-app" data-theme="floodlight">
+        <div className="m-boot" role="status">
+          Starting…
+        </div>
+      </div>
+    );
+  }
+
+  // ---- wall ----
+  const shown = slots.state.order;
+  const playerTile = program != null && shown.includes(program) ? program : (order[0] ?? null);
+  const pipTile = listening != null && shown.includes(listening) ? listening : playerTile;
+  const roleFor = (tile: number, pos: number): TileRole => {
+    if (view === 'pip') return tile === pipTile ? 'pip' : 'hidden';
+    if (view === 'player') return tile === playerTile ? 'main' : 'hidden';
+    if (prefs.layout === 'grid') return 'grid';
+    return pos === 0 ? 'main' : 'bench';
+  };
+  const items: WallTile[] = order.flatMap((i, pos) => {
+    const t = snap.tiles.find((x) => x.index === i);
+    if (!t) return [];
+    return [
+      {
+        tile: t,
+        game: gameFor(snap, t),
+        role: roleFor(i, pos),
+        position: pos,
+        pinned: slots.state.pins.includes(i),
+        promoted: !!last && last.kind !== 'manual' && last.incoming === i && snap.now - last.at < STAMP_MS,
+      },
+    ];
+  });
+  const checkMs = timingMs(COMMERCIAL_CHECK_METER, settings.breakCheckMs);
+  const sampleMs = (role: TileRole) =>
+    docHidden
+      ? null
+      : role === 'main' || role === 'pip'
+        ? checkMs
+        : Math.max(checkMs, role === 'hidden' ? 3000 : 2000);
+  const slotScores = new Map((slots.input?.candidates ?? []).map((c) => [c.tile, c.score]));
+  const rowActions: RowActions = {
+    onMenu: (tile) => setOverlay({ kind: 'slab', tile }),
+    onKeep: (tile) => void keepWatching(tile),
+    onSwapLive: (tile) => setOverlay({ kind: 'swap', tile, liveOnly: true }),
+    onRemove: removeFromScreen,
+    onListen: listen,
+  };
+  const maxHeight =
+    quality !== 'auto' ? Number(quality) : net === 'cellular' && prefs.cellularCap720 ? 720 : null;
+  const pt = snap.tiles.find((t) => t.index === playerTile);
+  const bestLive = (() => {
+    const r = [...snap.scores]
+      .filter((x) => !x.excluded && x.tile !== playerTile && x.breakState === 'live')
+      .sort((a, b) => b.score - a.score)[0];
+    return r ? { tile: r.tile, label: r.matchup } : null;
+  })();
+
+  const slabTile = overlay?.kind === 'slab' ? snap.tiles.find((t) => t.index === overlay.tile) : undefined;
+  const slabItems: SlabItem[] = slabTile
+    ? [
+        {
+          id: 'listen',
+          label: 'Listen',
+          sub: `Make T${slabTile.index + 1} the audio tile`,
+          icon: 'speaker',
+          run: () => listen(slabTile.index),
+          disabled: listening === slabTile.index,
+        },
+        {
+          id: 'watch',
+          label: 'Watch full screen',
+          sub: 'Opens the single-game view',
+          icon: 'watch',
+          run: () => openPlayer(slabTile.index),
+        },
+        {
+          id: 'pin',
+          label: slots.state.pins.includes(slabTile.index) ? 'Unpin tile' : 'Pin tile',
+          sub: slots.state.pins.includes(slabTile.index)
+            ? 'The director may swap it again'
+            : 'Director won’t take it off',
+          icon: 'pin',
+          run: () => refuse(slots.pin(slabTile.index)),
+        },
+        {
+          id: 'swap',
+          label: 'Swap game',
+          sub:
+            slabTile.index === listening
+              ? 'Has the audio · listen to another game first'
+              : slabTile.index === program
+                ? 'The program stays on screen'
+                : 'Pick another game for this screen',
+          icon: 'swap',
+          run: () => setTimeout(() => setOverlay({ kind: 'swap', tile: slabTile.index, liveOnly: false }), 0),
+          disabled: slabTile.index === listening || slabTile.index === program,
+        },
+        {
+          id: 'sync',
+          label: 'Score sync',
+          sub: `${slabTile.delayMs >= 0 ? '+' : ''}${(slabTile.delayMs / 1000).toFixed(1)} s · in Controls`,
+          icon: 'sync',
+          run: () => setTimeout(() => setOverlay({ kind: 'controls' }), 0),
+        },
+        {
+          id: 'remove',
+          label: 'Remove tile',
+          sub: 'The next best game fills the screen',
+          icon: 'remove',
+          run: () => removeFromScreen(slabTile.index),
+          disabled: slabTile.index === listening || slabTile.index === program,
+        },
+      ]
+    : [];
+
+  const navHidden = view !== 'mv' || (tab === 'multiview' && !chromeUp);
+  const dockShown = view === 'player' || (view === 'mv' && tab === 'multiview' && chromeUp);
+  const appStyle = {} as CSSProperties;
+  const settingsSection: SectionId | null =
+    page && page !== 'director' && page !== 'phone' && page !== 'sources' ? page : null;
+
+  return (
+    <div
+      className="m-app"
+      data-theme="floodlight"
+      data-view={view}
+      data-tab={tab}
+      data-covered={covered ? '1' : undefined}
+      data-nav={navHidden ? undefined : '1'}
+      data-dock={dockShown ? '1' : undefined}
+      data-toast={laneToast ? '1' : undefined}
+      style={appStyle}
+    >
+      <main
+        className="m-stage"
+        aria-label={view === 'player' ? 'Player' : 'Multiview'}
+        aria-hidden={covered ? true : undefined}
+        inert={covered ? true : undefined}
+        onPointerDown={() => view === 'mv' && autoHide.poke()}
+      >
+        {view === 'mv' ? (
+          <PageHead
+            kicker="Multiview"
+            stat={`${shown.length} playing${net === 'cellular' && capacity < 4 ? ' · mobile data' : ''}`}
+            title="Multiview"
+            id="m-mv-t"
+          >
+            <div
+              className="m-layout"
+              data-hidden={chromeUp ? undefined : '1'}
+              inert={chromeUp ? undefined : true}
+            >
+              <Segmented
+                label="Layout"
+                value={prefs.layout}
+                onChange={(l) => setPrefs({ layout: l })}
+                options={[
+                  { value: 'one_plus_three', label: '1+3', aria: 'One plus three' },
+                  { value: 'grid', label: '2×2', aria: 'Two by two' },
+                ]}
+              />
+            </div>
+          </PageHead>
+        ) : view === 'player' ? (
+          <div className="m-tab m-ptab">
+            <button
+              type="button"
+              className="m-ib bare"
+              aria-label="Back to multiview"
+              onClick={() => setPlayer(false)}
+            >
+              <Icon name="back" />
+            </button>
+            <div className="m-ptab-t">
+              <h1>{pt ? tileName(pt, gameFor(snap, pt)) : 'Player'}</h1>
+              <small>
+                {pt ? `Tile ${pt.index + 1}` : ''}
+                {pt?.featured ? ' · program' : ''} · director {snap.directorOn ? 'on' : 'off'}
+              </small>
+            </div>
+            {native.available && native.pipSupported && (
+              <button
+                type="button"
+                className="m-ib"
+                aria-label="Picture-in-picture"
+                onClick={native.enterPip}
+              >
+                <Icon name="pip" />
+              </button>
+            )}
+            <button type="button" className="m-ib" aria-label="Full screen" onClick={fullscreen}>
+              <Icon name="full" />
+            </button>
+          </div>
+        ) : null}
+        <Wall
+          key="wall"
+          view={view === 'mv' ? (prefs.layout === 'grid' ? 'grid' : 'p13') : view}
+          items={items}
+          common={{
+            listening,
+            now: snap.now,
+            masterVolume: settings.masterVolume,
+            masterMuted: settings.masterMuted,
+            spoilerFree: settings.spoilerFree,
+            sampleMs,
+            maxHeight,
+            onTap,
+            onLongPress: (tile) => setOverlay({ kind: 'slab', tile }),
+            onItsBack: (tile) => void send({ type: 'its_back', tile }),
+            onKeep: (tile) => void keepWatching(tile),
+            onSwapLive: (tile) => setOverlay({ kind: 'swap', tile, liveOnly: true }),
+            onRemove: removeFromScreen,
+            onFrame,
+            onPlaybackFailed,
+          }}
+        >
+          {view === 'mv' && prefs.layout === 'one_plus_three' && order.length > 1 && (
+            <p className="m-benchk kick" style={{ order: 5 } as CSSProperties}>
+              Bench
+              <span className="hash" aria-hidden="true" />
+              <span className="m">{order.length - 1} playing · tap for program</span>
+            </p>
+          )}
+          {view === 'mv' &&
+            prefs.layout === 'one_plus_three' &&
+            order.slice(1).map((i, k) => {
+              const t = snap.tiles.find((x) => x.index === i);
+              return t ? (
+                <BenchInfo
+                  key={`b${i}`}
+                  t={t}
+                  snap={snap}
+                  score={slotScores.get(i) ?? 0}
+                  position={k + 1}
+                  guard={slots.insight?.guard[i] ?? null}
+                  spoilerFree={settings.spoilerFree}
+                  listening={listening === i}
+                  a={rowActions}
+                />
+              ) : null;
+            })}
+          {view === 'mv' && prefs.layout === 'grid' && (
+            <GridRows
+              order={order}
+              snap={snap}
+              scores={slotScores}
+              listening={listening}
+              spoilerFree={settings.spoilerFree}
+              a={rowActions}
+            />
+          )}
+        </Wall>
+        {view === 'mv' && shown.length === 0 && (
+          <div className="m-empty-card">
+            <b>Nothing on screen</b>
+            <p>
+              {sourceCount === 0
+                ? 'EndZone ships with no sources. Add your own streams in Settings › Sources.'
+                : 'Pick a game in Games to put it on screen.'}
+            </p>
+            <button type="button" className="m-btn sm" onClick={() => setTab('games')}>
+              Games
+            </button>
+          </div>
+        )}
+        {view === 'player' && pt && (
+          <div className="m-pinfo">
+            <BreakCard
+              t={pt}
+              snap={snap}
+              best={bestLive}
+              onBack={(tile) => void send({ type: 'its_back', tile })}
+              onListen={listen}
+            />
+            <PlayerHero t={pt} snap={snap} spoilerFree={settings.spoilerFree} />
+            <div className="m-pchips">
+              <span className={`m-chip2${snap.directorOn ? ' on' : ''}`}>
+                <Icon name="speaker" />
+                {snap.directorOn ? 'Audio follows director' : 'Audio: your pick'}
+              </span>
+              <button
+                type="button"
+                className={`m-chip2${snap.directorOn ? ' on' : ''}`}
+                aria-pressed={snap.directorOn}
+                onClick={() => void send({ type: 'set_director', on: !snap.directorOn })}
+              >
+                <Icon name="director" />
+                Director {snap.directorOn ? 'on' : 'off'}
+              </button>
+            </div>
+            <DirectorQueue
+              snap={snap}
+              rows={snap.scores}
+              shown={shown}
+              slotScores={slotScores}
+              insight={slots.insight}
+              spoilerFree={settings.spoilerFree}
+              onPick={(tile) => void send({ type: 'feature', tile })}
+            />
+          </div>
+        )}
+      </main>
+
+      {hint && view === 'mv' && tab === 'multiview' && (
+        <div className="m-hintbar" role="status">
+          Tap the screen for controls
+        </div>
+      )}
+
+      {covered && (
+        <div className="m-page" key={tab}>
+          {tab === 'home' && (
+            <Home
+              snap={snap}
+              settings={settings}
+              shown={shown}
+              sourceCount={sourceCount}
+              onWatch={() => playerTile != null && openPlayer(playerTile)}
+              onMultiview={() => setTab('multiview')}
+              onSources={() => {
+                setTab('settings');
+                setPage('sources');
+              }}
+              onToggleSpoilers={() =>
+                void bridge
+                  .saveSettings({ spoilerFree: !settings.spoilerFree })
+                  .then(setSettings, () => undefined)
+              }
+              onRetry={() => void bridge.retryData().catch(() => undefined)}
+              onTile={(tile) => openPlayer(tile)}
+            />
+          )}
+          {tab === 'games' && (
+            <Games
+              snap={snap}
+              settings={settings}
+              shown={shown}
+              pendingId={pendingId}
+              onAdd={(tile) => {
+                const r = slots.add(tile);
+                if (r) refuse(r);
+                else toast(`Tile ${tile + 1} on screen`);
+              }}
+              onFind={(g) => void watchGame(g, (tile) => setPendingAdd({ tile, replace: null }))}
+              onOpenTile={(tile) => openPlayer(tile)}
+              onMultiview={() => setTab('multiview')}
+            />
+          )}
+          {tab === 'settings' && page == null && (
+            <SettingsList
+              settings={settings}
+              prefs={prefs}
+              sourceCount={sourceCount}
+              onOpen={setPage}
+              onSpoilers={(on) =>
+                void bridge.saveSettings({ spoilerFree: on }).then(setSettings, () => undefined)
+              }
+            />
+          )}
+          {tab === 'settings' && page === 'director' && (
+            <DirectorPage
+              prefs={prefs}
+              directorOn={snap.directorOn}
+              onPrefs={setPrefs}
+              onDirector={(on) => void send({ type: 'set_director', on })}
+              onMore={() => setPage('dir')}
+              onBack={() => setPage(null)}
+            />
+          )}
+          {tab === 'settings' && page === 'phone' && (
+            <PhonePage
+              prefs={prefs}
+              settings={settings}
+              native={native}
+              net={net}
+              onPrefs={setPrefs}
+              onVolume={setVolume}
+              onMute={toggleMute}
+              onBack={() => setPage(null)}
+            />
+          )}
+        </div>
+      )}
+
+      <ToastLane toast={laneToast} />
+      {view !== 'pip' && (
+        <Dock
+          volume={settings.masterVolume}
+          muted={settings.masterMuted}
+          onMute={toggleMute}
+          onVolume={setVolume}
+          onControls={() => setOverlay({ kind: 'controls' })}
+          hidden={!dockShown}
+        />
+      )}
+      {view === 'mv' && (
+        <NavBar
+          tab={tab}
+          onTab={(t) => {
+            setTab(t);
+            if (t !== 'settings') setPage(null);
+            autoHide.poke();
+          }}
+          playing={shown.length}
+          hidden={navHidden}
+        />
+      )}
+
+      {overlay?.kind === 'controls' && (
+        <ControlsSheet
+          snap={snap}
+          settings={settings}
+          listening={listening}
+          layout={prefs.layout}
+          quality={quality}
+          native={native}
+          onClose={() => setOverlay(null)}
+          onVolume={setVolume}
+          onMute={toggleMute}
+          onDirector={(on) => void send({ type: 'set_director', on })}
+          onNudge={(tile, delta_ms) => void send({ type: 'nudge_delay', tile, delta_ms })}
+          onFollow={(tile, on) => void send({ type: 'set_delay_follow', tile, on })}
+          onLayout={(l) => setPrefs({ layout: l })}
+          onQuality={setQuality}
+          onFullscreen={fullscreen}
+        />
+      )}
+      {overlay?.kind === 'slab' && slabTile && (
+        <SlabMenu
+          tile={slabTile}
+          game={gameFor(snap, slabTile)}
+          items={slabItems}
+          onClose={() => setOverlay(null)}
+        />
+      )}
+      {overlay?.kind === 'swap' && (
+        <SwapSheet
+          snap={snap}
+          tile={overlay.tile}
+          shown={shown}
+          liveOnly={overlay.liveOnly}
+          spoilerFree={settings.spoilerFree}
+          onClose={() => setOverlay(null)}
+          onPick={(incoming) => {
+            setOverlay(null);
+            const r = overlay.tile == null ? slots.add(incoming) : slots.swap(overlay.tile, incoming);
+            if (r) refuse(r);
+          }}
+          onFind={(g) => {
+            const replace = overlay.tile;
+            setOverlay(null);
+            void watchGame(g, (tile) => setPendingAdd({ tile, replace }));
+          }}
+        />
+      )}
+
+      {tab === 'settings' && settingsSection && (
+        <SettingsPanel
+          bridge={bridge}
+          settings={settings}
+          games={snap.games}
+          tiles={snap.tiles}
+          initialTab={settingsSection}
+          closeLabel="Settings"
+          onChange={(s) => {
+            settingsRef.current = s;
+            setSettings(s);
+          }}
+          onClose={() => setPage(null)}
+          onNudgeDelay={(tile, delta_ms) => void send({ type: 'nudge_delay', tile, delta_ms })}
+          onFollowPicture={(tile, on) => void send({ type: 'set_delay_follow', tile, on })}
+        />
+      )}
+      {tab === 'settings' && page === 'sources' && (
+        <SourcesPanel
+          bridge={bridge}
+          mode={snap.mode}
+          tiles={snap.tiles}
+          games={snap.games}
+          onClose={() => setPage(null)}
+          onNudgeDelay={(tile, delta_ms) => void send({ type: 'nudge_delay', tile, delta_ms })}
+          onFollowPicture={(tile, on) => void send({ type: 'set_delay_follow', tile, on })}
+          onSourcesChanged={(s) => setSourceCount(s.sources.length)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Player score hero: logos, names, scores, clock and down, win probability. */
+function PlayerHero({
+  t,
+  snap,
+  spoilerFree,
+}: {
+  t: { index: number; gameId: string | null };
+  snap: UiSnapshot;
+  spoilerFree: boolean;
+}) {
+  const g = snap.games.find((x) => x.id === t.gameId);
+  if (!g) return null;
+  const tile = snap.tiles.find((x) => x.index === t.index);
+  const hide = spoilerFree || g.status === 'scheduled' || !!g.scorePending;
+  const wp = g.homeWp != null && !spoilerFree ? Math.round((1 - g.homeWp) * 100) : null;
+  return (
+    <section className="m-phero" aria-label={`${matchup(g)} score`}>
+      <div className="side">
+        <b>{g.away.abbr}</b>
+        <small>{g.away.shortName ?? g.away.name}</small>
+        <span className="big">{hide ? '–' : g.awayScore}</span>
+      </div>
+      <div className="mid">
+        <span className="clk">{tile && isCommercial(tile) ? 'Break' : g.clockLabel}</span>
+        {g.situationLabel && !g.scorePending && <span className="dd">{g.situationLabel}</span>}
+      </div>
+      <div className="side r">
+        <b>{g.home.abbr}</b>
+        <small>{g.home.shortName ?? g.home.name}</small>
+        <span className="big">{hide ? '–' : g.homeScore}</span>
+      </div>
+      {wp != null && (
+        <div
+          className="m-wp"
+          aria-label={`Win probability ${g.away.abbr} ${wp}%, ${g.home.abbr} ${100 - wp}%`}
+        >
+          <span>
+            {g.away.abbr} {wp}%
+          </span>
+          <i>
+            <b style={{ width: `${wp}%` }} />
+          </i>
+          <span>
+            {100 - wp}% {g.home.abbr}
+          </span>
+        </div>
+      )}
+    </section>
+  );
+}

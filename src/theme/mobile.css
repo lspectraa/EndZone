@@ -1,0 +1,38 @@
+/*
+ * Phone layout tokens (src/mobile, Galaxy S26 Ultra 412×915 dp portrait). Colours, fonts and shapes
+ * come from the Floodlight tokens in tokens.css; this block adds sizes, insets and the few
+ * phone-only colour roles, all as custom properties.
+ */
+[data-ui='mobile'] {
+  /* Edge-to-edge insets: the larger of env() and what the Android media plugin reports. */
+  --m-top: max(env(safe-area-inset-top, 0px), var(--m-native-top, 0px));
+  --m-bot: max(env(safe-area-inset-bottom, 0px), var(--m-native-bottom, 0px));
+  --m-left: max(env(safe-area-inset-left, 0px), var(--m-native-left, 0px));
+  --m-right: max(env(safe-area-inset-right, 0px), var(--m-native-right, 0px));
+  /* chrome */
+  --m-pad: 16px;
+  --m-nav-h: 76px;
+  --m-dock-h: 68px;
+  --m-lane-h: 64px;
+  --m-tab-h: 56px;
+  /* Material 3 touch target */
+  --m-hit: 48px;
+  /* bench thumbnail column (1 + 3) */
+  --m-bench-w: 46%;
+  --m-gap: 8px;
+  /* motion */
+  --m-t-chrome: calc(var(--k, 1) * 0.28s);
+  /* phone-only colour roles (aliases of Floodlight tokens) */
+  --m-state: rgba(255, 255, 255, 0.08);
+  --m-state-press: rgba(255, 255, 255, 0.14);
+  --m-chrome-bg: var(--dock-1);
+  --m-chrome-bg-2: var(--dock-2);
+  --m-nav-bg: var(--bg-2);
+  --m-tile-line: var(--tile-line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ui='mobile'] {
+    --m-t-chrome: 0s;
+  }
+}
