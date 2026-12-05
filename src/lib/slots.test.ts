@@ -59,16 +59,55 @@ describe('named layouts', () => {
   });
 
   it('picks a main-plus layout for the tile count until the user chooses', () => {
-    expect([1, 2, 3, 4, 5, 6, 7, 8].map((n) => autoLayout(n))).toEqual([
+    const counts = [1, 2, 3, 4, 5, 6, 7, 8];
+    const mainPlus = ['focus', 'main3', 'main3', 'main3', 'main5', 'main5', 'main7', 'main7'];
+    expect(counts.map((n) => autoLayout(n))).toEqual(mainPlus);
+    expect(counts.map((n) => autoLayout(n, 'main_plus'))).toEqual(mainPlus);
+  });
+
+  it('uses the equal grids when the core says no game stands out', () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 8].map((n) => autoLayout(n, 'grid'))).toEqual([
       'focus',
-      'main3',
-      'main3',
-      'main3',
-      'main5',
-      'main5',
-      'main7',
-      'main7',
+      'quad',
+      'quad',
+      'quad',
+      'grid6',
+      'grid6',
+      'grid8',
+      'grid8',
     ]);
+    for (const n of [2, 4, 6, 8]) {
+      expect(layoutInfo(autoLayout(n, 'grid')).equal).toBe(true);
+      expect(layoutInfo(autoLayout(n, 'main_plus')).equal).toBe(false);
+    }
+  });
+
+  it('keeps the presence rules in the grid shape', () => {
+    const on = (index: number) => ({ index, source: {}, brk: { state: 'live' as const, halftime: false } });
+    const ad = (index: number) => ({ index, source: {}, brk: { state: 'break' as const, halftime: false } });
+    const final = (index: number) => ({
+      index,
+      source: {},
+      brk: { state: 'final' as const, halftime: false },
+    });
+    const half = (index: number) => ({
+      index,
+      source: {},
+      brk: { state: 'halftime' as const, halftime: true },
+    });
+    // Halftime stays off and a commercial only takes a spare slot, whatever the shape.
+    const g = autoBoard([on(0), on(1), on(2), ad(3), half(4), ad(5)], 2, [], 'grid');
+    expect(g.layout).toBe('quad');
+    expect(g.order).toEqual([0, 1, 2, 3]);
+    // An equal layout does not pull the featured tile into slot 0.
+    expect(g.order[0]).toBe(0);
+    const m = autoBoard([on(0), on(1), on(2), ad(3), half(4), ad(5)], 2, [], 'main_plus');
+    expect(m.layout).toBe('main3');
+    expect(m.order[0]).toBe(2);
+    // One game on is Focus in either shape; a final counts as on.
+    expect(autoBoard([on(0), ad(1)], 0, [], 'grid').layout).toBe('focus');
+    expect(autoBoard([on(0), final(1), on(2), on(3), on(4)], 0, [], 'grid').layout).toBe('grid6');
+    expect(autoBoard([], null, [], 'grid')).toEqual({ layout: 'focus', order: [] });
   });
 
   it('sizes Auto from games on, hides intermissions, and focuses a single game', () => {

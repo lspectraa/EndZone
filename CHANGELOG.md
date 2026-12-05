@@ -11,6 +11,12 @@ Requested by Spectra on 2026-12-05.
   remain: Focus, 1 + 3, Quad, 1 + 5, Six, 1 + 7, Eight. A saved Side by side pick falls back to
   Auto. Two games on Auto use 1 + 3 (the spare slots take games in commercial, else stay empty).
   The phone's 1 + 3 / 2 × 2 screens are unchanged.
+- **Auto uses an equal grid when no game stands out.** The core now decides Auto's shape
+  (`director/auto_layout.rs`, `snap.autoStyle`): 1 + n only while one game in play leads the
+  runner-up by more than the switch margin (`directorMargin`); otherwise Quad, Six or Eight.
+  Exactly on the margin and ties count as close. A new shape waits 5 s while the same games
+  stay on; a change in which games are on applies at once. Settings → Switch margin says so.
+  The demo timeline was re-exported with the new field.
 
 ## [Unreleased] — Android audit fixes (2026-12-05)
 

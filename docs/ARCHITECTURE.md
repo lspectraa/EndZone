@@ -224,9 +224,11 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   Quad, 1 + 5, Six, 1 + 7, Eight; Side by side and its "Also live" bench were removed on
   2026-12-05); `src/lib/slots.ts` computes exact 16:9 rects for the measured stage and the slot
   order. The featured tile wears the red PGM tally.
-  - Layout: auto by tile count until the user picks one (persisted); `G` cycles. Tiles past
-    the layout's count stay mounted off-screen, muted and inert. Positions animate unless
-    reduced motion is on.
+  - Layout: Auto until the user picks one (persisted); `G` cycles. Auto sizes by the games on
+    and takes its shape from the core (`snap.autoStyle`, `director/auto_layout.rs`): an equal
+    grid when no game leads the others by more than the switch margin, else 1 + n (ADR-010
+    update 2026-12-05). Tiles past the layout's count stay mounted off-screen, muted and inert.
+    Positions animate unless reduced motion is on.
   - Slots: in 1 + N layouts the featured tile takes slot 0 and the old main takes its slot, so
     nothing else moves; equal layouts (Quad, Six, Eight) don't reorder.
   - Control bar (`Dock.tsx`): score sync, one master volume (client gain on every player,

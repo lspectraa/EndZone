@@ -485,6 +485,40 @@ mod tests {
     use super::*;
     use crate::model::GameStatus;
 
+    /// The snapshot's Auto shape is the rail's: 1 + n while one game leads the runner-up by more
+    /// than the switch margin, the equal grid once the top games are within it. The demo has
+    /// both (a 27-point lead early, 9.9 points later). A wider margin makes it all grid.
+    #[test]
+    fn auto_style_follows_the_rail_and_the_switch_margin() {
+        use crate::director::auto_layout::{in_play, style_for};
+        use crate::director::AutoStyle;
+        let mut cfg = EngineConfig::default();
+        cfg.director.auto_layout.settle_ms = 0;
+        let mut d = DemoDriver::new(DEMO_SEED, cfg.clone());
+        let mut seen = std::collections::BTreeSet::new();
+        for k in 0..=60u64 {
+            let s = d.snapshot_at(k * 2_000);
+            let scores: Vec<f32> = in_play(&s).iter().filter_map(|(_, sc)| *sc).collect();
+            assert_eq!(
+                s.auto_style,
+                style_for(&scores, cfg.director.hysteresis.margin),
+                "frame {k}: {scores:?}"
+            );
+            seen.insert(format!("{:?}", s.auto_style));
+        }
+        assert!(
+            seen.contains("Grid") && seen.contains("MainPlus"),
+            "{seen:?}"
+        );
+
+        cfg.director.hysteresis.margin = 40.0;
+        let mut wide = DemoDriver::new(DEMO_SEED, cfg);
+        for k in 0..=60u64 {
+            let s = wide.snapshot_at(k * 2_000);
+            assert_eq!(s.auto_style, AutoStyle::Grid, "frame {k}");
+        }
+    }
+
     #[test]
     fn demo_starts_with_games_at_varied_stages() {
         let mut d = DemoDriver::new(DEMO_SEED, EngineConfig::default());

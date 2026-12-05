@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import type { Caption as CaptionT, DwellView, GameView, TileView } from '../types';
+import type { AutoStyle, Caption as CaptionT, DwellView, GameView, TileView } from '../types';
 import {
   arrangeOrder,
   autoBoard,
@@ -36,6 +36,8 @@ interface Props extends TileActions {
   layout?: NamedLayout;
   /** Auto hides intermissions and shrinks while games are in commercial. A chosen layout does not. */
   layoutAuto?: boolean;
+  /** Auto's shape from the core (`snap.autoStyle`): equal grid or a main tile plus the rest. */
+  autoStyle?: AutoStyle;
   now?: number;
   audioTile?: number | null;
   audioFollow?: boolean;
@@ -95,8 +97,8 @@ export function Stage(p: Props) {
   const indices = p.tiles.map((t) => t.index).sort((a, b) => a - b);
   const watched = p.tiles.filter((t) => t.source).length;
   const useAuto = p.layoutAuto ?? p.layout == null;
-  const board = useAuto ? autoBoard(p.tiles, p.featured, order.current) : null;
-  const layout: NamedLayout = board?.layout ?? p.layout ?? autoLayout(watched);
+  const board = useAuto ? autoBoard(p.tiles, p.featured, order.current, p.autoStyle) : null;
+  const layout: NamedLayout = board?.layout ?? p.layout ?? autoLayout(watched, p.autoStyle);
   const info = layoutInfo(layout);
   const prevFeatured = lastFeatured.current;
   let next = board?.order ?? arrangeOrder(order.current, indices, p.featured, prevFeatured, layout);

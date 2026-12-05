@@ -332,7 +332,15 @@ export interface UiSnapshot {
   dataStatus?: DataStatus | null;
   /** The phone's screens (core `director/slots.rs`). Absent until the phone sends `set_slots`. */
   slots?: SlotsView | null;
+  /**
+   * The desktop's Auto layout shape (core `director/auto_layout.rs`): `grid` when no game in play
+   * leads the others by more than the switch margin, else `main_plus`. Absent on old snapshots.
+   */
+  autoStyle?: AutoStyle;
 }
+
+/** Auto's shape: a main tile plus the rest, or equal tiles. */
+export type AutoStyle = 'main_plus' | 'grid';
 
 // ---- the phone's screens (crates/endzone-core/src/director/slots.rs) ----
 

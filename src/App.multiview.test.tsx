@@ -58,6 +58,12 @@ describe('Multiview keys', () => {
     expect(screen.getByRole('button', { name: /Layout: Auto/ })).toBeInTheDocument();
   });
 
+  it('uses the equal grid on Auto when the snapshot says no game stands out', async () => {
+    await setup({ ...snapshot(), autoStyle: 'grid' });
+    expect(screen.getByRole('main', { name: 'Multiview grid' })).toHaveAttribute('data-layout', 'quad');
+    expect(screen.getByRole('button', { name: 'Layout: Auto, Quad' })).toBeInTheDocument();
+  });
+
   it('treats a saved Side by side pick as Auto and offers no Side by side', async () => {
     localStorage.removeItem('endzone.rail');
     localStorage.removeItem('endzone.dock');

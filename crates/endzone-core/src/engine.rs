@@ -8,6 +8,7 @@ use crate::breaks::watermark::{MarkRead, Watermark, WatermarkSignal, WatermarkTr
 use crate::breaks::{BreakConfig, BreakDetector, Hint, LabelledExample, TileBreakView};
 use crate::data::slate::{Slate, SlateEvent};
 use crate::data::PlaysUpdate;
+use crate::director::auto_layout::{AutoLayout, AutoStyle};
 use crate::director::caption::{clock, Caption};
 use crate::director::slots::{SlotAction, SlotLayer, SlotsView};
 pub use crate::director::ToastKind;
@@ -203,6 +204,11 @@ pub struct UiSnapshot {
     /// phone turned the layer on with `set_slots` (the desktop never does).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slots: Option<SlotsView>,
+    /// The desktop's Auto layout shape (`director::auto_layout`): an equal grid when no game in
+    /// play leads the others by more than the switch margin, else a main tile plus the rest.
+    /// Old snapshots default to the main-plus shape, which is what Auto always used.
+    #[serde(default)]
+    pub auto_style: AutoStyle,
 }
 
 /// Top and bottom bands of a decoded frame, for the system text engine.
@@ -323,6 +329,8 @@ pub struct Engine {
     last_frame: BTreeMap<u8, Millis>,
     /// The phone's screens (off unless the phone turns them on).
     slots: SlotLayer,
+    /// The desktop's Auto layout shape, with its settle time.
+    auto_layout: AutoLayout,
 }
 
 /// Field position label from the scoreboard's view ("IWS 4", "GBU 38", "50").
@@ -473,6 +481,7 @@ impl Engine {
             went_final: BTreeMap::new(),
             last_frame: BTreeMap::new(),
             slots: SlotLayer::default(),
+            auto_layout: AutoLayout::default(),
         }
     }
 
@@ -1468,9 +1477,11 @@ impl Engine {
             clips: self.clips.iter().cloned().collect(),
             data_status: None,
             slots: None,
+            auto_style: AutoStyle::default(),
         };
         let mut snap = snap;
         snap.slots = self.slots.tick(&snap, &self.director.cfg);
+        snap.auto_style = self.auto_layout.tick(&snap, &self.director.cfg);
         self.last = Some(out);
         snap
     }

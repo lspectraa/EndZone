@@ -1,4 +1,4 @@
-import type { BreakState } from '../types';
+import type { AutoStyle, BreakState } from '../types';
 
 /** Grid placement for however many tiles are actually on screen. */
 export interface StageLayout {
@@ -129,15 +129,18 @@ export function layoutInfo(id: NamedLayout): LayoutInfo {
 }
 
 /**
- * The layout used until the user picks one: a main tile plus the rest, sized for the tile count
- * (the same shape as the count-based grid). Two games use 1 + 3: the main tile, the other game,
- * and two spare slots.
+ * The layout used until the user picks one, sized for the games on. The core decides the shape
+ * from the director's scores (`snap.autoStyle`, `director/auto_layout.rs`): `main_plus` when one
+ * game leads the others by more than the switch margin, `grid` when they are close. One game is
+ * Focus either way. Two games use the 4-tile layouts (1 + 3 or Quad); the spare slots take games
+ * in commercial, else stay empty.
  */
-export function autoLayout(count: number): NamedLayout {
+export function autoLayout(count: number, style: AutoStyle = 'main_plus'): NamedLayout {
   if (count <= 1) return 'focus';
-  if (count <= 4) return 'main3';
-  if (count <= 6) return 'main5';
-  return 'main7';
+  const grid = style === 'grid';
+  if (count <= 4) return grid ? 'quad' : 'main3';
+  if (count <= 6) return grid ? 'grid6' : 'main5';
+  return grid ? 'grid8' : 'main7';
 }
 
 /** A tile Auto can size a layout from. Tiles with no stream are ignored. */
@@ -174,15 +177,17 @@ export function autoPresence(t: AutoTile): 'on' | 'commercial' | 'away' | 'empty
 }
 
 /**
- * Auto's grid: sized by games actually on. Commercials do not raise the count; they fill a
- * spare slot of that layout when one is left. Intermissions, halftimes, and delays stay off
- * the grid (the panel still lists them). A final stays up. One game on is Focus until another
- * is on. When every game is in a commercial, the layout follows those.
+ * Auto's grid: sized by games actually on, in the shape the core picked (`style`, see
+ * `autoLayout`). Commercials do not raise the count; they fill a spare slot of that layout when
+ * one is left. Intermissions, halftimes, and delays stay off the grid (the panel still lists
+ * them). A final stays up. One game on is Focus until another is on. When every game is in a
+ * commercial, the layout follows those.
  */
 export function autoBoard(
   tiles: readonly AutoTile[],
   featured: number | null,
   prev: readonly number[] = [],
+  style: AutoStyle = 'main_plus',
 ): { layout: NamedLayout; order: number[] } {
   const on: number[] = [];
   const commercial: number[] = [];
@@ -193,7 +198,7 @@ export function autoBoard(
   }
   const count = on.length > 0 ? on.length : commercial.length;
   if (count === 0) return { layout: 'focus', order: [] };
-  const layout = autoLayout(count);
+  const layout = autoLayout(count, style);
   const spare = Math.max(0, layoutInfo(layout).tiles - (on.length > 0 ? on.length : 0));
   const commercialShown =
     on.length > 0
@@ -227,12 +232,7 @@ export interface Rect {
  * Slot rectangles for a stage of `width` × `height` px, slot 0 first (the main tile in the
  * 1 + N layouts). Every slot is 16:9 and the group is centred.
  */
-export function layoutGeometry(
-  id: NamedLayout,
-  width: number,
-  height: number,
-  gap = 8,
-): { rects: Rect[] } {
+export function layoutGeometry(id: NamedLayout, width: number, height: number, gap = 8): { rects: Rect[] } {
   const W = Math.max(0, width);
   const H = Math.max(0, height);
   const G = gap;

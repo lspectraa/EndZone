@@ -607,6 +607,7 @@ export function SettingsPanel({
                 void save({ directorMargin: v });
               }}
             />
+            <p className="hint">Auto layout also uses it: equal tiles unless one game leads by more.</p>
           </Box>
           <Box title="Stickiness" aside="bonus the featured game keeps · 0–20">
             <Meter

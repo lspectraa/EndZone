@@ -864,6 +864,35 @@ impl Default for SlotConfig {
     }
 }
 
+/// The desktop's Auto layout style (`auto_layout.rs`). Whether one game stands out is decided by
+/// the director's own [`HysteresisConfig::margin`] (Settings → "Switch margin",
+/// `directorMargin`); there is no separate dial for it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AutoLayoutConfig {
+    /// While the same games stay in play, a new style (grid or 1 + n) shows only after it has
+    /// been wanted this long, so a one-tick score flicker can't flip the board. A change in which
+    /// games are in play applies at once. Suggested default.
+    pub settle_ms: u64,
+}
+
+impl AutoLayoutConfig {
+    /// Bounds for [`AutoLayoutConfig::settle_ms`].
+    pub const SETTLE: MsBounds = MsBounds {
+        min: 0,
+        max: 60_000,
+        default: 5_000,
+    };
+}
+
+impl Default for AutoLayoutConfig {
+    fn default() -> Self {
+        Self {
+            settle_ms: Self::SETTLE.default,
+        }
+    }
+}
+
 /// Safeguards the director keeps around the score (product contracts, not scoring).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -930,6 +959,8 @@ pub struct DirectorConfig {
     pub latency: LatencyConfig,
     /// The phone's 4-screen layer (`slots.rs`).
     pub slots: SlotConfig,
+    /// The desktop's Auto layout style (`auto_layout.rs`).
+    pub auto_layout: AutoLayoutConfig,
 }
 
 impl Default for DirectorConfig {
@@ -962,6 +993,7 @@ impl Default for DirectorConfig {
             imminent: ImminentConfig::default(),
             latency: LatencyConfig::default(),
             slots: SlotConfig::default(),
+            auto_layout: AutoLayoutConfig::default(),
         }
     }
 }

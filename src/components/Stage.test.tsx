@@ -252,6 +252,30 @@ describe('Stage', () => {
     expect(document.querySelectorAll('.tile[data-tile]:not(.offscreen)')).toHaveLength(4);
   });
 
+  it('lays Auto out as equal tiles when the core says no game stands out', () => {
+    const s = eight();
+    const four = s.tiles.slice(0, 4);
+    const { rerender } = render(
+      <Stage {...base} tiles={four} games={s.games} featured={2} autoStyle="grid" />,
+    );
+    const stage = screen.getByRole('main', { name: 'Multiview grid' });
+    expect(stage).toHaveAttribute('data-layout', 'quad');
+    expect(new Set(four.map((t) => box(tileEl(t.index + 1)).w.toFixed(2))).size).toBe(1);
+    // One game stands out: a main tile plus the rest, with the featured game in slot 0.
+    rerender(<Stage {...base} tiles={four} games={s.games} featured={2} autoStyle="main_plus" />);
+    expect(stage).toHaveAttribute('data-layout', 'main3');
+    expectRect(tileEl(3), layoutGeometry('main3', 1416, 700, 8).rects[0]!);
+    rerender(<Stage {...base} tiles={s.tiles.slice(0, 6)} games={s.games} featured={2} autoStyle="grid" />);
+    expect(stage).toHaveAttribute('data-layout', 'grid6');
+    rerender(<Stage {...base} tiles={s.tiles} games={s.games} featured={2} autoStyle="grid" />);
+    expect(stage).toHaveAttribute('data-layout', 'grid8');
+    // A layout the user picked wins over the shape.
+    rerender(
+      <Stage {...base} tiles={s.tiles} games={s.games} featured={2} autoStyle="grid" layout="main5" layoutAuto={false} />,
+    );
+    expect(stage).toHaveAttribute('data-layout', 'main5');
+  });
+
   it('hides an intermission in Auto and keeps it on a chosen layout', () => {
     const s = snapshot();
     const tiles = s.tiles.map((t) =>
