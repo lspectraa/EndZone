@@ -1042,10 +1042,17 @@ async fn native_media(
 
 #[cfg(target_os = "android")]
 async fn native_media(
-    _app: &AppHandle,
+    app: &AppHandle,
     cmd: mobile::MediaCommand,
 ) -> Result<serde_json::Value, String> {
-    Err(format!("{} isn't available in this build", cmd.method()))
+    let handle = app
+        .try_state::<mobile::android::Media<tauri::Wry>>()
+        .map(|m| Arc::clone(&m.0))
+        .ok_or("The phone media plugin isn't loaded")?;
+    handle
+        .run_mobile_plugin_async::<serde_json::Value>(cmd.method(), cmd.payload())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 // ---- polling loop ----
@@ -1104,8 +1111,10 @@ fn smoke_exit(app: &AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(mobile::android::init());
+    builder
         .register_uri_scheme_protocol(logos::SCHEME, |ctx, request| {
             let cache = ctx
                 .app_handle()

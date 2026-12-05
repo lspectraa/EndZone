@@ -11,6 +11,7 @@ import {
   playableHere,
   promotionText,
   scoreLine,
+  sessionLine,
   statusLine,
   tileName,
   unplayable,
@@ -163,5 +164,22 @@ describe('promotionText', () => {
       text: 'Director: Tile 8 in, Tile 9 out',
       keep: 'Keep Tile 9',
     });
+  });
+});
+
+describe('sessionLine', () => {
+  const snap = snapshot();
+  const g1 = snap.games[0]!;
+
+  it('score and state without a running clock, so the notification rarely changes', () => {
+    expect(sessionLine(g1, tile(0, 'g1'), false)).toBe('CWT 17 · IWS 20 · Live');
+    const brk = tile(0, 'g1', { brk: { ...liveBrk, state: 'break', muted: true } });
+    expect(sessionLine(g1, brk, false)).toBe('CWT 17 · IWS 20 · Commercial break');
+    expect(sessionLine({ ...g1, status: 'final' }, tile(0, 'g1'), false)).toBe('CWT 17 · IWS 20 · Final');
+  });
+
+  it('respects spoiler-free and falls back to the stream type', () => {
+    expect(sessionLine(g1, tile(0, 'g1'), true)).toBe('CWT · IWS · Live');
+    expect(sessionLine(undefined, tile(0, '', { gameId: null }), false)).toBe('Demo graphics');
   });
 });

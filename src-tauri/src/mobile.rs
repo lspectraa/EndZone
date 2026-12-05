@@ -66,6 +66,74 @@ impl MediaCommand {
             MediaCommand::RequestNotifications => "requestNotifications",
         }
     }
+
+    /// Arguments for the Kotlin command: the fields without the `type` tag.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub fn payload(&self) -> serde_json::Value {
+        let mut v = serde_json::to_value(self).unwrap_or_default();
+        if let Some(o) = v.as_object_mut() {
+            o.remove("type");
+        }
+        v
+    }
+}
+
+/// One event from the phone, passed on to the UI only if it is a JSON object with a `type`
+/// (the UI validates the rest, see `parseNativeEvent`).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn event_payload(raw: &str) -> Option<serde_json::Value> {
+    let v: serde_json::Value = serde_json::from_str(raw).ok()?;
+    v.get("type")?.as_str()?;
+    Some(v)
+}
+
+/// The Kotlin side (`EndZoneMediaPlugin`, `MediaPlaybackService`) behind an inline plugin.
+#[cfg(target_os = "android")]
+pub mod android {
+    use std::sync::Arc;
+    use tauri::ipc::{Channel, InvokeResponseBody};
+    use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
+    use tauri::{Emitter, Manager, Runtime};
+
+    /// App event the UI listens to (`src/bridge/mobileNative.ts`).
+    pub const EVENT: &str = "mobile-media";
+
+    pub struct Media<R: Runtime>(pub Arc<PluginHandle<R>>);
+
+    /// No JS-callable plugin commands are granted: the UI goes through `mobile_media` only.
+    pub fn init<R: Runtime>() -> TauriPlugin<R> {
+        Builder::new("endzone-mobile")
+            .setup(|app, api| {
+                let handle = Arc::new(
+                    api.register_android_plugin("app.endzone.desktop", "EndZoneMediaPlugin")?,
+                );
+                app.manage(Media(Arc::clone(&handle)));
+                let emitter = app.clone();
+                // Hand Kotlin a Rust channel for its events. Off the setup thread, which may be
+                // the one that runs Android-context work.
+                std::thread::Builder::new()
+                    .name("endzone-media".into())
+                    .spawn(move || {
+                        let channel: Channel<serde_json::Value> = Channel::new(move |body| {
+                            let raw = match body {
+                                InvokeResponseBody::Json(s) => s,
+                                InvokeResponseBody::Raw(b) => String::from_utf8_lossy(&b).into(),
+                            };
+                            if let Some(v) = super::event_payload(&raw) {
+                                let _ = emitter.emit(EVENT, v);
+                            }
+                            Ok(())
+                        });
+                        let args = serde_json::json!({ "handler": channel });
+                        // Without the channel the commands still work; only the phone's events
+                        // (PiP, buttons, volume) don't reach the UI. The shell logs nothing.
+                        let _ =
+                            handle.run_mobile_plugin::<serde_json::Value>("setEventChannel", args);
+                    })?;
+                Ok(())
+            })
+            .build()
+    }
 }
 
 #[cfg(test)]
@@ -87,6 +155,33 @@ mod tests {
             serde_json::from_value::<MediaCommand>(serde_json::json!({ "type": "open_url" }))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn kotlin_payload_drops_the_tag() {
+        let c = MediaCommand::SetSystemVolume { level: 7 };
+        assert_eq!(c.payload(), serde_json::json!({ "level": 7 }));
+        assert_eq!(MediaCommand::EnterPip.payload(), serde_json::json!({}));
+        let s = MediaCommand::SetSession {
+            active: true,
+            title: "TEX–LSU".into(),
+            subtitle: "TEX 17 · LSU 20 · Live".into(),
+            muted: false,
+        };
+        assert_eq!(s.payload()["title"], "TEX–LSU");
+        assert!(s.payload().get("type").is_none());
+    }
+
+    #[test]
+    fn only_typed_json_objects_reach_the_ui() {
+        assert_eq!(
+            event_payload(r#"{"type":"pip","active":true}"#),
+            Some(serde_json::json!({ "type": "pip", "active": true }))
+        );
+        assert_eq!(event_payload(r#"{"active":true}"#), None);
+        assert_eq!(event_payload(r#"{"type":3}"#), None);
+        assert_eq!(event_payload("not json"), None);
+        assert_eq!(event_payload("[1]"), None);
     }
 
     #[test]

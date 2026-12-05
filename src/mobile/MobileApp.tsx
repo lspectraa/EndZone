@@ -21,7 +21,8 @@ import {
 import { useAutoHide } from './lib/useAutoHide';
 import { useNativeMedia } from './lib/useNativeMedia';
 import { REFUSAL_TEXT, useTileSlots } from './lib/useTileSlots';
-import { gameFor, isCommercial, promotionText, statusLine, tileName } from './lib/view';
+import { INITIAL_FOCUS, onFocus, ownChange, userMuteChanged, type FocusState } from './lib/focusPolicy';
+import { gameFor, isCommercial, promotionText, sessionLine, tileName } from './lib/view';
 import type { TileRole } from './MobileTile';
 import { ControlsSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
 import { Icon, PageHead, Segmented } from './parts';
@@ -224,10 +225,12 @@ export function MobileApp({
     [bridge, toast],
   );
   useEffect(() => () => void (saveTimer.current != null && window.clearTimeout(saveTimer.current)), []);
-  const toggleMute = useCallback(
-    () => setMaster({ masterMuted: !settingsRef.current.masterMuted }),
-    [setMaster],
-  );
+  // Audio focus memory (calls, other media apps); see lib/focusPolicy.
+  const focusMemo = useRef(INITIAL_FOCUS);
+  const toggleMute = useCallback(() => {
+    focusMemo.current = userMuteChanged(focusMemo.current);
+    setMaster({ masterMuted: !settingsRef.current.masterMuted });
+  }, [setMaster]);
   const setVolume = useCallback(
     (v: number) =>
       setMaster({
@@ -276,18 +279,30 @@ export function MobileApp({
   // ---- native media (Android) ----
   const lt = snap?.tiles.find((t) => t.index === listening);
   const lg = snap ? gameFor(snap, lt) : undefined;
+  const sessionUp = !!lt && slots.state.order.includes(lt.index) && prefs.backgroundAudio;
+  // A session start or an audio move is our own doing: a focus loss right after it is the WebView.
+  useEffect(() => {
+    if (sessionUp) focusMemo.current = ownChange(focusMemo.current, performance.now());
+  }, [sessionUp, listening]);
   const native = useNativeMedia({
     media,
     session: {
       active: !!lt && slots.state.order.includes(lt.index),
       title: lt ? tileName(lt, lg) : 'EndZone',
-      subtitle: lt && snap ? statusLine(lg, lt, snap.now) : '',
+      subtitle: lt ? sessionLine(lg, lt, settings.spoilerFree) : '',
       muted: settings.masterMuted || !!lt?.brk.muted,
     },
     background: prefs.backgroundAudio,
     pipAllowed: prefs.autoPip,
     onMute: (m) => setMaster({ masterMuted: m }),
     onStop: () => setMaster({ masterMuted: true }),
+    onFocus: (state: FocusState) => {
+      const r = onFocus(state, focusMemo.current, performance.now(), settingsRef.current.masterMuted);
+      focusMemo.current = r.memo;
+      if (r.action === 'mute') setMaster({ masterMuted: true });
+      else if (r.action === 'unmute') setMaster({ masterMuted: false });
+      else if (r.action === 'release') void media.command({ type: 'release_focus' });
+    },
     forcePip: preview.pip,
   });
   const pip = native.pip;

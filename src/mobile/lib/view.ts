@@ -52,6 +52,21 @@ export function breakClock(t: TileView, now: number): string {
 
 export const isCommercial = (t: TileView): boolean => t.brk.state === 'break' && !t.brk.halftime;
 
+/**
+ * The media notification's second line: score and state, no running clock, so the
+ * notification only changes when something happens ("TEX 17 · LSU 20 · Live").
+ */
+export function sessionLine(g: GameView | undefined, t: TileView | undefined, spoilerFree: boolean): string {
+  if (!g) return t?.source ? t.source.typeLabel : '';
+  const state =
+    t && isCommercial(t)
+      ? 'Commercial break'
+      : g.status === 'in_progress'
+        ? 'Live'
+        : statusLine(g, undefined, 0);
+  return `${scoreLine(g, spoilerFree)} · ${state}`;
+}
+
 /** One status line for a row: clock and down, or what the game is doing instead. */
 export function statusLine(g: GameView | undefined, t: TileView | undefined, now: number): string {
   if (t && isCommercial(t)) return `Commercial · ${breakClock(t, now)}`;
