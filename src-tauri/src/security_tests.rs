@@ -115,9 +115,9 @@ fn dev_csp_only_relaxes_what_vite_dev_needs() {
     assert!(!csp("devCsp").contains("unsafe-eval"));
 }
 
-#[test]
-fn no_dangerous_security_switches() {
-    let c = conf();
+/// Security switches that must stay off in a (merged) Tauri config.
+fn dangerous_switches(c: &Value) -> Vec<String> {
+    let mut out = Vec::new();
     let sec = &c["app"]["security"];
     for key in [
         "dangerousDisableAssetCspModification",
@@ -125,9 +125,83 @@ fn no_dangerous_security_switches() {
         "dangerousRemoteDomainIpcAccess",
         "capabilities",
     ] {
-        assert!(sec.get(key).is_none(), "{key} must stay unset");
+        if sec.get(key).is_some() {
+            out.push(format!("app.security.{key} must stay unset"));
+        }
     }
-    assert_ne!(c["app"]["withGlobalTauri"], Value::Bool(true));
+    if c["app"]["withGlobalTauri"] == Value::Bool(true) {
+        out.push("app.withGlobalTauri must stay off".into());
+    }
+    if c.get("plugins")
+        .is_some_and(|p| p != &serde_json::json!({}))
+    {
+        out.push("no plugin config".into());
+    }
+    out
+}
+
+/// RFC 7396 JSON merge patch: how Tauri layers `tauri.<platform>.conf.json` over the base.
+fn merge(base: &mut Value, patch: &Value) {
+    match (base, patch) {
+        (Value::Object(b), Value::Object(p)) => {
+            for (k, v) in p {
+                if v.is_null() {
+                    b.remove(k);
+                } else {
+                    merge(b.entry(k.clone()).or_insert(Value::Null), v);
+                }
+            }
+        }
+        (b, p) => *b = p.clone(),
+    }
+}
+
+fn android_merged() -> Value {
+    let mut c = conf();
+    merge(&mut c, &serde_json::from_str(ANDROID_CONF).unwrap());
+    c
+}
+
+/// The Android file may only override the dev CSP (and empty the desktop bundle targets).
+/// Anything else (windows, devUrl, identifier, plugins, withGlobalTauri…) is merged into the
+/// Android build without showing up in the desktop config, so it must be reviewed here first.
+fn android_override_problems(android: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    let keys = |v: &Value| -> Vec<String> {
+        v.as_object()
+            .map(|o| o.keys().cloned().collect())
+            .unwrap_or_default()
+    };
+    let allow = |path: &str, v: &Value, ok: &[&str], out: &mut Vec<String>| {
+        for k in keys(v) {
+            if !ok.contains(&k.as_str()) {
+                out.push(format!(
+                    "{path}{k} isn't allowed in tauri.android.conf.json"
+                ));
+            }
+        }
+    };
+    allow("", android, &["$schema", "bundle", "app"], &mut out);
+    allow("bundle.", &android["bundle"], &["targets"], &mut out);
+    allow("app.", &android["app"], &["security"], &mut out);
+    allow(
+        "app.security.",
+        &android["app"]["security"],
+        &["devCsp"],
+        &mut out,
+    );
+    let mut merged = conf();
+    merge(&mut merged, android);
+    out.extend(dangerous_switches(&merged));
+    out
+}
+
+#[test]
+fn no_dangerous_security_switches() {
+    let c = conf();
+    assert_eq!(dangerous_switches(&c), Vec::<String>::new());
+    // The Android build gets the merged config: same rules.
+    assert_eq!(dangerous_switches(&android_merged()), Vec::<String>::new());
     // No extra tauri features (e.g. the asset protocol or devtools in release).
     let tauri_line = CARGO_TOML
         .lines()
@@ -244,6 +318,82 @@ fn only_the_three_capability_files_exist() {
 }
 
 #[test]
+fn android_conf_only_overrides_the_dev_csp() {
+    let android: Value = serde_json::from_str(ANDROID_CONF).unwrap();
+    assert_eq!(android_override_problems(&android), Vec::<String>::new());
+    // The merged Android config keeps the base window, identifier and dev URL.
+    let merged = android_merged();
+    let base = conf();
+    for key in ["identifier", "productName", "build"] {
+        assert_eq!(merged[key], base[key], "{key}");
+    }
+    assert_eq!(merged["app"]["windows"], base["app"]["windows"]);
+    assert_eq!(
+        merged["app"]["security"]["csp"],
+        base["app"]["security"]["csp"]
+    );
+}
+
+#[test]
+fn android_override_check_catches_what_it_should() {
+    let android: Value = serde_json::from_str(ANDROID_CONF).unwrap();
+    for (what, patch) in [
+        (
+            "withGlobalTauri",
+            serde_json::json!({ "app": { "withGlobalTauri": true } }),
+        ),
+        (
+            "a window URL",
+            serde_json::json!({ "app": { "windows": [{ "url": "https://example.com" }] } }),
+        ),
+        (
+            "devUrl",
+            serde_json::json!({ "build": { "devUrl": "http://0.0.0.0:1420" } }),
+        ),
+        (
+            "identifier",
+            serde_json::json!({ "identifier": "com.example.other" }),
+        ),
+        (
+            "plugins",
+            serde_json::json!({ "plugins": { "shell": { "open": true } } }),
+        ),
+        (
+            "assetProtocol",
+            serde_json::json!({ "app": { "security": { "assetProtocol": { "enable": true } } } }),
+        ),
+        (
+            "remote IPC",
+            serde_json::json!({ "app": { "security": { "dangerousRemoteDomainIpcAccess": [] } } }),
+        ),
+        (
+            "a release CSP",
+            serde_json::json!({ "app": { "security": { "csp": "default-src *" } } }),
+        ),
+    ] {
+        let mut bad = android.clone();
+        merge(&mut bad, &patch);
+        assert!(
+            !android_override_problems(&bad).is_empty(),
+            "{what} must fail the Android override check"
+        );
+    }
+}
+
+#[test]
+fn json_merge_follows_rfc_7396() {
+    let mut a = serde_json::json!({ "a": 1, "b": { "c": 2, "d": 3 } });
+    merge(
+        &mut a,
+        &serde_json::json!({ "b": { "c": null, "e": 4 }, "f": [1] }),
+    );
+    assert_eq!(
+        a,
+        serde_json::json!({ "a": 1, "b": { "d": 3, "e": 4 }, "f": [1] })
+    );
+}
+
+#[test]
 fn android_overrides_keep_the_production_csp() {
     let android: Value = serde_json::from_str(ANDROID_CONF).unwrap();
     let sec = &android["app"]["security"];
@@ -264,12 +414,20 @@ fn android_overrides_keep_the_production_csp() {
         match pn.as_str() {
             "style-src" => assert_eq!(extra, ["'unsafe-inline'"]),
             "connect-src" => {
+                // Vite and its HMR socket: over adb reverse (localhost / 127.0.0.1), and on the
+                // PC's LAN address for `android:dev --wifi` (`tauri android dev --host`), where
+                // the HMR socket is ws://<LAN-IP>:1421. Dev builds only.
                 assert!(
                     !extra.is_empty()
                         && extra.iter().all(|s| s.starts_with("ws://localhost:")
-                            || s.starts_with("ws://127.0.0.1:")),
+                            || s.starts_with("ws://127.0.0.1:")
+                            || s.as_str() == "ws://*:1421"),
                     "{extra:?}"
-                )
+                );
+                assert!(
+                    extra.iter().any(|s| s.as_str() == "ws://*:1421"),
+                    "Wi-Fi HMR"
+                );
             }
             _ => assert!(
                 extra.is_empty(),

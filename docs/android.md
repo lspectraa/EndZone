@@ -65,8 +65,13 @@ Android 11 and newer, the S26 Ultra included:
    pairing port). `adb devices` lists the phone.
 4. Everything below works the same as over USB (`android:dev`, `android:install`, `android:logcat`):
    `adb reverse` runs over the wireless connection. If the phone shows a white screen anyway,
-   use **Android: Dev on the phone (Wi-Fi)**, which serves Vite on the PC's LAN address; allow
-   Node through the Windows firewall for private networks when it asks.
+   use **Android: Dev on the phone (Wi-Fi)** (`npm run android:dev -- --wifi`), which serves Vite
+   on the PC's LAN address; allow Node through the Windows firewall for private networks when it
+   asks (ports 1420 and 1421).
+5. Live reload (HMR) works over Wi-Fi too: Vite's HMR socket is then `ws://<PC's LAN IP>:1421`,
+   which the Android dev CSP allows (`ws://*:1421`, in `src-tauri/tauri.android.conf.json`; dev
+   builds only, release builds use the production CSP). If edits stop reloading, check that the
+   phone can reach port 1421 on the PC.
 
 ## Run it from Cursor (or VS Code)
 
