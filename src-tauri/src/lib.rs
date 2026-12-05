@@ -436,6 +436,7 @@ fn channel_score(
         match_text: text.to_string(),
         origin: String::new(),
         linear: false,
+        breaks_off: false,
     };
     if !fits_game(&source, game, games) {
         return MatchRank { points: 0, tags: 0 };
@@ -638,6 +639,9 @@ struct LinearChannel {
     name: String,
     description: String,
     manifest_url: String,
+    /// Local cache URL once the mark has been downloaded. Never a remote address.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logo: Option<String>,
 }
 
 impl From<runtime::CachedChannel> for LinearChannel {
@@ -648,6 +652,7 @@ impl From<runtime::CachedChannel> for LinearChannel {
             name: c.name,
             description: c.description,
             manifest_url: c.manifest_url,
+            logo: c.logo,
         }
     }
 }
@@ -660,8 +665,27 @@ impl From<&LinearChannel> for runtime::CachedChannel {
             name: c.name.clone(),
             description: c.description.clone(),
             manifest_url: c.manifest_url.clone(),
+            logo: c.logo.clone(),
         }
     }
+}
+
+/// The list the webview may render. A remote mark stays in the session cache and is
+/// replaced here with the local URL, or omitted until that download has landed.
+fn channels_for_ui(channels: Vec<runtime::CachedChannel>, state: &AppState) -> Vec<LinearChannel> {
+    let now = now_ms();
+    let cache = state.lock().logo_cache();
+    channels
+        .into_iter()
+        .map(|c| {
+            let remote = c.logo.clone();
+            let mut channel = LinearChannel::from(c);
+            channel.logo = cache
+                .as_ref()
+                .and_then(|cache| remote.as_deref().and_then(|url| cache.resolve(url, now)));
+            channel
+        })
+        .collect()
 }
 
 fn sort_channels(channels: &mut [LinearChannel]) {
@@ -728,6 +752,7 @@ fn linear_from_manifest(url: &str) -> Vec<LinearChannel> {
             if addon::catalog_role(&meta.name) != addon::CatalogRole::Channel {
                 continue;
             }
+            let logo = meta.network_logo();
             let kind = if addon::is_listable_type(&meta.kind) {
                 meta.kind
             } else {
@@ -739,6 +764,7 @@ fn linear_from_manifest(url: &str) -> Vec<LinearChannel> {
                 name: meta.name,
                 description: meta.description.unwrap_or_default(),
                 manifest_url: url.to_string(),
+                logo,
             });
         }
     }
@@ -805,8 +831,8 @@ fn prefetch_streams(state: AppState, channels: Vec<LinearChannel>) {
 async fn list_linear_channels(state: State<'_, AppState>) -> Result<Vec<LinearChannel>, String> {
     let urls = state.lock().addon_manifest_urls();
     let cached = state.lock().cached_channels(&urls);
-    let listed = if let Some(cached) = cached {
-        cached.into_iter().map(LinearChannel::from).collect()
+    let (stored, fresh) = if let Some(cached) = cached {
+        (cached, false)
     } else {
         let urls_for_fetch = urls.clone();
         let mut found = blocking(move || {
@@ -819,13 +845,17 @@ async fn list_linear_channels(state: State<'_, AppState>) -> Result<Vec<LinearCh
         })
         .await?;
         sort_channels(&mut found);
-        state.lock().store_channels(
-            urls,
-            found.iter().map(runtime::CachedChannel::from).collect(),
-        );
-        found
+        let stored: Vec<runtime::CachedChannel> =
+            found.iter().map(runtime::CachedChannel::from).collect();
+        state.lock().store_channels(urls, stored.clone());
+        (stored, true)
     };
-    prefetch_streams(state.inner().clone(), listed.clone());
+    let listed = channels_for_ui(stored, state.inner());
+    // Stream lists are read once, when the catalog is. Later calls only refresh marks
+    // that have finished downloading, so a logo poll does not walk the add-on again.
+    if fresh {
+        prefetch_streams(state.inner().clone(), listed.clone());
+    }
     Ok(listed)
 }
 

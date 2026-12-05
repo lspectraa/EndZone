@@ -561,6 +561,71 @@ describe('Home', () => {
       expect(onWatchChannel).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps the channels section up while a game is on', () => {
+      render(
+        <Home
+          games={[game('g')]}
+          channels={[
+            {
+              id: 'ln:1',
+              type: 'channel',
+              name: 'Lakeshore Sports',
+              description: '',
+              manifestUrl: 'https://addons.example.net/events/manifest.json',
+            },
+          ]}
+          adapter="espn"
+          onPlay={noop}
+          onWatch={noop}
+        />,
+      );
+      const section = document.getElementById('home-ch-t')?.closest('section');
+      expect(section).toBeTruthy();
+      expect(within(section as HTMLElement).getByRole('button', { name: 'Watch Lakeshore Sports' })).toBeInTheDocument();
+      expect(section).not.toHaveTextContent('No game is on');
+    });
+
+    it('keeps the channels section up when nothing is listed yet', () => {
+      render(<Home games={[]} channels={[]} adapter="espn" onPlay={noop} onWatch={noop} />);
+      expect(document.getElementById('home-ch-t')).toBeInTheDocument();
+      expect(screen.getByText(/Save an add-on in Sources/)).toBeInTheDocument();
+    });
+
+    it('shows a cached network logo and falls back when the address is remote', () => {
+      const logo = `ezlogo://localhost/${'ab'.repeat(16)}`;
+      render(
+        <Home
+          games={[]}
+          channels={[
+            {
+              id: 'ln:1',
+              type: 'channel',
+              name: 'Lakeshore Sports',
+              description: '',
+              manifestUrl: 'https://addons.example.net/events/manifest.json',
+              logo,
+            },
+            {
+              id: 'ln:2',
+              type: 'channel',
+              name: 'Harbor Network',
+              description: '',
+              manifestUrl: 'https://addons.example.net/events/manifest.json',
+              logo: 'https://cdn.example/marks/harbor.png',
+            },
+          ]}
+          adapter="espn"
+          onPlay={noop}
+          onWatch={noop}
+        />,
+      );
+      const lake = screen.getByRole('button', { name: 'Watch Lakeshore Sports' }).closest('li');
+      expect(lake?.querySelector('img')).toHaveAttribute('src', logo);
+      const harbor = screen.getByRole('button', { name: 'Watch Harbor Network' }).closest('li');
+      expect(harbor?.querySelector('img')).toBeNull();
+      expect(harbor?.querySelector('[data-mark="monogram"]')).toBeTruthy();
+    });
+
     it('leads with the program tile and colours the split from the data', () => {
       const onWatch = vi.fn();
       render(

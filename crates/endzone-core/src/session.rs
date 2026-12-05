@@ -555,6 +555,7 @@ impl Session {
         t.source_id = Some(src.id.clone());
         t.detection = src.detection_mode();
         t.linear = src.linear;
+        t.breaks_off = src.breaks_off;
         // The scorebug sits in a different place on a different stream.
         if !same_stream {
             t.bug_box = None;
@@ -642,8 +643,7 @@ impl Session {
     pub fn sanitize(&mut self) -> usize {
         let dropped = self.sources.sanitize();
         self.tiles.truncate(MAX_TILES);
-        for (i, t) in self.tiles.iter_mut().enumerate() {
-            t.index = i as u8;
+        for t in &mut self.tiles {
             t.delay_ms = t.delay_ms.min(MAX_STREAM_DELAY_MS);
             if t.source_id
                 .as_deref()
@@ -651,13 +651,34 @@ impl Session {
             {
                 t.source_id = None;
                 t.detection = DetectionMode::DataOnly;
+                // The stream is gone, so the old game mapping goes with the tile.
+                t.game_id = None;
+                t.matched_by = None;
             }
+        }
+        // A tile with no stream is a leftover from a slate that has ended. The next
+        // scoreboard fills data-only slots from games that are still on.
+        let mut kept = BTreeSet::new();
+        let mut next = Vec::new();
+        for t in self.tiles.drain(..) {
+            if t.source_id.is_none() {
+                continue;
+            }
+            if self.kept.contains(&t.index) {
+                kept.insert(next.len() as u8);
+            }
+            next.push(t);
+        }
+        for (i, t) in next.iter_mut().enumerate() {
+            t.index = i as u8;
             t.linear = t
                 .source_id
                 .as_deref()
                 .and_then(|id| self.sources.get(id))
                 .is_some_and(|s| s.linear);
         }
+        self.tiles = next;
+        self.kept = kept;
         self.trim();
         dropped
     }
@@ -741,6 +762,28 @@ impl Session {
                 t.delay_ms = e.delay_ms;
                 t.delay_locked = e.delay_locked;
                 t.bug_box = e.bug_box;
+                t.breaks_off = e.breaks_off;
+            }
+        }
+    }
+
+    /// Turn commercial detection on or off for the stream on `tile`. The flag stays
+    /// on the source, so it follows that stream onto another tile.
+    pub fn set_breaks_off(&mut self, tile: u8, off: bool) {
+        let id = self
+            .tiles
+            .iter()
+            .find(|t| t.index == tile)
+            .and_then(|t| t.source_id.clone());
+        let Some(id) = id else {
+            return;
+        };
+        if let Some(src) = self.sources.sources.iter_mut().find(|s| s.id == id) {
+            src.breaks_off = off;
+        }
+        for t in &mut self.tiles {
+            if t.source_id.as_deref() == Some(id.as_str()) {
+                t.breaks_off = off;
             }
         }
     }
@@ -749,6 +792,21 @@ impl Session {
 /// Auto-map tiles to games: manual picks stay, sources match by broadcast hint, and tiles
 /// without a match fill with the remaining games (live first, then upcoming).
 pub fn auto_map(tiles: &mut [Tile], sources: &[Source], games: &[Game]) {
+    for t in tiles.iter_mut() {
+        if t.source_id.is_some() {
+            continue;
+        }
+        let over = t.game_id.as_deref().is_some_and(|id| {
+            games
+                .iter()
+                .find(|g| g.id == id)
+                .is_some_and(|g| g.status == GameStatus::Final)
+        });
+        if over {
+            t.game_id = None;
+            t.matched_by = None;
+        }
+    }
     let manual: BTreeMap<u8, GameId> = tiles
         .iter()
         .filter(|t| t.matched_by.as_deref() == Some("manual"))
@@ -1058,6 +1116,20 @@ mod tests {
             s.assign_next(&id).unwrap();
         }
         s
+    }
+
+    #[test]
+    fn commercial_detection_follows_the_source() {
+        let mut s = session_with(1);
+        assert!(!s.sources.sources[0].breaks_off);
+        assert!(!s.tiles[0].breaks_off);
+        s.set_breaks_off(0, true);
+        assert!(s.sources.sources[0].breaks_off);
+        assert!(s.tiles[0].breaks_off);
+        let raw = serde_json::to_string(&s).unwrap();
+        let loaded: Session = serde_json::from_str(&raw).unwrap();
+        assert!(loaded.sources.sources[0].breaks_off);
+        assert!(loaded.tiles[0].breaks_off);
     }
 
     #[test]
@@ -1484,6 +1556,26 @@ mod tests {
     }
 
     #[test]
+    fn a_loaded_session_drops_tiles_that_have_no_stream() {
+        let mut s = Session::default();
+        for i in 0..4u8 {
+            let mut t = Tile::new(i);
+            t.game_id = Some(format!("old-{i}"));
+            t.matched_by = Some("manual".into());
+            s.tiles.push(t);
+        }
+        s.sanitize();
+        assert!(
+            s.tiles.is_empty(),
+            "games with no stream stayed on the board: {:?}",
+            s.tiles
+                .iter()
+                .map(|t| t.game_id.clone())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
     fn auto_map_keeps_manual_and_fills_with_live_games() {
         use crate::model::test_support::game;
         let mut g1 = game("g1");
@@ -1521,6 +1613,7 @@ mod tests {
             match_text: String::new(),
             origin: "Add-on manifest".into(),
             linear: false,
+            breaks_off: false,
         };
         let unmatched = Source {
             id: "s2".into(),
@@ -1533,6 +1626,7 @@ mod tests {
             match_text: String::new(),
             origin: "Add-on manifest".into(),
             linear: false,
+            breaks_off: false,
         };
         let mut tiles = vec![Tile::new(0), Tile::new(1), Tile::new(2)];
         tiles[0].source_id = Some("s1".into());

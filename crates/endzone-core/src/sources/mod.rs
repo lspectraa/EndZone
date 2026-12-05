@@ -126,6 +126,7 @@ impl SourceList {
             match_text: String::new(),
             origin: origin.into(),
             linear: false,
+            breaks_off: false,
         });
         self.sources.last().expect("just pushed")
     }

@@ -157,6 +157,21 @@ pub struct MetaPreview {
     pub name: String,
     #[serde(default)]
     pub description: Option<String>,
+    /// Network mark from the catalog card, when the add-on sent one.
+    #[serde(default)]
+    pub logo: Option<String>,
+    /// Poster art. Used as the mark only when `logo` is missing or not https.
+    #[serde(default)]
+    pub poster: Option<String>,
+}
+
+impl MetaPreview {
+    /// The network mark for a channel card. The logo wins. A poster is the fallback.
+    /// Only an https URL is kept; anything else is dropped.
+    pub fn network_logo(&self) -> Option<String> {
+        crate::data::parse::https_logo(self.logo.as_deref())
+            .or_else(|| crate::data::parse::https_logo(self.poster.as_deref()))
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -706,6 +721,30 @@ mod tests {
         // A title that merely starts with the same letters is not that feed.
         assert_eq!(channel_list_key("foxtrot local").0, u16::MAX);
         assert_eq!(channel_list_key("espn lakeshore").0, u16::MAX);
+    }
+
+    #[test]
+    fn a_channel_card_keeps_an_https_logo_and_drops_anything_else() {
+        let body = r#"{ "metas": [
+            { "id": "a", "name": "Harbor Network", "logo": "https://cdn.example/marks/harbor.png" },
+            { "id": "b", "name": "Lakeshore Sports", "poster": "https://cdn.example/posters/lake.jpg" },
+            { "id": "c", "name": "Granite", "logo": "http://cdn.example/insecure.png", "poster": "https://cdn.example/posters/granite.jpg" },
+            { "id": "d", "name": "Marrow", "logo": "http://127.0.0.1/logo.png" }
+        ] }"#;
+        let metas = parse_catalog(body).unwrap();
+        assert_eq!(
+            metas[0].network_logo(),
+            crate::data::parse::https_logo(Some("https://cdn.example/marks/harbor.png"))
+        );
+        assert_eq!(
+            metas[1].network_logo(),
+            crate::data::parse::https_logo(Some("https://cdn.example/posters/lake.jpg"))
+        );
+        assert_eq!(
+            metas[2].network_logo(),
+            crate::data::parse::https_logo(Some("https://cdn.example/posters/granite.jpg"))
+        );
+        assert_eq!(metas[3].network_logo(), None);
     }
 
     #[test]

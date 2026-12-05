@@ -365,6 +365,22 @@ function channelKey(ch: LinearChannel): string {
   return `ch:${ch.manifestUrl}:${ch.id}`;
 }
 
+/** A short mark for a network that has no logo yet ("Harbor Network" → "HN"). */
+function channelAbbr(name: string): string {
+  const words = name
+    .replace(/[^A-Za-z0-9 ]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 0);
+  if (words.length >= 2) {
+    return words
+      .map((w) => w[0] ?? '')
+      .join('')
+      .slice(0, 4)
+      .toUpperCase();
+  }
+  return (words[0] ?? '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || '?';
+}
+
 /** Games that are on, grouped by sport. A stream is looked up when Watch is pressed. */
 export function Home({
   games,
@@ -632,12 +648,18 @@ export function Home({
         </section>
       </section>
 
-      {hero == null && channels.length > 0 && (
-        <section className="home-rec" aria-labelledby="home-ch-t">
-          <div className="sh">
-            <Heading id="home-ch-t" lines="Channels" label="Recommended" run={0} />
-            <p>No game is on. Every sports channel from the add-ons you saved, with the widely carried feeds first.</p>
-          </div>
+      <section className="home-rec" aria-labelledby="home-ch-t">
+        <div className="sh">
+          <Heading id="home-ch-t" lines="Channels" label="Channels" run={0} />
+          <p>
+            {hero == null
+              ? 'No game is on. Every sports channel from the add-ons you saved, with the widely carried feeds first.'
+              : 'Sports channels from the add-ons you saved. The widely carried feeds come first.'}
+          </p>
+        </div>
+        {channels.length === 0 ? (
+          <p className="card-note">Save an add-on in Sources. Its sports channels are listed here.</p>
+        ) : (
           <ul className="recs recs-channels">
             {channels.map((ch) => {
               const pending = pendingId === channelKey(ch);
@@ -647,7 +669,13 @@ export function Home({
                     <span className="tag amber">Sports channel</span>
                   </span>
                   <div className="rows">
-                    <span className="ln">{ch.name}</span>
+                    <span className="ln">
+                      <TeamLogo
+                        team={{ abbr: channelAbbr(ch.name), color: 'var(--surf-3)', logo: ch.logo }}
+                        size={36}
+                      />
+                      <span>{ch.name}</span>
+                    </span>
                   </div>
                   <div className="act">
                     <button
@@ -660,13 +688,13 @@ export function Home({
                       {pending ? 'Finding a stream' : 'Watch'}
                     </button>
                   </div>
-                  <small>On while no game is in play</small>
+                  <small>{hero == null ? 'On while no game is in play' : 'Watch this channel'}</small>
                 </li>
               );
             })}
           </ul>
-        </section>
-      )}
+        )}
+      </section>
 
       {picks.length > 0 && (
         <section className="home-rec" aria-labelledby="home-rec-t">

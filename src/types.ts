@@ -180,6 +180,10 @@ export interface TileView {
   brk: TileBreakView;
   source: TileSource | null;
   detection: DetectionMode;
+  /** Commercial detection is off for this stream. Absent on older snapshots (detection on). */
+  breaksOff?: boolean;
+  /** A linear channel. Commercial detection stays off. Absent on older snapshots. */
+  linear?: boolean;
   delayMs: number;
   /** The user edited the delay. Absent on older snapshots. */
   delayLocked?: boolean;
@@ -339,6 +343,7 @@ export type Command =
   | { type: 'its_back'; tile: number }
   | { type: 'not_a_break'; tile: number }
   | { type: 'reset_scorebug'; tile: number }
+  | { type: 'set_commercials'; tile: number; on: boolean }
   | { type: 'set_director'; on: boolean }
   | { type: 'set_audio_tile'; tile: number }
   | { type: 'clear_audio' }
@@ -487,6 +492,8 @@ export interface LinearChannel {
   name: string;
   description: string;
   manifestUrl: string;
+  /** Local cache URL for the network mark, once the shell has downloaded it. */
+  logo?: string | null;
 }
 
 export interface ManifestRead {
