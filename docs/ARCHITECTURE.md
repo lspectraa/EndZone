@@ -220,12 +220,13 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   Director also has the watermark confidence), each control wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches, the
   NO SPOILERS reveal, and a knob for each tile's real stream delay). Esc closes it and focus
   returns to the gear.
-- **Stage (multiview v3, 2026-11-18).** Up to 8 tiles in eight named layouts (Focus, Side by
-  side, 1 + 3, Quad, 1 + 5, Six, 1 + 7, Eight); `src/lib/slots.ts` computes exact 16:9 rects
-  for the measured stage and the slot order. The featured tile wears the red PGM tally.
+- **Stage (multiview v3, 2026-11-18).** Up to 8 tiles in seven named layouts (Focus, 1 + 3,
+  Quad, 1 + 5, Six, 1 + 7, Eight; Side by side and its "Also live" bench were removed on
+  2026-12-05); `src/lib/slots.ts` computes exact 16:9 rects for the measured stage and the slot
+  order. The featured tile wears the red PGM tally.
   - Layout: auto by tile count until the user picks one (persisted); `G` cycles. Tiles past
-    the layout's count stay mounted off-screen, muted and inert (Side by side lists them on a
-    bench). Positions animate unless reduced motion is on.
+    the layout's count stay mounted off-screen, muted and inert. Positions animate unless
+    reduced motion is on.
   - Slots: in 1 + N layouts the featured tile takes slot 0 and the old main takes its slot, so
     nothing else moves; equal layouts (Quad, Six, Eight) don't reorder.
   - Control bar (`Dock.tsx`): score sync, one master volume (client gain on every player,

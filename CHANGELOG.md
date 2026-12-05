@@ -2,6 +2,16 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Director, multiview and commercial tweaks (2026-12-05)
+
+Requested by Spectra on 2026-12-05.
+
+- **Side by side is gone from the PC multiview.** The layout and its "Also live" bench are
+  removed from the Layout menu, `G`, Auto and the code (CSS, geometry, tests). Seven layouts
+  remain: Focus, 1 + 3, Quad, 1 + 5, Six, 1 + 7, Eight. A saved Side by side pick falls back to
+  Auto. Two games on Auto use 1 + 3 (the spare slots take games in commercial, else stay empty).
+  The phone's 1 + 3 / 2 × 2 screens are unchanged.
+
 ## [Unreleased] — Android audit fixes (2026-12-05)
 
 Fixes for the Dec 4 audit of the Android work (E1–E14). Built and tested on the build machine;

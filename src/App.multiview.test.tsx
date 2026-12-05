@@ -54,8 +54,23 @@ describe('Multiview keys', () => {
     const s = snapshot();
     const tiles = s.tiles.map((t, i) => (i < 2 ? t : { ...t, source: null }));
     await setup({ ...s, tiles });
-    expect(screen.getByRole('main', { name: 'Multiview grid' })).toHaveAttribute('data-layout', 'two');
+    expect(screen.getByRole('main', { name: 'Multiview grid' })).toHaveAttribute('data-layout', 'main3');
     expect(screen.getByRole('button', { name: /Layout: Auto/ })).toBeInTheDocument();
+  });
+
+  it('treats a saved Side by side pick as Auto and offers no Side by side', async () => {
+    localStorage.removeItem('endzone.rail');
+    localStorage.removeItem('endzone.dock');
+    // Saved by an older build. The removed layout is not valid, so Auto applies.
+    localStorage.setItem('endzone.layout', 'two');
+    const user = userEvent.setup();
+    render(<App bridge={mockBridge(snapshot(), DEFAULT_SETTINGS)} />);
+    await screen.findByRole('slider', { name: 'Volume, all streams' });
+    expect(screen.getByRole('button', { name: /Layout: Auto/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Layout: Auto/ }));
+    const menu = screen.getByRole('dialog', { name: 'Layouts' });
+    expect(within(menu).queryByText('Side by side')).not.toBeInTheDocument();
+    expect(menu.querySelector('[data-layout="two"]')).toBeNull();
   });
 
   it('G steps through the layouts and remembers the pick', async () => {

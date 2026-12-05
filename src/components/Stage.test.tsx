@@ -97,9 +97,9 @@ describe('Stage', () => {
     expectRect(tileEl(3), rects[2]!);
   });
 
-  it('keeps every tile 16:9 in all eight layouts', () => {
+  it('keeps every tile 16:9 in all seven layouts', () => {
     const s = eight();
-    for (const layout of ['focus', 'two', 'main3', 'quad', 'main5', 'grid6', 'main7', 'grid8'] as const) {
+    for (const layout of ['focus', 'main3', 'quad', 'main5', 'grid6', 'main7', 'grid8'] as const) {
       const { unmount } = render(
         <Stage {...base} tiles={s.tiles} games={s.games} featured={0} layout={layout} />,
       );
@@ -173,22 +173,17 @@ describe('Stage', () => {
     tiles.forEach((t, k) => expectRect(tileEl(t.index + 1), before[k]!));
   });
 
-  it('shows the "Also live" bench under Side by side and swaps a bench tile in', () => {
+  it('has no "Also live" bench in any layout', () => {
     const s = eight();
-    render(<Stage {...base} tiles={s.tiles.slice(0, 4)} games={s.games} featured={0} layout="two" />);
-    expect(screen.getByRole('heading', { name: 'Also live' })).toBeInTheDocument();
-    const { rects } = layoutGeometry('two', 1416, 700, 8);
-    expect(tileEl(3)).toHaveClass('offscreen');
-    fireEvent.click(screen.getByRole('button', { name: /Swap in\s*tile 3/ }));
-    expect(tileEl(3)).not.toHaveClass('offscreen');
-    expectRect(tileEl(3), rects[1]!);
-    expect(tileEl(2)).toHaveClass('offscreen');
-  });
-
-  it('has no bench in the other layouts', () => {
-    const s = eight();
-    render(<Stage {...base} tiles={s.tiles} games={s.games} featured={0} layout="quad" />);
-    expect(screen.queryByRole('heading', { name: 'Also live' })).not.toBeInTheDocument();
+    for (const layout of ['focus', 'main3', 'quad', 'main5', 'grid6', 'main7', 'grid8'] as const) {
+      const { unmount } = render(
+        <Stage {...base} tiles={s.tiles.slice(0, 4)} games={s.games} featured={0} layout={layout} />,
+      );
+      expect(screen.queryByRole('heading', { name: 'Also live' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Swap in/ })).not.toBeInTheDocument();
+      expect(document.querySelector('.bench')).toBeNull();
+      unmount();
+    }
   });
 
   it('trades slots from the swap picker', async () => {
@@ -252,8 +247,9 @@ describe('Stage', () => {
       t.index === 1 ? { ...t, brk: { ...t.brk, state: 'live' as const, muted: false } } : t,
     );
     rerender(<Stage {...base} tiles={back} games={s.games} featured={0} />);
-    expect(stage).toHaveAttribute('data-layout', 'two');
-    expect(document.querySelectorAll('.tile[data-tile]:not(.offscreen)')).toHaveLength(2);
+    // Two games on: 1 + 3, the commercials fill the two spare slots.
+    expect(stage).toHaveAttribute('data-layout', 'main3');
+    expect(document.querySelectorAll('.tile[data-tile]:not(.offscreen)')).toHaveLength(4);
   });
 
   it('hides an intermission in Auto and keeps it on a chosen layout', () => {

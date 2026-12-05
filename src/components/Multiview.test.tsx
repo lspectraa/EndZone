@@ -399,10 +399,12 @@ describe('Control bar', () => {
     render(<Dock {...p} />);
     const group = screen.getByRole('radiogroup', { name: 'Layout' });
     const radios = within(group).getAllByRole('radio');
-    expect(radios).toHaveLength(9);
+    // Auto + seven layouts in rows A · 1 · 4 · 6 · 8. No Side by side.
+    expect(radios).toHaveLength(8);
     expect(
       [...group.querySelectorAll('.lrow')].map((r) => r.querySelectorAll('[role="radio"]').length),
-    ).toEqual([1, 1, 1, 2, 2, 2]);
+    ).toEqual([1, 1, 2, 2, 2]);
+    expect(within(group).queryByRole('radio', { name: /Side by side/ })).not.toBeInTheDocument();
     expect(within(group).getByRole('radio', { name: /^Auto/ })).toHaveAttribute('aria-checked', 'false');
     expect(within(group).getByRole('radio', { name: /1 \+ 3/ })).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(within(group).getByRole('radio', { name: /Eight/ }));

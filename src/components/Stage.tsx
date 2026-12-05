@@ -12,9 +12,7 @@ import {
   type Rect,
 } from '../lib/slots';
 import type { Quality } from '../lib/multiview';
-import { Heading } from './Heading';
 import { SwapPicker, type SwapChoice } from './SwapPicker';
-import { TeamLogo } from './TeamLogo';
 import { Tile, type TileActions } from './Tile';
 
 export interface SwapRequest {
@@ -82,8 +80,6 @@ function useAreaSize(ref: React.RefObject<HTMLElement | null>) {
 }
 
 const live = (t: TileView | undefined) => t?.brk.state === 'live' || t?.brk.state === 'likely_break';
-const offTag = (st: TileView['brk']['state']) =>
-  st === 'break' || st === 'halftime' || st === 'intermission' || st === 'delay';
 
 export function Stage(p: Props) {
   const area = useRef<HTMLDivElement>(null);
@@ -115,7 +111,7 @@ export function Stage(p: Props) {
     lastFeatured.current = p.featured;
   });
 
-  const { rects, bench } = layoutGeometry(layout, box.w, box.h, GAP);
+  const { rects } = layoutGeometry(layout, box.w, box.h, GAP);
   const visible = next.slice(0, info.tiles);
   const slotOf = new Map(next.map((i, k) => [i, k]));
   const byIndex = new Map(p.tiles.map((t) => [t.index, t]));
@@ -230,7 +226,6 @@ export function Stage(p: Props) {
 
   const place = (r: Rect | undefined): CSSProperties =>
     r ? { left: r.x, top: r.y, width: r.w, height: r.h } : { left: 0, top: 0, width: 0, height: 0 };
-  const benchTiles = layout === 'two' ? next.slice(info.tiles) : [];
   const swapTile = p.swap ? byIndex.get(p.swap.tile) : undefined;
   const sf = p.spoilerFree ?? false;
 
@@ -271,82 +266,6 @@ export function Stage(p: Props) {
               Empty slot · press S to add a source
             </div>
           ))
-        )}
-        {bench && benchTiles.length > 0 && (
-          <section
-            className="bench"
-            style={{ left: bench.x, top: bench.y, width: bench.w }}
-            aria-labelledby="bench-title"
-          >
-            <div className="bh">
-              <div>
-                <Heading
-                  id="bench-title"
-                  lines="Also live"
-                  run={80}
-                  kicker={{
-                    label: 'Bench',
-                    stat: `${benchTiles.length} more tiles · muted`,
-                    decorative: true,
-                  }}
-                />
-              </div>
-              <p>Off-screen tiles keep their stream warm, so swapping in is instant.</p>
-            </div>
-            <div className="bcards">
-              {benchTiles.slice(0, 4).map((i) => {
-                const t = byIndex.get(i);
-                const g = gameOf(t);
-                if (!t) return null;
-                const st = t.brk.state;
-                const tag =
-                  st === 'final'
-                    ? 'Final'
-                    : st === 'break'
-                      ? t.brk.halftime
-                        ? 'Half'
-                        : 'Break'
-                      : st === 'halftime'
-                        ? 'Half'
-                        : st === 'delay'
-                          ? 'Delay'
-                          : st === 'intermission'
-                            ? 'Int'
-                            : (g?.clockLabel ?? '');
-                return (
-                  <div
-                    key={i}
-                    className="bc"
-                    style={g ? ({ ['--a' as string]: g.away.color } as CSSProperties) : undefined}
-                  >
-                    {g ? (
-                      <div className="rows">
-                        <span className={`ln${!sf && !g.scorePending && g.awayScore < g.homeScore ? ' trail' : ''}`}>
-                          <TeamLogo team={g.away} size={24} />
-                          {g.away.abbr}
-                          <span data-spoiler="score">{sf || g.scorePending ? '–' : g.awayScore}</span>
-                        </span>
-                        <span className={`ln${!sf && !g.scorePending && g.homeScore < g.awayScore ? ' trail' : ''}`}>
-                          <TeamLogo team={g.home} size={24} />
-                          {g.home.abbr}
-                          <span data-spoiler="score">{sf || g.scorePending ? '–' : g.homeScore}</span>
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="rows">Tile {i + 1}</div>
-                    )}
-                    <span className={`tag sm ${offTag(st) ? 'paper' : st === 'final' ? 'ghost' : 'amber'}`}>
-                      Tile {i + 1} · {tag}
-                    </span>
-                    <small>{t.source?.typeLabel ?? 'No source'}</small>
-                    <button type="button" className="fbtn sm" onClick={() => trade(i, next[1] ?? i)}>
-                      Swap in<span className="sr-only"> tile {i + 1}</span>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
         )}
       </div>
       {p.controls}
