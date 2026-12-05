@@ -70,6 +70,114 @@
       "options": {
         "cwd": "${workspaceFolder}"
       }
+    },
+    {
+      "label": "android:doctor",
+      "detail": "Checks JDK 17, Android SDK/NDK, adb and the Rust Android target.",
+      "type": "shell",
+      "command": "npm run android:doctor",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "group": "android"
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+    {
+      "label": "android:reverse",
+      "detail": "adb reverse tcp:1420 and tcp:1421 so the phone reaches Vite over USB.",
+      "type": "shell",
+      "command": "node scripts/android.mjs reverse",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "group": "android"
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+    {
+      "label": "android:build-debug",
+      "detail": "Debug APK for arm64 phones (src-tauri/gen/android/app/build/outputs/apk/universal/debug).",
+      "type": "shell",
+      "command": "npm run android:build:debug",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "group": "android"
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "group": "build"
+    },
+    {
+      "label": "android:install",
+      "detail": "adb install -r the debug APK on the connected phone.",
+      "type": "shell",
+      "command": "npm run android:install",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "group": "android"
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+    {
+      "label": "android:build-release",
+      "detail": "Release APK; signed with gen/android/keystore.properties if present, else the debug key.",
+      "type": "shell",
+      "command": "npm run android:build",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "group": "android"
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "group": "build"
+    },
+    {
+      "label": "android:logcat",
+      "detail": "EndZone, Tauri and WebView logs from the phone.",
+      "type": "shell",
+      "command": "npm run android:logcat",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "group": "android"
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "isBackground": true
+    },
+    {
+      "label": "screenshots:mobile",
+      "detail": "Phone UI captures at 412×915 plus the layout audit (needs Chrome).",
+      "type": "shell",
+      "command": "npm run build && npm run screenshots:mobile",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "group": "android"
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     }
   ]
 }

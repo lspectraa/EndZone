@@ -2,6 +2,37 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Android app (2026-12-04)
+
+ADR-012. Built and unit-tested; device behaviour still needs a test on the phone
+(checklist in `docs/android.md`).
+
+- **Android shell.** Tauri 2 mobile target with the Gradle project committed
+  (`src-tauri/gen/android`), `tauri.android.conf.json`, capabilities split into `default`,
+  `desktop` (provider windows) and `mobile` (`mobile_media`). Cleartext and mixed content are
+  allowed in every build type (all domains, system + user CAs), so streams play as on the
+  desktop. TLS on Android uses rustls with `webpki-root-certs`; desktop TLS is unchanged.
+  Release APKs use an optional, git-ignored `keystore.properties`, else the debug key.
+- **Phone UI** (`src/mobile`, chosen at boot; `?mobile=1` in a browser): On now, Games,
+  Multiview (1 + 3 / 2 × 2), Player and Settings. Controls hide ~4 s after the last touch, a tap
+  reveals them, double-tap opens the Player, long-press opens the tile menu. One persistent wall,
+  so streams never reload between views. The toast lane, the final card and the dock never
+  overlap; safe areas respected. Provider-window tiles say "Opens on the desktop".
+- **Four tiles, no held queue.** A pure layer over the engine picks the four playing tiles by
+  FeatureScore: swap margin 8 (sensitivity 1–7 in Settings › Director), 20 s protection, 3 min
+  break grace, pinned and listening tiles never demoted, big-moment cuts at once, and a toast
+  with **Keep** for every director promotion. Fewer tiles on mobile data (Settings › Phone).
+- **Background audio and PiP.** A Kotlin media plugin: foreground `mediaPlayback` service with a
+  media session and notification (Mute/Unmute, Stop), audio focus (calls mute and restore),
+  headphones-out mute, the WebView kept running in the background and in PiP, PiP with
+  auto-enter on Android 12+ and a Mute button. Side keys change the phone's media volume; one
+  EndZone volume + mute sits on top.
+- **Scorebug OCR on Android** with ML Kit Text Recognition v2 (Latin model bundled, no
+  download); the core reader is the fallback after a failed or slow read.
+- **Tooling.** `.vscode` Android launch configs and tasks (desktop ones kept),
+  `scripts/android.mjs` (cross-platform) and `scripts/android-dev.ps1` (Windows), npm
+  `android:*` scripts, `npm run screenshots:mobile` (412 × 915 captures + layout audit).
+
 ## [Unreleased] — Source restrictions removed (2026-11-28)
 
 - Add-on results are no longer dropped because they include a peer-to-peer, usenet, or archive

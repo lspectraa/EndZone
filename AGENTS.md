@@ -53,8 +53,15 @@ These user-facing acknowledgments stay:
 - `src/` — React 19 + TypeScript UI. Player abstraction (`src/players`), theme tokens
   (`src/theme`), components. Talks to the shell through `src/bridge`; in a plain browser (dev,
   tests) it falls back to an in-browser demo driver.
+- `src/mobile` — the phone UI (Android app, or `?mobile=1`), chosen at boot. Its 4-tile layer
+  (`lib/tileSlots.ts`) is pure logic on the engine clock with vitest tests. The desktop UI must
+  stay unchanged when phone work lands.
+- `src-tauri/gen/android` — the committed Gradle project, incl. the Kotlin media plugin,
+  playback service and ML Kit OCR plugin (`app/src/main/java/app/endzone/desktop/`) and their
+  JVM tests. Provider sign-in windows are desktop-only. Never commit keystores,
+  `keystore.properties`, `local.properties`, APKs/AABs or `.so` files.
 
-See `docs/ARCHITECTURE.md` and `docs/adr/`.
+See `docs/ARCHITECTURE.md`, `docs/android.md` and `docs/adr/`.
 
 ## Commands
 
@@ -77,6 +84,13 @@ npm run screenshots               # docs/screenshots at 1440x900 + 1280x800 + la
 # App
 npm run tauri dev
 npm run tauri build -- --debug --no-bundle
+
+# Android (docs/android.md; needs JDK 17, Android SDK, NDK r27c, rustup target aarch64-linux-android)
+npm run android:doctor
+npm run android:dev                  # phone on USB (adb reverse 1420/1421)
+npm run android:build:debug          # = npx tauri android build --apk --debug --target aarch64
+(cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest)   # Kotlin JVM tests
+npm run screenshots:mobile           # phone UI captures at 412x915 + layout audit (needs Chrome)
 ```
 
 ## Conventions

@@ -17,6 +17,8 @@ I/O. A React 19 UI renders snapshots and sends commands. Design records are in [
 │  settings.rs JSON store in the OS app-config dir (0600, atomic, key hints)   │
 │  net.rs      executes HttpRequest descriptors (reqwest, rustls, timeouts)     │
 │  logos.rs    team-logo disk cache (https → app cache) + ezlogo: scheme        │
+│  mobile.rs   Android: media + OCR plugins (Kotlin, gen/android), mobile_media │
+│  ocr.rs      scorebug text: Windows OCR · Vision · ML Kit (Android) · none    │
 └───────────────▲──────────────────────────────────────────┬────────────────────┘
        HttpRequest descriptors / parsed models        bodies (String)
 ┌───────────────┴────────── crates/endzone-core (pure Rust) ▼───────────────────┐
@@ -243,6 +245,37 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - labelled win-probability images
   - reduced motion
   - WCAG AA contrast, checked at 1440×900 and 1280×800
+
+## The phone (Android)
+
+ADR-012; build and run steps in [`android.md`](android.md).
+
+- **Boot.** `src/main.tsx` loads `src/mobile` when `src/mobile/boot.ts` picks the phone UI (the
+  Android app, or `?mobile=1` / `localStorage` `endzone.ui` in a browser). Same bridge, engine and
+  snapshot as the desktop.
+- **Four tiles.** `src/mobile/lib/tileSlots.ts` (pure, engine clock, vitest) chooses the ≤ 4
+  playing tiles from the snapshot's FeatureScores: required (listening, program), pins
+  (≤ capacity − 1), silent fills, at most one margin promotion per snapshot (margin from
+  sensitivity, 20 s protection, 3 min break grace), Keep = revert + suppress. Capacity drops on
+  mobile data (`prefs.ts`).
+- **Screens.** `MobileApp.tsx` (orchestrator), `stage.tsx` (one persistent wall ordered with CSS
+  `order`, so streams never remount; dock, nav, toast lane), `MobileTile.tsx` (player lifecycle,
+  overlays), `overlays.tsx` (Controls sheet, slab menu, swap sheet), `screens/` (On now, Games,
+  Settings incl. Director sensitivity and Phone). Tokens in `src/theme/mobile.css`, layout in
+  `src/styles/mobile.css`. The stage ends above the nav, dock and toast lane, so the toast, the
+  final card and the dock never overlap.
+- **Native media.** `src/bridge/mobileNative.ts` → shell command `mobile_media`
+  (`capabilities/mobile.json`, Android only) → inline plugin `endzone-mobile` →
+  `EndZoneMediaPlugin.kt`. Kotlin events go through a Rust channel and come back as the
+  `mobile-media` app event. `MediaPlaybackService` (foreground, `mediaPlayback`) owns the media
+  session, notification, audio focus and wake/Wi-Fi locks; `MainActivity` keeps the WebView
+  running in the background/PiP, sets `STREAM_MUSIC` and the PiP params. No Kotlin plugin command
+  is granted to the webview. `src/mobile/lib/focusPolicy.ts` decides mute/restore on focus.
+- **Scorebug OCR.** `ocr.rs` sends the same bands to `ScorebugOcrPlugin.kt` (ML Kit, bundled
+  Latin model) through the inline plugin `endzone-ocr`, with a 3 s limit; on Android a failed
+  read falls back to the core reader and five failures rest the reader for 60 s.
+- **Network.** Cleartext and mixed content allowed (network security config: all domains,
+  system + user CAs); rustls with `webpki-root-certs` for the shell's own requests.
 
 ## Where behavior is checked
 

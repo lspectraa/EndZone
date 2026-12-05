@@ -10,7 +10,7 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 | Boundary | Trusted? | Where it's enforced |
 |---|---|---|
-| Webview → shell (IPC commands) | **No.** Treat it as possibly compromised (an XSS in the UI, a hostile embed) | `src-tauri/src/lib.rs` commands; `capabilities/default.json`; `build.rs` ACL |
+| Webview → shell (IPC commands) | **No.** Treat it as possibly compromised (an XSS in the UI, a hostile embed) | `src-tauri/src/lib.rs` commands; `capabilities/{default,desktop,mobile}.json`; `build.rs` ACL |
 | Add-on manifests, catalogs, stream lists | No | `endzone-core/src/sources/addon.rs` |
 | Tuner `discover.json` / `lineup.json`, M3U playlists | No | `endzone-core/src/sources/lineup.rs` |
 | URLs the user types | Validated, not trusted | `endzone-core/src/sources/url.rs` |
@@ -22,7 +22,8 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 The shell exposes **18 commands** (17 in pass 1; pass 2 added `retry_data`, which takes no
 arguments and only clears the data-feed backoff), and the UI calls every one of them (a test
-checks this against `src/bridge/tauri.ts`):
+checks this against `src/bridge/tauri.ts`; the Android app adds `mobile_media`, called from
+`src/bridge/mobileNative.ts`):
 
 - **Engine:** `get_snapshot`, `engine_command`
 - **Settings:** `get_settings`, `save_settings`, `set_secret`
@@ -30,16 +31,22 @@ checks this against `src/bridge/tauri.ts`):
 - **Sources:** `list_sources`, `add_stream_url`, `read_manifest`, `read_channel_streams`,
   `add_addon_stream`, `read_tuner`, `import_m3u`, `add_channel`, `remove_source`,
   `assign_source`
-- **Outside the app:** `open_external`, `open_provider_window`
+- **Outside the app:** `open_external`, `open_provider_window` (desktop only)
+- **Phone:** `mobile_media` (Android only; validated tagged enum, text ≤ 160 characters)
 
 How the surface is controlled:
 
 - **ACL.** `build.rs` declares the commands through `tauri_build::AppManifest`, so Tauri's ACL
   covers them. A command runs only if a capability grants `allow-<command>`.
-- **The one capability** (`capabilities/default.json`) applies to the `main` window only. It
-  grants those 17 permissions plus `core:event:allow-listen` and `core:event:allow-unlisten`.
-  It grants no `core:default` (window, app, path, menu or tray APIs), no plugin permissions,
-  and no `remote` origins.
+- **The capabilities** apply to the `main` window only. `default.json` (every platform) grants
+  the shared commands plus `core:event:allow-listen` and `core:event:allow-unlisten`;
+  `desktop.json` adds `open_provider_window` on Linux, macOS and Windows; `mobile.json` adds
+  `mobile_media` on Android only (2026-12-04, ADR-012). None grants `core:default` (window, app,
+  path, menu or tray APIs), plugin permissions or `remote` origins. The Android media and OCR
+  plugins (Kotlin) are reached from Rust only; their plugin commands are not granted.
+- **Android network.** Cleartext and mixed content are allowed on purpose (the user's own
+  streams play as on the desktop): `usesCleartextTraffic`, a network security config for all
+  domains trusting system and user CAs. The CSP is the same as on the desktop.
 - **The opener plugin** runs from Rust only (`open_external`, http(s) URLs only). The webview
   has no `opener:*` permission.
 - **Verified in the real shell.** The headless smoke run prints `ui_ipc_calls=N`, the number
