@@ -90,6 +90,7 @@ npm run tauri build -- --debug --no-bundle
 npm run android:doctor
 npm run android:dev                  # phone on USB (adb reverse 1420/1421)
 npm run android:build:debug          # = npx tauri android build --apk --debug --target aarch64
+npm run clippy:android               # clippy -D warnings for aarch64-linux-android (Android-only Rust code)
 (cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest)   # Kotlin JVM tests
 npm run screenshots:mobile           # phone UI captures at 412x915 + layout audit (needs Chrome)
 ```

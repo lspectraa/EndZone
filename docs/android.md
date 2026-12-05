@@ -120,6 +120,23 @@ phones (the S26 Ultra is arm64).
   Both files are git-ignored. Switching from the debug key to your key needs an uninstall
   first (Android refuses an update signed by another key).
 
+## Checks before a commit
+
+The usual list in `AGENTS.md`, plus the Android-only Rust code, which `cargo clippy --workspace`
+never builds (it only builds the host):
+
+```sh
+npm run clippy:android   # cargo clippy -p endzone --target aarch64-linux-android -- -D warnings
+(cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest)   # Kotlin JVM tests
+```
+
+`clippy:android` (`scripts/clippy-android.mjs`) type-checks and lints everything under
+`#[cfg(target_os = "android")]` / `#[cfg(mobile)]` (the TLS root set and the JNI CA-store read,
+the phone command stubs) with the NDK's clang and `llvm-ar` for the crates that compile C. It
+needs the Rust target `aarch64-linux-android` and the NDK (`NDK_HOME`, `ANDROID_NDK_HOME`, or the
+newest `$ANDROID_HOME/ndk/<version>`), and fails on any warning. Nothing is linked. CI doesn't run
+it yet: wiring it into the workflow is the owner's call.
+
 ## The phone UI in a browser
 
 `npm run dev`, then open `http://localhost:1420/?mobile=1` (Chrome device mode, 412 × 915).
