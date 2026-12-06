@@ -4,6 +4,7 @@ import type {
   Command,
   CommandResult,
   GameView,
+  LinearChannel,
   Settings,
   SourcesState,
   TileBreakView,
@@ -143,6 +144,12 @@ export interface PreviewParams {
   promo: boolean;
   /** `provider=N`: tile N (1-based) is a provider-window source (placeholder URL). */
   provider: number | null;
+  /** `screen=live`: the desktop shell opens on Live instead of Multiview. */
+  screen: 'live' | null;
+  /** `slate=multi`: append fictional games in other sports. */
+  slate: boolean;
+  /** `channels=demo`: a fictional linear lineup for the channel grid. */
+  channels: boolean;
 }
 
 /**
@@ -180,6 +187,9 @@ export function previewParams(search: string): PreviewParams {
     main: num('main'),
     promo: q.get('promo') === '1',
     provider: num('provider'),
+    screen: q.get('screen') === 'live' ? 'live' : null,
+    slate: q.get('slate') === 'multi',
+    channels: q.get('channels') === 'demo',
   };
 }
 
@@ -314,6 +324,7 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
         : t,
     );
   }
+  if (p.slate) games = [...games, ...multiSlateGames(s.now)];
   if (p.states.size === 0) return { ...s, games, tiles };
   tiles = tiles.map((t) => {
     const st = p.states.get(t.index);
@@ -334,6 +345,188 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
   });
   return { ...s, games, tiles };
 }
+
+function side(
+  id: string,
+  abbr: string,
+  name: string,
+  color: string,
+  rank: number | null = null,
+  conference: string | null = null,
+): GameView['away'] {
+  return { id, abbr, name, color, rank, conference };
+}
+
+/** Fictional games so a multi-sport Live page can be screenshotted. Names are made up. */
+function multiSlateGames(now: number): GameView[] {
+  const soon = now + 90 * 60 * 1000;
+  const live = (id: string, over: Partial<GameView>): GameView => ({
+    id,
+    away: side('a', 'AAA', 'Away', '#888'),
+    home: side('h', 'HHH', 'Home', '#444'),
+    awayScore: 10,
+    homeScore: 7,
+    status: 'in_progress',
+    period: 2,
+    clockSecs: 400,
+    clockLabel: '2nd',
+    situationLabel: 'In play',
+    possession: 'away',
+    homeWp: 0.4,
+    redZone: false,
+    breakState: 'live',
+    ...over,
+  });
+  return [
+    live('slate-pfb', {
+      sport: 'pro_football',
+      away: side('nrd', 'NRD', 'North Ridge', '#c9a227', 4, 'North'),
+      home: side('svl', 'SVL', 'Southvale', '#1f4b8f', null, 'North'),
+      situationLabel: '2nd & 7 · NRD 34',
+      broadcasts: ['Harbor Network'],
+    }),
+    live('slate-pbb', {
+      sport: 'basketball',
+      away: side('qcy', 'QCY', 'Quarry City', '#e07a3d', 2, 'West'),
+      home: side('mpl', 'MPL', 'Maple Court', '#2e7d4f', null, 'West'),
+      period: 4,
+      clockSecs: 192,
+      clockLabel: 'Q4 3:12',
+      situationLabel: 'QCY ball',
+      broadcasts: ['Harbor 2'],
+    }),
+    live('slate-pbb-later', {
+      sport: 'basketball',
+      status: 'scheduled',
+      awayScore: 0,
+      homeScore: 0,
+      period: 0,
+      clockSecs: 0,
+      clockLabel: '',
+      situationLabel: '',
+      possession: null,
+      homeWp: null,
+      startsAt: soon,
+      away: side('brk', 'BRK', 'Brookline', '#7a4ea3'),
+      home: side('elm', 'ELM', 'Elmhurst', '#3d6b4f'),
+      broadcasts: ['Harbor 2'],
+    }),
+    live('slate-cbb', {
+      sport: 'college_basketball',
+      away: side('pcr', 'PCR', 'Pinecrest', '#2f6db5', 9, 'Valley'),
+      home: side('rvb', 'RVB', 'Riverbend', '#b8432f', 21, 'Valley'),
+      awayScore: 47,
+      homeScore: 51,
+      period: 2,
+      clockSecs: 800,
+      clockLabel: '2nd half 13:20',
+      situationLabel: '',
+      possession: 'home',
+      homeWp: 0.64,
+      broadcasts: ['Ridge Sports'],
+      teamStats: [
+        ['Field goal %', '41.9', '45.5'],
+        ['3-pointers', '7/18', '6/15'],
+        ['Rebounds', '21', '24'],
+        ['Assists', '9', '11'],
+        ['Free throw %', '80.0', '71.4'],
+      ],
+    }),
+    live('slate-soccer', {
+      sport: 'soccer',
+      away: side('mdw', 'MDW', 'Meadowvale', '#c9473f', null, 'Harbor League'),
+      home: side('kgp', 'KGP', 'Kingsport', '#1f6fb2', null, 'Harbor League'),
+      awayScore: 1,
+      homeScore: 1,
+      period: 2,
+      clockSecs: 1380,
+      clockLabel: "67'",
+      situationLabel: '',
+      possession: null,
+      homeWp: null,
+      broadcasts: ['Pine Network'],
+      detail: { yellow: [2, 1] },
+      teamStats: [
+        ['Possession %', '47.7', '52.3'],
+        ['Shots', '9', '11'],
+        ['Shots on target', '3', '4'],
+        ['Corners', '2', '6'],
+        ['Fouls', '10', '8'],
+        ['Yellow cards', '2', '1'],
+      ],
+    }),
+    live('slate-hockey', {
+      sport: 'hockey',
+      away: side('glc', 'GLC', 'Glacier', '#7eb6d6', 1),
+      home: side('frg', 'FRG', 'Forge', '#c45c26'),
+      awayScore: 2,
+      homeScore: 2,
+      period: 3,
+      clockSecs: 521,
+      clockLabel: '3rd 8:41',
+      situationLabel: 'GLC power play',
+      broadcasts: ['Lakeshore Sports'],
+    }),
+    live('slate-hockey-break', {
+      sport: 'hockey',
+      status: 'intermission',
+      breakState: 'intermission',
+      away: side('pks', 'PKS', 'Peaks', '#4a6fa5'),
+      home: side('dun', 'DUN', 'Dune', '#b4532a'),
+      awayScore: 1,
+      homeScore: 0,
+      period: 2,
+      clockSecs: 0,
+      clockLabel: '2nd intermission',
+      situationLabel: '',
+      possession: null,
+      broadcasts: ['Lakeshore Sports'],
+    }),
+    live('slate-cfb-later', {
+      status: 'scheduled',
+      awayScore: 0,
+      homeScore: 0,
+      period: 0,
+      clockSecs: 0,
+      clockLabel: '',
+      situationLabel: '',
+      possession: null,
+      homeWp: null,
+      startsAt: soon + 60 * 60 * 1000,
+      away: side('hbr', 'HBR', 'Harbor', '#1d4e89', 12, 'Lakes'),
+      home: side('cnd', 'CND', 'Cinder', '#8a3a2a', 18, 'Lakes'),
+      broadcasts: ['Ridge Sports'],
+    }),
+    live('slate-cfb-final', {
+      status: 'final',
+      breakState: 'final',
+      awayScore: 24,
+      homeScore: 31,
+      period: 4,
+      clockSecs: 0,
+      clockLabel: 'Final',
+      situationLabel: '',
+      possession: null,
+      homeWp: null,
+      away: side('ash', 'ASH', 'Ashland', '#5c6b3a', null, 'Ridge'),
+      home: side('vlt', 'VLT', 'Vale Tech', '#6b3a4a', null, 'Ridge'),
+      broadcasts: ['Quarry Channel'],
+    }),
+  ];
+}
+
+const DEMO_CHANNELS: LinearChannel[] = [
+  { id: 'harbor', type: 'linear', name: 'Harbor Network', description: 'League & regional', manifestUrl: 'https://example.invalid/harbor.m3u8' },
+  { id: 'harbor-2', type: 'linear', name: 'Harbor 2', description: 'League & regional', manifestUrl: 'https://example.invalid/harbor2.m3u8' },
+  { id: 'lakeshore', type: 'linear', name: 'Lakeshore Sports', description: 'League & regional', manifestUrl: 'https://example.invalid/lakeshore.m3u8' },
+  { id: 'ridge', type: 'linear', name: 'Ridge Sports', description: 'League & regional', manifestUrl: 'https://example.invalid/ridge.m3u8' },
+  { id: 'quarry', type: 'linear', name: 'Quarry Channel', description: 'League & regional', manifestUrl: 'https://example.invalid/quarry.m3u8' },
+  { id: 'pine', type: 'linear', name: 'Pine Network', description: 'League & regional', manifestUrl: 'https://example.invalid/pine.m3u8' },
+  { id: 'cedar', type: 'linear', name: 'Cedar Plus', description: 'League & regional', manifestUrl: 'https://example.invalid/cedar.m3u8' },
+  { id: 'northline', type: 'linear', name: 'Northline', description: 'League & regional', manifestUrl: 'https://example.invalid/northline.m3u8' },
+  { id: 'westbend', type: 'linear', name: 'Westbend', description: 'League & regional', manifestUrl: 'https://example.invalid/westbend.m3u8' },
+  { id: 'clearwater', type: 'linear', name: 'Clearwater', description: 'League & regional', manifestUrl: 'https://example.invalid/clearwater.m3u8' },
+];
 
 function withPlaceholderLogos(s: UiSnapshot): UiSnapshot {
   return {
@@ -546,14 +739,19 @@ export class BrowserBridge implements Bridge {
   }
 
   async getSettings(): Promise<Settings> {
+    let base: Settings;
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
-      return raw
+      base = raw
         ? clampSettings({ ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) })
         : DEFAULT_SETTINGS;
     } catch {
-      return DEFAULT_SETTINGS;
+      base = DEFAULT_SETTINGS;
     }
+    if (this.preview.channels && base.savedAddons.length === 0) {
+      return { ...base, savedAddons: [{ name: 'Demo lineup', url: 'https://example.invalid/demo-addon' }] };
+    }
+    return base;
   }
 
   async saveSettings(patch: Partial<Settings>): Promise<Settings> {
@@ -637,11 +835,13 @@ export class BrowserBridge implements Bridge {
     throw new BridgeError('Add a stream in Sources. Looking up an add-on channel is desktop only.');
   }
 
-  async listLinearChannels(): Promise<never> {
+  async listLinearChannels(): Promise<LinearChannel[]> {
+    if (this.preview.channels) return DEMO_CHANNELS;
     throw new BridgeError(DESKTOP_ONLY);
   }
 
   async watchChannel(): Promise<number> {
+    if (this.preview.channels) return 4;
     throw new BridgeError(DESKTOP_ONLY);
   }
 

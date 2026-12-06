@@ -92,6 +92,48 @@ pub struct GameView {
     /// still shows the game. Older snapshots default to ready.
     #[serde(default = "default_true")]
     pub return_confirmed: bool,
+    /// Feed broadcast names (channel labels). Not a spoiler, so a pending score still lists them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub broadcasts: Vec<String>,
+    /// Extra situation numbers the feed sent (soccer stoppage time and cards). Absent when it
+    /// sent none or the score is pending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<SportDetail>,
+    /// Team stat rows as `[label, away, home]`, from the feed. Empty when it has none or the
+    /// score is pending (the numbers give the game away).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub team_stats: Vec<(String, String, String)>,
+}
+
+/// Optional situation numbers on a [`GameView`]. Each field is present only when the feed sent
+/// it; the UI hides what is absent.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SportDetail {
+    /// Soccer: minute of stoppage time being played ("45+2'" is 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<u8>,
+    /// Soccer: yellow cards, `[away, home]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yellow: Option<[u8; 2]>,
+    /// Soccer: red cards, `[away, home]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub red: Option<[u8; 2]>,
+}
+
+impl SportDetail {
+    /// The detail for `g`, or `None` when the feed sent nothing for it.
+    pub fn of(g: &Game) -> Option<SportDetail> {
+        let s = g.pitch()?;
+        let d = SportDetail {
+            added: (s.added_secs > 0 && g.status == GameStatus::InProgress)
+                .then(|| u8::try_from(s.added_secs.div_ceil(60).max(1)).unwrap_or(u8::MAX)),
+            // Cards only once there is one; a clean game sends nothing.
+            yellow: (s.yellow != [0, 0]).then_some(s.yellow),
+            red: (s.red != [0, 0]).then_some(s.red),
+        };
+        (d.added.is_some() || d.yellow.is_some() || d.red.is_some()).then_some(d)
+    }
 }
 
 fn default_true() -> bool {
@@ -447,6 +489,10 @@ fn screen_clock_label(sport: Sport, watch: &PictureWatch) -> Option<String> {
     let Some(secs) = watch.screen_clock_secs() else {
         return watch.screen_overtime().map(|_| prefix);
     };
+    // A count-up scorebug ("67:12") reads as the minute being played.
+    if sport.clock_counts_up() {
+        return Some(format!("{}'", secs.div_ceil(60).max(1)));
+    }
     let time = clock(secs);
     Some(if prefix.is_empty() {
         time
@@ -466,6 +512,8 @@ pub fn clock_label(g: &Game) -> String {
         GameStatus::Intermission => "BRK".into(),
         GameStatus::Delayed => "DELAY".into(),
         GameStatus::Postponed => "PPD".into(),
+        GameStatus::InProgress if g.shootout() => "PENS".into(),
+        GameStatus::InProgress if g.sport.clock_counts_up() => g.minute_label(),
         GameStatus::InProgress => {
             format!("{} {}", g.sport.period_label(g.period), clock(g.clock_secs))
         }
@@ -657,6 +705,7 @@ impl Engine {
                     self.detector
                         .set_commercials_off(index, commercials_off, ev.at());
                     self.detector.bind(index, ev.game_id(), ev.at());
+                    self.detector.set_sport(index, sport);
                     self.detector.on_event_for(index, ev, delay, sport);
                 }
             }
@@ -1221,7 +1270,8 @@ impl Engine {
             if at.saturating_sub(sample_at) > FEED_CLOCK_MAX_AGE_MS {
                 return None;
             }
-            g.sport.has_game_clock().then_some(g.clock_secs)
+            // As the scorebug shows it: soccer's clock counts up.
+            g.sport.has_game_clock().then_some(g.match_secs())
         });
         // Baseball has no game clock, so its scorebug keeps the number-on-a-still-plate rule.
         let has_game_clock = game_id
@@ -1263,9 +1313,23 @@ impl Engine {
                     });
                     let period =
                         period.or_else(|| self.pictures.get(&tile).and_then(|w| w.screen_period()));
-                    if let Some(delay) =
+                    // The feed history holds the seconds left in each period. A count-up
+                    // scorebug (soccer) is turned into that before lining the two up.
+                    let read = match self.slate.game(gid).map(|g| g.sport) {
+                        Some(sport) if sport.clock_counts_up() => {
+                            let feed_period = self
+                                .slate
+                                .game_as_of(gid, now.saturating_sub(delay_ms))
+                                .map(|g| g.period);
+                            sport
+                                .count_down(secs, period.or(feed_period))
+                                .map(|(p, left)| (left, Some(p)))
+                        }
+                        _ => Some((secs, period)),
+                    };
+                    if let Some(delay) = read.and_then(|(secs, period)| {
                         picture::delay_for_picture_clock(&samples, secs, now, period)
-                    {
+                    }) {
                         self.apply_delay(tile, delay);
                     }
                 }
@@ -1299,6 +1363,9 @@ impl Engine {
         });
         if let Some(gid) = &game_id {
             self.detector.bind(tile, gid, now);
+            if let Some(g) = self.slate.game(gid) {
+                self.detector.set_sport(tile, g.sport);
+            }
         } else {
             self.detector.ensure(tile, now);
         }
@@ -1326,7 +1393,8 @@ impl Engine {
                 if let Some(id) = game_id.as_deref() {
                     let at = now.saturating_sub(delay);
                     if let Some(g) = self.slate.game_as_of(id, at) {
-                        if g.status == GameStatus::InProgress && secs.abs_diff(g.clock_secs) <= 15 {
+                        if g.status == GameStatus::InProgress && secs.abs_diff(g.match_secs()) <= 15
+                        {
                             self.detector.confirm_picture_live(tile, now);
                         }
                     }
@@ -1404,6 +1472,9 @@ impl Engine {
             }
             if let Some(gid) = &t.game_id {
                 self.detector.bind(t.index, gid, now);
+                if let Some(g) = self.slate.game(gid) {
+                    self.detector.set_sport(t.index, g.sport);
+                }
             }
             if self
                 .pictures
@@ -1533,6 +1604,20 @@ impl Engine {
                         .get(g.id.as_str())
                         .map(|t| self.detector.state(*t))
                         .unwrap_or_default(),
+                    broadcasts: g.broadcasts.iter().map(|b| b.name.clone()).collect(),
+                    detail: if score_pending {
+                        None
+                    } else {
+                        SportDetail::of(g)
+                    },
+                    team_stats: if score_pending {
+                        Vec::new()
+                    } else {
+                        g.team_stats
+                            .iter()
+                            .map(|s| (s.label.clone(), s.away.clone(), s.home.clone()))
+                            .collect()
+                    },
                 }
             })
             .collect();
@@ -3762,6 +3847,265 @@ mod tests {
             !b.score_pending,
             "a tile with no delay shows the live board"
         );
+    }
+
+    /// A college basketball provider tile (0) and a decoded soccer stream (1) at
+    /// `soccer_minute`, both with a source so the layouts count them.
+    fn hoops_and_pitch(soccer_minute: u32) -> Engine {
+        use crate::model::test_support::{cbb_game, soccer_at};
+        use crate::model::SourceKind;
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let src = |i: u8| TileSource {
+            id: format!("src-{i}"),
+            label: format!("Stream {}", i + 1),
+            type_label: "HLS stream URL".into(),
+            detail: String::new(),
+            kind: SourceKind::StreamUrl {
+                url: format!("http://example.invalid/{i}.m3u8"),
+                headers: vec![],
+            },
+        };
+        let mut hoops = tile(0, "cb");
+        hoops.detection = DetectionMode::DataOnly;
+        e.set_tiles(
+            vec![hoops, tile(1, "sc")],
+            [(0, src(0)), (1, src(1))].into_iter().collect(),
+        );
+        let mut cb = cbb_game("cb");
+        cb.period = 2;
+        cb.clock_secs = 990;
+        e.ingest_scoreboard(0, vec![cb, soccer_at("sc", soccer_minute)]);
+        e
+    }
+
+    fn poll(e: &mut Engine, now: Millis, id: &str, f: impl FnOnce(&mut Game)) {
+        let mut g = e.slate.game(id).unwrap().clone();
+        f(&mut g);
+        e.ingest_scoreboard(now, vec![g]);
+    }
+
+    /// 16:00 passes with the clock running, then the clock stands still: the media timeout.
+    fn media_timeout(e: &mut Engine) {
+        poll(e, 10_000, "cb", |g| g.clock_secs = 970);
+        poll(e, 20_000, "cb", |g| g.clock_secs = 952);
+        poll(e, 30_000, "cb", |g| g.clock_secs = 952);
+    }
+
+    #[test]
+    fn a_college_basketball_media_timeout_mutes_unless_detection_is_off() {
+        use crate::director::auto_layout::in_play;
+        use crate::director::slots::{input_from_snapshot, SlotPhase};
+        let phase = |s: &UiSnapshot, tile: u8| {
+            input_from_snapshot(s, &BTreeSet::new())
+                .candidates
+                .iter()
+                .find(|c| c.tile == tile)
+                .map(|c| c.phase)
+        };
+        let mut e = hoops_and_pitch(30);
+        e.tick(0);
+        media_timeout(&mut e);
+        let s = e.tick(31_000);
+        assert_eq!(s.tiles[0].brk.state, BreakState::LikelyBreak);
+        assert!(s.tiles[0].brk.chip.contains("media timeout"));
+        let s = e.tick(80_000);
+        assert_eq!(s.tiles[0].brk.state, BreakState::Break, "no play for 45 s");
+        assert!(s.tiles[0].brk.muted);
+        assert!(!in_play(&s).iter().any(|(t, _)| *t == 0));
+        assert_eq!(phase(&s, 0), Some(SlotPhase::Break));
+
+        for linear in [false, true] {
+            let mut e = hoops_and_pitch(30);
+            if linear {
+                e.tiles[0].linear = true;
+            } else {
+                e.tiles[0].breaks_off = true;
+            }
+            e.tick(0);
+            media_timeout(&mut e);
+            for now in [31_000, 80_000] {
+                let s = e.tick(now);
+                assert_eq!(s.tiles[0].brk.state, BreakState::Live, "linear {linear}");
+                assert!(!s.tiles[0].brk.muted);
+                assert!(in_play(&s).iter().any(|(t, _)| *t == 0), "Auto counts it");
+                assert_eq!(phase(&s, 0), Some(SlotPhase::Live), "the phone keeps it on");
+            }
+            if !linear {
+                // Halftime still applies with the toggle off.
+                poll(&mut e, 90_000, "cb", |g| {
+                    g.period = 1;
+                    g.status = GameStatus::Halftime;
+                });
+                assert_eq!(e.tick(125_000).tiles[0].brk.state, BreakState::Halftime);
+            }
+        }
+    }
+
+    #[test]
+    fn a_soccer_stream_never_goes_to_commercial_but_its_period_breaks_still_dim() {
+        use crate::director::auto_layout::in_play;
+        for breaks_off in [false, true] {
+            let mut e = hoops_and_pitch(88);
+            e.tiles[1].breaks_off = breaks_off;
+            e.tick(0);
+            e.bug_sample(1, 1_000, true);
+            for i in 0..15 {
+                e.bug_sample(1, 2_000 + i * 1_000, false);
+            }
+            // Extra time starting in the feed is not a quarter-end commercial either.
+            poll(&mut e, 20_000, "sc", |g| {
+                g.period = 3;
+                g.clock_secs = 900;
+            });
+            let s = e.tick(80_000);
+            assert_eq!(
+                s.tiles[1].brk.state,
+                BreakState::Live,
+                "breaks_off {breaks_off}"
+            );
+            assert!(!s.tiles[1].brk.muted);
+            assert!(
+                !e.detector
+                    .transitions()
+                    .iter()
+                    .any(|t| t.tile == 1
+                        && matches!(t.to, BreakState::LikelyBreak | BreakState::Break)),
+                "{:?}",
+                e.detector.transitions()
+            );
+            assert!(in_play(&s).iter().any(|(t, _)| *t == 1));
+            // The pause before extra time dims it. (A decoded stream's final waits for the
+            // picture to leave the game, as for every sport.)
+            poll(&mut e, 90_000, "sc", |g| {
+                g.status = GameStatus::Intermission
+            });
+            assert_eq!(e.tick(125_000).tiles[1].brk.state, BreakState::Intermission);
+        }
+    }
+
+    /// A soccer scorebug's clock counts up past 20:00 and is learned like any game clock, but
+    /// the clock rule never turns commercial text into a commercial on a soccer stream.
+    #[test]
+    fn a_soccer_clock_is_read_counting_up_and_commercial_text_is_not_a_break() {
+        let mut e = hoops_and_pitch(67);
+        e.tick(0);
+        let mut now = 0;
+        for n in 1..=12u32 {
+            now += 1_000;
+            let shown = format!("67:{n:02}");
+            let s = send_words(&mut e, now, &["HBR", "0", "MDW", "0", "2H", &shown]);
+            assert_eq!(s.tiles[1].brk.state, BreakState::Live);
+        }
+        assert!(e.pictures[&1].clocked(), "the count-up clock ran on screen");
+        for _ in 0..12 {
+            now += 1_000;
+            let s = send_words(&mut e, now, &["SAVE", "25%", "TODAY"]);
+            assert_eq!(s.tiles[1].brk.state, BreakState::Live);
+            assert!(!s.tiles[1].brk.muted);
+        }
+        assert!(
+            !called_a_commercial(&e, 1),
+            "{:?}",
+            e.detector.transitions()
+        );
+    }
+
+    #[test]
+    fn soccer_and_college_basketball_boards_reach_the_game_views() {
+        use crate::data::{espn::EspnAdapter, DataAdapter};
+        let espn = EspnAdapter::new(true);
+        let soccer = espn
+            .parse_scoreboard_for(
+                include_str!("../fixtures/espn/soccer-scoreboard.json"),
+                Sport::Soccer,
+            )
+            .unwrap();
+        let hoops = espn
+            .parse_scoreboard_for(
+                include_str!("../fixtures/espn/college-basketball-scoreboard.json"),
+                Sport::CollegeBasketball,
+            )
+            .unwrap();
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut delayed = tile(0, "s1");
+        delayed.delay_ms = 30_000;
+        e.set_tiles(
+            vec![delayed, tile(1, "cb1"), tile(2, "s2")],
+            BTreeMap::new(),
+        );
+        e.ingest_scoreboard(1_000, soccer.into_iter().chain(hoops).collect());
+        let view = |s: &UiSnapshot, id: &str| s.games.iter().find(|g| g.id == id).cloned().unwrap();
+
+        let snap = e.tick(1_000);
+        let s1 = view(&snap, "s1");
+        assert!(s1.score_pending, "the delayed tile has no board yet");
+        assert!(
+            s1.detail.is_none() && s1.team_stats.is_empty(),
+            "nothing ahead of the stream"
+        );
+        let cb1 = view(&snap, "cb1");
+        assert_eq!(cb1.sport, Sport::CollegeBasketball);
+        assert_eq!(cb1.clock_label, "2nd half 13:20");
+        assert!(
+            cb1.detail.is_none(),
+            "no soccer detail on a basketball game"
+        );
+        assert_eq!(
+            cb1.team_stats[0],
+            ("Field goal %".into(), "41.9".into(), "45.5".into())
+        );
+        let s2 = view(&snap, "s2");
+        assert_eq!(s2.clock_label, "90+3'");
+        let d = s2.detail.unwrap();
+        assert_eq!(d.added, Some(3));
+        assert_eq!(d.red, Some([1, 0]));
+        assert_eq!(d.yellow, None, "no yellow cards, no field");
+
+        let snap = e.tick(31_000);
+        let s1 = view(&snap, "s1");
+        assert!(
+            !s1.score_pending,
+            "the board from t = 1s is on the stream at 31s"
+        );
+        assert_eq!(s1.clock_label, "22'");
+        assert_eq!(s1.detail.as_ref().and_then(|d| d.yellow), Some([2, 0]));
+        assert_eq!(s1.team_stats.len(), 6);
+        let json = serde_json::to_string(&s1).unwrap();
+        assert!(json.contains("\"teamStats\":[[\"Possession %\",\"47.7\",\"52.3\"]"));
+        assert!(json.contains("\"detail\":{"));
+        let ht = view(&snap, "s3");
+        assert_eq!(ht.clock_label, "HALF");
+        let ht_json = serde_json::to_string(&ht).unwrap();
+        assert!(!ht_json.contains("teamStats") && !ht_json.contains("\"detail\""));
+    }
+
+    #[test]
+    fn game_view_lists_the_feed_broadcasts() {
+        use crate::model::Broadcast;
+        let mut e = engine();
+        let mut g = e.slate.game("a").unwrap().clone();
+        g.broadcasts = vec![
+            Broadcast {
+                name: "Harbor Network".into(),
+            },
+            Broadcast {
+                name: "Harbor 2".into(),
+            },
+        ];
+        e.tiles[0].delay_ms = 30_000;
+        e.ingest_scoreboard(1_000, vec![g]);
+        let early = e.tick(1_000);
+        let pending = early.games.iter().find(|x| x.id == "a").unwrap();
+        assert!(pending.score_pending);
+        assert_eq!(
+            pending.broadcasts,
+            vec!["Harbor Network".to_string(), "Harbor 2".to_string()],
+            "a pending score still lists the feed"
+        );
+        let shown = e.tick(31_000);
+        let view = shown.games.iter().find(|x| x.id == "a").unwrap();
+        assert!(!view.score_pending);
+        assert_eq!(view.broadcasts, pending.broadcasts);
     }
 
     #[test]

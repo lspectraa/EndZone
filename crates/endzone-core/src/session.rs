@@ -75,6 +75,8 @@ pub fn sport_for_favorite(id: &str) -> Option<Sport> {
         "hockey" => Sport::Hockey,
         "pro_basketball" => Sport::Basketball,
         "baseball" => Sport::Baseball,
+        "college_basketball" => Sport::CollegeBasketball,
+        "soccer" => Sport::Soccer,
         _ => return None,
     })
 }
@@ -235,12 +237,10 @@ impl Prefs {
         self.espn_sport_paths
             .iter()
             .filter_map(|row| {
-                let sport = match row.sport.as_str() {
-                    "pro_football" => Sport::ProFootball,
-                    "hockey" => Sport::Hockey,
-                    "pro_basketball" => Sport::Basketball,
-                    "baseball" => Sport::Baseball,
-                    _ => return None,
+                // The college football board is built in, so it is not a row here.
+                let sport = match sport_for_favorite(row.sport.as_str()) {
+                    Some(Sport::CollegeFootball) | None => return None,
+                    Some(s) => s,
                 };
                 let path = crate::data::espn::sanitize_sport_path(&row.path)?;
                 Some((sport, path))
@@ -1349,7 +1349,7 @@ mod tests {
         let mut p = Prefs {
             favorite_sports: vec![
                 "baseball".into(),
-                "college_basketball".into(),
+                "womens_college_basketball".into(),
                 "hockey".into(),
             ],
             ..Prefs::default()
@@ -1359,15 +1359,61 @@ mod tests {
             p.favorite_sports,
             vec![
                 "baseball".to_string(),
-                "college_basketball".into(),
+                "womens_college_basketball".into(),
                 "hockey".into()
             ]
         );
         let d = p.engine_config().director;
-        // College basketball is not a sport the engine scores yet; it is skipped.
+        // A sport the engine does not score yet is skipped.
         assert_eq!(d.favorite_sports, vec![Sport::Baseball, Sport::Hockey]);
         assert_eq!(d.sport_weight(Sport::Baseball), 1.3);
         assert_eq!(d.sport_weight(Sport::Hockey), 1.15);
+    }
+
+    #[test]
+    fn college_basketball_and_soccer_are_scored_sports_with_their_own_boards() {
+        assert_eq!(
+            sport_for_favorite("college_basketball"),
+            Some(Sport::CollegeBasketball)
+        );
+        assert_eq!(sport_for_favorite("soccer"), Some(Sport::Soccer));
+        assert_eq!(sport_for_favorite("womens_soccer"), None);
+        for sport in [Sport::CollegeBasketball, Sport::Soccer] {
+            assert_eq!(sport_for_favorite(sport.favorite_id()), Some(sport));
+        }
+        let mut p = Prefs {
+            favorite_sports: vec!["soccer".into(), "college_basketball".into()],
+            espn_sport_paths: vec![
+                EspnSportPath {
+                    sport: "soccer".into(),
+                    path: "pitch/club".into(),
+                },
+                EspnSportPath {
+                    sport: "college_basketball".into(),
+                    path: "court/college".into(),
+                },
+                EspnSportPath {
+                    sport: "college_football".into(),
+                    path: "gridiron/college".into(),
+                },
+            ],
+            ..Prefs::default()
+        };
+        p.sanitize();
+        let d = p.engine_config().director;
+        assert_eq!(
+            d.favorite_sports,
+            vec![Sport::Soccer, Sport::CollegeBasketball]
+        );
+        assert_eq!(d.sport_weight(Sport::Soccer), 1.3);
+        assert_eq!(
+            p.espn_paths(),
+            vec![
+                (Sport::Soccer, "pitch/club".to_string()),
+                (Sport::CollegeBasketball, "court/college".to_string()),
+            ],
+            "the college football board is built in, not a typed row"
+        );
     }
 
     #[test]

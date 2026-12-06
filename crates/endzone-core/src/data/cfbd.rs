@@ -138,6 +138,8 @@ struct SbTeam {
     logo: Option<String>,
     #[serde(default)]
     logos: Vec<String>,
+    #[serde(default)]
+    conference: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -279,6 +281,7 @@ fn team_from(t: &SbTeam) -> Team {
         aliases: Vec::new(),
         logo: cfbd_logo(t),
         id,
+        conference: t.conference.clone().filter(|c| !c.is_empty()),
     }
 }
 
@@ -471,6 +474,8 @@ impl DataAdapter for CfbdAdapter {
                     },
                     baseball: None,
                     season_type: None,
+                    soccer: None,
+                    team_stats: Vec::new(),
                 }
             })
             .collect())
@@ -715,6 +720,8 @@ mod tests {
         assert_eq!(g.situation.yards_to_goal, Some(4));
         assert!(g.situation.in_red_zone());
         assert_eq!(g.broadcasts[0].name, "Ch 4.1");
+        assert_eq!(g.home.conference.as_deref(), Some("Lakes Conference"));
+        assert_eq!(g.away.conference.as_deref(), Some("Ridge Conference"));
         assert_eq!(g.starts_at, parse_iso8601_ms("2026-11-14T21:30:00.000Z"));
         assert!(games
             .iter()
@@ -746,6 +753,21 @@ mod tests {
         let games = adapter().parse_scoreboard(body).unwrap();
         assert_eq!(games[0].status, GameStatus::Scheduled);
         assert!(games[0].starts_at.is_none());
+    }
+
+    #[test]
+    fn parse_scoreboard_reads_team_conference() {
+        let body = r#"[{
+          "id": 1, "status": "in_progress", "period": 2, "clock": "05:00",
+          "homeTeam": { "name": "Lakeshire", "abbreviation": "LKS", "conference": "Lakes Conference" },
+          "awayTeam": { "name": "Coldwater Tech", "abbreviation": "CWT" }
+        }]"#;
+        let games = adapter().parse_scoreboard(body).unwrap();
+        assert_eq!(
+            games[0].home.conference.as_deref(),
+            Some("Lakes Conference")
+        );
+        assert_eq!(games[0].away.conference, None);
     }
 
     #[test]

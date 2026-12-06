@@ -1,0 +1,525 @@
+{
+  "events": [
+    {
+      "id": "401879209",
+      "date": "2026-12-06T16:30Z",
+      "competitions": [
+        {
+          "id": "401879209",
+          "date": "2026-12-06T16:30Z",
+          "status": {
+            "clock": 2700.0,
+            "displayClock": "45'+2'",
+            "period": 1,
+            "type": {
+              "id": "23",
+              "name": "STATUS_HALFTIME",
+              "state": "in",
+              "completed": false,
+              "description": "Halftime",
+              "detail": "HT",
+              "shortDetail": "HT"
+            }
+          },
+          "competitors": [
+            {
+              "id": "367",
+              "homeAway": "home",
+              "score": "1",
+              "team": {
+                "id": "367",
+                "abbreviation": "TOT",
+                "displayName": "Tottenham Hotspur",
+                "shortDisplayName": "Spurs",
+                "name": "Tottenham Hotspur",
+                "color": "ffffff",
+                "alternateColor": "0B1426",
+                "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/367.png"
+              },
+              "statistics": [
+                {
+                  "name": "appearances",
+                  "displayValue": "0",
+                  "abbreviation": "APP"
+                },
+                {
+                  "name": "foulsCommitted",
+                  "displayValue": "8",
+                  "abbreviation": "FC"
+                },
+                {
+                  "name": "wonCorners",
+                  "displayValue": "2",
+                  "abbreviation": "CW"
+                },
+                {
+                  "name": "goalAssists",
+                  "displayValue": "1",
+                  "abbreviation": "A"
+                },
+                {
+                  "name": "possessionPct",
+                  "displayValue": "36.5",
+                  "abbreviation": "PP"
+                },
+                {
+                  "name": "shotAssists",
+                  "displayValue": "4",
+                  "abbreviation": "SHAST"
+                },
+                {
+                  "name": "shotsOnTarget",
+                  "displayValue": "3",
+                  "abbreviation": "SOG"
+                },
+                {
+                  "name": "totalGoals",
+                  "displayValue": "1",
+                  "abbreviation": "G"
+                },
+                {
+                  "name": "totalShots",
+                  "displayValue": "4",
+                  "abbreviation": "SHOT"
+                }
+              ]
+            },
+            {
+              "id": "359",
+              "homeAway": "away",
+              "score": "0",
+              "team": {
+                "id": "359",
+                "abbreviation": "ARS",
+                "displayName": "Arsenal",
+                "shortDisplayName": "Arsenal",
+                "name": "Arsenal",
+                "color": "e20520",
+                "alternateColor": "003399",
+                "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/359.png"
+              },
+              "statistics": [
+                {
+                  "name": "appearances",
+                  "displayValue": "0",
+                  "abbreviation": "APP"
+                },
+                {
+                  "name": "foulsCommitted",
+                  "displayValue": "7",
+                  "abbreviation": "FC"
+                },
+                {
+                  "name": "wonCorners",
+                  "displayValue": "1",
+                  "abbreviation": "CW"
+                },
+                {
+                  "name": "goalAssists",
+                  "displayValue": "0",
+                  "abbreviation": "A"
+                },
+                {
+                  "name": "possessionPct",
+                  "displayValue": "63.5",
+                  "abbreviation": "PP"
+                },
+                {
+                  "name": "shotAssists",
+                  "displayValue": "3",
+                  "abbreviation": "SHAST"
+                },
+                {
+                  "name": "shotsOnTarget",
+                  "displayValue": "1",
+                  "abbreviation": "SOG"
+                },
+                {
+                  "name": "totalGoals",
+                  "displayValue": "0",
+                  "abbreviation": "G"
+                },
+                {
+                  "name": "totalShots",
+                  "displayValue": "4",
+                  "abbreviation": "SHOT"
+                }
+              ]
+            }
+          ],
+          "timeValid": true,
+          "broadcasts": [
+            {
+              "market": "national",
+              "names": [
+                "NBC",
+                "Tele"
+              ]
+            }
+          ],
+          "odds": [
+            {
+              "details": "ARS -105",
+              "overUnder": 2.5,
+              "provider": {
+                "id": "100",
+                "name": "DraftKings"
+              }
+            }
+          ],
+          "details": [
+            {
+              "type": {
+                "id": "94",
+                "text": "Yellow Card"
+              },
+              "team": {
+                "id": "367"
+              },
+              "yellowCard": true,
+              "redCard": false,
+              "clock": {
+                "displayValue": "28'"
+              }
+            },
+            {
+              "type": {
+                "id": "173",
+                "text": "Goal - Volley"
+              },
+              "team": {
+                "id": "367"
+              },
+              "yellowCard": false,
+              "redCard": false,
+              "clock": {
+                "displayValue": "37'"
+              }
+            },
+            {
+              "type": {
+                "id": "94",
+                "text": "Yellow Card"
+              },
+              "team": {
+                "id": "367"
+              },
+              "yellowCard": true,
+              "redCard": false,
+              "clock": {
+                "displayValue": "38'"
+              }
+            },
+            {
+              "type": {
+                "id": "94",
+                "text": "Yellow Card"
+              },
+              "team": {
+                "id": "359"
+              },
+              "yellowCard": true,
+              "redCard": false,
+              "clock": {
+                "displayValue": "43'"
+              }
+            }
+          ],
+          "format": {
+            "regulation": {
+              "periods": 2
+            }
+          }
+        }
+      ],
+      "season": {
+        "year": 2026,
+        "type": 14308,
+        "slug": "2026-27-english-premier-league"
+      },
+      "shortName": "ARS @ TOT"
+    },
+    {
+      "id": "401878748",
+      "date": "2026-12-06T14:00Z",
+      "competitions": [
+        {
+          "id": "401878748",
+          "date": "2026-12-06T14:00Z",
+          "status": {
+            "clock": 5400.0,
+            "displayClock": "90'+4'",
+            "period": 2,
+            "type": {
+              "id": "28",
+              "name": "STATUS_FULL_TIME",
+              "state": "post",
+              "completed": true,
+              "description": "Full Time",
+              "detail": "FT",
+              "shortDetail": "FT"
+            }
+          },
+          "competitors": [
+            {
+              "id": "361",
+              "homeAway": "home",
+              "score": "0",
+              "team": {
+                "id": "361",
+                "abbreviation": "NEW",
+                "displayName": "Newcastle United",
+                "shortDisplayName": "Newcastle",
+                "name": "Newcastle United",
+                "color": "000000",
+                "alternateColor": "0B1B3D",
+                "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/361.png"
+              },
+              "statistics": [
+                {
+                  "name": "appearances",
+                  "displayValue": "0",
+                  "abbreviation": "APP"
+                },
+                {
+                  "name": "foulsCommitted",
+                  "displayValue": "13",
+                  "abbreviation": "FC"
+                },
+                {
+                  "name": "wonCorners",
+                  "displayValue": "16",
+                  "abbreviation": "CW"
+                },
+                {
+                  "name": "goalAssists",
+                  "displayValue": "0",
+                  "abbreviation": "A"
+                },
+                {
+                  "name": "possessionPct",
+                  "displayValue": "69",
+                  "abbreviation": "PP"
+                },
+                {
+                  "name": "shotAssists",
+                  "displayValue": "12",
+                  "abbreviation": "SHAST"
+                },
+                {
+                  "name": "shotsOnTarget",
+                  "displayValue": "4",
+                  "abbreviation": "SOG"
+                },
+                {
+                  "name": "totalGoals",
+                  "displayValue": "0",
+                  "abbreviation": "G"
+                },
+                {
+                  "name": "totalShots",
+                  "displayValue": "20",
+                  "abbreviation": "SHOT"
+                }
+              ]
+            },
+            {
+              "id": "366",
+              "homeAway": "away",
+              "score": "1",
+              "team": {
+                "id": "366",
+                "abbreviation": "SUN",
+                "displayName": "Sunderland",
+                "shortDisplayName": "Sunderland",
+                "name": "Sunderland",
+                "color": "EB172B",
+                "alternateColor": "FFB6C1",
+                "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/366.png"
+              },
+              "statistics": [
+                {
+                  "name": "appearances",
+                  "displayValue": "0",
+                  "abbreviation": "APP"
+                },
+                {
+                  "name": "foulsCommitted",
+                  "displayValue": "16",
+                  "abbreviation": "FC"
+                },
+                {
+                  "name": "wonCorners",
+                  "displayValue": "0",
+                  "abbreviation": "CW"
+                },
+                {
+                  "name": "goalAssists",
+                  "displayValue": "0",
+                  "abbreviation": "A"
+                },
+                {
+                  "name": "possessionPct",
+                  "displayValue": "31",
+                  "abbreviation": "PP"
+                },
+                {
+                  "name": "shotAssists",
+                  "displayValue": "4",
+                  "abbreviation": "SHAST"
+                },
+                {
+                  "name": "shotsOnTarget",
+                  "displayValue": "3",
+                  "abbreviation": "SOG"
+                },
+                {
+                  "name": "totalGoals",
+                  "displayValue": "1",
+                  "abbreviation": "G"
+                },
+                {
+                  "name": "totalShots",
+                  "displayValue": "5",
+                  "abbreviation": "SHOT"
+                }
+              ]
+            }
+          ],
+          "timeValid": true,
+          "broadcasts": [
+            {
+              "market": "national",
+              "names": [
+                "Peacock"
+              ]
+            }
+          ],
+          "odds": [
+            null
+          ],
+          "details": [
+            {
+              "type": {
+                "id": "94",
+                "text": "Yellow Card"
+              },
+              "team": {
+                "id": "361"
+              },
+              "yellowCard": true,
+              "redCard": false,
+              "clock": {
+                "displayValue": "45'+4'"
+              }
+            },
+            {
+              "type": {
+                "id": "98",
+                "text": "Penalty - Scored"
+              },
+              "team": {
+                "id": "366"
+              },
+              "yellowCard": false,
+              "redCard": false,
+              "clock": {
+                "displayValue": "45'+5'"
+              }
+            },
+            {
+              "type": {
+                "id": "94",
+                "text": "Yellow Card"
+              },
+              "team": {
+                "id": "366"
+              },
+              "yellowCard": true,
+              "redCard": false,
+              "clock": {
+                "displayValue": "45'+6'"
+              }
+            },
+            {
+              "type": {
+                "id": "93",
+                "text": "Red Card"
+              },
+              "team": {
+                "id": "361"
+              },
+              "yellowCard": false,
+              "redCard": true,
+              "clock": {
+                "displayValue": "45'+7'"
+              }
+            },
+            {
+              "type": {
+                "id": "94",
+                "text": "Yellow Card"
+              },
+              "team": {
+                "id": "366"
+              },
+              "yellowCard": true,
+              "redCard": false,
+              "clock": {
+                "displayValue": "64'"
+              }
+            },
+            {
+              "type": {
+                "id": "94",
+                "text": "Yellow Card"
+              },
+              "team": {
+                "id": "361"
+              },
+              "yellowCard": true,
+              "redCard": false,
+              "clock": {
+                "displayValue": "89'"
+              }
+            },
+            {
+              "type": {
+                "id": "94",
+                "text": "Yellow Card"
+              },
+              "team": {
+                "id": "366"
+              },
+              "yellowCard": true,
+              "redCard": false,
+              "clock": {
+                "displayValue": "89'"
+              }
+            }
+          ],
+          "format": {
+            "regulation": {
+              "periods": 2
+            }
+          }
+        }
+      ],
+      "season": {
+        "year": 2026,
+        "type": 14308,
+        "slug": "2026-27-english-premier-league"
+      },
+      "shortName": "SUN @ NEW"
+    }
+  ],
+  "leagues": [
+    {
+      "id": "700",
+      "uid": "s:600~l:700",
+      "name": "English Premier League",
+      "abbreviation": "Premier League",
+      "slug": "eng.1"
+    }
+  ]
+}

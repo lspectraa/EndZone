@@ -679,6 +679,8 @@ fn scheduled_game(spec: &BaseballGameSpec) -> Game {
             ..Default::default()
         }),
         season_type: None,
+        soccer: None,
+        team_stats: Vec::new(),
     }
 }
 

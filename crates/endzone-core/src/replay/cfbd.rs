@@ -125,6 +125,7 @@ fn team(name: &str, id: Option<&serde_json::Value>) -> Team {
         short_name: String::new(),
         aliases: Vec::new(),
         logo: None,
+        conference: None,
     }
 }
 
@@ -200,6 +201,8 @@ pub fn load_dir(dir: &Path, max_tiles: usize) -> Result<Fixture, ImportError> {
             starts_at: kickoff,
             baseball: None,
             season_type: None,
+            soccer: None,
+            team_stats: Vec::new(),
         };
         games.push(game.clone());
         let mut t_prev: Option<Millis> = None;

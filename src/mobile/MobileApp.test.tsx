@@ -9,7 +9,7 @@ import {
   type NativeMedia,
 } from '../bridge/mobileNative';
 import { breakdown, game, mockBridge, slotsView, snapshot, tile } from '../test/fixtures';
-import type { Bridge } from '../bridge';
+import { DEFAULT_SETTINGS, type Bridge } from '../bridge';
 import type { SlotsView, TileScore, UiSnapshot } from '../types';
 import { PREFS_KEY } from './lib/prefs';
 import { MobileApp } from './MobileApp';
@@ -94,18 +94,48 @@ describe('MobileApp', () => {
     localStorage.removeItem(PREFS_KEY);
   });
 
-  it('opens on On now and moves between the four tabs', async () => {
+  it('opens on Live with two tabs; the gear opens Settings as a sheet', async () => {
     const { user, nav } = await setup();
-    expect(within(nav).getByRole('button', { name: /On now/ })).toHaveAttribute('aria-current', 'page');
-    await user.click(within(nav).getByRole('button', { name: /Games/ }));
-    expect(within(nav).getByRole('button', { name: /Games/ })).toHaveAttribute('aria-current', 'page');
-    const filters = screen.getByRole('group', { name: 'Filter games' });
-    await user.click(within(filters).getByRole('button', { name: /Favorites/ }));
-    expect(screen.getByText('No games here.')).toBeInTheDocument();
-    await user.click(within(nav).getByRole('button', { name: /Settings/ }));
-    expect(screen.getByRole('button', { name: /Sources/ })).toBeInTheDocument();
+    expect(within(nav).getAllByRole('button')).toHaveLength(2);
+    expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).queryByRole('button', { name: /Games/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    expect(within(dialog).getByRole('button', { name: /Sources/ })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+  });
+
+  it('has no Settings gear on Multiview', async () => {
+    const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
-    expect(screen.getByRole('main', { name: 'Multiview' })).not.toHaveAttribute('aria-hidden');
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+  });
+
+  it('shows the bench and grid rows without director score numbers', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const bench = document.querySelector('.m-binfo');
+    expect(bench?.textContent ?? '').not.toMatch(/\b70\b/);
+    expect(bench?.textContent ?? '').not.toMatch(/\b50\b/);
+    expect(document.querySelector('.m-sbar')).toBeNull();
+    await user.click(screen.getByRole('radio', { name: 'Two by two' }));
+    const grows = document.querySelector('.m-grows');
+    expect(grows?.textContent ?? '').not.toMatch(/\b70\b/);
+    expect(grows?.textContent ?? '').not.toMatch(/\b50\b/);
+    const t1 = screen.getByRole('button', { name: /^Tile 1:/ });
+    t1.focus();
+    await user.keyboard('{Enter}{Enter}');
+    await screen.findByRole('main', { name: 'Player' });
+    expect(document.querySelector('.m-queue-n')).toBeNull();
+    expect(document.querySelector('.m-sbar')).toBeNull();
+    expect(screen.getByText(/ordered by what.s happening/)).toBeInTheDocument();
+  });
+
+  it('lists all games on Live (no Games tab)', async () => {
+    const { nav } = await setup();
+    expect(within(nav).queryByRole('button', { name: /Games/ })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Filter games' })).toBeInTheDocument();
   });
 
   it('turns the core slot layer on and shows the tiles it picks, the program on the big screen', async () => {
@@ -213,8 +243,8 @@ describe('MobileApp', () => {
   });
 
   it('Director page: the switch margin is the shared directorMargin setting, no sensitivity dial', async () => {
-    const { user, nav, bridge } = await setup();
-    await user.click(within(nav).getByRole('button', { name: /Settings/ }));
+    const { user, bridge } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
     await user.click(screen.getByRole('button', { name: /Director/ }));
     const group = screen.getByRole('group', { name: 'Switch margin' });
     expect(within(group).getByText('12')).toBeInTheDocument();
@@ -296,5 +326,44 @@ describe('MobileApp', () => {
     await waitFor(() => expect(sent).toEqual([{ type: 'get_state' }]));
     await new Promise((r) => setTimeout(r, 20));
     expect(sent.map((c) => c.type)).toEqual(['get_state']);
+  });
+
+  it('hides scores on Live when spoiler-free is on', async () => {
+    const { user } = await setup();
+    expect(screen.getAllByText('17').length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: 'Spoiler-free' }));
+    await waitFor(() => expect(screen.queryByText('17')).toBeNull());
+    expect(screen.queryByText('20')).toBeNull();
+    for (const el of document.querySelectorAll('[data-spoiler="score"]')) expect(el).toHaveTextContent('–');
+  });
+
+  it('shows the director score in the phone game sheet only, never on Live rows or the stage', async () => {
+    const { user, nav } = await setup();
+    expect(screen.queryByText('Director score')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Details for BBB–HOM/ }));
+    const sheet = screen.getByRole('dialog', { name: 'Away 1 at Home 1' });
+    const block = within(sheet).getByRole('region', { name: 'Director score' });
+    expect(block.querySelector('.dscore-v b')).toHaveTextContent(/^70$/);
+    expect(within(block).getByRole('list', { name: 'Main factors' })).toHaveTextContent('Situation70');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Away 1 at Home 1' })).toBeNull();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    expect(screen.queryByText('Director score')).toBeNull();
+    expect(document.querySelector('.dscore')).toBeNull();
+  });
+
+  it('hides the director score in the phone game sheet when spoiler-free is on', async () => {
+    const first = five(T0, [100, 70, 50, 40, 10]);
+    const bridge = mockBridge(first, { ...DEFAULT_SETTINGS, spoilerFree: true });
+    const user = userEvent.setup();
+    render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
+    await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
+    await user.click(await screen.findByRole('button', { name: /Details for BBB–HOM/ }));
+    const block = within(screen.getByRole('dialog', { name: 'Away 1 at Home 1' })).getByRole('region', {
+      name: 'Director score',
+    });
+    expect(block).toHaveTextContent(/Hidden while spoiler-free is on/);
+    expect(block.querySelector('.dscore-v')).toBeNull();
+    expect(block.textContent ?? '').not.toMatch(/\b70\b/);
   });
 });

@@ -179,6 +179,13 @@ pub fn classify(
             let tier = if ot || (late && lead_change) { 1 } else { 2 };
             (MomentKind::Goal, tier, ot && go_ahead)
         }
+        // Every soccer goal is a big moment. Extra time, or a late goal that ties or takes the
+        // lead (stoppage time included), is the strongest. Nothing ends the game on the spot.
+        Sport::Soccer => {
+            let late = in_final && board.clock_secs <= r.soccer.late_secs;
+            let tier = if ot || (late && lead_change) { 1 } else { 2 };
+            (MomentKind::Goal, tier, false)
+        }
         Sport::Baseball => {
             let kind = if mentions_home_run(board.last_play_text.as_deref()) {
                 MomentKind::HomeRun
@@ -200,13 +207,18 @@ pub fn classify(
             };
             (kind, tier, walk_off)
         }
-        Sport::Basketball => {
+        Sport::Basketball | Sport::CollegeBasketball => {
             let end = board.period >= periods;
-            let rb = &r.basketball;
-            if !(lead_change && end && board.clock_secs <= rb.late_secs) {
+            let (late_secs, last_two_secs) = if board.sport == Sport::CollegeBasketball {
+                let rc = &r.college_basketball;
+                (rc.late_secs, rc.last_two_secs)
+            } else {
+                (r.basketball.late_secs, r.basketball.last_two_secs)
+            };
+            if !(lead_change && end && board.clock_secs <= late_secs) {
                 return None;
             }
-            let tier = if board.clock_secs <= rb.last_two_secs {
+            let tier = if board.clock_secs <= last_two_secs {
                 1
             } else {
                 2
@@ -279,7 +291,7 @@ pub(crate) fn scored(mut g: crate::model::Game, side: Side, points: u16) -> crat
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::test_support::{baseball_game, game};
+    use crate::model::test_support::{baseball_game, cbb_game, game, soccer_at};
     use crate::model::{Game, InningHalf};
 
     fn slate_with(g0: &Game, at: Millis, g1: Game) -> Slate {
@@ -438,5 +450,43 @@ mod tests {
         let v = detect(&s, "f", 0, u64::MAX, &DirectorConfig::default());
         assert_eq!(v.len(), 1, "{v:?}");
         assert_eq!((v[0].at, v[0].kind), (14_000, MomentKind::Touchdown));
+    }
+
+    #[test]
+    fn every_soccer_goal_is_big_and_a_late_equaliser_is_decisive() {
+        let mut g = soccer_at("s", 20);
+        g.home_score = 1;
+        let s = slate_with(&g, 5_000, scored(g.clone(), Side::Home, 1));
+        let m = one(&s, "s").unwrap();
+        assert_eq!((m.kind, m.tier, m.walk_off), (MomentKind::Goal, 2, false));
+        let mut late = soccer_at("s", 88);
+        late.home_score = 1;
+        let s = slate_with(&late, 5_000, scored(late.clone(), Side::Away, 1));
+        let m = one(&s, "s").unwrap();
+        assert_eq!((m.tier, m.tying), (1, true));
+        let mut et = late.clone();
+        et.period = 3;
+        et.clock_secs = 600;
+        et.away_score = 1;
+        let s = slate_with(&et, 5_000, scored(et.clone(), Side::Home, 1));
+        let m = one(&s, "s").unwrap();
+        assert_eq!((m.tier, m.walk_off), (1, false), "no golden goal");
+    }
+
+    #[test]
+    fn college_basketball_lead_changes_count_late_in_the_second_half() {
+        let mut c = cbb_game("c");
+        c.period = 1;
+        c.clock_secs = 60;
+        c.home_score = 30;
+        c.away_score = 29;
+        let s = slate_with(&c, 5_000, scored(c.clone(), Side::Away, 2));
+        assert!(one(&s, "c").is_none(), "1st half");
+        c.period = 2;
+        let s = slate_with(&c, 5_000, scored(c.clone(), Side::Away, 2));
+        assert_eq!(one(&s, "c").unwrap().tier, 1);
+        c.clock_secs = 240;
+        let s = slate_with(&c, 5_000, scored(c.clone(), Side::Away, 2));
+        assert_eq!(one(&s, "c").unwrap().tier, 2);
     }
 }

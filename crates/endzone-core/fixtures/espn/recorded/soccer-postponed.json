@@ -1,0 +1,177 @@
+{
+  "events": [
+    {
+      "id": "401875529",
+      "date": "2026-12-06T15:45Z",
+      "competitions": [
+        {
+          "id": "401875529",
+          "date": "2026-12-06T15:45Z",
+          "status": {
+            "clock": 0.0,
+            "displayClock": "0'",
+            "type": {
+              "id": "6",
+              "name": "STATUS_POSTPONED",
+              "state": "post",
+              "completed": false,
+              "description": "Postponed",
+              "detail": "Postponed",
+              "shortDetail": "Postponed"
+            }
+          },
+          "competitors": [
+            {
+              "id": "2726",
+              "homeAway": "home",
+              "score": "0",
+              "team": {
+                "id": "2726",
+                "abbreviation": "ADO",
+                "displayName": "ADO Den Haag",
+                "shortDisplayName": "ADO Den Haag",
+                "name": "ADO Den Haag",
+                "color": "307B64",
+                "alternateColor": "a0ffe5",
+                "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/2726.png"
+              },
+              "statistics": [
+                {
+                  "name": "appearances",
+                  "displayValue": "0",
+                  "abbreviation": "APP"
+                },
+                {
+                  "name": "foulsCommitted",
+                  "displayValue": "0",
+                  "abbreviation": "FC"
+                },
+                {
+                  "name": "wonCorners",
+                  "displayValue": "0",
+                  "abbreviation": "CW"
+                },
+                {
+                  "name": "goalAssists",
+                  "displayValue": "0",
+                  "abbreviation": "A"
+                },
+                {
+                  "name": "possessionPct",
+                  "displayValue": "0",
+                  "abbreviation": "PP"
+                },
+                {
+                  "name": "shotAssists",
+                  "displayValue": "0",
+                  "abbreviation": "SHAST"
+                },
+                {
+                  "name": "shotsOnTarget",
+                  "displayValue": "0",
+                  "abbreviation": "SOG"
+                },
+                {
+                  "name": "totalGoals",
+                  "displayValue": "0",
+                  "abbreviation": "G"
+                },
+                {
+                  "name": "totalShots",
+                  "displayValue": "0",
+                  "abbreviation": "SHOT"
+                }
+              ]
+            },
+            {
+              "id": "2566",
+              "homeAway": "away",
+              "score": "0",
+              "team": {
+                "id": "2566",
+                "abbreviation": "EXC",
+                "displayName": "Excelsior",
+                "shortDisplayName": "Excelsior",
+                "name": "Excelsior",
+                "color": "000000",
+                "alternateColor": "b41226",
+                "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/2566.png"
+              },
+              "statistics": [
+                {
+                  "name": "appearances",
+                  "displayValue": "0",
+                  "abbreviation": "APP"
+                },
+                {
+                  "name": "foulsCommitted",
+                  "displayValue": "0",
+                  "abbreviation": "FC"
+                },
+                {
+                  "name": "wonCorners",
+                  "displayValue": "0",
+                  "abbreviation": "CW"
+                },
+                {
+                  "name": "goalAssists",
+                  "displayValue": "0",
+                  "abbreviation": "A"
+                },
+                {
+                  "name": "possessionPct",
+                  "displayValue": "0",
+                  "abbreviation": "PP"
+                },
+                {
+                  "name": "shotAssists",
+                  "displayValue": "0",
+                  "abbreviation": "SHAST"
+                },
+                {
+                  "name": "shotsOnTarget",
+                  "displayValue": "0",
+                  "abbreviation": "SOG"
+                },
+                {
+                  "name": "totalGoals",
+                  "displayValue": "0",
+                  "abbreviation": "G"
+                },
+                {
+                  "name": "totalShots",
+                  "displayValue": "0",
+                  "abbreviation": "SHOT"
+                }
+              ]
+            }
+          ],
+          "timeValid": true,
+          "odds": [
+            null
+          ],
+          "format": {
+            "regulation": {
+              "periods": 2
+            }
+          }
+        }
+      ],
+      "season": {
+        "year": 2026,
+        "type": 14250,
+        "slug": "regular-season"
+      },
+      "shortName": "EXC @ ADO"
+    }
+  ],
+  "leagues": [
+    {
+      "id": "725",
+      "uid": "s:600~l:725",
+      "name": "Dutch Eredivisie",
+      "abbreviation": "Eredivisie",
+      "slug": "ned.1"
+    }
+  ]
+}

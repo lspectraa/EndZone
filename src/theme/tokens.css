@@ -75,6 +75,15 @@
   /* motion */
   --t-fast: 160ms;
   --t-move: 620ms;
+  /* logo contrast: tight dark shadow, and a soft lift behind dark marks at sticker size */
+  --logo-sh-1: rgba(0, 0, 0, 0.8);
+  --logo-sh-2: rgba(0, 0, 0, 0.55);
+  --logo-sh-3: rgba(0, 0, 0, 0.28);
+  --logo-stk-1: rgba(0, 0, 0, 0.85);
+  --logo-stk-2: rgba(0, 0, 0, 0.6);
+  --logo-stk-3: rgba(0, 0, 0, 0.35);
+  --logo-lift-0: rgba(243, 239, 230, 0.18);
+  --logo-lift-1: rgba(243, 239, 230, 0.06);
   color-scheme: dark;
 }
 
@@ -116,6 +125,11 @@
   --on-paper-amber: #8a5200;
   /* the one accent */
   --amber: #ffb547;
+  --sp-football: #ffb547;
+  --sp-hoops: #ff7a4f;
+  --sp-hockey: #4cc2ff;
+  --sp-soccer: #4ade80;
+  --sp-neutral: var(--amber);
   --amber-2: #ffcf7a;
   --amber-deep: #c97a14;
   --amber-ink: #1d1200;
@@ -186,7 +200,7 @@
   --eh-line: rgba(255, 181, 71, 0.55);
   --eh-stretch: 118%;
   --eh-stretch-narrow: 104%;
-  /* page titles (ON NOW, SETTINGS): amber; set to var(--ink) for paper */
+  /* page titles (LIVE, SETTINGS): amber; set to var(--ink) for paper */
   --eh-page: var(--amber);
   /* run-on yard line on small card headers (On the multiview, Your teams): 0 = off */
   --eh-card-run: 0px;

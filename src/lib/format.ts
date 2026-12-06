@@ -6,6 +6,10 @@ export function sportLabel(sport: Sport | undefined): string {
       return 'Hockey';
     case 'basketball':
       return 'Basketball';
+    case 'college_basketball':
+      return 'College basketball';
+    case 'soccer':
+      return 'Soccer';
     case 'pro_football':
       return 'Pro football';
     case 'baseball':

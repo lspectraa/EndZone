@@ -13,13 +13,15 @@ export interface Recommended {
 const FLOOR = 24;
 const LIMIT = 4;
 
-/** Points that count as one score. Baseball and hockey treat a single run or goal that way. */
+/** Points that count as one score. Baseball, hockey and soccer treat a single run or goal that way. */
 function oneScore(sport: Sport | undefined): number {
   switch (sport) {
     case 'basketball':
+    case 'college_basketball':
       return 6;
     case 'baseball':
     case 'hockey':
+    case 'soccer':
       return 1;
     case 'college_football':
     case 'pro_football':
@@ -40,6 +42,10 @@ function isLate(game: GameView): boolean {
       return game.period >= 3;
     case 'basketball':
       return game.period >= 4;
+    // Two halves: the 2nd half, then overtime or extra time.
+    case 'college_basketball':
+    case 'soccer':
+      return game.period >= 2;
     case 'college_football':
     case 'pro_football':
     case undefined:

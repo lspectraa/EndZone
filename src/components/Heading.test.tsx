@@ -3,12 +3,12 @@ import { Heading } from './Heading';
 
 describe('Heading (Endline)', () => {
   it('paints aria-hidden caps and keeps the real text for screen readers', () => {
-    render(<Heading as="h1" lines={['On', 'Now']} label="On now" tone="amber" run={60} />);
-    const h = screen.getByRole('heading', { level: 1, name: 'On now' });
+    render(<Heading as="h1" lines={['Live']} label="Live" tone="amber" run={60} />);
+    const h = screen.getByRole('heading', { level: 1, name: 'Live' });
     const paint = h.querySelector('.eh');
     expect(paint).toHaveAttribute('aria-hidden', 'true');
     expect(paint).toHaveClass('am');
-    expect([...h.querySelectorAll('.ln .t')].map((n) => n.textContent)).toEqual(['ON', 'NOW']);
+    expect([...h.querySelectorAll('.ln .t')].map((n) => n.textContent)).toEqual(['LIVE']);
     expect((paint as HTMLElement).style.getPropertyValue('--run')).toBe('60px');
   });
 

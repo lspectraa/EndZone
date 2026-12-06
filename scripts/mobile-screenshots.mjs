@@ -42,7 +42,7 @@ const H = 915;
 const BASE = '?mobile=1&insets=s26&frame=47&freeze=1&logos=demo';
 const SHOTS = [
   { name: 'home', q: '&tab=home' },
-  { name: 'games', q: '&tab=games' },
+  { name: 'home-scrolled-games', q: '&tab=home', scrollGames: true },
   { name: 'multiview-1plus3', q: '&tab=multiview&layout=1p3' },
   { name: 'multiview-2x2', q: '&tab=multiview&layout=grid' },
   { name: 'controls-revealed', q: '&tab=multiview&layout=1p3', scrollStage: true },
@@ -53,9 +53,9 @@ const SHOTS = [
   { name: 'break', q: '&player=1&main=2&t2=break' },
   { name: 'final-card', q: '&tab=multiview&layout=1p3&main=2&t2=final' },
   { name: 'promotion-toast', q: '&tab=multiview&layout=1p3&tiles=8&promo=1', scrollStage: true },
-  { name: 'settings', q: '&tab=settings' },
-  { name: 'settings-director', q: '&tab=settings&page=director' },
-  { name: 'settings-phone', q: '&tab=settings&page=phone' },
+  { name: 'settings', q: '&settings=1' },
+  { name: 'settings-director', q: '&settings=1&page=director' },
+  { name: 'settings-phone', q: '&settings=1&page=phone' },
   { name: 'pip-layout', q: '&pip=1', size: [384, 216] },
 ];
 
@@ -259,6 +259,12 @@ async function main() {
       if (shot.scrollStage) {
         await s('Runtime.evaluate', {
           expression: `(() => { const st = document.querySelector('.m-stage'); if (st) st.scrollTop = st.scrollHeight; })()`,
+        });
+        await sleep(400);
+      }
+      if (shot.scrollGames) {
+        await s('Runtime.evaluate', {
+          expression: `(() => { const p = document.querySelector('.m-page'); const g = document.getElementById('m-games'); if (p && g) p.scrollTop = g.offsetTop; })()`,
         });
         await sleep(400);
       }

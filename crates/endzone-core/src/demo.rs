@@ -25,6 +25,7 @@ fn team(abbr: &str, name: &str, color: &str, rank: Option<u8>) -> Team {
         short_name: String::new(),
         aliases: Vec::new(),
         logo: None,
+        conference: None,
     }
 }
 

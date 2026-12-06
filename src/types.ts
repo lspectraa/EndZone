@@ -64,6 +64,7 @@ export type Stoppage =
   | 'pitching_change'
   | 'review'
   | 'weather_delay'
+  | 'media_timeout'
   | 'unknown';
 export type EngineMode = 'demo' | 'live' | 'replay';
 export type ToastKind = 'switch' | 'suggestion' | 'info';
@@ -78,6 +79,8 @@ export interface Team {
   shortName?: string;
   /** HTTPS logo from the data feed. */
   logo?: string | null;
+  /** Conference or division from the feed. Absent when the feed has none. */
+  conference?: string | null;
 }
 
 export interface GameView {
@@ -110,9 +113,39 @@ export interface GameView {
    * still shows the game. Absent on older snapshots, which are confirmed.
    */
   returnConfirmed?: boolean;
+  /** Feed broadcast names. Not a spoiler. Absent on older snapshots. */
+  broadcasts?: string[];
+  /** Extra situation numbers. Absent until the feed sends them. */
+  detail?: SportDetail | null;
+  /** Up to a handful of team stat rows: label, away, home. Absent when the feed has none. */
+  teamStats?: [string, string, string][];
 }
 
-export type Sport = 'college_football' | 'pro_football' | 'hockey' | 'basketball' | 'baseball';
+/** Optional situation numbers. Each field is shown only when the feed sent it. */
+export interface SportDetail {
+  shot?: string;
+  possession?: 'away' | 'home';
+  run?: ['away' | 'home', string];
+  fouls?: [number, number];
+  pp?: 'away' | 'home';
+  ppt?: string;
+  sog?: [number, number];
+  /** Soccer: the minute of stoppage time being played (core `SportDetail.added`). */
+  added?: number;
+  /** Soccer: yellow cards, away then home. Absent until there is one. */
+  yellow?: [number, number];
+  /** Soccer: red cards, away then home. Absent until there is one. */
+  red?: [number, number];
+}
+
+export type Sport =
+  | 'college_football'
+  | 'pro_football'
+  | 'hockey'
+  | 'basketball'
+  | 'baseball'
+  | 'college_basketball'
+  | 'soccer';
 
 /** `middle` / `end`: between halves (the clock label says "Mid 5th" / "End 5th"). */
 export type InningHalf = 'top' | 'middle' | 'bottom' | 'end';
@@ -443,7 +476,13 @@ export interface CommandResult {
 
 export type DataAdapterId = 'demo' | 'cfbd' | 'espn';
 /** Sports an extra scoreboard path may be tagged with (core `Prefs::espn_paths`). */
-export type ExtraBoardSport = 'pro_football' | 'hockey' | 'pro_basketball' | 'baseball';
+export type ExtraBoardSport =
+  | 'pro_football'
+  | 'hockey'
+  | 'pro_basketball'
+  | 'baseball'
+  | 'college_basketball'
+  | 'soccer';
 
 export interface EspnSportPath {
   /** One of [`ExtraBoardSport`]; the core drops rows with any other value. */

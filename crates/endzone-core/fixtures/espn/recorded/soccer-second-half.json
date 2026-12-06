@@ -1,0 +1,229 @@
+{
+  "events": [
+    {
+      "id": "401876380",
+      "date": "2026-12-06T16:15Z",
+      "competitions": [
+        {
+          "id": "401876380",
+          "date": "2026-12-06T16:15Z",
+          "status": {
+            "clock": 3420.0,
+            "displayClock": "57'",
+            "period": 2,
+            "type": {
+              "id": "26",
+              "name": "STATUS_SECOND_HALF",
+              "state": "in",
+              "completed": false,
+              "description": "Second Half",
+              "detail": "57'",
+              "shortDetail": "57'"
+            }
+          },
+          "competitors": [
+            {
+              "id": "169",
+              "homeAway": "home",
+              "score": "2",
+              "team": {
+                "id": "169",
+                "abbreviation": "REN",
+                "displayName": "Stade Rennais",
+                "shortDisplayName": "Rennes",
+                "name": "Stade Rennais",
+                "color": "ef2f24",
+                "alternateColor": "ffffff",
+                "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/169.png"
+              },
+              "statistics": [
+                {
+                  "name": "appearances",
+                  "displayValue": "0",
+                  "abbreviation": "APP"
+                },
+                {
+                  "name": "foulsCommitted",
+                  "displayValue": "6",
+                  "abbreviation": "FC"
+                },
+                {
+                  "name": "wonCorners",
+                  "displayValue": "3",
+                  "abbreviation": "CW"
+                },
+                {
+                  "name": "goalAssists",
+                  "displayValue": "1",
+                  "abbreviation": "A"
+                },
+                {
+                  "name": "possessionPct",
+                  "displayValue": "72",
+                  "abbreviation": "PP"
+                },
+                {
+                  "name": "shotAssists",
+                  "displayValue": "10",
+                  "abbreviation": "SHAST"
+                },
+                {
+                  "name": "shotsOnTarget",
+                  "displayValue": "4",
+                  "abbreviation": "SOG"
+                },
+                {
+                  "name": "totalGoals",
+                  "displayValue": "2",
+                  "abbreviation": "G"
+                },
+                {
+                  "name": "totalShots",
+                  "displayValue": "12",
+                  "abbreviation": "SHOT"
+                }
+              ]
+            },
+            {
+              "id": "6997",
+              "homeAway": "away",
+              "score": "1",
+              "team": {
+                "id": "6997",
+                "abbreviation": "BRE",
+                "displayName": "Brest",
+                "shortDisplayName": "Brest",
+                "name": "Brest",
+                "color": "ef2f24",
+                "alternateColor": "ffffff",
+                "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/6997.png"
+              },
+              "statistics": [
+                {
+                  "name": "appearances",
+                  "displayValue": "0",
+                  "abbreviation": "APP"
+                },
+                {
+                  "name": "foulsCommitted",
+                  "displayValue": "6",
+                  "abbreviation": "FC"
+                },
+                {
+                  "name": "wonCorners",
+                  "displayValue": "1",
+                  "abbreviation": "CW"
+                },
+                {
+                  "name": "goalAssists",
+                  "displayValue": "1",
+                  "abbreviation": "A"
+                },
+                {
+                  "name": "possessionPct",
+                  "displayValue": "28",
+                  "abbreviation": "PP"
+                },
+                {
+                  "name": "shotAssists",
+                  "displayValue": "4",
+                  "abbreviation": "SHAST"
+                },
+                {
+                  "name": "shotsOnTarget",
+                  "displayValue": "1",
+                  "abbreviation": "SOG"
+                },
+                {
+                  "name": "totalGoals",
+                  "displayValue": "1",
+                  "abbreviation": "G"
+                },
+                {
+                  "name": "totalShots",
+                  "displayValue": "4",
+                  "abbreviation": "SHOT"
+                }
+              ]
+            }
+          ],
+          "timeValid": true,
+          "odds": [
+            {
+              "details": "REN -110",
+              "overUnder": 3.5,
+              "provider": {
+                "id": "100",
+                "name": "DraftKings"
+              }
+            }
+          ],
+          "details": [
+            {
+              "type": {
+                "id": "70",
+                "text": "Goal"
+              },
+              "team": {
+                "id": "6997"
+              },
+              "yellowCard": false,
+              "redCard": false,
+              "clock": {
+                "displayValue": "23'"
+              }
+            },
+            {
+              "type": {
+                "id": "70",
+                "text": "Goal"
+              },
+              "team": {
+                "id": "169"
+              },
+              "yellowCard": false,
+              "redCard": false,
+              "clock": {
+                "displayValue": "34'"
+              }
+            },
+            {
+              "type": {
+                "id": "137",
+                "text": "Goal - Header"
+              },
+              "team": {
+                "id": "169"
+              },
+              "yellowCard": false,
+              "redCard": false,
+              "clock": {
+                "displayValue": "37'"
+              }
+            }
+          ],
+          "format": {
+            "regulation": {
+              "periods": 2
+            }
+          }
+        }
+      ],
+      "season": {
+        "year": 2026,
+        "type": 14252,
+        "slug": "2026-27-ligue-1"
+      },
+      "shortName": "BRE @ REN"
+    }
+  ],
+  "leagues": [
+    {
+      "id": "710",
+      "uid": "s:600~l:710",
+      "name": "French Ligue 1",
+      "abbreviation": "Ligue 1",
+      "slug": "fra.1"
+    }
+  ]
+}

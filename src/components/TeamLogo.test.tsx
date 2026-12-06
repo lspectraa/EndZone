@@ -6,7 +6,7 @@ const team = { abbr: 'CWT', color: '#36b3a8' };
 const CACHED = `ezlogo://localhost/${'0123456789abcdef'.repeat(2)}`;
 
 describe('TeamLogo', () => {
-  it('draws a team-colour monogram when the team has no logo', () => {
+  it('draws a team-colour monogram with the large-mark class when there is no logo', () => {
     const { container } = render(<TeamLogo team={team} size={104} sticker />);
     const mark = container.querySelector('.lg') as HTMLElement;
     expect(mark).toHaveAttribute('aria-hidden', 'true');
@@ -17,6 +17,16 @@ describe('TeamLogo', () => {
     expect(mark.querySelector('img')).toBeNull();
     expect(mark.style.getPropertyValue('--s')).toBe('104px');
     expect(mark.style.getPropertyValue('--c')).toBe('#36b3a8');
+    expect(mark.className).not.toMatch(/tone-/);
+  });
+
+  it('adds tone-dark only to a shown logo with a dark tone', () => {
+    const shown = render(<TeamLogo team={{ ...team, logo: CACHED }} size={104} sticker tone="dark" />);
+    const mark = shown.container.querySelector('.lg') as HTMLElement;
+    expect(mark).toHaveClass('sticker', 'has', 'tone-dark');
+    const mono = render(<TeamLogo team={team} size={104} sticker tone="dark" />);
+    expect(mono.container.querySelector('.lg')).not.toHaveClass('tone-dark');
+    expect((mono.container.querySelector('.lg') as HTMLElement).className).not.toMatch(/tone-/);
   });
 
   it("shows the team's logo by default and the monogram only when it fails to load", () => {

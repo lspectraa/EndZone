@@ -1,36 +1,49 @@
 import type { CSSProperties } from 'react';
+import { SituationBar } from '../../components/SituationBar';
+import { SportMotif } from '../../components/SportMotif';
 import { TeamLogo } from '../../components/TeamLogo';
 import { liveSummary } from '../../lib/hero';
 import { matchup, wpPercents } from '../../lib/format';
+import { themeFor } from '../../lib/sportTheme';
+import { StoryRotator } from '../StoryRotator';
 import type { GameView, Settings, UiSnapshot } from '../../types';
+import { LiveGames } from './LiveGames';
 import { Icon, PageHead } from '../parts';
 import { gameFor, scoreLine, statusLine } from '../lib/view';
 
 const ADAPTER: Record<Settings['dataAdapter'], string> = { demo: 'sample slate', cfbd: 'CFBD', espn: 'ESPN' };
 
-/** On now: ticker, the featured game, Watch / Multiview, and what's on the multiview. */
+/** Live: ticker, the featured game, what's on the multiview, and every game. */
 export function Home({
   snap,
   settings,
   shown,
   sourceCount,
+  pendingId,
   onWatch,
   onMultiview,
   onSources,
+  onSettings,
   onToggleSpoilers,
   onRetry,
   onTile,
+  onAdd,
+  onFind,
 }: {
   snap: UiSnapshot;
   settings: Settings;
   shown: number[];
   sourceCount: number;
+  pendingId: string | null;
   onWatch: () => void;
   onMultiview: () => void;
   onSources: () => void;
+  onSettings: () => void;
   onToggleSpoilers: () => void;
   onRetry: () => void;
   onTile: (tile: number) => void;
+  onAdd: (tile: number) => void;
+  onFind: (g: GameView) => void;
 }) {
   const sf = settings.spoilerFree;
   const sum = liveSummary(snap.games);
@@ -60,6 +73,9 @@ export function Home({
         >
           <Icon name={sf ? 'eyeOff' : 'eye'} />
         </button>
+        <button type="button" className="m-ib" aria-label="Settings" onClick={onSettings}>
+          <Icon name="gear" />
+        </button>
       </div>
       {live.length > 0 && (
         <div className="m-ticker" aria-label="Live scores">
@@ -68,9 +84,9 @@ export function Home({
             {live.map((g) => (
               <li key={g.id}>
                 <TeamLogo team={g.away} size={16} />
-                {g.away.abbr} {sf ? '' : g.awayScore}
+                {g.away.abbr} <span data-spoiler="score">{sf ? '–' : g.awayScore}</span>
                 <TeamLogo team={g.home} size={16} />
-                {g.home.abbr} {sf ? '' : g.homeScore}
+                {g.home.abbr} <span data-spoiler="score">{sf ? '–' : g.homeScore}</span>
                 <em>{g.clockLabel}</em>
               </li>
             ))}
@@ -88,7 +104,7 @@ export function Home({
           )}
         </div>
       )}
-      <PageHead kicker="Scoreboard" stat={ADAPTER[settings.dataAdapter]} title="On now" id="m-home-t" />
+      <PageHead kicker="Scoreboard" stat={ADAPTER[settings.dataAdapter]} title="Live" id="m-home-t" />
       <p className="m-livesum">
         <b>{sum.live}</b>
         <span>
@@ -96,7 +112,12 @@ export function Home({
           {sum.line2 ? <small>{sum.line2}</small> : null}
         </span>
       </p>
-      {hero && <HeroCard g={hero} snap={snap} spoilerFree={sf} />}
+      {hero && (
+        <>
+          <HeroCard g={hero} snap={snap} spoilerFree={sf} />
+          <StoryRotator game={hero} spoilerFree={sf} />
+        </>
+      )}
       <div className="m-cta">
         <button type="button" className="m-btn pri" onClick={onWatch} disabled={shown.length === 0}>
           <Icon name="watch" />
@@ -149,9 +170,19 @@ export function Home({
               </button>
             );
           })}
-          {shown.length === 0 && <p className="m-empty">Nothing playing yet. Pick a game in Games.</p>}
+          {shown.length === 0 && <p className="m-empty">Nothing playing yet. Pick a game below.</p>}
         </div>
       </section>
+      <LiveGames
+        snap={snap}
+        settings={settings}
+        shown={shown}
+        pendingId={pendingId}
+        onAdd={onAdd}
+        onFind={onFind}
+        onOpenTile={onTile}
+        onMultiview={onMultiview}
+      />
     </div>
   );
 }
@@ -161,9 +192,11 @@ function HeroCard({ g, snap, spoilerFree }: { g: GameView; snap: UiSnapshot; spo
   const hide = spoilerFree || g.status === 'scheduled' || !!g.scorePending;
   const cap = snap.caption;
   const t = snap.tiles.find((x) => x.gameId === g.id);
+  const theme = themeFor(g.sport);
   const style = { ['--ca' as string]: g.away.color, ['--ch' as string]: g.home.color } as CSSProperties;
   return (
-    <article className="m-hero" style={style} aria-label={`Featured: ${matchup(g)}`}>
+    <article className={`m-hero sp-${theme}`} style={style} aria-label={`Featured: ${matchup(g)}`}>
+      <SportMotif theme={theme} />
       <div className="m-hero-tags">
         {g.redZone && <span className="m-tag">Red zone</span>}
         {cap && !spoilerFree && <span className="m-tag paper">{cap.reasonLabel}</span>}
@@ -187,6 +220,7 @@ function HeroCard({ g, snap, spoilerFree }: { g: GameView; snap: UiSnapshot; spo
           </span>
         </div>
       </div>
+      <SituationBar game={g} spoilerFree={spoilerFree} mob />
       {cap && !spoilerFree && <p className="m-hero-cap">{cap.headline}</p>}
       {wp && !spoilerFree && (
         <div

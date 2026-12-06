@@ -3,8 +3,8 @@
     "id": 901, "startDate": "2026-11-14T21:30:00.000Z", "startTimeTBD": false, "tv": "Ch 4.1",
     "neutralSite": false, "conferenceGame": true, "status": "in_progress", "period": 4, "clock": "02:11",
     "situation": "1st & Goal at IWS 4", "possession": "away", "lastPlay": "CWT pass complete to the IWS 4 for 12 yds",
-    "homeTeam": { "id": 2001, "name": "Ironwood State", "abbreviation": "IWS", "points": 20 },
-    "awayTeam": { "id": 2002, "name": "Coldwater Tech", "abbreviation": "CWT", "points": 17, "ranking": 9 },
+    "homeTeam": { "id": 2001, "name": "Ironwood State", "abbreviation": "IWS", "points": 20, "conference": "Lakes Conference" },
+    "awayTeam": { "id": 2002, "name": "Coldwater Tech", "abbreviation": "CWT", "points": 17, "ranking": 9, "conference": "Ridge Conference" },
     "betting": { "spread": 6.5, "homeWinProbability": 0.31 }
   },
   {

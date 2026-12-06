@@ -57,7 +57,9 @@ const SECTIONS: [SectionId, string, string][] = [
 const BOARD_SPORTS: [ExtraBoardSport, string][] = [
   ['pro_football', 'Pro football'],
   ['hockey', 'Hockey'],
+  ['college_basketball', 'College basketball'],
   ['pro_basketball', 'Pro basketball'],
+  ['soccer', 'Soccer'],
   ['baseball', 'Baseball'],
 ];
 
@@ -365,7 +367,7 @@ export function SettingsPanel({
   tiles = [],
   reducedMotion = false,
   initialTab = 'data',
-  closeLabel = 'On now',
+  closeLabel = 'Live',
   onChange,
   onClose,
   onNudgeDelay,

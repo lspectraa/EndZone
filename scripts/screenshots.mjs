@@ -38,7 +38,7 @@ const SIZES = [
   [1440, 900],
   [1280, 800],
 ];
-// Frame 47 of src/demo/timeline.json: the director rail's feature scores, one tile in a commercial
+// Frame 47 of src/demo/timeline.json: the director rail's order, one tile in a commercial
 // break and one at halftime; `t3=likely` adds the likely-break chip (the 01 mockup's layout).
 // Frame 16 is the big-moment cut: the director switched early to a touchdown that is still on its
 // way to the stream. The Timing shot opens Settings → 08 Timing over the same frame.
@@ -72,8 +72,8 @@ const SHOTS = MOCKUP
   : [
       { name: 'control-room', query: '?frame=47&freeze=1&t3=likely' },
       { name: 'big-moment-cut', query: '?frame=16&freeze=1', sizes: ['1280x800'] },
-      { name: 'settings-timing', query: '?frame=16&freeze=1', sizes: ['1280x800'], setup: OPEN_TIMING },
-      { name: 'settings-watermark', query: '?frame=16&freeze=1', sizes: ['1280x800'], setup: OPEN_DIRECTOR },
+      { name: 'settings-timing', query: '?frame=16&freeze=1&screen=live', sizes: ['1280x800'], setup: OPEN_TIMING },
+      { name: 'settings-watermark', query: '?frame=16&freeze=1&screen=live', sizes: ['1280x800'], setup: OPEN_DIRECTOR },
     ];
 
 // Regions compared with the mockup (selectors exist in both the app and 01-control-room.html).

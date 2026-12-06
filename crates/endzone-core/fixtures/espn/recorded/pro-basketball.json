@@ -1,0 +1,514 @@
+{
+  "events": [
+    {
+      "id": "401909452",
+      "date": "2026-12-06T00:30Z",
+      "competitions": [
+        {
+          "id": "401909452",
+          "date": "2026-12-06T00:30Z",
+          "status": {
+            "clock": 720.0,
+            "displayClock": "12:00",
+            "period": 4,
+            "type": {
+              "id": "3",
+              "name": "STATUS_FINAL",
+              "state": "post",
+              "completed": true,
+              "description": "Final",
+              "detail": "Final",
+              "shortDetail": "Final"
+            }
+          },
+          "competitors": [
+            {
+              "id": "8",
+              "homeAway": "home",
+              "score": "103",
+              "team": {
+                "id": "8",
+                "abbreviation": "DET",
+                "displayName": "Detroit Pistons",
+                "shortDisplayName": "Pistons",
+                "name": "Pistons",
+                "color": "1d428a",
+                "alternateColor": "c8102e",
+                "logo": "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/det.png",
+                "logoDark": "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/det.png"
+              },
+              "statistics": [
+                {
+                  "name": "rebounds",
+                  "displayValue": "31",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "avgRebounds",
+                  "displayValue": "31.0",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "assists",
+                  "displayValue": "24",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "fieldGoalsAttempted",
+                  "displayValue": "87",
+                  "abbreviation": "FGA"
+                },
+                {
+                  "name": "fieldGoalsMade",
+                  "displayValue": "40",
+                  "abbreviation": "FGM"
+                },
+                {
+                  "name": "fieldGoalPct",
+                  "displayValue": "46.0",
+                  "abbreviation": "FG%"
+                },
+                {
+                  "name": "freeThrowPct",
+                  "displayValue": "71.4",
+                  "abbreviation": "FT%"
+                },
+                {
+                  "name": "freeThrowsAttempted",
+                  "displayValue": "14",
+                  "abbreviation": "FTA"
+                },
+                {
+                  "name": "freeThrowsMade",
+                  "displayValue": "10",
+                  "abbreviation": "FTM"
+                },
+                {
+                  "name": "points",
+                  "displayValue": "103",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "threePointPct",
+                  "displayValue": "39.4",
+                  "abbreviation": "3P%"
+                },
+                {
+                  "name": "threePointFieldGoalsAttempted",
+                  "displayValue": "33",
+                  "abbreviation": "3PA"
+                },
+                {
+                  "name": "threePointFieldGoalsMade",
+                  "displayValue": "13",
+                  "abbreviation": "3PM"
+                },
+                {
+                  "name": "avgPoints",
+                  "displayValue": "103.0",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "avgAssists",
+                  "displayValue": "24.0",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "threePointFieldGoalPct",
+                  "displayValue": "39.4",
+                  "abbreviation": "3P%"
+                }
+              ]
+            },
+            {
+              "id": "2",
+              "homeAway": "away",
+              "score": "117",
+              "team": {
+                "id": "2",
+                "abbreviation": "BOS",
+                "displayName": "Boston Celtics",
+                "shortDisplayName": "Celtics",
+                "name": "Celtics",
+                "color": "008348",
+                "alternateColor": "ffffff",
+                "logo": "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/bos.png",
+                "logoDark": "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/bos.png"
+              },
+              "statistics": [
+                {
+                  "name": "rebounds",
+                  "displayValue": "46",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "avgRebounds",
+                  "displayValue": "46.0",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "assists",
+                  "displayValue": "27",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "fieldGoalsAttempted",
+                  "displayValue": "84",
+                  "abbreviation": "FGA"
+                },
+                {
+                  "name": "fieldGoalsMade",
+                  "displayValue": "45",
+                  "abbreviation": "FGM"
+                },
+                {
+                  "name": "fieldGoalPct",
+                  "displayValue": "53.6",
+                  "abbreviation": "FG%"
+                },
+                {
+                  "name": "freeThrowPct",
+                  "displayValue": "76.2",
+                  "abbreviation": "FT%"
+                },
+                {
+                  "name": "freeThrowsAttempted",
+                  "displayValue": "21",
+                  "abbreviation": "FTA"
+                },
+                {
+                  "name": "freeThrowsMade",
+                  "displayValue": "16",
+                  "abbreviation": "FTM"
+                },
+                {
+                  "name": "points",
+                  "displayValue": "117",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "threePointPct",
+                  "displayValue": "37.9",
+                  "abbreviation": "3P%"
+                },
+                {
+                  "name": "threePointFieldGoalsAttempted",
+                  "displayValue": "29",
+                  "abbreviation": "3PA"
+                },
+                {
+                  "name": "threePointFieldGoalsMade",
+                  "displayValue": "11",
+                  "abbreviation": "3PM"
+                },
+                {
+                  "name": "avgPoints",
+                  "displayValue": "117.0",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "avgAssists",
+                  "displayValue": "27.0",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "threePointFieldGoalPct",
+                  "displayValue": "37.9",
+                  "abbreviation": "3P%"
+                }
+              ]
+            }
+          ],
+          "timeValid": true,
+          "broadcasts": [
+            {
+              "market": "national",
+              "names": [
+                "Prime Video"
+              ]
+            }
+          ],
+          "notes": [
+            {
+              "headline": "NBA Cup - Quarterfinals"
+            }
+          ],
+          "format": {
+            "regulation": {
+              "periods": 4
+            }
+          }
+        }
+      ],
+      "season": {
+        "year": 2027,
+        "type": 2,
+        "slug": "regular-season"
+      },
+      "shortName": "BOS @ DET"
+    },
+    {
+      "id": "401937096",
+      "date": "2026-12-06T20:30Z",
+      "competitions": [
+        {
+          "id": "401937096",
+          "date": "2026-12-06T20:30Z",
+          "status": {
+            "clock": 0.0,
+            "displayClock": "0.0",
+            "period": 0,
+            "type": {
+              "id": "1",
+              "name": "STATUS_SCHEDULED",
+              "state": "pre",
+              "completed": false,
+              "description": "Scheduled",
+              "detail": "Sun, December 6th at 3:30 PM EST",
+              "shortDetail": "12/6 - 3:30 PM EST"
+            }
+          },
+          "competitors": [
+            {
+              "id": "10",
+              "homeAway": "home",
+              "score": "0",
+              "team": {
+                "id": "10",
+                "abbreviation": "HOU",
+                "displayName": "Houston Rockets",
+                "shortDisplayName": "Rockets",
+                "name": "Rockets",
+                "color": "ce0e2d",
+                "alternateColor": "000000",
+                "logo": "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/hou.png",
+                "logoDark": "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/hou.png"
+              },
+              "statistics": [
+                {
+                  "name": "rebounds",
+                  "displayValue": "983",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "avgRebounds",
+                  "displayValue": "44.7",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "assists",
+                  "displayValue": "631",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "fieldGoalsAttempted",
+                  "displayValue": "1893",
+                  "abbreviation": "FGA"
+                },
+                {
+                  "name": "fieldGoalsMade",
+                  "displayValue": "941",
+                  "abbreviation": "FGM"
+                },
+                {
+                  "name": "fieldGoalPct",
+                  "displayValue": "49.7",
+                  "abbreviation": "FG%"
+                },
+                {
+                  "name": "freeThrowPct",
+                  "displayValue": "78.1",
+                  "abbreviation": "FT%"
+                },
+                {
+                  "name": "freeThrowsAttempted",
+                  "displayValue": "561",
+                  "abbreviation": "FTA"
+                },
+                {
+                  "name": "freeThrowsMade",
+                  "displayValue": "438",
+                  "abbreviation": "FTM"
+                },
+                {
+                  "name": "points",
+                  "displayValue": "2602",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "threePointPct",
+                  "displayValue": "38.5",
+                  "abbreviation": "3P%"
+                },
+                {
+                  "name": "threePointFieldGoalsAttempted",
+                  "displayValue": "732",
+                  "abbreviation": "3PA"
+                },
+                {
+                  "name": "threePointFieldGoalsMade",
+                  "displayValue": "282",
+                  "abbreviation": "3PM"
+                },
+                {
+                  "name": "avgPoints",
+                  "displayValue": "118.3",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "avgAssists",
+                  "displayValue": "28.7",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "threePointFieldGoalPct",
+                  "displayValue": "38.5",
+                  "abbreviation": "3P%"
+                }
+              ]
+            },
+            {
+              "id": "21",
+              "homeAway": "away",
+              "score": "0",
+              "team": {
+                "id": "21",
+                "abbreviation": "PHX",
+                "displayName": "Phoenix Suns",
+                "shortDisplayName": "Suns",
+                "name": "Suns",
+                "color": "29127a",
+                "alternateColor": "e56020",
+                "logo": "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/phx.png",
+                "logoDark": "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/phx.png"
+              },
+              "statistics": [
+                {
+                  "name": "rebounds",
+                  "displayValue": "872",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "avgRebounds",
+                  "displayValue": "41.5",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "assists",
+                  "displayValue": "559",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "fieldGoalsAttempted",
+                  "displayValue": "1856",
+                  "abbreviation": "FGA"
+                },
+                {
+                  "name": "fieldGoalsMade",
+                  "displayValue": "873",
+                  "abbreviation": "FGM"
+                },
+                {
+                  "name": "fieldGoalPct",
+                  "displayValue": "47.0",
+                  "abbreviation": "FG%"
+                },
+                {
+                  "name": "freeThrowPct",
+                  "displayValue": "75.2",
+                  "abbreviation": "FT%"
+                },
+                {
+                  "name": "freeThrowsAttempted",
+                  "displayValue": "451",
+                  "abbreviation": "FTA"
+                },
+                {
+                  "name": "freeThrowsMade",
+                  "displayValue": "339",
+                  "abbreviation": "FTM"
+                },
+                {
+                  "name": "points",
+                  "displayValue": "2359",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "threePointPct",
+                  "displayValue": "35.7",
+                  "abbreviation": "3P%"
+                },
+                {
+                  "name": "threePointFieldGoalsAttempted",
+                  "displayValue": "767",
+                  "abbreviation": "3PA"
+                },
+                {
+                  "name": "threePointFieldGoalsMade",
+                  "displayValue": "274",
+                  "abbreviation": "3PM"
+                },
+                {
+                  "name": "avgPoints",
+                  "displayValue": "112.3",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "avgAssists",
+                  "displayValue": "26.6",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "threePointFieldGoalPct",
+                  "displayValue": "35.7",
+                  "abbreviation": "3P%"
+                }
+              ]
+            }
+          ],
+          "timeValid": true,
+          "broadcasts": [
+            {
+              "market": "away",
+              "names": [
+                "Arizona's Family 3TV",
+                "Suns Live"
+              ]
+            }
+          ],
+          "odds": [
+            {
+              "details": "HOU -9.5",
+              "overUnder": 220.5,
+              "spread": -9.5,
+              "provider": {
+                "id": "100",
+                "name": "DraftKings"
+              }
+            }
+          ],
+          "format": {
+            "regulation": {
+              "periods": 4
+            }
+          }
+        }
+      ],
+      "season": {
+        "year": 2027,
+        "type": 2,
+        "slug": "regular-season"
+      },
+      "shortName": "PHX @ HOU"
+    }
+  ],
+  "leagues": [
+    {
+      "id": "46",
+      "uid": "s:40~l:46",
+      "name": "National Basketball Association",
+      "abbreviation": "NBA",
+      "slug": "nba"
+    }
+  ]
+}

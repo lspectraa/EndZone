@@ -58,4 +58,18 @@ describe('boards', () => {
     expect(showsOnHome(game('nodate'), now)).toBe(true);
     expect(showsOnHome(game('late', { startsAt: late }), afterMidnight)).toBe(true);
   });
+
+  it('puts college basketball before the pro game and soccer after hockey', () => {
+    expect(boardFor('college_basketball')).toMatchObject({ sport: 'Basketball', league: 'College', favoriteId: 'college_basketball' });
+    expect(boardFor('soccer')).toMatchObject({ sport: 'Soccer', favoriteId: 'soccer' });
+    const sections = sportSections([
+      baseballGame('b1'),
+      game('s1', { sport: 'soccer' }),
+      game('p1', { sport: 'basketball' }),
+      game('c1', { sport: 'college_basketball' }),
+      game('h1', { sport: 'hockey' }),
+    ]);
+    expect(sections.map((s) => s.sport)).toEqual(['Basketball', 'Hockey', 'Soccer', 'Baseball']);
+    expect(sections[0]!.leagues.map((l) => l.board.league)).toEqual(['College', 'Pro']);
+  });
 });

@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { TeamLogo } from '../../components/TeamLogo';
 import { kickoffLabel } from '../../lib/format';
 import type { GameView, Settings, TileView, UiSnapshot } from '../../types';
-import { Icon, PageHead } from '../parts';
+import { PhoneGameSheet } from '../GameSheet';
+import { Icon } from '../parts';
 import {
   filterGames,
   groupGames,
@@ -24,9 +25,11 @@ interface Props {
   onMultiview: () => void;
 }
 
-/** All games: filter chips, grouped rows, and what each row can do on the phone. */
-export function Games({ snap, settings, shown, pendingId, onAdd, onFind, onOpenTile, onMultiview }: Props) {
+/** All games, folded onto the Live page until the full one-page layout lands. */
+export function LiveGames({ snap, settings, shown, pendingId, onAdd, onFind, onOpenTile, onMultiview }: Props) {
   const [f, setF] = useState<GameFilter>('all');
+  const [sheet, setSheet] = useState<string | null>(null);
+  const sheetGame = sheet ? snap.games.find((g) => g.id === sheet) : undefined;
   const isFav = (g: GameView) => isFavoriteGame(g, settings.favoriteTeams);
   const list = filterGames(snap.games, f, isFav);
   const groups = groupGames(list);
@@ -45,8 +48,10 @@ export function Games({ snap, settings, shown, pendingId, onAdd, onFind, onOpenT
     ['Final', groups.final],
   ];
   return (
-    <div className="m-page-in m-games">
-      <PageHead kicker="Scoreboard" stat={`${snap.games.length} games`} title="All games" id="m-games-t" />
+    <div className="m-games" id="m-games">
+      <h2 className="m-cardh" id="m-games-t">
+        All games
+      </h2>
       <div className="m-chips" role="group" aria-label="Filter games">
         {chips.map(([id, label]) => (
           <button key={id} type="button" aria-pressed={f === id} onClick={() => setF(id)}>
@@ -58,9 +63,9 @@ export function Games({ snap, settings, shown, pendingId, onAdd, onFind, onOpenT
       {sections.map(([title, gs]) =>
         gs.length === 0 ? null : (
           <section key={title} className="m-gsec" aria-label={title}>
-            <h2 className="m-gsec-h">
+            <h3 className="m-gsec-h">
               {title} <small>{gs.length}</small>
-            </h2>
+            </h3>
             <ul>
               {gs.map((g) => (
                 <GameRow
@@ -73,6 +78,7 @@ export function Games({ snap, settings, shown, pendingId, onAdd, onFind, onOpenT
                   onAdd={onAdd}
                   onFind={onFind}
                   onOpenTile={onOpenTile}
+                  onDetails={(game) => setSheet(game.id)}
                 />
               ))}
             </ul>
@@ -94,6 +100,9 @@ export function Games({ snap, settings, shown, pendingId, onAdd, onFind, onOpenT
           Open
         </button>
       </div>
+      {sheetGame ? (
+        <PhoneGameSheet game={sheetGame} snap={snap} spoilerFree={settings.spoilerFree} onClose={() => setSheet(null)} />
+      ) : null}
     </div>
   );
 }
@@ -107,6 +116,7 @@ function GameRow({
   onAdd,
   onFind,
   onOpenTile,
+  onDetails,
 }: {
   g: GameView;
   snap: UiSnapshot;
@@ -116,6 +126,7 @@ function GameRow({
   onAdd: (tile: number) => void;
   onFind: (g: GameView) => void;
   onOpenTile: (tile: number) => void;
+  onDetails: (g: GameView) => void;
 }) {
   const tile: TileView | undefined = snap.tiles.find((t) => t.gameId === g.id && t.source);
   const on = tile ? shown.includes(tile.index) : false;
@@ -178,10 +189,11 @@ function GameRow({
   }
   return (
     <li className={`m-grow${on ? ' on' : ''}`}>
-      <span className="m-grow-teams">
+      <button type="button" className="m-grow-teams" onClick={() => onDetails(g)}>
         {team(g.away, g.awayScore, g.homeScore)}
         {team(g.home, g.homeScore, g.awayScore)}
-      </span>
+        <span className="sr-only">Details for {g.away.abbr}–{g.home.abbr}</span>
+      </button>
       <span className="m-grow-st">
         <b>{g.status === 'scheduled' ? kickoffLabel(g.startsAt) : statusLine(g, tile, snap.now)}</b>
         {tag && <span className={`m-tag${tag === 'Break' ? ' ghost' : ''}`}>{tag}</span>}

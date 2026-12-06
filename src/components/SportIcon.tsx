@@ -1,4 +1,4 @@
-type SportMark = 'football' | 'basketball' | 'hockey' | 'baseball';
+type SportMark = 'football' | 'basketball' | 'hockey' | 'soccer' | 'baseball';
 
 function markFor(sport: string): SportMark {
   switch (sport) {
@@ -6,6 +6,8 @@ function markFor(sport: string): SportMark {
       return 'basketball';
     case 'Hockey':
       return 'hockey';
+    case 'Soccer':
+      return 'soccer';
     case 'Baseball':
       return 'baseball';
     case 'Football':
@@ -60,6 +62,19 @@ export function SportIcon({ sport }: { sport: string }) {
             fill="none"
             stroke="currentColor"
             strokeWidth="1.5"
+          />
+        </>
+      )}
+      {mark === 'soccer' && (
+        <>
+          <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="1.7" />
+          <path d="M12 9.2l2.7 2-1 3.1h-3.4l-1-3.1z" fill="currentColor" />
+          <path
+            d="M12 9.2V4.6M14.7 11.2l4.4-1.4M13.7 14.3l2.7 3.7M10.3 14.3l-2.7 3.7M9.3 11.2L4.9 9.8"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeLinecap="round"
           />
         </>
       )}

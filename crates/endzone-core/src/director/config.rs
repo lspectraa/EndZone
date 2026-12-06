@@ -493,6 +493,11 @@ pub struct WinProbConfig {
     pub hockey_sd: f32,
     /// Baseball: spread of the final margin per remaining inning, scaled by sqrt(innings).
     pub baseball_sd_per_inning: f32,
+    /// College basketball: spread of the final margin over a full 40-minute game (points).
+    /// Suggested default.
+    pub college_basketball_sd: f32,
+    /// Soccer: spread of the final goal margin over 90 minutes (goals). Suggested default.
+    pub soccer_sd: f32,
 }
 
 impl Default for WinProbConfig {
@@ -503,6 +508,8 @@ impl Default for WinProbConfig {
             basketball_sd: 12.0,
             hockey_sd: 1.9,
             baseball_sd_per_inning: 1.9,
+            college_basketball_sd: 11.0,
+            soccer_sd: 1.6,
         }
     }
 }
@@ -638,6 +645,88 @@ impl Default for HockeyRules {
     }
 }
 
+/// College basketball thresholds: two 20-minute halves, 5-minute overtimes and a 30-second shot
+/// clock. (Its media timeouts are break detection, see `Sport::media_timeout_marks`.)
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CollegeBasketballRules {
+    /// Clutch: within 5 in the last 5:00 of the 2nd half or OT. Convention (same line as the
+    /// pro game).
+    pub close_margin: i32,
+    pub late_secs: u32,
+    /// Last two minutes: lead of 3 or less. Convention.
+    pub one_possession_margin: i32,
+    pub last_two_secs: u32,
+    /// End-of-game possession: one shot clock (30 s, official) or less, trailing or tied team
+    /// has the ball. Heuristic.
+    pub last_shot_secs: u32,
+    /// Safe lead, 2nd half only: (lead − 3, plus 0.5 when the leader has the ball, minus 0.5
+    /// when not)² above the seconds left. Convention (the long-standing college "safe lead"
+    /// rule of thumb).
+    pub safe_lead_points: f32,
+    pub safe_lead_ball: f32,
+}
+
+impl Default for CollegeBasketballRules {
+    fn default() -> Self {
+        Self {
+            close_margin: 5,
+            late_secs: 300,
+            one_possession_margin: 3,
+            last_two_secs: 120,
+            last_shot_secs: 30,
+            safe_lead_points: 3.0,
+            safe_lead_ball: 0.5,
+        }
+    }
+}
+
+impl CollegeBasketballRules {
+    /// The smallest lead that is safe with `secs` left (`leader_ball`: the leader has it).
+    pub fn safe_lead(&self, secs: u32, leader_ball: Option<bool>) -> i32 {
+        let ball = match leader_ball {
+            Some(true) => self.safe_lead_ball,
+            Some(false) => -self.safe_lead_ball,
+            None => 0.0,
+        };
+        // (lead − points + ball)² > secs  ⇔  lead > points − ball + √secs.
+        let edge = self.safe_lead_points - ball + (secs as f32).sqrt();
+        (edge.floor() as i32 + 1).max(1)
+    }
+}
+
+/// Soccer thresholds: two 45-minute halves with stoppage time, two 15-minute halves of extra
+/// time in a knockout match, then the shootout. Restricted to the scoreboard: no feed here has
+/// shots, chances or possession in real time, so there are no scoring-chance triggers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SoccerRules {
+    /// Close: a one-goal game or tied. Convention.
+    pub close_margin: i32,
+    /// Late: the last 15 minutes of the 2nd half, its stoppage time and extra time. Suggested
+    /// default.
+    pub late_secs: u32,
+    /// Blowout: three goals up in the 2nd half. Convention.
+    pub blowout_margin: i32,
+    /// Also garbage: two goals up with this little of the 2nd half left. Suggested default.
+    pub two_goal_secs: u32,
+    /// Approach window: a close game this close to the late window (anticipation bonus).
+    /// Suggested default.
+    pub approach_secs: u32,
+}
+
+impl Default for SoccerRules {
+    fn default() -> Self {
+        Self {
+            close_margin: 1,
+            late_secs: 900,
+            blowout_margin: 3,
+            two_goal_secs: 300,
+            approach_secs: 300,
+        }
+    }
+}
+
 /// Baseball thresholds (top pro league rules).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -688,6 +777,8 @@ pub struct SituationRules {
     pub basketball: BasketballRules,
     pub hockey: HockeyRules,
     pub baseball: BaseballRules,
+    pub college_basketball: CollegeBasketballRules,
+    pub soccer: SoccerRules,
 }
 
 /// The big-moment path (ADR-011, 2026-11-23): a scoring play or lead change the feed

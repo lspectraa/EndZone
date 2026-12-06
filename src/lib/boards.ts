@@ -26,10 +26,14 @@ export function boardFor(sport: Sport | undefined): Board {
   switch (sport) {
     case 'pro_football':
       return { sport: 'Football', league: 'Pro', favoriteId: 'pro_football', order: 1 };
+    case 'college_basketball':
+      return { sport: 'Basketball', league: 'College', favoriteId: 'college_basketball', order: 1.5 };
     case 'basketball':
       return { sport: 'Basketball', league: 'Pro', favoriteId: 'pro_basketball', order: 2 };
     case 'hockey':
       return { sport: 'Hockey', league: 'Pro', favoriteId: 'hockey', order: 3 };
+    case 'soccer':
+      return { sport: 'Soccer', league: 'Pro', favoriteId: 'soccer', order: 3.5 };
     case 'baseball':
       return { sport: 'Baseball', league: 'Pro', favoriteId: 'baseball', order: 4 };
     case 'college_football':

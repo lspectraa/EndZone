@@ -80,12 +80,47 @@ falls back to the old scorer.
 | Hockey strength and empty net (`inputs::hockey_strength`) | Power play, 5-on-3 and empty-net triggers never fire | Strength and empty-net fields from a hockey board |
 | Onside kick (`inputs::onside_kick`) | Never fires | A kickoff type on the play feed |
 
-Not modelled, needs model fields first:
+College basketball and soccer are scored since 2026-12-06 (`Sport::CollegeBasketball`,
+`Sport::Soccer`; ADR-007 and ADR-010 updates). A check of the live boards that day is in
+`docs/ESPN_DATA.md`. It settled the board and the shapes that were open:
 
-- **Soccer** (SPEC §5): match minute + added time, format / stage, aggregate score, red cards,
-  VAR, penalties, shootout. Follow-up.
-- **College basketball**: halves, the safe-lead garbage rule and bonus fouls. Today only the
-  four-quarter basketball model exists (`Sport::Basketball`).
+- College basketball asks for group 50 (NCAA Division I). The board without a group was four
+  games that involved a ranked team; group 50 was 41 games. Group 51 is everyone outside that
+  division and is not requested.
+- The one built-in soccer board is league 700, the scoreboard header's first winter club
+  league. It was in progress that afternoon (halftime and full time). Other leagues were also
+  live, including a first half, a second half and extra time. A typed path still replaces 700.
+- Soccer halftime is `STATUS_HALFTIME` (id 23, state still in progress). Extra time in progress
+  is `STATUS_OVERTIME` (id 24) with period 3. A postponed match is `STATUS_POSTPONED` (id 6)
+  with state **post**, and the name is checked before that state so it stays postponed.
+  College basketball in progress is `STATUS_IN_PROGRESS` with a half in the detail
+  ("10:09 - 1st Half"). Its live `situation` is a last play and a win probability, not a
+  possession, a down or a shot clock. Rank 99 means unranked. Team logos on the scoreboard are
+  `logo` and `logoDark` strings; the parser prefers `logoDark`.
+
+What they still lack:
+
+- **Soccer** (SPEC §5): the minute, stoppage time, extra time and the shootout are in. Format /
+  stage, aggregate score and VAR are in no board we read. Red cards are read from the board's
+  details and shown, but do not move the score: should a red card late in a close game be a
+  trigger? Spectra to decide. `season.type` on a soccer event is a season id, not 2 or 3, so
+  postseason stakes never apply to a cup.
+- **College basketball:** halves, the 30-second shot clock, the safe-lead garbage rule and media
+  timeouts are in. The scoreboard has no bonus, no possession and no media-timeout flag, so the
+  last-shot trigger and the ball half of the safe lead do not fire, and a media timeout is still
+  the slate's clock cue. A summary header has foul and possession keys; on the live game they
+  were empty while the box score had real fouls. The app does not poll that summary.
+- **Status names still not seen** on a live board, matched loosely by text until they are:
+  soccer shootout / penalties, the pause before extra time, abandoned; college basketball
+  halftime and end-of-period. Finals through 3OT, and soccer first half, second half, halftime,
+  extra time, full time and postponed, were seen and are fixtures.
+- **More than one soccer league.** One board per sport stays. League 700 is the right single
+  winter board. Following several leagues at once is still a product choice.
+- **Soccer clock on the picture.** A count-up scorebug clock past 20:00 is read only when the
+  feed's own clock is past 20:59 too; with no feed clock, a soccer stream syncs from the score.
+- **A live football situation** was not on the board at about 17:30 UTC (the college week was
+  final and pro football had not kicked off). The parser still reads down, distance, red zone
+  and possession from the same `situation` object the synthetic fixture covers.
 - **Lower-priority sports** (SPEC §5 analogs).
 - **API vs. stream desync** (SPEC §7): the director trusts the feed for anticipation, but the
   core has no log to record a discrepancy. A replay metric would be the place for it.
@@ -98,3 +133,33 @@ Not modelled, needs model fields first:
   The network mark alone now counts as a highlight on streams where it has been seen to leave
   for commercials, for up to 30 s (ADR-011, 2026-12-05); the 3-sample trust rule and the 30 s
   limit need checking on real broadcasts. Hockey strength is still a stub, so the power-play imminent bonus never fires.
+
+## Live page (2026-12-06)
+
+Spectra has not decided these. The Live page ships the v8 mockup's default behind one flag each
+in `src/lib/liveConfig.ts`. Flip the flag; don't fork the screen.
+
+| | Question | Flag | Mockup default |
+|---|---|---|---|
+| a | Worth a look sits above Your teams | `LIVE_SECTION_ORDER` | worth, then teams |
+| b | What you missed starts collapsed on desktop | `MISSED_COLLAPSED_BY_DEFAULT` | collapsed on desktop and phone. A saved toggle still wins |
+| c | The status chip does not change the hero | `STATUS_CHIP_FILTERS_HERO` | `false`. Sport and conference still filter the hero |
+| d | A channel's Live and Next rows come from today's games | `CHANNEL_SCHEDULE_SOURCE` | `games_feed`, matched on `GameView.broadcasts`. `off` hides the rows |
+| e | Desktop "Show N more" caps | `GAME_LIST_CAP` | 8 cards, 8 rows. Phone 4 and 6 |
+| f | Section order under the hero | `LIVE_SECTION_ORDER` | multiview, channels, worth, teams, missed, games. The hero stays under the filter bar |
+| g | Sport tab labels | `SPORT_TAB_LABELS` | All, CFB, Pro FB, CBB, Pro BB, Hockey, Soccer, Baseball |
+| h | Add at kickoff | `WATCH_LATER_AUTO_ADD` | on, beside Remind me. Uses a free tile. If every tile is busy, a toast; it does not replace a busy tile and it does not join tile 5 |
+
+What you missed, the alert rules and Add at kickoff are not on the page yet. The flags are in
+place so those sections can follow the same defaults. The College BB and Soccer tabs appear on
+days those games exist (2026-12-06), like every other sport's tab.
+
+## Director score in the game sheet (decided 2026-12-06)
+
+Spectra asked for the director score in the game panel. It shows in the game sheet opened from
+a game on the Live page, desktop and phone, labelled "Director score", with the reason and the
+main factors the engine already sends (situation points, the multipliers that are not 1, the
+bonuses that are not 0). It stays off the rail, the phone stage, the tiles and the game cards.
+Spoiler-free hides it, value and factors (they rise as a game gets close), and so does a stream
+still behind the feed. Open: should the sheet also show it for a game with no tile (the director
+only scores tiled games today)?

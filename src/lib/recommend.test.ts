@@ -105,6 +105,16 @@ describe('recommendGames', () => {
     expect(picks.map((p) => p.game.id)).toEqual(['live']);
   });
 
+  it('treats a one-goal soccer game and a two-basket college game as close, late in the 2nd half', () => {
+    const picks = recommendGames([
+      game('pitch', { sport: 'soccer', status: 'in_progress', period: 2, awayScore: 1, homeScore: 0, homeWp: null, redZone: false }),
+      game('hoops', { sport: 'college_basketball', status: 'in_progress', period: 2, awayScore: 60, homeScore: 64, homeWp: null, redZone: false }),
+      game('rout', { sport: 'soccer', status: 'in_progress', period: 2, awayScore: 4, homeScore: 0, homeWp: null, redZone: false }),
+    ]);
+    expect(picks.map((p) => p.game.id).sort()).toEqual(['hoops', 'pitch']);
+    expect(picks.find((p) => p.game.id === 'pitch')?.reason).toMatch(/One score/);
+  });
+
   it('treats a one-run baseball game as close', () => {
     const picks = recommendGames([
       baseballGame('b', { awayScore: 3, homeScore: 2, period: 8, homeWp: 0.48, redZone: false }),

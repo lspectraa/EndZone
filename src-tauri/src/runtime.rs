@@ -2539,6 +2539,7 @@ mod tests {
                 short_name: String::new(),
                 aliases: Vec::new(),
                 logo: None,
+                conference: None,
             },
             away: Team {
                 id: "cwt".into(),
@@ -2549,6 +2550,7 @@ mod tests {
                 short_name: String::new(),
                 aliases: Vec::new(),
                 logo: None,
+                conference: None,
             },
             home_score: 0,
             away_score: 0,
@@ -2563,6 +2565,8 @@ mod tests {
             starts_at: None,
             baseball: None,
             season_type: None,
+            soccer: None,
+            team_stats: Vec::new(),
         };
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![game]);
@@ -2595,6 +2599,7 @@ mod tests {
                 short_name: String::new(),
                 aliases: Vec::new(),
                 logo: None,
+                conference: None,
             },
             away: Team {
                 id: "cwt".into(),
@@ -2605,6 +2610,7 @@ mod tests {
                 short_name: String::new(),
                 aliases: Vec::new(),
                 logo: None,
+                conference: None,
             },
             home_score: 0,
             away_score: 0,
@@ -2619,6 +2625,8 @@ mod tests {
             starts_at: None,
             baseball: None,
             season_type: None,
+            soccer: None,
+            team_stats: Vec::new(),
         };
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![game]);
@@ -2677,6 +2685,7 @@ mod tests {
                 short_name: String::new(),
                 aliases: Vec::new(),
                 logo: None,
+                conference: None,
             },
             away: Team {
                 id: "cwt".into(),
@@ -2687,6 +2696,7 @@ mod tests {
                 short_name: String::new(),
                 aliases: Vec::new(),
                 logo: None,
+                conference: None,
             },
             home_score: 17,
             away_score: 21,
@@ -2701,6 +2711,8 @@ mod tests {
             starts_at: None,
             baseball: None,
             season_type: None,
+            soccer: None,
+            team_stats: Vec::new(),
         }
     }
 

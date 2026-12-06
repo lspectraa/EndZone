@@ -1,8 +1,8 @@
-import { boardFor } from '../../lib/boards';
-import type { FavoriteTeam } from '../../lib/favorites';
 import { matchup, mmss } from '../../lib/format';
 import { webPlayable } from '../../players';
 import type { GameView, Promotion, TileView, UiSnapshot } from '../../types';
+
+export { filterGames, groupGames, isFavoriteGame, type GameFilter, type GameGroups } from '../../lib/liveFilters';
 
 /** Why a tile's stream can't play on the phone (null: it can). */
 export type Unplayable = 'no_source' | 'desktop_only' | 'needs_mpv';
@@ -88,53 +88,6 @@ export function statusLine(g: GameView | undefined, t: TileView | undefined, now
   }
 }
 
-export type GameFilter = 'all' | 'live' | 'later' | 'final' | 'fav';
-
-export interface GameGroups {
-  live: GameView[];
-  paused: GameView[];
-  later: GameView[];
-  final: GameView[];
-}
-
-/** Live now, half & delayed, later, final (feed order inside each). */
-export function groupGames(games: GameView[]): GameGroups {
-  const out: GameGroups = { live: [], paused: [], later: [], final: [] };
-  for (const g of games) {
-    if (g.status === 'in_progress') out.live.push(g);
-    else if (g.status === 'halftime' || g.status === 'intermission' || g.status === 'delayed')
-      out.paused.push(g);
-    else if (g.status === 'scheduled') out.later.push(g);
-    else out.final.push(g);
-  }
-  return out;
-}
-
-/**
- * Same match as the desktop Home: the team's board id, plus teams saved before sports existed
- * (sport "").
- */
-export function isFavoriteGame(g: GameView, favorites: readonly FavoriteTeam[]): boolean {
-  const sport = boardFor(g.sport).favoriteId;
-  const ids = new Set([g.home.id, g.away.id]);
-  return favorites.some((f) => ids.has(f.id) && (f.sport === sport || f.sport === ''));
-}
-
-export function filterGames(games: GameView[], f: GameFilter, isFav: (g: GameView) => boolean): GameView[] {
-  switch (f) {
-    case 'live':
-      return games.filter((g) => ['in_progress', 'halftime', 'intermission', 'delayed'].includes(g.status));
-    case 'later':
-      return games.filter((g) => g.status === 'scheduled');
-    case 'final':
-      return games.filter((g) => g.status === 'final' || g.status === 'postponed');
-    case 'fav':
-      return games.filter(isFav);
-    default:
-      return games;
-  }
-}
-
 /** Toast copy for a promotion: "Director: UTAH–ARIZ in, MICH–ORE out" and "Keep MICH". */
 export function promotionText(
   p: Promotion,
@@ -160,6 +113,3 @@ export function promotionText(
     keep: p.kind === 'manual' ? null : `Keep ${keepName}`,
   };
 }
-
-/** Score meter fill, 0–100 (scores can pass 100 with playoff multipliers). */
-export const meterPct = (score: number): number => Math.max(0, Math.min(100, Math.round(score)));

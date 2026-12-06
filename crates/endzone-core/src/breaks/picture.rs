@@ -2712,14 +2712,22 @@ fn is_teamish(w: &str) -> bool {
 /// score (`115`), a power-play clock, and a score read next to shots on goal
 /// do not count. When that leaves two times — the game clock and a shot or
 /// play clock — the one nearer `feed` is kept. With no feed, the last time stands.
+///
+/// A soccer clock counts up past 20:00 ("67:12"). A time that long is only taken when the
+/// feed's own clock is past 20:59 too, so a count-down sport never reads one.
 fn game_clock(words: &[String], feed: Option<u32>) -> Option<u32> {
+    let long = feed.is_some_and(|f| f > COUNT_DOWN_MAX_SECS);
     let mut marked = Vec::new();
     let mut packed = Vec::new();
     for (i, w) in words.iter().enumerate() {
         if penalty_clock(words, i) || shot_number(words, i) {
             continue;
         }
-        if let Some(secs) = clock_marked(w).or_else(|| clock_tenths(w)) {
+        let count_up = || long.then(|| clock_marked_long(w)).flatten();
+        if let Some(secs) = clock_marked(w)
+            .or_else(|| clock_tenths(w))
+            .or_else(count_up)
+        {
             marked.push(secs);
         } else if let Some(secs) = clock_packed_game(w) {
             packed.push(secs);
@@ -2801,6 +2809,21 @@ fn clock_marked(w: &str) -> Option<u32> {
         _ => rest,
     };
     clock_pair(mins, secs)
+}
+
+/// The longest count-down clock any sport shows (a 20-minute period), in seconds, plus the
+/// rest of that minute.
+const COUNT_DOWN_MAX_SECS: u32 = 20 * 60 + 59;
+
+/// A count-up soccer clock, `67:12` or `105:40` (up to 130 minutes).
+fn clock_marked_long(w: &str) -> Option<u32> {
+    let (mins, secs) = w.split_once(':')?;
+    if !(2..=3).contains(&mins.len()) || secs.len() != 2 {
+        return None;
+    }
+    let m: u32 = mins.parse().ok()?;
+    let s: u32 = secs.parse().ok()?;
+    (s < 60 && m <= 130).then_some(m * 60 + s)
 }
 
 fn clock_pair(mins: &str, secs: &str) -> Option<u32> {
@@ -3769,6 +3792,29 @@ mod tests {
         assert_eq!(second.overtime, Some(1));
         assert_eq!(second.bug_present, Some(true));
         assert!(watch.stream_still_playing());
+    }
+
+    #[test]
+    fn a_soccer_clock_past_20_minutes_needs_a_feed_clock_past_it_too() {
+        let words: Vec<String> = ["HBR", "1", "MDW", "0", "67:12"]
+            .iter()
+            .map(|w| w.to_string())
+            .collect();
+        assert_eq!(game_clock(&words, Some(4_020)), Some(67 * 60 + 12));
+        assert_eq!(game_clock(&words, Some(600)), None, "a count-down feed");
+        assert_eq!(game_clock(&words, None), None);
+        let early: Vec<String> = ["HBR", "0", "MDW", "0", "12:40"]
+            .iter()
+            .map(|w| w.to_string())
+            .collect();
+        assert_eq!(
+            game_clock(&early, Some(760)),
+            Some(760),
+            "under 20:00 as before"
+        );
+        assert_eq!(clock_marked_long("105:40"), Some(105 * 60 + 40));
+        assert_eq!(clock_marked_long("131:00"), None);
+        assert_eq!(clock_marked_long("7:30"), None);
     }
 
     #[test]

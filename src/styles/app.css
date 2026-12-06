@@ -955,30 +955,21 @@ sup {
 }
 .dl {
   display: grid;
-  grid-template-columns: 70px 1fr 40px;
+  grid-template-columns: 18px 1fr;
   gap: 8px;
-  align-items: center;
+  align-items: start;
   font-size: 11px;
   font-family: var(--f-num);
   padding: 3px 0;
 }
+.dl-rank {
+  color: var(--mut);
+}
+.dl-body {
+  min-width: 0;
+}
 .dl-n {
   color: var(--ink);
-}
-.dl-bar {
-  height: 5px;
-  background: var(--line);
-  border-radius: 3px;
-  overflow: hidden;
-}
-.dl-bar i {
-  display: block;
-  height: 100%;
-  background: var(--mut);
-  transition: width 0.6s;
-}
-.dl.on .dl-bar i {
-  background: var(--acc);
 }
 .dl.on .dl-n {
   color: var(--acc);
@@ -988,12 +979,8 @@ sup {
 .dl.ex .dl-n {
   color: var(--mut);
 }
-.dl-v {
-  text-align: right;
-}
 .dl-why {
-  grid-column: 1 / -1;
-  margin-top: -2px;
+  display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1844,15 +1831,25 @@ sup {
 }
 .lg img {
   position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   object-fit: contain;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
+  filter: drop-shadow(0 0 0.6px var(--logo-sh-1)) drop-shadow(0 1px 2px var(--logo-sh-2))
+    drop-shadow(0 2px 4px var(--logo-sh-3));
 }
 .lg.sticker img {
-  filter: drop-shadow(2.5px 0 0 var(--paper)) drop-shadow(-2.5px 0 0 var(--paper))
-    drop-shadow(0 2.5px 0 var(--paper)) drop-shadow(0 -2.5px 0 var(--paper))
-    drop-shadow(6px 8px 0 rgba(0, 0, 0, 0.6));
+  filter: drop-shadow(0 0 0.6px var(--logo-stk-1)) drop-shadow(0 1px 2px var(--logo-stk-2))
+    drop-shadow(0 3px 6px var(--logo-stk-3));
+}
+.lg.sticker.tone-dark::before {
+  content: '';
+  position: absolute;
+  inset: 8%;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--logo-lift-0) 0%, var(--logo-lift-1) 52%, transparent 72%);
+  z-index: 0;
+  pointer-events: none;
 }
 .lg.has b {
   visibility: hidden;

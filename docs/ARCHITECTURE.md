@@ -212,9 +212,11 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   set (`[data-theme='floodlight']`, layout in `src/styles/floodlight.css` and `settings.css`)
   over the Control Room defaults. Components use CSS custom properties only, so another look is
   a new token set. Fonts are bundled under `src/assets/fonts/` (SIL OFL).
-- **Home.** "On now": the Endline ON NOW title, a featured-game hero (team-colour split, amber
-  slash, logo slots, big scores, field strip), On the multiview and Your teams cards, Picks and
-  all games by sport. Spoiler-free blacks out scores (dashes) and drops score-based reasons.
+- **Live.** The Endline LIVE title, a sport-themed hero (team-colour split, motif, situation
+  bar, logo slots, big scores) beside a stat-only story, then On the multiview, a sideways
+  channel grid, Worth a look, Your teams and all games. One filter bar drives the hero, the
+  channels and the games. Spoiler-free blacks out scores (dashes) and drops score-based reasons.
+  The director's order is not shown as a score.
 - **Settings.** A full-screen control room: eight sections in a vertical tablist (08 Timing:
   commercial check, scoreboard and play-by-play polls, big-moment hold, default stream delay;
   Director also has the watermark confidence), each control wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches, the
@@ -274,8 +276,9 @@ ADR-012; build and run steps in [`android.md`](android.md).
   commands approximately over the recorded frames (`src/bridge/browserSlots.ts`).
 - **Screens.** `MobileApp.tsx` (orchestrator), `stage.tsx` (one persistent wall ordered with CSS
   `order`, so streams never remount; dock, nav, toast lane), `MobileTile.tsx` (player lifecycle,
-  overlays), `overlays.tsx` (Controls sheet, slab menu, swap sheet), `screens/` (On now, Games,
-  Settings incl. the Director page with the shared switch margin, and Phone). Tokens in `src/theme/mobile.css`, layout in
+  overlays), `overlays.tsx` (Controls sheet, slab menu, swap sheet), `screens/` (Live, which
+  includes the game list; Settings, including the Director page with the shared switch margin;
+  and Phone). The gear in the top bar opens Settings; it is not a tab. Tokens in `src/theme/mobile.css`, layout in
   `src/styles/mobile.css`. The stage ends above the nav, dock and toast lane, so the toast, the
   final card and the dock never overlap.
 - **Native media.** `src/bridge/mobileNative.ts` → shell command `mobile_media`

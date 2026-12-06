@@ -46,7 +46,8 @@ pub enum SlateEvent {
     },
 }
 
-/// Stoppages a baseball scoreboard implies. Football's come from play-by-play instead.
+/// Stoppages a scoreboard implies: baseball's, and the college basketball media timeout.
+/// Football's come from play-by-play instead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Cue {
@@ -58,6 +59,9 @@ pub enum Cue {
     Review,
     /// A mound visit (short; no commercial).
     MoundVisit,
+    /// College basketball: the clock passed a media-timeout mark and then stopped (the next
+    /// poll shows the same clock). That first dead ball is the TV timeout.
+    MediaTimeout,
 }
 
 impl SlateEvent {
@@ -106,6 +110,9 @@ struct GameTrack {
     seen_from_start: Option<bool>,
     /// Baseball: the last half-inning whose end was reported, so it is reported once.
     half_end_seen: Option<(u8, InningHalf)>,
+    /// College basketball: a media-timeout mark the clock passed (period, mark) whose dead ball
+    /// has not come yet.
+    media_due: Option<(u8, u32)>,
 }
 
 #[derive(Debug, Clone)]
@@ -435,7 +442,17 @@ impl Slate {
                         || g.situation.yards_to_goal != prev.situation.yards_to_goal
                         || g.situation.possession != prev.situation.possession
                 };
-                let clock_ran = g.period == prev.period && g.clock_secs < prev.clock_secs;
+                // Soccer stoppage time holds the clock at 0 left; the added minute still runs.
+                let clock_ran = g.period == prev.period
+                    && (g.clock_secs < prev.clock_secs || g.added_secs() > prev.added_secs());
+                let track = self.tracks.entry(id.clone()).or_default();
+                if let Some(cue) = media_timeout(track, prev, &g, clock_ran) {
+                    ev.push(SlateEvent::Cue {
+                        at: now,
+                        game_id: id.clone(),
+                        cue,
+                    });
+                }
                 if g.status == crate::model::GameStatus::InProgress && (moved || clock_ran) {
                     self.tracks.entry(id.clone()).or_default().last_activity_at = Some(now);
                     ev.push(SlateEvent::ScoreboardSnap {
@@ -770,6 +787,32 @@ fn scoring_side(prev: Option<&Play>, p: &Play) -> Option<Side> {
     }
 }
 
+/// A media timeout from two polls in a row: the clock passed a mark (16:00, 12:00, 8:00, 4:00 of
+/// a half) on one, then stood still on a later one. Once per mark.
+fn media_timeout(t: &mut GameTrack, prev: &Game, g: &Game, clock_ran: bool) -> Option<Cue> {
+    let marks = g.sport.media_timeout_marks();
+    if marks.is_empty() || g.status != GameStatus::InProgress || g.period != prev.period {
+        return None;
+    }
+    if t.media_due.is_some_and(|(p, _)| p != g.period) {
+        t.media_due = None;
+    }
+    let crossed = marks
+        .iter()
+        .copied()
+        .filter(|m| prev.clock_secs > *m && g.clock_secs <= *m)
+        .min();
+    if let Some(mark) = crossed {
+        t.media_due = Some((g.period, mark));
+        return None;
+    }
+    let stopped = !clock_ran && g.clock_secs == prev.clock_secs && g.clock_secs > 0;
+    if stopped && t.media_due.take().is_some() {
+        return Some(Cue::MediaTimeout);
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -910,6 +953,71 @@ mod tests {
             cues(&ev).is_empty(),
             "a new pitcher between halves is not a change"
         );
+    }
+
+    #[test]
+    fn a_college_basketball_media_timeout_is_the_first_dead_ball_under_a_mark() {
+        use crate::model::test_support::cbb_game;
+        let mut s = Slate::new();
+        let mut at = 0;
+        let mut poll = |s: &mut Slate, clock: u32| {
+            let mut g = cbb_game("c");
+            g.clock_secs = clock;
+            at += 10_000;
+            s.apply_scoreboard(at, vec![g])
+        };
+        assert!(cues(&poll(&mut s, 990)).is_empty());
+        assert!(cues(&poll(&mut s, 975)).is_empty(), "running above 16:00");
+        assert!(
+            cues(&poll(&mut s, 975)).is_empty(),
+            "a stop above the mark is not one"
+        );
+        let crossed = poll(&mut s, 952);
+        assert!(
+            cues(&crossed).is_empty(),
+            "passing 16:00 with the clock running"
+        );
+        assert_eq!(snaps(&crossed), 1);
+        assert!(cues(&poll(&mut s, 940)).is_empty(), "still running");
+        let stopped = poll(&mut s, 940);
+        assert_eq!(cues(&stopped), vec![Cue::MediaTimeout]);
+        assert_eq!(snaps(&stopped), 0);
+        assert!(cues(&poll(&mut s, 940)).is_empty(), "once per mark");
+        assert!(cues(&poll(&mut s, 925)).is_empty());
+        assert!(
+            cues(&poll(&mut s, 925)).is_empty(),
+            "the next stop is a foul, not a timeout"
+        );
+        // 12:00: the stop right after the crossing poll.
+        assert!(cues(&poll(&mut s, 730)).is_empty());
+        assert!(cues(&poll(&mut s, 712)).is_empty());
+        assert_eq!(cues(&poll(&mut s, 712)), vec![Cue::MediaTimeout]);
+
+        // The pro game has no media marks, and a soccer clock never stops for one.
+        let mut pro = Slate::new();
+        for (i, clock) in [990, 950, 950].into_iter().enumerate() {
+            let mut g = game("p");
+            g.sport = crate::model::Sport::Basketball;
+            g.clock_secs = clock;
+            assert!(cues(&pro.apply_scoreboard(i as u64 * 10_000, vec![g])).is_empty());
+        }
+    }
+
+    #[test]
+    fn soccer_stoppage_time_still_counts_as_the_clock_running() {
+        use crate::model::test_support::soccer_at;
+        let mut s = Slate::new();
+        let mut g = soccer_at("s", 90);
+        s.apply_scoreboard(0, vec![g.clone()]);
+        g.soccer.as_mut().unwrap().added_secs = 60;
+        assert_eq!(snaps(&s.apply_scoreboard(15_000, vec![g.clone()])), 1);
+        assert_eq!(
+            snaps(&s.apply_scoreboard(30_000, vec![g.clone()])),
+            0,
+            "the same minute twice"
+        );
+        g.soccer.as_mut().unwrap().added_secs = 120;
+        assert_eq!(snaps(&s.apply_scoreboard(45_000, vec![g])), 1);
     }
 
     #[test]

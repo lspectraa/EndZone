@@ -10,10 +10,6 @@ function show(over: Partial<Parameters<typeof Rail>[0]> = {}) {
       now={snap.now}
       scores={snap.scores}
       featured={0}
-      stickiness={10}
-      margin={12}
-      highlightDiscount={0.55}
-      lookahead
       news={[]}
       tiles={snap.tiles}
       games={snap.games}
@@ -26,14 +22,19 @@ function show(over: Partial<Parameters<typeof Rail>[0]> = {}) {
 }
 
 describe('Rail director list', () => {
-  it('lists every tile’s feature score with its reason, best first', () => {
-    show();
-    const list = screen.getByRole('heading', { name: /Director/ }).nextElementSibling as HTMLElement;
-    const rows = within(list).getAllByRole('listitem');
+  it('lists tiles in director order with their reasons and no score', () => {
+    const { container } = show();
+    const list = screen.getByRole('heading', { name: /Director/ }).parentElement?.querySelector('ol');
+    expect(list).toBeTruthy();
+    const rows = within(list as HTMLElement).getAllByRole('listitem');
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toHaveAccessibleName('CWT–IWS: feature score 113, Live — CWT two-minute drill, featured');
+    expect(rows[0]).toHaveAccessibleName('CWT–IWS: Live — CWT two-minute drill, featured');
     expect(rows[0]).toHaveClass('on', 'r-late');
     expect(rows[0]).toHaveTextContent('Live — CWT two-minute drill');
+    expect(screen.queryByText('113')).toBeNull();
+    expect(container.querySelector('.dl-bar')).toBeNull();
+    expect(container.querySelector('.dl-v')).toBeNull();
+    expect(screen.getByText('Ranked by what is happening · no score shown')).toBeInTheDocument();
   });
 
   it('marks a highlight, an early switch and garbage time', () => {
@@ -54,7 +55,7 @@ describe('Rail director list', () => {
     show({ scores, featured: 1 });
     const hl = screen.getByRole('listitem', { name: /^ERU–LKS/ });
     expect(hl).toHaveAccessibleName(
-      'ERU–LKS: feature score 70, Highlight — ERU upset in progress, highlight, coming up, featured',
+      'ERU–LKS: Highlight — ERU upset in progress, highlight, coming up, featured',
     );
     expect(within(hl).getByText('Highlight')).toBeInTheDocument();
     expect(within(hl).getByText('Coming up')).toBeInTheDocument();
@@ -65,37 +66,40 @@ describe('Rail director list', () => {
   it('says a tile in break is excluded, with no score', () => {
     show();
     const row = screen.getByRole('listitem', { name: /^SAM–HPU/ });
-    expect(row).toHaveAccessibleName('SAM–HPU: excluded, break');
+    expect(row).toHaveAccessibleName('SAM–HPU: excluded, Break');
     expect(row).toHaveClass('ex');
+    expect(within(row).getByText('Break')).toBeInTheDocument();
   });
 
-  it('scales bars to the top score, since scores can pass 100', () => {
-    const { container } = show();
-    const bars = [...container.querySelectorAll<HTMLElement>('.dl-bar i')].map((b) => b.style.width);
-    expect(bars[0]).toBe('100%');
-    expect(parseFloat(bars[1]!)).toBeCloseTo((100 * 70) / 112.5, 1);
-    expect(bars[2]).toBe('0%');
-  });
-
-  it('shows the reason line only for the featured row and rows with a marker', () => {
+  it('shows the reason on every scored row and no score tooltip', () => {
     const { container } = show();
     const why = [...container.querySelectorAll('.dl-why')].map((e) => e.textContent);
     expect(why).toEqual([
       'Live — CWT two-minute drill',
       'Highlight — ERU upset in progressHighlightComing up',
+      'Break',
     ]);
-    // Every row still says why in its name and its tooltip.
-    expect(screen.getByRole('listitem', { name: /^CWT–IWS/ })).toHaveAttribute(
-      'title',
-      'Situation 112.5 = 112.5',
-    );
+    expect(screen.getByRole('listitem', { name: /^CWT–IWS/ })).not.toHaveAttribute('title');
   });
 
-  it('states the hysteresis rule instead of a dwell or a red-zone lock', () => {
+  it('says the order is by what is happening, with no score shown', () => {
     show();
-    const rules = screen.getByText(/A cut needs \+22 · highlights ×0\.55/);
-    expect(rules).toHaveTextContent('looks ahead · breaks never featured');
-    expect(rules).toHaveAttribute('title', expect.stringContaining('Stickiness 10 + margin 12'));
+    expect(screen.getByText('Ranked by what is happening · no score shown')).toBeInTheDocument();
+    expect(screen.queryByText(/A cut needs/)).toBeNull();
     expect(screen.queryByText(/Min dwell|red-zone lock/i)).toBeNull();
+  });
+
+  it("calls soccer's only intermission the pause before extra time", () => {
+    const snap = snapshot();
+    const games = snap.games.map((g, i) => (i === 0 ? { ...g, sport: 'soccer' as const, status: 'intermission' as const } : g));
+    show({ games });
+    const row = screen.getAllByRole('listitem')[0]!;
+    expect(row).toHaveTextContent('Before extra time');
+  });
+
+  it('never shows the director score or its label', () => {
+    const { container } = show();
+    expect(screen.queryByText('Director score')).toBeNull();
+    for (const r of snapshot().scores) expect(container.textContent ?? '').not.toContain(String(r.score));
   });
 });
