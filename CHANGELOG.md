@@ -6,6 +6,10 @@ All notable changes to EndZone. Dates are UTC.
 
 Requested by Spectra on 2026-12-05.
 
+- **One Live page.** Games and channels share Live. The nav is Live and Multiview. The settings
+  gear is in the top bar and hidden on Multiview; on the phone it opens the full settings sheet
+  instead of a bottom tab. The director score is not shown. A sport with no game today has no
+  tab. Each sport's hero uses its own field, and the story line is a stat line.
 - **Side by side is gone from the PC multiview.** The layout and its "Also live" bench are
   removed from the Layout menu, `G`, Auto and the code (CSS, geometry, tests). Seven layouts
   remain: Focus, 1 + 3, Quad, 1 + 5, Six, 1 + 7, Eight. A saved Side by side pick falls back to

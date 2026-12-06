@@ -1068,42 +1068,6 @@
   font-size: 12.5px;
   padding-bottom: 4px;
 }
-.sh .filters {
-  margin-left: auto;
-  display: flex;
-  gap: 4px;
-  padding-bottom: 2px;
-}
-.fl-home .filters button {
-  position: relative;
-  height: 30px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  font: 800 12px var(--f-ui);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--ink-2);
-  isolation: isolate;
-}
-.fl-home .filters button::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border: 1.5px solid var(--line-2);
-  transform: skewX(-14deg);
-}
-.fl-home .filters button[aria-pressed='true'] {
-  color: var(--amber-ink);
-  background: none;
-}
-.fl-home .filters button[aria-pressed='true']::before {
-  background: var(--amber);
-  border-color: var(--amber);
-}
-
 /* ----- picks ----- */
 .recs {
   display: grid;

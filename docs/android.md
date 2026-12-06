@@ -218,7 +218,7 @@ and fails on overlaps (toast vs dock, final card vs toast, stage under the nav) 
 
 Run these on the phone before relying on the app; none of them has been run on a device yet.
 
-1. Install the debug APK; the app opens on *On now* with the demo slate.
+1. Install the debug APK; the app opens on *Live* with the demo slate. Settings is the gear, not a tab.
 2. Add your own HLS stream (http and https) in Settings › Sources; it plays in a tile.
 3. Multiview: 1 + 3 and 2 × 2; controls hide after ~4 s; a tap brings them back; double-tap
    opens the Player; long-press opens the tile menu.

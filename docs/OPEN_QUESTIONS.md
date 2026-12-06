@@ -98,3 +98,23 @@ Not modelled, needs model fields first:
   The network mark alone now counts as a highlight on streams where it has been seen to leave
   for commercials, for up to 30 s (ADR-011, 2026-12-05); the 3-sample trust rule and the 30 s
   limit need checking on real broadcasts. Hockey strength is still a stub, so the power-play imminent bonus never fires.
+
+## Live page (2026-12-06)
+
+Spectra has not decided these. The Live page ships the v8 mockup's default behind one flag each
+in `src/lib/liveConfig.ts`. Flip the flag; don't fork the screen.
+
+| | Question | Flag | Mockup default |
+|---|---|---|---|
+| a | Worth a look sits above Your teams | `LIVE_SECTION_ORDER` | worth, then teams |
+| b | What you missed starts collapsed on desktop | `MISSED_COLLAPSED_BY_DEFAULT` | collapsed on desktop and phone. A saved toggle still wins |
+| c | The status chip does not change the hero | `STATUS_CHIP_FILTERS_HERO` | `false`. Sport and conference still filter the hero |
+| d | A channel's Live and Next rows come from today's games | `CHANNEL_SCHEDULE_SOURCE` | `games_feed`, matched on `GameView.broadcasts`. `off` hides the rows |
+| e | Desktop "Show N more" caps | `GAME_LIST_CAP` | 8 cards, 8 rows. Phone 4 and 6 |
+| f | Section order under the hero | `LIVE_SECTION_ORDER` | multiview, channels, worth, teams, missed, games. The hero stays under the filter bar |
+| g | Sport tab labels | `SPORT_TAB_LABELS` | All, CFB, Pro FB, CBB, Pro BB, Hockey, Soccer, Baseball |
+| h | Add at kickoff | `WATCH_LATER_AUTO_ADD` | on, beside Remind me. Uses a free tile. If every tile is busy, a toast; it does not replace a busy tile and it does not join tile 5 |
+
+What you missed, the alert rules and Add at kickoff are not on the page yet. The flags are in
+place so those sections can follow the same defaults. College basketball and soccer are still
+the follow-ups listed above, so those tabs stay hidden.

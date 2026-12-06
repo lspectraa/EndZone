@@ -327,4 +327,13 @@ describe('MobileApp', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(sent.map((c) => c.type)).toEqual(['get_state']);
   });
+
+  it('hides scores on Live when spoiler-free is on', async () => {
+    const { user } = await setup();
+    expect(screen.getAllByText('17').length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: 'Spoiler-free' }));
+    await waitFor(() => expect(screen.queryByText('17')).toBeNull());
+    expect(screen.queryByText('20')).toBeNull();
+    for (const el of document.querySelectorAll('[data-spoiler="score"]')) expect(el).toHaveTextContent('–');
+  });
 });
