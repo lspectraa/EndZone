@@ -1686,6 +1686,11 @@ impl Engine {
     /// games use the director's last FeatureScore; others are rated from their own state.
     pub fn poll_priorities(&self, now: Millis) -> Vec<crate::data::budget::GamePriority> {
         let featured_game = self.last.as_ref().and_then(|o| o.featured_game.clone());
+        let watching: HashSet<&str> = self
+            .tiles
+            .iter()
+            .filter_map(|t| t.game_id.as_deref())
+            .collect();
         self.slate
             .games()
             .map(|g| {
@@ -1708,6 +1713,7 @@ impl Engine {
                     featured: featured_game.as_deref() == Some(g.id.as_str()),
                     in_break: brk.game_off(),
                     live: g.status.is_live(),
+                    watching: watching.contains(g.id.as_str()),
                 }
             })
             .collect()

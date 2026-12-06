@@ -16,10 +16,10 @@
   overflow: hidden;
   background: var(--stage-bg);
 }
-/* A lane at the bottom for the collapsed strip, so tiles never sit under it. */
+/* The control bar draws over the tiles. On-tile buttons lift clear of it; the picture does not. */
 .stage-area {
   position: absolute;
-  inset: 10px 12px 62px;
+  inset: 0;
 }
 
 /* Buttons here draw their own plates: drop the user-agent button face. */

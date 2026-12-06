@@ -908,6 +908,7 @@ export function SettingsPanel({
               Faster polls see a score sooner, so a big moment can be cut to before the stream shows it. They
               also spend your feed&rsquo;s monthly call budget faster; when it runs low, EndZone stretches the
               intervals on its own.
+              {s.dataAdapter === 'espn' && ' The ESPN feed is asked twice as often as these times.'}
             </p>
           </Box>
           <Box span title="Default stream delay" aside="for streams whose delay isn’t measured or set · 0–180 s">

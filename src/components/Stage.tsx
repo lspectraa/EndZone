@@ -136,9 +136,12 @@ export function Stage(p: Props) {
       return;
     }
     const ar = a.getBoundingClientRect();
+    const stageTop = m.getBoundingClientRect().top;
     const sr = surf.getBoundingClientRect();
+    // The bar slides on a transform. Measure its resting place, or a hide animation
+    // looks like it sits below the picture and the inset stays at zero.
     const handle = surf.classList.contains('dock') ? 28 : 0;
-    const top = sr.top - handle;
+    const top = stageTop + surf.offsetTop - handle;
     const out: Record<number, number> = {};
     visible.forEach((i, k) => {
       const r = rects[k];

@@ -237,7 +237,8 @@ export interface Rect {
 
 /**
  * Slot rectangles for a stage of `width` × `height` px, slot 0 first (the main tile in the
- * 1 + N layouts). Every slot is 16:9 and the group is centred.
+ * 1 + N layouts). Focus fills the stage so the picture runs behind the control bar. Every
+ * other slot is 16:9 and the group is centred.
  */
 export function layoutGeometry(id: NamedLayout, width: number, height: number, gap = 8): { rects: Rect[] } {
   const W = Math.max(0, width);
@@ -266,16 +267,9 @@ export function layoutGeometry(id: NamedLayout, width: number, height: number, g
     return { w, h, mw, mh, x0: (W - (mw + G + w)) / 2 };
   };
   switch (id) {
-    case 'focus': {
-      let w = W;
-      let h = (w * 9) / 16;
-      if (h > H) {
-        h = H;
-        w = (h * 16) / 9;
-      }
-      put((W - w) / 2, 0, w, h);
+    case 'focus':
+      put(0, 0, W, H);
       break;
-    }
     case 'main3': {
       const { w, h, mw, mh, x0 } = mainPlus(3, 3);
       put(x0, 0, mw, mh);

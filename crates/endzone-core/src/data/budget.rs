@@ -80,6 +80,9 @@ pub struct GamePriority {
     pub featured: bool,
     pub in_break: bool,
     pub live: bool,
+    /// The game is on a tile, so the user is watching it.
+    #[serde(default)]
+    pub watching: bool,
 }
 
 impl GamePriority {
@@ -136,6 +139,8 @@ pub struct PollPlanner {
     play_polls: HashMap<GameId, u32>,
     /// Scoreboard calls one refresh costs. One built-in board until the session says otherwise.
     boards: u32,
+    /// How many times as often a watched game's play-by-play is fetched. 1 keeps the interval.
+    watched_plays_rate: u32,
 }
 
 impl PollPlanner {
@@ -147,7 +152,14 @@ impl PollPlanner {
             last_plays: HashMap::new(),
             play_polls: HashMap::new(),
             boards: 1,
+            watched_plays_rate: 1,
         }
+    }
+
+    /// Play-by-play for a game on a tile is fetched `rate` times as often as the setting.
+    /// ESPN uses 2. A rate below 1 is treated as 1.
+    pub fn set_watched_plays_rate(&mut self, rate: u32) {
+        self.watched_plays_rate = rate.max(1);
     }
 
     pub fn used_this_month(&self) -> u32 {
@@ -185,7 +197,10 @@ impl PollPlanner {
         if !self.cfg.plays_enabled {
             return sb;
         }
-        let per_game = 3_600_000.0 / self.cfg.plays_interval_ms.max(1) as f32;
+        // Watched games can be polled faster. Assume every play slot is one, so the
+        // stretch still covers that rate.
+        let rate = self.watched_plays_rate.max(1) as f32;
+        let per_game = 3_600_000.0 / self.cfg.plays_interval_ms.max(1) as f32 * rate;
         let wp = per_game / self.cfg.wp_every_n.max(1) as f32;
         sb + play_games as f32 * (per_game + wp)
     }
@@ -233,6 +248,7 @@ impl PollPlanner {
             stretched.min(user_sb.max(60_000))
         };
         let pl_every = (self.cfg.plays_interval_ms as f32 * stretch) as Millis;
+        let watched_every = (pl_every / u64::from(self.watched_plays_rate.max(1))).max(1);
         // Under budget pressure, also shrink the cap (at least 1 game).
         let cap = if stretch > 1.0 {
             ((self.cfg.max_play_games as f32 / stretch).ceil() as usize).max(1)
@@ -256,10 +272,11 @@ impl PollPlanner {
                 .collect();
             cands.sort_by_key(|g| (g.rank_key(), g.game_id.clone()));
             for g in cands.into_iter().take(cap) {
+                let every = if g.watching { watched_every } else { pl_every };
                 let due = self
                     .last_plays
                     .get(&g.game_id)
-                    .is_none_or(|t| now.saturating_sub(*t) >= pl_every);
+                    .is_none_or(|t| now.saturating_sub(*t) >= every);
                 if !due {
                     continue;
                 }
@@ -297,6 +314,7 @@ mod tests {
             featured: false,
             in_break: false,
             live: true,
+            watching: false,
         }
     }
 
@@ -326,6 +344,34 @@ mod tests {
         let plan = p.plan(0, &games, 4.0);
         assert!(plan.scoreboard);
         assert!(plan.plays.is_empty());
+    }
+
+    #[test]
+    fn a_watched_game_is_polled_for_plays_twice_as_often() {
+        let mut p = PollPlanner::new(BudgetConfig::default(), 0);
+        p.set_watched_plays_rate(2);
+        let mut s = slate();
+        s[0].watching = true;
+        p.plan(0, &s, 4.0);
+        let early = p.plan(7_500, &s, 4.0);
+        assert!(!early.scoreboard);
+        assert_eq!(early.plays, vec!["g0".to_string()]);
+        assert!(p.plan(14_999, &s, 4.0).plays.is_empty());
+        let rest = p.plan(15_000, &s, 4.0);
+        assert!(rest.scoreboard);
+        assert_eq!(
+            rest.plays,
+            vec!["g0".to_string(), "g3".to_string(), "g5".to_string()]
+        );
+    }
+
+    #[test]
+    fn watching_alone_does_not_shorten_the_play_interval() {
+        let mut p = PollPlanner::new(BudgetConfig::default(), 0);
+        let mut s = slate();
+        s[0].watching = true;
+        p.plan(0, &s, 4.0);
+        assert!(p.plan(7_500, &s, 4.0).plays.is_empty());
     }
 
     #[test]

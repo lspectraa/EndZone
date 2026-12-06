@@ -925,6 +925,13 @@ impl LivePoller {
         let hours_left = if live > 0 { 3.0 } else { 1.0 };
         let boards = self.adapter.scoreboard_requests(&self.query).len() as u32;
         self.planner.set_boards(boards);
+        // ESPN summary calls for a game on a tile go out twice as often as the play-by-play
+        // setting. Other games, and CollegeFootballData, keep that setting.
+        let watched_rate = match self.adapter.kind() {
+            AdapterKind::Espn => 2,
+            AdapterKind::Cfbd => 1,
+        };
+        self.planner.set_watched_plays_rate(watched_rate);
         let plan = self.planner.plan(now, &prios, hours_left);
         let mut jobs = Vec::new();
         if plan.scoreboard {
@@ -1767,6 +1774,38 @@ mod tests {
             .adapter
             .plays_request_for("p1", Sport::ProFootball)
             .is_some());
+    }
+
+    #[test]
+    fn espn_play_by_play_for_a_watched_game_is_twice_as_often() {
+        use crate::data::espn::EspnAdapter;
+        let fx = include_str!("../fixtures/espn/scoreboard.json");
+        let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0), 0);
+        let first = p.due(0, &engine);
+        let sb = first
+            .iter()
+            .find(|j| matches!(j.target, PollTarget::Scoreboard(_)))
+            .expect("scoreboard")
+            .target
+            .clone();
+        p.ingest(&mut engine, 0, &sb, fx).unwrap();
+        let mut tile = Tile::new(0);
+        tile.game_id = Some("801".into());
+        engine.set_tiles(vec![tile], BTreeMap::new());
+
+        let plays_at = |p: &mut LivePoller, engine: &Engine, now: Millis| -> Vec<String> {
+            p.due(now, engine)
+                .into_iter()
+                .filter_map(|j| match j.target {
+                    PollTarget::Plays(id) => Some(id),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(plays_at(&mut p, &engine, 1_000), vec!["801".to_string()]);
+        assert!(plays_at(&mut p, &engine, 8_499).is_empty());
+        assert_eq!(plays_at(&mut p, &engine, 8_500), vec!["801".to_string()]);
     }
 
     #[test]

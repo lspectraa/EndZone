@@ -192,6 +192,10 @@ describe('named layouts', () => {
     expect(autoBoard([ad(0), ad(1, { breaksOff: true }), ad(2)], 0)).toEqual({ layout: 'focus', order: [1] });
   });
 
+  it('fills the stage with one tile so the picture can sit behind the control bar', () => {
+    expect(layoutGeometry('focus', 1416, 700).rects).toEqual([{ x: 0, y: 0, w: 1416, h: 700 }]);
+  });
+
   for (const [W, H] of [
     [1416, 700],
     [1116, 700],
@@ -203,7 +207,7 @@ describe('named layouts', () => {
         const { rects } = layoutGeometry(id, W, H);
         expect(rects).toHaveLength(layoutInfo(id).tiles);
         rects.forEach((r) => {
-          expect(r.w / r.h).toBeCloseTo(16 / 9, 3);
+          if (id !== 'focus') expect(r.w / r.h).toBeCloseTo(16 / 9, 3);
           expect(r.x).toBeGreaterThanOrEqual(-0.01);
           expect(r.y).toBeGreaterThanOrEqual(-0.01);
           expect(r.x + r.w).toBeLessThanOrEqual(W + 0.01);

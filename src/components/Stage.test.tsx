@@ -107,7 +107,7 @@ describe('Stage', () => {
       expect(on.length).toBe(layoutGeometry(layout, 1416, 700).rects.length);
       for (const el of on) {
         const b = box(el);
-        expect(b.w / b.h).toBeCloseTo(16 / 9, 2);
+        if (layout !== 'focus') expect(b.w / b.h).toBeCloseTo(16 / 9, 2);
       }
       unmount();
     }
