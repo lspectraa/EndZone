@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { createBridge, DEFAULT_SETTINGS, type Bridge } from '../bridge';
 import { previewParams } from '../bridge/browser';
 import { createNativeMedia, type NativeMedia } from '../bridge/mobileNative';
+import { Dialog } from '../components/Dialog';
 import { SettingsPanel } from '../components/SettingsPanel';
 import { SourcesPanel } from '../components/SourcesPanel';
 import type { SectionId } from '../components/settings/parts';
@@ -26,7 +27,6 @@ import { gameFor, isCommercial, playableHere, promotionText, sessionLine, tileNa
 import type { TileRole } from './MobileTile';
 import { ControlsSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
 import { Icon, PageHead, Segmented } from './parts';
-import { Games } from './screens/Games';
 import { Home } from './screens/Home';
 import { DirectorPage, PhonePage, SettingsList, type SettingsPage } from './screens/Settings';
 import {
@@ -50,7 +50,7 @@ type Overlay =
   | { kind: 'swap'; tile: number | null; liveOnly: boolean }
   | null;
 
-const TABS: Tab[] = ['home', 'games', 'multiview', 'settings'];
+const TABS: Tab[] = ['home', 'multiview'];
 const PROMO_TOAST_MS = 8_000;
 const INFO_TOAST_MS = 3_500;
 const DOUBLE_TAP_MS = 350;
@@ -59,6 +59,8 @@ const STAMP_MS = 3_000;
 /** Browser-preview switches (`?mobile=1&tab=multiview&player=1…`) for screenshots and dev. */
 interface MobilePreview {
   tab: Tab | null;
+  /** `settings=1`, or the old `tab=settings`, opens Settings as a sheet on Live. */
+  settings: boolean;
   player: boolean;
   pip: boolean;
   sheet: 'controls' | 'slab' | 'swap' | null;
@@ -75,8 +77,13 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
   const sheet = get('sheet');
   const page = get('page');
   const PAGES = ['data', 'fav', 'dir', 'bb', 'brk', 'delay', 'news', 'time', 'director', 'phone', 'sources'];
+  // The Games and Settings tabs are gone. Old links land on Live, and `tab=settings` opens the sheet.
+  const settings = get('settings') === '1' || tab === 'settings';
+  const mapped: Tab | null =
+    tab === 'multiview' ? 'multiview' : tab === 'home' || tab === 'games' || tab === 'settings' ? 'home' : null;
   return {
-    tab: TABS.includes(tab as Tab) ? (tab as Tab) : null,
+    tab: mapped && TABS.includes(mapped) ? mapped : null,
+    settings,
     player: get('player') === '1',
     pip: get('pip') === '1',
     sheet: sheet === 'controls' || sheet === 'slab' || sheet === 'swap' ? sheet : null,
@@ -116,6 +123,7 @@ export function MobileApp({
   });
   const [net, setNet] = useState<NetKind>(() => currentNet());
   const [tab, setTab] = useState<Tab>(preview.tab ?? 'home');
+  const [settingsOpen, setSettingsOpen] = useState(preview.settings);
   const [player, setPlayer] = useState(preview.player);
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [page, setPage] = useState<SettingsPage | null>(preview.page);
@@ -733,7 +741,6 @@ export function MobileApp({
                   key={`b${i}`}
                   t={t}
                   snap={snap}
-                  score={slotScores.get(i) ?? 0}
                   position={k + 1}
                   guard={guardOf(slots, i)}
                   spoilerFree={settings.spoilerFree}
@@ -746,7 +753,6 @@ export function MobileApp({
             <GridRows
               order={order}
               snap={snap}
-              scores={slotScores}
               listening={listening}
               spoilerFree={settings.spoilerFree}
               a={rowActions}
@@ -759,10 +765,10 @@ export function MobileApp({
             <p>
               {sourceCount === 0
                 ? 'EndZone ships with no sources. Add your own streams in Settings › Sources.'
-                : 'Pick a game in Games to put it on screen.'}
+                : 'Pick a game on Live to put it on screen.'}
             </p>
-            <button type="button" className="m-btn sm" onClick={() => setTab('games')}>
-              Games
+            <button type="button" className="m-btn sm" onClick={() => setTab('home')}>
+              Live
             </button>
           </div>
         )}
@@ -796,7 +802,6 @@ export function MobileApp({
               rows={snap.scores}
               shown={shown}
               slotScores={slotScores}
-              cutLine={slots?.cutLine ?? null}
               spoilerFree={settings.spoilerFree}
               onPick={(tile) => void send({ type: 'feature', tile })}
             />
@@ -818,12 +823,14 @@ export function MobileApp({
               settings={settings}
               shown={shown}
               sourceCount={sourceCount}
+              pendingId={pendingId}
               onWatch={() => playerTile != null && openPlayer(playerTile)}
               onMultiview={() => setTab('multiview')}
               onSources={() => {
-                setTab('settings');
+                setSettingsOpen(true);
                 setPage('sources');
               }}
+              onSettings={() => setSettingsOpen(true)}
               onToggleSpoilers={() =>
                 void bridge
                   .saveSettings({ spoilerFree: !settings.spoilerFree })
@@ -831,54 +838,10 @@ export function MobileApp({
               }
               onRetry={() => void bridge.retryData().catch(() => undefined)}
               onTile={(tile) => openPlayer(tile)}
-            />
-          )}
-          {tab === 'games' && (
-            <Games
-              snap={snap}
-              settings={settings}
-              shown={shown}
-              pendingId={pendingId}
               onAdd={(tile) =>
                 void send({ type: 'add_slot', tile }).then((ok) => ok && toast(`Tile ${tile + 1} on screen`))
               }
               onFind={(g) => void watchGame(g, (tile) => setPendingAdd({ tile, replace: null }))}
-              onOpenTile={(tile) => openPlayer(tile)}
-              onMultiview={() => setTab('multiview')}
-            />
-          )}
-          {tab === 'settings' && page == null && (
-            <SettingsList
-              settings={settings}
-              prefs={prefs}
-              sourceCount={sourceCount}
-              onOpen={setPage}
-              onSpoilers={(on) =>
-                void bridge.saveSettings({ spoilerFree: on }).then(setSettings, () => undefined)
-              }
-            />
-          )}
-          {tab === 'settings' && page === 'director' && (
-            <DirectorPage
-              settings={settings}
-              slots={slots}
-              directorOn={snap.directorOn}
-              onMargin={setMargin}
-              onDirector={(on) => void send({ type: 'set_director', on })}
-              onMore={() => setPage('dir')}
-              onBack={() => setPage(null)}
-            />
-          )}
-          {tab === 'settings' && page === 'phone' && (
-            <PhonePage
-              prefs={prefs}
-              settings={settings}
-              native={native}
-              net={net}
-              onPrefs={setPrefs}
-              onVolume={setVolume}
-              onMute={toggleMute}
-              onBack={() => setPage(null)}
             />
           )}
         </div>
@@ -900,7 +863,8 @@ export function MobileApp({
           tab={tab}
           onTab={(t) => {
             setTab(t);
-            if (t !== 'settings') setPage(null);
+            setSettingsOpen(false);
+            setPage(null);
             autoHide.poke();
           }}
           playing={shown.length}
@@ -959,7 +923,79 @@ export function MobileApp({
         />
       )}
 
-      {tab === 'settings' && settingsSection && (
+      {settingsOpen && !settingsSection && page !== 'sources' && (
+        <Dialog
+          surface="m-setsheet"
+          labelledBy="m-set-t"
+          onClose={() => {
+            if (page === 'director' || page === 'phone') setPage(null);
+            else {
+              setPage(null);
+              setSettingsOpen(false);
+            }
+          }}
+        >
+          <div className="m-setsheet-bar">
+            <button
+              type="button"
+              className="m-ib"
+              aria-label="Close settings"
+              onClick={() => {
+                setPage(null);
+                setSettingsOpen(false);
+              }}
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+          {page !== 'director' && page !== 'phone' && (
+            <SettingsList
+              settings={settings}
+              prefs={prefs}
+              sourceCount={sourceCount}
+              onOpen={setPage}
+              onSpoilers={(on) =>
+                void bridge.saveSettings({ spoilerFree: on }).then(setSettings, () => undefined)
+              }
+            />
+          )}
+          {page === 'director' && (
+            <>
+              <h2 id="m-set-t" className="sr-only">
+                Settings
+              </h2>
+              <DirectorPage
+                settings={settings}
+                slots={slots}
+                directorOn={snap.directorOn}
+                onMargin={setMargin}
+                onDirector={(on) => void send({ type: 'set_director', on })}
+                onMore={() => setPage('dir')}
+                onBack={() => setPage(null)}
+              />
+            </>
+          )}
+          {page === 'phone' && (
+            <>
+              <h2 id="m-set-t" className="sr-only">
+                Settings
+              </h2>
+              <PhonePage
+                prefs={prefs}
+                settings={settings}
+                native={native}
+                net={net}
+                onPrefs={setPrefs}
+                onVolume={setVolume}
+                onMute={toggleMute}
+                onBack={() => setPage(null)}
+              />
+            </>
+          )}
+        </Dialog>
+      )}
+
+      {settingsOpen && settingsSection && (
         <SettingsPanel
           bridge={bridge}
           settings={settings}
@@ -976,7 +1012,7 @@ export function MobileApp({
           onFollowPicture={(tile, on) => void send({ type: 'set_delay_follow', tile, on })}
         />
       )}
-      {tab === 'settings' && page === 'sources' && (
+      {settingsOpen && page === 'sources' && (
         <SourcesPanel
           bridge={bridge}
           mode={snap.mode}

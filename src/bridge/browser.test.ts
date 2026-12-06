@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UiSnapshot } from '../types';
-import { audibleTile, BrowserBridge } from './browser';
+import { audibleTile, BrowserBridge, previewParams } from './browser';
 
 /** A frozen browser bridge on the demo timeline plus capture switches. Frame 47: tile 5
  * (index 4) is featured with the audio, tile 2 (index 1) is in a commercial. */
@@ -177,6 +177,12 @@ describe('browser bridge settings', () => {
 });
 
 describe('browser preview switches', () => {
+  it('reads screen=live', () => {
+    expect(previewParams('?screen=live').screen).toBe('live');
+    expect(previewParams('?screen=other').screen).toBeNull();
+    expect(previewParams('').screen).toBeNull();
+  });
+
   it('provider=N makes tile N a provider-window source (placeholder URL)', async () => {
     const { snap, stop } = await open('provider=3');
     expect(tile(snap(), 2).source?.kind).toEqual({

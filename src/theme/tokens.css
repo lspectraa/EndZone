@@ -186,7 +186,7 @@
   --eh-line: rgba(255, 181, 71, 0.55);
   --eh-stretch: 118%;
   --eh-stretch-narrow: 104%;
-  /* page titles (ON NOW, SETTINGS): amber; set to var(--ink) for paper */
+  /* page titles (LIVE, SETTINGS): amber; set to var(--ink) for paper */
   --eh-page: var(--amber);
   /* run-on yard line on small card headers (On the multiview, Your teams): 0 = off */
   --eh-card-run: 0px;

@@ -160,6 +160,3 @@ export function promotionText(
     keep: p.kind === 'manual' ? null : `Keep ${keepName}`,
   };
 }
-
-/** Score meter fill, 0–100 (scores can pass 100 with playoff multipliers). */
-export const meterPct = (score: number): number => Math.max(0, Math.min(100, Math.round(score)));

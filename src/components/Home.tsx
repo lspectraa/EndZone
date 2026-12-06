@@ -410,7 +410,7 @@ export function Home({
   channels?: LinearChannel[];
   /** Hide every score and win probability on this page. */
   spoilerFree?: boolean;
-  /** Roll the ON NOW title in (first Home render of the session only). */
+  /** Roll the LIVE title in (first Home render of the session only). */
   animateTitle?: boolean;
   onPlay: (games: GameView[]) => void;
   onWatch: () => void;
@@ -456,8 +456,8 @@ export function Home({
         <div className="title rise">
           <Heading
             as="h1"
-            lines={['On', 'Now']}
-            label="On now"
+            lines={['Live']}
+            label="Live"
             tone="amber"
             run={60}
             animate={animateTitle}

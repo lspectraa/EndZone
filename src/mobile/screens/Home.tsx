@@ -3,34 +3,43 @@ import { TeamLogo } from '../../components/TeamLogo';
 import { liveSummary } from '../../lib/hero';
 import { matchup, wpPercents } from '../../lib/format';
 import type { GameView, Settings, UiSnapshot } from '../../types';
+import { LiveGames } from './LiveGames';
 import { Icon, PageHead } from '../parts';
 import { gameFor, scoreLine, statusLine } from '../lib/view';
 
 const ADAPTER: Record<Settings['dataAdapter'], string> = { demo: 'sample slate', cfbd: 'CFBD', espn: 'ESPN' };
 
-/** On now: ticker, the featured game, Watch / Multiview, and what's on the multiview. */
+/** Live: ticker, the featured game, what's on the multiview, and every game. */
 export function Home({
   snap,
   settings,
   shown,
   sourceCount,
+  pendingId,
   onWatch,
   onMultiview,
   onSources,
+  onSettings,
   onToggleSpoilers,
   onRetry,
   onTile,
+  onAdd,
+  onFind,
 }: {
   snap: UiSnapshot;
   settings: Settings;
   shown: number[];
   sourceCount: number;
+  pendingId: string | null;
   onWatch: () => void;
   onMultiview: () => void;
   onSources: () => void;
+  onSettings: () => void;
   onToggleSpoilers: () => void;
   onRetry: () => void;
   onTile: (tile: number) => void;
+  onAdd: (tile: number) => void;
+  onFind: (g: GameView) => void;
 }) {
   const sf = settings.spoilerFree;
   const sum = liveSummary(snap.games);
@@ -60,6 +69,9 @@ export function Home({
         >
           <Icon name={sf ? 'eyeOff' : 'eye'} />
         </button>
+        <button type="button" className="m-ib" aria-label="Settings" onClick={onSettings}>
+          <Icon name="gear" />
+        </button>
       </div>
       {live.length > 0 && (
         <div className="m-ticker" aria-label="Live scores">
@@ -88,7 +100,7 @@ export function Home({
           )}
         </div>
       )}
-      <PageHead kicker="Scoreboard" stat={ADAPTER[settings.dataAdapter]} title="On now" id="m-home-t" />
+      <PageHead kicker="Scoreboard" stat={ADAPTER[settings.dataAdapter]} title="Live" id="m-home-t" />
       <p className="m-livesum">
         <b>{sum.live}</b>
         <span>
@@ -149,9 +161,19 @@ export function Home({
               </button>
             );
           })}
-          {shown.length === 0 && <p className="m-empty">Nothing playing yet. Pick a game in Games.</p>}
+          {shown.length === 0 && <p className="m-empty">Nothing playing yet. Pick a game below.</p>}
         </div>
       </section>
+      <LiveGames
+        snap={snap}
+        settings={settings}
+        shown={shown}
+        pendingId={pendingId}
+        onAdd={onAdd}
+        onFind={onFind}
+        onOpenTile={onTile}
+        onMultiview={onMultiview}
+      />
     </div>
   );
 }

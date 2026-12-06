@@ -49,7 +49,7 @@ export function TopBar(p: Props) {
       )}
       <nav className="nav" aria-label="Screens">
         <button type="button" aria-pressed={p.home} onClick={p.onHome}>
-          On now
+          Live
         </button>
         <button type="button" aria-pressed={!p.home} onClick={p.onWatch}>
           Multiview
@@ -66,15 +66,17 @@ export function TopBar(p: Props) {
             {p.sourceCount}
           </span>
         </button>
-        <button
-          className="btn ib gear"
-          id="open-settings"
-          aria-haspopup="dialog"
-          onClick={p.onSettings}
-          aria-label="Settings"
-        >
-          <GearIcon />
-        </button>
+        {p.home && (
+          <button
+            className="btn ib gear"
+            id="open-settings"
+            aria-haspopup="dialog"
+            onClick={p.onSettings}
+            aria-label="Settings"
+          >
+            <GearIcon />
+          </button>
+        )}
       </div>
     </header>
   );

@@ -143,6 +143,8 @@ export interface PreviewParams {
   promo: boolean;
   /** `provider=N`: tile N (1-based) is a provider-window source (placeholder URL). */
   provider: number | null;
+  /** `screen=live`: the desktop shell opens on Live instead of Multiview. */
+  screen: 'live' | null;
 }
 
 /**
@@ -180,6 +182,7 @@ export function previewParams(search: string): PreviewParams {
     main: num('main'),
     promo: q.get('promo') === '1',
     provider: num('provider'),
+    screen: q.get('screen') === 'live' ? 'live' : null,
   };
 }
 

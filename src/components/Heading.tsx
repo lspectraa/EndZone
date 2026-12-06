@@ -15,7 +15,7 @@ interface Props {
   /** Accessible heading text. Defaults to the lines joined with a space. */
   label?: string;
   as?: 'h1' | 'h2' | 'h3';
-  /** `amber` for page titles (ON NOW, SETTINGS); `paper` everywhere else. */
+  /** `amber` for page titles (LIVE, SETTINGS); `paper` everywhere else. */
   tone?: 'amber' | 'paper';
   /** Run-on yard line length in px (0 when body text follows on the same line). */
   run?: number;

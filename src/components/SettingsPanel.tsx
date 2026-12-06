@@ -365,7 +365,7 @@ export function SettingsPanel({
   tiles = [],
   reducedMotion = false,
   initialTab = 'data',
-  closeLabel = 'On now',
+  closeLabel = 'Live',
   onChange,
   onClose,
   onNudgeDelay,

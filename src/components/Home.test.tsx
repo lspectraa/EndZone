@@ -491,7 +491,7 @@ describe('Home', () => {
   });
 
   describe('Floodlight title and hero', () => {
-    it('rolls the ON NOW title in on the first render only', () => {
+    it('rolls the LIVE title in on the first render only', () => {
       const onTitlePlayed = vi.fn();
       const { unmount } = render(
         <Home
@@ -503,7 +503,7 @@ describe('Home', () => {
           onWatch={noop}
         />,
       );
-      expect(screen.getByRole('heading', { level: 1, name: 'On now' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Live' })).toBeInTheDocument();
       expect(screen.getAllByTestId('eh')[0]).toHaveClass('go');
       expect(onTitlePlayed).toHaveBeenCalledTimes(1);
       unmount();

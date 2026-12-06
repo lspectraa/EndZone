@@ -244,10 +244,11 @@ describe('Floodlight motion', () => {
   it('rolls the Home title in once, then shows it settled', async () => {
     mockReducedMotion(false);
     const { user } = await setup();
-    await user.click(screen.getByRole('button', { name: 'On now' }));
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    await user.click(within(nav).getByRole('button', { name: 'Live' }));
     expect(screen.getAllByTestId('eh')[0]).toHaveClass('go');
-    await user.click(screen.getByRole('button', { name: 'Multiview' }));
-    await user.click(screen.getByRole('button', { name: 'On now' }));
+    await user.click(within(nav).getByRole('button', { name: 'Multiview' }));
+    await user.click(within(nav).getByRole('button', { name: 'Live' }));
     expect(screen.getAllByTestId('eh')[0]).not.toHaveClass('go');
   });
 
@@ -256,7 +257,8 @@ describe('Floodlight motion', () => {
     const { user } = await setup();
     expect(document.querySelector('.app')).toHaveClass('rm');
     expect(document.querySelector('.app')).toHaveAttribute('data-theme', 'floodlight');
-    await user.click(screen.getByRole('button', { name: 'On now' }));
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    await user.click(within(nav).getByRole('button', { name: 'Live' }));
     for (const eh of screen.getAllByTestId('eh')) expect(eh).not.toHaveClass('go');
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.queryByTestId('wipe')).toBeNull();
@@ -268,6 +270,8 @@ describe('Floodlight motion', () => {
   it('opens Settings through the wipe, and Esc wipes back with focus on the gear', async () => {
     mockReducedMotion(false);
     const { user } = await setup();
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    await user.click(within(nav).getByRole('button', { name: 'Live' }));
     const gear = screen.getByRole('button', { name: 'Settings' });
     await user.click(gear);
     expect(screen.getByTestId('wipe')).toBeInTheDocument();
@@ -278,5 +282,21 @@ describe('Floodlight motion', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
     await waitFor(() => expect(gear).toHaveFocus());
+  });
+
+  it('has exactly two screens in the nav: Live and Multiview', async () => {
+    await setup();
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Live', 'Multiview']);
+  });
+
+  it('shows the Settings gear on Live and hides it on Multiview', async () => {
+    const { user } = await setup();
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    await user.click(within(nav).getByRole('button', { name: 'Live' }));
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
+    await user.click(within(nav).getByRole('button', { name: 'Multiview' }));
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
   });
 });

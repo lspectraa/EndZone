@@ -1,18 +1,12 @@
 import { matchup } from '../lib/format';
-import { formula, reasonFamily } from '../lib/reasons';
+import { reasonFamily } from '../lib/reasons';
 import type { BreakState, GameStatus, GameView, NewsItem, TileScore, TileView } from '../types';
 
 interface Props {
   now: number;
-  /** Every tile's FeatureScore, best first (the snapshot's `scores`). */
+  /** Every tile in director order, best first (the snapshot's `scores`). The number is never shown. */
   scores: TileScore[];
   featured: number | null;
-  /** Hysteresis: a challenger needs stickiness + margin more than the featured game. */
-  stickiness: number;
-  margin: number;
-  /** Score multiplier for a highlight or replay. */
-  highlightDiscount: number;
-  lookahead: boolean;
   news: NewsItem[];
   tiles: TileView[];
   games: GameView[];
@@ -77,37 +71,17 @@ function markers(r: TileScore): string[] {
   return m;
 }
 
-function fmt(n: number): string {
-  return String(Number(n.toFixed(2)));
-}
-
 function ago(ms: number): string {
   const m = Math.max(0, Math.round(ms / 60000));
   return m < 1 ? 'now' : m < 60 ? `${m}m` : `${Math.round(m / 60)}h`;
 }
 
 /** Right rail: open tiles, the director list, and news headlines (link-out only). */
-export function Rail({
-  now,
-  scores,
-  featured,
-  stickiness,
-  margin,
-  highlightDiscount,
-  lookahead,
-  news,
-  tiles,
-  games,
-  onShow,
-  onRemove,
-  onOpen,
-}: Props) {
+export function Rail({ now, scores, featured, news, tiles, games, onShow, onRemove, onOpen }: Props) {
   const open = tiles
     .filter((t) => t.source)
     .slice()
     .sort((a, b) => a.index - b.index);
-  // Scores are unbounded (playoff and sport multipliers), so bars scale to the top score.
-  const top = Math.max(100, ...scores.map((r) => (r.excluded ? 0 : r.score)));
   return (
     <aside className="rail" aria-label="Director and news">
       <section className="rail-streams" aria-labelledby="streams-h">
@@ -157,55 +131,48 @@ export function Rail({
       </section>
       <section aria-labelledby="dir-h">
         <h2 id="dir-h">
-          <b>Director</b> <span>feature score now</span>
+          <b>Director</b> <span>order now</span>
         </h2>
+        <p className="rules">Ranked by what is happening · no score shown</p>
         <ol className="dl-list">
-          {scores.map((r) => {
-            const label = r.excluded
-              ? r.breakState === 'live'
-                ? 'off'
-                : 'break'
-              : String(Math.round(r.score));
+          {scores.map((r, i) => {
+            const excludedLabel = r.breakState === 'live' ? 'Off' : 'Break';
             const tags = r.excluded ? [] : markers(r);
+            const name = r.excluded
+              ? `${r.matchup}: excluded, ${excludedLabel}`
+              : `${r.matchup}: ${r.reasonText}${
+                  tags.length ? ', ' + tags.join(', ').toLowerCase() : ''
+                }${r.tile === featured ? ', featured' : ''}`;
             return (
               <li
                 key={r.tile}
                 className={`dl r-${reasonFamily(r.reason)}${r.tile === featured ? ' on' : ''}${
                   r.excluded ? ' ex' : ''
                 }`}
-                title={r.excluded ? undefined : formula(r.breakdown, r.content)}
-                aria-label={`${r.matchup}: ${
-                  r.excluded ? 'excluded, ' + label : `feature score ${label}, ${r.reasonText}`
-                }${tags.length ? ', ' + tags.join(', ').toLowerCase() : ''}${
-                  r.tile === featured ? ', featured' : ''
-                }`}
+                aria-label={name}
               >
-                <span className="dl-n">{r.matchup}</span>
-                <span className="dl-bar" aria-hidden="true">
-                  <i style={{ width: `${r.excluded ? 0 : (100 * Math.max(0, r.score)) / top}%` }} />
-                </span>
-                <span className="dl-v">{label}</span>
-                {!r.excluded && (r.tile === featured || tags.length > 0) && (
-                  <span className="dl-why" aria-hidden="true">
-                    {r.reasonText}
-                    {tags.map((t) => (
-                      <span key={t} className="dl-tag">
-                        {t}
-                      </span>
-                    ))}
+                <span className="dl-rank">{i + 1}</span>
+                <span className="dl-body">
+                  <span className="dl-n">{r.matchup}</span>
+                  <span className="dl-why">
+                    {r.excluded ? (
+                      excludedLabel
+                    ) : (
+                      <>
+                        {r.reasonText}
+                        {tags.map((t) => (
+                          <span key={t} className="dl-tag">
+                            {t}
+                          </span>
+                        ))}
+                      </>
+                    )}
                   </span>
-                )}
+                </span>
               </li>
             );
           })}
         </ol>
-        <p
-          className="rules"
-          title={`Stickiness ${fmt(stickiness)} + margin ${fmt(margin)}. Hover a row for its score.`}
-        >
-          A cut needs +{fmt(stickiness + margin)} · highlights ×{fmt(highlightDiscount)}
-          {lookahead ? ' · looks ahead' : ''} · breaks never featured
-        </p>
       </section>
       <section className="news-sec" aria-labelledby="news-h">
         <h2 id="news-h">

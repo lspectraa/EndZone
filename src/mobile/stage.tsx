@@ -3,9 +3,9 @@ import { TeamLogo } from '../components/TeamLogo';
 import type { GameView, SlotGuard, TileScore, TileView, UiSnapshot } from '../types';
 import { MobileTile, type TileHandlers, type TileRole } from './MobileTile';
 import { Icon, Meter, type IconName } from './parts';
-import { gameFor, isCommercial, meterPct, scoreLine, statusLine, tileName } from './lib/view';
+import { gameFor, isCommercial, scoreLine, statusLine, tileName } from './lib/view';
 
-export type Tab = 'home' | 'games' | 'multiview' | 'settings';
+export type Tab = 'home' | 'multiview';
 
 // ---------------------------------------------------------------------------------------------
 // Wall: every shown tile, always mounted in tile order. Screens only change roles and CSS order,
@@ -94,7 +94,6 @@ export interface RowActions {
 export function BenchInfo({
   t,
   snap,
-  score,
   position,
   guard,
   spoilerFree,
@@ -103,7 +102,6 @@ export function BenchInfo({
 }: {
   t: TileView;
   snap: UiSnapshot;
-  score: number;
   position: number;
   guard: SlotGuard | null;
   spoilerFree: boolean;
@@ -130,8 +128,6 @@ export function BenchInfo({
           </span>
         ) : (
           <span className="m-scoreline">
-            <ScoreBar score={score} />
-            <b>{Math.round(score)}</b>
             {listening && <span className="m-tag am">Audio</span>}
             {guard && GUARD_TEXT[guard] && <span className="m-tag ghost">{GUARD_TEXT[guard]}</span>}
           </span>
@@ -153,14 +149,12 @@ export function BenchInfo({
 export function GridRows({
   order,
   snap,
-  scores,
   listening,
   spoilerFree,
   a,
 }: {
   order: number[];
   snap: UiSnapshot;
-  scores: Map<number, number>;
   listening: number | null;
   spoilerFree: boolean;
   a: RowActions;
@@ -177,10 +171,7 @@ export function GridRows({
             <span className="n">{i + 1}</span>
             <span className="m-grows-t">
               <b className="m-mu">{g ? scoreLine(g, spoilerFree) : tileName(t, g)}</b>
-              <span className="m-st">
-                {statusLine(g, t, snap.now)}
-                {t.brk.state !== 'final' && <> · {Math.round(scores.get(i) ?? 0)}</>}
-              </span>
+              <span className="m-st">{statusLine(g, t, snap.now)}</span>
             </span>
             <button
               type="button"
@@ -206,21 +197,12 @@ export function GridRows({
   );
 }
 
-export function ScoreBar({ score }: { score: number }) {
-  return (
-    <span className="m-sbar" aria-hidden="true">
-      <i style={{ width: `${meterPct(score)}%` }} />
-    </span>
-  );
-}
-
-/** Director's queue (Player): every game by its score; off-screen games can be brought on. */
+/** Director's queue (Player): games in director order. The score number is never shown. */
 export function DirectorQueue({
   snap,
   rows,
   shown,
   slotScores,
-  cutLine,
   spoilerFree,
   onPick,
 }: {
@@ -228,8 +210,6 @@ export function DirectorQueue({
   rows: TileScore[];
   shown: number[];
   slotScores: Map<number, number>;
-  /** Score an off-screen game needs to come on (core slot insight), or null. */
-  cutLine: number | null;
   spoilerFree: boolean;
   onPick: (tile: number) => void;
 }) {
@@ -240,7 +220,7 @@ export function DirectorQueue({
     <section className="m-queue" aria-labelledby="m-queue-h">
       <div className="m-queue-h">
         <h2 id="m-queue-h">Director’s queue</h2>
-        <small>{cutLine != null ? `off-screen games need ${cutLine}` : 'leverage now · tap to switch'}</small>
+        <small>ordered by what’s happening · tap to switch</small>
       </div>
       {list.length === 0 && <p className="m-empty">No other live game right now.</p>}
       <ul>
@@ -248,7 +228,6 @@ export function DirectorQueue({
           const t = snap.tiles.find((x) => x.index === r.tile);
           const g = gameFor(snap, t);
           const on = shown.includes(r.tile);
-          const s = slotScores.get(r.tile) ?? r.score;
           return (
             <li key={r.tile}>
               <button type="button" onClick={() => onPick(r.tile)}>
@@ -265,8 +244,6 @@ export function DirectorQueue({
                     {on ? '' : ' · off screen'}
                   </span>
                 </span>
-                <ScoreBar score={s} />
-                <b className="m-queue-n">{Math.round(s)}</b>
               </button>
             </li>
           );
@@ -355,10 +332,8 @@ export function Dock({
 }
 
 const NAV: { id: Tab; label: string; icon: IconName }[] = [
-  { id: 'home', label: 'On now', icon: 'goal' },
-  { id: 'games', label: 'Games', icon: 'list' },
+  { id: 'home', label: 'Live', icon: 'goal' },
   { id: 'multiview', label: 'Multiview', icon: 'grid' },
-  { id: 'settings', label: 'Settings', icon: 'gear' },
 ];
 
 export function NavBar({

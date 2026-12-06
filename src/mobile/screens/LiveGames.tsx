@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { TeamLogo } from '../../components/TeamLogo';
 import { kickoffLabel } from '../../lib/format';
 import type { GameView, Settings, TileView, UiSnapshot } from '../../types';
-import { Icon, PageHead } from '../parts';
+import { Icon } from '../parts';
 import {
   filterGames,
   groupGames,
@@ -24,8 +24,8 @@ interface Props {
   onMultiview: () => void;
 }
 
-/** All games: filter chips, grouped rows, and what each row can do on the phone. */
-export function Games({ snap, settings, shown, pendingId, onAdd, onFind, onOpenTile, onMultiview }: Props) {
+/** All games, folded onto the Live page until the full one-page layout lands. */
+export function LiveGames({ snap, settings, shown, pendingId, onAdd, onFind, onOpenTile, onMultiview }: Props) {
   const [f, setF] = useState<GameFilter>('all');
   const isFav = (g: GameView) => isFavoriteGame(g, settings.favoriteTeams);
   const list = filterGames(snap.games, f, isFav);
@@ -45,8 +45,10 @@ export function Games({ snap, settings, shown, pendingId, onAdd, onFind, onOpenT
     ['Final', groups.final],
   ];
   return (
-    <div className="m-page-in m-games">
-      <PageHead kicker="Scoreboard" stat={`${snap.games.length} games`} title="All games" id="m-games-t" />
+    <div className="m-games" id="m-games">
+      <h2 className="m-cardh" id="m-games-t">
+        All games
+      </h2>
       <div className="m-chips" role="group" aria-label="Filter games">
         {chips.map(([id, label]) => (
           <button key={id} type="button" aria-pressed={f === id} onClick={() => setF(id)}>
@@ -58,9 +60,9 @@ export function Games({ snap, settings, shown, pendingId, onAdd, onFind, onOpenT
       {sections.map(([title, gs]) =>
         gs.length === 0 ? null : (
           <section key={title} className="m-gsec" aria-label={title}>
-            <h2 className="m-gsec-h">
+            <h3 className="m-gsec-h">
               {title} <small>{gs.length}</small>
-            </h2>
+            </h3>
             <ul>
               {gs.map((g) => (
                 <GameRow

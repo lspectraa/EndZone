@@ -955,30 +955,21 @@ sup {
 }
 .dl {
   display: grid;
-  grid-template-columns: 70px 1fr 40px;
+  grid-template-columns: 18px 1fr;
   gap: 8px;
-  align-items: center;
+  align-items: start;
   font-size: 11px;
   font-family: var(--f-num);
   padding: 3px 0;
 }
+.dl-rank {
+  color: var(--mut);
+}
+.dl-body {
+  min-width: 0;
+}
 .dl-n {
   color: var(--ink);
-}
-.dl-bar {
-  height: 5px;
-  background: var(--line);
-  border-radius: 3px;
-  overflow: hidden;
-}
-.dl-bar i {
-  display: block;
-  height: 100%;
-  background: var(--mut);
-  transition: width 0.6s;
-}
-.dl.on .dl-bar i {
-  background: var(--acc);
 }
 .dl.on .dl-n {
   color: var(--acc);
@@ -988,12 +979,8 @@ sup {
 .dl.ex .dl-n {
   color: var(--mut);
 }
-.dl-v {
-  text-align: right;
-}
 .dl-why {
-  grid-column: 1 / -1;
-  margin-top: -2px;
+  display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

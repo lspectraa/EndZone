@@ -7,7 +7,6 @@ import {
   filterGames,
   groupGames,
   isFavoriteGame,
-  meterPct,
   playableHere,
   promotionText,
   scoreLine,
@@ -92,11 +91,6 @@ describe('names and lines', () => {
     expect(statusLine({ ...g1, status: 'halftime' }, half, 0)).toBe('Halftime');
   });
 
-  it('meter fill stays within 0–100', () => {
-    expect(meterPct(-4)).toBe(0);
-    expect(meterPct(42.6)).toBe(43);
-    expect(meterPct(180)).toBe(100);
-  });
 });
 
 describe('games lists', () => {

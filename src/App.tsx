@@ -86,7 +86,16 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [sourceCount, setSourceCount] = useState(0);
   const [panel, setPanel] = useState<'sources' | 'settings' | null>(null);
-  const [screen, setScreen] = useState<'home' | 'watch'>('watch');
+  const [screen, setScreen] = useState<'home' | 'watch'>(() => {
+    const browser = (injected?.kind ?? 'browser') === 'browser';
+    if (
+      browser &&
+      typeof location !== 'undefined' &&
+      previewParams(location.search).screen === 'live'
+    )
+      return 'home';
+    return 'watch';
+  });
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [channels, setChannels] = useState<LinearChannel[]>([]);
   const [railOpen, setRailOpen] = useState(() => {
@@ -127,7 +136,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const dock = useDockState({ autoHide: !frozen, menuOpen: menu != null || sheet || swap != null });
   const toastSeq = useRef(0);
   const rm = usePrefersReducedMotion();
-  // ON NOW rolls in on the first Home render of the session only.
+  // LIVE rolls in on the first Home render of the session only.
   const [titlePlayed, setTitlePlayed] = useState(false);
   // Home ⇄ Settings: an amber-then-black shard wipes across; the screen swaps under it at the
   // midpoint. Reduced motion skips the wipe and swaps at once.
@@ -164,12 +173,15 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     [rm],
   );
   const openSettings = useCallback(() => throughWipe(() => setPanel('settings')), [throughWipe]);
-  // Esc or "← On now" closes Settings; focus goes back to the gear that opened it.
+  // Esc or "← Live" closes Settings. Focus returns to the gear, or to the stage when
+  // Settings was opened from the feed status on Multiview (the gear is Live-only).
   const closeSettings = useCallback(
     () =>
       throughWipe(() => {
         setPanel(null);
-        window.setTimeout(() => document.getElementById('open-settings')?.focus(), 0);
+        window.setTimeout(() => {
+          (document.getElementById('open-settings') ?? document.getElementById('stage'))?.focus();
+        }, 0);
       }),
     [throughWipe],
   );
@@ -834,10 +846,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           now={snap?.now ?? 0}
           scores={snap?.scores ?? []}
           featured={snap?.featured ?? null}
-          stickiness={settings.directorStickiness}
-          margin={settings.directorMargin}
-          highlightDiscount={settings.highlightDiscount}
-          lookahead={settings.directorLookahead}
           news={snap?.news ?? []}
           tiles={snap?.tiles ?? []}
           games={games}

@@ -1,4 +1,4 @@
-import type { ContentType, FeatureBreakdown, ReasonId } from '../types';
+import type { ContentType, ReasonId } from '../types';
 
 /**
  * The director has 29 reasons (SPEC priority tiers P1–P9 plus the additive cues). The UI groups
@@ -85,31 +85,3 @@ export function contentTag(content: ContentType): string | null {
   }
 }
 
-const n = (v: number) => String(Number(v.toFixed(2)));
-
-/**
- * The FeatureScore as a one-line formula (SPEC §3), for the rail's tooltip. Multipliers of 1 and
- * bonuses of 0 are left out: "Situation 85 × sport 1.3 × playoff 2.2 × highlight 0.55 + team 35 +
- * coming up 40 = 208.7".
- */
-export function formula(b: FeatureBreakdown, content: ContentType): string {
-  const parts = [`Situation ${n(b.situation)}`];
-  const mul: [string, number][] = [
-    ['sport', b.sportWeight],
-    ['playoff', b.playoff],
-    ['garbage time', b.liveness],
-    [content === 'highlight_or_replay' ? 'highlight' : 'picture', b.content],
-  ];
-  for (const [label, v] of mul) if (v !== 1) parts.push(`× ${label} ${n(v)}`);
-  const add: [string, number][] = [
-    ['team', b.userTeam],
-    ['sport fan', b.userSport],
-    ['coming up', b.anticipation],
-    ['swing', b.swing],
-    ['upset/ranked', b.upsetRanked],
-    ['stakes', b.highImplication],
-    ['imminent', b.imminent ?? 0],
-  ];
-  for (const [label, v] of add) if (v !== 0) parts.push(`+ ${label} ${n(v)}`);
-  return `${parts.join(' ')} = ${n(b.total)}`;
-}
