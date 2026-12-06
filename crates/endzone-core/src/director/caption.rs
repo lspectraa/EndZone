@@ -98,13 +98,23 @@ fn pct(x: f32) -> u32 {
     (x.clamp(0.0, 1.0) * 100.0).round() as u32
 }
 
-/// Time-left phrase: final period "2:11 left"; earlier "8:15 left in the 3rd"; OT "in OT".
-/// Baseball: the inning, "Bot 8th".
+/// Time-left phrase: final period "2:11 left"; earlier "8:15 left in the 3rd" (or "in the 1st
+/// half"); OT "in OT". Baseball: the inning, "Bot 8th". Soccer: the minute, "67'", "90+3'",
+/// "105' in extra time".
 pub fn time_left(g: &Game) -> String {
     if let Some(b) = g.diamond() {
         return inning_words(g, b);
     }
     let n = g.sport.periods();
+    if g.sport == Sport::Soccer {
+        return if g.shootout() {
+            "shootout".into()
+        } else if g.period > n {
+            format!("{} in extra time", g.minute_label())
+        } else {
+            g.minute_label()
+        };
+    }
     if g.period > n {
         return if g.sport == Sport::Hockey && g.period > n + 1 {
             "shootout".into()
@@ -114,6 +124,12 @@ pub fn time_left(g: &Game) -> String {
     }
     if g.period == n {
         format!("{} left", clock(g.clock_secs))
+    } else if n == 2 {
+        format!(
+            "{} left in the {} half",
+            clock(g.clock_secs),
+            ordinal(g.period)
+        )
     } else {
         format!("{} left in the {}", clock(g.clock_secs), ordinal(g.period))
     }
@@ -318,7 +334,7 @@ pub fn build(reason: Reason, f: &CaptionFacts<'_>) -> Caption {
     }
 }
 
-/// Football, basketball and hockey wording: down and distance, score and time left.
+/// Football, basketball, hockey and soccer wording: down and distance, score and time left.
 fn build_clocked(reason: Reason, f: &CaptionFacts<'_>) -> (String, String) {
     let g = f.game;
     let football = g.sport.is_football();
@@ -356,6 +372,9 @@ fn build_clocked(reason: Reason, f: &CaptionFacts<'_>) -> (String, String) {
         ),
         Reason::Overtime if g.sport == Sport::Hockey => {
             (score_head(), "Overtime: next goal wins".into())
+        }
+        Reason::Overtime if g.sport == Sport::Soccer => {
+            (score_head(), "Extra time: one goal can decide it".into())
         }
         Reason::Overtime => (
             if football { drive_head() } else { score_head() },
@@ -398,6 +417,8 @@ fn build_clocked(reason: Reason, f: &CaptionFacts<'_>) -> (String, String) {
                         wp
                     }
                 }
+                None if g.sport == Sport::Soccer && f.eval.margin == 0 => "Level, late".into(),
+                None if g.sport == Sport::Soccer => "One-goal game, late".into(),
                 None => "One-score game, late".into(),
             };
             (head, ctx)
@@ -693,7 +714,7 @@ pub fn with_writer(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::test_support::game;
+    use crate::model::test_support::{cbb_game, game, soccer_at};
     use crate::model::{Pregame, WinProb};
 
     fn facts<'a>(g: &'a Game, e: &'a SituationEval) -> CaptionFacts<'a> {
@@ -1037,5 +1058,40 @@ mod tests {
             "CWT goal-to-go at the IWS 4, down 3 with 2:11 left"
         );
         assert_eq!(with_writer(base.clone(), None, &f), base);
+    }
+
+    #[test]
+    fn soccer_and_college_basketball_say_minutes_and_halves() {
+        let mut s = soccer_at("s", 67);
+        s.home_score = 1;
+        s.away_score = 1;
+        assert_eq!(time_left(&s), "67'");
+        let e = SituationEval {
+            close: true,
+            late: true,
+            close_late: true,
+            ..Default::default()
+        };
+        let c = build(Reason::CloseLate, &facts(&s, &e));
+        assert_eq!(c.headline, "MDW 1 – HBR 1 · 67'");
+        assert_eq!(c.context, "Level, late");
+        let mut added = soccer_at("s", 90);
+        added.soccer.as_mut().unwrap().added_secs = 150;
+        assert_eq!(time_left(&added), "90+3'");
+        let mut et = soccer_at("s", 90);
+        et.period = 3;
+        et.clock_secs = 600;
+        assert_eq!(time_left(&et), "95' in extra time");
+        let c = build(Reason::Overtime, &facts(&et, &e));
+        assert_eq!(c.context, "Extra time: one goal can decide it");
+        et.period = 5;
+        assert_eq!(time_left(&et), "shootout");
+        let mut c = cbb_game("c");
+        c.clock_secs = 495;
+        assert_eq!(time_left(&c), "8:15 left in the 1st half");
+        c.period = 2;
+        assert_eq!(time_left(&c), "8:15 left");
+        c.period = 3;
+        assert_eq!(time_left(&c), "in OT");
     }
 }

@@ -1187,3 +1187,172 @@ fn releasing_a_commercial_clears_a_highlight_read_during_it() {
         "the released tile is live play, not a highlight"
     );
 }
+
+// ---------- college basketball and soccer ----------
+
+fn sport_setup(sport: Sport) -> (BreakDetector, Game) {
+    let mut d = BreakDetector::new(BreakConfig::default());
+    d.bind(T, "g", 0);
+    d.set_sport(T, sport);
+    let mut g = match sport {
+        Sport::Soccer => crate::model::test_support::soccer_at("g", 30),
+        _ => crate::model::test_support::cbb_game("g"),
+    };
+    g.id = "g".into();
+    (d, g)
+}
+
+fn status(s: GameStatus, at: Millis) -> SlateEvent {
+    SlateEvent::Status {
+        at,
+        game_id: "g".into(),
+        status: s,
+    }
+}
+
+#[test]
+fn a_college_basketball_media_timeout_mutes_a_data_only_tile_until_play() {
+    let (mut d, g) = sport_setup(Sport::CollegeBasketball);
+    let data = DetectionMode::DataOnly;
+    let hoops = Sport::CollegeBasketball;
+    d.on_event_for(T, &pitch(1_000), 0, hoops);
+    d.on_event_for(T, &cue(Cue::MediaTimeout, 10_000), 0, hoops);
+    let v = d.tick(T, 12_000, Some(&g), 0, data);
+    assert_eq!(v.state, BreakState::LikelyBreak);
+    assert!(v.chip.contains("media timeout"), "{}", v.chip);
+    assert!(v.chip.contains("no play"), "{}", v.chip);
+    let v = d.tick(T, 56_000, Some(&g), 0, data);
+    assert_eq!(v.state, BreakState::Break);
+    assert!(v.muted);
+    assert!(v.countdown.as_deref().unwrap().starts_with("Back in ~"));
+    d.on_event_for(T, &pitch(170_000), 0, hoops);
+    let v = d.tick(T, 170_000, Some(&g), 0, data);
+    assert_eq!(v.state, BreakState::Live);
+    assert_eq!(v.back_flash.as_deref(), Some("Back · next play in feed"));
+}
+
+#[test]
+fn a_decoded_college_basketball_tile_follows_the_scorebug_through_a_media_timeout() {
+    let (mut d, g) = sport_setup(Sport::CollegeBasketball);
+    d.on_bug_sample(T, 1_000, true);
+    d.on_event_for(
+        T,
+        &cue(Cue::MediaTimeout, 2_000),
+        0,
+        Sport::CollegeBasketball,
+    );
+    for i in 0..3 {
+        d.on_bug_sample(T, 3_000 + i * 1_000, false);
+    }
+    assert_eq!(tick(&mut d, &g, 6_000).state, BreakState::Break);
+    d.on_bug_sample(T, 150_000, true);
+    d.on_bug_sample(T, 151_000, true);
+    assert_eq!(tick(&mut d, &g, 151_000).state, BreakState::Live);
+}
+
+#[test]
+fn college_basketball_halftime_and_the_break_before_overtime() {
+    let (mut d, mut g) = sport_setup(Sport::CollegeBasketball);
+    let hoops = Sport::CollegeBasketball;
+    d.on_event_for(T, &status(GameStatus::Halftime, 1_000), 0, hoops);
+    g.status = GameStatus::Halftime;
+    let v = tick(&mut d, &g, 31_000);
+    assert_eq!(v.state, BreakState::Halftime);
+    assert!(v.muted);
+    let (mut d, mut g) = sport_setup(Sport::CollegeBasketball);
+    g.period = 2;
+    d.on_event_for(T, &status(GameStatus::Intermission, 1_000), 0, hoops);
+    g.status = GameStatus::Intermission;
+    assert_eq!(tick(&mut d, &g, 31_000).state, BreakState::Intermission);
+}
+
+#[test]
+fn commercials_off_keeps_a_college_basketball_media_timeout_live() {
+    let (mut d, g) = sport_setup(Sport::CollegeBasketball);
+    d.set_commercials_off(T, true, 0);
+    d.on_event_for(
+        T,
+        &cue(Cue::MediaTimeout, 10_000),
+        0,
+        Sport::CollegeBasketball,
+    );
+    let v = d.tick(T, 120_000, Some(&g), 0, DetectionMode::DataOnly);
+    assert_eq!(v.state, BreakState::Live);
+    assert!(!called_a_commercial(&d), "{:?}", d.transitions());
+    let mut half = g.clone();
+    half.status = GameStatus::Halftime;
+    assert_eq!(tick(&mut d, &half, 121_000).state, BreakState::Halftime);
+}
+
+/// Everything that calls a commercial on a clocked sport, on a soccer tile: a scorebug miss run,
+/// a stale network mark, a quiet picture, a period end in the feed, black frame and silence.
+fn soccer_commercial_cues(d: &mut BreakDetector, g: &Game) -> BreakState {
+    let soccer = Sport::Soccer;
+    d.on_bug_sample(T, 1_000, true);
+    for i in 0..10 {
+        d.on_bug_sample(T, 2_000 + i * 1_000, false);
+    }
+    for i in 0..40 {
+        d.on_highlight_sample(T, 12_000 + i * 1_000, MARKED);
+    }
+    d.mark_picture_off(T, 52_000, Some(g.status));
+    d.on_event_for(
+        T,
+        &SlateEvent::PeriodEnd {
+            at: 53_000,
+            game_id: "g".into(),
+            period: 2,
+        },
+        0,
+        soccer,
+    );
+    d.on_hint(T, 55_500, Hint::BlackFrame);
+    d.on_hint(T, 55_600, Hint::Silence);
+    d.tick(T, 200_000, Some(g), 0, DetectionMode::DataAndScorebug)
+        .state
+}
+
+#[test]
+fn a_soccer_tile_never_calls_a_commercial_but_keeps_its_period_states() {
+    let (mut d, g) = sport_setup(Sport::Soccer);
+    assert_eq!(soccer_commercial_cues(&mut d, &g), BreakState::Live);
+    assert!(!called_a_commercial(&d), "{:?}", d.transitions());
+    assert!(
+        !d.bug_on_screen(T),
+        "the scorebug is still read: no bug is a replay, not live play"
+    );
+    let v = tick(&mut d, &g, 201_000);
+    assert!(!v.muted && v.chip.is_empty());
+    d.on_bug_sample(T, 202_000, true);
+    d.on_bug_sample(T, 203_000, true);
+    assert!(d.bug_on_screen(T));
+
+    // Halftime, the pause before extra time, a delay and the final still apply.
+    for (st, want) in [
+        (GameStatus::Halftime, BreakState::Halftime),
+        (GameStatus::Intermission, BreakState::Intermission),
+        (GameStatus::Delayed, BreakState::Delay),
+        (GameStatus::Final, BreakState::Final),
+    ] {
+        let (mut d, mut g) = sport_setup(Sport::Soccer);
+        d.on_event_for(T, &status(st, 1_000), 0, Sport::Soccer);
+        g.status = st;
+        let v = tick(&mut d, &g, 40_000);
+        assert_eq!(v.state, want, "{st:?}");
+        assert!(v.muted);
+    }
+    let (mut d, g) = sport_setup(Sport::Soccer);
+    d.mark_picture_off(T, 1_000, Some(GameStatus::Halftime));
+    assert_eq!(tick(&mut d, &g, 2_000).state, BreakState::Halftime);
+}
+
+#[test]
+fn commercials_off_on_a_soccer_tile_also_drops_the_picture_samples() {
+    let (mut d, g) = sport_setup(Sport::Soccer);
+    d.set_commercials_off(T, true, 0);
+    assert_eq!(soccer_commercial_cues(&mut d, &g), BreakState::Live);
+    assert!(!called_a_commercial(&d));
+    let mut half = g.clone();
+    half.status = GameStatus::Halftime;
+    assert_eq!(tick(&mut d, &half, 201_000).state, BreakState::Halftime);
+}

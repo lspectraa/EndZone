@@ -44,6 +44,9 @@ pub enum Stoppage {
     Review,
     /// Baseball: play stopped for weather or field conditions.
     WeatherDelay,
+    /// College basketball: the first dead ball under a media-timeout mark (16, 12, 8, 4 minutes
+    /// left in a half).
+    MediaTimeout,
 }
 
 impl Stoppage {
@@ -62,6 +65,7 @@ impl Stoppage {
             Stoppage::PitchingChange => "pitching change",
             Stoppage::Review => "replay review",
             Stoppage::WeatherDelay => "weather delay",
+            Stoppage::MediaTimeout => "media timeout",
         }
     }
 
@@ -100,6 +104,7 @@ impl Stoppage {
             Stoppage::PitchingChange => 0.8,
             Stoppage::Review => 0.3,
             Stoppage::WeatherDelay => 1.0,
+            Stoppage::MediaTimeout => 0.9,
         }
     }
 
@@ -108,7 +113,7 @@ impl Stoppage {
         match self {
             Stoppage::Halftime => 18 * 60_000,
             Stoppage::QuarterEnd => 165_000,
-            Stoppage::ScorePat | Stoppage::TwoMinuteMark => 150_000,
+            Stoppage::ScorePat | Stoppage::TwoMinuteMark | Stoppage::MediaTimeout => 150_000,
             Stoppage::HalfInning => 135_000,
             Stoppage::PitchingChange => 125_000,
             Stoppage::Review => 90_000,
@@ -599,6 +604,27 @@ impl BreakDetector {
         self.commercials_off.contains(&tile)
     }
 
+    /// The sport of the game on `tile`. The engine sets it when it binds the tile, so the rules
+    /// below hold from the first event or picture sample, before the first tick.
+    pub fn set_sport(&mut self, tile: u8, sport: Sport) {
+        if let Some(f) = self.tiles.get_mut(&tile) {
+            f.sport = sport;
+        }
+    }
+
+    /// Nothing may call a commercial or a likely break on `tile`: detection is off for its
+    /// stream, or its sport takes no commercials while the game is on (soccer,
+    /// [`Sport::in_play_commercials`]). Halftime, intermission, a delay and the final still
+    /// apply. Unlike detection off, a soccer tile still reads its scorebug, so a replay is still
+    /// scored as a highlight; a run of misses just never becomes a commercial.
+    fn no_commercials(&self, tile: u8) -> bool {
+        self.commercials_off.contains(&tile)
+            || self
+                .tiles
+                .get(&tile)
+                .is_some_and(|f| !f.sport.in_play_commercials())
+    }
+
     fn set(
         &mut self,
         tile: u8,
@@ -608,10 +634,9 @@ impl BreakDetector {
         conf: f32,
         ev: String,
     ) {
-        // The last line for a tile with commercial detection off: no path calls a commercial.
-        if self.commercials_off.contains(&tile)
-            && matches!(to, BreakState::LikelyBreak | BreakState::Break)
-        {
+        // The last line for a tile with commercial detection off, or a sport with no
+        // commercials in play: no path calls a commercial.
+        if self.no_commercials(tile) && matches!(to, BreakState::LikelyBreak | BreakState::Break) {
             return;
         }
         let Some(f) = self.tiles.get_mut(&tile) else {
@@ -678,8 +703,9 @@ impl BreakDetector {
         if self.in_grace(tile, at) {
             return;
         }
-        // Commercial detection is off: a stoppage leaves the tile live. Halftime still applies.
-        if cause != Stoppage::Halftime && self.commercials_off.contains(&tile) {
+        // Commercial detection is off, or the sport has no commercials in play: a stoppage
+        // leaves the tile live. Halftime still applies.
+        if cause != Stoppage::Halftime && self.no_commercials(tile) {
             return;
         }
         let Some(f) = self.tiles.get_mut(&tile) else {
@@ -869,6 +895,7 @@ impl BreakDetector {
                     Cue::Review => self.enter_likely(tile, *at, Stoppage::Review),
                     // A mound visit is half a minute on the air: not a break.
                     Cue::PitchingChange | Cue::MoundVisit => {}
+                    Cue::MediaTimeout => self.enter_likely(tile, *at, Stoppage::MediaTimeout),
                 }
             }
             SlateEvent::Score { .. } if sport.is_baseball() => {
@@ -1126,9 +1153,9 @@ impl BreakDetector {
             Some(GameStatus::Halftime) => BreakState::Halftime,
             _ => BreakState::Break,
         };
-        // Commercial detection is off: a quiet picture is not a commercial. Halftime and the
-        // final still apply.
-        if target == BreakState::Break && self.commercials_off.contains(&tile) {
+        // Commercial detection is off, or the sport has no commercials in play: a quiet
+        // picture is not a commercial. Halftime and the final still apply.
+        if target == BreakState::Break && self.no_commercials(tile) {
             return;
         }
         let state = self.state(tile);
@@ -1228,10 +1255,7 @@ impl BreakDetector {
         };
         // A black frame or silence between two replays is not the cut to a commercial, and with
         // commercial detection off nothing is.
-        if f.state != BreakState::LikelyBreak
-            || f.on_highlight
-            || self.commercials_off.contains(&tile)
-        {
+        if f.state != BreakState::LikelyBreak || f.on_highlight || self.no_commercials(tile) {
             return;
         }
         let words = match hint {

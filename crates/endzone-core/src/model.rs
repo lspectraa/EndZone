@@ -150,6 +150,16 @@ impl Sport {
         self != Sport::Soccer
     }
 
+    /// Media timeouts: the first dead ball under each of these marks (seconds left in the half)
+    /// is a TV timeout. Official for the college game (16:00, 12:00, 8:00, 4:00). Empty for
+    /// every other sport.
+    pub fn media_timeout_marks(self) -> &'static [u32] {
+        match self {
+            Sport::CollegeBasketball => &[960, 720, 480, 240],
+            _ => &[],
+        }
+    }
+
     /// Stable key used with a team id so the same number in two sports is two teams.
     pub fn favorite_id(self) -> &'static str {
         match self {

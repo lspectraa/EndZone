@@ -3,9 +3,9 @@
 //!
 //! Curated from the 2026-11-18 situation research. Every threshold lives in
 //! [`super::config::SituationRules`] with its basis (official / convention / heuristic /
-//! suggested default); this module only evaluates them against a game state. Soccer, college
-//! basketball and the lower-priority sports need model fields the app does not have yet (see
-//! docs/OPEN_QUESTIONS.md).
+//! suggested default); this module only evaluates them against a game state. Soccer and college
+//! basketball are scored from the scoreboard (clock, halves, stoppage, margin); the other sports
+//! the favorites list names need boards the app does not read yet (see docs/OPEN_QUESTIONS.md).
 //!
 //! A trigger whose input no feed carries (hockey strength and empty net, onside kicks) is
 //! evaluated through a stub provider in [`super::inputs`] that returns `None`, so it never fires.
@@ -261,8 +261,10 @@ pub fn evaluate(g: &Game, ctx: &EvalCtx, cfg: &DirectorConfig) -> SituationEval 
     let mut t: Vec<ActiveTrigger> = Vec::new();
     match g.sport {
         Sport::CollegeFootball | Sport::ProFootball => football(g, ctx, cfg, &mut out, &mut t),
-        Sport::Basketball | Sport::CollegeBasketball => basketball(g, cfg, &mut out, &mut t),
-        Sport::Hockey | Sport::Soccer => hockey(g, ctx, cfg, &mut out, &mut t),
+        Sport::Basketball => basketball(g, cfg, &mut out, &mut t),
+        Sport::CollegeBasketball => college_basketball(g, cfg, &mut out, &mut t),
+        Sport::Hockey => hockey(g, ctx, cfg, &mut out, &mut t),
+        Sport::Soccer => soccer(g, cfg, &mut out, &mut t),
         Sport::Baseball => {
             if let Some(b) = g.diamond() {
                 baseball(g, b, ctx, cfg, &mut out, &mut t);
@@ -405,8 +407,23 @@ fn football(
     };
 }
 
-fn basketball(g: &Game, cfg: &DirectorConfig, out: &mut SituationEval, t: &mut Vec<ActiveTrigger>) {
-    let r = &cfg.rules.basketball;
+/// The clutch lines both basketball games share, from that sport's own numbers.
+struct Clutch {
+    close_margin: i32,
+    late_secs: u32,
+    one_possession_margin: i32,
+    last_two_secs: u32,
+    last_shot_secs: u32,
+}
+
+/// Overtime, the last two minutes, the last shot and close & late, for either basketball game.
+fn hoops_clutch(
+    g: &Game,
+    cfg: &DirectorConfig,
+    r: &Clutch,
+    out: &mut SituationEval,
+    t: &mut Vec<ActiveTrigger>,
+) {
     let p = &cfg.priorities;
     let margin = out.margin;
     let final_period = g.sport.periods();
@@ -433,6 +450,20 @@ fn basketball(g: &Game, cfg: &DirectorConfig, out: &mut SituationEval, t: &mut V
             close_late_score(cfg, clock_progress(g.clock_secs, r.late_secs)),
         );
     }
+}
+
+fn basketball(g: &Game, cfg: &DirectorConfig, out: &mut SituationEval, t: &mut Vec<ActiveTrigger>) {
+    let r = &cfg.rules.basketball;
+    let clutch = Clutch {
+        close_margin: r.close_margin,
+        late_secs: r.late_secs,
+        one_possession_margin: r.one_possession_margin,
+        last_two_secs: r.last_two_secs,
+        last_shot_secs: r.last_shot_secs,
+    };
+    hoops_clutch(g, cfg, &clutch, out, t);
+    let margin = out.margin;
+    let final_period = g.sport.periods();
     let line = if g.clock_secs > r.garbage_early_secs {
         r.garbage_early_margin
     } else if g.clock_secs > r.garbage_mid_secs {
@@ -441,6 +472,74 @@ fn basketball(g: &Game, cfg: &DirectorConfig, out: &mut SituationEval, t: &mut V
         r.garbage_late_margin
     };
     out.garbage_line = (g.period == final_period && margin >= line).then_some(line);
+}
+
+/// College basketball: the pro clutch lines on two halves with a 30-second shot clock, and the
+/// safe-lead rule for garbage time in the 2nd half.
+fn college_basketball(
+    g: &Game,
+    cfg: &DirectorConfig,
+    out: &mut SituationEval,
+    t: &mut Vec<ActiveTrigger>,
+) {
+    let r = &cfg.rules.college_basketball;
+    let clutch = Clutch {
+        close_margin: r.close_margin,
+        late_secs: r.late_secs,
+        one_possession_margin: r.one_possession_margin,
+        last_two_secs: r.last_two_secs,
+        last_shot_secs: r.last_shot_secs,
+    };
+    hoops_clutch(g, cfg, &clutch, out, t);
+    let leader = if g.home_score > g.away_score {
+        Some(Side::Home)
+    } else if g.away_score > g.home_score {
+        Some(Side::Away)
+    } else {
+        None
+    };
+    let leader_ball = leader.and_then(|l| g.situation.possession.map(|p| p == l));
+    let line = r.safe_lead(g.clock_secs, leader_ball);
+    out.garbage_line =
+        (g.period == g.sport.periods() && leader.is_some() && out.margin >= line).then_some(line);
+}
+
+/// Soccer from the scoreboard: close is a goal or level, late is the last 15 minutes of the
+/// 2nd half with its stoppage time, extra time is overtime and the shootout is sudden death.
+fn soccer(g: &Game, cfg: &DirectorConfig, out: &mut SituationEval, t: &mut Vec<ActiveTrigger>) {
+    let r = &cfg.rules.soccer;
+    let p = &cfg.priorities;
+    let margin = out.margin;
+    let regulation = g.sport.periods();
+    let shootout = g.shootout();
+    let extra_time = g.period > regulation && !shootout;
+    let second_half = g.period == regulation;
+    out.close = margin <= r.close_margin;
+    out.late = shootout || extra_time || (second_half && g.clock_secs <= r.late_secs);
+    out.close_late = out.late && out.close;
+    if shootout {
+        push(t, Reason::Shootout, p.p1_sudden_death);
+    } else if extra_time {
+        push(t, Reason::Overtime, p.p4_overtime);
+    }
+    if out.close_late {
+        // Stoppage time is the end of the window: the clock already reads 0 left in the half.
+        let progress = if g.period > regulation {
+            1.0
+        } else {
+            clock_progress(g.clock_secs, r.late_secs)
+        };
+        push(t, Reason::CloseLate, close_late_score(cfg, progress));
+    }
+    let blowout = second_half && margin >= r.blowout_margin;
+    let two_late = second_half && g.clock_secs <= r.two_goal_secs && margin >= 2;
+    out.garbage_line = if blowout {
+        Some(r.blowout_margin)
+    } else if two_late {
+        Some(2)
+    } else {
+        None
+    };
 }
 
 fn hockey(
@@ -607,7 +706,8 @@ pub fn upset_in_progress(g: &Game, home_wp: Option<f32>, cfg: &DirectorConfig) -
 /// The game is nearing a known trigger window (SPEC §3.6 predictive layer): the clock entering the
 /// final 2:00 of a one-score football game with the trailing side driving, 3rd down in the red
 /// zone of a one-score Q4 game (4th down next), the last 3:00 of a one-possession basketball game,
-/// or a hockey team down one inside the pull-the-goalie window.
+/// a hockey team down one inside the pull-the-goalie window, or a close soccer game about to
+/// enter its last 15 minutes.
 pub fn approaching_window(g: &Game, eval: &SituationEval, cfg: &DirectorConfig) -> bool {
     // Already in a P1/P2 situation: nothing left to approach.
     if g.status != GameStatus::InProgress || eval.top_tier().is_some_and(|t| t <= 2) {
@@ -631,16 +731,31 @@ pub fn approaching_window(g: &Game, eval: &SituationEval, cfg: &DirectorConfig) 
                 && s.yards_to_goal.is_some_and(|y| y <= r.red_zone_yards);
             nearing_two || third_in_red
         }
-        Sport::Basketball | Sport::CollegeBasketball => {
+        Sport::Basketball => {
             let r = &cfg.rules.basketball;
             g.period >= g.sport.periods()
                 && g.clock_secs > r.last_two_secs
                 && g.clock_secs <= r.last_two_secs + 60
                 && margin <= r.one_possession_margin
         }
-        Sport::Hockey | Sport::Soccer => {
+        Sport::CollegeBasketball => {
+            let r = &cfg.rules.college_basketball;
+            g.period >= g.sport.periods()
+                && g.clock_secs > r.last_two_secs
+                && g.clock_secs <= r.last_two_secs + 60
+                && margin <= r.one_possession_margin
+        }
+        Sport::Hockey => {
             let r = &cfg.rules.hockey;
             g.period == g.sport.periods() && margin == 1 && g.clock_secs <= r.pull_window_secs
+        }
+        Sport::Soccer => {
+            // A close 2nd half about to enter the late window.
+            let r = &cfg.rules.soccer;
+            g.period == g.sport.periods()
+                && margin <= r.close_margin
+                && g.clock_secs > r.late_secs
+                && g.clock_secs <= r.late_secs + r.approach_secs
         }
         Sport::Baseball => false,
     }
@@ -649,7 +764,7 @@ pub fn approaching_window(g: &Game, eval: &SituationEval, cfg: &DirectorConfig) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::test_support::{baseball_game, game};
+    use crate::model::test_support::{baseball_game, cbb_game, game, soccer_at};
     use crate::model::{Pregame, WinProb};
 
     fn eval(g: &Game) -> SituationEval {
@@ -999,5 +1114,137 @@ mod tests {
         h.home_score = 2;
         h.away_score = 1;
         assert!(approaching_window(&h, &eval(&h), &cfg));
+    }
+
+    #[test]
+    fn a_late_tied_soccer_game_ranks_as_close_and_late() {
+        let tied = soccer_at("s", 80);
+        let e = eval(&tied);
+        assert!(e.close && e.late && e.close_late);
+        assert_eq!(reasons(&e), vec![Reason::CloseLate]);
+        let p = &DirectorConfig::default().priorities;
+        let ten_left = e.triggers[0].score;
+        assert!(ten_left > p.p8_close_late_min && ten_left < p.p8_close_late_max);
+        // An hour in is not late yet; a one-goal game is still close.
+        let mut mid = soccer_at("s", 60);
+        mid.home_score = 1;
+        let e = eval(&mid);
+        assert!(e.close && !e.late && e.triggers.is_empty());
+        // Stoppage time is the end of the window: full close & late.
+        let mut added = soccer_at("s", 90);
+        added.soccer.as_mut().unwrap().added_secs = 180;
+        assert!(added.in_stoppage());
+        let e = eval(&added);
+        assert_eq!(e.triggers[0].reason, Reason::CloseLate);
+        assert_eq!(e.triggers[0].score, p.p8_close_late_max);
+        // Two goals up late is not close.
+        let mut two = soccer_at("s", 80);
+        two.away_score = 2;
+        let e = eval(&two);
+        assert!(e.late && !e.close && !e.close_late);
+    }
+
+    #[test]
+    fn soccer_extra_time_shootout_and_blowouts() {
+        let mut et = soccer_at("s", 90);
+        et.period = 3;
+        et.clock_secs = 600;
+        et.home_score = 1;
+        et.away_score = 1;
+        let e = eval(&et);
+        assert_eq!(e.primary().unwrap().reason, Reason::Overtime);
+        assert!(e.close_late);
+        let mut pens = et.clone();
+        pens.period = 5;
+        pens.clock_secs = 0;
+        let e = eval(&pens);
+        assert_eq!(e.primary().unwrap().reason, Reason::Shootout);
+        assert_eq!(e.top_tier(), Some(1));
+        assert!(!e.has(Reason::Overtime), "the shootout is not extra time");
+        // Three up in the 2nd half is garbage; three up before the break is not.
+        let mut three = soccer_at("s", 55);
+        three.home_score = 3;
+        assert_eq!(eval(&three).garbage_line, Some(3));
+        let mut early = soccer_at("s", 30);
+        early.home_score = 3;
+        assert_eq!(eval(&early).garbage_line, None);
+        // Two up with five minutes left is garbage; with twenty left it is not.
+        let mut two = soccer_at("s", 86);
+        two.away_score = 2;
+        assert_eq!(eval(&two).garbage_line, Some(2));
+        let mut two_early = soccer_at("s", 70);
+        two_early.away_score = 2;
+        assert_eq!(eval(&two_early).garbage_line, None);
+    }
+
+    #[test]
+    fn college_basketball_halves_shot_clock_and_safe_lead() {
+        let cfg = DirectorConfig::default();
+        // 2nd half, 1:30 left, up two: one possession late.
+        let mut g = cbb_game("c");
+        g.period = 2;
+        g.clock_secs = 90;
+        g.home_score = 62;
+        g.away_score = 60;
+        let e = eval(&g);
+        assert_eq!(e.primary().unwrap().reason, Reason::OnePossessionLate);
+        assert!(e.close_late);
+        // 25 s left, the trailing team has the ball: inside the 30-second shot clock.
+        g.clock_secs = 25;
+        g.situation.possession = Some(Side::Away);
+        assert_eq!(eval(&g).primary().unwrap().reason, Reason::LastShot);
+        let mut pro = g.clone();
+        pro.sport = Sport::Basketball;
+        pro.period = 4;
+        assert_eq!(
+            eval(&pro).primary().unwrap().reason,
+            Reason::OnePossessionLate,
+            "25 s is more than the pro shot clock"
+        );
+        // The same margin late in the 1st half is not late.
+        let mut first = g.clone();
+        first.period = 1;
+        assert!(!eval(&first).late);
+        // Overtime is P4.
+        let mut ot = g.clone();
+        ot.period = 3;
+        ot.clock_secs = 200;
+        assert!(eval(&ot).has(Reason::Overtime));
+        // Safe lead with 4:00 left: (lead − 3)² > 240 → 19 safe, 18 not; the ball shifts it.
+        let r = &cfg.rules.college_basketball;
+        assert_eq!(r.safe_lead(240, None), 19);
+        assert_eq!(r.safe_lead(240, Some(true)), 18);
+        assert_eq!(r.safe_lead(240, Some(false)), 19);
+        let mut rout = cbb_game("c");
+        rout.period = 2;
+        rout.clock_secs = 240;
+        rout.home_score = 80;
+        rout.away_score = 61;
+        assert_eq!(eval(&rout).garbage_line, Some(19));
+        rout.away_score = 62;
+        assert_eq!(eval(&rout).garbage_line, None);
+        // A big 1st-half lead is never garbage time.
+        let mut half = rout.clone();
+        half.period = 1;
+        half.away_score = 40;
+        assert_eq!(eval(&half).garbage_line, None);
+    }
+
+    #[test]
+    fn soccer_and_college_basketball_approach_windows() {
+        let cfg = DirectorConfig::default();
+        let near = soccer_at("s", 72);
+        let e = eval(&near);
+        assert!(approaching_window(&near, &e, &cfg), "tied, 18 minutes left");
+        let far = soccer_at("s", 60);
+        assert!(!approaching_window(&far, &eval(&far), &cfg));
+        let mut c = cbb_game("c");
+        c.period = 2;
+        c.clock_secs = 150;
+        c.home_score = 50;
+        c.away_score = 48;
+        assert!(approaching_window(&c, &eval(&c), &cfg));
+        c.period = 1;
+        assert!(!approaching_window(&c, &eval(&c), &cfg));
     }
 }
