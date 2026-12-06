@@ -1,5 +1,6 @@
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import type { Team } from '../types';
+import { measureTone, type LogoTone } from '../lib/logoTone';
 import { monogram, monogramInk, safeLogoSrc } from '../lib/teamLogo';
 
 interface Props {
@@ -9,9 +10,32 @@ interface Props {
   size?: number;
   /** Overrides the team's logo (tests, previews). */
   src?: string | null;
-  /** Paper outline (the featured-game hero). */
+  /**
+   * Large mark on a photographed or coloured surface (hero, phone hero, game sheet, multiview
+   * bug): stronger dark shadow; dark marks get a soft lift behind them. No outline.
+   */
   sticker?: boolean;
+  /** Skip measurement (tests and previews). A monogram never takes a tone class. */
+  tone?: LogoTone;
   className?: string;
+}
+
+function useLogoTone(url: string | null): LogoTone | null {
+  const [tone, setTone] = useState<LogoTone | null>(null);
+  useEffect(() => {
+    if (!url) {
+      setTone(null);
+      return;
+    }
+    let stop = false;
+    void measureTone(url).then((t) => {
+      if (!stop) setTone(t);
+    });
+    return () => {
+      stop = true;
+    };
+  }, [url]);
+  return tone;
 }
 
 /**
@@ -19,7 +43,7 @@ interface Props {
  * whenever the team has one. The slanted team-colour monogram is the fallback, drawn only when
  * there is no logo or the image fails to load.
  */
-export function TeamLogo({ team, size = 28, src, sticker = false, className = '' }: Props) {
+export function TeamLogo({ team, size = 28, src, sticker = false, tone, className = '' }: Props) {
   const url = safeLogoSrc(src !== undefined ? src : team.logo);
   const [broken, setBroken] = useState<string | null>(null);
   const text = monogram(team.abbr);
@@ -30,7 +54,11 @@ export function TeamLogo({ team, size = 28, src, sticker = false, className = ''
     ...(monogramInk(team.color) === 'dark' ? { ['--monogram-ink' as string]: 'var(--on-paper)' } : {}),
   } as CSSProperties;
   const showImg = url != null && broken !== url;
-  const cls = ['lg', sticker ? 'sticker' : '', showImg ? 'has' : '', className].filter(Boolean).join(' ');
+  const measured = useLogoTone(tone || !showImg ? null : url);
+  const resolved = showImg ? (tone ?? measured) : null;
+  const cls = ['lg', sticker ? 'sticker' : '', showImg ? 'has' : '', resolved ? `tone-${resolved}` : '', className]
+    .filter(Boolean)
+    .join(' ');
   return (
     <span className={cls} style={style} aria-hidden="true" data-mark={showImg ? 'logo' : 'monogram'}>
       <b>{text}</b>

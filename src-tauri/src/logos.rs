@@ -460,7 +460,9 @@ pub fn respond(cache: Option<&LogoCache>, path: &str) -> tauri::http::Response<V
     let hit = cache.and_then(|c| c.read(k));
     let builder = tauri::http::Response::builder()
         .header("X-Content-Type-Options", "nosniff")
-        .header("Cache-Control", "max-age=86400");
+        .header("Cache-Control", "max-age=86400")
+        // The hidden measuring image reads pixels with crossOrigin. These are local cache bytes.
+        .header("Access-Control-Allow-Origin", "*");
     match hit {
         Some((kind, body)) => builder
             .status(200)
@@ -670,6 +672,29 @@ mod tests {
         assert!(cache.read("../secret").is_none());
         assert_eq!(respond(Some(&cache), "/../secret").status(), 404);
         assert_eq!(respond(None, "/0123").status(), 404);
+    }
+
+    #[test]
+    fn cached_logo_responses_allow_cross_origin_reads_and_keep_nosniff() {
+        let dir = tmp("cors");
+        let cache = LogoCache::new(dir.clone(), Fake::png());
+        cache.resolve(URL, 0);
+        assert!(cache.process_one(1));
+        let res = respond(Some(&cache), &format!("/{}", key(URL)));
+        assert_eq!(res.status(), 200);
+        assert_eq!(
+            res.headers()
+                .get("Access-Control-Allow-Origin")
+                .and_then(|v| v.to_str().ok()),
+            Some("*")
+        );
+        assert_eq!(
+            res.headers()
+                .get("X-Content-Type-Options")
+                .and_then(|v| v.to_str().ok()),
+            Some("nosniff")
+        );
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

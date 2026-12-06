@@ -75,6 +75,15 @@
   /* motion */
   --t-fast: 160ms;
   --t-move: 620ms;
+  /* logo contrast: tight dark shadow, and a soft lift behind dark marks at sticker size */
+  --logo-sh-1: rgba(0, 0, 0, 0.8);
+  --logo-sh-2: rgba(0, 0, 0, 0.55);
+  --logo-sh-3: rgba(0, 0, 0, 0.28);
+  --logo-stk-1: rgba(0, 0, 0, 0.85);
+  --logo-stk-2: rgba(0, 0, 0, 0.6);
+  --logo-stk-3: rgba(0, 0, 0, 0.35);
+  --logo-lift-0: rgba(243, 239, 230, 0.18);
+  --logo-lift-1: rgba(243, 239, 230, 0.06);
   color-scheme: dark;
 }
 
