@@ -161,6 +161,9 @@ pub struct Runtime {
     failover: BTreeMap<String, Vec<AcceptedStream>>,
     /// Sources the user put on a tile. A halftime or intermission does not take these off.
     watched: BTreeSet<String>,
+    /// Stream addresses already shown for a game. A later "find another" skips these.
+    /// Kept for this process only.
+    tried_urls: BTreeMap<String, BTreeSet<String>>,
     /// Feed team logos, downloaded once and served locally (see `logos.rs`). `None` in tests.
     logos: Option<Arc<LogoCache>>,
 }
@@ -179,6 +182,16 @@ pub enum WatchStep {
         games: Vec<endzone_core::model::Game>,
         urls: Vec<String>,
     },
+}
+
+/// A catalog search that must not reopen a stream already tried for this game.
+pub struct AnotherSearch {
+    pub tile: u8,
+    pub game: endzone_core::model::Game,
+    pub games: Vec<endzone_core::model::Game>,
+    pub urls: Vec<String>,
+    /// [`SourceKind::playback_key`] values to leave out.
+    pub skip: Vec<String>,
 }
 
 /// Why Watch could not put a stream on a tile.
@@ -245,6 +258,7 @@ impl Runtime {
             failed_mirrors: BTreeMap::new(),
             failover: BTreeMap::new(),
             watched,
+            tried_urls: BTreeMap::new(),
             logos: None,
             data_generation: 0,
             notice,
@@ -785,6 +799,186 @@ impl Runtime {
             games,
             urls,
         })
+    }
+
+    /// Search the catalogs again for the game on this tile, skipping streams already shown.
+    pub fn another_search(&mut self, tile: u8) -> Result<AnotherSearch, String> {
+        if self.is_demo() {
+            return Err("No other stream for this game".into());
+        }
+        let (game_id, source_id, linear) = {
+            let t = self
+                .stored
+                .session
+                .tiles
+                .iter()
+                .find(|t| t.index == tile)
+                .ok_or("No such tile")?;
+            (t.game_id.clone(), t.source_id.clone(), t.linear)
+        };
+        if source_id.is_none() {
+            return Err("This tile has no stream".into());
+        }
+        if linear {
+            return Err("A channel isn't matched to a game".into());
+        }
+        let game_id = game_id.ok_or("That tile isn't on a game")?;
+        let games = self.slate_games();
+        let game = games
+            .iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or_else(|| "That game isn't on the board".to_string())?;
+        self.note_played(tile);
+        let mut skip = self.tried_urls.get(&game_id).cloned().unwrap_or_default();
+        let other_ids: Vec<String> = self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .filter(|t| t.index != tile)
+            .filter_map(|t| t.source_id.clone())
+            .collect();
+        for id in other_ids {
+            if let Some(key) = self.source_key(Some(&id)) {
+                skip.insert(key);
+            }
+        }
+        let urls = self.addon_manifest_urls();
+        if urls.is_empty() {
+            return Err("No other stream for this game".into());
+        }
+        Ok(AnotherSearch {
+            tile,
+            game,
+            games,
+            urls,
+            skip: skip.into_iter().collect(),
+        })
+    }
+
+    /// Put `stream` on this tile in place of the one playing. The game stays.
+    pub fn replace_stream(
+        &mut self,
+        now: Millis,
+        tile: u8,
+        stream: &AcceptedStream,
+        channel_name: &str,
+        description: &str,
+        siblings: &[AcceptedStream],
+    ) -> Result<u8, String> {
+        let (game_id, current_id) = {
+            let t = self
+                .stored
+                .session
+                .tiles
+                .iter()
+                .find(|t| t.index == tile)
+                .ok_or("No such tile")?;
+            (t.game_id.clone(), t.source_id.clone())
+        };
+        let incoming = stream.kind.playback_key();
+        if incoming.is_some() && self.source_key(current_id.as_deref()) == incoming {
+            return Err("That stream is already on this tile".into());
+        }
+        let other_ids: Vec<String> = self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .filter(|t| t.index != tile)
+            .filter_map(|t| t.source_id.clone())
+            .collect();
+        if incoming.as_ref().is_some_and(|key| {
+            other_ids
+                .iter()
+                .any(|id| self.source_key(Some(id)).as_ref() == Some(key))
+        }) {
+            return Err("That stream is already on another tile".into());
+        }
+        let name = endzone_core::sources::clean_label(
+            channel_name.trim(),
+            endzone_core::sources::MAX_LABEL,
+        );
+        // Match an already saved stream by its address. The channel title is the game,
+        // so a name match would hand back the source already on this tile.
+        let saved =
+            incoming.as_ref().and_then(|key| {
+                self.stored.session.sources.sources.iter().find_map(|s| {
+                    (s.kind.playback_key().as_ref() == Some(key)).then(|| s.id.clone())
+                })
+            });
+        if saved
+            .as_deref()
+            .is_some_and(|id| current_id.as_deref() == Some(id))
+        {
+            return Err("That stream is already on this tile".into());
+        }
+        let reused = saved.is_some();
+        let id = if let Some(id) = saved {
+            id
+        } else {
+            self.stored
+                .session
+                .sources
+                .add_addon_stream(stream, &name)
+                .ok_or("The stream could not be saved")?
+                .id
+                .clone()
+        };
+        if self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .any(|t| t.index != tile && t.source_id.as_deref() == Some(id.as_str()))
+        {
+            return Err("That stream is already on another tile".into());
+        }
+        if !reused {
+            self.keep_channel_text(&id, channel_name, description, stream);
+        }
+        self.note_played(tile);
+        self.stored
+            .session
+            .swap_source(tile, &id)
+            .map_err(|e| e.to_string())?;
+        self.apply_linear(&id, false);
+        self.hold(&id);
+        self.remember_failover(&id, siblings);
+        if let Some(game_id) = game_id {
+            if let Some(key) = stream.kind.playback_key() {
+                self.tried_urls.entry(game_id).or_default().insert(key);
+            }
+        }
+        self.after_sources_change(now)?;
+        Ok(tile)
+    }
+
+    fn source_key(&self, id: Option<&str>) -> Option<String> {
+        let id = id?;
+        self.stored
+            .session
+            .sources
+            .get(id)
+            .and_then(|s| s.kind.playback_key())
+    }
+
+    /// Remember the address currently on this tile, under its game.
+    fn note_played(&mut self, tile: u8) {
+        let (game_id, source_id) = {
+            let Some(t) = self.stored.session.tiles.iter().find(|t| t.index == tile) else {
+                return;
+            };
+            (t.game_id.clone(), t.source_id.clone())
+        };
+        let Some(game_id) = game_id else {
+            return;
+        };
+        let Some(key) = self.source_key(source_id.as_deref()) else {
+            return;
+        };
+        self.tried_urls.entry(game_id).or_default().insert(key);
     }
 
     fn saved_for(
@@ -1648,10 +1842,12 @@ impl Runtime {
             .map(|s| s.id.clone())
             .ok_or("No other stream for this game")?
         };
+        self.note_played(tile);
         self.stored
             .session
             .swap_source(tile, &next)
             .map_err(|e| e.to_string())?;
+        self.note_played(tile);
         // Keep the replacement through a period break, and drop the failed address's list.
         self.hold(&next);
         self.failover.remove(&current);
@@ -1965,6 +2161,110 @@ mod tests {
     }
 
     #[test]
+    fn find_another_skips_urls_already_played_and_replaces_the_tile() {
+        let (mut r, d) = rt("another");
+        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
+            .unwrap();
+        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
+            .unwrap();
+        let jobs = r.due_jobs(NOW);
+        let sb = jobs
+            .iter()
+            .find(|j| {
+                matches!(
+                    j.kind,
+                    JobKind::Data(PollTarget::Scoreboard(Sport::CollegeFootball))
+                )
+            })
+            .unwrap()
+            .clone();
+        let body = include_str!("../../crates/endzone-core/fixtures/cfbd/scoreboard.json");
+        r.ingest(NOW, &sb, Ok(body.into()));
+        r.tick(NOW + 1);
+        r.stored.prefs.saved_addons.push(session::SavedAddon {
+            name: "Example".into(),
+            url: "https://addons.example.net/manifest.json".into(),
+        });
+        r.add_stream_url(
+            NOW + 2,
+            "https://stream.example.org/wrong.m3u8",
+            Some("Wrong".into()),
+        )
+        .unwrap();
+        let tile = r
+            .stored
+            .session
+            .tiles
+            .iter()
+            .find(|t| t.source_id.is_some())
+            .unwrap()
+            .index;
+        {
+            let t = r
+                .stored
+                .session
+                .tiles
+                .iter_mut()
+                .find(|t| t.index == tile)
+                .unwrap();
+            t.game_id = Some("901".into());
+            t.matched_by = Some("manual".into());
+            t.linear = false;
+        }
+        let search = r.another_search(tile).unwrap();
+        assert_eq!(search.game.id, "901");
+        assert!(search.skip.iter().any(|u| u.ends_with("/wrong.m3u8")));
+        let next = stream("https://stream.example.org/right.m3u8", "Right");
+        r.replace_stream(NOW + 3, tile, &next, "Right", "USC at Lakeshire", &[])
+            .unwrap();
+        let playing = r
+            .stored
+            .session
+            .tiles
+            .iter()
+            .find(|t| t.index == tile)
+            .unwrap();
+        assert_eq!(playing.game_id.as_deref(), Some("901"));
+        let src = r
+            .stored
+            .session
+            .sources
+            .get(playing.source_id.as_deref().unwrap())
+            .unwrap();
+        assert!(src.kind.playback_key().unwrap().ends_with("/right.m3u8"));
+        let again = r.another_search(tile).unwrap();
+        assert!(again.skip.iter().any(|u| u.ends_with("/wrong.m3u8")));
+        assert!(again.skip.iter().any(|u| u.ends_with("/right.m3u8")));
+        let same = stream("https://stream.example.org/right.m3u8", "Right");
+        assert!(r
+            .replace_stream(NOW + 4, tile, &same, "Right", "", &[])
+            .is_err());
+        let refreshed = stream("https://stream.example.org/right.m3u8?token=new", "Right");
+        assert!(r
+            .replace_stream(NOW + 5, tile, &refreshed, "Right", "", &[])
+            .is_err());
+        let still = r
+            .stored
+            .session
+            .tiles
+            .iter()
+            .find(|t| t.index == tile)
+            .unwrap();
+        let still_src = r
+            .stored
+            .session
+            .sources
+            .get(still.source_id.as_deref().unwrap())
+            .unwrap();
+        assert!(still_src
+            .kind
+            .playback_key()
+            .unwrap()
+            .ends_with("/right.m3u8"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
     fn cfbd_key_and_adapter_start_live_polling_without_leaking_the_key() {
         let (mut r, d) = rt("cfbd");
         r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
@@ -2237,6 +2537,7 @@ mod tests {
                 color: "#888888".into(),
                 rank: None,
                 short_name: String::new(),
+                aliases: Vec::new(),
                 logo: None,
             },
             away: Team {
@@ -2246,6 +2547,7 @@ mod tests {
                 color: "#888888".into(),
                 rank: None,
                 short_name: String::new(),
+                aliases: Vec::new(),
                 logo: None,
             },
             home_score: 0,
@@ -2291,6 +2593,7 @@ mod tests {
                 color: "#888888".into(),
                 rank: None,
                 short_name: String::new(),
+                aliases: Vec::new(),
                 logo: None,
             },
             away: Team {
@@ -2300,6 +2603,7 @@ mod tests {
                 color: "#888888".into(),
                 rank: None,
                 short_name: String::new(),
+                aliases: Vec::new(),
                 logo: None,
             },
             home_score: 0,
@@ -2371,6 +2675,7 @@ mod tests {
                 color: "#888888".into(),
                 rank: None,
                 short_name: String::new(),
+                aliases: Vec::new(),
                 logo: None,
             },
             away: Team {
@@ -2380,6 +2685,7 @@ mod tests {
                 color: "#888888".into(),
                 rank: None,
                 short_name: String::new(),
+                aliases: Vec::new(),
                 logo: None,
             },
             home_score: 17,

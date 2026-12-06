@@ -174,7 +174,7 @@ describe('Tile stream errors', () => {
       />,
     );
     fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
-    const menu = screen.getByRole('menu', { name: 'Tile 1' });
+    const menu = screen.getByRole('menu', { name: 'Tile 1 · Coldwater Tech at Ironwood State' });
     expect(menu).toBeInTheDocument();
     await user.click(screen.getByRole('menuitem', { name: 'Unmute' }));
     expect(onToggleMute).toHaveBeenCalledWith(0);
@@ -262,6 +262,60 @@ describe('Tile stream errors', () => {
     );
     fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
     expect(screen.queryByRole('menuitem', { name: /commercial detection/ })).toBeNull();
+  });
+
+  it('finds another stream for the game on this tile', async () => {
+    const onFindAnother = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <Tile
+        tile={tile(1, 'g1')}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onFindAnother={onFindAnother}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 2:/ }));
+    expect(screen.getByRole('menu', { name: 'Tile 2 · Coldwater Tech at Ironwood State' })).toHaveTextContent(
+      'Coldwater Tech at Ironwood State',
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Find another stream' }));
+    expect(onFindAnother).toHaveBeenCalledWith(1);
+
+    rerender(
+      <Tile
+        tile={tile(1, 'g1', { linear: true })}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onFindAnother={onFindAnother}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 2:/ }));
+    expect(screen.queryByRole('menuitem', { name: 'Find another stream' })).toBeNull();
   });
 
   it('a click switches the tile without pinning it', async () => {
@@ -474,7 +528,9 @@ describe('Tile stream errors', () => {
       />,
     );
     fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
-    expect(screen.getByRole('menu', { name: 'Tile 1' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('menu', { name: 'Tile 1 · Coldwater Tech at Ironwood State' }),
+    ).toBeInTheDocument();
     const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     act(() => {
       window.dispatchEvent(ev);
@@ -673,7 +729,7 @@ describe('Tile baseball bug', () => {
     );
   });
 
-  it('shows the spoiler-safe caption only in spoiler-free mode', () => {
+  it('keeps the why-we-are-here card off in both spoiler modes', () => {
     const caption = {
       reason: 'high_leverage' as const,
       reasonLabel: 'High leverage',
@@ -700,7 +756,8 @@ describe('Tile baseball bug', () => {
         {...actions}
       />,
     );
-    expect(screen.getByText(caption.headline)).toBeInTheDocument();
+    expect(screen.queryByText("Why we're here")).toBeNull();
+    expect(screen.queryByText(caption.headline)).toBeNull();
     rerender(
       <Tile
         tile={t}
@@ -714,7 +771,7 @@ describe('Tile baseball bug', () => {
       />,
     );
     expect(screen.queryByText(caption.headline)).toBeNull();
-    expect(screen.getByText('Runners on 2nd & 3rd · 1 out, bottom 8th')).toBeInTheDocument();
+    expect(screen.queryByText('Runners on 2nd & 3rd · 1 out, bottom 8th')).toBeNull();
     expect(screen.queryByText(/44%/)).toBeNull();
   });
 });

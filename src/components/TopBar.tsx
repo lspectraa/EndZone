@@ -4,8 +4,6 @@ import { GearIcon, PlugIcon } from './icons';
 
 interface Props {
   mode: EngineMode;
-  directorOn: boolean;
-  pinnedLabel: string | null;
   sourceCount: number;
   dataStatus?: DataStatus | null;
   onRetryData?: () => void;
@@ -19,7 +17,6 @@ interface Props {
 }
 
 export function TopBar(p: Props) {
-  const pinState = p.pinnedLabel ? `Pinned: ${p.pinnedLabel}` : p.directorOn ? 'Auto' : 'Manual';
   return (
     <header className="top">
       <div className="brand">
@@ -59,9 +56,6 @@ export function TopBar(p: Props) {
         </button>
       </nav>
       <div className="ctrls">
-        <span className="pinstate" aria-live="polite">
-          {pinState}
-        </span>
         <button className="btn ib" aria-pressed={p.railOpen} onClick={p.onToggleRail}>
           Panel
         </button>
@@ -71,7 +65,6 @@ export function TopBar(p: Props) {
           <span className="count" aria-label={`${p.sourceCount} sources`}>
             {p.sourceCount}
           </span>
-          <kbd>S</kbd>
         </button>
         <button
           className="btn ib gear"

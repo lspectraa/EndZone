@@ -180,12 +180,12 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   (Settings → Timing). Each request runs on its own short-lived thread. Then it ticks the engine and emits a `snapshot` event.
   Errors become rate-limited toasts with the key scrubbed. Bodies are capped at 8 MB, and
   requests time out after 12 s.
-- **Commands** mirror `src/bridge/types.ts` (23, the `COMMANDS` list in `build.rs`):
+- **Commands** mirror `src/bridge/types.ts` (24, the `COMMANDS` list in `build.rs`):
   - `get_snapshot`, `engine_command` (a tagged enum; includes the phone's slot commands)
   - `get_settings`, `save_settings`, `set_secret`, `retry_data`
   - `list_sources`, `add_stream_url`, `read_manifest`, `read_channel_streams`,
     `add_addon_stream`, `read_tuner`, `import_m3u`, `add_channel`, `remove_source`,
-    `assign_source`, `try_mirror`
+    `assign_source`, `try_mirror`, `find_another_stream`
   - `watch_game`, `list_linear_channels`, `watch_channel`
   - `open_external`, `open_provider_window` (desktop only)
   - `mobile_media` (Android only)

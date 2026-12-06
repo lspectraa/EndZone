@@ -255,20 +255,44 @@
   margin-left: 0;
   gap: 8px;
 }
-[data-theme='floodlight'] .pinstate {
-  font: 800 11px var(--f-num);
-  letter-spacing: 0.1em;
-  color: var(--amber);
-  text-transform: uppercase;
-}
-[data-theme='floodlight'] .top .sw,
-[data-theme='floodlight'] .top .ib {
+[data-theme='floodlight'] .top .sw {
   height: 32px;
   border-radius: 0;
   border: 1px solid var(--line);
   background: var(--surf);
   font-size: 12.5px;
   font-weight: 600;
+}
+[data-theme='floodlight'] .top .ib:not(.gear) {
+  position: relative;
+  height: 34px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 800 13px var(--f-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  isolation: isolate;
+}
+[data-theme='floodlight'] .top .ib:not(.gear)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--surf-2);
+  border: 1.5px solid var(--line-2);
+  transform: skewX(-12deg);
+}
+[data-theme='floodlight'] .top .ib:not(.gear):hover::before,
+[data-theme='floodlight'] .top .ib:not(.gear):focus-visible::before {
+  background: var(--surf-3);
+  border-color: var(--ink);
+}
+[data-theme='floodlight'] .top .ib:not(.gear) svg {
+  width: 16px;
+  height: 16px;
 }
 [data-theme='floodlight'] .top .sw .knob {
   width: 30px;
@@ -292,10 +316,12 @@
   left: 16px;
   background: #fff;
 }
-[data-theme='floodlight'] .top .ib[aria-pressed='true'] {
-  border-color: rgba(255, 181, 71, 0.5);
-  color: var(--amber);
-  background: var(--surf);
+[data-theme='floodlight'] .top .ib[aria-pressed='true']:not(.gear) {
+  color: var(--amber-ink);
+}
+[data-theme='floodlight'] .top .ib[aria-pressed='true']:not(.gear)::before {
+  background: var(--amber);
+  border-color: var(--amber);
 }
 [data-theme='floodlight'] .top .ib .count {
   font: 700 11px var(--f-num);
@@ -306,8 +332,10 @@
 }
 [data-theme='floodlight'] .top .gear {
   width: 40px;
+  height: 34px;
   justify-content: center;
   padding: 0;
+  border-radius: 0;
   background: var(--amber);
   color: var(--amber-ink);
   border-color: var(--amber);
@@ -1163,8 +1191,9 @@
   color: var(--mut);
 }
 .rec-channel .ln {
-  font-size: 18px;
-  line-height: 1.15;
+  font-size: 28px;
+  line-height: 1.05;
+  gap: 12px;
   min-width: 0;
 }
 .rec-channel .ln > span {
@@ -1183,6 +1212,17 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
+}
+.rec-channel .rows {
+  grid-row: 1;
+  grid-column: 1;
+  align-self: center;
+  min-width: 0;
+}
+.rec-channel .act {
+  grid-row: 1;
+  grid-column: 2;
+  align-self: center;
 }
 .rec.is-picked {
   background: var(--paper);

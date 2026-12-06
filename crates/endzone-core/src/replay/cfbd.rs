@@ -123,6 +123,7 @@ fn team(name: &str, id: Option<&serde_json::Value>) -> Team {
         id,
         rank: None,
         short_name: String::new(),
+        aliases: Vec::new(),
         logo: None,
     }
 }

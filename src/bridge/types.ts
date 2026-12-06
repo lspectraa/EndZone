@@ -50,6 +50,8 @@ export interface Bridge {
   watchChannel(manifestUrl: string, channelId: string, contentType: string, name: string): Promise<number>;
   /** Swap this tile to another saved stream of the same game. */
   tryMirror(tile: number): Promise<SourcesState>;
+  /** Search the catalogs again and replace this tile with a stream at a different address. */
+  findAnother(tile: number): Promise<number>;
   openExternal(url: string): Promise<void>;
   openProviderWindow(tile: number, url: string): Promise<void>;
 }

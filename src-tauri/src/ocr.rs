@@ -641,9 +641,19 @@ mod tests {
         assert!((word.h - 0.10).abs() < 0.001, "h {}", word.h);
     }
 
+    /// Windows keeps one text engine per thread and counts creates process-wide.
+    /// These tests have to take turns or one thread's create looks like the other's.
+    #[cfg(windows)]
+    fn ocr_engine_tests() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn the_system_engine_reads_a_clock_line() {
+        #[cfg(windows)]
+        let _guard = ocr_engine_tests();
         let (gray, w, h) = clock_line();
         let words = super::platform::read_band(&gray, w, h).expect("system text engine");
         let text = words
@@ -757,6 +767,7 @@ mod tests {
     #[test]
     fn two_reads_share_one_engine() {
         use std::sync::atomic::Ordering;
+        let _guard = ocr_engine_tests();
         let before = super::platform::ENGINE_CREATES.load(Ordering::SeqCst);
         let _ = super::platform::read_band(&[0; 16], 4, 4);
         let _ = super::platform::read_band(&[0; 16], 4, 4);

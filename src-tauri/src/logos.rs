@@ -638,6 +638,7 @@ mod tests {
             color: "#123456".into(),
             rank: None,
             short_name: String::new(),
+            aliases: Vec::new(),
             logo: logo.map(str::to_string),
         };
         let mut home = team(Some(URL));

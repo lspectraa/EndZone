@@ -1496,8 +1496,8 @@ mod real {
                         let age = |c: &SlotCandidate| s.now.saturating_sub(c.since);
                         if let Some(c) = c {
                             assert!(
-                                !(c.phase == SlotPhase::Break && age(c) < v.break_grace_ms)
-                                    && !(c.phase == SlotPhase::Returning
+                                !(c.phase == SlotPhase::Break && age(c) < v.break_grace_ms
+                                    || c.phase == SlotPhase::Returning
                                         && age(c) < v.return_grace_ms),
                                 "cap {capacity} at {e}: tile {} dropped in its grace: {c:?}",
                                 p.outgoing

@@ -46,6 +46,10 @@ pub struct Team {
     /// Nickname ("Ridge") when it differs from [`Team::name`]. Empty on older saves.
     #[serde(default)]
     pub short_name: String,
+    /// Other names the feed uses for this school ("Southern California" for a team
+    /// shown as "USC"). Empty when the feed has none.
+    #[serde(default)]
+    pub aliases: Vec<String>,
     /// HTTPS logo from the data feed. Empty when the feed has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo: Option<String>,
@@ -634,6 +638,44 @@ pub enum SourceKind {
     Demo,
 }
 
+impl SourceKind {
+    /// Address this stream plays, so a later search can skip one already tried.
+    /// A new access token or a trailing slash is the same stream. A different path is not.
+    pub fn playback_key(&self) -> Option<String> {
+        let raw = match self {
+            Self::StreamUrl { url, .. } | Self::Tuner { url, .. } => url.as_str(),
+            Self::ProviderWindow { external_url } => external_url.as_str(),
+            Self::VideoEmbed { video_id } => video_id.as_str(),
+            Self::Demo => return None,
+        };
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        if matches!(self, Self::VideoEmbed { .. }) {
+            return Some(trimmed.to_string());
+        }
+        let bare = trimmed
+            .split(['?', '#'])
+            .next()
+            .unwrap_or(trimmed)
+            .trim_end_matches('/');
+        if bare.is_empty() {
+            return None;
+        }
+        let Some((scheme, rest)) = bare.split_once("://") else {
+            return Some(bare.to_string());
+        };
+        let scheme = scheme.to_ascii_lowercase();
+        let split = rest.find('/');
+        let (auth, path) = match split {
+            Some(i) => (&rest[..i], &rest[i..]),
+            None => (rest, ""),
+        };
+        Some(format!("{scheme}://{}{path}", auth.to_ascii_lowercase()))
+    }
+}
+
 /// A source the user added (never bundled).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -746,6 +788,7 @@ pub(crate) mod test_support {
             color: "#888888".into(),
             rank: None,
             short_name: String::new(),
+            aliases: Vec::new(),
             logo: None,
         }
     }

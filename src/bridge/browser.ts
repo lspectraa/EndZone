@@ -629,6 +629,10 @@ export class BrowserBridge implements Bridge {
     throw new BridgeError('No other stream for this game');
   }
 
+  async findAnother(_tile: number): Promise<number> {
+    throw new BridgeError('No other stream for this game');
+  }
+
   async watchGame(): Promise<number> {
     throw new BridgeError('Add a stream in Sources. Looking up an add-on channel is desktop only.');
   }

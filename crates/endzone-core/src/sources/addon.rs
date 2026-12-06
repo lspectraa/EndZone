@@ -370,6 +370,31 @@ pub fn choose_mirror(accepted: &[AcceptedStream]) -> Option<(AcceptedStream, Vec
     Some((chosen, siblings))
 }
 
+/// The next mirror whose address is not in `played`, then the other unplayed ones.
+/// `played` holds [`SourceKind::playback_key`] values.
+pub fn choose_other_mirror(
+    accepted: &[AcceptedStream],
+    played: &[String],
+) -> Option<(AcceptedStream, Vec<AcceptedStream>)> {
+    let blocked = |kind: &SourceKind| {
+        kind.playback_key()
+            .is_some_and(|key| played.iter().any(|p| p == &key))
+    };
+    let mut order: Vec<usize> = (0..accepted.len()).collect();
+    order.sort_by_key(|&i| (mirror_rank(&accepted[i]), i));
+    let idx = order
+        .iter()
+        .copied()
+        .find(|&i| !blocked(&accepted[i].kind))?;
+    let chosen = accepted[idx].clone();
+    let siblings = order
+        .into_iter()
+        .filter(|&i| i != idx && !blocked(&accepted[i].kind))
+        .map(|i| accepted[i].clone())
+        .collect();
+    Some((chosen, siblings))
+}
+
 /// A stream EndZone can use.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -889,6 +914,45 @@ mod tests {
             SourceKind::StreamUrl { url, .. } => assert!(url.ends_with("/a.m3u8")),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn skips_a_mirror_that_was_already_played() {
+        let accepted = vec![
+            url_stream("https://stream.example.org/a.m3u8", true),
+            url_stream("https://stream.example.org/b.m3u8/", true),
+            url_stream("https://stream.example.org/c.m3u8", false),
+        ];
+        let played = vec!["https://stream.example.org/a.m3u8".into()];
+        let (chosen, siblings) = choose_other_mirror(&accepted, &played).unwrap();
+        match chosen.kind {
+            SourceKind::StreamUrl { url, .. } => assert!(url.ends_with("/b.m3u8/")),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(siblings.len(), 1);
+        let again = vec![
+            "https://stream.example.org/a.m3u8".into(),
+            "https://stream.example.org/b.m3u8".into(),
+            "https://stream.example.org/c.m3u8".into(),
+        ];
+        assert!(choose_other_mirror(&accepted, &again).is_none());
+    }
+
+    #[test]
+    fn a_fresh_access_token_is_the_same_stream() {
+        let current = url_stream("https://stream.example.org/a.m3u8?token=old", true);
+        let accepted = vec![
+            url_stream("https://STREAM.example.org/a.m3u8?token=new", true),
+            url_stream("https://stream.example.org/a.m3u8/?token=newer#frag", true),
+            url_stream("https://stream.example.org/b.m3u8?token=other", true),
+        ];
+        let played = vec![current.kind.playback_key().unwrap()];
+        let (chosen, siblings) = choose_other_mirror(&accepted, &played).unwrap();
+        match chosen.kind {
+            SourceKind::StreamUrl { url, .. } => assert!(url.contains("/b.m3u8")),
+            other => panic!("{other:?}"),
+        }
+        assert!(siblings.is_empty());
     }
 
     #[test]

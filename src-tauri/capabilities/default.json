@@ -23,6 +23,7 @@
     "allow-remove-source",
     "allow-assign-source",
     "allow-try-mirror",
+    "allow-find-another-stream",
     "allow-watch-game",
     "allow-list-linear-channels",
     "allow-watch-channel",

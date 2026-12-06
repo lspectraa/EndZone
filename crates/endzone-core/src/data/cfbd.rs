@@ -2,6 +2,7 @@
 //!
 //! Endpoints used (v2 API, bearer-token auth with the user's own key):
 //! - `GET /scoreboard?classification=fbs` — one call for every game (live scoreboard tier).
+//! - `GET /teams` — school abbreviations and alternate names, once per session.
 //! - `GET /live/plays?gameId=` — live play-by-play (paid tier; may be cached up to ~5 s).
 //! - `GET /metrics/wp?gameId=` — per-play home win probability.
 //! - `GET /metrics/wp/pregame?year=&week=` — pregame win probability and spread.
@@ -17,19 +18,45 @@ use super::parse::{
 use super::{AdapterKind, DataAdapter, DataError, PlaysUpdate, SlateQuery};
 use crate::http::{encode_query, CallKind, Header, HttpRequest};
 use crate::model::{
-    Broadcast, Game, GameStatus, Play, Pregame, SeasonType, Side, Situation, Sport, Team, WinProb,
-    WinProbPoint,
+    Broadcast, Game, GameStatus, Millis, Play, Pregame, SeasonType, Side, Situation, Sport, Team,
+    WinProb, WinProbPoint,
 };
 use crate::secret::Secret;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 pub const DEFAULT_BASE_URL: &str = "https://api.collegefootballdata.com";
+
+/// One school from `GET /teams`: the abbreviation the scoreboard may omit, and
+/// the other names a catalog might use.
+#[derive(Debug, Clone, Default)]
+struct RosterEntry {
+    abbr: Option<String>,
+    aliases: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Roster {
+    by_id: BTreeMap<String, RosterEntry>,
+    by_name: BTreeMap<String, RosterEntry>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RosterFetch {
+    Idle,
+    InFlight,
+    Ready,
+    /// Don't ask again until this time. `u64::MAX` means not again this session.
+    Wait(Millis),
+}
 
 #[derive(Debug, Clone)]
 pub struct CfbdAdapter {
     base_url: String,
     api_key: Secret,
     classification: String,
+    roster: Roster,
+    roster_fetch: RosterFetch,
 }
 
 impl CfbdAdapter {
@@ -38,6 +65,8 @@ impl CfbdAdapter {
             base_url: DEFAULT_BASE_URL.into(),
             api_key,
             classification: "fbs".into(),
+            roster: Roster::default(),
+            roster_fetch: RosterFetch::Idle,
         }
     }
 
@@ -109,6 +138,21 @@ struct SbTeam {
     logo: Option<String>,
     #[serde(default)]
     logos: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CfbdTeamRow {
+    #[serde(default)]
+    id: Option<serde_json::Value>,
+    #[serde(default)]
+    school: String,
+    #[serde(default)]
+    abbreviation: Option<String>,
+    #[serde(default)]
+    alternate_names: Vec<String>,
+    #[serde(default)]
+    mascot: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -232,9 +276,74 @@ fn team_from(t: &SbTeam) -> Team {
         name: t.name.clone(),
         rank: t.ranking.filter(|r| (1..=25).contains(r)),
         short_name: String::new(),
+        aliases: Vec::new(),
         logo: cfbd_logo(t),
         id,
     }
+}
+
+fn apply_roster(team: &mut Team, roster: &Roster) {
+    let entry = roster
+        .by_id
+        .get(&team.id)
+        .or_else(|| roster.by_name.get(&team.name.to_lowercase()));
+    let Some(entry) = entry else {
+        return;
+    };
+    if let Some(abbr) = entry.abbr.as_deref().filter(|a| !a.is_empty()) {
+        let derived = derive_abbr(&team.name);
+        if team.abbr.is_empty() || team.abbr.eq_ignore_ascii_case(&derived) {
+            team.abbr = abbr.to_string();
+        }
+    }
+    team.aliases = entry
+        .aliases
+        .iter()
+        .map(|a| a.trim().to_string())
+        .filter(|a| {
+            !a.is_empty()
+                && !a.eq_ignore_ascii_case(&team.name)
+                && !a.eq_ignore_ascii_case(&team.abbr)
+                && !a.eq_ignore_ascii_case(&team.short_name)
+        })
+        .collect();
+}
+
+fn roster_from(body: &str) -> Result<Roster, DataError> {
+    let rows: Vec<CfbdTeamRow> =
+        serde_json::from_str(body).map_err(DataError::json("CFBD teams"))?;
+    let mut roster = Roster::default();
+    for row in rows {
+        let school = row.school.trim();
+        if school.is_empty() && row.id.is_none() {
+            continue;
+        }
+        let mascot = row.mascot.unwrap_or_default();
+        let abbr = row.abbreviation.filter(|a| !a.trim().is_empty());
+        let aliases = row
+            .alternate_names
+            .into_iter()
+            .map(|a| a.trim().to_string())
+            .filter(|a| {
+                let same_abbr = abbr.as_deref().is_some_and(|b| a.eq_ignore_ascii_case(b));
+                !a.is_empty()
+                    && !a.eq_ignore_ascii_case(school)
+                    && !same_abbr
+                    && !a.eq_ignore_ascii_case(mascot.trim())
+            })
+            .collect();
+        let entry = RosterEntry { abbr, aliases };
+        if let Some(id) = row.id.as_ref() {
+            let key = id_string(id);
+            if !key.is_empty() {
+                roster.by_id.insert(key, entry.clone());
+            }
+        }
+        if !school.is_empty() {
+            roster.by_name.insert(school.to_lowercase(), entry);
+        }
+    }
+    Ok(roster)
 }
 
 /// The team logo when the response carries one: a `logos` entry drawn for dark backgrounds
@@ -302,8 +411,10 @@ impl DataAdapter for CfbdAdapter {
         Ok(rows
             .into_iter()
             .map(|r| {
-                let home = team_from(&r.home_team);
-                let away = team_from(&r.away_team);
+                let mut home = team_from(&r.home_team);
+                let mut away = team_from(&r.away_team);
+                apply_roster(&mut home, &self.roster);
+                apply_roster(&mut away, &self.roster);
                 let period = r.period.unwrap_or(0);
                 let clock_secs = r.clock.as_deref().and_then(parse_clock).unwrap_or(0);
                 let status = status_from(r.status.as_deref(), period, clock_secs);
@@ -470,6 +581,46 @@ impl DataAdapter for CfbdAdapter {
         Ok(out)
     }
 
+    fn take_discovery(&mut self, now: Millis) -> Vec<HttpRequest> {
+        if !self.is_configured() {
+            return Vec::new();
+        }
+        let due = match self.roster_fetch {
+            RosterFetch::Idle => true,
+            RosterFetch::Wait(at) => now >= at,
+            RosterFetch::InFlight | RosterFetch::Ready => false,
+        };
+        if !due {
+            return Vec::new();
+        }
+        self.roster_fetch = RosterFetch::InFlight;
+        vec![self.get(CallKind::Scoreboard, "/teams")]
+    }
+
+    fn learn_discovery(&mut self, url: &str, body: &str) -> bool {
+        let path = url.trim_end_matches('/');
+        if !path.ends_with("/teams") {
+            return false;
+        }
+        match roster_from(body) {
+            Ok(roster) => {
+                self.roster = roster;
+                self.roster_fetch = RosterFetch::Ready;
+                true
+            }
+            Err(_) => {
+                self.roster_fetch = RosterFetch::Wait(u64::MAX);
+                false
+            }
+        }
+    }
+
+    fn discovery_failed(&mut self, now: Millis) {
+        if self.roster_fetch == RosterFetch::InFlight {
+            self.roster_fetch = RosterFetch::Wait(now.saturating_add(600_000));
+        }
+    }
+
     fn pregame_request(&self, q: &SlateQuery) -> Option<HttpRequest> {
         let mut path = format!("/metrics/wp/pregame?year={}", q.year);
         if let Some(w) = q.week {
@@ -628,6 +779,49 @@ mod tests {
             Some("https://cdn.example.org/lks/1-dark.png")
         );
         assert!(games[0].away.logo.is_none());
+    }
+
+    #[test]
+    fn the_teams_list_supplies_an_abbreviation_and_alternate_names() {
+        let mut a = adapter();
+        let jobs = a.take_discovery(0);
+        assert_eq!(jobs.len(), 1);
+        assert!(jobs[0].url.ends_with("/teams"));
+        assert!(a.take_discovery(1).is_empty(), "one roster fetch at a time");
+        let teams = r#"[
+            {"id":30,"school":"USC","abbreviation":"USC","mascot":"Trojans","alternateNames":["Southern California","Southern Cal","USC","Trojans"]},
+            {"id":9,"school":"Lakeshire","abbreviation":"LAK","alternateNames":[]}
+        ]"#;
+        assert!(a.learn_discovery(&jobs[0].url, teams));
+        assert!(
+            a.take_discovery(2).is_empty(),
+            "a learned roster is not fetched again"
+        );
+        let board = r#"[{
+            "id":1,"status":"in_progress","period":1,"clock":"12:00",
+            "homeTeam":{"id":9,"name":"Lakeshire","points":0},
+            "awayTeam":{"id":30,"name":"USC","points":0}
+        }]"#;
+        let games = a.parse_scoreboard(board).unwrap();
+        assert_eq!(games[0].away.abbr, "USC");
+        assert_eq!(
+            games[0].away.aliases,
+            vec![
+                "Southern California".to_string(),
+                "Southern Cal".to_string()
+            ]
+        );
+        assert_eq!(games[0].home.abbr, "LAK");
+        assert!(games[0].home.aliases.is_empty());
+
+        let named = r#"[{
+            "id":2,"status":"in_progress","period":2,"clock":"10:00",
+            "homeTeam":{"id":9,"name":"Lakeshire","abbreviation":"LAK","points":7},
+            "awayTeam":{"id":30,"name":"Southern California","points":3}
+        }]"#;
+        let games = a.parse_scoreboard(named).unwrap();
+        assert_eq!(games[0].away.abbr, "USC");
+        assert!(games[0].away.aliases.iter().any(|s| s == "Southern Cal"));
     }
 
     #[test]

@@ -20,7 +20,7 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 ## IPC surface
 
-The shell exposes **23 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
+The shell exposes **24 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
 pass 2 added `retry_data`, which takes no arguments and only clears the data-feed backoff; the
 mirror, game and linear-channel commands came with the source work; the Android app added
 `mobile_media`. The UI calls every one of them (a test checks this against `src/bridge/tauri.ts`
@@ -35,7 +35,7 @@ and `src/bridge/mobileNative.ts`, and another checks that this page names each o
 - **Data feed:** `retry_data`
 - **Sources:** `list_sources`, `add_stream_url`, `read_manifest`, `read_channel_streams`,
   `add_addon_stream`, `read_tuner`, `import_m3u`, `add_channel`, `remove_source`,
-  `assign_source`, `try_mirror`
+  `assign_source`, `try_mirror`, `find_another_stream`
 - **Games and channels:** `watch_game`, `list_linear_channels`, `watch_channel`
 - **Outside the app:** `open_external`, `open_provider_window` (desktop only)
 - **Phone:** `mobile_media` (Android only)
@@ -89,6 +89,7 @@ Input checks on the commands:
 | `set_secret` | ≤ 256 characters, no control characters. It never returns the value; the UI only gets "set (…last 4)" |
 | `open_external` | http(s) only, strict URL rules |
 | `open_provider_window` | strict URL rules, tile < 8. The window navigates only to http(s) and has no IPC. Not built on Android (the mobile stub is never granted) |
+| `find_another_stream` | tile index only. The replacement comes from the shell's catalog search, never a URL from the UI. Refuses demo mode, a tile with no stream, and a linear channel |
 | `engine_command` | a tagged enum; unknown types fail to deserialize. Slot commands are bounded by the core's slot layer |
 | `mobile_media` | Android only. A validated tagged enum (`src-tauri/src/mobile.rs`): title and subtitle ≤ 160 characters; the volume level is an unsigned integer that the UI clamps to 0…the phone's maximum before sending, and Android clamps it again |
 

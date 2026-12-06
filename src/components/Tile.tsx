@@ -16,8 +16,21 @@ import {
 import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Player } from '../players';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { onAndroidShell } from '../bridge/mobileNative';
-import { MakeMainIcon, PinOutlineIcon, SwapIcon } from './icons';
-import { Caption } from './Caption';
+import {
+  CheckIcon,
+  CloseIcon,
+  CommercialIcon,
+  EyeIcon,
+  MakeMainIcon,
+  MuteIcon,
+  PinOutlineIcon,
+  PlayIcon,
+  PlugIcon,
+  RefreshIcon,
+  SpeakerIcon,
+  SwapIcon,
+  UnpinIcon,
+} from './icons';
 import { TeamLogo } from './TeamLogo';
 import { AudioChip, BreakLowerThird, FinalCard, KeptFinalTag, LikelyChip } from './TileOverlays';
 
@@ -41,6 +54,8 @@ export interface TileActions {
   onResetScorebug?: (tile: number) => void;
   /** `on` turns commercial detection on for this stream. */
   onToggleCommercials?: (tile: number, on: boolean) => void;
+  /** Search again and replace this tile's stream with a different address. */
+  onFindAnother?: (tile: number) => void;
   /** Keep watching a final (it stays up; finals never close on their own). */
   onKeep: (tile: number) => void;
   /**
@@ -395,7 +410,6 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     ...(w != null && h != null ? { '--tile-w': `${w}px`, '--tile-h': `${h}px` } : {}),
     '--safe': `${p.safe ?? 0}px`,
   } as CSSProperties;
-  const showCaption = t.featured && p.caption && (p.isMain ?? true) && !size.compact && st === 'live';
   return (
     <div
       ref={setRefs}
@@ -642,6 +656,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         createPortal(
           <TileMenu
             tile={t}
+            game={g}
             x={menu.x}
             y={menu.y}
             onClose={() => setMenu(null)}
@@ -657,19 +672,12 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
                 ? () => p.onToggleCommercials?.(t.index, t.breaksOff === true)
                 : undefined
             }
+            onFindAnother={p.onFindAnother ? () => p.onFindAnother?.(t.index) : undefined}
             onOpenSources={p.onOpenSources}
           />,
           document.body,
         )}
-      {showCaption && p.caption && (
-        <Caption
-          key={`${t.index}:${p.caption.reason}`}
-          caption={p.caption}
-          dwell={p.dwell}
-          delayed={p.captionDelayed}
-          spoilerFree={p.spoilerFree ?? false}
-        />
-      )}
+      {/* The "Why we're here" card stays off. The director still writes the caption. */}
     </div>
   );
 });
@@ -705,7 +713,7 @@ function CropMenu({
     };
   }, [anchor, onClose]);
   const rect = anchor.getBoundingClientRect();
-  const width = 196;
+  const width = 260;
   const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
   const top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 220));
   return createPortal(
@@ -733,8 +741,15 @@ function CropMenu({
   );
 }
 
+function tileMenuLabel(t: TileView, game: GameView | undefined): string {
+  const n = `Tile ${t.index + 1}`;
+  if (!game) return n;
+  return `${n} · ${game.away.name} at ${game.home.name}`;
+}
+
 function TileMenu({
   tile: t,
+  game,
   x,
   y,
   onClose,
@@ -746,9 +761,11 @@ function TileMenu({
   onNotBreak,
   onResetScorebug,
   onToggleCommercials,
+  onFindAnother,
   onOpenSources,
 }: {
   tile: TileView;
+  game: GameView | undefined;
   x: number;
   y: number;
   onClose: () => void;
@@ -760,6 +777,7 @@ function TileMenu({
   onNotBreak: () => void;
   onResetScorebug?: () => void;
   onToggleCommercials?: () => void;
+  onFindAnother?: () => void;
   onOpenSources?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -784,49 +802,76 @@ function TileMenu({
     fn();
     onClose();
   };
-  const left = Math.max(8, Math.min(x, window.innerWidth - 220));
-  const top = Math.max(8, Math.min(y, window.innerHeight - 360));
+  const left = Math.max(8, Math.min(x, window.innerWidth - 348));
+  const top = Math.max(8, Math.min(y, window.innerHeight - 480));
+  const showLeave = Boolean(t.source || onOpenSources);
+  const label = tileMenuLabel(t, game);
   return createPortal(
-    <div ref={ref} className="tile-menu" role="menu" aria-label={`Tile ${t.index + 1}`} style={{ left, top }}>
-      <button role="menuitem" onClick={() => act(onPin)}>
-        {t.pinned ? 'Unpin' : 'Pin'}
+    <div
+      ref={ref}
+      className="tile-menu ctx"
+      role="menu"
+      aria-label={label}
+      style={{ left, top }}
+    >
+      <p className="kick">
+        <span className="m">{label}</span>
+      </p>
+      <button type="button" role="menuitem" onClick={() => act(onPin)}>
+        {t.pinned ? <UnpinIcon /> : <PinOutlineIcon />}
+        <span>{t.pinned ? 'Unpin' : 'Pin'}</span>
       </button>
-      <button role="menuitem" onClick={() => act(onToggleMute)}>
-        {t.audible ? 'Mute' : 'Unmute'}
+      <button type="button" role="menuitem" onClick={() => act(onToggleMute)}>
+        {t.audible ? <MuteIcon /> : <SpeakerIcon />}
+        <span>{t.audible ? 'Mute' : 'Unmute'}</span>
       </button>
       {t.brk.state === 'likely_break' && (
-        <button role="menuitem" onClick={() => act(onNotBreak)}>
-          Not a break
+        <button type="button" role="menuitem" onClick={() => act(onNotBreak)}>
+          <CheckIcon />
+          <span>Not a break</span>
         </button>
       )}
       {gameOff(t.brk.state) && (
-        <button role="menuitem" onClick={() => act(onBack)}>
-          It’s back
+        <button type="button" role="menuitem" onClick={() => act(onBack)}>
+          <PlayIcon />
+          <span>It’s back</span>
         </button>
       )}
       {t.brk.state === 'final' && !t.kept && (
-        <button role="menuitem" onClick={() => act(onKeep)}>
-          Keep watching
+        <button type="button" role="menuitem" onClick={() => act(onKeep)}>
+          <EyeIcon />
+          <span>Keep watching</span>
         </button>
       )}
       {t.source && onResetScorebug && (
-        <button role="menuitem" onClick={() => act(onResetScorebug)}>
-          Reset scorebug
+        <button type="button" role="menuitem" onClick={() => act(onResetScorebug)}>
+          <RefreshIcon />
+          <span>Reset scorebug</span>
         </button>
       )}
       {t.source && !t.linear && onToggleCommercials && (
-        <button role="menuitem" onClick={() => act(onToggleCommercials)}>
-          {t.breaksOff ? 'Turn on commercial detection' : 'Turn off commercial detection'}
+        <button type="button" role="menuitem" onClick={() => act(onToggleCommercials)}>
+          <CommercialIcon slashed={t.breaksOff !== true} />
+          <span>{t.breaksOff ? 'Turn on commercial detection' : 'Turn off commercial detection'}</span>
         </button>
       )}
+      {t.source && t.gameId && !t.linear && onFindAnother && (
+        <button type="button" role="menuitem" onClick={() => act(onFindAnother)}>
+          <SwapIcon />
+          <span>Find another stream</span>
+        </button>
+      )}
+      {showLeave && <div className="rule" role="separator" />}
       {t.source && (
-        <button role="menuitem" onClick={() => act(onRemove)}>
-          Remove stream
+        <button type="button" role="menuitem" className="danger" onClick={() => act(onRemove)}>
+          <CloseIcon />
+          <span>Remove stream</span>
         </button>
       )}
       {onOpenSources && (
-        <button role="menuitem" onClick={() => act(onOpenSources)}>
-          Sources
+        <button type="button" role="menuitem" onClick={() => act(onOpenSources)}>
+          <PlugIcon />
+          <span>Sources</span>
         </button>
       )}
     </div>,

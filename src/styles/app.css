@@ -481,29 +481,84 @@ sup {
 .tile-menu {
   position: fixed;
   z-index: 80;
-  min-width: 180px;
-  padding: 4px;
-  background: var(--chrome);
-  color: var(--fg);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
+  min-width: 196px;
+  padding: 10px 8px 14px;
+  color: var(--ink);
+  background: linear-gradient(180deg, var(--pop-1, var(--chrome)), var(--pop-2, var(--panel)));
+  border: 1.5px solid var(--line-2, var(--line));
+  box-shadow:
+    6px 6px 0 var(--soft-shadow, rgb(0 0 0 / 0.55)),
+    0 18px 48px var(--soft-shadow, rgb(0 0 0 / 0.55));
+  clip-path: var(--cut, none);
+}
+.tile-menu .kick {
+  margin: 2px 8px 6px;
+}
+.tile-menu .kick .m {
+  min-width: 0;
+  line-height: 1.35;
+  white-space: normal;
+}
+.tile-menu .rule {
+  height: 1px;
+  margin: 6px 8px;
+  background: var(--line);
 }
 .tile-menu button {
-  display: block;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
   text-align: left;
   background: transparent;
-  color: inherit;
+  color: var(--ink);
   border: 0;
-  border-radius: 6px;
-  padding: 8px 10px;
   font: inherit;
   cursor: pointer;
+  isolation: isolate;
 }
-.tile-menu button:hover,
+.tile-menu button::before {
+  content: '';
+  position: absolute;
+  inset: 2px 0;
+  z-index: -1;
+  background: transparent;
+  clip-path: var(--shard, none);
+}
+.tile-menu button:hover::before,
+.tile-menu button:focus-visible::before {
+  background: var(--surf-3, var(--line));
+}
 .tile-menu button:focus-visible {
-  background: var(--line);
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+.tile-menu.ctx {
+  min-width: 248px;
+  max-width: min(380px, calc(100vw - 16px));
+}
+.tile-menu.ctx button {
+  font: 800 16px/1.05 var(--f-disp);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.tile-menu.ctx button svg {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  color: var(--amber, var(--acc));
+}
+.tile-menu.ctx button.danger,
+.tile-menu.ctx button.danger svg {
+  color: var(--tally, var(--acc));
+}
+@media (prefers-reduced-motion: reduce) {
+  .tile-menu {
+    animation: none;
+  }
 }
 .crop-menu button {
   display: flex;
@@ -511,13 +566,23 @@ sup {
   align-items: baseline;
   gap: 12px;
 }
+.crop-menu button b {
+  font: 800 16px/1 var(--f-disp);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
 .crop-menu button span {
   color: var(--mut);
-  font-size: 11px;
-  font-weight: 400;
+  font: 500 11px var(--f-num);
 }
 .crop-menu button[aria-checked='true'] {
-  color: var(--acc);
+  color: var(--on-paper, var(--acc));
+}
+.crop-menu button[aria-checked='true']::before {
+  background: var(--paper, var(--line));
+}
+.crop-menu button[aria-checked='true'] span {
+  color: var(--on-paper-mut, var(--mut));
 }
 .tile canvas,
 .tile video,

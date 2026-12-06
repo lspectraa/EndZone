@@ -1056,7 +1056,9 @@ impl LivePoller {
                 engine.ingest_win_probs(g, &pts);
             }
             PollTarget::Discover(url) => {
-                let _ = self.adapter.learn_discovery(url, body);
+                if self.adapter.learn_discovery(url, body) {
+                    self.planner.request_scoreboard_now();
+                }
             }
         }
         Ok(())
@@ -1650,7 +1652,12 @@ mod tests {
         let adapter = CfbdAdapter::new(Secret::new("test-key-not-real"));
         let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0), 0);
         let sb = PollTarget::Scoreboard(Sport::CollegeFootball);
-        assert_eq!(p.due(1_000, &engine).len(), 1);
+        let first = p.due(1_000, &engine);
+        assert_eq!(first.len(), 2, "scoreboard plus the one-time roster");
+        assert!(first.iter().any(|j| j.target == sb));
+        assert!(first.iter().any(|j| {
+            matches!(&j.target, PollTarget::Discover(url) if url.ends_with("/teams"))
+        }));
         // Offline: no requests until the backoff passes, then the next scoreboard goes out.
         let off = FetchFailure::Offline { host: host.into() };
         let err = p
@@ -1769,11 +1776,15 @@ mod tests {
         let adapter = CfbdAdapter::new(Secret::new("test-key-not-real"));
         let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0), 0);
         let jobs = p.due(1_000, &engine);
-        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs.len(), 2, "scoreboard plus the one-time roster");
         assert_eq!(
             jobs[0].target,
             PollTarget::Scoreboard(Sport::CollegeFootball)
         );
+        assert!(matches!(
+            &jobs[1].target,
+            PollTarget::Discover(url) if url.ends_with("/teams")
+        ));
         assert!(!format!("{:?}", jobs[0].request).contains("test-key-not-real"));
         p.ingest(
             &mut engine,

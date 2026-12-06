@@ -665,14 +665,11 @@ export function Home({
               const pending = pendingId === channelKey(ch);
               return (
                 <li key={channelKey(ch)} className="rec rec-channel">
-                  <span className="why">
-                    <span className="tag amber">Sports channel</span>
-                  </span>
                   <div className="rows">
                     <span className="ln">
                       <TeamLogo
                         team={{ abbr: channelAbbr(ch.name), color: 'var(--surf-3)', logo: ch.logo }}
-                        size={36}
+                        size={52}
                       />
                       <span>{ch.name}</span>
                     </span>
@@ -688,7 +685,6 @@ export function Home({
                       {pending ? 'Finding a stream' : 'Watch'}
                     </button>
                   </div>
-                  <small>{hero == null ? 'On while no game is in play' : 'Watch this channel'}</small>
                 </li>
               );
             })}

@@ -949,6 +949,15 @@ fn team_of(c: &Competitor) -> Team {
             String::new()
         }
     };
+    let mut aliases = Vec::new();
+    let short = c.team.short_display_name.trim();
+    if short.len() >= 2
+        && !short.eq_ignore_ascii_case(full)
+        && !short.eq_ignore_ascii_case(&c.team.abbreviation)
+        && !short.eq_ignore_ascii_case(&nick)
+    {
+        aliases.push(short.to_string());
+    }
     Team {
         id: c.team.id.clone(),
         abbr: c.team.abbreviation.clone(),
@@ -960,6 +969,7 @@ fn team_of(c: &Competitor) -> Team {
             .and_then(|r| r.current)
             .filter(|r| (1..=25).contains(r)),
         short_name: nick,
+        aliases,
         logo: c.team.best_logo(),
     }
 }

@@ -660,8 +660,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
 
   const games = snap?.games ?? [];
   const featuredTile = snap?.tiles.find((t) => t.index === snap.featured);
-  const pinnedTile = snap?.tiles.find((t) => t.index === snap.pinned);
-  const pinnedGame = games.find((g) => g.id === pinnedTile?.gameId);
   const toasts: ToastItem[] = [
     ...localToasts,
     ...(snap?.toasts ?? []).map((t) => ({ id: `e-${t.id}`, text: t.text })),
@@ -677,8 +675,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       </a>
       <TopBar
         mode={snap?.mode ?? 'demo'}
-        directorOn={snap?.directorOn ?? true}
-        pinnedLabel={pinnedGame ? matchup(pinnedGame) : null}
         sourceCount={sourceCount}
         dataStatus={snap?.dataStatus ?? null}
         onRetryData={() =>
@@ -788,6 +784,13 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onNotBreak={(tile) => void send({ type: 'not_a_break', tile })}
           onResetScorebug={(tile) => void send({ type: 'reset_scorebug', tile })}
           onToggleCommercials={(tile, on) => void send({ type: 'set_commercials', tile, on })}
+          onFindAnother={(tile) => {
+            toast('Finding another stream');
+            void bridge.findAnother(tile).then(
+              () => toast('Found another stream'),
+              (e) => toast(e instanceof Error ? e.message : String(e)),
+            );
+          }}
           onOpenProvider={(tile, url) =>
             void bridge
               .openProviderWindow(tile, url)

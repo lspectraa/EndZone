@@ -162,6 +162,43 @@ export function PinOutlineIcon() {
   );
 }
 
+export function UnpinIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M8.5 3h7l-1.2 6.2 3.7 3.8H6l3.7-3.8zM12 13v8" {...S} strokeWidth={2} strokeLinejoin="miter" />
+      <path d="M4 4l16 16" stroke="currentColor" strokeWidth={2.2} />
+    </svg>
+  );
+}
+
+export function CheckIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 12.5l5.5 5.5L20 6" {...S} strokeWidth={2.4} />
+    </svg>
+  );
+}
+
+export function RefreshIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M20 12a8 8 0 1 1-2.3-5.6" {...S} strokeWidth={2} />
+      <path d="M20 3.5V8h-4.5" {...S} strokeWidth={2} />
+    </svg>
+  );
+}
+
+/** A break slate. `slashed` is the action that turns commercial detection off. */
+export function CommercialIcon({ slashed = false }: { slashed?: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 5.5h18v13H3z" {...S} strokeWidth={2} />
+      <path d="M9 9v6M15 9v6" {...S} strokeWidth={2.2} />
+      {slashed && <path d="M4 20L20 4" stroke="currentColor" strokeWidth={2.2} />}
+    </svg>
+  );
+}
+
 export function SwapIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">

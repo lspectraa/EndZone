@@ -490,6 +490,23 @@ fn load_found(url: &str, channel: &AddonChannel) -> Result<FoundChannel, String>
     })
 }
 
+fn load_other(
+    url: &str,
+    channel: &AddonChannel,
+    played: &[String],
+) -> Result<FoundChannel, String> {
+    let triage = fetch_triage(url, &channel.kind, &channel.id)?;
+    let Some((stream, siblings)) = addon::choose_other_mirror(&triage.accepted, played) else {
+        return Err("No other stream for this game".into());
+    };
+    Ok(FoundChannel {
+        name: channel.name.clone(),
+        description: channel.description.clone(),
+        stream,
+        siblings,
+    })
+}
+
 /// Look up one stream for one game. Saved sources are used as they are. A
 /// manifest is asked for a stream list only after Watch, and only for the
 /// channel that names this game.
@@ -541,6 +558,50 @@ async fn watch_game(state: State<'_, AppState>, game_id: String) -> Result<u8, S
             Err(last)
         }
     }
+}
+
+/// Search the catalogs again and replace the stream on this tile with one whose
+/// address has not already played.
+#[tauri::command]
+async fn find_another_stream(state: State<'_, AppState>, tile: u8) -> Result<u8, String> {
+    let search = state.lock().another_search(tile)?;
+    let ranked = blocking({
+        let urls = search.urls.clone();
+        let game = search.game.clone();
+        let games = search.games.clone();
+        move || rank_channels(&urls, &game, &games)
+    })
+    .await?;
+    let skip = search.skip;
+    let mut last = "No other stream for this game".to_string();
+    for (url, channel) in ranked.into_iter().take(8) {
+        let loaded = blocking({
+            let url = url.clone();
+            let channel = channel.clone();
+            let skip = skip.clone();
+            move || load_other(&url, &channel, &skip)
+        })
+        .await;
+        let found = match loaded {
+            Ok(found) => found,
+            Err(e) => {
+                last = e;
+                continue;
+            }
+        };
+        match state.lock().replace_stream(
+            now_ms(),
+            search.tile,
+            &found.stream,
+            &found.name,
+            &found.description,
+            &found.siblings,
+        ) {
+            Ok(tile) => return Ok(tile),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
 }
 
 fn fetch_triage(
@@ -1207,6 +1268,7 @@ pub fn run() {
             remove_source,
             assign_source,
             try_mirror,
+            find_another_stream,
             watch_game,
             list_linear_channels,
             watch_channel,

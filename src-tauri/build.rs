@@ -23,6 +23,7 @@ const COMMANDS: &[&str] = &[
     "remove_source",
     "assign_source",
     "try_mirror",
+    "find_another_stream",
     "watch_game",
     "list_linear_channels",
     "watch_channel",

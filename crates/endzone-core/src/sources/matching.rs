@@ -558,9 +558,49 @@ struct NameHit {
     tags: u8,
 }
 
+/// A feed alias used as a stand-in school name. Its own alias list stays empty so
+/// matching it cannot recurse.
+fn alias_stand_in(alias: &str) -> Team {
+    Team {
+        id: String::new(),
+        abbr: String::new(),
+        name: alias.to_string(),
+        color: String::new(),
+        rank: None,
+        short_name: String::new(),
+        aliases: Vec::new(),
+        logo: None,
+    }
+}
+
+/// A short alias with no spaces ("USC", "U.S.C.") is an abbreviation.
+/// A longer one ("Southern California") is a full name.
+fn alias_acronym(alias: &str) -> Option<String> {
+    let trimmed = alias.trim();
+    if trimmed.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let n = norm(trimmed);
+    if (2..=6).contains(&n.len()) && n.chars().all(|c| c.is_ascii_alphabetic()) {
+        Some(n.to_ascii_uppercase())
+    } else {
+        None
+    }
+}
+
 fn name_hit(hints: &[&str], team: &Team, games: &[Game]) -> NameHit {
     let acronyms = team_acronyms(team);
     let nick = team.short_name.trim();
+    let aliases: Vec<&str> = team
+        .aliases
+        .iter()
+        .map(|a| a.trim())
+        .filter(|a| {
+            !a.is_empty()
+                && !a.eq_ignore_ascii_case(&team.name)
+                && !a.eq_ignore_ascii_case(&team.abbr)
+        })
+        .collect();
     let mut hit = NameHit {
         name: false,
         abbr: false,
@@ -589,6 +629,21 @@ fn name_hit(hints: &[&str], team: &Team, games: &[Game]) -> NameHit {
         }
         if acronyms.weak.iter().any(|a| acronym_in_title(&tw, a, true)) {
             hit.weak = true;
+        }
+        for alias in &aliases {
+            if let Some(acr) = alias_acronym(alias) {
+                if acronym_in_title(&tw, &acr, false) {
+                    hit.abbr = true;
+                }
+            } else {
+                let stand_in = alias_stand_in(alias);
+                if tag_in_title(&tw, alias) || untagged_in_title(&tw, &stand_in, games) {
+                    hit.name = true;
+                }
+                if name_prefix_match(&tw.words, alias) {
+                    hit.prefix = true;
+                }
+            }
         }
         if nick.len() >= 4 && !nick.eq_ignore_ascii_case(&team.name) && token_eq(h, nick) {
             hit.nick = true;
@@ -1177,7 +1232,7 @@ impl Tile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::test_support::game;
+    use crate::model::test_support::{game, team};
     use crate::model::{Broadcast, Sport};
 
     fn src(id: &str, label: &str, hint: Option<&str>) -> Source {
@@ -1900,6 +1955,31 @@ mod tests {
         era.away = crate::model::test_support::team("EMB", "Ember Ridge Academy");
         era.home = crate::model::test_support::team("HBR", "Harbor Point");
         assert_eq!(pick("Golden Era Classics", &[era]), None);
+    }
+
+    #[test]
+    fn an_alias_matches_the_long_school_name_and_the_acronym() {
+        let mut g = game("usc");
+        g.away = team("USC", "USC");
+        g.away.aliases = vec!["Southern California".into(), "Southern Cal".into()];
+        g.home = team("LAK", "Lakeshire");
+        let games = vec![g.clone()];
+        let (long, _) = team_name_score(&["Southern California at Lakeshire".into()], &g, &games);
+        let (cal, _) = team_name_score(&["Southern Cal at Lakeshire".into()], &g, &games);
+        let (short, _) = team_name_score(&["USC at Lakeshire".into()], &g, &games);
+        assert!(long >= 2, "long name scored {long}");
+        assert!(cal >= 2, "short alias scored {cal}");
+        assert!(short >= 2, "acronym scored {short}");
+
+        let mut full = game("full");
+        full.away = team("USC", "Southern California");
+        full.home = team("LAK", "Lakeshire");
+        let board = vec![full.clone()];
+        let (by_name, _) =
+            team_name_score(&["Southern California at Lakeshire".into()], &full, &board);
+        let (by_abbr, _) = team_name_score(&["USC at Lakeshire".into()], &full, &board);
+        assert!(by_name >= 2, "display name scored {by_name}");
+        assert!(by_abbr >= 2, "roster abbreviation scored {by_abbr}");
     }
 
     #[test]

@@ -23,6 +23,7 @@ fn team(abbr: &str, name: &str, color: &str, rank: Option<u8>) -> Team {
         color: color.into(),
         rank,
         short_name: String::new(),
+        aliases: Vec::new(),
         logo: None,
     }
 }
