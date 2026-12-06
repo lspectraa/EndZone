@@ -9,6 +9,9 @@ use std::collections::BTreeSet;
 
 const CONF: &str = include_str!("../tauri.conf.json");
 const CAPABILITY: &str = include_str!("../capabilities/default.json");
+const DESKTOP_CAPABILITY: &str = include_str!("../capabilities/desktop.json");
+const MOBILE_CAPABILITY: &str = include_str!("../capabilities/mobile.json");
+const ANDROID_CONF: &str = include_str!("../tauri.android.conf.json");
 const LIB_RS: &str = include_str!("lib.rs");
 const BUILD_RS: &str = include_str!("../build.rs");
 const CARGO_TOML: &str = include_str!("../Cargo.toml");
@@ -112,9 +115,9 @@ fn dev_csp_only_relaxes_what_vite_dev_needs() {
     assert!(!csp("devCsp").contains("unsafe-eval"));
 }
 
-#[test]
-fn no_dangerous_security_switches() {
-    let c = conf();
+/// Security switches that must stay off in a (merged) Tauri config.
+fn dangerous_switches(c: &Value) -> Vec<String> {
+    let mut out = Vec::new();
     let sec = &c["app"]["security"];
     for key in [
         "dangerousDisableAssetCspModification",
@@ -122,9 +125,83 @@ fn no_dangerous_security_switches() {
         "dangerousRemoteDomainIpcAccess",
         "capabilities",
     ] {
-        assert!(sec.get(key).is_none(), "{key} must stay unset");
+        if sec.get(key).is_some() {
+            out.push(format!("app.security.{key} must stay unset"));
+        }
     }
-    assert_ne!(c["app"]["withGlobalTauri"], Value::Bool(true));
+    if c["app"]["withGlobalTauri"] == Value::Bool(true) {
+        out.push("app.withGlobalTauri must stay off".into());
+    }
+    if c.get("plugins")
+        .is_some_and(|p| p != &serde_json::json!({}))
+    {
+        out.push("no plugin config".into());
+    }
+    out
+}
+
+/// RFC 7396 JSON merge patch: how Tauri layers `tauri.<platform>.conf.json` over the base.
+fn merge(base: &mut Value, patch: &Value) {
+    match (base, patch) {
+        (Value::Object(b), Value::Object(p)) => {
+            for (k, v) in p {
+                if v.is_null() {
+                    b.remove(k);
+                } else {
+                    merge(b.entry(k.clone()).or_insert(Value::Null), v);
+                }
+            }
+        }
+        (b, p) => *b = p.clone(),
+    }
+}
+
+fn android_merged() -> Value {
+    let mut c = conf();
+    merge(&mut c, &serde_json::from_str(ANDROID_CONF).unwrap());
+    c
+}
+
+/// The Android file may only override the dev CSP (and empty the desktop bundle targets).
+/// Anything else (windows, devUrl, identifier, plugins, withGlobalTauri…) is merged into the
+/// Android build without showing up in the desktop config, so it must be reviewed here first.
+fn android_override_problems(android: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    let keys = |v: &Value| -> Vec<String> {
+        v.as_object()
+            .map(|o| o.keys().cloned().collect())
+            .unwrap_or_default()
+    };
+    let allow = |path: &str, v: &Value, ok: &[&str], out: &mut Vec<String>| {
+        for k in keys(v) {
+            if !ok.contains(&k.as_str()) {
+                out.push(format!(
+                    "{path}{k} isn't allowed in tauri.android.conf.json"
+                ));
+            }
+        }
+    };
+    allow("", android, &["$schema", "bundle", "app"], &mut out);
+    allow("bundle.", &android["bundle"], &["targets"], &mut out);
+    allow("app.", &android["app"], &["security"], &mut out);
+    allow(
+        "app.security.",
+        &android["app"]["security"],
+        &["devCsp"],
+        &mut out,
+    );
+    let mut merged = conf();
+    merge(&mut merged, android);
+    out.extend(dangerous_switches(&merged));
+    out
+}
+
+#[test]
+fn no_dangerous_security_switches() {
+    let c = conf();
+    assert_eq!(dangerous_switches(&c), Vec::<String>::new());
+    // The Android build gets the merged config: same rules.
+    assert_eq!(dangerous_switches(&android_merged()), Vec::<String>::new());
     // No extra tauri features (e.g. the asset protocol or devtools in release).
     let tauri_line = CARGO_TOML
         .lines()
@@ -158,12 +235,34 @@ fn build_commands() -> BTreeSet<String> {
         .collect()
 }
 
+/// Plain permission ids of one capability file.
+fn grants(cap: &Value) -> BTreeSet<String> {
+    cap["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p.as_str().expect("plain permission ids only").to_string())
+        .collect()
+}
+
+fn caps() -> [(&'static str, Value); 3] {
+    [
+        ("default", serde_json::from_str(CAPABILITY).unwrap()),
+        ("desktop", serde_json::from_str(DESKTOP_CAPABILITY).unwrap()),
+        ("mobile", serde_json::from_str(MOBILE_CAPABILITY).unwrap()),
+    ]
+}
+
 #[test]
 fn every_command_is_declared_and_granted_to_the_main_window_only() {
-    let cap: Value = serde_json::from_str(CAPABILITY).unwrap();
-    assert_eq!(cap["windows"], serde_json::json!(["main"]));
-    assert!(cap.get("remote").is_none(), "no remote origins get IPC");
-    assert!(cap.get("webviews").is_none());
+    for (name, cap) in caps() {
+        assert_eq!(cap["windows"], serde_json::json!(["main"]), "{name}");
+        assert!(
+            cap.get("remote").is_none(),
+            "no remote origins get IPC ({name})"
+        );
+        assert!(cap.get("webviews").is_none(), "{name}");
+    }
 
     let handlers = handler_commands();
     assert_eq!(
@@ -171,12 +270,10 @@ fn every_command_is_declared_and_granted_to_the_main_window_only() {
         build_commands(),
         "build.rs COMMANDS vs generate_handler!"
     );
-    let granted: BTreeSet<String> = cap["permissions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| p.as_str().expect("plain permission ids only").to_string())
-        .collect();
+    let [(_, default), (_, desktop), (_, mobile)] = caps();
+    let mut granted = grants(&default);
+    granted.extend(grants(&desktop));
+    granted.extend(grants(&mobile));
     let mut expected: BTreeSet<String> = handlers
         .iter()
         .map(|c| format!("allow-{}", c.replace('_', "-")))
@@ -187,36 +284,230 @@ fn every_command_is_declared_and_granted_to_the_main_window_only() {
 }
 
 #[test]
-fn only_one_capability_file_exists() {
+fn platform_only_commands_stay_on_their_platform() {
+    let [(_, default), (_, desktop), (_, mobile)] = caps();
+    // The shared file applies everywhere, so it must not name a platform or a platform command.
+    assert!(default.get("platforms").is_none());
+    let shared = grants(&default);
+    assert!(!shared.contains("allow-open-provider-window"));
+    assert!(!shared.contains("allow-mobile-media"));
+    assert_eq!(
+        desktop["platforms"],
+        serde_json::json!(["linux", "macOS", "windows"])
+    );
+    assert_eq!(
+        grants(&desktop),
+        BTreeSet::from(["allow-open-provider-window".to_string()])
+    );
+    assert_eq!(mobile["platforms"], serde_json::json!(["android"]));
+    assert_eq!(
+        grants(&mobile),
+        BTreeSet::from(["allow-mobile-media".to_string()])
+    );
+}
+
+#[test]
+fn only_the_three_capability_files_exist() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
-    let files: Vec<_> = std::fs::read_dir(dir)
+    let mut files: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
-    assert_eq!(files, ["default.json"]);
+    files.sort();
+    assert_eq!(files, ["default.json", "desktop.json", "mobile.json"]);
+}
+
+#[test]
+fn android_conf_only_overrides_the_dev_csp() {
+    let android: Value = serde_json::from_str(ANDROID_CONF).unwrap();
+    assert_eq!(android_override_problems(&android), Vec::<String>::new());
+    // The merged Android config keeps the base window, identifier and dev URL.
+    let merged = android_merged();
+    let base = conf();
+    for key in ["identifier", "productName", "build"] {
+        assert_eq!(merged[key], base[key], "{key}");
+    }
+    assert_eq!(merged["app"]["windows"], base["app"]["windows"]);
+    assert_eq!(
+        merged["app"]["security"]["csp"],
+        base["app"]["security"]["csp"]
+    );
+}
+
+#[test]
+fn android_override_check_catches_what_it_should() {
+    let android: Value = serde_json::from_str(ANDROID_CONF).unwrap();
+    for (what, patch) in [
+        (
+            "withGlobalTauri",
+            serde_json::json!({ "app": { "withGlobalTauri": true } }),
+        ),
+        (
+            "a window URL",
+            serde_json::json!({ "app": { "windows": [{ "url": "https://example.com" }] } }),
+        ),
+        (
+            "devUrl",
+            serde_json::json!({ "build": { "devUrl": "http://0.0.0.0:1420" } }),
+        ),
+        (
+            "identifier",
+            serde_json::json!({ "identifier": "com.example.other" }),
+        ),
+        (
+            "plugins",
+            serde_json::json!({ "plugins": { "shell": { "open": true } } }),
+        ),
+        (
+            "assetProtocol",
+            serde_json::json!({ "app": { "security": { "assetProtocol": { "enable": true } } } }),
+        ),
+        (
+            "remote IPC",
+            serde_json::json!({ "app": { "security": { "dangerousRemoteDomainIpcAccess": [] } } }),
+        ),
+        (
+            "a release CSP",
+            serde_json::json!({ "app": { "security": { "csp": "default-src *" } } }),
+        ),
+    ] {
+        let mut bad = android.clone();
+        merge(&mut bad, &patch);
+        assert!(
+            !android_override_problems(&bad).is_empty(),
+            "{what} must fail the Android override check"
+        );
+    }
+}
+
+#[test]
+fn json_merge_follows_rfc_7396() {
+    let mut a = serde_json::json!({ "a": 1, "b": { "c": 2, "d": 3 } });
+    merge(
+        &mut a,
+        &serde_json::json!({ "b": { "c": null, "e": 4 }, "f": [1] }),
+    );
+    assert_eq!(
+        a,
+        serde_json::json!({ "a": 1, "b": { "d": 3, "e": 4 }, "f": [1] })
+    );
+}
+
+#[test]
+fn android_overrides_keep_the_production_csp() {
+    let android: Value = serde_json::from_str(ANDROID_CONF).unwrap();
+    let sec = &android["app"]["security"];
+    // Release builds use the shared CSP; only the dev server host for adb reverse is added.
+    assert!(
+        sec.get("csp").is_none(),
+        "Android must not override the release CSP"
+    );
+    assert!(sec.get("capabilities").is_none());
+    assert!(sec.get("dangerousDisableAssetCspModification").is_none());
+    let dev = sec["devCsp"].as_str().expect("Android devCsp");
+    let prod = directives(&csp("csp"));
+    let dev = directives(dev);
+    assert_eq!(prod.len(), dev.len());
+    for ((pn, pv), (dn, dv)) in prod.iter().zip(&dev) {
+        assert_eq!(pn, dn);
+        let extra: Vec<&String> = dv.iter().filter(|s| !pv.contains(s)).collect();
+        match pn.as_str() {
+            "style-src" => assert_eq!(extra, ["'unsafe-inline'"]),
+            "connect-src" => {
+                // Vite and its HMR socket: over adb reverse (localhost / 127.0.0.1), and on the
+                // PC's LAN address for `android:dev --wifi` (`tauri android dev --host`), where
+                // the HMR socket is ws://<LAN-IP>:1421. Dev builds only.
+                assert!(
+                    !extra.is_empty()
+                        && extra.iter().all(|s| s.starts_with("ws://localhost:")
+                            || s.starts_with("ws://127.0.0.1:")
+                            || s.as_str() == "ws://*:1421"),
+                    "{extra:?}"
+                );
+                assert!(
+                    extra.iter().any(|s| s.as_str() == "ws://*:1421"),
+                    "Wi-Fi HMR"
+                );
+            }
+            _ => assert!(
+                extra.is_empty(),
+                "{pn} differs in the Android devCsp: {extra:?}"
+            ),
+        }
+        assert!(pv.iter().all(|s| dv.contains(s)), "{pn}");
+    }
 }
 
 #[test]
 fn ui_uses_only_granted_commands() {
-    let bridge = include_str!("../../src/bridge/tauri.ts");
+    // The desktop bridge and the phone bridge are the only files that invoke commands.
+    let bridge = [
+        include_str!("../../src/bridge/tauri.ts"),
+        include_str!("../../src/bridge/mobileNative.ts"),
+    ]
+    .join("\n");
     let handlers = handler_commands();
     let mut used = BTreeSet::new();
-    // Every `call('name', …)` / `call<T>('name')` in the bridge.
-    for (i, _) in bridge.match_indices("call") {
-        let rest = &bridge[i + 4..];
-        let rest = match rest.strip_prefix('<') {
-            Some(r) => &r[r.find('>').unwrap() + 1..],
-            None => rest,
-        };
-        if let Some(r) = rest.strip_prefix("('") {
-            let name = &r[..r.find('\'').unwrap()];
-            used.insert(name.to_string());
+    // Every `call('name', …)` / `call<T>('name')` / `invoke<T>('name', …)` in the bridges.
+    for word in ["call", "invoke"] {
+        for (i, _) in bridge.match_indices(word) {
+            let rest = &bridge[i + word.len()..];
+            let rest = match rest.strip_prefix('<') {
+                Some(r) => &r[r.find('>').unwrap() + 1..],
+                None => rest,
+            };
+            if let Some(r) = rest.strip_prefix("('") {
+                let name = &r[..r.find('\'').unwrap()];
+                used.insert(name.to_string());
+            }
         }
     }
     assert!(used.len() >= 10, "{used:?}");
     assert!(used.is_subset(&handlers), "{used:?} vs {handlers:?}");
     // Nothing exposed that the UI never calls.
     assert_eq!(used, handlers, "unused commands widen the IPC surface");
+}
+
+#[test]
+fn security_and_architecture_docs_match_the_commands() {
+    // docs/SECURITY.md is the IPC inventory: it must name every command, the count, every
+    // capability file and the phone's engine slot commands (Dec 4 audit E14).
+    let security = include_str!("../../docs/SECURITY.md");
+    let architecture = include_str!("../../docs/ARCHITECTURE.md");
+    let commands = build_commands();
+    for c in &commands {
+        let quoted = format!("`{c}`");
+        assert!(
+            security.contains(&quoted),
+            "docs/SECURITY.md should list {quoted}"
+        );
+        assert!(
+            architecture.contains(&quoted),
+            "docs/ARCHITECTURE.md should list {quoted}"
+        );
+    }
+    let count = format!("**{} commands**", commands.len());
+    assert!(
+        security.contains(&count),
+        "docs/SECURITY.md should say {count}"
+    );
+    for file in ["default.json", "desktop.json", "mobile.json"] {
+        assert!(security.contains(&format!("`{file}`")), "{file}");
+        assert!(architecture.contains(&format!("`{file}`")), "{file}");
+    }
+    let engine = include_str!("../../crates/endzone-core/src/engine.rs");
+    for (variant, wire) in [
+        ("SetSlots", "set_slots"),
+        ("KeepSlot", "keep_slot"),
+        ("PinSlot", "pin_slot"),
+        ("SwapSlot", "swap_slot"),
+        ("AddSlot", "add_slot"),
+        ("RemoveSlot", "remove_slot"),
+    ] {
+        assert!(engine.contains(&format!("    {variant} {{")), "{variant}");
+        assert!(security.contains(&format!("`{wire}`")), "{wire}");
+    }
+    assert!(security.contains("`mobile_media` | Android only"));
 }
 
 #[test]
@@ -228,6 +519,7 @@ fn smoke_hook_and_logs_print_no_secrets() {
         .chain(include_str!("net.rs").lines())
         .chain(include_str!("settings.rs").lines())
         .chain(include_str!("logos.rs").lines())
+        .chain(include_str!("mobile.rs").lines())
         .filter(|l| {
             let t = l.trim_start();
             !t.starts_with("//")

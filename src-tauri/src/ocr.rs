@@ -1,21 +1,31 @@
 //! System text recognition for a scorebug.
 //!
 //! The webview captures the top and bottom bands of a decoded frame. Windows reads
-//! those bands with `Windows.Media.Ocr`. macOS reads them with Vision. The core then
+//! those bands with `Windows.Media.Ocr`. macOS reads them with Vision. Android reads them
+//! with ML Kit's on-device Latin text model (bundled in the APK, no network). The core then
 //! requires both that read and a patch that held still. Other targets leave the read
 //! empty, and the core's built-in reader is used.
+//!
+//! On Android a failed or slow read (3 s) falls back to the core reader instead of skipping
+//! the frame, and five failures in a row switch the system read off for a minute.
 
 use endzone_core::breaks::picture::ScreenWord;
 use endzone_core::engine::OcrSample;
 
 pub(crate) enum Outcome {
     /// Constructed where the system text engine is available.
-    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+    #[cfg_attr(
+        not(any(windows, target_os = "macos", target_os = "android")),
+        allow(dead_code)
+    )]
     Words(Vec<ScreenWord>),
     /// The engine was available and the sample could not be read. The frame is skipped.
-    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+    #[cfg_attr(
+        not(any(windows, target_os = "macos", target_os = "android")),
+        allow(dead_code)
+    )]
     Failed,
-    /// This build has no system text engine.
+    /// This build has no system text engine (or, on Android, it is resting after failures).
     #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
     Unavailable,
 }
@@ -25,7 +35,23 @@ pub(crate) fn recognize(sample: &OcrSample) -> Outcome {
     {
         recognize_sample(sample)
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    {
+        use std::sync::Mutex;
+        static BREAKER: Mutex<Breaker> = Mutex::new(Breaker::new());
+        let lock = || BREAKER.lock().unwrap_or_else(|e| e.into_inner());
+        if !lock().allow(mono_ms()) {
+            return Outcome::Unavailable;
+        }
+        let out = recognize_sample(sample);
+        lock().record(!matches!(out, Outcome::Failed), mono_ms());
+        match out {
+            // The core's own reader still looks at the frame.
+            Outcome::Failed => Outcome::Unavailable,
+            other => other,
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
     {
         let _ = sample;
         Outcome::Unavailable
@@ -34,7 +60,10 @@ pub(crate) fn recognize(sample: &OcrSample) -> Outcome {
 
 /// Map a word box from a band image into fractions of the full picture.
 // Windows and macOS place words. Other platforms keep this for the tests.
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+#[cfg_attr(
+    not(any(windows, target_os = "macos", target_os = "android")),
+    allow(dead_code)
+)]
 fn place_word(
     x: f32,
     y: f32,
@@ -80,12 +109,13 @@ fn place_word(
     })
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "android"))]
 const MAX_W: usize = 1280;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "android"))]
 const MAX_H: usize = 800;
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "android", test))]
+#[derive(Debug)]
 struct RawWord {
     text: String,
     x: f32,
@@ -94,7 +124,7 @@ struct RawWord {
     h: f32,
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "android"))]
 fn recognize_sample(sample: &OcrSample) -> Outcome {
     let w = usize::from(sample.width);
     let h = usize::from(sample.height);
@@ -141,7 +171,7 @@ fn recognize_sample(sample: &OcrSample) -> Outcome {
     Outcome::Words(words)
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "android"))]
 fn map_into(
     out: &mut Vec<ScreenWord>,
     found: &[RawWord],
@@ -177,7 +207,7 @@ fn map_into(
 }
 
 /// A short band is scaled up so the system engine can see the glyphs.
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "android"))]
 fn scale_up(gray: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize, f32) {
     if h >= 64 || w > MAX_W / 2 {
         return (gray.to_vec(), w, h, 1.0);
@@ -196,7 +226,7 @@ fn scale_up(gray: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize, f32) {
     (out, nw, nh, 2.0)
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "android", test))]
 fn decode_b64(s: &str) -> Option<Vec<u8>> {
     fn val(c: u8) -> Option<u8> {
         match c {
@@ -229,6 +259,140 @@ fn decode_b64(s: &str) -> Option<Vec<u8>> {
         }
     }
     Some(out)
+}
+
+/// Standard base64 with padding (the Android plugin decodes it with `Base64.NO_WRAP`).
+#[cfg(any(target_os = "android", test))]
+fn encode_b64(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        out.push(char::from(T[(n >> 18) as usize & 63]));
+        out.push(char::from(T[(n >> 12) as usize & 63]));
+        out.push(if chunk.len() > 1 {
+            char::from(T[(n >> 6) as usize & 63])
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            char::from(T[n as usize & 63])
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// Words from the Android plugin's answer (`{"words":[{"text","x","y","w","h"}]}`, band pixels).
+/// Anything malformed is dropped; at most 48 words.
+#[cfg(any(target_os = "android", test))]
+fn parse_words(v: &serde_json::Value) -> Vec<RawWord> {
+    let Some(list) = v.get("words").and_then(|w| w.as_array()) else {
+        return Vec::new();
+    };
+    let num = |o: &serde_json::Value, k: &str| {
+        o.get(k)
+            .and_then(|n| n.as_f64())
+            .filter(|n| n.is_finite() && *n >= 0.0)
+            .map(|n| n as f32)
+    };
+    list.iter()
+        .filter_map(|o| {
+            let text = o.get("text")?.as_str()?.trim();
+            if text.is_empty() {
+                return None;
+            }
+            Some(RawWord {
+                text: text.to_string(),
+                x: num(o, "x")?,
+                y: num(o, "y")?,
+                w: num(o, "w")?,
+                h: num(o, "h")?,
+            })
+        })
+        .take(48)
+        .collect()
+}
+
+/// Turns the system read off for a while after repeated failures (Android: a slow or broken
+/// text engine must not cost a thread and 3 s on every frame).
+#[cfg(any(target_os = "android", test))]
+struct Breaker {
+    fails: u32,
+    open_until: u64,
+}
+
+#[cfg(any(target_os = "android", test))]
+impl Breaker {
+    const FAILS: u32 = 5;
+    const OFF_MS: u64 = 60_000;
+
+    const fn new() -> Self {
+        Self {
+            fails: 0,
+            open_until: 0,
+        }
+    }
+
+    fn allow(&self, now_ms: u64) -> bool {
+        now_ms >= self.open_until
+    }
+
+    fn record(&mut self, ok: bool, now_ms: u64) {
+        if ok {
+            self.fails = 0;
+            return;
+        }
+        self.fails += 1;
+        if self.fails >= Self::FAILS {
+            self.fails = 0;
+            self.open_until = now_ms.saturating_add(Self::OFF_MS);
+        }
+    }
+}
+
+/// Monotonic milliseconds for the breaker (shell side; the core keeps its injected clock).
+#[cfg(target_os = "android")]
+fn mono_ms() -> u64 {
+    use std::sync::OnceLock;
+    use std::time::Instant;
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
+#[cfg(target_os = "android")]
+mod platform {
+    use super::RawWord;
+    use std::time::Duration;
+
+    /// Longest wait for ML Kit on one band.
+    const TIMEOUT: Duration = Duration::from_secs(3);
+
+    pub(super) fn read_band(gray: &[u8], w: usize, h: usize) -> Result<Vec<RawWord>, ()> {
+        let (pixels, sw, sh, scale) = super::scale_up(gray, w, h);
+        let args = serde_json::json!({
+            "width": sw,
+            "height": sh,
+            "gray": super::encode_b64(&pixels),
+        });
+        let answer = crate::mobile::android::recognize(args, TIMEOUT)?;
+        let mut found = super::parse_words(&answer);
+        if scale != 1.0 {
+            for word in &mut found {
+                word.x /= scale;
+                word.y /= scale;
+                word.w /= scale;
+                word.h /= scale;
+            }
+        }
+        Ok(found)
+    }
 }
 
 #[cfg(windows)]
@@ -407,7 +571,60 @@ mod platform {
 
 #[cfg(test)]
 mod tests {
-    use super::place_word;
+    use super::{decode_b64, encode_b64, parse_words, place_word, Breaker};
+
+    #[test]
+    fn base64_round_trips_for_the_android_plugin() {
+        for n in 0..10usize {
+            let bytes: Vec<u8> = (0..n as u8).map(|i| i.wrapping_mul(37)).collect();
+            let text = encode_b64(&bytes);
+            assert_eq!(text.len() % 4, 0);
+            if n > 0 {
+                assert_eq!(decode_b64(&text).unwrap(), bytes);
+            }
+        }
+        assert_eq!(encode_b64(b"Man"), "TWFu");
+        assert_eq!(encode_b64(b"Ma"), "TWE=");
+        assert_eq!(encode_b64(b"M"), "TQ==");
+    }
+
+    #[test]
+    fn plugin_words_are_checked_and_capped() {
+        let v = serde_json::json!({ "words": [
+            { "text": " 8:52 ", "x": 10, "y": 4, "w": 40, "h": 12 },
+            { "text": "", "x": 1, "y": 1, "w": 1, "h": 1 },
+            { "text": "TEX", "x": -1, "y": 1, "w": 1, "h": 1 },
+            { "text": "LSU", "x": 1, "y": 1, "w": "wide", "h": 1 },
+            { "x": 1, "y": 1, "w": 1, "h": 1 }
+        ]});
+        let words = parse_words(&v);
+        assert_eq!(words.len(), 1);
+        let w = &words[0];
+        assert_eq!(w.text, "8:52");
+        assert_eq!((w.x, w.y, w.w, w.h), (10.0, 4.0, 40.0, 12.0));
+        assert!(parse_words(&serde_json::json!({ "nope": [] })).is_empty());
+        let many: Vec<_> = (0..80)
+            .map(|i| serde_json::json!({ "text": "A", "x": i, "y": 0, "w": 1, "h": 1 }))
+            .collect();
+        assert_eq!(parse_words(&serde_json::json!({ "words": many })).len(), 48);
+    }
+
+    #[test]
+    fn five_failures_rest_the_system_read_for_a_minute() {
+        let mut b = Breaker::new();
+        assert!(b.allow(0));
+        for _ in 0..4 {
+            b.record(false, 1_000);
+        }
+        assert!(b.allow(1_000));
+        b.record(true, 1_500);
+        for _ in 0..5 {
+            b.record(false, 2_000);
+        }
+        assert!(!b.allow(2_000));
+        assert!(!b.allow(61_999));
+        assert!(b.allow(62_000));
+    }
 
     #[test]
     fn a_word_in_the_top_band_stays_in_the_top_of_the_picture() {

@@ -43,12 +43,78 @@ fn policy(keyed: bool) -> reqwest::redirect::Policy {
 }
 
 fn build(keyed: bool) -> reqwest::blocking::Client {
-    reqwest::blocking::Client::builder()
+    let builder = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(12))
         .connect_timeout(Duration::from_secs(6))
-        .redirect(policy(keyed))
-        .build()
-        .expect("HTTP client")
+        .redirect(policy(keyed));
+    tls_roots(builder).build().expect("HTTP client")
+}
+
+/// Desktop keeps rustls' platform verifier (the OS trust store).
+#[cfg(not(target_os = "android"))]
+pub(crate) fn tls_roots(b: reqwest::blocking::ClientBuilder) -> reqwest::blocking::ClientBuilder {
+    b
+}
+
+/// Android: rustls' platform verifier panics without JNI setup, so the clients get an explicit
+/// root set instead: the bundled webpki roots plus the device's CA store, which holds the system
+/// CAs and the CAs the user added (Settings › Security › Encryption & credentials). That's the
+/// set the WebView trusts through network_security_config.xml, so a self-hosted add-on or tuner
+/// behind a private CA works in both. Read once per app start; if the store can't be read, the
+/// webpki roots alone. Plain http:// (LAN tuners, local add-ons) never touches TLS.
+#[cfg(target_os = "android")]
+pub(crate) fn tls_roots(b: reqwest::blocking::ClientBuilder) -> reqwest::blocking::ClientBuilder {
+    static ANCHORS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+    let anchors = ANCHORS.get_or_init(|| {
+        let device = crate::android_ca::device_certificates().unwrap_or_default();
+        trust_anchors(bundled_roots(), &device)
+    });
+    certs_only(b, anchors)
+}
+
+#[cfg(any(test, target_os = "android"))]
+fn bundled_roots() -> impl Iterator<Item = &'static [u8]> {
+    webpki_root_certs::TLS_SERVER_ROOT_CERTS
+        .iter()
+        .map(|c| c.as_ref())
+}
+
+/// The bundled roots, then the device's certificates, without duplicates. Every DER is parsed as
+/// a trust anchor first and dropped if rustls can't use it, so one odd certificate on a device
+/// never stops the client from building (reqwest fails the whole build on a bad root).
+#[cfg(any(test, target_os = "android"))]
+pub(crate) fn trust_anchors<'b>(
+    bundled: impl IntoIterator<Item = &'b [u8]>,
+    device: &[Vec<u8>],
+) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut take = |der: &[u8]| {
+        let mut probe = rustls::RootCertStore::empty();
+        if seen.insert(der.to_vec())
+            && probe
+                .add(rustls::pki_types::CertificateDer::from(der))
+                .is_ok()
+        {
+            out.push(der.to_vec());
+        }
+    };
+    bundled.into_iter().for_each(&mut take);
+    device.iter().for_each(|d| take(d));
+    out
+}
+
+/// Trust exactly these roots (no platform verifier).
+#[cfg(any(test, target_os = "android"))]
+fn certs_only(
+    b: reqwest::blocking::ClientBuilder,
+    anchors: &[Vec<u8>],
+) -> reqwest::blocking::ClientBuilder {
+    b.tls_certs_only(
+        anchors
+            .iter()
+            .filter_map(|der| reqwest::tls::Certificate::from_der(der).ok()),
+    )
 }
 
 /// This host answers 403 when the request names the app. A plain library UA is accepted.
@@ -166,6 +232,62 @@ fn send_failure(host: &str, e: &reqwest::Error) -> FetchFailure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ---- Android trust anchors (net::trust_anchors; the JNI read itself needs a device) ----
+
+    /// A public CA certificate made for these tests (no key kept), standing in for a CA the user
+    /// added on the phone.
+    const USER_CA: &[u8] = include_bytes!("testdata/user-ca.der");
+
+    #[test]
+    fn android_roots_keep_the_bundled_set_and_build_a_client() {
+        let anchors = trust_anchors(bundled_roots(), &[]);
+        assert!(anchors.len() > 100, "{}", anchors.len());
+        assert_eq!(
+            anchors.len(),
+            bundled_roots().count(),
+            "no bundled root dropped"
+        );
+        let client = certs_only(reqwest::blocking::Client::builder(), &anchors).build();
+        assert!(client.is_ok(), "{:?}", client.err());
+    }
+
+    #[test]
+    fn android_roots_add_user_cas_and_drop_duplicates_and_garbage() {
+        let bundled: Vec<&[u8]> = bundled_roots().collect();
+        let device = vec![
+            USER_CA.to_vec(),
+            bundled[0].to_vec(), // a system CA the device also lists
+            USER_CA.to_vec(),    // listed twice
+            b"not a certificate".to_vec(),
+            Vec::new(),
+            USER_CA[..USER_CA.len() / 2].to_vec(), // truncated DER
+        ];
+        let anchors = trust_anchors(bundled.iter().copied(), &device);
+        assert_eq!(anchors.len(), bundled.len() + 1);
+        assert_eq!(anchors.last().map(Vec::as_slice), Some(USER_CA));
+        assert_eq!(
+            anchors.iter().filter(|a| a.as_slice() == USER_CA).count(),
+            1
+        );
+        // Garbage never reaches reqwest, which would fail the whole client build on it.
+        let client = certs_only(reqwest::blocking::Client::builder(), &anchors).build();
+        assert!(client.is_ok(), "{:?}", client.err());
+        let raw = reqwest::blocking::Client::builder()
+            .tls_certs_only(reqwest::tls::Certificate::from_der(b"not a certificate"))
+            .build();
+        assert!(raw.is_err(), "reqwest rejects a bad root, hence the filter");
+    }
+
+    #[test]
+    fn android_roots_without_a_device_store_are_the_webpki_set() {
+        // device_certificates() failing (no JNI context) leaves the bundled roots only.
+        let device: Vec<Vec<u8>> = Vec::new();
+        let anchors = trust_anchors(bundled_roots(), &device);
+        assert!(bundled_roots()
+            .zip(&anchors)
+            .all(|(b, a)| b == a.as_slice()));
+    }
 
     #[test]
     fn the_scoreboard_host_does_not_get_the_app_user_agent() {

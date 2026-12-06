@@ -58,3 +58,61 @@ R1–R10 are unchanged, with one exception (R11): a final the user keeps watchin
 it holds the audio tile. `keep_stream` only applies to a final. If the final had the audio when
 it went final, the UI follows `keep_stream` with `set_audio_tile` (audio-follow turns off);
 otherwise Keep watching keeps the picture only.
+
+## Update (2026-12-05): the game clock decides, not any text
+
+The picture watch used to call the scorebug "on" whenever a still plate showed any number. A
+commercial's "SAVE 25%", a phone number, a channel number or a promo time ("SAT 7:30") kept the
+tile live and could end a break early. Now the game clock decides (`breaks/picture.rs`, the
+same path for the desktop's system OCR, the built-in reader and ML Kit on the phone, which all
+arrive as `ScreenWord`s):
+
+- **Clocked stream.** A stream becomes clocked once its game clock has been seen running: two
+  reads where the clock moved by 1–20 s on a still plate. A promo time never ticks, so it can't
+  teach this. Sports with no game clock (baseball, `Sport::has_game_clock`) never become clocked.
+- **On a clocked stream** the scorebug is on only when the frame shows the game clock (running,
+  stopped or 0:00), a halftime mark, an overtime mark (football overtime has no clock), or a
+  score pair (not lower than the last score read beside the clock; the engine checks it against
+  this game's totals). Other text, digits included, is a missing scorebug, i.e. break evidence.
+  `PictureUpdate.clock_expected` says the rule is in effect, and `game_graphic_on` returns
+  `Some(false)` for a clocked frame that shows only text.
+- **Stopped clock:** still the scorebug (timeouts, reviews). `clock_stuck` stays a finals cue
+  only. **0:00:** still the scorebug; it does not hold back a period break.
+- **The game clock** on a clocked stream is a time within 20 s of the last game clock (it stops
+  for a commercial, so the return matches), or one where the period moved forward, or within 20 s
+  of the feed clock at the stream delay, or one a second read moved from (a running clock). Right
+  after a scorebug frame, one read that jumped keeps the previous time, as on any stream; a time
+  that then does not move is dropped. A promo's period word is not taken as the period.
+- **Not clocked yet** (first samples, baseball, a clock font the reader can't read): the old rule,
+  a number on a still plate.
+
+Because only game-graphic frames count as "scorebug up", an ad banner can no longer lock the
+scorebug box or teach the network mark.
+
+Highlights and replays (the scorebug gone, a REPLAY/HIGHLIGHT tag or a trusted network mark on
+screen) are not misses, and a black frame or silence during one does not confirm a LIKELY; see
+ADR-011's 2026-12-05 update.
+
+## Update (2026-12-05): commercial detection off wins
+
+Spectra's per-stream toggle (`Command::SetCommercials`, `Tile`/`Source.breaks_off`, merged from
+main at 6ae6bf7) and a linear channel (`linear`) turn commercial detection off for a stream. The
+detector knows it per tile (`BreakDetector::set_commercials_off`). The engine sets it from
+`breaks_off || linear` before the detector reads anything for the tile, and at every tick:
+
+- **Nothing calls a commercial or a likely break there.** `set` refuses LIKELY_BREAK and BREAK.
+  Scorebug and highlight samples, a quiet picture with no period status, and black-frame or
+  silence hints are ignored. A stoppage in the feed leaves the tile live. The engine applies
+  the flag before it routes a feed event, not only at the next tick, so a kickoff in the first
+  poll after a saved toggle cannot call one. The clock rule and the highlight path both sit
+  behind this, so neither can call a commercial, end one or learn that
+  the network mark leaves for commercials while detection is off. The picture watch still reads
+  the game clock, because it syncs the delay.
+- **Halftime, intermission, a delay and the final** apply as before.
+- **A change either way starts the picture evidence over:** the miss run, a highlight, the
+  replay-return count and a pending return check. A highlight or a miss run from before the
+  change is not stranded. Turning detection off also drops a commercial call
+  (`release_commercial`, which now clears a highlight read during the call). The engine's own
+  guard from 6ae6bf7 stays.
+- **The director** does not take the learned mark going away as "off air" (`Other`) for such a
+  tile.

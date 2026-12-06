@@ -411,6 +411,8 @@ describe('SettingsPanel', () => {
     const meter = screen.getByRole('slider', { name: 'Switch margin' });
     expect(meter).toHaveAttribute('aria-valuenow', '12');
     expect(meter).toHaveAttribute('aria-valuetext', '12 points');
+    // The same margin decides Auto's grid vs 1 + n shape.
+    expect(screen.getByText(/Auto layout also uses it/)).toBeInTheDocument();
     meter.focus();
     await user.keyboard('{ArrowRight}');
     expect(bridge.saveSettings).toHaveBeenLastCalledWith({ directorMargin: 13 });

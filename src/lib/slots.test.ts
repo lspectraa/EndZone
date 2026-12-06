@@ -16,17 +16,16 @@ import {
   type Rect,
 } from './slots';
 
-const ALL: NamedLayout[] = ['focus', 'two', 'main3', 'quad', 'main5', 'grid6', 'main7', 'grid8'];
+const ALL: NamedLayout[] = ['focus', 'main3', 'quad', 'main5', 'grid6', 'main7', 'grid8'];
 const overlap = (a: Rect, b: Rect) =>
   Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.5 &&
   Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.5;
 
 describe('named layouts', () => {
-  it('has the eight layouts in order, next to the count-based n1…n8', () => {
+  it('has the seven layouts in order, next to the count-based n1…n8', () => {
     expect(NAMED_LAYOUTS.map((l) => l.id)).toEqual(ALL);
     expect(NAMED_LAYOUTS.map((l) => l.label)).toEqual([
       'Focus',
-      'Side by side',
       '1 + 3',
       'Quad',
       '1 + 5',
@@ -34,15 +33,20 @@ describe('named layouts', () => {
       '1 + 7',
       'Eight',
     ]);
-    expect(NAMED_LAYOUTS.map((l) => l.tiles)).toEqual([1, 2, 4, 4, 6, 6, 8, 8]);
+    expect(NAMED_LAYOUTS.map((l) => l.tiles)).toEqual([1, 4, 4, 6, 6, 8, 8]);
     expect(NAMED_LAYOUTS.filter((l) => l.equal).map((l) => l.id)).toEqual(['quad', 'grid6', 'grid8']);
     expect(layoutFor(8).countClass).toBe('n8');
     expect(isNamedLayout('grid8')).toBe(true);
     expect(isNamedLayout('collapse')).toBe(false);
   });
 
-  it('groups the menu by tile count 1 · 2 · 4 · 6 · 8', () => {
-    expect(LAYOUT_GROUPS.map(([n]) => n)).toEqual([1, 2, 4, 6, 8]);
+  it('no longer has Side by side, so a saved pick of it falls back to Auto', () => {
+    expect(isNamedLayout('two')).toBe(false);
+    expect(NAMED_LAYOUTS.some((l) => l.label === 'Side by side' || l.tiles === 2)).toBe(false);
+  });
+
+  it('groups the menu by tile count 1 · 4 · 6 · 8', () => {
+    expect(LAYOUT_GROUPS.map(([n]) => n)).toEqual([1, 4, 6, 8]);
     for (const [n, ids] of LAYOUT_GROUPS) for (const id of ids) expect(layoutInfo(id).tiles).toBe(n);
     expect(LAYOUT_GROUPS.flatMap(([, ids]) => ids)).toEqual(ALL);
   });
@@ -50,21 +54,60 @@ describe('named layouts', () => {
   it('G cycles 1 → 8 tiles and wraps', () => {
     let id: NamedLayout = 'focus';
     const seen: NamedLayout[] = [id];
-    for (let i = 0; i < 8; i++) seen.push((id = nextLayout(id)));
+    for (let i = 0; i < ALL.length; i++) seen.push((id = nextLayout(id)));
     expect(seen).toEqual([...ALL, 'focus']);
   });
 
   it('picks a main-plus layout for the tile count until the user chooses', () => {
-    expect([1, 2, 3, 4, 5, 6, 7, 8].map(autoLayout)).toEqual([
+    const counts = [1, 2, 3, 4, 5, 6, 7, 8];
+    const mainPlus = ['focus', 'main3', 'main3', 'main3', 'main5', 'main5', 'main7', 'main7'];
+    expect(counts.map((n) => autoLayout(n))).toEqual(mainPlus);
+    expect(counts.map((n) => autoLayout(n, 'main_plus'))).toEqual(mainPlus);
+  });
+
+  it('uses the equal grids when the core says no game stands out', () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 8].map((n) => autoLayout(n, 'grid'))).toEqual([
       'focus',
-      'two',
-      'main3',
-      'main3',
-      'main5',
-      'main5',
-      'main7',
-      'main7',
+      'quad',
+      'quad',
+      'quad',
+      'grid6',
+      'grid6',
+      'grid8',
+      'grid8',
     ]);
+    for (const n of [2, 4, 6, 8]) {
+      expect(layoutInfo(autoLayout(n, 'grid')).equal).toBe(true);
+      expect(layoutInfo(autoLayout(n, 'main_plus')).equal).toBe(false);
+    }
+  });
+
+  it('keeps the presence rules in the grid shape', () => {
+    const on = (index: number) => ({ index, source: {}, brk: { state: 'live' as const, halftime: false } });
+    const ad = (index: number) => ({ index, source: {}, brk: { state: 'break' as const, halftime: false } });
+    const final = (index: number) => ({
+      index,
+      source: {},
+      brk: { state: 'final' as const, halftime: false },
+    });
+    const half = (index: number) => ({
+      index,
+      source: {},
+      brk: { state: 'halftime' as const, halftime: true },
+    });
+    // Halftime stays off and a commercial only takes a spare slot, whatever the shape.
+    const g = autoBoard([on(0), on(1), on(2), ad(3), half(4), ad(5)], 2, [], 'grid');
+    expect(g.layout).toBe('quad');
+    expect(g.order).toEqual([0, 1, 2, 3]);
+    // An equal layout does not pull the featured tile into slot 0.
+    expect(g.order[0]).toBe(0);
+    const m = autoBoard([on(0), on(1), on(2), ad(3), half(4), ad(5)], 2, [], 'main_plus');
+    expect(m.layout).toBe('main3');
+    expect(m.order[0]).toBe(2);
+    // One game on is Focus in either shape; a final counts as on.
+    expect(autoBoard([on(0), ad(1)], 0, [], 'grid').layout).toBe('focus');
+    expect(autoBoard([on(0), final(1), on(2), on(3), on(4)], 0, [], 'grid').layout).toBe('grid6');
+    expect(autoBoard([], null, [], 'grid')).toEqual({ layout: 'focus', order: [] });
   });
 
   it('sizes Auto from games on, hides intermissions, and focuses a single game', () => {
@@ -90,9 +133,10 @@ describe('named layouts', () => {
     expect(one.layout).toBe('focus');
     expect(one.order).toEqual([0]);
 
+    // Two games on: 1 + 3, and the commercial takes a spare slot. Halftime stays off.
     const two = autoBoard([on(0), on(1), ad(2), away(3, 'halftime')], 0);
-    expect(two.layout).toBe('two');
-    expect(two.order).toEqual([0, 1]);
+    expect(two.layout).toBe('main3');
+    expect(two.order).toEqual([0, 1, 2]);
 
     // Three games on leave one spare slot in 1 + 3, so one commercial stays up.
     const spare = autoBoard([on(0), on(1), on(4), ad(2), ad(3), away(5, 'delay')], 0);
@@ -110,6 +154,44 @@ describe('named layouts', () => {
     expect(autoBoard([away(0, 'intermission'), away(1, 'halftime')], 0).order).toEqual([]);
   });
 
+  it('never counts a stream with commercial detection off, or a linear channel, as a commercial', () => {
+    const ad = (index: number, extra: { breaksOff?: boolean; linear?: boolean } = {}) => ({
+      index,
+      source: {},
+      brk: { state: 'break' as const, halftime: false },
+      ...extra,
+    });
+    const on = (index: number) => ({ index, source: {}, brk: { state: 'live' as const, halftime: false } });
+    // The engine already sends these live (core `TileView::layout_state`); an older snapshot that
+    // still has a commercial on one follows the same rule.
+    expect(autoPresence(ad(0, { breaksOff: true }))).toBe('on');
+    expect(autoPresence(ad(0, { linear: true }))).toBe('on');
+    expect(autoPresence(ad(0, { breaksOff: false }))).toBe('commercial');
+    // Halftime, intermission and a delay stay what they are.
+    expect(
+      autoPresence({ index: 0, source: {}, breaksOff: true, brk: { state: 'break', halftime: true } }),
+    ).toBe('away');
+    expect(
+      autoPresence({ index: 0, source: {}, breaksOff: true, brk: { state: 'halftime', halftime: true } }),
+    ).toBe('away');
+    expect(
+      autoPresence({ index: 0, source: {}, linear: true, brk: { state: 'delay', halftime: false } }),
+    ).toBe('away');
+
+    // Two games on plus one with commercials off and one channel: four games on, not two with
+    // spare slots for commercials.
+    const board = autoBoard(
+      [on(0), on(1), ad(2, { breaksOff: true }), ad(3, { linear: true }), ad(4)],
+      0,
+      [],
+      'grid',
+    );
+    expect(board.layout).toBe('quad');
+    expect(board.order).toEqual([0, 1, 2, 3]);
+    // Alone beside commercials, a stream with commercials off is the one game on: Focus.
+    expect(autoBoard([ad(0), ad(1, { breaksOff: true }), ad(2)], 0)).toEqual({ layout: 'focus', order: [1] });
+  });
+
   for (const [W, H] of [
     [1416, 700],
     [1116, 700],
@@ -118,7 +200,7 @@ describe('named layouts', () => {
   ] as const) {
     it(`every slot is 16:9, inside the stage and non-overlapping at ${W}×${H}`, () => {
       for (const id of ALL) {
-        const { rects, bench } = layoutGeometry(id, W, H);
+        const { rects } = layoutGeometry(id, W, H);
         expect(rects).toHaveLength(layoutInfo(id).tiles);
         rects.forEach((r) => {
           expect(r.w / r.h).toBeCloseTo(16 / 9, 3);
@@ -129,7 +211,6 @@ describe('named layouts', () => {
         });
         for (let a = 0; a < rects.length; a++)
           for (let b = a + 1; b < rects.length; b++) expect(overlap(rects[a]!, rects[b]!)).toBe(false);
-        expect(bench != null).toBe(id === 'two');
       }
     });
   }
@@ -175,7 +256,7 @@ describe('arrangeOrder', () => {
     expect(arrangeOrder(tiles, tiles, 6, null, 'quad')).toEqual([0, 1, 2, 6, 4, 5, 3, 7]);
   });
 
-  it('benches tiles past the layout count and keeps new tiles at the end', () => {
+  it('keeps tiles past the layout count off-screen and new tiles at the end', () => {
     // Fewer slots than tiles: Focus shows the featured tile, the rest wait off-screen.
     const order = arrangeOrder([3, 1], [1, 3, 5], 5, 3, 'focus');
     expect(order[0]).toBe(5);
@@ -184,7 +265,7 @@ describe('arrangeOrder', () => {
     expect(arrangeOrder([0, 1], [0, 1, 2], null, null, 'grid8')).toEqual([0, 1, 2]);
   });
 
-  it('swaps two tiles for the swap picker and the bench', () => {
+  it('swaps two tiles for the swap picker', () => {
     expect(swapInOrder([0, 1, 2, 3], 1, 3)).toEqual([0, 3, 2, 1]);
     expect(swapInOrder([0, 1], 1, 9)).toEqual([0, 1]);
   });

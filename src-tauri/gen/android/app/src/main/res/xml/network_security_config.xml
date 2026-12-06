@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Streams play exactly as on the desktop app (owner decision, 2026-12-04): plain http:// is
+  allowed for every host in debug AND release builds (LAN tuners, local add-ons, http HLS), and
+  certificates from the system store and user-installed CAs are trusted. No source restrictions.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

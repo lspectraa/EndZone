@@ -13,3 +13,4 @@
 | [009](ADR-009-demo-and-replay.md) | One engine for live, demo and replay | Accepted |
 | [010](ADR-010-featured-game-algorithm.md) | Featured game algorithm (FeatureScore) | Accepted, amended by 011 |
 | [011](ADR-011-big-moments-latency-watermarks.md) | Big moments, stream latency, tunable intervals, watermark detection | Accepted |
+| [012](ADR-012-android.md) | Android app: phone UI, four tiles, background audio and PiP, ML Kit OCR | Accepted |

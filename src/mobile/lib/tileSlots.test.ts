@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import { slotsView, tile } from '../../test/fixtures';
+import type { TileView } from '../../types';
+import { displayOrder, guardOf, MAX_MOBILE_TILES, setSlots, slotScores, unplayableTiles } from './tileSlots';
+
+// The slot rules themselves (selection, margin, protection, break grace, Keep, pins, cuts) run in
+// the core and are tested there: crates/endzone-core/src/director/slots/tests.rs. These tests
+// cover the UI adapter only.
+
+describe('tileSlots adapter', () => {
+  it('1+3 puts the program on the big screen without touching the state', () => {
+    const order = [0, 1, 2, 3];
+    expect(displayOrder(order, 2, 'one_plus_three')).toEqual([2, 1, 0, 3]);
+    expect(displayOrder(order, 0, 'one_plus_three')).toEqual([0, 1, 2, 3]);
+    expect(displayOrder(order, 2, 'grid')).toEqual([0, 1, 2, 3]);
+    expect(displayOrder(order, 7, 'one_plus_three')).toEqual([0, 1, 2, 3]);
+    expect(displayOrder(order, null, 'one_plus_three')).toEqual([0, 1, 2, 3]);
+    expect(order).toEqual([0, 1, 2, 3]);
+  });
+
+  it('reads slot scores and guards from the core view', () => {
+    const view = slotsView([60, 50, 40, 30, 20], [0, 1, 2, 3], {
+      guards: { 0: 'listening', 1: 'program', 2: 'break', 3: 'returning' },
+    });
+    expect([...slotScores(view)]).toEqual([
+      [0, 60],
+      [1, 50],
+      [2, 40],
+      [3, 30],
+      [4, 20],
+    ]);
+    expect(guardOf(view, 2)).toBe('break');
+    expect(guardOf(view, 3)).toBe('returning');
+    expect(guardOf(view, 4)).toBeNull();
+    // The desktop (or a snapshot before `set_slots`) has no view.
+    expect(slotScores(null).size).toBe(0);
+    expect(guardOf(undefined, 0)).toBeNull();
+  });
+
+  it('lists the tiles with a stream this device cannot play, not the empty ones', () => {
+    const tiles: TileView[] = [
+      tile(3, 'g3'),
+      tile(0, 'g0'),
+      tile(1, 'g1', { source: null }),
+      tile(2, 'g2', {
+        source: {
+          label: 'Provider',
+          typeLabel: 'Provider window',
+          detail: '',
+          kind: { kind: 'provider_window', external_url: 'https://example.com' },
+        },
+      }),
+    ];
+    const playable = (t: TileView) => t.source?.kind.kind !== 'provider_window' && t.index !== 3;
+    expect(unplayableTiles(tiles, playable)).toEqual([2, 3]);
+  });
+
+  it('builds set_slots with 1–4 screens', () => {
+    expect(setSlots(4, [2])).toEqual({ type: 'set_slots', capacity: 4, unplayable: [2] });
+    expect(setSlots(9, [])).toMatchObject({ capacity: MAX_MOBILE_TILES });
+    expect(setSlots(0, [])).toMatchObject({ capacity: 1 });
+    expect(setSlots(2.4, [])).toMatchObject({ capacity: 2 });
+  });
+});
+
+describe('the director sensitivity dial is gone (E2)', () => {
+  // The swap margin is the shared `directorMargin` setting; no second scale may come back.
+  const sources = import.meta.glob('/src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true });
+
+  it('no UI source mentions a sensitivity scale', () => {
+    const files = Object.entries(sources).filter(
+      ([path]) => !path.endsWith('.test.ts') && !path.endsWith('.test.tsx'),
+    );
+    expect(files.length).toBeGreaterThan(50);
+    const hits = files
+      .filter(([, text]) => /sensitivity|SENSITIVITY_|marginForSensitivity/.test(String(text)))
+      .map(([path]) => path);
+    expect(hits).toEqual([]);
+  });
+});

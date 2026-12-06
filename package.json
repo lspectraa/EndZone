@@ -15,7 +15,18 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "tauri": "tauri",
-    "screenshots": "node scripts/screenshots.mjs"
+    "screenshots": "node scripts/screenshots.mjs",
+    "screenshots:mobile": "node scripts/mobile-screenshots.mjs",
+    "android:doctor": "node scripts/android.mjs doctor",
+    "android:init": "node scripts/android.mjs init",
+    "android:dev": "node scripts/android.mjs dev",
+    "android:dev:win": "powershell -ExecutionPolicy Bypass -File ./scripts/android-dev.ps1",
+    "android:build:debug": "node scripts/android.mjs build --debug",
+    "android:build": "node scripts/android.mjs build",
+    "android:build:sideload": "node scripts/android.mjs build --debug-signed",
+    "android:install": "node scripts/android.mjs install",
+    "android:logcat": "node scripts/android.mjs logcat",
+    "clippy:android": "node scripts/clippy-android.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",

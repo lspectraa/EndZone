@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mobile-media"
+description = "Enables the mobile_media command without any pre-configured scope."
+commands.allow = ["mobile_media"]
+
+[[permission]]
+identifier = "deny-mobile-media"
+description = "Denies the mobile_media command without any pre-configured scope."
+commands.deny = ["mobile_media"]

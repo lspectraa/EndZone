@@ -1,4 +1,4 @@
-import type { BreakState } from '../types';
+import type { AutoStyle, BreakState } from '../types';
 
 /** Grid placement for however many tiles are actually on screen. */
 export interface StageLayout {
@@ -89,7 +89,7 @@ export function nextSlotOrder(
 // ---- Named layouts (multiview v3): picked from the Layout menu, `G` cycles. ----
 // They sit next to the count-based n1…n8 above. Every tile stays 16:9.
 
-export type NamedLayout = 'focus' | 'two' | 'main3' | 'quad' | 'main5' | 'grid6' | 'main7' | 'grid8';
+export type NamedLayout = 'focus' | 'main3' | 'quad' | 'main5' | 'grid6' | 'main7' | 'grid8';
 
 export interface LayoutInfo {
   id: NamedLayout;
@@ -104,7 +104,6 @@ export interface LayoutInfo {
 
 export const NAMED_LAYOUTS: readonly LayoutInfo[] = [
   { id: 'focus', label: 'Focus', desc: 'one game', tiles: 1, equal: false },
-  { id: 'two', label: 'Side by side', desc: 'two + bench', tiles: 2, equal: false },
   { id: 'main3', label: '1 + 3', desc: 'main + three', tiles: 4, equal: false },
   { id: 'quad', label: 'Quad', desc: '2 × 2', tiles: 4, equal: true },
   { id: 'main5', label: '1 + 5', desc: 'main + five', tiles: 6, equal: false },
@@ -113,10 +112,9 @@ export const NAMED_LAYOUTS: readonly LayoutInfo[] = [
   { id: 'grid8', label: 'Eight', desc: '3 · 3 · 2', tiles: 8, equal: true },
 ];
 
-/** The Layout menu, grouped by tile count (1 · 2 · 4 · 6 · 8). */
+/** The Layout menu, grouped by tile count (1 · 4 · 6 · 8). */
 export const LAYOUT_GROUPS: readonly (readonly [number, readonly NamedLayout[]])[] = [
   [1, ['focus']],
-  [2, ['two']],
   [4, ['main3', 'quad']],
   [6, ['main5', 'grid6']],
   [8, ['main7', 'grid8']],
@@ -131,15 +129,18 @@ export function layoutInfo(id: NamedLayout): LayoutInfo {
 }
 
 /**
- * The layout used until the user picks one: a main tile plus the rest, sized for the tile count
- * (the same shape as the count-based grid).
+ * The layout used until the user picks one, sized for the games on. The core decides the shape
+ * from the director's scores (`snap.autoStyle`, `director/auto_layout.rs`): `main_plus` when one
+ * game leads the others by more than the switch margin, `grid` when they are close. One game is
+ * Focus either way. Two games use the 4-tile layouts (1 + 3 or Quad); the spare slots take games
+ * in commercial, else stay empty.
  */
-export function autoLayout(count: number): NamedLayout {
+export function autoLayout(count: number, style: AutoStyle = 'main_plus'): NamedLayout {
   if (count <= 1) return 'focus';
-  if (count === 2) return 'two';
-  if (count <= 4) return 'main3';
-  if (count <= 6) return 'main5';
-  return 'main7';
+  const grid = style === 'grid';
+  if (count <= 4) return grid ? 'quad' : 'main3';
+  if (count <= 6) return grid ? 'grid6' : 'main5';
+  return grid ? 'grid8' : 'main7';
 }
 
 /** A tile Auto can size a layout from. Tiles with no stream are ignored. */
@@ -148,12 +149,18 @@ export interface AutoTile {
   source: unknown;
   kept?: boolean;
   brk: { state: BreakState; halftime: boolean };
+  /** Commercial detection is off for this stream (the tile menu's toggle). */
+  breaksOff?: boolean;
+  /** A linear channel: commercial detection stays off. */
+  linear?: boolean;
 }
 
 /**
  * Whether Auto puts this stream on the grid.
  * `on` is play, or a final (the picture stays so it can be kept). A commercial does not count
- * toward the layout. Halftime, intermission, and a weather delay stay off the grid.
+ * toward the layout. Halftime, intermission, and a weather delay stay off the grid. A stream with
+ * commercial detection off, or a linear channel, is never in a commercial (core
+ * `TileView::layout_state`); the engine already sends it live.
  */
 export function autoPresence(t: AutoTile): 'on' | 'commercial' | 'away' | 'empty' {
   if (t.source == null) return 'empty';
@@ -163,7 +170,8 @@ export function autoPresence(t: AutoTile): 'on' | 'commercial' | 'away' | 'empty
     case 'final':
       return 'on';
     case 'break':
-      return t.brk.halftime ? 'away' : 'commercial';
+      if (t.brk.halftime) return 'away';
+      return t.breaksOff === true || t.linear === true ? 'on' : 'commercial';
     case 'halftime':
     case 'intermission':
     case 'delay':
@@ -176,15 +184,17 @@ export function autoPresence(t: AutoTile): 'on' | 'commercial' | 'away' | 'empty
 }
 
 /**
- * Auto's grid: sized by games actually on. Commercials do not raise the count; they fill a
- * spare slot of that layout when one is left. Intermissions, halftimes, and delays stay off
- * the grid (the panel still lists them). A final stays up. One game on is Focus until another
- * is on. When every game is in a commercial, the layout follows those.
+ * Auto's grid: sized by games actually on, in the shape the core picked (`style`, see
+ * `autoLayout`). Commercials do not raise the count; they fill a spare slot of that layout when
+ * one is left. Intermissions, halftimes, and delays stay off the grid (the panel still lists
+ * them). A final stays up. One game on is Focus until another is on. When every game is in a
+ * commercial, the layout follows those.
  */
 export function autoBoard(
   tiles: readonly AutoTile[],
   featured: number | null,
   prev: readonly number[] = [],
+  style: AutoStyle = 'main_plus',
 ): { layout: NamedLayout; order: number[] } {
   const on: number[] = [];
   const commercial: number[] = [];
@@ -195,7 +205,7 @@ export function autoBoard(
   }
   const count = on.length > 0 ? on.length : commercial.length;
   if (count === 0) return { layout: 'focus', order: [] };
-  const layout = autoLayout(count);
+  const layout = autoLayout(count, style);
   const spare = Math.max(0, layoutInfo(layout).tiles - (on.length > 0 ? on.length : 0));
   const commercialShown =
     on.length > 0
@@ -227,20 +237,13 @@ export interface Rect {
 
 /**
  * Slot rectangles for a stage of `width` × `height` px, slot 0 first (the main tile in the
- * 1 + N layouts). Every slot is 16:9 and the group is centred. Side by side also returns the
- * area under the two tiles for the "Also live" bench.
+ * 1 + N layouts). Every slot is 16:9 and the group is centred.
  */
-export function layoutGeometry(
-  id: NamedLayout,
-  width: number,
-  height: number,
-  gap = 8,
-): { rects: Rect[]; bench: Rect | null } {
+export function layoutGeometry(id: NamedLayout, width: number, height: number, gap = 8): { rects: Rect[] } {
   const W = Math.max(0, width);
   const H = Math.max(0, height);
   const G = gap;
   const r: Rect[] = [];
-  let bench: Rect | null = null;
   const put = (x: number, y: number, w: number, h: number) => r.push({ x, y, w, h });
   /** The largest 16:9 cell that fits `cols` × `rows` with gaps. */
   const cell = (cols: number, rows: number): [number, number] => {
@@ -271,19 +274,6 @@ export function layoutGeometry(
         w = (h * 16) / 9;
       }
       put((W - w) / 2, 0, w, h);
-      break;
-    }
-    case 'two': {
-      let w = (W - G) / 2;
-      let h = (w * 9) / 16;
-      if (h > H) {
-        h = H;
-        w = (h * 16) / 9;
-      }
-      const x0 = (W - (2 * w + G)) / 2;
-      put(x0, 0, w, h);
-      put(x0 + w + G, 0, w, h);
-      bench = { x: 0, y: h + 20, w: W, h: Math.max(0, H - h - 20) };
       break;
     }
     case 'main3': {
@@ -328,13 +318,13 @@ export function layoutGeometry(
       break;
     }
   }
-  return { rects: r, bench };
+  return { rects: r };
 }
 
 /**
  * Slot order for a named layout: every tile, slot 0 first; the first `tiles` are on screen.
  *
- * - 1 + N layouts (and Focus, Side by side): the featured tile takes slot 0, and the tile it
+ * - 1 + N layouts (and Focus): the featured tile takes slot 0, and the tile it
  *   replaces takes the slot it left, so nothing else reshuffles.
  * - Equal layouts (Quad, Six, Eight): nothing moves when another tile becomes main, unless it
  *   was off-screen; then it trades places with the old main (or the last slot).
@@ -366,7 +356,7 @@ export function arrangeOrder(
   return order;
 }
 
-/** Trade the slots of two tiles (the swap picker, "Swap in" on the bench). */
+/** Trade the slots of two tiles (the swap picker). */
 export function swapInOrder(order: readonly number[], a: number, b: number): number[] {
   const next = [...order];
   const i = next.indexOf(a);

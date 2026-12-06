@@ -948,13 +948,17 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "endzone-core",
+ "jni 0.21.1",
  "libc",
+ "ndk-context",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
+ "webpki-root-certs",
  "windows 0.61.3",
 ]
 

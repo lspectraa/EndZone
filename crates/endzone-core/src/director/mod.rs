@@ -28,6 +28,7 @@
 //! Deterministic and explainable: no clock reads, no randomness, no model call. Every score carries
 //! its [`FeatureBreakdown`].
 
+pub mod auto_layout;
 pub mod caption;
 pub mod config;
 pub mod content;
@@ -35,6 +36,7 @@ pub mod inputs;
 pub mod moments;
 pub mod score;
 pub mod situations;
+pub mod slots;
 
 use crate::breaks::watermark::WatermarkSignal;
 use crate::breaks::Stoppage;
@@ -43,8 +45,9 @@ use crate::model::{
     BreakState, DetectionMode, Game, GameId, GameStatus, Millis, PlayType, Side,
     MAX_STREAM_DELAY_MS,
 };
+pub use auto_layout::AutoStyle;
 use caption::{Caption, CaptionFacts, CaptionWriter};
-pub use config::{DirectorConfig, FeaturedBreakPolicy, PinMode};
+pub use config::{AutoLayoutConfig, DirectorConfig, FeaturedBreakPolicy, PinMode, SlotConfig};
 use content::ContentTracker;
 pub use content::ContentType;
 use inputs::Swing;

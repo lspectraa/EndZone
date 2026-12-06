@@ -2,6 +2,117 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Director, multiview and commercial tweaks (2026-12-05)
+
+Requested by Spectra on 2026-12-05.
+
+- **Side by side is gone from the PC multiview.** The layout and its "Also live" bench are
+  removed from the Layout menu, `G`, Auto and the code (CSS, geometry, tests). Seven layouts
+  remain: Focus, 1 + 3, Quad, 1 + 5, Six, 1 + 7, Eight. A saved Side by side pick falls back to
+  Auto. Two games on Auto use 1 + 3 (the spare slots take games in commercial, else stay empty).
+  The phone's 1 + 3 / 2 × 2 screens are unchanged.
+- **Auto uses an equal grid when no game stands out.** The core now decides Auto's shape
+  (`director/auto_layout.rs`, `snap.autoStyle`): 1 + n only while one game in play leads the
+  runner-up by more than the switch margin (`directorMargin`); otherwise Quad, Six or Eight.
+  Exactly on the margin and ties count as close. A new shape waits 5 s while the same games
+  stay on; a change in which games are on applies at once. Settings → Switch margin says so.
+  The demo timeline was re-exported with the new field.
+- **A commercial is called from the game clock, not from any text.** Once a stream's game
+  clock has been seen running, only the clock (running, stopped or 0:00), a halftime mark,
+  overtime or the game's score mean the scorebug is up. An ad's "SAVE 25%", a phone number or a
+  promo time ("SAT 7:30") is now a missing scorebug instead of keeping the tile live. Baseball
+  and streams whose clock hasn't been read yet keep the old number rule. Desktop and Android
+  use the same core path (ADR-007 update).
+- **A highlight is never a commercial.** A frame without the scorebug that shows a REPLAY or
+  HIGHLIGHT tag, or the network mark, is a highlight: it no longer counts toward "back after
+  break", a black frame or silence during it doesn't confirm a likely break, and a tagged
+  replay with the network mark can end a commercial. The mark alone counts only on streams
+  where it has been seen to leave for a commercial, and for at most 30 s after the scorebug was
+  last up. The highlight discount (×0.55) is unchanged (ADR-011 update).
+- **Commercial detection off wins over the clock rule and the highlight path.** Spectra's
+  per-stream toggle (merged from main, 6ae6bf7) and linear channels turn commercial detection
+  off. There, neither the game-clock rule, the highlight path, nor a stoppage in the feed can
+  call, end or learn from a commercial, and a black frame or silence is ignored. The flag is
+  applied before a feed event is routed, not only at the next tick. Halftime, intermission, a
+  delay and the final still apply. Flipping the toggle mid-highlight or mid-miss-run starts the picture
+  evidence over, and the director no longer puts such a stream "off air" when the network mark
+  goes away (ADR-007 update).
+
+## [Unreleased] — Android audit fixes (2026-12-05)
+
+Fixes for the Dec 4 audit of the Android work (E1–E14). Built and tested on the build machine;
+device behaviour still needs the checklist in `docs/android.md` (items 15–21 are new).
+
+- **The phone's four tiles moved into the core** (`crates/endzone-core/src/director/slots.rs`,
+  `SlotConfig`, run by `Engine::tick`, Rust tests incl. real-engine scenarios). The phone turns
+  it on with the `set_slots` engine command and reads `snap.slots`; Keep, pin, swap, add and
+  remove are engine commands. `src/mobile/lib/tileSlots.ts` is a thin adapter; the browser
+  preview mirrors it approximately (`src/bridge/browserSlots.ts`).
+- **Fixed: a game in a break scored 0 and lost its screen.** Tiles keep the director's real
+  score; commercials, halftime and other stoppages get 3 min of grace, an unconfirmed return
+  30 s. Pins always leave room for the program, the tile you hear and one director screen, and
+  re-trim when capacity drops. Keep suppressions last until they expire, clock restarts reset
+  the timers, and a forced cut never bounces a fresh tile straight back.
+- **One margin.** The separate "Director sensitivity 1–7" dial is gone; the swap margin is the
+  director's switch margin (`directorMargin`, Settings › Director).
+- **Backups off.** `allowBackup="false"` plus backup and data-extraction rules that exclude
+  every domain, so `settings.json` and its API keys stay out of cloud backup and device
+  transfer. The unused FileProvider is removed.
+- **TLS trusts the phone's CAs.** On Android the shell's own HTTP trusts the bundled webpki roots
+  plus the phone's `AndroidCAStore` (system and user-added CAs, read over JNI, validated and
+  de-duplicated). Nothing is restricted; desktop TLS is unchanged.
+- **Release signing fails loudly.** A release build without a complete `keystore.properties`
+  stops with a clear error unless you ask for a debug-signed sideload build
+  (`npm run android:build:sideload`, `ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1` or
+  `-Pendzone.allowDebugSignedRelease=true`). The Gradle download is pinned with
+  `distributionSha256Sum`.
+- **`npm run clippy:android`** lints the Android-only Rust code for `aarch64-linux-android`
+  with `-D warnings` (CI wiring is the owner's call).
+- **Phone media bridge** probes the native plugin before use, surfaces failures (`lastError`,
+  a console warning) and clamps the volume.
+- **Provider tiles on Android** say "Opens in the desktop app." instead of offering a button
+  that hits Tauri's ACL error; refused commands show plain text.
+- **Config checks.** Every key in `tauri.android.conf.json` is checked against an allowlist, and
+  the dangerous-switch checks run on the merged Android config. The Android dev CSP allows
+  `ws://*:1421` for live reload over Wi-Fi.
+- **Docs.** `docs/android.md` (signing table, the sideload opt-in, `clippy:android`, new device
+  checks), `docs/SECURITY.md` (23 commands, three capabilities, `mobile_media` limits, Android
+  TLS, backups), `docs/ARCHITECTURE.md` and ADR-012 amendments; tests keep the command list and
+  doc references in sync. `MainActivity` takes its background from the theme colour resource.
+
+## [Unreleased] — Android app (2026-12-04)
+
+ADR-012. Built and unit-tested; device behaviour still needs a test on the phone
+(checklist in `docs/android.md`).
+
+- **Android shell.** Tauri 2 mobile target with the Gradle project committed
+  (`src-tauri/gen/android`), `tauri.android.conf.json`, capabilities split into `default`,
+  `desktop` (provider windows) and `mobile` (`mobile_media`). Cleartext and mixed content are
+  allowed in every build type (all domains, system + user CAs), so streams play as on the
+  desktop. TLS on Android uses rustls with `webpki-root-certs` (2026-12-05: plus the phone's CA
+  store); desktop TLS is unchanged. Release APKs use an optional, git-ignored
+  `keystore.properties` (2026-12-05: required for release builds unless explicitly opted out).
+- **Phone UI** (`src/mobile`, chosen at boot; `?mobile=1` in a browser): On now, Games,
+  Multiview (1 + 3 / 2 × 2), Player and Settings. Controls hide ~4 s after the last touch, a tap
+  reveals them, double-tap opens the Player, long-press opens the tile menu. One persistent wall,
+  so streams never reload between views. The toast lane, the final card and the dock never
+  overlap; safe areas respected. Provider-window tiles say "Opens on the desktop".
+- **Four tiles, no held queue.** A pure layer over the engine picks the four playing tiles by
+  FeatureScore: a swap margin (2026-12-05: the director's `directorMargin`; the sensitivity dial
+  was removed), 20 s protection, 3 min break grace, pinned and listening tiles never demoted,
+  big-moment cuts at once, and a toast with **Keep** for every director promotion. Fewer tiles on
+  mobile data (Settings › Phone). Moved into the core on 2026-12-05 (above).
+- **Background audio and PiP.** A Kotlin media plugin: foreground `mediaPlayback` service with a
+  media session and notification (Mute/Unmute, Stop), audio focus (calls mute and restore),
+  headphones-out mute, the WebView kept running in the background and in PiP, PiP with
+  auto-enter on Android 12+ and a Mute button. Side keys change the phone's media volume; one
+  EndZone volume + mute sits on top.
+- **Scorebug OCR on Android** with ML Kit Text Recognition v2 (Latin model bundled, no
+  download); the core reader is the fallback after a failed or slow read.
+- **Tooling.** `.vscode` Android launch configs and tasks (desktop ones kept),
+  `scripts/android.mjs` (cross-platform) and `scripts/android-dev.ps1` (Windows), npm
+  `android:*` scripts, `npm run screenshots:mobile` (412 × 915 captures + layout audit).
+
 ## [Unreleased] — Source restrictions removed (2026-11-28)
 
 - Add-on results are no longer dropped because they include a peer-to-peer, usenet, or archive

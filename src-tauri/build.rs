@@ -1,6 +1,7 @@
 //! Declares the app's own IPC commands so Tauri's ACL covers them: a command is callable only
 //! from a window whose capability grants its `allow-<command>` permission
-//! (see `capabilities/default.json`, which grants them to the main window only).
+//! (see `capabilities/`: `default.json` grants the shared ones, `desktop.json` the provider
+//! window and `mobile.json` the phone bridge, all to the main window only).
 //! Keep this list, `generate_handler!` in `src/lib.rs` and the capability in sync; the
 //! `security` tests in `src/lib.rs` fail when they drift.
 
@@ -27,6 +28,7 @@ const COMMANDS: &[&str] = &[
     "watch_channel",
     "open_external",
     "open_provider_window",
+    "mobile_media",
 ];
 
 fn main() {

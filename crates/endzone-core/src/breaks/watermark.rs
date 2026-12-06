@@ -112,7 +112,13 @@ pub struct WatermarkTracker {
     tag_pending: Option<(Option<Tag>, Millis)>,
     net_pending: Option<(Option<bool>, Millis)>,
     last: Option<Millis>,
+    /// Commercial samples with the learned mark gone, and with it still up.
+    break_gone: u16,
+    break_up: u16,
 }
+
+/// Commercial samples without the mark before it is trusted to leave for commercials.
+const MARK_LEAVES_MIN: u16 = 3;
 
 impl WatermarkTracker {
     /// Fold in one frame's read at `now` and return the state.
@@ -167,6 +173,25 @@ impl WatermarkTracker {
         self.net = settle(self.net, want_net, &mut self.net_pending, now, cfg.hold_ms);
         self.last = Some(now);
         self.signal(now, u64::MAX)
+    }
+
+    /// One sample taken during a commercial: whether the learned network mark was on screen
+    /// (`None`: no mark learned, or the frame can't tell).
+    pub fn note_break_sample(&mut self, mark_up: Option<bool>) {
+        match mark_up {
+            Some(true) => self.break_up = self.break_up.saturating_add(1),
+            Some(false) => self.break_gone = self.break_gone.saturating_add(1),
+            None => {}
+        }
+    }
+
+    /// The mark leaves for commercials on this stream: it was gone on at least
+    /// [`MARK_LEAVES_MIN`] commercial samples, and on at least as many as it stayed up. Only
+    /// then does the mark alone, with no scorebug, mean a highlight. A restreamer's watermark,
+    /// a channel that keeps its bug on ads, or an edge graphic learned as the mark stays up
+    /// through commercials and never qualifies (SPEC §2.3).
+    pub fn mark_leaves_for_breaks(&self) -> bool {
+        self.break_gone >= MARK_LEAVES_MIN && self.break_gone >= self.break_up
     }
 
     /// The reported state at `now`. No frame for `stale_ms`: Unknown.

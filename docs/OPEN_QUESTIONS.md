@@ -94,6 +94,7 @@ Not modelled, needs model fields first:
   deterministic, so there was no reason to slow it down.
 - **Watermark reader follow-ups (ADR-011, 2026-11-23).** The network-watermark stub is resolved.
   Open: linking a detected replay to the play it shows (SPEC §9), translucent marks with little
-  edge contrast, stylised tag fonts on platforms without a system text engine (Linux), and
-  whether the network mark alone should ever count as "not a commercial" (today only a tag
-  does). Hockey strength is still a stub, so the power-play imminent bonus never fires.
+  edge contrast, and stylised tag fonts on platforms without a system text engine (Linux).
+  The network mark alone now counts as a highlight on streams where it has been seen to leave
+  for commercials, for up to 30 s (ADR-011, 2026-12-05); the 3-sample trust rule and the 30 s
+  limit need checking on real broadcasts. Hockey strength is still a stub, so the power-play imminent bonus never fires.

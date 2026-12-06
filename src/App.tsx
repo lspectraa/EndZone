@@ -370,7 +370,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   // ---- multiview v3 actions ----
   const layoutAuto = layoutPref == null;
   const layout: NamedLayout =
-    layoutPref ?? autoBoard(snap?.tiles ?? [], snap?.featured ?? null).layout;
+    layoutPref ?? autoBoard(snap?.tiles ?? [], snap?.featured ?? null, [], snap?.autoStyle).layout;
   const setLayout = useCallback(
     (id: NamedLayout | 'auto') => {
       setMenu(null);
@@ -756,6 +756,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           spoilerFree={settings.spoilerFree}
           layout={layout}
           layoutAuto={layoutAuto}
+          autoStyle={snap.autoStyle}
           now={snap.now}
           audioTile={snap.audioTile}
           audioFollow={snap.directorOn}
@@ -788,7 +789,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onResetScorebug={(tile) => void send({ type: 'reset_scorebug', tile })}
           onToggleCommercials={(tile, on) => void send({ type: 'set_commercials', tile, on })}
           onOpenProvider={(tile, url) =>
-            void bridge.openProviderWindow(tile, url).catch((e) => toast(String(e)))
+            void bridge
+              .openProviderWindow(tile, url)
+              .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)))
           }
           onFocusTile={(t) => {
             focused.current = t;

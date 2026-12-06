@@ -33,6 +33,8 @@ interface Props {
   reducedMotion?: boolean;
   /** Section shown first (defaults to Data). */
   initialTab?: SectionId;
+  /** Where the back button returns to (the phone UI returns to its Settings list). */
+  closeLabel?: string;
   onChange: (s: Settings) => void;
   onClose: () => void;
   onNudgeDelay?: (tile: number, deltaMs: number) => void;
@@ -363,6 +365,7 @@ export function SettingsPanel({
   tiles = [],
   reducedMotion = false,
   initialTab = 'data',
+  closeLabel = 'On now',
   onChange,
   onClose,
   onNudgeDelay,
@@ -604,6 +607,7 @@ export function SettingsPanel({
                 void save({ directorMargin: v });
               }}
             />
+            <p className="hint">Auto layout also uses it: equal tiles unless one game leads by more.</p>
           </Box>
           <Box title="Stickiness" aside="bonus the featured game keeps · 0–20">
             <Meter
@@ -929,7 +933,8 @@ export function SettingsPanel({
     >
       <div className="set-side">
         <button type="button" className="fbtn sm back" onClick={onClose}>
-          <span aria-hidden="true">← </span>On now <kbd>Esc</kbd>
+          <span aria-hidden="true">← </span>
+          {closeLabel} <kbd>Esc</kbd>
           <span className="sr-only">, close settings</span>
         </button>
         <KickerLine label="Control room" decorative />

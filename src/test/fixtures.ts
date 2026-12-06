@@ -6,6 +6,7 @@ import type {
   FeatureBreakdown,
   GameView,
   Settings,
+  SlotsView,
   SourcesState,
   TileBreakView,
   TileView,
@@ -279,6 +280,29 @@ export function snapshot(over: Partial<UiSnapshot> = {}): UiSnapshot {
         at: 0,
       },
     ],
+    ...over,
+  };
+}
+
+/**
+ * A core slot view (`snap.slots`) as the engine would send it: `scores` are the slot scores per
+ * tile, `order` the tiles on screen. Timings are the core defaults (director/config.rs).
+ */
+export function slotsView(scores: number[], order: number[], over: Partial<SlotsView> = {}): SlotsView {
+  return {
+    capacity: 4,
+    margin: 12,
+    protectMs: 20_000,
+    breakGraceMs: 180_000,
+    returnGraceMs: 30_000,
+    removeMs: 300_000,
+    order,
+    pins: [],
+    last: null,
+    candidates: scores.map((score, tile) => ({ tile, score, phase: 'live', since: 0, keptFinal: false })),
+    cutLine: null,
+    next: null,
+    guards: {},
     ...over,
   };
 }

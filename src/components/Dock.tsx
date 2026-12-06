@@ -151,8 +151,8 @@ export function LayoutMenu({
         ))}
       </div>
       <p className="pnote">
-        Auto follows how many games are on and keeps a main tile plus the rest. <kbd>G</kbd> steps
-        through.
+        Auto sizes the layout to the games on: a main tile when one game stands out by the switch
+        margin, equal tiles when they are close. <kbd>G</kbd> steps through.
       </p>
     </div>
   );

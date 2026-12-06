@@ -1,0 +1,88 @@
+# ADR-012: Android app (phone UI, four tiles, background audio and PiP)
+
+**Status:** Accepted · 2026-12-04
+
+## Context
+
+Spectra wants EndZone on an Android phone (Galaxy S26 Ultra): the same director and break
+detection, sized for a phone, able to keep the game you hear playing with the screen off or in
+picture-in-picture, and installable from the same repo with Cursor. A handoff and a research
+report proposed several options; Spectra decided the points below, and they override both.
+
+## Decision
+
+1. **One repo, one shell.** Tauri 2 mobile target. `src-tauri/gen/android` is committed;
+   `tauri.android.conf.json` holds the Android overrides. Capabilities are split into
+   `default.json` (every platform), `desktop.json` (provider windows) and `mobile.json`
+   (`mobile_media`, Android only). The app identifier is unchanged.
+2. **A separate phone UI** (`src/mobile`), chosen at boot (`src/mobile/boot.ts`: Android app, or
+   `?mobile=1` / `localStorage` `endzone.ui`). The desktop UI is unchanged. Floodlight tokens in
+   `src/theme/mobile.css`, angular slab menus with readable type, reduced motion respected, real
+   logos with the monogram fallback.
+3. **No provider sign-in on the phone.** `open_provider_window` is desktop-only (cfg + the
+   desktop capability); those tiles say "Opens on the desktop".
+4. **Streams are never blocked.** Cleartext is allowed in debug and release
+   (`usesCleartextTraffic`, a network security config for all domains trusting system and user
+   CAs), the WebView allows mixed content, and there are no source restrictions (the 2026-11-28
+   removal stands).
+5. **TLS:** on Android the shell uses rustls with `webpki-root-certs` in `net.rs` and
+   `logos.rs`; desktop TLS is unchanged.
+
+   *Amended 2026-12-05 (Dec 4 audit, E7):* the Android root set is the bundled webpki roots
+   **plus** every certificate in the phone's `AndroidCAStore` (system and user-added CAs), read
+   once over JNI (`android_ca.rs`), validated by rustls and de-duplicated, so a CA the user
+   installed is trusted by Rust fetches as it already was by the WebView. This only adds trust;
+   if the store can't be read the bundled roots still work, and nothing panics.
+6. **Four tiles at most, no held queue.** A deterministic slot layer decides which tiles play:
+   FeatureScore order; a swap must beat the weakest screen by the director's switch margin;
+   20 s protection after a swap; 3 min grace for a screen in a commercial, at halftime or in
+   another stoppage, 30 s for a tile back from a commercial whose return isn't confirmed yet;
+   pinned and listening tiles (and the program) are never demoted; big-moment cuts (ADR-011)
+   come on at once; every director promotion shows a toast with Keep, which reverts it and
+   suppresses it for the protection window. Pins always leave room for the program and the
+   tile you hear, and one screen stays unpinned for the director. On mobile data the capacity
+   drops to the user's choice (1, 2 or 4).
+
+   *Amended 2026-12-05 (Dec 4 audit, E1–E5):* the layer moved from the phone UI
+   (`src/mobile/lib/tileSlots.ts`) into the core (`crates/endzone-core/src/director/slots.rs`,
+   run by `Engine::tick`, tunables in `SlotConfig`). It scores tiles from the director's real
+   rows, so a game in a break keeps its score and gets the grace instead of counting as 0. The
+   separate "sensitivity 1–7" dial is gone; the swap margin is the existing `directorMargin`
+   setting (default 12). Clock restarts reset the timers, suppressions outlive a blip in the
+   candidate list, and a forced cut never bounces a fresh tile straight back.
+7. **Volume:** the phone's standard media stream (`STREAM_MUSIC`, `USAGE_MEDIA`); no remote
+   playback volume provider. One master EndZone volume + mute on top; auto-mute and unmute stay.
+8. **Background audio and PiP** through a Kotlin plugin: a foreground `mediaPlayback` service
+   with a media session and notification (FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PLAYBACK,
+   POST_NOTIFICATIONS), audio focus and becoming-noisy handling, the WebView kept running past
+   `onPause`/`onStop` while needed, PiP with 16:9, auto-enter on 12+ and `onUserLeaveHint`
+   before, and a JS event for the PiP layout.
+9. **Scorebug OCR on Android:** ML Kit Text Recognition v2 with the bundled Latin model, same
+   bands and result shape as the desktop readers; the core reader is the fallback.
+10. **Tooling:** `.vscode` launch/tasks extended (desktop entries kept), `scripts/android-dev.ps1`
+    (PowerShell) and `scripts/android.mjs` (cross-platform), `adb reverse` + `adb install`, npm
+    `android:*` scripts. Debug signing only in the repo; an optional, git-ignored
+    `keystore.properties` signs releases.
+
+    *Amended 2026-12-05 (Dec 4 audit, E6, E8, E12):* a release build without a complete
+    `keystore.properties` now fails (`checkReleaseSigning`) unless a debug-signed sideload build
+    is asked for explicitly (`ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1`,
+    `-Pendzone.allowDebugSignedRelease=true`, or `npm run android:build:sideload`). The Gradle
+    download is pinned with `distributionSha256Sum`. Backups are off and every backup domain is
+    excluded, so `settings.json` and its keys never leave the phone. `npm run clippy:android`
+    lints the Android-only Rust code; wiring it into CI is the owner's call.
+
+## Consequences
+
+- The phone runs the same engine and snapshot as the desktop; only the presentation and the
+  4-tile choice differ, so director fixes reach both.
+- The media plugin and the OCR plugin are reached only through shell commands
+  (`mobile_media`, the existing frame path). No Kotlin plugin command is granted to the
+  webview.
+- The WebView keeps decoding while the app is in the background with a session up; battery use
+  follows. The session only runs with background audio on (Settings › Phone).
+- Raw MPEG-TS needs mpv, which the phone doesn't have; those tiles say so.
+- Device behaviour (background audio, PiP, focus, OCR quality, muted offscreen autoplay in the
+  WebView) needs testing on the S26 Ultra; see the checklist in [docs/android.md](../android.md).
+  A native ExoPlayer audio fallback is not built; it is the follow-up if the WebView stops
+  playing in the background on the device.

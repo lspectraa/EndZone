@@ -21,7 +21,7 @@ pub mod watermark;
 use crate::data::slate::{Cue, SlateEvent};
 use crate::model::{BreakState, DetectionMode, Game, GameStatus, Millis, PlayType, Sport};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Why a tile is (likely) in break.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -161,6 +161,15 @@ pub struct BreakConfig {
     /// slower notices a commercial later, since a break is confirmed by a count of samples.
     #[serde(default = "default_check_interval_ms")]
     pub check_interval_ms: u64,
+    /// A frame with no scorebug but the learned network mark counts as a highlight (not a
+    /// missing scorebug) for this long after the scorebug was last on screen. Some channels keep
+    /// the mark through non-game segments (SPEC §2.3), so past this the miss counts again.
+    #[serde(default = "default_network_highlight_max_ms")]
+    pub network_highlight_max_ms: u64,
+}
+
+fn default_network_highlight_max_ms() -> u64 {
+    BreakConfig::default().network_highlight_max_ms
 }
 
 fn default_check_interval_ms() -> u64 {
@@ -198,6 +207,7 @@ impl Default for BreakConfig {
             pitching_change_breaks: true,
             half_inning_break_ms: 20_000,
             check_interval_ms: Self::CHECK_INTERVAL.default,
+            network_highlight_max_ms: 30_000,
         }
     }
 }
@@ -250,6 +260,25 @@ fn default_bug_missing_weak() -> u8 {
 pub enum Hint {
     BlackFrame,
     Silence,
+}
+
+/// What on a frame without the scorebug says the broadcast is showing its own highlight or
+/// replay (ADR-011 update, 2026-12-05).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HighlightCue {
+    /// A REPLAY or HIGHLIGHT tag (on this frame, or the watermark reader's settled state).
+    pub tag: bool,
+    /// The network mark learned while the scorebug was up (on this frame, or settled).
+    pub mark: bool,
+    /// Both were read on this very frame. Only that can end a commercial: the settled state
+    /// lags, so a promo's tag a second ago plus the mark now is not a replay.
+    pub on_frame: bool,
+}
+
+impl HighlightCue {
+    pub fn any(self) -> bool {
+        self.tag || self.mark
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -362,6 +391,12 @@ struct Fsm {
     return_checks_owed: u8,
     /// The picture confirmed the game graphic left, so a feed update cannot bring it back.
     picture_off: bool,
+    /// The last picture sample was a highlight (no scorebug, a tag or the network mark).
+    on_highlight: bool,
+    /// When the scorebug was last on screen.
+    last_bug_at: Option<Millis>,
+    /// Samples in a row, during a commercial, with a highlight tag and the network mark.
+    highlight_back: u8,
     last_clock: Option<(u8, u32)>,
     back_flash: Option<(Millis, String)>,
     /// "It's back" holds the tile live until this time.
@@ -393,6 +428,9 @@ impl Fsm {
             bug_active: false,
             return_checks_owed: 0,
             picture_off: false,
+            on_highlight: false,
+            last_bug_at: None,
+            highlight_back: 0,
             last_clock: None,
             back_flash: None,
             grace_until: 0,
@@ -406,7 +444,7 @@ impl Fsm {
 impl Fsm {
     /// See [`BreakDetector::bug_on_screen`].
     fn bug_on_screen(&self, cfg: &BreakConfig) -> bool {
-        self.bug_active && self.bug_missing < self.bug_missing_needed(cfg)
+        self.bug_active && !self.on_highlight && self.bug_missing < self.bug_missing_needed(cfg)
     }
 
     /// Bug-missing samples that confirm a break while LIKELY.
@@ -425,6 +463,10 @@ const FLASH_MS: Millis = 2_500;
 pub struct BreakDetector {
     pub cfg: BreakConfig,
     tiles: BTreeMap<u8, Fsm>,
+    /// Tiles whose stream has commercial detection off: the user's toggle (`breaks_off`) or a
+    /// linear channel ([`BreakDetector::set_commercials_off`]). Kept apart from the per-game
+    /// record, so a rebind to another game does not turn detection back on.
+    commercials_off: BTreeSet<u8>,
     transitions: Vec<Transition>,
     labels: Vec<LabelledExample>,
 }
@@ -473,7 +515,9 @@ impl BreakDetector {
     /// The tile is sampled for a scorebug and the bug has not been confirmed gone (fewer than
     /// `bug_missing_likely` misses in a row), so the stream is still showing the game. A replay
     /// hiding the bug for a second or two doesn't flip this; a real cut to commercial does, and
-    /// takes the tile to BREAK at the same moment.
+    /// takes the tile to BREAK at the same moment. A sample the engine called a highlight
+    /// ([`BreakDetector::on_highlight_sample`]) turns it off until the scorebug is back, so the
+    /// director scores the highlight, not live play.
     pub fn bug_on_screen(&self, tile: u8) -> bool {
         self.tiles
             .get(&tile)
@@ -514,6 +558,45 @@ impl BreakDetector {
         f.evidence_extra.clear();
         f.pending_live_at = None;
         f.pending_stoppage = None;
+        // A highlight read during the dropped call is not carried into live play.
+        f.on_highlight = false;
+        f.highlight_back = 0;
+    }
+
+    /// Commercial detection on or off for the stream on `tile`: the user's toggle (`breaks_off`)
+    /// or a linear channel. The engine sets it before the detector reads anything for the tile.
+    ///
+    /// While it is off nothing calls a commercial or a likely break there. Scorebug, highlight
+    /// and picture-off samples and black-frame or silence hints are ignored, and a stoppage in
+    /// the feed leaves the tile live. Halftime, intermission, a delay and the final still apply.
+    /// Turning it off drops a commercial call ([`BreakDetector::release_commercial`]). A change
+    /// either way starts the picture evidence over: a miss run, a highlight or a return still
+    /// being checked from before the change does not carry across it.
+    pub fn set_commercials_off(&mut self, tile: u8, off: bool, now: Millis) {
+        let changed = if off {
+            self.commercials_off.insert(tile)
+        } else {
+            self.commercials_off.remove(&tile)
+        };
+        if !changed {
+            return;
+        }
+        if off {
+            self.release_commercial(tile, now);
+        }
+        if let Some(f) = self.tiles.get_mut(&tile) {
+            f.bug_missing = 0;
+            f.bug_present = 0;
+            f.picture_off = false;
+            f.on_highlight = false;
+            f.highlight_back = 0;
+            f.return_checks_owed = 0;
+        }
+    }
+
+    /// Commercial detection is off for this tile ([`BreakDetector::set_commercials_off`]).
+    pub fn commercials_off(&self, tile: u8) -> bool {
+        self.commercials_off.contains(&tile)
     }
 
     fn set(
@@ -525,6 +608,12 @@ impl BreakDetector {
         conf: f32,
         ev: String,
     ) {
+        // The last line for a tile with commercial detection off: no path calls a commercial.
+        if self.commercials_off.contains(&tile)
+            && matches!(to, BreakState::LikelyBreak | BreakState::Break)
+        {
+            return;
+        }
         let Some(f) = self.tiles.get_mut(&tile) else {
             return;
         };
@@ -587,6 +676,10 @@ impl BreakDetector {
 
     fn enter_likely(&mut self, tile: u8, at: Millis, cause: Stoppage) {
         if self.in_grace(tile, at) {
+            return;
+        }
+        // Commercial detection is off: a stoppage leaves the tile live. Halftime still applies.
+        if cause != Stoppage::Halftime && self.commercials_off.contains(&tile) {
             return;
         }
         let Some(f) = self.tiles.get_mut(&tile) else {
@@ -865,7 +958,7 @@ impl BreakDetector {
 
     /// Scorebug sample (decoded tiles only; ignored for data-only tiles by the caller).
     pub fn on_bug_sample(&mut self, tile: u8, at: Millis, present: bool) {
-        if self.in_grace(tile, at) {
+        if self.in_grace(tile, at) || self.commercials_off.contains(&tile) {
             return;
         }
         let cfg = self.cfg.clone();
@@ -873,9 +966,12 @@ impl BreakDetector {
             return;
         };
         f.bug_active = true;
+        f.on_highlight = false;
+        f.highlight_back = 0;
         if present {
             f.bug_present = f.bug_present.saturating_add(1);
             f.bug_missing = 0;
+            f.last_bug_at = Some(at);
         } else {
             f.bug_missing = f.bug_missing.saturating_add(1);
             f.bug_present = 0;
@@ -942,6 +1038,77 @@ impl BreakDetector {
         }
     }
 
+    /// A picture sample with no scorebug that shows the broadcast's own highlight: a REPLAY or
+    /// HIGHLIGHT tag, or the network mark (ADR-011 update, 2026-12-05).
+    ///
+    /// - LIVE and LIKELY: not a missing scorebug. The miss run resets, the tile stays where it
+    ///   is, the director scores a highlight (`bug_on_screen` is false) and black-frame or
+    ///   silence hints are ignored until the scorebug is back. The network mark alone counts
+    ///   only for [`BreakConfig::network_highlight_max_ms`] after the scorebug was last up;
+    ///   past that it is a miss.
+    /// - BREAK: a tag together with the network mark, both read on the frame, on
+    ///   [`BreakConfig::bug_back`] samples in a row is the broadcast back on a replay. A tag alone (a promo in the pod) or the mark
+    ///   alone is a miss, as before.
+    /// - Halftime, intermission, delay and final ignore highlights (the halftime show has them).
+    /// - Commercial detection off ([`BreakDetector::set_commercials_off`]): ignored, like a
+    ///   scorebug sample, so a highlight cannot leave or end a commercial there.
+    pub fn on_highlight_sample(&mut self, tile: u8, at: Millis, cue: HighlightCue) {
+        if self.commercials_off.contains(&tile) {
+            return;
+        }
+        if !cue.any() {
+            self.on_bug_sample(tile, at, false);
+            return;
+        }
+        if self.in_grace(tile, at) {
+            return;
+        }
+        let cfg = self.cfg.clone();
+        let Some(f) = self.tiles.get(&tile) else {
+            return;
+        };
+        let mark_fresh = f
+            .last_bug_at
+            .is_some_and(|t| at.saturating_sub(t) <= cfg.network_highlight_max_ms);
+        match f.state {
+            BreakState::Live | BreakState::LikelyBreak if cue.tag || mark_fresh => {
+                if let Some(f) = self.tiles.get_mut(&tile) {
+                    f.bug_active = true;
+                    f.on_highlight = true;
+                    f.highlight_back = 0;
+                    f.bug_missing = 0;
+                    f.bug_present = 0;
+                    f.picture_off = false;
+                }
+            }
+            BreakState::Break if cue.tag && cue.mark && cue.on_frame => {
+                let back = f.highlight_back.saturating_add(1);
+                if let Some(f) = self.tiles.get_mut(&tile) {
+                    f.bug_active = true;
+                    f.bug_present = 0;
+                    f.highlight_back = back;
+                }
+                if back >= cfg.bug_back {
+                    let n = cfg.bug_back;
+                    let ev = format!("replay on screen {n}/{n}");
+                    self.set(tile, at, BreakState::Live, None, 1.0, ev);
+                    if let Some(f) = self.tiles.get_mut(&tile) {
+                        f.on_highlight = true;
+                        f.highlight_back = 0;
+                        f.bug_missing = 0;
+                    }
+                }
+            }
+            BreakState::Live | BreakState::LikelyBreak | BreakState::Break => {
+                self.on_bug_sample(tile, at, false);
+            }
+            BreakState::Halftime
+            | BreakState::Intermission
+            | BreakState::Delay
+            | BreakState::Final => {}
+        }
+    }
+
     /// Insert a tile record if sampling started before a game was bound. Does not reset.
     pub fn ensure(&mut self, tile: u8, now: Millis) {
         self.tiles.entry(tile).or_insert_with(|| Fsm::new("", now));
@@ -959,6 +1126,11 @@ impl BreakDetector {
             Some(GameStatus::Halftime) => BreakState::Halftime,
             _ => BreakState::Break,
         };
+        // Commercial detection is off: a quiet picture is not a commercial. Halftime and the
+        // final still apply.
+        if target == BreakState::Break && self.commercials_off.contains(&tile) {
+            return;
+        }
         let state = self.state(tile);
         // A quiet picture dims a live or "likely" tile. Final replaces anything that is not
         // already final. Halftime and intermission stay what the data said they were.
@@ -1054,7 +1226,12 @@ impl BreakDetector {
         let Some(f) = self.tiles.get(&tile) else {
             return;
         };
-        if f.state != BreakState::LikelyBreak {
+        // A black frame or silence between two replays is not the cut to a commercial, and with
+        // commercial detection off nothing is.
+        if f.state != BreakState::LikelyBreak
+            || f.on_highlight
+            || self.commercials_off.contains(&tile)
+        {
             return;
         }
         let words = match hint {

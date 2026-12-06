@@ -104,6 +104,8 @@ System dependencies:
 - **Linux:** webkit2gtk-4.1, libsoup3 and gtk3. Scorebug text uses the built-in reader.
 - **Windows:** WebView2, included with Windows 11. Scorebug text is read with
   `Windows.Media.Ocr`.
+- **Android:** Android SDK, NDK r27c and JDK 17 on the build machine
+  ([docs/android.md](docs/android.md)). Scorebug text is read with ML Kit (bundled model).
 
 ```sh
 npm install
@@ -111,11 +113,20 @@ npm run tauri dev          # desktop app (demo mode by default)
 npm run dev                # UI only, in a browser, with the in-browser demo driver
 ```
 
+Android (phone UI, four tiles, background audio and picture-in-picture): see
+[docs/android.md](docs/android.md). With the SDK, NDK and JDK 17 installed and the phone on USB:
+
+```sh
+npm run android:dev            # run on the phone with live reload
+npm run android:build:debug    # arm64 debug APK; npm run android:install puts it on the phone
+```
+
 Checks:
 
 ```sh
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 npm run lint && npx tsc --noEmit && npx vitest run && npm run build
+npm run clippy:android     # Android-only Rust code (needs the NDK and the aarch64-linux-android target)
 ```
 
 Replay / eval harness (scores the director and break detector against a recorded slate):
@@ -140,6 +151,7 @@ scripts/smoke-xvfb.sh target/debug/endzone shot.png
 ## Docs
 
 - [Architecture](docs/ARCHITECTURE.md) and [ADRs](docs/adr/) (the director: ADR-010, amended by ADR-011)
+- [Android](docs/android.md) (ADR-012)
 - [Open questions](docs/OPEN_QUESTIONS.md) (Q1 answered: Control Room)
 - [Sample replay report](docs/replay/sample-report.md)
 - [Changelog](CHANGELOG.md) and [manual PR checklist](PR_NOTES.md)

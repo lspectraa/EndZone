@@ -156,3 +156,27 @@ documented default; nothing falls back to the old scorer.
   must-feature override). The retired prefs (`sensitivity`, `minDwellS`, `redZoneLock`) and the
   old `DirectorConfig` keys are unknown keys now and are ignored on load.
 - The rail shows each tile's FeatureScore and reason, and a per-row formula tooltip.
+
+## Update (2026-12-05): the desktop's Auto layout follows the scores
+
+Requested by Spectra on 2026-12-05. Auto used to pick a main tile plus the rest (1 + n) from
+the number of games on alone. Now the core decides the shape (`director/auto_layout.rs`,
+`UiSnapshot::auto_style`) and the UI (`src/lib/slots.ts` `autoLayout(count, style)`) picks the
+layout of that shape for the count; the presence rules (commercials fill spare slots; halftime,
+intermission and delay stay off) are unchanged.
+
+- **Games in play:** tiles with a stream in Live or LikelyBreak that have a rail row. Their scores
+  are the rail's FeatureScores (rounded to 0.1, no stickiness).
+- **Standout:** the top score leads the runner-up by more than the switch margin
+  (`HysteresisConfig::margin`, Settings → Switch margin, `directorMargin`). No new dial.
+  Compared in tenths, so float noise can't decide it.
+- **Standout → 1 + n** (1 + 3, 1 + 5, 1 + 7). **No standout → equal grid** (Quad, Six, Eight):
+  every score within the margin, close leaders plus a laggard, a lead exactly equal to the
+  margin, and ties are all grid. Fewer than two scored games in play → 1 + n (nothing to
+  compare; the director's pick stays large). One game on is Focus either way.
+- **Two games** use the 4-tile layouts (1 + 3 or Quad) since Side by side was removed; spare
+  slots take games in commercial or stay empty.
+- **Settle:** with the same games in play, a new shape shows after it has been wanted for
+  `AutoLayoutConfig::settle_ms` (5 s, bounds 0–60 s, not in Settings); a change in which games
+  are in play applies at once.
+- The phone has no Auto (1 + 3 / 2 × 2 is the user's pick), so this does not apply there.

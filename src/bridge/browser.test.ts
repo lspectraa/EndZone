@@ -38,6 +38,19 @@ describe('browser bridge audio rules (mirror of engine.rs)', () => {
     stop();
   });
 
+  it('commercial detection off shows a commercial as live, and back on it is a commercial again', async () => {
+    const { b, snap, stop } = await open('');
+    expect(tile(snap(), 1).brk.state).toBe('break');
+    await b.command({ type: 'set_commercials', tile: 1, on: false });
+    expect(tile(snap(), 1).breaksOff).toBe(true);
+    expect(tile(snap(), 1).brk.state).toBe('live');
+    expect(tile(snap(), 1).brk.muted).toBe(false);
+    await b.command({ type: 'set_commercials', tile: 1, on: true });
+    expect(tile(snap(), 1).breaksOff).toBe(false);
+    expect(tile(snap(), 1).brk.state).toBe('break');
+    stop();
+  });
+
   it('R4: a likely break does not mute', async () => {
     const { snap, stop } = await open('t4=likely&audio=4');
     expect(tile(snap(), 3).brk.state).toBe('likely_break');
@@ -160,5 +173,17 @@ describe('browser bridge settings', () => {
     } finally {
       localStorage.removeItem('endzone.preview.settings');
     }
+  });
+});
+
+describe('browser preview switches', () => {
+  it('provider=N makes tile N a provider-window source (placeholder URL)', async () => {
+    const { snap, stop } = await open('provider=3');
+    expect(tile(snap(), 2).source?.kind).toEqual({
+      kind: 'provider_window',
+      external_url: 'https://provider.example.com/watch',
+    });
+    expect(tile(snap(), 1).source?.kind.kind).toBe('demo');
+    stop();
   });
 });
