@@ -18,9 +18,10 @@ function ordinal(period: number): string {
 
 /** A short clock for a story head. Numbers come from the feed. */
 export function clkShort(g: GameView): string {
+  const theme = themeFor(g.sport);
+  if (g.status === 'intermission' && g.sport === 'soccer') return 'before extra time';
   if (g.status === 'halftime' || g.status === 'intermission') return 'halftime';
   if (g.status === 'final') return 'Final';
-  const theme = themeFor(g.sport);
   if (theme === 'football') return `${ordinal(g.period)} qtr`;
   if (theme === 'hoops') return g.clockLabel || `Q${g.period}`;
   if (theme === 'hockey') return `${ordinal(g.period)} period`;

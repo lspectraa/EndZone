@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { game } from '../test/fixtures';
-import { sportTabLabel, visibleTabs } from './sportTabs';
+import { sportTabLabel, tabFor, visibleTabs } from './sportTabs';
 
 const NOW = Date.parse('2026-12-06T18:00:00Z');
 
@@ -21,5 +21,19 @@ describe('sport tabs', () => {
     expect(visibleTabs(games, NOW)).toEqual(['all', 'cfb', 'pfb', 'pbb', 'hockey', 'baseball']);
     expect(sportTabLabel('pfb')).toBe('Pro FB');
     expect(sportTabLabel('all')).toBe('All');
+  });
+
+  it('shows College BB and Soccer tabs only on days those games exist', () => {
+    const games = [
+      game('fb'),
+      game('cbb', { sport: 'college_basketball' }),
+      game('pbb', { sport: 'basketball' }),
+      game('pitch', { sport: 'soccer' }),
+    ];
+    expect(visibleTabs(games, NOW)).toEqual(['all', 'cfb', 'cbb', 'pbb', 'soccer']);
+    expect(tabFor(games[1]!)).toBe('cbb');
+    expect(tabFor(games[3]!)).toBe('soccer');
+    expect(visibleTabs([game('fb'), game('pbb', { sport: 'basketball' })], NOW)).not.toContain('cbb');
+    expect(visibleTabs([game('fb')], NOW)).not.toContain('soccer');
   });
 });

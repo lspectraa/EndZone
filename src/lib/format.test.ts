@@ -111,6 +111,8 @@ describe('baseball words', () => {
 
   it('labels the sport, ordinals and the delay state', () => {
     expect(sportLabel('baseball')).toBe('Baseball');
+    expect(sportLabel('college_basketball')).toBe('College basketball');
+    expect(sportLabel('soccer')).toBe('Soccer');
     expect(gameOff('delay')).toBe(true);
     expect([1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal)).toEqual([
       '1st',

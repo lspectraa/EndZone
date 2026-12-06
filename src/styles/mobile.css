@@ -1600,6 +1600,12 @@
   color: var(--mut);
   font-weight: 500;
 }
+/* The phone hero takes its sport's tint, as the desktop hero does. */
+.m-hero.sp-football { --sp: var(--sp-football); }
+.m-hero.sp-hoops { --sp: var(--sp-hoops); }
+.m-hero.sp-hockey { --sp: var(--sp-hockey); }
+.m-hero.sp-soccer { --sp: var(--sp-soccer); }
+.m-hero.sp-neutral { --sp: var(--sp-neutral); }
 .m-hero {
   position: relative;
   margin: 0 var(--m-pad);

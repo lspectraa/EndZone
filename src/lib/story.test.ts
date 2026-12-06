@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { baseballGame, game } from '../test/fixtures';
-import { storyFor } from './story';
+import { clkShort, storyFor } from './story';
 
 const STAT_ONLY = /^(Tied \d+–\d+|([A-Z0-9]+) leads \d+–\d+|([A-Z0-9]+) \d+–\d+, Final|Spoiler-free is on|.+)$/;
 const BANNED = /thrilling|amazing|dominant|crushing|unbelievable|heartbreaking/i;
@@ -44,5 +44,28 @@ describe('story lines', () => {
       expect(line.head).toMatch(STAT_ONLY);
       expect(`${line.head} ${line.line} ${line.stat ?? ''}`).not.toMatch(BANNED);
     }
+  });
+
+  it('tells college basketball by the half and soccer by the minute', () => {
+    const cbb = storyFor(
+      game('c', {
+        sport: 'college_basketball',
+        period: 2,
+        clockLabel: '2nd half 13:20',
+        awayScore: 47,
+        homeScore: 51,
+        teamStats: [['Field goal %', '41.9', '45.5']],
+      }),
+      { spoilerFree: false },
+    );
+    expect(cbb.head).toBe('IWS leads 51–47, 2nd half 13:20');
+    expect(cbb.stat).toBe('CWT 41.9 Field goal % · IWS 45.5');
+    const pitch = game('s', { sport: 'soccer', period: 2, clockLabel: "67'", awayScore: 1, homeScore: 1, situationLabel: '' });
+    const s = storyFor(pitch, { spoilerFree: false });
+    expect(s.head).toBe("Tied 1–1, 67'");
+    expect(s.line).toBe("67'");
+    expect(clkShort({ ...pitch, status: 'intermission' })).toBe('before extra time');
+    expect(clkShort({ ...pitch, status: 'halftime' })).toBe('halftime');
+    expect(storyFor(pitch, { spoilerFree: true }).stat).toBeNull();
   });
 });

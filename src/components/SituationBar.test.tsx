@@ -36,4 +36,31 @@ describe('SituationBar', () => {
     expect(screen.queryByText(/power play/)).toBeNull();
     expect(screen.queryByText(/Shots/)).toBeNull();
   });
+
+  it('shows the soccer minute, stoppage time and cards, and nothing the feed did not send', () => {
+    const pitch = (over = {}) => game('s', { sport: 'soccer', clockLabel: "67'", possession: null, ...over });
+    const { container, rerender } = render(<SituationBar game={pitch()} spoilerFree={false} />);
+    expect(container.querySelector('.sb-soccer')).toBeTruthy();
+    expect(screen.getByText("67'")).toBeInTheDocument();
+    expect(screen.queryByText(/ball/)).toBeNull();
+    expect(screen.queryByText(/cards/)).toBeNull();
+    expect(screen.queryByText(/stoppage/)).toBeNull();
+    rerender(
+      <SituationBar game={pitch({ clockLabel: "90+3'", detail: { added: 3, yellow: [2, 0], red: [0, 1] } })} spoilerFree={false} />,
+    );
+    expect(screen.getByText('stoppage time')).toBeInTheDocument();
+    expect(screen.getByText('CWT 2 IWS 0 yellow cards')).toBeInTheDocument();
+    expect(screen.getByText('CWT 0 IWS 1 red cards')).toBeInTheDocument();
+    rerender(<SituationBar game={pitch({ detail: { red: [0, 1] } })} spoilerFree />);
+    expect(screen.queryByText(/red/)).toBeNull();
+  });
+
+  it('draws college basketball as a court with the ball and the half clock', () => {
+    const { container } = render(
+      <SituationBar game={game('c', { sport: 'college_basketball', clockLabel: '2nd half 13:20', possession: 'home' })} spoilerFree={false} />,
+    );
+    expect(container.querySelector('.sb-hoops')).toBeTruthy();
+    expect(screen.getByText('2nd half 13:20')).toBeInTheDocument();
+    expect(screen.getByText('IWS ball')).toBeInTheDocument();
+  });
 });

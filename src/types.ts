@@ -64,6 +64,7 @@ export type Stoppage =
   | 'pitching_change'
   | 'review'
   | 'weather_delay'
+  | 'media_timeout'
   | 'unknown';
 export type EngineMode = 'demo' | 'live' | 'replay';
 export type ToastKind = 'switch' | 'suggestion' | 'info';
@@ -129,9 +130,22 @@ export interface SportDetail {
   pp?: 'away' | 'home';
   ppt?: string;
   sog?: [number, number];
+  /** Soccer: the minute of stoppage time being played (core `SportDetail.added`). */
+  added?: number;
+  /** Soccer: yellow cards, away then home. Absent until there is one. */
+  yellow?: [number, number];
+  /** Soccer: red cards, away then home. Absent until there is one. */
+  red?: [number, number];
 }
 
-export type Sport = 'college_football' | 'pro_football' | 'hockey' | 'basketball' | 'baseball';
+export type Sport =
+  | 'college_football'
+  | 'pro_football'
+  | 'hockey'
+  | 'basketball'
+  | 'baseball'
+  | 'college_basketball'
+  | 'soccer';
 
 /** `middle` / `end`: between halves (the clock label says "Mid 5th" / "End 5th"). */
 export type InningHalf = 'top' | 'middle' | 'bottom' | 'end';
@@ -462,7 +476,13 @@ export interface CommandResult {
 
 export type DataAdapterId = 'demo' | 'cfbd' | 'espn';
 /** Sports an extra scoreboard path may be tagged with (core `Prefs::espn_paths`). */
-export type ExtraBoardSport = 'pro_football' | 'hockey' | 'pro_basketball' | 'baseball';
+export type ExtraBoardSport =
+  | 'pro_football'
+  | 'hockey'
+  | 'pro_basketball'
+  | 'baseball'
+  | 'college_basketball'
+  | 'soccer';
 
 export interface EspnSportPath {
   /** One of [`ExtraBoardSport`]; the core drops rows with any other value. */

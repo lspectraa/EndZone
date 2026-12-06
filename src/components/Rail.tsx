@@ -1,6 +1,6 @@
 import { matchup } from '../lib/format';
 import { reasonFamily } from '../lib/reasons';
-import type { BreakState, GameStatus, GameView, NewsItem, TileScore, TileView } from '../types';
+import type { BreakState, GameStatus, GameView, NewsItem, Sport, TileScore, TileView } from '../types';
 
 interface Props {
   now: number;
@@ -15,12 +15,13 @@ interface Props {
   onOpen: (url: string) => void;
 }
 
-function statusLabel(state: BreakState, gameStatus: GameStatus | undefined, halftime: boolean): string {
+function statusLabel(state: BreakState, gameStatus: GameStatus | undefined, halftime: boolean, sport?: Sport): string {
   switch (gameStatus) {
     case 'halftime':
       return 'Halftime';
     case 'intermission':
-      return 'Intermission';
+      // Soccer's only intermission is the pause before extra time.
+      return sport === 'soccer' ? 'Before extra time' : 'Intermission';
     case 'delayed':
       return 'Delayed';
     case 'final':
@@ -95,7 +96,7 @@ export function Rail({ now, scores, featured, news, tiles, games, onShow, onRemo
             {open.map((t) => {
               const game = games.find((g) => g.id === t.gameId);
               const title = game ? matchup(game) : (t.source?.label ?? 'Stream');
-              const status = statusLabel(t.brk.state, game?.status, t.brk.halftime || false);
+              const status = statusLabel(t.brk.state, game?.status, t.brk.halftime || false, game?.sport);
               return (
                 <li key={t.index} className={`rtile${paused(status) ? ' is-paused' : ''}`}>
                   <div className="rtile-top">

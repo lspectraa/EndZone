@@ -26,4 +26,23 @@ describe('StatsPanel', () => {
     expect(scores).toHaveLength(2);
     for (const el of scores) expect(el).toHaveTextContent('–');
   });
+
+  it('draws made-of-attempted and percent rows without a broken bar', () => {
+    const { container } = render(
+      <StatsPanel
+        game={game('c', {
+          sport: 'college_basketball',
+          teamStats: [
+            ['3-pointers', '6/18', '6/15'],
+            ['Possession %', '47.7', '52.3'],
+          ],
+        })}
+        spoilerFree={false}
+      />,
+    );
+    expect(screen.getByText('2 stats · College basketball')).toBeInTheDocument();
+    const bars = [...container.querySelectorAll<HTMLElement>('.sx-b i')].map((i) => i.style.width);
+    expect(bars).toEqual(['50%', '48%']);
+    expect(screen.getByText('6/18')).toBeInTheDocument();
+  });
 });

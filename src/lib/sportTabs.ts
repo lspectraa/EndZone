@@ -17,8 +17,12 @@ export function tabFor(g: GameView): SportTab {
       return 'pfb';
     case 'basketball':
       return 'pbb';
+    case 'college_basketball':
+      return 'cbb';
     case 'hockey':
       return 'hockey';
+    case 'soccer':
+      return 'soccer';
     case 'baseball':
       return 'baseball';
     default: {

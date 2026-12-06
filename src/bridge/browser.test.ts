@@ -191,6 +191,8 @@ describe('browser preview switches', () => {
     expect(sports.has('pro_football')).toBe(true);
     expect(sports.has('hockey')).toBe(true);
     expect(sports.has('basketball')).toBe(true);
+    expect(sports.has('college_basketball')).toBe(true);
+    expect(sports.has('soccer')).toBe(true);
     const settings = await b.getSettings();
     expect(settings.savedAddons).toEqual([{ name: 'Demo lineup', url: 'https://example.invalid/demo-addon' }]);
     const channels = await b.listLinearChannels();

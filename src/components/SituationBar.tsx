@@ -36,6 +36,7 @@ export function SituationBar({ game, spoilerFree, mob = false }: { game: GameVie
   if (theme === 'football') return <Football game={game} mob={mob} />;
   if (theme === 'hoops') return <Hoops game={game} mob={mob} />;
   if (theme === 'hockey') return <Hockey game={game} mob={mob} />;
+  if (theme === 'soccer') return <Soccer game={game} mob={mob} />;
   return (
     <div className={`sbar sb-${theme}${mob ? ' mob' : ''}`}>
       <span>{game.clockLabel}</span>
@@ -116,6 +117,31 @@ function Hockey({ game, mob }: { game: GameView; mob: boolean }) {
       {d?.sog ? (
         <span>
           {game.away.abbr} {d.sog[0]} {game.home.abbr} {d.sog[1]}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/** The minute, stoppage time and cards. The clock never stops, so there is no ball or count. */
+function Soccer({ game, mob }: { game: GameView; mob: boolean }) {
+  const d = game.detail;
+  const cards = (pair: [number, number], kind: string) =>
+    `${game.away.abbr} ${pair[0]} ${game.home.abbr} ${pair[1]} ${kind}`;
+  return (
+    <div className={`sbar sb-soccer${mob ? ' mob' : ''}`}>
+      <span>
+        <b>{game.clockLabel}</b>
+      </span>
+      {d?.added ? <span className="sb-add">stoppage time</span> : null}
+      {d?.red ? (
+        <span className="sb-card" data-card="red">
+          {cards(d.red, mob ? 'red' : 'red cards')}
+        </span>
+      ) : null}
+      {d?.yellow && !mob ? (
+        <span className="sb-card" data-card="yellow">
+          {cards(d.yellow, 'yellow cards')}
         </span>
       ) : null}
     </div>

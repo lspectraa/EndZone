@@ -1,6 +1,6 @@
 import type { Sport } from '../types';
 
-/** Visual family for a hero. Soccer is ready for a future sport value; nothing returns it yet. */
+/** Visual family for a hero. Both basketball games share the court; baseball stays neutral. */
 export type SportTheme = 'football' | 'hoops' | 'hockey' | 'soccer' | 'neutral';
 
 export function themeFor(sport: Sport | undefined): SportTheme {
@@ -10,9 +10,12 @@ export function themeFor(sport: Sport | undefined): SportTheme {
     case undefined:
       return 'football';
     case 'basketball':
+    case 'college_basketball':
       return 'hoops';
     case 'hockey':
       return 'hockey';
+    case 'soccer':
+      return 'soccer';
     case 'baseball':
       return 'neutral';
     default: {

@@ -2,6 +2,11 @@ import { useState } from 'react';
 import type { GameView } from '../../types';
 import { sportLabel } from '../../lib/format';
 
+function statNumber(v: string): number {
+  const n = parseFloat(v);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 /** Team stats, collapsed until asked. The wave chart waits for a moments digest. */
 export function StatsPanel({ game, spoilerFree }: { game: GameView; spoilerFree: boolean }) {
   const [open, setOpen] = useState(false);
@@ -22,8 +27,9 @@ export function StatsPanel({ game, spoilerFree }: { game: GameView; spoilerFree:
           ) : (
             <ul>
               {rows.map(([label, away, home]) => {
-                const a = Number(away);
-                const b = Number(home);
+                // "45.5", "7/18" (made of attempted: the made count), "6".
+                const a = statNumber(away);
+                const b = statNumber(home);
                 const pct = spoilerFree || !(a + b) ? 50 : Math.round((a / (a + b)) * 100);
                 return (
                   <li key={label}>
