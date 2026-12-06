@@ -13,7 +13,9 @@
 //! | 7 – 8    | 1 + 7                   | Eight               |
 //!
 //! **The rule.** The games in play are the tiles with a stream whose break state is live or
-//! likely break and that have a row on the director rail. Their scores are the rail's
+//! likely break and that have a row on the director rail. A stream with commercial detection off
+//! (`breaks_off`) or a linear channel is never in a commercial
+//! ([`crate::engine::TileView::layout_state`]). Their scores are the rail's
 //! FeatureScores ([`super::TileScore::score`], rounded to 0.1, without the featured tile's
 //! stickiness). One game *stands out* when its score leads the runner-up by **more than** the
 //! director's switch margin ([`super::config::HysteresisConfig::margin`], Settings → "Switch
@@ -89,7 +91,8 @@ pub fn in_play(snap: &UiSnapshot) -> Vec<(u8, Option<f32>)> {
         .tiles
         .iter()
         .filter(|t| t.source.is_some())
-        .filter(|t| matches!(t.brk.state, BreakState::Live | BreakState::LikelyBreak))
+        // A stream with commercial detection off, or a linear channel, is never in a commercial.
+        .filter(|t| matches!(t.layout_state(), BreakState::Live | BreakState::LikelyBreak))
         .map(|t| {
             let score = snap
                 .scores
@@ -333,6 +336,62 @@ mod tests {
         let mut no_source = s.clone();
         no_source.tiles[0].source = None;
         assert_eq!(in_play(&no_source).len(), 2);
+    }
+
+    /// The engine never sends a commercial for a stream with commercial detection off or a
+    /// linear channel. A snapshot that still has one (older, hand-built) follows the same rule in
+    /// Auto and on the phone: it is live. Halftime and the final stay what they are.
+    #[test]
+    fn commercials_off_and_linear_tiles_are_never_a_commercial_in_the_layouts() {
+        use crate::director::slots::{input_from_snapshot, SlotPhase};
+        let mut s = snap(
+            0,
+            &[
+                (0, BreakState::Break, Some(50.0)),
+                (1, BreakState::Break, Some(48.0)),
+                (2, BreakState::LikelyBreak, Some(46.0)),
+                (3, BreakState::Break, Some(44.0)),
+                (4, BreakState::Halftime, Some(42.0)),
+                (5, BreakState::Final, Some(40.0)),
+            ],
+        );
+        s.tiles[0].breaks_off = true;
+        s.tiles[1].linear = true;
+        s.tiles[2].breaks_off = true;
+        s.tiles[4].breaks_off = true;
+        s.tiles[5].linear = true;
+        let states: Vec<BreakState> = s.tiles.iter().map(|t| t.layout_state()).collect();
+        assert_eq!(
+            states,
+            vec![
+                BreakState::Live,
+                BreakState::Live,
+                BreakState::Live,
+                BreakState::Break,
+                BreakState::Halftime,
+                BreakState::Final,
+            ]
+        );
+        assert_eq!(
+            in_play(&s).iter().map(|(t, _)| *t).collect::<Vec<_>>(),
+            vec![0, 1, 2]
+        );
+        let phases: Vec<SlotPhase> = input_from_snapshot(&s, &Default::default())
+            .candidates
+            .iter()
+            .map(|c| c.phase)
+            .collect();
+        assert_eq!(
+            phases,
+            vec![
+                SlotPhase::Live,
+                SlotPhase::Live,
+                SlotPhase::Live,
+                SlotPhase::Break,
+                SlotPhase::Break,
+                SlotPhase::Live,
+            ]
+        );
     }
 
     #[test]

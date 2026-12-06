@@ -92,3 +92,25 @@ scorebug box or teach the network mark.
 Highlights and replays (the scorebug gone, a REPLAY/HIGHLIGHT tag or a trusted network mark on
 screen) are not misses, and a black frame or silence during one does not confirm a LIKELY; see
 ADR-011's 2026-12-05 update.
+
+## Update (2026-12-05): commercial detection off wins
+
+Spectra's per-stream toggle (`Command::SetCommercials`, `Tile`/`Source.breaks_off`, merged from
+main at 6ae6bf7) and a linear channel (`linear`) turn commercial detection off for a stream. The
+detector knows it per tile (`BreakDetector::set_commercials_off`). The engine sets it from
+`breaks_off || linear` before the detector reads anything for the tile, and at every tick:
+
+- **Nothing calls a commercial or a likely break there.** `set` refuses LIKELY_BREAK and BREAK.
+  Scorebug and highlight samples, a quiet picture with no period status, and black-frame or
+  silence hints are ignored. A stoppage in the feed leaves the tile live. The clock rule and the
+  highlight path both sit behind this, so neither can call a commercial, end one or learn that
+  the network mark leaves for commercials while detection is off. The picture watch still reads
+  the game clock, because it syncs the delay.
+- **Halftime, intermission, a delay and the final** apply as before.
+- **A change either way starts the picture evidence over:** the miss run, a highlight, the
+  replay-return count and a pending return check. A highlight or a miss run from before the
+  change is not stranded. Turning detection off also drops a commercial call
+  (`release_commercial`, which now clears a highlight read during the call). The engine's own
+  guard from 6ae6bf7 stays.
+- **The director** does not take the learned mark going away as "off air" (`Other`) for such a
+  tile.

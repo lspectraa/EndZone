@@ -294,7 +294,9 @@ pub fn input_from_snapshot(snap: &UiSnapshot, unplayable: &BTreeSet<u8>) -> Slot
                 .as_deref()
                 .and_then(|id| snap.games.iter().find(|g| g.id == id));
             let row = snap.scores.iter().find(|r| r.tile == t.index);
-            let phase = match t.brk.state {
+            // A stream with commercial detection off, or a linear channel, is never in a
+            // commercial: it gets no break grace for one.
+            let phase = match t.layout_state() {
                 BreakState::LikelyBreak
                 | BreakState::Break
                 | BreakState::Halftime

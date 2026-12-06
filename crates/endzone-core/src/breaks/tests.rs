@@ -1033,3 +1033,157 @@ fn a_cue_with_neither_tag_nor_mark_is_a_miss() {
     }
     assert_eq!(tick(&mut d, &g, 10_000).state, BreakState::Break);
 }
+
+// ---- Commercial detection off (6ae6bf7's toggle, or a linear channel) ----
+
+/// Every cue that calls a commercial or a likely break, in order: a miss run, a highlight under
+/// the mark past its 30 s, a quiet picture, a kickoff in the feed with no snap after it, and a
+/// black frame and silence.
+fn commercial_cues(d: &mut BreakDetector, g: &Game) -> BreakState {
+    d.on_bug_sample(T, 1_000, true);
+    for i in 0..10 {
+        d.on_bug_sample(T, 2_000 + i * 1_000, false);
+    }
+    for i in 0..40 {
+        d.on_highlight_sample(T, 12_000 + i * 1_000, MARKED);
+    }
+    d.mark_picture_off(T, 52_000, Some(g.status));
+    d.on_event(T, &play(1, PlayType::Rush, 53_000), 0);
+    d.on_event(T, &play(2, PlayType::Kickoff, 54_000), 0);
+    tick(d, g, 55_000);
+    d.on_hint(T, 55_500, Hint::BlackFrame);
+    d.on_hint(T, 55_600, Hint::Silence);
+    tick(d, g, 200_000).state
+}
+
+fn called_a_commercial(d: &BreakDetector) -> bool {
+    d.transitions()
+        .iter()
+        .any(|t| matches!(t.to, BreakState::LikelyBreak | BreakState::Break))
+}
+
+#[test]
+fn commercials_off_never_calls_a_commercial_and_keeps_period_breaks() {
+    let (mut normal, g) = setup();
+    commercial_cues(&mut normal, &g);
+    assert!(
+        called_a_commercial(&normal),
+        "the cues call one on a normal tile"
+    );
+
+    let (mut d, g) = setup();
+    d.set_commercials_off(T, true, 0);
+    assert!(d.commercials_off(T));
+    let state = commercial_cues(&mut d, &g);
+    assert_eq!(state, BreakState::Live);
+    assert!(!called_a_commercial(&d), "{:?}", d.transitions());
+    assert!(!tick(&mut d, &g, 201_000).muted);
+
+    // Halftime, intermission, a delay and the final still apply.
+    d.mark_picture_off(T, 202_000, Some(GameStatus::Halftime));
+    assert_eq!(d.state(T), BreakState::Halftime);
+    let mut fin = g.clone();
+    fin.status = GameStatus::Final;
+    assert_eq!(tick(&mut d, &fin, 203_000).state, BreakState::Final);
+    for (status, sport, want) in [
+        (
+            GameStatus::Halftime,
+            Sport::CollegeFootball,
+            BreakState::Halftime,
+        ),
+        (
+            GameStatus::Intermission,
+            Sport::Hockey,
+            BreakState::Intermission,
+        ),
+        (
+            GameStatus::Delayed,
+            Sport::CollegeFootball,
+            BreakState::Delay,
+        ),
+    ] {
+        let (mut d, mut g) = setup();
+        d.set_commercials_off(T, true, 0);
+        g.status = status;
+        g.sport = sport;
+        let v = tick(&mut d, &g, 1_000);
+        assert_eq!(v.state, want, "{status:?}");
+        assert!(v.muted);
+    }
+}
+
+#[test]
+fn flipping_commercials_off_and_on_strands_no_picture_evidence() {
+    let (mut d, g) = setup();
+    d.on_bug_sample(T, 1_000, true);
+    // Mid-highlight: the director scores the highlight. Turned off, the picture is no longer
+    // read, so the highlight must not stay on until detection comes back.
+    d.on_highlight_sample(T, 2_000, TAGGED);
+    assert!(!d.bug_on_screen(T));
+    d.set_commercials_off(T, true, 2_500);
+    assert!(d.bug_on_screen(T), "a highlight stranded while off");
+    // Highlights are not read while off either.
+    d.on_highlight_sample(T, 2_700, TAGGED);
+    assert!(d.bug_on_screen(T));
+
+    // A miss run from before a change does not carry across it, either way.
+    d.set_commercials_off(T, false, 3_000);
+    for i in 0..7 {
+        d.on_bug_sample(T, 4_000 + i * 1_000, false);
+    }
+    d.set_commercials_off(T, true, 11_000);
+    d.set_commercials_off(T, false, 12_000);
+    for i in 0..7 {
+        d.on_bug_sample(T, 13_000 + i * 1_000, false);
+    }
+    assert_eq!(tick(&mut d, &g, 20_000).state, BreakState::Live);
+    d.on_bug_sample(T, 20_000, false);
+    assert_eq!(
+        d.state(T),
+        BreakState::Break,
+        "eight misses since it came back on"
+    );
+
+    // Off in a commercial drops the call. A replay sample counted toward the return does not
+    // carry into the next commercial: that one again needs two in a row.
+    d.on_highlight_sample(T, 21_000, REPLAY_ON_FRAME);
+    d.set_commercials_off(T, true, 21_500);
+    assert_eq!(d.state(T), BreakState::Live);
+    d.set_commercials_off(T, false, 22_000);
+    d.mark_picture_off(T, 22_500, Some(g.status));
+    assert_eq!(d.state(T), BreakState::Break);
+    d.on_highlight_sample(T, 23_000, REPLAY_ON_FRAME);
+    assert_eq!(
+        d.state(T),
+        BreakState::Break,
+        "one replay sample is not back"
+    );
+    d.on_highlight_sample(T, 24_000, REPLAY_ON_FRAME);
+    assert_eq!(d.state(T), BreakState::Live);
+
+    // A return still being checked is not held against the tile once detection is off.
+    d.mark_picture_off(T, 25_000, Some(g.status));
+    d.on_bug_sample(T, 26_000, true);
+    d.on_bug_sample(T, 27_000, true);
+    assert_eq!(d.state(T), BreakState::Live);
+    assert!(!d.return_confirmed(T));
+    d.set_commercials_off(T, true, 27_500);
+    assert!(d.return_confirmed(T));
+}
+
+#[test]
+fn releasing_a_commercial_clears_a_highlight_read_during_it() {
+    let (mut d, g) = setup();
+    d.on_bug_sample(T, 1_000, true);
+    d.on_event(T, &play(1, PlayType::EndPeriod, 2_000), 0);
+    tick(&mut d, &g, 2_000);
+    d.on_highlight_sample(T, 3_000, TAGGED);
+    assert_eq!(d.state(T), BreakState::LikelyBreak);
+    assert!(!d.bug_on_screen(T));
+    d.release_commercial(T, 4_000);
+    assert_eq!(d.state(T), BreakState::Live);
+    assert!(
+        d.bug_on_screen(T),
+        "the released tile is live play, not a highlight"
+    );
+}

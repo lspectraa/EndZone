@@ -21,7 +21,7 @@ pub mod watermark;
 use crate::data::slate::{Cue, SlateEvent};
 use crate::model::{BreakState, DetectionMode, Game, GameStatus, Millis, PlayType, Sport};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Why a tile is (likely) in break.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -463,6 +463,10 @@ const FLASH_MS: Millis = 2_500;
 pub struct BreakDetector {
     pub cfg: BreakConfig,
     tiles: BTreeMap<u8, Fsm>,
+    /// Tiles whose stream has commercial detection off: the user's toggle (`breaks_off`) or a
+    /// linear channel ([`BreakDetector::set_commercials_off`]). Kept apart from the per-game
+    /// record, so a rebind to another game does not turn detection back on.
+    commercials_off: BTreeSet<u8>,
     transitions: Vec<Transition>,
     labels: Vec<LabelledExample>,
 }
@@ -554,6 +558,45 @@ impl BreakDetector {
         f.evidence_extra.clear();
         f.pending_live_at = None;
         f.pending_stoppage = None;
+        // A highlight read during the dropped call is not carried into live play.
+        f.on_highlight = false;
+        f.highlight_back = 0;
+    }
+
+    /// Commercial detection on or off for the stream on `tile`: the user's toggle (`breaks_off`)
+    /// or a linear channel. The engine sets it before the detector reads anything for the tile.
+    ///
+    /// While it is off nothing calls a commercial or a likely break there. Scorebug, highlight
+    /// and picture-off samples and black-frame or silence hints are ignored, and a stoppage in
+    /// the feed leaves the tile live. Halftime, intermission, a delay and the final still apply.
+    /// Turning it off drops a commercial call ([`BreakDetector::release_commercial`]). A change
+    /// either way starts the picture evidence over: a miss run, a highlight or a return still
+    /// being checked from before the change does not carry across it.
+    pub fn set_commercials_off(&mut self, tile: u8, off: bool, now: Millis) {
+        let changed = if off {
+            self.commercials_off.insert(tile)
+        } else {
+            self.commercials_off.remove(&tile)
+        };
+        if !changed {
+            return;
+        }
+        if off {
+            self.release_commercial(tile, now);
+        }
+        if let Some(f) = self.tiles.get_mut(&tile) {
+            f.bug_missing = 0;
+            f.bug_present = 0;
+            f.picture_off = false;
+            f.on_highlight = false;
+            f.highlight_back = 0;
+            f.return_checks_owed = 0;
+        }
+    }
+
+    /// Commercial detection is off for this tile ([`BreakDetector::set_commercials_off`]).
+    pub fn commercials_off(&self, tile: u8) -> bool {
+        self.commercials_off.contains(&tile)
     }
 
     fn set(
@@ -565,6 +608,12 @@ impl BreakDetector {
         conf: f32,
         ev: String,
     ) {
+        // The last line for a tile with commercial detection off: no path calls a commercial.
+        if self.commercials_off.contains(&tile)
+            && matches!(to, BreakState::LikelyBreak | BreakState::Break)
+        {
+            return;
+        }
         let Some(f) = self.tiles.get_mut(&tile) else {
             return;
         };
@@ -627,6 +676,10 @@ impl BreakDetector {
 
     fn enter_likely(&mut self, tile: u8, at: Millis, cause: Stoppage) {
         if self.in_grace(tile, at) {
+            return;
+        }
+        // Commercial detection is off: a stoppage leaves the tile live. Halftime still applies.
+        if cause != Stoppage::Halftime && self.commercials_off.contains(&tile) {
             return;
         }
         let Some(f) = self.tiles.get_mut(&tile) else {
@@ -905,7 +958,7 @@ impl BreakDetector {
 
     /// Scorebug sample (decoded tiles only; ignored for data-only tiles by the caller).
     pub fn on_bug_sample(&mut self, tile: u8, at: Millis, present: bool) {
-        if self.in_grace(tile, at) {
+        if self.in_grace(tile, at) || self.commercials_off.contains(&tile) {
             return;
         }
         let cfg = self.cfg.clone();
@@ -997,7 +1050,12 @@ impl BreakDetector {
     ///   [`BreakConfig::bug_back`] samples in a row is the broadcast back on a replay. A tag alone (a promo in the pod) or the mark
     ///   alone is a miss, as before.
     /// - Halftime, intermission, delay and final ignore highlights (the halftime show has them).
+    /// - Commercial detection off ([`BreakDetector::set_commercials_off`]): ignored, like a
+    ///   scorebug sample, so a highlight cannot leave or end a commercial there.
     pub fn on_highlight_sample(&mut self, tile: u8, at: Millis, cue: HighlightCue) {
+        if self.commercials_off.contains(&tile) {
+            return;
+        }
         if !cue.any() {
             self.on_bug_sample(tile, at, false);
             return;
@@ -1068,6 +1126,11 @@ impl BreakDetector {
             Some(GameStatus::Halftime) => BreakState::Halftime,
             _ => BreakState::Break,
         };
+        // Commercial detection is off: a quiet picture is not a commercial. Halftime and the
+        // final still apply.
+        if target == BreakState::Break && self.commercials_off.contains(&tile) {
+            return;
+        }
         let state = self.state(tile);
         // A quiet picture dims a live or "likely" tile. Final replaces anything that is not
         // already final. Halftime and intermission stay what the data said they were.
@@ -1163,8 +1226,12 @@ impl BreakDetector {
         let Some(f) = self.tiles.get(&tile) else {
             return;
         };
-        // A black frame or silence between two replays is not the cut to a commercial.
-        if f.state != BreakState::LikelyBreak || f.on_highlight {
+        // A black frame or silence between two replays is not the cut to a commercial, and with
+        // commercial detection off nothing is.
+        if f.state != BreakState::LikelyBreak
+            || f.on_highlight
+            || self.commercials_off.contains(&tile)
+        {
             return;
         }
         let words = match hint {

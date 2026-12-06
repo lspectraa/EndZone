@@ -1509,4 +1509,91 @@ mod real {
             }
         }
     }
+
+    /// A stream with commercial detection off (6ae6bf7) or a linear channel is never in a
+    /// commercial on the phone or in Auto. The same missing-scorebug reads that give a normal
+    /// tile its break grace and take it out of Auto's games in play leave these live: no break
+    /// grace, still in play, still on screen. Halftime still applies with commercials off.
+    #[test]
+    fn commercials_off_or_a_linear_channel_is_never_a_commercial_on_the_phone_or_in_auto() {
+        use crate::director::auto_layout::in_play;
+        let (mut e, s) = phone();
+        let others: Vec<u8> = shown(&s).iter().copied().filter(|t| *t != 0).collect();
+        let [normal, off, linear] = others[..] else {
+            panic!("three shown tiles beside the program: {others:?}");
+        };
+        assert!(
+            e.command(
+                1_000,
+                Command::SetCommercials {
+                    tile: off,
+                    on: false
+                }
+            )
+            .ok
+        );
+        e.tiles
+            .iter_mut()
+            .find(|t| t.index == linear)
+            .expect("tile")
+            .linear = true;
+        let phase = |s: &crate::engine::UiSnapshot, t: u8| {
+            s.slots
+                .as_ref()
+                .unwrap()
+                .candidates
+                .iter()
+                .find(|c| c.tile == t)
+                .unwrap()
+                .phase
+        };
+        let state = |s: &crate::engine::UiSnapshot, t: u8| {
+            s.tiles.iter().find(|v| v.index == t).unwrap().brk.state
+        };
+        let playing =
+            |s: &crate::engine::UiSnapshot, t: u8| in_play(s).iter().any(|(x, _)| *x == t);
+
+        for i in 0..12 {
+            for t in [normal, off, linear] {
+                e.bug_sample(t, 61_000 + i * 1_000, false);
+            }
+        }
+        let s = e.tick(73_000);
+        assert_eq!(state(&s, normal), BreakState::Break);
+        assert_eq!(phase(&s, normal), SlotPhase::Break);
+        assert_eq!(guard(&s, normal), Some(SlotGuard::Break));
+        assert!(
+            !playing(&s, normal),
+            "a commercial is not one of Auto's games in play"
+        );
+        for t in [off, linear] {
+            let v = s.tiles.iter().find(|v| v.index == t).unwrap();
+            assert_eq!(v.brk.state, BreakState::Live, "tile {t}");
+            assert!(!v.brk.muted, "tile {t}");
+            assert!(v.breaks_off || v.linear, "tile {t} carries the flag");
+            assert_eq!(row(&s, t).break_state, BreakState::Live, "tile {t}");
+            assert_eq!(phase(&s, t), SlotPhase::Live, "tile {t}");
+            assert_ne!(guard(&s, t), Some(SlotGuard::Break), "tile {t}");
+            assert!(playing(&s, t), "tile {t} is one of Auto's games in play");
+            assert!(shown(&s).contains(&t), "tile {t} kept its screen");
+        }
+
+        // Halftime still dims a tile with commercials off and gets the break grace.
+        let mut board = games();
+        board[usize::from(off)].status = crate::model::GameStatus::Halftime;
+        board[usize::from(off)].period = 2;
+        board[usize::from(off)].clock_secs = 0;
+        e.ingest_scoreboard(74_000, board);
+        let mut at = 74_000;
+        let s = loop {
+            at += 1_000;
+            let s = e.tick(at);
+            if state(&s, off) == BreakState::Halftime {
+                break s;
+            }
+            assert!(at < 300_000, "no halftime");
+        };
+        assert_eq!(phase(&s, off), SlotPhase::Break);
+        assert!(!playing(&s, off), "halftime stays off Auto's grid");
+    }
 }

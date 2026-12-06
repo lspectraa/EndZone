@@ -154,6 +154,44 @@ describe('named layouts', () => {
     expect(autoBoard([away(0, 'intermission'), away(1, 'halftime')], 0).order).toEqual([]);
   });
 
+  it('never counts a stream with commercial detection off, or a linear channel, as a commercial', () => {
+    const ad = (index: number, extra: { breaksOff?: boolean; linear?: boolean } = {}) => ({
+      index,
+      source: {},
+      brk: { state: 'break' as const, halftime: false },
+      ...extra,
+    });
+    const on = (index: number) => ({ index, source: {}, brk: { state: 'live' as const, halftime: false } });
+    // The engine already sends these live (core `TileView::layout_state`); an older snapshot that
+    // still has a commercial on one follows the same rule.
+    expect(autoPresence(ad(0, { breaksOff: true }))).toBe('on');
+    expect(autoPresence(ad(0, { linear: true }))).toBe('on');
+    expect(autoPresence(ad(0, { breaksOff: false }))).toBe('commercial');
+    // Halftime, intermission and a delay stay what they are.
+    expect(
+      autoPresence({ index: 0, source: {}, breaksOff: true, brk: { state: 'break', halftime: true } }),
+    ).toBe('away');
+    expect(
+      autoPresence({ index: 0, source: {}, breaksOff: true, brk: { state: 'halftime', halftime: true } }),
+    ).toBe('away');
+    expect(
+      autoPresence({ index: 0, source: {}, linear: true, brk: { state: 'delay', halftime: false } }),
+    ).toBe('away');
+
+    // Two games on plus one with commercials off and one channel: four games on, not two with
+    // spare slots for commercials.
+    const board = autoBoard(
+      [on(0), on(1), ad(2, { breaksOff: true }), ad(3, { linear: true }), ad(4)],
+      0,
+      [],
+      'grid',
+    );
+    expect(board.layout).toBe('quad');
+    expect(board.order).toEqual([0, 1, 2, 3]);
+    // Alone beside commercials, a stream with commercials off is the one game on: Focus.
+    expect(autoBoard([ad(0), ad(1, { breaksOff: true }), ad(2)], 0)).toEqual({ layout: 'focus', order: [1] });
+  });
+
   for (const [W, H] of [
     [1416, 700],
     [1116, 700],

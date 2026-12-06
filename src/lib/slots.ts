@@ -149,12 +149,18 @@ export interface AutoTile {
   source: unknown;
   kept?: boolean;
   brk: { state: BreakState; halftime: boolean };
+  /** Commercial detection is off for this stream (the tile menu's toggle). */
+  breaksOff?: boolean;
+  /** A linear channel: commercial detection stays off. */
+  linear?: boolean;
 }
 
 /**
  * Whether Auto puts this stream on the grid.
  * `on` is play, or a final (the picture stays so it can be kept). A commercial does not count
- * toward the layout. Halftime, intermission, and a weather delay stay off the grid.
+ * toward the layout. Halftime, intermission, and a weather delay stay off the grid. A stream with
+ * commercial detection off, or a linear channel, is never in a commercial (core
+ * `TileView::layout_state`); the engine already sends it live.
  */
 export function autoPresence(t: AutoTile): 'on' | 'commercial' | 'away' | 'empty' {
   if (t.source == null) return 'empty';
@@ -164,7 +170,8 @@ export function autoPresence(t: AutoTile): 'on' | 'commercial' | 'away' | 'empty
     case 'final':
       return 'on';
     case 'break':
-      return t.brk.halftime ? 'away' : 'commercial';
+      if (t.brk.halftime) return 'away';
+      return t.breaksOff === true || t.linear === true ? 'on' : 'commercial';
     case 'halftime':
     case 'intermission':
     case 'delay':

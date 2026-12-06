@@ -142,6 +142,25 @@ pub struct TileView {
     pub screen_clock: Option<String>,
 }
 
+impl TileView {
+    /// The break state the layouts go by: Auto's games in play
+    /// ([`crate::director::auto_layout::in_play`]) and the phone's screens
+    /// ([`crate::director::slots::input_from_snapshot`]). With commercial detection off for the
+    /// stream (`breaks_off`) or on a linear channel, a likely break or a commercial counts as
+    /// live. Halftime, intermission, a delay and the final stay what they are. The engine never
+    /// sends a commercial for such a tile; this holds older or hand-built snapshots to the same
+    /// rule.
+    pub fn layout_state(&self) -> BreakState {
+        if (self.breaks_off || self.linear)
+            && matches!(self.brk.state, BreakState::Break | BreakState::LikelyBreak)
+        {
+            BreakState::Live
+        } else {
+            self.brk.state
+        }
+    }
+}
+
 /// How the decoded picture is contributing to a tile. Old snapshots default to `off`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -652,7 +671,14 @@ impl Engine {
     /// scorebug while the game is live. A LIVE tag is the broadcast too; that sample is
     /// dropped, as before. `raw` is this frame's own watermark read (none from the replay
     /// harness, which has only the smoothed state).
+    ///
+    /// With commercial detection off for the tile (`breaks_off` or a linear channel) the sample
+    /// is dropped before anything reads it: no miss run, no highlight, no return and nothing
+    /// learned about the network mark leaving for a commercial.
     fn scorebug_sample(&mut self, tile: u8, at: Millis, present: bool, raw: Option<&MarkRead>) {
+        if self.sync_commercials(tile, at) {
+            return;
+        }
         if present {
             self.detector.on_bug_sample(tile, at, true);
             return;
@@ -741,6 +767,9 @@ impl Engine {
     }
 
     pub fn hint(&mut self, tile: u8, at: Millis, hint: Hint) {
+        if self.sync_commercials(tile, at) {
+            return;
+        }
         if self
             .tiles
             .iter()
@@ -748,6 +777,19 @@ impl Engine {
         {
             self.detector.on_hint(tile, at, hint);
         }
+    }
+
+    /// Tell the break detector whether commercial detection is off for this tile: the user
+    /// turned it off for the stream (`breaks_off`) or it is a linear channel. Returns that.
+    /// Called before the detector reads anything for the tile and at every tick, so a flag
+    /// changed on [`Engine::tiles`] directly is seen too.
+    fn sync_commercials(&mut self, tile: u8, now: Millis) -> bool {
+        let off = self
+            .tiles
+            .iter()
+            .any(|t| t.index == tile && (t.breaks_off || t.linear));
+        self.detector.set_commercials_off(tile, off, now);
+        off
     }
 
     pub fn add_news(&mut self, item: NewsItem) {
@@ -791,6 +833,13 @@ impl Engine {
         self.tiles
             .iter()
             .filter_map(|t| {
+                let mut watermark = self.watermark(t.index, now);
+                // With commercial detection off, the learned mark going away is not "off air"
+                // (a commercial) for the director either. Tags and the mark itself still
+                // say highlight; the scorebug still says live.
+                if (t.breaks_off || t.linear) && watermark.state == Watermark::Clear {
+                    watermark = WatermarkSignal::default();
+                }
                 Some(Candidate {
                     tile: t.index,
                     game_id: t.game_id.clone()?,
@@ -801,7 +850,7 @@ impl Engine {
                     bug_on_screen: self.detector.bug_on_screen(t.index),
                     clock_ready: self.clock_ready(t),
                     detection: t.detection,
-                    watermark: self.watermark(t.index, now),
+                    watermark,
                     return_confirmed: self.detector.return_confirmed(t.index),
                 })
             })
@@ -973,6 +1022,9 @@ impl Engine {
                     if !on {
                         self.detector.release_commercial(tile, now);
                     }
+                    // The detector learns the change now, not at the next tick, and starts
+                    // the picture evidence over (a highlight or a miss run from before).
+                    self.sync_commercials(tile, now);
                     let who = matchup(self, tile);
                     let text = if on {
                         format!("Commercial detection on · {who}")
@@ -1327,6 +1379,11 @@ impl Engine {
 
     /// Advance to `now` and produce the UI snapshot.
     pub fn tick(&mut self, now: Millis) -> UiSnapshot {
+        // Commercial detection off (the toggle or a linear channel) reaches the detector first.
+        let indices: Vec<u8> = self.tiles.iter().map(|t| t.index).collect();
+        for tile in indices {
+            self.sync_commercials(tile, now);
+        }
         // Break detector per tile.
         let mut views: BTreeMap<u8, TileBreakView> = BTreeMap::new();
         for t in &self.tiles {
@@ -2304,6 +2361,221 @@ mod tests {
         let mut football = engine();
         run_the_clock(&mut football);
         assert!(football.pictures[&1].clocked());
+    }
+
+    // ---- Commercial detection off (6ae6bf7) wins over the clock rule and the highlight path ----
+
+    const AD_TEXT: [&str; 3] = ["SAVE", "25%", "TODAY"];
+    const PROMO_TIME: [&str; 3] = ["SAT", "7:30", "ET"];
+
+    fn called_a_commercial(e: &Engine, tile: u8) -> bool {
+        e.detector
+            .transitions()
+            .iter()
+            .any(|t| t.tile == tile && matches!(t.to, BreakState::LikelyBreak | BreakState::Break))
+    }
+
+    /// Commercial text and promo times on tile 1 (alternating), then the replay harness's own
+    /// missing-scorebug reads, the feed's 2:00 mark and a black frame. Asserts tile 1 stays live
+    /// and unmuted throughout. Returns the time of the last read.
+    fn commercial_evidence_stays_live(e: &mut Engine, mut now: Millis) -> Millis {
+        for n in 0..20 {
+            now += 1_000;
+            let texts: &[&str] = if n % 2 == 0 { &AD_TEXT } else { &PROMO_TIME };
+            let s = send_words(e, now, texts);
+            assert_eq!(s.tiles[1].brk.state, BreakState::Live, "read {n}");
+            assert!(!s.tiles[1].brk.muted, "read {n}");
+        }
+        for _ in 0..12 {
+            now += 1_000;
+            e.bug_sample(1, now, false);
+        }
+        feed_two_minute_mark(e, now);
+        e.tick(now);
+        e.hint(1, now, Hint::BlackFrame);
+        e.hint(1, now, Hint::Silence);
+        let s = e.tick(now);
+        assert_eq!(s.tiles[1].brk.state, BreakState::Live);
+        assert!(!called_a_commercial(e, 1), "{:?}", e.detector.transitions());
+        now
+    }
+
+    /// With commercial detection off, the clock rule never calls a commercial. Once the game clock
+    /// has run, "SAVE 25%" and a promo time are a missing scorebug and a normal tile goes to a
+    /// commercial; the same reads leave a tile with commercials off live. The game clock is still
+    /// learned (it syncs the delay), and turned back on, a commercial takes a fresh run of misses.
+    #[test]
+    fn commercials_off_keeps_a_clocked_stream_live_through_commercial_text() {
+        let mut normal = engine();
+        let (mut now, _) = run_the_clock(&mut normal);
+        for _ in 0..10 {
+            now += 1_000;
+            send_words(&mut normal, now, &AD_TEXT);
+        }
+        assert_eq!(normal.tick(now).tiles[1].brk.state, BreakState::Break);
+
+        let mut e = engine();
+        assert!(
+            e.command(0, Command::SetCommercials { tile: 1, on: false })
+                .ok
+        );
+        let (now, clock) = run_the_clock(&mut e);
+        assert!(e.pictures[&1].clocked(), "the game clock is still read");
+        let mut now = commercial_evidence_stays_live(&mut e, now);
+        assert!(e.tick(now).tiles[1].breaks_off);
+
+        // Back on: the clock learned while off holds, and nothing read while off counts.
+        assert!(
+            e.command(now, Command::SetCommercials { tile: 1, on: true })
+                .ok
+        );
+        let mut state = BreakState::Live;
+        for n in 0..10 {
+            now += 1_000;
+            state = send_words(&mut e, now, &AD_TEXT).tiles[1].brk.state;
+            if n < 7 {
+                assert_eq!(state, BreakState::Live, "miss {} since back on", n + 1);
+            }
+        }
+        assert_eq!(state, BreakState::Break);
+        let stopped = format!("{}:{:02}", clock / 60, clock % 60);
+        for _ in 0..3 {
+            now += 1_000;
+            state = send_words(&mut e, now, &["2ND", &stopped, "CWT", "0", "IWS", "0"]).tiles[1]
+                .brk
+                .state;
+        }
+        assert_eq!(state, BreakState::Live);
+    }
+
+    /// A linear channel's detector stays off under the clock rule too, and the toggle cannot turn
+    /// it on there (6ae6bf7).
+    #[test]
+    fn a_linear_channel_stays_live_through_commercial_text_on_a_clocked_stream() {
+        let mut e = engine();
+        e.tiles[1].linear = true;
+        let (now, _) = run_the_clock(&mut e);
+        assert!(e.pictures[&1].clocked());
+        let now = commercial_evidence_stays_live(&mut e, now);
+        assert!(e.detector.commercials_off(1));
+        assert!(
+            !e.command(now, Command::SetCommercials { tile: 1, on: true })
+                .ok
+        );
+        commercial_evidence_stays_live(&mut e, now);
+    }
+
+    /// With commercial detection off the highlight path never yields a commercial, and flipping
+    /// the toggle mid-highlight strands nothing: off, the highlight that was on does not stay
+    /// on; back on mid-replay, the replay is a highlight, the scorebug is live play and a
+    /// commercial needs the usual eight misses.
+    #[test]
+    fn commercials_off_mid_highlight_never_yields_a_commercial_and_strands_nothing() {
+        let mut e = engine();
+        let (mut now, mut clock) = (0, 600);
+        // A stream whose mark is known to leave for a commercial (as in the highlight tests).
+        shoot_n(&mut e, &mut now, &mut clock, 1_000, 12, Shot::Game);
+        let s = shoot_n(&mut e, &mut now, &mut clock, 1_000, 12, Shot::Ad);
+        assert_eq!(s.tiles[1].brk.state, BreakState::Break);
+        shoot_n(&mut e, &mut now, &mut clock, 1_000, 3, Shot::Game);
+        let s = shoot_n(&mut e, &mut now, &mut clock, 1_000, 4, Shot::MarkOnly);
+        assert_eq!(content_of(&s, 1), ContentType::HighlightOrReplay);
+        let before = e.detector.transitions().len();
+
+        assert!(
+            e.command(now, Command::SetCommercials { tile: 1, on: false })
+                .ok
+        );
+        assert!(
+            e.detector.bug_on_screen(1),
+            "the highlight stays on with the picture no longer read"
+        );
+        // Past the mark's 30 s, a commercial, a promo tag, a replay and another commercial.
+        for (n, shot) in [
+            (40, Shot::MarkOnly),
+            (12, Shot::Ad),
+            (6, Shot::PromoTag),
+            (4, Shot::Replay),
+            (12, Shot::Ad),
+        ] {
+            for i in 0..n {
+                let s = shoot_n(&mut e, &mut now, &mut clock, 1_000, 1, shot);
+                assert_eq!(s.tiles[1].brk.state, BreakState::Live, "frame {i} of {n}");
+                assert!(!s.tiles[1].brk.muted);
+                assert_ne!(content_of(&s, 1), ContentType::Other, "off air at {now}");
+            }
+        }
+        assert_eq!(
+            e.detector.transitions().len(),
+            before,
+            "no transition while off"
+        );
+
+        shoot_n(&mut e, &mut now, &mut clock, 1_000, 2, Shot::Replay);
+        assert!(
+            e.command(now, Command::SetCommercials { tile: 1, on: true })
+                .ok
+        );
+        let s = shoot_n(&mut e, &mut now, &mut clock, 1_000, 3, Shot::Replay);
+        assert_eq!(s.tiles[1].brk.state, BreakState::Live);
+        assert_eq!(content_of(&s, 1), ContentType::HighlightOrReplay);
+        assert!(!e.detector.bug_on_screen(1), "the replay is a highlight");
+        shoot_n(&mut e, &mut now, &mut clock, 1_000, 3, Shot::Game);
+        // (The content label follows the watermark reader's REPLAY tag for its hold time.)
+        assert!(e.detector.bug_on_screen(1), "the scorebug is live play");
+        let s = shoot_n(&mut e, &mut now, &mut clock, 1_000, 7, Shot::Ad);
+        assert_eq!(s.tiles[1].brk.state, BreakState::Live, "seven misses");
+        let s = shoot_n(&mut e, &mut now, &mut clock, 1_000, 3, Shot::Ad);
+        assert_eq!(s.tiles[1].brk.state, BreakState::Break);
+    }
+
+    /// Nothing about the network mark is learned while commercial detection is off. On a normal
+    /// tile a long run under the mark is called a commercial past 30 s, and the mark staying up
+    /// through that "commercial" makes it untrusted, so the next highlight under it is called a
+    /// commercial too. With commercials off for that run, the mark keeps its trust.
+    #[test]
+    fn a_stretch_with_commercials_off_teaches_the_mark_nothing() {
+        fn run(off: bool) -> BreakState {
+            let mut e = engine();
+            let (mut now, mut clock) = (0, 600);
+            shoot_n(&mut e, &mut now, &mut clock, 1_000, 12, Shot::Game);
+            shoot_n(&mut e, &mut now, &mut clock, 1_000, 12, Shot::Ad);
+            shoot_n(&mut e, &mut now, &mut clock, 1_000, 3, Shot::Game);
+            if off {
+                e.command(now, Command::SetCommercials { tile: 1, on: false });
+            }
+            shoot_n(&mut e, &mut now, &mut clock, 1_000, 60, Shot::MarkOnly);
+            if off {
+                e.command(now, Command::SetCommercials { tile: 1, on: true });
+            }
+            shoot_n(&mut e, &mut now, &mut clock, 1_000, 3, Shot::Game);
+            let s = shoot_n(&mut e, &mut now, &mut clock, 1_000, 12, Shot::MarkOnly);
+            s.tiles[1].brk.state
+        }
+        assert_eq!(
+            run(false),
+            BreakState::Break,
+            "the mark stayed through a commercial"
+        );
+        assert_eq!(run(true), BreakState::Live);
+    }
+
+    /// A stream with commercial detection off from the start (a saved toggle) is never put off
+    /// air by the picture: the learned network mark going away for a commercial is not "Other"
+    /// for the director, so the tile can stay featured.
+    #[test]
+    fn a_stream_with_commercials_off_from_the_start_is_never_off_air() {
+        let mut e = engine();
+        e.tiles[1].breaks_off = true;
+        assert!(e.command(0, Command::Feature { tile: 1 }).ok);
+        let (mut now, mut clock) = (0, 600);
+        shoot_n(&mut e, &mut now, &mut clock, 1_000, 12, Shot::Game);
+        for i in 0..12 {
+            let s = shoot_n(&mut e, &mut now, &mut clock, 1_000, 1, Shot::Ad);
+            assert_eq!(s.tiles[1].brk.state, BreakState::Live, "ad frame {i}");
+            assert_ne!(content_of(&s, 1), ContentType::Other, "ad frame {i}");
+        }
+        assert_eq!(e.watermark(1, now).state, Watermark::Clear, "the mark left");
     }
 
     #[test]

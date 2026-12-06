@@ -75,7 +75,9 @@ function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
         ? { ...t.brk, state: 'live' as const, muted: false, countdown: null, chip: '' }
         : t.brk;
       const breaksOff = o.commercialsOff.has(t.index) || t.breaksOff === true;
-      if (breaksOff && (brk.state === 'break' || brk.state === 'likely_break')) {
+      // A linear channel has no commercial detection either (core `TileView::layout_state`).
+      const noCommercials = breaksOff || t.linear === true;
+      if (noCommercials && (brk.state === 'break' || brk.state === 'likely_break')) {
         brk = { ...brk, state: 'live', muted: false, countdown: null, chip: '' };
       }
       const kept = brk.state === 'final' && o.kept.has(t.index);
