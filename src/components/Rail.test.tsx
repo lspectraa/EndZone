@@ -96,4 +96,10 @@ describe('Rail director list', () => {
     const row = screen.getAllByRole('listitem')[0]!;
     expect(row).toHaveTextContent('Before extra time');
   });
+
+  it('never shows the director score or its label', () => {
+    const { container } = show();
+    expect(screen.queryByText('Director score')).toBeNull();
+    for (const r of snapshot().scores) expect(container.textContent ?? '').not.toContain(String(r.score));
+  });
 });

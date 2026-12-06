@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { DataAdapterId, EngineMode, GameView, LinearChannel } from '../types';
+import type { DataAdapterId, EngineMode, GameView, LinearChannel, TileScore } from '../types';
 import type { FavoriteTeam } from '../lib/favorites';
 import { liveSummary, pickHero } from '../lib/hero';
 import { LIVE_SECTION_ORDER, WORTH_A_LOOK_MAX, type LiveSectionId } from '../lib/liveConfig';
@@ -45,6 +45,7 @@ export function Home({
   onToggleTeam,
   onTitlePlayed,
   onSheetChange,
+  scores = [],
 }: {
   games: GameView[];
   /** Tiles that already have a stream. */
@@ -68,6 +69,8 @@ export function Home({
   onTitlePlayed?: () => void;
   /** True while the game sheet is open, so the shell can ignore shortcut keys. */
   onSheetChange?: (open: boolean) => void;
+  /** Director rows from the snapshot. Only the game sheet shows a score from them. */
+  scores?: TileScore[];
 }) {
   useEffect(() => {
     onTitlePlayed?.();
@@ -360,6 +363,8 @@ export function Home({
           pending={pendingId === sheet.id}
           channel={sheetChannel}
           pinned={sheetChannel != null && pinned.includes(channelKey(sheetChannel))}
+          scores={scores}
+          spoilerFree={spoilerFree}
           onClose={() => setSheet(null)}
           onPlay={play1}
           onGoWatch={onWatch}

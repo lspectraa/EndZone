@@ -1,6 +1,8 @@
-import type { GameView, LinearChannel } from '../../types';
+import type { GameView, LinearChannel, TileScore } from '../../types';
+import { directorScoreFor } from '../../lib/directorScore';
 import { Dialog } from '../Dialog';
 import { matchName, statusWord } from './bits';
+import { DirectorScore } from './DirectorScore';
 
 /** The game drawer. Catch me up and Watch later arrive with the later sections. */
 export function GameSheet({
@@ -13,6 +15,8 @@ export function GameSheet({
   onPlay,
   onGoWatch,
   onPin,
+  scores = [],
+  spoilerFree = false,
 }: {
   game: GameView;
   watching: boolean;
@@ -23,6 +27,9 @@ export function GameSheet({
   onPlay: (game: GameView) => void;
   onGoWatch: () => void;
   onPin: (() => void) | null;
+  /** The snapshot's director rows. The sheet is the one place the score itself shows. */
+  scores?: readonly TileScore[];
+  spoilerFree?: boolean;
 }) {
   const title = matchName(game);
   return (
@@ -50,6 +57,7 @@ export function GameSheet({
       ) : (
         <p>{game.broadcasts?.[0] ?? 'No channel listed'}</p>
       )}
+      <DirectorScore id="game-sheet-ds" view={directorScoreFor(scores, game, spoilerFree)} />
     </Dialog>
   );
 }

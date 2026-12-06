@@ -335,4 +335,11 @@ describe('Stage', () => {
     screen.getByRole('button', { name: 'Open window' }).click();
     expect(onOpenProvider).toHaveBeenCalledWith(0, 'https://watch.example.com/x');
   });
+
+  it('shows no director score on the tiles', () => {
+    const s = eight();
+    render(<Stage {...base} tiles={s.tiles} games={s.games} featured={0} />);
+    expect(screen.queryByText('Director score')).toBeNull();
+    expect(document.querySelector('.dscore')).toBeNull();
+  });
 });

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, vi } from 'vitest';
 import { kickoffLabel } from '../lib/format';
 import { GAME_LIST_CAP, LIVE_SECTION_ORDER } from '../lib/liveConfig';
-import { baseballGame, game } from '../test/fixtures';
+import { baseballGame, breakdown, game } from '../test/fixtures';
 import type { GameView, LinearChannel } from '../types';
 import { Home } from './Home';
 
@@ -815,5 +815,43 @@ describe('Home', () => {
     for (let i = 1; i < present.length; i++) {
       expect(present[i - 1]!.compareDocumentPosition(present[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
+  });
+
+  it('shows the director score in the game sheet only, and hides it when spoiler-free', async () => {
+    const user = userEvent.setup();
+    const g = game('g', { status: 'in_progress' });
+    const scores = [
+      {
+        tile: 0,
+        gameId: 'g',
+        matchup: 'CWT–IWS',
+        score: 87.4,
+        reason: 'close_late' as const,
+        reasonText: 'Close & late',
+        content: 'live_gameplay' as const,
+        anticipation: false,
+        garbage: false,
+        excluded: false,
+        breakState: 'live' as const,
+        breakdown: breakdown(87.4, { situation: 72, sportWeight: 1.15, userTeam: 4 }),
+      },
+    ];
+    const { rerender } = render(<Home games={[g]} scores={scores} adapter="espn" onPlay={noop} onWatch={noop} />);
+    expect(screen.queryByText('Director score')).toBeNull();
+    expect(screen.queryByText('87')).toBeNull();
+    await user.click(within(screen.getByRole('group', { name: 'Density' })).getByRole('button', { name: 'Rows' }));
+    await user.click(screen.getAllByRole('button', { name: 'Open Coldwater Tech at Ironwood State' })[0]!);
+    const sheet = screen.getByRole('dialog', { name: 'Coldwater Tech at Ironwood State' });
+    const block = within(sheet).getByRole('region', { name: 'Director score' });
+    expect(within(block).getByText('87')).toBeInTheDocument();
+    const factors = within(block).getByRole('list', { name: 'Main factors' });
+    expect(factors).toHaveTextContent('Situation72');
+    expect(factors).toHaveTextContent('Sport weight×1.15');
+    expect(factors).toHaveTextContent('Your team+4');
+    rerender(<Home games={[g]} scores={scores} adapter="espn" spoilerFree onPlay={noop} onWatch={noop} />);
+    const hidden = within(screen.getByRole('dialog')).getByRole('region', { name: 'Director score' });
+    expect(hidden).toHaveTextContent(/Hidden while spoiler-free is on/);
+    expect(within(hidden).queryByText('87')).toBeNull();
+    expect(within(hidden).queryByRole('list')).toBeNull();
   });
 });

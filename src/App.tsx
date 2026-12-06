@@ -667,6 +667,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       {screen === 'home' && snap ? (
         <Home
           games={games}
+          scores={snap.scores}
           open={snap.tiles
             .filter((t) => t.source)
             .map((t) => ({

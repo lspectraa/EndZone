@@ -1801,6 +1801,22 @@
   min-width: 0;
   display: grid;
   gap: 4px;
+  /* A button that opens the game sheet; it keeps the row's look. */
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.m-grow-teams:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+.m-gsheet-where {
+  margin: 0;
+  color: var(--ink-2);
 }
 .m-grow-teams .tm {
   display: flex;

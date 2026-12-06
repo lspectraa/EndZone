@@ -1751,6 +1751,58 @@
   margin-left: 10px;
 }
 
+/* ----- director score: the game sheet is the one place the number shows ----- */
+.dscore {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.dscore h3 {
+  margin: 0 0 6px;
+  font: 700 12px var(--f-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mut);
+}
+.dscore-v {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0 0 8px;
+}
+.dscore-v b {
+  font: 800 34px/1 var(--f-num);
+  color: var(--amber);
+}
+.dscore-v span {
+  color: var(--ink-2);
+  font: 600 13px var(--f-ui);
+}
+.dscore ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dscore li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ink-2);
+  font: 600 13px var(--f-ui);
+}
+.dscore li b {
+  color: var(--ink);
+  font-family: var(--f-num);
+}
+.dscore-n {
+  margin: 0;
+  color: var(--mut);
+  font: 500 13px var(--f-ui);
+}
+
 /* ----- sport-themed hero, story, stats ----- */
 .feat.sp-football { --sp: var(--sp-football); }
 .feat.sp-hoops { --sp: var(--sp-hoops); }
