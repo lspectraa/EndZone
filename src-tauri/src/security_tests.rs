@@ -132,10 +132,37 @@ fn dangerous_switches(c: &Value) -> Vec<String> {
     if c["app"]["withGlobalTauri"] == Value::Bool(true) {
         out.push("app.withGlobalTauri must stay off".into());
     }
-    if c.get("plugins")
-        .is_some_and(|p| p != &serde_json::json!({}))
-    {
-        out.push("no plugin config".into());
+    out.extend(plugin_config_problems(c));
+    out
+}
+
+/// Plugin config: only the desktop updater's (Texture Manager 2's shape: pubkey, endpoints and the
+/// Windows install mode). No other plugin, and none of its `dangerous*` switches (plain-http
+/// endpoints, invalid certificates or hostnames), downgrades or unknown keys.
+fn plugin_config_problems(c: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    let Some(plugins) = c.get("plugins") else {
+        return out;
+    };
+    let Some(plugins) = plugins.as_object() else {
+        return vec!["plugins must be an object".into()];
+    };
+    for (name, cfg) in plugins {
+        if name != "updater" {
+            out.push(format!(
+                "no plugin config except the updater's (found {name})"
+            ));
+            continue;
+        }
+        let keys: Vec<&String> = cfg
+            .as_object()
+            .map(|o| o.keys().collect())
+            .unwrap_or_default();
+        for k in keys {
+            if !["pubkey", "endpoints", "windows"].contains(&k.as_str()) {
+                out.push(format!("plugins.updater.{k} must stay unset"));
+            }
+        }
     }
     out
 }
@@ -182,7 +209,19 @@ fn android_override_problems(android: &Value) -> Vec<String> {
         }
     };
     allow("", android, &["$schema", "bundle", "app"], &mut out);
-    allow("bundle.", &android["bundle"], &["targets"], &mut out);
+    allow(
+        "bundle.",
+        &android["bundle"],
+        &["targets", "createUpdaterArtifacts"],
+        &mut out,
+    );
+    // The phone has no desktop updater: an Android build must never try to sign updater bundles.
+    if android["bundle"]
+        .get("createUpdaterArtifacts")
+        .is_some_and(|v| v != &Value::Bool(false))
+    {
+        out.push("bundle.createUpdaterArtifacts must be false for Android".into());
+    }
     allow("app.", &android["app"], &["security"], &mut out);
     allow(
         "app.security.",
@@ -211,6 +250,72 @@ fn no_dangerous_security_switches() {
     assert!(!CARGO_TOML.contains("tauri-plugin-shell"));
     assert!(!CARGO_TOML.contains("tauri-plugin-fs"));
     assert!(!CARGO_TOML.contains("tauri-plugin-http"));
+}
+
+#[test]
+fn the_updater_plugins_are_desktop_only() {
+    // Cargo: the updater and process plugins sit only in the non-mobile target table, so they are
+    // never compiled into the Android app (as in Texture Manager 2).
+    let table =
+        "[target.'cfg(not(any(target_os = \"android\", target_os = \"ios\")))'.dependencies]";
+    let start = CARGO_TOML
+        .find(table)
+        .expect("desktop-only dependency table");
+    let body = &CARGO_TOML[start + table.len()..];
+    let body = &body[..body.find("\n[").unwrap_or(body.len())];
+    for name in ["tauri-plugin-updater", "tauri-plugin-process"] {
+        assert_eq!(CARGO_TOML.matches(name).count(), 1, "{name} declared once");
+        assert!(
+            body.lines().any(|l| l.starts_with(&format!("{name} ="))),
+            "{name} belongs in the desktop-only table"
+        );
+    }
+    // lib.rs registers both right under #[cfg(desktop)], nowhere else.
+    let at = LIB_RS
+        .find("tauri_plugin_updater::Builder::new()")
+        .expect("updater registered");
+    let cfg = LIB_RS[..at]
+        .rfind("#[cfg(desktop)]")
+        .expect("#[cfg(desktop)]");
+    let between = &LIB_RS[cfg..at];
+    assert!(
+        between.contains("tauri_plugin_process::init()"),
+        "{between}"
+    );
+    assert!(!between.contains(';'), "one statement: {between}");
+    assert_eq!(LIB_RS.matches("tauri_plugin_updater::").count(), 1);
+    assert_eq!(LIB_RS.matches("tauri_plugin_process::").count(), 1);
+}
+
+#[test]
+fn plugin_config_check_catches_what_it_should() {
+    assert!(plugin_config_problems(&conf()).is_empty());
+    for (what, plugins) in [
+        (
+            "another plugin",
+            serde_json::json!({ "shell": { "open": true } }),
+        ),
+        (
+            "plain-http endpoints",
+            serde_json::json!({ "updater": { "pubkey": "x", "dangerousInsecureTransportProtocol": true } }),
+        ),
+        (
+            "invalid certificates",
+            serde_json::json!({ "updater": { "pubkey": "x", "dangerousAcceptInvalidCerts": true } }),
+        ),
+        (
+            "downgrades",
+            serde_json::json!({ "updater": { "pubkey": "x", "allowDowngrades": true } }),
+        ),
+        ("not an object", serde_json::json!([])),
+    ] {
+        let mut c = conf();
+        c["plugins"] = plugins;
+        assert!(
+            !plugin_config_problems(&c).is_empty(),
+            "{what} must fail the plugin config check"
+        );
+    }
 }
 
 /// Names inside `generate_handler![...]` in lib.rs.
@@ -280,6 +385,9 @@ fn every_command_is_declared_and_granted_to_the_main_window_only() {
         .collect();
     expected.insert("core:event:allow-listen".into());
     expected.insert("core:event:allow-unlisten".into());
+    // The desktop updater and relaunch (desktop.json only).
+    expected.insert("updater:default".into());
+    expected.insert("process:default".into());
     assert_eq!(granted, expected);
 }
 
@@ -297,8 +405,19 @@ fn platform_only_commands_stay_on_their_platform() {
     );
     assert_eq!(
         grants(&desktop),
-        BTreeSet::from(["allow-open-provider-window".to_string()])
+        BTreeSet::from([
+            "allow-open-provider-window".to_string(),
+            "updater:default".to_string(),
+            "process:default".to_string(),
+        ])
     );
+    // The updater and process plugins are desktop-only: no grant anywhere else.
+    for g in shared.iter().chain(grants(&mobile).iter()) {
+        assert!(
+            !g.starts_with("updater:") && !g.starts_with("process:"),
+            "{g} must stay desktop-only"
+        );
+    }
     assert_eq!(mobile["platforms"], serde_json::json!(["android"]));
     assert_eq!(
         grants(&mobile),
@@ -357,6 +476,14 @@ fn android_override_check_catches_what_it_should() {
         (
             "plugins",
             serde_json::json!({ "plugins": { "shell": { "open": true } } }),
+        ),
+        (
+            "updater plugin config",
+            serde_json::json!({ "plugins": { "updater": { "pubkey": "x" } } }),
+        ),
+        (
+            "updater artifacts",
+            serde_json::json!({ "bundle": { "createUpdaterArtifacts": true } }),
         ),
         (
             "assetProtocol",

@@ -112,3 +112,54 @@ fn gitignore_keeps_keys_out() {
         assert!(lines.contains(&pattern), ".gitignore should list {pattern}");
     }
 }
+
+/// The placeholder committed until the owner generates the updater key (docs/RELEASING.md,
+/// Signing keys). Not base64 on purpose: the Tauri CLI fails to decode it, so a release build
+/// stops loudly instead of shipping apps that can never verify an update.
+pub(crate) const PUBKEY_PLACEHOLDER: &str =
+    "REPLACE-WITH-ENDZONE-UPDATER-PUBKEY (run npm run setup:updater-signing)";
+
+/// A real minisign public key as `tauri signer generate` writes it: one base64 line.
+fn looks_like_a_real_pubkey(key: &str) -> bool {
+    key.len() >= 100
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '=')
+}
+
+#[test]
+fn updater_config_is_pinned() {
+    let c = json(CONF);
+    let updater = &c["plugins"]["updater"];
+    assert_eq!(
+        updater["endpoints"],
+        serde_json::json!([
+            "https://github.com/lspectraa/EndZone/releases/latest/download/latest.json"
+        ])
+    );
+    assert_eq!(
+        updater["windows"],
+        serde_json::json!({ "installMode": "passive" })
+    );
+    let key = updater["pubkey"].as_str().expect("plugins.updater.pubkey");
+    assert!(
+        key == PUBKEY_PLACEHOLDER || looks_like_a_real_pubkey(key),
+        "pubkey must be the placeholder or the generated public key: {key}"
+    );
+    assert_eq!(c["bundle"]["createUpdaterArtifacts"], true);
+    // TM2 PR #8: ad-hoc macOS signing, so Apple Silicon doesn't call the app damaged.
+    assert_eq!(c["bundle"]["macOS"]["signingIdentity"], "-");
+    let before = c["build"]["beforeBuildCommand"].as_str().unwrap();
+    assert!(before.starts_with("npm run sync:version && "), "{before}");
+}
+
+#[test]
+fn pubkey_shape_check() {
+    assert!(!looks_like_a_real_pubkey(PUBKEY_PLACEHOLDER));
+    assert!(!looks_like_a_real_pubkey("dW50cnVzdGVk"));
+    assert!(looks_like_a_real_pubkey(&"QUJD".repeat(40)));
+    assert!(!looks_like_a_real_pubkey(&format!(
+        "{} x",
+        "QUJD".repeat(40)
+    )));
+}

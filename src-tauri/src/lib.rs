@@ -1209,6 +1209,12 @@ fn smoke_exit(app: &AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    // Desktop app updater and relaunch, as in Texture Manager 2 (latest.json on the GitHub release,
+    // minisign-checked against plugins.updater.pubkey). Never built for Android or iOS.
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(target_os = "android")]
     let builder = builder
         .plugin(mobile::android::init())
