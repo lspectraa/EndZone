@@ -31,9 +31,10 @@ Requested by Spectra on 2026-12-05.
   last up. The highlight discount (×0.55) is unchanged (ADR-011 update).
 - **Commercial detection off wins over the clock rule and the highlight path.** Spectra's
   per-stream toggle (merged from main, 6ae6bf7) and linear channels turn commercial detection
-  off. There, neither the game-clock rule nor the highlight path can call, end or learn from a
-  commercial, and a black frame or silence is ignored. Halftime, intermission, a delay and the
-  final still apply. Flipping the toggle mid-highlight or mid-miss-run starts the picture
+  off. There, neither the game-clock rule, the highlight path, nor a stoppage in the feed can
+  call, end or learn from a commercial, and a black frame or silence is ignored. The flag is
+  applied before a feed event is routed, not only at the next tick. Halftime, intermission, a
+  delay and the final still apply. Flipping the toggle mid-highlight or mid-miss-run starts the picture
   evidence over, and the director no longer puts such a stream "off air" when the network mark
   goes away (ADR-007 update).
 

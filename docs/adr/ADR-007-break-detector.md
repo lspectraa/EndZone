@@ -102,8 +102,10 @@ detector knows it per tile (`BreakDetector::set_commercials_off`). The engine se
 
 - **Nothing calls a commercial or a likely break there.** `set` refuses LIKELY_BREAK and BREAK.
   Scorebug and highlight samples, a quiet picture with no period status, and black-frame or
-  silence hints are ignored. A stoppage in the feed leaves the tile live. The clock rule and the
-  highlight path both sit behind this, so neither can call a commercial, end one or learn that
+  silence hints are ignored. A stoppage in the feed leaves the tile live. The engine applies
+  the flag before it routes a feed event, not only at the next tick, so a kickoff in the first
+  poll after a saved toggle cannot call one. The clock rule and the highlight path both sit
+  behind this, so neither can call a commercial, end one or learn that
   the network mark leaves for commercials while detection is off. The picture watch still reads
   the game clock, because it syncs the delay.
 - **Halftime, intermission, a delay and the final** apply as before.

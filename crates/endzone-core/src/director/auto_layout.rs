@@ -150,6 +150,7 @@ impl AutoLayout {
 mod tests {
     use super::*;
     use crate::director::config::HysteresisConfig;
+    use crate::director::slots::{input_from_snapshot, SlotPhase};
 
     const M: f32 = 12.0;
 
@@ -343,7 +344,6 @@ mod tests {
     /// Auto and on the phone: it is live. Halftime and the final stay what they are.
     #[test]
     fn commercials_off_and_linear_tiles_are_never_a_commercial_in_the_layouts() {
-        use crate::director::slots::{input_from_snapshot, SlotPhase};
         let mut s = snap(
             0,
             &[

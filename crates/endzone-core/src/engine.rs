@@ -648,8 +648,16 @@ impl Engine {
                     if hold_final {
                         continue;
                     }
-                    self.detector.bind(t.index, ev.game_id(), ev.at());
-                    self.detector.on_event_for(t.index, ev, delay, sport);
+                    // The tile flag is the source of truth, and a saved session has it set
+                    // before the first tick. Apply it before this event so a kickoff or
+                    // timeout in that poll cannot call a commercial. Halftime and the
+                    // other period states still apply inside the detector.
+                    let index = t.index;
+                    let commercials_off = t.breaks_off || t.linear;
+                    self.detector
+                        .set_commercials_off(index, commercials_off, ev.at());
+                    self.detector.bind(index, ev.game_id(), ev.at());
+                    self.detector.on_event_for(index, ev, delay, sport);
                 }
             }
         }
@@ -2465,6 +2473,65 @@ mod tests {
         commercial_evidence_stays_live(&mut e, now);
     }
 
+    /// A saved toggle is on the tile before the first tick. A kickoff in that first poll must
+    /// not call a likely break, and the same for a linear channel. On a normal tile the kickoff
+    /// is a likely break, so the cue itself is unchanged.
+    #[test]
+    fn a_feed_kickoff_does_not_call_a_break_when_detection_is_off() {
+        fn kickoff(e: &mut Engine, game_id: &str) {
+            let play = crate::model::Play {
+                id: format!("k-{game_id}"),
+                game_id: game_id.into(),
+                seq: 1,
+                period: 2,
+                clock_secs: 600,
+                play_type: PlayType::Kickoff,
+                offense: Some(Side::Home),
+                down: None,
+                distance: None,
+                yards_to_goal: Some(75),
+                home_score: 0,
+                away_score: 0,
+                text: "Kickoff".into(),
+                wallclock: Some(1_000),
+                change_of_possession: false,
+            };
+            e.ingest_plays(
+                1_000,
+                game_id,
+                PlaysUpdate {
+                    plays: vec![play],
+                    ..Default::default()
+                },
+            );
+        }
+        let mut off = engine();
+        off.tiles[1].breaks_off = true;
+        let before = off.detector.transitions().len();
+        kickoff(&mut off, "b");
+        assert_eq!(off.detector.state(1), BreakState::Live);
+        assert_eq!(off.detector.transitions().len(), before);
+        let s = off.tick(2_000);
+        assert_eq!(s.tiles[1].brk.state, BreakState::Live);
+        assert!(!s.tiles[1].brk.muted);
+        assert!(s.tiles[1].breaks_off);
+
+        let mut channel = engine();
+        channel.tiles[1].linear = true;
+        let before = channel.detector.transitions().len();
+        kickoff(&mut channel, "b");
+        assert_eq!(channel.detector.state(1), BreakState::Live);
+        assert_eq!(channel.detector.transitions().len(), before);
+        let s = channel.tick(2_000);
+        assert_eq!(s.tiles[1].brk.state, BreakState::Live);
+        assert!(!s.tiles[1].brk.muted);
+        assert!(s.tiles[1].linear);
+
+        let mut normal = engine();
+        kickoff(&mut normal, "b");
+        assert_eq!(normal.detector.state(1), BreakState::LikelyBreak);
+    }
+
     /// With commercial detection off the highlight path never yields a commercial, and flipping
     /// the toggle mid-highlight strands nothing: off, the highlight that was on does not stay
     /// on; back on mid-replay, the replay is a highlight, the scorebug is live play and a
@@ -2488,7 +2555,7 @@ mod tests {
         );
         assert!(
             e.detector.bug_on_screen(1),
-            "the highlight stays on with the picture no longer read"
+            "a highlight stranded while detection is off"
         );
         // Past the mark's 30 s, a commercial, a promo tag, a replay and another commercial.
         for (n, shot) in [

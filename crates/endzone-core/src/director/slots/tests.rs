@@ -1074,6 +1074,7 @@ fn refusals_have_text() {
 mod real {
     use super::super::*;
     use crate::data::PlaysUpdate;
+    use crate::director::auto_layout::in_play;
     use crate::engine::{Command, Engine, EngineConfig, EngineMode, TileSource};
     use crate::model::test_support::game;
     use crate::model::{DetectionMode, Game, Play, PlayType, Side, SourceKind, Tile, WinProb};
@@ -1516,7 +1517,6 @@ mod real {
     /// grace, still in play, still on screen. Halftime still applies with commercials off.
     #[test]
     fn commercials_off_or_a_linear_channel_is_never_a_commercial_on_the_phone_or_in_auto() {
-        use crate::director::auto_layout::in_play;
         let (mut e, s) = phone();
         let others: Vec<u8> = shown(&s).iter().copied().filter(|t| *t != 0).collect();
         let [normal, off, linear] = others[..] else {
