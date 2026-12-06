@@ -1,4 +1,5 @@
 import type { LiveSectionId } from './liveConfig';
+import type { SportTab } from './sportTabs';
 
 /** Persisted Live-page choices. Same try/catch pattern as the desktop view prefs. */
 const KEYS = {
@@ -17,7 +18,13 @@ export interface LiveViewPrefs {
   group: GroupByMode;
   density: Density;
   mineFirst: boolean;
+  sport: SportTab;
+  status: 'all' | 'live' | 'later' | 'final';
+  conf: string;
 }
+
+const SPORTS: SportTab[] = ['all', 'cfb', 'pfb', 'cbb', 'pbb', 'hockey', 'soccer', 'baseball'];
+const STATUSES: LiveViewPrefs['status'][] = ['all', 'live', 'later', 'final'];
 
 function read(key: string): string | null {
   try {
@@ -65,6 +72,9 @@ export function loadLiveView(): LiveViewPrefs {
     group: v && GROUPS.includes(v.group as GroupByMode) ? (v.group as GroupByMode) : 'status',
     density: v && DENSITIES.includes(v.density as Density) ? (v.density as Density) : 'cards',
     mineFirst: v?.mineFirst === true,
+    sport: v && SPORTS.includes(v.sport as SportTab) ? (v.sport as SportTab) : 'all',
+    status: v && STATUSES.includes(v.status as LiveViewPrefs['status']) ? (v.status as LiveViewPrefs['status']) : 'all',
+    conf: typeof v?.conf === 'string' && v.conf !== '' ? v.conf : 'all',
   };
 }
 

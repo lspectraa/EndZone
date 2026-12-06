@@ -850,14 +850,7 @@
   text-align: center;
 }
 
-/* ----- bento: On the multiview + Your teams ----- */
-.bento {
-  display: grid;
-  grid-template-columns: 1.55fr 1fr;
-  gap: 18px;
-  margin-bottom: 24px;
-  align-items: stretch;
-}
+/* ----- On the multiview + Your teams sit in Live sections ----- */
 .fl-home .card {
   position: relative;
   min-height: 230px;
@@ -1118,13 +1111,6 @@
   gap: 12px;
   margin-bottom: 26px;
 }
-.recs-channels {
-  max-height: min(70vh, 720px);
-  overflow: auto;
-  align-content: start;
-  margin-bottom: 8px;
-  padding-bottom: 8px;
-}
 .rec {
   position: relative;
   display: grid;
@@ -1177,15 +1163,6 @@
 .rec .ln.trail {
   color: var(--mut);
 }
-.rec-channel .ln {
-  font-size: 28px;
-  line-height: 1.05;
-  gap: 12px;
-  min-width: 0;
-}
-.rec-channel .ln > span {
-  min-width: 0;
-}
 .rec small {
   grid-column: 1 / -1;
   color: var(--mut);
@@ -1199,17 +1176,6 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
-}
-.rec-channel .rows {
-  grid-row: 1;
-  grid-column: 1;
-  align-self: center;
-  min-width: 0;
-}
-.rec-channel .act {
-  grid-row: 1;
-  grid-column: 2;
-  align-self: center;
 }
 .rec.is-picked {
   background: var(--paper);
@@ -1680,4 +1646,143 @@
   width: 6px;
   background: var(--amber);
   transform: skewX(-14deg);
+}
+
+/* ----- Live page: sticky filters, sections, channel grid ----- */
+.fbar {
+  position: sticky;
+  top: -22px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0 -26px 16px;
+  padding: 8px 26px;
+  background: var(--chrome);
+}
+.fbar-row,
+.fbar nav,
+.gtool,
+.gtool [role='group'] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.fbar button,
+.gtool button,
+.live-sec-x,
+.ch-tools button {
+  font: 700 12px var(--f-ui);
+  letter-spacing: 0.03em;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--line-2);
+  padding: 4px 8px;
+}
+.fbar button[aria-pressed='true'],
+.gtool button[aria-pressed='true'] {
+  color: var(--amber-ink);
+  background: var(--amber);
+  border-color: var(--amber);
+}
+[id^='sec-'] {
+  scroll-margin-top: var(--fbar-h, 96px);
+}
+.live-sec {
+  margin: 0 0 22px;
+}
+.live-sec-h {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.live-sec-h h2 {
+  margin: 0;
+  font: 900 28px/1 var(--f-disp);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.live-sec-h small,
+.live-sec-note {
+  color: var(--mut);
+  font-size: 12px;
+}
+.live-sec-x {
+  margin-left: auto;
+}
+.ch-grid {
+  display: grid;
+  grid-template-rows: repeat(2, auto);
+  grid-auto-flow: column;
+  grid-auto-columns: 300px;
+  gap: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  padding-bottom: 8px;
+}
+.ch-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 148px;
+  padding: 12px;
+  background: var(--surf);
+  border: 1px solid var(--line);
+  scroll-snap-align: start;
+}
+.ch-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ch-name b {
+  display: block;
+}
+.ch-name small,
+.ch-empty {
+  color: var(--mut);
+  font-size: 12px;
+}
+.ch-game {
+  text-align: left;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  padding: 0;
+  font: 600 13px var(--f-ui);
+}
+.grow {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.grow > button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+}
+.live-open {
+  margin-left: auto;
+  background: none;
+  border: 0;
+  color: var(--mut);
+  font: 700 11px var(--f-ui);
+}
+.glist h3 {
+  margin: 14px 0 8px;
+  font: 800 16px var(--f-disp);
+  text-transform: uppercase;
+}
+.empty-note button {
+  margin-left: 10px;
 }

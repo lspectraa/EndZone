@@ -107,6 +107,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   );
   const [menu, setMenu] = useState<DockMenu>(null);
   const [sheet, setSheet] = useState(false);
+  const [liveSheet, setLiveSheet] = useState(false);
   const [swap, setSwap] = useState<SwapRequest | null>(null);
   const [cc, setCc] = useState(false);
   const [popOut, setPopOut] = useState(false);
@@ -496,7 +497,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   // H controls, , / . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, ?.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (panel || sheet || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (panel || sheet || liveSheet || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTyping(e.target)) return;
       if (/^[1-8]$/.test(e.key)) {
         const el = document.querySelector<HTMLElement>(`[data-tile="${Number(e.key) - 1}"]:not([inert])`);
@@ -565,6 +566,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   }, [
     panel,
     sheet,
+    liveSheet,
     swap,
     menu,
     snap,
@@ -711,6 +713,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
               : undefined
           }
           onWatch={() => setScreen('watch')}
+          onSheetChange={setLiveSheet}
         />
       ) : snap ? (
         <Stage

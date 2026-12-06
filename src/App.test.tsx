@@ -190,6 +190,17 @@ describe('keyboard map', () => {
     expect(sourcesBtn).toHaveFocus();
   });
 
+  it('ignores shortcut keys while a Live sheet is open', async () => {
+    const { bridge, user } = await setup();
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    await user.click(within(nav).getByRole('button', { name: 'Live' }));
+    await user.click(screen.getByRole('button', { name: 'Open Coldwater Tech at Ironwood State' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    vi.mocked(bridge.saveSettings).mockClear();
+    await user.keyboard('m');
+    expect(bridge.saveSettings).not.toHaveBeenCalled();
+  });
+
   it('ignores shortcuts while typing in a field', async () => {
     const { bridge, user } = await setup();
     await user.keyboard('s');
