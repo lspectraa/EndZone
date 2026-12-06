@@ -125,6 +125,11 @@
   --on-paper-amber: #8a5200;
   /* the one accent */
   --amber: #ffb547;
+  --sp-football: #ffb547;
+  --sp-hoops: #ff7a4f;
+  --sp-hockey: #4cc2ff;
+  --sp-soccer: #4ade80;
+  --sp-neutral: var(--amber);
   --amber-2: #ffcf7a;
   --amber-deep: #c97a14;
   --amber-ink: #1d1200;

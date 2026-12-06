@@ -1,7 +1,11 @@
 import type { CSSProperties } from 'react';
+import { SituationBar } from '../../components/SituationBar';
+import { SportMotif } from '../../components/SportMotif';
 import { TeamLogo } from '../../components/TeamLogo';
 import { liveSummary } from '../../lib/hero';
 import { matchup, wpPercents } from '../../lib/format';
+import { themeFor } from '../../lib/sportTheme';
+import { StoryRotator } from '../StoryRotator';
 import type { GameView, Settings, UiSnapshot } from '../../types';
 import { LiveGames } from './LiveGames';
 import { Icon, PageHead } from '../parts';
@@ -80,9 +84,9 @@ export function Home({
             {live.map((g) => (
               <li key={g.id}>
                 <TeamLogo team={g.away} size={16} />
-                {g.away.abbr} {sf ? '' : g.awayScore}
+                {g.away.abbr} <span data-spoiler="score">{sf ? '–' : g.awayScore}</span>
                 <TeamLogo team={g.home} size={16} />
-                {g.home.abbr} {sf ? '' : g.homeScore}
+                {g.home.abbr} <span data-spoiler="score">{sf ? '–' : g.homeScore}</span>
                 <em>{g.clockLabel}</em>
               </li>
             ))}
@@ -108,7 +112,12 @@ export function Home({
           {sum.line2 ? <small>{sum.line2}</small> : null}
         </span>
       </p>
-      {hero && <HeroCard g={hero} snap={snap} spoilerFree={sf} />}
+      {hero && (
+        <>
+          <HeroCard g={hero} snap={snap} spoilerFree={sf} />
+          <StoryRotator game={hero} spoilerFree={sf} />
+        </>
+      )}
       <div className="m-cta">
         <button type="button" className="m-btn pri" onClick={onWatch} disabled={shown.length === 0}>
           <Icon name="watch" />
@@ -183,9 +192,11 @@ function HeroCard({ g, snap, spoilerFree }: { g: GameView; snap: UiSnapshot; spo
   const hide = spoilerFree || g.status === 'scheduled' || !!g.scorePending;
   const cap = snap.caption;
   const t = snap.tiles.find((x) => x.gameId === g.id);
+  const theme = themeFor(g.sport);
   const style = { ['--ca' as string]: g.away.color, ['--ch' as string]: g.home.color } as CSSProperties;
   return (
-    <article className="m-hero" style={style} aria-label={`Featured: ${matchup(g)}`}>
+    <article className={`m-hero sp-${theme}`} style={style} aria-label={`Featured: ${matchup(g)}`}>
+      <SportMotif theme={theme} />
       <div className="m-hero-tags">
         {g.redZone && <span className="m-tag">Red zone</span>}
         {cap && !spoilerFree && <span className="m-tag paper">{cap.reasonLabel}</span>}
@@ -209,6 +220,7 @@ function HeroCard({ g, snap, spoilerFree }: { g: GameView; snap: UiSnapshot; spo
           </span>
         </div>
       </div>
+      <SituationBar game={g} spoilerFree={spoilerFree} mob />
       {cap && !spoilerFree && <p className="m-hero-cap">{cap.headline}</p>}
       {wp && !spoilerFree && (
         <div

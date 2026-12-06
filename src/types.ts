@@ -114,6 +114,21 @@ export interface GameView {
   returnConfirmed?: boolean;
   /** Feed broadcast names. Not a spoiler. Absent on older snapshots. */
   broadcasts?: string[];
+  /** Extra situation numbers. Absent until the feed sends them. */
+  detail?: SportDetail | null;
+  /** Up to a handful of team stat rows: label, away, home. Absent when the feed has none. */
+  teamStats?: [string, string, string][];
+}
+
+/** Optional situation numbers. Each field is shown only when the feed sent it. */
+export interface SportDetail {
+  shot?: string;
+  possession?: 'away' | 'home';
+  run?: ['away' | 'home', string];
+  fouls?: [number, number];
+  pp?: 'away' | 'home';
+  ppt?: string;
+  sog?: [number, number];
 }
 
 export type Sport = 'college_football' | 'pro_football' | 'hockey' | 'basketball' | 'baseball';

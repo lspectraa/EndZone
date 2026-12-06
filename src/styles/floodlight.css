@@ -1786,3 +1786,114 @@
 .empty-note button {
   margin-left: 10px;
 }
+
+/* ----- sport-themed hero, story, stats ----- */
+.feat.sp-football { --sp: var(--sp-football); }
+.feat.sp-hoops { --sp: var(--sp-hoops); }
+.feat.sp-hockey { --sp: var(--sp-hockey); }
+.feat.sp-soccer { --sp: var(--sp-soccer); }
+.feat.sp-neutral { --sp: var(--sp-neutral); }
+.mot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--sp, var(--amber));
+  pointer-events: none;
+}
+.mot .yl,
+.mot .ln,
+.mot .hs,
+.mot .bd,
+.mot .blu,
+.mot .red,
+.mot .key,
+.mot .ezh {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  opacity: 0.45;
+}
+.mot .dot { fill: currentColor; }
+.spk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+  padding: 2px 8px;
+  background: #14161c;
+  color: var(--sp, var(--amber));
+  font: 700 11px var(--f-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.st-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(240px, 0.7fr);
+  gap: 16px;
+  align-items: stretch;
+  margin-bottom: 14px;
+}
+.st-h {
+  margin: 8px 0;
+  font: 800 28px/1.05 var(--f-disp);
+}
+.st-p, .st-stat { color: var(--ink-2); }
+.sbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin: 8px 0;
+  color: var(--ink);
+}
+.sb-yard {
+  position: relative;
+  flex: 1;
+  min-width: 140px;
+  height: 28px;
+  background: #1c3d22;
+}
+.sb-yard .ball {
+  position: absolute;
+  top: 4px;
+  width: 10px;
+  height: 16px;
+  background: var(--amber);
+}
+.sb-yard .rz {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 18%;
+  background: rgba(180, 40, 40, 0.45);
+}
+.stx-b {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  background: none;
+  border: 0;
+  color: inherit;
+  padding: 8px 0;
+  font: 700 14px var(--f-ui);
+}
+.stx-w {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.2s ease;
+}
+.stx.open .stx-w { grid-template-rows: 1fr; }
+.stx-in { overflow: hidden; }
+.rm .stx-w { transition: none; }
+.sx-b {
+  display: block;
+  height: 4px;
+  background: var(--line);
+}
+.sx-b i {
+  display: block;
+  height: 100%;
+  background: var(--a, var(--amber));
+}

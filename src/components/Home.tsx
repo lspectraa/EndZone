@@ -8,6 +8,8 @@ import { loadCollapsed, loadLiveView, loadPinned, saveCollapsed, saveLiveView, s
 import { recommendGames } from '../lib/recommend';
 import { visibleTabs } from '../lib/sportTabs';
 import { Hero } from './Hero';
+import { StatsPanel } from './live/StatsPanel';
+import { StoryCard } from './live/StoryCard';
 import { TeamLogo } from './TeamLogo';
 import { ChannelGrid, channelRows } from './live/ChannelGrid';
 import { FilterBar } from './live/FilterBar';
@@ -304,27 +306,31 @@ export function Home({
         onChange={(next) => writeView({ ...view, ...next })}
         onJump={jump}
       />
-      {hero ? (
-        <div className="feat-wrap rise d1">
-          <Hero
-            pick={hero}
-            spoilerFree={spoilerFree}
-            pending={pendingId === hero.game.id}
-            selected={selected.has(hero.game.id)}
-            onPlay={play1}
-            onWatch={onWatch}
-            onToggleSelect={toggle}
-          />
-        </div>
-      ) : (
-        <div className="feat feat-empty rise d1">
-          <p>
-            {channels.length > 0
-              ? 'Nothing is in play right now. A sports channel from an add-on you saved is below.'
-              : 'Nothing is in play right now. Games on the scoreboard show up here when they start.'}
-          </p>
-        </div>
-      )}
+      <div className="st-top">
+        {hero ? (
+          <div className="feat-wrap rise d1">
+            <Hero
+              pick={hero}
+              spoilerFree={spoilerFree}
+              pending={pendingId === hero.game.id}
+              selected={selected.has(hero.game.id)}
+              onPlay={play1}
+              onWatch={onWatch}
+              onToggleSelect={toggle}
+            />
+          </div>
+        ) : (
+          <div className="feat feat-empty rise d1">
+            <p>
+              {channels.length > 0
+                ? 'Nothing is in play right now. A sports channel from an add-on you saved is below.'
+                : 'Nothing is in play right now. Games on the scoreboard show up here when they start.'}
+            </p>
+          </div>
+        )}
+        {hero ? <StoryCard game={hero.game} spoilerFree={spoilerFree} /> : null}
+      </div>
+      {hero ? <StatsPanel game={hero.game} spoilerFree={spoilerFree} /> : null}
       {LIVE_SECTION_ORDER.map((id) => sections[id])}
       {chosen.length > 0 && (
         <div className="tray home-pick" role="region" aria-label="Selected games">

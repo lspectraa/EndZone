@@ -1,9 +1,13 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import type { GameView } from '../types';
-import { wpPercents } from '../lib/format';
-import { fieldSpot, redZoneSpan, type HeroPick } from '../lib/hero';
+import { sportLabel, wpPercents } from '../lib/format';
+import type { HeroPick } from '../lib/hero';
 import { gameReason } from '../lib/recommend';
+import { themeFor } from '../lib/sportTheme';
 import { safeLogoSrc } from '../lib/teamLogo';
+import { SituationBar } from './SituationBar';
+import { SportIcon } from './SportIcon';
+import { SportMotif } from './SportMotif';
 import { TeamLogo } from './TeamLogo';
 
 /**
@@ -47,9 +51,6 @@ export function SelectMark({
 }
 
 type Side = 'away' | 'home';
-
-/** Field position (0..100 from the away goal line) to a left offset on the drawn strip. */
-const onStrip = (spot: number) => 8 + spot * 0.84;
 
 function pausedWord(status: GameView['status']): string | null {
   if (status === 'halftime') return 'Halftime';
@@ -111,9 +112,9 @@ export function Hero({
   const flash = useScoreFlash(g);
   const name = `${g.away.name} at ${g.home.name}`;
   const paused = pausedWord(g.status);
-  const spot = fieldSpot(g);
-  const rz = redZoneSpan(g);
   const hide = spoilerFree || !!g.scorePending;
+  const theme = themeFor(g.sport);
+  const channel = g.broadcasts?.[0];
   const wp = hide ? null : wpPercents(g);
   const zone = hide ? null : g.redZone ? 'Red zone' : g.scoringPosition ? 'Scoring position' : null;
   const reason = gameReason(g, spoilerFree)
@@ -140,14 +141,20 @@ export function Hero({
   const callout = hide ? paused || '' : g.situationLabel.trim() || paused || g.clockLabel;
   const headingId = `hero-${g.id}`;
   return (
-    <article className="feat" aria-labelledby={headingId} style={style} data-game={g.id}>
+    <article className={`feat sp-${theme}`} aria-labelledby={headingId} style={style} data-game={g.id}>
       <div className="pa" aria-hidden="true" />
       <div className="ph" aria-hidden="true" />
+      <SportMotif theme={theme} />
       <Ghost side="a" src={g.away.logo} />
       <Ghost side="h" src={g.home.logo} />
       <div className="shade" aria-hidden="true" />
       <div className="slash" aria-hidden="true" />
       <div className="hd">
+        <span className="spk">
+          <SportIcon sport={sportLabel(g.sport)} />
+          {sportLabel(g.sport)}
+        </span>
+        {channel ? <span className="tag">{channel}</span> : null}
         {zone ? <span className="tag">▲ {zone}</span> : null}
         {reason ? <span className="tag amber">{reason}</span> : null}
         {paused ? <span className="tag paper">{paused}</span> : null}
@@ -183,17 +190,7 @@ export function Hero({
           <h2 className="sr-only" id={headingId}>
             {program ? 'On program' : 'Top pick'}: {name}
           </h2>
-          {spot != null || g.baseball == null ? (
-            <div className="field" aria-hidden="true">
-              {rz ? (
-                <span
-                  className="rz"
-                  style={{ left: `${onStrip(rz[0])}%`, right: `${100 - onStrip(rz[1])}%` }}
-                />
-              ) : null}
-              {spot != null ? <span className="ball" style={{ left: `${onStrip(spot)}%` }} /> : null}
-            </div>
-          ) : null}
+          <SituationBar game={g} spoilerFree={spoilerFree} />
           {wp ? (
             <div
               className="fwp"
