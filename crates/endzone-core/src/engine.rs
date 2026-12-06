@@ -19,8 +19,8 @@ use crate::director::{
 };
 use crate::media::{Clip, NewsItem};
 use crate::model::{
-    BaseballState, BreakState, DetectionMode, Game, GameId, GameStatus, Millis, Side, SourceKind,
-    Sport, Team, Tile, WinProbPoint,
+    BaseballState, BreakState, DetectionMode, Game, GameId, GameStatus, Millis, Side,
+    SourceKind, Sport, Team, Tile, WinProbPoint,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
@@ -92,6 +92,9 @@ pub struct GameView {
     /// still shows the game. Older snapshots default to ready.
     #[serde(default = "default_true")]
     pub return_confirmed: bool,
+    /// Feed broadcast names (channel labels). Not a spoiler, so a pending score still lists them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub broadcasts: Vec<String>,
 }
 
 fn default_true() -> bool {
@@ -1533,6 +1536,7 @@ impl Engine {
                         .get(g.id.as_str())
                         .map(|t| self.detector.state(*t))
                         .unwrap_or_default(),
+                    broadcasts: g.broadcasts.iter().map(|b| b.name.clone()).collect(),
                 }
             })
             .collect();
@@ -3762,6 +3766,35 @@ mod tests {
             !b.score_pending,
             "a tile with no delay shows the live board"
         );
+    }
+
+    #[test]
+    fn game_view_lists_the_feed_broadcasts() {
+        use crate::model::Broadcast;
+        let mut e = engine();
+        let mut g = e.slate.game("a").unwrap().clone();
+        g.broadcasts = vec![
+            Broadcast {
+                name: "Harbor Network".into(),
+            },
+            Broadcast {
+                name: "Harbor 2".into(),
+            },
+        ];
+        e.tiles[0].delay_ms = 30_000;
+        e.ingest_scoreboard(1_000, vec![g]);
+        let early = e.tick(1_000);
+        let pending = early.games.iter().find(|x| x.id == "a").unwrap();
+        assert!(pending.score_pending);
+        assert_eq!(
+            pending.broadcasts,
+            vec!["Harbor Network".to_string(), "Harbor 2".to_string()],
+            "a pending score still lists the feed"
+        );
+        let shown = e.tick(31_000);
+        let view = shown.games.iter().find(|x| x.id == "a").unwrap();
+        assert!(!view.score_pending);
+        assert_eq!(view.broadcasts, pending.broadcasts);
     }
 
     #[test]

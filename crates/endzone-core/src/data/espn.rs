@@ -971,6 +971,8 @@ fn team_of(c: &Competitor) -> Team {
         short_name: nick,
         aliases,
         logo: c.team.best_logo(),
+        // The site feed's conference is a numeric group id, not a name.
+        conference: None,
     }
 }
 

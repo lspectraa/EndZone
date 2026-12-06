@@ -642,6 +642,7 @@ mod tests {
             short_name: String::new(),
             aliases: Vec::new(),
             logo: logo.map(str::to_string),
+            conference: None,
         };
         let mut home = team(Some(URL));
         let mut away = team(Some("http://cdn.example.org/x.png"));

@@ -53,6 +53,9 @@ pub struct Team {
     /// HTTPS logo from the data feed. Empty when the feed has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo: Option<String>,
+    /// Conference or division name from the feed, when it has one. ESPN only sends an id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conference: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -790,6 +793,7 @@ pub(crate) mod test_support {
             short_name: String::new(),
             aliases: Vec::new(),
             logo: None,
+            conference: None,
         }
     }
 

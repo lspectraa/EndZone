@@ -570,6 +570,7 @@ fn alias_stand_in(alias: &str) -> Team {
         short_name: String::new(),
         aliases: Vec::new(),
         logo: None,
+        conference: None,
     }
 }
 

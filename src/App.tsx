@@ -16,26 +16,13 @@ import { Wipe } from './components/Wipe';
 import { setReducedMotion } from './players/demoField';
 import type { CapturedFrame } from './players';
 import { showsOnHome } from './lib/boards';
+import { useLinearChannels } from './lib/useLinearChannels';
 import { gameOff, matchup } from './lib/format';
 import { autoBoard, isNamedLayout, layoutInfo, nextLayout, type NamedLayout } from './lib/slots';
 import { useDockState } from './lib/useDockState';
 import { favoriteKey, type FavoriteTeam } from './lib/favorites';
 import { breakNotice } from './lib/recommend';
 import type { Command, GameView, LinearChannel, Settings, UiSnapshot } from './types';
-
-function sameChannels(a: LinearChannel[], b: LinearChannel[]): boolean {
-  if (a.length !== b.length) return false;
-  return a.every((ch, i) => {
-    const other = b[i];
-    return (
-      other != null &&
-      ch.id === other.id &&
-      ch.manifestUrl === other.manifestUrl &&
-      ch.name === other.name &&
-      (ch.logo ?? null) === (other.logo ?? null)
-    );
-  });
-}
 
 function usePrefersReducedMotion(): boolean {
   const query =
@@ -97,7 +84,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     return 'watch';
   });
   const [pendingId, setPendingId] = useState<string | null>(null);
-  const [channels, setChannels] = useState<LinearChannel[]>([]);
+  const channels = useLinearChannels(bridge, settings.savedAddons);
   const [railOpen, setRailOpen] = useState(() => {
     try {
       return localStorage.getItem('endzone.rail') !== '0';
@@ -237,32 +224,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       })
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
   }, [bridge, toast]);
-
-  const addonKey = settings.savedAddons.map((a) => a.url).join('\n');
-  useEffect(() => {
-    if (addonKey === '') {
-      setChannels([]);
-      return;
-    }
-    let stop = false;
-    // The catalog is cached in the shell. Later pulls only pick up network marks
-    // once they have been downloaded, without reading the add-on again.
-    const pull = () => {
-      void bridge
-        .listLinearChannels()
-        .then((list) => {
-          if (stop) return;
-          setChannels((cur) => (sameChannels(cur, list) ? cur : list));
-        })
-        .catch(() => undefined);
-    };
-    pull();
-    const id = window.setInterval(pull, 4000);
-    return () => {
-      stop = true;
-      window.clearInterval(id);
-    };
-  }, [bridge, addonKey]);
 
   const send = useCallback(
     async (cmd: Command) => {

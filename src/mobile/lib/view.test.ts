@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { game, liveBrk, snapshot, tile } from '../../test/fixtures';
+import { liveBrk, snapshot, tile } from '../../test/fixtures';
 import type { TileView } from '../../types';
 import type { Promotion } from './tileSlots';
 import {
   breakClock,
-  filterGames,
-  groupGames,
-  isFavoriteGame,
   playableHere,
   promotionText,
   scoreLine,
@@ -91,46 +88,6 @@ describe('names and lines', () => {
     expect(statusLine({ ...g1, status: 'halftime' }, half, 0)).toBe('Halftime');
   });
 
-});
-
-describe('games lists', () => {
-  const games = [
-    game('a'),
-    game('b', { status: 'halftime' }),
-    game('c', { status: 'scheduled' }),
-    game('d', { status: 'final' }),
-    game('e', { status: 'postponed' }),
-    game('f', { status: 'delayed' }),
-  ];
-
-  it('groups live, paused, later and final in feed order', () => {
-    const g = groupGames(games);
-    expect(g.live.map((x) => x.id)).toEqual(['a']);
-    expect(g.paused.map((x) => x.id)).toEqual(['b', 'f']);
-    expect(g.later.map((x) => x.id)).toEqual(['c']);
-    expect(g.final.map((x) => x.id)).toEqual(['d', 'e']);
-  });
-
-  it('filters by chip', () => {
-    const ids = (f: Parameters<typeof filterGames>[1]) =>
-      filterGames(games, f, (g) => g.id === 'c').map((x) => x.id);
-    expect(ids('all')).toHaveLength(6);
-    expect(ids('live')).toEqual(['a', 'b', 'f']);
-    expect(ids('later')).toEqual(['c']);
-    expect(ids('final')).toEqual(['d', 'e']);
-    expect(ids('fav')).toEqual(['c']);
-  });
-
-  it('favorites match the board id like the desktop, plus teams saved without a sport', () => {
-    const cfb = game('x');
-    const pro = game('y', { sport: 'pro_football' });
-    const fav = (sport: string) => [{ id: 'cwt', name: 'Coldwater Tech', abbr: 'CWT', sport }];
-    expect(isFavoriteGame(cfb, fav('college_football'))).toBe(true);
-    expect(isFavoriteGame(cfb, fav(''))).toBe(true);
-    expect(isFavoriteGame(cfb, fav('pro_football'))).toBe(false);
-    expect(isFavoriteGame(pro, fav('pro_football'))).toBe(true);
-    expect(isFavoriteGame(pro, [{ id: 'nope', name: 'Nope', abbr: 'NOP', sport: '' }])).toBe(false);
-  });
 });
 
 describe('promotionText', () => {

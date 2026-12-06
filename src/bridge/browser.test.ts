@@ -181,6 +181,23 @@ describe('browser preview switches', () => {
     expect(previewParams('?screen=live').screen).toBe('live');
     expect(previewParams('?screen=other').screen).toBeNull();
     expect(previewParams('').screen).toBeNull();
+    expect(previewParams('?slate=multi').slate).toBe(true);
+    expect(previewParams('?channels=demo').channels).toBe(true);
+  });
+
+  it('slate=multi appends fictional games and channels=demo serves a lineup', async () => {
+    const { snap, b, stop } = await open('slate=multi&channels=demo');
+    const sports = new Set(snap().games.map((g) => g.sport ?? 'college_football'));
+    expect(sports.has('pro_football')).toBe(true);
+    expect(sports.has('hockey')).toBe(true);
+    expect(sports.has('basketball')).toBe(true);
+    const settings = await b.getSettings();
+    expect(settings.savedAddons).toEqual([{ name: 'Demo lineup', url: 'https://example.invalid/demo-addon' }]);
+    const channels = await b.listLinearChannels();
+    expect(channels.map((c) => c.name)).toContain('Harbor Network');
+    expect(channels).toHaveLength(10);
+    expect(await b.watchChannel()).toBe(4);
+    stop();
   });
 
   it('provider=N makes tile N a provider-window source (placeholder URL)', async () => {

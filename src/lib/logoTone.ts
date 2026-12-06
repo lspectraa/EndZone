@@ -1,9 +1,10 @@
 /**
- * Logo tone for the sticker-size lift. Thresholds match the v8 handoff (`tone_of` in build.py):
- * a weighted sRGB sum of opaque pixels, light at or above 0.62 and dark at or below 0.40.
- * Moved to `liveConfig.ts` when that module lands.
+ * Logo tone for the sticker-size lift. Thresholds live in `liveConfig` (the v8 handoff's
+ * `tone_of`: a weighted sRGB sum, light at or above 0.62 and dark at or below 0.40).
  */
-export const LOGO_TONE = { light: 0.62, dark: 0.4 } as const;
+import { LOGO_TONE } from './liveConfig';
+
+export { LOGO_TONE };
 
 export type LogoTone = 'light' | 'mid' | 'dark';
 

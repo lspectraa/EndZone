@@ -78,6 +78,8 @@ export interface Team {
   shortName?: string;
   /** HTTPS logo from the data feed. */
   logo?: string | null;
+  /** Conference or division from the feed. Absent when the feed has none. */
+  conference?: string | null;
 }
 
 export interface GameView {
@@ -110,6 +112,8 @@ export interface GameView {
    * still shows the game. Absent on older snapshots, which are confirmed.
    */
   returnConfirmed?: boolean;
+  /** Feed broadcast names. Not a spoiler. Absent on older snapshots. */
+  broadcasts?: string[];
 }
 
 export type Sport = 'college_football' | 'pro_football' | 'hockey' | 'basketball' | 'baseball';
