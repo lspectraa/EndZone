@@ -123,9 +123,10 @@ Commercial detection is explicit per sport.
 
 - **College basketball** (`Sport::CollegeBasketball`, two 20-minute halves) takes media
   timeouts at the first dead ball under 16, 12, 8 and 4 minutes of each half (official;
-  `Sport::media_timeout_marks`). The scoreboard has no timeout flag, so the slate cues
-  `Cue::MediaTimeout` when the clock passes a mark on one poll and stands still on a later
-  one, once per mark. The detector turns it into `Stoppage::MediaTimeout` (prior 0.9, pod
+  `Sport::media_timeout_marks`). The scoreboard has no timeout flag — a live board on
+  2026-12-06 put only a last play and a win probability in `situation` (`docs/ESPN_DATA.md`) —
+  so the slate cues `Cue::MediaTimeout` when the clock passes a mark on one poll and stands
+  still on a later one, once per mark. The detector turns it into `Stoppage::MediaTimeout` (prior 0.9, pod
   2:30): LIKELY, then BREAK on a provider tile after 45 s with no play, or on the scorebug on a
   decoded tile. Halftime (status, or the end of the 1st half) and the break before overtime
   (an intermission) are as for the pro game.

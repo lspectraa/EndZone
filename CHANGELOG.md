@@ -13,7 +13,8 @@ Requested by Spectra on 2026-12-06 (PR #11 follow-up).
   "2nd half 13:20" and "67'" / "90+3'". Team stats (field goal %, 3-pointers, rebounds, assists,
   free throw %; possession, shots, shots on target, corners, fouls, yellow cards) and soccer
   cards come from the board when it sends them and are blank while a delayed stream catches
-  up. Synthetic fixtures; no test calls the network.
+  up. The older boards stay synthetic. Trimmed public payloads from 2026-12-06 are in
+  `fixtures/espn/recorded/`. No test calls the network.
 - **Their own director rules** (`CollegeBasketballRules`, `SoccerRules` in `director/config.rs`).
   College: the clutch lines on halves, a 30-second last shot, overtime, the safe-lead garbage
   rule. Soccer: close is a goal or level, late is the last 15 minutes plus stoppage and extra
@@ -30,6 +31,15 @@ Requested by Spectra on 2026-12-06 (PR #11 follow-up).
 - **The director score shows in the game sheet**, desktop and phone (tap a game row on the
   phone's Live page), labelled, with its main factors. It stays off the rail, the phone stage,
   the tiles and the game cards, and spoiler-free hides it.
+- **The live scoreboards were checked** (`docs/ESPN_DATA.md`). College basketball now requests
+  group 50, so the board is the division rather than the short list of games that involve a
+  ranked team. Dark logos come from `logoDark`. Pro basketball uses the same team-stat rows as
+  college. A game that has not started, and a postponed one, do not show statistics (those are
+  season totals or zeros).   The hoops situation bar no longer names a team with the ball when
+  the feed didn't say who has it: the live college basketball situation is a last play and a
+  win probability.
+- **Hero names stay off the center slash** on the narrower Live hero, and the phone game sheet
+  keeps the director score's factors above the tab bar.
 
 ## [Unreleased] — Director, multiview and commercial tweaks (2026-12-05)
 

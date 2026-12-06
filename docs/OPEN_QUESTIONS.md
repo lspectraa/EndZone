@@ -81,26 +81,46 @@ falls back to the old scorer.
 | Onside kick (`inputs::onside_kick`) | Never fires | A kickoff type on the play feed |
 
 College basketball and soccer are scored since 2026-12-06 (`Sport::CollegeBasketball`,
-`Sport::Soccer`; ADR-007 and ADR-010 updates). What they still lack:
+`Sport::Soccer`; ADR-007 and ADR-010 updates). A check of the live boards that day is in
+`docs/ESPN_DATA.md`. It settled the board and the shapes that were open:
+
+- College basketball asks for group 50 (NCAA Division I). The board without a group was four
+  games that involved a ranked team; group 50 was 41 games. Group 51 is everyone outside that
+  division and is not requested.
+- The one built-in soccer board is league 700, the scoreboard header's first winter club
+  league. It was in progress that afternoon (halftime and full time). Other leagues were also
+  live, including a first half, a second half and extra time. A typed path still replaces 700.
+- Soccer halftime is `STATUS_HALFTIME` (id 23, state still in progress). Extra time in progress
+  is `STATUS_OVERTIME` (id 24) with period 3. A postponed match is `STATUS_POSTPONED` (id 6)
+  with state **post**, and the name is checked before that state so it stays postponed.
+  College basketball in progress is `STATUS_IN_PROGRESS` with a half in the detail
+  ("10:09 - 1st Half"). Its live `situation` is a last play and a win probability, not a
+  possession, a down or a shot clock. Rank 99 means unranked. Team logos on the scoreboard are
+  `logo` and `logoDark` strings; the parser prefers `logoDark`.
+
+What they still lack:
 
 - **Soccer** (SPEC §5): the minute, stoppage time, extra time and the shootout are in. Format /
-  stage, aggregate score, VAR and penalties are in no board we read. Red cards are read from the
-  board's details and shown, but do not move the score: should a red card late in a close game
-  be a trigger? Spectra to decide.
+  stage, aggregate score and VAR are in no board we read. Red cards are read from the board's
+  details and shown, but do not move the score: should a red card late in a close game be a
+  trigger? Spectra to decide. `season.type` on a soccer event is a season id, not 2 or 3, so
+  postseason stakes never apply to a cup.
 - **College basketball:** halves, the 30-second shot clock, the safe-lead garbage rule and media
-  timeouts are in. Bonus fouls are not on the scoreboard.
-- **Unverified provider shapes.** Seen on a live board: soccer first half, full time and
-  scheduled; college basketball finals (incl. overtime) and scheduled. Not seen: an in-progress
-  college basketball board (its `situation` possession is assumed to match pro basketball), and
-  soccer's halftime, extra-time, shootout and abandoned status names (matched loosely by text).
-  Check against live boards before relying on them.
-- **Per-league coverage.** The favorites list turns on one board per sport: the provider's
-  default soccer league, and the default college basketball board, which looked like ranked
-  teams only (no division group is sent for it, unlike college football). A typed path in
-  Settings replaces the built-in one. Should the app follow more than one league per sport, and
-  which college basketball group should it ask for?
+  timeouts are in. The scoreboard has no bonus, no possession and no media-timeout flag, so the
+  last-shot trigger and the ball half of the safe lead do not fire, and a media timeout is still
+  the slate's clock cue. A summary header has foul and possession keys; on the live game they
+  were empty while the box score had real fouls. The app does not poll that summary.
+- **Status names still not seen** on a live board, matched loosely by text until they are:
+  soccer shootout / penalties, the pause before extra time, abandoned; college basketball
+  halftime and end-of-period. Finals through 3OT, and soccer first half, second half, halftime,
+  extra time, full time and postponed, were seen and are fixtures.
+- **More than one soccer league.** One board per sport stays. League 700 is the right single
+  winter board. Following several leagues at once is still a product choice.
 - **Soccer clock on the picture.** A count-up scorebug clock past 20:00 is read only when the
   feed's own clock is past 20:59 too; with no feed clock, a soccer stream syncs from the score.
+- **A live football situation** was not on the board at about 17:30 UTC (the college week was
+  final and pro football had not kicked off). The parser still reads down, distance, red zone
+  and possession from the same `situation` object the synthetic fixture covers.
 - **Lower-priority sports** (SPEC §5 analogs).
 - **API vs. stream desync** (SPEC §7): the director trusts the feed for anticipation, but the
   core has no log to record a discrepancy. A replay metric would be the place for it.
