@@ -1814,6 +1814,10 @@
   outline: 2px solid var(--amber);
   outline-offset: 2px;
 }
+/* The tab bar paints above this page, so a sheet opened here keeps its last rows clear of it. */
+.m-gsheet .m-sheet-body {
+  padding-bottom: calc(var(--m-nav-h) + var(--m-bot));
+}
 .m-gsheet-where {
   margin: 0;
   color: var(--ink-2);

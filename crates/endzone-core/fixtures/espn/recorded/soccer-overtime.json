@@ -1,0 +1,363 @@
+{
+  "events": [
+    {
+      "id": "401933794",
+      "date": "2026-12-06T15:15Z",
+      "competitions": [
+        {
+          "id": "401933794",
+          "date": "2026-12-06T15:15Z",
+          "status": {
+            "clock": 6180.0,
+            "displayClock": "103'",
+            "period": 3,
+            "type": {
+              "id": "24",
+              "name": "STATUS_OVERTIME",
+              "state": "in",
+              "completed": false,
+              "description": "Overtime",
+              "detail": "103'",
+              "shortDetail": "103'"
+            }
+          },
+          "competitors": [
+            {
+              "id": "396",
+              "homeAway": "home",
+              "score": "3",
+              "team": {
+                "id": "396",
+                "abbreviation": "CAX",
+                "displayName": "Crewe Alexandra",
+                "shortDisplayName": "Crewe",
+                "name": "Crewe Alexandra",
+                "color": "C8142F",
+                "alternateColor": "FECD32",
+                "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/396.png"
+              },
+              "statistics": [
+                {
+                  "name": "appearances",
+                  "displayValue": "0",
+                  "abbreviation": "APP"
+                },
+                {
+                  "name": "foulsCommitted",
+                  "displayValue": "14",
+                  "abbreviation": "FC"
+                },
+                {
+                  "name": "wonCorners",
+                  "displayValue": "2",
+                  "abbreviation": "CW"
+                },
+                {
+                  "name": "goalAssists",
+                  "displayValue": "2",
+                  "abbreviation": "A"
+                },
+                {
+                  "name": "possessionPct",
+                  "displayValue": "41.2",
+                  "abbreviation": "PP"
+                },
+                {
+                  "name": "shotAssists",
+                  "displayValue": "8",
+                  "abbreviation": "SHAST"
+                },
+                {
+                  "name": "shotsOnTarget",
+                  "displayValue": "5",
+                  "abbreviation": "SOG"
+                },
+                {
+                  "name": "totalGoals",
+                  "displayValue": "3",
+                  "abbreviation": "G"
+                },
+                {
+                  "name": "totalShots",
+                  "displayValue": "9",
+                  "abbreviation": "SHOT"
+                }
+              ]
+            },
+            {
+              "id": "307",
+              "homeAway": "away",
+              "score": "2",
+              "team": {
+                "id": "307",
+                "abbreviation": "PLY",
+                "displayName": "Plymouth Argyle",
+                "shortDisplayName": "Plymouth",
+                "name": "Plymouth Argyle",
+                "color": "003e00",
+                "alternateColor": "ffffff",
+                "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/307.png"
+              },
+              "statistics": [
+                {
+                  "name": "appearances",
+                  "displayValue": "0",
+                  "abbreviation": "APP"
+                },
+                {
+                  "name": "foulsCommitted",
+                  "displayValue": "17",
+                  "abbreviation": "FC"
+                },
+                {
+                  "name": "wonCorners",
+                  "displayValue": "16",
+                  "abbreviation": "CW"
+                },
+                {
+                  "name": "goalAssists",
+                  "displayValue": "2",
+                  "abbreviation": "A"
+                },
+                {
+                  "name": "possessionPct",
+                  "displayValue": "58.8",
+                  "abbreviation": "PP"
+                },
+                {
+                  "name": "shotAssists",
+                  "displayValue": "22",
+                  "abbreviation": "SHAST"
+                },
+                {
+                  "name": "shotsOnTarget",
+                  "displayValue": "7",
+                  "abbreviation": "SOG"
+                },
+                {
+                  "name": "totalGoals",
+                  "displayValue": "2",
+                  "abbreviation": "G"
+                },
+                {
+                  "name": "totalShots",
+                  "displayValue": "30",
+                  "abbreviation": "SHOT"
+                }
+              ]
+            }
+          ],
+          "timeValid": true,
+          "broadcasts": [
+            {
+              "market": "national",
+              "names": [
+                "ESPN+"
+              ]
+            }
+          ],
+          "odds": [
+            {
+              "details": "PLY +100",
+              "overUnder": 2.5,
+              "provider": {
+                "id": "100",
+                "name": "DraftKings"
+              }
+            }
+          ],
+          "details": [
+            {
+              "type": {
+                "id": "94",
+                "text": "Yellow Card"
+              },
+              "team": {
+                "id": "396"
+              },
+              "yellowCard": true,
+              "redCard": false,
+              "clock": {
+                "displayValue": "12'"
+              }
+            },
+            {
+              "type": {
+                "id": "94",
+                "text": "Yellow Card"
+              },
+              "team": {
+                "id": "307"
+              },
+              "yellowCard": true,
+              "redCard": false,
+              "clock": {
+                "displayValue": "19'"
+              }
+            },
+            {
+              "type": {
+                "id": "70",
+                "text": "Goal"
+              },
+              "team": {
+                "id": "396"
+              },
+              "yellowCard": false,
+              "redCard": false,
+              "clock": {
+                "displayValue": "20'"
+              }
+            },
+            {
+              "type": {
+                "id": "94",
+                "text": "Yellow Card"
+              },
+              "team": {
+                "id": "307"
+              },
+              "yellowCard": true,
+              "redCard": false,
+              "clock": {
+                "displayValue": "43'"
+              }
+            },
+            {
+              "type": {
+                "id": "70",
+                "text": "Goal"
+              },
+              "team": {
+                "id": "307"
+              },
+              "yellowCard": false,
+              "redCard": false,
+              "clock": {
+                "displayValue": "48'"
+              }
+            },
+            {
+              "type": {
+                "id": "173",
+                "text": "Goal - Volley"
+              },
+              "team": {
+                "id": "307"
+              },
+              "yellowCard": false,
+              "redCard": false,
+              "clock": {
+                "displayValue": "55'"
+              }
+            },
+            {
+              "type": {
+                "id": "94",
+                "text": "Yellow Card"
+              },
+              "team": {
+                "id": "396"
+              },
+              "yellowCard": true,
+              "redCard": false,
+              "clock": {
+                "displayValue": "62'"
+              }
+            },
+            {
+              "type": {
+                "id": "70",
+                "text": "Goal"
+              },
+              "team": {
+                "id": "396"
+              },
+              "yellowCard": false,
+              "redCard": false,
+              "clock": {
+                "displayValue": "85'"
+              }
+            },
+            {
+              "type": {
+                "id": "93",
+                "text": "Red Card"
+              },
+              "team": {
+                "id": "307"
+              },
+              "yellowCard": false,
+              "redCard": true,
+              "clock": {
+                "displayValue": "90'+7'"
+              }
+            },
+            {
+              "type": {
+                "id": "94",
+                "text": "Yellow Card"
+              },
+              "team": {
+                "id": "396"
+              },
+              "yellowCard": true,
+              "redCard": false,
+              "clock": {
+                "displayValue": "90'+7'"
+              }
+            },
+            {
+              "type": {
+                "id": "94",
+                "text": "Yellow Card"
+              },
+              "team": {
+                "id": "396"
+              },
+              "yellowCard": true,
+              "redCard": false,
+              "clock": {
+                "displayValue": "93'"
+              }
+            },
+            {
+              "type": {
+                "id": "70",
+                "text": "Goal"
+              },
+              "team": {
+                "id": "396"
+              },
+              "yellowCard": false,
+              "redCard": false,
+              "clock": {
+                "displayValue": "101'"
+              }
+            }
+          ],
+          "format": {
+            "regulation": {
+              "periods": 2
+            }
+          }
+        }
+      ],
+      "season": {
+        "year": 2026,
+        "type": 14601,
+        "slug": "second-round"
+      },
+      "shortName": "PLY @ CAX"
+    }
+  ],
+  "leagues": [
+    {
+      "id": "3918",
+      "uid": "s:600~l:3918",
+      "name": "English FA Cup",
+      "abbreviation": "English FA Cup",
+      "slug": "eng.fa"
+    }
+  ]
+}

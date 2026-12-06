@@ -8,8 +8,9 @@
 //! - `GET {base}/scoreboard?groups=80&limit=300` — the current college week, every school in the
 //!   top division. Without that division group the undated board is a short featured list. A
 //!   single `dates=` day is empty on the other days of that week, so football omits it. Other
-//!   sports still pass `dates=YYYYMMDD`. A higher `limit` makes this host shrink the page, so it
-//!   stays at 300.
+//!   sports still pass `dates=YYYYMMDD`. College basketball adds `groups=50` (NCAA Division I).
+//!   Without it the day's board is a short list of games that involve a ranked team. A higher
+//!   `limit` makes this host shrink the page, so it stays at 300.
 //! - `GET {base}/summary?event={id}` — drives with plays, and per-play win probability.
 //!
 //! The host is `site.web.api.espn.com`. `site.api.espn.com` serves the same routes and then
@@ -21,8 +22,10 @@
 //! runners, the pitcher and each side's hits and errors; those are parsed only when the board is
 //! tagged baseball. A soccer board's clock counts up (`status.clock` is seconds played,
 //! `displayClock` is "67'" or "45'+2'"), its cards come from `competitions[].details[]` and its
-//! league name from the top-level `leagues[]`. College basketball and soccer boards also carry
-//! per-team `statistics[]`; a short list of them becomes the game's team stats.
+//! league name from the top-level `leagues[]`. College and pro basketball and soccer boards also
+//! carry per-team `statistics[]`; a short list of them becomes the game's team stats. Team marks
+//! prefer `team.logoDark` (the scoreboard's dark-background logo). What each board actually
+//! sends, and what this parser leaves unused, is written up in `docs/ESPN_DATA.md`.
 
 use super::parse::{
     classify_play_type, finalize_plays, parse_clock, parse_iso8601_ms, placeholder_color,
@@ -315,6 +318,11 @@ const COLLEGE_PATH: &str = "football/college-football";
 /// Division group for the college scoreboard. Without it an undated board is a short featured
 /// list instead of the full top-division list for that week.
 const COLLEGE_DIVISION_GROUP: &str = "80";
+/// NCAA Division I for the college basketball scoreboard. Without it the undated or dated board
+/// is a short list of games that involve a ranked team, not the division. Group 51 is everyone
+/// outside that division and is not requested. Confirmed against the provider's group record
+/// on 2026-12-06 (`docs/ESPN_DATA.md`).
+const COLLEGE_BASKETBALL_GROUP: &str = "50";
 const HEADER_URL: &str = "https://site.web.api.espn.com/apis/v2/scoreboard/header";
 const CATALOG_HOST: &str = "sports.core.api.espn.com";
 
@@ -652,8 +660,9 @@ fn called_off(blob: &str) -> bool {
 }
 
 /// Soccer: "HT" is the halftime. The pause after 90 minutes (or after the first half of extra
-/// time) before more play is an intermission. The status names for those pauses and for the
-/// shootout were not on any board we have seen, so the words are matched loosely.
+/// time) before more play is an intermission. Seen on live boards (2026-12-06): first half,
+/// second half, halftime, full time, overtime ("103'", period 3) and postponed (`state: post`).
+/// The pause before extra time and the shootout were not on a board, so those words stay loose.
 fn soccer_status(kind: &StatusType, blob: &str, period: u8) -> GameStatus {
     if called_off(blob) {
         return GameStatus::Postponed;
@@ -757,7 +766,7 @@ fn soccer_clock(status: &Status) -> (u8, u32, u32) {
 /// feed name shown as "made/attempted", and generic words.
 type StatRow = (&'static str, Option<&'static str>, &'static str);
 
-const COLLEGE_BASKETBALL_STATS: &[StatRow] = &[
+const BASKETBALL_STATS: &[StatRow] = &[
     ("fieldGoalPct", None, "Field goal %"),
     (
         "threePointFieldGoalsMade",
@@ -788,7 +797,8 @@ fn stat_value(c: &Competitor, name: &str) -> Option<String> {
 /// The sport's stat rows that both teams have. Empty for sports without a list.
 fn team_stats(sport: Sport, home: &Competitor, away: &Competitor) -> Vec<TeamStat> {
     let rows = match sport {
-        Sport::CollegeBasketball => COLLEGE_BASKETBALL_STATS,
+        // The same names are on the college board and the pro board (checked 2026-12-06).
+        Sport::CollegeBasketball | Sport::Basketball => BASKETBALL_STATS,
         Sport::Soccer => SOCCER_STATS,
         _ => return Vec::new(),
     };
@@ -986,6 +996,10 @@ struct EspnTeam {
     color: Option<String>,
     #[serde(default)]
     logo: Option<String>,
+    /// Dark-background logo. The scoreboard sends this string; `logos[]` is often absent there
+    /// and is where a summary's `rel: dark` variant lives instead.
+    #[serde(default)]
+    logo_dark: Option<String>,
     /// Logo variants (`rel` tags such as `"full"`, `"default"`, `"dark"`).
     #[serde(default)]
     logos: Vec<EspnLogo>,
@@ -1000,20 +1014,20 @@ struct EspnLogo {
 }
 
 impl EspnTeam {
-    /// The team logo, preferring the variant drawn for dark backgrounds (the app is dark), then
-    /// the plain `logo`, then the first listed variant. Only https URLs survive.
+    /// The team logo, preferring the variant drawn for dark backgrounds (the app is dark):
+    /// `logoDark`, then a `logos[]` entry tagged dark, then the plain `logo`, then the first
+    /// listed variant. Only https URLs survive.
     fn best_logo(&self) -> Option<String> {
-        let dark = self
-            .logos
-            .iter()
-            .find(|l| l.rel.iter().any(|r| r.eq_ignore_ascii_case("dark")))
-            .and_then(|l| crate::data::parse::https_logo(Some(&l.href)));
-        dark.or_else(|| crate::data::parse::https_logo(self.logo.as_deref()))
+        let https = crate::data::parse::https_logo;
+        https(self.logo_dark.as_deref())
             .or_else(|| {
                 self.logos
                     .iter()
-                    .find_map(|l| crate::data::parse::https_logo(Some(&l.href)))
+                    .find(|l| l.rel.iter().any(|r| r.eq_ignore_ascii_case("dark")))
+                    .and_then(|l| https(Some(&l.href)))
             })
+            .or_else(|| https(self.logo.as_deref()))
+            .or_else(|| self.logos.iter().find_map(|l| https(Some(&l.href))))
     }
 }
 
@@ -1342,7 +1356,8 @@ fn number_doubleheaders(games: &mut [Game], rows: &[(usize, Option<String>, Opti
 
 /// Football is a week, not a calendar day. `dates=YYYYMMDD` on a weekday inside that week
 /// returns no events. Other sports are a day and still pass `dates` when we have one.
-/// College football also names its division group; without that the week is a short featured list.
+/// College football and college basketball name their division group; without that the board
+/// is a short featured list.
 fn scoreboard_query(sport: Sport, date: Option<&str>) -> String {
     if sport == Sport::CollegeFootball {
         return format!("?groups={COLLEGE_DIVISION_GROUP}&limit=300");
@@ -1350,10 +1365,15 @@ fn scoreboard_query(sport: Sport, date: Option<&str>) -> String {
     if sport.is_football() {
         return "?limit=300".to_string();
     }
-    match date {
-        Some(d) if !d.is_empty() => format!("?dates={}&limit=300", encode_query(d)),
-        _ => "?limit=300".to_string(),
+    let mut q = String::from("?");
+    if sport == Sport::CollegeBasketball {
+        q.push_str(&format!("groups={COLLEGE_BASKETBALL_GROUP}&"));
     }
+    if let Some(d) = date.filter(|d| !d.is_empty()) {
+        q.push_str(&format!("dates={}&", encode_query(d)));
+    }
+    q.push_str("limit=300");
+    q
 }
 
 impl DataAdapter for EspnAdapter {
@@ -1487,7 +1507,8 @@ impl DataAdapter for EspnAdapter {
                     red,
                 }
             });
-            let mut stats = if status == GameStatus::Scheduled {
+            // Scheduled and postponed rows carry season totals or zeros, not a box score.
+            let mut stats = if matches!(status, GameStatus::Scheduled | GameStatus::Postponed) {
                 Vec::new()
             } else {
                 team_stats(sport, hc, ac)
@@ -2429,7 +2450,9 @@ mod tests {
             .map(|(s, r)| (s, r.url))
             .collect();
         assert!(boards.iter().any(|(s, u)| *s == Sport::CollegeBasketball
-            && u.contains("/basketball/hoops-college/scoreboard?dates=20261206")));
+            && u.contains(
+                "/basketball/hoops-college/scoreboard?groups=50&dates=20261206&limit=300"
+            )));
         assert!(boards.iter().any(|(s, u)| *s == Sport::Soccer
             && u.contains("/soccer/pitch-one/scoreboard?dates=20261206")));
         assert!(
@@ -2509,5 +2532,227 @@ mod tests {
         assert_eq!(up.plays[3].play_type, PlayType::Kickoff);
         assert_eq!(up.win_probs.len(), 3);
         assert!((up.win_probs[2].home - 0.12).abs() < 1e-6);
+    }
+
+    const REC_CBB: &str = include_str!("../../fixtures/espn/recorded/college-basketball.json");
+    const REC_EPL: &str = include_str!("../../fixtures/espn/recorded/soccer-premier.json");
+    const REC_SOCCER_1H: &str = include_str!("../../fixtures/espn/recorded/soccer-first-half.json");
+    const REC_SOCCER_2H: &str =
+        include_str!("../../fixtures/espn/recorded/soccer-second-half.json");
+    const REC_SOCCER_OT: &str = include_str!("../../fixtures/espn/recorded/soccer-overtime.json");
+    const REC_SOCCER_PPD: &str = include_str!("../../fixtures/espn/recorded/soccer-postponed.json");
+    const REC_CFB: &str = include_str!("../../fixtures/espn/recorded/college-football.json");
+    const REC_NFL: &str = include_str!("../../fixtures/espn/recorded/pro-football.json");
+    const REC_NBA: &str = include_str!("../../fixtures/espn/recorded/pro-basketball.json");
+    const REC_NHL: &str = include_str!("../../fixtures/espn/recorded/hockey.json");
+    const REC_MLB: &str = include_str!("../../fixtures/espn/recorded/baseball.json");
+    const REC_SUMMARY: &str =
+        include_str!("../../fixtures/espn/recorded/college-football-summary.json");
+
+    fn gid<'a>(games: &'a [Game], id: &str) -> &'a Game {
+        games
+            .iter()
+            .find(|g| g.id == id)
+            .unwrap_or_else(|| panic!("missing {id}"))
+    }
+
+    fn rows(g: &Game) -> Vec<(&str, &str, &str)> {
+        g.team_stats
+            .iter()
+            .map(|t| (t.label.as_str(), t.away.as_str(), t.home.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn college_basketball_asks_for_every_division_one_game() {
+        assert_eq!(
+            scoreboard_query(Sport::CollegeBasketball, Some("20261206")),
+            "?groups=50&dates=20261206&limit=300"
+        );
+        assert_eq!(
+            scoreboard_query(Sport::CollegeBasketball, None),
+            "?groups=50&limit=300"
+        );
+        assert_eq!(
+            scoreboard_query(Sport::Soccer, Some("20261206")),
+            "?dates=20261206&limit=300"
+        );
+    }
+
+    #[test]
+    fn recorded_college_basketball_scoreboard_matches_the_live_board() {
+        let games = board(REC_CBB, Sport::CollegeBasketball);
+        assert_eq!(games.len(), 3);
+        let live = gid(&games, "401906776");
+        assert_eq!(live.status, GameStatus::InProgress);
+        assert_eq!((live.period, live.clock_secs), (1, 609));
+        assert_eq!(crate::engine::clock_label(live), "1st half 10:09");
+        assert_eq!(live.home.rank, Some(3));
+        assert_eq!(live.away.rank, None, "99 is unranked");
+        assert_eq!(
+            live.home.conference, None,
+            "conferenceId is a number, not a name"
+        );
+        assert!(
+            live.home
+                .logo
+                .as_deref()
+                .unwrap()
+                .contains("/500-dark/57.png"),
+            "logoDark, not the light logo: {:?}",
+            live.home.logo
+        );
+        assert!(
+            live.situation.possession.is_none(),
+            "the live board has no possession"
+        );
+        assert!((live.win_prob.unwrap().home - 0.996).abs() < 1e-3);
+        assert_eq!(live.broadcasts[0].name, "SEC Network");
+        assert_eq!(live.season_type, Some(crate::model::SeasonType::Regular));
+        assert_eq!(
+            rows(live),
+            vec![
+                ("Field goal %", "42.9", "53.8"),
+                ("3-pointers", "1/6", "4/8"),
+                ("Rebounds", "6", "8"),
+                ("Assists", "3", "4"),
+                ("Free throw %", "0.0", "71.4"),
+            ]
+        );
+        let pre = gid(&games, "401909791");
+        assert_eq!(pre.status, GameStatus::Scheduled);
+        assert!(
+            pre.team_stats.is_empty(),
+            "season totals before tip are not a box score"
+        );
+        assert_eq!(pre.away.rank, Some(10));
+        let ot = gid(&games, "401926138");
+        assert_eq!((ot.status, ot.period), (GameStatus::Final, 3));
+        assert_eq!(crate::engine::clock_label(ot), "FINAL");
+        assert!(rows(ot).contains(&("Rebounds", "37", "38")));
+    }
+
+    #[test]
+    fn recorded_soccer_boards_match_live_status_names_and_clocks() {
+        let epl = board(REC_EPL, Sport::Soccer);
+        let ht = gid(&epl, "401879209");
+        assert_eq!(ht.status, GameStatus::Halftime);
+        assert_eq!(crate::engine::clock_label(ht), "HALF");
+        assert_eq!(
+            ht.added_secs(),
+            0,
+            "stoppage on the HT display is not still being played"
+        );
+        assert_eq!(ht.home.conference.as_deref(), Some("Premier League"));
+        assert_eq!(ht.season_type, None, "the soccer season id is not 2 or 3");
+        assert_eq!(ht.pitch().unwrap().yellow, [1, 2]);
+        assert!(rows(ht).contains(&("Yellow cards", "1", "2")));
+        let ft = gid(&epl, "401878748");
+        assert_eq!(ft.status, GameStatus::Final);
+        assert_eq!(ft.added_secs(), 0);
+        assert_eq!(ft.pitch().unwrap().yellow, [3, 2]);
+        assert_eq!(ft.pitch().unwrap().red, [0, 1]);
+
+        let first = &board(REC_SOCCER_1H, Sport::Soccer)[0];
+        assert_eq!(first.status, GameStatus::InProgress);
+        assert_eq!((first.period, first.clock_secs), (1, 2700 - 1080));
+        assert_eq!(crate::engine::clock_label(first), "18'");
+        assert_eq!(first.home.conference.as_deref(), Some("MLS"));
+        assert_eq!(first.pitch().unwrap().yellow, [1, 0]);
+
+        let second = &board(REC_SOCCER_2H, Sport::Soccer)[0];
+        assert_eq!((second.period, second.clock_secs), (2, 5400 - 3420));
+        assert_eq!(crate::engine::clock_label(second), "57'");
+        assert_eq!(second.home.conference.as_deref(), Some("Ligue 1"));
+
+        let extra = &board(REC_SOCCER_OT, Sport::Soccer)[0];
+        assert_eq!(extra.status, GameStatus::InProgress);
+        assert_eq!((extra.period, extra.clock_secs), (3, 120));
+        assert_eq!(crate::engine::clock_label(extra), "103'");
+        assert_eq!(extra.pitch().unwrap().yellow, [2, 4]);
+        assert_eq!(extra.pitch().unwrap().red, [1, 0]);
+        assert_eq!(extra.home.conference.as_deref(), Some("English FA Cup"));
+
+        let off = &board(REC_SOCCER_PPD, Sport::Soccer)[0];
+        assert_eq!(
+            off.status,
+            GameStatus::Postponed,
+            "state post must not win over postponed"
+        );
+        assert_eq!(crate::engine::clock_label(off), "PPD");
+        assert!(off.team_stats.is_empty());
+    }
+
+    #[test]
+    fn recorded_other_sports_keep_the_fields_the_live_boards_send() {
+        let cfb = board(REC_CFB, Sport::CollegeFootball);
+        assert_eq!(
+            (gid(&cfb, "401869533").status, gid(&cfb, "401869533").period),
+            (GameStatus::Final, 4)
+        );
+        let ot = gid(&cfb, "401869532");
+        assert_eq!((ot.status, ot.period), (GameStatus::Final, 5));
+        assert!(ot.home.logo.as_deref().unwrap().contains("/500-dark/"));
+        assert!(
+            ot.situation.possession.is_none(),
+            "a final clears the down and distance"
+        );
+
+        let nfl = board(REC_NFL, Sport::ProFootball);
+        let pre = gid(&nfl, "401873098");
+        assert_eq!(pre.status, GameStatus::Scheduled);
+        assert_eq!(pre.broadcasts[0].name, "CBS");
+        assert!(pre.home.logo.as_deref().unwrap().contains("/500-dark/"));
+        assert_eq!(gid(&nfl, "401873096").status, GameStatus::Final);
+
+        let nba = board(REC_NBA, Sport::Basketball);
+        let done = gid(&nba, "401909452");
+        assert_eq!(done.status, GameStatus::Final);
+        let got = rows(done);
+        assert!(got.contains(&("Field goal %", "53.6", "46.0")));
+        assert!(got.contains(&("3-pointers", "11/29", "13/33")));
+        assert!(got.contains(&("Rebounds", "46", "31")));
+        assert!(got.iter().all(|r| r.0 != "Points" && !r.0.contains("avg")));
+        assert!(gid(&nba, "401937096").team_stats.is_empty());
+
+        let nhl = board(REC_NHL, Sport::Hockey);
+        let ot = gid(&nhl, "401892865");
+        assert_eq!((ot.status, ot.period), (GameStatus::Final, 4));
+        assert!(
+            ot.team_stats.is_empty(),
+            "goalie and season lines are not a game box"
+        );
+        assert_eq!(gid(&nhl, "401892871").status, GameStatus::Scheduled);
+
+        let mlb = &board(REC_MLB, Sport::Baseball)[0];
+        assert_eq!(mlb.status, GameStatus::Final);
+        assert_eq!((mlb.away_score, mlb.home_score), (4, 5));
+        let d = mlb.diamond().unwrap();
+        assert_eq!(
+            (d.away_hits, d.home_hits, d.away_errors, d.home_errors),
+            (7, 11, 1, 1)
+        );
+        assert_eq!(
+            d.doubleheader_game, None,
+            "a series note on one game is not a doubleheader"
+        );
+    }
+
+    #[test]
+    fn recorded_college_football_summary_parses_drives_and_win_probability() {
+        let up = EspnAdapter::new(true)
+            .parse_plays("401869533", REC_SUMMARY)
+            .unwrap();
+        assert_eq!(up.plays.len(), 2);
+        assert_eq!(up.plays[0].play_type, PlayType::Kickoff);
+        assert_eq!(up.plays[0].offense, Some(Side::Home));
+        assert_eq!(up.plays[0].period, 1);
+        assert_eq!(up.plays[0].clock_secs, 15 * 60);
+        let wp = up
+            .win_probs
+            .iter()
+            .find(|w| w.play_id == "4018695333")
+            .unwrap();
+        assert!((wp.home - 0.5221).abs() < 1e-4);
     }
 }

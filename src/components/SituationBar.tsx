@@ -78,14 +78,15 @@ function Football({ game, mob }: { game: GameView; mob: boolean }) {
 
 function Hoops({ game, mob }: { game: GameView; mob: boolean }) {
   const d = game.detail;
-  const who = d?.possession === 'home' || game.possession === 'home' ? game.home : game.away;
+  const side = d?.possession ?? game.possession;
+  const who = side === 'home' ? game.home : side === 'away' ? game.away : null;
   return (
     <div className={`sbar sb-hoops${mob ? ' mob' : ''}`}>
       <span>
         {d?.shot ? <b>{d.shot}</b> : null}
         {game.clockLabel}
       </span>
-      <span className="sb-pos">{who.abbr} ball</span>
+      {who ? <span className="sb-pos">{who.abbr} ball</span> : null}
       {d?.run ? (
         <span>
           {(d.run[0] === 'home' ? game.home : game.away).abbr} {d.run[1]} run

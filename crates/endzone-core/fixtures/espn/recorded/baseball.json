@@ -1,0 +1,184 @@
+{
+  "events": [
+    {
+      "id": "401908043",
+      "date": "2026-10-25T00:00Z",
+      "competitions": [
+        {
+          "id": "401908043",
+          "date": "2026-10-25T00:00Z",
+          "status": {
+            "clock": 0.0,
+            "displayClock": "0:00",
+            "period": 9,
+            "type": {
+              "id": "3",
+              "name": "STATUS_FINAL",
+              "state": "post",
+              "completed": true,
+              "description": "Final",
+              "detail": "Final",
+              "shortDetail": "Final"
+            }
+          },
+          "competitors": [
+            {
+              "id": "8",
+              "homeAway": "home",
+              "score": "5",
+              "team": {
+                "id": "8",
+                "abbreviation": "MIL",
+                "displayName": "Milwaukee Brewers",
+                "shortDisplayName": "Brewers",
+                "name": "Brewers",
+                "color": "13294b",
+                "alternateColor": "ffc72c",
+                "logo": "https://a.espncdn.com/i/teamlogos/mlb/500/scoreboard/mil.png",
+                "logoDark": "https://a.espncdn.com/i/teamlogos/mlb/500-dark/scoreboard/mil.png"
+              },
+              "statistics": [
+                {
+                  "name": "hits",
+                  "displayValue": "11",
+                  "abbreviation": "H"
+                },
+                {
+                  "name": "runs",
+                  "displayValue": "5",
+                  "abbreviation": "R"
+                },
+                {
+                  "name": "avg",
+                  "displayValue": ".306",
+                  "abbreviation": "AVG"
+                },
+                {
+                  "name": "saves",
+                  "displayValue": "1",
+                  "abbreviation": "SV"
+                },
+                {
+                  "name": "losses",
+                  "displayValue": "0",
+                  "abbreviation": "L"
+                },
+                {
+                  "name": "wins",
+                  "displayValue": "1",
+                  "abbreviation": "W"
+                },
+                {
+                  "name": "ERA",
+                  "displayValue": "3.00",
+                  "abbreviation": "ERA"
+                },
+                {
+                  "name": "errors",
+                  "displayValue": "1",
+                  "abbreviation": "E"
+                }
+              ],
+              "hits": 11,
+              "errors": 1
+            },
+            {
+              "id": "30",
+              "homeAway": "away",
+              "score": "4",
+              "team": {
+                "id": "30",
+                "abbreviation": "TB",
+                "displayName": "Tampa Bay Rays",
+                "shortDisplayName": "Rays",
+                "name": "Rays",
+                "color": "092c5c",
+                "alternateColor": "8fbce6",
+                "logo": "https://a.espncdn.com/i/teamlogos/mlb/500/scoreboard/tb.png",
+                "logoDark": "https://a.espncdn.com/i/teamlogos/mlb/500-dark/scoreboard/tb.png"
+              },
+              "statistics": [
+                {
+                  "name": "hits",
+                  "displayValue": "7",
+                  "abbreviation": "H"
+                },
+                {
+                  "name": "runs",
+                  "displayValue": "4",
+                  "abbreviation": "R"
+                },
+                {
+                  "name": "avg",
+                  "displayValue": ".219",
+                  "abbreviation": "AVG"
+                },
+                {
+                  "name": "saves",
+                  "displayValue": "0",
+                  "abbreviation": "SV"
+                },
+                {
+                  "name": "losses",
+                  "displayValue": "1",
+                  "abbreviation": "L"
+                },
+                {
+                  "name": "wins",
+                  "displayValue": "0",
+                  "abbreviation": "W"
+                },
+                {
+                  "name": "ERA",
+                  "displayValue": "5.63",
+                  "abbreviation": "ERA"
+                },
+                {
+                  "name": "errors",
+                  "displayValue": "1",
+                  "abbreviation": "E"
+                }
+              ],
+              "hits": 7,
+              "errors": 1
+            }
+          ],
+          "timeValid": true,
+          "broadcasts": [
+            {
+              "market": "national",
+              "names": [
+                "Fox"
+              ]
+            }
+          ],
+          "notes": [
+            {
+              "headline": "World Series - Game 2"
+            }
+          ],
+          "format": {
+            "regulation": {
+              "periods": 9
+            }
+          }
+        }
+      ],
+      "season": {
+        "year": 2026,
+        "type": 3,
+        "slug": "post-season"
+      },
+      "shortName": "TB @ MIL"
+    }
+  ],
+  "leagues": [
+    {
+      "id": "10",
+      "uid": "s:1~l:10",
+      "name": "Major League Baseball",
+      "abbreviation": "MLB",
+      "slug": "mlb"
+    }
+  ]
+}

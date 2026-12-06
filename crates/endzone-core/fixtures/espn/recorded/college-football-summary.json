@@ -1,0 +1,93 @@
+{
+  "header": {
+    "competitions": [
+      {
+        "competitors": [
+          {
+            "id": "254",
+            "homeAway": "home",
+            "team": {
+              "id": "254"
+            }
+          },
+          {
+            "id": "2641",
+            "homeAway": "away",
+            "team": {
+              "id": "2641"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "drives": {
+    "previous": [
+      {
+        "id": "4018695332",
+        "plays": [
+          {
+            "id": "4018695333",
+            "sequenceNumber": "1",
+            "type": {
+              "text": "Kickoff"
+            },
+            "text": "(15:00) #17 D.Curtis kickoff 65 yards to the TTU00, Touchback",
+            "awayScore": 0,
+            "homeScore": 0,
+            "period": {
+              "number": 1
+            },
+            "clock": {
+              "displayValue": "15:00"
+            },
+            "start": {
+              "down": 1,
+              "distance": 10,
+              "yardsToEndzone": 65,
+              "team": {
+                "id": "254"
+              }
+            },
+            "wallclock": "2026-12-05T01:14:55Z"
+          },
+          {
+            "id": "40186953312",
+            "sequenceNumber": "2",
+            "type": {
+              "text": "Pass Incompletion"
+            },
+            "text": "(14:58) No Huddle-Shotgun #4 T.Castellanos pass incomplete deep right to #3 C.Eakin thrown to UU42 broken up by #23 J.Bennee",
+            "awayScore": 0,
+            "homeScore": 0,
+            "period": {
+              "number": 1
+            },
+            "clock": {
+              "displayValue": "14:51"
+            },
+            "start": {
+              "down": 1,
+              "distance": 10,
+              "yardsToEndzone": 75,
+              "team": {
+                "id": "2641"
+              }
+            },
+            "wallclock": "2026-12-05T01:16:45Z"
+          }
+        ]
+      }
+    ]
+  },
+  "winprobability": [
+    {
+      "playId": "4018695333",
+      "homeWinPercentage": 0.5221
+    },
+    {
+      "playId": "40186953312",
+      "homeWinPercentage": 0.5369
+    }
+  ]
+}

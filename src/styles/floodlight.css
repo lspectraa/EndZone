@@ -708,8 +708,9 @@
 }
 .feat .team .nm b {
   display: block;
-  /* 250px and 52px at the mockup's 798px hero; smaller heroes scale both down */
-  max-width: min(250px, calc(50cqw - 149px));
+  /* 52px at the mockup's 798px hero. 176px is the logo, its gap and the center slash,
+     so a long name stops before the slash on the narrower Live hero. */
+  max-width: min(250px, calc(50cqw - 176px));
   font: 900 min(52px, 6.52cqw) / 0.85 var(--f-disp);
   text-transform: uppercase;
   letter-spacing: -0.005em;

@@ -29,8 +29,14 @@ describe('SituationBar', () => {
       <SituationBar game={game('h', { sport: 'basketball', clockLabel: 'Q4 3:12', possession: 'away' })} spoilerFree={false} />,
     );
     expect(screen.getByText('Q4 3:12')).toBeInTheDocument();
+    expect(screen.getByText('CWT ball')).toBeInTheDocument();
     expect(screen.queryByText(/run/)).toBeNull();
     expect(screen.queryByText(/Fouls/)).toBeNull();
+    rerender(
+      <SituationBar game={game('h', { sport: 'college_basketball', clockLabel: '1st half 10:09', possession: null })} spoilerFree={false} />,
+    );
+    expect(screen.getByText('1st half 10:09')).toBeInTheDocument();
+    expect(screen.queryByText(/ball/)).toBeNull();
     rerender(<SituationBar game={game('k', { sport: 'hockey', clockLabel: '8:41' })} spoilerFree={false} />);
     expect(screen.getByText('8:41')).toBeInTheDocument();
     expect(screen.queryByText(/power play/)).toBeNull();
