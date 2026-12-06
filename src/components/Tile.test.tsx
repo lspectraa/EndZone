@@ -186,6 +186,84 @@ describe('Tile stream errors', () => {
     expect(onRemove).toHaveBeenCalledWith(0);
   });
 
+  it('turns commercial detection off and on for that stream', async () => {
+    const onToggleCommercials = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <Tile
+        tile={tile(0, 'g1')}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onToggleCommercials={onToggleCommercials}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
+    await user.click(screen.getByRole('menuitem', { name: 'Turn off commercial detection' }));
+    expect(onToggleCommercials).toHaveBeenCalledWith(0, false);
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    rerender(
+      <Tile
+        tile={tile(0, 'g1', { breaksOff: true })}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onToggleCommercials={onToggleCommercials}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
+    await user.click(screen.getByRole('menuitem', { name: 'Turn on commercial detection' }));
+    expect(onToggleCommercials).toHaveBeenLastCalledWith(0, true);
+  });
+
+  it('hides commercial detection on a linear channel', () => {
+    render(
+      <Tile
+        tile={tile(0, 'g1', { linear: true })}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onToggleCommercials={vi.fn()}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(screen.queryByRole('menuitem', { name: /commercial detection/ })).toBeNull();
+  });
+
   it('a click switches the tile without pinning it', async () => {
     const onPin = vi.fn();
     const onFeature = vi.fn();

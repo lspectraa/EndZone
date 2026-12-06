@@ -1165,6 +1165,10 @@
 .rec-channel .ln {
   font-size: 18px;
   line-height: 1.15;
+  min-width: 0;
+}
+.rec-channel .ln > span {
+  min-width: 0;
 }
 .rec small {
   grid-column: 1 / -1;

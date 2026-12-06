@@ -34,6 +34,8 @@ interface Overrides {
   /** Heard tile while the director is off. Null while the director is on. */
   audioTile: number | null;
   forcedLive: Set<number>;
+  /** Tiles whose commercial detection the user turned off. */
+  commercialsOff: Set<number>;
   hidden: Set<number>;
   /** Finals the user chose to keep watching (the engine's `close_hold`). */
   kept: Set<number>;
@@ -69,13 +71,18 @@ function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
   const tiles = s.tiles
     .map((t) => {
       const forced = o.forcedLive.has(t.index) && t.brk.state !== 'live' && t.brk.state !== 'final';
-      const brk = forced
+      let brk = forced
         ? { ...t.brk, state: 'live' as const, muted: false, countdown: null, chip: '' }
         : t.brk;
+      const breaksOff = o.commercialsOff.has(t.index) || t.breaksOff === true;
+      if (breaksOff && (brk.state === 'break' || brk.state === 'likely_break')) {
+        brk = { ...brk, state: 'live', muted: false, countdown: null, chip: '' };
+      }
       const kept = brk.state === 'final' && o.kept.has(t.index);
       return {
         ...t,
         brk,
+        breaksOff,
         featured: t.index === featured,
         pinned: t.index === o.pinned,
         audible: audibleTile({ index: t.index, brk }, audioTile, kept),
@@ -351,6 +358,7 @@ export class BrowserBridge implements Bridge {
     chosen: null,
     audioTile: null,
     forcedLive: new Set(),
+    commercialsOff: new Set(),
     hidden: new Set(),
     kept: new Set(),
   };
@@ -512,6 +520,10 @@ export class BrowserBridge implements Bridge {
         break;
       }
       case 'reset_scorebug':
+        break;
+      case 'set_commercials':
+        if (cmd.on) this.o.commercialsOff.delete(cmd.tile);
+        else this.o.commercialsOff.add(cmd.tile);
         break;
       case 'its_back':
       case 'not_a_break': {

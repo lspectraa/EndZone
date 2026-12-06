@@ -653,6 +653,11 @@ pub struct Source {
     /// the network mark is learned only while a scorebug is up, and a channel has none.
     #[serde(default)]
     pub linear: bool,
+    /// The user turned commercial detection off for this stream. It follows the source
+    /// onto whichever tile is showing it. Halftime, a delay and the final still apply.
+    /// Older saves default to detection on.
+    #[serde(default)]
+    pub breaks_off: bool,
 }
 
 impl Source {
@@ -705,6 +710,10 @@ pub struct Tile {
     /// A linear network. The break detector stays off (see [`Source::linear`]).
     #[serde(default)]
     pub linear: bool,
+    /// Commercial detection is off for this stream (see [`Source::breaks_off`]).
+    /// Older saves default to detection on.
+    #[serde(default)]
+    pub breaks_off: bool,
     pub bug_box: Option<BugBox>,
 }
 
@@ -719,6 +728,7 @@ impl Tile {
             delay_locked: false,
             detection: DetectionMode::DataOnly,
             linear: false,
+            breaks_off: false,
             bug_box: None,
         }
     }
@@ -859,6 +869,7 @@ mod tests {
             match_text: String::new(),
             origin: "Add-on manifest".into(),
             linear: false,
+            breaks_off: false,
         };
         assert_eq!(s.detection_mode(), DetectionMode::DataOnly);
     }

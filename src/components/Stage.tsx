@@ -219,6 +219,7 @@ export function Stage(p: Props) {
     onToggleMute: p.onToggleMute,
     onRemove: p.onRemove,
     onResetScorebug: p.onResetScorebug,
+    onToggleCommercials: p.onToggleCommercials,
     onKeep: p.onKeep,
     onPlaybackFailed: p.onPlaybackFailed,
     onMakeMain: p.onMakeMain,

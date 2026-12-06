@@ -23,6 +23,20 @@ import { favoriteKey, type FavoriteTeam } from './lib/favorites';
 import { breakNotice } from './lib/recommend';
 import type { Command, GameView, LinearChannel, Settings, UiSnapshot } from './types';
 
+function sameChannels(a: LinearChannel[], b: LinearChannel[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((ch, i) => {
+    const other = b[i];
+    return (
+      other != null &&
+      ch.id === other.id &&
+      ch.manifestUrl === other.manifestUrl &&
+      ch.name === other.name &&
+      (ch.logo ?? null) === (other.logo ?? null)
+    );
+  });
+}
+
 function usePrefersReducedMotion(): boolean {
   const query =
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -219,16 +233,22 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       return;
     }
     let stop = false;
-    void bridge
-      .listLinearChannels()
-      .then((list) => {
-        if (!stop) setChannels(list);
-      })
-      .catch(() => {
-        if (!stop) setChannels([]);
-      });
+    // The catalog is cached in the shell. Later pulls only pick up network marks
+    // once they have been downloaded, without reading the add-on again.
+    const pull = () => {
+      void bridge
+        .listLinearChannels()
+        .then((list) => {
+          if (stop) return;
+          setChannels((cur) => (sameChannels(cur, list) ? cur : list));
+        })
+        .catch(() => undefined);
+    };
+    pull();
+    const id = window.setInterval(pull, 4000);
     return () => {
       stop = true;
+      window.clearInterval(id);
     };
   }, [bridge, addonKey]);
 
@@ -767,6 +787,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onBack={(tile) => void send({ type: 'its_back', tile })}
           onNotBreak={(tile) => void send({ type: 'not_a_break', tile })}
           onResetScorebug={(tile) => void send({ type: 'reset_scorebug', tile })}
+          onToggleCommercials={(tile, on) => void send({ type: 'set_commercials', tile, on })}
           onOpenProvider={(tile, url) =>
             void bridge
               .openProviderWindow(tile, url)

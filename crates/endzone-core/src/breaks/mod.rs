@@ -536,6 +536,26 @@ impl BreakDetector {
         self.tiles.remove(&tile);
     }
 
+    /// Drop a commercial call. Halftime, intermission, a delay and the final stay.
+    pub fn release_commercial(&mut self, tile: u8, now: Millis) {
+        let Some(f) = self.tiles.get_mut(&tile) else {
+            return;
+        };
+        if !matches!(f.state, BreakState::Break | BreakState::LikelyBreak) {
+            return;
+        }
+        f.state = BreakState::Live;
+        f.since = now;
+        f.cause = None;
+        f.confidence = 0.0;
+        f.picture_off = false;
+        f.bug_missing = 0;
+        f.return_checks_owed = 0;
+        f.evidence_extra.clear();
+        f.pending_live_at = None;
+        f.pending_stoppage = None;
+    }
+
     fn set(
         &mut self,
         tile: u8,

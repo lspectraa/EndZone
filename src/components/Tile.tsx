@@ -39,6 +39,8 @@ export interface TileActions {
   onRemove: (tile: number) => void;
   /** Forget the learned scorebug and search the picture again. */
   onResetScorebug?: (tile: number) => void;
+  /** `on` turns commercial detection on for this stream. */
+  onToggleCommercials?: (tile: number, on: boolean) => void;
   /** Keep watching a final (it stays up; finals never close on their own). */
   onKeep: (tile: number) => void;
   /**
@@ -650,6 +652,11 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
             onBack={() => p.onBack(t.index)}
             onNotBreak={() => p.onNotBreak(t.index)}
             onResetScorebug={p.onResetScorebug ? () => p.onResetScorebug?.(t.index) : undefined}
+            onToggleCommercials={
+              p.onToggleCommercials
+                ? () => p.onToggleCommercials?.(t.index, t.breaksOff === true)
+                : undefined
+            }
             onOpenSources={p.onOpenSources}
           />,
           document.body,
@@ -738,6 +745,7 @@ function TileMenu({
   onBack,
   onNotBreak,
   onResetScorebug,
+  onToggleCommercials,
   onOpenSources,
 }: {
   tile: TileView;
@@ -751,6 +759,7 @@ function TileMenu({
   onBack: () => void;
   onNotBreak: () => void;
   onResetScorebug?: () => void;
+  onToggleCommercials?: () => void;
   onOpenSources?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -776,7 +785,7 @@ function TileMenu({
     onClose();
   };
   const left = Math.max(8, Math.min(x, window.innerWidth - 220));
-  const top = Math.max(8, Math.min(y, window.innerHeight - 280));
+  const top = Math.max(8, Math.min(y, window.innerHeight - 360));
   return createPortal(
     <div ref={ref} className="tile-menu" role="menu" aria-label={`Tile ${t.index + 1}`} style={{ left, top }}>
       <button role="menuitem" onClick={() => act(onPin)}>
@@ -803,6 +812,11 @@ function TileMenu({
       {t.source && onResetScorebug && (
         <button role="menuitem" onClick={() => act(onResetScorebug)}>
           Reset scorebug
+        </button>
+      )}
+      {t.source && !t.linear && onToggleCommercials && (
+        <button role="menuitem" onClick={() => act(onToggleCommercials)}>
+          {t.breaksOff ? 'Turn on commercial detection' : 'Turn off commercial detection'}
         </button>
       )}
       {t.source && (

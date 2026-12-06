@@ -113,6 +113,13 @@ pub struct TileView {
     pub brk: TileBreakView,
     pub source: Option<TileSource>,
     pub detection: DetectionMode,
+    /// The user turned commercial detection off for this stream. Halftime, a delay
+    /// and the final still apply. Older snapshots default to detection on.
+    #[serde(default)]
+    pub breaks_off: bool,
+    /// A linear network. Commercial detection stays off. Older snapshots default to false.
+    #[serde(default)]
+    pub linear: bool,
     pub delay_ms: u64,
     /// The user edited this delay. Picture matching leaves it alone until they follow again.
     #[serde(default)]
@@ -244,6 +251,9 @@ pub enum Command {
     NotABreak { tile: u8 },
     /// Forget the learned scorebug on this tile and search the picture again.
     ResetScorebug { tile: u8 },
+    /// Turn commercial detection on or off for the stream on this tile.
+    /// `on` is false to stop muting for a commercial. Halftime, a delay and the final stay.
+    SetCommercials { tile: u8, on: bool },
     /// D.
     SetDirector { on: bool },
     /// Hear this tile. Ignored while the director is on: the audio stays on the
@@ -948,6 +958,30 @@ impl Engine {
                     res.message = Some("That tile isn't in a break".into());
                 }
             },
+            Command::SetCommercials { tile, on } => {
+                let slot = self.tiles.iter().find(|t| t.index == tile);
+                if slot.is_none() {
+                    res.ok = false;
+                    res.message = Some("No such tile".into());
+                } else if slot.is_some_and(|t| t.linear) {
+                    res.ok = false;
+                    res.message = Some("A channel has no commercial detection".into());
+                } else {
+                    if let Some(t) = self.tiles.iter_mut().find(|t| t.index == tile) {
+                        t.breaks_off = !on;
+                    }
+                    if !on {
+                        self.detector.release_commercial(tile, now);
+                    }
+                    let who = matchup(self, tile);
+                    let text = if on {
+                        format!("Commercial detection on · {who}")
+                    } else {
+                        format!("Commercial detection off · {who}")
+                    };
+                    self.toast(now, ToastKind::Info, text);
+                }
+            }
             Command::ResetScorebug { tile } => {
                 if self.tiles.iter().any(|t| t.index == tile) {
                     self.pictures.remove(&tile);
@@ -1216,6 +1250,11 @@ impl Engine {
                 }
             }
         }
+        // Commercial detection is off for this stream. The clock and score above
+        // still set the delay. Halftime and the final still come from the feed.
+        if self.tiles.iter().any(|t| t.index == tile && t.breaks_off) {
+            return true;
+        }
         if update.clock_in_box {
             if let Some(secs) = update.clock_secs.filter(|s| *s > 0) {
                 let delay = self
@@ -1311,9 +1350,19 @@ impl Engine {
             }
             let decoded = decoded_broadcast(self.mode, &self.sources, t);
             let delay = self.stream_delay(t);
+            let index = t.index;
+            let detection = t.detection;
+            let breaks_off = t.breaks_off;
             let game = game_for_breaks(&self.slate, &self.pictures, decoded, t, delay, now);
-            let v = self.detector.tick(t.index, now, game, delay, t.detection);
-            views.insert(t.index, v);
+            let mut v = self.detector.tick(index, now, game, delay, detection);
+            // A commercial call is dropped. Halftime, intermission, a delay and the
+            // final still come from the feed, and the director sees the tile as live
+            // so it can stay featured.
+            if breaks_off && matches!(v.state, BreakState::Break | BreakState::LikelyBreak) {
+                self.detector.release_commercial(index, now);
+                v = TileBreakView::on_air(detection);
+            }
+            views.insert(index, v);
         }
         self.note_finals(&views);
         // Director. With no matched games, keep the first stream large and audible
@@ -1454,6 +1503,8 @@ impl Engine {
                     brk,
                     source: self.sources.get(&t.index).cloned(),
                     detection: t.detection,
+                    breaks_off: t.breaks_off,
+                    linear: t.linear,
                     delay_ms: t.delay_ms,
                     delay_locked: t.delay_locked,
                     picture: picture_status(
@@ -1771,6 +1822,57 @@ mod tests {
         let snap = e.tick(2_000);
         assert_eq!(snap.tiles[0].brk.state, BreakState::Live);
         assert!(!snap.tiles[0].brk.muted);
+    }
+
+    #[test]
+    fn turning_commercials_off_keeps_the_tile_live() {
+        let mut e = engine();
+        e.tick(0);
+        e.detector.mark_picture_off(0, 1_000, None);
+        assert_eq!(e.tick(2_000).tiles[0].brk.state, BreakState::Break);
+
+        assert!(
+            e.command(2_500, Command::SetCommercials { tile: 0, on: false })
+                .ok
+        );
+        let off = e.tick(3_000);
+        assert!(off.tiles[0].breaks_off);
+        assert_eq!(off.tiles[0].brk.state, BreakState::Live);
+        assert!(!off.tiles[0].brk.muted);
+        assert_eq!(e.detector.state(0), BreakState::Live);
+
+        e.detector.mark_picture_off(0, 4_000, None);
+        assert_eq!(e.tick(5_000).tiles[0].brk.state, BreakState::Live);
+
+        assert!(
+            e.command(5_500, Command::SetCommercials { tile: 0, on: true })
+                .ok
+        );
+        e.detector.mark_picture_off(0, 6_000, None);
+        assert_eq!(e.tick(7_000).tiles[0].brk.state, BreakState::Break);
+        assert!(
+            !e.command(7_500, Command::SetCommercials { tile: 9, on: false })
+                .ok
+        );
+    }
+
+    #[test]
+    fn commercials_off_still_holds_a_halftime() {
+        let mut e = engine();
+        e.tick(0);
+        e.tiles[0].breaks_off = true;
+        e.detector
+            .mark_picture_off(0, 1_000, Some(GameStatus::Halftime));
+        let snap = e.tick(2_000);
+        assert!(snap.tiles[0].breaks_off);
+        assert_eq!(snap.tiles[0].brk.state, BreakState::Halftime);
+        assert!(snap.tiles[0].brk.muted);
+
+        e.tiles[0].linear = true;
+        assert!(
+            !e.command(2_500, Command::SetCommercials { tile: 0, on: true })
+                .ok
+        );
     }
 
     #[test]

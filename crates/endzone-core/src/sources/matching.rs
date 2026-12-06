@@ -35,6 +35,7 @@ pub fn text_matches_game(text: &str, game: &Game) -> bool {
         match_text: text.to_string(),
         origin: String::new(),
         linear: false,
+        breaks_off: false,
     };
     match_score(&source, game) >= 2
 }
@@ -893,6 +894,7 @@ pub fn is_linear_listing(title: &str, games: &[Game]) -> bool {
         match_text: title.to_string(),
         origin: String::new(),
         linear: false,
+        breaks_off: false,
     };
     !games.iter().any(|g| {
         g.status != GameStatus::Final
@@ -966,6 +968,7 @@ pub fn names_other_game(label: &str, match_text: &str, game_id: &str, games: &[G
         match_text: match_text.to_string(),
         origin: String::new(),
         linear: false,
+        breaks_off: false,
     };
     let mine = match_rank(&own, game, games);
     games.iter().any(|other| {
@@ -994,6 +997,7 @@ pub fn stream_fits_game(
         match_text: match_text.to_string(),
         origin: String::new(),
         linear: false,
+        breaks_off: false,
     };
     if fits_game(&own, game, games) {
         return true;
@@ -1188,6 +1192,7 @@ mod tests {
             match_text: String::new(),
             origin: "HLS stream URL".into(),
             linear: false,
+            breaks_off: false,
         }
     }
 

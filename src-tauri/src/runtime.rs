@@ -123,6 +123,9 @@ pub struct CachedChannel {
     pub name: String,
     pub description: String,
     pub manifest_url: String,
+    /// Remote https mark from the catalog. The webview never sees this; the shell
+    /// swaps it for a local cache URL before the list leaves the process.
+    pub logo: Option<String>,
 }
 
 pub struct Runtime {
@@ -485,8 +488,10 @@ impl Runtime {
             .unwrap_or(game.status)
     }
 
-    /// A game that is already final, and was never opened or kept, leaves the grid
-    /// before its stream starts. The source stays saved. A final the user kept stays.
+    /// A game that is already final when this run first sees it leaves the grid.
+    /// One that went final while its stream was up stays until the user removes it.
+    /// A tile with no stream lets go as soon as the game is final. The source stays
+    /// saved. A final the user kept stays.
     fn drop_unopened_finals(&mut self) -> bool {
         let (live, finished) = {
             let Mode::Live { engine, .. } = &self.mode else {
@@ -505,11 +510,13 @@ impl Runtime {
                     endzone_core::model::GameStatus::InProgress
                     | endzone_core::model::GameStatus::Halftime
                     | endzone_core::model::GameStatus::Intermission => live.push(id),
+                    // Already final when this run first sees it: take the tile down.
+                    // A game that went final while it was on a stream stays up. A tile
+                    // with no stream has nothing to keep watching, so it lets go.
+                    // A final the user kept stays across a restart.
                     endzone_core::model::GameStatus::Final
-                        if t.source_id
-                            .as_ref()
-                            .is_some_and(|s| !self.watched.contains(s))
-                            && !self.stored.session.kept.contains(&t.index) =>
+                        if !self.stored.session.kept.contains(&t.index)
+                            && (t.source_id.is_none() || !self.seen_live.contains(&id)) =>
                     {
                         finished.push((t.index, id));
                     }
@@ -522,10 +529,7 @@ impl Runtime {
             self.seen_live.insert(id);
         }
         let mut changed = false;
-        for (index, id) in finished {
-            if self.seen_live.contains(&id) {
-                continue;
-            }
+        for (index, _id) in finished {
             if let Some(t) = self
                 .stored
                 .session
@@ -538,6 +542,16 @@ impl Runtime {
             }
             if self.stored.session.assign(index, None).is_ok() {
                 changed = true;
+            } else if let Mode::Live { engine, .. } = &mut self.mode {
+                if let Some(t) = engine
+                    .tiles
+                    .iter_mut()
+                    .find(|t| t.index == index && t.game_id.is_some())
+                {
+                    t.game_id = None;
+                    t.matched_by = None;
+                    changed = true;
+                }
             }
         }
         changed
@@ -1000,6 +1014,11 @@ impl Runtime {
         self.logos = Some(cache);
     }
 
+    /// The logo cache, when the shell has a cache directory.
+    pub fn logo_cache(&self) -> Option<Arc<LogoCache>> {
+        self.logos.clone()
+    }
+
     pub fn snapshot(&mut self, now: Millis) -> UiSnapshot {
         match &self.last {
             Some(s) => s.clone(),
@@ -1049,6 +1068,10 @@ impl Runtime {
                 driver.command(started.elapsed().as_millis() as u64, cmd)
             }
             Mode::Live { engine, .. } => {
+                let remember = match &cmd {
+                    Command::SetCommercials { tile, .. } => Some(*tile),
+                    _ => None,
+                };
                 let before = engine.tiles.clone();
                 let r = engine.command(now, cmd);
                 let kept = engine.kept_tiles();
@@ -1057,10 +1080,19 @@ impl Runtime {
                     let tiles = engine.tiles.clone();
                     self.stored.session.sync_from_engine(&tiles);
                 }
+                let saved_breaks = remember.is_some() && r.ok;
+                if let Some(tile) = remember.filter(|_| r.ok) {
+                    let off = engine
+                        .tiles
+                        .iter()
+                        .find(|t| t.index == tile)
+                        .is_some_and(|t| t.breaks_off);
+                    self.stored.session.set_breaks_off(tile, off);
+                }
                 if self.stored.session.kept != kept {
                     self.stored.session.kept = kept;
                     let _ = self.store.save(&self.stored);
-                } else if tiles_changed {
+                } else if tiles_changed || saved_breaks {
                     let _ = self.store.save(&self.stored);
                 }
                 r
@@ -1912,6 +1944,27 @@ mod tests {
     }
 
     #[test]
+    fn commercial_detection_stays_off_for_that_stream_after_a_restart() {
+        let (mut r, d) = rt("breaks-off");
+        r.add_stream_url(
+            NOW,
+            "https://stream.example.org/live/index.m3u8",
+            Some("Ch 4".into()),
+        )
+        .unwrap();
+        let off = r.command(NOW + 1, Command::SetCommercials { tile: 0, on: false });
+        assert!(off.ok, "{off:?}");
+        assert!(r.tick(NOW + 2).tiles[0].breaks_off);
+        drop(r);
+        let mut again = Runtime::new(Store::new(&d), NOW + 3);
+        assert!(again.tick(NOW + 4).tiles[0].breaks_off);
+        let on = again.command(NOW + 5, Command::SetCommercials { tile: 0, on: true });
+        assert!(on.ok, "{on:?}");
+        assert!(!again.tick(NOW + 6).tiles[0].breaks_off);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
     fn cfbd_key_and_adapter_start_live_polling_without_leaking_the_key() {
         let (mut r, d) = rt("cfbd");
         r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
@@ -2499,6 +2552,48 @@ mod tests {
         assert!(r.stored.session.sources.sources.iter().all(|s| {
             !matches!(&s.kind, SourceKind::StreamUrl { url, .. } if url.ends_with("/b.m3u8"))
         }));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_game_that_is_already_final_is_not_restored_at_startup() {
+        let (mut r, d) = rt("already-final");
+        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
+            .unwrap();
+        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
+            .unwrap();
+        let first = stream("https://stream.example.org/a.m3u8", "A");
+        r.add_addon_stream(
+            NOW,
+            &first,
+            "Coldwater Tech at Ironwood State",
+            "",
+            &[],
+            false,
+        )
+        .unwrap();
+        r.stored.session.tiles[0].game_id = Some("g".into());
+        r.stored.session.tiles[0].matched_by = Some("manual".into());
+        r.stored.session.kept.clear();
+        r.store.save(&r.stored).unwrap();
+
+        let mut again = Runtime::new(Store::new(&d), NOW + 50_000);
+        if let Mode::Live { engine, .. } = &mut again.mode {
+            engine.ingest_scoreboard(NOW + 50_000, vec![football("g", GameStatus::Final)]);
+        }
+        again.refresh_tiles();
+        again.tick(NOW + 60_000);
+        assert!(
+            again
+                .stored
+                .session
+                .tiles
+                .iter()
+                .all(|t| t.game_id.as_deref() != Some("g")),
+            "a final from before this start stayed on a tile"
+        );
+        let snap = again.tick(NOW + 61_000);
+        assert!(snap.tiles.iter().all(|t| t.game_id.as_deref() != Some("g")));
         let _ = std::fs::remove_dir_all(d);
     }
 
