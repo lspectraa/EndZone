@@ -153,7 +153,8 @@ The stub is gone: `WatermarkSource` and `Candidate::watermark_on_screen` were de
   that airs first.
 - **Break cue.** A REPLAY, HIGHLIGHT or LIVE tag on screen keeps a missing scorebug from
   counting as a commercial. The network mark alone does not (SPEC §2.3: some channels keep it
-  through non-game segments).
+  through non-game segments). *Superseded by the 2026-12-05 update below: the detector now has
+  an explicit highlight path, and a mark seen to leave for commercials counts for up to 30 s.*
 
 ## Product contracts
 
@@ -207,3 +208,34 @@ Changed (each is the fix, or a direct consequence of it):
   to the play it shows (SPEC §9 lists metadata association as future work), so a hold extends
   through any replay on the held stream; spoiler-free mode does not filter the rail's or the
   toasts' reason text (true of every reason, before this change too).
+
+## Update (2026-12-05): a highlight is never a commercial
+
+Requested by Spectra on 2026-12-05. Before, a missing scorebug was dropped only while the
+*smoothed* watermark state was a tag. That left gaps: a network-mark highlight with no tag
+(the rail already said "Highlight") counted misses and went "back after break" after 8 s; at a
+fast commercial check (250 ms) the tag's 1 s settle let enough misses through to confirm a
+LIKELY; and a black frame or silence between two replays confirmed a LIKELY at once.
+
+The break detector now has an explicit highlight path (`BreakDetector::on_highlight_sample`,
+`HighlightCue { tag, mark, on_frame }`). The engine builds the cue for every picture sample
+without the scorebug, from the frame's own read first (so the first frames of a replay count
+before the smoothed state catches up) and the smoothed state where the frame says nothing.
+
+- **LIVE and LIKELY:** a highlight sample is not a missing scorebug. The miss run resets, the
+  state stays, `bug_on_screen` turns off (so the director scores the highlight, `×0.55`, as
+  before) and black-frame / silence hints are ignored until the scorebug is back. A LIVE tag
+  still just drops the sample.
+- **The network mark alone** is a cue only on a stream where the mark has been seen to leave
+  for a commercial (`WatermarkTracker::mark_leaves_for_breaks`: gone on at least 3 commercial
+  samples, and on at least as many as it stayed up), and only for
+  `BreakConfig::network_highlight_max_ms` (30 s) after the scorebug was last on screen. A
+  restreamer's watermark, a channel that keeps its bug on ads, or an edge graphic learned as the
+  mark never qualifies, so those streams keep the old rule. The first highlight on a stream,
+  before any commercial, is also judged by the old rule.
+- **BREAK:** a REPLAY/HIGHLIGHT tag together with a trusted network mark, both read on the same
+  frame, two samples in a row, brings the tile back ("replay on screen 2/2"). A tag alone (a
+  promo in the pod) or the mark alone does not. The director still waits for a scorebug sample
+  before featuring the tile (`return_confirmed`).
+- **Halftime, intermission, delay and final** ignore highlights; the halftime show has plenty.
+- `mark_picture_off` ("the game is not on") is skipped for a frame with a highlight cue.

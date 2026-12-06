@@ -399,3 +399,25 @@ fn the_tracker_follows_real_frames_from_replay_to_live() {
     }
     assert_eq!(t.signal(now, 5_000).state, Watermark::Network);
 }
+
+#[test]
+fn a_mark_is_trusted_only_once_it_left_for_a_commercial() {
+    let mut t = WatermarkTracker::default();
+    assert!(!t.mark_leaves_for_breaks(), "nothing known yet");
+    t.note_break_sample(Some(false));
+    t.note_break_sample(Some(false));
+    t.note_break_sample(None);
+    assert!(!t.mark_leaves_for_breaks(), "two samples are not enough");
+    t.note_break_sample(Some(false));
+    assert!(t.mark_leaves_for_breaks());
+    // Up as often as gone still counts (a network promo or two in the pod).
+    for _ in 0..3 {
+        t.note_break_sample(Some(true));
+    }
+    assert!(t.mark_leaves_for_breaks());
+    t.note_break_sample(Some(true));
+    assert!(
+        !t.mark_leaves_for_breaks(),
+        "a mark that stays up through commercials is not a highlight cue"
+    );
+}

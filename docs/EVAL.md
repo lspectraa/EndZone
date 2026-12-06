@@ -352,6 +352,19 @@ from 30.5 to 35.4 per hour. That is why a replay waives it only after 8 s
 (`ContentConfig::replay_waiver_ms`). `replay::watermark::simulated_replays_do_not_thrash_or_mute`
 keeps that in check on two seeds.
 
+**Highlight path (2026-12-05, ADR-011 update).** The same sweep on the current branch, with the
+old "smoothed tag drops the miss" rule and with the explicit highlight path. In the harness the
+simulated network mark leaves for every commercial, so after the first one an untagged dropout
+under the mark is a highlight, not a miss:
+
+| Watermark reader on | Scoring plays caught live | Red zone featured | Switches/h | False mute episodes |
+|---|---|---|---|---|
+| old rule | 90.4% | 89.7% | 29.8 | 945 of 4,176 |
+| highlight path | 90.6% | 89.7% | 30.0 | 869 of 4,100 |
+
+The "off" row is 90.5% / 90.0% / 33.5 / 1,077 of 4,308 on this branch (the highlight path never
+fires without the reader). The baselines run with the reader off, so they don't move.
+
 ## Baseline refresh for the FeatureScore director (2026-11-22)
 
 ADR-010 replaced the director, so both baselines were rewritten from a debug build with the

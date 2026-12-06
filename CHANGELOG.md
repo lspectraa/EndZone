@@ -23,6 +23,12 @@ Requested by Spectra on 2026-12-05.
   promo time ("SAT 7:30") is now a missing scorebug instead of keeping the tile live. Baseball
   and streams whose clock hasn't been read yet keep the old number rule. Desktop and Android
   use the same core path (ADR-007 update).
+- **A highlight is never a commercial.** A frame without the scorebug that shows a REPLAY or
+  HIGHLIGHT tag, or the network mark, is a highlight: it no longer counts toward "back after
+  break", a black frame or silence during it doesn't confirm a likely break, and a tagged
+  replay with the network mark can end a commercial. The mark alone counts only on streams
+  where it has been seen to leave for a commercial, and for at most 30 s after the scorebug was
+  last up. The highlight discount (×0.55) is unchanged (ADR-011 update).
 
 ## [Unreleased] — Android audit fixes (2026-12-05)
 

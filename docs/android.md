@@ -279,6 +279,9 @@ Added with the director tweaks (Dec 5; not run on a device yet):
     with prices, phone numbers or a promo time ("SAT 7:30") on screen goes "back after break"
     within about 10 s, and a timeout with the clock stopped stays live. The tile comes back
     when the scorebug and its clock return.
+23. Highlights: after the first commercial on a stream, a replay or highlight package with the
+    network's corner mark (or a REPLAY tag) keeps the tile live (the rail says "Highlight"),
+    and a replay with a REPLAY tag right after a commercial brings the tile back.
 
 - **`adb devices` is empty:** another cable/port, accept the USB prompt, or *Revoke USB
   debugging authorizations* and plug in again.

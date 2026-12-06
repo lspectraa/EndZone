@@ -851,3 +851,185 @@ fn a_baseball_run_is_not_a_football_try_or_score_break() {
     let v = d.tick(T, 200_000, Some(&g), 0, DetectionMode::DataOnly);
     assert_eq!(v.state, BreakState::Live, "{}", v.chip);
 }
+
+const TAGGED: HighlightCue = HighlightCue {
+    tag: true,
+    mark: false,
+    on_frame: true,
+};
+const MARKED: HighlightCue = HighlightCue {
+    tag: false,
+    mark: true,
+    on_frame: false,
+};
+const REPLAY_ON_FRAME: HighlightCue = HighlightCue {
+    tag: true,
+    mark: true,
+    on_frame: true,
+};
+
+#[test]
+fn a_highlight_is_not_a_missing_scorebug_while_live_or_likely() {
+    let (mut d, g) = setup();
+    d.on_event(T, &play(1, PlayType::Rush, 0), 0);
+    d.on_bug_sample(T, 1_000, true);
+    for i in 0..20 {
+        d.on_highlight_sample(T, 2_000 + i * 1_000, TAGGED);
+    }
+    assert_eq!(tick(&mut d, &g, 22_000).state, BreakState::Live);
+    assert!(!d.bug_on_screen(T), "the director scores the highlight");
+    // A strong stoppage (three misses confirm it) stays likely through the replay.
+    d.on_event(T, &play(2, PlayType::EndPeriod, 23_000), 0);
+    tick(&mut d, &g, 23_000);
+    for i in 0..10 {
+        d.on_highlight_sample(T, 24_000 + i * 1_000, TAGGED);
+    }
+    assert_eq!(tick(&mut d, &g, 34_000).state, BreakState::LikelyBreak);
+    // The scorebug back clears the likely break; a highlight sample did not count as present.
+    d.on_bug_sample(T, 35_000, true);
+    assert_eq!(d.state(T), BreakState::LikelyBreak);
+    d.on_bug_sample(T, 36_000, true);
+    assert_eq!(d.state(T), BreakState::Live);
+    assert!(d.bug_on_screen(T));
+}
+
+#[test]
+fn a_highlight_resets_the_miss_run() {
+    let (mut d, g) = setup();
+    d.on_bug_sample(T, 1_000, true);
+    for i in 0..7 {
+        d.on_bug_sample(T, 2_000 + i * 1_000, false);
+    }
+    d.on_highlight_sample(T, 9_000, TAGGED);
+    for i in 0..7 {
+        d.on_bug_sample(T, 10_000 + i * 1_000, false);
+    }
+    assert_eq!(tick(&mut d, &g, 17_000).state, BreakState::Live);
+    d.on_bug_sample(T, 17_000, false);
+    assert_eq!(d.state(T), BreakState::Break, "eight misses in a row");
+}
+
+#[test]
+fn hints_are_ignored_during_a_highlight() {
+    let (mut d, g) = setup();
+    d.on_event(T, &play(1, PlayType::Kickoff, 0), 0);
+    tick(&mut d, &g, 1_000);
+    d.on_highlight_sample(T, 2_000, TAGGED);
+    d.on_hint(T, 2_500, Hint::BlackFrame);
+    d.on_hint(T, 2_600, Hint::Silence);
+    assert_eq!(tick(&mut d, &g, 3_000).state, BreakState::LikelyBreak);
+    // Off the highlight (a plain miss), a hint confirms the break as before.
+    d.on_bug_sample(T, 4_000, false);
+    d.on_hint(T, 4_500, Hint::BlackFrame);
+    assert_eq!(tick(&mut d, &g, 5_000).state, BreakState::Break);
+}
+
+#[test]
+fn the_network_mark_alone_counts_for_a_limited_time() {
+    let (mut d, g) = setup();
+    d.on_bug_sample(T, 1_000, true);
+    let max = d.cfg.network_highlight_max_ms;
+    assert_eq!(max, 30_000);
+    let mut at = 1_000;
+    while at < 1_000 + max {
+        at += 1_000;
+        d.on_highlight_sample(T, at, MARKED);
+    }
+    assert_eq!(tick(&mut d, &g, at).state, BreakState::Live);
+    for _ in 0..8 {
+        at += 1_000;
+        d.on_highlight_sample(T, at, MARKED);
+    }
+    assert_eq!(
+        tick(&mut d, &g, at).state,
+        BreakState::Break,
+        "past the limit the mark alone is a miss"
+    );
+    // A mark with no scorebug ever seen is a miss from the start.
+    let (mut fresh, g) = setup();
+    for i in 0..8 {
+        fresh.on_highlight_sample(T, 1_000 + i * 1_000, MARKED);
+    }
+    assert_eq!(tick(&mut fresh, &g, 9_000).state, BreakState::Break);
+}
+
+#[test]
+fn a_replay_on_screen_ends_a_commercial_and_a_tag_or_mark_alone_does_not() {
+    let (mut d, g) = setup();
+    d.on_bug_sample(T, 1_000, true);
+    d.mark_picture_off(T, 2_000, Some(g.status));
+    assert_eq!(d.state(T), BreakState::Break);
+    for (i, cue) in [TAGGED, MARKED, TAGGED, MARKED].into_iter().enumerate() {
+        d.on_highlight_sample(T, 3_000 + i as u64 * 1_000, cue);
+        assert_eq!(d.state(T), BreakState::Break, "sample {i}");
+    }
+    // Tag and mark settled but not both read on this frame: not enough.
+    let settled = HighlightCue {
+        on_frame: false,
+        ..REPLAY_ON_FRAME
+    };
+    d.on_highlight_sample(T, 8_000, settled);
+    d.on_highlight_sample(T, 9_000, settled);
+    assert_eq!(d.state(T), BreakState::Break);
+    d.on_highlight_sample(T, 10_000, REPLAY_ON_FRAME);
+    assert_eq!(d.state(T), BreakState::Break, "one sample is not back");
+    d.on_highlight_sample(T, 11_000, REPLAY_ON_FRAME);
+    let v = tick(&mut d, &g, 11_000);
+    assert_eq!(v.state, BreakState::Live);
+    assert_eq!(v.back_flash.as_deref(), Some("Back · replay on screen 2/2"));
+    assert!(!d.bug_on_screen(T), "a replay, not live play");
+    assert!(
+        !d.return_confirmed(T),
+        "not featured until the scorebug confirms it"
+    );
+    d.on_bug_sample(T, 12_000, true);
+    assert!(d.return_confirmed(T));
+}
+
+#[test]
+fn halftime_intermission_delay_and_final_ignore_highlights() {
+    let (mut d, mut g) = setup();
+    g.status = GameStatus::Halftime;
+    tick(&mut d, &g, 1_000);
+    assert_eq!(d.state(T), BreakState::Halftime);
+    for i in 0..4 {
+        d.on_highlight_sample(T, 2_000 + i * 1_000, REPLAY_ON_FRAME);
+    }
+    assert_eq!(tick(&mut d, &g, 6_000).state, BreakState::Halftime);
+
+    let (mut d, mut g) = setup();
+    g.sport = Sport::Hockey;
+    g.status = GameStatus::Intermission;
+    tick(&mut d, &g, 1_000);
+    assert_eq!(d.state(T), BreakState::Intermission);
+    for i in 0..4 {
+        d.on_highlight_sample(T, 2_000 + i * 1_000, REPLAY_ON_FRAME);
+    }
+    assert_eq!(tick(&mut d, &g, 6_000).state, BreakState::Intermission);
+
+    let (mut d, mut g) = setup();
+    g.status = GameStatus::Delayed;
+    tick(&mut d, &g, 1_000);
+    for i in 0..4 {
+        d.on_highlight_sample(T, 2_000 + i * 1_000, REPLAY_ON_FRAME);
+    }
+    assert_eq!(tick(&mut d, &g, 6_000).state, BreakState::Delay);
+
+    let (mut d, mut g) = setup();
+    g.status = GameStatus::Final;
+    tick(&mut d, &g, 1_000);
+    for i in 0..4 {
+        d.on_highlight_sample(T, 2_000 + i * 1_000, REPLAY_ON_FRAME);
+    }
+    assert_eq!(tick(&mut d, &g, 6_000).state, BreakState::Final);
+}
+
+#[test]
+fn a_cue_with_neither_tag_nor_mark_is_a_miss() {
+    let (mut d, g) = setup();
+    d.on_bug_sample(T, 1_000, true);
+    for i in 0..8 {
+        d.on_highlight_sample(T, 2_000 + i * 1_000, HighlightCue::default());
+    }
+    assert_eq!(tick(&mut d, &g, 10_000).state, BreakState::Break);
+}

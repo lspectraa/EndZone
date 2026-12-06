@@ -88,3 +88,7 @@ arrive as `ScreenWord`s):
 
 Because only game-graphic frames count as "scorebug up", an ad banner can no longer lock the
 scorebug box or teach the network mark.
+
+Highlights and replays (the scorebug gone, a REPLAY/HIGHLIGHT tag or a trusted network mark on
+screen) are not misses, and a black frame or silence during one does not confirm a LIKELY; see
+ADR-011's 2026-12-05 update.
