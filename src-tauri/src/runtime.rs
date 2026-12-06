@@ -2565,6 +2565,8 @@ mod tests {
             starts_at: None,
             baseball: None,
             season_type: None,
+            soccer: None,
+            team_stats: Vec::new(),
         };
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![game]);
@@ -2623,6 +2625,8 @@ mod tests {
             starts_at: None,
             baseball: None,
             season_type: None,
+            soccer: None,
+            team_stats: Vec::new(),
         };
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![game]);
@@ -2707,6 +2711,8 @@ mod tests {
             starts_at: None,
             baseball: None,
             season_type: None,
+            soccer: None,
+            team_stats: Vec::new(),
         }
     }
 

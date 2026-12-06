@@ -63,8 +63,8 @@ pub fn estimate_home_wp(g: &Game, margin: f32, cfg: &DirectorConfig) -> f32 {
             None => w.baseball_sd_per_inning * 3.0,
         },
         Sport::CollegeFootball | Sport::ProFootball => w.football_sd * share_left(g).sqrt(),
-        Sport::Basketball => w.basketball_sd * share_left(g).sqrt(),
-        Sport::Hockey => w.hockey_sd * share_left(g).sqrt(),
+        Sport::Basketball | Sport::CollegeBasketball => w.basketball_sd * share_left(g).sqrt(),
+        Sport::Hockey | Sport::Soccer => w.hockey_sd * share_left(g).sqrt(),
     };
     logistic(margin / sd.max(0.05)).clamp(0.0, 1.0)
 }
@@ -103,14 +103,14 @@ pub fn leverage_index(g: &Game, cfg: &DirectorConfig) -> Option<f32> {
     }
     let unit = match g.sport {
         Sport::CollegeFootball | Sport::ProFootball => 7.0,
-        Sport::Basketball => 3.0,
-        Sport::Hockey => 1.0,
+        Sport::Basketball | Sport::CollegeBasketball => 3.0,
+        Sport::Hockey | Sport::Soccer => 1.0,
         Sport::Baseball => 1.0,
     };
     let swing = (estimate_home_wp(g, m + unit, cfg) - estimate_home_wp(g, m - unit, cfg)) / 2.0;
     let sd_full = match g.sport {
         Sport::CollegeFootball | Sport::ProFootball => cfg.win_prob.football_sd,
-        Sport::Basketball => cfg.win_prob.basketball_sd,
+        Sport::Basketball | Sport::CollegeBasketball => cfg.win_prob.basketball_sd,
         _ => cfg.win_prob.hockey_sd,
     };
     let reference = (logistic(unit / sd_full) - logistic(-unit / sd_full)) / 2.0;

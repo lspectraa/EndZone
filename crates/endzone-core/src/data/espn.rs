@@ -15,10 +15,14 @@
 //! The host is `site.web.api.espn.com`. `site.api.espn.com` serves the same routes and then
 //! answers 403 to a lot of non-browser clients.
 //!
-//! The same scoreboard shape covers college football, pro football, hockey, basketball and
-//! baseball. Each sport is polled on its own path and tagged, so the director uses that sport's
-//! periods. A baseball scoreboard adds the inning half, outs, the count, runners, the pitcher and
-//! each side's hits and errors; those are parsed only when the board is tagged baseball.
+//! The same scoreboard shape covers college football, pro football, hockey, basketball, college
+//! basketball, soccer and baseball. Each sport is polled on its own path and tagged, so the
+//! director uses that sport's periods. A baseball scoreboard adds the inning half, outs, the count,
+//! runners, the pitcher and each side's hits and errors; those are parsed only when the board is
+//! tagged baseball. A soccer board's clock counts up (`status.clock` is seconds played,
+//! `displayClock` is "67'" or "45'+2'"), its cards come from `competitions[].details[]` and its
+//! league name from the top-level `leagues[]`. College basketball and soccer boards also carry
+//! per-team `statistics[]`; a short list of them becomes the game's team stats.
 
 use super::parse::{
     classify_play_type, finalize_plays, parse_clock, parse_iso8601_ms, placeholder_color,
@@ -26,8 +30,8 @@ use super::parse::{
 use super::{AdapterKind, DataAdapter, DataError, PlaysUpdate, SlateQuery};
 use crate::http::{encode_query, CallKind, HttpRequest};
 use crate::model::{
-    BaseballState, Broadcast, Game, GameStatus, InningHalf, Play, Pregame, Side, Situation, Sport,
-    Team, WinProb, WinProbPoint,
+    BaseballState, Broadcast, Game, GameStatus, InningHalf, Play, Pregame, Side, Situation,
+    SoccerState, Sport, Team, TeamStat, WinProb, WinProbPoint,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -165,6 +169,9 @@ impl EspnAdapter {
         }
         if groups.contains("baseball") {
             urls.push(format!("{HEADER_URL}?sport=baseball"));
+        }
+        if groups.contains("soccer") {
+            urls.push(format!("{HEADER_URL}?sport=soccer"));
         }
         urls
     }
@@ -317,7 +324,7 @@ struct BoardSpec {
     favorite: &'static str,
     sport: Sport,
     league_id: u32,
-    /// Generic sport segment: football, basketball, hockey, baseball.
+    /// Generic sport segment: football, basketball, hockey, baseball, soccer.
     group: &'static str,
     fixed: Option<&'static str>,
 }
@@ -345,6 +352,13 @@ const BOARDS: &[BoardSpec] = &[
         fixed: None,
     },
     BoardSpec {
+        favorite: "college_basketball",
+        sport: Sport::CollegeBasketball,
+        league_id: 41,
+        group: "basketball",
+        fixed: None,
+    },
+    BoardSpec {
         favorite: "hockey",
         sport: Sport::Hockey,
         league_id: 90,
@@ -356,6 +370,15 @@ const BOARDS: &[BoardSpec] = &[
         sport: Sport::Baseball,
         league_id: 10,
         group: "baseball",
+        fixed: None,
+    },
+    // Soccer has many leagues and this table holds one per sport: the provider's club league
+    // that plays through the US winter. A path the user types for soccer replaces it.
+    BoardSpec {
+        favorite: "soccer",
+        sport: Sport::Soccer,
+        league_id: 700,
+        group: "soccer",
         fixed: None,
     },
 ];
@@ -450,6 +473,29 @@ struct Scoreboard {
     /// One bad event must not throw away the rest of the board.
     #[serde(default, deserialize_with = "skip_bad")]
     events: Vec<Event>,
+    /// The league this board belongs to. A soccer board's name becomes each team's group.
+    #[serde(default, deserialize_with = "skip_bad")]
+    leagues: Vec<EspnLeague>,
+}
+
+#[derive(Debug, Deserialize)]
+struct EspnLeague {
+    #[serde(default)]
+    abbreviation: String,
+    #[serde(default)]
+    name: String,
+}
+
+impl EspnLeague {
+    /// The short name, else the full one. Empty when the feed has neither.
+    fn label(&self) -> &str {
+        let short = self.abbreviation.trim();
+        if short.is_empty() {
+            self.name.trim()
+        } else {
+            short
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -501,6 +547,20 @@ struct Competition {
     /// "Game 2" on the second game of a doubleheader.
     #[serde(default)]
     notes: Vec<Note>,
+    /// Soccer: goals and cards so far, each with the team it went to.
+    #[serde(default, deserialize_with = "skip_bad")]
+    details: Vec<EspnDetail>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EspnDetail {
+    #[serde(default)]
+    team: Option<TeamRef>,
+    #[serde(default)]
+    yellow_card: bool,
+    #[serde(default)]
+    red_card: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -512,6 +572,9 @@ struct Note {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Status {
+    /// Seconds: left in the period on a count-down board, played on a soccer board.
+    #[serde(default)]
+    clock: Option<f64>,
     #[serde(default)]
     display_clock: Option<String>,
     #[serde(default)]
@@ -537,7 +600,8 @@ struct StatusType {
 /// End-of-period stays `state: in` on the scoreboard, with the period number unchanged
 /// until the next period starts. Hockey and basketball treat that gap as an intermission.
 /// A football quarter break stays in progress so a commercial can end when the picture returns.
-fn status_of(kind: &StatusType, sport: Sport) -> GameStatus {
+/// College basketball and soccer play halves, so the end of the 1st is the halftime.
+fn status_of(kind: &StatusType, sport: Sport, period: u8) -> GameStatus {
     let name = kind.name.as_str();
     let blob = format!(
         "{} {} {}",
@@ -547,6 +611,12 @@ fn status_of(kind: &StatusType, sport: Sport) -> GameStatus {
     );
     if sport.is_baseball() {
         return baseball_status(kind, &blob);
+    }
+    if sport == Sport::Soccer {
+        return soccer_status(kind, &blob, period);
+    }
+    if sport == Sport::CollegeBasketball && called_off(&blob) {
+        return GameStatus::Postponed;
     }
     if name == "STATUS_HALFTIME" || blob.contains("halftime") {
         return GameStatus::Halftime;
@@ -562,6 +632,9 @@ fn status_of(kind: &StatusType, sport: Sport) -> GameStatus {
         if sport.is_football() {
             return GameStatus::InProgress;
         }
+        if sport == Sport::CollegeBasketball && period == 1 {
+            return GameStatus::Halftime;
+        }
         return GameStatus::Intermission;
     }
     if kind.state == "in" {
@@ -569,6 +642,196 @@ fn status_of(kind: &StatusType, sport: Sport) -> GameStatus {
     } else {
         GameStatus::Scheduled
     }
+}
+
+/// Not played today: postponed, canceled, abandoned or suspended.
+fn called_off(blob: &str) -> bool {
+    ["postpone", "cancel", "abandon", "suspend"]
+        .iter()
+        .any(|w| blob.contains(w))
+}
+
+/// Soccer: "HT" is the halftime. The pause after 90 minutes (or after the first half of extra
+/// time) before more play is an intermission. The status names for those pauses and for the
+/// shootout were not on any board we have seen, so the words are matched loosely.
+fn soccer_status(kind: &StatusType, blob: &str, period: u8) -> GameStatus {
+    if called_off(blob) {
+        return GameStatus::Postponed;
+    }
+    if kind.state == "post" || blob.contains("full_time") || blob.contains("full time") {
+        return GameStatus::Final;
+    }
+    let ht = [&kind.detail, &kind.short_detail]
+        .iter()
+        .any(|t| t.trim().eq_ignore_ascii_case("HT"));
+    let pause = blob.contains("end of")
+        || blob.contains("end_of")
+        || blob.contains("break")
+        || blob.contains("intermission");
+    if kind.name == "STATUS_HALFTIME" || blob.contains("halftime") || ht {
+        return if period > Sport::Soccer.periods() {
+            GameStatus::Intermission
+        } else {
+            GameStatus::Halftime
+        };
+    }
+    if pause {
+        return if period <= 1 {
+            GameStatus::Halftime
+        } else {
+            GameStatus::Intermission
+        };
+    }
+    if blob.contains("delay") {
+        return GameStatus::Delayed;
+    }
+    if kind.state == "in" {
+        GameStatus::InProgress
+    } else {
+        GameStatus::Scheduled
+    }
+}
+
+/// A soccer shootout from the status words. The period number for one was not seen on a board.
+fn soccer_shootout(kind: &StatusType) -> bool {
+    let blob = format!(
+        "{} {} {}",
+        kind.name.to_ascii_lowercase(),
+        kind.detail.to_ascii_lowercase(),
+        kind.short_detail.to_ascii_lowercase()
+    );
+    blob.contains("shootout") || blob.contains("penalties")
+}
+
+/// "67'" → (67, 0), "45'+2'" → (45, 2), "90+4" → (90, 4). `None` for anything else.
+fn soccer_minute(display: &str) -> Option<(u32, u32)> {
+    let t = display.trim().replace('\'', "");
+    let (base, plus) = match t.split_once('+') {
+        Some((a, b)) => (a.trim(), Some(b.trim())),
+        None => (t.trim(), None),
+    };
+    let minute: u32 = base.parse().ok()?;
+    let added: u32 = match plus {
+        Some(p) => p.parse().ok()?,
+        None => 0,
+    };
+    (minute <= 200 && added <= 60).then_some((minute, added))
+}
+
+/// Period, seconds left in it and seconds into stoppage time for a soccer board.
+/// `status.clock` is seconds played, capped at the end of the half; the display carries the
+/// stoppage minute ("45'+2'"). A missing period is read off the time played.
+fn soccer_clock(status: &Status) -> (u8, u32, u32) {
+    let sport = Sport::Soccer;
+    let shown = status.display_clock.as_deref().and_then(soccer_minute);
+    let played = status
+        .clock
+        .filter(|c| c.is_finite() && *c >= 0.0 && *c < 1.0e6)
+        .map(|c| c as u32)
+        .or_else(|| shown.map(|(m, _)| m * 60))
+        .unwrap_or(0);
+    let mut period = status.period.unwrap_or(0);
+    if period == 0 && played > 0 {
+        period = (1..=4)
+            .find(|p| played <= sport.period_start_secs(*p) + sport.period_len_secs(*p))
+            .unwrap_or(4);
+    }
+    if soccer_shootout(&status.kind) {
+        period = period.max(sport.periods() + 3);
+    }
+    if period == 0 || period > sport.periods() + 2 {
+        return (period, 0, 0);
+    }
+    let end = sport.period_start_secs(period) + sport.period_len_secs(period);
+    let left = end
+        .saturating_sub(played)
+        .min(sport.period_len_secs(period));
+    let added = shown
+        .map(|(_, a)| a * 60)
+        .unwrap_or(0)
+        .max(played.saturating_sub(end));
+    (period, left, if left == 0 { added } else { 0 })
+}
+
+/// Stat rows a board's `statistics[]` turns into, per sport: feed name, an optional second
+/// feed name shown as "made/attempted", and generic words.
+type StatRow = (&'static str, Option<&'static str>, &'static str);
+
+const COLLEGE_BASKETBALL_STATS: &[StatRow] = &[
+    ("fieldGoalPct", None, "Field goal %"),
+    (
+        "threePointFieldGoalsMade",
+        Some("threePointFieldGoalsAttempted"),
+        "3-pointers",
+    ),
+    ("rebounds", None, "Rebounds"),
+    ("assists", None, "Assists"),
+    ("freeThrowPct", None, "Free throw %"),
+];
+
+const SOCCER_STATS: &[StatRow] = &[
+    ("possessionPct", None, "Possession %"),
+    ("totalShots", None, "Shots"),
+    ("shotsOnTarget", None, "Shots on target"),
+    ("wonCorners", None, "Corners"),
+    ("foulsCommitted", None, "Fouls"),
+];
+
+fn stat_value(c: &Competitor, name: &str) -> Option<String> {
+    c.statistics
+        .iter()
+        .find(|s| s.name == name)
+        .map(|s| s.display_value.trim().to_string())
+        .filter(|v| !v.is_empty() && v.len() <= 12)
+}
+
+/// The sport's stat rows that both teams have. Empty for sports without a list.
+fn team_stats(sport: Sport, home: &Competitor, away: &Competitor) -> Vec<TeamStat> {
+    let rows = match sport {
+        Sport::CollegeBasketball => COLLEGE_BASKETBALL_STATS,
+        Sport::Soccer => SOCCER_STATS,
+        _ => return Vec::new(),
+    };
+    rows.iter()
+        .filter_map(|(name, of, label)| {
+            let read = |c: &Competitor| -> Option<String> {
+                let v = stat_value(c, name)?;
+                match of {
+                    Some(o) => Some(format!("{v}/{}", stat_value(c, o)?)),
+                    None => Some(v),
+                }
+            };
+            Some(TeamStat {
+                label: (*label).to_string(),
+                away: read(away)?,
+                home: read(home)?,
+            })
+        })
+        .collect()
+}
+
+/// Soccer cards from the competition's details, `[away, home]` each.
+fn soccer_cards(comp: &Competition, home_id: &str, away_id: &str) -> ([u8; 2], [u8; 2]) {
+    let mut yellow = [0u8; 2];
+    let mut red = [0u8; 2];
+    for d in &comp.details {
+        let Some(team) = d.team.as_ref() else {
+            continue;
+        };
+        let i = if team.id == away_id {
+            0
+        } else if team.id == home_id {
+            1
+        } else {
+            continue;
+        };
+        if d.red_card {
+            red[i] = red[i].saturating_add(1);
+        } else if d.yellow_card {
+            yellow[i] = yellow[i].saturating_add(1);
+        }
+    }
+    (yellow, red)
 }
 
 /// Baseball has no halftime or period break. "Mid 5th" / "End 5th" stay in progress (the half
@@ -692,6 +955,18 @@ struct Competitor {
     hits: Option<u16>,
     #[serde(default, deserialize_with = "lenient_u16")]
     errors: Option<u16>,
+    /// Team stats (college basketball, soccer). A bad entry is skipped.
+    #[serde(default, deserialize_with = "skip_bad")]
+    statistics: Vec<EspnStat>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EspnStat {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    display_value: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1144,6 +1419,11 @@ impl DataAdapter for EspnAdapter {
     fn parse_scoreboard_for(&self, body: &str, sport: Sport) -> Result<Vec<Game>, DataError> {
         let sb: Scoreboard =
             serde_json::from_str(body).map_err(DataError::json("ESPN scoreboard"))?;
+        // Soccer boards are one league each; its name is the teams' group on the Live page.
+        let league = (sport == Sport::Soccer)
+            .then(|| sb.leagues.first().map(|l| l.label().to_string()))
+            .flatten()
+            .filter(|l| !l.is_empty() && l.len() <= 60);
         let mut games = Vec::new();
         // (game index, event start, note headline) for baseball doubleheaders.
         let mut dh: Vec<(usize, Option<String>, Option<String>)> = Vec::new();
@@ -1164,21 +1444,62 @@ impl DataAdapter for EspnAdapter {
             let (Some(hc), Some(ac)) = (home_c, away_c) else {
                 continue;
             };
-            let home = team_of(hc);
-            let away = team_of(ac);
+            let mut home = team_of(hc);
+            let mut away = team_of(ac);
+            if let Some(l) = &league {
+                home.conference = Some(l.clone());
+                away.conference = Some(l.clone());
+            }
+            let mut added_secs = 0;
             let (period, clock_secs, status) = match &comp.status {
+                Some(s) if sport == Sport::Soccer => {
+                    let (period, left, added) = soccer_clock(s);
+                    added_secs = added;
+                    (period, left, status_of(&s.kind, sport, period))
+                }
                 Some(s) => {
                     let period = s.period.unwrap_or(0);
+                    // Under a minute a basketball board shows "45.3"; the number is the clock.
                     let clock = s
                         .display_clock
                         .as_deref()
                         .and_then(parse_clock)
+                        .or_else(|| {
+                            s.clock
+                                .filter(|c| c.is_finite() && (0.0..86_400.0).contains(c))
+                                .map(|c| c as u32)
+                        })
                         .unwrap_or(0);
-                    let status = status_of(&s.kind, sport);
+                    let status = status_of(&s.kind, sport, period);
                     (period, clock, status)
                 }
                 None => (0, 0, GameStatus::Scheduled),
             };
+            let soccer = (sport == Sport::Soccer).then(|| {
+                let (yellow, red) = soccer_cards(&comp, &home.id, &away.id);
+                SoccerState {
+                    added_secs: if status == GameStatus::InProgress {
+                        added_secs
+                    } else {
+                        0
+                    },
+                    yellow,
+                    red,
+                }
+            });
+            let mut stats = if status == GameStatus::Scheduled {
+                Vec::new()
+            } else {
+                team_stats(sport, hc, ac)
+            };
+            // The cards are in the details list, not the stats. Shown beside them.
+            if let (Some(s), false) = (&soccer, stats.is_empty()) {
+                stats.push(TeamStat {
+                    label: "Yellow cards".into(),
+                    away: s.yellow[0].to_string(),
+                    home: s.yellow[1].to_string(),
+                });
+            }
             let mut situation = Situation::default();
             let mut win_prob = None;
             let mut last_play_text = None;
@@ -1273,6 +1594,8 @@ impl DataAdapter for EspnAdapter {
                 starts_at,
                 baseball,
                 season_type,
+                soccer,
+                team_stats: stats,
             });
         }
         number_doubleheaders(&mut games, &dh);
@@ -1809,9 +2132,230 @@ mod tests {
         assert_eq!(games[1].starts_at, parse_iso8601_ms("2026-11-15T01:00Z"));
     }
 
+    const COLLEGE_BASKETBALL: &str =
+        include_str!("../../fixtures/espn/college-basketball-scoreboard.json");
+    const SOCCER: &str = include_str!("../../fixtures/espn/soccer-scoreboard.json");
+
+    fn board(body: &str, sport: Sport) -> Vec<Game> {
+        EspnAdapter::new(true)
+            .parse_scoreboard_for(body, sport)
+            .unwrap()
+    }
+
+    #[test]
+    fn parses_a_college_basketball_board_with_halves_and_team_stats() {
+        let games = board(COLLEGE_BASKETBALL, Sport::CollegeBasketball);
+        assert_eq!(games.len(), 6);
+        let g = &games[0];
+        assert_eq!(g.sport, Sport::CollegeBasketball);
+        assert_eq!(g.matchup(), "ERU–LKS");
+        assert_eq!(g.status, GameStatus::InProgress);
+        assert_eq!((g.period, g.clock_secs), (2, 800));
+        assert_eq!(crate::engine::clock_label(g), "2nd half 13:20");
+        assert_eq!(g.home.rank, Some(12));
+        assert_eq!(g.away.rank, None, "99 is unranked");
+        assert_eq!(
+            g.home.logo.as_deref(),
+            Some("https://img.example.org/hoops/lks.png")
+        );
+        assert_eq!(
+            g.home.conference, None,
+            "the board has a number, not a name"
+        );
+        assert_eq!(g.situation.possession, Some(Side::Away));
+        assert!((g.win_prob.unwrap().home - 0.64).abs() < 1e-6);
+        assert_eq!(g.broadcasts[0].name, "Ch 9.2");
+        assert!(g.soccer.is_none());
+        let rows: Vec<_> = g
+            .team_stats
+            .iter()
+            .map(|t| (t.label.as_str(), t.away.as_str(), t.home.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                ("Field goal %", "41.9", "45.5"),
+                ("3-pointers", "7/18", "6/15"),
+                ("Rebounds", "21", "24"),
+                ("Assists", "9", "11"),
+                ("Free throw %", "80.0", "71.4"),
+            ],
+            "season averages are not game stats"
+        );
+    }
+
+    #[test]
+    fn college_basketball_clock_under_a_minute_halftime_overtime_and_off_days() {
+        let games = board(COLLEGE_BASKETBALL, Sport::CollegeBasketball);
+        let by_id = |id: &str| games.iter().find(|g| g.id == id).unwrap();
+        let late = by_id("cb2");
+        assert_eq!(late.clock_secs, 45, "a 45.3 board clock is 45 seconds");
+        assert_eq!(crate::engine::clock_label(late), "2nd half 0:45");
+        assert!(late.team_stats.is_empty(), "no stats on the board, no rows");
+        assert_eq!(by_id("cb3").status, GameStatus::Halftime);
+        let ot = by_id("cb4");
+        assert_eq!((ot.status, ot.period), (GameStatus::Final, 3));
+        assert_eq!(ot.sport.period_label(ot.period), "OT");
+        let pre = by_id("cb5");
+        assert_eq!(pre.status, GameStatus::Scheduled);
+        assert!(
+            pre.team_stats.is_empty(),
+            "season numbers before tip-off are not shown"
+        );
+        assert_eq!(by_id("cb6").status, GameStatus::Postponed);
+    }
+
+    #[test]
+    fn parses_a_soccer_board_with_the_minute_cards_and_league() {
+        let games = board(SOCCER, Sport::Soccer);
+        assert_eq!(games.len(), 6);
+        let g = &games[0];
+        assert_eq!(g.sport, Sport::Soccer);
+        assert_eq!(g.status, GameStatus::InProgress);
+        assert_eq!(g.period, 1);
+        assert_eq!(g.clock_secs, 2700 - 1320, "seconds left in the half");
+        assert_eq!(g.match_secs(), 1320);
+        assert_eq!(crate::engine::clock_label(g), "22'");
+        assert_eq!((g.home_score, g.away_score), (1, 0));
+        assert_eq!(g.home.conference.as_deref(), Some("Harbor League"));
+        assert_eq!(g.away.conference.as_deref(), Some("Harbor League"));
+        assert_eq!(g.home.color, "#1f6fb2");
+        assert_eq!(
+            g.home.logo.as_deref(),
+            Some("https://img.example.org/pitch/hbr.png")
+        );
+        let s = g.pitch().unwrap();
+        assert_eq!(s.yellow, [2, 0], "[away, home]");
+        assert_eq!(s.red, [0, 0]);
+        assert_eq!(s.added_secs, 0);
+        let rows: Vec<_> = g
+            .team_stats
+            .iter()
+            .map(|t| (t.label.as_str(), t.away.as_str(), t.home.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                ("Possession %", "47.7", "52.3"),
+                ("Shots", "3", "6"),
+                ("Shots on target", "0", "2"),
+                ("Corners", "1", "3"),
+                ("Fouls", "6", "4"),
+                ("Yellow cards", "2", "0"),
+            ]
+        );
+        assert_eq!(g.broadcasts[0].name, "Ch 4.1");
+    }
+
+    #[test]
+    fn soccer_stoppage_time_halftime_full_time_and_off_days() {
+        let games = board(SOCCER, Sport::Soccer);
+        let by_id = |id: &str| games.iter().find(|g| g.id == id).unwrap();
+        let late = by_id("s2");
+        assert_eq!(late.status, GameStatus::InProgress);
+        assert_eq!((late.period, late.clock_secs), (2, 0));
+        assert_eq!(late.added_secs(), 180);
+        assert!(late.in_stoppage());
+        assert_eq!(crate::engine::clock_label(late), "90+3'");
+        assert_eq!(late.pitch().unwrap().red, [1, 0]);
+        assert!(late.team_stats.is_empty());
+        let ht = by_id("s3");
+        assert_eq!(ht.status, GameStatus::Halftime);
+        assert_eq!(crate::engine::clock_label(ht), "HALF");
+        let ft = by_id("s4");
+        assert_eq!(ft.status, GameStatus::Final);
+        assert_eq!(
+            ft.added_secs(),
+            0,
+            "stoppage is only counted while it is played"
+        );
+        let pre = by_id("s5");
+        assert_eq!((pre.status, pre.period), (GameStatus::Scheduled, 0));
+        assert!(pre.team_stats.is_empty());
+        assert_eq!(by_id("s6").status, GameStatus::Postponed);
+    }
+
+    #[test]
+    fn soccer_status_words_for_the_breaks_not_seen_on_a_board() {
+        let kind = |state: &str, name: &str, detail: &str| StatusType {
+            state: state.into(),
+            name: name.into(),
+            detail: detail.into(),
+            short_detail: detail.into(),
+        };
+        let soccer = |k: &StatusType, period| status_of(k, Sport::Soccer, period);
+        assert_eq!(
+            soccer(
+                &kind("in", "STATUS_END_OF_REGULATION", "End of Regular Time"),
+                2
+            ),
+            GameStatus::Intermission,
+            "the pause before extra time"
+        );
+        assert_eq!(
+            soccer(&kind("in", "STATUS_HALFTIME_ET", "Halftime"), 3),
+            GameStatus::Intermission,
+            "the pause inside extra time"
+        );
+        assert_eq!(
+            soccer(&kind("in", "STATUS_SHOOTOUT", "Penalties"), 4),
+            GameStatus::InProgress
+        );
+        assert_eq!(
+            soccer(&kind("post", "STATUS_ABANDONED", "Abandoned"), 2),
+            GameStatus::Postponed
+        );
+        assert_eq!(
+            soccer(&kind("in", "STATUS_DELAYED", "Delayed"), 1),
+            GameStatus::Delayed
+        );
+        let shoot = Status {
+            clock: Some(7200.0),
+            display_clock: Some("120'".into()),
+            period: Some(4),
+            kind: kind("in", "STATUS_SHOOTOUT", "Penalties"),
+        };
+        let (period, left, added) = soccer_clock(&shoot);
+        assert_eq!((period, left, added), (5, 0, 0));
+        let et = Status {
+            clock: Some(5400.0 + 600.0),
+            display_clock: Some("100'".into()),
+            period: None,
+            kind: kind("in", "STATUS_FIRST_HALF_EXTRA_TIME", "100'"),
+        };
+        assert_eq!(
+            soccer_clock(&et),
+            (3, 300, 0),
+            "the period is read off the time played"
+        );
+        assert_eq!(soccer_minute("45'+2'"), Some((45, 2)));
+        assert_eq!(soccer_minute("90+4"), Some((90, 4)));
+        assert_eq!(soccer_minute("HT"), None);
+    }
+
+    #[test]
+    fn college_basketball_end_of_the_first_half_is_halftime() {
+        let kind = StatusType {
+            state: "in".into(),
+            name: "STATUS_END_PERIOD".into(),
+            detail: "End of 1st Half".into(),
+            short_detail: "End of 1st Half".into(),
+        };
+        assert_eq!(
+            status_of(&kind, Sport::CollegeBasketball, 1),
+            GameStatus::Halftime
+        );
+        assert_eq!(
+            status_of(&kind, Sport::CollegeBasketball, 2),
+            GameStatus::Intermission,
+            "the end of regulation before overtime"
+        );
+    }
+
     #[test]
     fn favorited_sports_learn_a_scoreboard_path_without_a_typed_one() {
-        let mut a = EspnAdapter::new(true).with_favorites(["pro_football", "hockey", "soccer"]);
+        let mut a =
+            EspnAdapter::new(true).with_favorites(["pro_football", "hockey", "womens_soccer"]);
         let q = SlateQuery {
             year: 2026,
             week: None,
@@ -1851,6 +2395,70 @@ mod tests {
             .iter()
             .any(|u| u.contains("/hockey/ice-club/scoreboard?dates=20261116")));
         assert!(a.plays_request_for("g1", Sport::ProFootball).is_some());
+    }
+
+    #[test]
+    fn soccer_and_college_basketball_learn_their_boards_from_the_headers() {
+        let mut a = EspnAdapter::new(true).with_favorites(["soccer", "college_basketball"]);
+        let jobs = a.take_discovery(0);
+        assert_eq!(jobs.len(), 2, "the shared header and the soccer header");
+        let shared = jobs
+            .iter()
+            .find(|r| r.url.ends_with("/scoreboard/header"))
+            .unwrap();
+        let soccer = jobs
+            .iter()
+            .find(|r| r.url.contains("sport=soccer"))
+            .unwrap();
+        assert!(a.learn_discovery(
+            &shared.url,
+            r#"{"sports":[{"slug":"basketball","leagues":[{"id":"41","slug":"hoops-college"}]}]}"#,
+        ));
+        assert!(a.learn_discovery(
+            &soccer.url,
+            r#"{"sports":[{"slug":"soccer","leagues":[{"id":"700","slug":"pitch-one"}]}]}"#,
+        ));
+        let q = SlateQuery {
+            year: 2026,
+            week: None,
+            date: Some("20261206".into()),
+        };
+        let boards: Vec<_> = a
+            .scoreboard_requests(&q)
+            .into_iter()
+            .map(|(s, r)| (s, r.url))
+            .collect();
+        assert!(boards.iter().any(|(s, u)| *s == Sport::CollegeBasketball
+            && u.contains("/basketball/hoops-college/scoreboard?dates=20261206")));
+        assert!(boards.iter().any(|(s, u)| *s == Sport::Soccer
+            && u.contains("/soccer/pitch-one/scoreboard?dates=20261206")));
+        assert!(
+            a.plays_request_for("g1", Sport::Soccer).is_none(),
+            "scoreboard only for soccer"
+        );
+        assert!(a
+            .plays_request_for("g1", Sport::CollegeBasketball)
+            .is_none());
+    }
+
+    #[test]
+    fn a_typed_soccer_path_replaces_the_built_in_league() {
+        let a = EspnAdapter::new(true)
+            .with_favorites(["soccer"])
+            .with_sport_paths([(Sport::Soccer, "soccer/my-league".to_string())]);
+        let q = SlateQuery {
+            year: 2026,
+            week: None,
+            date: Some("20261206".into()),
+        };
+        let urls: Vec<_> = a
+            .scoreboard_requests(&q)
+            .into_iter()
+            .filter(|(s, _)| *s == Sport::Soccer)
+            .map(|(_, r)| r.url)
+            .collect();
+        assert_eq!(urls.len(), 1, "one soccer board: {urls:?}");
+        assert!(urls[0].contains("/soccer/my-league/scoreboard"));
     }
 
     #[test]

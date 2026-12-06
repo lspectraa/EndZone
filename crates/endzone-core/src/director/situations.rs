@@ -261,8 +261,8 @@ pub fn evaluate(g: &Game, ctx: &EvalCtx, cfg: &DirectorConfig) -> SituationEval 
     let mut t: Vec<ActiveTrigger> = Vec::new();
     match g.sport {
         Sport::CollegeFootball | Sport::ProFootball => football(g, ctx, cfg, &mut out, &mut t),
-        Sport::Basketball => basketball(g, cfg, &mut out, &mut t),
-        Sport::Hockey => hockey(g, ctx, cfg, &mut out, &mut t),
+        Sport::Basketball | Sport::CollegeBasketball => basketball(g, cfg, &mut out, &mut t),
+        Sport::Hockey | Sport::Soccer => hockey(g, ctx, cfg, &mut out, &mut t),
         Sport::Baseball => {
             if let Some(b) = g.diamond() {
                 baseball(g, b, ctx, cfg, &mut out, &mut t);
@@ -631,14 +631,14 @@ pub fn approaching_window(g: &Game, eval: &SituationEval, cfg: &DirectorConfig) 
                 && s.yards_to_goal.is_some_and(|y| y <= r.red_zone_yards);
             nearing_two || third_in_red
         }
-        Sport::Basketball => {
+        Sport::Basketball | Sport::CollegeBasketball => {
             let r = &cfg.rules.basketball;
             g.period >= g.sport.periods()
                 && g.clock_secs > r.last_two_secs
                 && g.clock_secs <= r.last_two_secs + 60
                 && margin <= r.one_possession_margin
         }
-        Sport::Hockey => {
+        Sport::Hockey | Sport::Soccer => {
             let r = &cfg.rules.hockey;
             g.period == g.sport.periods() && margin == 1 && g.clock_secs <= r.pull_window_secs
         }

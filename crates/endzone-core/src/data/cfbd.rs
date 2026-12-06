@@ -474,6 +474,8 @@ impl DataAdapter for CfbdAdapter {
                     },
                     baseball: None,
                     season_type: None,
+                    soccer: None,
+                    team_stats: Vec::new(),
                 }
             })
             .collect())

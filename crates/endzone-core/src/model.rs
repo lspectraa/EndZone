@@ -94,11 +94,27 @@ pub enum Sport {
     CollegeFootball,
     ProFootball,
     Hockey,
+    /// The four-quarter pro game.
     Basketball,
     /// Innings, outs and a count instead of a game clock. The scoreboard path is one the user
     /// typed; nothing in the code names a league.
     Baseball,
+    /// Two 20:00 halves, 5:00 overtimes, a 30 s shot clock and media timeouts under 16, 12, 8
+    /// and 4 minutes of each half.
+    CollegeBasketball,
+    /// Two 45:00 halves on a clock that counts up, with stoppage time added at the end of each
+    /// half. Periods 3 and 4 are the two 15:00 halves of extra time; 5 is a penalty shootout.
+    /// No TV timeouts while the ball is in play, so the only breaks are halftime and the pause
+    /// before extra time.
+    Soccer,
 }
+
+/// Seconds in one half of a soccer match.
+const SOCCER_HALF_SECS: u32 = 45 * 60;
+/// Seconds in one half of soccer extra time.
+const SOCCER_EXTRA_HALF_SECS: u32 = 15 * 60;
+/// A college basketball overtime.
+const CBB_OT_SECS: u32 = 5 * 60;
 
 impl Sport {
     pub fn is_football(self) -> bool {
@@ -109,9 +125,29 @@ impl Sport {
         self == Sport::Baseball
     }
 
+    /// Pro or college basketball.
+    pub fn is_basketball(self) -> bool {
+        matches!(self, Sport::Basketball | Sport::CollegeBasketball)
+    }
+
     /// A running game clock the picture can read. Baseball has none.
     pub fn has_game_clock(self) -> bool {
         !self.is_baseball()
+    }
+
+    /// The broadcast clock counts up from kickoff ("67:12") instead of down. Only soccer.
+    /// [`Game::clock_secs`] still holds the seconds left in the period for every sport; see
+    /// [`Game::match_secs`] for the count-up reading.
+    pub fn clock_counts_up(self) -> bool {
+        self == Sport::Soccer
+    }
+
+    /// Broadcasts take commercials while the game is on (timeouts, period ends, TV timeouts).
+    /// Soccer does not: the clock never stops for one, so a missing scorebug is a replay or a
+    /// cutaway, never a commercial. Halftime, the break before extra time and the final are
+    /// period states, not commercials, and still apply.
+    pub fn in_play_commercials(self) -> bool {
+        self != Sport::Soccer
     }
 
     /// Stable key used with a team id so the same number in two sports is two teams.
@@ -122,14 +158,18 @@ impl Sport {
             Sport::Hockey => "hockey",
             Sport::Basketball => "pro_basketball",
             Sport::Baseball => "baseball",
+            Sport::CollegeBasketball => "college_basketball",
+            Sport::Soccer => "soccer",
         }
     }
 
-    /// Regulation periods (innings for baseball). Anything later is overtime / extra innings.
+    /// Regulation periods (innings for baseball, halves for college basketball and soccer).
+    /// Anything later is overtime, extra time or extra innings.
     pub fn periods(self) -> u8 {
         match self {
             Sport::Hockey => 3,
             Sport::Baseball => 9,
+            Sport::CollegeBasketball | Sport::Soccer => 2,
             Sport::CollegeFootball | Sport::ProFootball | Sport::Basketball => 4,
         }
     }
@@ -139,27 +179,69 @@ impl Sport {
         match self {
             Sport::Hockey => 20 * 60,
             Sport::Basketball => 12 * 60,
+            Sport::CollegeBasketball => 20 * 60,
+            Sport::Soccer => SOCCER_HALF_SECS,
             Sport::CollegeFootball | Sport::ProFootball => 15 * 60,
             Sport::Baseball => 0,
         }
     }
 
+    /// Length of `period` in seconds, overtime included: a college basketball overtime is
+    /// 5:00 and a half of soccer extra time 15:00. Other sports use [`Sport::period_secs`].
+    pub fn period_len_secs(self, period: u8) -> u32 {
+        match self {
+            Sport::CollegeBasketball if period > self.periods() => CBB_OT_SECS,
+            Sport::Soccer if period > self.periods() => SOCCER_EXTRA_HALF_SECS,
+            _ => self.period_secs(),
+        }
+    }
+
+    /// Match seconds already played when `period` starts, on a count-up clock: soccer's second
+    /// half starts at 45:00, extra time at 90:00 and 105:00.
+    pub fn period_start_secs(self, period: u8) -> u32 {
+        (1..period.max(1))
+            .map(|p| self.period_len_secs(p))
+            .sum::<u32>()
+    }
+
+    /// A count-up reading (`match_secs`, as a soccer scorebug shows it) as the period and the
+    /// seconds left in it, the way the feed history keeps the clock. `period` is the half the
+    /// picture or the feed says it is; without one it is read off the time. `None` in stoppage
+    /// time (past the end of the half, where the feed clock sits at 0:00) and for count-down
+    /// sports.
+    pub fn count_down(self, match_secs: u32, period: Option<u8>) -> Option<(u8, u32)> {
+        if !self.clock_counts_up() {
+            return None;
+        }
+        let last = self.periods() + 2;
+        let p = period
+            .filter(|p| (1..=last).contains(p))
+            .unwrap_or_else(|| {
+                (1..=last)
+                    .find(|p| match_secs <= self.period_start_secs(*p) + self.period_len_secs(*p))
+                    .unwrap_or(last)
+            });
+        let start = self.period_start_secs(p);
+        let end = start + self.period_len_secs(p);
+        (match_secs >= start && match_secs <= end).then(|| (p, end - match_secs))
+    }
+
     /// Margin that still counts as one score. A field goal and a goal are not the same thing.
     pub fn one_score(self) -> i32 {
         match self {
-            Sport::Hockey | Sport::Baseball => 1,
-            Sport::Basketball => 4,
+            Sport::Hockey | Sport::Baseball | Sport::Soccer => 1,
+            Sport::Basketball | Sport::CollegeBasketball => 4,
             Sport::CollegeFootball | Sport::ProFootball => 8,
         }
     }
 
-    /// Lead at which the game is no longer close. Three goals is a separated hockey game.
-    /// Three points is still one score in football. Five runs is a separated baseball game.
+    /// Lead at which the game is no longer close. Three goals is a separated hockey or soccer
+    /// game. Three points is still one score in football. Five runs is a separated baseball game.
     pub fn separated_by(self) -> i32 {
         match self {
-            Sport::Hockey => 3,
+            Sport::Hockey | Sport::Soccer => 3,
             Sport::Baseball => 5,
-            Sport::Basketball => 12,
+            Sport::Basketball | Sport::CollegeBasketball => 12,
             Sport::CollegeFootball | Sport::ProFootball => 17,
         }
     }
@@ -169,18 +251,31 @@ impl Sport {
     pub fn late_secs(self) -> u32 {
         match self {
             Sport::Hockey => 10 * 60,
-            Sport::Basketball => 5 * 60,
+            Sport::Basketball | Sport::CollegeBasketball => 5 * 60,
+            Sport::Soccer => 15 * 60,
             Sport::CollegeFootball | Sport::ProFootball => 8 * 60,
             Sport::Baseball => 0,
         }
     }
 
-    /// Clock prefix: `Q4`, `P3`, `OT`. Baseball: the inning number (`7`, `10`); the half is
-    /// drawn separately (see [`BaseballState::half`]).
+    /// Clock prefix: `Q4`, `P3`, `1st half`, `OT`. Baseball: the inning number (`7`, `10`);
+    /// the half is drawn separately (see [`BaseballState::half`]). Soccer: `1st half`,
+    /// `2nd half`, `ET1`, `ET2`, `Pens` (its clock label is the minute, see
+    /// [`Game::minute_label`]).
     pub fn period_label(self, period: u8) -> String {
         let n = self.periods();
-        if self == Sport::Baseball {
-            return period.to_string();
+        match self {
+            Sport::Baseball => return period.to_string(),
+            Sport::Soccer => {
+                return match period {
+                    0 | 1 => "1st half".into(),
+                    2 => "2nd half".into(),
+                    3 => "ET1".into(),
+                    4 => "ET2".into(),
+                    _ => "Pens".into(),
+                }
+            }
+            _ => {}
         }
         if period > n {
             let ot = period - n;
@@ -191,6 +286,12 @@ impl Sport {
             }
         } else if self == Sport::Hockey {
             format!("P{period}")
+        } else if self == Sport::CollegeBasketball {
+            if period <= 1 {
+                "1st half".into()
+            } else {
+                "2nd half".into()
+            }
         } else {
             format!("Q{period}")
         }
@@ -332,6 +433,32 @@ impl BaseballState {
             _ => "bases loaded".into(),
         }
     }
+}
+
+/// Live soccer extras from the scoreboard: stoppage time and cards. Absent for every other sport.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoccerState {
+    /// Seconds into the stoppage time at the end of the current half ("45'+2'" is 120). The
+    /// period clock sits at 0:00 meanwhile.
+    #[serde(default)]
+    pub added_secs: u32,
+    /// Yellow cards shown, `[away, home]`.
+    #[serde(default)]
+    pub yellow: [u8; 2],
+    /// Red cards shown (a second yellow included), `[away, home]`.
+    #[serde(default)]
+    pub red: [u8; 2],
+}
+
+/// One team stat row from the scoreboard, as the feed prints it ("48.6", "7/18").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamStat {
+    /// Generic words ("Field goal %", "Shots on target").
+    pub label: String,
+    pub away: String,
+    pub home: String,
 }
 
 /// A broadcast/channel label from the data feed, used to auto-match tiles to games.
@@ -509,9 +636,62 @@ pub struct Game {
     /// Regular season or postseason, when the scoreboard says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub season_type: Option<SeasonType>,
+    /// Stoppage time and cards. Only soccer games carry this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soccer: Option<SoccerState>,
+    /// Team stat rows the scoreboard carries (college basketball and soccer boards). Empty
+    /// when the feed has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub team_stats: Vec<TeamStat>,
 }
 
 impl Game {
+    /// Soccer extras, only for a soccer game.
+    pub fn pitch(&self) -> Option<&SoccerState> {
+        self.soccer.as_ref().filter(|_| self.sport == Sport::Soccer)
+    }
+
+    /// Seconds into stoppage time at the end of this half (soccer only, else 0).
+    pub fn added_secs(&self) -> u32 {
+        self.pitch().map_or(0, |s| s.added_secs)
+    }
+
+    /// The clock as a broadcast scorebug shows it. Count-down sports: [`Game::clock_secs`].
+    /// Soccer: match seconds played, stoppage included (67:12 is 4032, "45'+2'" is 2820).
+    pub fn match_secs(&self) -> u32 {
+        if !self.sport.clock_counts_up() {
+            return self.clock_secs;
+        }
+        let p = self.period.max(1);
+        let len = self.sport.period_len_secs(p);
+        self.sport.period_start_secs(p)
+            + len.saturating_sub(self.clock_secs.min(len))
+            + self.added_secs()
+    }
+
+    /// Soccer's minute: "67'", "45+2'", "90+4'", "105+1'". The minute being played, so 21:30
+    /// is the 22nd minute.
+    pub fn minute_label(&self) -> String {
+        let p = self.period.max(1);
+        let end = self.sport.period_start_secs(p) + self.sport.period_len_secs(p);
+        let added = self.added_secs();
+        if added > 0 {
+            return format!("{}+{}'", end / 60, added.div_ceil(60).max(1));
+        }
+        let played = self.match_secs();
+        format!("{}'", played.div_ceil(60).clamp(1, (end / 60).max(1)))
+    }
+
+    /// Soccer: the half's regulation time is up and stoppage is being played.
+    pub fn in_stoppage(&self) -> bool {
+        self.sport == Sport::Soccer && self.clock_secs == 0 && self.added_secs() > 0
+    }
+
+    /// Soccer: a penalty shootout (period 5 and later).
+    pub fn shootout(&self) -> bool {
+        self.sport == Sport::Soccer && self.period > self.sport.periods() + 2
+    }
+
     /// Baseball state, only for a baseball game.
     pub fn diamond(&self) -> Option<&BaseballState> {
         self.baseball.as_ref().filter(|_| self.sport.is_baseball())
@@ -817,6 +997,50 @@ pub(crate) mod test_support {
             starts_at: None,
             baseball: None,
             season_type: None,
+            soccer: None,
+            team_stats: Vec::new(),
+        }
+    }
+
+    /// A live college basketball game, 1st half 20:00, no score.
+    pub fn cbb_game(id: &str) -> Game {
+        Game {
+            sport: Sport::CollegeBasketball,
+            period: 1,
+            clock_secs: 20 * 60,
+            win_prob: None,
+            home: team("LKS", "Lakeshire"),
+            away: team("ERU", "Ember Ridge"),
+            ..game(id)
+        }
+    }
+
+    /// A live soccer match at kickoff (1st half, 45:00 left in the half), no score.
+    pub fn soccer_game(id: &str) -> Game {
+        Game {
+            sport: Sport::Soccer,
+            period: 1,
+            clock_secs: 45 * 60,
+            win_prob: None,
+            soccer: Some(SoccerState::default()),
+            home: team("HBR", "Harbor City"),
+            away: team("MDW", "Meadowvale"),
+            ..game(id)
+        }
+    }
+
+    /// A soccer match at minute `minute` of regulation (1..=90), no stoppage.
+    pub fn soccer_at(id: &str, minute: u32) -> Game {
+        let elapsed = minute.min(90) * 60;
+        let (period, start): (u8, u32) = if elapsed <= 45 * 60 {
+            (1, 0)
+        } else {
+            (2, 45 * 60)
+        };
+        Game {
+            period,
+            clock_secs: (start + 45 * 60).saturating_sub(elapsed),
+            ..soccer_game(id)
         }
     }
 
@@ -885,6 +1109,93 @@ mod tests {
             0,
             "past 3 periods is overtime"
         );
+    }
+
+    #[test]
+    fn college_basketball_plays_two_20_minute_halves() {
+        let mut g = cbb_game("c");
+        assert_eq!(g.sport.periods(), 2);
+        assert_eq!(g.sport.favorite_id(), "college_basketball");
+        assert_eq!(g.sport.period_label(2), "2nd half");
+        assert_eq!(g.sport.period_label(3), "OT");
+        assert_eq!(g.sport.period_label(4), "OT2");
+        g.period = 1;
+        g.clock_secs = 600;
+        assert_eq!(g.regulation_secs_left(), 1200 + 600);
+        g.period = 2;
+        g.clock_secs = 800;
+        assert_eq!(g.regulation_secs_left(), 800);
+        g.period = 3;
+        assert_eq!(g.regulation_secs_left(), 0, "overtime");
+        assert_eq!(g.sport.period_len_secs(3), 300);
+        assert!(g.sport.is_basketball() && g.sport.in_play_commercials());
+        assert!(!g.sport.clock_counts_up());
+        assert_eq!(
+            g.match_secs(),
+            g.clock_secs,
+            "a count-down clock reads as it is"
+        );
+    }
+
+    #[test]
+    fn soccer_counts_the_minute_up_with_stoppage_time() {
+        let g = soccer_at("s", 67);
+        assert_eq!((g.period, g.clock_secs), (2, 1380));
+        assert_eq!(g.match_secs(), 4020);
+        assert_eq!(g.minute_label(), "67'");
+        assert_eq!(g.regulation_secs_left(), 1380);
+        assert_eq!(soccer_at("s", 22).minute_label(), "22'");
+        // 21:30 played is the 22nd minute.
+        let mut early = soccer_game("s");
+        early.clock_secs = 45 * 60 - (21 * 60 + 30);
+        assert_eq!(early.minute_label(), "22'");
+        // Stoppage time: the period clock sits at 0:00 and the added seconds run.
+        let mut st = soccer_at("s", 90);
+        st.soccer = Some(SoccerState {
+            added_secs: 3 * 60,
+            ..SoccerState::default()
+        });
+        assert!(st.in_stoppage());
+        assert_eq!(st.minute_label(), "90+3'");
+        assert_eq!(st.match_secs(), 90 * 60 + 180);
+        let mut first = soccer_at("s", 45);
+        first.soccer = Some(SoccerState {
+            added_secs: 2 * 60,
+            ..SoccerState::default()
+        });
+        assert_eq!(first.minute_label(), "45+2'");
+        // Extra time halves are 15:00 and start at 90:00 and 105:00.
+        let mut et = soccer_game("s");
+        et.period = 3;
+        et.clock_secs = 10 * 60;
+        assert_eq!(et.match_secs(), 95 * 60);
+        assert_eq!(et.minute_label(), "95'");
+        assert_eq!(et.regulation_secs_left(), 0);
+        assert_eq!(et.sport.period_label(3), "ET1");
+        et.period = 5;
+        assert!(et.shootout());
+        assert!(!Sport::Soccer.in_play_commercials());
+        assert!(Sport::Soccer.clock_counts_up() && Sport::Soccer.has_game_clock());
+        assert_eq!(Sport::Soccer.favorite_id(), "soccer");
+        assert_eq!(Sport::Soccer.one_score(), 1);
+    }
+
+    #[test]
+    fn new_sports_round_trip_by_their_snake_case_names() {
+        for (sport, name) in [
+            (Sport::CollegeBasketball, "\"college_basketball\""),
+            (Sport::Soccer, "\"soccer\""),
+        ] {
+            assert_eq!(serde_json::to_string(&sport).unwrap(), name);
+            assert_eq!(serde_json::from_str::<Sport>(name).unwrap(), sport);
+        }
+        // A game saved before the soccer fields existed still loads.
+        let mut g = soccer_at("s", 10);
+        g.soccer = None;
+        let v = serde_json::to_value(&g).unwrap();
+        assert!(v.get("soccer").is_none() && v.get("teamStats").is_none());
+        let back: Game = serde_json::from_value(v).unwrap();
+        assert_eq!(back.added_secs(), 0);
     }
 
     #[test]

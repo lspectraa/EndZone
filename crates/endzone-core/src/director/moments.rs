@@ -174,7 +174,7 @@ pub fn classify(
             };
             (kind, tier, false)
         }
-        Sport::Hockey => {
+        Sport::Hockey | Sport::Soccer => {
             let late = in_final && board.clock_secs <= r.hockey.late_secs;
             let tier = if ot || (late && lead_change) { 1 } else { 2 };
             (MomentKind::Goal, tier, ot && go_ahead)
@@ -200,7 +200,7 @@ pub fn classify(
             };
             (kind, tier, walk_off)
         }
-        Sport::Basketball => {
+        Sport::Basketball | Sport::CollegeBasketball => {
             let end = board.period >= periods;
             let rb = &r.basketball;
             if !(lead_change && end && board.clock_secs <= rb.late_secs) {
