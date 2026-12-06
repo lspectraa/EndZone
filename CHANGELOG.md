@@ -2,6 +2,35 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — College basketball, soccer and the director score in the game sheet (2026-12-06)
+
+Requested by Spectra on 2026-12-06 (PR #11 follow-up).
+
+- **College basketball and soccer are real sports.** `Sport::CollegeBasketball` (two 20-minute
+  halves, 5-minute overtimes) and `Sport::Soccer` (two 45-minute halves, a clock that counts up,
+  stoppage and extra time, the shootout) go through the core, the ESPN boards (league numbers
+  only; the path is learned or typed), the director and the Live page. Clocks read
+  "2nd half 13:20" and "67'" / "90+3'". Team stats (field goal %, 3-pointers, rebounds, assists,
+  free throw %; possession, shots, shots on target, corners, fouls, yellow cards) and soccer
+  cards come from the board when it sends them and are blank while a delayed stream catches
+  up. Synthetic fixtures; no test calls the network.
+- **Their own director rules** (`CollegeBasketballRules`, `SoccerRules` in `director/config.rs`).
+  College: the clutch lines on halves, a 30-second last shot, overtime, the safe-lead garbage
+  rule. Soccer: close is a goal or level, late is the last 15 minutes plus stoppage and extra
+  time, extra time is overtime, the shootout is sudden death, three up (or two up late) is
+  garbage, and every goal is a big moment.
+- **Commercials per sport.** College basketball's media timeouts (the first dead ball under 16,
+  12, 8 and 4 minutes) are cued from the scoreboard. Soccer takes none while the game is on:
+  nothing calls a likely break or a commercial on a soccer tile; halftime, the pause before
+  extra time, a delay and the final still apply. `breaks_off` and linear win as for every sport
+  (ADR-007 update).
+- **College BB and Soccer tabs and heroes.** The tabs appear on days those games exist. College
+  basketball uses the court hero, soccer the pitch with the minute, stoppage time and cards.
+  Stat bars read "7/18" and "45.5" correctly.
+- **The director score shows in the game sheet**, desktop and phone (tap a game row on the
+  phone's Live page), labelled, with its main factors. It stays off the rail, the phone stage,
+  the tiles and the game cards, and spoiler-free hides it.
+
 ## [Unreleased] — Director, multiview and commercial tweaks (2026-12-05)
 
 Requested by Spectra on 2026-12-05.

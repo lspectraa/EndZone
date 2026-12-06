@@ -80,12 +80,27 @@ falls back to the old scorer.
 | Hockey strength and empty net (`inputs::hockey_strength`) | Power play, 5-on-3 and empty-net triggers never fire | Strength and empty-net fields from a hockey board |
 | Onside kick (`inputs::onside_kick`) | Never fires | A kickoff type on the play feed |
 
-Not modelled, needs model fields first:
+College basketball and soccer are scored since 2026-12-06 (`Sport::CollegeBasketball`,
+`Sport::Soccer`; ADR-007 and ADR-010 updates). What they still lack:
 
-- **Soccer** (SPEC §5): match minute + added time, format / stage, aggregate score, red cards,
-  VAR, penalties, shootout. Follow-up.
-- **College basketball**: halves, the safe-lead garbage rule and bonus fouls. Today only the
-  four-quarter basketball model exists (`Sport::Basketball`).
+- **Soccer** (SPEC §5): the minute, stoppage time, extra time and the shootout are in. Format /
+  stage, aggregate score, VAR and penalties are in no board we read. Red cards are read from the
+  board's details and shown, but do not move the score: should a red card late in a close game
+  be a trigger? Spectra to decide.
+- **College basketball:** halves, the 30-second shot clock, the safe-lead garbage rule and media
+  timeouts are in. Bonus fouls are not on the scoreboard.
+- **Unverified provider shapes.** Seen on a live board: soccer first half, full time and
+  scheduled; college basketball finals (incl. overtime) and scheduled. Not seen: an in-progress
+  college basketball board (its `situation` possession is assumed to match pro basketball), and
+  soccer's halftime, extra-time, shootout and abandoned status names (matched loosely by text).
+  Check against live boards before relying on them.
+- **Per-league coverage.** The favorites list turns on one board per sport: the provider's
+  default soccer league, and the default college basketball board, which looked like ranked
+  teams only (no division group is sent for it, unlike college football). A typed path in
+  Settings replaces the built-in one. Should the app follow more than one league per sport, and
+  which college basketball group should it ask for?
+- **Soccer clock on the picture.** A count-up scorebug clock past 20:00 is read only when the
+  feed's own clock is past 20:59 too; with no feed clock, a soccer stream syncs from the score.
 - **Lower-priority sports** (SPEC §5 analogs).
 - **API vs. stream desync** (SPEC §7): the director trusts the feed for anticipation, but the
   core has no log to record a discrepancy. A replay metric would be the place for it.
@@ -116,5 +131,15 @@ in `src/lib/liveConfig.ts`. Flip the flag; don't fork the screen.
 | h | Add at kickoff | `WATCH_LATER_AUTO_ADD` | on, beside Remind me. Uses a free tile. If every tile is busy, a toast; it does not replace a busy tile and it does not join tile 5 |
 
 What you missed, the alert rules and Add at kickoff are not on the page yet. The flags are in
-place so those sections can follow the same defaults. College basketball and soccer are still
-the follow-ups listed above, so those tabs stay hidden.
+place so those sections can follow the same defaults. The College BB and Soccer tabs appear on
+days those games exist (2026-12-06), like every other sport's tab.
+
+## Director score in the game sheet (decided 2026-12-06)
+
+Spectra asked for the director score in the game panel. It shows in the game sheet opened from
+a game on the Live page, desktop and phone, labelled "Director score", with the reason and the
+main factors the engine already sends (situation points, the multipliers that are not 1, the
+bonuses that are not 0). It stays off the rail, the phone stage, the tiles and the game cards.
+Spoiler-free hides it, value and factors (they rise as a game gets close), and so does a stream
+still behind the feed. Open: should the sheet also show it for a game with no tile (the director
+only scores tiled games today)?

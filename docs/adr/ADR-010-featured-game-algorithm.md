@@ -25,7 +25,7 @@ Everything lives in `crates/endzone-core/src/director/`:
 | Module | Role |
 |---|---|
 | `config.rs` | The one tunables module. Every SPEC §6 knob with its default, and the per-sport close / late / garbage constants, each labelled official, convention or suggested default. Serialisable (`replay --director-config`). |
-| `situations.rs` | Curated situation rules: 28 `Reason`s on the P1–P9 tiers, close / late, the sticky garbage line, per sport (college and pro football, basketball, hockey, baseball). |
+| `situations.rs` | Curated situation rules: 28 `Reason`s on the P1–P9 tiers, close / late, the sticky garbage line, per sport (college and pro football, pro and college basketball, hockey, soccer, baseball). |
 | `inputs.rs` | Input providers: win probability, leverage index, stakes, recent swing, excitement, favourites. A missing feed is a named stub. |
 | `content.rs` | Live / highlight / unknown / non-content classification with smoothing, from the scorebug and the watermark reader (`breaks/watermark.rs`, ADR-011). |
 | `moments.rs` | Big moments from the score log: kind, go-ahead / tying / walk-off, tier (ADR-011). |
@@ -143,7 +143,8 @@ documented default; nothing falls back to the old scorer.
 | Series stakes and high implication | `inputs::stakes` | Postseason comes from the feed's season type (pro football's postseason is elimination by rule). Elimination / clinch / deciding games in a series and the +15 high-implication bonus never apply. |
 | Hockey strength and empty net | `inputs::hockey_strength` → `None` | The power-play, 5-on-3 and empty-net triggers never fire. |
 | Onside kick | `inputs::onside_kick` → `None` | The onside-kick trigger never fires. |
-| Soccer, college basketball, lower-priority sports | not modelled (no `Sport` tag, no model fields) | Follow-ups in docs/OPEN_QUESTIONS.md. |
+| ~~Soccer, college basketball~~ | **Done 2026-12-06** (`CollegeBasketballRules`, `SoccerRules`) | Scored from the scoreboard: halves, clock, stoppage and extra time, close / late, garbage (college safe lead; soccer three up, or two up late). No red-card, aggregate or format input (docs/OPEN_QUESTIONS.md). |
+| Lower-priority sports | not modelled | Follow-ups in docs/OPEN_QUESTIONS.md. |
 
 ## Consequences
 

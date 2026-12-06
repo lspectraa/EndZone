@@ -116,3 +116,29 @@ detector knows it per tile (`BreakDetector::set_commercials_off`). The engine se
   guard from 6ae6bf7 stays.
 - **The director** does not take the learned mark going away as "off air" (`Other`) for such a
   tile.
+
+## Update (2026-12-06): college basketball and soccer
+
+Commercial detection is explicit per sport.
+
+- **College basketball** (`Sport::CollegeBasketball`, two 20-minute halves) takes media
+  timeouts at the first dead ball under 16, 12, 8 and 4 minutes of each half (official;
+  `Sport::media_timeout_marks`). The scoreboard has no timeout flag, so the slate cues
+  `Cue::MediaTimeout` when the clock passes a mark on one poll and stands still on a later
+  one, once per mark. The detector turns it into `Stoppage::MediaTimeout` (prior 0.9, pod
+  2:30): LIKELY, then BREAK on a provider tile after 45 s with no play, or on the scorebug on a
+  decoded tile. Halftime (status, or the end of the 1st half) and the break before overtime
+  (an intermission) are as for the pro game.
+- **Soccer** (`Sport::Soccer`) takes no commercials while the game is on
+  (`Sport::in_play_commercials` is false). `BreakDetector::no_commercials` is the one check:
+  detection off for the stream, or a sport without in-play commercials. On a soccer tile a
+  feed stoppage, a period end, a scorebug miss run, a stale network mark, a quiet picture with
+  no period status, a black frame and silence never call LIKELY_BREAK or BREAK. Unlike detection
+  off, the scorebug is still read, so a replay without it is scored as a highlight. Halftime,
+  the pause before extra time (an intermission), a delay and the final still apply. The clock
+  counts up: the feed clock is passed to the picture in scorebug form (`Game::match_secs`), a
+  time past 20:00 is only read when the feed's clock is past it too, and stoppage time counts
+  as the clock running.
+- **`breaks_off` and `linear` win exactly as for the other sports:** no LIKELY_BREAK or BREAK,
+  the clock rule and the highlight path ignored, halftime, delay and final still apply (a
+  linear channel stays on air), and Auto and the phone's screens treat the tile as on.
