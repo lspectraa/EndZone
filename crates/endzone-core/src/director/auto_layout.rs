@@ -258,6 +258,8 @@ mod tests {
                         },
                     }),
                     detection: DetectionMode::DataAndScorebug,
+                    breaks_off: false,
+                    linear: false,
                     delay_ms: 0,
                     delay_locked: false,
                     picture: PictureStatus::Off,
