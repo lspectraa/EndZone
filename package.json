@@ -26,7 +26,10 @@
     "android:build:sideload": "node scripts/android.mjs build --debug-signed",
     "android:install": "node scripts/android.mjs install",
     "android:logcat": "node scripts/android.mjs logcat",
-    "clippy:android": "node scripts/clippy-android.mjs"
+    "clippy:android": "node scripts/clippy-android.mjs",
+    "sync:version": "node ./scripts/sync-version.mjs",
+    "check:env": "node ./scripts/check-prereqs.mjs",
+    "check:deps": "node ./scripts/check-deps.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",
