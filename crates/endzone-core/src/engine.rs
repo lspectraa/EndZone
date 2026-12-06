@@ -19,8 +19,8 @@ use crate::director::{
 };
 use crate::media::{Clip, NewsItem};
 use crate::model::{
-    BaseballState, BreakState, DetectionMode, Game, GameId, GameStatus, Millis, Side,
-    SourceKind, Sport, Team, Tile, WinProbPoint,
+    BaseballState, BreakState, DetectionMode, Game, GameId, GameStatus, Millis, Side, SourceKind,
+    Sport, Team, Tile, WinProbPoint,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
