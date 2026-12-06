@@ -199,7 +199,9 @@ and fails on overlaps (toast vs dock, final card vs toast, stage under the nav) 
   - Focus: a call mutes and restores; another media app mutes; headphones out mutes.
 - **Scorebug OCR** (`ScorebugOcrPlugin.kt`, `src-tauri/src/ocr.rs`): the same bands as the
   desktop readers, read by ML Kit on a worker thread with a 3 s limit; a failed read falls back
-  to the core reader; five failures rest the system read for a minute.
+  to the core reader; five failures rest the system read for a minute. ML Kit's words reach the
+  core as the same `ScreenWord`s as the desktop's, so the game-clock rule for commercials
+  (ADR-007, 2026-12-05) is the same on the phone.
 - **Network.** `network_security_config.xml` allows cleartext for all domains and trusts system
   and user CAs; the WebView allows mixed content (owner decisions, kept in release). The shell's
   own HTTP (feeds, add-ons, tuners, playlists, logos) uses rustls with the bundled
@@ -271,7 +273,12 @@ Added after the Dec 4 audit (also not run on a device yet):
     app"); the playback-notification button appears until you allow it; `npm run
     android:logcat` shows no repeated `mobile_media` warnings while you play, mute and PiP.
 
-## Troubleshooting
+Added with the director tweaks (Dec 5; not run on a device yet):
+
+22. Commercial from the game clock: on a decoded football or basketball stream, a commercial
+    with prices, phone numbers or a promo time ("SAT 7:30") on screen goes "back after break"
+    within about 10 s, and a timeout with the clock stopped stays live. The tile comes back
+    when the scorebug and its clock return.
 
 - **`adb devices` is empty:** another cable/port, accept the USB prompt, or *Revoke USB
   debugging authorizations* and plug in again.

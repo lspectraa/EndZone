@@ -1077,11 +1077,17 @@ impl Engine {
             }
             g.sport.has_game_clock().then_some(g.clock_secs)
         });
+        // Baseball has no game clock, so its scorebug keeps the number-on-a-still-plate rule.
+        let has_game_clock = game_id
+            .as_deref()
+            .and_then(|id| self.slate.game(id))
+            .is_none_or(|g| g.sport.has_game_clock());
         let update = {
             let watch = self.pictures.entry(tile).or_default();
             if let Some(b) = saved_box {
                 watch.recall(b);
             }
+            watch.set_game_clock(has_game_clock);
             watch.push_read(&frame, read, feed_clock)
         };
         if let Some(b) = update.bug_box {
@@ -1867,6 +1873,118 @@ mod tests {
         let r = s.scores.iter().find(|r| r.tile == 1).unwrap();
         assert_eq!(r.content, ContentType::HighlightOrReplay);
         assert_eq!(r.breakdown.content, 0.55);
+    }
+
+    /// One system-text read on a still plate (desktop OCR or ML Kit on the phone; both arrive as
+    /// `ScreenWord`s) for tile 1 at `now`.
+    fn send_words(e: &mut Engine, now: Millis, texts: &[&str]) -> UiSnapshot {
+        use crate::breaks::picture::{encode_gray, ScreenWord};
+        use crate::breaks::scorebug::GrayFrame;
+        let frame = GrayFrame::filled(192, 108, 40);
+        let words = texts
+            .iter()
+            .enumerate()
+            .map(|(i, t)| ScreenWord {
+                text: (*t).into(),
+                x: 0.02 + i as f32 * 0.06,
+                y: 0.04,
+                w: 0.05,
+                h: 0.06,
+            })
+            .collect();
+        e.command(
+            now,
+            Command::ObserveFrame {
+                tile: 1,
+                width: frame.width as u16,
+                height: frame.height as u16,
+                gray: encode_gray(&frame.pixels),
+                read: Some(words),
+                ocr: None,
+            },
+        );
+        e.tick(now)
+    }
+
+    /// Twelve reads of tile 1's scorebug with its clock running down from 10:00. Returns the
+    /// time of the last read and the clock it showed.
+    fn run_the_clock(e: &mut Engine) -> (Millis, u32) {
+        let mut clock = 600;
+        let mut now = 0;
+        for _ in 0..12 {
+            now += 1_000;
+            clock -= 1;
+            let shown = format!("{}:{:02}", clock / 60, clock % 60);
+            let s = send_words(e, now, &["2ND", &shown, "CWT", "0", "IWS", "0"]);
+            assert_eq!(s.tiles[1].brk.state, BreakState::Live);
+        }
+        (now, clock)
+    }
+
+    /// Text with a number in it is not the scorebug once this stream's game clock has run: a
+    /// commercial's "SAVE 25%" counts as a missing scorebug, and the return of the stopped clock
+    /// ends the break.
+    #[test]
+    fn commercial_text_with_a_number_is_a_break_once_the_clock_ran() {
+        let mut e = engine();
+        let (mut now, clock) = run_the_clock(&mut e);
+        let mut state = BreakState::Live;
+        for _ in 0..10 {
+            now += 1_000;
+            state = send_words(&mut e, now, &["SAVE", "25%", "TODAY"]).tiles[1]
+                .brk
+                .state;
+        }
+        assert_eq!(state, BreakState::Break);
+        let stopped = format!("{}:{:02}", clock / 60, clock % 60);
+        for _ in 0..3 {
+            now += 1_000;
+            state = send_words(&mut e, now, &["2ND", &stopped, "CWT", "0", "IWS", "0"]).tiles[1]
+                .brk
+                .state;
+        }
+        assert_eq!(state, BreakState::Live);
+    }
+
+    /// A promo time ("SAT 7:30") never ticks, so it is not the game clock: the tile goes to
+    /// a commercial. A clock that stopped for a timeout keeps the tile live.
+    #[test]
+    fn a_promo_time_is_a_break_and_a_stopped_clock_is_not() {
+        let mut e = engine();
+        let (mut now, clock) = run_the_clock(&mut e);
+        let stopped = format!("{}:{:02}", clock / 60, clock % 60);
+        for n in 0..30 {
+            now += 1_000;
+            let s = send_words(&mut e, now, &["2ND", &stopped, "CWT", "0", "IWS", "0"]);
+            assert_eq!(s.tiles[1].brk.state, BreakState::Live, "stopped read {n}");
+        }
+        let mut state = BreakState::Live;
+        for _ in 0..10 {
+            now += 1_000;
+            state = send_words(&mut e, now, &["SAT", "7:30", "ET"]).tiles[1]
+                .brk
+                .state;
+        }
+        assert_eq!(state, BreakState::Break);
+    }
+
+    /// Desktop and phone reads take the same path. A baseball tile never learns a game clock
+    /// (a pitch clock comes and goes), so its scorebug keeps the number rule.
+    #[test]
+    fn a_baseball_tile_is_never_clocked() {
+        use crate::model::test_support::baseball_game;
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        e.set_tiles(vec![tile(0, "a"), tile(1, "b")], BTreeMap::new());
+        e.ingest_scoreboard(0, vec![game("a"), baseball_game("b")]);
+        let mut now = 0;
+        for clock in [":15", ":14", ":13", ":12", ":11"] {
+            now += 1_000;
+            send_words(&mut e, now, &["TOP", "3RD", clock, "CWT", "0", "IWS", "0"]);
+        }
+        assert!(!e.pictures[&1].clocked());
+        let mut football = engine();
+        run_the_clock(&mut football);
+        assert!(football.pictures[&1].clocked());
     }
 
     #[test]

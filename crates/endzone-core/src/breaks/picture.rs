@@ -16,9 +16,24 @@
 //!    known it is saved on the tile, and later samples read only that area of the stream.
 //!    A readable clock, a score that belongs to this game, or overtime with no clock
 //!    (football: "OT", "2OT", "2nd OT", "overtime") means the graphic is still up.
+//! 3. **The game clock decides** (ADR-007, 2026-12-05). The number rule above holds only until
+//!    the stream is *clocked*: its game clock was seen running ([`CLOCK_TICKS`] reads that
+//!    moved by 1–[`CLOCK_JUMP`] s on a still plate). Baseball never becomes clocked
+//!    ([`PictureWatch::set_game_clock`]). On a clocked stream the scorebug is on only with
+//!    - the game clock: running, stopped (timeouts keep it) or 0:00;
+//!    - a halftime mark, or an overtime mark (football overtime has no clock);
+//!    - a score pair that is not lower than the last score read beside the clock (the engine
+//!      checks it against this game's totals in [`game_graphic_on`]).
+//!
+//!    Any other text, digits included ("SAVE 25%", a phone number), is a missing scorebug.
+//!    A time is the game clock when it is within [`CLOCK_JUMP`] s of the last game clock, the
+//!    period moved forward, it is within [`CLOCK_JUMP`] s of the feed clock at the stream
+//!    delay, or a second read moved from it. A promo time ("SAT 7:30") never moves, so after
+//!    one read it is dropped. The desktop's system read, the built-in reader and the phone's
+//!    ML Kit words all take this path.
 //!
 //! Samples that are unreadable are skipped. A miss is reported only after a scorebug has been
-//! learned and then fails the number check.
+//! learned and then fails these checks.
 
 use crate::breaks::scorebug::GrayFrame;
 use crate::breaks::text::{self, CropText};
@@ -32,6 +47,10 @@ const BAR_FROM: f32 = 0.82;
 const MATCH_DIST: u32 = 6;
 /// Live samples of the same scorebug before its box is memorized.
 const BUG_LOCK: u16 = 10;
+/// Seconds a game clock may move between two reads and still be the same clock.
+const CLOCK_JUMP: u32 = 20;
+/// Reads with the game clock moving (1–[`CLOCK_JUMP`] s) before the stream counts as clocked.
+const CLOCK_TICKS: u8 = 2;
 /// A 192-wide grab shrinks a broadcast digit to a couple of pixels, and `0` / `8` become
 /// the same glyph. 640 keeps a 1080p clock near the size the reader is tested at.
 const MAX_W: usize = 640;
@@ -103,6 +122,9 @@ pub struct PictureUpdate {
     pub halftime: bool,
     /// The clock was read inside the locked scorebug box, not from another graphic.
     pub clock_in_box: bool,
+    /// This stream's scorebug carries a running game clock, so only the clock, a halftime
+    /// mark, overtime or this game's score mean the graphic is up (see the module docs).
+    pub clock_expected: bool,
     /// Watermark evidence on this frame: a REPLAY / HIGHLIGHT / LIVE tag and the learned
     /// network mark ([`watermark`]).
     pub mark: MarkRead,
@@ -158,11 +180,37 @@ pub struct PictureWatch {
     game_on: Option<bool>,
     /// The broadcaster's corner mark, learned while the scorebug is up.
     network: NetworkMarks,
+    /// Reads where the game clock moved by 1–[`CLOCK_JUMP`] s on a detected scorebug.
+    clock_ticks: u8,
+    /// This scorebug carries a running game clock. From then on other text is not the graphic.
+    clocked: bool,
+    /// The sport has no game clock (baseball), so the stream never becomes clocked.
+    no_game_clock: bool,
+    /// Last accepted game clock. Unlike `screen_clock` it is kept through a commercial, so a
+    /// stopped clock that comes back matches it and a promo time does not.
+    game_clock: Option<u32>,
+    /// Last score read beside the game clock.
+    game_score: Option<(u16, u16)>,
 }
 
 impl PictureWatch {
     pub fn seen(&self) -> bool {
         self.seen
+    }
+
+    /// Whether this sport has a game clock. Baseball does not (a pitch clock comes and goes), so
+    /// its streams keep the number-on-a-still-plate rule and never become clocked.
+    pub fn set_game_clock(&mut self, has: bool) {
+        self.no_game_clock = !has;
+        if !has {
+            self.clocked = false;
+            self.clock_ticks = 0;
+        }
+    }
+
+    /// The game clock has been seen running on this stream's scorebug.
+    pub fn clocked(&self) -> bool {
+        self.clocked
     }
 
     /// Whether the picture shows the game. A moving picture with no learned mark stays
@@ -267,7 +315,7 @@ impl PictureWatch {
     /// Keep the previous clock when one sample jumps. A new period may jump, and a
     /// second sample near the new time means the clock really moved.
     fn accept_clock(&mut self, secs: u32, period_changed: bool) -> u32 {
-        const JUMP: u32 = 20;
+        const JUMP: u32 = CLOCK_JUMP;
         let Some(prev) = self.screen_clock else {
             self.clock_hold = None;
             return secs;
@@ -285,6 +333,45 @@ impl PictureWatch {
         }
         self.clock_hold = Some(secs);
         prev
+    }
+
+    /// The game clock on a clocked stream. A time counts when it is within [`CLOCK_JUMP`] s of
+    /// the last game clock (the clock stops for a commercial, so the return matches), the
+    /// period moved on, it is within [`CLOCK_JUMP`] s of the feed clock at this stream's delay,
+    /// or a second read moved from it (a running clock). Right after a frame that showed the
+    /// scorebug, one read that jumped keeps the previous time, as on any stream (a misread or a
+    /// gap between samples). Past that, a time that does not move (a promo's "SAT 7:30", a
+    /// channel number read as a time) is held and left out of the update: `None`.
+    fn accept_game_clock(
+        &mut self,
+        secs: u32,
+        period_moved: bool,
+        feed: Option<u32>,
+    ) -> Option<u32> {
+        let near = |a: u32, b: u32| a.abs_diff(b) <= CLOCK_JUMP;
+        let moved_on = self
+            .clock_hold
+            .is_some_and(|held| held != secs && near(held, secs));
+        let ok = self.game_clock.is_none_or(|prev| near(prev, secs))
+            || period_moved
+            || feed.is_some_and(|f| near(f, secs))
+            || moved_on;
+        if ok {
+            self.clock_hold = None;
+            return Some(secs);
+        }
+        let first_jump = self.clock_hold.is_none();
+        self.clock_hold = Some(secs);
+        self.screen_clock.filter(|_| first_jump)
+    }
+
+    /// A score with no game clock beside it, on a clocked stream. A scorebug's totals only go
+    /// up, so a pair below the last score read beside the clock is some other graphic's
+    /// numbers ("2 FOR $5"). Whether the totals are this game's is checked against the feed by
+    /// [`game_graphic_on`].
+    fn score_fits(&self, read: (u16, u16)) -> bool {
+        self.game_score
+            .is_none_or(|(away, home)| read.0 >= away && read.1 >= home)
     }
 
     pub fn push(&mut self, frame: &GrayFrame) -> PictureUpdate {
@@ -431,9 +518,27 @@ impl PictureWatch {
         let period_changed = period.is_some_and(|p| self.screen_period.is_some_and(|old| old != p))
             || overtime.is_some_and(|n| self.screen_ot.is_some_and(|old| old != n))
             || (overtime.is_some() && self.screen_ot.is_none() && self.screen_period.is_some());
-        // A score or a power-play clock can be tens of seconds off the game. One wild
-        // sample keeps the previous time; a second sample near that new time is real.
-        let clock_secs = raw_clock.map(|secs| self.accept_clock(secs, period_changed));
+        // Once the game clock has run on this scorebug, the clock decides (module docs).
+        let clocked = self.clocked && !self.no_game_clock;
+        let clock_secs = if clocked {
+            // Periods only move forward. A promo's "1ST" does not license its time.
+            let period_moved = period
+                .is_some_and(|p| self.screen_period.is_some_and(|old| p > old))
+                || overtime.is_some_and(|n| self.screen_ot.is_some_and(|old| n > old))
+                || (overtime.is_some() && self.screen_ot.is_none() && self.screen_period.is_some());
+            raw_clock.and_then(|secs| self.accept_game_clock(secs, period_moved, feed_clock))
+        } else {
+            // A score or a power-play clock can be tens of seconds off the game. One wild
+            // sample keeps the previous time; a second sample near that new time is real.
+            raw_clock.map(|secs| self.accept_clock(secs, period_changed))
+        };
+        // A read whose own time jumped shows the previous time (`accept_game_clock`).
+        let kept_previous = clock_secs.is_some() && clock_secs != raw_clock;
+        let score = if clocked && (clock_secs.is_none() || kept_previous) {
+            score.filter(|pair| self.score_fits(*pair))
+        } else {
+            score
+        };
         let marks_still = score_marks(&self.marks, frame) == Some(true);
         let text_still = text_hit.as_ref().is_some_and(|h| {
             self.prev.as_ref().is_some_and(|prev| {
@@ -442,7 +547,20 @@ impl PictureWatch {
         });
         let stable = marks_still || text_still;
         // Both checks are required. A ticking digit sits inside a plate that holds still.
-        let detected = scorebug_detected(digits, stable);
+        let number_on_plate = scorebug_detected(digits, stable);
+        // On a clocked stream any other text, digits included, is a miss: a commercial's
+        // "SAVE 25%" or phone number is not the scorebug.
+        let game_text = clock_secs.is_some() || halftime || overtime.is_some() || score.is_some();
+        let detected = if clocked {
+            stable && game_text
+        } else {
+            number_on_plate
+        };
+        self.learn_clock(
+            number_on_plate,
+            clock_secs,
+            score.filter(|_| !kept_previous),
+        );
         // One stroke that happens to look like a "1" is not enough to decide the
         // graphic later left. A real scorebug shows at least two digits.
         if detected && digits >= 2 {
@@ -472,10 +590,13 @@ impl PictureWatch {
             self.screen_clock = Some(secs);
             self.screen_half = false;
         }
-        if let Some(n) = overtime {
+        // A clocked stream takes the period only from a frame that shows the game, and not
+        // from a read whose own time jumped (the previous time was kept for it).
+        let period_read = !clocked || (game_text && !kept_previous);
+        if let Some(n) = overtime.filter(|_| period_read) {
             self.screen_ot = Some(n);
         }
-        if let Some(p) = period {
+        if let Some(p) = period.filter(|_| period_read) {
             self.screen_period = Some(p);
             if overtime.is_none() {
                 self.screen_ot = None;
@@ -508,7 +629,35 @@ impl PictureWatch {
             overtime,
             halftime,
             clock_in_box,
+            clock_expected: clocked,
             mark,
+        }
+    }
+
+    /// Remember the game clock and the score beside it. Before the stream is clocked, count
+    /// reads where the clock moved by 1–[`CLOCK_JUMP`] s on a still plate with a number;
+    /// [`CLOCK_TICKS`] of them make the stream clocked. A promo time never ticks.
+    fn learn_clock(
+        &mut self,
+        number_on_plate: bool,
+        clock_secs: Option<u32>,
+        score: Option<(u16, u16)>,
+    ) {
+        let Some(secs) = clock_secs else {
+            return;
+        };
+        if !self.clocked && !self.no_game_clock && number_on_plate {
+            let moved = self
+                .game_clock
+                .is_some_and(|prev| (1..=CLOCK_JUMP).contains(&prev.abs_diff(secs)));
+            if moved {
+                self.clock_ticks = self.clock_ticks.saturating_add(1);
+                self.clocked = self.clock_ticks >= CLOCK_TICKS;
+            }
+        }
+        self.game_clock = Some(secs);
+        if score.is_some() {
+            self.game_score = score;
         }
     }
 
@@ -2839,6 +2988,10 @@ pub fn game_graphic_on(update: &PictureUpdate, scores: Option<ShownScores<'_>>) 
         Some(true) => Some(true),
         // Digits that are not this game's score are not the scorebug.
         Some(false) => update.bug_present.map(|_| false),
+        // No clock, score, halftime or overtime. Where the scorebug carries a game clock, any
+        // other text (an ad's "SAVE 25%", a phone number) is a missing scorebug.
+        None if update.clock_expected => update.bug_present.map(|_| false),
+        // Not clocked (yet, or no game clock in this sport): a number on a still plate.
         None => update.bug_present,
     }
 }
@@ -3300,6 +3453,7 @@ mod tests {
             overtime: None,
             halftime: false,
             clock_in_box: false,
+            clock_expected: false,
             mark: super::MarkRead::default(),
         };
         assert_eq!(game_graphic_on(&up, Some(board)), Some(true));
@@ -3926,6 +4080,263 @@ mod tests {
             watch.push(&held);
         }
         assert!(watch.clock_stuck());
+    }
+
+    const BUG: [&str; 4] = ["CWT", "21", "IWS", "17"];
+
+    /// The scorebug words with a 4th-quarter clock.
+    fn bug_at(clock: &str) -> Vec<&str> {
+        let mut words = vec!["4TH", clock];
+        words.extend(BUG);
+        words
+    }
+
+    /// A watch that has seen this stream's game clock run: 4:06 down to 4:03.
+    fn clock_ran() -> PictureWatch {
+        let mut watch = PictureWatch::default();
+        for clock in ["4:06", "4:05", "4:04", "4:03"] {
+            read_line(&mut watch, &bug_at(clock));
+        }
+        watch
+    }
+
+    #[test]
+    fn commercial_text_with_a_number_is_not_the_scorebug_once_the_clock_ran() {
+        let mut watch = clock_ran();
+        for ad in [
+            &["SAVE", "25%", "TODAY"][..],
+            &["CALL", "1-800-555-0199"],
+            &["CHANNEL", "212"],
+            &["2", "FOR", "$5"],
+        ] {
+            for n in 0..3 {
+                let up = read_line(&mut watch, ad);
+                assert_eq!(up.bug_present, Some(false), "{ad:?} read {n}");
+                assert_eq!(up.clock_secs, None, "{ad:?} read {n}");
+                assert_eq!(game_graphic_on(&up, None), Some(false), "{ad:?} read {n}");
+            }
+        }
+        // Back from the break. The clock stopped where it was.
+        let back = read_line(&mut watch, &bug_at("4:03"));
+        assert_eq!(back.clock_secs, Some(4 * 60 + 3));
+        assert_eq!(back.bug_present, Some(true));
+        assert_eq!(game_graphic_on(&back, None), Some(true));
+    }
+
+    #[test]
+    fn a_promo_time_that_never_ticks_is_not_the_game_clock() {
+        let mut watch = clock_ran();
+        // Straight after the scorebug, one read that jumped keeps the previous time (the
+        // misread rule every stream has). The second read did not move: not the game clock.
+        let first = read_line(&mut watch, &["SAT", "7:30", "ET"]);
+        assert_eq!(first.clock_secs, Some(4 * 60 + 3));
+        for n in 1..5 {
+            let up = read_line(&mut watch, &["SAT", "7:30", "ET"]);
+            assert_eq!(up.clock_secs, None, "read {n}");
+            assert_eq!(up.bug_present, Some(false), "read {n}");
+            assert_eq!(game_graphic_on(&up, None), Some(false), "read {n}");
+        }
+        assert_eq!(watch.screen_clock_secs(), None);
+        let back = read_line(&mut watch, &bug_at("4:03"));
+        assert_eq!(back.clock_secs, Some(4 * 60 + 3));
+        assert_eq!(back.bug_present, Some(true));
+    }
+
+    #[test]
+    fn a_still_ad_banner_with_a_number_is_not_the_scorebug_once_the_clock_ran() {
+        let look = game_look();
+        let mut watch = PictureWatch::default();
+        let mut on = 0;
+        for step in 0..6 {
+            let up = watch.push(&synth::frame(12 * 60 + 30 - step, &look));
+            on += usize::from(up.bug_present == Some(true));
+        }
+        assert!(on >= 4, "the synthetic scorebug reads as the game: {on}");
+        let mut ad = synth::frame(
+            0,
+            &synth::Look {
+                logo: false,
+                bug: false,
+                bar: false,
+                bar_phase: 0,
+                commercial: true,
+            },
+        );
+        crate::breaks::text::paint(&mut ad, 70, 8, "SALE 25");
+        for n in 0..4 {
+            let up = watch.push(&ad);
+            assert_eq!(up.bug_present, Some(false), "frame {n}");
+            assert_eq!(game_graphic_on(&up, None), Some(false), "frame {n}");
+        }
+    }
+
+    #[test]
+    fn a_stopped_clock_zero_halftime_and_clockless_overtime_stay_the_scorebug() {
+        // A timeout: the clock stops and the scorebug stays.
+        let mut watch = clock_ran();
+        for n in 0..30 {
+            let up = read_line(&mut watch, &bug_at("4:03"));
+            assert_eq!(up.bug_present, Some(true), "stopped read {n}");
+            assert_eq!(game_graphic_on(&up, None), Some(true), "stopped read {n}");
+        }
+        // The clock runs out. 0:00 is still the scorebug.
+        let mut watch = PictureWatch::default();
+        for clock in [":05", ":04", ":03", ":02", ":01", "0:00"] {
+            read_line(&mut watch, &bug_at(clock));
+        }
+        for n in 0..10 {
+            let up = read_line(&mut watch, &bug_at("0:00"));
+            assert_eq!(up.clock_secs, Some(0), "0:00 read {n}");
+            assert_eq!(up.bug_present, Some(true), "0:00 read {n}");
+        }
+        assert!(!watch.stream_still_playing());
+        // Halftime and football overtime have no clock and are still the game graphic.
+        let mut watch = clock_ran();
+        let half = read_line(&mut watch, &["HALFTIME", "CWT", "21", "IWS", "17"]);
+        assert_eq!(half.bug_present, Some(true));
+        assert_eq!(game_graphic_on(&half, None), Some(true));
+        let mut watch = clock_ran();
+        let ot = read_line(&mut watch, &["OT", "CWT", "24", "IWS", "24"]);
+        assert_eq!(ot.bug_present, Some(true));
+        assert_eq!(game_graphic_on(&ot, None), Some(true));
+        let only = read_line(&mut watch, &["2OT"]);
+        assert_eq!(only.bug_present, Some(true));
+        assert_eq!(game_graphic_on(&only, None), Some(true));
+    }
+
+    #[test]
+    fn two_clock_ticks_make_a_stream_clocked_and_text_counts_until_then() {
+        // Not clocked yet: the old rule, a number on a still plate.
+        let mut watch = PictureWatch::default();
+        read_line(&mut watch, &["SAVE", "25%"]);
+        let up = read_line(&mut watch, &["SAVE", "25%"]);
+        assert_eq!(up.bug_present, Some(true));
+        assert!(!up.clock_expected);
+        // One tick is not enough. A promo time that repeats never ticks.
+        let mut watch = PictureWatch::default();
+        for clock in ["4:06", "4:05"] {
+            read_line(&mut watch, &bug_at(clock));
+        }
+        assert!(!watch.clocked());
+        let mut promo = PictureWatch::default();
+        for _ in 0..6 {
+            read_line(&mut promo, &["SAT", "7:30", "ET"]);
+        }
+        assert!(!promo.clocked());
+        // Two ticks.
+        read_line(&mut watch, &bug_at("4:04"));
+        assert!(watch.clocked());
+        assert!(read_line(&mut watch, &bug_at("4:03")).clock_expected);
+    }
+
+    #[test]
+    fn a_sport_without_a_game_clock_keeps_the_number_rule() {
+        let mut watch = PictureWatch::default();
+        watch.set_game_clock(false);
+        // A pitch clock ticks, then leaves between pitches.
+        for clock in [":15", ":14", ":13", ":12"] {
+            read_line(&mut watch, &["TOP", "3RD", clock, "CWT", "2", "IWS", "1"]);
+        }
+        assert!(!watch.clocked());
+        let up = read_line(&mut watch, &["TOP", "3RD", "1", "OUT"]);
+        assert_eq!(up.bug_present, Some(true));
+        assert!(!up.clock_expected);
+        assert_eq!(game_graphic_on(&up, None), Some(true));
+        // Turning the flag off also forgets a clock that had run.
+        let mut watch = clock_ran();
+        assert!(watch.clocked());
+        watch.set_game_clock(false);
+        assert!(!watch.clocked());
+    }
+
+    #[test]
+    fn a_score_that_went_backwards_is_not_the_scorebug_and_a_new_one_is() {
+        let mut watch = clock_ran();
+        // The clock was missed and the score moved on: still this scorebug.
+        let up = read_line(&mut watch, &["CWT", "28", "IWS", "17"]);
+        assert_eq!(up.score, Some((28, 17)));
+        assert_eq!(up.bug_present, Some(true));
+        // Lower than the last score read beside the clock: another graphic's numbers.
+        let low = read_line(&mut watch, &["CWT", "3", "IWS", "0"]);
+        assert_eq!(low.score, None);
+        assert_eq!(low.bug_present, Some(false));
+        assert_eq!(game_graphic_on(&low, None), Some(false));
+    }
+
+    #[test]
+    fn a_period_that_moves_on_licenses_the_new_clock_and_one_going_back_does_not() {
+        let mut watch = PictureWatch::default();
+        for clock in [":03", ":02", ":01", "0:00"] {
+            read_line(&mut watch, &["1ST", clock, "CWT", "7", "IWS", "3"]);
+        }
+        assert!(watch.clocked());
+        // Before the kickoff the new quarter's clock has not started.
+        let next = read_line(&mut watch, &["2ND", "15:00", "CWT", "7", "IWS", "3"]);
+        assert_eq!(next.clock_secs, Some(15 * 60));
+        assert_eq!(next.bug_present, Some(true));
+        assert_eq!(watch.screen_period(), Some(2));
+        // A promo naming an earlier period does not carry its time in.
+        for n in 0..3 {
+            let up = read_line(&mut watch, &["1ST", "7:30", "PM"]);
+            if n > 0 {
+                assert_eq!(up.clock_secs, None, "read {n}");
+                assert_eq!(up.bug_present, Some(false), "read {n}");
+            }
+        }
+        assert_eq!(watch.screen_period(), Some(2));
+    }
+
+    #[test]
+    fn text_alone_is_off_where_the_clock_is_expected() {
+        let up = PictureUpdate {
+            bug_present: Some(true),
+            clock_secs: None,
+            score: None,
+            bug_box: None,
+            period: None,
+            overtime: None,
+            halftime: false,
+            clock_in_box: false,
+            clock_expected: true,
+            mark: super::MarkRead::default(),
+        };
+        assert_eq!(game_graphic_on(&up, None), Some(false));
+        let not_clocked = PictureUpdate {
+            clock_expected: false,
+            ..up.clone()
+        };
+        assert_eq!(game_graphic_on(&not_clocked, None), Some(true));
+        let unknown = PictureUpdate {
+            bug_present: None,
+            ..up.clone()
+        };
+        assert_eq!(game_graphic_on(&unknown, None), None);
+        // The clock, a score of this game, halftime and clockless overtime still decide.
+        let clock = PictureUpdate {
+            clock_secs: Some(0),
+            ..up.clone()
+        };
+        assert_eq!(game_graphic_on(&clock, None), Some(true));
+        let overtime = PictureUpdate {
+            overtime: Some(2),
+            ..up.clone()
+        };
+        assert_eq!(game_graphic_on(&overtime, None), Some(true));
+        let half = PictureUpdate {
+            halftime: true,
+            ..up.clone()
+        };
+        assert_eq!(game_graphic_on(&half, None), Some(true));
+        let history = [(0u16, 0u16), (7, 0)];
+        let board = ShownScores {
+            history: &history,
+            showing: (7, 0),
+        };
+        let score = PictureUpdate {
+            score: Some((7, 0)),
+            ..up
+        };
+        assert_eq!(game_graphic_on(&score, Some(board)), Some(true));
     }
 
     #[test]

@@ -17,6 +17,12 @@ Requested by Spectra on 2026-12-05.
   Exactly on the margin and ties count as close. A new shape waits 5 s while the same games
   stay on; a change in which games are on applies at once. Settings → Switch margin says so.
   The demo timeline was re-exported with the new field.
+- **A commercial is called from the game clock, not from any text.** Once a stream's game
+  clock has been seen running, only the clock (running, stopped or 0:00), a halftime mark,
+  overtime or the game's score mean the scorebug is up. An ad's "SAVE 25%", a phone number or a
+  promo time ("SAT 7:30") is now a missing scorebug instead of keeping the tile live. Baseball
+  and streams whose clock hasn't been read yet keep the old number rule. Desktop and Android
+  use the same core path (ADR-007 update).
 
 ## [Unreleased] — Android audit fixes (2026-12-05)
 
