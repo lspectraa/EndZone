@@ -1,0 +1,238 @@
+# Releasing EndZone
+
+EndZone's release builds and auto updater work exactly like Texture Manager 2's (TM2 `docs/app/publish.md`,
+`.github/workflows/publish.yml` on `release/0.5.0`). Source of truth: `.github/workflows/publish.yml`. Decision record:
+`docs/adr/ADR-013-auto-updater.md`.
+
+## Triggers and jobs
+
+The release workflow runs on exactly two triggers, and nothing else:
+
+```yaml
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+```
+
+- A pushed tag `vX.Y.Z` (the normal release), or
+- **Actions → publish → Run workflow** (`workflow_dispatch`, a manual dry run).
+
+The PR CI (`.github/workflows/ci.yml`) is unchanged: one Linux workflow, `pull_request` only.
+
+| Job | Runner | Output |
+| --- | --- | --- |
+| `publish-tauri` | Windows + macOS matrix | MSI; DMG arm64; DMG x64; draft GitHub release; desktop updater `latest.json` and `.sig` files |
+| `publish-android` | Ubuntu | arm64 APK + `android-latest.json` on the same draft release |
+
+The desktop job runs `npm ci` → `npm run sync:version` → `tauri-apps/tauri-action` with `includeUpdaterJson: true` and
+`releaseDraft: true`. The matrix `args` end with `-- --locked`, so a release build can't quietly re-resolve
+`Cargo.lock`:
+
+| Runner | Args |
+| --- | --- |
+| `windows-latest` | `--bundles msi -- --locked` |
+| `macos-latest` | `--target aarch64-apple-darwin --bundles dmg -- --locked` |
+| `macos-latest` | `--target x86_64-apple-darwin --bundles dmg -- --locked` |
+
+Runs for the same ref queue up instead of cancelling each other (`cancel-in-progress: false`): a cancelled publish
+can leave a half-uploaded draft. Each job has a 45-minute limit.
+
+EndZone is a Cargo workspace, so the Rust cache (`workspaces: ". -> target"`) and the bundles live in the root
+`target/`, not `src-tauri/target/` as in TM2.
+
+There are no Linux release builds (TM2 has none either; see the open question in ADR-013). Linux developers still
+build locally (`bundle.targets` stays `"all"`).
+
+## macOS signing
+
+On macOS only, CI sets `APPLE_SIGNING_IDENTITY=-` before tauri-action. `bundle.macOS.signingIdentity` in
+`src-tauri/tauri.conf.json` is also `"-"`, so a local `tauri build` on a Mac ad-hoc signs the same way.
+`APPLE_SIGNING_IDENTITY` overrides the config value when a real Developer ID is supplied later. Windows and Android
+jobs don't set it.
+
+```mermaid
+flowchart LR
+  conf["tauri.conf.json signingIdentity -"] --> bundle["tauri-bundler macOS"]
+  env["APPLE_SIGNING_IDENTITY=-"] --> bundle
+  bundle --> app["EndZone.app"]
+  app --> dmg["DMG"]
+  app --> verify["codesign --verify --deep --strict"]
+  dmg --> verify
+```
+
+- Without an identity, `tauri-bundler` skips signing the `.app`. The Mach-O is then only linker-signed, the bundle
+  has no sealed `CodeResources`, and Apple Silicon Gatekeeper reports the quarantined app as **damaged** (TM2 issue
+  #7, fixed in TM2 PR #8). Hardened runtime stays at Tauri's default (`true`).
+- After the DMG is built, the macOS rows run `codesign --verify --deep --strict --verbose=2` on any loose `.app` and on
+  the `.app` inside each DMG (mounted read-only with `hdiutil`). A broken signature, a DMG without an app, or no DMG at
+  all fails the job. As in TM2, this check runs after tauri-action has uploaded to the **draft** release; a failed
+  check means: don't publish that draft.
+- Ad-hoc signing is not notarization. Users get the unidentified-developer prompt (right-click → **Open**, or
+  **System Settings → Privacy & Security → Open Anyway**). `xattr -cr "/Applications/EndZone.app"` is the fallback
+  when macOS still says the app is damaged. That note is in the README and in both copies of the release notes.
+- Developer ID and notarization are not configured. Do not add `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
+  `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` or App Store Connect API key secrets until the owner enrolls in the
+  Apple Developer Program.
+
+## Android
+
+The Android job builds with `npx tauri android build --apk --target aarch64 --ci -- --locked` (tauri-action `@v0`
+can't build Android). It needs JDK 17, the Android SDK and NDK r27c, all set up by the workflow.
+
+Signing (EndZone's Gradle contract, `docs/android.md` (Release signing)):
+
+- **Tag pushes** require all three secrets, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS` and
+  `ANDROID_KEYSTORE_PASSWORD`. The job decodes the keystore to `$RUNNER_TEMP/endzone-release.jks` and writes a
+  `keystore.properties` with the four keys EndZone's Gradle reads (`storeFile`, `storePassword`, `keyAlias`,
+  `keyPassword`). One password serves as store and key password, as in TM2.
+- **Manual runs** without the secrets fall back to a debug-signed release APK for sideloading. The job sets
+  `ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1` for that, because EndZone's Gradle refuses an unsigned release otherwise.
+  Never publish such a draft: its APK won't install over release-signed installs.
+- Only the keystore secret without alias or password fails the job.
+
+The job uploads `EndZone-X.Y.Z-android-aarch64.apk` to the draft release (creating the draft if the desktop job
+hasn't yet), then writes and uploads `android-latest.json`:
+
+```json
+{
+  "version": "X.Y.Z",
+  "notes": "…the release notes…",
+  "pub_date": "2026-12-06T00:00:00Z",
+  "platforms": {
+    "aarch64-linux-android": {
+      "url": "https://github.com/lspectraa/EndZone/releases/download/vX.Y.Z/EndZone-X.Y.Z-android-aarch64.apk",
+      "sha256": "…"
+    }
+  }
+}
+```
+
+The Android app reads it from `releases/latest/download/android-latest.json`, so it only sees published releases.
+
+## Version bump
+
+`package.json` is the one version source. `npm run sync:version` copies it to the root `Cargo.toml`
+(`[workspace.package]`), `src-tauri/tauri.conf.json`, the `endzone` and `endzone-core` entries in `Cargo.lock`, and
+`package-lock.json`. It also runs as part of `beforeBuildCommand`, and `node scripts/sync-version.mjs --check` reports
+drift without writing. The `versions_agree` test fails CI when the copies differ.
+
+1. Bump `"version"` in the root `package.json` (numeric `X.Y.Z` only: MSI rejects pre-release versions).
+2. `npm run sync:version`, then commit and merge to `main`.
+3. Tag `vX.Y.Z` (the same version) and push it, or run the workflow by hand.
+4. A person publishes the draft release after checking the artifacts.
+
+Each release must raise the version: the updater only offers newer versions, and Android derives `versionCode` from
+it.
+
+## Signing keys
+
+The updater has its own key pair (minisign, made by the Tauri CLI). It has nothing to do with the macOS or Android
+signing identities.
+
+- **Private key:** `%USERPROFILE%\.tauri\endzone.key` (Windows) or `~/.tauri/endzone.key`. It never enters the repo
+  (`.gitignore` blocks `*.key`, `*.jks` and `*.keystore`). CI gets it from the `TAURI_SIGNING_PRIVATE_KEY` secret and
+  signs the updater artifacts (`.sig` files and `latest.json`).
+- **Public key:** `src-tauri/tauri.conf.json` → `plugins.updater.pubkey`. Installed apps verify every download with
+  it. Until the owner generates the key it is the placeholder
+  `REPLACE-WITH-ENDZONE-UPDATER-PUBKEY (run npm run setup:updater-signing)`. The placeholder isn't base64 on purpose:
+  a release build fails loudly instead of shipping apps that can never verify an update. The
+  `updater_config_is_pinned` test accepts the placeholder or a real key.
+- The key has **no password**, as in TM2. Never set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: GitHub rejects empty
+  secrets, and any value makes signing fail with "Wrong password".
+
+Generate it once (Windows, from the repo root; TM2's documented way):
+
+```powershell
+npm run setup:updater-signing
+```
+
+That runs `npm run tauri signer generate -- -w $env:USERPROFILE\.tauri\endzone.key --ci -f -p ""` when no key exists,
+writes the public key into `src-tauri/tauri.conf.json` (UTF-8, no BOM) and prints the action items. On macOS or Linux:
+
+```sh
+npm run tauri signer generate -- -w ~/.tauri/endzone.key --ci -p ""
+```
+
+then paste the single line of `~/.tauri/endzone.key.pub` as the `"pubkey"` value. Leave out `-f` when a key already
+exists: it overwrites, and installed copies could no longer update. Back the private key up offline (password manager
+or encrypted drive). If it is lost, installed copies can never receive signed updates again.
+
+Local bundled builds (`npm run tauri build`) now need the key too, because `bundle.createUpdaterArtifacts` is on:
+
+```powershell
+$env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content "$env:USERPROFILE\.tauri\endzone.key" -Raw).Trim()
+$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
+npm run tauri build
+```
+
+```sh
+TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/endzone.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" npm run tauri build
+```
+
+(An empty password variable is fine locally, as in TM2's README; it is only GitHub that can't store an empty secret.)
+
+`cargo build -p endzone` and `npm run tauri build -- --debug --no-bundle` don't bundle, so they don't need it.
+
+## Secrets
+
+Names only; set them in the repo's **Settings → Secrets and variables → Actions**. They are the same names TM2 uses.
+
+| Secret | What | Used by |
+| --- | --- | --- |
+| `TAURI_SIGNING_PRIVATE_KEY` | Full contents of `endzone.key` | `publish-tauri` (updater signatures) |
+| `ANDROID_KEYSTORE_BASE64` | Base64 of the release `.jks` | `publish-android` |
+| `ANDROID_KEY_ALIAS` | Key alias in that keystore | `publish-android` |
+| `ANDROID_KEYSTORE_PASSWORD` | Store password (also used as key password) | `publish-android` |
+
+`GITHUB_TOKEN` is provided by Actions. It needs **Settings → Actions → General → Workflow permissions → Read and write**
+to create the draft release. There is deliberately no `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` and no Apple secret.
+
+## First release
+
+1. Generate the updater key (above) and commit the `pubkey` change. The public key isn't secret.
+2. Back up `endzone.key` offline.
+3. Add the four secrets. For `ANDROID_KEYSTORE_BASE64`, PowerShell:
+   `[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\release.jks"))`; bash: `base64 -w0 release.jks`. Use the
+   same keystore as any earlier release builds, so updates install over existing installs.
+4. Set workflow permissions to **Read and write**.
+5. Optional dry run: **Actions → publish → Run workflow**. It makes a draft only; delete it afterwards. The first
+   Windows and macOS builds of EndZone happen here, so this is the cheap place to find build problems.
+6. Set `"version"` in `package.json` (e.g. `0.1.0`), run `npm run sync:version`, commit, merge to `main`.
+7. Tag the same version: `git tag v0.1.0 && git push origin v0.1.0`.
+8. The workflow (about 10 minutes) makes a **draft** release "EndZone v0.1.0" with:
+   - `EndZone_0.1.0_x64_en-US.msi` and its `.sig`
+   - `EndZone_0.1.0_aarch64.dmg`, `EndZone_0.1.0_x64.dmg`
+   - `EndZone_aarch64.app.tar.gz`, `EndZone_x64.app.tar.gz` and their `.sig` files (the macOS updater bundles)
+   - `latest.json`
+   - `EndZone-0.1.0-android-aarch64.apk`, `android-latest.json`
+9. Before publishing, open the draft's `latest.json` and check that it lists `windows-x86_64`, `darwin-aarch64` and
+   `darwin-x86_64`, each with a non-empty `signature`. The three desktop jobs update the same file; if one platform is
+   missing, re-run that job. Check that both macOS jobs passed "Verify macOS code signature".
+10. **Publish** the draft. Only a published, non-prerelease release is "latest" for the updater.
+
+## Verifying the updater
+
+- **Without keys (UI only):** `npm run dev`, then open `http://localhost:1420/?simulateUpdate=1` (or set
+  `localStorage['endzone.simulateUpdate'] = '1'`). About 1.5 s after settings load the "Update available" banner
+  appears; "Install and restart" runs a fake download and applies nothing. Settings → Updates shows the simulate note.
+- **Desktop:** install 0.1.0 from the release (on macOS the first open needs right-click → Open, or the `xattr -cr`
+  line). Release and publish 0.1.1 the same way. Start 0.1.0: about 1.5 s after launch the banner says
+  "Update available v0.1.0 → v0.1.1". **Install and restart** downloads, verifies the signature, installs (Windows:
+  passive MSI) and relaunches as 0.1.1. Settings → Updates → **Check for updates** then says "You are on the latest
+  version (v0.1.1)."
+- **Android:** install the 0.1.0 APK, publish 0.1.1, open the app. **Download and install** asks once to allow
+  "Install unknown apps" for EndZone (Android opens the setting; come back and tap again), downloads the APK, checks its
+  SHA-256 and opens the system installer. A debug-signed sideload install must be uninstalled once before the first
+  release-signed APK.
+- **Offline:** the launch check fails silently; a manual check says "Could not check for updates. …".
+
+The app checks once per launch, 1.5 s after settings load, with no interval. The check is a plain GET of
+`latest.json` (desktop) or `android-latest.json` (Android) from github.com; GitHub sees the IP address and user
+agent, nothing else is sent. It is not telemetry (`docs/SECURITY.md`).
+
+## User-facing installers
+
+Ship `.msi` / `.dmg` / `.apk`. Don't tell users to install `.sig`, `.app.tar.gz`, `latest.json` or
+`android-latest.json`; those are for the updater.

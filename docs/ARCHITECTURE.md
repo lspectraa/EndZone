@@ -308,6 +308,39 @@ ADR-012; build and run steps in [`android.md`](android.md).
 - **Android-only Rust** (`cfg(target_os = "android")` / `cfg(mobile)`) is type-checked by
   `npm run clippy:android`, since `cargo clippy --workspace` only builds the host.
 
+## Updates
+
+Two channels, as in Texture Manager 2 (ADR-013, `docs/RELEASING.md`). A tag push `v*` (or a manual run) of
+`.github/workflows/publish.yml` builds the installers and uploads them with `latest.json` and `android-latest.json` to
+a draft release; a person publishes it. Installed apps read the manifests from
+`releases/latest/download/…`, so they only see published releases.
+
+```mermaid
+flowchart LR
+  tag["tag vX.Y.Z"] --> wf["publish.yml (draft release)"]
+  wf --> lj["latest.json + .sig (signed with TAURI_SIGNING_PRIVATE_KEY)"]
+  wf --> alj["android-latest.json (APK URL + SHA-256)"]
+  lj --> desk["Desktop: tauri-plugin-updater check, verify (pubkey), install, relaunch"]
+  alj --> phone["Android: android_update.rs check, download, SHA-256, ApkUpdatePlugin installer"]
+  desk --> ui["AppUpdateBanner + Settings › Updates"]
+  phone --> ui
+```
+
+- **UI** (`src/updater/`): `useAppUpdate` runs one silent check 1500 ms after settings load (once per launch, no
+  interval) in the installed app, plus manual checks from Settings › Updates (desktop section 09, phone row 10).
+  `updater.ts` is TM2's `tauriUpdater.ts`: it picks the desktop plugin or the Android commands by OS (not by UI, so
+  `?mobile=1` on the desktop still uses the desktop updater), times checks out after 25 s, and maps download
+  progress for `AppUpdateBanner`. `?simulateUpdate=1` fakes an update in a browser.
+- **Desktop.** `tauri-plugin-updater` and `tauri-plugin-process` are registered under `#[cfg(desktop)]` and are
+  target-gated dependencies, so Android builds don't contain them. `plugins.updater` in `tauri.conf.json` holds the
+  public key (a placeholder until the owner generates the key), the `latest.json` endpoint and the Windows passive
+  install mode; `bundle.createUpdaterArtifacts` makes the build sign the updater artifacts.
+- **Android.** `src-tauri/src/android_update.rs` uses the core's `update` module (manifest parsing, version compare,
+  GitHub-only https URLs, SHA-256 format), the shell's blocking HTTP client with `net::tls_roots`, GitHub-only
+  redirects, a streamed download to `cache/updates/update.apk` with progress events, and a digest check before the
+  install command accepts the file. `ApkUpdatePlugin.kt` opens the system installer through a FileProvider whose only
+  root is `cache/updates/`. On the desktop these commands answer "unsupported".
+
 ## Where behavior is checked
 
 Source restrictions (refusing peer-to-peer, usenet, or archive add-on results, and the
@@ -324,6 +357,8 @@ repo-wide name denylist) were removed on 2026-11-28. Agents must not re-add them
 | Clips/news link-out only | `media.rs` keeps headline + link (never bodies) and embed ids only; one autoplaying embed, ≥ 200×200 |
 | No live network in tests | Tests parse files in `crates/endzone-core/fixtures/`; shell tests use temp dirs and fixture bodies |
 | CI: one Linux workflow, PR-only | `.github/workflows/ci.yml` |
+| Releases: tag `v*` or manual only, draft release, `--locked` builds | `.github/workflows/publish.yml`; `release_config_tests.rs` pins its triggers, secrets and versions |
+| Updater desktop-only plugins, narrow Android update surface | `security_tests.rs` (capabilities, plugin config), `android_config_tests.rs` (FileProvider, install permission) |
 
 ## Testing and evaluation
 

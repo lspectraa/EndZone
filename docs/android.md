@@ -143,6 +143,12 @@ phones (the S26 Ultra is arm64). Debug and release are signed differently:
   switching from the debug key to your own needs an uninstall first (Android refuses an update
   signed by another key), and that uninstall deletes the app's settings.
 - Debug builds never check any of this.
+- **Release builds in CI** (`.github/workflows/publish.yml`, `docs/RELEASING.md`): the
+  `publish-android` job writes the same four-key `keystore.properties` from three repository
+  secrets, `ANDROID_KEYSTORE_BASE64` (the `.jks`, base64), `ANDROID_KEY_ALIAS` and
+  `ANDROID_KEYSTORE_PASSWORD` (used as store and key password, as in Texture Manager 2). A
+  tag push fails without them. A manual run without them builds a debug-signed release for
+  sideload testing by setting `ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1`; never publish that APK.
 
 The Gradle download is pinned: `gradle/wrapper/gradle-wrapper.properties` carries the official
 `distributionSha256Sum` from gradle.org, so a tampered or wrong distribution fails the wrapper.
@@ -210,6 +216,17 @@ and fails on overlaps (toast vs dock, final card vs toast, stage under the nav) 
   (`src-tauri/src/net.rs`). A CA you installed for a home server works for Rust fetches as it
   does for the WebView; if the store can't be read, the bundled roots still work. Desktop TLS
   is unchanged.
+- **In-app updates** (Texture Manager 2's Android updater; `docs/RELEASING.md`). The desktop
+  updater plugin isn't built for Android. About 1.5 s after settings load, and from Settings ›
+  Updates, the shell's `android_check_app_update` reads `android-latest.json` from the latest
+  GitHub release (`src-tauri/src/android_update.rs`; parsing, version compare and URL checks in
+  `crates/endzone-core/src/update.rs`). **Download and install** first asks whether EndZone may
+  install packages (`REQUEST_INSTALL_PACKAGES`, the "Install unknown apps" setting), downloads
+  the APK over https from github.com / `*.githubusercontent.com` only (redirects included) to
+  the app cache (`cache/updates/update.apk`), checks its SHA-256 against the manifest, and hands
+  that one file to the system installer through `ApkUpdatePlugin.kt` and a FileProvider whose
+  only root is `cache/updates/`. Android shows its own install prompt; nothing installs
+  silently. Updates must be signed with the same release key and raise the version.
 - **Backups.** `allowBackup="false"`, and the backup and data-extraction rules exclude every
   domain, so `settings.json` (with your API keys) stays out of Google cloud backup and
   device-to-device transfer. A new phone starts with empty settings.
@@ -282,6 +299,18 @@ Added with the director tweaks (Dec 5; not run on a device yet):
 23. Highlights: after the first commercial on a stream, a replay or highlight package with the
     network's corner mark (or a REPLAY tag) keeps the tile live (the rail says "Highlight"),
     and a replay with a REPLAY tag right after a commercial brings the tile back.
+
+Added with the auto updater (Dec 6; not run on a device yet):
+
+24. In-app update: install release-signed vX, publish vX+1 (`docs/RELEASING.md`), open the app.
+    About 1.5 s later the "Update available" banner shows; **Download and install** opens the
+    "Install unknown apps" setting the first time (allow EndZone, come back, tap again), shows
+    the download percentage, then the system installer. After installing, the app opens as
+    vX+1 with your sources and settings. This also checks the FileProvider root
+    (`cache/updates/`) on a real device.
+25. Settings › Updates › **Check for updates** says "You are on the latest version (vX)." when
+    current, and "Could not check for updates. …" in airplane mode (the launch check stays
+    silent offline).
 
 - **`adb devices` is empty:** another cable/port, accept the USB prompt, or *Revoke USB
   debugging authorizations* and plug in again.

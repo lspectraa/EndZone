@@ -2,6 +2,34 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Auto updater and release pipeline (2026-12-06)
+
+Requested by Spectra on 2026-12-06: "begin planning and implementing an auto updater and build pipeline. should work
+exactly as tm2 does. i will generate keys after youre done". Everything mirrors Texture Manager 2 (`release/0.5.0`);
+ADR-013 and `docs/RELEASING.md` list the few EndZone differences.
+
+- **Release workflow.** New `.github/workflows/publish.yml` (TM2's), run only by a pushed `v*` tag or by hand. It
+  builds the Windows MSI, the macOS DMGs for Apple Silicon and Intel (ad-hoc signed, signature verified) and the
+  Android arm64 APK with `--locked`, signs the updater artifacts, and uploads everything with `latest.json` and
+  `android-latest.json` to a **draft** release. `ci.yml` is unchanged.
+- **Desktop auto updater.** `tauri-plugin-updater` and `tauri-plugin-process` (desktop only), `plugins.updater` in
+  `tauri.conf.json` with the release endpoint and a placeholder public key until Spectra generates the key,
+  `createUpdaterArtifacts`, and macOS `signingIdentity "-"`.
+- **Android in-app updates.** TM2's APK updater: `android-latest.json`, GitHub-only https downloads, SHA-256 check,
+  the system installer through a FileProvider limited to `cache/updates/`, and `REQUEST_INSTALL_PACKAGES`. Pure logic
+  in `endzone-core/src/update.rs`; five Android-only commands (29 in all).
+- **Update UI.** One silent check 1.5 s after launch, an "Update available" banner (Install and restart / Download
+  and install / Later) on the desktop and the phone, and Settings › Updates with "Check for updates".
+  `?simulateUpdate=1` tries it without a release.
+- **Version and dependency scripts** from TM2: `npm run sync:version` (package.json is the one version source),
+  `check:env`, `check:deps`, `check-tauri-versions.mjs`, and `npm run setup:updater-signing` (generates the updater
+  key and writes the public key; not run here). `.gitignore` blocks `*.key`, `*.jks`, `*.keystore`.
+- **Tooling.** Tauri pinned to 2.12.5 / tauri-build 2.7.4; MSRV 1.90 (the plugins need it); `.nvmrc` 24.
+- **Tests.** Vitest for the updater service (TM2's 10 tests plus the desktop path), the hook, the banner and both
+  Settings entries; Rust tests for the core update logic, the Android download helpers, the release config (versions,
+  updater config, workflow triggers and secrets, key patterns) and the updated security and Android config checks.
+  No test calls the network.
+
 ## [Unreleased] — College basketball, soccer and the director score in the game sheet (2026-12-06)
 
 Requested by Spectra on 2026-12-06 (PR #11 follow-up).

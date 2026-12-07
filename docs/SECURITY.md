@@ -17,6 +17,7 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 | HTTP redirects | No | `src-tauri/src/net.rs` + `url::redirect_allowed` |
 | `settings.json` on disk | Re-checked on load | `src-tauri/src/settings.rs`, `Session::sanitize` |
 | Provider windows (service pages) | No. They get no IPC at all | Capability scoped to `main`; navigation limited to http(s) |
+| App updates (`latest.json`, installers, `android-latest.json`, APKs) | No | Desktop: the updater plugin verifies each download against `plugins.updater.pubkey` (minisign). Android: `endzone-core/src/update.rs` + `src-tauri/src/android_update.rs` (https, GitHub hosts only, SHA-256), and Android installs only an APK signed with the same key |
 
 ## IPC surface
 
@@ -265,6 +266,30 @@ They check invariants, not just "no panic":
 | 12 | Low | Webview string arguments were unbounded | 256-byte cap | (shell code) |
 | 13 | Low | Video embeds weren't sandboxed | `sandbox` attribute | (UI code) |
 | 14 | Info | Sources loaded from `settings.json` weren't re-validated | `Session::sanitize` on load drops sources that fail and cleans headers | `settings::hand_edited_settings_are_sanitized_on_load`, `sources::sources_loaded_from_disk_are_rechecked` |
+
+## Auto updater (2026-12-06, ADR-013)
+
+Mirrors Texture Manager 2 (`docs/RELEASING.md`).
+
+- **Network.** One check per launch (1.5 s after settings load) and on "Check for updates": a GET of
+  `https://github.com/lspectraa/EndZone/releases/latest/download/latest.json` (desktop) or `android-latest.json`
+  (Android), following GitHub's redirect to `*.githubusercontent.com`. The download goes to the same hosts. Nothing is
+  sent beyond what any HTTPS request carries (IP address, user agent `EndZone/<version>` on Android); no identifiers,
+  no settings, no sources. It is not telemetry, and there is no other phone-home.
+- **Desktop integrity.** The Tauri updater plugin refuses any installer whose minisign signature doesn't verify
+  against the public key in `tauri.conf.json`. The private key lives only in the owner's `~/.tauri/endzone.key` and
+  the `TAURI_SIGNING_PRIVATE_KEY` Actions secret; `.gitignore` blocks `*.key`, `*.jks` and `*.keystore`, and
+  `release_config_tests.rs` checks that. Until the owner generates the key the committed pubkey is a non-base64
+  placeholder, so release builds fail instead of shipping an app that can't verify updates.
+- **Android integrity.** The manifest, the APK URL and every redirect must be https on github.com or
+  `*.githubusercontent.com` (no credentials, default port). The APK is streamed to `cache/updates/update.apk.partial`,
+  hashed, and renamed only when its SHA-256 matches the manifest; the install command accepts only that file. Android
+  itself then refuses an update not signed with the installed app's key. The manifest isn't signed (as in TM2): its
+  integrity rests on HTTPS to GitHub and on the repository's release permissions.
+- **Permissions.** Desktop: `updater:default` (check, download, install) and `process:default` (exit, relaunch), in
+  `desktop.json` only. Android: `REQUEST_INSTALL_PACKAGES` (the user still allows "Install unknown apps" and confirms
+  the system prompt) and one non-exported FileProvider whose only root is `cache/updates/`.
+- **Releases** are drafts until a person publishes them; the release workflow runs only on `v*` tags or by hand.
 
 ## Accepted risks and open items
 
