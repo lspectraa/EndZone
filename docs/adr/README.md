@@ -14,3 +14,4 @@
 | [010](ADR-010-featured-game-algorithm.md) | Featured game algorithm (FeatureScore) | Accepted, amended by 011 |
 | [011](ADR-011-big-moments-latency-watermarks.md) | Big moments, stream latency, tunable intervals, watermark detection | Accepted |
 | [012](ADR-012-android.md) | Android app: phone UI, four tiles, background audio and PiP, ML Kit OCR | Accepted |
+| [013](ADR-013-auto-updater.md) | Auto updater and tag-triggered release pipeline, as in Texture Manager 2 | Accepted |

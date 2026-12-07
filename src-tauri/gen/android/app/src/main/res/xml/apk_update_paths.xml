@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The FileProvider's only root (AndroidManifest.xml): cache/updates/, where android_update.rs puts
+  a downloaded, SHA-256-checked update APK (Tauri's app_cache_dir() on Android is the app's cache
+  dir). ApkUpdatePlugin hands that one file to the system installer. Pinned by
+  src-tauri/src/android_config_tests.rs; keep it this narrow.
+-->
+<paths>
+    <cache-path name="apk_updates" path="updates/" />
+</paths>

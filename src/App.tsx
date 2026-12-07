@@ -13,6 +13,8 @@ import { Ticker } from './components/Ticker';
 import { Toasts, type ToastItem } from './components/Toasts';
 import { TopBar } from './components/TopBar';
 import { Wipe } from './components/Wipe';
+import { AppUpdateBanner } from './components/AppUpdateBanner';
+import { useAppUpdate } from './updater/useAppUpdate';
 import { setReducedMotion } from './players/demoField';
 import type { CapturedFrame } from './players';
 import { showsOnHome } from './lib/boards';
@@ -96,6 +98,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const [settingsReady, setSettingsReady] = useState(false);
+  // One silent update check 1500 ms after settings load; Settings › Updates checks on demand.
+  const appUpdate = useAppUpdate({ ready: settingsReady });
   const [localToasts, setLocalToasts] = useState<ToastItem[]>([]);
   const focused = useRef<number | null>(null);
   // ---- multiview v3: layout, master volume, control bar, menus ----
@@ -823,6 +827,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         />
       )}
       <Toasts items={toasts} ready={snap != null} />
+      {appUpdate.bannerVisible && appUpdate.availableUpdate && (
+        <AppUpdateBanner update={appUpdate.availableUpdate} onDismiss={appUpdate.dismissBanner} />
+      )}
       {panel === 'sources' && (
         <SourcesPanel
           bridge={bridge}
@@ -846,6 +853,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onClose={closeSettings}
           onNudgeDelay={(tile, delta) => void send({ type: 'nudge_delay', tile, delta_ms: delta })}
           onFollowPicture={(tile, follow) => void send({ type: 'set_delay_follow', tile, on: follow })}
+          appUpdate={appUpdate}
         />
       )}
       {sheet && <ShortcutsSheet onClose={() => setSheet(false)} />}

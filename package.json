@@ -26,10 +26,16 @@
     "android:build:sideload": "node scripts/android.mjs build --debug-signed",
     "android:install": "node scripts/android.mjs install",
     "android:logcat": "node scripts/android.mjs logcat",
-    "clippy:android": "node scripts/clippy-android.mjs"
+    "clippy:android": "node scripts/clippy-android.mjs",
+    "sync:version": "node ./scripts/sync-version.mjs",
+    "check:env": "node ./scripts/check-prereqs.mjs",
+    "check:deps": "node ./scripts/check-deps.mjs",
+    "setup:updater-signing": "powershell -ExecutionPolicy Bypass -File ./scripts/setup-updater-signing.ps1"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "hls.js": "^1.7.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

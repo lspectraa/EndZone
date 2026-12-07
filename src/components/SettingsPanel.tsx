@@ -24,6 +24,10 @@ import {
 } from '../lib/settingsControls';
 import { BigSwitch, Knob, Meter, PictureCards } from './settings/controls';
 import { Box, RevealSwitch, SectionHead, type SectionId } from './settings/parts';
+import { RefreshIcon } from './icons';
+import { isAndroidPlatform, isSimulateUpdateEnabled, updatesShown } from '../updater/platform';
+import { UPDATE_TEXT } from '../updater/text';
+import type { AppUpdateState } from '../updater/useAppUpdate';
 
 interface Props {
   bridge: Bridge;
@@ -39,6 +43,8 @@ interface Props {
   onClose: () => void;
   onNudgeDelay?: (tile: number, deltaMs: number) => void;
   onFollowPicture?: (tile: number, follow: boolean) => void;
+  /** Update check state (`useAppUpdate`); Settings › Updates shows when it is given. */
+  appUpdate?: AppUpdateState;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -52,6 +58,7 @@ const SECTIONS: [SectionId, string, string][] = [
   ['delay', '06', 'Stream delay'],
   ['news', '07', 'News & clips'],
   ['time', '08', 'Timing'],
+  ['upd', '09', 'Updates'],
 ];
 
 const BOARD_SPORTS: [ExtraBoardSport, string][] = [
@@ -372,7 +379,10 @@ export function SettingsPanel({
   onClose,
   onNudgeDelay,
   onFollowPicture,
+  appUpdate,
 }: Props) {
+  const sections = SECTIONS.filter(([id]) => id !== 'upd' || (appUpdate != null && updatesShown()));
+  const total = sections.length;
   const [tab, setTab] = useState<SectionId>(initialTab);
   const [cfbdKey, setCfbdKey] = useState('');
   const [ytKey, setYtKey] = useState('');
@@ -420,15 +430,15 @@ export function SettingsPanel({
     if (focus) tabRefs.current[id]?.focus();
   };
   const onMenuKey = (e: KeyboardEvent) => {
-    const i = SECTIONS.findIndex(([id]) => id === tab);
+    const i = sections.findIndex(([id]) => id === tab);
     let n: number | null = null;
-    if (e.key === 'ArrowDown') n = (i + 1) % SECTIONS.length;
-    else if (e.key === 'ArrowUp') n = (i + SECTIONS.length - 1) % SECTIONS.length;
+    if (e.key === 'ArrowDown') n = (i + 1) % sections.length;
+    else if (e.key === 'ArrowUp') n = (i + sections.length - 1) % sections.length;
     else if (e.key === 'Home') n = 0;
-    else if (e.key === 'End') n = SECTIONS.length - 1;
+    else if (e.key === 'End') n = sections.length - 1;
     if (n == null) return;
     e.preventDefault();
-    const next = SECTIONS[n];
+    const next = sections[n];
     if (next) select(next[0], true);
   };
 
@@ -442,12 +452,13 @@ export function SettingsPanel({
     delay: delayTile ? `T${delayTile.index + 1} ${formatKnob(delayTile.delayMs)}` : '—',
     news: `${s.newsFeeds.length} ${s.newsFeeds.length === 1 ? 'feed' : 'feeds'}`,
     time: `Scores every ${formatSeconds(timingMs(SCOREBOARD_POLL_METER, s.scoreboardPollMs))}`,
+    upd: `v${appUpdate?.currentVersion ?? ''}`,
   };
 
   const panels: Record<SectionId, () => ReactNode> = {
     data: () => (
       <>
-        <SectionHead id="data" n="01" title="Data">
+        <SectionHead id="data" n="01" title="Data" total={total}>
           Where scores come from. EndZone ships with no sources and no keys.
         </SectionHead>
         <div className="grid2">
@@ -525,7 +536,7 @@ export function SettingsPanel({
     ),
     fav: () => (
       <>
-        <SectionHead id="fav" n="02" title="Favorites">
+        <SectionHead id="fav" n="02" title="Favorites" total={total}>
           Star the sports you follow. Pick teams from the scoreboard, grouped by sport. The director gives
           your teams a bonus (more when they are close and late), and the first sport you star a smaller one.
           A game gets a stream when you press Watch.
@@ -595,7 +606,7 @@ export function SettingsPanel({
     ),
     dir: () => (
       <>
-        <SectionHead id="dir" n="03" title="Director">
+        <SectionHead id="dir" n="03" title="Director" total={total}>
           The director scores every game on what is at stake right now (late and close, overtime, a scoring
           chance, playoffs, your teams) and features the best one. These set how hard it is to cut away.
         </SectionHead>
@@ -705,7 +716,7 @@ export function SettingsPanel({
     ),
     bb: () => (
       <>
-        <SectionHead id="bb" n="04" title="Baseball">
+        <SectionHead id="bb" n="04" title="Baseball" total={total}>
           Breaks and features for baseball boards.
         </SectionHead>
         <div className="grid2">
@@ -728,7 +739,7 @@ export function SettingsPanel({
     ),
     brk: () => (
       <>
-        <SectionHead id="brk" n="05" title="Breaks & display">
+        <SectionHead id="brk" n="05" title="Breaks & display" total={total}>
           Whether the grid shows scores. A tile in a commercial break keeps its picture: a lower-third shows
           the break, and the sound comes back on its own when play resumes.
         </SectionHead>
@@ -756,7 +767,7 @@ export function SettingsPanel({
     ),
     delay: () => (
       <>
-        <SectionHead id="delay" n="06" title="Stream delay">
+        <SectionHead id="delay" n="06" title="Stream delay" total={total}>
           Line each tile’s picture up with the scoreboard. This is the same per-tile delay as in Sources.
         </SectionHead>
         <div className="grid2">
@@ -773,7 +784,7 @@ export function SettingsPanel({
     ),
     news: () => (
       <>
-        <SectionHead id="news" n="07" title="News & clips">
+        <SectionHead id="news" n="07" title="News & clips" total={total}>
           EndZone bundles no feeds or channels. Headlines and clips link out.
         </SectionHead>
         <div className="grid2">
@@ -881,7 +892,7 @@ export function SettingsPanel({
     ),
     time: () => (
       <>
-        <SectionHead id="time" n="08" title="Timing">
+        <SectionHead id="time" n="08" title="Timing" total={total}>
           How often EndZone checks for commercials and asks your score feed for updates, how long a big moment
           holds the big tile, and how far behind the feed a stream is assumed to run. Changes apply at once.
         </SectionHead>
@@ -924,6 +935,45 @@ export function SettingsPanel({
         </div>
       </>
     ),
+    upd: () => {
+      if (!appUpdate) return null;
+      const { checkBusy, statusMessage, statusTone, currentVersion, runCheck } = appUpdate;
+      return (
+        <>
+          <SectionHead id="upd" n="09" title="Updates" total={total}>
+            {UPDATE_TEXT.subtitle}. EndZone checks once, shortly after it starts; installs are signed and
+            verified before they run.
+          </SectionHead>
+          <div className="grid2">
+            <Box span title="App version" aside={`v${currentVersion}`}>
+              <div className="inrow">
+                <button
+                  type="button"
+                  className="fbtn sm pri"
+                  disabled={checkBusy}
+                  onClick={() => void runCheck({ silent: false })}
+                >
+                  <RefreshIcon />
+                  {checkBusy ? UPDATE_TEXT.checking : UPDATE_TEXT.checkForUpdates}
+                </button>
+              </div>
+              {isAndroidPlatform() && <p className="hint">{UPDATE_TEXT.androidInstallHint}</p>}
+              {isSimulateUpdateEnabled() && <p className="hint">{UPDATE_TEXT.simulateNote}</p>}
+              {statusMessage &&
+                (statusTone === 'danger' ? (
+                  <p className="set-err" role="alert">
+                    {statusMessage}
+                  </p>
+                ) : (
+                  <p className="hint" role="status">
+                    {statusMessage}
+                  </p>
+                ))}
+            </Box>
+          </div>
+        </>
+      );
+    },
   };
 
   return (
@@ -950,7 +1000,7 @@ export function SettingsPanel({
           aria-orientation="vertical"
           onKeyDown={onMenuKey}
         >
-          {SECTIONS.map(([id, n, title], i) => (
+          {sections.map(([id, n, title], i) => (
             <button
               key={id}
               ref={(el) => {

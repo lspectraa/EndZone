@@ -12,18 +12,24 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 cc = "1"
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.7.4", features = [] }
 
 [dependencies]
 endzone-core = { path = "../crates/endzone-core" }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
-tauri = { version = "2", features = [] }
+tauri = { version = "2.12.5", features = [] }
 tauri-plugin-opener = "2.5.5"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Desktop app updater + relaunch, as in Texture Manager 2. Never compiled for Android or iOS; the
+# phone has its own APK updater (android_update.rs).
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2.14.1"
+tauri-plugin-process = "2.4"
 
 # Android: rustls' platform verifier needs JNI setup the shell doesn't do and panics without it.
 # The HTTP clients trust an explicit root set instead: the webpki roots plus the device's CA store
@@ -33,11 +39,15 @@ webpki-root-certs = "1"
 rustls = { version = "0.23", default-features = false, features = ["std"] }
 jni = "0.21"
 ndk-context = "0.1"
+# APK update downloads are checked against the SHA-256 in android-latest.json (android_update.rs).
+sha2 = "0.10"
 
 [dev-dependencies]
 # The Android root-set helper is also compiled and tested on the host.
 webpki-root-certs = "1"
 rustls = { version = "0.23", default-features = false, features = ["std"] }
+# So is the APK download's copy-and-hash step.
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [

@@ -80,3 +80,21 @@ or your own authorised content only.
       return it when closed.
 - [ ] With the OS "reduce motion" setting on, tiles don't animate between slots.
 - [ ] A screen reader announces tile labels, for example "Tile 1: … live, featured, audio on".
+
+## Updates and releases (ADR-013, docs/RELEASING.md)
+
+- [ ] Browser, no keys: `npm run dev`, open `http://localhost:1420/?simulateUpdate=1`. About 1.5 s later the
+      "Update available" banner shows `v0.1.0 → v0.1.1`; "Install and restart" shows the download percentage and
+      applies nothing; "Later" hides it. Settings › Updates (section 09 of 09) shows the simulate note. Without the
+      parameter, Settings has 8 sections and no banner appears.
+- [ ] Phone UI in a browser: `?mobile=1&simulateUpdate=1` shows the banner at the top and Settings lists
+      Updates as row 10.
+- [ ] After the keys exist: a manual publish run (Actions → publish → Run workflow) makes a draft release with the
+      MSI, both DMGs, the `.app.tar.gz` + `.sig` files, `latest.json`, the APK and `android-latest.json`. Both macOS
+      jobs pass "Verify macOS code signature". Delete the draft.
+- [ ] Real update: install vX from a published release, publish vX+1, start vX: the banner offers vX+1 and
+      "Install and restart" relaunches into it with sources and settings kept.
+- [ ] macOS first open: right-click → Open works; `xattr -cr "/Applications/EndZone.app"` fixes "damaged".
+- [ ] Android: "Download and install" asks for "Install unknown apps" once, then the system installer opens
+      (docs/android.md device checklist 24–25).
+- [ ] Offline: no message at launch; Settings › Updates › Check for updates says "Could not check for updates. …".

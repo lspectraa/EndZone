@@ -20,6 +20,14 @@ settings.local.json
 endzone-settings.json
 *.local.json
 
+# Tauri updater private keys must never be committed
+*.key
+!*.key.pub
+
+# Android signing material
+*.jks
+*.keystore
+
 # Replay outputs written locally
 /replay-out
 /fixtures-local

@@ -93,6 +93,41 @@ mutes the tile under a lower-third band until play resumes. Two toggles under Se
 - **No-hit watch** (on by default)
 - **Pitching changes are breaks** (on by default)
 
+## Install
+
+1. Open the latest [GitHub Release](https://github.com/lspectraa/EndZone/releases/latest).
+2. Download the installer for your device: Windows **`.msi`**, macOS **`.dmg`** (`aarch64` for Apple Silicon,
+   `x64` for Intel) or Android **`.apk`**. Not the `.sig`, `.app.tar.gz`, `latest.json` or `android-latest.json`
+   files; those are for the updater.
+3. Install and launch **EndZone** (on Android, allow installs from your browser or file manager if asked).
+4. EndZone ships with no sources: add your own in Sources.
+
+### macOS install
+
+Release DMGs are **ad-hoc signed** (`codesign -s -`) and are **not notarized**. Apple Silicon requires a signature on
+the app bundle; without one, macOS reports the app as damaged. Ad-hoc signing usually replaces that with the normal
+unidentified-developer prompt:
+
+1. Open the DMG and drag **EndZone** to **Applications**.
+2. Right-click the app and choose **Open**, or go to **System Settings → Privacy & Security → Open Anyway**.
+
+macOS: If the app says it's damaged or won't open after installing from the DMG, Gatekeeper is blocking the download
+because the build isn't notarized. Open Terminal and run `xattr -cr "/Applications/EndZone.app"`, then open EndZone
+again.
+
+### Updates
+
+Installed copies check for a newer release once, about 1.5 s after they start, and show an **Update available**
+banner when there is one. **Settings → Updates → Check for updates** checks on demand.
+
+- **Desktop** (Tauri updater plugin + the release's `latest.json`): **Install and restart** downloads the installer,
+  verifies its signature and restarts into the new version. Your sources and settings are kept.
+- **Android** (the release's `android-latest.json`): **Download and install** downloads the APK, checks its SHA-256
+  and opens the system installer. Android asks once to allow installs from EndZone.
+
+The check is a plain request to github.com; nothing about you or your sources is sent. How releases are built and
+signed: [docs/RELEASING.md](docs/RELEASING.md).
+
 ## Run it
 
 Prerequisites: Rust stable and Node 24.
@@ -143,6 +178,52 @@ npm run build && cargo build -p endzone --features tauri/custom-protocol
 scripts/smoke-xvfb.sh target/debug/endzone shot.png
 ```
 
+## Versioning and releases
+
+### Versioning
+
+**Single source of truth:** `package.json` → `"version"`. Bump that field, then run `npm run sync:version` (it also
+runs on every Tauri build). It updates the root `Cargo.toml`, `src-tauri/tauri.conf.json`, `Cargo.lock` and
+`package-lock.json`; `node scripts/sync-version.mjs --check` only reports drift.
+
+```sh
+npm run sync:version       # copy package.json's version everywhere
+npm run check:env          # prerequisite check (Node 24, npm, Rust; winget on Windows, Xcode CLT on macOS)
+npm run check:deps         # Tauri crate/npm versions, duplicate crates, cargo audit, npm audit
+```
+
+### Release builds (local)
+
+Bundled builds also write signed updater artifacts, so they need your private signing key (see
+[docs/RELEASING.md](docs/RELEASING.md), Signing keys):
+
+```powershell
+$env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content "$env:USERPROFILE\.tauri\endzone.key" -Raw).Trim()
+$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
+npm run tauri build
+```
+
+```sh
+TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/endzone.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" npm run tauri build
+```
+
+`cargo build -p endzone` and `npm run tauri build -- --debug --no-bundle` don't need the key.
+
+CI publishes draft desktop + Android releases via `.github/workflows/publish.yml` when you push a `v*` tag or run the
+workflow manually (Windows MSI, macOS DMG for arm64 and x64, Android arm64 APK). Desktop uploads include the updater
+`latest.json`; Android also uploads `android-latest.json` (version, APK URL, SHA-256) for in-app APK updates. A person
+publishes the draft.
+
+Tagged Android publishes **require** the signing secrets below (the job fails without them). Manual
+`workflow_dispatch` runs may omit them and fall back to a debug-signed APK for sideload testing:
+
+| Secret | Purpose |
+| --- | --- |
+| `TAURI_SIGNING_PRIVATE_KEY` | Updater signing key (desktop); no password secret |
+| `ANDROID_KEYSTORE_BASE64` | Base64-encoded `.jks` / `.keystore` |
+| `ANDROID_KEY_ALIAS` | Key alias |
+| `ANDROID_KEYSTORE_PASSWORD` | Store + key password (same value in CI) |
+
 ## Keyboard
 
 `1`–`8` focus a tile · `Enter`/`Space` pin or unpin · `Esc` unpin / close · `B` it's back ·
@@ -152,6 +233,7 @@ scripts/smoke-xvfb.sh target/debug/endzone shot.png
 
 - [Architecture](docs/ARCHITECTURE.md) and [ADRs](docs/adr/) (the director: ADR-010, amended by ADR-011)
 - [Android](docs/android.md) (ADR-012)
+- [Releasing and the auto updater](docs/RELEASING.md) (ADR-013)
 - [Open questions](docs/OPEN_QUESTIONS.md) (Q1 answered: Control Room)
 - [Sample replay report](docs/replay/sample-report.md)
 - [Changelog](CHANGELOG.md) and [manual PR checklist](PR_NOTES.md)

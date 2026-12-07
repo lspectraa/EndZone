@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { createBridge, DEFAULT_SETTINGS, type Bridge } from '../bridge';
 import { previewParams } from '../bridge/browser';
 import { createNativeMedia, type NativeMedia } from '../bridge/mobileNative';
+import { AppUpdateBanner } from '../components/AppUpdateBanner';
 import { Dialog } from '../components/Dialog';
 import { SettingsPanel } from '../components/SettingsPanel';
 import { SourcesPanel } from '../components/SourcesPanel';
@@ -11,6 +12,7 @@ import type { Quality } from '../lib/multiview';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import type { CapturedFrame } from '../players';
 import type { Command, GameView, Settings, UiSnapshot } from '../types';
+import { useAppUpdate } from '../updater/useAppUpdate';
 import { capacityFor, currentNet, loadPrefs, savePrefs, type MobilePrefs, type NetKind } from './lib/prefs';
 import {
   displayOrder,
@@ -76,7 +78,7 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
   const tab = get('tab');
   const sheet = get('sheet');
   const page = get('page');
-  const PAGES = ['data', 'fav', 'dir', 'bb', 'brk', 'delay', 'news', 'time', 'director', 'phone', 'sources'];
+  const PAGES = ['data', 'fav', 'dir', 'bb', 'brk', 'delay', 'news', 'time', 'upd', 'director', 'phone', 'sources'];
   // The Games and Settings tabs are gone. Old links land on Live, and `tab=settings` opens the sheet.
   const settings = get('settings') === '1' || tab === 'settings';
   const mapped: Tab | null =
@@ -117,6 +119,9 @@ export function MobileApp({
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const [settingsReady, setSettingsReady] = useState(false);
+  // One silent update check 1500 ms after settings load (Texture Manager 2's launch check).
+  const appUpdate = useAppUpdate({ ready: settingsReady });
   const [prefs, setPrefsState] = useState<MobilePrefs>(() => {
     const p = loadPrefs();
     return preview.layout ? { ...p, layout: preview.layout } : p;
@@ -151,6 +156,7 @@ export function MobileApp({
       .then((s) => {
         settingsRef.current = s;
         setSettings(s);
+        setSettingsReady(true);
       })
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
   }, [bridge, toast]);
@@ -953,6 +959,7 @@ export function MobileApp({
               settings={settings}
               prefs={prefs}
               sourceCount={sourceCount}
+              appVersion={appUpdate.currentVersion}
               onOpen={setPage}
               onSpoilers={(on) =>
                 void bridge.saveSettings({ spoilerFree: on }).then(setSettings, () => undefined)
@@ -1010,6 +1017,7 @@ export function MobileApp({
           onClose={() => setPage(null)}
           onNudgeDelay={(tile, delta_ms) => void send({ type: 'nudge_delay', tile, delta_ms })}
           onFollowPicture={(tile, on) => void send({ type: 'set_delay_follow', tile, on })}
+          appUpdate={appUpdate}
         />
       )}
       {settingsOpen && page === 'sources' && (
@@ -1022,6 +1030,13 @@ export function MobileApp({
           onNudgeDelay={(tile, delta_ms) => void send({ type: 'nudge_delay', tile, delta_ms })}
           onFollowPicture={(tile, on) => void send({ type: 'set_delay_follow', tile, on })}
           onSourcesChanged={(s) => setSourceCount(s.sources.length)}
+        />
+      )}
+      {appUpdate.bannerVisible && appUpdate.availableUpdate && (
+        <AppUpdateBanner
+          update={appUpdate.availableUpdate}
+          onDismiss={appUpdate.dismissBanner}
+          variant="mobile"
         />
       )}
     </div>

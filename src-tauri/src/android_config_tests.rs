@@ -3,7 +3,8 @@
 //! Reads the committed Gradle project under `gen/android` and fails `cargo test` when:
 //! - the app's data (settings.json holds the user's API keys) could go to a backup or a device
 //!   transfer (E6);
-//! - anything but the launcher activity is exported, a FileProvider or a broad shared path comes
+//! - anything but the launcher activity is exported, a FileProvider other than the one narrow
+//!   update root (ADR-013, which replaced E11's "no FileProvider") or a broad shared path comes
 //!   back (E11);
 //! - a release build could be signed with the debug key without the explicit opt-in, or the
 //!   Gradle download isn't pinned to a checksum (E12);
@@ -15,6 +16,9 @@ const BACKUP_RULES: &str = include_str!("../gen/android/app/src/main/res/xml/bac
 const EXTRACTION_RULES: &str =
     include_str!("../gen/android/app/src/main/res/xml/data_extraction_rules.xml");
 const NSC: &str = include_str!("../gen/android/app/src/main/res/xml/network_security_config.xml");
+const APK_UPDATE_PATHS: &str =
+    include_str!("../gen/android/app/src/main/res/xml/apk_update_paths.xml");
+const TAURI_CONF: &str = include_str!("../tauri.conf.json");
 const MAIN_ACTIVITY: &str =
     include_str!("../gen/android/app/src/main/java/app/endzone/desktop/MainActivity.kt");
 const APP_GRADLE: &str = include_str!("../gen/android/app/build.gradle.kts");
@@ -154,10 +158,73 @@ fn android_manifest_exports_only_the_launcher_activity() {
     {
         assert!(t.attr("android:exported").is_some(), "{t:?}");
     }
-    assert!(
-        all.iter().all(|t| t.name != "provider"),
-        "no FileProvider: nothing shares files (add a narrow cache-path if that changes)"
+}
+
+#[test]
+fn exactly_one_narrow_file_provider_for_updates() {
+    // In-app updates (Texture Manager 2's APK updater, ADR-013) need one FileProvider to hand the
+    // verified APK to the system installer. Exactly that one, not exported, per-intent grants only.
+    let all = tags(MANIFEST);
+    let providers: Vec<&Tag> = all.iter().filter(|t| t.name == "provider").collect();
+    assert_eq!(providers.len(), 1, "{providers:?}");
+    let p = providers[0];
+    assert_eq!(
+        p.attr("android:name"),
+        Some("androidx.core.content.FileProvider")
     );
+    assert_eq!(
+        p.attr("android:authorities"),
+        Some("${applicationId}.fileprovider")
+    );
+    assert_eq!(p.attr("android:exported"), Some("false"));
+    assert_eq!(p.attr("android:grantUriPermissions"), Some("true"));
+    let meta: Vec<&Tag> = all.iter().filter(|t| t.name == "meta-data").collect();
+    assert!(
+        meta.iter().any(
+            |m| m.attr("android:name") == Some("android.support.FILE_PROVIDER_PATHS")
+                && m.attr("android:resource") == Some("@xml/apk_update_paths")
+        ),
+        "{meta:?}"
+    );
+    // Its only root is the updates dir in the app cache (Tauri's app_cache_dir() on Android is the
+    // cache dir itself; android_update.rs writes cache/updates/update.apk).
+    let roots: Vec<(String, Option<String>)> = tags(APK_UPDATE_PATHS)
+        .into_iter()
+        .filter(|t| t.name != "paths")
+        .map(|t| (t.name.clone(), t.attr("path").map(str::to_string)))
+        .collect();
+    assert_eq!(
+        roots,
+        [("cache-path".to_string(), Some("updates/".to_string()))]
+    );
+    // The Kotlin plugin asks for the same authority.
+    let plugin =
+        include_str!("../gen/android/app/src/main/java/app/endzone/desktop/ApkUpdatePlugin.kt");
+    assert!(plugin.contains("\"${activity.packageName}.fileprovider\""));
+    let conf: serde_json::Value = serde_json::from_str(TAURI_CONF).unwrap();
+    assert_eq!(conf["identifier"], "app.endzone.desktop");
+    assert!(APP_GRADLE.contains("applicationId = \"app.endzone.desktop\""));
+}
+
+#[test]
+fn the_installer_permission_is_the_only_install_capability() {
+    let perms: Vec<String> = tags(MANIFEST)
+        .into_iter()
+        .filter(|t| t.name == "uses-permission")
+        .filter_map(|t| t.attr("android:name").map(str::to_string))
+        .collect();
+    assert!(perms.contains(&"android.permission.REQUEST_INSTALL_PACKAGES".to_string()));
+    // Nothing that would let the app install or delete silently, or read shared storage.
+    for p in [
+        "android.permission.INSTALL_PACKAGES",
+        "android.permission.DELETE_PACKAGES",
+        "android.permission.REQUEST_DELETE_PACKAGES",
+        "android.permission.MANAGE_EXTERNAL_STORAGE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+    ] {
+        assert!(!perms.contains(&p.to_string()), "{p}");
+    }
 }
 
 #[test]
@@ -193,6 +260,7 @@ fn no_broad_file_provider_paths() {
     assert_eq!(
         names,
         [
+            "apk_update_paths.xml",
             "backup_rules.xml",
             "data_extraction_rules.xml",
             "network_security_config.xml"

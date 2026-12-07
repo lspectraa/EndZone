@@ -34,9 +34,14 @@ These user-facing acknowledgments stay:
   channel or feed lists in runtime data; suggested feeds may only appear in docs.
 - No live network calls in tests. Use recorded or synthetic fixtures.
 - No telemetry or analytics. No LICENSE file (the owner decides).
-- CI is one Linux workflow, `pull_request` trigger only (opened, synchronize, reopened,
+- CI is one Linux workflow (`ci.yml`), `pull_request` trigger only (opened, synchronize, reopened,
   ready_for_review), drafts skipped. Never add `push`, `schedule`, `workflow_run`,
-  `pull_request_target`, or other triggers. Do not edit `.github/` to add triggers.
+  `pull_request_target`, or other triggers to it. The release workflow `publish.yml` (owner-approved
+  2026-12-06, ADR-013) is the only other workflow; its triggers are exactly `workflow_dispatch` and
+  `push` of `v*` tags, and it only makes draft releases. Never add other triggers or workflows, and
+  do not edit `.github/` to add triggers.
+- Updater keys and signing secrets never enter the repo (`docs/RELEASING.md`). The updater
+  `pubkey` in `tauri.conf.json` is public; the private key and the Android keystore are not.
 
 ## Architecture (short)
 
@@ -61,8 +66,12 @@ These user-facing acknowledgments stay:
   playback service and ML Kit OCR plugin (`app/src/main/java/app/endzone/desktop/`) and their
   JVM tests. Provider sign-in windows are desktop-only. Never commit keystores,
   `keystore.properties`, `local.properties`, APKs/AABs or `.so` files.
+- Updates and releases (ADR-013, as in Texture Manager 2): `src/updater/` (check on launch and from
+  Settings › Updates, banner), the desktop updater plugin (desktop only), the Android APK updater
+  (`endzone-core/src/update.rs`, `src-tauri/src/android_update.rs`), and `publish.yml` draft
+  releases. `package.json` is the one version source (`npm run sync:version`).
 
-See `docs/ARCHITECTURE.md`, `docs/android.md` and `docs/adr/`.
+See `docs/ARCHITECTURE.md`, `docs/android.md`, `docs/RELEASING.md` and `docs/adr/`.
 
 ## Commands
 
@@ -85,6 +94,12 @@ npm run screenshots               # docs/screenshots at 1440x900 + 1280x800 + la
 # App
 npm run tauri dev
 npm run tauri build -- --debug --no-bundle
+
+# Versions and releases (docs/RELEASING.md)
+npm run sync:version              # copy package.json's version to Cargo.toml, tauri.conf.json, the locks
+node scripts/sync-version.mjs --check
+npm run check:env                 # prerequisites
+npm run check:deps                # Tauri versions, duplicate crates, cargo audit, npm audit (by hand)
 
 # Android (docs/android.md; needs JDK 17, Android SDK, NDK r27c, rustup target aarch64-linux-android)
 npm run android:doctor

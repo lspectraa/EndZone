@@ -18,6 +18,7 @@ pub mod secret;
 pub mod session;
 pub mod sim;
 pub mod sources;
+pub mod update;
 
 /// Crate version, surfaced in the UI "about" line.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

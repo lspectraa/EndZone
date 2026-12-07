@@ -207,3 +207,30 @@ export function onAndroidShell(): boolean {
 export function createNativeMedia(): NativeMedia {
   return onAndroidShell() ? new AndroidMedia() : new NoNativeMedia();
 }
+
+/** Download progress of an Android APK update, from the `android-update-download-progress` event. */
+export interface ApkDownloadProgress {
+  downloaded: number;
+  total: number | null;
+}
+
+/**
+ * The Android app's in-app APK updater (Texture Manager 2's; `src-tauri/src/android_update.rs`).
+ * Only the Android capability grants these commands; `src/updater/updater.ts` uses them on the
+ * Android shell only. The desktop app has the Tauri updater plugin instead.
+ */
+export const androidUpdate = {
+  /** `{ status: 'unsupported' | 'upToDate' | 'available', … }` from android-latest.json. */
+  check: () => invoke<unknown>('android_check_app_update'),
+  /** Downloads and SHA-256-checks the APK; answers `{ path }`. */
+  download: (url: string, sha256: string) => invoke<unknown>('android_download_app_update', { url, sha256 }),
+  /** Opens the system package installer for the downloaded APK. */
+  install: (path: string) => invoke<unknown>('android_install_app_update', { path }),
+  /** Whether EndZone may install packages ("Install unknown apps"). */
+  canInstall: () => invoke<boolean>('android_can_install_packages'),
+  /** Opens the "Install unknown apps" settings page for EndZone. */
+  openPermissionSettings: () => invoke<unknown>('android_open_install_permission_settings'),
+  /** Listens to download progress; resolves to the unlisten function. */
+  onProgress: (cb: (p: ApkDownloadProgress) => void) =>
+    listen<ApkDownloadProgress>('android-update-download-progress', (e) => cb(e.payload)),
+};
