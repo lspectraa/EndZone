@@ -259,7 +259,7 @@ fn publish_workflow_matches_tm2() {
 #[test]
 fn signing_helper_writes_the_pubkey_and_keeps_the_key_outside_the_repo() {
     assert!(SIGNING_HELPER.contains(r#"".tauri\endzone.key""#));
-    assert!(SIGNING_HELPER.contains("npm run tauri signer generate -- -w $keyPath --ci -f -p \"\""));
+    assert!(SIGNING_HELPER.contains("npm run tauri signer generate -- -w $keyPath --ci -f"));
     assert!(SIGNING_HELPER.contains("src-tauri/tauri.conf.json"));
     assert!(SIGNING_HELPER
         .contains("TAURI_SIGNING_PRIVATE_KEY = full contents of the private key file"));

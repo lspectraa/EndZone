@@ -15,7 +15,10 @@ if (-not (Test-Path $keyPath)) {
   Write-Host "Generating updater signing keypair..."
   Push-Location (Join-Path $PSScriptRoot "..")
   try {
-    npm run tauri signer generate -- -w $keyPath --ci -f -p ""
+    # --ci with no password generates an unencrypted key. Do not pass -p "" here:
+    # Windows PowerShell 5.1 drops that empty argument, and the CLI then errors
+    # that --password is missing a value.
+    npm run tauri signer generate -- -w $keyPath --ci -f
   } finally {
     Pop-Location
   }
@@ -55,9 +58,9 @@ Write-Host "1. Back up the private key offline (password manager / encrypted dri
 Write-Host "   $keyPath"
 Write-Host "2. Add ONE GitHub Actions secret on lspectraa/EndZone:"
 Write-Host "   TAURI_SIGNING_PRIVATE_KEY = full contents of the private key file"
-Write-Host "   Do NOT create TAURI_SIGNING_PRIVATE_KEY_PASSWORD — this key has no password,"
+Write-Host "   Do NOT create TAURI_SIGNING_PRIVATE_KEY_PASSWORD - this key has no password,"
 Write-Host "   and GitHub cannot store an empty secret. Omit the env var entirely in CI."
-Write-Host "3. Repo Settings → Actions → General → Workflow permissions → Read and write"
+Write-Host "3. Repo Settings -> Actions -> General -> Workflow permissions -> Read and write"
 Write-Host "4. After the publish workflow creates a draft release, review assets and publish it."
 Write-Host "5. Optional later: Windows Authenticode signing for SmartScreen reputation."
 Write-Host ""

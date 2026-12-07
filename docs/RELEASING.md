@@ -148,11 +148,13 @@ Generate it once (Windows, from the repo root; TM2's documented way):
 npm run setup:updater-signing
 ```
 
-That runs `npm run tauri signer generate -- -w $env:USERPROFILE\.tauri\endzone.key --ci -f -p ""` when no key exists,
-writes the public key into `src-tauri/tauri.conf.json` (UTF-8, no BOM) and prints the action items. On macOS or Linux:
+That runs `npm run tauri signer generate -- -w $env:USERPROFILE\.tauri\endzone.key --ci -f` when no key exists,
+writes the public key into `src-tauri/tauri.conf.json` (UTF-8, no BOM) and prints the action items. `--ci` with no
+password flag is what creates a key with no password. Windows PowerShell 5.1 drops an explicit `-p ""`, and the CLI
+then rejects `--password` for having no value. On macOS or Linux:
 
 ```sh
-npm run tauri signer generate -- -w ~/.tauri/endzone.key --ci -p ""
+npm run tauri signer generate -- -w ~/.tauri/endzone.key --ci
 ```
 
 then paste the single line of `~/.tauri/endzone.key.pub` as the `"pubkey"` value. Leave out `-f` when a key already

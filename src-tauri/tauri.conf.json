@@ -42,7 +42,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE-WITH-ENDZONE-UPDATER-PUBKEY (run npm run setup:updater-signing)",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgwRkJCM0Y5Mzg5M0NDNEUKUldST3pKTTQrYlA3Z01VM0REdGp4bGJ2VS91a1Ixd3FNcUx4NDhaNUU5WHlBYlg2bnpMY2xLa1UK",
       "endpoints": ["https://github.com/lspectraa/EndZone/releases/latest/download/latest.json"],
       "windows": {
         "installMode": "passive"
