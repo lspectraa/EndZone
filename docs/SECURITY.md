@@ -20,10 +20,11 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 ## IPC surface
 
-The shell exposes **24 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
+The shell exposes **29 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
 pass 2 added `retry_data`, which takes no arguments and only clears the data-feed backoff; the
 mirror, game and linear-channel commands came with the source work; the Android app added
-`mobile_media`. The UI calls every one of them (a test checks this against `src/bridge/tauri.ts`
+`mobile_media`; the auto updater (2026-12-06, ADR-013) added the five Android update commands.
+The UI calls every one of them (a test checks this against `src/bridge/tauri.ts`
 and `src/bridge/mobileNative.ts`, and another checks that this page names each one):
 
 - **Engine:** `get_snapshot`, `engine_command`. Engine commands are a validated tagged enum
@@ -39,6 +40,9 @@ and `src/bridge/mobileNative.ts`, and another checks that this page names each o
 - **Games and channels:** `watch_game`, `list_linear_channels`, `watch_channel`
 - **Outside the app:** `open_external`, `open_provider_window` (desktop only)
 - **Phone:** `mobile_media` (Android only)
+- **Android updates:** `android_check_app_update`, `android_download_app_update`,
+  `android_install_app_update`, `android_can_install_packages`,
+  `android_open_install_permission_settings` (Android only)
 
 How the surface is controlled:
 
@@ -46,10 +50,13 @@ How the surface is controlled:
   covers them. A command runs only if a capability grants `allow-<command>`.
 - **The capabilities** apply to the `main` window only. `default.json` (every platform) grants
   the shared commands plus `core:event:allow-listen` and `core:event:allow-unlisten`;
-  `desktop.json` adds `open_provider_window` on Linux, macOS and Windows; `mobile.json` adds
-  `mobile_media` on Android only (2026-12-04, ADR-012). None grants `core:default` (window, app,
-  path, menu or tray APIs), plugin permissions or `remote` origins. The Android media and OCR
-  plugins (Kotlin) are reached from Rust only; their plugin commands are not granted.
+  `desktop.json` adds `open_provider_window` plus the desktop updater's `updater:default` and
+  `process:default` (check, download and install an update, then relaunch; 2026-12-06,
+  ADR-013) on Linux, macOS and Windows; `mobile.json` adds `mobile_media` (2026-12-04, ADR-012)
+  and the five Android update commands on Android only. None grants `core:default` (window, app,
+  path, menu or tray APIs), any other plugin permission or `remote` origins. The Android media,
+  OCR and APK-update plugins (Kotlin) are reached from Rust only; their plugin commands are not
+  granted.
 - **Android network.** These are the owner's decisions (ADR-012), kept on purpose so the user's
   own streams, tuners and add-ons work as on the desktop:
   - Cleartext HTTP is allowed in every build type: `usesCleartextTraffic="true"` and a network
@@ -68,7 +75,13 @@ How the surface is controlled:
 - **Android backups.** `allowBackup="false"`, and `res/xml/backup_rules.xml` (Android ≤ 11)
   and `data_extraction_rules.xml` (12+, cloud backup and device-to-device transfer) exclude
   every domain, so `settings.json` with the API keys never leaves the phone that way.
-- **No FileProvider.** The Android app shares no files; the manifest declares no provider.
+- **One narrow FileProvider (updates only).** The Android app shares exactly one directory:
+  `cache/updates/`, where a verified update APK waits for the system installer
+  (`res/xml/apk_update_paths.xml`, a single `cache-path`). The provider is not exported and
+  grants a read permission per intent only. `REQUEST_INSTALL_PACKAGES` lets EndZone open the
+  installer; Android still asks the user, and installs over EndZone only when the APK is signed
+  with the same key. Both came with the updater (2026-12-06, ADR-013), replacing the Dec 4 audit's
+  "no FileProvider" (E11); a test pins the exact shape.
 - **The opener plugin** runs from Rust only (`open_external`, http(s) URLs only). The webview
   has no `opener:*` permission.
 - **Verified in the real shell.** The headless smoke run prints `ui_ipc_calls=N`, the number
@@ -91,6 +104,10 @@ Input checks on the commands:
 | `open_provider_window` | strict URL rules, tile < 8. The window navigates only to http(s) and has no IPC. Not built on Android (the mobile stub is never granted) |
 | `find_another_stream` | tile index only. The replacement comes from the shell's catalog search, never a URL from the UI. Refuses demo mode, a tile with no stream, and a linear channel |
 | `engine_command` | a tagged enum; unknown types fail to deserialize. Slot commands are bounded by the core's slot layer |
+| `android_check_app_update` | Android only; no arguments. GETs `android-latest.json` from the published GitHub release (redirects re-checked: https, github.com or *.githubusercontent.com only); the core parses it and offers only a newer version whose APK URL and SHA-256 pass the same rules (`endzone-core/src/update.rs`) |
+| `android_download_app_update` | Android only. The URL must pass the GitHub https rule above and the digest must be 64 hex characters, before any request. The APK is written to `cache/updates/update.apk.partial`, hashed while it downloads, and kept only when the SHA-256 matches |
+| `android_install_app_update` | Android only. Accepts only the path of the APK a download just verified (`cache/updates/update.apk`); anything else is refused before Kotlin sees it. The system installer still asks the user |
+| `android_can_install_packages`, `android_open_install_permission_settings` | Android only; no arguments. Read the "Install unknown apps" state or open that settings page for EndZone |
 | `mobile_media` | Android only. A validated tagged enum (`src-tauri/src/mobile.rs`): title and subtitle ≤ 160 characters; the volume level is an unsigned integer that the UI clamps to 0…the phone's maximum before sending, and Android clamps it again |
 
 ## Content Security Policy
@@ -137,11 +154,14 @@ worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';
 - **Tests:** `src-tauri/src/security_tests.rs` checks every directive above, checks that no
   dangerous switches are set (asset protocol, `withGlobalTauri`, remote IPC, extra tauri
   features) in the desktop config **and** in the Android config merged over it (RFC 7396, as
-  the Tauri CLI does), allows the Android override to change only `bundle.targets` and
-  `app.security.devCsp`, and checks that the command list matches across `build.rs`,
+  the Tauri CLI does), allows the Android override to change only `bundle.targets`,
+  `bundle.createUpdaterArtifacts` (which must be false) and `app.security.devCsp`, allows plugin
+  config for the desktop updater only (pubkey, endpoints, Windows install mode; no `dangerous*`
+  switch), and checks that the command list matches across `build.rs`,
   `generate_handler!`, the capabilities, the UI bridge and this page.
   `src-tauri/src/android_config_tests.rs` checks the Android project: backups off and every
-  domain excluded, no FileProvider, the network security config and cleartext as documented,
+  domain excluded, exactly one FileProvider with a single `cache-path` for update APKs, the
+  network security config and cleartext as documented,
   release builds that fail without a keystore unless explicitly opted in, and a pinned Gradle
   checksum.
 - **Checked in the real webview:** the custom-protocol build renders the full Control Room
@@ -267,8 +287,9 @@ They check invariants, not just "no panic":
   the app's https traffic; that is the same trust the phone's browser gives that CA.
 - **Generated WebView client.** Tauri's generated `RustWebChromeClient.kt` (git-ignored,
   regenerated per build) still names a `.fileprovider` authority for camera capture from
-  `<input type=file capture>`. The app declares no provider and the UI has no file inputs
-  (`android_config_tests::the_ui_has_no_file_inputs`), so that path is unreachable.
+  `<input type=file capture>`. Since the updater (ADR-013) the app declares that authority, but
+  its only root is `cache/updates/`, which doesn't hold camera files, and the UI has no file
+  inputs (`android_config_tests::the_ui_has_no_file_inputs`), so that path stays unreachable.
 - **Smoke hook.** `ENDZONE_SMOKE_EXIT_MS` is honoured in all builds. It only exits the app
   after a delay and prints counts.
 - **npm advisories.** `npm audit --omit=dev` reports 0. The full `npm audit` reports 7

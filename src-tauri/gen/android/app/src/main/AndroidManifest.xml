@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- In-app updates (Texture Manager 2's APK updater): open the system installer for a
+         downloaded, SHA-256-checked release APK. Android still asks the user. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!--
       Cleartext (http://) streams and data are allowed in every build type, through the network
       security config (all domains, system + user CAs). Streams play the same as on the desktop.
@@ -49,9 +53,20 @@
             android:foregroundServiceType="mediaPlayback" />
 
         <!--
-          No FileProvider: nothing shares files. (The template's provider exposed the whole
+          One FileProvider, for in-app updates only: it shares cache/updates/, where the shell
+          puts a verified update APK for the system installer (res/xml/apk_update_paths.xml, a
+          single cache-path). Nothing else is shared. (The template's provider exposed the whole
           shared-storage root and cache dir. The UI has no file inputs, so the generated
-          WebChromeClient's camera-capture path, the only user, is never reached.)
+          WebChromeClient's camera-capture path never reaches this provider.)
         -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/apk_update_paths" />
+        </provider>
     </application>
 </manifest>

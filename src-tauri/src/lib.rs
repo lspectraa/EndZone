@@ -3,6 +3,7 @@
 
 #[cfg(target_os = "android")]
 mod android_ca;
+mod android_update;
 mod logos;
 mod mobile;
 mod net;
@@ -1129,6 +1130,37 @@ async fn mobile_media(
     native_media(&app, cmd).await
 }
 
+/// Android in-app updates (Texture Manager 2's APK updater; `android_update.rs`). Desktop answers
+/// `unsupported` or an error, and only `mobile.json` grants these five.
+#[tauri::command]
+async fn android_check_app_update(app: AppHandle) -> Result<serde_json::Value, String> {
+    android_update::check_app_update(app).await
+}
+
+#[tauri::command]
+async fn android_download_app_update(
+    app: AppHandle,
+    url: String,
+    sha256: String,
+) -> Result<serde_json::Value, String> {
+    android_update::download_app_update(app, url, sha256).await
+}
+
+#[tauri::command]
+async fn android_install_app_update(app: AppHandle, path: String) -> Result<(), String> {
+    android_update::install_app_update(app, path).await
+}
+
+#[tauri::command]
+async fn android_can_install_packages(app: AppHandle) -> Result<bool, String> {
+    android_update::can_install_packages(app).await
+}
+
+#[tauri::command]
+async fn android_open_install_permission_settings(app: AppHandle) -> Result<(), String> {
+    android_update::open_install_permission_settings(app).await
+}
+
 #[cfg(not(target_os = "android"))]
 async fn native_media(
     _app: &AppHandle,
@@ -1218,7 +1250,8 @@ pub fn run() {
     #[cfg(target_os = "android")]
     let builder = builder
         .plugin(mobile::android::init())
-        .plugin(mobile::android::init_ocr());
+        .plugin(mobile::android::init_ocr())
+        .plugin(android_update::android::init());
     builder
         .register_uri_scheme_protocol(logos::SCHEME, |ctx, request| {
             let cache = ctx
@@ -1281,6 +1314,11 @@ pub fn run() {
             open_external,
             open_provider_window,
             mobile_media,
+            android_check_app_update,
+            android_download_app_update,
+            android_install_app_update,
+            android_can_install_packages,
+            android_open_install_permission_settings,
         ])
         .run(tauri::generate_context!())
         .expect("error while running EndZone");

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AndroidMedia,
+  androidUpdate,
   clampSystemVolume,
   createNativeMedia,
   NoNativeMedia,
@@ -249,6 +250,48 @@ describe('AndroidMedia (mocked shell)', () => {
     emit({ payload: { type: 'noisy' } });
     emit({ payload: { type: 'skip' } });
     expect(got).toEqual([{ type: 'noisy' }]);
+    off();
+    expect(unlisten).toHaveBeenCalled();
+  });
+});
+
+describe('androidUpdate (mocked shell)', () => {
+  beforeEach(() => {
+    tauri.invoke.mockReset();
+    tauri.listen.mockReset();
+  });
+
+  it('calls the Android update commands by name with their arguments', async () => {
+    tauri.invoke.mockResolvedValue(true);
+    await androidUpdate.check();
+    expect(tauri.invoke).toHaveBeenLastCalledWith('android_check_app_update');
+    await androidUpdate.download('https://github.com/x.apk', 'ab'.repeat(32));
+    expect(tauri.invoke).toHaveBeenLastCalledWith('android_download_app_update', {
+      url: 'https://github.com/x.apk',
+      sha256: 'ab'.repeat(32),
+    });
+    await androidUpdate.install('/cache/updates/update.apk');
+    expect(tauri.invoke).toHaveBeenLastCalledWith('android_install_app_update', {
+      path: '/cache/updates/update.apk',
+    });
+    await expect(androidUpdate.canInstall()).resolves.toBe(true);
+    expect(tauri.invoke).toHaveBeenLastCalledWith('android_can_install_packages');
+    await androidUpdate.openPermissionSettings();
+    expect(tauri.invoke).toHaveBeenLastCalledWith('android_open_install_permission_settings');
+  });
+
+  it('forwards download progress payloads', async () => {
+    let emit: (e: { payload: unknown }) => void = () => undefined;
+    const unlisten = vi.fn();
+    tauri.listen.mockImplementation(async (_name, cb) => {
+      emit = cb;
+      return unlisten;
+    });
+    const got: unknown[] = [];
+    const off = await androidUpdate.onProgress((p) => got.push(p));
+    expect(tauri.listen).toHaveBeenCalledWith('android-update-download-progress', expect.any(Function));
+    emit({ payload: { downloaded: 10, total: 100 } });
+    expect(got).toEqual([{ downloaded: 10, total: 100 }]);
     off();
     expect(unlisten).toHaveBeenCalled();
   });

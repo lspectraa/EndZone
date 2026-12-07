@@ -180,7 +180,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   (Settings → Timing). Each request runs on its own short-lived thread. Then it ticks the engine and emits a `snapshot` event.
   Errors become rate-limited toasts with the key scrubbed. Bodies are capped at 8 MB, and
   requests time out after 12 s.
-- **Commands** mirror `src/bridge/types.ts` (24, the `COMMANDS` list in `build.rs`):
+- **Commands** mirror `src/bridge/types.ts` and the phone bridge (29, the `COMMANDS` list in
+  `build.rs`):
   - `get_snapshot`, `engine_command` (a tagged enum; includes the phone's slot commands)
   - `get_settings`, `save_settings`, `set_secret`, `retry_data`
   - `list_sources`, `add_stream_url`, `read_manifest`, `read_channel_streams`,
@@ -189,6 +190,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - `watch_game`, `list_linear_channels`, `watch_channel`
   - `open_external`, `open_provider_window` (desktop only)
   - `mobile_media` (Android only)
+  - `android_check_app_update`, `android_download_app_update`, `android_install_app_update`,
+    `android_can_install_packages`, `android_open_install_permission_settings` (Android only;
+    the in-app APK updater, see Updates below)
 - **Settings store.** `settings.json` lives in the OS app-config dir. It is written atomically,
   is owner-only on Unix, and keys are returned to the UI only as hints ("set (…7f2a)").
 - **Provider windows** are separate webview windows that load the service's own page. The
@@ -196,8 +200,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   frames are captured from them.
 - **ACL.** `build.rs` declares the commands above, so Tauri's ACL covers them. Three
   capabilities, all for `main` only: `default.json` (every platform) grants the shared commands
-  plus event listen/unlisten; `desktop.json` adds `open_provider_window` on Linux, macOS and
-  Windows; `mobile.json` adds `mobile_media` on Android. Nothing else is granted.
+  plus event listen/unlisten; `desktop.json` adds `open_provider_window` and the desktop
+  updater's `updater:default` and `process:default` on Linux, macOS and Windows; `mobile.json`
+  adds `mobile_media` and the five Android update commands on Android. Nothing else is granted.
 - **CSP**:
   - scripts and styles: self only
   - images: self, `data:`, `blob:` and the local `ezlogo:` logo cache only (no remote hosts)

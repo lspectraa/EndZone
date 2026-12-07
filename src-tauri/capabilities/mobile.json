@@ -1,8 +1,15 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "mobile",
-  "description": "Android-only command for the main window: the native media bridge (background audio session, picture-in-picture, insets, system media volume).",
+  "description": "Android-only commands for the main window: the native media bridge (background audio session, picture-in-picture, insets, system media volume) and the in-app APK updater (check android-latest.json, download and verify the APK, hand it to the system installer, the install-unknown-apps permission), as in Texture Manager 2.",
   "platforms": ["android"],
   "windows": ["main"],
-  "permissions": ["allow-mobile-media"]
+  "permissions": [
+    "allow-mobile-media",
+    "allow-android-check-app-update",
+    "allow-android-download-app-update",
+    "allow-android-install-app-update",
+    "allow-android-can-install-packages",
+    "allow-android-open-install-permission-settings"
+  ]
 }

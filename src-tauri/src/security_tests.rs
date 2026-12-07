@@ -419,10 +419,21 @@ fn platform_only_commands_stay_on_their_platform() {
         );
     }
     assert_eq!(mobile["platforms"], serde_json::json!(["android"]));
-    assert_eq!(
-        grants(&mobile),
-        BTreeSet::from(["allow-mobile-media".to_string()])
-    );
+    // The phone bridge plus TM2's Android APK updater (android_update.rs).
+    let android_update = [
+        "allow-android-check-app-update",
+        "allow-android-download-app-update",
+        "allow-android-install-app-update",
+        "allow-android-can-install-packages",
+        "allow-android-open-install-permission-settings",
+    ];
+    let mut want = BTreeSet::from(["allow-mobile-media".to_string()]);
+    want.extend(android_update.iter().map(|s| s.to_string()));
+    assert_eq!(grants(&mobile), want);
+    for g in android_update {
+        assert!(!shared.contains(g), "{g} is Android-only");
+        assert!(!grants(&desktop).contains(g), "{g} is Android-only");
+    }
 }
 
 #[test]
@@ -647,6 +658,7 @@ fn smoke_hook_and_logs_print_no_secrets() {
         .chain(include_str!("settings.rs").lines())
         .chain(include_str!("logos.rs").lines())
         .chain(include_str!("mobile.rs").lines())
+        .chain(include_str!("android_update.rs").lines())
         .filter(|l| {
             let t = l.trim_start();
             !t.starts_with("//")

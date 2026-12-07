@@ -39,11 +39,15 @@ webpki-root-certs = "1"
 rustls = { version = "0.23", default-features = false, features = ["std"] }
 jni = "0.21"
 ndk-context = "0.1"
+# APK update downloads are checked against the SHA-256 in android-latest.json (android_update.rs).
+sha2 = "0.10"
 
 [dev-dependencies]
 # The Android root-set helper is also compiled and tested on the host.
 webpki-root-certs = "1"
 rustls = { version = "0.23", default-features = false, features = ["std"] }
+# So is the APK download's copy-and-hash step.
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [
