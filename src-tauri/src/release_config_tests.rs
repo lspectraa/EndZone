@@ -163,3 +163,121 @@ fn pubkey_shape_check() {
         "QUJD".repeat(40)
     )));
 }
+
+const PUBLISH: &str = include_str!("../../.github/workflows/publish.yml");
+const CI: &str = include_str!("../../.github/workflows/ci.yml");
+const SIGNING_HELPER: &str = include_str!("../../scripts/setup-updater-signing.ps1");
+
+/// The lines of the top-level `on:` block (up to the next top-level key).
+fn on_block(workflow: &str) -> Vec<&str> {
+    let mut lines = workflow.lines().skip_while(|l| *l != "on:");
+    let mut out = vec![lines.next().expect("on: block")];
+    out.extend(
+        lines
+            .take_while(|l| l.is_empty() || l.starts_with(' '))
+            .filter(|l| !l.trim().is_empty()),
+    );
+    out
+}
+
+#[test]
+fn publish_workflow_matches_tm2() {
+    // Only a pushed v* tag or a manual run, exactly as TM2's publish.yml.
+    assert_eq!(
+        on_block(PUBLISH),
+        [
+            "on:",
+            "  workflow_dispatch:",
+            "  push:",
+            "    tags:",
+            "      - \"v*\""
+        ]
+    );
+    // The PR CI keeps its single pull_request trigger (AGENTS.md).
+    let ci_on = on_block(CI);
+    assert_eq!(ci_on[1], "  pull_request:", "{ci_on:?}");
+    assert!(
+        !ci_on.iter().any(|l| [
+            "push:",
+            "schedule:",
+            "workflow_run:",
+            "pull_request_target:",
+            "workflow_dispatch:"
+        ]
+        .contains(&l.trim())),
+        "{ci_on:?}"
+    );
+
+    for needle in [
+        "permissions:\n  contents: write",
+        "cancel-in-progress: false",
+        "fail-fast: false",
+        "args: \"--bundles msi -- --locked\"",
+        "args: \"--target aarch64-apple-darwin --bundles dmg -- --locked\"",
+        "args: \"--target x86_64-apple-darwin --bundles dmg -- --locked\"",
+        "npx tauri android build --apk --target aarch64 --ci -- --locked",
+        "run: npm run sync:version",
+        "echo \"APPLE_SIGNING_IDENTITY=-\" >> \"$GITHUB_ENV\"",
+        "TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}",
+        "ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}",
+        "ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}",
+        "ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}",
+        "releaseDraft: true",
+        "prerelease: false",
+        "includeUpdaterJson: true",
+        "updaterJsonPreferNsis: false",
+        "tagName: v__VERSION__",
+        "releaseName: \"EndZone v__VERSION__\"",
+        "gh release create \"$TAG\" --draft",
+        "gh release upload \"$TAG\" android-latest.json --clobber",
+        "\"aarch64-linux-android\": {",
+        "https://github.com/lspectraa/EndZone/releases/download/v${VERSION}/EndZone-${VERSION}-android-aarch64.apk",
+        // EndZone is a Cargo workspace: bundles and the cache live in the root target/.
+        "workspaces: \". -> target\"",
+        "find target -type f -name '*.dmg' -path '*bundle/dmg*' -print0",
+        // EndZone's Gradle needs all 4 keystore keys, or an explicit debug-signing opt-in.
+        "echo \"storePassword=$ANDROID_KEYSTORE_PASSWORD\"",
+        "echo \"keyPassword=$ANDROID_KEYSTORE_PASSWORD\"",
+        "echo \"ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1\" >> \"$GITHUB_ENV\"",
+        "EndZone ships with no sources: add your own after installing.",
+    ] {
+        assert!(PUBLISH.contains(needle), "publish.yml should contain {needle}");
+    }
+    assert_eq!(PUBLISH.matches("timeout-minutes: 45").count(), 2);
+    // The release body appears twice (desktop releaseBody and the Android NOTES).
+    assert_eq!(PUBLISH.matches("EndZone builds — Windows MSI").count(), 2);
+    // The key has no password: never pass a password variable (TM2's comment explains why).
+    assert!(!PUBLISH.contains("TAURI_SIGNING_PRIVATE_KEY_PASSWORD:"));
+    assert!(!PUBLISH.contains("find src-tauri/target"));
+    assert!(!PUBLISH.contains("\"./src-tauri -> target\""));
+    // No Apple certificate or notarization secrets until the owner enrolls.
+    assert!(!PUBLISH.contains("secrets.APPLE_"));
+    assert!(!PUBLISH.contains("APPLE_CERTIFICATE:"));
+    assert!(!PUBLISH.contains("APPLE_ID:"));
+}
+
+#[test]
+fn signing_helper_writes_the_pubkey_and_keeps_the_key_outside_the_repo() {
+    assert!(SIGNING_HELPER.contains(r#"".tauri\endzone.key""#));
+    assert!(SIGNING_HELPER.contains("npm run tauri signer generate -- -w $keyPath --ci -f -p \"\""));
+    assert!(SIGNING_HELPER.contains("src-tauri/tauri.conf.json"));
+    assert!(SIGNING_HELPER
+        .contains("TAURI_SIGNING_PRIVATE_KEY = full contents of the private key file"));
+    assert!(SIGNING_HELPER.contains("lspectraa/EndZone"));
+    let scripts = &json(PACKAGE_JSON)["scripts"];
+    assert_eq!(
+        scripts["setup:updater-signing"],
+        "powershell -ExecutionPolicy Bypass -File ./scripts/setup-updater-signing.ps1"
+    );
+    assert_eq!(scripts["sync:version"], "node ./scripts/sync-version.mjs");
+}
+
+#[test]
+fn on_block_reader() {
+    let wf =
+        "name: x\n\non:\n  push:\n    tags:\n      - \"v*\"\n\npermissions:\n  contents: read\n";
+    assert_eq!(
+        on_block(wf),
+        ["on:", "  push:", "    tags:", "      - \"v*\""]
+    );
+}
