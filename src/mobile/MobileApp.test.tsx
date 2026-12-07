@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   NoNativeMedia,
   parseNativeState,
@@ -365,5 +365,37 @@ describe('MobileApp', () => {
     expect(block).toHaveTextContent(/Hidden while spoiler-free is on/);
     expect(block.querySelector('.dscore-v')).toBeNull();
     expect(block.textContent ?? '').not.toMatch(/\b70\b/);
+  });
+});
+
+describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
+  beforeEach(() => {
+    localStorage.removeItem(PREFS_KEY);
+  });
+  afterEach(() => {
+    localStorage.removeItem('endzone.simulateUpdate');
+  });
+
+  it('a plain browser has no Updates row and no banner', async () => {
+    const { user } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    expect(within(dialog).queryByRole('button', { name: /Updates/ })).toBeNull();
+    expect(screen.queryByText('Update available')).toBeNull();
+  });
+
+  it('simulate mode: the launch check shows the banner, and Settings lists Updates as row 10', async () => {
+    localStorage.setItem('endzone.simulateUpdate', '1');
+    const { user } = await setup();
+    expect(await screen.findByText('Update available', {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Install and restart/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Dismiss update' }));
+    expect(screen.queryByText('Update available')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const row = within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: /Updates/ });
+    expect(row).toHaveTextContent('10');
+    await user.click(row);
+    expect(await screen.findByRole('heading', { level: 3, name: 'Updates' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Check for updates/ })).toBeInTheDocument();
   });
 });

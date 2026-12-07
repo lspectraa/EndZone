@@ -188,6 +188,15 @@ export function RefreshIcon() {
   );
 }
 
+/** Arrow down to a line: an update to download (the app update banner). */
+export function DownloadIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 3.5v11M7 10l5 5 5-5M4.5 20h15" {...S} strokeWidth={2.2} />
+    </svg>
+  );
+}
+
 /** A break slate. `slashed` is the action that turns commercial detection off. */
 export function CommercialIcon({ slashed = false }: { slashed?: boolean }) {
   return (

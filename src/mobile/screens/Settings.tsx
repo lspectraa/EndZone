@@ -1,4 +1,5 @@
 import type { SectionId } from '../../components/settings/parts';
+import { updatesShown } from '../../updater/platform';
 import { MARGIN_METER } from '../../lib/settingsControls';
 import type { Settings, SlotsView } from '../../types';
 import type { NativeView } from '../lib/useNativeMedia';
@@ -17,19 +18,28 @@ const ROWS: { id: SettingsPage; n: string; title: string; icon: IconName }[] = [
   { id: 'news', n: '07', title: 'News & clips', icon: 'list' },
   { id: 'phone', n: '08', title: 'Phone', icon: 'phone' },
   { id: 'time', n: '09', title: 'Timing', icon: 'gear' },
+  { id: 'upd', n: '10', title: 'Updates', icon: 'sync' },
 ];
+
+/** The rows shown: Updates only in the installed app or simulate mode (as in Texture Manager 2). */
+function settingsRows(): typeof ROWS {
+  return ROWS.filter((r) => r.id !== 'upd' || updatesShown());
+}
 
 /** Settings list: the desktop sections open full-screen; Director and Phone are phone pages. */
 export function SettingsList({
   settings,
   prefs,
   sourceCount,
+  appVersion,
   onOpen,
   onSpoilers,
 }: {
   settings: Settings;
   prefs: MobilePrefs;
   sourceCount: number;
+  /** The running version (Updates row summary). */
+  appVersion?: string;
   onOpen: (p: SettingsPage) => void;
   onSpoilers: (on: boolean) => void;
 }) {
@@ -41,6 +51,7 @@ export function SettingsList({
     brk: settings.spoilerFree ? 'Spoiler-free' : 'Scores on',
     news: `${settings.newsFeeds.length} ${settings.newsFeeds.length === 1 ? 'feed' : 'feeds'}`,
     phone: `${prefs.cellularTiles} on mobile data${prefs.cellularCap720 ? ' · 720p' : ''}`,
+    upd: appVersion ? `v${appVersion}` : undefined,
   };
   return (
     <div className="m-page-in m-settings">
@@ -55,7 +66,7 @@ export function SettingsList({
         <Icon name="back" />
       </button>
       <ul className="m-setlist">
-        {ROWS.map((r) => (
+        {settingsRows().map((r) => (
           <li key={r.id}>
             <button type="button" onClick={() => onOpen(r.id)}>
               <span className="n">{r.n}</span>
@@ -88,7 +99,7 @@ function SubHead({ n, title, onBack }: { n: string; title: string; onBack: () =>
         <p className="kick" aria-hidden="true">
           Section {n}
           <span className="hash" />
-          <span className="m">of 09</span>
+          <span className="m">of {String(settingsRows().length).padStart(2, '0')}</span>
         </p>
         <h1 className="m-subhead-t">{title}</h1>
       </div>

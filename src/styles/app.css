@@ -1854,3 +1854,169 @@ sup {
 .lg.has b {
   visibility: hidden;
 }
+
+/* ---------- app update banner (Texture Manager 2's AppUpdateBanner; desktop + phone) ---------- */
+.update-banner {
+  position: fixed;
+  z-index: 30;
+  top: calc(var(--top-h) + var(--ticker-h) + 12px);
+  right: 16px;
+  width: min(440px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  color: var(--ink);
+  background: linear-gradient(180deg, var(--pop-1, var(--chrome)), var(--pop-2, var(--panel)));
+  border: 1.5px solid var(--amber-line, var(--line));
+  box-shadow:
+    6px 6px 0 var(--soft-shadow, var(--scrim)),
+    0 18px 48px var(--soft-shadow, var(--scrim));
+  font-family: var(--f-ui);
+}
+.update-banner-main {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.update-banner-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--amber, var(--acc));
+  background: var(--amber-soft, var(--chip-bg));
+}
+.update-banner-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.update-banner-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.update-banner-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.update-banner-title {
+  margin: 0;
+  font-weight: 700;
+  font-size: 15px;
+}
+.update-banner-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font: 600 12px/1.4 var(--f-num);
+  color: var(--ink-2);
+  border: 1px solid var(--line-2, var(--line));
+}
+.update-banner-arrow {
+  color: var(--amber, var(--acc));
+}
+.update-banner-meta,
+.update-banner-notes,
+.update-banner-progress {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--mut);
+}
+.update-banner-notes {
+  color: var(--ink-3);
+  white-space: pre-line;
+  max-height: 7.5em;
+  overflow: auto;
+}
+.update-banner-error {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--tally-ink, var(--acc));
+}
+.update-banner-track {
+  position: relative;
+  height: 4px;
+  margin-top: 4px;
+  overflow: hidden;
+  background: var(--line-2, var(--line));
+}
+.update-banner-fill {
+  height: 100%;
+  background: var(--amber, var(--acc));
+  transition: width var(--t-fast, 160ms) linear;
+}
+.update-banner-fill--indeterminate {
+  width: 40%;
+  animation: update-banner-slide 1.2s ease-in-out infinite;
+}
+.update-banner-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.update-banner-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 12px;
+  font: 600 13px/1 var(--f-ui);
+  cursor: pointer;
+  border: 1px solid var(--line-2, var(--line));
+}
+.update-banner-actions button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.update-banner-actions svg {
+  width: 14px;
+  height: 14px;
+}
+.update-banner-install {
+  color: var(--amber-ink, var(--on-acc));
+  background: var(--amber, var(--acc));
+  border-color: var(--amber, var(--acc));
+}
+.update-banner-later {
+  color: var(--ink);
+  background: transparent;
+}
+.update-banner-spin {
+  display: inline-flex;
+  animation: update-banner-spin 1s linear infinite;
+}
+@keyframes update-banner-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes update-banner-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .update-banner-spin,
+  .update-banner-fill--indeterminate {
+    animation: none;
+  }
+  .update-banner-fill {
+    transition: none;
+  }
+}
+.rm .update-banner-spin,
+.rm .update-banner-fill--indeterminate {
+  animation: none;
+}

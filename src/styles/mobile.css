@@ -2313,3 +2313,16 @@
     transition-duration: 0s !important;
   }
 }
+
+/* App update banner on the phone: full width under the status bar, above the tabs. */
+.update-banner.update-banner--mobile {
+  top: calc(var(--m-top) + 8px);
+  left: calc(var(--m-left) + 8px);
+  right: calc(var(--m-right) + 8px);
+  width: auto;
+  z-index: 190;
+}
+.update-banner--mobile .update-banner-actions button {
+  min-height: var(--m-hit);
+  padding: 8px 16px;
+}
