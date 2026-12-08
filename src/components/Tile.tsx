@@ -42,7 +42,7 @@ export interface TileActions {
   onNotBreak: (tile: number) => void;
   onOpenProvider: (tile: number, url: string) => void;
   onFocusTile: (tile: number) => void;
-  /** Open the sources panel (recovery for a stream that won't play). */
+  /** Open Settings › Sources (recovery for a stream that won't play). */
   onOpenSources?: () => void;
   /** A decoded frame, about once a second, including while the game is on. Provider windows never call this. */
   onFrame?: (tile: number, frame: CapturedFrame) => void | Promise<unknown>;

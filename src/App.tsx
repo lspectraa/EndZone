@@ -6,8 +6,8 @@ import type { Quality } from './lib/multiview';
 import { Home } from './components/Home';
 import { Rail } from './components/Rail';
 import { SettingsPanel } from './components/SettingsPanel';
+import type { SectionId } from './components/settings/parts';
 import { ShortcutsSheet } from './components/ShortcutsSheet';
-import { SourcesPanel } from './components/SourcesPanel';
 import { Stage, type SwapRequest } from './components/Stage';
 import { Ticker } from './components/Ticker';
 import { Toasts, type ToastItem } from './components/Toasts';
@@ -74,7 +74,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [snap, setSnap] = useState<UiSnapshot | null>(null);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [sourceCount, setSourceCount] = useState(0);
-  const [panel, setPanel] = useState<'sources' | 'settings' | null>(null);
+  const [panel, setPanel] = useState<'settings' | null>(null);
+  // Settings opens on Data from the gear, and on Sources from the Sources button, `S` or a tile.
+  const [settingsTab, setSettingsTab] = useState<SectionId>('data');
   const [screen, setScreen] = useState<'home' | 'watch'>(() => {
     const browser = (injected?.kind ?? 'browser') === 'browser';
     if (
@@ -164,18 +166,45 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     },
     [rm],
   );
-  const openSettings = useCallback(() => throughWipe(() => setPanel('settings')), [throughWipe]);
+  // Focus goes back to whatever opened Settings (the gear, the Sources button, a tile).
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const openSettings = useCallback(
+    () =>
+      throughWipe(() => {
+        returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setSettingsTab('data');
+        setPanel('settings');
+      }),
+    [throughWipe],
+  );
+  const openSources = useCallback(
+    () =>
+      throughWipe(() => {
+        returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setSettingsTab('src');
+        setPanel('settings');
+      }),
+    [throughWipe],
+  );
   // Esc or "← Live" closes Settings. Focus returns to the gear, or to the stage when
   // Settings was opened from the feed status on Multiview (the gear is Live-only).
   const closeSettings = useCallback(
     () =>
       throughWipe(() => {
         setPanel(null);
+        // Sources may have changed in Settings › Sources.
+        void bridge
+          .listSources()
+          .then((s) => setSourceCount(s.sources.length))
+          .catch(() => undefined);
         window.setTimeout(() => {
-          (document.getElementById('open-settings') ?? document.getElementById('stage'))?.focus();
+          const back = returnFocus.current;
+          returnFocus.current = null;
+          if (back?.isConnected && back !== document.body) back.focus();
+          else (document.getElementById('open-settings') ?? document.getElementById('stage'))?.focus();
         }, 0);
       }),
-    [throughWipe],
+    [throughWipe, bridge],
   );
 
   useEffect(() => setReducedMotion(rm), [rm]);
@@ -529,7 +558,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         if (inside('.dock, .strip, .pop, [role="menu"], [role="slider"]')) return;
         nudgeVolume(k === 'arrowup' ? 5 : -5);
       }       else if (k === 'd' && snap) void send({ type: 'set_director', on: !snap.directorOn });
-      else if (k === 's') setPanel('sources');
+      else if (k === 's') openSources();
       else if (k === 'b' || k === 'n') {
         const ft = focusedTile();
         if (ft == null) toast('Focus a tile first (1–8)');
@@ -590,6 +619,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     giveAudio,
     openSwap,
     syncIndex,
+    openSources,
   ]);
 
   const audio: AudioReadout = (() => {
@@ -659,7 +689,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         onRetryData={() =>
           void bridge.retryData().catch((e) => toast(e instanceof Error ? e.message : String(e)))
         }
-        onSources={() => setPanel('sources')}
+        onSources={openSources}
         onSettings={openSettings}
         onHome={() => setScreen('home')}
         onWatch={() => setScreen('watch')}
@@ -780,7 +810,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
             focused.current = t;
             setSelected(t);
           }}
-          onOpenSources={() => setPanel('sources')}
+          onOpenSources={openSources}
           onFrame={onFrame}
           onToggleMute={(tile) => {
             if (snap.directorOn) return;
@@ -829,18 +859,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       {appUpdate.bannerVisible && appUpdate.availableUpdate && (
         <AppUpdateBanner update={appUpdate.availableUpdate} onDismiss={appUpdate.dismissBanner} />
       )}
-      {panel === 'sources' && (
-        <SourcesPanel
-          bridge={bridge}
-          mode={snap?.mode ?? 'demo'}
-          tiles={snap?.tiles ?? []}
-          games={games}
-          onClose={() => setPanel(null)}
-          onNudgeDelay={(tile, delta) => void send({ type: 'nudge_delay', tile, delta_ms: delta })}
-          onFollowPicture={(tile, follow) => void send({ type: 'set_delay_follow', tile, on: follow })}
-          onSourcesChanged={(s) => setSourceCount(s.sources.length)}
-        />
-      )}
       {panel === 'settings' && (
         <SettingsPanel
           bridge={bridge}
@@ -848,6 +866,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           games={games}
           tiles={snap?.tiles ?? []}
           reducedMotion={rm}
+          initialTab={settingsTab}
           onChange={setSettings}
           onClose={closeSettings}
           onNudgeDelay={(tile, delta) => void send({ type: 'nudge_delay', tile, delta_ms: delta })}

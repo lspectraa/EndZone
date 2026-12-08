@@ -162,8 +162,14 @@ describe('BrowserBridge (preview)', () => {
     const b = new BrowserBridge();
     expect((await b.listSources()).sources).toEqual([]);
     await expect(b.setSecret()).rejects.toThrow(/desktop app/);
-    await expect(b.saveSource({ kind: 'stream_link', address: 'ftp://x.example.org/a' })).rejects.toThrow(/Only http/);
-    const s = await b.saveSource({ kind: 'stream_link', address: 'https://stream.example.org/a.m3u8', carries: 'Ch 4.1' });
+    await expect(b.saveSource({ kind: 'stream_link', address: 'ftp://x.example.org/a' })).rejects.toThrow(
+      /Only http/,
+    );
+    const s = await b.saveSource({
+      kind: 'stream_link',
+      address: 'https://stream.example.org/a.m3u8',
+      carries: 'Ch 4.1',
+    });
     expect(s.entries?.[0]?.name).toBe('Stream link · stream.example.org');
     // Adding only saves: no tile.
     expect(s.tiles).toEqual([]);
@@ -171,7 +177,9 @@ describe('BrowserBridge (preview)', () => {
 
   it('detects what was pasted or dropped without fetching', async () => {
     const b = new BrowserBridge();
-    expect((await b.detectSource('#EXTM3U\n#EXTINF:-1,Example\nhttps://a.example.com/1.m3u8\n')).kind).toBe('m3u_text');
+    expect((await b.detectSource('#EXTM3U\n#EXTINF:-1,Example\nhttps://a.example.com/1.m3u8\n')).kind).toBe(
+      'm3u_text',
+    );
     expect((await b.detectSource('stremio://addon.example.org/manifest.json')).kind).toBe('addon');
     expect((await b.detectSource('192.168.1.20')).kind).toBe('tuner');
     expect((await b.detectSource('https://live.example.com/a.m3u8')).kind).toBe('stream_link');

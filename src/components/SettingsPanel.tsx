@@ -24,6 +24,8 @@ import {
 } from '../lib/settingsControls';
 import { BigSwitch, Knob, Meter, PictureCards } from './settings/controls';
 import { Box, RevealSwitch, SectionHead, type SectionId } from './settings/parts';
+import { sourcesSummary } from '../lib/sourcesText';
+import { SourcesSection } from './settings/SourcesSection';
 import { RefreshIcon } from './icons';
 import { isAndroidPlatform, isSimulateUpdateEnabled, updatesShown } from '../updater/platform';
 import { UPDATE_TEXT } from '../updater/text';
@@ -51,14 +53,15 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const SECTIONS: [SectionId, string, string][] = [
   ['data', '01', 'Data'],
-  ['fav', '02', 'Favorites'],
-  ['dir', '03', 'Director'],
-  ['bb', '04', 'Baseball'],
-  ['brk', '05', 'Breaks & display'],
-  ['delay', '06', 'Stream delay'],
-  ['news', '07', 'News & clips'],
-  ['time', '08', 'Timing'],
-  ['upd', '09', 'Updates'],
+  ['src', '02', 'Sources'],
+  ['fav', '03', 'Favorites'],
+  ['dir', '04', 'Director'],
+  ['bb', '05', 'Baseball'],
+  ['brk', '06', 'Breaks & display'],
+  ['delay', '07', 'Stream delay'],
+  ['news', '08', 'News & clips'],
+  ['time', '09', 'Timing'],
+  ['upd', '10', 'Updates'],
 ];
 
 const BOARD_SPORTS: [ExtraBoardSport, string][] = [
@@ -289,7 +292,7 @@ function StreamDelay({
   const radios = useRef<(HTMLButtonElement | null)[]>([]);
 
   if (!tile) {
-    return <p className="hint">No tile has a stream yet. Add one in Sources; its delay shows up here.</p>;
+    return <p className="hint">No tile has a stream yet. Save one in Sources, then put it on a tile from Live; its delay shows up here.</p>;
   }
   const label = (t: TileView) => {
     const g = games.find((x) => x.id === t.gameId);
@@ -390,6 +393,17 @@ export function SettingsPanel({
   const [feedUrl, setFeedUrl] = useState('');
   const [playlist, setPlaylist] = useState('');
   const [err, setErr] = useState<string | null>(null);
+  const [srcSummary, setSrcSummary] = useState('');
+  useEffect(() => {
+    let live = true;
+    void bridge
+      .listSources()
+      .then((st) => live && setSrcSummary(sourcesSummary(st.entries ?? [])))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [bridge]);
   // The meters move at once; the saved value follows from the shell.
   const [margin, setMargin] = useState(s.directorMargin);
   const [sticky, setSticky] = useState(s.directorStickiness);
@@ -445,6 +459,7 @@ export function SettingsPanel({
   const delayTile = tiles.find((t) => t.source && t.featured) ?? tiles.find((t) => t.source);
   const summary: Record<SectionId, string> = {
     data: { demo: 'Demo', cfbd: 'CFBD', espn: 'ESPN' }[s.dataAdapter],
+    src: srcSummary,
     fav: `${s.favoriteSports.length} sports · ${s.favoriteTeams.length} teams`,
     dir: `+${sticky + margin} to cut`,
     bb: s.baseballNoHitWatch ? 'No-hit on' : '—',
@@ -456,6 +471,15 @@ export function SettingsPanel({
   };
 
   const panels: Record<SectionId, () => ReactNode> = {
+    src: () => (
+      <SourcesSection
+        bridge={bridge}
+        total={total}
+        games={games}
+        onOpenDelay={() => select('delay', true)}
+        onSummary={setSrcSummary}
+      />
+    ),
     data: () => (
       <>
         <SectionHead id="data" n="01" title="Data" total={total}>
@@ -536,7 +560,7 @@ export function SettingsPanel({
     ),
     fav: () => (
       <>
-        <SectionHead id="fav" n="02" title="Favorites" total={total}>
+        <SectionHead id="fav" n="03" title="Favorites" total={total}>
           Star the sports you follow. Pick teams from the scoreboard, grouped by sport. The director gives
           your teams a bonus (more when they are close and late), and the first sport you star a smaller one.
           A game gets a stream when you press Watch.
@@ -606,7 +630,7 @@ export function SettingsPanel({
     ),
     dir: () => (
       <>
-        <SectionHead id="dir" n="03" title="Director" total={total}>
+        <SectionHead id="dir" n="04" title="Director" total={total}>
           The director scores every game on what is at stake right now (late and close, overtime, a scoring
           chance, playoffs, your teams) and features the best one. These set how hard it is to cut away.
         </SectionHead>
@@ -716,7 +740,7 @@ export function SettingsPanel({
     ),
     bb: () => (
       <>
-        <SectionHead id="bb" n="04" title="Baseball" total={total}>
+        <SectionHead id="bb" n="05" title="Baseball" total={total}>
           Breaks and features for baseball boards.
         </SectionHead>
         <div className="grid2">
@@ -739,7 +763,7 @@ export function SettingsPanel({
     ),
     brk: () => (
       <>
-        <SectionHead id="brk" n="05" title="Breaks & display" total={total}>
+        <SectionHead id="brk" n="06" title="Breaks & display" total={total}>
           Whether the grid shows scores. A tile in a commercial break keeps its picture: a lower-third shows
           the break, and the sound comes back on its own when play resumes.
         </SectionHead>
@@ -767,11 +791,12 @@ export function SettingsPanel({
     ),
     delay: () => (
       <>
-        <SectionHead id="delay" n="06" title="Stream delay" total={total}>
-          Line each tile’s picture up with the scoreboard. This is the same per-tile delay as in Sources.
+        <SectionHead id="delay" n="07" title="Stream delay" total={total}>
+          Line each tile’s picture up with the scoreboard. Each tile keeps its own delay; you can also nudge it on
+          the tile itself.
         </SectionHead>
         <div className="grid2">
-          <Box span title="Delay" aside="same nudge as Sources">
+          <Box span title="Delay" aside="per tile · same nudge as the tile’s own controls">
             <StreamDelay
               tiles={tiles}
               games={games}
@@ -784,7 +809,7 @@ export function SettingsPanel({
     ),
     news: () => (
       <>
-        <SectionHead id="news" n="07" title="News & clips" total={total}>
+        <SectionHead id="news" n="08" title="News & clips" total={total}>
           EndZone bundles no feeds or channels. Headlines and clips link out.
         </SectionHead>
         <div className="grid2">
@@ -892,7 +917,7 @@ export function SettingsPanel({
     ),
     time: () => (
       <>
-        <SectionHead id="time" n="08" title="Timing" total={total}>
+        <SectionHead id="time" n="09" title="Timing" total={total}>
           How often EndZone checks for commercials and asks your score feed for updates, how long a big moment
           holds the big tile, and how far behind the feed a stream is assumed to run. Changes apply at once.
         </SectionHead>
@@ -929,7 +954,7 @@ export function SettingsPanel({
             <p className="hint">
               How far a stream&rsquo;s picture runs behind the score feed when nothing has measured it. The
               director times a big-moment cut to land before the stream shows the play. A tile&rsquo;s own delay
-              (Stream delay, or Sources) always wins.
+              (Settings &rarr; Stream delay, or the tile&rsquo;s controls) always wins.
             </p>
           </Box>
         </div>
@@ -940,7 +965,7 @@ export function SettingsPanel({
       const { checkBusy, statusMessage, statusTone, currentVersion, runCheck } = appUpdate;
       return (
         <>
-          <SectionHead id="upd" n="09" title="Updates" total={total}>
+          <SectionHead id="upd" n="10" title="Updates" total={total}>
             {UPDATE_TEXT.subtitle}. EndZone checks once, shortly after it starts; installs are signed and
             verified before they run.
           </SectionHead>

@@ -178,16 +178,26 @@ describe('keyboard map', () => {
     expect(bridge.command).toHaveBeenCalledWith({ type: 'unpin' });
   });
 
-  it('S opens the sources dialog with focus in the URL field; Esc closes and returns focus', async () => {
+  it('S opens Settings on the Sources section; Esc closes and returns focus', async () => {
     const { user } = await setup();
     const sourcesBtn = screen.getByRole('button', { name: /Sources/ });
     sourcesBtn.focus();
     await user.keyboard('s');
-    const dialog = await screen.findByRole('dialog', { name: 'Sources' });
-    expect(within(dialog).getByRole('textbox', { name: /Stream URL/ })).toHaveFocus();
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' });
+    expect(within(dialog).getByRole('tab', { name: 'Sources' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(dialog).getByRole('tabpanel', { name: 'Sources' })).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole('tab', { name: 'Sources' })).toHaveFocus());
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(sourcesBtn).toHaveFocus();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(sourcesBtn).toHaveFocus());
+  });
+
+  it('the Sources button opens Settings on the Sources section', async () => {
+    const { user } = await setup();
+    await user.click(screen.getByRole('button', { name: /Sources/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' });
+    expect(within(dialog).getByRole('tab', { name: 'Sources' })).toHaveAttribute('aria-selected', 'true');
+    expect(await within(dialog).findByRole('textbox', { name: /Paste a link/ })).toBeInTheDocument();
   });
 
   it('ignores shortcut keys while a Live sheet is open', async () => {
@@ -204,7 +214,7 @@ describe('keyboard map', () => {
   it('ignores shortcuts while typing in a field', async () => {
     const { bridge, user } = await setup();
     await user.keyboard('s');
-    const input = await screen.findByRole('textbox', { name: /Stream URL/ });
+    const input = await screen.findByRole('textbox', { name: /Paste a link/ });
     await user.type(input, 'dab');
     expect(bridge.command).not.toHaveBeenCalled();
     expect(input).toHaveValue('dab');
@@ -213,7 +223,7 @@ describe('keyboard map', () => {
   it('traps focus inside the dialog', async () => {
     const { user } = await setup();
     await user.keyboard('s');
-    const dialog = await screen.findByRole('dialog', { name: 'Sources' });
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' });
     for (let i = 0; i < 40; i++) await user.tab();
     expect(dialog.contains(document.activeElement)).toBe(true);
   });
@@ -289,7 +299,7 @@ describe('Floodlight motion', () => {
     const d = await screen.findByRole('dialog', { name: 'Settings' });
     // The dialog moves focus in an effect, which can land just after it mounts.
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Data' })).toHaveFocus());
-    expect(d.querySelectorAll('.set-menu .rise')).toHaveLength(8);
+    expect(d.querySelectorAll('.set-menu .rise')).toHaveLength(9);
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
     await waitFor(() => expect(gear).toHaveFocus());

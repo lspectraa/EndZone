@@ -62,7 +62,10 @@ function plural(n: number, word: string): string {
 }
 
 /** Minimal `#EXTINF` reader, the same shape as the core's `parse_m3u`. */
-export function parseM3u(text: string): { channels: { name: string; url: string; group: string }[]; skipped: number } {
+export function parseM3u(text: string): {
+  channels: { name: string; url: string; group: string }[];
+  skipped: number;
+} {
   const channels: { name: string; url: string; group: string }[] = [];
   let skipped = 0;
   let pending: { name: string; group: string } | null = null;
@@ -98,7 +101,16 @@ function isLocalHost(host: string): boolean {
 }
 
 function unknown(reason: string, nextStep: string): SourcePreview {
-  return { kind: 'unknown', address: '', host: '', name: '', checks: [], playlist: null, problem: { reason, nextStep }, addon: null };
+  return {
+    kind: 'unknown',
+    address: '',
+    host: '',
+    name: '',
+    checks: [],
+    playlist: null,
+    problem: { reason, nextStep },
+    addon: null,
+  };
 }
 
 function playlistPreview(text: string, name: string): SourcePreview {
@@ -122,12 +134,19 @@ function playlistPreview(text: string, name: string): SourcePreview {
     host: '',
     name,
     checks,
-    playlist: { channels: channels.length, skipped, protected: 0, groups, first: channels.slice(0, 6).map((c) => c.name) },
+    playlist: {
+      channels: channels.length,
+      skipped,
+      protected: 0,
+      groups,
+      first: channels.slice(0, 6).map((c) => c.name),
+    },
     problem: channels.length
       ? null
       : {
           reason: 'The playlist has no channels EndZone can play.',
-          nextStep: 'Check that each channel line is followed by an http:// or https:// address, then paste it again.',
+          nextStep:
+            'Check that each channel line is followed by an http:// or https:// address, then paste it again.',
         },
     addon: null,
   };
@@ -139,25 +158,45 @@ const OFFLINE = {
 };
 
 /** Shape-only detection, mirroring `detect_paste` / `detect_file` / `detect_as`. */
-export function detectDemo(text: string, fileName?: string | null, kind?: DetectedKind | null): SourcePreview {
+export function detectDemo(
+  text: string,
+  fileName?: string | null,
+  kind?: DetectedKind | null,
+): SourcePreview {
   const t = text.trim();
   if (fileName) {
     if (!/\.m3u8?$/i.test(fileName.trim()))
-      return unknown('Only .m3u and .m3u8 playlist files can be dropped here.', 'Drop a playlist file, or paste its address instead.');
+      return unknown(
+        'Only .m3u and .m3u8 playlist files can be dropped here.',
+        'Drop a playlist file, or paste its address instead.',
+      );
     if (!/#EXT(M3U|INF)/.test(t))
-      return unknown('That file has no channels in it.', 'Open it in a text editor: a playlist starts with #EXTM3U and has #EXTINF lines.');
+      return unknown(
+        'That file has no channels in it.',
+        'Open it in a text editor: a playlist starts with #EXTM3U and has #EXTINF lines.',
+      );
     return playlistPreview(t, fileName.replace(/\.[^.]+$/, '').slice(0, 80) || 'Dropped playlist');
   }
-  if (!t) return unknown('Nothing to add yet.', 'Paste a link, an add-on address or playlist text, or drop a .m3u file.');
+  if (!t)
+    return unknown(
+      'Nothing to add yet.',
+      'Paste a link, an add-on address or playlist text, or drop a .m3u file.',
+    );
   if (/^\s*#EXT(M3U|INF)/m.test(t)) return playlistPreview(t, 'Pasted playlist');
-  if (kind === 'm3u_text') return unknown("That isn't playlist text.", 'Playlist text starts with #EXTM3U and has #EXTINF lines.');
+  if (kind === 'm3u_text')
+    return unknown("That isn't playlist text.", 'Playlist text starts with #EXTM3U and has #EXTINF lines.');
   if (t.includes('\n'))
-    return unknown("That doesn't look like a link or a playlist.", 'Paste one address at a time, or playlist text that starts with #EXTM3U.');
+    return unknown(
+      "That doesn't look like a link or a playlist.",
+      'Paste one address at a time, or playlist text that starts with #EXTM3U.',
+    );
   const raw = t.startsWith('stremio://') ? `https://${t.slice(10)}` : t;
   if (!raw.includes('://')) {
     const bare = /^[a-z0-9.-]+(:\d+)?$/i.test(raw) ? raw.split(':')[0] : '';
     if ((bare && isLocalHost(bare)) || kind === 'tuner')
-      return found('tuner', raw, raw, 'Antenna tuner', [{ ok: true, text: 'Address is on your home network' }]);
+      return found('tuner', raw, raw, 'Antenna tuner', [
+        { ok: true, text: 'Address is on your home network' },
+      ]);
     return unknown(
       "That doesn't look like a link or a playlist.",
       'Paste the full address starting with http:// or https://, or drop a .m3u file.',
@@ -170,7 +209,10 @@ export function detectDemo(text: string, fileName?: string | null, kind?: Detect
     return unknown('That address is not valid.', 'Copy the full address again and paste it here.');
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:')
-    return unknown('Only http:// and https:// URLs are supported here', 'Paste an address that starts with http:// or https://.');
+    return unknown(
+      'Only http:// and https:// URLs are supported here',
+      'Paste an address that starts with http:// or https://.',
+    );
   if (u.username || u.password)
     return unknown(
       "Put the user name and password somewhere else; URLs with credentials aren't stored",
@@ -189,7 +231,10 @@ export function detectDemo(text: string, fileName?: string | null, kind?: Detect
             ? 'tuner'
             : 'stream_link';
   if (asKind === 'addon' && !path.endsWith('/manifest.json'))
-    return unknown('Add-on manifest URLs end in /manifest.json', "Copy the add-on's install link; it ends in /manifest.json.");
+    return unknown(
+      'Add-on manifest URLs end in /manifest.json',
+      "Copy the add-on's install link; it ends in /manifest.json.",
+    );
   const checks =
     asKind === 'addon'
       ? [{ ok: true, text: 'Address ends in /manifest.json' }]
@@ -197,13 +242,26 @@ export function detectDemo(text: string, fileName?: string | null, kind?: Detect
         ? [{ ok: true, text: 'Looks like a playlist address' }]
         : asKind === 'tuner'
           ? [{ ok: true, text: 'Address is on your home network' }]
-          : [{ ok: path.endsWith('.m3u8'), text: path.endsWith('.m3u8') ? 'Looks like an HLS stream (.m3u8)' : 'Stream type not obvious from the address' }];
+          : [
+              {
+                ok: path.endsWith('.m3u8'),
+                text: path.endsWith('.m3u8')
+                  ? 'Looks like an HLS stream (.m3u8)'
+                  : 'Stream type not obvious from the address',
+              },
+            ];
   const d = found(asKind, raw, host, asKind === 'tuner' ? 'Antenna tuner' : host, checks);
   if (asKind !== 'stream_link') d.problem = OFFLINE;
   return d;
 }
 
-function found(kind: DetectedKind, address: string, host: string, name: string, checks: SourcePreview['checks']): SourcePreview {
+function found(
+  kind: DetectedKind,
+  address: string,
+  host: string,
+  name: string,
+  checks: SourcePreview['checks'],
+): SourcePreview {
   return { kind, address, host, name, checks, playlist: null, problem: null, addon: null };
 }
 
@@ -267,7 +325,8 @@ export class DemoSources {
     ]);
     link.carries = matchup(1);
     link.status = 'failing';
-    link.reason = "fail.example.net didn't answer. Check your internet connection and that the source is up, then try again.";
+    link.reason =
+      "fail.example.net didn't answer. Check your internet connection and that the source is up, then try again.";
     link.lastChecked = now - 1 * minute;
     const tuner = this.add('tuner', 'Antenna tuner', '192.168.1.20', [
       ['EXMP 4.1', '', ''],
@@ -331,7 +390,12 @@ export class DemoSources {
         if (row) row.count++;
         else groups.push({ name: c.group, count: 1, on: !e.groupsOff.has(c.group) });
       }
-      const needsSetup = e.kind === 'addon' ? !e.address : e.kind === 'playlist' ? !e.address && !e.channels.length : !e.address;
+      const needsSetup =
+        e.kind === 'addon'
+          ? !e.address
+          : e.kind === 'playlist'
+            ? !e.address && !e.channels.length
+            : !e.address;
       return {
         id: e.id,
         kind: e.kind,
@@ -354,7 +418,8 @@ export class DemoSources {
         version: e.version,
       };
     });
-    const label = (sid: string) => this.entries.flatMap((e) => e.channels).find((c) => c.id === sid)?.name ?? sid;
+    const label = (sid: string) =>
+      this.entries.flatMap((e) => e.channels).find((c) => c.id === sid)?.name ?? sid;
     return {
       ...base,
       entries,
@@ -376,7 +441,12 @@ export class DemoSources {
       case 'm3u_text': {
         const { channels, skipped } = parseM3u(req.text ?? '');
         if (!channels.length) throw new BridgeError('The playlist has no channels EndZone can play');
-        e = this.add('playlist', name || 'Pasted playlist', '', channels.map((c) => [c.name, c.group, '']));
+        e = this.add(
+          'playlist',
+          name || 'Pasted playlist',
+          '',
+          channels.map((c) => [c.name, c.group, '']),
+        );
         e.skipped = skipped;
         e.status = 'working';
         e.lastChecked = now;
@@ -386,20 +456,25 @@ export class DemoSources {
       case 'playlist_url':
       case 'tuner':
       case 'addon': {
-        if (!req.force && req.kind !== 'addon') throw new BridgeError('Check the playlist first, or choose Save anyway');
+        if (!req.force && req.kind !== 'addon')
+          throw new BridgeError('Check the playlist first, or choose Save anyway');
         const kind: EntryKind = req.kind === 'playlist_url' ? 'playlist' : req.kind;
         e = this.add(kind, name || KIND_LABEL[kind], (req.address ?? '').trim(), []);
         if (req.force) {
           e.status = 'failing';
-          e.reason = req.failedReason || 'Saved without reading it. Use Check now or Refresh now when it answers.';
+          e.reason =
+            req.failedReason || 'Saved without reading it. Use Check now or Refresh now when it answers.';
           e.lastChecked = now;
         }
         break;
       }
       case 'stream_link': {
         const address = (req.address ?? '').trim();
-        if (!/^https?:\/\//i.test(address)) throw new BridgeError('Only http:// and https:// URLs are supported here');
-        e = this.add('stream_link', name || `Stream link · ${hostOf(address)}`, address, [[name || hostOf(address), '', req.carries ?? '']]);
+        if (!/^https?:\/\//i.test(address))
+          throw new BridgeError('Only http:// and https:// URLs are supported here');
+        e = this.add('stream_link', name || `Stream link · ${hostOf(address)}`, address, [
+          [name || hostOf(address), '', req.carries ?? ''],
+        ]);
         e.carries = req.carries ?? '';
         e.headers = req.headers ?? [];
         break;
@@ -427,7 +502,8 @@ export class DemoSources {
         break;
       }
       case 'stream_link':
-        if (!/^https?:\/\//i.test(change.address.trim())) throw new BridgeError('Only http:// and https:// URLs are supported here');
+        if (!/^https?:\/\//i.test(change.address.trim()))
+          throw new BridgeError('Only http:// and https:// URLs are supported here');
         e.address = change.address.trim();
         e.carries = change.carries;
         e.headers = change.headers.filter(([k]) => /^(referer|user-agent)$/i.test(k));
@@ -439,7 +515,8 @@ export class DemoSources {
         }
         break;
       case 'addon_address':
-        if (!/\/manifest\.json$/.test(change.address.trim())) throw new BridgeError('Add-on manifest URLs end in /manifest.json');
+        if (!/\/manifest\.json$/.test(change.address.trim()))
+          throw new BridgeError('Add-on manifest URLs end in /manifest.json');
         e.address = change.address.trim();
         e.status = 'unchecked';
         e.reason = '';
@@ -461,7 +538,9 @@ export class DemoSources {
         else e.groupsOff.add(change.group);
         break;
       case 'catalog':
-        e.catalogsOff = change.on ? e.catalogsOff.filter((k) => k !== change.key) : [...new Set([...e.catalogsOff, change.key])];
+        e.catalogsOff = change.on
+          ? e.catalogsOff.filter((k) => k !== change.key)
+          : [...new Set([...e.catalogsOff, change.key])];
         break;
       case 'rename_channel': {
         const c = e.channels.find((x) => x.id === change.channel);
@@ -585,7 +664,9 @@ export class DemoSources {
     if ('url' in target) return demoVerdict(target.url);
     const e = this.entries.find((x) => x.channels.some((c) => c.id === target.sourceId));
     if (!e) throw new BridgeError('That stream is no longer saved');
-    return demoVerdict(e.kind === 'stream_link' ? e.address : e.channels.find((c) => c.id === target.sourceId)!.url);
+    return demoVerdict(
+      e.kind === 'stream_link' ? e.address : e.channels.find((c) => c.id === target.sourceId)!.url,
+    );
   }
 
   pin(gameId: string, sourceId: string | null) {

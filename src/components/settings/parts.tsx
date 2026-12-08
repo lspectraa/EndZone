@@ -2,13 +2,18 @@ import type { ReactNode } from 'react';
 import { Heading, KickerLine } from '../Heading';
 import { TeamLogo } from '../TeamLogo';
 
-export type SectionId = 'data' | 'fav' | 'dir' | 'bb' | 'brk' | 'delay' | 'news' | 'time' | 'upd';
+export type SectionId = 'data' | 'src' | 'fav' | 'dir' | 'bb' | 'brk' | 'delay' | 'news' | 'time' | 'upd';
 
 /** Section art for the head plate (decoration; colours come from settings.css classes). */
 const SECTION_ICON: Record<SectionId, ReactNode> = {
   data: (
     <svg viewBox="0 0 60 60" className="stroke">
       <path d="M30 34v20M18 54h24M30 34l-10-22M30 34l10-22M14 20a20 20 0 0 1 32 0M8 12a28 28 0 0 1 44 0" />
+    </svg>
+  ),
+  src: (
+    <svg viewBox="0 0 60 60" className="stroke">
+      <path d="M22 6v14M38 6v14M14 20h32v10a16 16 0 0 1-32 0zM30 46v10" />
     </svg>
   ),
   fav: (

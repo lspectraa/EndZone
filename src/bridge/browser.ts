@@ -161,6 +161,8 @@ export interface PreviewParams {
   channels: boolean;
   /** `sources=demo`: Settings › Sources starts with placeholder entries (one failing). */
   sources: boolean;
+  /** `checks=slow`: demo Check / Refresh take a few seconds, to capture the loading line. */
+  slowChecks: boolean;
 }
 
 /**
@@ -202,6 +204,7 @@ export function previewParams(search: string): PreviewParams {
     slate: q.get('slate') === 'multi',
     channels: q.get('channels') === 'demo',
     sources: q.get('sources') === 'demo',
+    slowChecks: q.get('checks') === 'slow',
   };
 }
 
@@ -832,11 +835,16 @@ export class BrowserBridge implements Bridge {
   async listChannels(id: string): Promise<ChannelView[]> {
     return this.demoSources.channels(id);
   }
+  private async slowCheck() {
+    if (this.preview.slowChecks) await new Promise((r) => setTimeout(r, 6000));
+  }
   async checkSource(id: string | null): Promise<SourcesState> {
+    await this.slowCheck();
     this.demoSources.check(id);
     return this.sourcesView();
   }
   async refreshSource(id: string): Promise<SourcesState> {
+    await this.slowCheck();
     this.demoSources.refresh(id);
     return this.sourcesView();
   }

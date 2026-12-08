@@ -5,7 +5,6 @@ import { createNativeMedia, type NativeMedia } from '../bridge/mobileNative';
 import { AppUpdateBanner } from '../components/AppUpdateBanner';
 import { Dialog } from '../components/Dialog';
 import { SettingsPanel } from '../components/SettingsPanel';
-import { SourcesPanel } from '../components/SourcesPanel';
 import type { SectionId } from '../components/settings/parts';
 import { matchup } from '../lib/format';
 import type { Quality } from '../lib/multiview';
@@ -632,8 +631,9 @@ export function MobileApp({
   const navHidden = view !== 'mv' || (tab === 'multiview' && !chromeUp);
   const dockShown = view === 'player' || (view === 'mv' && tab === 'multiview' && chromeUp);
   const appStyle = {} as CSSProperties;
+  // The Sources row opens Settings › Sources, the same section as on the desktop.
   const settingsSection: SectionId | null =
-    page && page !== 'director' && page !== 'phone' && page !== 'sources' ? page : null;
+    page === 'sources' ? 'src' : page && page !== 'director' && page !== 'phone' ? page : null;
 
   return (
     <div
@@ -916,7 +916,7 @@ export function MobileApp({
         />
       )}
 
-      {settingsOpen && !settingsSection && page !== 'sources' && (
+      {settingsOpen && !settingsSection && (
         <Dialog
           surface="m-setsheet"
           labelledBy="m-set-t"
@@ -1001,22 +1001,16 @@ export function MobileApp({
             settingsRef.current = s;
             setSettings(s);
           }}
-          onClose={() => setPage(null)}
+          onClose={() => {
+            setPage(null);
+            void bridge
+              .listSources()
+              .then((st) => setSourceCount(st.sources.length))
+              .catch(() => undefined);
+          }}
           onNudgeDelay={(tile, delta_ms) => void send({ type: 'nudge_delay', tile, delta_ms })}
           onFollowPicture={(tile, on) => void send({ type: 'set_delay_follow', tile, on })}
           appUpdate={appUpdate}
-        />
-      )}
-      {settingsOpen && page === 'sources' && (
-        <SourcesPanel
-          bridge={bridge}
-          mode={snap.mode}
-          tiles={snap.tiles}
-          games={snap.games}
-          onClose={() => setPage(null)}
-          onNudgeDelay={(tile, delta_ms) => void send({ type: 'nudge_delay', tile, delta_ms })}
-          onFollowPicture={(tile, on) => void send({ type: 'set_delay_follow', tile, on })}
-          onSourcesChanged={(s) => setSourceCount(s.sources.length)}
         />
       )}
       {appUpdate.bannerVisible && appUpdate.availableUpdate && (
