@@ -6,6 +6,8 @@
 //! responses parsed.
 
 pub mod addon;
+pub mod detect;
+pub mod entries;
 pub mod lineup;
 pub mod matching;
 pub mod mpv;
@@ -94,6 +96,15 @@ pub struct SourceList {
     /// Kept with the source so a later session can switch mirrors after one fails.
     #[serde(default)]
     mirrors: BTreeMap<String, Vec<SourceKind>>,
+    /// What the user added, in their order (the fallback order). Older saves have none;
+    /// [`SourceList::ensure_entries`] builds them from the channels.
+    #[serde(default)]
+    pub entries: Vec<entries::SourceEntry>,
+    #[serde(default)]
+    next_entry: u32,
+    /// Game id → the stream to try first for that game.
+    #[serde(default)]
+    pub pins: BTreeMap<String, String>,
 }
 
 impl SourceList {
@@ -269,6 +280,12 @@ impl SourceList {
         let n = self.sources.len();
         self.sources.retain(|s| s.id != id);
         self.mirrors.remove(id);
+        for e in &mut self.entries {
+            e.channels.retain(|c| c != id);
+            e.hidden.remove(id);
+            e.groups.remove(id);
+        }
+        self.pins.retain(|_, s| s != id);
         n != self.sources.len()
     }
 
