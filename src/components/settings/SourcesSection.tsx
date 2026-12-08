@@ -79,7 +79,18 @@ function KindIcon({ kind }: { kind: EntryKind }) {
   }
 }
 
-function StatusLine({ e, checking, now }: { e: SourceEntry; checking: boolean; now: number }) {
+function StatusLine({
+  e,
+  checking,
+  now,
+  action,
+}: {
+  e: SourceEntry;
+  checking: boolean;
+  now: number;
+  /** "Fix" / "Set up" next to the label in the list, so every row's columns line up. */
+  action?: ReactNode;
+}) {
   const status: EntryStatus | 'checking' = checking ? 'checking' : e.status;
   const sub = checking
     ? 'one request, then done'
@@ -95,6 +106,7 @@ function StatusLine({ e, checking, now }: { e: SourceEntry; checking: boolean; n
       <b>
         <i aria-hidden="true" />
         {status === 'checking' ? 'Checking…' : STATUS_LABEL[status]}
+        {status !== 'checking' && action}
       </b>
       <small title={sub}>{sub}</small>
     </div>
@@ -420,13 +432,19 @@ function SourceList({
                 {e.hiddenCount > 0 && ` · ${e.hiddenCount} hidden`}
               </span>
             </div>
-            <StatusLine e={e} checking={checking.has(e.id)} now={now} />
+            <StatusLine
+              e={e}
+              checking={checking.has(e.id)}
+              now={now}
+              action={
+                (e.status === 'failing' || e.status === 'needs_setup') && (
+                  <button type="button" className="src-fix" onClick={() => onManage(e.id)}>
+                    {e.status === 'failing' ? 'Fix' : 'Set up'} <span className="sr-only">{e.name}</span>
+                  </button>
+                )
+              }
+            />
             <div className="src-acts">
-              {(e.status === 'failing' || e.status === 'needs_setup') && (
-                <button type="button" className="fbtn sm pri" onClick={() => onManage(e.id)}>
-                  {e.status === 'failing' ? 'Fix' : 'Set up'} <span className="sr-only">{e.name}</span>
-                </button>
-              )}
               <button
                 type="button"
                 className="src-ib"
@@ -564,8 +582,8 @@ function AddBox({
         </label>
         <textarea
           id="src-paste"
-          className="inp"
-          rows={1}
+          className={`inp${!file && text.includes('\n') ? ' multi' : ''}`}
+          rows={!file && text.includes('\n') ? 4 : 1}
           value={file ? `${file.name} (dropped file)` : text}
           readOnly={file != null}
           placeholder="Paste a link, a playlist or an add-on address"
@@ -983,7 +1001,11 @@ function Manage({
         >
           <ChevronIcon />
         </button>
-        <span className="hint">Hidden channels are never used.</span>
+        <span className="hint">
+          {e.kind === 'playlist' || e.kind === 'tuner'
+            ? 'Hidden channels are never used.'
+            : 'Priority 1 is tried first.'}
+        </span>
         <span className="src-grow" />
         <button type="button" className="fbtn sm" onClick={onCheck} disabled={checking}>
           <RefreshIcon />
@@ -1275,7 +1297,7 @@ function AddonView({
   const off = new Set(e.catalogsOff);
   return (
     <div className="grid2">
-      <Box title="Address" aside={e.version ? `v${e.version}` : undefined}>
+      <Box title="Address">
         {e.address ? (
           <code className="src-addr">{e.address}</code>
         ) : (
@@ -1401,6 +1423,7 @@ function StreamView({
     <div className="grid2">
       <Box title="Stream link">
         <form
+          className="src-form"
           onSubmit={(x) => {
             x.preventDefault();
             void edit({ type: 'stream_link', name, address, carries, headers });
@@ -1586,7 +1609,7 @@ function FindStreams({
                         </span>
                       ) : tv ? (
                         <span className={tv.ok ? 'ok' : 'bad'} role="status" title={tv.nextStep || undefined}>
-                          {tv.ok ? 'Answers' : 'Fails'} · {tv.reason}
+                          {tv.ok ? tv.reason : `Fails · ${tv.reason}`}
                         </span>
                       ) : (
                         <span className="hint">not tested yet</span>

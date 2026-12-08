@@ -1059,6 +1059,12 @@
   white-space: nowrap;
   line-height: 20px;
 }
+/* Pasted playlist text: show a few lines instead of one. */
+.set-screen .src-paste .inp.multi {
+  height: auto;
+  overflow: auto;
+  white-space: pre;
+}
 .set-screen .src-paste > .hint {
   margin: 0;
   white-space: nowrap;
@@ -1389,6 +1395,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* How a result matched is the point of Find streams: let it take two lines. */
+.set-screen .src-results .src-name > span {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
 .set-screen .src-name > span b {
   color: var(--ink-2);
   font-family: var(--f-ui);
@@ -1403,6 +1416,24 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.set-screen .src-status .src-fix {
+  margin-left: 4px;
+  padding: 1px 8px;
+  color: var(--amber-ink);
+  font: 700 11px var(--f-ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--amber);
+  border: 0;
+  cursor: pointer;
+}
+.set-screen .src-status .src-fix:hover {
+  filter: brightness(1.1);
+}
+.set-screen .src-status .src-fix:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
 }
 .set-screen .src-status small {
   overflow: hidden;
@@ -1763,4 +1794,8 @@
   .set-screen .src-cards {
     grid-template-columns: repeat(2, 1fr);
   }
+}
+.set-screen .src-form .inp {
+  box-sizing: border-box;
+  width: 100%;
 }

@@ -2265,6 +2265,56 @@
 [data-ui='mobile'] .m-app .set-screen .inrow {
   flex-wrap: wrap;
 }
+/* Settings › Sources on the phone (ADR-014): each row stacks name, status, then the actions. */
+[data-ui='mobile'] .m-app .set-screen .src-row {
+  grid-template-columns: 12px 26px 32px minmax(0, 1fr);
+  row-gap: 6px;
+}
+[data-ui='mobile'] .m-app .set-screen .src-row .src-status {
+  grid-column: 4;
+}
+[data-ui='mobile'] .m-app .set-screen .src-row .src-acts,
+[data-ui='mobile'] .m-app .set-screen .src-results li .src-acts {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+[data-ui='mobile'] .m-app .set-screen .src-results li {
+  grid-template-columns: 32px minmax(0, 1fr);
+  row-gap: 6px;
+}
+[data-ui='mobile'] .m-app .set-screen .src-results li .src-tv {
+  grid-column: 2;
+}
+[data-ui='mobile'] .m-app .set-screen .src-next {
+  grid-column: 1 / -1;
+}
+[data-ui='mobile'] .m-app .set-screen .src-listhead,
+[data-ui='mobile'] .m-app .set-screen .src-paste,
+[data-ui='mobile'] .m-app .set-screen .src-mhead {
+  flex-wrap: wrap;
+}
+[data-ui='mobile'] .m-app .set-screen .src-listhead h4 {
+  flex-basis: 100%;
+  flex-wrap: wrap;
+}
+[data-ui='mobile'] .m-app .set-screen .src-paste .inp {
+  flex-basis: 100%;
+}
+/* No drag and drop on a phone: paste the playlist text instead. */
+[data-ui='mobile'] .m-app .set-screen .src-file {
+  display: none;
+}
+[data-ui='mobile'] .m-app .set-screen .src-cards,
+[data-ui='mobile'] .m-app .set-screen .src-chgrid {
+  grid-template-columns: 1fr;
+}
+[data-ui='mobile'] .m-app .set-screen .src-toast {
+  right: calc(var(--m-right) + 12px);
+  bottom: calc(var(--m-bot) + 12px);
+  left: calc(var(--m-left) + 12px);
+  flex-wrap: wrap;
+}
 [data-ui='mobile'] .m-app .panel {
   position: fixed;
   inset: 0;

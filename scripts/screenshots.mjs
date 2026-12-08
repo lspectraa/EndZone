@@ -116,7 +116,8 @@ const SOURCE_SHOTS = [
       btn(/^Add$/)?.click();
       await wait(800);
       const p = document.querySelector('.src-preview');
-      p?.scrollIntoView({ block: 'start' });
+      document.querySelector('.src-add')?.scrollIntoView({ block: 'start' });
+      document.querySelector('.set-stage')?.scrollBy(0, -16);
       await wait(300);
       return Boolean(p);`),
   },
