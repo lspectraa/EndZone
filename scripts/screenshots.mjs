@@ -126,6 +126,8 @@ const SOURCE_SHOTS = [
     query: '?frame=16&freeze=1&sources=demo',
     setup: SRC(`btn(/^Manage Home lineup$/)?.click();
       await wait(800);
+      btn(/^Test Example Sports 1$/)?.click();
+      await wait(600);
       return Boolean(document.querySelector('.src-crumbs'));`),
   },
   {

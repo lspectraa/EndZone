@@ -1034,6 +1034,16 @@ function Manage({
         />
       )}
       {e.kind === 'addon' && <AddonView bridge={bridge} entry={e} edit={edit} onError={onError} />}
+      {e.kind === 'addon' && e.channelCount > 0 && (
+        <ChannelsView
+          bridge={bridge}
+          entry={e}
+          onState={onState}
+          onError={onError}
+          onRefresh={onRefresh}
+          busy={checking}
+        />
+      )}
       {e.kind === 'stream_link' && <StreamView bridge={bridge} entry={e} edit={edit} />}
     </div>
   );
@@ -1059,6 +1069,16 @@ function ChannelsView({
   const [group, setGroup] = useState<string | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [renaming, setRenaming] = useState<{ id: string; name: string; was: string } | null>(null);
+  const [tests, setTests] = useState<Record<string, TestVerdict | 'testing'>>({});
+  const test = async (id: string) => {
+    setTests((t) => ({ ...t, [id]: 'testing' }));
+    try {
+      const v = await bridge.testStream({ sourceId: id });
+      setTests((t) => ({ ...t, [id]: v }));
+    } catch (x) {
+      setTests((t) => ({ ...t, [id]: { ok: false, reason: errText(x), nextStep: '' } }));
+    }
+  };
   const load = useCallback(() => {
     void bridge
       .listChannels(e.id)
@@ -1082,7 +1102,7 @@ function ChannelsView({
   const allSel = shown.length > 0 && shown.every((r) => sel.has(r.id));
   return (
     <>
-      {e.address && (
+      {e.address && e.kind !== 'addon' && (
         <div className="src-bar">
           <code className="src-addr">{e.address}</code>
           <button type="button" className="fbtn sm" onClick={onRefresh} disabled={busy}>
@@ -1243,7 +1263,17 @@ function ChannelsView({
                     )}
                   </td>
                   <td>{r.group || '—'}</td>
-                  <td>
+                  <td className="src-chacts">
+                    <ChannelTest v={tests[r.id]} />
+                    <button
+                      type="button"
+                      className="fbtn sm"
+                      disabled={tests[r.id] === 'testing'}
+                      aria-label={`Test ${r.name}`}
+                      onClick={() => void test(r.id)}
+                    >
+                      Test
+                    </button>
                     <button
                       type="button"
                       className="src-ib"
@@ -1265,6 +1295,24 @@ function ChannelsView({
         </div>
       </div>
     </>
+  );
+}
+
+/** A channel's Test result: short in the row, the reason and next step on hover and for screen readers. */
+function ChannelTest({ v }: { v: TestVerdict | 'testing' | undefined }) {
+  if (!v) return null;
+  if (v === 'testing')
+    return (
+      <span className="hint" role="status">
+        Testing…
+      </span>
+    );
+  const full = [v.reason, v.nextStep && `Next: ${v.nextStep}`].filter(Boolean).join(' ');
+  return (
+    <span className={v.ok ? 'ok' : 'bad'} role="status" title={full}>
+      {v.ok ? 'Answers' : 'Fails'}
+      <span className="sr-only">: {full}</span>
+    </span>
   );
 }
 

@@ -301,6 +301,7 @@ describe('Settings › Sources', () => {
   it('opens a playlist manage view with channels to search, hide and rename', async () => {
     const { bridge, user } = open();
     vi.mocked(bridge.editSource).mockResolvedValue(LIST);
+    vi.mocked(bridge.refreshSource).mockResolvedValue(LIST);
     vi.mocked(bridge.listChannels).mockResolvedValue([
       {
         id: 'src-1',
@@ -332,6 +333,46 @@ describe('Settings › Sources', () => {
     });
     await user.click(screen.getByRole('button', { name: 'Refresh now' }));
     expect(bridge.refreshSource).toHaveBeenCalledWith('ent-1');
+    // Each channel can be tested without putting it on a tile.
+    await user.click(screen.getByRole('button', { name: 'Test Example News' }));
+    expect(bridge.testStream).toHaveBeenCalledWith({ sourceId: 'src-2' });
+    expect(await screen.findByText('Answers')).toBeInTheDocument();
+  });
+
+  it('lists an add-on’s channels under its manage view, without Refresh now', async () => {
+    const { bridge, user } = open(
+      state([
+        entry('ent-4', 1, {
+          kind: 'addon',
+          kindLabel: 'Add-on',
+          name: 'Example Events add-on',
+          address: 'https://addon.example.org/manifest.json',
+          channelCount: 1,
+        }),
+      ]),
+    );
+    vi.mocked(bridge.addonDetails).mockResolvedValue({
+      name: 'Example Events',
+      version: '1.4.0',
+      supportsLive: true,
+      hasStreams: true,
+      catalogs: [],
+      configureUrl: 'https://addon.example.org/configure',
+      update: null,
+    });
+    vi.mocked(bridge.listChannels).mockResolvedValue([
+      {
+        id: 'src-7',
+        name: 'Example Event 1',
+        group: '',
+        hidden: false,
+        groupOff: false,
+        host: 'cdn.example.com',
+      },
+    ]);
+    await user.click(await screen.findByRole('button', { name: 'Manage Example Events add-on' }));
+    expect(await screen.findByText('Example Event 1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Refresh now' })).toBeNull();
   });
 
   it('says how long ago a source was checked', () => {

@@ -1799,3 +1799,26 @@
   box-sizing: border-box;
   width: 100%;
 }
+.set-screen .src-chacts {
+  white-space: nowrap;
+  text-align: right;
+}
+.set-screen .src-chacts > * + * {
+  margin-left: 6px;
+}
+.set-screen .src-chacts .ok {
+  color: var(--ok);
+  font-size: 12px;
+  font-weight: 700;
+}
+.set-screen .src-chacts .bad {
+  color: var(--tally-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+.set-screen .src-chacts .src-ib {
+  display: inline-grid;
+}
+.set-screen .src-chacts > * {
+  vertical-align: middle;
+}
