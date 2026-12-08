@@ -144,11 +144,13 @@ phones (the S26 Ultra is arm64). Debug and release are signed differently:
   signed by another key), and that uninstall deletes the app's settings.
 - Debug builds never check any of this.
 - **Release builds in CI** (`.github/workflows/publish.yml`, `docs/RELEASING.md`): the
-  `publish-android` job writes the same four-key `keystore.properties` from three repository
-  secrets, `ANDROID_KEYSTORE_BASE64` (the `.jks`, base64), `ANDROID_KEY_ALIAS` and
-  `ANDROID_KEYSTORE_PASSWORD` (used as store and key password, as in Texture Manager 2). A
-  tag push fails without them. A manual run without them builds a debug-signed release for
-  sideload testing by setting `ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1`; never publish that APK.
+  `publish-android` job is skipped (`if: false`), so a tag or a manual publish does not build
+  an Android target. When that condition is removed, the job writes the same four-key
+  `keystore.properties` from three repository secrets, `ANDROID_KEYSTORE_BASE64` (the `.jks`,
+  base64), `ANDROID_KEY_ALIAS` and `ANDROID_KEYSTORE_PASSWORD` (used as store and key password,
+  as in Texture Manager 2). A tag push then fails without them. A manual run without them
+  builds a debug-signed release for sideload testing by setting
+  `ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1`; never publish that APK.
 
 The Gradle download is pinned: `gradle/wrapper/gradle-wrapper.properties` carries the official
 `distributionSha256Sum` from gradle.org, so a tampered or wrong distribution fails the wrapper.

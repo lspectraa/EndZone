@@ -182,9 +182,11 @@ fn on_block(workflow: &str) -> Vec<&str> {
 
 #[test]
 fn publish_workflow_matches_tm2() {
+    // A Windows checkout may be CRLF; the workflow in git and on the Linux runner is LF.
+    let publish = PUBLISH.replace("\r\n", "\n");
     // Only a pushed v* tag or a manual run, exactly as TM2's publish.yml.
     assert_eq!(
-        on_block(PUBLISH),
+        on_block(&publish),
         [
             "on:",
             "  workflow_dispatch:",
@@ -241,19 +243,35 @@ fn publish_workflow_matches_tm2() {
         "echo \"ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1\" >> \"$GITHUB_ENV\"",
         "EndZone ships with no sources: add your own after installing.",
     ] {
-        assert!(PUBLISH.contains(needle), "publish.yml should contain {needle}");
+        assert!(publish.contains(needle), "publish.yml should contain {needle}");
     }
-    assert_eq!(PUBLISH.matches("timeout-minutes: 45").count(), 2);
+    assert_eq!(publish.matches("timeout-minutes: 45").count(), 2);
     // The release body appears twice (desktop releaseBody and the Android NOTES).
-    assert_eq!(PUBLISH.matches("EndZone builds — Windows MSI").count(), 2);
+    assert_eq!(publish.matches("EndZone builds — Windows MSI").count(), 2);
     // The key has no password: never pass a password variable (TM2's comment explains why).
-    assert!(!PUBLISH.contains("TAURI_SIGNING_PRIVATE_KEY_PASSWORD:"));
-    assert!(!PUBLISH.contains("find src-tauri/target"));
-    assert!(!PUBLISH.contains("\"./src-tauri -> target\""));
+    assert!(!publish.contains("TAURI_SIGNING_PRIVATE_KEY_PASSWORD:"));
+    assert!(!publish.contains("find src-tauri/target"));
+    assert!(!publish.contains("\"./src-tauri -> target\""));
     // No Apple certificate or notarization secrets until the owner enrolls.
-    assert!(!PUBLISH.contains("secrets.APPLE_"));
-    assert!(!PUBLISH.contains("APPLE_CERTIFICATE:"));
-    assert!(!PUBLISH.contains("APPLE_ID:"));
+    assert!(!publish.contains("secrets.APPLE_"));
+    assert!(!publish.contains("APPLE_CERTIFICATE:"));
+    assert!(!publish.contains("APPLE_ID:"));
+
+    // Android release builds stay off until this condition is removed. The job body
+    // remains so turning it on is a one-line change, and a publish never schedules it.
+    let android = publish
+        .split_once("\n  publish-android:\n")
+        .expect("publish-android job")
+        .1;
+    let first_key = android
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with('#'))
+        .expect("publish-android body");
+    assert_eq!(
+        first_key, "if: false",
+        "publish-android must stay skipped so the release workflow does not build Android"
+    );
 }
 
 #[test]

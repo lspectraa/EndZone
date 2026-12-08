@@ -9,9 +9,10 @@ exactly as tm2 does. i will generate keys after youre done". Everything mirrors 
 ADR-013 and `docs/RELEASING.md` list the few EndZone differences.
 
 - **Release workflow.** New `.github/workflows/publish.yml` (TM2's), run only by a pushed `v*` tag or by hand. It
-  builds the Windows MSI, the macOS DMGs for Apple Silicon and Intel (ad-hoc signed, signature verified) and the
-  Android arm64 APK with `--locked`, signs the updater artifacts, and uploads everything with `latest.json` and
-  `android-latest.json` to a **draft** release. `ci.yml` is unchanged.
+  builds the Windows MSI and the macOS DMGs for Apple Silicon and Intel (ad-hoc signed, signature verified) with
+  `--locked`, signs the updater artifacts, and uploads them with `latest.json` to a **draft** release. The Android
+  job is in the workflow and skipped (`if: false`), so a publish does not build an APK or upload
+  `android-latest.json` yet. `ci.yml` is unchanged.
 - **Desktop auto updater.** `tauri-plugin-updater` and `tauri-plugin-process` (desktop only), `plugins.updater` in
   `tauri.conf.json` with the release endpoint and a placeholder public key until Spectra generates the key,
   `createUpdaterArtifacts`, and macOS `signingIdentity "-"`.

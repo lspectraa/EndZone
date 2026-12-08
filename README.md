@@ -96,10 +96,10 @@ mutes the tile under a lower-third band until play resumes. Two toggles under Se
 ## Install
 
 1. Open the latest [GitHub Release](https://github.com/lspectraa/EndZone/releases/latest).
-2. Download the installer for your device: Windows **`.msi`**, macOS **`.dmg`** (`aarch64` for Apple Silicon,
-   `x64` for Intel) or Android **`.apk`**. Not the `.sig`, `.app.tar.gz`, `latest.json` or `android-latest.json`
-   files; those are for the updater.
-3. Install and launch **EndZone** (on Android, allow installs from your browser or file manager if asked).
+2. Download the installer for your computer: Windows **`.msi`**, or macOS **`.dmg`** (`aarch64` for Apple Silicon,
+   `x64` for Intel). Not the `.sig`, `.app.tar.gz` or `latest.json` files; those are for the updater. Releases do
+   not include an Android APK yet.
+3. Install and launch **EndZone**.
 4. EndZone ships with no sources: add your own in Sources.
 
 ### macOS install
@@ -122,8 +122,9 @@ banner when there is one. **Settings → Updates → Check for updates** checks 
 
 - **Desktop** (Tauri updater plugin + the release's `latest.json`): **Install and restart** downloads the installer,
   verifies its signature and restarts into the new version. Your sources and settings are kept.
-- **Android** (the release's `android-latest.json`): **Download and install** downloads the APK, checks its SHA-256
-  and opens the system installer. Android asks once to allow installs from EndZone.
+- **Android** (a published release's `android-latest.json`, which the release workflow does not upload yet):
+  **Download and install** downloads the APK, checks its SHA-256 and opens the system installer. Android asks once
+  to allow installs from EndZone.
 
 The check is a plain request to github.com; nothing about you or your sources is sent. How releases are built and
 signed: [docs/RELEASING.md](docs/RELEASING.md).
@@ -209,13 +210,14 @@ TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/endzone.key)" TAURI_SIGNING_PRIVATE_KE
 
 `cargo build -p endzone` and `npm run tauri build -- --debug --no-bundle` don't need the key.
 
-CI publishes draft desktop + Android releases via `.github/workflows/publish.yml` when you push a `v*` tag or run the
-workflow manually (Windows MSI, macOS DMG for arm64 and x64, Android arm64 APK). Desktop uploads include the updater
-`latest.json`; Android also uploads `android-latest.json` (version, APK URL, SHA-256) for in-app APK updates. A person
-publishes the draft.
+CI publishes draft desktop releases via `.github/workflows/publish.yml` when you push a `v*` tag or run the
+workflow manually (Windows MSI, macOS DMG for arm64 and x64) and uploads the updater `latest.json`. The Android
+job is in that workflow and skipped (`if: false`), so a release does not build an APK or upload
+`android-latest.json`. A person publishes the draft.
 
-Tagged Android publishes **require** the signing secrets below (the job fails without them). Manual
-`workflow_dispatch` runs may omit them and fall back to a debug-signed APK for sideload testing:
+Desktop updater signatures use `TAURI_SIGNING_PRIVATE_KEY`. The Android keystore secrets stay unused until
+`publish-android` is turned on. After that, a tag push requires them (the job fails without them) and a manual
+`workflow_dispatch` run without them falls back to a debug-signed APK for sideload testing:
 
 | Secret | Purpose |
 | --- | --- |

@@ -47,6 +47,13 @@ commands, a Gradle build that refuses an unsigned release, and a rule that CI is
    - No "operation running" gate: EndZone has no long jobs that an install must wait for.
 6. **`ci.yml` stays unchanged.** AGENTS.md names `publish.yml` as the one approved non-PR workflow.
 
+## Amendment (2026-12-07)
+
+Android release builds are held. `publish-android` stays in `publish.yml` with `if: false` as its first key, so a
+tag push or a manual run builds only the desktop matrix (Windows MSI, macOS DMG arm64 and x64). It does not
+build an Android target, upload an APK, or write `android-latest.json`. Remove `if: false` to start shipping
+the arm64 APK. `release_config_tests.rs` fails if that condition is missing.
+
 ## Consequences
 
 - Releases are a version bump, `npm run sync:version`, a tag, a review of the draft and a click on Publish.

@@ -24,7 +24,7 @@ The PR CI (`.github/workflows/ci.yml`) is unchanged: one Linux workflow, `pull_r
 | Job | Runner | Output |
 | --- | --- | --- |
 | `publish-tauri` | Windows + macOS matrix | MSI; DMG arm64; DMG x64; draft GitHub release; desktop updater `latest.json` and `.sig` files |
-| `publish-android` | Ubuntu | arm64 APK + `android-latest.json` on the same draft release |
+| `publish-android` | — | Skipped (`if: false`). The job stays in the workflow and does not build an Android target, APK, or `android-latest.json` |
 
 The desktop job runs `npm ci` → `npm run sync:version` → `tauri-apps/tauri-action` with `includeUpdaterJson: true` and
 `releaseDraft: true`. The matrix `args` end with `-- --locked`, so a release build can't quietly re-resolve
@@ -78,8 +78,14 @@ flowchart LR
 
 ## Android
 
-The Android job builds with `npx tauri android build --apk --target aarch64 --ci -- --locked` (tauri-action `@v0`
-can't build Android). It needs JDK 17, the Android SDK and NDK r27c, all set up by the workflow.
+`publish-android` is held off with `if: false`. A tag push or a manual run does not schedule it, so the
+release workflow builds no Android target and uploads no APK. Delete that condition to turn the job on.
+Until then the desktop release notes do not mention an APK; put that download line back in both copies of
+the notes when the job starts running.
+
+When the job is enabled, it builds with `npx tauri android build --apk --target aarch64 --ci -- --locked`
+(tauri-action `@v0` can't build Android). It needs JDK 17, the Android SDK and NDK r27c, all set up by the
+workflow.
 
 Signing (EndZone's Gradle contract, `docs/android.md` (Release signing)):
 
@@ -92,8 +98,8 @@ Signing (EndZone's Gradle contract, `docs/android.md` (Release signing)):
   Never publish such a draft: its APK won't install over release-signed installs.
 - Only the keystore secret without alias or password fails the job.
 
-The job uploads `EndZone-X.Y.Z-android-aarch64.apk` to the draft release (creating the draft if the desktop job
-hasn't yet), then writes and uploads `android-latest.json`:
+Once enabled, the job uploads `EndZone-X.Y.Z-android-aarch64.apk` to the draft release (creating the draft if the
+desktop job hasn't yet), then writes and uploads `android-latest.json`:
 
 ```json
 {
@@ -184,9 +190,9 @@ Names only; set them in the repo's **Settings → Secrets and variables → Acti
 | Secret | What | Used by |
 | --- | --- | --- |
 | `TAURI_SIGNING_PRIVATE_KEY` | Full contents of `endzone.key` | `publish-tauri` (updater signatures) |
-| `ANDROID_KEYSTORE_BASE64` | Base64 of the release `.jks` | `publish-android` |
-| `ANDROID_KEY_ALIAS` | Key alias in that keystore | `publish-android` |
-| `ANDROID_KEYSTORE_PASSWORD` | Store password (also used as key password) | `publish-android` |
+| `ANDROID_KEYSTORE_BASE64` | Base64 of the release `.jks` | `publish-android` (unused while that job is skipped) |
+| `ANDROID_KEY_ALIAS` | Key alias in that keystore | `publish-android` (unused while that job is skipped) |
+| `ANDROID_KEYSTORE_PASSWORD` | Store password (also used as key password) | `publish-android` (unused while that job is skipped) |
 
 `GITHUB_TOKEN` is provided by Actions. It needs **Settings → Actions → General → Workflow permissions → Read and write**
 to create the draft release. There is deliberately no `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` and no Apple secret.
@@ -195,7 +201,8 @@ to create the draft release. There is deliberately no `TAURI_SIGNING_PRIVATE_KEY
 
 1. Generate the updater key (above) and commit the `pubkey` change. The public key isn't secret.
 2. Back up `endzone.key` offline.
-3. Add the four secrets. For `ANDROID_KEYSTORE_BASE64`, PowerShell:
+3. Add `TAURI_SIGNING_PRIVATE_KEY`. The three Android keystore secrets can wait until `publish-android` is
+   turned on. For `ANDROID_KEYSTORE_BASE64` then, PowerShell:
    `[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\release.jks"))`; bash: `base64 -w0 release.jks`. Use the
    same keystore as any earlier release builds, so updates install over existing installs.
 4. Set workflow permissions to **Read and write**.
@@ -208,7 +215,8 @@ to create the draft release. There is deliberately no `TAURI_SIGNING_PRIVATE_KEY
    - `EndZone_0.1.0_aarch64.dmg`, `EndZone_0.1.0_x64.dmg`
    - `EndZone_aarch64.app.tar.gz`, `EndZone_x64.app.tar.gz` and their `.sig` files (the macOS updater bundles)
    - `latest.json`
-   - `EndZone-0.1.0-android-aarch64.apk`, `android-latest.json`
+
+   No Android APK and no `android-latest.json`: `publish-android` is skipped.
 9. Before publishing, open the draft's `latest.json` and check that it lists `windows-x86_64`, `darwin-aarch64` and
    `darwin-x86_64`, each with a non-empty `signature`. The three desktop jobs update the same file; if one platform is
    missing, re-run that job. Check that both macOS jobs passed "Verify macOS code signature".
@@ -236,5 +244,5 @@ agent, nothing else is sent. It is not telemetry (`docs/SECURITY.md`).
 
 ## User-facing installers
 
-Ship `.msi` / `.dmg` / `.apk`. Don't tell users to install `.sig`, `.app.tar.gz`, `latest.json` or
-`android-latest.json`; those are for the updater.
+Ship `.msi` / `.dmg`. The release workflow does not build an `.apk` yet. Don't tell users to install `.sig`,
+`.app.tar.gz`, `latest.json` or `android-latest.json`; those are for the updater.

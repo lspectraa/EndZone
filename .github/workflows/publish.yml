@@ -1,8 +1,10 @@
 # Release builds, mirrored from Texture Manager 2's publish.yml (release/0.5.0).
 # Runs only on a pushed v* tag or by hand (Actions → publish → Run workflow). It builds the
-# Windows MSI, the macOS DMGs and the Android APK, signs the updater artifacts with the
-# TAURI_SIGNING_PRIVATE_KEY secret, and uploads everything (latest.json, android-latest.json)
-# to a DRAFT release. Nothing is public until a person publishes the draft. See docs/RELEASING.md.
+# Windows MSI and the macOS DMGs, signs the updater artifacts with the
+# TAURI_SIGNING_PRIVATE_KEY secret, and uploads them with latest.json to a DRAFT release.
+# publish-android is kept and skipped (`if: false`): a publish does not build an Android
+# target or upload an APK until that condition is removed. Nothing is public until a person
+# publishes the draft. See docs/RELEASING.md.
 name: publish
 
 on:
@@ -79,7 +81,7 @@ jobs:
           tagName: v__VERSION__
           releaseName: "EndZone v__VERSION__"
           releaseBody: |
-            EndZone builds — Windows MSI, macOS DMG (Apple Silicon + Intel), and Android APK (arm64).
+            EndZone builds — Windows MSI and macOS DMG (Apple Silicon + Intel).
 
             EndZone ships with no sources: add your own after installing.
 
@@ -87,7 +89,6 @@ jobs:
             - **Windows:** Download the `.msi` installer (e.g. `EndZone_..._x64_en-US.msi`).
             - **macOS (Apple Silicon - M1/M2/M3/M4):** Download `EndZone_..._aarch64.dmg`.
             - **macOS (Intel):** Download `EndZone_..._x64.dmg`.
-            - **Android:** Download `EndZone-...-android-aarch64.apk`.
 
             ### macOS
             These DMGs are ad-hoc signed and are not notarized. After copying the app to Applications, macOS usually shows an unidentified-developer warning: right-click **EndZone** and choose **Open**, or use **System Settings → Privacy & Security → Open Anyway**.
@@ -161,13 +162,18 @@ jobs:
             exit 1
           fi
 
+  # Held off. The steps below are ready, and they do not run: a tag push or a manual
+  # publish builds no Android target, APK, or android-latest.json. To ship the phone
+  # build later, delete `if: false` and put the Android download line back in both
+  # copies of the release notes.
   publish-android:
+    if: false
     runs-on: ubuntu-latest
     # Typical run is ~10 min; allow headroom for cold Gradle/Rust caches.
     timeout-minutes: 45
     env:
       NOTES: |
-        EndZone builds — Windows MSI, macOS DMG (Apple Silicon + Intel), and Android APK (arm64).
+        EndZone builds — Windows MSI and macOS DMG (Apple Silicon + Intel).
 
         EndZone ships with no sources: add your own after installing.
 
@@ -175,7 +181,6 @@ jobs:
         - **Windows:** Download the `.msi` installer (e.g. `EndZone_..._x64_en-US.msi`).
         - **macOS (Apple Silicon - M1/M2/M3/M4):** Download `EndZone_..._aarch64.dmg`.
         - **macOS (Intel):** Download `EndZone_..._x64.dmg`.
-        - **Android:** Download `EndZone-...-android-aarch64.apk`.
 
         ### macOS
         These DMGs are ad-hoc signed and are not notarized. After copying the app to Applications, macOS usually shows an unidentified-developer warning: right-click **EndZone** and choose **Open**, or use **System Settings → Privacy & Security → Open Anyway**.
