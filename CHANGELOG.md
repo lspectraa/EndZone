@@ -2,6 +2,44 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Settings › Sources: a playlist and source manager (2026-12-08)
+
+Requested by Spectra on 2026-12-07 (via The Designer): "this will be for settings sources and managing streams as
+needed", "it functions more as a playlist and source manager rather than a game browser". ADR-014 has the decisions
+and the defaults still waiting on Spectra.
+
+- **Sources moved into Settings** as section 02. The top-bar Sources button, the `S` key and a tile's Sources button
+  open it. The old Sources modal is gone on desktop and phone.
+- **One ranked list** with one entry per playlist, add-on, stream link or antenna tuner. Each entry has a switch to
+  pause it, Manage, Check now, and Remove with a 10-second Undo. Entries reorder with a drag handle or the Move up /
+  Move down buttons.
+- **The fallback follows the list.** When a stream fails, EndZone tries the game's pinned stream, then your sources
+  from top to bottom. Paused sources, hidden channels and groups switched off are skipped. A failed stream is still
+  skipped for 10 minutes.
+- **Adding only saves.** Nothing starts playing and no "Add to tile" appears. Watch from Live as before.
+- **One paste box.** It takes a link, M3U text or a dropped `.m3u` file and works out what it is: playlist, playlist
+  link, add-on (`/manifest.json` or `stremio://`), stream link or antenna tuner. A preview shows the checks, the
+  groups to keep, the first channels and the skipped lines before anything is saved. Errors say what went wrong and
+  what to try, with "Save anyway" and "pick the type".
+- **Manage views.** Playlist: channel search, hide and unhide, multi-select, hide a group, group switches, rename,
+  Refresh now. Add-on: what it provides, catalog switches, Check now with a version check, Configure, and paste the
+  new address. Stream link: name, address, "it carries", Referer / User-Agent behind Advanced, and Test with a
+  reason and next step.
+- **Find streams** searches enabled sources by team or game and shows how each result matched. Each result has
+  Test, Pin / Preferred, or Turn on for a paused source. It never plays anything. Pins are per game and tried first.
+- **Status** is checked by hand with Check now and Check all: Working, Failing, Needs set-up, Paused, "checked
+  2 min ago". One quiet banner appears when a source fails. There is a loading line and an empty state with the four
+  "what can I add" cards.
+- **The per-tile delay table left Sources.** It lives in Settings › Stream delay, and the Sources footer links
+  there. The notices "Only add sources you're authorized to use." and the DRM line stay.
+- **Settings migrate** on load: per-channel sources and `savedAddons` become entries without loss, and older files
+  still load.
+- **IPC:** 12 new commands, 5 old add/import commands removed (36 in all). The main window sets
+  `dragDropEnabled: false` so HTML5 drag and drop reaches the UI.
+- **Tests:** core (entries, ranking and fallback, pins, undo window, migration, detection, check verdicts), runtime
+  (fallback follows the rank, reorder changes the outcome, paused skipped, pin first, undo, add-on removal, add only
+  saves, old settings load) and vitest for the section and the demo driver. No test calls the network.
+
 ## [Unreleased] — Auto updater and release pipeline (2026-12-06)
 
 Requested by Spectra on 2026-12-06: "begin planning and implementing an auto updater and build pipeline. should work

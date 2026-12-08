@@ -132,7 +132,8 @@ pub struct Prefs {
     pub news_feeds: Vec<NewsFeed>,
     pub clip_playlists: Vec<String>,
     pub use_mpv_for_tuners: bool,
-    /// Manifests the user saved from the sources panel. Never shipped with the app.
+    /// Manifests the user saved in Settings › Sources (kept in step with the add-on entries).
+    /// Never shipped with the app.
     pub saved_addons: Vec<SavedAddon>,
     /// [`FAVORITE_SPORTS`] ids the user turned on, first pick first. The scoreboard polls the
     /// ones it can score; the director weights the first as the primary favorite (SPEC §3.3).
@@ -481,7 +482,7 @@ impl Prefs {
     }
 }
 
-/// One row of the per-tile table in the sources panel.
+/// One tile with its game, stream and delay (Settings › Stream delay reads these).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TileAssignment {

@@ -85,7 +85,7 @@ pub struct Manifest {
     pub id_prefixes: Vec<String>,
 }
 
-/// What the sources panel shows after "Read manifest".
+/// What Settings › Sources shows after reading a manifest.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ManifestSummary {

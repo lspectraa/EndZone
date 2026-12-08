@@ -18,7 +18,7 @@ use crate::model::{Source, SourceKind};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Shown persistently in the sources panel and on first run.
+/// Shown persistently in Settings › Sources and on first run.
 pub const AUTHORIZED_NOTICE: &str = "Only add sources you're authorized to use.";
 pub const DRM_NOTICE: &str = "EndZone never bypasses DRM; protected services open in their own \
      window and the director only focuses, mutes and resizes them.";

@@ -9,7 +9,8 @@ break, its tile mutes and a lower-third band with a "back in ~2:08" countdown ru
 picture, and the director never features it. A final waits for you: keep watching, swap in a live game or
 remove the tile.
 Around the stage: a score ticker with win-probability bars, a news rail (headlines, link-out), a
-highlight clip strip (embedded player, link-out) and a sources panel.
+highlight clip strip (embedded player, link-out), and a source manager in Settings (playlists, add-ons,
+stream links, an antenna tuner; ranked, checked by hand, adding only saves).
 
 ![EndZone demo mode, Control Room theme: featured red-zone game with caption, score ticker, director leverage list, news and highlights](docs/screenshots/endzone-demo-control-room.png)
 
@@ -100,7 +101,7 @@ mutes the tile under a lower-third band until play resumes. Two toggles under Se
    `x64` for Intel). Not the `.sig`, `.app.tar.gz` or `latest.json` files; those are for the updater. Releases do
    not include an Android APK yet.
 3. Install and launch **EndZone**.
-4. EndZone ships with no sources: add your own in Sources.
+4. EndZone ships with no sources: add your own in Settings › Sources (the Sources button or `S`).
 
 ### macOS install
 
@@ -229,7 +230,7 @@ Desktop updater signatures use `TAURI_SIGNING_PRIVATE_KEY`. The Android keystore
 ## Keyboard
 
 `1`–`8` focus a tile · `Enter`/`Space` pin or unpin · `Esc` unpin / close · `B` it's back ·
-`N` not a break · `D` director on/off · `A` audio follows · `S` sources
+`N` not a break · `D` director on/off · `A` audio follows · `S` Settings › Sources
 
 ## Docs
 
