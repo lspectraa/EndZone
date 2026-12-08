@@ -549,7 +549,8 @@ impl SourceList {
         }
     }
 
-    /// Record the result of a manual check.
+    /// Record the result of a manual check. `reason` is why it failed (with the next step), or
+    /// a note on a working source.
     pub fn set_check(&mut self, entry_id: &str, ok: bool, reason: &str, now: Millis) -> bool {
         let Some(e) = self.entry_mut(entry_id) else {
             return false;
@@ -559,11 +560,8 @@ impl SourceList {
         } else {
             EntryStatus::Failing
         };
-        e.reason = if ok {
-            String::new()
-        } else {
-            clean_label(reason, 240)
-        };
+        // A working source can still carry a note ("Add-on updated: 1.0 → 1.1").
+        e.reason = clean_label(reason, 240);
         e.last_checked = Some(now);
         true
     }

@@ -6,6 +6,7 @@
 //! responses parsed.
 
 pub mod addon;
+pub mod check;
 pub mod detect;
 pub mod entries;
 pub mod lineup;

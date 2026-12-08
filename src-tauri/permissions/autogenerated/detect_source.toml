@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-detect-source"
+description = "Enables the detect_source command without any pre-configured scope."
+commands.allow = ["detect_source"]
+
+[[permission]]
+identifier = "deny-detect-source"
+description = "Denies the detect_source command without any pre-configured scope."
+commands.deny = ["detect_source"]

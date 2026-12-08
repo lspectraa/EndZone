@@ -1,16 +1,25 @@
 import { gameOff } from '../lib/format';
 import type {
+  AddonInfo,
   BreakState,
+  ChannelView,
   Command,
   CommandResult,
+  DetectedKind,
+  EntryChange,
+  FoundStream,
   GameView,
   LinearChannel,
+  SaveSourceRequest,
   Settings,
+  SourcePreview,
   SourcesState,
+  TestVerdict,
   TileBreakView,
   TileView,
   UiSnapshot,
 } from '../types';
+import { DemoSources, detectDemo } from './demoSources';
 import { BridgeError, DEFAULT_SETTINGS, validateHttpUrl, type Bridge } from './types';
 import { clampSettings } from '../lib/settingsControls';
 import { placeholderLogo } from '../lib/placeholderLogo';
@@ -150,6 +159,8 @@ export interface PreviewParams {
   slate: boolean;
   /** `channels=demo`: a fictional linear lineup for the channel grid. */
   channels: boolean;
+  /** `sources=demo`: Settings › Sources starts with placeholder entries (one failing). */
+  sources: boolean;
 }
 
 /**
@@ -190,6 +201,7 @@ export function previewParams(search: string): PreviewParams {
     screen: q.get('screen') === 'live' ? 'live' : null,
     slate: q.get('slate') === 'multi',
     channels: q.get('channels') === 'demo',
+    sources: q.get('sources') === 'demo',
   };
 }
 
@@ -563,6 +575,10 @@ export class BrowserBridge implements Bridge {
   private wentFinal = new Map<number, boolean>();
   private lastAudio: number | null = null;
   private sources: SourcesState = { sources: [], tiles: [] };
+  private demoSources = new DemoSources(() =>
+    (this.frames[this.i]?.games ?? []).map((g) => ({ id: g.id, away: g.away.name, home: g.home.name })),
+  );
+  private seeded = false;
   private loading: Promise<void> | null = null;
 
   private freeze = false;
@@ -768,35 +784,20 @@ export class BrowserBridge implements Bridge {
     throw new BridgeError(DESKTOP_ONLY);
   }
 
-  async listSources(): Promise<SourcesState> {
-    return this.sources;
+  private async sourcesView(): Promise<SourcesState> {
+    if (this.preview.sources && !this.seeded) {
+      await this.load();
+      this.seeded = true;
+      this.demoSources.seed(Date.now());
+    }
+    return this.demoSources.state(this.sources);
   }
 
-  async addStreamUrl(url: string, hint: string | null): Promise<SourcesState> {
-    const err = validateHttpUrl(url);
-    if (err) throw new BridgeError(err);
-    const id = `src-${this.sources.sources.length + 1}`;
-    const host = new URL(url.trim()).hostname;
-    this.sources = {
-      ...this.sources,
-      sources: [
-        ...this.sources.sources,
-        {
-          id,
-          label: `HLS stream URL · ${host}`,
-          kind: { kind: 'stream_url', url: url.trim(), headers: [] },
-          broadcastHint: hint,
-          origin: 'HLS stream URL',
-        },
-      ],
-    };
-    return this.sources;
+  async listSources(): Promise<SourcesState> {
+    return this.sourcesView();
   }
 
   async readManifest(): Promise<never> {
-    throw new BridgeError(DESKTOP_ONLY);
-  }
-  async readChannelStreams(_manifestUrl: string, _channelId: string, _contentType: string): Promise<never> {
     throw new BridgeError(DESKTOP_ONLY);
   }
   async addAddonStream(
@@ -808,14 +809,50 @@ export class BrowserBridge implements Bridge {
   ): Promise<never> {
     throw new BridgeError(DESKTOP_ONLY);
   }
-  async readTuner(): Promise<never> {
-    throw new BridgeError(DESKTOP_ONLY);
+  async detectSource(text: string, fileName?: string | null, kind?: DetectedKind | null): Promise<SourcePreview> {
+    return detectDemo(text, fileName, kind);
   }
-  async importM3u(): Promise<never> {
-    throw new BridgeError(DESKTOP_ONLY);
+  async saveSource(request: SaveSourceRequest): Promise<SourcesState> {
+    await this.sourcesView();
+    this.demoSources.save(request);
+    return this.sourcesView();
   }
-  async addChannel(): Promise<never> {
-    throw new BridgeError(DESKTOP_ONLY);
+  async editSource(id: string, change: EntryChange): Promise<SourcesState> {
+    this.demoSources.edit(id, change);
+    return this.sourcesView();
+  }
+  async removeSourceEntry(id: string): Promise<SourcesState> {
+    this.demoSources.remove(id);
+    return this.sourcesView();
+  }
+  async undoRemoveSource(id: string): Promise<SourcesState> {
+    this.demoSources.undo(id);
+    return this.sourcesView();
+  }
+  async listChannels(id: string): Promise<ChannelView[]> {
+    return this.demoSources.channels(id);
+  }
+  async checkSource(id: string | null): Promise<SourcesState> {
+    this.demoSources.check(id);
+    return this.sourcesView();
+  }
+  async refreshSource(id: string): Promise<SourcesState> {
+    this.demoSources.refresh(id);
+    return this.sourcesView();
+  }
+  async findStreams(query: string): Promise<FoundStream[]> {
+    await this.sourcesView();
+    return this.demoSources.findStreams(query);
+  }
+  async testStream(target: { sourceId: string } | { url: string; headers: [string, string][] }): Promise<TestVerdict> {
+    return this.demoSources.test(target);
+  }
+  async pinStream(gameId: string, sourceId: string | null): Promise<SourcesState> {
+    this.demoSources.pin(gameId, sourceId);
+    return this.sourcesView();
+  }
+  async addonDetails(id: string): Promise<AddonInfo> {
+    return this.demoSources.addon(id);
   }
 
   async removeSource(id: string): Promise<SourcesState> {

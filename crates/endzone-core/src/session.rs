@@ -498,6 +498,34 @@ pub struct TileAssignment {
 pub struct SourcesState {
     pub sources: Vec<Source>,
     pub tiles: Vec<TileAssignment>,
+    /// Settings › Sources: what the user added, in rank order (1 = tried first).
+    #[serde(default)]
+    pub entries: Vec<sources::entries::EntryView>,
+    /// Game id → the stream to try first for it.
+    #[serde(default)]
+    pub pins: Vec<PinView>,
+    /// Entries removed in the last ten seconds that Undo can still bring back.
+    #[serde(default)]
+    pub pending: Vec<PendingRemoval>,
+}
+
+/// A pinned stream for one game.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PinView {
+    pub game_id: String,
+    pub source_id: String,
+    pub label: String,
+}
+
+/// A removed entry Undo can still restore.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingRemoval {
+    pub entry_id: String,
+    pub name: String,
+    pub channels: usize,
+    pub expires_at: crate::model::Millis,
 }
 
 /// How many data-only tiles to show when live data runs without any user sources.
@@ -529,6 +557,20 @@ pub enum SessionError {
 impl Session {
     pub fn state(&self) -> SourcesState {
         SourcesState {
+            entries: self.sources.entry_views(),
+            pins: self
+                .sources
+                .pins
+                .iter()
+                .filter_map(|(g, sid)| {
+                    Some(PinView {
+                        game_id: g.clone(),
+                        source_id: sid.clone(),
+                        label: self.sources.get(sid)?.label.clone(),
+                    })
+                })
+                .collect(),
+            pending: vec![],
             sources: self.sources.sources.clone(),
             tiles: self
                 .tiles

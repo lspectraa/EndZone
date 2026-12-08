@@ -1,14 +1,20 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
+  AddonInfo,
+  ChannelView,
   Command,
   CommandResult,
+  DetectedKind,
+  EntryChange,
+  FoundStream,
   LinearChannel,
   ManifestRead,
+  SaveSourceRequest,
   Settings,
+  SourcePreview,
   SourcesState,
-  StreamTriage,
-  TunerChannel,
+  TestVerdict,
   UiSnapshot,
 } from '../types';
 import { BridgeError, type Bridge } from './types';
@@ -74,14 +80,8 @@ export class TauriBridge implements Bridge {
   listSources(): Promise<SourcesState> {
     return call('list_sources');
   }
-  addStreamUrl(url: string, hint: string | null): Promise<SourcesState> {
-    return call('add_stream_url', { url, hint });
-  }
   readManifest(url: string): Promise<ManifestRead> {
     return call('read_manifest', { url });
-  }
-  readChannelStreams(manifestUrl: string, channelId: string, contentType: string): Promise<StreamTriage> {
-    return call('read_channel_streams', { manifestUrl, channelId, contentType });
   }
   addAddonStream(
     manifestUrl: string,
@@ -98,14 +98,43 @@ export class TauriBridge implements Bridge {
       contentType,
     });
   }
-  readTuner(host: string): Promise<TunerChannel[]> {
-    return call('read_tuner', { host });
+  detectSource(text: string, fileName?: string | null, kind?: DetectedKind | null): Promise<SourcePreview> {
+    return call('detect_source', { text, fileName: fileName ?? null, kind: kind ?? null });
   }
-  importM3u(text: string): Promise<TunerChannel[]> {
-    return call('import_m3u', { text });
+  saveSource(request: SaveSourceRequest): Promise<SourcesState> {
+    return call('save_source', { request });
   }
-  addChannel(channel: TunerChannel): Promise<SourcesState> {
-    return call('add_channel', { channel });
+  editSource(id: string, change: EntryChange): Promise<SourcesState> {
+    return call('edit_source', { id, change });
+  }
+  removeSourceEntry(id: string): Promise<SourcesState> {
+    return call('remove_source_entry', { id });
+  }
+  undoRemoveSource(id: string): Promise<SourcesState> {
+    return call('undo_remove_source', { id });
+  }
+  listChannels(id: string): Promise<ChannelView[]> {
+    return call('list_channels', { id });
+  }
+  checkSource(id: string | null): Promise<SourcesState> {
+    return call('check_source', { id });
+  }
+  refreshSource(id: string): Promise<SourcesState> {
+    return call('refresh_source', { id });
+  }
+  findStreams(query: string): Promise<FoundStream[]> {
+    return call('find_streams', { query });
+  }
+  testStream(target: { sourceId: string } | { url: string; headers: [string, string][] }): Promise<TestVerdict> {
+    return 'sourceId' in target
+      ? call('test_stream', { sourceId: target.sourceId, url: null, headers: null })
+      : call('test_stream', { sourceId: null, url: target.url, headers: target.headers });
+  }
+  pinStream(gameId: string, sourceId: string | null): Promise<SourcesState> {
+    return call('pin_stream', { gameId, sourceId });
+  }
+  addonDetails(id: string): Promise<AddonInfo> {
+    return call('addon_details', { id });
   }
   removeSource(id: string): Promise<SourcesState> {
     return call('remove_source', { id });

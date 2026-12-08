@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-test-stream"
+description = "Enables the test_stream command without any pre-configured scope."
+commands.allow = ["test_stream"]
+
+[[permission]]
+identifier = "deny-test-stream"
+description = "Denies the test_stream command without any pre-configured scope."
+commands.deny = ["test_stream"]

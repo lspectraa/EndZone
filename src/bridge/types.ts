@@ -1,12 +1,18 @@
 import type {
+  AddonInfo,
+  ChannelView,
   Command,
   CommandResult,
+  DetectedKind,
+  EntryChange,
+  FoundStream,
   LinearChannel,
   ManifestRead,
+  SaveSourceRequest,
   Settings,
+  SourcePreview,
   SourcesState,
-  StreamTriage,
-  TunerChannel,
+  TestVerdict,
   UiSnapshot,
 } from '../types';
 
@@ -24,9 +30,9 @@ export interface Bridge {
   /** "Retry now" on the data status line: poll the data adapter on the next tick. */
   retryData(): Promise<void>;
   listSources(): Promise<SourcesState>;
-  addStreamUrl(url: string, hint: string | null): Promise<SourcesState>;
+  /** What an add-on lists (its manage view shows these, and can save one). */
   readManifest(url: string): Promise<ManifestRead>;
-  readChannelStreams(manifestUrl: string, channelId: string, contentType: string): Promise<StreamTriage>;
+  /** Save one stream from an add-on channel. Adding only saves; nothing goes on a tile. */
   addAddonStream(
     manifestUrl: string,
     channelId: string,
@@ -34,9 +40,28 @@ export interface Bridge {
     index: number,
     contentType: string,
   ): Promise<SourcesState>;
-  readTuner(host: string): Promise<TunerChannel[]>;
-  importM3u(text: string): Promise<TunerChannel[]>;
-  addChannel(channel: TunerChannel): Promise<SourcesState>;
+  /** Settings › Sources paste box / dropped `.m3u`: detect the type and look at the address. */
+  detectSource(text: string, fileName?: string | null, kind?: DetectedKind | null): Promise<SourcePreview>;
+  /** Save what the preview found. Adding only saves. */
+  saveSource(request: SaveSourceRequest): Promise<SourcesState>;
+  /** One edit to an entry: pause, rename, move, hide channels, toggle groups or catalogs… */
+  editSource(id: string, change: EntryChange): Promise<SourcesState>;
+  /** Remove an entry and its channels. `undoRemoveSource` brings it back within ten seconds. */
+  removeSourceEntry(id: string): Promise<SourcesState>;
+  undoRemoveSource(id: string): Promise<SourcesState>;
+  listChannels(id: string): Promise<ChannelView[]>;
+  /** Manual check of one entry, or every enabled entry when `id` is null. */
+  checkSource(id: string | null): Promise<SourcesState>;
+  /** Read a playlist or tuner again from its address ("Refresh now"). */
+  refreshSource(id: string): Promise<SourcesState>;
+  /** Streams in your sources for a team or game. Never plays anything. */
+  findStreams(query: string): Promise<FoundStream[]>;
+  /** Check that a stream address answers (saved stream, or an address being edited). */
+  testStream(target: { sourceId: string } | { url: string; headers: [string, string][] }): Promise<TestVerdict>;
+  /** Pin a stream for a game (tried first), or clear it with null. */
+  pinStream(gameId: string, sourceId: string | null): Promise<SourcesState>;
+  /** What an add-on provides, with catalog toggles and its configure page. */
+  addonDetails(id: string): Promise<AddonInfo>;
   removeSource(id: string): Promise<SourcesState>;
   assignSource(tile: number, sourceId: string | null): Promise<SourcesState>;
   /**

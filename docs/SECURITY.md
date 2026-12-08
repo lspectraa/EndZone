@@ -21,10 +21,12 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 ## IPC surface
 
-The shell exposes **29 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
+The shell exposes **36 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
 pass 2 added `retry_data`, which takes no arguments and only clears the data-feed backoff; the
 mirror, game and linear-channel commands came with the source work; the Android app added
 `mobile_media`; the auto updater (2026-12-06, ADR-013) added the five Android update commands.
+Settings › Sources v2 (ADR-014) replaced `add_stream_url`, `read_channel_streams`, `read_tuner`,
+`import_m3u` and `add_channel` with twelve source-entry commands.
 The UI calls every one of them (a test checks this against `src/bridge/tauri.ts`
 and `src/bridge/mobileNative.ts`, and another checks that this page names each one):
 
@@ -35,9 +37,11 @@ and `src/bridge/mobileNative.ts`, and another checks that this page names each o
   pins that fit) and refuses anything else with a fixed message (`SlotRefusal`).
 - **Settings:** `get_settings`, `save_settings`, `set_secret`
 - **Data feed:** `retry_data`
-- **Sources:** `list_sources`, `add_stream_url`, `read_manifest`, `read_channel_streams`,
-  `add_addon_stream`, `read_tuner`, `import_m3u`, `add_channel`, `remove_source`,
+- **Sources:** `list_sources`, `read_manifest`, `add_addon_stream`, `remove_source`,
   `assign_source`, `try_mirror`, `find_another_stream`
+- **Settings › Sources:** `detect_source`, `save_source`, `edit_source`, `remove_source_entry`,
+  `undo_remove_source`, `list_channels`, `check_source`, `refresh_source`, `find_streams`,
+  `test_stream`, `pin_stream`, `addon_details`
 - **Games and channels:** `watch_game`, `list_linear_channels`, `watch_channel`
 - **Outside the app:** `open_external`, `open_provider_window` (desktop only)
 - **Phone:** `mobile_media` (Android only)
@@ -94,11 +98,11 @@ Input checks on the commands:
 | Command | Checks |
 |---|---|
 | all string args | ids, names, hints and the game id are capped at 256 bytes before any work is done |
-| `add_stream_url` | strict URL rules (below); the hint is cleaned and capped |
-| `read_manifest`, `read_channel_streams`, `add_addon_stream` | manifest URL rules. The channel id is percent-encoded into the path. An added stream comes from the shell's own cached triage, or a fresh fetch, never from the UI |
-| `read_tuner` | bare host only. The lineup URL the tuner reports is validated |
-| `import_m3u` | 2 MiB cap; every channel validated |
-| `add_channel` | only a channel the shell itself just read from a tuner or playlist (matched by URL). The shell's copy is used, so the UI can't invent a URL, clear a channel's DRM flag or add headers |
+| `read_manifest`, `add_addon_stream` | manifest URL rules. The channel id is percent-encoded into the path. An added stream comes from the shell's own cached triage, or a fresh fetch, never from the UI. Adding only saves |
+| `detect_source` | 2 MiB cap on pasted or dropped text. Detection is the core's pure `detect_paste` / `detect_file` / `detect_as`. Addresses are read through the normal client (12 s timeout, redirect rules, 8 MB cap); a stream address is only probed (first 64 KiB). The playlist or tuner lineup the shell read is held for saving |
+| `save_source` | a playlist or tuner is saved only from the channels the shell itself read for the preview (matched by address), so the UI can't invent a URL, clear a channel's DRM flag or add headers. Pasted text is parsed again in the shell. Stream links pass the strict URL rules; headers go through `clean_headers` (Referer / User-Agent allowed, connection and credential headers refused). Adding only saves |
+| `edit_source`, `remove_source_entry`, `undo_remove_source`, `list_channels`, `pin_stream` | a tagged enum for edits; ids must exist; names are cleaned and capped; a new stream or add-on address passes the same URL rules. Undo works only within ten seconds (in memory) |
+| `check_source`, `refresh_source`, `test_stream`, `addon_details` | manual only. One bounded request per source through the normal client; a Test reads at most 64 KiB and never plays anything |
 | `save_settings` | known keys only; ranges clamped; feed URLs validated; ESPN needs the acknowledgement |
 | `set_secret` | ≤ 256 characters, no control characters. It never returns the value; the UI only gets "set (…last 4)" |
 | `open_external` | http(s) only, strict URL rules |
@@ -252,7 +256,7 @@ They check invariants, not just "no panic":
 
 | # | Severity | Finding | Fix | Test |
 |---|---|---|---|---|
-| 1 | High | `add_channel` trusted the whole channel object from the webview. A compromised UI could clear the DRM flag on a copy-protected channel or add raw headers | The shell caches the channels it read; `add_channel` only accepts one of those and uses the shell's copy | `runtime::copy_protected_channels_are_refused` |
+| 1 | High | `add_channel` trusted the whole channel object from the webview. A compromised UI could clear the DRM flag on a copy-protected channel or add raw headers | The shell caches the channels it read; saving only uses that copy (since ADR-014 through `save_source`, which holds the preview's lineup) | `runtime::copy_protected_channels_are_refused` |
 | 2 | High | The local streaming-server port was refused only for manifest URLs. A stream URL, playlist entry or redirect could still reach it | Refused for every URL, and checked on every redirect hop | `url::rejects_…`, `net::redirect_hops_are_checked`, fuzz |
 | 3 | Medium | Redirects were followed without checks: cross-host (forwarding the video API key header), https → http, odd targets | Custom redirect policy. Keyed requests stay on the same host | `net::redirect_hops_are_checked`, `url::redirects_follow_the_same_rules`, fuzz |
 | 4 | Medium | URLs with credentials were accepted, stored in plain text, and their userinfo appeared in error messages | Rejected; `host_of` strips userinfo | `url::rejects_…`, `net::host_only_in_messages` |
