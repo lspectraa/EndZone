@@ -23,8 +23,8 @@ export const CHANNEL_SCHEDULE_SOURCE: 'games_feed' | 'off' = 'games_feed';
 /** (e) Capped game groups with "Show N more". */
 export const GAME_LIST_CAP = {
   enabled: true,
-  desktopCards: 8,
-  desktopRows: 8,
+  desktopCards: 9,
+  desktopRows: 9,
   phoneCards: 4,
   phoneRows: 6,
 } as const;

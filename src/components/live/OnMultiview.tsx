@@ -15,19 +15,15 @@ export function OnMultiview({
   onWatch: () => void;
 }) {
   const program = playing.find((t) => t.featured);
-  const note =
-    playing.length === 0
-      ? 'no tiles yet'
-      : `${playing.length} ${playing.length === 1 ? 'tile' : 'tiles'}${
-          program ? ` · tile ${program.index + 1} is program` : ''
-        }`;
+  const note = `${playing.length} ${playing.length === 1 ? 'tile' : 'tiles'}${
+    program ? ` · tile ${program.index + 1} is program` : ''
+  }`;
   return (
     <>
-      <p className="card-note live-sec-note">{note}</p>
-      {playing.length === 0 ? (
-        <p className="card-note">Press Watch on a game, or select a few and add them together.</p>
-      ) : (
-        <ul className="mv">
+      {playing.length > 0 ? (
+        <>
+          <p className="card-note live-sec-note">{note}</p>
+          <ul className="mv">
           {playing.map((t) => {
             const game = games.find((g) => g.id === t.gameId);
             const name = game ? matchName(game) : (t.label ?? `Tile ${t.index + 1}`);
@@ -76,7 +72,8 @@ export function OnMultiview({
             );
           })}
         </ul>
-      )}
+        </>
+      ) : null}
       <div className="actions">
         <button type="button" className="fbtn pri" onClick={onWatch}>
           Open multiview

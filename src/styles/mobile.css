@@ -2219,8 +2219,7 @@
 [data-ui='mobile'] .m-app .set-screen .set-side > .kick,
 [data-ui='mobile'] .m-app .set-screen .set-side > .eh-h,
 [data-ui='mobile'] .m-app .set-screen .set-side > .sub,
-[data-ui='mobile'] .m-app .set-screen .set-side > .foot,
-[data-ui='mobile'] .m-app .set-screen .set-side kbd {
+[data-ui='mobile'] .m-app .set-screen .set-side > .foot {
   display: none;
 }
 [data-ui='mobile'] .m-app .set-screen .set-side .back {
@@ -2280,9 +2279,6 @@
 }
 [data-ui='mobile'] .m-app .panel .tabs {
   flex-wrap: wrap;
-}
-[data-ui='mobile'] .m-app .panel kbd {
-  display: none;
 }
 [data-ui='mobile'] .m-app .panel .x {
   min-height: var(--m-hit);

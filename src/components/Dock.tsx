@@ -65,11 +65,10 @@ export function LayoutGlyph({ id, className = '' }: { id: NamedLayout; className
   );
 }
 
-function Tip({ text, k }: { text: string; k?: string }) {
+function Tip({ text }: { text: string }) {
   return (
     <span className="tip" aria-hidden="true">
       {text}
-      {k ? <kbd>{k}</kbd> : null}
     </span>
   );
 }
@@ -152,7 +151,7 @@ export function LayoutMenu({
       </div>
       <p className="pnote">
         Auto sizes the layout to the games on: a main tile when one game stands out by the switch
-        margin, equal tiles when they are close. <kbd>G</kbd> steps through.
+        margin, equal tiles when they are close.
       </p>
     </div>
   );
@@ -294,7 +293,7 @@ export function Dock(p: DockProps) {
         onClick={() => p.onCollapse(true)}
       >
         <ChevronIcon />
-        Collapse <kbd>H</kbd>
+        Collapse
       </button>
       <div className="grp">
         <span className="gl">Score sync {p.sync ? `T${p.sync.tile}` : '—'}</span>
@@ -306,7 +305,7 @@ export function Dock(p: DockProps) {
             disabled={!p.sync}
             onClick={() => p.onNudge(-500)}
           >
-            −<Tip text="Earlier 0.5s" k="," />
+            −<Tip text="Earlier 0.5s" />
           </button>
           <button
             type="button"
@@ -327,7 +326,7 @@ export function Dock(p: DockProps) {
             disabled={!p.sync}
             onClick={() => p.onNudge(500)}
           >
-            +<Tip text="Later 0.5s" k="." />
+            +<Tip text="Later 0.5s" />
           </button>
         </div>
       </div>
@@ -342,7 +341,7 @@ export function Dock(p: DockProps) {
             onClick={p.onMute}
           >
             {p.muted ? <MuteIcon /> : <SpeakerIcon />}
-            <Tip text="Mute all" k="M" />
+            <Tip text="Mute all" />
           </button>
           <MasterVolume volume={p.volume} muted={p.muted} onVolume={p.onVolume} />
           <div className={`vread${p.muted ? ' mu' : ''}`} aria-hidden="true">
@@ -366,7 +365,7 @@ export function Dock(p: DockProps) {
           <span className="car" aria-hidden="true">
             ▾
           </span>
-          <Tip text="Layouts" k="G" />
+          <Tip text="Layouts" />
         </button>
         {p.menu === 'layout' && (
           <LayoutMenu layout={p.layout} auto={p.layoutAuto} onPick={p.onLayout} />
@@ -383,7 +382,7 @@ export function Dock(p: DockProps) {
           onClick={p.onDirector}
         >
           <span className="bigsw" aria-hidden="true" />
-          <Tip text="Auto-switch" k="D" />
+          <Tip text="Auto-switch" />
         </button>
       </div>
       <div className="grp qgrp">
@@ -400,7 +399,7 @@ export function Dock(p: DockProps) {
             <span className="sr-only">Quality </span>
             <span>{q.short[0]}</span>
             <small>{q.short[1]}</small>
-            <Tip text="Quality" k="Q" />
+            <Tip text="Quality" />
           </button>
           <button
             type="button"
@@ -410,7 +409,7 @@ export function Dock(p: DockProps) {
             onClick={p.onCaptions}
           >
             <CaptionsIcon />
-            <Tip text="Captions" k="C" />
+            <Tip text="Captions" />
           </button>
           <button
             type="button"
@@ -420,7 +419,7 @@ export function Dock(p: DockProps) {
             onClick={p.onPopOut}
           >
             <PopOutIcon />
-            <Tip text="Pop out" k="P" />
+            <Tip text="Pop out" />
           </button>
           <button
             type="button"
@@ -430,7 +429,7 @@ export function Dock(p: DockProps) {
             onClick={p.onFullscreen}
           >
             <FullscreenIcon />
-            <Tip text="Fullscreen" k="F" />
+            <Tip text="Fullscreen" />
           </button>
         </div>
         {p.menu === 'quality' && (
@@ -459,7 +458,7 @@ export function DockStrip(p: DockProps) {
         onClick={() => p.onCollapse(false)}
       >
         <ChevronIcon up />
-        Controls <kbd>H</kbd>
+        Controls
       </button>
       <button
         type="button"
@@ -488,7 +487,9 @@ export function DockStrip(p: DockProps) {
         <span className="sr-only"> on screen, {layoutInfo(p.layout).label}</span>
       </span>
       <button type="button" className="sm-b" aria-label="Shortcuts" onClick={p.onShortcuts}>
-        <kbd aria-hidden="true">?</kbd>
+        <span className="qmark" aria-hidden="true">
+          ?
+        </span>
       </button>
     </div>
   );

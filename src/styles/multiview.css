@@ -1289,11 +1289,6 @@
   width: 14px;
   height: 14px;
 }
-.dhandle kbd,
-.strip .sx kbd {
-  font-size: 9.5px;
-  padding: 1px 5px;
-}
 .dhandle:hover,
 .dhandle:focus-visible {
   color: var(--amber);
@@ -1397,7 +1392,7 @@
   border-color: var(--amber);
   box-shadow: 3px 3px 0 var(--shadow-hard);
 }
-/* tooltip: paper slab with the key */
+/* tooltip: paper slab */
 .tip {
   position: absolute;
   left: 50%;
@@ -1423,10 +1418,6 @@
     opacity 0.15s,
     transform 0.2s var(--snap),
     visibility 0.15s;
-}
-.tip kbd {
-  border-color: var(--tick-paper);
-  color: var(--on-paper-mut);
 }
 .db:hover .tip,
 .db:focus-visible .tip,
@@ -1810,10 +1801,6 @@
   width: 14px;
   height: 14px;
 }
-.strip .sx kbd {
-  border-color: var(--amber-ink);
-  color: var(--amber-ink);
-}
 .strip .sx:hover::before,
 .strip .sx:focus-visible::before {
   background: var(--amber-2);
@@ -1851,12 +1838,9 @@
   background: var(--tally);
   border-color: var(--tally);
 }
-.sm-b kbd {
-  border: 0;
-  background: none;
-  color: inherit;
+.sm-b .qmark {
   font: 800 15px var(--f-disp);
-  padding: 0;
+  line-height: 1;
 }
 .svol {
   display: flex;

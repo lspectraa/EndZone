@@ -95,7 +95,7 @@ export function ShortcutsSheet({ onClose }: { onClose: () => void }) {
         />
         <Heading id="keys-title" lines="Shortcuts" tone="amber" run={120} />
         <button ref={close} type="button" className="fbtn sm close" onClick={onClose}>
-          Close <kbd>Esc</kbd>
+          Close
         </button>
         <div className="kgrid">
           {GROUPS.map(([title, rows]) => (

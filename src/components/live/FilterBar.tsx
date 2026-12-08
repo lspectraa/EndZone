@@ -20,6 +20,7 @@ function chipLabel(id: string): string {
 /** Sticky sport, status and conference chips, plus jump links. */
 export function FilterBar({
   barRef,
+  stuck,
   tabs,
   filters,
   counts,
@@ -28,6 +29,7 @@ export function FilterBar({
   onJump,
 }: {
   barRef: Ref<HTMLElement>;
+  stuck: boolean;
   tabs: readonly SportTab[];
   filters: LiveFilters;
   counts: { all: number; live: number; later: number; final: number };
@@ -42,7 +44,7 @@ export function FilterBar({
     { id: 'final', name: `Final ${counts.final}` },
   ];
   return (
-    <section ref={barRef} className="fbar" aria-label="Filters for this page">
+    <section ref={barRef} className={stuck ? 'fbar stuck' : 'fbar'} aria-label="Filters for this page">
       <div className="fbar-row" role="group" aria-label="Sport">
         {tabs.map((tab) => (
           <button

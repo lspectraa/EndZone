@@ -987,7 +987,7 @@ export function SettingsPanel({
       <div className="set-side">
         <button type="button" className="fbtn sm back" onClick={onClose}>
           <span aria-hidden="true">← </span>
-          {closeLabel} <kbd>Esc</kbd>
+          {closeLabel}
           <span className="sr-only">, close settings</span>
         </button>
         <KickerLine label="Control room" decorative />

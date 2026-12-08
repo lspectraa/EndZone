@@ -683,7 +683,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
               audible: t.audible,
               inBreak: t.brk.muted || ['break', 'halftime', 'intermission', 'delay'].includes(t.brk.state),
             }))}
-          adapter={settings.dataAdapter}
           mode={snap.mode}
           spoilerFree={settings.spoilerFree}
           animateTitle={!titlePlayed && !rm}

@@ -313,7 +313,7 @@ export function SourcesPanel(p: Props) {
           <p>EndZone ships with no sources. Everything here was added by you.</p>
         </div>
         <button className="x" onClick={p.onClose} aria-label="Close sources">
-          Close <kbd>Esc</kbd>
+          Close
         </button>
       </div>
 

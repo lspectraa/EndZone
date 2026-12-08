@@ -180,7 +180,7 @@ export function SwapPicker(p: Props) {
       <div className="sacts">
         {p.onSources && (
           <button type="button" className="fbtn sm" onClick={p.onSources}>
-            Sources <kbd>S</kbd>
+            Sources
           </button>
         )}
         <button type="button" className="fbtn sm" onClick={p.onRemove}>

@@ -1,6 +1,7 @@
 import type { GameView, LinearChannel, TileScore } from '../../types';
 import { directorScoreFor } from '../../lib/directorScore';
 import { Dialog } from '../Dialog';
+import { PinIcon, PinOutlineIcon } from '../icons';
 import { matchName, statusWord } from './bits';
 import { DirectorScore } from './DirectorScore';
 
@@ -49,8 +50,14 @@ export function GameSheet({
         <p>
           {channel.name}
           {onPin ? (
-            <button type="button" aria-pressed={pinned} aria-label={`${pinned ? 'Unpin' : 'Pin'} ${channel.name}`} onClick={onPin}>
-              {pinned ? 'Pinned' : 'Pin'}
+            <button
+              type="button"
+              className="fbtn sm pin icon"
+              aria-pressed={pinned}
+              aria-label={`${pinned ? 'Unpin' : 'Pin'} ${channel.name}`}
+              onClick={onPin}
+            >
+              {pinned ? <PinIcon /> : <PinOutlineIcon />}
             </button>
           ) : null}
         </p>

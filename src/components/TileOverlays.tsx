@@ -110,7 +110,7 @@ export function BreakLowerThird(p: LowerThirdProps) {
             {next && !p.size.mid && <span className="nxt">{next}</span>}
             <span className="acts">
               <button type="button" className="fbtn pri sm" onClick={p.onBack}>
-                It’s back <kbd>B</kbd>
+                It’s back
               </button>
               {p.listen && (
                 <button type="button" className="fbtn sm opt" onClick={() => p.onListen(p.listen!.tile)}>
@@ -143,7 +143,7 @@ export function LikelyChip({
       <span>Likely break</span>
       {!compact && <small>{why ? `${why} · ` : ''}sound stays on</small>}
       <button type="button" className="fbtn sm" onClick={onNotBreak}>
-        Not a break {!compact && <kbd>N</kbd>}
+        Not a break
       </button>
     </div>
   );
@@ -310,7 +310,7 @@ export function FinalCard(p: FinalProps) {
         <div className="facts">
           <button type="button" className="fbtn pri sm" onClick={p.onKeep}>
             <EyeIcon />
-            Keep watching {!p.size.compact && <kbd>K</kbd>}
+            Keep watching
           </button>
           <button
             type="button"

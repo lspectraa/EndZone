@@ -39,7 +39,6 @@ describe('Home', () => {
             clockLabel: 'FINAL',
           }),
         ]}
-        adapter="espn"
         onPlay={noop}
         onWatch={noop}
       />,
@@ -75,7 +74,6 @@ describe('Home', () => {
             home: { id: 'l', abbr: 'LKS', name: 'Lakeshire', color: '#654321', rank: null },
           }),
         ]}
-        adapter="espn"
         onPlay={noop}
         onWatch={noop}
       />,
@@ -95,7 +93,6 @@ describe('Home', () => {
     render(
       <Home
         games={[game('g1', { status: 'in_progress' })]}
-        adapter="espn"
         onPlay={noop}
         onWatch={noop}
         onToggleTeam={onToggle}
@@ -127,7 +124,6 @@ describe('Home', () => {
             home: { id: '4', abbr: 'SMU', name: 'Saltmarsh', color: '#654321', rank: null },
           }),
         ]}
-        adapter="espn"
         favorites={[{ id: '2', name: 'Lakeshire', abbr: 'LKS', sport: 'pro_football' }]}
         onPlay={noop}
         onWatch={noop}
@@ -161,7 +157,6 @@ describe('Home', () => {
             label: 'Add-on channel · Coldwater Tech at Ironwood State · mirror',
           },
         ]}
-        adapter="espn"
         onPlay={noop}
         onWatch={noop}
       />,
@@ -196,7 +191,6 @@ describe('Home', () => {
             home: { id: 'i', abbr: 'IWS', name: 'Ironwood State', color: '#654321', rank: null },
           }),
         ]}
-        adapter="espn"
         onPlay={noop}
         onWatch={noop}
       />,
@@ -238,7 +232,6 @@ describe('Home', () => {
             home: { id: 'l', abbr: 'LKS', name: 'Lakeshire', color: '#654321', rank: null },
           }),
         ]}
-        adapter="espn"
         onPlay={noop}
         onWatch={noop}
       />,
@@ -261,7 +254,6 @@ describe('Home', () => {
             home: { id: 'm', abbr: 'MVU', name: 'Marrow Valley', color: '#654321', rank: null },
           }),
         ]}
-        adapter="espn"
         onPlay={onPlay}
         onWatch={noop}
       />,
@@ -296,7 +288,6 @@ describe('Home', () => {
             home: { id: 'l', abbr: 'LKS', name: 'Lakeshire', color: '#654321', rank: null },
           }),
         ]}
-        adapter="espn"
         onPlay={noop}
         onWatch={noop}
       />,
@@ -316,7 +307,6 @@ describe('Home', () => {
     render(
       <Home
         games={[game('g1', { status: 'in_progress' })]}
-        adapter="espn"
         favorites={[{ id: 'cwt', name: 'Coldwater Tech', abbr: 'CWT', sport: 'college_football' }]}
         onPlay={onPlay}
         onWatch={noop}
@@ -343,7 +333,6 @@ describe('Home', () => {
             { doubleheaderGame: 2 },
           ),
         ]}
-        adapter="espn"
         onPlay={noop}
         onWatch={noop}
         onToggleTeam={onToggle}
@@ -361,7 +350,7 @@ describe('Home', () => {
   });
 
   it('hides the Baseball tab when no baseball game is on today', () => {
-    render(<Home games={[game('c')]} adapter="espn" onPlay={noop} onWatch={noop} />);
+    render(<Home games={[game('c')]} onPlay={noop} onWatch={noop} />);
     expect(within(screen.getByRole('group', { name: 'Sport' })).queryByRole('button', { name: 'Baseball' })).toBeNull();
   });
 
@@ -379,7 +368,6 @@ describe('Home', () => {
             situationLabel: '',
           }),
         ]}
-        adapter="espn"
         favorites={[{ id: 'cwt', name: 'Coldwater Tech', abbr: 'CWT', sport: 'college_football' }]}
         onPlay={noop}
         onWatch={noop}
@@ -415,7 +403,6 @@ describe('Home', () => {
             home: { id: 'm', abbr: 'MVU', name: 'Marrow Valley', color: '#654321', rank: null },
           }),
         ]}
-        adapter="espn"
         onPlay={noop}
         onWatch={noop}
       />,
@@ -434,7 +421,6 @@ describe('Home', () => {
             home: { id: 'l', abbr: 'LSH', name: 'Lakeshire', color: '#654321', rank: null },
           }),
         ]}
-        adapter="espn"
         pendingId="g2"
         onPlay={noop}
         onWatch={noop}
@@ -475,7 +461,6 @@ describe('Home', () => {
           games={board()}
           open={[{ index: 0, gameId: 'close', sourceId: 's1', label: 'Antenna tuner', featured: true }]}
           favorites={[{ id: 'e', abbr: 'ER', name: 'Ember Ridge', sport: '' }]}
-          adapter="espn"
           spoilerFree
           onPlay={noop}
           onWatch={noop}
@@ -490,7 +475,7 @@ describe('Home', () => {
     });
 
     it('shows the scores again when spoiler-free is off', () => {
-      render(<Home games={board()} adapter="espn" onPlay={noop} onWatch={noop} />);
+      render(<Home games={board()} onPlay={noop} onWatch={noop} />);
       expect(screen.getAllByText('23').length).toBeGreaterThan(0);
       expect(screen.getByRole('img', { name: /Win probability/ })).toBeInTheDocument();
     });
@@ -502,7 +487,6 @@ describe('Home', () => {
       const { unmount } = render(
         <Home
           games={[game('g')]}
-          adapter="espn"
           animateTitle
           onTitlePlayed={onTitlePlayed}
           onPlay={noop}
@@ -513,7 +497,7 @@ describe('Home', () => {
       expect(screen.getAllByTestId('eh')[0]).toHaveClass('go');
       expect(onTitlePlayed).toHaveBeenCalledTimes(1);
       unmount();
-      render(<Home games={[game('g')]} adapter="espn" animateTitle={false} onPlay={noop} onWatch={noop} />);
+      render(<Home games={[game('g')]} animateTitle={false} onPlay={noop} onWatch={noop} />);
       expect(screen.getAllByTestId('eh')[0]).not.toHaveClass('go');
     });
 
@@ -553,13 +537,12 @@ describe('Home', () => {
               manifestUrl: 'https://addons.example.net/events/manifest.json',
             },
           ]}
-          adapter="espn"
           onPlay={noop}
           onWatch={noop}
           onWatchChannel={onWatchChannel}
         />,
       );
-      expect(screen.getByText(/pinned first/)).toBeInTheDocument();
+      expect(screen.queryByText(/Nothing is in play/)).toBeNull();
       expect(screen.getByRole('button', { name: 'Watch Harbor Network' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Watch Granite Bluff TV' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Watch Marrow Feed' })).toBeInTheDocument();
@@ -580,7 +563,6 @@ describe('Home', () => {
               manifestUrl: 'https://addons.example.net/events/manifest.json',
             },
           ]}
-          adapter="espn"
           onPlay={noop}
           onWatch={noop}
         />,
@@ -592,9 +574,9 @@ describe('Home', () => {
     });
 
     it('keeps the channels section up when nothing is listed yet', () => {
-      render(<Home games={[]} channels={[]} adapter="espn" onPlay={noop} onWatch={noop} />);
+      render(<Home games={[]} channels={[]} onPlay={noop} onWatch={noop} />);
       expect(document.getElementById('home-ch-t')).toBeInTheDocument();
-      expect(screen.getByText(/Save an add-on in Sources/)).toBeInTheDocument();
+      expect(screen.queryByText(/Save an add-on in Sources/)).toBeNull();
     });
 
     it('shows a cached network logo and falls back when the address is remote', () => {
@@ -620,7 +602,6 @@ describe('Home', () => {
               logo: 'https://cdn.example/marks/harbor.png',
             },
           ]}
-          adapter="espn"
           onPlay={noop}
           onWatch={noop}
         />,
@@ -641,7 +622,6 @@ describe('Home', () => {
             game('b', { away: { id: 'e', abbr: 'ER', name: 'Ember Ridge', color: '#aa3322', rank: 2 } }),
           ]}
           open={[{ index: 2, gameId: 'b', sourceId: 's2', label: 'HLS stream', featured: true }]}
-          adapter="espn"
           onPlay={noop}
           onWatch={onWatch}
         />,
@@ -661,7 +641,7 @@ describe('Home', () => {
     const user = userEvent.setup();
     const scroll = vi.fn();
     HTMLElement.prototype.scrollIntoView = scroll;
-    render(<Home games={[game('g')]} adapter="espn" onPlay={noop} onWatch={noop} />);
+    render(<Home games={[game('g')]} onPlay={noop} onWatch={noop} />);
     expect(screen.getByRole('region', { name: 'Filters for this page' })).toHaveClass('fbar');
     await user.click(screen.getByRole('button', { name: 'All games' }));
     expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
@@ -669,11 +649,11 @@ describe('Home', () => {
 
   it('collapses and expands each section and remembers it', async () => {
     const user = userEvent.setup();
-    const { unmount } = render(<Home games={[game('g')]} adapter="espn" onPlay={noop} onWatch={noop} />);
+    const { unmount } = render(<Home games={[game('g')]} onPlay={noop} onWatch={noop} />);
     await user.click(screen.getByRole('button', { name: 'Collapse All games' }));
     expect(document.getElementById('sec-games-body')).toHaveAttribute('hidden');
     unmount();
-    render(<Home games={[game('g')]} adapter="espn" onPlay={noop} onWatch={noop} />);
+    render(<Home games={[game('g')]} onPlay={noop} onWatch={noop} />);
     expect(document.getElementById('sec-games-body')).toHaveAttribute('hidden');
     await user.click(screen.getByRole('button', { name: 'Expand All games' }));
     expect(document.getElementById('sec-games-body')).not.toHaveAttribute('hidden');
@@ -687,9 +667,10 @@ describe('Home', () => {
         home: { id: `h${i}`, abbr: `H${i}`, name: `Home ${i}`, color: '#654321', rank: null },
       }),
     );
-    render(<Home games={games} adapter="espn" onPlay={noop} onWatch={noop} />);
+    render(<Home games={games} onPlay={noop} onWatch={noop} />);
     expect(document.querySelectorAll('.home-card')).toHaveLength(GAME_LIST_CAP.desktopCards);
     const more = screen.getByRole('button', { name: /Show 2 more · Live now/ });
+    expect(more).toHaveClass('fbtn', 'gmore');
     await user.click(more);
     expect(screen.getByRole('button', { name: 'Show fewer' })).toBeInTheDocument();
   });
@@ -720,7 +701,6 @@ describe('Home', () => {
           }),
         ]}
         channels={channels}
-        adapter="espn"
         onPlay={noop}
         onWatch={noop}
       />,
@@ -744,13 +724,12 @@ describe('Home', () => {
       <Home
         games={[game('g')]}
         channels={[{ id: 'h', type: 'linear', name: 'Harbor Network', description: '', manifestUrl: 'https://example.invalid/h' }]}
-        adapter="espn"
         onPlay={noop}
         onWatch={noop}
       />,
     );
     await user.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: /^Final / }));
-    expect(screen.getByText('Channels show what is live and next')).toBeInTheDocument();
+    expect(screen.queryByText('Channels show what is live and next')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Watch Harbor Network' })).toBeNull();
   });
 
@@ -760,10 +739,12 @@ describe('Home', () => {
       { id: 'a', type: 'linear', name: 'Alpha Net', description: '', manifestUrl: 'https://example.invalid/a' },
       { id: 'b', type: 'linear', name: 'Beta Net', description: '', manifestUrl: 'https://example.invalid/b' },
     ];
-    render(<Home games={[game('g')]} channels={channels} adapter="espn" onPlay={noop} onWatch={noop} />);
+    render(<Home games={[game('g')]} channels={channels} onPlay={noop} onWatch={noop} />);
     const grid = screen.getByRole('list', { name: /Channels, two rows/ });
     grid.scrollLeft = 40;
-    await user.click(screen.getByRole('button', { name: 'Pin Beta Net' }));
+    const pin = screen.getByRole('button', { name: 'Pin Beta Net' });
+    expect(pin).toHaveClass('fbtn');
+    await user.click(pin);
     expect(grid.scrollLeft).toBe(40);
     const names = within(grid).getAllByRole('listitem').map((el) => el.textContent ?? '');
     expect(names[0]).toMatch(/Beta Net/);
@@ -776,7 +757,7 @@ describe('Home', () => {
     const user = userEvent.setup();
     const onWatchChannel = vi.fn();
     const channel = { id: 'h', type: 'linear', name: 'Harbor Network', description: '', manifestUrl: 'https://example.invalid/h' };
-    render(<Home games={[game('g')]} channels={[channel]} adapter="espn" onPlay={noop} onWatch={noop} onWatchChannel={onWatchChannel} />);
+    render(<Home games={[game('g')]} channels={[channel]} onPlay={noop} onWatch={noop} onWatchChannel={onWatchChannel} />);
     await user.click(screen.getByRole('button', { name: 'Watch Harbor Network' }));
     expect(onWatchChannel).toHaveBeenCalledWith(channel);
   });
@@ -794,7 +775,6 @@ describe('Home', () => {
       <Home
         games={[game('g'), later]}
         channels={[{ id: 'h', type: 'linear', name: 'Harbor Network', description: '', manifestUrl: 'https://example.invalid/h' }]}
-        adapter="espn"
         onPlay={noop}
         onWatch={noop}
       />,
@@ -808,7 +788,7 @@ describe('Home', () => {
   });
 
   it('lays sections out in LIVE_SECTION_ORDER', () => {
-    render(<Home games={[game('a'), game('b', { awayScore: 14, homeScore: 14 })]} adapter="espn" onPlay={noop} onWatch={noop} />);
+    render(<Home games={[game('a'), game('b', { awayScore: 14, homeScore: 14 })]} onPlay={noop} onWatch={noop} />);
     const ids = LIVE_SECTION_ORDER.filter((id) => id !== 'missed').map((id) => document.getElementById(`sec-${id}`));
     const present = ids.filter((el): el is HTMLElement => el != null);
     expect(present.length).toBeGreaterThan(2);
@@ -836,7 +816,7 @@ describe('Home', () => {
         breakdown: breakdown(87.4, { situation: 72, sportWeight: 1.15, userTeam: 4 }),
       },
     ];
-    const { rerender } = render(<Home games={[g]} scores={scores} adapter="espn" onPlay={noop} onWatch={noop} />);
+    const { rerender } = render(<Home games={[g]} scores={scores} onPlay={noop} onWatch={noop} />);
     expect(screen.queryByText('Director score')).toBeNull();
     expect(screen.queryByText('87')).toBeNull();
     await user.click(within(screen.getByRole('group', { name: 'Density' })).getByRole('button', { name: 'Rows' }));
@@ -848,7 +828,7 @@ describe('Home', () => {
     expect(factors).toHaveTextContent('Situation72');
     expect(factors).toHaveTextContent('Sport weight×1.15');
     expect(factors).toHaveTextContent('Your team+4');
-    rerender(<Home games={[g]} scores={scores} adapter="espn" spoilerFree onPlay={noop} onWatch={noop} />);
+    rerender(<Home games={[g]} scores={scores} spoilerFree onPlay={noop} onWatch={noop} />);
     const hidden = within(screen.getByRole('dialog')).getByRole('region', { name: 'Director score' });
     expect(hidden).toHaveTextContent(/Hidden while spoiler-free is on/);
     expect(within(hidden).queryByText('87')).toBeNull();

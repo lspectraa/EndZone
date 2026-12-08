@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import type { GameView, LinearChannel } from '../../types';
 import { CHANNEL_SCHEDULE_SOURCE } from '../../lib/liveConfig';
 import { channelStatus, familyOf, nowNext, type ChannelStatus } from '../../lib/channels';
+import { PinIcon, PinOutlineIcon } from '../icons';
 import { TeamLogo } from '../TeamLogo';
 import { channelAbbr, channelKey, matchName } from './bits';
 
@@ -41,8 +42,8 @@ export function channelRows(
   return rows.sort((a, b) => Number(pin.has(b.key)) - Number(pin.has(a.key)));
 }
 
-function line(game: GameView | undefined, empty: string, onOpen: (game: GameView) => void) {
-  if (!game) return <span className="ch-empty">{empty}</span>;
+function line(game: GameView | undefined, onOpen: (game: GameView) => void) {
+  if (!game) return null;
   return (
     <button type="button" className="ch-game" onClick={() => onOpen(game)}>
       {game.status === 'scheduled' ? 'Next' : 'Live'} {matchName(game)}
@@ -88,7 +89,7 @@ export function ChannelGrid({
   return (
     <div className="ch-wrap">
       <div className="ch-tools">
-        <button type="button" aria-pressed={pinnedOnly} onClick={() => onPinnedOnly(!pinnedOnly)}>
+        <button type="button" className="fbtn sm pin" aria-pressed={pinnedOnly} onClick={() => onPinnedOnly(!pinnedOnly)}>
           Pinned only
         </button>
         <button type="button" aria-label="Scroll channels back" onClick={() => step(-1)}>
@@ -98,9 +99,7 @@ export function ChannelGrid({
           ›
         </button>
       </div>
-      {finalEmpty ? (
-        <p className="card-note">Channels show what is live and next</p>
-      ) : rows.length === 0 ? (
+      {finalEmpty ? null : rows.length === 0 ? (
         <p className="card-note">No channel matches.</p>
       ) : (
         <ul
@@ -127,6 +126,7 @@ export function ChannelGrid({
                   </span>
                   <button
                     type="button"
+                    className="fbtn sm pin icon"
                     aria-pressed={held}
                     aria-label={`${held ? 'Unpin' : 'Pin'} ${ch.name}`}
                     onClick={() => {
@@ -134,24 +134,24 @@ export function ChannelGrid({
                       onPin(row.key);
                     }}
                   >
-                    {held ? 'Pinned' : 'Pin'}
+                    {held ? <PinIcon /> : <PinOutlineIcon />}
                   </button>
                 </div>
+                {CHANNEL_SCHEDULE_SOURCE === 'games_feed' ? (
+                  <>
+                    {line(row.now, onOpen)}
+                    {line(row.next, onOpen)}
+                  </>
+                ) : null}
                 <button
                   type="button"
-                  className="fbtn sm pri"
+                  className="fbtn sm pri ch-watch"
                   aria-label={pending ? `Finding a stream for ${ch.name}` : `Watch ${ch.name}`}
                   disabled={pending || pendingId != null}
                   onClick={() => onWatch(ch)}
                 >
                   {pending ? 'Finding a stream' : 'Watch'}
                 </button>
-                {CHANNEL_SCHEDULE_SOURCE === 'games_feed' ? (
-                  <>
-                    {line(row.now, 'Nothing live', onOpen)}
-                    {line(row.next, 'No more today', onOpen)}
-                  </>
-                ) : null}
               </li>
             );
           })}

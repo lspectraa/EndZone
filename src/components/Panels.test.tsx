@@ -276,10 +276,10 @@ describe('SettingsPanel', () => {
     const { user, onClose } = open();
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole('button', { name: 'Live Esc, close settings' }));
+    await user.click(screen.getByRole('button', { name: 'Live, close settings' }));
     expect(onClose).toHaveBeenCalledTimes(2);
     const d = screen.getByRole('dialog', { name: 'Settings' });
-    screen.getByRole('button', { name: 'Live Esc, close settings' }).focus();
+    screen.getByRole('button', { name: 'Live, close settings' }).focus();
     await user.tab({ shift: true });
     expect(d).toContainElement(document.activeElement as HTMLElement);
     await user.tab();

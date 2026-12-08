@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { DataAdapterId, EngineMode, GameView, LinearChannel, TileScore } from '../types';
+import type { EngineMode, GameView, LinearChannel, TileScore } from '../types';
 import type { FavoriteTeam } from '../lib/favorites';
 import { liveSummary, pickHero } from '../lib/hero';
 import { LIVE_SECTION_ORDER, WORTH_A_LOOK_MAX, type LiveSectionId } from '../lib/liveConfig';
@@ -32,7 +32,6 @@ function filtersOf(view: ReturnType<typeof loadLiveView>): LiveFilters {
 export function Home({
   games,
   open = [],
-  adapter,
   mode = 'demo',
   favorites = [],
   pendingId = null,
@@ -50,7 +49,6 @@ export function Home({
   games: GameView[];
   /** Tiles that already have a stream. */
   open?: OpenTile[];
-  adapter: DataAdapterId;
   mode?: EngineMode;
   favorites?: FavoriteTeam[];
   /** The one game or channel whose stream is being looked up. */
@@ -86,6 +84,8 @@ export function Home({
   const [sheet, setSheet] = useState<GameView | null>(null);
   const barRef = useRef<HTMLElement>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const [barStuck, setBarStuck] = useState(false);
+  const barStuckRef = useRef(false);
   const filters = filtersOf(view);
   const now = Date.now();
 
@@ -98,12 +98,26 @@ export function Home({
     const main = mainRef.current;
     if (!bar || !main) return;
     const apply = () => main.style.setProperty('--fbar-h', `${bar.offsetHeight}px`);
-    apply();
+    const sync = () => {
+      apply();
+      const laidOut = bar.offsetHeight > 0 && main.clientHeight > 0;
+      const stuck =
+        laidOut && bar.getBoundingClientRect().top <= main.getBoundingClientRect().top + 1;
+      if (stuck === barStuckRef.current) return;
+      barStuckRef.current = stuck;
+      setBarStuck(stuck);
+    };
+    sync();
     if (typeof ResizeObserver === 'undefined') return;
-    const watch = new ResizeObserver(apply);
+    const watch = new ResizeObserver(sync);
     watch.observe(bar);
-    return () => watch.disconnect();
-  }, []);
+    watch.observe(main);
+    main.addEventListener('scroll', sync, { passive: true });
+    return () => {
+      watch.disconnect();
+      main.removeEventListener('scroll', sync);
+    };
+  }, [channels.length, games.length]);
 
   const tabs = visibleTabs(games, now);
   const sport = tabs.includes(filters.sport) ? filters.sport : 'all';
@@ -170,14 +184,12 @@ export function Home({
         note={
           channels.length === 0
             ? undefined
-            : `${channels.length} ${channels.length === 1 ? 'channel' : 'channels'} · pinned first · scroll sideways`
+            : `${channels.length} ${channels.length === 1 ? 'channel' : 'channels'}`
         }
         collapsed={isCollapsed('channels')}
         onToggle={() => toggleSection('channels')}
       >
-        {channels.length === 0 ? (
-          <p className="card-note">Save an add-on in Sources. Its sports channels are listed here.</p>
-        ) : (
+        {channels.length === 0 ? null : (
           <ChannelGrid
             rows={rows}
             pinned={pinned}
@@ -252,12 +264,6 @@ export function Home({
         collapsed={isCollapsed('games')}
         onToggle={() => toggleSection('games')}
       >
-        {adapter !== 'espn' && (
-          <p className="note-in">
-            This feed is college football. Pro football, hockey, basketball and baseball use the personal-use scoreboard
-            in Settings.
-          </p>
-        )}
         <GamesList
           games={listed}
           view={gamesView}
@@ -302,6 +308,7 @@ export function Home({
       />
       <FilterBar
         barRef={barRef}
+        stuck={barStuck}
         tabs={tabs}
         filters={active}
         counts={counts}
@@ -309,8 +316,8 @@ export function Home({
         onChange={(next) => writeView({ ...view, ...next })}
         onJump={jump}
       />
-      <div className="st-top">
-        {hero ? (
+      {hero ? (
+        <div className="st-top">
           <div className="feat-wrap rise d1">
             <Hero
               pick={hero}
@@ -322,17 +329,9 @@ export function Home({
               onToggleSelect={toggle}
             />
           </div>
-        ) : (
-          <div className="feat feat-empty rise d1">
-            <p>
-              {channels.length > 0
-                ? 'Nothing is in play right now. A sports channel from an add-on you saved is below.'
-                : 'Nothing is in play right now. Games on the scoreboard show up here when they start.'}
-            </p>
-          </div>
-        )}
-        {hero ? <StoryCard game={hero.game} spoilerFree={spoilerFree} /> : null}
-      </div>
+          <StoryCard game={hero.game} spoilerFree={spoilerFree} />
+        </div>
+      ) : null}
       {hero ? <StatsPanel game={hero.game} spoilerFree={spoilerFree} /> : null}
       {LIVE_SECTION_ORDER.map((id) => sections[id])}
       {chosen.length > 0 && (

@@ -86,14 +86,14 @@ export function GamesList({
         </div>
       </div>
       {games.length === 0 ? (
-        <p className="empty-note">
-          {filtered ? 'No games match' : 'Nothing is on in the data feed. Open the multiview for streams already up.'}
-          {filtered ? (
+        filtered ? (
+          <p className="empty-note">
+            No games match
             <button type="button" onClick={onClear}>
               Clear filters
             </button>
-          ) : null}
-        </p>
+          </p>
+        ) : null
       ) : view.density === 'rows' ? (
         <div role="table" aria-label="Games">
           {groups.map((g) => {
@@ -121,12 +121,12 @@ export function GamesList({
                   />
                 ))}
                 {rest > 0 ? (
-                  <button type="button" onClick={() => onToggleExpand(g.key)}>
+                  <button type="button" className="fbtn sm gmore" onClick={() => onToggleExpand(g.key)}>
                     Show {rest} more · {g.title}
                   </button>
                 ) : null}
                 {open && g.games.length > cap ? (
-                  <button type="button" onClick={() => onToggleExpand(g.key)}>
+                  <button type="button" className="fbtn sm gmore" onClick={() => onToggleExpand(g.key)}>
                     Show fewer
                   </button>
                 ) : null}
@@ -163,12 +163,12 @@ export function GamesList({
                 ))}
               </ul>
               {rest > 0 ? (
-                <button type="button" onClick={() => onToggleExpand(g.key)}>
+                <button type="button" className="fbtn sm gmore" onClick={() => onToggleExpand(g.key)}>
                   Show {rest} more · {g.title}
                 </button>
               ) : null}
               {open && g.games.length > cap ? (
-                <button type="button" onClick={() => onToggleExpand(g.key)}>
+                <button type="button" className="fbtn sm gmore" onClick={() => onToggleExpand(g.key)}>
                   Show fewer
                 </button>
               ) : null}

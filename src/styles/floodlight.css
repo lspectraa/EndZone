@@ -105,6 +105,24 @@
   padding: 0 13px;
   font-size: 11.5px;
 }
+.fbtn.icon {
+  width: 36px;
+  padding: 0;
+}
+.fbtn.sm.icon {
+  width: 30px;
+}
+.fbtn.icon svg {
+  width: 16px;
+  height: 16px;
+}
+.fbtn.pin[aria-pressed='true'] {
+  color: var(--amber-ink);
+}
+.fbtn.pin[aria-pressed='true']::before {
+  background: var(--amber);
+  border-color: var(--amber);
+}
 .fbtn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -841,16 +859,6 @@
   display: block;
   transition: width calc(var(--k) * 0.8s) var(--ease);
 }
-.feat-empty {
-  display: grid;
-  place-items: center;
-  padding: 40px;
-  background: linear-gradient(135deg, var(--surf-2), var(--bg-2));
-  color: var(--mut);
-  font-size: 14px;
-  text-align: center;
-}
-
 /* ----- On the multiview + Your teams sit in Live sections ----- */
 .fl-home .card {
   position: relative;
@@ -1623,6 +1631,9 @@
   gap: 8px 14px;
   margin: 0 -26px 16px;
   padding: 8px 26px;
+  background: transparent;
+}
+.fbar.stuck {
   background: var(--chrome);
 }
 .fbar-row,
@@ -1637,7 +1648,7 @@
 .fbar button,
 .gtool button,
 .live-sec-x,
-.ch-tools button {
+.ch-tools button:not(.fbtn) {
   font: 700 12px var(--f-ui);
   letter-spacing: 0.03em;
   color: var(--ink-2);
@@ -1645,11 +1656,36 @@
   border: 1px solid var(--line-2);
   padding: 4px 8px;
 }
+.fbar button {
+  font-weight: 800;
+  font-size: 15px;
+  line-height: 1.2;
+  padding: 8px 14px;
+  transition:
+    transform calc(var(--k) * 0.18s) var(--ease),
+    background calc(var(--k) * 0.2s),
+    border-color calc(var(--k) * 0.2s),
+    color calc(var(--k) * 0.2s);
+}
+.fbar button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surf-2);
+  border-color: var(--ink);
+  transform: translateX(2px);
+}
 .fbar button[aria-pressed='true'],
 .gtool button[aria-pressed='true'] {
   color: var(--amber-ink);
   background: var(--amber);
   border-color: var(--amber);
+}
+.fbar button[aria-pressed='true']:hover:not(:disabled) {
+  color: var(--amber-ink);
+  background: var(--amber-2);
+  border-color: var(--amber-2);
+}
+.fbar button:active:not(:disabled) {
+  transform: scale(0.96);
 }
 [id^='sec-'] {
   scroll-margin-top: var(--fbar-h, 96px);
@@ -1677,6 +1713,12 @@
 .live-sec-x {
   margin-left: auto;
 }
+.ch-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+}
 .ch-grid {
   display: grid;
   grid-template-rows: repeat(2, auto);
@@ -1686,22 +1728,56 @@
   overflow-x: auto;
   overflow-y: hidden;
   scroll-snap-type: x proximity;
-  padding-bottom: 8px;
+  padding: 6px 0 10px;
 }
 .ch-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  height: 100%;
   min-height: 148px;
   padding: 12px;
   background: var(--surf);
   border: 1px solid var(--line);
   scroll-snap-align: start;
+  isolation: isolate;
+  overflow: hidden;
+  transition: transform calc(var(--k) * 0.22s) var(--ease);
+}
+.ch-card::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  /* Taller and wider than the card so the same 18° shear still covers every corner. */
+  top: -45%;
+  bottom: -45%;
+  left: -50%;
+  width: 170%;
+  background: linear-gradient(90deg, var(--amber-soft) 0 20%, transparent 62%);
+  transform: translateX(-100%) skewX(-18deg);
+  transition: transform calc(var(--k) * 0.35s) var(--snap);
+  pointer-events: none;
+}
+.ch-card:hover,
+.ch-card:focus-within {
+  transform: translateY(-2px) rotate(-0.6deg);
+}
+.ch-card:hover::before,
+.ch-card:focus-within::before {
+  transform: skewX(-18deg);
+}
+.ch-card .ch-watch {
+  margin-top: auto;
 }
 .ch-name {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.ch-name .pin {
+  margin-left: auto;
+  flex: none;
 }
 .ch-name b {
   display: block;
@@ -1747,6 +1823,12 @@
   margin: 14px 0 8px;
   font: 800 16px var(--f-disp);
   text-transform: uppercase;
+}
+.glist .gmore {
+  margin: 2px 0 16px;
+}
+.home-league > .home-grid:has(+ .gmore) {
+  margin-bottom: 10px;
 }
 .empty-note button {
   margin-left: 10px;

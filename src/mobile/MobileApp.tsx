@@ -765,19 +765,6 @@ export function MobileApp({
             />
           )}
         </Wall>
-        {view === 'mv' && shown.length === 0 && (
-          <div className="m-empty-card">
-            <b>Nothing on screen</b>
-            <p>
-              {sourceCount === 0
-                ? 'EndZone ships with no sources. Add your own streams in Settings › Sources.'
-                : 'Pick a game on Live to put it on screen.'}
-            </p>
-            <button type="button" className="m-btn sm" onClick={() => setTab('home')}>
-              Live
-            </button>
-          </div>
-        )}
         {view === 'player' && pt && (
           <div className="m-pinfo">
             <BreakCard
