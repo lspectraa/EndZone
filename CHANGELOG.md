@@ -2,6 +2,28 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Audit fixes: Nov 28, Dec 6 and Dec 7 audits (2026-12-08)
+
+Requested by Spectra on 2026-12-07 and 2026-12-08: fix the open EndZone Nov 28, Dec 6 and Dec 7 audit findings on
+this branch. Finding IDs are in the commit messages.
+
+- **License (Dec 7 E5).** The repo is licensed GPL-3.0 (root `LICENSE`). `package.json`, `package-lock.json`, the
+  Cargo workspace (members inherit it) and `tauri.conf.json` `bundle.license` now say `GPL-3.0-only`; AGENTS.md and
+  the fonts README say so too, and the fonts keep their own OFL licences. A test keeps the four in step.
+- **Updater key (Dec 7 E1).** The real updater public key is committed; the test pins its exact value and the docs no
+  longer call it a placeholder. **Signing helper (E6):** the test fails if `-p ""` returns.
+- **Updates.** Android: the APK URL is pinned to this repo's release, fetched with public roots only, taken from the
+  shell's own check, and checked against the installed app's signer before install (Dec 6 E1, E2). Backing out of
+  the installer no longer breaks "Download and install" (E3). A Windows install or a relaunch saves the learned
+  state first (E7). Linux and an Android release without an APK say "No update is published for this device yet"
+  instead of an error (Dec 6 E8, Dec 7 E2).
+- **Director and detection.** "Linear channel" is decided on every mapping pass, and linear tiles are no longer
+  sampled (Nov 28 E1, E7). The add-on channel walk is capped and stream lists expire (E2). A return check is no
+  longer owed forever when the picture checks stop (E3). A click holds only its own tile and not through halftime
+  (E4). Dash, "v" and "x" event titles are games; "… at Night" is a channel (E5).
+- **Guards and cleanup.** `tests/ships_empty.rs` checks again that no source list or logo image ships (Nov 28 E6).
+  The phone ticker hides a pending score (Dec 6 E9). Unused Live-page storage helpers are gone (E10).
+
 ## [Unreleased] — Settings › Sources: a playlist and source manager (2026-12-08)
 
 Requested by Spectra on 2026-12-07 (via The Designer): "this will be for settings sources and managing streams as

@@ -9,6 +9,14 @@ const PACKAGE_LOCK: &str = include_str!("../../package-lock.json");
 const WORKSPACE_TOML: &str = include_str!("../../Cargo.toml");
 const CARGO_LOCK: &str = include_str!("../../Cargo.lock");
 const CONF: &str = include_str!("../tauri.conf.json");
+const LICENSE: &str = include_str!("../../LICENSE");
+const MEMBER_TOMLS: [(&str, &str); 2] = [
+    ("src-tauri/Cargo.toml", include_str!("../Cargo.toml")),
+    (
+        "crates/endzone-core/Cargo.toml",
+        include_str!("../../crates/endzone-core/Cargo.toml"),
+    ),
+];
 const GITIGNORE: &str = include_str!("../../.gitignore");
 
 fn json(text: &str) -> serde_json::Value {
@@ -170,6 +178,48 @@ fn pubkey_shape_check() {
         "{} x",
         "QUJD".repeat(40)
     )));
+}
+
+/// The SPDX id the manifests declare for the root GPLv3 `LICENSE` (Dec 7 audit, E5).
+const SPDX: &str = "GPL-3.0-only";
+
+#[test]
+fn every_manifest_declares_the_repo_license() {
+    assert!(
+        LICENSE
+            .trim_start()
+            .starts_with("GNU GENERAL PUBLIC LICENSE"),
+        "LICENSE is the GPL text"
+    );
+    assert!(LICENSE.contains("Version 3, 29 June 2007"));
+    assert_eq!(json(PACKAGE_JSON)["license"], SPDX, "package.json");
+    assert_eq!(
+        json(CONF)["bundle"]["license"],
+        SPDX,
+        "tauri.conf.json bundle.license"
+    );
+    let workspace = WORKSPACE_TOML
+        .split_once("[workspace.package]")
+        .expect("[workspace.package]")
+        .1;
+    let workspace = workspace.split("\n[").next().unwrap();
+    assert!(
+        workspace
+            .lines()
+            .any(|l| l.trim() == format!("license = \"{SPDX}\"")),
+        "Cargo.toml [workspace.package] license"
+    );
+    for (name, toml) in MEMBER_TOMLS {
+        assert!(
+            toml.lines().any(|l| l.trim() == "license.workspace = true"),
+            "{name} inherits the workspace license"
+        );
+    }
+    assert_eq!(
+        json(PACKAGE_LOCK)["packages"][""]["license"],
+        SPDX,
+        "package-lock.json"
+    );
 }
 
 #[test]

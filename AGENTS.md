@@ -33,7 +33,10 @@ These user-facing acknowledgments stay:
   player). News is RSS headlines plus link-out only, never article bodies. No bundled
   channel or feed lists in runtime data; suggested feeds may only appear in docs.
 - No live network calls in tests. Use recorded or synthetic fixtures.
-- No telemetry or analytics. No LICENSE file (the owner decides).
+- No telemetry or analytics.
+- Licensed GPL-3.0 (root `LICENSE`, the owner's choice; `GPL-3.0-only` in `package.json`, the Cargo
+  workspace and `tauri.conf.json`). Never delete or edit `LICENSE`. The bundled fonts keep their own
+  licences (`src/assets/fonts/`).
 - CI is one Linux workflow (`ci.yml`), `pull_request` trigger only (opened, synchronize, reopened,
   ready_for_review), drafts skipped. Never add `push`, `schedule`, `workflow_run`,
   `pull_request_target`, or other triggers to it. The release workflow `publish.yml` (owner-approved

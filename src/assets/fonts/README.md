@@ -13,5 +13,5 @@ SIL Open Font License 1.1; each licence text sits next to the files.
 
 Latin subsets (U+0020–007E, U+00A0–00FF, general punctuation, arrows, ×, •, ▲ ▶ ▼, ★ ☆, ♪),
 the same range and instancing as the mockup build. `@font-face` rules are in
-`src/styles/fonts.css`. The repo has no root LICENSE file (AGENTS rule 9); these texts cover the
-fonts only.
+`src/styles/fonts.css`. The repo itself is licensed GPL-3.0 (root `LICENSE`); the fonts keep their
+own SIL OFL 1.1 licences, and these texts cover the fonts only.
