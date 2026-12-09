@@ -72,6 +72,24 @@ pub(crate) fn tls_roots(b: reqwest::blocking::ClientBuilder) -> reqwest::blockin
     certs_only(b, anchors)
 }
 
+/// Update traffic (the Android APK updater, `android_update.rs`): the bundled public webpki roots
+/// only, never the device store, so a CA the user, a VPN/MDM profile or an inspection proxy added
+/// cannot stand in for github.com on the code-delivery path. Stream, add-on and logo traffic keep
+/// [`tls_roots`] (ADR-012).
+#[cfg(target_os = "android")]
+pub(crate) fn tls_roots_public_only(
+    b: reqwest::blocking::ClientBuilder,
+) -> reqwest::blocking::ClientBuilder {
+    static ANCHORS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+    certs_only(b, ANCHORS.get_or_init(public_only_anchors))
+}
+
+/// The update client's anchor set: the bundled roots, with no device certificates at all.
+#[cfg(any(test, target_os = "android"))]
+fn public_only_anchors() -> Vec<Vec<u8>> {
+    trust_anchors(bundled_roots(), &[])
+}
+
 #[cfg(any(test, target_os = "android"))]
 fn bundled_roots() -> impl Iterator<Item = &'static [u8]> {
     webpki_root_certs::TLS_SERVER_ROOT_CERTS
@@ -312,6 +330,26 @@ mod tests {
             .tls_certs_only(reqwest::tls::Certificate::from_der(b"not a certificate"))
             .build();
         assert!(raw.is_err(), "reqwest rejects a bad root, hence the filter");
+    }
+
+    #[test]
+    fn the_update_client_trusts_only_the_bundled_public_roots() {
+        let anchors = public_only_anchors();
+        let bundled: Vec<&[u8]> = bundled_roots().collect();
+        assert_eq!(anchors.len(), bundled.len());
+        assert!(bundled
+            .iter()
+            .zip(&anchors)
+            .all(|(b, a)| *b == a.as_slice()));
+        assert!(
+            !anchors.iter().any(|a| a.as_slice() == USER_CA),
+            "a user-added CA never reaches the update client"
+        );
+        // The stream/add-on set does take it, so the two really differ.
+        let streams = trust_anchors(bundled_roots(), &[USER_CA.to_vec()]);
+        assert!(streams.iter().any(|a| a.as_slice() == USER_CA));
+        let client = certs_only(reqwest::blocking::Client::builder(), &anchors).build();
+        assert!(client.is_ok(), "{:?}", client.err());
     }
 
     #[test]

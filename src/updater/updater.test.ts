@@ -319,8 +319,6 @@ describe('Android install flow', () => {
     version: '0.2.0',
     notes: null,
     date: null,
-    url: 'https://github.com/lspectraa/EndZone/releases/download/v0.2.0/EndZone-0.2.0-android-aarch64.apk',
-    sha256: 'a'.repeat(64),
   };
   beforeEach(() => inApp(ANDROID_UA));
 
@@ -344,10 +342,9 @@ describe('Android install flow', () => {
     const seen: unknown[] = [];
     await downloadAndInstallPendingUpdate((p) => seen.push(p));
     expect(seen).toEqual([{ downloaded: 5, total: 10 }]);
-    expect(mocks.invoke).toHaveBeenCalledWith('android_download_app_update', {
-      url: AVAILABLE.url,
-      sha256: AVAILABLE.sha256,
-    });
+    // The shell downloads what its own check found: no URL or hash from the webview (Dec6-E2).
+    const download = mocks.invoke.mock.calls.filter(([cmd]) => cmd === 'android_download_app_update');
+    expect(download).toEqual([['android_download_app_update']]);
     expect(mocks.invoke).toHaveBeenCalledWith('android_install_app_update', {
       path: '/data/cache/updates/update.apk',
     });

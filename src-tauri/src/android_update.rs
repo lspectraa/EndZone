@@ -2,17 +2,24 @@
 //! logic in [`endzone_core::update`].
 //!
 //! The release workflow publishes `android-latest.json` (version, notes, APK URL, SHA-256) next to
-//! the APK. A check downloads that manifest; an install downloads the APK from GitHub into
-//! `app_cache_dir()/updates`, checks its SHA-256 and hands it to Android's package installer
-//! through the Kotlin `ApkUpdatePlugin` (FileProvider, `REQUEST_INSTALL_PACKAGES`). The user
-//! confirms the system prompt; Android only installs it over EndZone when the signing key matches.
+//! the APK. A check downloads that manifest; the core accepts only this repository's release asset
+//! for the manifest's own version, and the shell keeps that URL and digest ([`PENDING`]). An
+//! install downloads exactly that APK into `app_cache_dir()/updates`, checks its SHA-256 and hands
+//! it to the Kotlin `ApkUpdatePlugin` (FileProvider, `REQUEST_INSTALL_PACKAGES`), which opens
+//! Android's installer only if the APK's package name and signing certificate equal the installed
+//! app's and its version code is higher. The user confirms the system prompt.
+//!
+//! The manifest itself is not signed. The update client trusts only the bundled public webpki
+//! roots (`net::tls_roots_public_only`), never a CA the user or a device profile added, so the
+//! manifest's integrity rests on public-CA HTTPS to GitHub and the APK's on the signer check.
 //!
 //! The desktop app has the Tauri updater plugin instead. Desktop builds keep these commands so the
 //! handler list is the same everywhere, but they answer `unsupported` or an error, and only the
 //! Android capability (`mobile.json`) grants them.
 //!
-//! Network: GET only, to github.com and *.githubusercontent.com (every redirect re-checked), with
-//! the `EndZone/<version>` user agent. Nothing about the user is sent. The shell logs nothing.
+//! Network: GET only, to this repository's github.com release paths and the GitHub release-asset
+//! hosts (every redirect re-checked, `update::validate_download_url`), with the
+//! `EndZone/<version>` user agent. Nothing about the user is sent. The shell logs nothing.
 
 #[cfg(any(test, target_os = "android"))]
 use std::io::{Read, Write};
@@ -38,7 +45,13 @@ pub struct DownloadProgress {
     pub total: Option<u64>,
 }
 
-/// A redirect hop is followed only to an allowed GitHub https URL, and only a few times.
+/// The update the shell's last successful check found; the only APK a download fetches.
+#[cfg(target_os = "android")]
+static PENDING: std::sync::Mutex<Option<endzone_core::update::PendingApk>> =
+    std::sync::Mutex::new(None);
+
+/// A redirect hop is followed only to this repository's GitHub releases or a release-asset host,
+/// over https, and only a few times.
 #[cfg(any(test, target_os = "android"))]
 fn redirect_ok(previous_hops: usize, next: &str) -> bool {
     previous_hops < MAX_REDIRECTS && endzone_core::update::validate_download_url(next).is_ok()
@@ -100,26 +113,29 @@ pub async fn check_app_update(app: AppHandle) -> Result<serde_json::Value, Strin
         let outcome = tauri::async_runtime::spawn_blocking(move || android::check(&current))
             .await
             .map_err(|e| format!("Android update check failed: {e}"))??;
+        // A new answer replaces the stored one (an up-to-date answer clears it).
+        *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = outcome.pending_apk();
         serde_json::to_value(outcome).map_err(|e| e.to_string())
     }
 }
 
-/// `android_download_app_update`: download the APK, check its SHA-256, answer `{ path }`.
-pub async fn download_app_update(
-    app: AppHandle,
-    url: String,
-    sha256: String,
-) -> Result<serde_json::Value, String> {
+/// `android_download_app_update`: download the APK the shell's own last check found (no arguments:
+/// the URL and digest never come from the webview), check its SHA-256, answer `{ path }`.
+pub async fn download_app_update(app: AppHandle) -> Result<serde_json::Value, String> {
     #[cfg(not(target_os = "android"))]
     {
-        let _ = (app, url, sha256);
+        let _ = app;
         Err("APK download is only available on Android.".into())
     }
     #[cfg(target_os = "android")]
     {
         use tauri::Manager;
-        endzone_core::update::validate_download_url(&url)?;
-        let expected = endzone_core::update::normalize_sha256(&sha256)?;
+        let pending = PENDING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let endzone_core::update::PendingApk {
+            url,
+            sha256: expected,
+            ..
+        } = endzone_core::update::apk_to_download(pending.as_ref())?;
         let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
         let emitter = app.clone();
         let path = tauri::async_runtime::spawn_blocking(move || {
@@ -237,9 +253,9 @@ pub mod android {
             .ok_or_else(|| "The update plugin isn't loaded".to_string())
     }
 
-    /// Blocking client with the Android root set (`net::tls_roots`), TM2's timeouts (10 s to
-    /// connect; `total` for the whole request, none for the APK download) and GitHub-only
-    /// redirects.
+    /// Blocking client with the bundled public roots only (`net::tls_roots_public_only`: no device
+    /// or user-added CA), TM2's timeouts (10 s to connect; `total` for the whole request, none for
+    /// the APK download) and release-only redirects.
     fn client(total: Option<Duration>) -> Result<reqwest::blocking::Client, String> {
         let policy = reqwest::redirect::Policy::custom(|attempt| {
             if redirect_ok(attempt.previous().len(), attempt.url().as_str()) {
@@ -253,7 +269,7 @@ pub mod android {
             .connect_timeout(Duration::from_secs(10))
             .timeout(total)
             .redirect(policy);
-        crate::net::tls_roots(builder)
+        crate::net::tls_roots_public_only(builder)
             .build()
             .map_err(|e| format!("Failed to build HTTP client: {e}"))
     }
@@ -364,7 +380,7 @@ mod tests {
     }
 
     #[test]
-    fn redirects_stay_on_github_https() {
+    fn redirects_stay_on_this_repos_releases_over_https() {
         assert!(redirect_ok(
             0,
             "https://github.com/lspectraa/EndZone/releases/download/v1/android-latest.json"
@@ -373,9 +389,22 @@ mod tests {
             1,
             "https://objects.githubusercontent.com/github-production-release-asset/x"
         ));
+        assert!(redirect_ok(
+            1,
+            "https://release-assets.githubusercontent.com/github-production-release-asset/x"
+        ));
         assert!(!redirect_ok(0, "http://objects.githubusercontent.com/x"));
         assert!(!redirect_ok(0, "https://evil.example/x"));
-        assert!(!redirect_ok(MAX_REDIRECTS, "https://github.com/x"));
+        assert!(!redirect_ok(0, "https://raw.githubusercontent.com/x"));
+        assert!(!redirect_ok(0, "https://gist.githubusercontent.com/x"));
+        assert!(!redirect_ok(
+            0,
+            "https://github.com/someone-else/x/releases/download/v1/a.apk"
+        ));
+        assert!(!redirect_ok(
+            MAX_REDIRECTS,
+            "https://github.com/lspectraa/EndZone/releases/download/v1/a.apk"
+        ));
     }
 
     #[test]

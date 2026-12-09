@@ -17,7 +17,7 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 | HTTP redirects | No | `src-tauri/src/net.rs` + `url::redirect_allowed` |
 | `settings.json` on disk | Re-checked on load | `src-tauri/src/settings.rs`, `Session::sanitize` |
 | Provider windows (service pages) | No. They get no IPC at all | Capability scoped to `main`; navigation limited to http(s) |
-| App updates (`latest.json`, installers, `android-latest.json`, APKs) | No | Desktop: the updater plugin verifies each download against `plugins.updater.pubkey` (minisign). Android: `endzone-core/src/update.rs` + `src-tauri/src/android_update.rs` (https, GitHub hosts only, SHA-256), and Android installs only an APK signed with the same key |
+| App updates (`latest.json`, installers, `android-latest.json`, APKs) | No | Desktop: the updater plugin verifies each download against `plugins.updater.pubkey` (minisign). Android: `endzone-core/src/update.rs` + `src-tauri/src/android_update.rs`. The manifest is **not signed**; it and the APK are fetched over https with the bundled public roots only (no user-added CA), the APK URL must be this repository's release asset for the manifest's own version, and its SHA-256 must match. The URL and hash stay in the shell (the webview can't pass them). Before the installer opens, the Kotlin plugin checks the APK's package name, signing certificate and version against the installed app |
 
 ## IPC surface
 
@@ -75,7 +75,8 @@ How the surface is controlled:
     user-added CAs), read once over JNI, parsed and validated by rustls and de-duplicated
     (`src-tauri/src/net.rs`, `android_ca.rs`). A home-lab CA the user installed works for Rust
     fetches the same way it does for the WebView. If the read fails, the bundled roots still
-    work. The desktop keeps the bundled roots only.
+    work. The desktop keeps the bundled roots only. The **Android update client** is the exception:
+    it trusts the bundled public roots only, never a CA the user added (Dec 6 audit, E1).
   - The CSP is the same as on the desktop.
 - **Android backups.** `allowBackup="false"`, and `res/xml/backup_rules.xml` (Android ≤ 11)
   and `data_extraction_rules.xml` (12+, cloud backup and device-to-device transfer) exclude
@@ -84,8 +85,9 @@ How the surface is controlled:
   `cache/updates/`, where a verified update APK waits for the system installer
   (`res/xml/apk_update_paths.xml`, a single `cache-path`). The provider is not exported and
   grants a read permission per intent only. `REQUEST_INSTALL_PACKAGES` lets EndZone open the
-  installer; Android still asks the user, and installs over EndZone only when the APK is signed
-  with the same key. Both came with the updater (2026-12-06, ADR-013), replacing the Dec 4 audit's
+  installer once the Kotlin plugin has checked that the APK's package name and signing
+  certificates equal the installed app's and its version is higher; Android still asks the user,
+  and installs over EndZone only when the APK is signed with the same key. Both came with the updater (2026-12-06, ADR-013), replacing the Dec 4 audit's
   "no FileProvider" (E11); a test pins the exact shape.
 - **The opener plugin** runs from Rust only (`open_external`, http(s) URLs only). The webview
   has no `opener:*` permission.
@@ -109,9 +111,9 @@ Input checks on the commands:
 | `open_provider_window` | strict URL rules, tile < 8. The window navigates only to http(s) and has no IPC. Not built on Android (the mobile stub is never granted) |
 | `find_another_stream` | tile index only. The replacement comes from the shell's catalog search, never a URL from the UI. Refuses demo mode, a tile with no stream, and a linear channel |
 | `engine_command` | a tagged enum; unknown types fail to deserialize. Slot commands are bounded by the core's slot layer |
-| `android_check_app_update` | Android only; no arguments. GETs `android-latest.json` from the published GitHub release (redirects re-checked: https, github.com or *.githubusercontent.com only); the core parses it and offers only a newer version whose APK URL and SHA-256 pass the same rules (`endzone-core/src/update.rs`) |
-| `android_download_app_update` | Android only. The URL must pass the GitHub https rule above and the digest must be 64 hex characters, before any request. The APK is written to `cache/updates/update.apk.partial`, hashed while it downloads, and kept only when the SHA-256 matches |
-| `android_install_app_update` | Android only. Accepts only the path of the APK a download just verified (`cache/updates/update.apk`); anything else is refused before Kotlin sees it. The system installer still asks the user |
+| `android_check_app_update` | Android only; no arguments. GETs `android-latest.json` from the published GitHub release with the bundled public roots only (redirects re-checked: https, this repository's `github.com/…/releases/` path or GitHub's release-asset hosts only); the core parses it and offers only a newer version whose APK URL is exactly this repository's release asset for that version and whose SHA-256 is 64 hex characters (`endzone-core/src/update.rs`). The URL and hash are kept in the shell; the webview gets the version and notes only |
+| `android_download_app_update` | Android only; **no arguments**. Downloads the APK the shell's own last check pinned (none → refused before any request), with the same roots and redirect rule. The APK is written to `cache/updates/update.apk.partial`, hashed while it downloads, and kept only when the SHA-256 matches |
+| `android_install_app_update` | Android only. Accepts only the path of the APK a download just verified (`cache/updates/update.apk`); anything else is refused before Kotlin sees it. Kotlin then refuses an APK whose package name or signing certificates differ from the installed app's, or whose version isn't higher. The system installer still asks the user |
 | `android_can_install_packages`, `android_open_install_permission_settings` | Android only; no arguments. Read the "Install unknown apps" state or open that settings page for EndZone |
 | `mobile_media` | Android only. A validated tagged enum (`src-tauri/src/mobile.rs`): title and subtitle ≤ 160 characters; the volume level is an unsigned integer that the UI clamps to 0…the phone's maximum before sending, and Android clamps it again |
 
@@ -285,11 +287,16 @@ Mirrors Texture Manager 2 (`docs/RELEASING.md`).
   the `TAURI_SIGNING_PRIVATE_KEY` Actions secret; `.gitignore` blocks `*.key`, `*.jks` and `*.keystore`, and
   `release_config_tests.rs` checks that. Until the owner generates the key the committed pubkey is a non-base64
   placeholder, so release builds fail instead of shipping an app that can't verify updates.
-- **Android integrity.** The manifest, the APK URL and every redirect must be https on github.com or
-  `*.githubusercontent.com` (no credentials, default port). The APK is streamed to `cache/updates/update.apk.partial`,
-  hashed, and renamed only when its SHA-256 matches the manifest; the install command accepts only that file. Android
-  itself then refuses an update not signed with the installed app's key. The manifest isn't signed (as in TM2): its
-  integrity rests on HTTPS to GitHub and on the repository's release permissions.
+- **Android integrity.** The manifest is **not signed** (as in TM2): its integrity rests on HTTPS to GitHub, checked
+  against the bundled public roots only (a CA the user added is not trusted for updates), and on the repository's
+  release permissions. The APK URL must be exactly `https://github.com/lspectraa/EndZone/releases/download/v<version>/EndZone-<version>-android-aarch64.apk`
+  for the manifest's own version, and every redirect must stay on this repository's release path or GitHub's
+  release-asset hosts (https, no credentials, default port). The URL and SHA-256 are held in the shell from its own
+  check; the webview can't supply them. The APK is streamed to `cache/updates/update.apk.partial`, hashed, and renamed
+  only when its SHA-256 matches the manifest; the install command accepts only that file. Before the installer opens,
+  the Kotlin plugin (`ApkIdentity.kt`) refuses an APK whose package name or signing certificates differ from the
+  installed app's or whose version isn't higher; Android itself then refuses an update not signed with the installed
+  app's key. A signed Android manifest (minisign, like the desktop) needs a release-workflow step and is an open item.
 - **Permissions.** Desktop: `updater:default` (check, download, install) and `process:default` (exit, relaunch), in
   `desktop.json` only. Android: `REQUEST_INSTALL_PACKAGES` (the user still allows "Install unknown apps" and confirms
   the system prompt) and one non-exported FileProvider whose only root is `cache/updates/`.

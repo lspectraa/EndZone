@@ -577,6 +577,16 @@ fn android_overrides_keep_the_production_csp() {
 }
 
 #[test]
+fn the_apk_download_takes_nothing_from_the_webview() {
+    // Dec6-E2: the shell downloads the APK its own check found; no URL or digest argument.
+    assert!(LIB_RS.contains(
+        "async fn android_download_app_update(app: AppHandle) -> Result<serde_json::Value, String>"
+    ));
+    let bridge = include_str!("../../src/bridge/mobileNative.ts");
+    assert!(bridge.contains("download: () => invoke<unknown>('android_download_app_update'),"));
+}
+
+#[test]
 fn ui_uses_only_granted_commands() {
     // The desktop bridge and the phone bridge are the only files that invoke commands.
     let bridge = [

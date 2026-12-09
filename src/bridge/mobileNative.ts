@@ -222,8 +222,11 @@ export interface ApkDownloadProgress {
 export const androidUpdate = {
   /** `{ status: 'unsupported' | 'upToDate' | 'available', … }` from android-latest.json. */
   check: () => invoke<unknown>('android_check_app_update'),
-  /** Downloads and SHA-256-checks the APK; answers `{ path }`. */
-  download: (url: string, sha256: string) => invoke<unknown>('android_download_app_update', { url, sha256 }),
+  /**
+   * Downloads and SHA-256-checks the APK the shell's own last check found; answers `{ path }`.
+   * No arguments: the URL and digest never come from the webview.
+   */
+  download: () => invoke<unknown>('android_download_app_update'),
   /** Opens the system package installer for the downloaded APK. */
   install: (path: string) => invoke<unknown>('android_install_app_update', { path }),
   /** Whether EndZone may install packages ("Install unknown apps"). */

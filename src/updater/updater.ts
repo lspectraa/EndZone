@@ -36,9 +36,9 @@ export type UpdateCheckResult =
   | { status: 'available'; update: AvailableAppUpdate }
   | { status: 'error'; message: string; currentVersion: string };
 
+/** The shell keeps the APK's URL and SHA-256 from its own check; the UI only remembers the version. */
 type PendingAndroidUpdate = {
-  url: string;
-  sha256: string;
+  version: string;
 };
 
 type AndroidUpdateCheckResult =
@@ -50,8 +50,6 @@ type AndroidUpdateCheckResult =
       version: string;
       notes: string | null;
       date: string | null;
-      url: string;
-      sha256: string;
     };
 
 let pendingUpdate: Update | null = null;
@@ -169,10 +167,7 @@ async function checkForAndroidAppUpdate(currentVersion: string): Promise<UpdateC
           currentVersion: result.currentVersion || currentVersion,
         };
       case 'available':
-        pendingAndroidUpdate = {
-          url: result.url,
-          sha256: result.sha256,
-        };
+        pendingAndroidUpdate = { version: result.version };
         return {
           status: 'available',
           update: {
@@ -254,8 +249,6 @@ async function downloadAndInstallAndroidUpdate(
     throw new Error('No pending update is ready to install.');
   }
 
-  const { url, sha256 } = pendingAndroidUpdate;
-
   const unlisten = onProgress
     ? await androidUpdate.onProgress((progress) => {
         onProgress(progress);
@@ -263,7 +256,7 @@ async function downloadAndInstallAndroidUpdate(
     : null;
 
   try {
-    const { path } = (await androidUpdate.download(url, sha256)) as { path: string };
+    const { path } = (await androidUpdate.download()) as { path: string };
     await androidUpdate.install(path);
     pendingAndroidUpdate = null;
   } catch (error) {

@@ -265,11 +265,9 @@ describe('androidUpdate (mocked shell)', () => {
     tauri.invoke.mockResolvedValue(true);
     await androidUpdate.check();
     expect(tauri.invoke).toHaveBeenLastCalledWith('android_check_app_update');
-    await androidUpdate.download('https://github.com/x.apk', 'ab'.repeat(32));
-    expect(tauri.invoke).toHaveBeenLastCalledWith('android_download_app_update', {
-      url: 'https://github.com/x.apk',
-      sha256: 'ab'.repeat(32),
-    });
+    // The shell downloads the APK its own check pinned; the webview passes nothing (Dec6-E2).
+    await androidUpdate.download();
+    expect(tauri.invoke).toHaveBeenLastCalledWith('android_download_app_update');
     await androidUpdate.install('/cache/updates/update.apk');
     expect(tauri.invoke).toHaveBeenLastCalledWith('android_install_app_update', {
       path: '/cache/updates/update.apk',

@@ -1600,12 +1600,8 @@ async fn android_check_app_update(app: AppHandle) -> Result<serde_json::Value, S
 }
 
 #[tauri::command]
-async fn android_download_app_update(
-    app: AppHandle,
-    url: String,
-    sha256: String,
-) -> Result<serde_json::Value, String> {
-    android_update::download_app_update(app, url, sha256).await
+async fn android_download_app_update(app: AppHandle) -> Result<serde_json::Value, String> {
+    android_update::download_app_update(app).await
 }
 
 #[tauri::command]
