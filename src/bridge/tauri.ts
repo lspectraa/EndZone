@@ -22,6 +22,7 @@ import { BridgeError, type Bridge } from './types';
 /** What to say when this platform's capability doesn't grant a command (desktop-only, phone-only). */
 const NOT_HERE: Record<string, string> = {
   open_provider_window: 'Provider windows open in the desktop app.',
+  save_state_now: 'Desktop updates are only in the desktop app.',
   mobile_media: 'Phone features are only in the Android app.',
 };
 
@@ -42,6 +43,14 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
   } catch (e) {
     throw new BridgeError(bridgeErrorText(cmd, e));
   }
+}
+
+/**
+ * Save the learned state now (desktop only). The updater calls it before an install or relaunch
+ * exits the app, which skips the shell's save on window close (Dec 6 audit, E7).
+ */
+export function saveStateNow(): Promise<void> {
+  return call('save_state_now');
 }
 
 /** Desktop bridge: the Rust engine runs in the shell and emits `snapshot` events. */

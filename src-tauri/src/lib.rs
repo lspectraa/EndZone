@@ -1541,6 +1541,19 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
 
 /// Provider window: the service's own page in a separate window (remote-control mode). It has
 /// no IPC access (capabilities cover the main window only), can only navigate to http(s)
+/// Save the learned state now (Dec 6 audit, E7). The desktop updater's Windows install exits the
+/// process from inside `downloadAndInstall`, and a macOS or Linux relaunch restarts it, both
+/// without the main window's `Destroyed` handler, so the UI calls this first. Desktop only
+/// (`desktop.json` grants it). Takes no arguments.
+#[tauri::command]
+fn save_state_now(state: State<'_, AppState>) {
+    persist_before_update_exit(&state);
+}
+
+fn persist_before_update_exit(state: &AppState) {
+    state.lock().persist();
+}
+
 /// pages, and is never frame-captured. Desktop only: mobile has no second window, and the
 /// mobile capability doesn't grant this command (provider sign-in isn't offered on Android).
 #[tauri::command]
@@ -1742,7 +1755,7 @@ pub fn run() {
             if let tauri::WindowEvent::Destroyed = event {
                 if window.label() == "main" {
                     if let Some(st) = window.app_handle().try_state::<AppState>() {
-                        st.lock().persist();
+                        persist_before_update_exit(&st);
                     }
                 }
             }
@@ -1778,6 +1791,7 @@ pub fn run() {
             watch_channel,
             open_external,
             open_provider_window,
+            save_state_now,
             mobile_media,
             android_check_app_update,
             android_download_app_update,
@@ -1797,6 +1811,33 @@ mod android_config_tests;
 
 #[cfg(test)]
 mod release_config_tests;
+
+#[cfg(test)]
+mod update_exit_tests {
+    use super::{persist_before_update_exit, AppState};
+    use crate::settings::Store;
+    use crate::Runtime;
+
+    #[test]
+    fn the_state_is_saved_before_an_update_exits() {
+        let dir = std::env::temp_dir().join(format!("endzone-update-exit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = AppState::new(Runtime::new(Store::new(&dir), 0));
+        assert!(
+            std::fs::read_dir(&dir).unwrap().next().is_none(),
+            "nothing saved yet"
+        );
+        persist_before_update_exit(&state);
+        let saved = Store::new(&dir).load_report();
+        assert!(saved.1.is_none(), "{:?}", saved.1);
+        assert!(
+            std::fs::read_dir(&dir).unwrap().next().is_some(),
+            "the settings file was written"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
 
 #[cfg(test)]
 mod frame_tests {

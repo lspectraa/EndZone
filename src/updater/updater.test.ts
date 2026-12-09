@@ -259,6 +259,32 @@ describe('desktop update checks (Tauri updater plugin)', () => {
     expect(mocks.relaunch).toHaveBeenCalledTimes(1);
   });
 
+  it('saves the learned state before an install or relaunch exits the app (Dec6-E7)', async () => {
+    const update = fakeUpdate();
+    mocks.check.mockResolvedValue(update);
+    mocks.invoke.mockResolvedValue(null);
+    await checkForAppUpdate();
+    await downloadAndInstallPendingUpdate();
+    const saves = () => mocks.invoke.mock.calls.filter(([cmd]) => cmd === 'save_state_now');
+    expect(saves()).toEqual([['save_state_now', undefined]]);
+    const [firstSave] = mocks.invoke.mock.invocationCallOrder;
+    expect(firstSave).toBeLessThan(update.downloadAndInstall.mock.invocationCallOrder[0]!);
+    await relaunchAppAfterUpdate();
+    expect(saves()).toHaveLength(2);
+    expect(mocks.invoke.mock.invocationCallOrder[1]).toBeLessThan(mocks.relaunch.mock.invocationCallOrder[0]!);
+  });
+
+  it('a failed save never blocks the update', async () => {
+    const update = fakeUpdate();
+    mocks.check.mockResolvedValue(update);
+    mocks.invoke.mockRejectedValue(new Error('save failed'));
+    await checkForAppUpdate();
+    await downloadAndInstallPendingUpdate();
+    expect(update.downloadAndInstall).toHaveBeenCalledTimes(1);
+    await relaunchAppAfterUpdate();
+    expect(mocks.relaunch).toHaveBeenCalledTimes(1);
+  });
+
   it('an unknown size reports a null total', async () => {
     const update = fakeUpdate({
       downloadAndInstall: vi.fn(async (cb: DownloadCb) => {

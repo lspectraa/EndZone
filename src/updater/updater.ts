@@ -16,6 +16,7 @@ import { check, type DownloadEvent, type Update } from '@tauri-apps/plugin-updat
 import { relaunch } from '@tauri-apps/plugin-process';
 import { version as packageVersion } from '../../package.json';
 import { androidUpdate, type ApkDownloadProgress } from '../bridge/mobileNative';
+import { saveStateNow } from '../bridge/tauri';
 import { isAndroidPlatform, isDesktopPlatform, isSimulateUpdateEnabled, isTauriRuntime } from './platform';
 
 /** The app version this UI was built with (package.json; equals tauri.conf.json's). */
@@ -282,6 +283,8 @@ async function downloadAndInstallDesktopUpdate(
   let downloaded = 0;
   let total: number | null = null;
 
+  // A Windows install exits the app from inside `downloadAndInstall` (Dec 6 audit, E7).
+  await saveStateBeforeExit();
   await pendingUpdate.downloadAndInstall((event: DownloadEvent) => {
     switch (event.event) {
       case 'Started':
@@ -323,7 +326,17 @@ export async function relaunchAppAfterUpdate(): Promise<void> {
     // System package installer / simulated update — no in-app relaunch.
     return;
   }
+  await saveStateBeforeExit();
   await relaunch();
+}
+
+/** Best effort: a failed save never blocks the update. */
+async function saveStateBeforeExit(): Promise<void> {
+  try {
+    await saveStateNow();
+  } catch {
+    // The shell still saves on window close and on its periodic budget save.
+  }
 }
 
 export function dismissPendingUpdate(): void {

@@ -21,12 +21,13 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 ## IPC surface
 
-The shell exposes **36 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
+The shell exposes **37 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
 pass 2 added `retry_data`, which takes no arguments and only clears the data-feed backoff; the
 mirror, game and linear-channel commands came with the source work; the Android app added
 `mobile_media`; the auto updater (2026-12-06, ADR-013) added the five Android update commands.
 Settings › Sources v2 (ADR-014) replaced `add_stream_url`, `read_channel_streams`, `read_tuner`,
-`import_m3u` and `add_channel` with twelve source-entry commands.
+`import_m3u` and `add_channel` with twelve source-entry commands. The Dec 6 audit (E7) added
+`save_state_now`, which the desktop updater calls before an install or relaunch exits the app.
 The UI calls every one of them (a test checks this against `src/bridge/tauri.ts`
 and `src/bridge/mobileNative.ts`, and another checks that this page names each one):
 
@@ -44,6 +45,7 @@ and `src/bridge/mobileNative.ts`, and another checks that this page names each o
   `test_stream`, `pin_stream`, `addon_details`
 - **Games and channels:** `watch_game`, `list_linear_channels`, `watch_channel`
 - **Outside the app:** `open_external`, `open_provider_window` (desktop only)
+- **Desktop updates:** `save_state_now` (desktop only; no arguments, saves the learned state)
 - **Phone:** `mobile_media` (Android only)
 - **Android updates:** `android_check_app_update`, `android_download_app_update`,
   `android_install_app_update`, `android_can_install_packages`,
@@ -55,7 +57,7 @@ How the surface is controlled:
   covers them. A command runs only if a capability grants `allow-<command>`.
 - **The capabilities** apply to the `main` window only. `default.json` (every platform) grants
   the shared commands plus `core:event:allow-listen` and `core:event:allow-unlisten`;
-  `desktop.json` adds `open_provider_window` plus the desktop updater's `updater:default` and
+  `desktop.json` adds `open_provider_window`, `save_state_now` and the desktop updater's `updater:default` and
   `process:default` (check, download and install an update, then relaunch; 2026-12-06,
   ADR-013) on Linux, macOS and Windows; `mobile.json` adds `mobile_media` (2026-12-04, ADR-012)
   and the five Android update commands on Android only. None grants `core:default` (window, app,

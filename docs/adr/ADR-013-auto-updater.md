@@ -72,8 +72,8 @@ the arm64 APK. `release_config_tests.rs` fails if that condition is missing.
   problems. The three desktop jobs update the same `latest.json`, so check its platforms before publishing.
 - Not mirrored: TM2's package-level `resolver = "3"` (EndZone's workspace stays on `"2"`), its `bundle.targets`
   `["msi"]` (EndZone keeps `"all"` for local Linux bundles), its upscaler and icon steps, and the reverted
-  verify-before-upload gate. The last unsaved learned state may be lost if an update relaunches the app before the
-  shell's final save.
+  verify-before-upload gate. The UI calls `save_state_now` before an install or relaunch exits the app (Dec 6
+  audit, E7), so the learned state is saved first.
 - Open for Spectra: Linux release builds, release notes from the CHANGELOG instead of the fixed body, an
   auto-check toggle, narrowing `process:default` to relaunch only, and whether the Android store and key passwords
   differ.

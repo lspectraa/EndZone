@@ -37,6 +37,7 @@ const COMMANDS: &[&str] = &[
     "watch_channel",
     "open_external",
     "open_provider_window",
+    "save_state_now",
     "mobile_media",
     "android_check_app_update",
     "android_download_app_update",
