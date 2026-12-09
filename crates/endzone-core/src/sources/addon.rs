@@ -292,18 +292,66 @@ pub fn catalog_role(title: &str) -> CatalogRole {
     }
 }
 
-/// `title` names two sides ("Coldwater Tech at Ironwood State", "CWT vs IWS").
+/// `title` names two sides ("Coldwater Tech at Ironwood State", "CWT vs IWS",
+/// "Ember Ridge - Granite Bluff").
 fn is_matchup_title(title: &str) -> bool {
     let lower = title.to_ascii_lowercase();
-    for sep in [" vs. ", " vs ", " v. ", " @ ", " at "] {
-        let Some((left, right)) = split_sep(&lower, sep) else {
-            continue;
-        };
-        if side_names_a_side(left) && side_names_a_side(right) {
+    // These only ever join two sides.
+    for sep in [" vs. ", " vs ", " v. ", " v ", " @ "] {
+        if split_sep(&lower, sep).is_some_and(|(l, r)| side_names_a_side(l) && side_names_a_side(r))
+        {
+            return true;
+        }
+    }
+    // These also appear in program and channel titles ("Highlights at Night", "Harbor
+    // Network - Live"), so both sides have to look like a team (Nov 28 audit, E5).
+    for sep in [" at ", " - ", " – ", " — ", " x "] {
+        if split_sep(&lower, sep).is_some_and(|(l, r)| side_is_team_like(l) && side_is_team_like(r))
+        {
             return true;
         }
     }
     false
+}
+
+/// Words that put a title side in a program or channel name, not a team's.
+const NOT_TEAM_WORDS: &[&str] = &[
+    "the",
+    "night",
+    "noon",
+    "midnight",
+    "morning",
+    "tonight",
+    "today",
+    "home",
+    "large",
+    "live",
+    "hd",
+    "sd",
+    "uhd",
+    "4k",
+    "tv",
+    "channel",
+    "network",
+    "news",
+    "feed",
+    "east",
+    "west",
+    "replay",
+    "replays",
+    "highlights",
+];
+
+/// A side of a loosely joined title: one to four words, a named side, and none of the
+/// program or channel words.
+fn side_is_team_like(side: &str) -> bool {
+    let words: Vec<&str> = side.split_whitespace().collect();
+    (1..=4).contains(&words.len())
+        && side_names_a_side(side)
+        && !words.iter().any(|w| {
+            let w = w.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+            NOT_TEAM_WORDS.contains(&w)
+        })
 }
 
 fn split_sep<'a>(text: &'a str, sep: &str) -> Option<(&'a str, &'a str)> {
@@ -915,6 +963,26 @@ mod tests {
         assert_eq!(catalog_role("Harbor Network HD"), CatalogRole::Channel);
         assert_eq!(catalog_role("Example 1"), CatalogRole::Channel);
         assert_eq!(catalog_role("News at 6"), CatalogRole::Channel);
+        // Nov 28 audit, E5: other common event formats, and network titles with " at ".
+        for game in [
+            "Coldwater Tech - Ironwood State",
+            "Coldwater Tech – Ironwood State",
+            "Coldwater Tech — Ironwood State",
+            "Ember Ridge v Granite Bluff",
+            "Lakeshore x Harbor Point",
+        ] {
+            assert_eq!(catalog_role(game), CatalogRole::Game, "{game}");
+        }
+        for channel in [
+            "Sportscenter at Night",
+            "Live at the Arena",
+            "Harbor Network - Live",
+            "Example 1 - East",
+            "Lakeshore Sports - HD",
+            "Marrow Feed x",
+        ] {
+            assert_eq!(catalog_role(channel), CatalogRole::Channel, "{channel}");
+        }
         for meta in parse_catalog(CATALOG).unwrap() {
             assert_eq!(catalog_role(&meta.name), CatalogRole::Channel);
         }
