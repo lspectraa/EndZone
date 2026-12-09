@@ -2218,8 +2218,7 @@
 }
 [data-ui='mobile'] .m-app .set-screen .set-side > .kick,
 [data-ui='mobile'] .m-app .set-screen .set-side > .eh-h,
-[data-ui='mobile'] .m-app .set-screen .set-side > .sub,
-[data-ui='mobile'] .m-app .set-screen .set-side > .foot {
+[data-ui='mobile'] .m-app .set-screen .set-side > .sub {
   display: none;
 }
 [data-ui='mobile'] .m-app .set-screen .set-side .back {

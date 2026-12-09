@@ -147,18 +147,14 @@
 .set-menu button[aria-selected='true'] small {
   color: var(--on-paper-mut);
 }
-.set-side .foot {
-  margin-top: auto;
-  max-width: 270px;
-  padding: 18px 0 0;
-  font: 500 11px var(--f-num);
-  color: var(--mut);
-}
 
 /* ---------- stage + section ---------- */
 .set-stage {
   position: relative;
   z-index: 1;
+  /* The 1fr column must be allowed to shrink. Without this, a wide row grows the
+     grid past the window and .set-screen's overflow:hidden cuts the right edge off. */
+  min-width: 0;
   min-height: 0;
   overflow: auto;
   padding: 30px 48px 40px 64px;
@@ -166,6 +162,7 @@
 }
 .set-panel {
   position: relative;
+  min-width: 0;
   min-height: 100%;
   outline: none;
 }
@@ -178,7 +175,15 @@
     transform: translateX(30px);
   }
   to {
-    clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+    /* The fill mode keeps this shape. A tight 100% box slices the section numeral
+       (it hangs off the top-right) and the skewed edge of buttons sitting on the
+       panel's right side. The extra room is where those paints live. */
+    clip-path: polygon(
+      -24px -80px,
+      calc(100% + 48px) -80px,
+      calc(100% + 48px) calc(100% + 32px),
+      -24px calc(100% + 32px)
+    );
     transform: none;
   }
 }
@@ -201,8 +206,8 @@
 }
 .set-screen .ph-head .big {
   position: absolute;
-  right: -10px;
-  top: -40px;
+  right: 0;
+  top: 0;
   font: 900 220px/1 var(--f-disp);
   color: transparent;
   -webkit-text-stroke: 1.5px rgba(255, 181, 71, 0.16);
