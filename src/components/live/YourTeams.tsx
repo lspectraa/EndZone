@@ -23,7 +23,7 @@ export function YourTeams({
   onPlay: (game: GameView) => void;
   onGoWatch: () => void;
 }) {
-  if (favorites.length === 0) return null;
+  if (favorites.length === 0) return <p className="card-note">Star a team on a game card to follow it here.</p>;
   return (
     <ul className="favs">
       {favorites.map((team) => {

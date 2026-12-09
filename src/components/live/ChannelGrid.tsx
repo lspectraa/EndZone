@@ -42,8 +42,8 @@ export function channelRows(
   return rows.sort((a, b) => Number(pin.has(b.key)) - Number(pin.has(a.key)));
 }
 
-function line(game: GameView | undefined, onOpen: (game: GameView) => void) {
-  if (!game) return null;
+function line(game: GameView | undefined, empty: string, onOpen: (game: GameView) => void) {
+  if (!game) return <span className="ch-empty">{empty}</span>;
   return (
     <button type="button" className="ch-game" onClick={() => onOpen(game)}>
       {game.status === 'scheduled' ? 'Next' : 'Live'} {matchName(game)}
@@ -99,7 +99,9 @@ export function ChannelGrid({
           ›
         </button>
       </div>
-      {finalEmpty ? null : rows.length === 0 ? (
+      {finalEmpty ? (
+        <p className="card-note">Channels show what is live and next, not finals.</p>
+      ) : rows.length === 0 ? (
         <p className="card-note">No channel matches.</p>
       ) : (
         <ul
@@ -139,8 +141,8 @@ export function ChannelGrid({
                 </div>
                 {CHANNEL_SCHEDULE_SOURCE === 'games_feed' ? (
                   <>
-                    {line(row.now, onOpen)}
-                    {line(row.next, onOpen)}
+                    {line(row.now, 'Nothing live', onOpen)}
+                    {line(row.next, 'No more today', onOpen)}
                   </>
                 ) : null}
                 <button

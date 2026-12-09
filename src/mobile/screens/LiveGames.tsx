@@ -59,6 +59,7 @@ export function LiveGames({ snap, settings, shown, pendingId, onAdd, onFind, onO
           </button>
         ))}
       </div>
+      {list.length === 0 && <p className="m-empty">No games here.</p>}
       {sections.map(([title, gs]) =>
         gs.length === 0 ? null : (
           <section key={title} className="m-gsec" aria-label={title}>

@@ -189,7 +189,9 @@ export function Home({
         collapsed={isCollapsed('channels')}
         onToggle={() => toggleSection('channels')}
       >
-        {channels.length === 0 ? null : (
+        {channels.length === 0 ? (
+          <p className="card-note">Save an add-on in Settings › Sources. Its channels are listed here.</p>
+        ) : (
           <ChannelGrid
             rows={rows}
             pinned={pinned}
@@ -331,7 +333,13 @@ export function Home({
           </div>
           <StoryCard game={hero.game} spoilerFree={spoilerFree} />
         </div>
-      ) : null}
+      ) : (
+        <p className="empty-note">
+          {channels.length > 0
+            ? 'Nothing is in play right now. A channel from an add-on you saved is below.'
+            : 'Nothing is in play right now. Games on the scoreboard show up here when they start.'}
+        </p>
+      )}
       {hero ? <StatsPanel game={hero.game} spoilerFree={spoilerFree} /> : null}
       {LIVE_SECTION_ORDER.map((id) => sections[id])}
       {chosen.length > 0 && (

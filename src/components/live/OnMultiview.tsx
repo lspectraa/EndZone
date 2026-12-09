@@ -73,7 +73,9 @@ export function OnMultiview({
           })}
         </ul>
         </>
-      ) : null}
+      ) : (
+        <p className="card-note">No tiles yet. Press Watch on a game, or select a few and add them together.</p>
+      )}
       <div className="actions">
         <button type="button" className="fbtn pri" onClick={onWatch}>
           Open multiview

@@ -315,6 +315,7 @@ export function SwapSheet({
       kicker="Pick a game"
       onClose={onClose}
     >
+      {off.length === 0 && streamless.length === 0 && <p className="m-empty">No other game to put on.</p>}
       {off.length > 0 && (
         <ul className="m-picks" aria-label="Streams off screen">
           {off.map((t) => {

@@ -542,7 +542,10 @@ describe('Home', () => {
           onWatchChannel={onWatchChannel}
         />,
       );
-      expect(screen.queryByText(/Nothing is in play/)).toBeNull();
+      // Dec 7 audit, E3: the empty hero says why, and points at the channels below.
+      expect(
+        screen.getByText('Nothing is in play right now. A channel from an add-on you saved is below.'),
+      ).toHaveClass('empty-note');
       expect(screen.getByRole('button', { name: 'Watch Harbor Network' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Watch Granite Bluff TV' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Watch Marrow Feed' })).toBeInTheDocument();
@@ -573,10 +576,28 @@ describe('Home', () => {
       expect(section).not.toHaveTextContent('No game is on');
     });
 
-    it('keeps the channels section up when nothing is listed yet', () => {
+    it('keeps the channels section up when nothing is listed yet, and says how to fill it', () => {
       render(<Home games={[]} channels={[]} onPlay={noop} onWatch={noop} />);
-      expect(document.getElementById('home-ch-t')).toBeInTheDocument();
-      expect(screen.queryByText(/Save an add-on in Sources/)).toBeNull();
+      const section = document.getElementById('home-ch-t')?.closest('section') as HTMLElement;
+      expect(section).toBeTruthy();
+      // Dec 7 audit, E3: a header with a pointer under it, not a header with nothing.
+      expect(
+        within(section).getByText('Save an add-on in Settings › Sources. Its channels are listed here.'),
+      ).toHaveClass('card-note');
+      expect(
+        screen.getByText('Nothing is in play right now. Games on the scoreboard show up here when they start.'),
+      ).toBeInTheDocument();
+    });
+
+    it('first run: every empty section says what to do (Dec7-E3)', () => {
+      render(<Home games={[]} channels={[]} onPlay={noop} onWatch={noop} />);
+      expect(
+        screen.getByText('Nothing is on in the data feed. Open the multiview for streams already up.'),
+      ).toHaveClass('empty-note');
+      expect(
+        screen.getByText('No tiles yet. Press Watch on a game, or select a few and add them together.'),
+      ).toHaveClass('card-note');
+      expect(screen.getByText('Star a team on a game card to follow it here.')).toHaveClass('card-note');
     });
 
     it('shows a cached network logo and falls back when the address is remote', () => {
@@ -729,7 +750,7 @@ describe('Home', () => {
       />,
     );
     await user.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: /^Final / }));
-    expect(screen.queryByText('Channels show what is live and next')).toBeNull();
+    expect(screen.getByText('Channels show what is live and next, not finals.')).toHaveClass('card-note');
     expect(screen.queryByRole('button', { name: 'Watch Harbor Network' })).toBeNull();
   });
 

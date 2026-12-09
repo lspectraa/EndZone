@@ -222,6 +222,7 @@ export function DirectorQueue({
         <h2 id="m-queue-h">Director’s queue</h2>
         <small>ordered by what’s happening · tap to switch</small>
       </div>
+      {list.length === 0 && <p className="m-empty">No other live game right now.</p>}
       <ul>
         {list.map((r) => {
           const t = snap.tiles.find((x) => x.index === r.tile);

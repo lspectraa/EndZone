@@ -508,6 +508,12 @@ export function SettingsPanel({
                 void save({ dataAdapter: v });
               }}
             />
+            {s.dataAdapter !== 'espn' && (
+              <p className="note-in">
+                This feed is college football. Pro football, hockey, basketball and baseball use the personal-use
+                scoreboard below.
+              </p>
+            )}
           </Box>
           <Box title="CollegeFootballData key" aside={s.cfbdKeyHint}>
             <label className="sr-only" htmlFor="set-cfbd">

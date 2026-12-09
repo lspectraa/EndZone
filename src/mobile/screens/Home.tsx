@@ -175,6 +175,7 @@ export function Home({
               </button>
             );
           })}
+          {shown.length === 0 && <p className="m-empty">Nothing playing yet. Pick a game below.</p>}
         </div>
       </section>
       <LiveGames

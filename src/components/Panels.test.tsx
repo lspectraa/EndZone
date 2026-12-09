@@ -17,6 +17,32 @@ describe('SettingsPanel', () => {
   }
   const tab = (name: string) => screen.getByRole('tab', { name });
 
+  it('the college-only feeds point at the personal-use scoreboard for other sports (Dec7-E3)', () => {
+    const text = /This feed is college football\. Pro football, hockey, basketball and baseball use the personal-use/;
+    const { unmount } = render(
+      <SettingsPanel
+        bridge={mockBridge(snapshot(), { ...DEFAULT_SETTINGS, dataAdapter: 'cfbd' })}
+        settings={{ ...DEFAULT_SETTINGS, dataAdapter: 'cfbd' }}
+        initialTab="data"
+        onChange={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(text)).toHaveClass('note-in');
+    unmount();
+    const espn = { ...DEFAULT_SETTINGS, dataAdapter: 'espn' as const, espnPersonalUseAck: true };
+    render(
+      <SettingsPanel
+        bridge={mockBridge(snapshot(), espn)}
+        settings={espn}
+        initialTab="data"
+        onChange={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText(text)).toBeNull();
+  });
+
   it('is a full-screen dialog with nine sections in a vertical tablist, Sources second', () => {
     open();
     const d = screen.getByRole('dialog', { name: 'Settings' });

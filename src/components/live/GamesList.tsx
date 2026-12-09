@@ -93,7 +93,9 @@ export function GamesList({
               Clear filters
             </button>
           </p>
-        ) : null
+        ) : (
+          <p className="empty-note">Nothing is on in the data feed. Open the multiview for streams already up.</p>
+        )
       ) : view.density === 'rows' ? (
         <div role="table" aria-label="Games">
           {groups.map((g) => {

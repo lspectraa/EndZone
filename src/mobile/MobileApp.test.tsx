@@ -106,6 +106,18 @@ describe('MobileApp', () => {
     expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
   });
 
+  it('an empty Multiview says why and has a way back to Live (Dec7-E3)', async () => {
+    const { user, nav } = await setup(five(T0, [100, 70], { order: [] }));
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const card = document.querySelector('.m-empty-card') as HTMLElement;
+    expect(card).toBeTruthy();
+    expect(card).toHaveTextContent('Nothing on screen');
+    expect(card).toHaveTextContent('EndZone ships with no sources. Add your own streams in Settings › Sources.');
+    expect(within(nav).getByRole('button', { name: /Live/ })).not.toHaveAttribute('aria-current', 'page');
+    await user.click(within(card).getByRole('button', { name: 'Live' }));
+    expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
+  });
+
   it('has no Settings gear on Multiview', async () => {
     const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
