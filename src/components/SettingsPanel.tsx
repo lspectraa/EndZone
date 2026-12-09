@@ -1059,7 +1059,6 @@ export function SettingsPanel({
             </button>
           ))}
         </div>
-        <p className="foot">Team logos load from your score feed and are cached locally.</p>
       </div>
       <div className="set-stage">
         <div

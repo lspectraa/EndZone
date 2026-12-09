@@ -48,6 +48,16 @@ commands, a Gradle build that refuses an unsigned release, and a rule that CI is
    - No "operation running" gate: EndZone has no long jobs that an install must wait for.
 6. **`ci.yml` stays unchanged.** AGENTS.md names `publish.yml` as the one approved non-PR workflow.
 
+## Amendment (2026-12-08)
+
+Publishing a draft must not start another publish run. GitHub does not create the git tag for a
+draft release; publishing the draft creates it, and that push matches `on: push: tags: v*`. v0.1.0
+did this (draft published at 2026-12-08T05:26:29Z, publish run
+[47994278665](https://github.com/lspectraa/EndZone/actions/runs/47994278665) started on `v0.1.0` one
+second later) and failed with `Cannot delete asset from an immutable release`. `pin-release-tag`
+creates the missing tag with `GITHUB_TOKEN` before the matrix builds. Those pushes do not start
+workflows. A tag push whose release is already published skips the build.
+
 ## Amendment (2026-12-07)
 
 Android release builds are held. `publish-android` stays in `publish.yml` with `if: false` as its first key, so a

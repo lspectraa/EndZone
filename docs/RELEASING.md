@@ -19,6 +19,15 @@ on:
 - A pushed tag `vX.Y.Z` (the normal release), or
 - **Actions → publish → Run workflow** (`workflow_dispatch`, a manual dry run).
 
+Publishing the draft does not start another build. GitHub creates the git tag when a draft is
+published if that tag does not exist yet, and that push matches the `v*` trigger. v0.1.0 did this:
+the draft was published and `publish` immediately ran again on the new tag, then failed because
+this repo's releases are immutable and the rebuild tried to delete an asset. Before the matrix
+builds, `pin-release-tag` creates the missing `v` + `package.json` version tag with the workflow's
+`GITHUB_TOKEN`. Pushes made with that token do not start workflows, and a tag that already exists
+is not pushed again at publish time. If a run is itself that publish-time tag push, and the release
+is already published, the build is skipped.
+
 The PR CI (`.github/workflows/ci.yml`) is unchanged: one Linux workflow, `pull_request` only.
 
 | Job | Runner | Output |
@@ -129,8 +138,10 @@ drift without writing. The `versions_agree` test fails CI when the copies differ
 
 1. Bump `"version"` in the root `package.json` (numeric `X.Y.Z` only: MSI rejects pre-release versions).
 2. `npm run sync:version`, then commit and merge to `main`.
-3. Tag `vX.Y.Z` (the same version) and push it, or run the workflow by hand.
-4. A person publishes the draft release after checking the artifacts.
+3. Tag `vX.Y.Z` (the same version) and push it, or run the workflow by hand. A manual run creates
+   that tag itself when it is missing, so a later Publish click does not push it.
+4. A person publishes the draft release after checking the artifacts. That click does not run the
+   workflow again.
 
 Each release must raise the version: the updater only offers newer versions, and Android derives `versionCode` from
 it.
@@ -210,8 +221,10 @@ to create the draft release. There is deliberately no `TAURI_SIGNING_PRIVATE_KEY
    `[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\release.jks"))`; bash: `base64 -w0 release.jks`. Use the
    same keystore as any earlier release builds, so updates install over existing installs.
 4. Set workflow permissions to **Read and write**.
-5. Optional dry run: **Actions → publish → Run workflow**. It makes a draft only; delete it afterwards. The first
-   Windows and macOS builds of EndZone happen here, so this is the cheap place to find build problems.
+5. Optional dry run: **Actions → publish → Run workflow**. It makes a draft and, if `vX.Y.Z` is not
+   already a tag, creates that tag. Delete the draft afterwards, and delete the tag too if you do not
+   want to keep it (a failed run can leave the tag on that commit). The first Windows and macOS builds
+   of EndZone happen here, so this is the cheap place to find build problems.
 6. Set `"version"` in `package.json` (e.g. `0.1.0`), run `npm run sync:version`, commit, merge to `main`.
 7. Tag the same version: `git tag v0.1.0 && git push origin v0.1.0`.
 8. The workflow (about 10 minutes) makes a **draft** release "EndZone v0.1.0" with:

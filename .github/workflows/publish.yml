@@ -5,6 +5,13 @@
 # publish-android is kept and skipped (`if: false`): a publish does not build an Android
 # target or upload an APK until that condition is removed. Nothing is public until a person
 # publishes the draft. See docs/RELEASING.md.
+#
+# GitHub does not create the git tag for a draft release. Publishing the draft creates it,
+# and that push matches the v* trigger below — v0.1.0 did this and the second run failed,
+# because this repo's releases are immutable and the rebuild tried to replace assets.
+# pin-release-tag creates the missing tag first, with GITHUB_TOKEN. Pushes made with that
+# token do not start workflows, and publishing a draft whose tag already exists does not
+# push again. A tag push for a release that is already published skips the build.
 name: publish
 
 on:
@@ -24,7 +31,53 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  pin-release-tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      proceed: ${{ steps.decide.outputs.proceed }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Create the release tag, or skip a publish-time rebuild
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')"
+          tag="v${version}"
+          head="$(git rev-parse HEAD)"
+
+          # gh prints true/false, or nothing when the release does not exist.
+          release_state() {
+            gh release view "$1" --json isDraft --jq .isDraft 2>/dev/null || true
+          }
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            state="$(release_state "$REF_NAME")"
+            if [ "$state" = "false" ]; then
+              echo "Release ${REF_NAME} is already published; not rebuilding."
+              echo "proceed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          remote_sha="$(git ls-remote origin "refs/tags/${tag}" | awk -F'\t' -v ref="refs/tags/${tag}" '$2 == ref { print $1; exit }')"
+          if [ -z "$remote_sha" ]; then
+            git tag "$tag" "$head"
+            git push origin "refs/tags/${tag}"
+            echo "Created ${tag} at ${head} with GITHUB_TOKEN."
+          else
+            echo "Tag ${tag} already exists at ${remote_sha}."
+          fi
+          echo "proceed=true" >> "$GITHUB_OUTPUT"
+
   publish-tauri:
+    needs: pin-release-tag
+    if: needs.pin-release-tag.outputs.proceed == 'true'
     # Typical run is 5-9 min (macOS x64 slowest); allow headroom for cold caches.
     timeout-minutes: 45
     strategy:
