@@ -6,9 +6,6 @@ const KEYS = {
   collapsed: 'endzone.live.collapsed',
   view: 'endzone.live.view',
   pinned: 'endzone.channels.pinned',
-  watchLater: 'endzone.watchLater',
-  alertRules: 'endzone.alertRules',
-  lastSeen: 'endzone.live.lastSeen',
 } as const;
 
 export type Density = 'cards' | 'rows';
@@ -89,36 +86,4 @@ export function loadPinned(): string[] {
 
 export function savePinned(ids: readonly string[]) {
   write(KEYS.pinned, JSON.stringify([...ids]));
-}
-
-export function loadWatchLater(): Record<string, 'remind' | 'auto'> {
-  const v = parseJson<Record<string, string>>(read(KEYS.watchLater));
-  if (!v || typeof v !== 'object') return {};
-  const out: Record<string, 'remind' | 'auto'> = {};
-  for (const [id, mode] of Object.entries(v)) {
-    if (mode === 'remind' || mode === 'auto') out[id] = mode;
-  }
-  return out;
-}
-
-export function saveWatchLater(map: Record<string, 'remind' | 'auto'>) {
-  write(KEYS.watchLater, JSON.stringify(map));
-}
-
-export function loadAlertRules(): Record<string, boolean> | null {
-  const v = parseJson<Record<string, boolean>>(read(KEYS.alertRules));
-  return v && typeof v === 'object' ? v : null;
-}
-
-export function saveAlertRules(rules: Record<string, boolean>) {
-  write(KEYS.alertRules, JSON.stringify(rules));
-}
-
-export function loadLastSeen(): number | null {
-  const n = Number(read(KEYS.lastSeen));
-  return Number.isFinite(n) ? n : null;
-}
-
-export function saveLastSeen(now: number) {
-  write(KEYS.lastSeen, String(now));
 }
