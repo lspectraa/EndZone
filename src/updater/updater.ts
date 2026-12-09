@@ -53,6 +53,7 @@ type PendingAndroidUpdate = {
 type AndroidUpdateCheckResult =
   | { status: 'unsupported' }
   | { status: 'upToDate'; currentVersion: string }
+  | { status: 'noBuild'; currentVersion: string }
   | {
       status: 'available';
       currentVersion: string;
@@ -173,6 +174,12 @@ async function checkForAndroidAppUpdate(currentVersion: string): Promise<UpdateC
       case 'upToDate':
         return {
           status: 'upToDate',
+          currentVersion: result.currentVersion || currentVersion,
+        };
+      case 'noBuild':
+        // The release has no android-latest.json (Dec 7 audit, E2).
+        return {
+          status: 'noBuild',
           currentVersion: result.currentVersion || currentVersion,
         };
       case 'available':

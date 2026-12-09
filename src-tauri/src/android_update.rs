@@ -232,7 +232,8 @@ pub async fn open_install_permission_settings(app: AppHandle) -> Result<(), Stri
 pub mod android {
     use super::{cached_apk_matches, copy_and_hash, redirect_ok, update_paths, DownloadProgress};
     use endzone_core::update::{
-        check_outcome, parse_manifest, CheckOutcome, ANDROID_MANIFEST_URL, MAX_MANIFEST_BYTES,
+        check_outcome, manifest_status_outcome, parse_manifest, CheckOutcome, ANDROID_MANIFEST_URL,
+        MAX_MANIFEST_BYTES,
     };
     use std::io::Read;
     use std::sync::Arc;
@@ -283,16 +284,30 @@ pub mod android {
             .map_err(|e| format!("Failed to build HTTP client: {e}"))
     }
 
+    fn send(
+        client: &reqwest::blocking::Client,
+        url: &str,
+        what: &str,
+    ) -> Result<reqwest::blocking::Response, String> {
+        client
+            .get(url)
+            .send()
+            .map_err(|e| format!("Failed to fetch {what}: {e}"))
+    }
+
     /// GET with a status and final-URL check (a refused redirect comes back as a 3xx).
     fn get(
         client: &reqwest::blocking::Client,
         url: &str,
         what: &str,
     ) -> Result<reqwest::blocking::Response, String> {
-        let resp = client
-            .get(url)
-            .send()
-            .map_err(|e| format!("Failed to fetch {what}: {e}"))?;
+        accept(send(client, url, what)?, what)
+    }
+
+    fn accept(
+        resp: reqwest::blocking::Response,
+        what: &str,
+    ) -> Result<reqwest::blocking::Response, String> {
         let status = resp.status();
         if !status.is_success() {
             return Err(format!("{what} request failed: HTTP {}", status.as_u16()));
@@ -303,7 +318,12 @@ pub mod android {
 
     pub fn check(current: &str) -> Result<CheckOutcome, String> {
         let client = client(Some(Duration::from_secs(20)))?;
-        let resp = get(&client, ANDROID_MANIFEST_URL, "update manifest")?;
+        let resp = send(&client, ANDROID_MANIFEST_URL, "update manifest")?;
+        // A release without android-latest.json (404) is "no build for this device", not an error.
+        if let Some(outcome) = manifest_status_outcome(resp.status().as_u16(), current)? {
+            return Ok(outcome);
+        }
+        let resp = accept(resp, "update manifest")?;
         let mut text = String::new();
         resp.take(MAX_MANIFEST_BYTES as u64 + 1)
             .read_to_string(&mut text)

@@ -171,6 +171,12 @@ describe('Android update checks', () => {
     await expect(checkForAppUpdate()).resolves.toEqual({ status: 'upToDate', currentVersion: '0.4.1' });
   });
 
+  it('a release without an Android build is noBuild, not an error (Dec7-E2)', async () => {
+    mocks.invoke.mockResolvedValue({ status: 'noBuild', currentVersion: '0.4.1' });
+    await expect(checkForAppUpdate()).resolves.toEqual({ status: 'noBuild', currentVersion: '0.4.1' });
+    await expect(downloadAndInstallPendingUpdate()).rejects.toThrow('No pending update');
+  });
+
   it('returns an error status with the message when the check fails', async () => {
     mocks.invoke.mockRejectedValue(new Error('Failed to fetch update manifest: network unreachable'));
     const result = await checkForAppUpdate();

@@ -117,6 +117,8 @@ desktop job hasn't yet), then writes and uploads `android-latest.json`:
 ```
 
 The Android app reads it from `releases/latest/download/android-latest.json`, so it only sees published releases.
+While `publish-android` is held, that request answers 404. The app treats a 404 on the manifest (only there, not
+on the APK download) as "no update is published for this device", not as a failed check (Dec 7 audit, E2).
 
 ## Version bump
 

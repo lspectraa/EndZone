@@ -67,6 +67,10 @@ pub enum CheckOutcome {
     Unsupported,
     #[serde(rename_all = "camelCase")]
     UpToDate { current_version: String },
+    /// The latest release has no `android-latest.json` (the Android publish is held): there is no
+    /// build for this device, which is not an error (Dec 7 audit, E2).
+    #[serde(rename_all = "camelCase")]
+    NoBuild { current_version: String },
     #[serde(rename_all = "camelCase")]
     Available {
         current_version: String,
@@ -199,6 +203,20 @@ impl CheckOutcome {
     }
 }
 
+/// What the manifest request's HTTP status means (Dec 7 audit, E2). `Ok(None)`: a 2xx, go on and
+/// read the manifest. A 404 is a release without `android-latest.json` ([`CheckOutcome::NoBuild`]).
+/// Any other status is an error. Only the manifest request uses this: a failed APK download is
+/// always an error.
+pub fn manifest_status_outcome(status: u16, current: &str) -> Result<Option<CheckOutcome>, String> {
+    match status {
+        200..=299 => Ok(None),
+        404 => Ok(Some(CheckOutcome::NoBuild {
+            current_version: current.to_string(),
+        })),
+        other => Err(format!("update manifest request failed: HTTP {other}")),
+    }
+}
+
 /// What to download: the stored check result, re-validated (pinned URL, digest shape). No check, or
 /// a check that found nothing, is an error.
 pub fn apk_to_download(pending: Option<&PendingApk>) -> Result<PendingApk, String> {
@@ -244,6 +262,30 @@ pub fn is_newer_version(remote: &str, current: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_android_manifest_is_no_build_not_an_error() {
+        // Dec 7 audit, E2: the Android publish is held, so releases have no android-latest.json.
+        let outcome = manifest_status_outcome(404, "0.1.0").unwrap().unwrap();
+        assert_eq!(
+            outcome,
+            CheckOutcome::NoBuild {
+                current_version: "0.1.0".into()
+            }
+        );
+        assert_eq!(outcome.pending_apk(), None, "nothing to download");
+        assert_eq!(
+            serde_json::to_value(&outcome).unwrap(),
+            serde_json::json!({ "status": "noBuild", "currentVersion": "0.1.0" })
+        );
+        assert_eq!(manifest_status_outcome(200, "0.1.0"), Ok(None));
+        for status in [403, 410, 500, 503] {
+            assert_eq!(
+                manifest_status_outcome(status, "0.1.0"),
+                Err(format!("update manifest request failed: HTTP {status}"))
+            );
+        }
+    }
 
     const APK: &str =
         "https://github.com/lspectraa/EndZone/releases/download/v0.2.0/EndZone-0.2.0-android-aarch64.apk";
