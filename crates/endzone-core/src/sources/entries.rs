@@ -1105,6 +1105,9 @@ impl SourceList {
     }
 
     /// The entry an unowned channel belongs to, made if needed.
+    ///
+    /// An add-on channel is not adopted into a paused add-on while an enabled one exists.
+    /// A paused add-on is used only when every add-on is paused.
     fn home_for(&mut self, s: &Source) -> String {
         let url = match &s.kind {
             SourceKind::StreamUrl { url, .. } | SourceKind::Tuner { url, .. } => url.clone(),
@@ -1113,10 +1116,16 @@ impl SourceList {
         };
         match s.origin.as_str() {
             "Add-on manifest" => {
+                let enabled_exists = self
+                    .entries
+                    .iter()
+                    .any(|e| e.kind == EntryKind::Addon && e.enabled);
+                let adoptable =
+                    |e: &SourceEntry| e.kind == EntryKind::Addon && (e.enabled || !enabled_exists);
                 let same_channel = self
                     .entries
                     .iter()
-                    .filter(|e| e.kind == EntryKind::Addon)
+                    .filter(|e| adoptable(e))
                     .find(|e| {
                         e.channels.iter().any(|c| {
                             self.get(c).and_then(|o| o.broadcast_hint.as_deref())
@@ -1128,7 +1137,7 @@ impl SourceList {
                 if let Some(id) = same_channel {
                     return id;
                 }
-                if let Some(e) = self.entries.iter().find(|e| e.kind == EntryKind::Addon) {
+                if let Some(e) = self.entries.iter().find(|e| adoptable(e)) {
                     return e.id.clone();
                 }
                 self.add_entry(EntryKind::Addon, "Add-on channels", "")
@@ -1349,6 +1358,20 @@ impl SourceList {
 mod tests {
     use super::*;
     use crate::model::{Broadcast, GameStatus};
+
+    fn addon_channel(l: &mut SourceList, hint: &str, url: &str) -> String {
+        l.add(
+            format!("Add-on channel · {hint}"),
+            SourceKind::StreamUrl {
+                url: url.into(),
+                headers: vec![],
+            },
+            Some(hint.into()),
+            "Add-on manifest",
+        )
+        .id
+        .clone()
+    }
 
     fn chan(name: &str, url: &str, group: Option<&str>) -> Channel {
         Channel {
@@ -1623,6 +1646,48 @@ mod tests {
         l.ensure_entries(&[]);
         assert_eq!(l.entries.len(), 1);
         assert_eq!(l.entries[0].status_view(), StatusView::NeedsSetup);
+    }
+
+    #[test]
+    fn ensure_entries_does_not_adopt_an_orphan_into_a_paused_addon() {
+        let mut l = SourceList::default();
+        let a = l
+            .add_addon("A", "https://a.example.net/manifest.json")
+            .unwrap();
+        let c = l
+            .add_addon("C", "https://c.example.net/manifest.json")
+            .unwrap();
+        let b = l
+            .add_addon("B", "https://b.example.net/manifest.json")
+            .unwrap();
+        let on_a = addon_channel(&mut l, "Example Sports 1", "https://cdn.example.com/a.m3u8");
+        l.attach(&a, &on_a);
+        let on_b = addon_channel(&mut l, "Example Sports 1", "https://cdn.example.com/b.m3u8");
+        l.attach(&b, &on_b);
+        assert!(l.set_enabled(&a, false));
+        let same = addon_channel(
+            &mut l,
+            "Example Sports 1",
+            "https://cdn.example.com/new.m3u8",
+        );
+        let other = addon_channel(
+            &mut l,
+            "Other channel",
+            "https://cdn.example.com/other.m3u8",
+        );
+        l.ensure_entries(&[]);
+        assert_eq!(
+            l.entry_of(&same).map(|e| e.id.as_str()),
+            Some(b.as_str()),
+            "an enabled add-on with the same channel wins over a paused one"
+        );
+        assert_eq!(
+            l.entry_of(&other).map(|e| e.id.as_str()),
+            Some(c.as_str()),
+            "with no same channel, the first enabled add-on is used"
+        );
+        assert!(l.usable(&same));
+        assert!(l.usable(&other));
     }
 
     #[test]

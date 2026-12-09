@@ -550,6 +550,7 @@ async fn watch_game(state: State<'_, AppState>, game_id: String) -> Result<u8, S
                     &found.stream,
                     &found.siblings,
                     false,
+                    Some(&url),
                 ) {
                     Ok(tile) => return Ok(tile),
                     Err(runtime::OpenError::BoardFull) => {
@@ -599,6 +600,7 @@ async fn find_another_stream(state: State<'_, AppState>, tile: u8) -> Result<u8,
             &found.name,
             &found.description,
             &found.siblings,
+            Some(&url),
         ) {
             Ok(tile) => return Ok(tile),
             Err(e) => last = e,
@@ -966,6 +968,7 @@ async fn watch_channel(
             &found.stream,
             &found.siblings,
             linear,
+            Some(&manifest_url),
         )
         .map_err(|e| e.to_string())
 }

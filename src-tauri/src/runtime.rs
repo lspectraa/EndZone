@@ -884,6 +884,7 @@ impl Runtime {
         channel_name: &str,
         description: &str,
         siblings: &[AcceptedStream],
+        manifest_url: Option<&str>,
     ) -> Result<u8, String> {
         let (game_id, current_id) = {
             let t = self
@@ -936,13 +937,18 @@ impl Runtime {
         let id = if let Some(id) = saved {
             id
         } else {
-            self.stored
+            let id = self
+                .stored
                 .session
                 .sources
                 .add_addon_stream(stream, &name)
                 .ok_or("The stream could not be saved")?
                 .id
-                .clone()
+                .clone();
+            if let Some(url) = manifest_url {
+                self.attach_to_addon(&id, url)?;
+            }
+            id
         };
         if self
             .stored
@@ -1072,6 +1078,7 @@ impl Runtime {
         stream: &AcceptedStream,
         siblings: &[AcceptedStream],
         linear: bool,
+        manifest_url: Option<&str>,
     ) -> Result<u8, OpenError> {
         let mut queue = Vec::new();
         queue.push(stream.clone());
@@ -1088,7 +1095,15 @@ impl Runtime {
                 .filter(|s| s.kind != candidate.kind)
                 .cloned()
                 .collect();
-            match self.open_one(now, channel_name, description, &candidate, &rest, linear) {
+            match self.open_one(
+                now,
+                channel_name,
+                description,
+                &candidate,
+                &rest,
+                linear,
+                manifest_url,
+            ) {
                 Ok(index) => return Ok(index),
                 Err(OpenError::BoardFull) => return Err(OpenError::BoardFull),
                 Err(e) => last = e,
@@ -1114,6 +1129,7 @@ impl Runtime {
         stream: &AcceptedStream,
         siblings: &[AcceptedStream],
         linear: bool,
+        manifest_url: Option<&str>,
     ) -> Result<u8, OpenError> {
         let name = endzone_core::sources::clean_label(
             channel_name.trim(),
@@ -1136,7 +1152,14 @@ impl Runtime {
         }
         let added = existing.is_none();
         let id = self
-            .save_addon_stream(stream, channel_name, description, siblings, linear, None)
+            .save_addon_stream(
+                stream,
+                channel_name,
+                description,
+                siblings,
+                linear,
+                manifest_url,
+            )
             .map_err(OpenError::Message)?;
         // Watch puts the stream on a tile (adding from Settings never does).
         if self.tile_of(&id).is_none() {
@@ -1588,13 +1611,36 @@ impl Runtime {
         self.keep_channel_text(&id, channel_name, description, stream);
         self.apply_linear(&id, linear);
         self.remember_failover(&id, siblings);
-        let entry = manifest_url
-            .and_then(|u| self.stored.session.sources.addon_entry(u))
-            .map(|e| e.id.clone());
-        if let Some(eid) = entry {
-            self.stored.session.sources.attach(&eid, &id);
+        if let Some(url) = manifest_url {
+            self.attach_to_addon(&id, url)?;
         }
         Ok(id)
+    }
+
+    /// The stream belongs to this add-on. The entry is created when the address is new,
+    /// so a watched stream is not left for `ensure_entries` to adopt.
+    fn attach_to_addon(&mut self, source_id: &str, manifest_url: &str) -> Result<(), String> {
+        let url = manifest_url.trim();
+        if url.is_empty() {
+            return Ok(());
+        }
+        let eid = match self
+            .stored
+            .session
+            .sources
+            .addon_entry(url)
+            .map(|e| e.id.clone())
+        {
+            Some(id) => id,
+            None => self
+                .stored
+                .session
+                .sources
+                .add_addon("Add-on", url)
+                .map_err(|e| e.to_string())?,
+        };
+        self.stored.session.sources.attach(&eid, source_id);
+        Ok(())
     }
 
     /// Remember whether this stream is a linear network, and keep that tile unmapped.
@@ -2323,7 +2369,7 @@ mod tests {
         assert_eq!(search.game.id, "901");
         assert!(search.skip.iter().any(|u| u.ends_with("/wrong.m3u8")));
         let next = stream("https://stream.example.org/right.m3u8", "Right");
-        r.replace_stream(NOW + 3, tile, &next, "Right", "USC at Lakeshire", &[])
+        r.replace_stream(NOW + 3, tile, &next, "Right", "USC at Lakeshire", &[], None)
             .unwrap();
         let playing = r
             .stored
@@ -2345,11 +2391,11 @@ mod tests {
         assert!(again.skip.iter().any(|u| u.ends_with("/right.m3u8")));
         let same = stream("https://stream.example.org/right.m3u8", "Right");
         assert!(r
-            .replace_stream(NOW + 4, tile, &same, "Right", "", &[])
+            .replace_stream(NOW + 4, tile, &same, "Right", "", &[], None)
             .is_err());
         let refreshed = stream("https://stream.example.org/right.m3u8?token=new", "Right");
         assert!(r
-            .replace_stream(NOW + 5, tile, &refreshed, "Right", "", &[])
+            .replace_stream(NOW + 5, tile, &refreshed, "Right", "", &[], None)
             .is_err());
         let still = r
             .stored
@@ -3019,6 +3065,7 @@ mod tests {
                 &stream("https://stream.example.org/extra.m3u8", "Extra"),
                 &[],
                 false,
+                None,
             )
             .unwrap_err();
         assert_eq!(err, OpenError::BoardFull);
@@ -3043,6 +3090,7 @@ mod tests {
             &stream("https://stream.example.org/a.m3u8", "A"),
             &[],
             false,
+            None,
         )
         .unwrap();
         let err = r
@@ -3053,6 +3101,7 @@ mod tests {
                 &stream("https://stream.example.org/b.m3u8", "B"),
                 &[],
                 false,
+                None,
             )
             .unwrap_err();
         assert!(matches!(err, OpenError::Message(_)), "{err}");
@@ -3338,6 +3387,130 @@ mod tests {
         let st = r.undo_remove(NOW + 2, "ent-1").unwrap();
         assert_eq!(st.sources.len(), 1);
         assert_eq!(r.stored.prefs.saved_addons[0].url, url);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    fn save_addon(r: &mut Runtime, now: Millis, name: &str, url: &str) {
+        r.save_source(
+            now,
+            &SaveRequest {
+                kind: Some(endzone_core::sources::detect::DetectedKind::Addon),
+                address: url.into(),
+                name: name.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+
+    /// A is paused and ranked first. C is the first enabled add-on, so an unattached
+    /// stream would land there. B is the add-on the watch came from.
+    fn paused_a_then_b(r: &mut Runtime) -> (String, String) {
+        let a = "https://a.example.net/manifest.json";
+        let c = "https://c.example.net/manifest.json";
+        let b = "https://b.example.net/manifest.json";
+        save_addon(r, NOW, "A", a);
+        let a_id = r.sources().entries[0].id.clone();
+        save_addon(r, NOW, "C", c);
+        save_addon(r, NOW, "B", b);
+        r.edit_entry(NOW, &a_id, &EntryChange::Enable { on: false })
+            .unwrap();
+        (a_id, b.to_string())
+    }
+
+    #[test]
+    fn a_stream_watched_from_an_addon_stays_on_that_addon() {
+        let (mut r, d) = rt("watch-addon");
+        let (a_id, b) = paused_a_then_b(&mut r);
+        r.open_fetched(
+            NOW,
+            "Example Sports 1",
+            "",
+            &stream("https://stream.example.org/from-b.m3u8", "B"),
+            &[],
+            false,
+            Some(&b),
+        )
+        .unwrap();
+        let id = r
+            .stored
+            .session
+            .sources
+            .sources
+            .iter()
+            .find(|s| {
+                matches!(&s.kind, SourceKind::StreamUrl { url, .. } if url.ends_with("/from-b.m3u8"))
+            })
+            .unwrap()
+            .id
+            .clone();
+        assert_eq!(r.stored.session.sources.entry_of(&id).unwrap().address, b);
+        assert!(r.stored.session.sources.usable(&id));
+        r.remove_entry(NOW + 1, &a_id).unwrap();
+        assert!(
+            r.stored.session.sources.get(&id).is_some(),
+            "removing the paused add-on leaves the stream watched from B"
+        );
+        assert_eq!(r.stored.session.sources.entry_of(&id).unwrap().address, b);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn replace_stream_attaches_to_the_addon_it_came_from() {
+        let (mut r, d) = rt("replace-addon");
+        let (_, b) = paused_a_then_b(&mut r);
+        r.add_stream_url(
+            NOW,
+            "https://stream.example.org/old.m3u8",
+            Some("Old".into()),
+        )
+        .unwrap();
+        let old = r
+            .stored
+            .session
+            .sources
+            .sources
+            .iter()
+            .find(|s| {
+                matches!(&s.kind, SourceKind::StreamUrl { url, .. } if url.ends_with("/old.m3u8"))
+            })
+            .unwrap()
+            .id
+            .clone();
+        r.assign_saved(NOW, &old).unwrap();
+        let tile = r.stored.session.tiles[0].index;
+        {
+            let t = r
+                .stored
+                .session
+                .tiles
+                .iter_mut()
+                .find(|t| t.index == tile)
+                .unwrap();
+            t.game_id = Some("g1".into());
+            t.matched_by = Some("manual".into());
+        }
+        r.replace_stream(
+            NOW + 1,
+            tile,
+            &stream("https://stream.example.org/from-b.m3u8", "From B"),
+            "From B",
+            "Coldwater at Ironwood",
+            &[],
+            Some(&b),
+        )
+        .unwrap();
+        let id = r
+            .stored
+            .session
+            .tiles
+            .iter()
+            .find(|t| t.index == tile)
+            .unwrap()
+            .source_id
+            .clone()
+            .unwrap();
+        assert_eq!(r.stored.session.sources.entry_of(&id).unwrap().address, b);
         let _ = std::fs::remove_dir_all(d);
     }
 
