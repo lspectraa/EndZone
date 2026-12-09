@@ -3393,6 +3393,50 @@ mod tests {
     }
 
     #[test]
+    fn refresh_entry_stores_a_new_token_on_the_same_channel() {
+        let (mut r, d) = rt("refresh-token");
+        let text = "#EXTM3U\n#EXTINF:-1,Example Sports 1\nhttps://a.example.com/1.m3u8?token=old\n";
+        r.save_source(
+            NOW,
+            &SaveRequest {
+                kind: Some(endzone_core::sources::detect::DetectedKind::M3uText),
+                text: text.into(),
+                name: "List".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let eid = r.sources().entries[0].id.clone();
+        let sid = r.stored.session.sources.entry(&eid).unwrap().channels[0].clone();
+        r.failover.insert(
+            sid.clone(),
+            vec![stream("https://mirror.example.com/1.m3u8", "Mirror")],
+        );
+        r.refresh_entry(
+            NOW + 1,
+            &eid,
+            &[Channel {
+                number: None,
+                name: "Example Sports 1".into(),
+                url: "https://a.example.com/1.m3u8?token=new".into(),
+                hd: false,
+                drm: false,
+                group: None,
+                headers: vec![],
+            }],
+            0,
+        )
+        .unwrap();
+        let (url, _) = r.test_target(&sid).unwrap();
+        assert_eq!(url, "https://a.example.com/1.m3u8?token=new");
+        assert!(
+            !r.failover.contains_key(&sid),
+            "the failover list for the old address is dropped"
+        );
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
     fn an_older_settings_file_loads_into_entries() {
         let d = std::env::temp_dir().join(format!("endzone-rt-migrate-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);

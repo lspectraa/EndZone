@@ -95,6 +95,9 @@ pub struct SourceEntry {
     /// Playlist groups switched off.
     #[serde(default)]
     pub groups_off: BTreeSet<String>,
+    /// Channels the user renamed. A refresh keeps those names and still updates the address.
+    #[serde(default)]
+    pub renamed: BTreeSet<String>,
     /// Add-on catalogs switched off, as `type/id`.
     #[serde(default)]
     pub catalogs_off: BTreeSet<String>,
@@ -128,6 +131,7 @@ impl SourceEntry {
             hidden: BTreeSet::new(),
             groups: BTreeMap::new(),
             groups_off: BTreeSet::new(),
+            renamed: BTreeSet::new(),
             catalogs_off: BTreeSet::new(),
             carries: String::new(),
             status: EntryStatus::Unchecked,
@@ -583,6 +587,12 @@ impl SourceList {
         };
         s.label = name.clone();
         s.broadcast_hint = Some(name);
+        for e in &mut self.entries {
+            if e.channels.iter().any(|c| c == source_id) {
+                e.renamed.insert(source_id.to_string());
+                break;
+            }
+        }
         true
     }
 
@@ -723,8 +733,10 @@ impl SourceList {
         }
     }
 
-    /// Read a playlist again. Channels whose address is still there keep their id (so a
-    /// tile, a pin or a hidden mark stays); new ones are added; the rest are returned so the
+    /// Read a playlist or tuner again. Channels whose address is still there (ignoring a new
+    /// access token) keep their id, so a tile, a pin or a hidden mark stays. The saved url,
+    /// headers and group are replaced with the fresh ones. The name is replaced too, unless
+    /// the user renamed that channel. New channels are added; the rest are returned so the
     /// session can take them off tiles and drop them.
     pub fn refresh_playlist(
         &mut self,
@@ -735,6 +747,7 @@ impl SourceList {
         let e = self.entry(entry_id).ok_or(EntryError::NoEntry)?.clone();
         let mut keep: BTreeSet<String> = BTreeSet::new();
         let mut fresh: Vec<Channel> = Vec::new();
+        let mut matched: Vec<(String, Channel)> = Vec::new();
         for c in channels.iter().take(MAX_PLAYLIST_CHANNELS) {
             let key = SourceKind::StreamUrl {
                 url: c.url.trim().to_string(),
@@ -749,6 +762,7 @@ impl SourceList {
             match found {
                 Some(id) => {
                     keep.insert(id.clone());
+                    matched.push((id.clone(), c.clone()));
                 }
                 None => fresh.push(c.clone()),
             }
@@ -763,8 +777,62 @@ impl SourceList {
             entry.channels.retain(|id| keep.contains(id));
             entry.skipped = u32::try_from(skipped).unwrap_or(u32::MAX);
         }
+        let playlist = self
+            .entry(entry_id)
+            .is_some_and(|entry| entry.kind == EntryKind::Playlist);
+        for (id, channel) in &matched {
+            self.refresh_matched(entry_id, id, channel, playlist);
+        }
         self.fill_channels(entry_id, &fresh);
         Ok(gone)
+    }
+
+    /// Bring one channel that is still in the playlist up to date. The id stays.
+    fn refresh_matched(&mut self, entry_id: &str, id: &str, c: &Channel, playlist: bool) {
+        let renamed = self.entry(entry_id).is_some_and(|e| e.renamed.contains(id));
+        let url = c.url.trim().to_string();
+        let headers = clean_headers(&c.headers);
+        let old_url = self.get(id).and_then(|s| match &s.kind {
+            SourceKind::StreamUrl { url, .. } | SourceKind::Tuner { url, .. } => Some(url.clone()),
+            _ => None,
+        });
+        if old_url.as_deref() != Some(url.as_str()) {
+            self.clear_mirrors(id);
+        }
+        if let Some(s) = self.sources.iter_mut().find(|s| s.id == id) {
+            // A tuner channel with no extra headers stays a tuner. A playlist channel is a
+            // stream url even when it has no headers, same as when it was first saved.
+            s.kind = match &s.kind {
+                SourceKind::Tuner { channel, name, .. } if headers.is_empty() => {
+                    SourceKind::Tuner {
+                        url,
+                        channel: channel.clone(),
+                        name: name.clone(),
+                    }
+                }
+                _ => SourceKind::StreamUrl { url, headers },
+            };
+            if playlist && !renamed {
+                let name = clean_label(&c.name, MAX_LABEL);
+                let name = if name.is_empty() {
+                    "Channel".to_string()
+                } else {
+                    name
+                };
+                s.label = name.clone();
+                s.broadcast_hint = Some(name);
+            }
+        }
+        if let Some(e) = self.entry_mut(entry_id) {
+            match c.group.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
+                Some(g) => {
+                    e.groups.insert(id.to_string(), clean_label(g, MAX_LABEL));
+                }
+                None => {
+                    e.groups.remove(id);
+                }
+            }
+        }
     }
 
     /// Save an antenna tuner and the channels its lineup listed.
@@ -998,6 +1066,7 @@ impl SourceList {
             let chans: BTreeSet<&String> = e.channels.iter().collect();
             e.hidden.retain(|c| chans.contains(c));
             e.groups.retain(|c, _| chans.contains(c));
+            e.renamed.retain(|c| chans.contains(c));
             e.name = clean_label(&e.name, MAX_LABEL);
             if e.name.is_empty() {
                 e.name = e.kind.label().to_string();
@@ -1584,6 +1653,140 @@ mod tests {
         assert_eq!(e.channels[0], keep);
         assert_eq!(e.channels.len(), 2);
         assert_eq!(e.skipped, 2);
+    }
+
+    #[test]
+    fn refreshing_a_tokenized_url_keeps_the_channel_and_stores_the_new_address() {
+        let mut l = SourceList::default();
+        let eid = l
+            .add_playlist(
+                "A",
+                "https://lists.example.com/a.m3u",
+                &[chan(
+                    "Example Sports 1",
+                    "https://a.example.com/1.m3u8?token=old",
+                    Some("Sports"),
+                )],
+                0,
+            )
+            .unwrap();
+        let sid = l.entry(&eid).unwrap().channels[0].clone();
+        assert!(l.pin("g1", &sid));
+        assert_eq!(l.set_hidden(&eid, std::slice::from_ref(&sid), true), 1);
+        l.set_mirrors(
+            &sid,
+            vec![SourceKind::StreamUrl {
+                url: "https://mirror.example.com/1.m3u8".into(),
+                headers: vec![],
+            }],
+        );
+        let removed = l
+            .refresh_playlist(
+                &eid,
+                &[chan(
+                    "Example Sports 1",
+                    "https://a.example.com/1.m3u8?token=new",
+                    Some("Sports"),
+                )],
+                0,
+            )
+            .unwrap();
+        assert!(removed.is_empty());
+        assert_eq!(l.entry(&eid).unwrap().channels, vec![sid.clone()]);
+        match &l.get(&sid).unwrap().kind {
+            SourceKind::StreamUrl { url, .. } => {
+                assert_eq!(url, "https://a.example.com/1.m3u8?token=new");
+            }
+            other => panic!("expected the refreshed stream, got {other:?}"),
+        }
+        assert_eq!(l.pin_for("g1"), Some(sid.as_str()));
+        assert!(l.entry(&eid).unwrap().hidden.contains(&sid));
+        assert!(
+            l.mirrors_of(&sid).is_empty(),
+            "a new address drops the mirrors saved for the old one"
+        );
+    }
+
+    #[test]
+    fn refreshing_applies_headers_group_and_a_new_name_unless_the_user_renamed_it() {
+        let mut l = SourceList::default();
+        let eid = l
+            .add_playlist(
+                "A",
+                "https://lists.example.com/a.m3u",
+                &[
+                    Channel {
+                        number: None,
+                        name: "Example Sports 1".into(),
+                        url: "https://a.example.com/1.m3u8".into(),
+                        hd: false,
+                        drm: false,
+                        group: Some("Sports".into()),
+                        headers: vec![("User-Agent".into(), "OldPlayer/1".into())],
+                    },
+                    chan("Example News", "https://a.example.com/n.m3u8", Some("News")),
+                ],
+                0,
+            )
+            .unwrap();
+        let sports = l.entry(&eid).unwrap().channels[0].clone();
+        let news = l.entry(&eid).unwrap().channels[1].clone();
+        assert!(l.rename_channel(&sports, "My game"));
+        l.refresh_playlist(
+            &eid,
+            &[
+                Channel {
+                    number: None,
+                    name: "Sports One HD".into(),
+                    url: "https://a.example.com/1.m3u8".into(),
+                    hd: false,
+                    drm: false,
+                    group: Some("Football".into()),
+                    headers: vec![("User-Agent".into(), "NewPlayer/2".into())],
+                },
+                Channel {
+                    number: None,
+                    name: "Example News HD".into(),
+                    url: "https://a.example.com/n.m3u8".into(),
+                    hd: false,
+                    drm: false,
+                    group: Some("Headlines".into()),
+                    headers: vec![("Referer".into(), "https://news.example.com/".into())],
+                },
+            ],
+            0,
+        )
+        .unwrap();
+        match &l.get(&sports).unwrap().kind {
+            SourceKind::StreamUrl { url, headers } => {
+                assert_eq!(url, "https://a.example.com/1.m3u8");
+                assert_eq!(headers, &vec![("User-Agent".into(), "NewPlayer/2".into())]);
+            }
+            other => panic!("expected a stream, got {other:?}"),
+        }
+        assert_eq!(l.get(&sports).unwrap().label, "My game");
+        assert_eq!(
+            l.entry(&eid)
+                .unwrap()
+                .groups
+                .get(&sports)
+                .map(String::as_str),
+            Some("Football")
+        );
+        match &l.get(&news).unwrap().kind {
+            SourceKind::StreamUrl { headers, .. } => {
+                assert_eq!(
+                    headers,
+                    &vec![("Referer".into(), "https://news.example.com/".into())]
+                );
+            }
+            other => panic!("expected a stream, got {other:?}"),
+        }
+        assert_eq!(l.get(&news).unwrap().label, "Example News HD");
+        assert_eq!(
+            l.entry(&eid).unwrap().groups.get(&news).map(String::as_str),
+            Some("Headlines")
+        );
     }
 
     #[test]

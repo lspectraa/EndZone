@@ -285,6 +285,7 @@ impl SourceList {
             e.channels.retain(|c| c != id);
             e.hidden.remove(id);
             e.groups.remove(id);
+            e.renamed.remove(id);
         }
         self.pins.retain(|_, s| s != id);
         n != self.sources.len()

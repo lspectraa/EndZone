@@ -3,8 +3,7 @@
 //! settings store. Adding only saves: nothing here puts a stream on a tile.
 
 use super::Runtime;
-use endzone_core::model::Millis;
-use endzone_core::model::SourceKind;
+use endzone_core::model::{Millis, Source, SourceKind};
 use endzone_core::session::{self, SavedAddon};
 use endzone_core::sources::check::Verdict;
 use endzone_core::sources::detect::{self, DetectedKind};
@@ -113,6 +112,15 @@ pub enum CheckTarget {
 }
 
 const GONE: &str = "That source is no longer in the list";
+
+fn stream_url_of(source: &Source) -> Option<String> {
+    match &source.kind {
+        SourceKind::StreamUrl { url, .. } | SourceKind::Tuner { url, .. } => Some(url.clone()),
+        SourceKind::ProviderWindow { .. } | SourceKind::VideoEmbed { .. } | SourceKind::Demo => {
+            None
+        }
+    }
+}
 
 impl Runtime {
     /// Every channel has an entry and every saved add-on address too; `savedAddons` mirrors
@@ -461,6 +469,21 @@ impl Runtime {
         self.after_sources_change(now)
     }
 
+    /// Address of each channel in this entry, so a refresh can see which ones changed.
+    fn entry_stream_urls(&self, entry_id: &str) -> Vec<(String, String)> {
+        let Some(entry) = self.stored.session.sources.entry(entry_id) else {
+            return Vec::new();
+        };
+        entry
+            .channels
+            .iter()
+            .filter_map(|id| {
+                let url = stream_url_of(self.stored.session.sources.get(id)?)?;
+                Some((id.clone(), url))
+            })
+            .collect()
+    }
+
     /// The playlist address or tuner host to read again for "Refresh now".
     pub fn refresh_target(&self, id: &str) -> Result<(EntryKind, String), String> {
         let e = self.stored.session.sources.entry(id).ok_or(GONE)?;
@@ -478,7 +501,8 @@ impl Runtime {
     }
 
     /// Replace a playlist's or tuner's channels with a fresh read. Channels still there keep
-    /// their id (and any tile, pin or hidden mark).
+    /// their id (and any tile, pin or hidden mark). A channel whose address changed drops the
+    /// failover list cached for the old one.
     pub fn refresh_entry(
         &mut self,
         now: Millis,
@@ -486,10 +510,22 @@ impl Runtime {
         channels: &[Channel],
         skipped: usize,
     ) -> Result<session::SourcesState, String> {
+        let before = self.entry_stream_urls(id);
         self.stored
             .session
             .refresh_playlist(id, channels, skipped)
             .map_err(|e| e.to_string())?;
+        for (sid, old) in before {
+            let current = self
+                .stored
+                .session
+                .sources
+                .get(&sid)
+                .and_then(stream_url_of);
+            if current.as_deref() != Some(old.as_str()) {
+                self.failover.remove(&sid);
+            }
+        }
         let n = self
             .stored
             .session
