@@ -23,6 +23,10 @@ this branch. Finding IDs are in the commit messages.
   (E4). Dash, "v" and "x" event titles are games; "… at Night" is a channel (E5).
 - **Guards and cleanup.** `tests/ships_empty.rs` checks again that no source list or logo image ships (Nov 28 E6).
   The phone ticker hides a pending score (Dec 6 E9). Unused Live-page storage helpers are gone (E10).
+- **Empty states and key hints (Dec 7 E3, E4, E7).** Empty Live sections and the empty phone Multiview say what to
+  do again (one short line each, the phone card has a Live button); the college-only feed's pointer to the
+  personal-use scoreboard sits next to the feed picker in Settings › Data. Controls with a key binding carry
+  `aria-keyshortcuts`. The `.m-empty`, `.note-in` and `.ch-empty` rules are in use again.
 
 ## [Unreleased] — Settings › Sources: a playlist and source manager (2026-12-08)
 
