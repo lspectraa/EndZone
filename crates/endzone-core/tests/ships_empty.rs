@@ -1,0 +1,201 @@
+//! The two promises EndZone still makes about what ships (Nov 28 audit, E6):
+//!
+//! - "EndZone ships with no sources" (`sources::SHIPS_EMPTY`, ADR-003): no playlist file and no
+//!   add-on manifest address is bundled with the app. Placeholder `example.*` hosts in code and
+//!   tests are fine.
+//! - No logo image files ship: team logos only ever come from the data feeds at runtime.
+//!
+//! This is not a source restriction or a name denylist (AGENTS.md "Source restrictions"): what a
+//! user adds is up to them. It only checks the repo's own files.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const EXTS: &[&str] = &[
+    "rs", "json", "ts", "tsx", "js", "css", "md", "html", "m3u", "m3u8", "txt", "toml",
+];
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
+}
+
+fn skipped_dir(name: &str) -> bool {
+    matches!(name, "node_modules" | "target" | "dist" | "screenshots")
+}
+
+fn collect(p: &Path, out: &mut Vec<PathBuf>) {
+    if p.is_dir() {
+        for e in fs::read_dir(p).unwrap() {
+            let e = e.unwrap().path();
+            let name = e.file_name().unwrap().to_string_lossy().to_string();
+            if !skipped_dir(&name) {
+                collect(&e, out);
+            }
+        }
+    } else if p
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| EXTS.contains(&e.to_ascii_lowercase().as_str()))
+    {
+        out.push(p.to_path_buf());
+    }
+}
+
+/// Manifest URLs in a file. A nearby `example.` does not excuse a different host.
+fn manifest_urls(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(i) = rest.find("/manifest.json") {
+        let start = rest[..i]
+            .rfind(['"', '\'', '`'])
+            .map(|s| s + 1)
+            .unwrap_or(0);
+        let url = &rest[start..i + "/manifest.json".len()];
+        if url.starts_with("http://") || url.starts_with("https://") {
+            out.push(url.to_string());
+        }
+        rest = &rest[i + "/manifest.json".len()..];
+    }
+    out
+}
+
+/// The URL is not a real address: an `example.*` host, or placeholder text such as the
+/// "https://…/manifest.json" hint in an input.
+fn placeholder_host(url: &str) -> bool {
+    let host = url.split('/').nth(2).unwrap_or("");
+    let host = host.rsplit('@').next().unwrap_or(host);
+    let host = host.split(':').next().unwrap_or(host);
+    let hostname = host.contains('.')
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
+    !hostname
+        || ["example.org", "example.com", "example.net"]
+            .iter()
+            .any(|p| host == *p || host.ends_with(&format!(".{p}")))
+}
+
+/// Problems with the files under `dirs`: a playlist file, or a manifest URL on a real host.
+fn bundled_source_lists(root: &Path, dirs: &[&str]) -> Vec<String> {
+    let mut files = vec![];
+    for s in dirs {
+        let p = root.join(s);
+        if p.exists() {
+            collect(&p, &mut files);
+        }
+    }
+    let mut problems = vec![];
+    for f in files {
+        let ext = f
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if ext == "m3u" || ext == "m3u8" {
+            problems.push(format!("bundled playlist: {}", f.display()));
+            continue;
+        }
+        let text = fs::read_to_string(&f).unwrap_or_default();
+        for url in manifest_urls(&text) {
+            if !placeholder_host(&url) {
+                problems.push(format!("bundled add-on URL {url} in {}", f.display()));
+            }
+        }
+    }
+    problems
+}
+
+#[test]
+fn no_bundled_source_lists() {
+    let problems = bundled_source_lists(&repo_root(), &["src", "src-tauri/src", "public"]);
+    assert!(
+        problems.is_empty(),
+        "EndZone ships with no sources: {problems:?}"
+    );
+}
+
+#[test]
+fn a_placeholder_host_does_not_excuse_another_manifest() {
+    let text = "see example.org and also \"https://cdn.example.org/manifest.json\" plus \"https://other.invalid/manifest.json\"";
+    let urls = manifest_urls(text);
+    assert_eq!(urls.len(), 2);
+    assert!(placeholder_host(&urls[0]));
+    assert!(!placeholder_host(&urls[1]));
+    assert!(!placeholder_host(
+        "https://example.org.other.invalid/manifest.json"
+    ));
+    assert!(!placeholder_host("https://notexample.org/manifest.json"));
+    assert!(placeholder_host("https://…/manifest.json"), "an input hint");
+}
+
+#[test]
+fn the_source_list_check_catches_a_bundled_playlist_and_manifest() {
+    let dir = std::env::temp_dir().join(format!("ez-ships-empty-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("public")).unwrap();
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(
+        dir.join("src/ok.ts"),
+        "'https://addons.example.net/x/manifest.json'",
+    )
+    .unwrap();
+    assert!(bundled_source_lists(&dir, &["src", "public"]).is_empty());
+    fs::write(dir.join("public/default.m3u"), "#EXTM3U\n").unwrap();
+    fs::write(
+        dir.join("src/defaults.ts"),
+        "export const A = \"https://real-host.invalid/manifest.json\";",
+    )
+    .unwrap();
+    let problems = bundled_source_lists(&dir, &["src", "public"]);
+    let _ = fs::remove_dir_all(&dir);
+    assert_eq!(problems.len(), 2, "{problems:?}");
+}
+
+/// Image files committed with the app. The app icon set and the favicon are EndZone's own.
+fn bundled_images(root: &Path) -> Vec<PathBuf> {
+    fn walk(p: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(rd) = fs::read_dir(p) else { return };
+        for e in rd.flatten() {
+            let path = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if path.is_dir() {
+                if !skipped_dir(&name) {
+                    walk(&path, out);
+                }
+            } else if path.extension().and_then(|x| x.to_str()).is_some_and(|x| {
+                ["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "ico"]
+                    .contains(&x.to_ascii_lowercase().as_str())
+            }) {
+                out.push(path);
+            }
+        }
+    }
+    let mut out = vec![];
+    for dir in [
+        "src",
+        "public",
+        "crates/endzone-core/src",
+        "crates/endzone-core/fixtures",
+    ] {
+        walk(&root.join(dir), &mut out);
+    }
+    out
+}
+
+#[test]
+fn no_logo_image_files_ship_with_the_app() {
+    let root = repo_root();
+    let allowed = [root.join("public/favicon.png")];
+    let extra: Vec<String> = bundled_images(&root)
+        .into_iter()
+        .filter(|p| !allowed.contains(p))
+        .map(|p| p.display().to_string())
+        .collect();
+    assert!(
+        extra.is_empty(),
+        "team logos come from the data feeds at runtime; no image files ship with the app: {extra:?}"
+    );
+}
