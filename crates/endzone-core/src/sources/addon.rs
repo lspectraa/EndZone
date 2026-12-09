@@ -533,6 +533,96 @@ pub fn parse_meta(body: &str) -> Result<MetaPreview, AddonError> {
     Ok(serde_json::from_str::<MetaResp>(body)?.meta)
 }
 
+/// Most network listings one channel read takes from all saved add-ons together. A catalog
+/// can hold thousands of cards; the other add-on channel paths stop at 200 too.
+pub const MAX_LINEAR_CHANNELS: usize = 200;
+/// Most catalog page requests one channel read sends, across every catalog and add-on.
+pub const MAX_CATALOG_REQUESTS: usize = 24;
+/// How many cards one catalog page is assumed to hold. A shorter page is the last one.
+pub const CATALOG_PAGE: usize = 100;
+/// How many channels at the top of the list (the featured networks first) get their stream
+/// list read ahead of a Watch. The rest are read when Watch is pressed.
+pub const PREFETCH_CHANNELS: usize = 8;
+/// How long a channel's stream list read this session is used before it is read again.
+/// Add-on stream addresses are often short-lived tokenized links.
+pub const STREAM_LIST_TTL_MS: crate::model::Millis = 3 * 60 * 1000;
+
+/// A stream list read at `read_at` can still be used at `now`.
+pub fn stream_list_fresh(read_at: crate::model::Millis, now: crate::model::Millis) -> bool {
+    now.saturating_sub(read_at) <= STREAM_LIST_TTL_MS
+}
+
+/// What one channel read may still spend: listings it can take and page requests it can send.
+/// Shared across every add-on, so the total is bounded however many are saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListingBudget {
+    pub listings: usize,
+    pub requests: usize,
+}
+
+impl Default for ListingBudget {
+    fn default() -> Self {
+        Self {
+            listings: MAX_LINEAR_CHANNELS,
+            requests: MAX_CATALOG_REQUESTS,
+        }
+    }
+}
+
+/// The network listings (not matchups) in one add-on's catalogs, read page by page with
+/// `page(kind, catalog_id, skip)` (`None` for a failed request or body). A catalog ends at its
+/// first short, empty, failed or all-repeat page. The walk stops once `budget` runs out, so a
+/// catalog that never ends cannot be requested forever. A listing's `kind` is the card's own
+/// type when it is listable, otherwise the catalog's. Ids already in `seen` are skipped.
+pub fn linear_listings(
+    catalogs: &[CatalogDecl],
+    budget: &mut ListingBudget,
+    seen: &mut std::collections::BTreeSet<String>,
+    mut page: impl FnMut(&str, &str, usize) -> Option<Vec<MetaPreview>>,
+) -> Vec<MetaPreview> {
+    let mut out = Vec::new();
+    'catalogs: for catalog in catalogs {
+        let mut cards = std::collections::BTreeSet::new();
+        let mut skip = 0usize;
+        loop {
+            if budget.listings == 0 {
+                break 'catalogs;
+            }
+            if budget.requests == 0 {
+                break 'catalogs;
+            }
+            budget.requests -= 1;
+            let Some(metas) = page(&catalog.kind, &catalog.id, skip) else {
+                break;
+            };
+            let full = metas.len() >= CATALOG_PAGE;
+            let mut added = 0usize;
+            for mut meta in metas {
+                if !cards.insert(meta.id.clone()) {
+                    continue;
+                }
+                added += 1;
+                if catalog_role(&meta.name) != CatalogRole::Channel {
+                    continue;
+                }
+                if budget.listings == 0 || !seen.insert(meta.id.clone()) {
+                    continue;
+                }
+                if !is_listable_type(&meta.kind) {
+                    meta.kind = catalog.kind.clone();
+                }
+                budget.listings -= 1;
+                out.push(meta);
+            }
+            if added == 0 || !full {
+                break;
+            }
+            skip += CATALOG_PAGE;
+        }
+    }
+    out
+}
+
 /// Sort streams into ones the player can open (`url`, `ytId`, `externalUrl`) and ones it
 /// cannot. A peer-to-peer, usenet, or archive field does not refuse a result. A plain URL
 /// is preferred when one is present. A result with nothing the player can open is skipped.
@@ -625,6 +715,110 @@ pub fn parse_streams(body: &str) -> Result<StreamTriage, AddonError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
+
+    fn card(id: String, name: &str, kind: &str) -> MetaPreview {
+        MetaPreview {
+            id,
+            kind: kind.into(),
+            name: name.into(),
+            description: None,
+            logo: None,
+            poster: None,
+        }
+    }
+
+    fn decl(kind: &str, id: &str) -> CatalogDecl {
+        CatalogDecl {
+            kind: kind.into(),
+            id: id.into(),
+            name: None,
+        }
+    }
+
+    /// Nov 28 audit E2: a catalog that returns a full page of new cards forever stops at the
+    /// listing cap, and one that never lists a channel stops at the request cap. The budget is
+    /// shared, so a second add-on read in the same pass gets only what is left.
+    #[test]
+    fn the_channel_walk_is_capped_in_listings_and_requests() {
+        let endless = |prefix: &'static str, name: &'static str| {
+            move |kind: &str, catalog: &str, skip: usize| {
+                Some(
+                    (0..CATALOG_PAGE)
+                        .map(|i| card(format!("{prefix}{catalog}-{}", skip + i), name, kind))
+                        .collect::<Vec<_>>(),
+                )
+            }
+        };
+        let catalogs = [decl("tv", "a"), decl("tv", "b"), decl("tv", "c")];
+        let mut budget = ListingBudget::default();
+        let mut requests = 0;
+        let fetch = endless("ch-", "Harbor Network");
+        let found = linear_listings(&catalogs, &mut budget, &mut BTreeSet::new(), |k, c, s| {
+            requests += 1;
+            fetch(k, c, s)
+        });
+        assert_eq!(found.len(), MAX_LINEAR_CHANNELS);
+        assert_eq!(requests, MAX_LINEAR_CHANNELS / CATALOG_PAGE);
+        assert_eq!(budget.listings, 0);
+        // Nothing left: the next add-on sends no request at all.
+        let mut more = 0;
+        let rest = linear_listings(&catalogs, &mut budget, &mut BTreeSet::new(), |_, _, _| {
+            more += 1;
+            None
+        });
+        assert!(rest.is_empty());
+        assert_eq!(more, 0);
+
+        let mut budget = ListingBudget::default();
+        let mut requests = 0;
+        let games = endless("g-", "Coldwater Tech at Ironwood State");
+        let found = linear_listings(&catalogs, &mut budget, &mut BTreeSet::new(), |k, c, s| {
+            requests += 1;
+            games(k, c, s)
+        });
+        assert!(found.is_empty());
+        assert_eq!(requests, MAX_CATALOG_REQUESTS);
+    }
+
+    /// A short page ends a catalog, a repeat page ends it too, matchups are left out, ids are
+    /// read once, and a card without a listable type takes its catalog's.
+    #[test]
+    fn the_channel_walk_ends_a_catalog_at_a_short_or_repeated_page() {
+        let mut asked = Vec::new();
+        let found = linear_listings(
+            &[decl("tv", "short"), decl("tv", "repeat")],
+            &mut ListingBudget::default(),
+            &mut BTreeSet::new(),
+            |_, catalog, skip| {
+                asked.push((catalog.to_string(), skip));
+                match catalog {
+                    "short" => Some(vec![
+                        card("n1".into(), "Harbor Network", ""),
+                        card("g1".into(), "Coldwater Tech vs Ironwood State", "tv"),
+                    ]),
+                    _ => Some(
+                        (0..CATALOG_PAGE)
+                            .map(|i| card(format!("r{i}"), "Lakeshore Sports", "channel"))
+                            .chain(std::iter::once(card("n1".into(), "Harbor Network", "tv")))
+                            .collect(),
+                    ),
+                }
+            },
+        );
+        assert_eq!(
+            asked,
+            vec![
+                ("short".to_string(), 0),
+                ("repeat".to_string(), 0),
+                ("repeat".to_string(), CATALOG_PAGE)
+            ]
+        );
+        assert_eq!(found.len(), 1 + CATALOG_PAGE);
+        assert_eq!(found[0].id, "n1");
+        assert_eq!(found[0].kind, "tv");
+        assert_eq!(found[1].kind, "channel");
+    }
 
     const MANIFEST: &str = include_str!("../../fixtures/addon/manifest.json");
     const CATALOG: &str = include_str!("../../fixtures/addon/catalog_tv.json");

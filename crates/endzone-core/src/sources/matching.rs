@@ -1758,8 +1758,8 @@ mod tests {
             tiles[0].matched_by = Some("channel".into());
             assign_games(
                 &mut tiles,
-                &[network.clone()],
-                &[game.clone()],
+                std::slice::from_ref(&network),
+                std::slice::from_ref(game),
                 &BTreeMap::new(),
             );
             tiles.remove(0)

@@ -55,6 +55,9 @@ struct AppState {
     /// The channel list the prefetch thread should walk next. A newer list replaces
     /// one that has not been taken yet, so a second read is not dropped.
     prefetch_next: Arc<Mutex<Option<Vec<LinearChannel>>>>,
+    /// Held while the add-on catalogs are walked for the channel list, so a second read
+    /// waits and takes the stored list instead of walking them again.
+    listing: Arc<Mutex<()>>,
 }
 
 impl AppState {
@@ -64,6 +67,7 @@ impl AppState {
             reading: Arc::new(Mutex::new(BTreeSet::new())),
             prefetching: Arc::new(AtomicBool::new(false)),
             prefetch_next: Arc::new(Mutex::new(None)),
+            listing: Arc::new(Mutex::new(())),
         }
     }
 
@@ -628,9 +632,10 @@ async fn add_addon_stream(
     arg(&channel_id, "channel id")?;
     arg(&channel_name, "channel name")?;
     arg(&content_type, "content type")?;
-    let cached = state
-        .lock()
-        .cached_choice(&manifest_url, &content_type, &channel_id, index);
+    let cached =
+        state
+            .lock()
+            .cached_choice(now_ms(), &manifest_url, &content_type, &channel_id, index);
     let (stream, siblings) = match cached {
         Some(pair) => pair,
         None => {
@@ -640,9 +645,13 @@ async fn add_addon_stream(
                 channel_id.clone(),
             );
             let t = blocking(move || fetch_triage(&m, &k, &c)).await?;
-            state
-                .lock()
-                .cache_triage(&manifest_url, &content_type, &channel_id, t.clone());
+            state.lock().cache_triage(
+                now_ms(),
+                &manifest_url,
+                &content_type,
+                &channel_id,
+                t.clone(),
+            );
             let stream = t
                 .accepted
                 .get(index)
@@ -680,11 +689,6 @@ fn with_catalogs_off(state: &AppState, urls: &[String]) -> Vec<(String, BTreeSet
         .map(|u| (u.clone(), rt.catalogs_off(u)))
         .collect()
 }
-
-/// How many cards one catalog page is assumed to hold. A shorter page is the last one.
-const CATALOG_PAGE: usize = 100;
-/// Safety stop so a catalog that ignores `skip` cannot be requested forever.
-const CATALOG_PAGES: usize = 20;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -753,42 +757,16 @@ fn sort_channels(channels: &mut [LinearChannel]) {
     });
 }
 
-/// Every page of one catalog. The first short page, an error, or a page with no new
-/// cards ends the walk.
-fn catalog_metas(client: &AddonClient, kind: &str, catalog_id: &str) -> Vec<addon::MetaPreview> {
-    let mut all = Vec::new();
-    let mut seen = BTreeSet::new();
-    for page in 0..CATALOG_PAGES {
-        let skip = page * CATALOG_PAGE;
-        let req = client.catalog_page(kind, catalog_id, skip);
-        let Ok(body) = net::fetch(&req) else {
-            break;
-        };
-        let Ok(metas) = addon::parse_catalog(&body) else {
-            break;
-        };
-        if metas.is_empty() {
-            break;
-        }
-        let mut added = 0usize;
-        for meta in metas.iter() {
-            if seen.insert(meta.id.clone()) {
-                added += 1;
-            }
-        }
-        if added == 0 {
-            break;
-        }
-        let full = metas.len() >= CATALOG_PAGE;
-        all.extend(metas);
-        if !full {
-            break;
-        }
+/// One add-on's network listings, read within `budget` (shared by every add-on in this read,
+/// see `addon::linear_listings`).
+fn linear_from_manifest(
+    url: &str,
+    off: &BTreeSet<String>,
+    budget: &mut addon::ListingBudget,
+) -> Vec<LinearChannel> {
+    if budget.listings == 0 || budget.requests == 0 {
+        return Vec::new();
     }
-    all
-}
-
-fn linear_from_manifest(url: &str, off: &BTreeSet<String>) -> Vec<LinearChannel> {
     let Ok(client) = AddonClient::from_manifest_url(url) else {
         return Vec::new();
     };
@@ -798,36 +776,27 @@ fn linear_from_manifest(url: &str, off: &BTreeSet<String>) -> Vec<LinearChannel>
     let Ok(manifest) = addon::parse_manifest(&body) else {
         return Vec::new();
     };
-    let mut out = Vec::new();
+    let catalogs: Vec<CatalogDecl> = manifest
+        .summary()
+        .catalogs
+        .into_iter()
+        .filter(|c| !off.contains(&format!("{}/{}", c.kind, c.id)))
+        .collect();
     let mut seen = BTreeSet::new();
-    for catalog in manifest.summary().catalogs {
-        if off.contains(&format!("{}/{}", catalog.kind, catalog.id)) {
-            continue;
-        }
-        for meta in catalog_metas(&client, &catalog.kind, &catalog.id) {
-            if !seen.insert(meta.id.clone()) {
-                continue;
-            }
-            if addon::catalog_role(&meta.name) != addon::CatalogRole::Channel {
-                continue;
-            }
-            let logo = meta.network_logo();
-            let kind = if addon::is_listable_type(&meta.kind) {
-                meta.kind
-            } else {
-                catalog.kind.clone()
-            };
-            out.push(LinearChannel {
-                id: meta.id,
-                kind,
-                name: meta.name,
-                description: meta.description.unwrap_or_default(),
-                manifest_url: url.to_string(),
-                logo,
-            });
-        }
-    }
-    out
+    addon::linear_listings(&catalogs, budget, &mut seen, |kind, id, skip| {
+        let body = net::fetch(&client.catalog_page(kind, id, skip)).ok()?;
+        addon::parse_catalog(&body).ok()
+    })
+    .into_iter()
+    .map(|meta| LinearChannel {
+        logo: meta.network_logo(),
+        id: meta.id,
+        kind: meta.kind,
+        name: meta.name,
+        description: meta.description.unwrap_or_default(),
+        manifest_url: url.to_string(),
+    })
+    .collect()
 }
 
 fn prefetch_streams(state: AppState, channels: Vec<LinearChannel>) {
@@ -868,7 +837,7 @@ fn prefetch_streams(state: AppState, channels: Vec<LinearChannel>) {
         for channel in batch {
             if state
                 .lock()
-                .cached_triage(&channel.manifest_url, &channel.kind, &channel.id)
+                .cached_triage(now_ms(), &channel.manifest_url, &channel.kind, &channel.id)
                 .is_some()
             {
                 continue;
@@ -876,16 +845,21 @@ fn prefetch_streams(state: AppState, channels: Vec<LinearChannel>) {
             let Ok(triage) = fetch_triage(&channel.manifest_url, &channel.kind, &channel.id) else {
                 continue;
             };
-            state
-                .lock()
-                .cache_triage(&channel.manifest_url, &channel.kind, &channel.id, triage);
+            // A fresher list stored while this one was in flight stays.
+            state.lock().cache_prefetched(
+                now_ms(),
+                &channel.manifest_url,
+                &channel.kind,
+                &channel.id,
+                triage,
+            );
         }
     });
 }
 
-/// Network listings from the user's saved add-ons. Matchup titles are left out;
-/// those stay on the game path. The list and each channel's stream list stay in
-/// memory until the app exits.
+/// Network listings from the user's saved add-ons, at most `addon::MAX_LINEAR_CHANNELS`
+/// from a bounded number of catalog pages. Matchup titles are left out; those stay on the
+/// game path. The list stays in memory until the add-ons change or the app exits.
 #[tauri::command]
 async fn list_linear_channels(state: State<'_, AppState>) -> Result<Vec<LinearChannel>, String> {
     let urls = state.lock().addon_manifest_urls();
@@ -893,27 +867,37 @@ async fn list_linear_channels(state: State<'_, AppState>) -> Result<Vec<LinearCh
     let (stored, fresh) = if let Some(cached) = cached {
         (cached, false)
     } else {
-        let urls_for_fetch = with_catalogs_off(state.inner(), &urls);
-        let mut found = blocking(move || {
-            let mut out = Vec::new();
-            for (url, off) in &urls_for_fetch {
-                out.extend(linear_from_manifest(url, off));
+        let st = state.inner().clone();
+        blocking(move || {
+            // One walk at a time: a second read waits here, then takes the stored list.
+            let _walk = st.listing.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(cached) = st.lock().cached_channels(&urls) {
+                return Ok((cached, false));
             }
-            sort_channels(&mut out);
-            Ok(out)
+            let urls_for_fetch = with_catalogs_off(&st, &urls);
+            let mut budget = addon::ListingBudget::default();
+            let mut found = Vec::new();
+            for (url, off) in &urls_for_fetch {
+                found.extend(linear_from_manifest(url, off, &mut budget));
+            }
+            sort_channels(&mut found);
+            let stored: Vec<runtime::CachedChannel> =
+                found.iter().map(runtime::CachedChannel::from).collect();
+            st.lock().store_channels(urls, stored.clone());
+            Ok((stored, true))
         })
-        .await?;
-        sort_channels(&mut found);
-        let stored: Vec<runtime::CachedChannel> =
-            found.iter().map(runtime::CachedChannel::from).collect();
-        state.lock().store_channels(urls, stored.clone());
-        (stored, true)
+        .await?
     };
     let listed = channels_for_ui(stored, state.inner());
-    // Stream lists are read once, when the catalog is. Later calls only refresh marks
-    // that have finished downloading, so a logo poll does not walk the add-on again.
+    // Only the first few (featured networks first) are read ahead, once, when the catalog is.
+    // The rest are read on Watch. Later calls only refresh marks that have finished downloading.
     if fresh {
-        prefetch_streams(state.inner().clone(), listed.clone());
+        let ahead = listed
+            .iter()
+            .take(addon::PREFETCH_CHANNELS)
+            .cloned()
+            .collect();
+        prefetch_streams(state.inner().clone(), ahead);
     }
     Ok(listed)
 }
@@ -935,7 +919,7 @@ async fn watch_channel(
     }
     let cached = state
         .lock()
-        .cached_triage(&manifest_url, &content_type, &channel_id);
+        .cached_triage(now_ms(), &manifest_url, &content_type, &channel_id);
     let triage = match cached {
         Some(t) => t,
         None => {
@@ -945,9 +929,13 @@ async fn watch_channel(
                 channel_id.clone(),
             );
             let t = blocking(move || fetch_triage(&url, &kind, &id)).await?;
-            state
-                .lock()
-                .cache_triage(&manifest_url, &content_type, &channel_id, t.clone());
+            state.lock().cache_triage(
+                now_ms(),
+                &manifest_url,
+                &content_type,
+                &channel_id,
+                t.clone(),
+            );
             t
         }
     };

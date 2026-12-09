@@ -13,7 +13,7 @@ use endzone_core::http::HttpRequest;
 use endzone_core::media;
 use endzone_core::model::Millis;
 use endzone_core::session::{self, civil_date, slate_query_at, LivePoller, PollTarget};
-use endzone_core::sources::addon::{AcceptedStream, StreamTriage};
+use endzone_core::sources::addon::{self, AcceptedStream, StreamTriage};
 use endzone_core::sources::entries::FallbackStep;
 #[cfg(test)]
 use endzone_core::sources::lineup::Channel;
@@ -135,9 +135,10 @@ pub struct Runtime {
     pub stored: Stored,
     mode: Mode,
     last: Option<UiSnapshot>,
-    /// Stream lists read this session, keyed by manifest URL, content type, and channel id.
-    /// Kept until the process exits. Not written to the settings file.
-    stream_cache: BTreeMap<(String, String, String), StreamTriage>,
+    /// Stream lists read this session, keyed by manifest URL, content type, and channel id,
+    /// with the time each was read. Used for `addon::STREAM_LIST_TTL_MS`, then read again.
+    /// Not written to the settings file.
+    stream_cache: BTreeMap<(String, String, String), (Millis, StreamTriage)>,
     /// Channel cards from the last catalog read, for this set of manifest URLs.
     channel_list: Option<(Vec<String>, Vec<CachedChannel>)>,
     next_news: Millis,
@@ -1453,6 +1454,7 @@ impl Runtime {
 
     pub fn cache_triage(
         &mut self,
+        now: Millis,
         manifest_url: &str,
         content_type: &str,
         channel_id: &str,
@@ -1464,12 +1466,33 @@ impl Runtime {
                 content_type.to_string(),
                 channel_id.to_string(),
             ),
-            t,
+            (now, t),
         );
     }
 
+    /// A read ahead of Watch. A fresh list stored while it was in flight (for example by a
+    /// Watch or a Sources read) is newer and stays.
+    pub fn cache_prefetched(
+        &mut self,
+        now: Millis,
+        manifest_url: &str,
+        content_type: &str,
+        channel_id: &str,
+        t: StreamTriage,
+    ) {
+        if self
+            .cached_triage(now, manifest_url, content_type, channel_id)
+            .is_none()
+        {
+            self.cache_triage(now, manifest_url, content_type, channel_id, t);
+        }
+    }
+
+    /// The stream list read for this channel, while it is still fresh. An older one is a miss,
+    /// so its addresses are read again.
     pub fn cached_triage(
         &self,
+        now: Millis,
         manifest_url: &str,
         content_type: &str,
         channel_id: &str,
@@ -1480,7 +1503,8 @@ impl Runtime {
                 content_type.to_string(),
                 channel_id.to_string(),
             ))
-            .cloned()
+            .filter(|(read_at, _)| addon::stream_list_fresh(*read_at, now))
+            .map(|(_, t)| t.clone())
     }
 
     /// The channel cards already read for these manifests, in list order.
@@ -1496,12 +1520,13 @@ impl Runtime {
     /// The chosen stream and the other streams from that channel, later ones first.
     pub fn cached_choice(
         &self,
+        now: Millis,
         manifest_url: &str,
         content_type: &str,
         channel_id: &str,
         index: usize,
     ) -> Option<(AcceptedStream, Vec<AcceptedStream>)> {
-        let t = self.cached_triage(manifest_url, content_type, channel_id)?;
+        let t = self.cached_triage(now, manifest_url, content_type, channel_id)?;
         let stream = t.accepted.get(index)?.clone();
         Some((stream, siblings_after(&t.accepted, index)))
     }
@@ -2577,6 +2602,73 @@ mod tests {
             not_web_ready: false,
             handled_as: "Direct URL".into(),
         }
+    }
+
+    fn triage(url: &str) -> StreamTriage {
+        StreamTriage {
+            accepted: vec![stream(url, "Mirror A")],
+            ignored: vec![],
+        }
+    }
+
+    /// Nov 28 audit E2: a channel's stream list is used for a few minutes, then read again, so
+    /// Watch hours after launch does not get the launch-time (often tokenized) address.
+    #[test]
+    fn a_cached_stream_list_expires() {
+        let (mut r, d) = rt("triage-ttl");
+        let key = ("https://addons.example.net/manifest.json", "tv", "ch-1");
+        r.cache_triage(
+            NOW,
+            key.0,
+            key.1,
+            key.2,
+            triage("https://stream.example.org/a.m3u8"),
+        );
+        assert!(r.cached_triage(NOW, key.0, key.1, key.2).is_some());
+        let last = NOW + addon::STREAM_LIST_TTL_MS;
+        assert!(r.cached_triage(last, key.0, key.1, key.2).is_some());
+        assert!(r.cached_triage(last + 1, key.0, key.1, key.2).is_none());
+        assert!(r.cached_choice(last + 1, key.0, key.1, key.2, 0).is_none());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A read ahead of Watch never replaces a fresh list stored while it was in flight, so the
+    /// row the user picked still points at the same stream. A stale one is replaced.
+    #[test]
+    fn a_prefetch_keeps_a_fresher_stream_list() {
+        let (mut r, d) = rt("triage-prefetch");
+        let key = ("https://addons.example.net/manifest.json", "tv", "ch-1");
+        let url = |t: &StreamTriage| match &t.accepted[0].kind {
+            SourceKind::StreamUrl { url, .. } => url.clone(),
+            other => panic!("{other:?}"),
+        };
+        r.cache_triage(
+            NOW + 5,
+            key.0,
+            key.1,
+            key.2,
+            triage("https://stream.example.org/fresh.m3u8"),
+        );
+        r.cache_prefetched(
+            NOW + 6,
+            key.0,
+            key.1,
+            key.2,
+            triage("https://stream.example.org/prefetch.m3u8"),
+        );
+        let kept = r.cached_triage(NOW + 6, key.0, key.1, key.2).unwrap();
+        assert_eq!(url(&kept), "https://stream.example.org/fresh.m3u8");
+        let later = NOW + 5 + addon::STREAM_LIST_TTL_MS + 1;
+        r.cache_prefetched(
+            later,
+            key.0,
+            key.1,
+            key.2,
+            triage("https://stream.example.org/prefetch.m3u8"),
+        );
+        let replaced = r.cached_triage(later, key.0, key.1, key.2).unwrap();
+        assert_eq!(url(&replaced), "https://stream.example.org/prefetch.m3u8");
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
