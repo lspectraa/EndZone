@@ -32,6 +32,8 @@ vi.mock('../players', async (orig) => {
 const { Tile } = await import('./Tile');
 const { BreakLowerThird, FinalCard, KeptFinalTag, AudioChip } = await import('./TileOverlays');
 const { Dock, DockStrip } = await import('./Dock');
+const { ShortcutsSheet } = await import('./ShortcutsSheet');
+const { KEY, keyLabel } = await import('../lib/keyShortcuts');
 
 const noop = () => undefined;
 const big = tileSize(1200, 675);
@@ -94,6 +96,7 @@ describe('Break lower-third', () => {
 
   it('offers It’s back and Listen', () => {
     const { onBack, onListen } = show(false);
+    expect(screen.getByRole('button', { name: /It’s back/ })).toHaveAttribute('aria-keyshortcuts', KEY.back);
     fireEvent.click(screen.getByRole('button', { name: /It’s back/ }));
     expect(onBack).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Listen to\s*CWT–IWS/ }));
@@ -136,6 +139,7 @@ describe('Final card', () => {
       screen.getByRole('status', { name: /Tile 1 final: Coldwater Tech 24, Ironwood State 20/ }),
     ).toBeInTheDocument();
     expect(screen.getByText(/Keep watching brings the sound back/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Keep watching/ })).toHaveAttribute('aria-keyshortcuts', KEY.keep);
     fireEvent.click(screen.getByRole('button', { name: /^Keep watching/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Swap in a live game' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove tile 1' }));
@@ -374,6 +378,47 @@ describe('Control bar', () => {
     onFullscreen: vi.fn(),
     onShortcuts: vi.fn(),
     ...over,
+  });
+
+  it('every bound control names its key, and the shortcuts sheet lists the same keys (Dec7-E4)', () => {
+    const p = dockProps();
+    const { unmount } = render(
+      <>
+        <Dock {...p} />
+        <DockStrip {...p} />
+      </>,
+    );
+    const dock = screen.getByRole('region', { name: 'Player controls' });
+    const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
+    const cases: [HTMLElement, string | RegExp, string][] = [
+      [dock, /Collapse/, KEY.collapse],
+      [dock, 'Score sync: half a second earlier', KEY.syncEarlier],
+      [dock, 'Score sync: half a second later', KEY.syncLater],
+      [dock, 'Mute all', KEY.mute],
+      [dock, /^Layout:/, KEY.layout],
+      [dock, /^Quality/, KEY.quality],
+      [dock, 'Closed captions', KEY.captions],
+      [dock, 'Pop out audio tile', KEY.popOut],
+      [dock, 'Fullscreen', KEY.fullscreen],
+      [strip, /Controls/, KEY.collapse],
+      [strip, 'Mute all', KEY.mute],
+      [strip, 'Shortcuts', KEY.shortcuts],
+    ];
+    for (const [where, name, key] of cases) {
+      expect(within(where).getByRole('button', { name }), String(name)).toHaveAttribute('aria-keyshortcuts', key);
+    }
+    expect(within(dock).getByRole('switch', { name: 'Director auto-switch' })).toHaveAttribute(
+      'aria-keyshortcuts',
+      KEY.director,
+    );
+    unmount();
+    render(<ShortcutsSheet onClose={vi.fn()} />);
+    const sheet = screen.getByRole('dialog', { name: /Shortcuts/ });
+    const listed = new Set(Array.from(sheet.querySelectorAll('kbd')).map((k) => k.textContent));
+    for (const key of Object.values(KEY)) {
+      expect(listed.has(keyLabel(key)), `the sheet lists ${key}`).toBe(true);
+    }
+    expect(within(sheet).getByRole('button', { name: 'Close' })).toHaveAttribute('aria-keyshortcuts', 'Escape');
   });
 
   it('has no play/pause, no Go live and no LIVE indicator', () => {

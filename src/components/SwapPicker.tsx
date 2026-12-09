@@ -3,6 +3,7 @@ import type { GameView, TileView } from '../types';
 import { gameOff } from '../lib/format';
 import { KickerLine } from './Heading';
 import { TeamLogo } from './TeamLogo';
+import { KEY } from '../lib/keyShortcuts';
 
 export interface SwapChoice {
   /** Another tile: trade slots with it. */
@@ -179,7 +180,7 @@ export function SwapPicker(p: Props) {
       <hr />
       <div className="sacts">
         {p.onSources && (
-          <button type="button" className="fbtn sm" onClick={p.onSources}>
+          <button type="button" className="fbtn sm" aria-keyshortcuts={KEY.sources} onClick={p.onSources}>
             Sources
           </button>
         )}

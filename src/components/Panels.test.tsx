@@ -43,6 +43,11 @@ describe('SettingsPanel', () => {
     expect(screen.queryByText(text)).toBeNull();
   });
 
+  it('the close button names its key (Dec7-E4)', () => {
+    open();
+    expect(screen.getByRole('button', { name: /close settings/ })).toHaveAttribute('aria-keyshortcuts', 'Escape');
+  });
+
   it('is a full-screen dialog with nine sections in a vertical tablist, Sources second', () => {
     open();
     const d = screen.getByRole('dialog', { name: 'Settings' });

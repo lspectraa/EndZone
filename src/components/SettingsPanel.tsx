@@ -30,6 +30,7 @@ import { RefreshIcon } from './icons';
 import { isAndroidPlatform, isSimulateUpdateEnabled, updatesShown } from '../updater/platform';
 import { UPDATE_TEXT } from '../updater/text';
 import type { AppUpdateState } from '../updater/useAppUpdate';
+import { KEY } from '../lib/keyShortcuts';
 
 interface Props {
   bridge: Bridge;
@@ -1016,7 +1017,7 @@ export function SettingsPanel({
       initialFocus='[role="tab"][aria-selected="true"]'
     >
       <div className="set-side">
-        <button type="button" className="fbtn sm back" onClick={onClose}>
+        <button type="button" className="fbtn sm back" aria-keyshortcuts={KEY.close} onClick={onClose}>
           <span aria-hidden="true">← </span>
           {closeLabel}
           <span className="sr-only">, close settings</span>

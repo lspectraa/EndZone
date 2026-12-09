@@ -6,6 +6,7 @@ import { breakKind, BREAK_KINDS, meterSegments, secondsInBreak, type TileSize } 
 import { Heading, KickerLine } from './Heading';
 import { TeamLogo } from './TeamLogo';
 import { CloseIcon, EqBars, EyeIcon, MuteIcon, SpeakerIcon, SwapIcon } from './icons';
+import { KEY } from '../lib/keyShortcuts';
 
 interface LowerThirdProps {
   tile: TileView;
@@ -109,7 +110,7 @@ export function BreakLowerThird(p: LowerThirdProps) {
             </span>
             {next && !p.size.mid && <span className="nxt">{next}</span>}
             <span className="acts">
-              <button type="button" className="fbtn pri sm" onClick={p.onBack}>
+              <button type="button" className="fbtn pri sm" aria-keyshortcuts={KEY.back} onClick={p.onBack}>
                 It’s back
               </button>
               {p.listen && (
@@ -142,7 +143,7 @@ export function LikelyChip({
       <i className="d" aria-hidden="true" />
       <span>Likely break</span>
       {!compact && <small>{why ? `${why} · ` : ''}sound stays on</small>}
-      <button type="button" className="fbtn sm" onClick={onNotBreak}>
+      <button type="button" className="fbtn sm" aria-keyshortcuts={KEY.notBreak} onClick={onNotBreak}>
         Not a break
       </button>
     </div>
@@ -308,7 +309,7 @@ export function FinalCard(p: FinalProps) {
         </div>
         {g && <FinalSide which="home" game={g} hidden={hidden} logoSize={logoSize} showName={!p.size.mid} />}
         <div className="facts">
-          <button type="button" className="fbtn pri sm" onClick={p.onKeep}>
+          <button type="button" className="fbtn pri sm" aria-keyshortcuts={KEY.keep} onClick={p.onKeep}>
             <EyeIcon />
             Keep watching
           </button>

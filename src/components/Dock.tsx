@@ -5,6 +5,7 @@ import {
 } from 'react';
 import { QUALITIES, type Quality } from '../lib/multiview';
 import { LAYOUT_GROUPS, layoutInfo, type NamedLayout } from '../lib/slots';
+import { KEY } from '../lib/keyShortcuts';
 import { KickerLine } from './Heading';
 import { CaptionsIcon, ChevronIcon, FullscreenIcon, MuteIcon, PopOutIcon, SpeakerIcon } from './icons';
 
@@ -290,6 +291,7 @@ export function Dock(p: DockProps) {
         className="dhandle"
         aria-expanded={!p.collapsed}
         aria-controls="dock"
+        aria-keyshortcuts={KEY.collapse}
         onClick={() => p.onCollapse(true)}
       >
         <ChevronIcon />
@@ -302,6 +304,7 @@ export function Dock(p: DockProps) {
             type="button"
             className="db"
             aria-label="Score sync: half a second earlier"
+            aria-keyshortcuts={KEY.syncEarlier}
             disabled={!p.sync}
             onClick={() => p.onNudge(-500)}
           >
@@ -323,6 +326,7 @@ export function Dock(p: DockProps) {
             type="button"
             className="db"
             aria-label="Score sync: half a second later"
+            aria-keyshortcuts={KEY.syncLater}
             disabled={!p.sync}
             onClick={() => p.onNudge(500)}
           >
@@ -338,6 +342,7 @@ export function Dock(p: DockProps) {
             className="db mute"
             aria-pressed={p.muted}
             aria-label={p.muted ? 'Unmute all' : 'Mute all'}
+            aria-keyshortcuts={KEY.mute}
             onClick={p.onMute}
           >
             {p.muted ? <MuteIcon /> : <SpeakerIcon />}
@@ -358,6 +363,7 @@ export function Dock(p: DockProps) {
           aria-controls="lmenu"
           aria-haspopup="dialog"
           aria-label={p.layoutAuto ? `Layout: Auto, ${info.label}` : `Layout: ${info.label}`}
+          aria-keyshortcuts={KEY.layout}
           onClick={() => p.onMenu(p.menu === 'layout' ? null : 'layout')}
         >
           <LayoutGlyph id={p.layout} />
@@ -379,6 +385,7 @@ export function Dock(p: DockProps) {
           role="switch"
           aria-checked={p.directorOn}
           aria-label="Director auto-switch"
+          aria-keyshortcuts={KEY.director}
           onClick={p.onDirector}
         >
           <span className="bigsw" aria-hidden="true" />
@@ -394,6 +401,7 @@ export function Dock(p: DockProps) {
             aria-expanded={p.menu === 'quality'}
             aria-controls="qmenu"
             aria-haspopup="dialog"
+            aria-keyshortcuts={KEY.quality}
             onClick={() => p.onMenu(p.menu === 'quality' ? null : 'quality')}
           >
             <span className="sr-only">Quality </span>
@@ -406,6 +414,7 @@ export function Dock(p: DockProps) {
             className="db"
             aria-pressed={p.cc}
             aria-label="Closed captions"
+            aria-keyshortcuts={KEY.captions}
             onClick={p.onCaptions}
           >
             <CaptionsIcon />
@@ -416,6 +425,7 @@ export function Dock(p: DockProps) {
             className="db"
             aria-pressed={p.popOut}
             aria-label="Pop out audio tile"
+            aria-keyshortcuts={KEY.popOut}
             onClick={p.onPopOut}
           >
             <PopOutIcon />
@@ -426,6 +436,7 @@ export function Dock(p: DockProps) {
             className="db"
             aria-pressed={p.fullscreen}
             aria-label="Fullscreen"
+            aria-keyshortcuts={KEY.fullscreen}
             onClick={p.onFullscreen}
           >
             <FullscreenIcon />
@@ -455,6 +466,7 @@ export function DockStrip(p: DockProps) {
         className="sx"
         aria-expanded={!p.collapsed}
         aria-controls="dock"
+        aria-keyshortcuts={KEY.collapse}
         onClick={() => p.onCollapse(false)}
       >
         <ChevronIcon up />
@@ -465,6 +477,7 @@ export function DockStrip(p: DockProps) {
         className="sm-b"
         aria-pressed={p.muted}
         aria-label={p.muted ? 'Unmute all' : 'Mute all'}
+        aria-keyshortcuts={KEY.mute}
         onClick={p.onMute}
       >
         {p.muted ? <MuteIcon /> : <SpeakerIcon />}
@@ -486,7 +499,13 @@ export function DockStrip(p: DockProps) {
         <b>{layoutInfo(p.layout).tiles}</b>
         <span className="sr-only"> on screen, {layoutInfo(p.layout).label}</span>
       </span>
-      <button type="button" className="sm-b" aria-label="Shortcuts" onClick={p.onShortcuts}>
+      <button
+        type="button"
+        className="sm-b"
+        aria-label="Shortcuts"
+        aria-keyshortcuts={KEY.shortcuts}
+        onClick={p.onShortcuts}
+      >
         <span className="qmark" aria-hidden="true">
           ?
         </span>

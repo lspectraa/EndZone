@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Heading, KickerLine } from './Heading';
+import { KEY } from '../lib/keyShortcuts';
 
 type Row = [keys: string[], text: string, isNew?: boolean];
 const GROUPS: [string, Row[]][] = [
@@ -94,7 +95,7 @@ export function ShortcutsSheet({ onClose }: { onClose: () => void }) {
           decorative
         />
         <Heading id="keys-title" lines="Shortcuts" tone="amber" run={120} />
-        <button ref={close} type="button" className="fbtn sm close" onClick={onClose}>
+        <button ref={close} type="button" className="fbtn sm close" aria-keyshortcuts={KEY.close} onClick={onClose}>
           Close
         </button>
         <div className="kgrid">
