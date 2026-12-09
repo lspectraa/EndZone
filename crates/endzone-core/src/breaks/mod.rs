@@ -394,6 +394,8 @@ struct Fsm {
     /// shows the game clears it. A false return (an ad that looked like the scorebug) does
     /// not get featured.
     return_checks_owed: u8,
+    /// When the last scorebug or highlight sample arrived (the return-check time bound).
+    last_sample_at: Option<Millis>,
     /// The picture confirmed the game graphic left, so a feed update cannot bring it back.
     picture_off: bool,
     /// The last picture sample was a highlight (no scorebug, a tag or the network mark).
@@ -432,6 +434,7 @@ impl Fsm {
             bug_present: 0,
             bug_active: false,
             return_checks_owed: 0,
+            last_sample_at: None,
             picture_off: false,
             on_highlight: false,
             last_bug_at: None,
@@ -463,6 +466,10 @@ impl Fsm {
 }
 
 const FLASH_MS: Millis = 2_500;
+
+/// A return still owed its picture check counts as confirmed once this many check intervals
+/// pass with no picture sample: the frames stopped, so no check is coming (Nov 28 audit, E3).
+const RETURN_CHECK_WAIT_INTERVALS: u64 = 3;
 
 #[derive(Debug, Clone, Default)]
 pub struct BreakDetector {
@@ -993,6 +1000,7 @@ impl BreakDetector {
             return;
         };
         f.bug_active = true;
+        f.last_sample_at = Some(at);
         f.on_highlight = false;
         f.highlight_back = 0;
         if present {
@@ -1091,9 +1099,10 @@ impl BreakDetector {
             return;
         }
         let cfg = self.cfg.clone();
-        let Some(f) = self.tiles.get(&tile) else {
+        let Some(f) = self.tiles.get_mut(&tile) else {
             return;
         };
+        f.last_sample_at = Some(at);
         let mark_fresh = f
             .last_bug_at
             .is_some_and(|t| at.saturating_sub(t) <= cfg.network_highlight_max_ms);
@@ -1467,6 +1476,17 @@ impl BreakDetector {
                 back_flash: None,
             };
         };
+        // A return still owed its picture check (Nov 28 audit, E3): no check is coming when the
+        // tile is no longer sampled for a scorebug (a mirror swap to a provider window or embed,
+        // or the user's mode change) or its frames stopped. Don't keep the game out of the
+        // director's picks and Home's recommendations until its next commercial.
+        if f.return_checks_owed > 0 {
+            let last = f.last_sample_at.unwrap_or(0).max(f.since);
+            let wait = RETURN_CHECK_WAIT_INTERVALS.saturating_mul(cfg.check_interval_ms);
+            if mode != DetectionMode::DataAndScorebug || now >= last.saturating_add(wait) {
+                f.return_checks_owed = 0;
+            }
+        }
         let no_snap_s = now.saturating_sub(f.stoppage_at.max(f.last_snap.unwrap_or(0))) / 1000;
         let state = f.state;
         let cause_now = f.cause.unwrap_or(Stoppage::Unknown);

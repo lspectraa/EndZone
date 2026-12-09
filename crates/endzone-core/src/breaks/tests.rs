@@ -165,6 +165,54 @@ fn a_commercial_return_waits_for_a_second_check_before_it_can_be_featured() {
     assert!(d.return_confirmed(T));
 }
 
+/// Back from a commercial with the second picture check still owed.
+fn returned_owing_a_check() -> (BreakDetector, Game) {
+    let (mut d, g) = setup();
+    d.mark_picture_off(T, 1_000, Some(g.status));
+    d.on_bug_sample(T, 2_000, true);
+    d.on_bug_sample(T, 3_000, true);
+    assert_eq!(d.state(T), BreakState::Live);
+    assert!(!d.return_confirmed(T));
+    (d, g)
+}
+
+#[test]
+fn a_return_check_is_not_owed_forever_when_the_frames_stop() {
+    // Nov 28 audit, E3: a stalled player (or a tile no longer sampled) never sends the check.
+    let (mut d, g) = returned_owing_a_check();
+    let wait = RETURN_CHECK_WAIT_INTERVALS * d.cfg.check_interval_ms;
+    tick(&mut d, &g, 3_000 + wait - 1);
+    assert!(!d.return_confirmed(T), "still inside the wait");
+    tick(&mut d, &g, 3_000 + wait);
+    assert!(d.return_confirmed(T), "no sample for three intervals");
+}
+
+#[test]
+fn a_return_check_still_waits_while_samples_keep_missing() {
+    let (mut d, g) = returned_owing_a_check();
+    for at in (4_000..=9_000).step_by(1_000) {
+        d.on_bug_sample(T, at, false);
+        tick(&mut d, &g, at);
+    }
+    assert_eq!(
+        d.state(T),
+        BreakState::Live,
+        "fewer misses than a commercial needs"
+    );
+    assert!(
+        !d.return_confirmed(T),
+        "the samples are still coming and none showed the game"
+    );
+}
+
+#[test]
+fn a_return_check_is_dropped_when_the_tile_stops_reading_the_picture() {
+    // A mirror swap to a provider window or embed keeps the game but goes data-only.
+    let (mut d, g) = returned_owing_a_check();
+    d.tick(T, 3_500, Some(&g), 0, DetectionMode::DataOnly);
+    assert!(d.return_confirmed(T));
+}
+
 #[test]
 fn visible_scorebug_keeps_a_decoded_tile_live() {
     let (mut d, g) = setup();

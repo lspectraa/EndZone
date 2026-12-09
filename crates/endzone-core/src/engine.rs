@@ -1974,6 +1974,29 @@ mod tests {
         assert_eq!(snap.featured, Some(0));
     }
 
+    /// Nov 28 audit E3: a mirror swap to a data-only source (same game) right after a return
+    /// must not keep the game out of the picks until its next commercial.
+    #[test]
+    fn a_return_still_owed_a_check_clears_when_the_tile_goes_data_only() {
+        let mut e = engine();
+        e.tick(0);
+        e.detector.mark_picture_off(0, 500, None);
+        assert_eq!(e.tick(1_000).featured, Some(1));
+        e.bug_sample(0, 2_000, true);
+        e.bug_sample(0, 3_000, true);
+        assert!(!e.detector.return_confirmed(0));
+        e.tiles[0].detection = DetectionMode::DataOnly;
+        let snap = e.tick(3_500);
+        assert!(
+            snap.games
+                .iter()
+                .find(|g| g.id == "a")
+                .unwrap()
+                .return_confirmed
+        );
+        assert!(e.detector.return_confirmed(0));
+    }
+
     #[test]
     fn a_linear_channel_stays_live_when_the_picture_has_no_scorebug() {
         let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
