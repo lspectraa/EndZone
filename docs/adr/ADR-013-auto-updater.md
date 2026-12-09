@@ -30,8 +30,9 @@ commands, a Gradle build that refuses an unsigned release, and a rule that CI is
    `android-latest.json`, SHA-256 check, system installer.
 3. **macOS ad-hoc signing** (`signingIdentity "-"`, `APPLE_SIGNING_IDENTITY=-` in CI) and the codesign verify step,
    from TM2 PR #8. Not notarized.
-4. **Placeholder public key.** TM2 commits its real public key; EndZone commits a clearly marked, non-base64
-   placeholder until Spectra runs `npm run setup:updater-signing`. Bundled builds fail loudly until then.
+4. **Public key.** TM2 commits its real public key. EndZone first committed a clearly marked, non-base64
+   placeholder until Spectra ran `npm run setup:updater-signing`; the real key is now committed (see the
+   2026-12-08 amendment).
 5. **EndZone adaptations:**
    - Cargo workspace: root `target/` for the cache and the DMG check; `sync-version` also rewrites the root
      `Cargo.toml` `[workspace.package]`, the `Cargo.lock` member entries and `package-lock.json`.
@@ -53,6 +54,14 @@ Android release builds are held. `publish-android` stays in `publish.yml` with `
 tag push or a manual run builds only the desktop matrix (Windows MSI, macOS DMG arm64 and x64). It does not
 build an Android target, upload an APK, or write `android-latest.json`. Remove `if: false` to start shipping
 the arm64 APK. `release_config_tests.rs` fails if that condition is missing.
+
+## Amendment (2026-12-08)
+
+The placeholder phase has ended (Dec 7 audit, E1). Release Setup (`e4a1d73`) committed the real minisign public
+key (key id `80FBB3F93893CC4E`) in `plugins.updater.pubkey`. Every installed copy trusts exactly this key, so
+changing it breaks updates for every existing install. `updater_config_is_pinned` now asserts the exact committed
+value (`COMMITTED_PUBKEY`) and no longer accepts the placeholder; a key rotation has to change that constant on
+purpose.
 
 ## Consequences
 

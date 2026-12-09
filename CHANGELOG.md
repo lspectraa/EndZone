@@ -52,7 +52,8 @@ ADR-013 and `docs/RELEASING.md` list the few EndZone differences.
   job is in the workflow and skipped (`if: false`), so a publish does not build an APK or upload
   `android-latest.json` yet. `ci.yml` is unchanged.
 - **Desktop auto updater.** `tauri-plugin-updater` and `tauri-plugin-process` (desktop only), `plugins.updater` in
-  `tauri.conf.json` with the release endpoint and a placeholder public key until Spectra generates the key,
+  `tauri.conf.json` with the release endpoint and the public key (a placeholder at first; Release Setup committed
+  the real key),
   `createUpdaterArtifacts`, and macOS `signingIdentity "-"`.
 - **Android in-app updates.** TM2's APK updater: `android-latest.json`, GitHub-only https downloads, SHA-256 check,
   the system installer through a FileProvider limited to `cache/updates/`, and `REQUEST_INSTALL_PACKAGES`. Pure logic

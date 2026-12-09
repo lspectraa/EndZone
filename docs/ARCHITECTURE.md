@@ -359,7 +359,7 @@ flowchart LR
   progress for `AppUpdateBanner`. `?simulateUpdate=1` fakes an update in a browser.
 - **Desktop.** `tauri-plugin-updater` and `tauri-plugin-process` are registered under `#[cfg(desktop)]` and are
   target-gated dependencies, so Android builds don't contain them. `plugins.updater` in `tauri.conf.json` holds the
-  public key (a placeholder until the owner generates the key), the `latest.json` endpoint and the Windows passive
+  public key (the real key; a test pins its exact value), the `latest.json` endpoint and the Windows passive
   install mode; `bundle.createUpdaterArtifacts` makes the build sign the updater artifacts.
 - **Android.** `src-tauri/src/android_update.rs` uses the core's `update` module (manifest parsing, version compare,
   GitHub-only https URLs, SHA-256 format), the shell's blocking HTTP client with `net::tls_roots`, GitHub-only

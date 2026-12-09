@@ -287,8 +287,8 @@ Mirrors Texture Manager 2 (`docs/RELEASING.md`).
 - **Desktop integrity.** The Tauri updater plugin refuses any installer whose minisign signature doesn't verify
   against the public key in `tauri.conf.json`. The private key lives only in the owner's `~/.tauri/endzone.key` and
   the `TAURI_SIGNING_PRIVATE_KEY` Actions secret; `.gitignore` blocks `*.key`, `*.jks` and `*.keystore`, and
-  `release_config_tests.rs` checks that. Until the owner generates the key the committed pubkey is a non-base64
-  placeholder, so release builds fail instead of shipping an app that can't verify updates.
+  `release_config_tests.rs` checks that. The real public key is committed, and `release_config_tests.rs` pins its
+  exact value: changing it would leave every installed copy unable to verify updates.
 - **Android integrity.** The manifest is **not signed** (as in TM2): its integrity rests on HTTPS to GitHub, checked
   against the bundled public roots only (a CA the user added is not trusted for updates), and on the repository's
   release permissions. The APK URL must be exactly `https://github.com/lspectraa/EndZone/releases/download/v<version>/EndZone-<version>-android-aarch64.apk`

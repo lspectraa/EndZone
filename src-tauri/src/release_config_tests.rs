@@ -113,11 +113,17 @@ fn gitignore_keeps_keys_out() {
     }
 }
 
-/// The placeholder committed until the owner generates the updater key (docs/RELEASING.md,
-/// Signing keys). Not base64 on purpose: the Tauri CLI fails to decode it, so a release build
-/// stops loudly instead of shipping apps that can never verify an update.
+/// The placeholder that was committed before the owner generated the updater key. It is never
+/// accepted now (Dec 7 audit, E1): putting it back would ship apps that can't verify updates.
 pub(crate) const PUBKEY_PLACEHOLDER: &str =
     "REPLACE-WITH-ENDZONE-UPDATER-PUBKEY (run npm run setup:updater-signing)";
+
+/// THE updater public key (minisign, key id 80FBB3F93893CC4E) committed in
+/// `src-tauri/tauri.conf.json`. Every installed copy verifies updates against it, so changing it
+/// (for example by re-running `setup:updater-signing -f`) breaks updates for every existing
+/// install. Only change this together with a deliberate key rotation (docs/RELEASING.md).
+const COMMITTED_PUBKEY: &str =
+    "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgwRkJCM0Y5Mzg5M0NDNEUKUldST3pKTTQrYlA3Z01VM0REdGp4bGJ2VS91a1Ixd3FNcUx4NDhaNUU5WHlBYlg2bnpMY2xLa1UK";
 
 /// A real minisign public key as `tauri signer generate` writes it: one base64 line.
 fn looks_like_a_real_pubkey(key: &str) -> bool {
@@ -142,10 +148,11 @@ fn updater_config_is_pinned() {
         serde_json::json!({ "installMode": "passive" })
     );
     let key = updater["pubkey"].as_str().expect("plugins.updater.pubkey");
-    assert!(
-        key == PUBKEY_PLACEHOLDER || looks_like_a_real_pubkey(key),
-        "pubkey must be the placeholder or the generated public key: {key}"
+    assert_eq!(
+        key, COMMITTED_PUBKEY,
+        "plugins.updater.pubkey changed: installed apps could no longer verify updates"
     );
+    assert_ne!(key, PUBKEY_PLACEHOLDER);
     assert_eq!(c["bundle"]["createUpdaterArtifacts"], true);
     // TM2 PR #8: ad-hoc macOS signing, so Apple Silicon doesn't call the app damaged.
     assert_eq!(c["bundle"]["macOS"]["signingIdentity"], "-");
@@ -155,6 +162,7 @@ fn updater_config_is_pinned() {
 
 #[test]
 fn pubkey_shape_check() {
+    assert!(looks_like_a_real_pubkey(COMMITTED_PUBKEY));
     assert!(!looks_like_a_real_pubkey(PUBKEY_PLACEHOLDER));
     assert!(!looks_like_a_real_pubkey("dW50cnVzdGVk"));
     assert!(looks_like_a_real_pubkey(&"QUJD".repeat(40)));
@@ -162,6 +170,29 @@ fn pubkey_shape_check() {
         "{} x",
         "QUJD".repeat(40)
     )));
+}
+
+#[test]
+fn the_docs_no_longer_call_the_updater_key_a_placeholder() {
+    // Dec 7 audit, E1: the real key is committed; stale docs make an accidental revert likelier.
+    for (name, text) in [
+        ("docs/RELEASING.md", include_str!("../../docs/RELEASING.md")),
+        ("docs/SECURITY.md", include_str!("../../docs/SECURITY.md")),
+        (
+            "docs/ARCHITECTURE.md",
+            include_str!("../../docs/ARCHITECTURE.md"),
+        ),
+    ] {
+        assert!(
+            !text.contains("REPLACE-WITH-ENDZONE-UPDATER-PUBKEY"),
+            "{name} still shows the placeholder key"
+        );
+        assert!(
+            !text.contains("placeholder until the owner generates the key")
+                && !text.contains("Until the owner generates the key"),
+            "{name} still says the key is a placeholder"
+        );
+    }
 }
 
 const PUBLISH: &str = include_str!("../../.github/workflows/publish.yml");

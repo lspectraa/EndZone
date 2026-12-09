@@ -143,11 +143,12 @@ signing identities.
 - **Private key:** `%USERPROFILE%\.tauri\endzone.key` (Windows) or `~/.tauri/endzone.key`. It never enters the repo
   (`.gitignore` blocks `*.key`, `*.jks` and `*.keystore`). CI gets it from the `TAURI_SIGNING_PRIVATE_KEY` secret and
   signs the updater artifacts (`.sig` files and `latest.json`).
-- **Public key:** `src-tauri/tauri.conf.json` → `plugins.updater.pubkey`. Installed apps verify every download with
-  it. Until the owner generates the key it is the placeholder
-  `REPLACE-WITH-ENDZONE-UPDATER-PUBKEY (run npm run setup:updater-signing)`. The placeholder isn't base64 on purpose:
-  a release build fails loudly instead of shipping apps that can never verify an update. The
-  `updater_config_is_pinned` test accepts the placeholder or a real key.
+- **Public key:** `src-tauri/tauri.conf.json` → `plugins.updater.pubkey`. The real key is committed (minisign key
+  id `80FBB3F93893CC4E`), and installed apps verify every download with it. Changing it breaks updates for every
+  existing install: those copies can't verify a release signed with another key. Don't re-run
+  `setup:updater-signing -f` unless you mean to rotate the key. The `updater_config_is_pinned` test asserts the
+  exact committed key (`COMMITTED_PUBKEY` in `release_config_tests.rs`), so an accidental change or a revert to
+  the old placeholder fails CI.
 - The key has **no password**, as in TM2. Never set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: GitHub rejects empty
   secrets, and any value makes signing fail with "Wrong password".
 
