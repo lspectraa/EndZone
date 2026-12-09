@@ -138,6 +138,16 @@ describe('manual check', () => {
     expect(result.current.statusTone).toBe('warning');
   });
 
+  it('no build for this platform is information, not an error (Dec6-E8, Dec7-E2)', async () => {
+    mocks.checkForAppUpdate.mockResolvedValue({ status: 'noBuild', currentVersion: '0.1.0' });
+    const { result } = renderHook(() => useAppUpdate({ ready: false }));
+    await act(() => result.current.runCheck({ silent: false }));
+    expect(result.current.statusMessage).toBe('No update is published for this device yet (you have v0.1.0).');
+    expect(result.current.statusMessage).not.toContain('Could not check for updates');
+    expect(result.current.statusTone).toBe('info');
+    expect(result.current.bannerVisible).toBe(false);
+  });
+
   it('an update shows the banner; Later hides it; a later check that finds it shows it again', async () => {
     mocks.checkForAppUpdate.mockResolvedValue(AVAILABLE);
     const { result } = renderHook(() => useAppUpdate({ ready: false }));

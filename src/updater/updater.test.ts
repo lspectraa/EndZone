@@ -28,6 +28,8 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }));
 
 const WINDOWS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)';
 const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 16; SM-S948B) AppleWebKit/537.36 Mobile';
+const LINUX_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+const MAC_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)';
 
 function inApp(userAgent: string) {
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
@@ -329,6 +331,20 @@ describe('desktop update checks (Tauri updater plugin)', () => {
     await checkForAppUpdate();
     expect(mocks.check).toHaveBeenCalledTimes(1);
     expect(mocks.invoke).not.toHaveBeenCalled();
+  });
+
+  it('Linux has no release build: noBuild, and the plugin is never asked (Dec6-E8)', async () => {
+    inApp(LINUX_UA);
+    await expect(checkForAppUpdate()).resolves.toEqual({ status: 'noBuild', currentVersion: APP_VERSION });
+    expect(mocks.check).not.toHaveBeenCalled();
+    await expect(downloadAndInstallPendingUpdate()).rejects.toThrow('No pending update');
+  });
+
+  it('macOS still asks the updater plugin', async () => {
+    inApp(MAC_UA);
+    mocks.check.mockResolvedValue(null);
+    await expect(checkForAppUpdate()).resolves.toEqual({ status: 'upToDate', currentVersion: APP_VERSION });
+    expect(mocks.check).toHaveBeenCalledTimes(1);
   });
 
   it('install permission is an Android thing only', async () => {

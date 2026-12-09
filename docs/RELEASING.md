@@ -43,7 +43,8 @@ EndZone is a Cargo workspace, so the Rust cache (`workspaces: ". -> target"`) an
 `target/`, not `src-tauri/target/` as in TM2.
 
 There are no Linux release builds (TM2 has none either; see the open question in ADR-013). Linux developers still
-build locally (`bundle.targets` stays `"all"`).
+build locally (`bundle.targets` stays `"all"`). Until Linux builds ship, the Linux app doesn't ask the updater and
+Settings › Updates says no update is published for this device (Dec 6 audit, E8).
 
 ## macOS signing
 

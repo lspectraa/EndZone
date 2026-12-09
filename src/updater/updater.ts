@@ -17,7 +17,13 @@ import { relaunch } from '@tauri-apps/plugin-process';
 import { version as packageVersion } from '../../package.json';
 import { androidUpdate, type ApkDownloadProgress } from '../bridge/mobileNative';
 import { saveStateNow } from '../bridge/tauri';
-import { isAndroidPlatform, isDesktopPlatform, isSimulateUpdateEnabled, isTauriRuntime } from './platform';
+import {
+  isAndroidPlatform,
+  isDesktopPlatform,
+  isLinuxDesktop,
+  isSimulateUpdateEnabled,
+  isTauriRuntime,
+} from './platform';
 
 /** The app version this UI was built with (package.json; equals tauri.conf.json's). */
 export const APP_VERSION: string = packageVersion;
@@ -34,6 +40,8 @@ export type AvailableAppUpdate = {
 export type UpdateCheckResult =
   | { status: 'unsupported' }
   | { status: 'upToDate'; currentVersion: string }
+  /** The releases carry no build for this platform (Linux; an Android release held back). */
+  | { status: 'noBuild'; currentVersion: string }
   | { status: 'available'; update: AvailableAppUpdate }
   | { status: 'error'; message: string; currentVersion: string };
 
@@ -237,6 +245,11 @@ export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
   }
 
   if (isDesktopPlatform()) {
+    if (isLinuxDesktop()) {
+      // No Linux release builds yet: nothing to ask the updater plugin for (Dec 6 audit, E8).
+      clearPendingUpdate();
+      return { status: 'noBuild', currentVersion };
+    }
     return checkForDesktopAppUpdate(currentVersion);
   }
 

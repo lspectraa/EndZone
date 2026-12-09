@@ -20,6 +20,16 @@ export const isAndroidPlatform = (): boolean => onAndroidShell();
 /** The installed desktop app (Windows, macOS, Linux). */
 export const isDesktopPlatform = (): boolean => isTauriRuntime() && !isAndroidPlatform();
 
+/**
+ * The desktop app on Linux. Releases carry no Linux build yet (docs/RELEASING.md), so
+ * `latest.json` has nothing for it and the updater plugin would only fail (Dec 6 audit, E8).
+ */
+export const isLinuxDesktop = (): boolean => {
+  if (!isDesktopPlatform()) return false;
+  const ua = typeof navigator !== 'undefined' ? (navigator.userAgent ?? '') : '';
+  return /\b(Linux|X11)\b/.test(ua) && !/Android|CrOS/i.test(ua);
+};
+
 function queryParam(name: string): string | null {
   const search = typeof window !== 'undefined' ? (window.location?.search ?? '') : '';
   return new URLSearchParams(search).get(name);

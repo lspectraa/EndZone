@@ -12,6 +12,7 @@ export const UPDATE_TEXT = {
   upToDate: (version: string) => `You are on the latest version (v${version}).`,
   available: (version: string, current: string) => `Version ${version} is available (you have v${current}).`,
   unsupported: 'Update checks require the installed app.',
+  noBuild: (version: string) => `No update is published for this device yet (you have v${version}).`,
   checkFailed: (error: string) => `Could not check for updates. ${error}`,
   androidInstallHint: 'Android will ask permission to install updates from this app if not already allowed.',
   installPermissionRequired: 'Allow installs from EndZone in system settings, then try again.',

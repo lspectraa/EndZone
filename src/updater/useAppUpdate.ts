@@ -64,6 +64,12 @@ export function useAppUpdate({ ready }: { ready: boolean }): AppUpdateState {
           setStatusMessage(UPDATE_TEXT.upToDate(result.currentVersion));
           setStatusTone('success');
           break;
+        case 'noBuild':
+          setAvailableUpdate(null);
+          setCurrentVersion(result.currentVersion);
+          setStatusMessage(UPDATE_TEXT.noBuild(result.currentVersion));
+          setStatusTone('info');
+          break;
         case 'available':
           setAvailableUpdate(result.update);
           setBannerDismissed(false);
