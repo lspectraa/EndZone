@@ -1174,6 +1174,26 @@ fn a_manual_pick_holds_the_director_for_thirty_seconds_unless_it_is_a_commercial
         "a commercial leaves at once"
     );
 
+    // Nov 28 audit, E4: halftime, an intermission, a delay and the final are game-off too.
+    for off in [
+        BreakState::Halftime,
+        BreakState::Intermission,
+        BreakState::Delay,
+        BreakState::Final,
+    ] {
+        let mut cands = vec![cand(0, "a"), cand(1, "b")];
+        let mut d = Director::new(DirectorConfig::default());
+        d.tick(0, &s, &cands);
+        d.feature(0, 1_000, "a");
+        assert_eq!(d.tick(2_000, &s, &cands).featured, Some(0));
+        cands[0].break_state = off;
+        assert_eq!(
+            d.tick(3_000, &s, &cands).featured,
+            Some(1),
+            "{off:?} leaves at once"
+        );
+    }
+
     // The close game is on tile 0, so a click on the blowout can be repeated.
     let swapped = slate_of(vec![close_late("a"), blowout("b")]);
     let live = vec![cand(0, "a"), cand(1, "b")];
@@ -1186,6 +1206,27 @@ fn a_manual_pick_holds_the_director_for_thirty_seconds_unless_it_is_a_commercial
             .featured,
         Some(1),
         "clicking the game again restarts the hold"
+    );
+}
+
+#[test]
+fn the_tile_the_director_cuts_to_does_not_inherit_a_clicks_hold() {
+    // Nov 28 audit, E4: the click held tile 0; its commercial forced a cut to tile 1. A much
+    // better game on tile 2 inside the old hold window is not kept waiting for tile 1.
+    let s = slate_of(vec![blowout("a"), quiet("b"), red_zone("c")]);
+    let mut cands = vec![cand(0, "a"), cand(1, "b"), cand(2, "c")];
+    cands[2].break_state = BreakState::Break;
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    d.feature(0, 1_000, "a");
+    assert_eq!(d.tick(1_000, &s, &cands).featured, Some(0));
+    cands[0].break_state = BreakState::Break;
+    assert_eq!(d.tick(2_000, &s, &cands).featured, Some(1));
+    cands[2].break_state = BreakState::Live;
+    assert_eq!(
+        d.tick(3_000, &s, &cands).featured,
+        Some(2),
+        "the director's own pick holds nothing past the hysteresis"
     );
 }
 

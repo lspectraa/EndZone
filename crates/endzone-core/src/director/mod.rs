@@ -551,8 +551,12 @@ pub struct Director {
     /// The big-moment hold on the featured tile.
     hold: Option<MomentHold>,
     /// A click (manual feature) holds this tile until this time. Big moments become
-    /// suggestions, and a challenger cannot cut in. A commercial on the tile still leaves.
+    /// suggestions, and a challenger cannot cut in. A game that goes off (a commercial,
+    /// halftime, an intermission, a delay or the final) still leaves.
     manual_until: Millis,
+    /// The tile the click held. Only that tile holds: a cut the director makes ends the hold,
+    /// so a replacement never inherits the rest of it (Nov 28 audit, E4).
+    manual_tile: Option<u8>,
     moment_log: Vec<MomentRecord>,
 }
 
@@ -577,6 +581,7 @@ impl Director {
             moments: BTreeMap::new(),
             hold: None,
             manual_until: 0,
+            manual_tile: None,
             moment_log: vec![],
         }
     }
@@ -722,10 +727,11 @@ impl Director {
 
     /// Show this tile large without pinning it. A pin on another tile is released so the switch
     /// sticks. The director stays off this game for [`DirectorConfig::manual_hold_ms`], except
-    /// when the game goes to a commercial, which leaves at once. Clicking the game already
-    /// on screen restarts that hold.
+    /// when the game goes off (a commercial, halftime, an intermission, a delay or the final),
+    /// which leaves at once. Clicking the game already on screen restarts that hold.
     pub fn feature(&mut self, tile: u8, now: Millis, matchup: &str) {
         self.manual_until = now.saturating_add(self.cfg.manual_hold_ms);
+        self.manual_tile = Some(tile);
         if self.featured == Some(tile) {
             return;
         }
@@ -1207,9 +1213,9 @@ impl Director {
                 self.cut(now, None, &s, DecisionKind::Initial, false);
             }
         } else if let Some(f) = featured_entry.clone() {
-            // The user's pick holds the tile. A commercial is the one cut still allowed, so a
-            // click never sits on an ad.
-            let user_hold = now < self.manual_until && f.c.break_state != BreakState::Break;
+            // The user's pick holds the tile. A game that goes off (a commercial, halftime, an
+            // intermission, a delay or the final) still leaves, so a click never sits on dead air.
+            let user_hold = self.manual_hold(now) == Some(f.c.tile) && !f.c.break_state.game_off();
             if !user_hold && !f.eligible {
                 // Featured tile is in (likely) break, off air, or the game ended.
                 let ready_at = match f.c.break_state {
@@ -1568,6 +1574,12 @@ impl Director {
             .is_some_and(|ls| now >= ls.at && now < ls.at + c.delay_ms + grace)
     }
 
+    /// The tile a click still holds: the hold has time left and that tile is the feature.
+    fn manual_hold(&self, now: Millis) -> Option<u8> {
+        self.manual_tile
+            .filter(|t| now < self.manual_until && self.featured == Some(*t))
+    }
+
     fn cut(
         &mut self,
         now: Millis,
@@ -1579,6 +1591,9 @@ impl Director {
         self.featured = Some(s.c.tile);
         self.featured_since = now;
         self.reason = s.reason;
+        // The director's own cut ends a click's hold (Nov 28 audit, E4).
+        self.manual_until = 0;
+        self.manual_tile = None;
         self.peak_tier = s.eval_fresh.top_tier();
         self.peak_content = Some(s.content);
         self.replay_since = None;
@@ -1788,7 +1803,7 @@ impl Director {
         };
         let s = &scored[best.idx];
         let tile = s.c.tile;
-        if self.pinned.is_some() || !self.cfg.enabled || now < self.manual_until {
+        if self.pinned.is_some() || !self.cfg.enabled || self.manual_hold(now).is_some() {
             // The user's choice wins: say so once it is due, then let it go.
             if now >= best.cut_at {
                 let why = if self.pinned.is_some() {
