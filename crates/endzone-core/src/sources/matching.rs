@@ -919,6 +919,45 @@ fn source_names_matchup(src: &Source) -> bool {
             .is_some_and(|h| role(h) == super::addon::CatalogRole::Game)
 }
 
+/// A saved network listing (not a matchup). On a tile it is a linear channel until a game it
+/// carries is on; [`assign_games`] decides that again on every pass.
+pub fn is_channel_source(src: &Source) -> bool {
+    src.linear && !source_names_matchup(src)
+}
+
+/// A game that has kicked off and is not over yet.
+fn started(g: &Game) -> bool {
+    !matches!(
+        g.status,
+        GameStatus::Scheduled | GameStatus::Final | GameStatus::Postponed
+    )
+}
+
+/// The game a network listing is carrying right now: one on the board that has started, is
+/// not over, and names this channel as its broadcast. Before kickoff the network stays a
+/// channel, so its pre-game shows are not read as a commercial.
+fn network_game(src: &Source, games: &[Game]) -> Option<GameId> {
+    best_matched(src, games.iter().filter(|g| started(g)), games).map(|g| g.id.clone())
+}
+
+/// How Watch opens a network listing: the name to save it under and whether it is a linear
+/// channel. A game whose mirror is named like a network stays a game (its matchup text is what
+/// gets matched). A network that a game still on the board names as its broadcast is saved as
+/// a normal stream, the same rule Sources uses ([`is_linear_source`]).
+pub fn channel_to_open(
+    name: &str,
+    label: &str,
+    match_text: &str,
+    games: &[Game],
+) -> (String, bool) {
+    let game_text = super::addon::catalog_role(match_text) == super::addon::CatalogRole::Game;
+    let open_name = if game_text { match_text } else { name };
+    (
+        open_name.to_string(),
+        is_linear_source(name, &[label, match_text], games),
+    )
+}
+
 /// A catalog title to watch on its own: not a matchup, and not a broadcast name already
 /// attached to a game that is still on the board.
 ///
@@ -1167,6 +1206,10 @@ pub fn is_saved_channel(sources: &[Source], channel_name: &str, kind: &SourceKin
 
 /// Assign games to tiles: manual mappings win; otherwise each tile's source is matched to the
 /// best live game by broadcast. Each game is auto-assigned to at most one tile.
+///
+/// Whether a tile is a linear channel is decided here on every pass, not once when the
+/// stream was opened: a tile that carries a game (a manual map, or a network whose game is
+/// on) is not linear, so its scores and commercial detection apply.
 pub fn assign_games(
     tiles: &mut [Tile],
     sources: &[Source],
@@ -1178,12 +1221,15 @@ pub fn assign_games(
         if let Some(g) = manual.get(&t.index) {
             t.game_id = Some(g.clone());
             t.matched_by = Some("manual".into());
+            t.linear = false;
         } else if t.matched_by.as_deref() == Some("manual") {
             t.game_id = None;
             t.matched_by = None;
         }
     }
-    for t in tiles.iter_mut() {
+    // Game streams go first, so a network that also carries a game never takes it from them.
+    let mut networks = Vec::new();
+    for (i, t) in tiles.iter_mut().enumerate() {
         if manual.contains_key(&t.index) {
             continue;
         }
@@ -1192,20 +1238,15 @@ pub fn assign_games(
             .as_ref()
             .and_then(|id| sources.iter().find(|s| &s.id == id))
         else {
+            t.linear = false;
             continue;
         };
-        let matchup = source_names_matchup(src);
-        t.linear = src.linear && !matchup;
-        // A linear network is not a game. Leave a manual mapping alone; otherwise keep it unmapped
-        // so the break detector stays off (a channel has no scorebug for the network mark to learn from).
         // A matchup that was marked linear because its mirror is a network name is still a game.
-        if src.linear && !matchup {
-            if t.matched_by.as_deref() != Some("manual") {
-                t.game_id = None;
-                t.matched_by = Some("channel".into());
-            }
+        if is_channel_source(src) {
+            networks.push(i);
             continue;
         }
+        t.linear = false;
         // Score every live game, including ones already on a tile. A taken best
         // match leaves this tile unmapped instead of falling through to a weaker game.
         if let Some(id) = covered_game(src, games) {
@@ -1213,6 +1254,32 @@ pub fn assign_games(
                 t.game_id = Some(id.clone());
                 t.matched_by = Some("schedule".into());
                 taken.push(id);
+            }
+        }
+    }
+    // A network carrying a game that is on (and on no other tile) is that game. Otherwise it is
+    // a channel: unmapped, so the break detector stays off (a channel has no scorebug for the
+    // network mark to learn from).
+    for i in networks {
+        let t = &mut tiles[i];
+        let Some(src) = t
+            .source_id
+            .as_ref()
+            .and_then(|id| sources.iter().find(|s| &s.id == id))
+        else {
+            continue;
+        };
+        match network_game(src, games).filter(|id| !taken.contains(id)) {
+            Some(id) => {
+                t.linear = false;
+                t.game_id = Some(id.clone());
+                t.matched_by = Some("schedule".into());
+                taken.push(id);
+            }
+            None => {
+                t.linear = true;
+                t.game_id = None;
+                t.matched_by = Some("channel".into());
             }
         }
     }
@@ -1670,6 +1737,139 @@ mod tests {
         assert!(tiles[0].game_id.is_none());
         assert_eq!(tiles[0].matched_by.as_deref(), Some("channel"));
         assert!(stale_addon_ids(&[channel], &games, &BTreeSet::new()).is_empty());
+    }
+
+    /// Nov 28 audit E1: "linear" is decided on every pass. A network saved while nothing was on
+    /// becomes the game it carries once that game kicks off, and goes back to a channel after.
+    #[test]
+    fn a_network_carrying_a_live_game_becomes_that_game_and_returns_to_a_channel_after() {
+        let mut network = src(
+            "net",
+            "Add-on channel · Harbor Network",
+            Some("Harbor Network"),
+        );
+        network.linear = true;
+        network.origin = "Add-on manifest".into();
+        let mut on = g("1", "Harbor Network");
+        let run = |game: &Game| {
+            let mut tiles = vec![Tile::new(0)];
+            tiles[0].source_id = Some(network.id.clone());
+            tiles[0].linear = true;
+            tiles[0].matched_by = Some("channel".into());
+            assign_games(
+                &mut tiles,
+                &[network.clone()],
+                &[game.clone()],
+                &BTreeMap::new(),
+            );
+            tiles.remove(0)
+        };
+        let t = run(&on);
+        assert_eq!(t.game_id.as_deref(), Some("1"));
+        assert_eq!(t.matched_by.as_deref(), Some("schedule"));
+        assert!(!t.linear);
+        on.status = GameStatus::Halftime;
+        assert!(!run(&on).linear, "a halftime is still that game");
+        // Before kickoff and after the final, the network is a channel again.
+        for status in [GameStatus::Scheduled, GameStatus::Final] {
+            on.status = status;
+            let t = run(&on);
+            assert!(t.linear, "{status:?}");
+            assert!(t.game_id.is_none());
+            assert_eq!(t.matched_by.as_deref(), Some("channel"));
+        }
+    }
+
+    /// A stream named for the game keeps it. The network that also carries it stays a channel.
+    #[test]
+    fn a_game_stream_keeps_its_game_before_a_network_that_carries_it() {
+        let mut network = src(
+            "net",
+            "Add-on channel · Harbor Network",
+            Some("Harbor Network"),
+        );
+        network.linear = true;
+        let game_stream = src(
+            "game",
+            "Coldwater Tech at Ironwood State",
+            Some("Coldwater Tech at Ironwood State"),
+        );
+        let mut tiles = vec![Tile::new(0), Tile::new(1)];
+        tiles[0].source_id = Some(network.id.clone());
+        tiles[1].source_id = Some(game_stream.id.clone());
+        let games = vec![g("1", "Harbor Network")];
+        assign_games(
+            &mut tiles,
+            &[network, game_stream],
+            &games,
+            &BTreeMap::new(),
+        );
+        assert_eq!(tiles[1].game_id.as_deref(), Some("1"));
+        assert!(!tiles[1].linear);
+        assert!(tiles[0].linear);
+        assert!(tiles[0].game_id.is_none());
+    }
+
+    /// A manual map on a network listing carries that game, so it is not a linear channel. When
+    /// the map is cleared, the next pass makes it a channel again.
+    #[test]
+    fn a_manual_map_on_a_network_is_not_linear() {
+        let mut network = src(
+            "net",
+            "Add-on channel · Lakeshore Sports",
+            Some("Lakeshore Sports"),
+        );
+        network.linear = true;
+        let games = vec![game("1")];
+        let mut tiles = vec![Tile::new(0)];
+        tiles[0].source_id = Some(network.id.clone());
+        tiles[0].linear = true;
+        let manual = BTreeMap::from([(0u8, "1".to_string())]);
+        assign_games(&mut tiles, &[network.clone()], &games, &manual);
+        assert_eq!(tiles[0].game_id.as_deref(), Some("1"));
+        assert_eq!(tiles[0].matched_by.as_deref(), Some("manual"));
+        assert!(!tiles[0].linear);
+        assign_games(&mut tiles, &[network], &games, &BTreeMap::new());
+        assert!(tiles[0].linear);
+        assert!(tiles[0].game_id.is_none());
+        // A tile with no stream is never a channel.
+        let mut empty = vec![Tile::new(0)];
+        empty[0].linear = true;
+        assign_games(&mut empty, &[], &games, &BTreeMap::new());
+        assert!(!empty[0].linear);
+    }
+
+    /// Watch on a network listing uses the same rule as Sources: a network that a game on the
+    /// board names is saved as a normal stream, and a matchup mirror is opened under its matchup.
+    #[test]
+    fn watch_opens_a_network_that_a_game_names_as_a_normal_stream() {
+        let games = vec![g("1", "Harbor Network")];
+        assert_eq!(
+            channel_to_open("Harbor Network", "Harbor Network HD", "", &games),
+            ("Harbor Network".to_string(), false)
+        );
+        assert_eq!(
+            channel_to_open("Harbor Network", "Harbor Network HD", "", &[]),
+            ("Harbor Network".to_string(), true)
+        );
+        assert_eq!(
+            channel_to_open(
+                "Harbor Network",
+                "Harbor Network",
+                "Coldwater Tech vs Ironwood State",
+                &[]
+            ),
+            ("Coldwater Tech vs Ironwood State".to_string(), false)
+        );
+        assert_eq!(
+            channel_to_open(
+                "Lakeshore Sports",
+                "Coldwater Tech at Ironwood State",
+                "",
+                &[]
+            ),
+            ("Lakeshore Sports".to_string(), false)
+        );
     }
 
     #[test]

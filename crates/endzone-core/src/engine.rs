@@ -577,8 +577,12 @@ impl Engine {
     /// A tile's next picture sample is due (Settings → "Commercial check",
     /// `BreakConfig::check_interval_ms`). The UI samples on that interval; a sample that comes
     /// sooner (with a quarter of slack for timer jitter) is dropped, so the shell can skip the
-    /// text read for it too.
+    /// text read for it too. A linear channel is never due: it has no scorebug, and nothing it
+    /// shows is used, so the shell does not grab or read its frames.
     pub fn frame_due(&self, tile: u8, now: Millis) -> bool {
+        if self.tiles.iter().any(|t| t.index == tile && t.linear) {
+            return false;
+        }
         let every = self.detector.cfg.check_interval_ms;
         self.last_frame
             .get(&tile)
@@ -1196,6 +1200,11 @@ impl Engine {
                     .is_some_and(|t| t.game_id != game_id);
                 if let Some(t) = self.tiles.iter_mut().find(|t| t.index == tile) {
                     t.matched_by = game_id.as_ref().map(|_| "manual".to_string());
+                    // A tile mapped to a game carries it, even a network listing, so scores and
+                    // commercial detection apply. Clearing the map leaves the next remap to decide.
+                    if game_id.is_some() {
+                        t.linear = false;
+                    }
                     t.game_id = game_id;
                     self.detector.unbind(tile);
                     self.pictures.remove(&tile);
@@ -1252,6 +1261,12 @@ impl Engine {
         if slot.detection != DetectionMode::DataAndScorebug {
             return false;
         }
+        // A linear channel has no scorebug. The network mark is learned only while a scorebug
+        // is up, so that reader cannot call a commercial here, and a box learned now would
+        // point the reader at the wrong place once the stream carries a game. Leave it live.
+        if slot.linear {
+            return true;
+        }
         let Some(frame) = picture::decode_gray(gray, usize::from(width), usize::from(height))
         else {
             return false;
@@ -1292,11 +1307,6 @@ impl Engine {
             }
         }
         self.watermark_sample(tile, now, update.mark);
-        // A linear channel has no scorebug. The network mark is learned only while a scorebug
-        // is up, so that reader cannot call a commercial here. Leave the tile live.
-        if self.tiles.iter().any(|t| t.index == tile && t.linear) {
-            return true;
-        }
         // A running on-screen clock is the game, checked on every sample (about twice a
         // second, so a return is seen well inside five seconds). The feed can be ahead
         // of the stream, so it does not decide that a commercial is over.
@@ -1980,6 +1990,62 @@ mod tests {
         assert!(!snap.tiles[0].brk.muted);
     }
 
+    /// Nov 28 audit E1 (c): a network tile the user maps to a game carries that game, so a
+    /// commercial on it is a commercial and it is no longer forced live.
+    #[test]
+    fn a_network_tile_mapped_to_a_game_gets_commercial_detection() {
+        let mut e = engine();
+        e.tiles[1].linear = true;
+        e.tiles[1].game_id = None;
+        e.tiles[1].matched_by = Some("channel".into());
+        e.tick(0);
+        assert!(
+            e.command(
+                500,
+                Command::MapTile {
+                    tile: 1,
+                    game_id: Some("b".into())
+                }
+            )
+            .ok
+        );
+        assert!(!e.tiles[1].linear);
+        e.tick(1_000);
+        e.detector.mark_picture_off(1, 1_500, None);
+        let snap = e.tick(2_000);
+        assert!(!snap.tiles[1].linear);
+        assert_eq!(snap.tiles[1].brk.state, BreakState::Break);
+    }
+
+    /// Nov 28 audit E7: a linear channel is never due for a picture sample, so the shell does not
+    /// grab or read its frames, and no scorebug box is learned from it. Once it carries a game it
+    /// is sampled again, with no box left over.
+    #[test]
+    fn a_linear_channel_is_never_due_for_a_picture_sample() {
+        let mut e = engine();
+        e.tiles[1].linear = true;
+        for at in [0, 60_000, 600_000] {
+            assert!(!e.frame_due(1, at));
+        }
+        assert!(e.frame_due(0, 0));
+        // A frame that arrives anyway is ignored before it is decoded or read.
+        send_words(&mut e, 1_000, &["2ND", "9:59", "CWT", "0", "IWS", "0"]);
+        assert!(e.tiles[1].bug_box.is_none());
+        assert!(!e.pictures.contains_key(&1));
+        assert!(
+            e.command(
+                2_000,
+                Command::MapTile {
+                    tile: 1,
+                    game_id: Some("b".into())
+                }
+            )
+            .ok
+        );
+        assert!(e.frame_due(1, 2_000));
+        assert!(e.tiles[1].bug_box.is_none());
+    }
+
     #[test]
     fn turning_commercials_off_keeps_the_tile_live() {
         let mut e = engine();
@@ -2548,13 +2614,14 @@ mod tests {
     }
 
     /// A linear channel's detector stays off under the clock rule too, and the toggle cannot turn
-    /// it on there (6ae6bf7).
+    /// it on there (6ae6bf7). Its frames are not read at all (Nov 28 audit E7), so no clock is
+    /// learned from them.
     #[test]
     fn a_linear_channel_stays_live_through_commercial_text_on_a_clocked_stream() {
         let mut e = engine();
         e.tiles[1].linear = true;
         let (now, _) = run_the_clock(&mut e);
-        assert!(e.pictures[&1].clocked());
+        assert!(!e.pictures.contains_key(&1));
         let now = commercial_evidence_stays_live(&mut e, now);
         assert!(e.detector.commercials_off(1));
         assert!(

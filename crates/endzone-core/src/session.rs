@@ -597,17 +597,20 @@ impl Session {
         let same_stream = t.source_id.as_deref() == Some(src.id.as_str());
         t.source_id = Some(src.id.clone());
         t.detection = src.detection_mode();
-        t.linear = src.linear;
+        let manual = t.matched_by.as_deref() == Some("manual");
+        // Same rule as `assign_games`, which decides it again once the slate is known: a
+        // matchup or a manual map carries a game, so it is not a linear channel.
+        t.linear = !manual && sources::matching::is_channel_source(src);
         t.breaks_off = src.breaks_off;
         // The scorebug sits in a different place on a different stream.
         if !same_stream {
             t.bug_box = None;
         }
-        if src.linear && t.matched_by.as_deref() != Some("manual") {
+        if t.linear {
             // No game, so the break detector stays off. A channel has no scorebug.
             t.game_id = None;
             t.matched_by = Some("channel".into());
-        } else if t.matched_by.as_deref() != Some("manual") {
+        } else if !manual {
             t.game_id = None;
             t.matched_by = None;
         }
@@ -714,11 +717,12 @@ impl Session {
         }
         for (i, t) in next.iter_mut().enumerate() {
             t.index = i as u8;
-            t.linear = t
-                .source_id
-                .as_deref()
-                .and_then(|id| self.sources.get(id))
-                .is_some_and(|s| s.linear);
+            let manual = t.matched_by.as_deref() == Some("manual");
+            t.linear = !manual
+                && t.source_id
+                    .as_deref()
+                    .and_then(|id| self.sources.get(id))
+                    .is_some_and(sources::matching::is_channel_source);
         }
         self.tiles = next;
         self.kept = kept;

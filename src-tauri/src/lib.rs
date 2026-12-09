@@ -954,16 +954,15 @@ async fn watch_channel(
     let Some((stream, siblings)) = addon::choose_mirror(&triage.accepted) else {
         return Err("No playable stream for this channel".into());
     };
-    // A game whose mirror is named like a network stays a game. The matchup text
-    // is what gets matched; the network name is only the mirror.
-    let stream_is_game = addon::catalog_role(&stream.match_text) == addon::CatalogRole::Game
-        || addon::catalog_role(&stream.label) == addon::CatalogRole::Game;
-    let open_name =
-        if stream_is_game && addon::catalog_role(&stream.match_text) == addon::CatalogRole::Game {
-            stream.match_text.clone()
-        } else {
-            name
-        };
+    // A game whose mirror is named like a network stays a game, and a network that a game on
+    // the board names as its broadcast is saved as a normal stream (same rule as Sources).
+    let games = state.lock().slate_games();
+    let (open_name, linear) = endzone_core::sources::matching::channel_to_open(
+        &name,
+        &stream.label,
+        &stream.match_text,
+        &games,
+    );
     let found = FoundChannel {
         name: open_name,
         description: String::new(),
@@ -978,7 +977,7 @@ async fn watch_channel(
             &found.description,
             &found.stream,
             &found.siblings,
-            !stream_is_game,
+            linear,
         )
         .map_err(|e| e.to_string())
 }

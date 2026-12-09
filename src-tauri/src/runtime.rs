@@ -1573,8 +1573,15 @@ impl Runtime {
     }
 
     /// Remember whether this stream is a linear network, and keep that tile unmapped.
+    /// A tile the user mapped to a game is not a channel (the core's `assign_games` rule).
     fn apply_linear(&mut self, id: &str, linear: bool) {
         self.stored.session.sources.set_linear(id, linear);
+        let channel = self
+            .stored
+            .session
+            .sources
+            .get(id)
+            .is_some_and(endzone_core::sources::matching::is_channel_source);
         if let Some(t) = self
             .stored
             .session
@@ -1582,8 +1589,8 @@ impl Runtime {
             .iter_mut()
             .find(|t| t.source_id.as_deref() == Some(id))
         {
-            t.linear = linear;
-            if linear && t.matched_by.as_deref() != Some("manual") {
+            t.linear = channel && t.matched_by.as_deref() != Some("manual");
+            if t.linear {
                 t.game_id = None;
                 t.matched_by = Some("channel".into());
             }
