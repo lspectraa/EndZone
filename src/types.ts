@@ -571,6 +571,139 @@ export interface TileAssignment {
 export interface SourcesState {
   sources: UserSource[];
   tiles: TileAssignment[];
+  /** Settings › Sources entries in rank order (1 = tried first). Absent on older shells. */
+  entries?: SourceEntry[];
+  /** Game id → the stream tried first for it. */
+  pins?: PinView[];
+  /** Removed in the last ten seconds; Undo can bring them back. */
+  pending?: PendingRemoval[];
+}
+
+export type EntryKind = 'playlist' | 'addon' | 'stream_link' | 'tuner';
+export type EntryStatus = 'unchecked' | 'working' | 'failing' | 'needs_setup' | 'paused';
+
+export interface GroupView {
+  name: string;
+  count: number;
+  on: boolean;
+}
+
+/** One thing the user added: a playlist, an add-on, a stream link or an antenna tuner. */
+export interface SourceEntry {
+  id: string;
+  kind: EntryKind;
+  kindLabel: string;
+  name: string;
+  enabled: boolean;
+  rank: number;
+  address: string;
+  host: string;
+  carries: string;
+  status: EntryStatus;
+  /** Why the last check failed (with the next step), or a note on a working source. */
+  reason: string;
+  lastChecked: number | null;
+  channelCount: number;
+  hiddenCount: number;
+  skipped: number;
+  groups: GroupView[];
+  catalogsOff: string[];
+  headers: [string, string][];
+  version: string;
+}
+
+export interface PinView {
+  gameId: string;
+  sourceId: string;
+  label: string;
+}
+
+export interface PendingRemoval {
+  entryId: string;
+  name: string;
+  channels: number;
+  expiresAt: number;
+}
+
+export interface ChannelView {
+  id: string;
+  name: string;
+  group: string;
+  hidden: boolean;
+  groupOff: boolean;
+  host: string;
+}
+
+export type DetectedKind = 'm3u_text' | 'playlist_url' | 'addon' | 'stream_link' | 'tuner' | 'unknown';
+
+export interface SourcePreview {
+  kind: DetectedKind;
+  address: string;
+  host: string;
+  name: string;
+  checks: { ok: boolean; text: string }[];
+  playlist: {
+    channels: number;
+    skipped: number;
+    protected: number;
+    groups: { name: string; count: number }[];
+    first: string[];
+  } | null;
+  problem: { reason: string; nextStep: string } | null;
+  addon: AddonInfo | null;
+}
+
+export interface AddonInfo {
+  name: string;
+  version: string;
+  supportsLive: boolean;
+  hasStreams: boolean;
+  catalogs: { key: string; name: string; type: string; on: boolean }[];
+  configureUrl: string;
+  update: string | null;
+}
+
+export interface SaveSourceRequest {
+  kind: DetectedKind;
+  address?: string;
+  text?: string;
+  name?: string;
+  carries?: string;
+  headers?: [string, string][];
+  force?: boolean;
+  failedReason?: string;
+  groupsOff?: string[];
+}
+
+export type EntryChange =
+  | { type: 'enable'; on: boolean }
+  | { type: 'rename'; name: string }
+  | { type: 'move'; to: number }
+  | { type: 'stream_link'; name: string; address: string; carries: string; headers: [string, string][] }
+  | { type: 'addon_address'; address: string }
+  | { type: 'hide_channels'; ids: string[]; hidden: boolean }
+  | { type: 'hide_group'; group: string; hidden: boolean }
+  | { type: 'group'; group: string; on: boolean }
+  | { type: 'catalog'; key: string; on: boolean }
+  | { type: 'rename_channel'; channel: string; name: string };
+
+export interface FoundStream {
+  sourceId: string;
+  entryId: string;
+  entryName: string;
+  entryKind: EntryKind;
+  entryEnabled: boolean;
+  label: string;
+  gameId: string | null;
+  game: string;
+  reason: string;
+  pinned: boolean;
+}
+
+export interface TestVerdict {
+  ok: boolean;
+  reason: string;
+  nextStep: string;
 }
 
 export interface HandlingLine {

@@ -162,8 +162,37 @@ describe('BrowserBridge (preview)', () => {
     const b = new BrowserBridge();
     expect((await b.listSources()).sources).toEqual([]);
     await expect(b.setSecret()).rejects.toThrow(/desktop app/);
-    await expect(b.addStreamUrl('ftp://x.example.org/a', null)).rejects.toThrow(/Only http/);
-    const s = await b.addStreamUrl('https://stream.example.org/a.m3u8', 'Ch 4.1');
-    expect(s.sources[0]?.label).toBe('HLS stream URL · stream.example.org');
+    await expect(b.saveSource({ kind: 'stream_link', address: 'ftp://x.example.org/a' })).rejects.toThrow(
+      /Only http/,
+    );
+    const s = await b.saveSource({
+      kind: 'stream_link',
+      address: 'https://stream.example.org/a.m3u8',
+      carries: 'Ch 4.1',
+    });
+    expect(s.entries?.[0]?.name).toBe('Stream link · stream.example.org');
+    // Adding only saves: no tile.
+    expect(s.tiles).toEqual([]);
+  });
+
+  it('detects what was pasted or dropped without fetching', async () => {
+    const b = new BrowserBridge();
+    expect((await b.detectSource('#EXTM3U\n#EXTINF:-1,Example\nhttps://a.example.com/1.m3u8\n')).kind).toBe(
+      'm3u_text',
+    );
+    expect((await b.detectSource('stremio://addon.example.org/manifest.json')).kind).toBe('addon');
+    expect((await b.detectSource('192.168.1.20')).kind).toBe('tuner');
+    expect((await b.detectSource('https://live.example.com/a.m3u8')).kind).toBe('stream_link');
+    expect((await b.detectSource('https://lists.example.com/a.m3u')).kind).toBe('playlist_url');
+    expect((await b.detectSource('hello')).problem?.nextStep).toBeTruthy();
+    expect((await b.detectSource('x', 'notes.txt')).kind).toBe('unknown');
+  });
+
+  it('seeds placeholder sources for captures with sources=demo', async () => {
+    const b = new BrowserBridge(2000, '?sources=demo');
+    const s = await b.listSources();
+    expect(s.entries?.map((e) => e.kind)).toEqual(['playlist', 'addon', 'stream_link', 'tuner']);
+    expect(s.entries?.some((e) => e.status === 'failing')).toBe(true);
+    expect(s.entries?.[3]?.status).toBe('paused');
   });
 });

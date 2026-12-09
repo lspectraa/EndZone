@@ -12,9 +12,13 @@ mod runtime;
 mod settings;
 
 use endzone_core::engine::{Command, CommandResult, UiSnapshot};
+use endzone_core::http::{CallKind, Header, HttpRequest};
 use endzone_core::model::Millis;
 use endzone_core::session::SourcesState;
 use endzone_core::sources::addon::{self, AddonClient, CatalogDecl, HandlingLine, StreamTriage};
+use endzone_core::sources::check;
+use endzone_core::sources::detect;
+use endzone_core::sources::entries::{ChannelView, EntryKind, FoundStream};
 use endzone_core::sources::lineup::{self, Channel};
 use endzone_core::sources::url::parse_http_url;
 use runtime::Runtime;
@@ -271,16 +275,6 @@ fn list_sources(state: State<'_, AppState>) -> SourcesState {
     state.lock().sources()
 }
 
-#[tauri::command]
-fn add_stream_url(
-    state: State<'_, AppState>,
-    url: String,
-    hint: Option<String>,
-) -> Result<SourcesState, String> {
-    arg(hint.as_deref().unwrap_or(""), "channel hint")?;
-    state.lock().add_stream_url(now_ms(), &url, hint)
-}
-
 /// How many channels to show from one manifest. Each catalog is one page.
 const MAX_CHANNELS: usize = 200;
 
@@ -382,7 +376,7 @@ struct AddonChannel {
     description: String,
 }
 
-fn addon_channels(url: &str) -> Result<Vec<AddonChannel>, String> {
+fn addon_channels(url: &str, off: &BTreeSet<String>) -> Result<Vec<AddonChannel>, String> {
     let client = AddonClient::from_manifest_url(url).map_err(|e| e.to_string())?;
     let body = net::fetch(&client.manifest_request())?;
     let m = addon::parse_manifest(&body).map_err(|_| "That isn't an add-on manifest")?;
@@ -391,6 +385,10 @@ fn addon_channels(url: &str) -> Result<Vec<AddonChannel>, String> {
     for c in &summary.catalogs {
         if out.len() >= MAX_CHANNELS {
             break;
+        }
+        // Catalogs switched off in Settings › Sources are not searched.
+        if off.contains(&format!("{}/{}", c.kind, c.id)) {
+            continue;
         }
         let Ok(body) = net::fetch(&client.catalog_request(&c.kind, &c.id)) else {
             continue;
@@ -451,13 +449,13 @@ fn channel_score(
 /// Catalogs first. Stream lists are fetched one channel at a time by the caller,
 /// so a channel that stays on a tile does not pull the rest.
 fn rank_channels(
-    urls: &[String],
+    urls: &[(String, BTreeSet<String>)],
     game: &endzone_core::model::Game,
     games: &[endzone_core::model::Game],
 ) -> Result<Vec<(String, AddonChannel)>, String> {
     let mut ranked = Vec::new();
-    for url in urls {
-        let Ok(channels) = addon_channels(url) else {
+    for (url, off) in urls {
+        let Ok(channels) = addon_channels(url, off) else {
             continue;
         };
         for channel in channels {
@@ -520,7 +518,7 @@ async fn watch_game(state: State<'_, AppState>, game_id: String) -> Result<u8, S
         runtime::WatchStep::Saved(id) => state.lock().assign_saved(now_ms(), &id),
         runtime::WatchStep::Search { game, games, urls } => {
             let ranked = blocking({
-                let urls = urls.clone();
+                let urls = with_catalogs_off(state.inner(), &urls);
                 let game = (*game).clone();
                 let games = games.clone();
                 move || rank_channels(&urls, &game, &games)
@@ -567,7 +565,7 @@ async fn watch_game(state: State<'_, AppState>, game_id: String) -> Result<u8, S
 async fn find_another_stream(state: State<'_, AppState>, tile: u8) -> Result<u8, String> {
     let search = state.lock().another_search(tile)?;
     let ranked = blocking({
-        let urls = search.urls.clone();
+        let urls = with_catalogs_off(state.inner(), &search.urls);
         let game = search.game.clone();
         let games = search.games.clone();
         move || rank_channels(&urls, &game, &games)
@@ -619,27 +617,6 @@ fn fetch_triage(
 }
 
 #[tauri::command]
-async fn read_channel_streams(
-    state: State<'_, AppState>,
-    manifest_url: String,
-    channel_id: String,
-    content_type: String,
-) -> Result<StreamTriage, String> {
-    arg(&channel_id, "channel id")?;
-    arg(&content_type, "content type")?;
-    let (m, k, c) = (
-        manifest_url.clone(),
-        content_type.clone(),
-        channel_id.clone(),
-    );
-    let t = blocking(move || fetch_triage(&m, &k, &c)).await?;
-    state
-        .lock()
-        .cache_triage(&manifest_url, &content_type, &channel_id, t.clone());
-    Ok(t)
-}
-
-#[tauri::command]
 async fn add_addon_stream(
     state: State<'_, AppState>,
     manifest_url: String,
@@ -685,9 +662,23 @@ async fn add_addon_stream(
             &games,
         )
     };
-    state
-        .lock()
-        .add_addon_stream(now_ms(), &stream, &channel_name, "", &siblings, linear)
+    state.lock().add_addon_stream(
+        now_ms(),
+        &stream,
+        &channel_name,
+        "",
+        &siblings,
+        linear,
+        Some(&manifest_url),
+    )
+}
+
+/// Each manifest address with the catalogs the user switched off.
+fn with_catalogs_off(state: &AppState, urls: &[String]) -> Vec<(String, BTreeSet<String>)> {
+    let rt = state.lock();
+    urls.iter()
+        .map(|u| (u.clone(), rt.catalogs_off(u)))
+        .collect()
 }
 
 /// How many cards one catalog page is assumed to hold. A shorter page is the last one.
@@ -797,7 +788,7 @@ fn catalog_metas(client: &AddonClient, kind: &str, catalog_id: &str) -> Vec<addo
     all
 }
 
-fn linear_from_manifest(url: &str) -> Vec<LinearChannel> {
+fn linear_from_manifest(url: &str, off: &BTreeSet<String>) -> Vec<LinearChannel> {
     let Ok(client) = AddonClient::from_manifest_url(url) else {
         return Vec::new();
     };
@@ -810,6 +801,9 @@ fn linear_from_manifest(url: &str) -> Vec<LinearChannel> {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
     for catalog in manifest.summary().catalogs {
+        if off.contains(&format!("{}/{}", catalog.kind, catalog.id)) {
+            continue;
+        }
         for meta in catalog_metas(&client, &catalog.kind, &catalog.id) {
             if !seen.insert(meta.id.clone()) {
                 continue;
@@ -899,11 +893,11 @@ async fn list_linear_channels(state: State<'_, AppState>) -> Result<Vec<LinearCh
     let (stored, fresh) = if let Some(cached) = cached {
         (cached, false)
     } else {
-        let urls_for_fetch = urls.clone();
+        let urls_for_fetch = with_catalogs_off(state.inner(), &urls);
         let mut found = blocking(move || {
             let mut out = Vec::new();
-            for url in &urls_for_fetch {
-                out.extend(linear_from_manifest(url));
+            for (url, off) in &urls_for_fetch {
+                out.extend(linear_from_manifest(url, off));
             }
             sort_channels(&mut out);
             Ok(out)
@@ -990,51 +984,6 @@ async fn watch_channel(
 }
 
 #[tauri::command]
-async fn read_tuner(state: State<'_, AppState>, host: String) -> Result<Vec<Channel>, String> {
-    arg(&host, "address")?;
-    let channels = blocking(move || {
-        let bare = host
-            .trim()
-            .trim_start_matches("http://")
-            .trim_end_matches('/')
-            .to_string();
-        if bare.is_empty()
-            || bare.contains(['/', '?', '#', '@'])
-            || bare.contains(char::is_whitespace)
-        {
-            return Err("Enter the tuner's address, e.g. 192.168.1.50".into());
-        }
-        let body = net::fetch(
-            &lineup::discover_request(&bare)
-                .map_err(|_| "Enter the tuner's address, e.g. 192.168.1.50".to_string())?,
-        )?;
-        let (lineup_url, _name) =
-            lineup::parse_discover(&body).map_err(|_| "No tuner answered at that address")?;
-        parse_http_url(&lineup_url).map_err(|_| "The tuner didn't report a lineup")?;
-        let body = net::fetch(&lineup::lineup_request(&lineup_url))?;
-        lineup::parse_lineup_json(&body).map_err(|_| "The tuner sent an unreadable lineup".into())
-    })
-    .await?;
-    state.lock().offer_channels(&channels);
-    Ok(channels)
-}
-
-#[tauri::command]
-fn import_m3u(state: State<'_, AppState>, text: String) -> Result<Vec<Channel>, String> {
-    if text.len() > MAX_M3U {
-        return Err("That playlist is too large".into());
-    }
-    let channels = lineup::parse_m3u(&text).channels;
-    state.lock().offer_channels(&channels);
-    Ok(channels)
-}
-
-#[tauri::command]
-fn add_channel(state: State<'_, AppState>, channel: Channel) -> Result<SourcesState, String> {
-    state.lock().add_channel(now_ms(), &channel)
-}
-
-#[tauri::command]
 fn remove_source(state: State<'_, AppState>, id: String) -> Result<SourcesState, String> {
     arg(&id, "source id")?;
     state.lock().remove_source(now_ms(), &id)
@@ -1064,6 +1013,532 @@ fn try_mirror(
         let _ = app.emit("snapshot", rt.snapshot(now_ms()));
     }
     res
+}
+
+// ---- Settings › Sources ----
+
+/// What an add-on provides, for the preview and its manage view.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct AddonInfo {
+    name: String,
+    version: String,
+    supports_live: bool,
+    has_streams: bool,
+    catalogs: Vec<CatalogInfo>,
+    /// The add-on's own settings page (`…/configure`), opened in the browser.
+    configure_url: String,
+    /// "Add-on updated: 1.0 → 1.1" when the version changed since the last check.
+    update: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct CatalogInfo {
+    /// `type/id`, the key the catalog toggles use.
+    key: String,
+    name: String,
+    #[serde(rename = "type")]
+    kind: String,
+    on: bool,
+}
+
+/// The paste box's preview: what was found, checks, and what the address returned.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SourcePreview {
+    #[serde(flatten)]
+    detection: detect::Detection,
+    addon: Option<AddonInfo>,
+}
+
+fn read_addon(
+    url: &str,
+    off: &BTreeSet<String>,
+    last_version: &str,
+) -> Result<AddonInfo, check::Verdict> {
+    let (_, base) =
+        endzone_core::sources::url::validate_manifest_url(url).map_err(|e| check::Verdict {
+            ok: false,
+            reason: e.to_string(),
+            next_step: "Copy the add-on's install link; it ends in /manifest.json.".into(),
+        })?;
+    let client = AddonClient::from_manifest_url(url).map_err(|e| check::Verdict {
+        ok: false,
+        reason: e.to_string(),
+        next_step: "Check the address.".into(),
+    })?;
+    let body = net::fetch_classified(&client.manifest_request())
+        .map_err(|f| check::failure_verdict(&f))?;
+    let m = addon::parse_manifest(&body).map_err(|_| check::Verdict {
+        ok: false,
+        reason: "That address doesn't return an add-on manifest.".into(),
+        next_step: "Copy the add-on's install link again; it ends in /manifest.json.".into(),
+    })?;
+    let s = m.summary();
+    Ok(AddonInfo {
+        update: check::addon_update(last_version, &s.version),
+        name: s.name,
+        version: s.version,
+        supports_live: s.supports_live,
+        has_streams: s.has_streams,
+        catalogs: s
+            .catalogs
+            .iter()
+            .map(|c| {
+                let key = format!("{}/{}", c.kind, c.id);
+                CatalogInfo {
+                    on: !off.contains(&key),
+                    key,
+                    name: c.name.clone().unwrap_or_else(|| c.id.clone()),
+                    kind: c.kind.clone(),
+                }
+            })
+            .collect(),
+        configure_url: format!("{base}/configure"),
+    })
+}
+
+/// Read a tuner's lineup (`discover.json`, then its lineup).
+fn read_lineup(host: &str) -> Result<Vec<Channel>, String> {
+    let bare = host
+        .trim()
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_string();
+    if bare.is_empty() || bare.contains(['/', '?', '#', '@']) || bare.contains(char::is_whitespace)
+    {
+        return Err("Enter the tuner's address, e.g. 192.168.1.50".into());
+    }
+    let body = net::fetch(
+        &lineup::discover_request(&bare)
+            .map_err(|_| "Enter the tuner's address, e.g. 192.168.1.50".to_string())?,
+    )?;
+    let (lineup_url, _name) =
+        lineup::parse_discover(&body).map_err(|_| "No tuner answered at that address")?;
+    parse_http_url(&lineup_url).map_err(|_| "The tuner didn't report a lineup")?;
+    let body = net::fetch(&lineup::lineup_request(&lineup_url))?;
+    lineup::parse_lineup_json(&body).map_err(|_| "The tuner sent an unreadable lineup".into())
+}
+
+/// The stream request a Test or Check makes: any type, plus the stream's own headers.
+fn stream_request(url: &str, headers: &[(String, String)]) -> HttpRequest {
+    let mut req = HttpRequest {
+        kind: CallKind::Lineup,
+        url: url.to_string(),
+        headers: vec![Header::plain("Accept", "*/*")],
+    };
+    for (k, v) in endzone_core::sources::clean_headers(headers) {
+        req = req.with_header(Header::plain(k, v));
+    }
+    req
+}
+
+fn probe_stream(url: &str, headers: &[(String, String)]) -> check::Verdict {
+    if let Err(e) = parse_http_url(url) {
+        return check::Verdict {
+            ok: false,
+            reason: e.to_string(),
+            next_step: "Copy the full address again and paste it here.".into(),
+        };
+    }
+    let outcome = match net::probe(&stream_request(url, headers), check::PROBE_BYTES) {
+        Ok((content_type, head)) => check::ProbeOutcome::Answered { content_type, head },
+        Err(f) => check::ProbeOutcome::Failed(f),
+    };
+    check::stream_verdict(&outcome)
+}
+
+fn problem_from(v: &check::Verdict) -> detect::Problem {
+    detect::Problem {
+        reason: v.reason.clone(),
+        next_step: v.next_step.clone(),
+    }
+}
+
+fn playlist_preview(d: &mut detect::Detection, body: &str) -> (Vec<Channel>, usize) {
+    let (preview, channels) = detect::preview_m3u(body);
+    let skipped = preview.skipped;
+    let n = preview.channels;
+    d.checks.push(detect::Check {
+        ok: n > 0,
+        text: format!("Read {n} channel{}", if n == 1 { "" } else { "s" }),
+    });
+    if skipped > 0 {
+        d.checks.push(detect::Check {
+            ok: false,
+            text: format!(
+                "{skipped} line{} skipped (no usable address)",
+                if skipped == 1 { "" } else { "s" }
+            ),
+        });
+    }
+    if n == 0 {
+        d.problem = Some(detect::Problem {
+            reason: "The playlist answered, but has no channels EndZone can play.".into(),
+            next_step: "Check the address with the source, or paste the playlist text instead."
+                .into(),
+        });
+    }
+    d.playlist = Some(preview);
+    (channels, skipped)
+}
+
+/// Look at what the address returns, so the preview can show channels and checks.
+/// Returns the preview and, for a playlist or tuner, the channels to hold for saving.
+fn preview_online(mut d: detect::Detection) -> (SourcePreview, Option<runtime::Held>) {
+    use detect::DetectedKind as K;
+    let mut addon_info = None;
+    let mut held = None;
+    match d.kind {
+        K::PlaylistUrl => match net::fetch_classified(&HttpRequest {
+            kind: CallKind::Lineup,
+            url: d.address.clone(),
+            headers: vec![Header::plain("Accept", "*/*")],
+        }) {
+            Ok(body) => {
+                let (channels, skipped) = playlist_preview(&mut d, &body);
+                held = Some(runtime::Held {
+                    kind: EntryKind::Playlist,
+                    address: d.address.clone(),
+                    channels,
+                    skipped,
+                });
+            }
+            Err(f) => d.problem = Some(problem_from(&check::failure_verdict(&f))),
+        },
+        K::StreamLink => {
+            let head = net::probe(&stream_request(&d.address, &[]), check::PROBE_BYTES);
+            let channel_list = head
+                .as_ref()
+                .is_ok_and(|(_, h)| detect::looks_like_channel_list(h));
+            if channel_list {
+                // An .m3u8 address that lists channels is a playlist, not one stream.
+                d.kind = K::PlaylistUrl;
+                d.checks.clear();
+                d.checks.push(detect::Check {
+                    ok: true,
+                    text: "The address lists channels, so it's a playlist".into(),
+                });
+                return preview_online(d);
+            }
+            let outcome = match head {
+                Ok((content_type, head)) => check::ProbeOutcome::Answered { content_type, head },
+                Err(f) => check::ProbeOutcome::Failed(f),
+            };
+            let v = check::stream_verdict(&outcome);
+            d.checks.push(detect::Check {
+                ok: v.ok,
+                text: v.reason.clone(),
+            });
+            if !v.ok {
+                d.problem = Some(problem_from(&v));
+            }
+        }
+        K::Addon => match read_addon(&d.address, &BTreeSet::new(), "") {
+            Ok(info) => {
+                if !info.name.trim().is_empty() {
+                    d.name = info.name.clone();
+                }
+                d.checks.push(detect::Check {
+                    ok: true,
+                    text: format!(
+                        "Add-on answers: {} live catalog{}",
+                        info.catalogs.len(),
+                        if info.catalogs.len() == 1 { "" } else { "s" }
+                    ),
+                });
+                if !info.has_streams {
+                    d.checks.push(detect::Check {
+                        ok: false,
+                        text: "It doesn't say it provides streams".into(),
+                    });
+                }
+                addon_info = Some(info);
+            }
+            Err(v) => d.problem = Some(problem_from(&v)),
+        },
+        K::Tuner => match read_lineup(&d.address) {
+            Ok(channels) => {
+                let usable: Vec<Channel> = channels.into_iter().filter(|c| !c.drm).collect();
+                d.checks.push(detect::Check {
+                    ok: !usable.is_empty(),
+                    text: format!("Tuner answers with {} channels", usable.len()),
+                });
+                d.playlist = Some(detect::PlaylistPreview {
+                    channels: usable.len(),
+                    first: usable
+                        .iter()
+                        .take(detect::PREVIEW_FIRST)
+                        .map(|c| c.name.clone())
+                        .collect(),
+                    ..Default::default()
+                });
+                held = Some(runtime::Held {
+                    kind: EntryKind::Tuner,
+                    address: d.address.clone(),
+                    channels: usable,
+                    skipped: 0,
+                });
+            }
+            Err(e) => {
+                d.problem = Some(detect::Problem {
+                    reason: e,
+                    next_step: "Check the tuner is on and on the same network, then try again."
+                        .into(),
+                })
+            }
+        },
+        K::M3uText | K::Unknown => {}
+    }
+    (
+        SourcePreview {
+            detection: d,
+            addon: addon_info,
+        },
+        held,
+    )
+}
+
+/// The paste box (or a dropped `.m3u` file): detect the type, then look at the address.
+#[tauri::command]
+async fn detect_source(
+    state: State<'_, AppState>,
+    text: String,
+    file_name: Option<String>,
+    kind: Option<detect::DetectedKind>,
+) -> Result<SourcePreview, String> {
+    if text.len() > MAX_M3U {
+        return Err("That's too large to paste. Use the playlist's address instead.".into());
+    }
+    arg(file_name.as_deref().unwrap_or(""), "file name")?;
+    let d = match (&file_name, kind) {
+        (Some(f), _) => detect::detect_file(f, &text),
+        (None, Some(k)) => detect::detect_as(&text, k),
+        (None, None) => detect::detect_paste(&text),
+    };
+    let (preview, held) = blocking(move || Ok(preview_online(d))).await?;
+    if let Some(h) = held {
+        state.lock().hold_preview(h);
+    }
+    Ok(preview)
+}
+
+#[tauri::command]
+fn save_source(
+    state: State<'_, AppState>,
+    request: runtime::SaveRequest,
+) -> Result<SourcesState, String> {
+    if request.text.len() > MAX_M3U {
+        return Err("That playlist is too large".into());
+    }
+    arg(&request.name, "name")?;
+    arg(&request.carries, "what it carries")?;
+    state.lock().save_source(now_ms(), &request)
+}
+
+#[tauri::command]
+fn edit_source(
+    state: State<'_, AppState>,
+    id: String,
+    change: runtime::EntryChange,
+) -> Result<SourcesState, String> {
+    arg(&id, "source id")?;
+    state.lock().edit_entry(now_ms(), &id, &change)
+}
+
+#[tauri::command]
+fn remove_source_entry(state: State<'_, AppState>, id: String) -> Result<SourcesState, String> {
+    arg(&id, "source id")?;
+    state.lock().remove_entry(now_ms(), &id)
+}
+
+#[tauri::command]
+fn undo_remove_source(state: State<'_, AppState>, id: String) -> Result<SourcesState, String> {
+    arg(&id, "source id")?;
+    state.lock().undo_remove(now_ms(), &id)
+}
+
+#[tauri::command]
+fn list_channels(state: State<'_, AppState>, id: String) -> Result<Vec<ChannelView>, String> {
+    arg(&id, "source id")?;
+    state.lock().channels_of(&id)
+}
+
+fn run_check(target: runtime::CheckTarget) -> (check::Verdict, Option<String>) {
+    use runtime::CheckTarget as T;
+    match target {
+        T::Stream { url, headers } => (probe_stream(&url, &headers), None),
+        T::Playlist { url } => {
+            let read = net::fetch_classified(&HttpRequest {
+                kind: CallKind::Lineup,
+                url,
+                headers: vec![Header::plain("Accept", "*/*")],
+            });
+            let v = match &read {
+                Ok(body) => check::playlist_verdict(Ok(detect::preview_m3u(body).0.channels)),
+                Err(f) => check::playlist_verdict(Err(f)),
+            };
+            (v, None)
+        }
+        T::Addon { url, version } => match read_addon(&url, &BTreeSet::new(), &version) {
+            Ok(info) => (
+                check::Verdict {
+                    ok: true,
+                    reason: info.update.clone().unwrap_or_default(),
+                    next_step: String::new(),
+                },
+                Some(info.version),
+            ),
+            Err(v) => (v, None),
+        },
+        T::Tuner { host } => match read_lineup(&host) {
+            Ok(_) => (
+                check::Verdict {
+                    ok: true,
+                    reason: String::new(),
+                    next_step: String::new(),
+                },
+                None,
+            ),
+            Err(e) => (
+                check::Verdict {
+                    ok: false,
+                    reason: e,
+                    next_step: "Check the tuner is on and on the same network.".into(),
+                },
+                None,
+            ),
+        },
+        T::Local { channels } => (check::playlist_verdict(Ok(channels)), None),
+    }
+}
+
+/// Check one source, or every source that is switched on (`id` = None). Manual only.
+#[tauri::command]
+async fn check_source(
+    state: State<'_, AppState>,
+    id: Option<String>,
+) -> Result<SourcesState, String> {
+    arg(id.as_deref().unwrap_or(""), "source id")?;
+    let ids: Vec<String> = match id {
+        Some(id) => vec![id],
+        None => state
+            .lock()
+            .sources()
+            .entries
+            .iter()
+            .filter(|e| e.enabled)
+            .map(|e| e.id.clone())
+            .collect(),
+    };
+    for id in ids {
+        let Ok(target) = state.lock().check_target(&id) else {
+            continue;
+        };
+        let (verdict, version) = blocking(move || Ok(run_check(target))).await?;
+        state
+            .lock()
+            .record_check(now_ms(), &id, &verdict, version.as_deref())?;
+    }
+    Ok(state.lock().sources())
+}
+
+/// "Refresh now": read a playlist or tuner again from its address.
+#[tauri::command]
+async fn refresh_source(state: State<'_, AppState>, id: String) -> Result<SourcesState, String> {
+    arg(&id, "source id")?;
+    let (kind, address) = state.lock().refresh_target(&id)?;
+    let read = blocking(move || match kind {
+        EntryKind::Tuner => {
+            read_lineup(&address).map(|c| (c.into_iter().filter(|c| !c.drm).collect::<Vec<_>>(), 0))
+        }
+        _ => {
+            let body = net::fetch(&HttpRequest {
+                kind: CallKind::Lineup,
+                url: address,
+                headers: vec![Header::plain("Accept", "*/*")],
+            })?;
+            let (preview, channels) = detect::preview_m3u(&body);
+            Ok((channels, preview.skipped))
+        }
+    })
+    .await;
+    match read {
+        Ok((channels, skipped)) => state
+            .lock()
+            .refresh_entry(now_ms(), &id, &channels, skipped),
+        Err(e) => {
+            let v = check::Verdict {
+                ok: false,
+                reason: e.clone(),
+                next_step: "Try again later; the channels you have stay saved.".into(),
+            };
+            state.lock().record_check(now_ms(), &id, &v, None)?;
+            Err(e)
+        }
+    }
+}
+
+#[tauri::command]
+fn find_streams(state: State<'_, AppState>, query: String) -> Result<Vec<FoundStream>, String> {
+    arg(&query, "search")?;
+    Ok(state.lock().find_streams(&query))
+}
+
+/// Test a saved stream (`source_id`) or an address being edited. Only checks that it
+/// answers; nothing plays.
+#[tauri::command]
+async fn test_stream(
+    state: State<'_, AppState>,
+    source_id: Option<String>,
+    url: Option<String>,
+    headers: Option<Vec<(String, String)>>,
+) -> Result<check::Verdict, String> {
+    arg(source_id.as_deref().unwrap_or(""), "source id")?;
+    let (url, headers) = match (source_id, url) {
+        (Some(id), _) => state.lock().test_target(&id)?,
+        (None, Some(url)) => (url, headers.unwrap_or_default()),
+        (None, None) => return Err("Nothing to test".into()),
+    };
+    blocking(move || Ok(probe_stream(&url, &headers))).await
+}
+
+#[tauri::command]
+fn pin_stream(
+    state: State<'_, AppState>,
+    game_id: String,
+    source_id: Option<String>,
+) -> Result<SourcesState, String> {
+    arg(&game_id, "game")?;
+    arg(source_id.as_deref().unwrap_or(""), "source id")?;
+    state
+        .lock()
+        .pin_stream(now_ms(), &game_id, source_id.as_deref())
+}
+
+/// What an add-on provides, with its catalog toggles and its own settings page.
+#[tauri::command]
+async fn addon_details(state: State<'_, AppState>, id: String) -> Result<AddonInfo, String> {
+    arg(&id, "source id")?;
+    let (url, off, version) = {
+        let rt = state.lock();
+        let view = rt
+            .sources()
+            .entries
+            .into_iter()
+            .find(|e| e.id == id)
+            .ok_or("That source is no longer in the list")?;
+        let off: BTreeSet<String> = view.catalogs_off.into_iter().collect();
+        (view.address, off, view.version)
+    };
+    if url.is_empty() {
+        return Err("Paste the add-on's address first".into());
+    }
+    blocking(move || {
+        read_addon(&url, &off, &version).map_err(|v| format!("{} {}", v.reason, v.next_step))
+    })
+    .await
 }
 
 // ---- outside the app ----
@@ -1297,16 +1772,23 @@ pub fn run() {
             set_secret,
             retry_data,
             list_sources,
-            add_stream_url,
             read_manifest,
-            read_channel_streams,
             add_addon_stream,
-            read_tuner,
-            import_m3u,
-            add_channel,
             remove_source,
             assign_source,
             try_mirror,
+            detect_source,
+            save_source,
+            edit_source,
+            remove_source_entry,
+            undo_remove_source,
+            list_channels,
+            check_source,
+            refresh_source,
+            find_streams,
+            test_stream,
+            pin_stream,
+            addon_details,
             find_another_stream,
             watch_game,
             list_linear_channels,

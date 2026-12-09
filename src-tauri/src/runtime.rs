@@ -14,10 +14,15 @@ use endzone_core::media;
 use endzone_core::model::Millis;
 use endzone_core::session::{self, civil_date, slate_query_at, LivePoller, PollTarget};
 use endzone_core::sources::addon::{AcceptedStream, StreamTriage};
+use endzone_core::sources::entries::FallbackStep;
+#[cfg(test)]
 use endzone_core::sources::lineup::Channel;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Instant;
+
+mod entries;
+pub use entries::{CheckTarget, EntryChange, Held, SaveRequest};
 
 /// Scoreboard date in the machine's local civil day. UTC would drop an evening game
 /// after midnight UTC and leave the stream unmatched.
@@ -102,9 +107,6 @@ pub struct Job {
 /// How long a mirror that failed to play stays out of the rotation.
 const MIRROR_FAIL_TTL_MS: Millis = 10 * 60 * 1000;
 
-/// Most tuner/playlist channels remembered for `add_channel`.
-const MAX_OFFERED: usize = 2_000;
-
 /// Streams to try after `index`, then the ones listed before it.
 fn siblings_after(accepted: &[AcceptedStream], index: usize) -> Vec<AcceptedStream> {
     let mut out = Vec::new();
@@ -138,9 +140,6 @@ pub struct Runtime {
     stream_cache: BTreeMap<(String, String, String), StreamTriage>,
     /// Channel cards from the last catalog read, for this set of manifest URLs.
     channel_list: Option<(Vec<String>, Vec<CachedChannel>)>,
-    /// Channels the shell itself read from a tuner or an M3U playlist. `add_channel` only takes
-    /// one of these, so the webview can't invent a URL or clear a channel's DRM flag.
-    offered: Vec<Channel>,
     next_news: Millis,
     next_clips: Millis,
     last_error_toast: Millis,
@@ -166,6 +165,12 @@ pub struct Runtime {
     tried_urls: BTreeMap<String, BTreeSet<String>>,
     /// Feed team logos, downloaded once and served locally (see `logos.rs`). `None` in tests.
     logos: Option<Arc<LogoCache>>,
+    /// Source entries removed in the last ten seconds, so Undo can put them back.
+    /// Kept in memory only: closing the app makes a removal final.
+    pending_removals: Vec<endzone_core::sources::entries::RemovedEntry>,
+    /// The playlist or tuner lineup the shell read for the paste-box preview. Saving takes
+    /// these channels, never a list from the webview.
+    held: Option<Held>,
 }
 
 fn month_of(now: Millis) -> String {
@@ -248,7 +253,6 @@ impl Runtime {
             last: None,
             stream_cache: BTreeMap::new(),
             channel_list: None,
-            offered: Vec::new(),
             next_news: 0,
             next_clips: 0,
             last_error_toast: 0,
@@ -262,7 +266,10 @@ impl Runtime {
             logos: None,
             data_generation: 0,
             notice,
+            pending_removals: Vec::new(),
+            held: None,
         };
+        rt.sync_entries();
         rt.rebuild(now);
         rt
     }
@@ -687,19 +694,28 @@ impl Runtime {
                 taken.insert(g.id.clone());
             }
         }
-        let picks: Vec<(String, String)> = self
-            .stored
-            .session
-            .sources
-            .sources
+        // Pinned streams first, then the user's ranking. Paused sources and hidden channels
+        // never open by themselves.
+        let list = &self.stored.session.sources;
+        let mut picks: Vec<(String, String)> = playing
             .iter()
-            .filter(|s| s.origin != "Add-on manifest")
-            .filter(|s| !assigned.contains(&s.id))
-            .filter_map(|s| {
-                let g = endzone_core::sources::matching::best_matched(s, playing.iter(), games)?;
-                Some((s.id.clone(), g.id.clone()))
+            .filter_map(|g| {
+                let pin = list.pin_for(&g.id)?;
+                (list.usable(pin) && !assigned.contains(pin))
+                    .then(|| (pin.to_string(), g.id.clone()))
             })
             .collect();
+        picks.extend(
+            list.ranked_usable()
+                .into_iter()
+                .filter(|s| s.origin != "Add-on manifest")
+                .filter(|s| !assigned.contains(&s.id))
+                .filter_map(|s| {
+                    let g =
+                        endzone_core::sources::matching::best_matched(s, playing.iter(), games)?;
+                    Some((s.id.clone(), g.id.clone()))
+                }),
+        );
         let mut placed = false;
         for (id, game_id) in picks {
             if !taken.insert(game_id.clone()) {
@@ -738,12 +754,19 @@ impl Runtime {
         placed
     }
 
+    /// Manifest addresses of the add-ons that are switched on, best-ranked first.
     pub fn addon_manifest_urls(&self) -> Vec<String> {
         self.stored
-            .prefs
-            .saved_addons
+            .session
+            .sources
+            .entries
             .iter()
-            .map(|a| a.url.clone())
+            .filter(|e| {
+                e.enabled
+                    && e.kind == endzone_core::sources::entries::EntryKind::Addon
+                    && !e.address.is_empty()
+            })
+            .map(|e| e.address.clone())
             .collect()
     }
 
@@ -784,13 +807,7 @@ impl Runtime {
         if let Some(id) = self.saved_for(&game, &games) {
             return Ok(WatchStep::Saved(id));
         }
-        let urls: Vec<String> = self
-            .stored
-            .prefs
-            .saved_addons
-            .iter()
-            .map(|a| a.url.clone())
-            .collect();
+        let urls = self.addon_manifest_urls();
         if urls.is_empty() {
             return Err("No stream in your sources for this game".into());
         }
@@ -997,15 +1014,25 @@ impl Runtime {
                 other.then_some(sid)
             })
             .collect();
-        self.stored
-            .session
-            .sources
-            .sources
-            .iter()
-            .filter(|s| !busy.contains(s.id.as_str()))
-            .filter(|s| endzone_core::sources::matching::fits_game(s, game, games))
-            .max_by_key(|s| endzone_core::sources::matching::match_rank(s, game, games))
-            .map(|s| s.id.clone())
+        let list = &self.stored.session.sources;
+        if let Some(pin) = list.pin_for(&game.id) {
+            if !busy.contains(pin) && list.usable(pin) {
+                return Some(pin.to_string());
+            }
+        }
+        // Best match wins; between equal matches, the higher-ranked source.
+        list.ranked_usable()
+            .into_iter()
+            .enumerate()
+            .filter(|(_, s)| !busy.contains(s.id.as_str()))
+            .filter(|(_, s)| endzone_core::sources::matching::fits_game(s, game, games))
+            .max_by_key(|(i, s)| {
+                (
+                    endzone_core::sources::matching::match_rank(s, game, games),
+                    std::cmp::Reverse(*i),
+                )
+            })
+            .map(|(_, s)| s.id.clone())
     }
 
     /// Put a saved source on a free tile. A source already on a tile stays there.
@@ -1107,21 +1134,18 @@ impl Runtime {
             return Err(OpenError::BoardFull);
         }
         let added = existing.is_none();
-        self.add_addon_stream(now, stream, channel_name, description, siblings, linear)
+        let id = self
+            .save_addon_stream(stream, channel_name, description, siblings, linear, None)
             .map_err(OpenError::Message)?;
-        let id = existing.or_else(|| {
-            self.stored
-                .session
-                .sources
-                .sources
-                .iter()
-                .rev()
-                .find(|s| s.broadcast_hint.as_deref() == Some(name.as_str()))
-                .map(|s| s.id.clone())
-        });
-        let Some(id) = id else {
-            return Err(OpenError::Message("The stream could not be saved".into()));
-        };
+        // Watch puts the stream on a tile (adding from Settings never does).
+        if self.tile_of(&id).is_none() {
+            if self.place(&id).is_ok() {
+                self.hold(&id);
+            }
+        } else {
+            self.hold(&id);
+        }
+        self.after_sources_change(now).map_err(OpenError::Message)?;
         if let Some(index) = self.tile_of(&id) {
             return Ok(index);
         }
@@ -1318,6 +1342,8 @@ impl Runtime {
         let boards_changed = next.favorite_sports != self.stored.prefs.favorite_sports
             || next.espn_sport_paths != self.stored.prefs.espn_sport_paths;
         self.stored.prefs = next;
+        // An add-on address saved through Settings gets its source entry.
+        self.sync_entries();
         self.store.save(&self.stored)?;
         if self.live_adapter() != before_adapter
             || self.wants_live() == self.is_demo()
@@ -1365,10 +1391,23 @@ impl Runtime {
     // ---- sources ----
 
     pub fn sources(&self) -> session::SourcesState {
-        self.stored.session.state()
+        let mut state = self.stored.session.state();
+        state.pending = self
+            .pending_removals
+            .iter()
+            .map(|r| session::PendingRemoval {
+                entry_id: r.entry.id.clone(),
+                name: r.entry.name.clone(),
+                channels: r.sources.len(),
+                expires_at: r.expires_at(),
+            })
+            .collect();
+        state
     }
 
     fn after_sources_change(&mut self, now: Millis) -> Result<session::SourcesState, String> {
+        self.sync_entries();
+        self.prune_removals(now);
         self.store.save(&self.stored)?;
         if self.wants_live() == self.is_demo() {
             self.rebuild(now);
@@ -1379,7 +1418,8 @@ impl Runtime {
         Ok(self.sources())
     }
 
-    /// Place a newly added source on a free tile. `Err` means every tile already has one.
+    /// Put a saved source on a free tile (Watch only; adding a source never does this).
+    /// `Err` means every tile already has one.
     fn place(&mut self, id: &str) -> Result<u8, String> {
         self.stored
             .session
@@ -1393,24 +1433,21 @@ impl Runtime {
         self.stored.session.watched.insert(id.to_string());
     }
 
+    /// Save a stream address as a stream-link entry (tests; the UI uses `save_source`).
+    #[cfg(test)]
     pub fn add_stream_url(
         &mut self,
         now: Millis,
         url: &str,
         hint: Option<String>,
     ) -> Result<session::SourcesState, String> {
-        let hint = hint.map(|h| h.trim().to_string()).filter(|h| !h.is_empty());
-        let id = self
-            .stored
+        // Adding only saves. A stream goes on a tile from Live.
+        let hint = hint.map(|h| h.trim().to_string()).unwrap_or_default();
+        self.stored
             .session
             .sources
-            .add_stream_url(url, hint)
-            .map_err(|e| e.to_string())?
-            .id
-            .clone();
-        if self.place(&id).is_ok() {
-            self.hold(&id);
-        }
+            .add_stream_link("", url, &hint, &[])
+            .map_err(|e| e.to_string())?;
         self.after_sources_change(now)
     }
 
@@ -1469,6 +1506,8 @@ impl Runtime {
         Some((stream, siblings_after(&t.accepted, index)))
     }
 
+    /// Save a stream picked from an add-on. Adding only saves; nothing goes on a tile.
+    #[allow(clippy::too_many_arguments)]
     pub fn add_addon_stream(
         &mut self,
         now: Millis,
@@ -1477,7 +1516,29 @@ impl Runtime {
         description: &str,
         siblings: &[AcceptedStream],
         linear: bool,
+        manifest_url: Option<&str>,
     ) -> Result<session::SourcesState, String> {
+        self.save_addon_stream(
+            stream,
+            channel_name,
+            description,
+            siblings,
+            linear,
+            manifest_url,
+        )?;
+        self.after_sources_change(now)
+    }
+
+    /// Save (or refresh) an add-on stream and return its id. It joins the add-on's entry.
+    fn save_addon_stream(
+        &mut self,
+        stream: &AcceptedStream,
+        channel_name: &str,
+        description: &str,
+        siblings: &[AcceptedStream],
+        linear: bool,
+        manifest_url: Option<&str>,
+    ) -> Result<String, String> {
         let name = endzone_core::sources::clean_label(
             channel_name.trim(),
             endzone_core::sources::MAX_LABEL,
@@ -1489,20 +1550,7 @@ impl Runtime {
         ) {
             self.refresh_saved(&id, stream, siblings, channel_name, description);
             self.apply_linear(&id, linear);
-            let on_tile = self
-                .stored
-                .session
-                .tiles
-                .iter()
-                .any(|t| t.source_id.as_deref() == Some(id.as_str()));
-            if !on_tile {
-                if self.place(&id).is_ok() {
-                    self.hold(&id);
-                }
-            } else {
-                self.hold(&id);
-            }
-            return self.after_sources_change(now);
+            return Ok(id);
         }
         let id = self
             .stored
@@ -1515,10 +1563,13 @@ impl Runtime {
         self.keep_channel_text(&id, channel_name, description, stream);
         self.apply_linear(&id, linear);
         self.remember_failover(&id, siblings);
-        if self.place(&id).is_ok() {
-            self.hold(&id);
+        let entry = manifest_url
+            .and_then(|u| self.stored.session.sources.addon_entry(u))
+            .map(|e| e.id.clone());
+        if let Some(eid) = entry {
+            self.stored.session.sources.attach(&eid, &id);
         }
-        self.after_sources_change(now)
+        Ok(id)
     }
 
     /// Remember whether this stream is a linear network, and keep that tile unmapped.
@@ -1636,7 +1687,7 @@ impl Runtime {
     /// Put the next untried stream from the same add-on channel into the library.
     /// These addresses were saved with the channel, so a title that does not repeat
     /// the matchup is still an alternate of the stream already on the tile.
-    fn take_sibling(&mut self, current: &str) -> Option<String> {
+    fn take_sibling(&mut self, current: &str, skip: &BTreeSet<String>) -> Option<String> {
         let mut rest = match self.failover.remove(current) {
             Some(list) => list,
             None => self.saved_mirrors(current),
@@ -1678,7 +1729,11 @@ impl Runtime {
                 .find(|s| s.kind == stream.kind)
                 .map(|s| s.id.clone());
             if let Some(id) = existing_id {
-                if id != current && !on_tiles.contains(&id) {
+                if id != current
+                    && !on_tiles.contains(&id)
+                    && !skip.contains(&id)
+                    && self.stored.session.sources.usable(&id)
+                {
                     self.remember_failover(&id, &rest);
                     self.stored.session.sources.clear_mirrors(current);
                     return Some(id);
@@ -1697,6 +1752,16 @@ impl Runtime {
             };
             if was_linear {
                 self.stored.session.sources.set_linear(&id, true);
+            }
+            // The new address belongs to the same source entry as the one that failed.
+            let entry = self
+                .stored
+                .session
+                .sources
+                .entry_of(current)
+                .map(|e| e.id.clone());
+            if let Some(eid) = entry {
+                self.stored.session.sources.attach(&eid, &id);
             }
             self.remember_failover(&id, &rest);
             self.stored.session.sources.clear_mirrors(current);
@@ -1725,8 +1790,8 @@ impl Runtime {
         self.stored
             .session
             .sources
-            .sources
-            .iter()
+            .ranked_usable()
+            .into_iter()
             .find(|s| {
                 s.id != current
                     && !skip.contains(&s.id)
@@ -1742,38 +1807,6 @@ impl Runtime {
                     })
             })
             .map(|s| s.id.clone())
-    }
-
-    /// Remember the channels last read from a tuner or playlist (capped).
-    pub fn offer_channels(&mut self, channels: &[Channel]) {
-        self.offered = channels.iter().take(MAX_OFFERED).cloned().collect();
-    }
-
-    pub fn add_channel(
-        &mut self,
-        now: Millis,
-        channel: &Channel,
-    ) -> Result<session::SourcesState, String> {
-        // Use the shell's own copy (URL, DRM flag and headers as read), never the UI's.
-        let offered = self
-            .offered
-            .iter()
-            .find(|c| c.url == channel.url)
-            .cloned()
-            .ok_or("Read the tuner or playlist again, then pick the channel")?;
-        endzone_core::sources::url::parse_http_url(&offered.url).map_err(|e| e.to_string())?;
-        let id = self
-            .stored
-            .session
-            .sources
-            .add_channel(&offered)
-            .ok_or("That channel is copy-protected and can't be played")?
-            .id
-            .clone();
-        if self.place(&id).is_ok() {
-            self.hold(&id);
-        }
-        self.after_sources_change(now)
     }
 
     pub fn remove_source(
@@ -1825,23 +1858,35 @@ impl Runtime {
             Mode::Live { engine, .. } => engine.slate.games().cloned().collect::<Vec<_>>(),
             Mode::Demo { .. } => Vec::new(),
         };
-        let next = if let Some(id) = self.take_sibling(&current) {
-            id
-        } else if let Some(id) =
-            self.same_channel_mirror(&current, &skip, game_id.as_deref(), &games)
-        {
-            id
-        } else {
-            let game_id = game_id.ok_or("No other stream for this game")?;
-            endzone_core::sources::matching::next_mirror(
-                &self.stored.session.sources.sources,
-                &games,
-                &game_id,
-                &skip,
-            )
-            .map(|s| s.id.clone())
-            .ok_or("No other stream for this game")?
-        };
+        // The user's ranking decides: the pin for this game, then enabled sources from the
+        // top of the list. The failed stream's own channel mirrors are tried at its rank.
+        let plan =
+            self.stored
+                .session
+                .sources
+                .fallback_order(&games, game_id.as_deref(), &current, &skip);
+        let mut next = None;
+        for step in plan {
+            match step {
+                FallbackStep::Pinned(id) | FallbackStep::Source(id) => {
+                    next = Some(id);
+                    break;
+                }
+                FallbackStep::CurrentEntry => {
+                    if let Some(id) = self.take_sibling(&current, &skip) {
+                        next = Some(id);
+                        break;
+                    }
+                    if let Some(id) =
+                        self.same_channel_mirror(&current, &skip, game_id.as_deref(), &games)
+                    {
+                        next = Some(id);
+                        break;
+                    }
+                }
+            }
+        }
+        let next = next.ok_or("No other stream for this game")?;
         self.note_played(tile);
         self.stored
             .session
@@ -2064,6 +2109,25 @@ mod tests {
         (Runtime::new(Store::new(&d), NOW), d)
     }
 
+    /// Save an add-on stream and put it on a tile, as Watch does. Adding from Settings only
+    /// saves, so the mirror tests use this to get a stream onto the grid.
+    fn add_on_tile(
+        r: &mut Runtime,
+        now: Millis,
+        stream: &AcceptedStream,
+        name: &str,
+        description: &str,
+        siblings: &[AcceptedStream],
+        linear: bool,
+    ) -> Result<session::SourcesState, String> {
+        let id = r.save_addon_stream(stream, name, description, siblings, linear, None)?;
+        if r.tile_of(&id).is_none() {
+            r.place(&id)?;
+        }
+        r.hold(&id);
+        r.after_sources_change(now)
+    }
+
     #[test]
     fn a_job_from_a_replaced_adapter_is_ignored() {
         let (mut r, d) = rt("gen");
@@ -2105,7 +2169,7 @@ mod tests {
     }
 
     #[test]
-    fn adding_a_stream_switches_to_live_and_removing_it_returns_to_demo() {
+    fn adding_a_stream_only_saves_and_a_stream_on_a_tile_switches_to_live() {
         let (mut r, d) = rt("streams");
         let st = r
             .add_stream_url(
@@ -2115,7 +2179,17 @@ mod tests {
             )
             .unwrap();
         assert_eq!(st.sources.len(), 1);
-        assert_eq!(st.tiles[0].source_id.as_deref(), Some("src-1"));
+        // Add only saves: no tile, no hold, nothing plays, still the demo.
+        assert!(st.tiles.is_empty());
+        assert!(r.watched.is_empty() && r.stored.session.watched.is_empty());
+        assert!(r.is_demo());
+        assert_eq!(st.entries.len(), 1);
+        assert_eq!(
+            st.entries[0].kind,
+            endzone_core::sources::entries::EntryKind::StreamLink
+        );
+        // Putting it on a tile (Live) is a separate step.
+        r.assign_saved(NOW, "src-1").unwrap();
         assert!(!r.is_demo());
         let snap = r.tick(NOW + 1_000);
         assert_eq!(snap.mode, EngineMode::Live);
@@ -2148,6 +2222,7 @@ mod tests {
             Some("Ch 4".into()),
         )
         .unwrap();
+        r.assign_saved(NOW, "src-1").unwrap();
         let off = r.command(NOW + 1, Command::SetCommercials { tile: 0, on: false });
         assert!(off.ok, "{off:?}");
         assert!(r.tick(NOW + 2).tiles[0].breaks_off);
@@ -2191,6 +2266,7 @@ mod tests {
             Some("Wrong".into()),
         )
         .unwrap();
+        r.assign_saved(NOW + 2, "src-1").unwrap();
         let tile = r
             .stored
             .session
@@ -2431,23 +2507,29 @@ mod tests {
             url: "http://192.168.1.50:5004/auto/v4.2".into(),
             ..ch.clone()
         };
-        // Nothing offered yet: the UI can't add a channel the shell never read.
-        assert!(r.add_channel(NOW, &ok).is_err());
-        r.offer_channels(&[ch.clone(), ok.clone()]);
-        assert!(r.add_channel(NOW, &ch).is_err());
-        // Forging drm=false in the UI copy doesn't help: the shell's copy wins.
-        let forged = Channel {
-            drm: false,
-            ..ch.clone()
+        let tuner = SaveRequest {
+            kind: Some(endzone_core::sources::detect::DetectedKind::Tuner),
+            address: "192.168.1.50:5004".into(),
+            ..Default::default()
         };
-        assert!(r.add_channel(NOW, &forged).is_err());
-        // A URL that was never offered is refused.
-        let invented = Channel {
-            url: "http://192.168.1.99/auto/v9.1".into(),
-            ..ok.clone()
-        };
-        assert!(r.add_channel(NOW, &invented).is_err());
-        let st = r.add_channel(NOW, &ok).unwrap();
+        // Nothing read yet: the webview can't save a lineup the shell never read.
+        assert!(r.save_source(NOW, &tuner).is_err());
+        // A lineup read for a different address is not used either.
+        r.hold_preview(Held {
+            kind: endzone_core::sources::entries::EntryKind::Tuner,
+            address: "192.168.1.99".into(),
+            channels: vec![ok.clone()],
+            skipped: 0,
+        });
+        assert!(r.save_source(NOW, &tuner).is_err());
+        r.hold_preview(Held {
+            kind: endzone_core::sources::entries::EntryKind::Tuner,
+            address: "192.168.1.50:5004".into(),
+            channels: vec![ch.clone(), ok.clone()],
+            skipped: 0,
+        });
+        let st = r.save_source(NOW, &tuner).unwrap();
+        assert_eq!(st.sources.len(), 1, "the copy-protected channel is refused");
         assert_eq!(st.sources[0].label, "Antenna tuner · ch 4.1");
         let _ = std::fs::remove_dir_all(d);
     }
@@ -2463,6 +2545,7 @@ mod tests {
         assert!(r.due_jobs(NOW).is_empty());
         r.add_stream_url(NOW, "https://stream.example.org/a.m3u8", None)
             .unwrap();
+        r.assign_saved(NOW, "src-1").unwrap();
         let jobs = r.due_jobs(NOW);
         assert_eq!(jobs.len(), 1);
         let rss = r#"<rss><channel><item><title>Lakeshire wins</title><link>https://news.example.org/a</link><description>body</description></item></channel></rss>"#;
@@ -2495,8 +2578,16 @@ mod tests {
         let first = stream("https://stream.example.org/a.m3u8", "Mirror A");
         let second = stream("https://stream.example.org/b.m3u8", "Mirror B");
         let third = stream("https://stream.example.org/c.m3u8", "Mirror C");
-        r.add_addon_stream(NOW, &first, "Example at Home", "", &[second, third], false)
-            .unwrap();
+        add_on_tile(
+            &mut r,
+            NOW,
+            &first,
+            "Example at Home",
+            "",
+            &[second, third],
+            false,
+        )
+        .unwrap();
         let st = r.try_mirror(NOW + 1, 0).unwrap();
         assert!(
             st.sources.iter().any(
@@ -2585,8 +2676,7 @@ mod tests {
         let (mut r, d) = rt("mirror-generic");
         let first = stream("https://stream.example.org/a.m3u8", "Mirror A");
         let second = stream("https://stream.example.org/b.m3u8", "Mirror B");
-        r.add_addon_stream(NOW, &first, "Example at Home", "", &[second], false)
-            .unwrap();
+        add_on_tile(&mut r, NOW, &first, "Example at Home", "", &[second], false).unwrap();
         let game = Game {
             id: "g".into(),
             sport: Sport::CollegeFootball,
@@ -2649,7 +2739,8 @@ mod tests {
         let (mut r, d) = rt("mirror-kept");
         let first = stream("https://stream.example.org/a.m3u8", "Mirror A");
         let second = stream("https://stream.example.org/b.m3u8", "Mirror B");
-        r.add_addon_stream(
+        add_on_tile(
+            &mut r,
             NOW,
             &first,
             "Coldwater Tech at Ironwood State",
@@ -2720,7 +2811,8 @@ mod tests {
     fn a_bad_saved_mirror_is_not_added() {
         let (mut r, d) = rt("bad-mirror");
         let first = stream("https://stream.example.org/a.m3u8", "Main");
-        r.add_addon_stream(
+        add_on_tile(
+            &mut r,
             NOW,
             &first,
             "Coldwater Tech at Ironwood State",
@@ -2775,10 +2867,8 @@ mod tests {
         let (mut r, d) = rt("sibling-game");
         let first = stream("https://stream.example.org/a.m3u8", "A");
         let second = stream("https://stream.example.org/b.m3u8", "B");
-        r.add_addon_stream(NOW, &first, "Coldwater Tech", "", &[], false)
-            .unwrap();
-        r.add_addon_stream(NOW, &second, "Ironwood State", "", &[], false)
-            .unwrap();
+        add_on_tile(&mut r, NOW, &first, "Coldwater Tech", "", &[], false).unwrap();
+        add_on_tile(&mut r, NOW, &second, "Ironwood State", "", &[], false).unwrap();
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![football("g", GameStatus::InProgress)]);
         }
@@ -2819,6 +2909,7 @@ mod tests {
                 Some(format!("Channel {i}")),
             )
             .unwrap();
+            r.assign_saved(NOW, &format!("src-{}", i + 1)).unwrap();
         }
         let before = r.stored.session.sources.len();
         let err = r
@@ -2881,7 +2972,8 @@ mod tests {
         r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
             .unwrap();
         let first = stream("https://stream.example.org/a.m3u8", "A");
-        r.add_addon_stream(
+        add_on_tile(
+            &mut r,
             NOW,
             &first,
             "Coldwater Tech at Ironwood State",
@@ -2919,7 +3011,8 @@ mod tests {
     fn a_kept_final_is_still_there_after_a_restart() {
         let (mut r, d) = rt("kept");
         let first = stream("https://stream.example.org/a.m3u8", "A");
-        r.add_addon_stream(
+        add_on_tile(
+            &mut r,
             NOW,
             &first,
             "Coldwater Tech at Ironwood State",
@@ -2959,16 +3052,16 @@ mod tests {
         assert!(tile.kept, "the keep did not survive the restart");
 
         let (mut fresh, d2) = rt("unkept");
-        fresh
-            .add_addon_stream(
-                NOW,
-                &first,
-                "Coldwater Tech at Ironwood State",
-                "",
-                &[],
-                false,
-            )
-            .unwrap();
+        add_on_tile(
+            &mut fresh,
+            NOW,
+            &first,
+            "Coldwater Tech at Ironwood State",
+            "",
+            &[],
+            false,
+        )
+        .unwrap();
         fresh.watched.clear();
         fresh.stored.session.watched.clear();
         fresh.stored.session.kept.clear();
@@ -2990,5 +3083,249 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(d);
         let _ = std::fs::remove_dir_all(d2);
+    }
+
+    // ---- Settings › Sources ----
+
+    /// Three stream links that all fit game "g". The first is on tile 0 and is about to fail.
+    fn ranked(name: &str) -> (Runtime, PathBuf) {
+        let (mut r, d) = rt(name);
+        for host in ["a", "b", "c"] {
+            r.add_stream_url(
+                NOW,
+                &format!("https://{host}.example.org/live.m3u8"),
+                Some("Coldwater Tech at Ironwood State".into()),
+            )
+            .unwrap();
+        }
+        assert!(r.stored.session.tiles.is_empty(), "adding only saves");
+        r.assign_saved(NOW, "src-1").unwrap();
+        if let Mode::Live { engine, .. } = &mut r.mode {
+            engine.ingest_scoreboard(NOW, vec![football("g", GameStatus::InProgress)]);
+        }
+        r.tick(NOW + 1);
+        let t = &mut r.stored.session.tiles[0];
+        t.game_id = Some("g".into());
+        t.matched_by = Some("manual".into());
+        (r, d)
+    }
+
+    fn on_tile0(st: &session::SourcesState) -> String {
+        st.tiles
+            .iter()
+            .find(|t| t.index == 0)
+            .and_then(|t| t.source_id.clone())
+            .unwrap()
+    }
+
+    #[test]
+    fn a_failed_stream_falls_back_in_the_visible_rank_and_remembers_failures() {
+        let (mut r, d) = ranked("rank-order");
+        let st = r.try_mirror(NOW + 2, 0).unwrap();
+        assert_eq!(on_tile0(&st), "src-2", "the next source down the list");
+        let st = r.try_mirror(NOW + 3, 0).unwrap();
+        assert_eq!(
+            on_tile0(&st),
+            "src-3",
+            "src-1 failed a moment ago, so it is skipped"
+        );
+        assert!(
+            r.try_mirror(NOW + 4, 0).is_err(),
+            "every other stream failed recently"
+        );
+        // Ten minutes later the failures are forgotten and the top of the list comes back.
+        let st = r.try_mirror(NOW + 5 + MIRROR_FAIL_TTL_MS, 0).unwrap();
+        assert_eq!(on_tile0(&st), "src-1");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn reordering_the_list_changes_which_stream_is_tried_next() {
+        let (mut r, d) = ranked("rank-reorder");
+        r.edit_entry(NOW + 1, "ent-3", &EntryChange::Move { to: 0 })
+            .unwrap();
+        let ranks: Vec<String> = r.sources().entries.iter().map(|e| e.id.clone()).collect();
+        assert_eq!(ranks, vec!["ent-3", "ent-1", "ent-2"]);
+        let st = r.try_mirror(NOW + 2, 0).unwrap();
+        assert_eq!(on_tile0(&st), "src-3");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_paused_source_is_skipped_by_the_fallback() {
+        let (mut r, d) = ranked("rank-paused");
+        r.edit_entry(NOW + 1, "ent-2", &EntryChange::Enable { on: false })
+            .unwrap();
+        let st = r.try_mirror(NOW + 2, 0).unwrap();
+        assert_eq!(on_tile0(&st), "src-3");
+        // Paused add-ons are not searched either.
+        r.edit_entry(NOW + 3, "ent-2", &EntryChange::Enable { on: true })
+            .unwrap();
+        assert!(r.sources().entries.iter().all(|e| e.enabled));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_pinned_stream_is_tried_first_for_its_game() {
+        let (mut r, d) = ranked("rank-pin");
+        let st = r.pin_stream(NOW + 1, "g", Some("src-3")).unwrap();
+        assert_eq!(st.pins.len(), 1);
+        assert_eq!(st.pins[0].source_id, "src-3");
+        let st = r.try_mirror(NOW + 2, 0).unwrap();
+        assert_eq!(on_tile0(&st), "src-3");
+        let st = r.pin_stream(NOW + 3, "g", None).unwrap();
+        assert!(st.pins.is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_removed_source_can_be_undone_for_ten_seconds_only() {
+        let (mut r, d) = rt("undo");
+        r.add_stream_url(NOW, "https://a.example.org/a.m3u8", None)
+            .unwrap();
+        r.add_stream_url(NOW, "https://b.example.org/b.m3u8", None)
+            .unwrap();
+        let before = r.stored.session.sources.clone();
+        let st = r.remove_entry(NOW, "ent-1").unwrap();
+        assert_eq!(st.entries.len(), 1);
+        assert_eq!(st.pending.len(), 1);
+        assert_eq!(st.pending[0].expires_at, NOW + 10_000);
+        let st = r.undo_remove(NOW + 9_999, "ent-1").unwrap();
+        assert!(st.pending.is_empty());
+        assert_eq!(
+            r.stored.session.sources, before,
+            "entry, rank and channels back"
+        );
+        r.remove_entry(NOW + 20_000, "ent-1").unwrap();
+        assert!(r.undo_remove(NOW + 30_000, "ent-1").is_err());
+        assert!(
+            r.sources().pending.is_empty(),
+            "removal is final after ten seconds"
+        );
+        assert!(r.stored.session.sources.get("src-1").is_none());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn removing_an_addon_takes_its_channels_and_undo_brings_them_back() {
+        let (mut r, d) = rt("undo-addon");
+        let url = "https://addons.example.net/manifest.json";
+        r.save_source(
+            NOW,
+            &SaveRequest {
+                kind: Some(endzone_core::sources::detect::DetectedKind::Addon),
+                address: url.into(),
+                name: "Example add-on".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        r.add_addon_stream(
+            NOW,
+            &stream("https://stream.example.org/a.m3u8", "A"),
+            "Example Sports 1",
+            "",
+            &[],
+            false,
+            Some(url),
+        )
+        .unwrap();
+        assert_eq!(r.stored.prefs.saved_addons.len(), 1);
+        assert_eq!(r.sources().entries[0].channel_count, 1);
+        let st = r.remove_entry(NOW + 1, "ent-1").unwrap();
+        assert!(st.sources.is_empty(), "its channel went with it");
+        assert!(r.stored.prefs.saved_addons.is_empty());
+        assert!(r.addon_manifest_urls().is_empty());
+        let st = r.undo_remove(NOW + 2, "ent-1").unwrap();
+        assert_eq!(st.sources.len(), 1);
+        assert_eq!(r.stored.prefs.saved_addons[0].url, url);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn saving_a_playlist_only_saves() {
+        let (mut r, d) = rt("save-playlist");
+        let text = "#EXTM3U\n#EXTINF:-1 group-title=\"Sports\",Example Sports 1\nhttps://a.example.com/1.m3u8\n#EXTINF:-1,Example News\nhttps://a.example.com/n.m3u8\n";
+        let st = r
+            .save_source(
+                NOW,
+                &SaveRequest {
+                    kind: Some(endzone_core::sources::detect::DetectedKind::M3uText),
+                    text: text.into(),
+                    name: "My list".into(),
+                    groups_off: vec!["Sports".into()],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(st.entries.len(), 1);
+        assert_eq!(st.entries[0].channel_count, 2);
+        assert_eq!(
+            st.entries[0].hidden_count, 1,
+            "the group switched off in the preview"
+        );
+        assert!(st.tiles.is_empty(), "no tile");
+        assert!(r.watched.is_empty(), "no hold");
+        assert!(r.is_demo(), "nothing plays");
+        // A playlist address must be read first unless the user chooses Save anyway.
+        let req = SaveRequest {
+            kind: Some(endzone_core::sources::detect::DetectedKind::PlaylistUrl),
+            address: "https://lists.example.com/list.m3u".into(),
+            ..Default::default()
+        };
+        assert!(r.save_source(NOW, &req).is_err());
+        let st = r
+            .save_source(
+                NOW,
+                &SaveRequest {
+                    force: true,
+                    failed_reason: "lists.example.com didn't answer.".into(),
+                    ..req
+                },
+            )
+            .unwrap();
+        let saved = &st.entries[1];
+        assert_eq!(
+            saved.status,
+            endzone_core::sources::entries::StatusView::Failing
+        );
+        assert!(saved.reason.contains("didn't answer"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn an_older_settings_file_loads_into_entries() {
+        let d = std::env::temp_dir().join(format!("endzone-rt-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let store = Store::new(&d);
+        let mut old = Stored::default();
+        old.session.sources.add(
+            "HLS stream URL · a.example.org".into(),
+            SourceKind::StreamUrl {
+                url: "https://a.example.org/a.m3u8".into(),
+                headers: vec![],
+            },
+            Some("Ch 4".into()),
+            "HLS stream URL",
+        );
+        old.prefs.saved_addons.push(session::SavedAddon {
+            name: "Example".into(),
+            url: "https://addons.example.net/manifest.json".into(),
+        });
+        store.save(&old).unwrap();
+        let r = Runtime::new(Store::new(&d), NOW);
+        let st = r.sources();
+        assert_eq!(st.sources.len(), 1);
+        assert_eq!(st.entries.len(), 2);
+        assert_eq!(
+            r.stored.prefs.saved_addons.len(),
+            1,
+            "the add-on list is kept"
+        );
+        assert_eq!(
+            r.addon_manifest_urls(),
+            vec!["https://addons.example.net/manifest.json"]
+        );
+        let _ = std::fs::remove_dir_all(d);
     }
 }

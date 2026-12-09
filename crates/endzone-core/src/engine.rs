@@ -599,7 +599,7 @@ impl Engine {
         }
     }
 
-    /// Replace the tile layout (sources panel changes). A tile keeps its picture watch
+    /// Replace the tile layout (a source or tile change). A tile keeps its picture watch
     /// while it stays on the same game.
     pub fn set_tiles(&mut self, tiles: Vec<Tile>, sources: BTreeMap<u8, TileSource>) {
         let released: Vec<u8> = self
@@ -948,7 +948,7 @@ impl Engine {
             return true;
         }
         // Baseball has no game clock to line the picture up with. The stream counts as caught
-        // up; its delay is whatever the user set (−/+ in the sources panel).
+        // up; its delay is whatever the user set (Settings › Stream delay or the tile's −/+).
         let no_clock = t
             .game_id
             .as_deref()

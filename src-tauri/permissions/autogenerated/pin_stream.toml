@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pin-stream"
+description = "Enables the pin_stream command without any pre-configured scope."
+commands.allow = ["pin_stream"]
+
+[[permission]]
+identifier = "deny-pin-stream"
+description = "Denies the pin_stream command without any pre-configured scope."
+commands.deny = ["pin_stream"]

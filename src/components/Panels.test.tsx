@@ -4,219 +4,6 @@ import { vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../bridge';
 import { game, mockBridge, snapshot } from '../test/fixtures';
 import { SettingsPanel } from './SettingsPanel';
-import { SourcesPanel } from './SourcesPanel';
-
-describe('SourcesPanel', () => {
-  function open(prepare?: (bridge: ReturnType<typeof mockBridge>) => void) {
-    const bridge = mockBridge();
-    prepare?.(bridge);
-    const onSourcesChanged = vi.fn();
-    const onNudgeDelay = vi.fn();
-    const onFollowPicture = vi.fn();
-    const s = snapshot();
-    render(
-      <SourcesPanel
-        bridge={bridge}
-        mode="demo"
-        tiles={s.tiles}
-        games={s.games}
-        onClose={vi.fn()}
-        onNudgeDelay={onNudgeDelay}
-        onFollowPicture={onFollowPicture}
-        onSourcesChanged={onSourcesChanged}
-      />,
-    );
-    return { bridge, onSourcesChanged, onNudgeDelay, onFollowPicture, user: userEvent.setup() };
-  }
-
-  it('ships empty, says so, and shows the authorization notice', async () => {
-    open();
-    const d = screen.getByRole('dialog', { name: 'Sources' });
-    expect(
-      within(d).getByText('EndZone ships with no sources. Everything here was added by you.'),
-    ).toBeInTheDocument();
-    expect(within(d).getByText('Only add sources you’re authorized to use.')).toBeInTheDocument();
-    expect(await within(d).findByText(/No sources yet/)).toBeInTheDocument();
-  });
-
-  it('offers the three generic tabs', async () => {
-    const { user } = open();
-    const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(tabs).toEqual(['Stream URL', 'Add-on manifest', 'Local tuner']);
-    await user.click(screen.getByRole('tab', { name: 'Add-on manifest' }));
-    expect(screen.getByRole('tab', { name: 'Add-on manifest' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('textbox', { name: /Add-on manifest URL/ })).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Local tuner' }));
-    expect(screen.getByRole('textbox', { name: /Antenna tuner/ })).toBeInTheDocument();
-  });
-
-  it('validates stream URLs before sending them to the shell', async () => {
-    const { bridge, user, onSourcesChanged } = open();
-    const input = screen.getByRole('textbox', { name: /Stream URL/ });
-    await user.type(input, 'magnet:?xt=urn:btih:0');
-    await user.click(screen.getByRole('button', { name: /Add to tile/ }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Only http:// and https:// URLs are supported here');
-    expect(bridge.addStreamUrl).not.toHaveBeenCalled();
-    await user.clear(input);
-    await user.type(input, 'https://stream.example.org/live/index.m3u8');
-    await user.click(screen.getByRole('button', { name: /Add to tile/ }));
-    await waitFor(() =>
-      expect(bridge.addStreamUrl).toHaveBeenCalledWith('https://stream.example.org/live/index.m3u8', null),
-    );
-    expect(onSourcesChanged).toHaveBeenCalled();
-    expect(await screen.findByText('HLS stream URL · stream.example.org')).toBeInTheDocument();
-  });
-
-  it('groups add-on channels by catalog and adds a source from the grid', async () => {
-    const { bridge, user } = open();
-    vi.mocked(bridge.readManifest).mockResolvedValue({
-      name: 'Example Events',
-      version: '1.0.0',
-      supportsLive: true,
-      hasStreams: true,
-      catalogs: [
-        { type: 'sport', id: 'example-live', name: 'Example live' },
-        { type: 'sport', id: 'example-later', name: 'Example later' },
-      ],
-      handling: [{ text: 'Direct URL → built-in player', supported: true }],
-      channels: [
-        { id: 'ex:1', type: 'sport', name: 'Example game', catalog: 'Example live', role: 'game' },
-        { id: 'ex:2', type: 'sport', name: 'Later game', catalog: 'Example later', role: 'game' },
-      ],
-    });
-    vi.mocked(bridge.readChannelStreams).mockResolvedValue({
-      accepted: [
-        {
-          label: 'Example feed',
-          kind: { kind: 'stream_url', url: 'https://stream.example.org/a.m3u8', headers: [] },
-          notWebReady: false,
-          handledAs: 'Direct URL → built-in player',
-        },
-      ],
-      ignored: [['Example leftover', 'no_source']],
-    });
-    vi.mocked(bridge.addAddonStream).mockResolvedValue({ sources: [], tiles: [] });
-    await user.click(screen.getByRole('tab', { name: 'Add-on manifest' }));
-    await user.type(
-      screen.getByRole('textbox', { name: /Add-on manifest URL/ }),
-      'https://addons.example.net/events/manifest.json',
-    );
-    await user.click(screen.getByRole('button', { name: 'Read manifest' }));
-    expect(await screen.findByText('Example game')).toBeInTheDocument();
-    expect(screen.queryByText('Later game')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Example live/ })).toHaveAttribute('aria-pressed', 'true');
-
-    await user.click(screen.getByRole('button', { name: /Example later/ }));
-    expect(await screen.findByText('Later game')).toBeInTheDocument();
-    expect(screen.queryByText('Example game')).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /^All/ }));
-    expect(screen.getByRole('heading', { name: 'Example live' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Example later' })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /Example game/ }));
-    expect(await screen.findByText('Example feed')).toBeInTheDocument();
-    expect(screen.getByText(/no source · ignored/)).toBeInTheDocument();
-    expect(bridge.readChannelStreams).toHaveBeenCalledWith(
-      'https://addons.example.net/events/manifest.json',
-      'ex:1',
-      'sport',
-    );
-    await user.click(screen.getByRole('button', { name: 'Add to tile 1' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Added' })).toBeDisabled());
-    expect(bridge.addAddonStream).toHaveBeenCalledWith(
-      'https://addons.example.net/events/manifest.json',
-      'ex:1',
-      'Example game',
-      0,
-      'sport',
-    );
-  });
-
-  it('rejects manifest URLs that do not end in /manifest.json', async () => {
-    const { bridge, user } = open();
-    await user.click(screen.getByRole('tab', { name: 'Add-on manifest' }));
-    await user.type(
-      screen.getByRole('textbox', { name: /Add-on manifest URL/ }),
-      'https://addons.example.net/x/',
-    );
-    await user.click(screen.getByRole('button', { name: 'Read manifest' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('end in /manifest.json');
-    expect(bridge.readManifest).not.toHaveBeenCalled();
-  });
-
-  it('saves an add-on and reopens it from the list', async () => {
-    const { bridge, user } = open((b) => {
-      vi.mocked(b.getSettings).mockResolvedValue({
-        ...DEFAULT_SETTINGS,
-        savedAddons: [{ name: 'Example Events', url: 'https://addons.example.net/events/manifest.json' }],
-      });
-    });
-    const manifest = {
-      name: 'Example Events',
-      version: '1.0.0',
-      supportsLive: true,
-      hasStreams: true,
-      catalogs: [],
-      handling: [],
-      channels: [],
-    };
-    vi.mocked(bridge.readManifest).mockResolvedValue(manifest);
-    await user.click(screen.getByRole('tab', { name: 'Add-on manifest' }));
-    await user.click(await screen.findByRole('button', { name: 'Example Events' }));
-    await waitFor(() =>
-      expect(bridge.readManifest).toHaveBeenCalledWith('https://addons.example.net/events/manifest.json'),
-    );
-    expect(await screen.findByRole('button', { name: 'Saved' })).toBeDisabled();
-
-    const url = screen.getByRole('textbox', { name: /Add-on manifest URL/ });
-    await user.clear(url);
-    await user.type(url, 'https://addons.example.net/later/manifest.json');
-    vi.mocked(bridge.readManifest).mockResolvedValue({ ...manifest, name: 'Example Later' });
-    await user.click(screen.getByRole('button', { name: 'Read manifest' }));
-    expect(await screen.findByText(/Example Later/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Save add-on' }));
-    await waitFor(() =>
-      expect(bridge.saveSettings).toHaveBeenCalledWith({
-        savedAddons: [
-          { name: 'Example Later', url: 'https://addons.example.net/later/manifest.json' },
-          { name: 'Example Events', url: 'https://addons.example.net/events/manifest.json' },
-        ],
-      }),
-    );
-    await user.click(screen.getByRole('button', { name: 'Remove Example Later' }));
-    await waitFor(() =>
-      expect(bridge.saveSettings).toHaveBeenLastCalledWith({
-        savedAddons: [{ name: 'Example Events', url: 'https://addons.example.net/events/manifest.json' }],
-      }),
-    );
-  });
-
-  it('lists per-tile break detection and delay with −/+ controls', async () => {
-    const { user, onNudgeDelay } = open();
-    const table = screen.getByRole('table');
-    expect(within(table).getAllByText('Data + scorebug').length).toBeGreaterThan(0);
-    await user.click(within(table).getByRole('button', { name: 'More delay for tile 1' }));
-    expect(onNudgeDelay).toHaveBeenCalledWith(0, 500);
-    await user.click(within(table).getByRole('button', { name: 'More delay by 30 seconds for tile 1' }));
-    expect(onNudgeDelay).toHaveBeenCalledWith(0, 30_000);
-    expect(within(table).getByLabelText('Stream delay minutes for tile 1')).toBeInTheDocument();
-    expect(within(table).getAllByText('waiting for a decoded picture').length).toBeGreaterThan(0);
-  });
-
-  it('holds a picture delay and can follow the picture again', async () => {
-    const { user, onFollowPicture } = open();
-    const table = screen.getByRole('table');
-    await user.click(within(table).getByRole('button', { name: 'Hold delay for tile 1' }));
-    expect(onFollowPicture).toHaveBeenCalledWith(0, false);
-  });
-
-  it('keeps the authorized-sources notice and has no account-import control', () => {
-    open();
-    expect(screen.getByText(/Only add sources you’re authorized to use/)).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: /Import add-ons from an account/ })).not.toBeInTheDocument();
-  });
-});
 
 describe('SettingsPanel', () => {
   function open(settings = DEFAULT_SETTINGS, extra: Partial<Parameters<typeof SettingsPanel>[0]> = {}) {
@@ -230,7 +17,7 @@ describe('SettingsPanel', () => {
   }
   const tab = (name: string) => screen.getByRole('tab', { name });
 
-  it('is a full-screen dialog with eight sections in a vertical tablist', () => {
+  it('is a full-screen dialog with nine sections in a vertical tablist, Sources second', () => {
     open();
     const d = screen.getByRole('dialog', { name: 'Settings' });
     expect(d).toHaveClass('set-screen');
@@ -242,6 +29,7 @@ describe('SettingsPanel', () => {
         .map((t) => t.textContent?.replace(/^\d+/, '')),
     ).toEqual([
       expect.stringMatching(/^Data/),
+      expect.stringMatching(/^Sources/),
       expect.stringMatching(/^Favorites/),
       expect.stringMatching(/^Director/),
       expect.stringMatching(/^Baseball/),
@@ -259,9 +47,9 @@ describe('SettingsPanel', () => {
   it('moves between sections with the arrow keys, Home and End', async () => {
     const { user } = open();
     await user.keyboard('{ArrowDown}');
-    expect(tab('Favorites')).toHaveAttribute('aria-selected', 'true');
-    expect(tab('Favorites')).toHaveFocus();
-    expect(screen.getByRole('tabpanel', { name: 'Favorites' })).toBeInTheDocument();
+    expect(tab('Sources')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Sources')).toHaveFocus();
+    expect(screen.getByRole('tabpanel', { name: 'Sources' })).toBeInTheDocument();
     await user.keyboard('{End}');
     expect(tab('Timing')).toHaveFocus();
     await user.keyboard('{ArrowDown}');

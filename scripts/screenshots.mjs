@@ -4,6 +4,7 @@
 //   npm run build && npm run screenshots            # writes docs/screenshots/
 //   node scripts/screenshots.mjs --mockup FILE.html --out /tmp/mockup   # same capture of a mockup
 //   npm run screenshots -- --compare /tmp/mockup/layout-report.json      # + comparison.md
+//   node scripts/screenshots.mjs --set sources --out /tmp/sources        # Settings › Sources set (1280 wide)
 //
 // No extra dependencies: serves dist/ with a tiny static server, drives headless Chrome over the
 // DevTools protocol with Node's built-in WebSocket (Node >= 22), and needs Chrome/Chromium
@@ -34,14 +35,20 @@ const OUT = resolve(opt('--out', 'docs/screenshots'));
 const MOCKUP = opt('--mockup', null);
 const DIST = resolve(opt('--dist', 'dist'));
 const COMPARE = opt('--compare', null);
-const SIZES = [
-  [1440, 900],
-  [1280, 800],
-];
+// `--set sources`: the Settings › Sources captures (ADR-014) at 1280x900, named 01-list.png etc.
+const SET = opt('--set', null);
+if (SET != null && SET !== 'sources') throw new Error(`unknown --set ${SET}`);
+const SIZES =
+  SET === 'sources'
+    ? [[1280, 900]]
+    : [
+        [1440, 900],
+        [1280, 800],
+      ];
 // Frame 47 of src/demo/timeline.json: the director rail's order, one tile in a commercial
 // break and one at halftime; `t3=likely` adds the likely-break chip (the 01 mockup's layout).
 // Frame 16 is the big-moment cut: the director switched early to a touchdown that is still on its
-// way to the stream. The Timing shot opens Settings → 08 Timing over the same frame.
+// way to the stream. The Timing shot opens Settings → 09 Timing over the same frame.
 // `sizes` limits a shot to some viewports; `setup` runs in the page (awaited) before the capture.
 const OPEN_TIMING = `(async () => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -53,7 +60,7 @@ const OPEN_TIMING = `(async () => {
   await wait(600);
   return Boolean(tab);
 })()`;
-// Settings → 03 Director, scrolled to the watermark confidence meter (ADR-011).
+// Settings → 04 Director, scrolled to the watermark confidence meter (ADR-011).
 const OPEN_DIRECTOR = `(async () => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   document.querySelector('button[aria-label="Settings"]')?.click();
@@ -67,8 +74,127 @@ const OPEN_DIRECTOR = `(async () => {
   await wait(300);
   return Boolean(tab && meter);
 })()`;
+// Settings › Sources (ADR-014). `sources=demo` seeds placeholder entries (one failing, one
+// paused); without it the list is empty. Each setup opens Settings from the top-bar Sources
+// button (the shortcut under test) and then drives the section like a user would.
+const SRC = (body) => `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const name = (b) => (b.getAttribute('aria-label') || b.textContent).replace(/\\s+/g, ' ').trim();
+  const btn = (re, root = document) => [...root.querySelectorAll('button')].find((b) => re.test(name(b)));
+  const type = (el, text) => {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, text);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  btn(/^Sources/)?.click();
+  await wait(1200);
+  if (!document.querySelector('.src-add')) return false;
+  ${body}
+})()`;
+const M3U = [
+  '#EXTM3U',
+  '#EXTINF:-1 group-title="Sports",Example Sports 1',
+  'https://cdn.example.com/s1.m3u8',
+  '#EXTINF:-1 group-title="Sports",Example Sports 2',
+  'https://cdn.example.com/s2.m3u8',
+  '#EXTINF:-1 group-title="Sports",Example Sports Extra',
+  'https://cdn.example.com/s3.m3u8',
+  '#EXTINF:-1 group-title="News",Example News 24',
+  'https://cdn.example.com/n1.m3u8',
+  '#EXTINF:-1 group-title="Movies",Example Movies',
+  'https://cdn.example.com/m1.m3u8',
+  '#EXTINF:-1 group-title="Movies",Example Classics',
+  'not a link',
+].join('\\n');
+const SOURCE_SHOTS = [
+  { name: '01-list', query: '?frame=16&freeze=1&sources=demo', setup: SRC('return Boolean(document.querySelector(".src-banner"));') },
+  {
+    name: '02-paste-preview',
+    query: '?frame=16&freeze=1&sources=demo',
+    setup: SRC(`type(document.getElementById('src-paste'), '${M3U}');
+      await wait(150);
+      btn(/^Add$/)?.click();
+      await wait(800);
+      const p = document.querySelector('.src-preview');
+      document.querySelector('.src-add')?.scrollIntoView({ block: 'start' });
+      document.querySelector('.set-stage')?.scrollBy(0, -16);
+      await wait(300);
+      return Boolean(p);`),
+  },
+  {
+    name: '03-playlist-manage',
+    query: '?frame=16&freeze=1&sources=demo',
+    setup: SRC(`btn(/^Manage Home lineup$/)?.click();
+      await wait(800);
+      btn(/^Test Example Sports 1$/)?.click();
+      await wait(600);
+      return Boolean(document.querySelector('.src-crumbs'));`),
+  },
+  {
+    name: '04-find-streams',
+    query: '?frame=16&freeze=1&sources=demo',
+    setup: SRC(`btn(/^Use Example Events add-on$/)?.click();
+      await wait(400);
+      btn(/^Find streams$/)?.click();
+      await wait(600);
+      const q = document.getElementById('src-find');
+      if (!q) return false;
+      type(q, 'coldwater');
+      await wait(150);
+      q.form.requestSubmit();
+      await wait(800);
+      btn(/^Test Example Sports 1$/)?.click();
+      await wait(800);
+      return Boolean(document.querySelector('.src-results'));`),
+  },
+  {
+    name: '05-undo-toast',
+    query: '?frame=16&freeze=1&sources=demo',
+    setup: SRC(`btn(/^Remove Saturday feed$/)?.click();
+      await wait(1200);
+      return Boolean(btn(/^Undo$/));`),
+  },
+  { name: '06-empty', query: '?frame=16&freeze=1', setup: SRC('return Boolean(document.querySelector(".src-cards"));') },
+  {
+    name: '07-stream-test',
+    query: '?frame=16&freeze=1&sources=demo',
+    setup: SRC(`btn(/^Manage Saturday feed$/)?.click();
+      await wait(800);
+      btn(/^Test$/)?.click();
+      await wait(900);
+      return Boolean(document.getElementById('src-sl-addr'));`),
+  },
+  {
+    name: '08-error',
+    query: '?frame=16&freeze=1&sources=demo',
+    setup: SRC(`type(document.getElementById('src-paste'), 'hello there');
+      await wait(150);
+      btn(/^Add$/)?.click();
+      await wait(800);
+      const a = document.querySelector('.src-add [role="alert"]');
+      a?.scrollIntoView({ block: 'center' });
+      await wait(300);
+      return Boolean(a);`),
+  },
+  {
+    name: '09-addon-manage',
+    query: '?frame=16&freeze=1&sources=demo',
+    setup: SRC(`btn(/^Manage Example Events add-on$/)?.click();
+      await wait(1000);
+      return Boolean(document.querySelector('.src-crumbs'));`),
+  },
+  {
+    name: '10-loading',
+    query: '?frame=16&freeze=1&sources=demo&checks=slow',
+    setup: SRC(`btn(/^Check all$/)?.click();
+      await wait(700);
+      return Boolean(document.querySelector('.src-loading'));`),
+  },
+];
 const SHOTS = MOCKUP
   ? [{ name: 'mockup', query: '?capture=1' }]
+  : SET === 'sources'
+  ? SOURCE_SHOTS
   : [
       { name: 'control-room', query: '?frame=47&freeze=1&t3=likely' },
       { name: 'big-moment-cut', query: '?frame=16&freeze=1', sizes: ['1280x800'] },
@@ -348,7 +474,7 @@ async function main() {
           returnByValue: true,
         });
         const a = result.value;
-        const key = `${shot.name}-${w}x${h}`;
+        const key = SET === 'sources' ? shot.name : `${shot.name}-${w}x${h}`;
         report[key] = a;
         const { data } = await s('Page.captureScreenshot', { format: 'png' });
         writeFileSync(join(OUT, `${key}.png`), Buffer.from(data, 'base64'));

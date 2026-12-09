@@ -132,7 +132,8 @@ pub struct Prefs {
     pub news_feeds: Vec<NewsFeed>,
     pub clip_playlists: Vec<String>,
     pub use_mpv_for_tuners: bool,
-    /// Manifests the user saved from the sources panel. Never shipped with the app.
+    /// Manifests the user saved in Settings › Sources (kept in step with the add-on entries).
+    /// Never shipped with the app.
     pub saved_addons: Vec<SavedAddon>,
     /// [`FAVORITE_SPORTS`] ids the user turned on, first pick first. The scoreboard polls the
     /// ones it can score; the director weights the first as the primary favorite (SPEC §3.3).
@@ -481,7 +482,7 @@ impl Prefs {
     }
 }
 
-/// One row of the per-tile table in the sources panel.
+/// One tile with its game, stream and delay (Settings › Stream delay reads these).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TileAssignment {
@@ -498,6 +499,34 @@ pub struct TileAssignment {
 pub struct SourcesState {
     pub sources: Vec<Source>,
     pub tiles: Vec<TileAssignment>,
+    /// Settings › Sources: what the user added, in rank order (1 = tried first).
+    #[serde(default)]
+    pub entries: Vec<sources::entries::EntryView>,
+    /// Game id → the stream to try first for it.
+    #[serde(default)]
+    pub pins: Vec<PinView>,
+    /// Entries removed in the last ten seconds that Undo can still bring back.
+    #[serde(default)]
+    pub pending: Vec<PendingRemoval>,
+}
+
+/// A pinned stream for one game.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PinView {
+    pub game_id: String,
+    pub source_id: String,
+    pub label: String,
+}
+
+/// A removed entry Undo can still restore.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingRemoval {
+    pub entry_id: String,
+    pub name: String,
+    pub channels: usize,
+    pub expires_at: crate::model::Millis,
 }
 
 /// How many data-only tiles to show when live data runs without any user sources.
@@ -529,6 +558,20 @@ pub enum SessionError {
 impl Session {
     pub fn state(&self) -> SourcesState {
         SourcesState {
+            entries: self.sources.entry_views(),
+            pins: self
+                .sources
+                .pins
+                .iter()
+                .filter_map(|(g, sid)| {
+                    Some(PinView {
+                        game_id: g.clone(),
+                        source_id: sid.clone(),
+                        label: self.sources.get(sid)?.label.clone(),
+                    })
+                })
+                .collect(),
+            pending: vec![],
             sources: self.sources.sources.clone(),
             tiles: self
                 .tiles
@@ -697,6 +740,53 @@ impl Session {
         }
         self.trim();
         true
+    }
+
+    /// Remove a source entry with its channels, freeing any tile that showed one of them.
+    /// Keep the result for [`Self::restore_entry`] (Undo, within ten seconds).
+    pub fn remove_entry(
+        &mut self,
+        id: &str,
+        now: crate::model::Millis,
+    ) -> Option<sources::entries::RemovedEntry> {
+        let removed = self.sources.take_entry(id, now)?;
+        for (_, src) in &removed.sources {
+            self.watched.remove(&src.id);
+            for t in &mut self.tiles {
+                if t.source_id.as_deref() == Some(src.id.as_str()) {
+                    t.source_id = None;
+                    t.detection = DetectionMode::DataOnly;
+                    t.bug_box = None;
+                }
+            }
+        }
+        self.trim();
+        Some(removed)
+    }
+
+    /// Undo [`Self::remove_entry`]: the entry goes back at its rank with its channels.
+    /// Nothing starts playing; tiles it freed stay free.
+    pub fn restore_entry(
+        &mut self,
+        removed: sources::entries::RemovedEntry,
+        now: crate::model::Millis,
+    ) -> Result<(), sources::entries::EntryError> {
+        self.sources.restore_entry(removed, now)
+    }
+
+    /// Read a playlist again; channels that left it are taken off tiles and dropped.
+    pub fn refresh_playlist(
+        &mut self,
+        entry_id: &str,
+        channels: &[sources::lineup::Channel],
+        skipped: usize,
+    ) -> Result<usize, sources::entries::EntryError> {
+        let gone = self.sources.refresh_playlist(entry_id, channels, skipped)?;
+        for id in &gone {
+            self.remove_source(id);
+            self.watched.remove(id);
+        }
+        Ok(gone.len())
     }
 
     /// Drop trailing tiles with neither a source nor a manual game.
@@ -2094,5 +2184,26 @@ mod tests {
         );
         // January bowl games belong to the previous season.
         assert_eq!(slate_query_for(1_767_225_600_000).year, 2025);
+    }
+
+    #[test]
+    fn removing_an_entry_frees_its_tiles_and_undo_brings_the_entry_back() {
+        let mut s = Session::default();
+        let e = s
+            .sources
+            .add_stream_link("Feed", "https://stream.example.org/a.m3u8", "", &[])
+            .unwrap();
+        let sid = s.sources.entry(&e).unwrap().channels[0].clone();
+        s.assign_next(&sid).unwrap();
+        s.watched.insert(sid.clone());
+        let removed = s.remove_entry(&e, 100).expect("removed");
+        assert!(!s.has_streams());
+        assert!(s.sources.is_empty());
+        s.restore_entry(removed, 100 + sources::entries::UNDO_WINDOW_MS - 1)
+            .unwrap();
+        assert_eq!(s.sources.entry(&e).unwrap().channels, vec![sid.clone()]);
+        assert!(s.sources.get(&sid).is_some());
+        // Undo saves it again; it does not start playing.
+        assert!(!s.has_streams());
     }
 }

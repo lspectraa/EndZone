@@ -157,10 +157,22 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   screen are, when the next try is, and the recovery (Retry now / Open settings). Empty states
   get a line too: "No games today" and "Streams only". Bad stream URLs show a "Stream won't
   play" overlay on the tile, with Retry and Sources buttons.
+- **Source entries** (`sources/entries.rs`, ADR-014). `SourceList.entries` is the user's ranked
+  list: one entry per playlist, add-on, stream link or antenna tuner, each owning its channels
+  (the per-channel `Source` rows are unchanged). Order is the fallback order:
+  `fallback_order` puts the game's pin first, then walks enabled entries by rank, skipping paused
+  entries, hidden channels and groups switched off; the runtime's `try_mirror` follows it and keeps
+  the 10-minute failure memory. `ensure_entries` migrates older settings (per-channel sources and
+  `savedAddons`) into entries and is idempotent. `sources/detect.rs` works out what was pasted or
+  dropped (M3U text, playlist link, add-on manifest or `stremio://`, stream link, tuner address)
+  and previews it; `sources/check.rs` turns a Check or Test probe into a reason and next step and
+  compares an add-on's manifest version.
 - **Session** (`session.rs`): preferences in the UI's `Settings` shape. They are sanitised, and
   the ESPN adapter stays off until its personal-use notice is acknowledged. This module also
   handles:
   - source-to-tile assignment (up to 8 tiles)
+  - source removal with a 10-second undo window (`remove_entry` / `restore_entry`, injected
+    clock)
   - auto-mapping by broadcast hint, with manual mapping winning
   - `LivePoller`, which turns the budget plan into jobs and feeds parsed bodies back into the
     engine
@@ -180,13 +192,15 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   (Settings → Timing). Each request runs on its own short-lived thread. Then it ticks the engine and emits a `snapshot` event.
   Errors become rate-limited toasts with the key scrubbed. Bodies are capped at 8 MB, and
   requests time out after 12 s.
-- **Commands** mirror `src/bridge/types.ts` and the phone bridge (29, the `COMMANDS` list in
+- **Commands** mirror `src/bridge/types.ts` and the phone bridge (36, the `COMMANDS` list in
   `build.rs`):
   - `get_snapshot`, `engine_command` (a tagged enum; includes the phone's slot commands)
   - `get_settings`, `save_settings`, `set_secret`, `retry_data`
-  - `list_sources`, `add_stream_url`, `read_manifest`, `read_channel_streams`,
-    `add_addon_stream`, `read_tuner`, `import_m3u`, `add_channel`, `remove_source`,
+  - `list_sources`, `read_manifest`, `add_addon_stream`, `remove_source`,
     `assign_source`, `try_mirror`, `find_another_stream`
+  - Settings › Sources (ADR-014): `detect_source`, `save_source`, `edit_source`,
+    `remove_source_entry`, `undo_remove_source`, `list_channels`, `check_source`,
+    `refresh_source`, `find_streams`, `test_stream`, `pin_stream`, `addon_details`
   - `watch_game`, `list_linear_channels`, `watch_channel`
   - `open_external`, `open_provider_window` (desktop only)
   - `mobile_media` (Android only)
@@ -222,11 +236,20 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   channel grid, Worth a look, Your teams and all games. One filter bar drives the hero, the
   channels and the games. Spoiler-free blacks out scores (dashes) and drops score-based reasons.
   The director's order is not shown as a score.
-- **Settings.** A full-screen control room: eight sections in a vertical tablist (08 Timing:
-  commercial check, scoreboard and play-by-play polls, big-moment hold, default stream delay;
+- **Settings.** A full-screen control room: up to ten sections in a vertical tablist (02 Sources, the source
+  manager below; 09 Timing: commercial check, scoreboard and play-by-play polls, big-moment hold, default stream delay;
   Director also has the watermark confidence), each control wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches, the
   NO SPOILERS reveal, and a knob for each tile's real stream delay). Esc closes it and focus
   returns to the gear.
+- **Settings › Sources (ADR-014).** `src/components/settings/SourcesSection.tsx`. One ranked list of
+  the user's own entries (playlist, add-on, stream link, antenna tuner) with a drag handle and Move
+  up / Move down, a switch to pause, Check now / Check all, Manage and Remove (10-second Undo). One
+  paste box (also takes a dropped `.m3u` file) asks the core what was pasted and shows a preview
+  before anything is saved; adding only saves. Manage views: playlist channels (search, hide,
+  groups, rename, Refresh now), add-on catalogs and Configure, stream link address / "it carries"
+  / headers / Test. Find streams searches enabled sources and offers Test, Pin and Turn on. The
+  top-bar Sources button, the `S` key and a tile's Sources button open Settings here. The
+  per-tile delay lives in 07 Stream delay.
 - **Stage (multiview v3, 2026-11-18).** Up to 8 tiles in seven named layouts (Focus, 1 + 3,
   Quad, 1 + 5, Six, 1 + 7, Eight; Side by side and its "Also live" bench were removed on
   2026-12-05); `src/lib/slots.ts` computes exact 16:9 rects for the measured stage and the slot
@@ -350,7 +373,7 @@ repo-wide name denylist) were removed on 2026-11-28. Agents must not re-add them
 | Behavior | Where |
 |---|---|
 | Team logos from the feeds | The shell caches logos in `src-tauri/src/logos.rs` and the webview loads them only through the local `ezlogo:` scheme. The monogram is the fallback |
-| Empty sources list, authorized-use notice | `SourceList` starts empty (`SHIPS_EMPTY`). The panel shows `AUTHORIZED_NOTICE` ("Only add sources you're authorized to use.") |
+| Empty sources list, authorized-use notice | `SourceList` starts empty (`SHIPS_EMPTY`). Settings › Sources shows `AUTHORIZED_NOTICE` ("Only add sources you're authorized to use.") |
 | Add-on playback | `sources::addon::parse_streams` accepts a plain `url`, `ytId`, or `externalUrl` even when the same result also has a peer-to-peer, usenet, or archive field. The plain URL is what playback uses. A result with nothing the player can open is skipped. `url.rs` still accepts only http(s) |
 | Never play/bypass DRM | Provider windows only (`externalUrl`), data-only detection, no frame capture; DRM tuner channels are refused (`SourceList::add_channel`) |
 | CFBD default, key local, never logged | `Secret` redaction, sensitive headers, scrubbed error toasts, `settings.json` 0600 outside the repo; `.env*` and settings files git-ignored |

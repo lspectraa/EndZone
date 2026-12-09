@@ -6,6 +6,9 @@
 //! responses parsed.
 
 pub mod addon;
+pub mod check;
+pub mod detect;
+pub mod entries;
 pub mod lineup;
 pub mod matching;
 pub mod mpv;
@@ -15,7 +18,7 @@ use crate::model::{Source, SourceKind};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Shown persistently in the sources panel and on first run.
+/// Shown persistently in Settings › Sources and on first run.
 pub const AUTHORIZED_NOTICE: &str = "Only add sources you're authorized to use.";
 pub const DRM_NOTICE: &str = "EndZone never bypasses DRM; protected services open in their own \
      window and the director only focuses, mutes and resizes them.";
@@ -94,6 +97,15 @@ pub struct SourceList {
     /// Kept with the source so a later session can switch mirrors after one fails.
     #[serde(default)]
     mirrors: BTreeMap<String, Vec<SourceKind>>,
+    /// What the user added, in their order (the fallback order). Older saves have none;
+    /// [`SourceList::ensure_entries`] builds them from the channels.
+    #[serde(default)]
+    pub entries: Vec<entries::SourceEntry>,
+    #[serde(default)]
+    next_entry: u32,
+    /// Game id → the stream to try first for that game.
+    #[serde(default)]
+    pub pins: BTreeMap<String, String>,
 }
 
 impl SourceList {
@@ -269,6 +281,12 @@ impl SourceList {
         let n = self.sources.len();
         self.sources.retain(|s| s.id != id);
         self.mirrors.remove(id);
+        for e in &mut self.entries {
+            e.channels.retain(|c| c != id);
+            e.hidden.remove(id);
+            e.groups.remove(id);
+        }
+        self.pins.retain(|_, s| s != id);
         n != self.sources.len()
     }
 

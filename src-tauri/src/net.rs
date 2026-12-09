@@ -152,9 +152,51 @@ pub fn fetch(req: &HttpRequest) -> Result<String, String> {
 /// key, server error…). Failures carry the host only.
 pub fn fetch_classified(req: &HttpRequest) -> Result<String, FetchFailure> {
     let host = host_of(&req.url).to_string();
+    let resp = send(req)?;
+    let mut body = String::new();
+    resp.take(MAX_BODY)
+        .read_to_string(&mut body)
+        .map_err(|_| FetchFailure::Other {
+            host,
+            why: "sent an unreadable response".into(),
+        })?;
+    Ok(body)
+}
+
+/// A bounded GET for Test and Check: the same client, timeouts and redirect rules as
+/// [`fetch`], but it stops after `limit` bytes. Returns the content type and those bytes
+/// (lossily decoded). Nothing is played.
+pub fn probe(req: &HttpRequest, limit: u64) -> Result<(String, String), FetchFailure> {
+    let host = host_of(&req.url).to_string();
+    let resp = send(req)?;
+    let content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let mut bytes = Vec::new();
+    resp.take(limit.min(MAX_BODY))
+        .read_to_end(&mut bytes)
+        .map_err(|_| FetchFailure::Other {
+            host,
+            why: "sent an unreadable response".into(),
+        })?;
+    Ok((content_type, String::from_utf8_lossy(&bytes).into_owned()))
+}
+
+/// Send the request; a redirect the policy refused or a non-success status is a failure.
+fn send(req: &HttpRequest) -> Result<reqwest::blocking::Response, FetchFailure> {
+    let host = host_of(&req.url).to_string();
     let keyed = req.headers.iter().any(|h| h.is_sensitive());
     let mut rb = client(keyed).get(&req.url);
-    if plain_user_agent(&req.url) {
+    let own_agent = req
+        .headers
+        .iter()
+        .any(|h| h.name.eq_ignore_ascii_case("user-agent"));
+    if own_agent {
+        // A stream's own User-Agent (set under Advanced) is sent as it is.
+    } else if plain_user_agent(&req.url) {
         rb = rb.header(reqwest::header::USER_AGENT, "reqwest/0.13");
     } else {
         rb = rb.header(
@@ -188,14 +230,7 @@ pub fn fetch_classified(req: &HttpRequest) -> Result<String, FetchFailure> {
             .and_then(|v| v.to_str().ok());
         return Err(status_failure(host, status.as_u16(), retry_after));
     }
-    let mut body = String::new();
-    resp.take(MAX_BODY)
-        .read_to_string(&mut body)
-        .map_err(|_| FetchFailure::Other {
-            host,
-            why: "sent an unreadable response".into(),
-        })?;
-    Ok(body)
+    Ok(resp)
 }
 
 /// Classify a non-success status. Pure so it can be tested without a network.
