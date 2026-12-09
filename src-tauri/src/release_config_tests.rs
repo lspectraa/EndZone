@@ -309,6 +309,28 @@ fn publish_workflow_matches_tm2() {
 fn signing_helper_writes_the_pubkey_and_keeps_the_key_outside_the_repo() {
     assert!(SIGNING_HELPER.contains(r#"".tauri\endzone.key""#));
     assert!(SIGNING_HELPER.contains("npm run tauri signer generate -- -w $keyPath --ci -f"));
+    // Dec 7 audit, E6: `-p ""` under `--ci` is how a key gets no password; it must not come back
+    // on the generate command (a substring match alone would still pass with it appended).
+    // Comment lines may explain why; only the commands are checked.
+    let generate: Vec<&str> = SIGNING_HELPER
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with('#') && l.contains("signer generate"))
+        .collect();
+    assert!(!generate.is_empty());
+    for line in generate {
+        let args: Vec<&str> = line.split_whitespace().collect();
+        assert!(
+            !args
+                .iter()
+                .any(|a| *a == "-p" || a.starts_with("--password")),
+            "no password argument on the generate line: {line}"
+        );
+        assert!(
+            !line.contains("-p \"\"") && !line.contains("-p ''"),
+            "{line}"
+        );
+    }
     assert!(SIGNING_HELPER.contains("src-tauri/tauri.conf.json"));
     assert!(SIGNING_HELPER
         .contains("TAURI_SIGNING_PRIVATE_KEY = full contents of the private key file"));
