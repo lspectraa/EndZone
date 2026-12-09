@@ -81,15 +81,20 @@ export function Home({
         <div className="m-ticker" aria-label="Live scores">
           <span className="lv">Live</span>
           <ul>
-            {live.map((g) => (
-              <li key={g.id}>
-                <TeamLogo team={g.away} size={16} />
-                {g.away.abbr} <span data-spoiler="score">{sf ? '–' : g.awayScore}</span>
-                <TeamLogo team={g.home} size={16} />
-                {g.home.abbr} <span data-spoiler="score">{sf ? '–' : g.homeScore}</span>
-                <em>{g.clockLabel}</em>
-              </li>
-            ))}
+            {live.map((g) => {
+              // A score the stream hasn't shown yet is hidden like every other Live surface does
+              // (the engine sends 0 for it; Dec 6 audit, E9).
+              const hide = sf || !!g.scorePending;
+              return (
+                <li key={g.id}>
+                  <TeamLogo team={g.away} size={16} />
+                  {g.away.abbr} <span data-spoiler="score">{hide ? '–' : g.awayScore}</span>
+                  <TeamLogo team={g.home} size={16} />
+                  {g.home.abbr} <span data-spoiler="score">{hide ? '–' : g.homeScore}</span>
+                  <em>{g.clockLabel}</em>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

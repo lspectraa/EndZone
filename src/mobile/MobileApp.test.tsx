@@ -337,6 +337,22 @@ describe('MobileApp', () => {
     for (const el of document.querySelectorAll('[data-spoiler="score"]')) expect(el).toHaveTextContent('–');
   });
 
+  it('the Live ticker hides a score the stream has not shown yet (Dec6-E9)', async () => {
+    const first = five(T0, [100, 70, 50, 40, 10]);
+    // The engine sends 0–0 for a pending score; the ticker must not read it as a real 0–0.
+    first.games = first.games.map((g, i) =>
+      i === 0 ? { ...g, scorePending: true, awayScore: 0, homeScore: 0 } : g,
+    );
+    await setup(first);
+    const items = document.querySelectorAll('.m-ticker li');
+    expect(items.length).toBe(5);
+    const [pending, shown] = [items[0]!, items[1]!];
+    const spans = (li: Element) =>
+      Array.from(li.querySelectorAll('[data-spoiler="score"]')).map((el) => el.textContent);
+    expect(spans(pending)).toEqual(['–', '–']);
+    expect(spans(shown)).not.toContain('–');
+  });
+
   it('shows the director score in the phone game sheet only, never on Live rows or the stage', async () => {
     const { user, nav } = await setup();
     expect(screen.queryByText('Director score')).toBeNull();
