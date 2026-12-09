@@ -353,6 +353,23 @@ describe('Android install flow', () => {
     expect(mocks.relaunch).not.toHaveBeenCalled();
   });
 
+  it('backing out of the system installer leaves the update ready to install again (Dec6-E3)', async () => {
+    mocks.invoke.mockImplementation(async (cmd) => {
+      if (cmd === 'android_check_app_update') return AVAILABLE;
+      if (cmd === 'android_download_app_update') return { path: '/data/cache/updates/update.apk' };
+      if (cmd === 'android_install_app_update') return null;
+      throw new Error(cmd);
+    });
+    await checkForAppUpdate();
+    await downloadAndInstallPendingUpdate();
+    // `install` resolved when the installer opened; the user cancelled it and taps install again.
+    await expect(downloadAndInstallPendingUpdate()).resolves.toBeUndefined();
+    const installs = mocks.invoke.mock.calls.filter(([cmd]) => cmd === 'android_install_app_update');
+    expect(installs).toHaveLength(2);
+    dismissPendingUpdate();
+    await expect(downloadAndInstallPendingUpdate()).rejects.toThrow('No pending update');
+  });
+
   it('a checksum mismatch becomes INTEGRITY_FAILED', async () => {
     mocks.invoke.mockImplementation(async (cmd) => {
       if (cmd === 'android_check_app_update') return AVAILABLE;

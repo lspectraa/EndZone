@@ -135,6 +135,18 @@ describe('AppUpdateBanner (Android)', () => {
     expect(mocks.relaunch).not.toHaveBeenCalled();
   });
 
+  it('after backing out of the system installer, the button works again (Dec6-E3)', async () => {
+    mocks.download.mockResolvedValue();
+    render(<AppUpdateBanner update={UPDATE} onDismiss={() => undefined} variant="mobile" />);
+    for (let i = 0; i < 2; i += 1) {
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Download and install/ }));
+      });
+    }
+    expect(mocks.download).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('without the install permission it opens the settings page and explains', async () => {
     mocks.needsPermission.mockResolvedValue(true);
     render(<AppUpdateBanner update={UPDATE} onDismiss={() => undefined} variant="mobile" />);

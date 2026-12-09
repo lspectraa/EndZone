@@ -257,8 +257,10 @@ async function downloadAndInstallAndroidUpdate(
 
   try {
     const { path } = (await androidUpdate.download()) as { path: string };
+    // `install` resolves when the system installer opens, not when it finishes. The update stays
+    // pending so backing out of the installer and tapping install again works (Dec 6 audit, E3);
+    // a new check or dismissing the banner clears it.
     await androidUpdate.install(path);
-    pendingAndroidUpdate = null;
   } catch (error) {
     const message = toErrorMessage(error);
     if (/checksum|integrity|sha-?256/i.test(message)) {

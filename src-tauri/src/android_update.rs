@@ -99,6 +99,15 @@ fn copy_and_hash(
     Ok((copied, hex))
 }
 
+/// The APK a previous download left in the cache is this exact update: hash it again before it
+/// is reused (Dec 6 audit, E3: cancelling Android's installer must not force a new download).
+#[cfg(any(test, target_os = "android"))]
+fn cached_apk_matches(apk: &std::path::Path, expected: &str) -> Option<u64> {
+    let file = std::fs::File::open(apk).ok()?;
+    let (len, hex) = copy_and_hash(std::io::BufReader::new(file), std::io::sink(), |_| {}).ok()?;
+    (hex == expected).then_some(len)
+}
+
 /// `android_check_app_update`: `{ status: "unsupported" | "upToDate" | "available", … }`.
 pub async fn check_app_update(app: AppHandle) -> Result<serde_json::Value, String> {
     #[cfg(not(target_os = "android"))]
@@ -221,7 +230,7 @@ pub async fn open_install_permission_settings(app: AppHandle) -> Result<(), Stri
 
 #[cfg(target_os = "android")]
 pub mod android {
-    use super::{copy_and_hash, redirect_ok, update_paths, DownloadProgress};
+    use super::{cached_apk_matches, copy_and_hash, redirect_ok, update_paths, DownloadProgress};
     use endzone_core::update::{
         check_outcome, parse_manifest, CheckOutcome, ANDROID_MANIFEST_URL, MAX_MANIFEST_BYTES,
     };
@@ -309,6 +318,18 @@ pub mod android {
         progress: impl Fn(DownloadProgress),
     ) -> Result<String, String> {
         let (dest, tmp) = update_paths(cache);
+        let dest_str = || {
+            dest.to_str()
+                .map(str::to_string)
+                .ok_or_else(|| "APK path is not valid UTF-8".to_string())
+        };
+        if let Some(len) = cached_apk_matches(&dest, expected) {
+            progress(DownloadProgress {
+                downloaded: len,
+                total: Some(len),
+            });
+            return dest_str();
+        }
         if let Some(dir) = dest.parent() {
             std::fs::create_dir_all(dir)
                 .map_err(|e| format!("Failed to create updates directory: {e}"))?;
@@ -340,9 +361,7 @@ pub mod android {
         }
         std::fs::rename(&tmp, &dest)
             .map_err(|e| format!("Failed to finalize APK download: {e}"))?;
-        dest.to_str()
-            .map(str::to_string)
-            .ok_or_else(|| "APK path is not valid UTF-8".to_string())
+        dest_str()
     }
 }
 
@@ -377,6 +396,25 @@ mod tests {
             hex,
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
+    }
+
+    #[test]
+    fn a_cached_apk_is_reused_only_when_its_hash_still_matches() {
+        let dir = std::env::temp_dir().join(format!("ez-apk-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (apk, _) = update_paths(&dir);
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(
+            cached_apk_matches(&apk, abc),
+            None,
+            "nothing downloaded yet"
+        );
+        std::fs::create_dir_all(apk.parent().unwrap()).unwrap();
+        std::fs::write(&apk, b"abc").unwrap();
+        assert_eq!(cached_apk_matches(&apk, abc), Some(3));
+        std::fs::write(&apk, b"abd").unwrap();
+        assert_eq!(cached_apk_matches(&apk, abc), None, "changed on disk");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
