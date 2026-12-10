@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { slotsView, tile } from '../../test/fixtures';
 import type { TileView } from '../../types';
-import { displayOrder, guardOf, MAX_MOBILE_TILES, setSlots, slotScores, unplayableTiles } from './tileSlots';
+import {
+  displayOrder,
+  guardOf,
+  MAX_MOBILE_TILES,
+  resolveLayout,
+  setSlots,
+  slotScores,
+  unplayableTiles,
+} from './tileSlots';
 
 // The slot rules themselves (selection, margin, protection, break grace, Keep, pins, cuts) run in
 // the core and are tested there: crates/endzone-core/src/director/slots/tests.rs. These tests
@@ -13,9 +21,21 @@ describe('tileSlots adapter', () => {
     expect(displayOrder(order, 2, 'one_plus_three')).toEqual([2, 1, 0, 3]);
     expect(displayOrder(order, 0, 'one_plus_three')).toEqual([0, 1, 2, 3]);
     expect(displayOrder(order, 2, 'grid')).toEqual([0, 1, 2, 3]);
+    expect(displayOrder(order, 2, 'single')).toEqual([2, 1, 0, 3]);
     expect(displayOrder(order, 7, 'one_plus_three')).toEqual([0, 1, 2, 3]);
     expect(displayOrder(order, null, 'one_plus_three')).toEqual([0, 1, 2, 3]);
     expect(order).toEqual([0, 1, 2, 3]);
+  });
+
+  it('auto is one game alone, 2×2 sideways, and 1+3 upright', () => {
+    expect(resolveLayout('auto', false, 0)).toBe('single');
+    expect(resolveLayout('auto', true, 1)).toBe('single');
+    expect(resolveLayout('auto', false, 4)).toBe('one_plus_three');
+    expect(resolveLayout('auto', true, 4)).toBe('grid');
+    expect(resolveLayout('auto', true, 2)).toBe('grid');
+    expect(resolveLayout('single', true, 4)).toBe('single');
+    expect(resolveLayout('one_plus_three', true, 4)).toBe('one_plus_three');
+    expect(resolveLayout('grid', false, 4)).toBe('grid');
   });
 
   it('reads slot scores and guards from the core view', () => {

@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { Heading, KickerLine } from '../Heading';
-import { TeamLogo } from '../TeamLogo';
 
 export type SectionId = 'data' | 'src' | 'fav' | 'dir' | 'bb' | 'brk' | 'delay' | 'news' | 'time' | 'upd';
 
@@ -137,48 +136,5 @@ export function Box({
       ) : null}
       {children}
     </div>
-  );
-}
-
-/** Fictional sample scorebug behind the curtain (never a live score). */
-const SAMPLE = {
-  away: { abbr: 'CWT', color: 'var(--sample-a)' },
-  home: { abbr: 'IWS', color: 'var(--sample-h)' },
-};
-
-/**
- * Spoiler-free switch: pressing it drops a striped curtain over a sample scorebug and stamps
- * the NO SPOILERS blackout band (Endline) across it.
- */
-export function RevealSwitch({ checked, onChange }: { checked: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      className="reveal"
-      role="switch"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-    >
-      <span className="sr-only">Spoiler-free (beta)</span>
-      <span className="rv-bug" aria-hidden="true">
-        <TeamLogo team={SAMPLE.away} size={62} />
-        <b>17</b>
-        <i>Q4 6:52</i>
-        <b>20</b>
-        <TeamLogo team={SAMPLE.home} size={62} />
-      </span>
-      <span className="curtain" aria-hidden="true" />
-      <span className="stamp" aria-hidden="true">
-        <KickerLine label="Scores blacked out" stat="director still live" />
-        <span className={`eh${checked ? ' on' : ''}`} style={{ ['--run' as string]: '260px' }}>
-          <span className="ln">
-            <span className="t">NO SPOILERS</span>
-          </span>
-        </span>
-      </span>
-      <span className={`state${checked ? ' amber' : ''}`} aria-hidden="true">
-        Spoiler-free
-      </span>
-    </button>
   );
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createBridge, DEFAULT_SETTINGS, type Bridge } from './bridge';
+import { createBridge, DEFAULT_SETTINGS, withoutSpoilerMode, type Bridge } from './bridge';
 import { previewParams } from './bridge/browser';
 import { Dock, DockStrip, type AudioReadout, type DockMenu } from './components/Dock';
 import type { Quality } from './lib/multiview';
@@ -252,8 +252,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     void bridge
       .getSettings()
       .then((s) => {
-        settingsRef.current = s;
-        setSettings(s);
+        const next = withoutSpoilerMode(s);
+        settingsRef.current = next;
+        setSettings(next);
         setSettingsReady(true);
       })
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
@@ -403,7 +404,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   /** Master volume / mute: applied at once, saved shortly after (a drag sends many values). */
   const setMaster = useCallback(
     (patch: { masterVolume?: number; masterMuted?: boolean }) => {
-      const next = { ...settingsRef.current, ...patch };
+      const next = withoutSpoilerMode({ ...settingsRef.current, ...patch });
       settingsRef.current = next;
       setSettings(next);
       if (saveTimer.current != null) window.clearTimeout(saveTimer.current);
@@ -676,7 +677,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
 
   return (
     <div
-      className={`app${rm ? ' rm' : ''}${settings.spoilerFree ? ' spoiler-free' : ''}${railOpen ? '' : ' rail-off'}`}
+      className={`app${rm ? ' rm' : ''}${railOpen ? '' : ' rail-off'}`}
       data-theme="floodlight"
     >
       <a className="skip" href="#stage">
@@ -736,12 +737,16 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
                   const favoriteTeams = has
                     ? cur.filter((t) => favoriteKey(t.sport, t.id) !== favoriteKey(team.sport, team.id))
                     : [...cur, team];
-                  const next = { ...settingsRef.current, favoriteTeams };
+                  const next = withoutSpoilerMode({ ...settingsRef.current, favoriteTeams });
                   settingsRef.current = next;
                   setSettings(next);
                   void bridge
                     .saveSettings({ favoriteTeams })
-                    .then(setSettings)
+                    .then((saved) => {
+                      const shown = withoutSpoilerMode(saved);
+                      settingsRef.current = shown;
+                      setSettings(shown);
+                    })
                     .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
                 }
               : undefined
@@ -867,7 +872,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           tiles={snap?.tiles ?? []}
           reducedMotion={rm}
           initialTab={settingsTab}
-          onChange={setSettings}
+          onChange={(s) => {
+            const next = withoutSpoilerMode(s);
+            settingsRef.current = next;
+            setSettings(next);
+          }}
           onClose={closeSettings}
           onNudgeDelay={(tile, delta) => void send({ type: 'nudge_delay', tile, delta_ms: delta })}
           onFollowPicture={(tile, follow) => void send({ type: 'set_delay_follow', tile, on: follow })}

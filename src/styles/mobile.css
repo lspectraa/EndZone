@@ -480,6 +480,9 @@
 .m-seg b {
   font: 900 18px/1 var(--f-disp);
 }
+.m-seg.compact b {
+  font-size: 15px;
+}
 .m-seg small {
   font: 700 9.5px var(--f-num);
   letter-spacing: 0.08em;
@@ -551,21 +554,6 @@
   margin-top: 10px;
 }
 
-/* ---------- multiview layout toggle ---------- */
-.m-layout {
-  transition:
-    opacity var(--m-t-chrome) var(--ease),
-    transform var(--m-t-chrome) var(--ease);
-}
-.m-layout .m-seg button {
-  width: 64px;
-}
-.m-layout[data-hidden='1'] {
-  opacity: 0;
-  transform: translateY(-8px);
-  pointer-events: none;
-}
-
 /* ---------- the wall ---------- */
 .m-wall {
   display: grid;
@@ -585,6 +573,23 @@
 .m-wall[data-view='grid'] {
   grid-template-columns: 1fr 1fr;
   padding: 0 var(--m-pad) 4px;
+}
+.m-stage:has(.m-wall[data-view='single']) {
+  overflow: hidden;
+}
+.m-wall[data-view='single'] {
+  height: 100%;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+  padding: 0;
+}
+.m-wall[data-view='single'] .m-tile.r-main {
+  aspect-ratio: auto;
+  min-height: 0;
+  height: auto;
+  margin: 0;
 }
 .m-wall[data-view='player'] .m-tile.r-main {
   grid-column: 1 / -1;
@@ -699,6 +704,10 @@
   border: 3px solid var(--tally);
   box-shadow: inset 0 0 0 1px var(--shadow-hard);
 }
+.m-tile.bare.pgm::after {
+  border: 0;
+  box-shadow: none;
+}
 .m-tile.promoted::after {
   border: 3px solid var(--amber);
 }
@@ -712,6 +721,9 @@
   height: 30px;
   pointer-events: none;
   background: linear-gradient(135deg, transparent 0 50%, var(--amber) 50% 62%, transparent 62%);
+}
+.m-tile.bare.listen::before {
+  display: none;
 }
 .m-surface,
 .m-surface canvas,
@@ -914,8 +926,7 @@
 .m-tile.listen:not(.r-main)::before {
   display: none;
 }
-/* On a phone-width main tile the bug needs the full row, so the chip drops to its icon and the
-   bug keeps clear of it (the label below the tile already says "you're hearing this"). */
+/* On a phone-width main tile the bug needs the full row, so the chip drops to its icon. */
 @container (max-width: 560px) {
   .m-tile.r-main .m-aud {
     width: 30px;
@@ -999,30 +1010,6 @@
   background: var(--chip-am-bg);
   color: var(--amber);
 }
-.m-pgm-l {
-  position: absolute;
-  z-index: 7;
-  left: 0;
-  bottom: 0;
-  padding: 5px 14px 4px 12px;
-  background: var(--paper);
-  color: var(--on-paper);
-  font: 500 12.5px var(--f-ui);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
-}
-.m-pgm-l b {
-  font: 900 15px var(--f-disp);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
-.m-tile.is-break .m-pgm-l,
-.m-tile.is-final .m-pgm-l {
-  display: none;
-}
-.m-wall[data-view='player'] .m-pgm-l {
-  display: none;
-}
-
 /* commercial lower-third */
 .m-l3 {
   position: absolute;
@@ -1096,6 +1083,10 @@
   font: 900 15px var(--f-disp);
   text-transform: uppercase;
   color: var(--ink);
+}
+.m-note span {
+  max-width: 36em;
+  overflow-wrap: anywhere;
 }
 .m-note a {
   color: var(--amber);
@@ -1675,6 +1666,37 @@
   background: var(--ch);
   outline: 1px solid var(--plate);
 }
+.m-story {
+  margin: 10px var(--m-pad) 0;
+}
+.m-story p {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.35;
+}
+.m-story [role='tablist'] {
+  display: flex;
+  gap: 6px;
+}
+.m-story [role='tab'] {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1.5px solid var(--line-2);
+  background: var(--surf-2);
+  color: var(--ink-2);
+  font: 800 11.5px var(--f-ui);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  clip-path: var(--cut);
+}
+.m-story [role='tab'][aria-selected='true'] {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
 .m-cta {
   display: flex;
   gap: 12px;
@@ -2120,7 +2142,11 @@
 .m-slab-body {
   position: relative;
   width: 100%;
-  padding: 0 var(--m-pad) calc(var(--m-bot) + 16px);
+  max-height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 12px var(--m-pad) calc(var(--m-bot) + 16px);
+  background: linear-gradient(180deg, var(--sheet-1), var(--sheet-2));
 }
 .m-slab-body > .kick {
   margin: 0 0 10px;
@@ -2194,8 +2220,8 @@
   opacity: 0.8;
 }
 .m-slab-back {
-  margin-top: 12px;
-  float: right;
+  display: flex;
+  margin: 12px 0 0 auto;
 }
 
 /* ---------- desktop panels, full screen on the phone ---------- */
@@ -2211,6 +2237,7 @@
 [data-ui='mobile'] .m-app .set-screen .set-side {
   position: static;
   width: auto;
+  min-width: 0;
   height: auto;
   padding: 8px var(--m-pad) 0;
   border: 0;
@@ -2227,17 +2254,26 @@
 [data-ui='mobile'] .m-app .set-screen .set-menu {
   display: flex;
   flex-direction: row;
+  align-items: center;
   gap: 6px;
+  min-width: 0;
   overflow-x: auto;
   margin: 6px calc(-1 * var(--m-pad)) 0;
-  padding: 0 var(--m-pad) 8px;
+  padding: 6px var(--m-pad) 10px;
   scrollbar-width: none;
 }
-[data-ui='mobile'] .m-app .set-screen .set-menu button {
+[data-ui='mobile'] .m-app .set-screen .set-menu button,
+[data-ui='mobile'] .m-app .set-screen .set-menu button:hover,
+[data-ui='mobile'] .m-app .set-screen .set-menu button[aria-selected='true'] {
   flex: 0 0 auto;
+  align-items: center;
   width: auto;
   min-height: 44px;
   padding: 0 14px;
+  transform: none;
+}
+[data-ui='mobile'] .m-app .set-screen .set-menu button[aria-selected='true']::after {
+  inset: 4px -4px -4px 6px;
 }
 [data-ui='mobile'] .m-app .set-screen .set-menu button small {
   display: none;
@@ -2259,7 +2295,19 @@
   display: none;
 }
 [data-ui='mobile'] .m-app .set-screen .pcards {
-  grid-template-columns: 1fr;
+  grid-auto-flow: row;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-columns: minmax(0, 1fr);
+}
+[data-ui='mobile'] .m-app .set-screen .pc,
+[data-ui='mobile'] .m-app .set-screen .pc:hover,
+[data-ui='mobile'] .m-app .set-screen .pc[aria-checked='true'] {
+  min-width: 0;
+  transform: none;
+}
+[data-ui='mobile'] .m-app .set-screen .pc b,
+[data-ui='mobile'] .m-app .set-screen .pc small {
+  overflow-wrap: anywhere;
 }
 [data-ui='mobile'] .m-app .set-screen .inrow {
   flex-wrap: wrap;
@@ -2340,13 +2388,77 @@
   overflow: hidden;
 }
 
-/* ---------- landscape player: the tile fills the height ---------- */
-@media (orientation: landscape) {
-  .m-app[data-view='player'] .m-wall .m-tile.r-main {
-    max-height: calc(100vh - var(--m-tab-h) - var(--m-dock-h) - var(--m-top));
-    margin: 0 auto;
-    width: auto;
-  }
+/* ---------- landscape playback: games fill the screen, chrome overlays ---------- */
+.m-app[data-landscape='1'] {
+  --nav-s: 0px;
+  --dock-s: 0px;
+}
+.m-app[data-landscape='1']::after {
+  display: none;
+}
+.m-app[data-landscape='1'] .m-stage {
+  bottom: 0;
+  padding: var(--m-top) var(--m-right) var(--m-bot) var(--m-left);
+  overflow: hidden;
+}
+.m-app[data-landscape='1'] .m-ptab,
+.m-app[data-landscape='1'] .m-pinfo,
+.m-app[data-landscape='1'] .m-benchk,
+.m-app[data-landscape='1'] .m-binfo,
+.m-app[data-landscape='1'] .m-grows {
+  display: none;
+}
+.m-app[data-landscape='1'] .m-dock {
+  bottom: 0;
+}
+.m-app[data-landscape='1'] .m-wall {
+  height: 100%;
+  min-height: 0;
+  align-items: stretch;
+  align-content: stretch;
+  padding: 0;
+  gap: 4px;
+}
+.m-app[data-landscape='1'] .m-tile:not(.r-hidden):not(.r-pip) {
+  aspect-ratio: auto;
+  min-height: 0;
+  height: auto;
+}
+.m-app[data-landscape='1'] .m-wall[data-view='grid'] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+}
+.m-app[data-landscape='1'] .m-wall[data-view='p13'] {
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+}
+.m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-main {
+  grid-column: 1;
+  grid-row: 1 / span 3;
+  margin: 0;
+}
+.m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-bench[data-pos='10'] {
+  grid-column: 2;
+  grid-row: 1;
+}
+.m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-bench[data-pos='20'] {
+  grid-column: 2;
+  grid-row: 2;
+}
+.m-app[data-landscape='1'] .m-wall[data-view='p13'] .m-tile.r-bench[data-pos='30'] {
+  grid-column: 2;
+  grid-row: 3;
+}
+.m-app[data-landscape='1'] .m-wall[data-view='single'],
+.m-app[data-landscape='1'] .m-wall[data-view='player'] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.m-app[data-landscape='1'] .m-wall[data-view='single'] .m-tile.r-main,
+.m-app[data-landscape='1'] .m-wall[data-view='player'] .m-tile.r-main {
+  max-height: none;
+  width: 100%;
+  margin: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

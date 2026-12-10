@@ -19,7 +19,8 @@ export interface AutoHide {
   touch: () => boolean;
   /** Restart the timer without the reveal rule (keys, wheel, sheet buttons). */
   poke: () => void;
-  hide: () => void;
+  /** Hide now. Returns false when the controls are pinned (another screen, a sheet, a capture). */
+  hide: () => boolean;
 }
 
 /** Multiview controls (nav, dock, layout toggle) slide away ~4 s after the last touch. */
@@ -71,9 +72,10 @@ export function useAutoHide({ enabled, holdOpen, delayMs = AUTO_HIDE_MS }: Optio
   }, [arm]);
 
   const hide = useCallback(() => {
-    if (!live) return;
+    if (!live) return false;
     clear();
     set(false);
+    return true;
   }, [live]);
 
   return { up: enabled ? up : true, touch, poke, hide };

@@ -49,6 +49,18 @@ describe('browser preview: the phone screens (approximate mirror of director/slo
     stop();
   });
 
+  it('a stream that will not play stays off, even the program', async () => {
+    const { on, slots, stop } = await open();
+    await on();
+    expect(slots().order).toContain(4);
+    await on(4, [4]);
+    expect(slots().order).not.toContain(4);
+    expect(slots().order).toHaveLength(4);
+    await on(4, []);
+    expect(slots().order).not.toContain(4);
+    stop();
+  });
+
   it('pins leave room for the program and the director', async () => {
     const { b, on, slots, stop } = await open();
     await on();

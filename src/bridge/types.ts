@@ -81,6 +81,11 @@ export interface Bridge {
   openProviderWindow(tile: number, url: string): Promise<void>;
 }
 
+/** Spoiler-free mode is gone. A settings file can still carry the old flag; it must not hide scores. */
+export function withoutSpoilerMode(s: Settings): Settings {
+  return s.spoilerFree ? { ...s, spoilerFree: false } : s;
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   dataAdapter: 'demo',
   cfbdKeyHint: 'not set',

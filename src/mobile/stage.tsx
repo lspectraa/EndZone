@@ -41,11 +41,13 @@ export function Wall({
   };
 }) {
   const sorted = [...items].sort((a, b) => a.tile.index - b.tile.index);
+  const bare = view === 'single' || view === 'player';
   return (
     <div className="m-wall" data-view={view}>
       {sorted.map((w) => (
         <MobileTile
           key={w.tile.index}
+          bare={bare}
           tile={w.tile}
           game={w.game}
           role={w.role}
@@ -67,6 +69,7 @@ export function Wall({
           onRemove={common.onRemove}
           onFrame={common.onFrame}
           onPlaybackFailed={common.onPlaybackFailed}
+          onStreamError={common.onStreamError}
         />
       ))}
       {children}

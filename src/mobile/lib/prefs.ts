@@ -1,11 +1,11 @@
-import { MAX_MOBILE_TILES, type Layout } from './tileSlots';
+import { layoutChoice, MAX_MOBILE_TILES, type LayoutChoice } from './tileSlots';
 
 /**
  * Phone-only preferences, stored on the phone (localStorage). Nothing here is secret. The swap
  * margin is not here: the phone uses the director's shared switch margin (`directorMargin`).
  */
 export interface MobilePrefs {
-  layout: Layout;
+  layout: LayoutChoice;
   /** Screens that play on mobile data (Wi-Fi always plays 4). */
   cellularTiles: 1 | 2 | 4;
   /** Cap streams at 720p on mobile data. */
@@ -21,7 +21,7 @@ export interface MobilePrefs {
 export const PREFS_KEY = 'endzone.mobile.prefs';
 
 export const DEFAULT_PREFS: MobilePrefs = {
-  layout: 'one_plus_three',
+  layout: 'auto',
   cellularTiles: 2,
   cellularCap720: true,
   backgroundAudio: true,
@@ -45,7 +45,7 @@ export function parsePrefs(raw: string | null): MobilePrefs {
   const bool = (k: keyof MobilePrefs) => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_PREFS[k]);
   const ct = o.cellularTiles;
   return {
-    layout: o.layout === 'grid' || o.layout === 'one_plus_three' ? o.layout : DEFAULT_PREFS.layout,
+    layout: layoutChoice(typeof o.layout === 'string' ? o.layout : null) ?? DEFAULT_PREFS.layout,
     cellularTiles: ct === 1 || ct === 2 || ct === 4 ? ct : DEFAULT_PREFS.cellularTiles,
     cellularCap720: bool('cellularCap720') as boolean,
     backgroundAudio: bool('backgroundAudio') as boolean,

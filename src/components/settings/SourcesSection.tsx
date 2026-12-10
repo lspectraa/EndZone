@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
+import { BACK, useBackLayer } from '../../lib/backStack';
 import type { Bridge } from '../../bridge';
 import type {
   AddonInfo,
@@ -154,6 +155,7 @@ interface Props {
 export function SourcesSection({ bridge, total, games = [], onOpenDelay, onSummary, now = Date.now }: Props) {
   const [state, setState] = useState<SourcesState | null>(null);
   const [view, setView] = useState<View>({ kind: 'list' });
+  useBackLayer(view.kind !== 'list', () => setView({ kind: 'list' }), BACK.sourceView);
   const [err, setErr] = useState<string | null>(null);
   const [checking, setChecking] = useState<Set<string>>(new Set());
   const [loadingLine, setLoadingLine] = useState<string | null>(null);

@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.util.Rational
 import android.webkit.WebSettings
 import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
@@ -41,6 +42,32 @@ class MainActivity : TauriActivity() {
     webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
     // Streams start without a tap (the director switches audio between tiles).
     webView.settings.mediaPlaybackRequiresUserGesture = false
+    // The system back gesture asks the page to close the open sheet or page. It finishes the
+    // activity only from the root screen (Live, nothing open).
+    onBackPressedDispatcher.addCallback(
+      this,
+      object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+          val view = web
+          if (view == null) {
+            finishIfUnhandled()
+            return
+          }
+          view.evaluateJavascript(
+            "(function(){try{return !!(window.__endzoneBack&&window.__endzoneBack())}catch(e){return false}})()",
+          ) { raw ->
+            if (raw == "true") return@evaluateJavascript
+            finishIfUnhandled()
+          }
+        }
+
+        private fun finishIfUnhandled() {
+          isEnabled = false
+          onBackPressedDispatcher.onBackPressed()
+          isEnabled = true
+        }
+      },
+    )
   }
 
   override fun onStart() {

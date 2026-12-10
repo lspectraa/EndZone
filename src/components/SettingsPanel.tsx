@@ -23,7 +23,7 @@ import {
   type TimingSpec,
 } from '../lib/settingsControls';
 import { BigSwitch, Knob, Meter, PictureCards } from './settings/controls';
-import { Box, RevealSwitch, SectionHead, type SectionId } from './settings/parts';
+import { Box, SectionHead, type SectionId } from './settings/parts';
 import { sourcesSummary } from '../lib/sourcesText';
 import { SourcesSection } from './settings/SourcesSection';
 import { RefreshIcon } from './icons';
@@ -464,7 +464,7 @@ export function SettingsPanel({
     fav: `${s.favoriteSports.length} sports · ${s.favoriteTeams.length} teams`,
     dir: `+${sticky + margin} to cut`,
     bb: s.baseballNoHitWatch ? 'No-hit on' : '—',
-    brk: s.spoilerFree ? 'Spoiler-free' : 'Scores on',
+    brk: s.useMpvForTuners ? 'mpv for tuners' : 'Lower-third',
     delay: delayTile ? `T${delayTile.index + 1} ${formatKnob(delayTile.delayMs)}` : '—',
     news: `${s.newsFeeds.length} ${s.newsFeeds.length === 1 ? 'feed' : 'feeds'}`,
     time: `Scores every ${formatSeconds(timingMs(SCOREBOARD_POLL_METER, s.scoreboardPollMs))}`,
@@ -771,20 +771,10 @@ export function SettingsPanel({
     brk: () => (
       <>
         <SectionHead id="brk" n="06" title="Breaks & display" total={total}>
-          Whether the grid shows scores. A tile in a commercial break keeps its picture: a lower-third shows
-          the break, and the sound comes back on its own when play resumes.
+          A tile in a commercial break keeps its picture: a lower-third shows the break, and the sound comes
+          back on its own when play resumes.
         </SectionHead>
         <div className="grid2">
-          <Box
-            span
-            title="Spoiler-free (beta)"
-            aside="hides scores and win probability in the grid and ticker"
-          >
-            <RevealSwitch checked={s.spoilerFree} onChange={(on) => void save({ spoilerFree: on })} />
-            <p className="hint">
-              Press to drop the curtain. The director keeps working; captions skip score numbers.
-            </p>
-          </Box>
           <Box span>
             <BigSwitch
               label="Use mpv for MPEG-TS tuner streams"

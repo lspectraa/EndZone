@@ -9,14 +9,74 @@ import type { Command, Promotion, SlotGuard, SlotsView, TileView } from '../../t
 
 export type { Promotion, SlotGuard, SlotsView };
 
-export type Layout = 'one_plus_three' | 'grid';
+/** What the user saved. `auto` picks a screen arrangement as the phone moves. */
+export type LayoutChoice = 'auto' | 'single' | 'one_plus_three' | 'grid';
+
+/** The arrangement actually drawn. */
+export type Layout = 'single' | 'one_plus_three' | 'grid';
+
+/** `?layout=` and a stored preference. Unknown values are not a choice. */
+export function layoutChoice(raw: string | null | undefined): LayoutChoice | null {
+  switch (raw) {
+    case 'auto':
+    case 'single':
+    case 'one_plus_three':
+    case 'grid':
+      return raw;
+    case '1':
+    case '1p1':
+      return 'single';
+    case '1p3':
+      return 'one_plus_three';
+    case '2x2':
+      return 'grid';
+    default:
+      return null;
+  }
+}
+
+/**
+ * Auto: one game fills the screen; sideways with more than one game is 2×2; upright is 1+3.
+ * A saved choice stays put when the phone rotates.
+ */
+export function resolveLayout(choice: LayoutChoice, landscape: boolean, shown: number): Layout {
+  switch (choice) {
+    case 'single':
+    case 'one_plus_three':
+    case 'grid':
+      return choice;
+    case 'auto':
+      if (shown <= 1) return 'single';
+      return landscape ? 'grid' : 'one_plus_three';
+    default: {
+      const never: never = choice;
+      return never;
+    }
+  }
+}
+
+/** Wall `data-view` for a resolved layout. */
+export function wallView(layout: Layout): 'single' | 'p13' | 'grid' {
+  switch (layout) {
+    case 'single':
+      return 'single';
+    case 'one_plus_three':
+      return 'p13';
+    case 'grid':
+      return 'grid';
+    default: {
+      const never: never = layout;
+      return never;
+    }
+  }
+}
 
 /** Hard limit on the phone (decision 6; core `SlotConfig::MAX_SCREENS`). */
 export const MAX_MOBILE_TILES = 4;
 
-/** Screen order for a layout: 1+3 puts the program on the big screen. Doesn't change the state. */
+/** Screen order for a layout: 1+3 and single put the program on the big screen. Doesn't change the state. */
 export function displayOrder(order: number[], program: number | null, layout: Layout): number[] {
-  if (layout !== 'one_plus_three' || program === null) return order;
+  if (layout === 'grid' || program === null) return order;
   const at = order.indexOf(program);
   if (at <= 0) return order;
   const out = order.slice();

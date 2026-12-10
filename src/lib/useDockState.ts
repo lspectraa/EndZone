@@ -29,7 +29,8 @@ export interface DockState {
 /**
  * Control bar state (NOTES "Components": `useDockState()`): `collapsed` is the user's persisted
  * choice; while expanded the bar auto-hides to the strip after 2.6 s idle, never while a menu is
- * open or the bar is hovered or focused. `autoHide: false` pins it (captures, tests).
+ * open or the bar is hovered or focused. A press anywhere else hides it at once; the press
+ * itself does not count as activity. `autoHide: false` pins it (captures, tests).
  */
 export function useDockState({
   autoHide = true,
@@ -40,8 +41,10 @@ export function useDockState({
   const [idle, setIdle] = useState(false);
   const dockRef = useRef<HTMLDivElement | null>(null);
   const timer = useRef<number | null>(null);
-  const live = useRef({ autoHide, menuOpen, collapsed, idleMs });
-  live.current = { autoHide, menuOpen, collapsed, idleMs };
+  /** A press outside the bar hides it; moves from that same press must not bring it back. */
+  const suppressMove = useRef(false);
+  const live = useRef({ autoHide, menuOpen, collapsed, idle, idleMs });
+  live.current = { autoHide, menuOpen, collapsed, idle, idleMs };
 
   const clear = () => {
     if (timer.current != null) window.clearTimeout(timer.current);
@@ -85,16 +88,48 @@ export function useDockState({
 
   useEffect(() => {
     poke();
-    const onMove = () => poke();
+    const onMove = () => {
+      if (suppressMove.current) return;
+      poke();
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== 'h') poke();
     };
+    let press = 0;
+    let release = 0;
+    const onDown = (e: PointerEvent) => {
+      press += 1;
+      const bar = dockRef.current;
+      if (bar && e.target instanceof Node && bar.contains(e.target)) {
+        suppressMove.current = false;
+        return;
+      }
+      const s = live.current;
+      if (!s.autoHide || s.collapsed || s.menuOpen || s.idle) return;
+      suppressMove.current = true;
+      s.idle = true;
+      clear();
+      setIdle(true);
+    };
+    const onUp = () => {
+      const n = press;
+      // The press's own movement must not count as the activity that brings the bar back.
+      window.clearTimeout(release);
+      release = window.setTimeout(() => {
+        if (press === n) suppressMove.current = false;
+      }, 0);
+    };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointerup', onUp);
     return () => {
       clear();
+      window.clearTimeout(release);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointerup', onUp);
     };
   }, [poke, autoHide]);
 

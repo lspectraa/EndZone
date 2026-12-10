@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } fr
 import { canEmbed } from '../lib/embed';
 import { tileAriaLabel } from '../lib/format';
 import { createPlayer, DemoFieldPlayer, type CapturedFrame, type Player } from '../players';
+import { STREAM_ERRORS } from '../players/hlsPlayer';
 import type { GameView, TileView } from '../types';
 import { TeamLogo } from '../components/TeamLogo';
 import { Icon } from './parts';
@@ -21,6 +22,8 @@ export interface TileHandlers {
   onFrame: (tile: number, frame: CapturedFrame) => Promise<unknown>;
   /** The stream failed: try another source. Rejects when none is left. */
   onPlaybackFailed: (tile: number) => Promise<void>;
+  /** The error card is up (true) or the stream is playing again (false). */
+  onStreamError: (tile: number, failed: boolean) => void;
 }
 
 interface Props extends TileHandlers {
@@ -42,11 +45,12 @@ interface Props extends TileHandlers {
   pinned: boolean;
   /** Just promoted by the director: amber outline and the "Director · in" stamp. */
   promoted: boolean;
+  /** One game fills the screen: no program frame, corner flag, or audio chip. */
+  bare: boolean;
 }
 
 const LONG_PRESS_MS = 500;
 const GIVE_UP_MS = 20_000;
-const STREAM_FAIL = "Couldn't load the stream. Check the URL, or whether the server is up and reachable.";
 
 function sourceKey(t: TileView): string {
   return t.source ? JSON.stringify(t.source.kind) : 'none';
@@ -86,17 +90,21 @@ export function MobileTile(p: Props) {
     const sourceId = t.source.id;
     let cancel = false;
     let giveUp = 0;
+    let shown: string | null = null;
+    const show = (msg: string) => {
+      if (cancel || shown) return;
+      shown = msg;
+      setError(msg);
+    };
     const fail = (msg: string) => {
       if (giveUp) window.clearTimeout(giveUp);
       giveUp = 0;
       if (!sourceId || reported.current === sourceId) {
-        if (!cancel) setError(msg);
+        show(msg);
         return;
       }
       reported.current = sourceId;
-      cb.current.onPlaybackFailed(t.index).catch(() => {
-        if (!cancel) setError(msg);
-      });
+      cb.current.onPlaybackFailed(t.index).catch(() => show(msg));
     };
     pl.onError?.((msg) => (pl.backend === 'hls' ? fail(msg) : !cancel && setError(msg)));
     pl.attach(el);
@@ -104,7 +112,7 @@ export function MobileTile(p: Props) {
     if (pl.backend === 'hls') {
       giveUp = window.setTimeout(() => {
         const v = el.querySelector('video');
-        if (!v || v.readyState < 1) fail(STREAM_FAIL);
+        if (!v || v.readyState < 1) fail(STREAM_ERRORS.timeout);
       }, GIVE_UP_MS);
     }
     return () => {
@@ -115,6 +123,11 @@ export function MobileTile(p: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, t.index, attempt, blocked]);
+
+  useEffect(() => {
+    cb.current.onStreamError(t.index, error != null);
+    return () => cb.current.onStreamError(t.index, false);
+  }, [error, t.index]);
 
   // Commercial check and scorebug: sample decoded frames while the app is in front.
   const kind = t.source?.kind.kind;
@@ -183,6 +196,7 @@ export function MobileTile(p: Props) {
   const cls = [
     'm-tile',
     `r-${role}`,
+    p.bare && 'bare',
     t.featured && 'pgm',
     p.listening && 'listen',
     heard && 'heard',
@@ -260,7 +274,7 @@ export function MobileTile(p: Props) {
           <span className="lbl">{t.source.label}</span>
         </div>
       )}
-      {role !== 'pip' && (
+      {role !== 'pip' && !p.bare && (
         <AudioChip t={t} listening={p.listening} masterMuted={p.masterMuted} small={small} />
       )}
       {p.pinned && role !== 'pip' && (
@@ -308,12 +322,6 @@ export function MobileTile(p: Props) {
             Retry
           </button>
         </div>
-      )}
-      {role === 'main' && (
-        <span className="m-pgm-l" aria-hidden="true">
-          <b>{t.featured ? 'Program' : `Tile ${t.index + 1}`}</b>
-          {p.listening ? ' · you’re hearing this' : ''}
-        </span>
       )}
     </div>
   );

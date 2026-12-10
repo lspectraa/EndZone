@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { createBridge, DEFAULT_SETTINGS, type Bridge } from '../bridge';
+import { createBridge, DEFAULT_SETTINGS, withoutSpoilerMode, type Bridge } from '../bridge';
 import { previewParams } from '../bridge/browser';
 import { createNativeMedia, type NativeMedia } from '../bridge/mobileNative';
 import { AppUpdateBanner } from '../components/AppUpdateBanner';
@@ -16,18 +16,23 @@ import { capacityFor, currentNet, loadPrefs, savePrefs, type MobilePrefs, type N
 import {
   displayOrder,
   guardOf,
+  layoutChoice,
+  resolveLayout,
+  type LayoutChoice,
   setSlots,
   slotScores as scoresOf,
   unplayableTiles,
-  type Layout,
+  wallView,
 } from './lib/tileSlots';
 import { useAutoHide } from './lib/useAutoHide';
+import { useLandscape } from './lib/useLandscape';
 import { useNativeMedia } from './lib/useNativeMedia';
 import { INITIAL_FOCUS, onFocus, ownChange, userMuteChanged, type FocusState } from './lib/focusPolicy';
+import { BACK, androidBack, useBackLayer } from '../lib/backStack';
 import { gameFor, isCommercial, playableHere, promotionText, sessionLine, tileName } from './lib/view';
 import type { TileRole } from './MobileTile';
 import { ControlsSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
-import { Icon, PageHead, Segmented } from './parts';
+import { Icon } from './parts';
 import { Home } from './screens/Home';
 import { DirectorPage, PhonePage, SettingsList, type SettingsPage } from './screens/Settings';
 import {
@@ -66,7 +71,7 @@ interface MobilePreview {
   pip: boolean;
   sheet: 'controls' | 'slab' | 'swap' | null;
   page: SettingsPage | null;
-  layout: Layout | null;
+  layout: LayoutChoice | null;
   chrome: 'hidden' | null;
   hint: boolean;
 }
@@ -89,7 +94,7 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
     pip: get('pip') === '1',
     sheet: sheet === 'controls' || sheet === 'slab' || sheet === 'swap' ? sheet : null,
     page: page && PAGES.includes(page) ? (page as SettingsPage) : null,
-    layout: get('layout') === 'grid' ? 'grid' : get('layout') === '1p3' ? 'one_plus_three' : null,
+    layout: layoutChoice(get('layout')),
     chrome: get('chrome') === 'hidden' ? 'hidden' : null,
     hint: get('hint') === '1',
   };
@@ -138,6 +143,12 @@ export function MobileApp({
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [hint, setHint] = useState(preview.hint);
   const [docHidden, setDocHidden] = useState(typeof document !== 'undefined' && document.hidden);
+  /** Tiles whose stream is showing the error card. */
+  const [broken, setBroken] = useState<Set<number>>(() => new Set());
+  /** Broken tiles the user removed. They leave with the next `set_slots` and stay off for the removal window. */
+  const [dropped, setDropped] = useState<Set<number>>(() => new Set());
+  const brokenRef = useRef(broken);
+  brokenRef.current = broken;
   const snapRef = useRef(snap);
   snapRef.current = snap;
 
@@ -153,8 +164,9 @@ export function MobileApp({
     void bridge
       .getSettings()
       .then((s) => {
-        settingsRef.current = s;
-        setSettings(s);
+        const next = withoutSpoilerMode(s);
+        settingsRef.current = next;
+        setSettings(next);
         setSettingsReady(true);
       })
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
@@ -222,7 +234,7 @@ export function MobileApp({
   const saveTimer = useRef<number | null>(null);
   const setMaster = useCallback(
     (patch: { masterVolume?: number; masterMuted?: boolean }) => {
-      const next = { ...settingsRef.current, ...patch };
+      const next = withoutSpoilerMode({ ...settingsRef.current, ...patch });
       settingsRef.current = next;
       setSettings(next);
       if (saveTimer.current != null) window.clearTimeout(saveTimer.current);
@@ -252,7 +264,11 @@ export function MobileApp({
 
   // ---- the 4-tile layer (core director/slots.rs; this UI only shows it and sends commands) ----
   const capacity = capacityFor(prefs, net);
-  const unplayable = useMemo(() => (snap ? unplayableTiles(snap.tiles, playableHere).join(',') : ''), [snap]);
+  const unplayable = useMemo(() => {
+    const ids = new Set(snap ? unplayableTiles(snap.tiles, playableHere) : []);
+    for (const t of dropped) ids.add(t);
+    return [...ids].sort((a, b) => a - b).join(',');
+  }, [snap, dropped]);
   const hasSnap = snap != null;
   const slotsOn = snap?.slots != null;
   useEffect(() => {
@@ -276,10 +292,24 @@ export function MobileApp({
 
   const program = snap?.featured ?? null;
   const listening = snap ? (snap.audioTile ?? snap.featured) : null;
+  const landscape = useLandscape();
   const shownOrder = slots?.order;
+  const layout = resolveLayout(prefs.layout, landscape, shownOrder?.length ?? 0);
+  useEffect(() => {
+    if (!shownOrder) return;
+    setDropped((prev) => {
+      let changed = false;
+      const next = new Set<number>();
+      for (const t of prev) {
+        if (shownOrder.includes(t)) next.add(t);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [shownOrder]);
   const order = useMemo(
-    () => displayOrder(shownOrder ?? [], program, prefs.layout),
-    [shownOrder, program, prefs.layout],
+    () => displayOrder(shownOrder ?? [], program, layout),
+    [shownOrder, program, layout],
   );
 
   // Preview: open a sheet once the tiles are up.
@@ -327,11 +357,57 @@ export function MobileApp({
   // ---- view and chrome ----
   const view: 'mv' | 'player' | 'pip' = pip ? 'pip' : player ? 'player' : 'mv';
   const covered = view === 'mv' && tab !== 'multiview';
+  const settingsSection: SectionId | null =
+    page === 'sources' ? 'src' : page && page !== 'director' && page !== 'phone' ? page : null;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  useBackLayer(overlay != null, () => setOverlay(null), BACK.overlay);
+  useBackLayer(settingsOpen && settingsSection != null, () => setPage(null), BACK.settingsSection);
+  useBackLayer(
+    settingsOpen && (page === 'director' || page === 'phone'),
+    () => setPage(null),
+    BACK.settingsPage,
+  );
+  useBackLayer(
+    settingsOpen,
+    () => {
+      setPage(null);
+      setSettingsOpen(false);
+    },
+    BACK.settings,
+  );
+  useBackLayer(player && view !== 'pip', () => setPlayer(false), BACK.player);
+  useBackLayer(tab !== 'home' && view === 'mv', () => setTab('home'), BACK.tab);
+  useEffect(() => {
+    const w = window as Window & { __endzoneBack?: () => boolean };
+    w.__endzoneBack = () => (viewRef.current === 'pip' ? false : androidBack());
+    return () => {
+      delete w.__endzoneBack;
+    };
+  }, []);
+  // Sideways playback is the games only: no nav, no titles. The system bars hide with it.
+  const landscapeWatch =
+    landscape && (view === 'player' || (view === 'mv' && tab === 'multiview'));
   const autoHide = useAutoHide({
-    enabled: view === 'mv' && tab === 'multiview' && !frozen && page == null,
+    enabled:
+      view !== 'pip' &&
+      !frozen &&
+      page == null &&
+      (view === 'player' || (view === 'mv' && tab === 'multiview')),
     holdOpen: overlay != null,
   });
   const chromeUp = preview.chrome === 'hidden' ? false : autoHide.up;
+  const { hide: hideChrome, poke: showChrome } = autoHide;
+  const { available: nativeReady, setImmersive } = native;
+  useEffect(() => {
+    if (landscapeWatch) hideChrome();
+    else showChrome();
+  }, [landscapeWatch, hideChrome, showChrome]);
+  useEffect(() => {
+    if (!nativeReady || !landscapeWatch) return;
+    setImmersive(true);
+    return () => setImmersive(false);
+  }, [landscapeWatch, nativeReady, setImmersive]);
   const hintShown = useRef(false);
   useEffect(() => {
     if (chromeUp || prefs.hintSeen || hintShown.current || view !== 'mv' || tab !== 'multiview') return;
@@ -361,14 +437,26 @@ export function MobileApp({
     [send],
   );
   const lastTap = useRef<{ tile: number; at: number } | null>(null);
+  const chromeRef = useRef(false);
+  chromeRef.current = chromeUp;
+  /** This press already dismissed the volume bar, so the tap must not also change the game. */
+  const pressHides = useRef(false);
   const onTap = useCallback(
     (tile: number) => {
       const t = performance.now();
       const prev = lastTap.current;
       lastTap.current = { tile, at: t };
-      if (view !== 'mv') return;
+      if (view !== 'mv') {
+        pressHides.current = false;
+        return;
+      }
       if (prev && prev.tile === tile && t - prev.at < DOUBLE_TAP_MS) {
+        pressHides.current = false;
         openPlayer(tile);
+        return;
+      }
+      if (pressHides.current) {
+        pressHides.current = false;
         return;
       }
       if (autoHide.touch()) return; // the first tap only reveals the controls
@@ -388,21 +476,44 @@ export function MobileApp({
     [send, toast],
   );
   const removeFromScreen = useCallback(
-    (tile: number) =>
+    (tile: number) => {
+      // A stream that won't play can be the program and the audio tile. Remove is refused
+      // then; listing it unplayable takes it off and the next game fills the screen.
+      if (brokenRef.current.has(tile)) {
+        setDropped((prev) => {
+          if (prev.has(tile)) return prev;
+          const next = new Set(prev);
+          next.add(tile);
+          return next;
+        });
+        toast(`Tile ${tile + 1} off screen · the next best game fills it`);
+        return;
+      }
       void send({ type: 'remove_slot', tile }).then(
         (ok) => ok && toast(`Tile ${tile + 1} off screen · the next best game fills it`),
-      ),
+      );
+    },
     [send, toast],
   );
+  const onStreamError = useCallback((tile: number, failed: boolean) => {
+    setBroken((prev) => {
+      if (prev.has(tile) === failed) return prev;
+      const next = new Set(prev);
+      if (failed) next.add(tile);
+      else next.delete(tile);
+      return next;
+    });
+  }, []);
   const setMargin = useCallback(
     (v: number) => {
-      const next = { ...settingsRef.current, directorMargin: v };
+      const next = withoutSpoilerMode({ ...settingsRef.current, directorMargin: v });
       settingsRef.current = next;
       setSettings(next);
       void bridge.saveSettings({ directorMargin: v }).then(
         (saved) => {
-          settingsRef.current = saved;
-          setSettings(saved);
+          const shown = withoutSpoilerMode(saved);
+          settingsRef.current = shown;
+          setSettings(shown);
         },
         (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
       );
@@ -463,25 +574,6 @@ export function MobileApp({
       ),
     [bridge, toast],
   );
-  const fullscreen = useCallback(() => {
-    // The Android WebView has no document full screen: hide the system bars natively instead.
-    if (native.available) {
-      native.setImmersive(!native.immersive);
-      return;
-    }
-    const el = document.documentElement;
-    if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
-    else
-      void el
-        .requestFullscreen?.()
-        .then(() =>
-          (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.(
-            'landscape',
-          ),
-        )
-        .catch(() => toast('Full screen isn’t available here'));
-  }, [toast, native]);
-
   // ---- toast lane ----
   const promoToast: LaneToast | null =
     promoId != null && last && last.id === promoId && snap
@@ -528,7 +620,8 @@ export function MobileApp({
   const roleFor = (tile: number, pos: number): TileRole => {
     if (view === 'pip') return tile === pipTile ? 'pip' : 'hidden';
     if (view === 'player') return tile === playerTile ? 'main' : 'hidden';
-    if (prefs.layout === 'grid') return 'grid';
+    if (layout === 'grid') return 'grid';
+    if (layout === 'single') return pos === 0 ? 'main' : 'hidden';
     return pos === 0 ? 'main' : 'bench';
   };
   const items: WallTile[] = order.flatMap((i, pos) => {
@@ -623,17 +716,15 @@ export function MobileApp({
           sub: 'The next best game fills the screen',
           icon: 'remove',
           run: () => removeFromScreen(slabTile.index),
-          disabled: slabTile.index === listening || slabTile.index === program,
+          disabled:
+            (slabTile.index === listening || slabTile.index === program) && !broken.has(slabTile.index),
         },
       ]
     : [];
 
-  const navHidden = view !== 'mv' || (tab === 'multiview' && !chromeUp);
-  const dockShown = view === 'player' || (view === 'mv' && tab === 'multiview' && chromeUp);
+  const navHidden = view !== 'mv' || (tab === 'multiview' && (!chromeUp || landscape));
+  const dockShown = (view === 'player' || (view === 'mv' && tab === 'multiview')) && chromeUp;
   const appStyle = {} as CSSProperties;
-  // The Sources row opens Settings › Sources, the same section as on the desktop.
-  const settingsSection: SectionId | null =
-    page === 'sources' ? 'src' : page && page !== 'director' && page !== 'phone' ? page : null;
 
   return (
     <div
@@ -645,6 +736,7 @@ export function MobileApp({
       data-nav={navHidden ? undefined : '1'}
       data-dock={dockShown ? '1' : undefined}
       data-toast={laneToast ? '1' : undefined}
+      data-landscape={landscapeWatch ? '1' : undefined}
       style={appStyle}
     >
       <main
@@ -652,32 +744,17 @@ export function MobileApp({
         aria-label={view === 'player' ? 'Player' : 'Multiview'}
         aria-hidden={covered ? true : undefined}
         inert={covered ? true : undefined}
-        onPointerDown={() => view === 'mv' && autoHide.poke()}
+        onPointerDown={() => {
+          if (view !== 'mv' && view !== 'player') return;
+          // The volume bar sits outside the stage, so a press here is anywhere but the control.
+          if (chromeRef.current && hideChrome()) pressHides.current = true;
+          else {
+            pressHides.current = false;
+            showChrome();
+          }
+        }}
       >
-        {view === 'mv' ? (
-          <PageHead
-            kicker="Multiview"
-            stat={`${shown.length} playing${net === 'cellular' && capacity < 4 ? ' · mobile data' : ''}`}
-            title="Multiview"
-            id="m-mv-t"
-          >
-            <div
-              className="m-layout"
-              data-hidden={chromeUp ? undefined : '1'}
-              inert={chromeUp ? undefined : true}
-            >
-              <Segmented
-                label="Layout"
-                value={prefs.layout}
-                onChange={(l) => setPrefs({ layout: l })}
-                options={[
-                  { value: 'one_plus_three', label: '1+3', aria: 'One plus three' },
-                  { value: 'grid', label: '2×2', aria: 'Two by two' },
-                ]}
-              />
-            </div>
-          </PageHead>
-        ) : view === 'player' ? (
+        {view === 'player' ? (
           <div className="m-tab m-ptab">
             <button
               type="button"
@@ -704,14 +781,11 @@ export function MobileApp({
                 <Icon name="pip" />
               </button>
             )}
-            <button type="button" className="m-ib" aria-label="Full screen" onClick={fullscreen}>
-              <Icon name="full" />
-            </button>
           </div>
         ) : null}
         <Wall
           key="wall"
-          view={view === 'mv' ? (prefs.layout === 'grid' ? 'grid' : 'p13') : view}
+          view={view === 'mv' ? wallView(layout) : view}
           items={items}
           common={{
             listening,
@@ -729,9 +803,10 @@ export function MobileApp({
             onRemove: removeFromScreen,
             onFrame,
             onPlaybackFailed,
+            onStreamError,
           }}
         >
-          {view === 'mv' && prefs.layout === 'one_plus_three' && order.length > 1 && (
+          {view === 'mv' && layout === 'one_plus_three' && order.length > 1 && (
             <p className="m-benchk kick" style={{ order: 5 } as CSSProperties}>
               Bench
               <span className="hash" aria-hidden="true" />
@@ -739,7 +814,7 @@ export function MobileApp({
             </p>
           )}
           {view === 'mv' &&
-            prefs.layout === 'one_plus_three' &&
+            layout === 'one_plus_three' &&
             order.slice(1).map((i, k) => {
               const t = snap.tiles.find((x) => x.index === i);
               return t ? (
@@ -755,7 +830,7 @@ export function MobileApp({
                 />
               ) : null;
             })}
-          {view === 'mv' && prefs.layout === 'grid' && (
+          {view === 'mv' && layout === 'grid' && (
             <GridRows
               order={order}
               snap={snap}
@@ -837,11 +912,6 @@ export function MobileApp({
                 setPage('sources');
               }}
               onSettings={() => setSettingsOpen(true)}
-              onToggleSpoilers={() =>
-                void bridge
-                  .saveSettings({ spoilerFree: !settings.spoilerFree })
-                  .then(setSettings, () => undefined)
-              }
               onRetry={() => void bridge.retryData().catch(() => undefined)}
               onTile={(tile) => openPlayer(tile)}
               onAdd={(tile) =>
@@ -861,7 +931,7 @@ export function MobileApp({
           onMute={toggleMute}
           onVolume={setVolume}
           onControls={() => setOverlay({ kind: 'controls' })}
-          hidden={!dockShown}
+          hidden={!dockShown || overlay != null}
         />
       )}
       {view === 'mv' && (
@@ -894,7 +964,6 @@ export function MobileApp({
           onFollow={(tile, on) => void send({ type: 'set_delay_follow', tile, on })}
           onLayout={(l) => setPrefs({ layout: l })}
           onQuality={setQuality}
-          onFullscreen={fullscreen}
         />
       )}
       {overlay?.kind === 'slab' && slabTile && (
@@ -961,9 +1030,6 @@ export function MobileApp({
               sourceCount={sourceCount}
               appVersion={appUpdate.currentVersion}
               onOpen={setPage}
-              onSpoilers={(on) =>
-                void bridge.saveSettings({ spoilerFree: on }).then(setSettings, () => undefined)
-              }
             />
           )}
           {page === 'director' && (
@@ -1011,8 +1077,9 @@ export function MobileApp({
           initialTab={settingsSection}
           closeLabel="Settings"
           onChange={(s) => {
-            settingsRef.current = s;
-            setSettings(s);
+            const next = withoutSpoilerMode(s);
+            settingsRef.current = next;
+            setSettings(next);
           }}
           onClose={() => {
             setPage(null);

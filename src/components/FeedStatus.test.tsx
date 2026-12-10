@@ -146,9 +146,29 @@ describe('FeedStatus in the app', () => {
 describe('stream error messages', () => {
   it('map hls.js and media element errors to plain words without the URL', () => {
     expect(streamErrorMessage('networkError')).toBe(STREAM_ERRORS.network);
-    expect(streamErrorMessage(4)).toBe(STREAM_ERRORS.network); // MEDIA_ERR_SRC_NOT_SUPPORTED
+    expect(streamErrorMessage(2)).toBe(STREAM_ERRORS.network);
+    expect(streamErrorMessage(4)).toBe(STREAM_ERRORS.unsupported); // MEDIA_ERR_SRC_NOT_SUPPORTED
     expect(streamErrorMessage('mediaError')).toBe(STREAM_ERRORS.media);
     expect(streamErrorMessage('muxError')).toBe(STREAM_ERRORS.other);
-    for (const m of Object.values(STREAM_ERRORS)) expect(m).not.toMatch(/https?:/);
+    expect(streamErrorMessage('networkError', 'manifestLoadError', 404)).toBe(STREAM_ERRORS.notFound);
+    expect(streamErrorMessage('networkError', 'manifestLoadError', 403)).toBe(
+      'The server refused the stream (HTTP 403).',
+    );
+    expect(streamErrorMessage('networkError', 'manifestLoadError', 500)).toBe(
+      `${STREAM_ERRORS.network} The server responded with HTTP 500.`,
+    );
+    expect(streamErrorMessage('networkError', 'manifestParsingError')).toBe(STREAM_ERRORS.playlist);
+    expect(streamErrorMessage('networkError', 'manifestLoadTimeOut')).toBe(STREAM_ERRORS.timeout);
+    expect(streamErrorMessage('mediaError', 'bufferAddCodecError')).toBe(STREAM_ERRORS.codec);
+    expect(streamErrorMessage('networkError', 'keyLoadError', 401)).toBe(
+      `${STREAM_ERRORS.encrypted} The server responded with HTTP 401.`,
+    );
+    for (const m of [
+      ...Object.values(STREAM_ERRORS),
+      streamErrorMessage('networkError', 'manifestLoadError', 404),
+      streamErrorMessage('networkError', 'https://secret.example/a.m3u8'),
+    ]) {
+      expect(m).not.toMatch(/https?:/);
+    }
   });
 });

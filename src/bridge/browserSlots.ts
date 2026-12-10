@@ -140,7 +140,7 @@ export function applySlots(s: UiSnapshot, o: SlotOverrides): UiSnapshot {
   const push = (t: number) => {
     if (pick.length < f.cap && f.has(t) && !pick.includes(t)) pick.push(t);
   };
-  f.required.forEach(push);
+  f.required.filter((t) => !o.off.has(t)).forEach(push);
   pins.forEach(push);
   const free = (t: number) => !o.off.has(t);
   base.filter(free).forEach(push);
@@ -226,6 +226,12 @@ export function slotCommand(cur: UiSnapshot | null, o: SlotOverrides, cmd: SlotC
     } else {
       o.capacity = Math.min(MAX_SCREENS, cmd.capacity);
       o.unplayable = new Set(cmd.unplayable);
+      // A stream the phone can't play leaves and stays off, the same as Remove.
+      if (cur?.slots) {
+        for (const t of cur.slots.order) {
+          if (o.unplayable.has(t)) o.off.add(t);
+        }
+      }
       if (o.promo && o.promoAt == null && cur) o.promoAt = cur.now;
     }
     return { ok: true, message: null };

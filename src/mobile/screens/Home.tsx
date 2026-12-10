@@ -24,7 +24,6 @@ export function Home({
   onMultiview,
   onSources,
   onSettings,
-  onToggleSpoilers,
   onRetry,
   onTile,
   onAdd,
@@ -39,7 +38,6 @@ export function Home({
   onMultiview: () => void;
   onSources: () => void;
   onSettings: () => void;
-  onToggleSpoilers: () => void;
   onRetry: () => void;
   onTile: (tile: number) => void;
   onAdd: (tile: number) => void;
@@ -64,15 +62,6 @@ export function Home({
         <span className="m-chipn">
           <span className="m-dot" aria-hidden="true" /> {sum.live} live
         </span>
-        <button
-          type="button"
-          className={`m-ib${sf ? ' on' : ''}`}
-          aria-pressed={sf}
-          aria-label="Spoiler-free"
-          onClick={onToggleSpoilers}
-        >
-          <Icon name={sf ? 'eyeOff' : 'eye'} />
-        </button>
         <button type="button" className="m-ib" aria-label="Settings" onClick={onSettings}>
           <Icon name="gear" />
         </button>

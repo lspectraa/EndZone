@@ -14,6 +14,7 @@ import {
   type PictureMode,
 } from '../lib/picture';
 import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Player } from '../players';
+import { STREAM_ERRORS } from '../players/hlsPlayer';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { onAndroidShell } from '../bridge/mobileNative';
 import {
@@ -266,6 +267,12 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     const kind = t.source.kind.kind;
     let giveUp = 0;
     let cancel = false;
+    let shown: string | null = null;
+    const show = (msg: string) => {
+      if (cancel || shown) return;
+      shown = msg;
+      setPlayError(msg);
+    };
     // Ask for another source before showing the error. A second failure of the
     // same address, or no other source, is what the overlay is for.
     const fail = (msg: string) => {
@@ -278,20 +285,18 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         !!sourceId &&
         reported.current !== sourceId;
       if (!tryNext) {
-        if (!cancel) setPlayError(msg);
+        show(msg);
         return;
       }
       reported.current = sourceId;
       const pending = p.onPlaybackFailed?.(t.index);
       if (pending == null) {
-        if (!cancel) setPlayError(msg);
+        show(msg);
         return;
       }
       void Promise.resolve(pending).then(
         () => undefined,
-        () => {
-          if (!cancel) setPlayError(msg);
-        },
+        () => show(msg),
       );
     };
     pl.onError?.((msg) => {
@@ -305,11 +310,11 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       giveUp = window.setTimeout(() => {
         const video = el.querySelector('video');
         if (video && video.readyState >= 1) return;
-        fail("Couldn't load the stream. Check the URL, or whether the server is up and reachable.");
+        fail(STREAM_ERRORS.timeout);
       }, 20_000);
     }
     if (pl.backend === 'unsupported' && (kind === 'stream_url' || kind === 'tuner')) {
-      fail("Couldn't load the stream. Check the URL, or whether the server is up and reachable.");
+      fail(STREAM_ERRORS.network);
     }
     return () => {
       cancel = true;

@@ -14,6 +14,35 @@ import type { SlotsView, TileScore, UiSnapshot } from '../types';
 import { PREFS_KEY } from './lib/prefs';
 import { MobileApp } from './MobileApp';
 
+const { failPlayback } = vi.hoisted(() => ({ failPlayback: { tile: null as number | null } }));
+
+vi.mock('../players', async () => {
+  const actual = await vi.importActual<typeof import('../players')>('../players');
+  return {
+    ...actual,
+    createPlayer: (
+      source: Parameters<typeof actual.createPlayer>[0],
+      tile: number,
+      opts: Parameters<typeof actual.createPlayer>[2],
+    ) => {
+      const pl = actual.createPlayer(source, tile, opts);
+      if (failPlayback.tile !== tile) return pl;
+      let report: ((message: string) => void) | null = null;
+      const prev = pl.onError?.bind(pl);
+      pl.onError = (cb) => {
+        report = cb;
+        prev?.(cb);
+      };
+      const attach = pl.attach.bind(pl);
+      pl.attach = (el) => {
+        attach(el);
+        report?.('The server refused the stream (HTTP 403).');
+      };
+      return pl;
+    },
+  };
+});
+
 // Fictional placeholder teams only.
 const ABBR = ['AAA', 'BBB', 'CCC', 'DDD', 'EEE'];
 const T0 = 1_000_000;
@@ -89,9 +118,19 @@ const commands = (bridge: Bridge) =>
     bridge.command as unknown as { mock: { calls: [{ type: string; [k: string]: unknown }][] } }
   ).mock.calls.map((c) => c[0]);
 
+/** One Android back gesture. `act` flushes the layer it closes. */
+const backGesture = () => {
+  let handled = false;
+  act(() => {
+    handled = (window as Window & { __endzoneBack?: () => boolean }).__endzoneBack?.() ?? false;
+  });
+  return handled;
+};
+
 describe('MobileApp', () => {
   beforeEach(() => {
     localStorage.removeItem(PREFS_KEY);
+    failPlayback.tile = null;
   });
 
   it('opens on Live with two tabs; the gear opens Settings as a sheet', async () => {
@@ -131,6 +170,7 @@ describe('MobileApp', () => {
     expect(bench?.textContent ?? '').not.toMatch(/\b70\b/);
     expect(bench?.textContent ?? '').not.toMatch(/\b50\b/);
     expect(document.querySelector('.m-sbar')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Controls' }));
     await user.click(screen.getByRole('radio', { name: 'Two by two' }));
     const grows = document.querySelector('.m-grows');
     expect(grows?.textContent ?? '').not.toMatch(/\b70\b/);
@@ -167,11 +207,91 @@ describe('MobileApp', () => {
     await waitFor(() => expect(commands(bridge).filter((c) => c.type === 'set_slots')).toHaveLength(2));
   });
 
+  it('landscape playback shows the games without the nav or a title', async () => {
+    const listeners = new Set<(ev: { matches: boolean }) => void>();
+    const mq = {
+      matches: true,
+      media: '(orientation: landscape)',
+      addEventListener: (_: string, cb: (ev: { matches: boolean }) => void) => {
+        listeners.add(cb);
+      },
+      removeEventListener: (_: string, cb: (ev: { matches: boolean }) => void) => {
+        listeners.delete(cb);
+      },
+    };
+    vi.stubGlobal('matchMedia', (q: string) =>
+      String(q).includes('orientation')
+        ? mq
+        : { matches: false, addEventListener() {}, removeEventListener() {} },
+    );
+    try {
+      const { user, nav } = await setup();
+      expect(document.querySelector('.m-app')).not.toHaveAttribute('data-landscape');
+      await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+      const app = document.querySelector('.m-app');
+      expect(app).toHaveAttribute('data-landscape', '1');
+      expect(document.querySelector('.m-wall')).toHaveAttribute('data-view', 'grid');
+      expect(screen.queryByRole('heading', { name: 'Multiview' })).toBeNull();
+      expect(document.querySelector('.m-nav')).toHaveAttribute('data-hidden', '1');
+      expect(document.querySelector('.m-dock')).toHaveAttribute('data-hidden', '1');
+      await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
+      expect(document.querySelector('.m-nav')).toHaveAttribute('data-hidden', '1');
+      expect(document.querySelector('.m-dock')).not.toHaveAttribute('data-hidden');
+      act(() => {
+        mq.matches = false;
+        for (const cb of listeners) cb({ matches: false });
+      });
+      expect(app).not.toHaveAttribute('data-landscape');
+      expect(document.querySelector('.m-wall')).toHaveAttribute('data-view', 'p13');
+      expect(document.querySelector('.m-nav')).not.toHaveAttribute('data-hidden');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('single game fills Multiview, and auto does that when one game is on', async () => {
+    const { user, nav, push } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const wall = document.querySelector('.m-wall');
+    expect(wall).toHaveAttribute('data-view', 'p13');
+    await user.click(screen.getByRole('button', { name: 'Controls' }));
+    expect(screen.getByRole('radio', { name: 'Auto layout' })).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: 'Single game' }));
+    expect(wall).toHaveAttribute('data-view', 'single');
+    expect(document.querySelectorAll('.m-tile.r-main')).toHaveLength(1);
+    expect(document.querySelector('.m-tile.r-main')).toHaveClass('bare');
+    expect(document.querySelector('.m-aud')).toBeNull();
+    expect(document.querySelector('.m-pgm-l')).toBeNull();
+    expect(document.querySelectorAll('.m-tile.r-hidden')).toHaveLength(3);
+    expect(document.querySelector('.m-binfo')).toBeNull();
+    await user.click(screen.getByRole('radio', { name: 'Auto layout' }));
+    expect(wall).toHaveAttribute('data-view', 'p13');
+    expect(document.querySelector('.m-tile.bare')).toBeNull();
+    expect(document.querySelector('.m-aud')).not.toBeNull();
+    expect(document.querySelector('.m-pgm-l')).toBeNull();
+    push(five(T0 + 5_000, [100, 70, 50, 40, 10], { order: [2] }));
+    expect(wall).toHaveAttribute('data-view', 'single');
+    expect(document.querySelector('.m-tile.r-main')).toHaveAttribute('data-tile', '2');
+  });
+
+  it('a tap on the picture hides the volume bar, and a tap on the bar does not', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const dock = document.querySelector('.m-dock');
+    expect(dock).not.toHaveAttribute('data-hidden');
+    await user.click(screen.getByRole('slider', { name: 'EndZone volume, all streams' }));
+    expect(dock).not.toHaveAttribute('data-hidden');
+    await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(dock).toHaveAttribute('data-hidden', '1');
+  });
+
   it('switches between 1+3 and 2×2 and remembers it', async () => {
     const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const wall = document.querySelector('.m-wall');
     expect(wall).toHaveAttribute('data-view', 'p13');
+    expect(screen.queryByRole('heading', { name: 'Multiview' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Controls' }));
     await user.click(screen.getByRole('radio', { name: 'Two by two' }));
     expect(wall).toHaveAttribute('data-view', 'grid');
     expect(document.querySelectorAll('.m-tile.r-grid')).toHaveLength(4);
@@ -279,7 +399,7 @@ describe('MobileApp', () => {
     );
   });
 
-  it('on the phone: a session for the heard game, PiP when allowed, events mute, Full screen hides the bars', async () => {
+  it('on the phone: a session for the heard game, PiP when allowed, and events mute', async () => {
     const sent: MediaCommand[] = [];
     let emit: (e: NativeEvent) => void = () => undefined;
     const phone: NativeMedia = {
@@ -317,8 +437,10 @@ describe('MobileApp', () => {
     const t1 = screen.getByRole('button', { name: /^Tile 1:/ });
     t1.focus();
     await user.keyboard('{Enter}{Enter}');
-    await user.click(await screen.findByRole('button', { name: 'Full screen' }));
-    expect(sent).toContainEqual({ type: 'set_immersive', on: true });
+    expect(screen.queryByRole('button', { name: 'Full screen' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Controls' }));
+    expect(screen.queryByRole('button', { name: 'Full screen' })).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Two by two' })).toBeInTheDocument();
   });
 
   it('on the phone: no session or PiP calls while the plugin does not answer get_state', async () => {
@@ -340,13 +462,13 @@ describe('MobileApp', () => {
     expect(sent.map((c) => c.type)).toEqual(['get_state']);
   });
 
-  it('hides scores on Live when spoiler-free is on', async () => {
-    const { user } = await setup();
+  it('shows scores when a saved spoiler-free flag is still in settings', async () => {
+    const first = five(T0, [100, 70, 50, 40, 10]);
+    const bridge = mockBridge(first, { ...DEFAULT_SETTINGS, spoilerFree: true });
+    render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
+    await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Spoiler-free' })).toBeNull();
     expect(screen.getAllByText('17').length).toBeGreaterThan(0);
-    await user.click(screen.getByRole('button', { name: 'Spoiler-free' }));
-    await waitFor(() => expect(screen.queryByText('17')).toBeNull());
-    expect(screen.queryByText('20')).toBeNull();
-    for (const el of document.querySelectorAll('[data-spoiler="score"]')) expect(el).toHaveTextContent('–');
   });
 
   it('the Live ticker hides a score the stream has not shown yet (Dec6-E9)', async () => {
@@ -380,7 +502,7 @@ describe('MobileApp', () => {
     expect(document.querySelector('.dscore')).toBeNull();
   });
 
-  it('hides the director score in the phone game sheet when spoiler-free is on', async () => {
+  it('shows the director score when a saved spoiler-free flag is still in settings', async () => {
     const first = five(T0, [100, 70, 50, 40, 10]);
     const bridge = mockBridge(first, { ...DEFAULT_SETTINGS, spoilerFree: true });
     const user = userEvent.setup();
@@ -390,9 +512,64 @@ describe('MobileApp', () => {
     const block = within(screen.getByRole('dialog', { name: 'Away 1 at Home 1' })).getByRole('region', {
       name: 'Director score',
     });
-    expect(block).toHaveTextContent(/Hidden while spoiler-free is on/);
-    expect(block.querySelector('.dscore-v')).toBeNull();
-    expect(block.textContent ?? '').not.toMatch(/\b70\b/);
+    expect(block.querySelector('.dscore-v b')).toHaveTextContent(/^70$/);
+    expect(block).not.toHaveTextContent(/spoiler-free/i);
+  });
+
+  it('removes a broken program tile by taking it off the screens', async () => {
+    failPlayback.tile = 0;
+    const { user, nav, bridge } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    expect(await screen.findByText(/HTTP 403/)).toBeInTheDocument();
+    const t1 = screen.getByRole('button', { name: /^Tile 1:/ });
+    t1.focus();
+    await user.keyboard('{ContextMenu}');
+    const remove = within(screen.getByRole('dialog', { name: /Tile 1/ })).getByRole('button', {
+      name: /Remove tile/,
+    });
+    expect(remove).toBeEnabled();
+    await user.click(remove);
+    await waitFor(() =>
+      expect(commands(bridge)).toContainEqual({ type: 'set_slots', capacity: 4, unplayable: [0] }),
+    );
+    expect(commands(bridge).some((c) => c.type === 'remove_slot')).toBe(false);
+    expect(screen.getByText('Tile 1 off screen · the next best game fills it')).toBeInTheDocument();
+  });
+
+  it('the back gesture closes the open page and leaves the app only from Live', async () => {
+    const { user, nav } = await setup();
+    expect(backGesture()).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    expect(backGesture()).toBe(true);
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: /Data/ }));
+    expect(screen.getByRole('heading', { level: 3, name: 'Data' })).toBeInTheDocument();
+    expect(backGesture()).toBe(true);
+    expect(screen.queryByRole('heading', { level: 3, name: 'Data' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    expect(backGesture()).toBe(true);
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Details for BBB–HOM/ }));
+    expect(screen.getByRole('dialog', { name: 'Away 1 at Home 1' })).toBeInTheDocument();
+    expect(backGesture()).toBe(true);
+    expect(screen.queryByRole('dialog', { name: 'Away 1 at Home 1' })).not.toBeInTheDocument();
+    expect(backGesture()).toBe(false);
+
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const t1 = screen.getByRole('button', { name: /^Tile 1:/ });
+    t1.focus();
+    await user.keyboard('{ContextMenu}');
+    expect(screen.getByRole('dialog', { name: /Tile 1/ })).toBeInTheDocument();
+    expect(backGesture()).toBe(true);
+    expect(screen.queryByRole('dialog', { name: /Tile 1/ })).not.toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: /Multiview/ })).toHaveAttribute('aria-current', 'page');
+    expect(backGesture()).toBe(true);
+    expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
+    expect(backGesture()).toBe(false);
   });
 });
 

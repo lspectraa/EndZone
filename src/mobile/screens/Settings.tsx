@@ -13,7 +13,7 @@ const ROWS: { id: SettingsPage; n: string; title: string; icon: IconName }[] = [
   { id: 'fav', n: '02', title: 'Favorites', icon: 'check' },
   { id: 'director', n: '03', title: 'Director', icon: 'director' },
   { id: 'bb', n: '04', title: 'Baseball', icon: 'goal' },
-  { id: 'brk', n: '05', title: 'Breaks & display', icon: 'eye' },
+  { id: 'brk', n: '05', title: 'Breaks & display', icon: 'sliders' },
   { id: 'delay', n: '06', title: 'Stream delay', icon: 'sync' },
   { id: 'news', n: '07', title: 'News & clips', icon: 'list' },
   { id: 'phone', n: '08', title: 'Phone', icon: 'phone' },
@@ -33,7 +33,6 @@ export function SettingsList({
   sourceCount,
   appVersion,
   onOpen,
-  onSpoilers,
 }: {
   settings: Settings;
   prefs: MobilePrefs;
@@ -41,14 +40,13 @@ export function SettingsList({
   /** The running version (Updates row summary). */
   appVersion?: string;
   onOpen: (p: SettingsPage) => void;
-  onSpoilers: (on: boolean) => void;
 }) {
   const summary: Partial<Record<SettingsPage, string>> = {
     data: { demo: 'Demo', cfbd: 'CFBD', espn: 'ESPN' }[settings.dataAdapter],
     fav: `${settings.favoriteSports.length} sports · ${settings.favoriteTeams.length} teams`,
     director: `Switch margin ${settings.directorMargin}`,
     bb: settings.baseballNoHitWatch ? 'No-hit on' : '—',
-    brk: settings.spoilerFree ? 'Spoiler-free' : 'Scores on',
+    brk: settings.useMpvForTuners ? 'mpv for tuners' : 'Lower-third',
     news: `${settings.newsFeeds.length} ${settings.newsFeeds.length === 1 ? 'feed' : 'feeds'}`,
     phone: `${prefs.cellularTiles} on mobile data${prefs.cellularCap720 ? ' · 720p' : ''}`,
     upd: appVersion ? `v${appVersion}` : undefined,
@@ -77,14 +75,6 @@ export function SettingsList({
           </li>
         ))}
       </ul>
-      <div className="m-card">
-        <Switch
-          checked={settings.spoilerFree}
-          onChange={onSpoilers}
-          label="Spoiler-free"
-          sub="Hide scores, margins and win probability everywhere"
-        />
-      </div>
     </div>
   );
 }

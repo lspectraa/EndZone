@@ -4,7 +4,7 @@ import { QUALITIES, type Quality } from '../lib/multiview';
 import type { GameView, Settings, TileView, UiSnapshot } from '../types';
 import { Icon, Meter, Segmented, Sheet, Switch, type IconName } from './parts';
 import type { NativeView } from './lib/useNativeMedia';
-import type { Layout } from './lib/tileSlots';
+import type { LayoutChoice } from './lib/tileSlots';
 import { gameFor, playableHere, scoreLine, statusLine, tileName } from './lib/view';
 
 /** Control deck: EndZone volume (over the phone's media volume), audio, score sync, director, layout, view. */
@@ -23,12 +23,11 @@ export function ControlsSheet({
   onFollow,
   onLayout,
   onQuality,
-  onFullscreen,
 }: {
   snap: UiSnapshot;
   settings: Settings;
   listening: number | null;
-  layout: Layout;
+  layout: LayoutChoice;
   quality: Quality;
   native: NativeView;
   onClose: () => void;
@@ -37,9 +36,8 @@ export function ControlsSheet({
   onDirector: (on: boolean) => void;
   onNudge: (tile: number, deltaMs: number) => void;
   onFollow: (tile: number, on: boolean) => void;
-  onLayout: (l: Layout) => void;
+  onLayout: (l: LayoutChoice) => void;
   onQuality: (q: Quality) => void;
-  onFullscreen: () => void;
 }) {
   const lt = snap.tiles.find((t) => t.index === listening);
   const lg = gameFor(snap, lt);
@@ -147,15 +145,18 @@ export function ControlsSheet({
       <div className="m-card">
         <div className="m-card-h">
           <b>Layout</b>
-          <small>double-tap a tile for the player</small>
+          <small>Auto follows rotation and how many games are on</small>
         </div>
         <Segmented
           label="Layout"
+          className="compact"
           value={layout}
           onChange={onLayout}
           options={[
-            { value: 'one_plus_three', label: '1 + 3', sub: 'bench' },
-            { value: 'grid', label: '2 × 2', sub: 'equal' },
+            { value: 'auto', label: 'Auto', aria: 'Auto layout' },
+            { value: 'single', label: '1', aria: 'Single game' },
+            { value: 'one_plus_three', label: '1+3', aria: 'One plus three' },
+            { value: 'grid', label: '2×2', aria: 'Two by two' },
           ]}
         />
       </div>
@@ -170,18 +171,14 @@ export function ControlsSheet({
           onChange={onQuality}
           options={QUALITIES.map((q) => ({ value: q.id, label: q.short[0], sub: q.short[1] }))}
         />
-        <div className="m-row2">
-          {native.available && native.pipSupported && (
+        {native.available && native.pipSupported && (
+          <div className="m-row2">
             <button type="button" className="m-btn sm" onClick={native.enterPip}>
               <Icon name="pip" />
               PiP
             </button>
-          )}
-          <button type="button" className="m-btn sm" onClick={onFullscreen}>
-            <Icon name="full" />
-            Full screen
-          </button>
-        </div>
+          </div>
+        )}
       </div>
     </Sheet>
   );

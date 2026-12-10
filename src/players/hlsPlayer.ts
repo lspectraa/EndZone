@@ -4,14 +4,50 @@ import type { CapturedFrame, Player } from './types';
 /** Plain-words playback errors. Never include the URL: it can carry access tokens. */
 export const STREAM_ERRORS = {
   network: "Couldn't load the stream. Check the URL, or whether the server is up and reachable.",
+  timeout: "The stream didn't start in time. Check the URL, or whether the server is up and reachable.",
+  notFound: "The stream wasn't found (HTTP 404). Check the URL.",
   media: 'The stream loaded but its video couldn’t be decoded.',
+  playlist: "The stream's playlist couldn't be read. It may not be a valid HLS stream.",
+  codec: "This stream's video format isn't supported by the phone's player.",
+  unsupported: "This stream's address isn't supported by the phone's player.",
+  encrypted: "The stream is encrypted and its key couldn't be loaded.",
   other: 'This stream can’t play in the built-in player.',
 } as const;
 
-/** Map an hls.js fatal error type (or a media element error code) to a message. */
-export function streamErrorMessage(kind: string | number | undefined): string {
-  if (kind === 'networkError' || kind === 2 || kind === 4) return STREAM_ERRORS.network;
-  if (kind === 'mediaError' || kind === 3) return STREAM_ERRORS.media;
+const TIMEOUT_DETAILS = new Set(['manifestLoadTimeOut', 'levelLoadTimeOut', 'fragLoadTimeOut', 'keyLoadTimeOut']);
+const PLAYLIST_DETAILS = new Set(['manifestParsingError', 'levelParsingError']);
+const CODEC_DETAILS = new Set(['bufferAddCodecError', 'manifestIncompatibleCodecsError']);
+const ENCRYPTED_DETAILS = new Set(['fragDecryptError', 'keyLoadError', 'keyLoadTimeOut']);
+const MEDIA_DETAILS = new Set(['fragParsingError', 'bufferAppendError', 'remuxAllocError']);
+
+function refused(status: number): string {
+  return `The server refused the stream (HTTP ${status}).`;
+}
+
+function withStatus(base: string, status: number | undefined): string {
+  if (status == null || status <= 0) return base;
+  return `${base} The server responded with HTTP ${status}.`;
+}
+
+/**
+ * Map an hls.js fatal error (type, detail, HTTP status) or a media-element error code to a
+ * message. Known causes are named. Nothing from the URL or the raw exception is copied in.
+ */
+export function streamErrorMessage(
+  kind: string | number | undefined,
+  detail?: string,
+  status?: number,
+): string {
+  const http = typeof status === 'number' && status > 0 ? status : undefined;
+  if (detail && TIMEOUT_DETAILS.has(detail) && detail !== 'keyLoadTimeOut') return STREAM_ERRORS.timeout;
+  if (detail && PLAYLIST_DETAILS.has(detail) && !CODEC_DETAILS.has(detail)) return STREAM_ERRORS.playlist;
+  if (detail && CODEC_DETAILS.has(detail)) return STREAM_ERRORS.codec;
+  if (detail && ENCRYPTED_DETAILS.has(detail)) return withStatus(STREAM_ERRORS.encrypted, http);
+  if (http === 404) return STREAM_ERRORS.notFound;
+  if (http === 401 || http === 403) return refused(http);
+  if (kind === 'networkError' || kind === 2) return withStatus(STREAM_ERRORS.network, http);
+  if (kind === 4) return STREAM_ERRORS.unsupported;
+  if (kind === 'mediaError' || kind === 3 || (detail != null && MEDIA_DETAILS.has(detail))) return STREAM_ERRORS.media;
   return STREAM_ERRORS.other;
 }
 
@@ -68,10 +104,10 @@ export class HlsPlayer implements Player {
     this.errorCb = cb;
   }
 
-  private fail(kind: string | number | undefined) {
+  private fail(kind?: string | number, detail?: string, status?: number) {
     if (this.destroyed || this.failed) return;
     this.failed = true;
-    this.errorCb?.(streamErrorMessage(kind));
+    this.errorCb?.(streamErrorMessage(kind, detail, status));
   }
 
   attach(container: HTMLElement): void {
@@ -95,7 +131,9 @@ export class HlsPlayer implements Player {
       });
       // hls.js retries recoverable errors itself; only fatal ones end playback.
       this.hls.on(HlsCtor.Events.ERROR, (_e, data) => {
-        if (data.fatal) this.fail(data.type);
+        if (!data.fatal) return;
+        const status = data.response?.code;
+        this.fail(data.type, data.details, typeof status === 'number' ? status : undefined);
       });
       this.hls.loadSource(this.url);
       this.hls.attachMedia(this.video);

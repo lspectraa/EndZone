@@ -538,6 +538,28 @@ fn picture_status(
     }
 }
 
+/// When the phone's audio tile is not on a screen, hear the first tile that is. A broken stream
+/// can leave while the director still features it; the picture on screen should be the one heard.
+fn hear_shown_tile(snap: &mut UiSnapshot, audio: &mut Option<u8>) {
+    let Some(order) = snap.slots.as_ref().map(|s| s.order.clone()) else {
+        return;
+    };
+    let Some(current) = *audio else {
+        return;
+    };
+    if order.is_empty() || order.contains(&current) {
+        return;
+    }
+    let Some(&next) = order.first() else {
+        return;
+    };
+    *audio = Some(next);
+    snap.audio_tile = Some(next);
+    for t in &mut snap.tiles {
+        t.audible = t.index == next && (!t.brk.muted || t.kept);
+    }
+}
+
 impl Engine {
     pub fn new(mode: EngineMode, cfg: EngineConfig) -> Self {
         Self {
@@ -1752,6 +1774,9 @@ impl Engine {
         };
         let mut snap = snap;
         snap.slots = self.slots.tick(&snap, &self.director.cfg);
+        // The phone only plays tiles on its screens. A stream that won't play can leave while it
+        // is still the director's pick; hearing moves to a tile that is actually on screen.
+        hear_shown_tile(&mut snap, &mut self.audio_tile);
         snap.auto_style = self.auto_layout.tick(&snap, &self.director.cfg);
         self.last = Some(out);
         snap

@@ -106,10 +106,12 @@ describe('App shell', () => {
     expect(bridge.command).toHaveBeenCalledWith({ type: 'not_a_break', tile: 3 });
   });
 
-  it('applies spoiler-free mode as a class', async () => {
+  it('ignores a stored spoiler-free flag', async () => {
     const bridge = mockBridge(snapshot(), { ...(await mockBridge().getSettings()), spoilerFree: true });
     const { container } = render(<App bridge={bridge} />);
-    await waitFor(() => expect(container.querySelector('.app')).toHaveClass('spoiler-free'));
+    await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
+    expect(container.querySelector('.app')).not.toHaveClass('spoiler-free');
+    expect(screen.getAllByText('17').length).toBeGreaterThan(0);
   });
 
   it('links news out only when a URL exists', async () => {

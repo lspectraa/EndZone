@@ -910,8 +910,8 @@ pub struct SlotConfig {
     /// A tile back from a commercial keeps its screen while the next commercial check has not
     /// confirmed the game yet, at most this long after the return. Suggested default.
     pub return_grace_ms: u64,
-    /// A tile the user removed stays off screen this long (unless it becomes the program or the
-    /// audio tile). Suggested default.
+    /// A tile the user removed stays off screen this long, including one that was the program or
+    /// the audio tile (a stream that won't play). Suggested default.
     pub remove_ms: u64,
 }
 

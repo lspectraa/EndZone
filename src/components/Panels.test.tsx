@@ -302,17 +302,6 @@ describe('SettingsPanel', () => {
     expect(bridge.saveSettings).toHaveBeenCalledWith({ useMpvForTuners: true });
   });
 
-  it('drops the NO SPOILERS curtain from the reveal switch', async () => {
-    const { bridge, user } = open();
-    await user.click(tab('Breaks & display'));
-    const reveal = screen.getByRole('switch', { name: 'Spoiler-free (beta)' });
-    expect(reveal).toHaveAttribute('aria-checked', 'false');
-    expect(reveal.querySelector('.stamp')).toHaveTextContent('NO SPOILERS');
-    expect(reveal.querySelector('.stamp')).toHaveAttribute('aria-hidden', 'true');
-    await user.click(reveal);
-    expect(bridge.saveSettings).toHaveBeenCalledWith({ spoilerFree: true });
-  });
-
   it('checks a scoreboard team into favorites, grouped by sport, with its logo', async () => {
     const logo = `ezlogo://localhost/${'ab12'.repeat(8)}`;
     const { bridge, user } = open(DEFAULT_SETTINGS, {

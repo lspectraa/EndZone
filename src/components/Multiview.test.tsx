@@ -504,6 +504,29 @@ describe('useDockState', () => {
     expect(result.current.up).toBe(true);
   });
 
+  it('a press outside the bar hides it, and a press on the bar does not', () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useDockState());
+    const bar = document.createElement('div');
+    const onBar = document.createElement('button');
+    bar.appendChild(onBar);
+    const outside = document.createElement('button');
+    document.body.append(bar, outside);
+    result.current.dockRef.current = bar;
+    act(() => outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+    expect(result.current.up).toBe(false);
+    act(() => void window.dispatchEvent(new Event('pointermove')));
+    expect(result.current.up).toBe(false);
+    act(() => window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })));
+    act(() => vi.advanceTimersByTime(0));
+    act(() => void window.dispatchEvent(new Event('pointermove')));
+    expect(result.current.up).toBe(true);
+    act(() => onBar.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+    expect(result.current.up).toBe(true);
+    bar.remove();
+    outside.remove();
+  });
+
   it('remembers the collapsed choice', () => {
     const { result, unmount } = renderHook(() => useDockState({ autoHide: false }));
     act(() => result.current.setCollapsed(true));

@@ -11,12 +11,13 @@
 //!  2. If the capacity dropped (mobile data), the weakest tiles leave: never the listening or
 //!     program tile, pinned tiles last. Pins that would leave no room for the listening and
 //!     program tiles are dropped, weakest first.
-//!  3. The listening tile, then the program (featured) tile, must be on screen. If one is not, it
-//!     is **forced** in: into a free screen, else over the weakest replaceable tile, else over the
-//!     weakest unpinned one. This is how the director's cuts arrive, ADR-011 big-moment cuts
-//!     included: the engine's featured switch is authoritative, so no margin, protection or grace
-//!     applies to it. With one screen, the listening tile wins (with the director on, the
-//!     listening tile is the program).
+//!  3. The listening tile, then the program (featured) tile, must be on screen, unless the user
+//!     just removed it (it stays off for `remove_ms`, including a stream that won't play). If one
+//!     is not on screen, it is **forced** in: into a free screen, else over the weakest
+//!     replaceable tile, else over the weakest unpinned one. This is how the director's cuts
+//!     arrive, ADR-011 big-moment cuts included: the engine's featured switch is authoritative,
+//!     so no margin, protection or grace applies to it. With one screen, the listening tile wins
+//!     (with the director on, the listening tile is the program).
 //!  4. Free screens fill with the best games not on screen, silently.
 //!  5. At most one **margin promotion**: the best game not on screen replaces the weakest
 //!     replaceable tile when its score beats that tile's by the swap margin or more. Skipped on
@@ -536,10 +537,11 @@ pub fn step(prev: &SlotState, input: &SlotInput, rules: &SlotRules) -> SlotState
         }
     }
 
-    // 3. The listening and program tiles must be on screen.
+    // 3. The listening and program tiles must be on screen. A tile the user removed (including a
+    // stream that won't play) stays off until `remove_ms` expires.
     let mut forced = false;
     for &r in &c.required {
-        if s.order.contains(&r) {
+        if s.order.contains(&r) || suppressed(&s, r, now) {
             continue;
         }
         if s.order.len() < cap {
@@ -841,6 +843,16 @@ impl SlotLayer {
         let capacity = self.capacity?;
         let rules = SlotRules::new(cfg, capacity);
         let input = input_from_snapshot(snap, &self.unplayable);
+        // A stream this phone can't play leaves like a remove, so clearing the flag on the next
+        // command doesn't put the program straight back on screen.
+        let now = input.now;
+        for t in self.state.order.clone() {
+            if self.unplayable.contains(&t) {
+                self.state
+                    .suppressed
+                    .insert(t, now.saturating_add(rules.remove_ms));
+            }
+        }
         self.state = step(&self.state, &input, &rules);
         let view = self.view(&input, &rules);
         self.input = Some(input);

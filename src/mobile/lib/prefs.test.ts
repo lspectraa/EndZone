@@ -8,6 +8,8 @@ describe('parsePrefs', () => {
     expect(parsePrefs('{not json')).toEqual(DEFAULT_PREFS);
     expect(parsePrefs('[1,2]')).toEqual(DEFAULT_PREFS);
     expect(parsePrefs('"grid"')).toEqual(DEFAULT_PREFS);
+    expect(parsePrefs(JSON.stringify({ layout: 'single' })).layout).toBe('single');
+    expect(parsePrefs(JSON.stringify({ layout: 'nope' })).layout).toBe('auto');
   });
 
   it('keeps valid fields and drops bad ones one by one', () => {
@@ -38,9 +40,9 @@ describe('parsePrefs', () => {
     }
   });
 
-  it('defaults: 1+3, two screens on mobile data with a 720p cap, background audio and PiP on', () => {
+  it('defaults: auto layout, two screens on mobile data with a 720p cap, background audio and PiP on', () => {
     expect(DEFAULT_PREFS).toMatchObject({
-      layout: 'one_plus_three',
+      layout: 'auto',
       cellularTiles: 2,
       cellularCap720: true,
       backgroundAudio: true,

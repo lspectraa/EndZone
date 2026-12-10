@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { TeamLogo } from '../../components/TeamLogo';
+import { BACK, useBackLayer } from '../../lib/backStack';
 import { kickoffLabel } from '../../lib/format';
 import type { GameView, Settings, TileView, UiSnapshot } from '../../types';
 import { PhoneGameSheet } from '../GameSheet';
@@ -30,6 +31,7 @@ export function LiveGames({ snap, settings, shown, pendingId, onAdd, onFind, onO
   const [f, setF] = useState<GameFilter>('all');
   const [sheet, setSheet] = useState<string | null>(null);
   const sheetGame = sheet ? snap.games.find((g) => g.id === sheet) : undefined;
+  useBackLayer(sheetGame != null, () => setSheet(null), BACK.gameSheet);
   const isFav = (g: GameView) => isFavoriteGame(g, settings.favoriteTeams);
   const list = filterGames(snap.games, f, isFav);
   const groups = groupGames(list);

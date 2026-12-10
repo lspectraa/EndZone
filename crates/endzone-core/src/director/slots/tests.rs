@@ -1429,6 +1429,56 @@ mod real {
     }
 
     #[test]
+    fn a_stream_that_wont_play_leaves_even_when_it_is_the_program() {
+        let (mut e, s) = phone();
+        assert_eq!(s.featured, Some(0));
+        assert_eq!(s.audio_tile, Some(0));
+        assert!(shown(&s).contains(&0));
+        assert!(
+            e.command(
+                2_000,
+                Command::SetSlots {
+                    capacity: 4,
+                    unplayable: vec![0],
+                }
+            )
+            .ok
+        );
+        let s = e.tick(2_000);
+        assert!(
+            !shown(&s).contains(&0),
+            "the broken program leaves: {:?}",
+            shown(&s)
+        );
+        assert_eq!(shown(&s).len(), 4, "the next game fills the screen");
+        let heard = s.audio_tile.expect("something is heard");
+        assert_ne!(heard, 0);
+        assert!(shown(&s).contains(&heard));
+        assert_eq!(
+            s.tiles.iter().find(|t| t.audible).map(|t| t.index),
+            Some(heard)
+        );
+        // The phone stops listing it once it has left. It stays off for the removal window.
+        assert!(
+            e.command(
+                3_000,
+                Command::SetSlots {
+                    capacity: 4,
+                    unplayable: vec![],
+                }
+            )
+            .ok
+        );
+        let s = e.tick(3_000);
+        assert!(!shown(&s).contains(&0));
+        let s = e.tick(2_000 + 300_000 + 1);
+        assert!(
+            shown(&s).contains(&0),
+            "after the removal window the program can return"
+        );
+    }
+
+    #[test]
     fn unplayable_and_sourceless_tiles_are_not_candidates() {
         let (mut e, _) = phone();
         e.command(
