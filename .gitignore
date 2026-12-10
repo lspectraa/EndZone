@@ -1,0 +1,44 @@
+# Rust
+/target
+**/target
+
+# Node / Vite
+node_modules
+dist
+dist-ssr
+*.local
+coverage
+
+# Tauri generated
+src-tauri/gen/schemas
+
+# Secrets and local settings (never commit)
+.env
+.env.*
+!.env.example
+settings.local.json
+endzone-settings.json
+*.local.json
+
+# Tauri updater private keys must never be committed
+*.key
+!*.key.pub
+
+# Android signing material
+*.jks
+*.keystore
+
+# Replay outputs written locally
+/replay-out
+/fixtures-local
+
+# Editors / OS
+# launch.json and tasks.json are tracked on purpose. Keep them cross-platform.
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+.idea
+.DS_Store
+*.swp
+*.tsbuildinfo

@@ -1,0 +1,39 @@
+[
+  {
+    "id": 901, "startDate": "2026-11-14T21:30:00.000Z", "startTimeTBD": false, "tv": "Ch 4.1",
+    "neutralSite": false, "conferenceGame": true, "status": "in_progress", "period": 4, "clock": "02:11",
+    "situation": "1st & Goal at IWS 4", "possession": "away", "lastPlay": "CWT pass complete to the IWS 4 for 12 yds",
+    "homeTeam": { "id": 2001, "name": "Ironwood State", "abbreviation": "IWS", "points": 20, "conference": "Lakes Conference" },
+    "awayTeam": { "id": 2002, "name": "Coldwater Tech", "abbreviation": "CWT", "points": 17, "ranking": 9, "conference": "Ridge Conference" },
+    "betting": { "spread": 6.5, "homeWinProbability": 0.31 }
+  },
+  {
+    "id": 902, "status": "in_progress", "period": 4, "clock": "05:07", "tv": "Ch 7.1",
+    "situation": "2nd & 7 at GBU 38", "possession": "away",
+    "homeTeam": { "id": 2003, "name": "Marrow Valley", "abbreviation": "MVU", "points": 27, "ranking": 14 },
+    "awayTeam": { "id": 2004, "name": "Granite Bluff", "abbreviation": "GBU", "points": 24 }
+  },
+  {
+    "id": 903, "status": "in_progress", "period": 3, "clock": "08:15", "tv": "EZN 2",
+    "situation": "3rd & 2 at ERU 41", "possession": "Lakeshire",
+    "homeTeam": { "id": 2005, "name": "Lakeshire", "points": 17 },
+    "awayTeam": { "id": 2006, "name": "Ember Ridge", "abbreviation": "ERU", "points": 10, "ranking": 6 },
+    "betting": { "spread": 24.0, "homeWinProbability": 0.09 }
+  },
+  {
+    "id": 904, "status": "in_progress", "period": 3, "clock": "06:57", "tv": "Provider A",
+    "situation": "3rd & 9 at TAM 22", "possession": "home",
+    "homeTeam": { "id": 2007, "name": "Tamarack", "abbreviation": "TAM", "points": 7 },
+    "awayTeam": { "id": 2008, "name": "Prairie Lantern", "abbreviation": "PLC", "points": 38, "ranking": 3 }
+  },
+  {
+    "id": 905, "status": "in_progress", "period": 2, "clock": "00:00", "tv": "Ch 11.1",
+    "homeTeam": { "id": 2009, "name": "Cinder Gap", "abbreviation": "CGS", "points": 13 },
+    "awayTeam": { "id": 2010, "name": "Fenwick Moor", "abbreviation": "FMU", "points": 13 }
+  },
+  {
+    "id": 906, "status": "completed", "period": 4, "clock": "00:00", "tv": "EZN 1",
+    "homeTeam": { "id": 2011, "name": "Juniper Flats", "abbreviation": "JFS", "points": 24, "ranking": 21 },
+    "awayTeam": { "id": 2012, "name": "Quarry Hill", "abbreviation": "QHU", "points": 31 }
+  }
+]

@@ -1,0 +1,100 @@
+# PR notes: manual checks before merging
+
+CI covers Linux: fmt, clippy, Rust tests, lint, types, Vitest and the Vite build. The checks
+below need a real desktop and your own sources and keys, so they can't run in CI. Use fictional
+or your own authorised content only.
+
+## Build
+
+- [ ] **Linux:** `npm ci && npm run tauri dev` opens EndZone in demo mode. The DEMO badge shows,
+      tiles animate, and the Director rail's feature scores and the featured tile change within a
+      minute or two.
+- [ ] **Windows 11** (WebView2): `npm run tauri dev`. Same checks. Window minimum size is
+      1180×720.
+- [ ] **macOS** (WKWebView): `npm run tauri dev`. Same checks.
+- [ ] `npm run tauri build -- --debug --no-bundle` succeeds on each OS. On Linux the Tauri CLI
+      can idle for a long time after cargo finishes in sandboxed machines;
+      `cargo build -p endzone` is the quick check.
+
+## First run and rails
+
+- [ ] Sources (S) shows "EndZone ships with no sources…" and "Only add sources you're authorized
+      to use." The list is empty. There is no "Import add-ons from an account" control.
+- [ ] Settings → Score data source → ESPN refuses to turn on until the personal-use notice is
+      ticked, and says "personal use only".
+- [ ] The settings file is created only after a change. It lives in the OS app-config dir:
+  - Linux: `~/.config/app.endzone.desktop/settings.json`
+  - Windows: `%APPDATA%\app.endzone.desktop\`
+  - macOS: `~/Library/Application Support/app.endzone.desktop/`
+
+  On Unix the file is `-rw-------`.
+
+## Playback (hls.js in the webview)
+
+- [ ] Add an HLS stream URL you're authorised to use. It lands on tile 1, the app switches from
+      demo to live, and the stream plays muted in the grid.
+- [ ] With several streams, audio follows the featured tile, and A toggles audio-follow.
+- [ ] Small tiles cap at 720p. Check the network panel in dev tools, or watch CPU use.
+- [ ] Remove the source. The app returns to demo mode.
+
+## mpv (tuners and MPEG-TS)
+
+- [ ] Add a local tuner (Sources → Local tuner → your tuner's IP) or import your own M3U. The
+      channels list, and copy-protected channels are disabled.
+- [ ] The added tuner tile shows the "Needs mpv" note. Spawning mpv is not wired in this build,
+      so check that the note is clear and that nothing crashes. If you test a build with mpv
+      wired, check that one mpv window opens per tile and that mute follows the director.
+
+## Provider windows
+
+- [ ] Add an add-on manifest URL you're authorised to use that offers an `externalUrl` stream.
+      The tile shows the provider-window note with an "Open window" button
+      and no video.
+- [ ] "Open window" opens a separate window titled "Provider window · Tile N" with the service's
+      own page. Clicking it again focuses the same window.
+- [ ] In that window's dev tools, IPC calls to EndZone's commands are rejected (the capability
+      covers the `main` window only).
+## CFBD key and live data
+
+- [ ] Settings → Data → paste your own CFBD key → Save key. The field clears and the hint shows
+      `set (…last4)`. The key never appears in the UI, toasts or terminal output.
+- [ ] Set Score data source to CFBD. Within about 15 s the ticker fills with the day's games.
+      With no streams, 4 data-only tiles are mapped to live games.
+- [ ] On a Saturday with live games, captions show red-zone, close-and-late and swing reasons,
+      and the director never features a tile marked "In break".
+- [ ] Spot-check the parsed fields (period, clock, possession, yard line) against the
+      provider's own scoreboard. The field mapping hasn't been checked against a live response
+      yet.
+- [ ] A wrong key produces a single "check your API key" toast per minute, with no key text.
+
+## News and clips
+
+- [ ] Add your own RSS feed. Headlines appear within a minute, in live mode only, and open in
+      the system browser. No article bodies are shown.
+- [ ] Add a video-platform key and a playlist or channel id. Clips appear and play in the
+      embedded player at 640×360, one at a time. "Open" links out.
+
+## Accessibility
+
+- [ ] Keyboard only: 1–8, Enter/Space, Esc, B, N, D, A and S all work. Dialogs trap focus and
+      return it when closed.
+- [ ] With the OS "reduce motion" setting on, tiles don't animate between slots.
+- [ ] A screen reader announces tile labels, for example "Tile 1: … live, featured, audio on".
+
+## Updates and releases (ADR-013, docs/RELEASING.md)
+
+- [ ] Browser, no keys: `npm run dev`, open `http://localhost:1420/?simulateUpdate=1`. About 1.5 s later the
+      "Update available" banner shows `v0.1.0 → v0.1.1`; "Install and restart" shows the download percentage and
+      applies nothing; "Later" hides it. Settings › Updates (section 09 of 09) shows the simulate note. Without the
+      parameter, Settings has 8 sections and no banner appears.
+- [ ] Phone UI in a browser: `?mobile=1&simulateUpdate=1` shows the banner at the top and Settings lists
+      Updates as row 10.
+- [ ] After the keys exist: a manual publish run (Actions → publish → Run workflow) makes a draft release with the
+      MSI, both DMGs, the `.app.tar.gz` + `.sig` files, `latest.json`, the APK and `android-latest.json`. Both macOS
+      jobs pass "Verify macOS code signature". Delete the draft.
+- [ ] Real update: install vX from a published release, publish vX+1, start vX: the banner offers vX+1 and
+      "Install and restart" relaunches into it with sources and settings kept.
+- [ ] macOS first open: right-click → Open works; `xattr -cr "/Applications/EndZone.app"` fixes "damaged".
+- [ ] Android: "Download and install" asks for "Install unknown apps" once, then the system installer opens
+      (docs/android.md device checklist 24–25).
+- [ ] Offline: no message at launch; Settings › Updates › Check for updates says "Could not check for updates. …".

@@ -1,0 +1,6 @@
+[
+  { "GuideNumber": "4.1", "GuideName": "Ch 4.1", "VideoCodec": "MPEG2", "AudioCodec": "AC3", "HD": 1, "URL": "http://192.168.1.50:5004/auto/v4.1" },
+  { "GuideNumber": "7.1", "GuideName": "Ch 7.1", "VideoCodec": "MPEG2", "HD": 1, "URL": "http://192.168.1.50:5004/auto/v7.1" },
+  { "GuideNumber": "11.1", "GuideName": "Ch 11.1", "VideoCodec": "H264", "URL": "http://192.168.1.50:5004/auto/v11.1" },
+  { "GuideNumber": "25.1", "GuideName": "Protected", "DRM": 1, "URL": "http://192.168.1.50:5004/auto/v25.1" }
+]

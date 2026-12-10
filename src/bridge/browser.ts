@@ -1,0 +1,924 @@
+import { gameOff } from '../lib/format';
+import type {
+  AddonInfo,
+  BreakState,
+  ChannelView,
+  Command,
+  CommandResult,
+  DetectedKind,
+  EntryChange,
+  FoundStream,
+  GameView,
+  LinearChannel,
+  SaveSourceRequest,
+  Settings,
+  SourcePreview,
+  SourcesState,
+  TestVerdict,
+  TileBreakView,
+  TileView,
+  UiSnapshot,
+} from '../types';
+import { DemoSources, detectDemo } from './demoSources';
+import { BridgeError, DEFAULT_SETTINGS, validateHttpUrl, type Bridge } from './types';
+import { clampSettings } from '../lib/settingsControls';
+import { placeholderLogo } from '../lib/placeholderLogo';
+import {
+  applySlots,
+  initialSlotOverrides,
+  isSlotCommand,
+  slotCommand,
+  type SlotOverrides,
+} from './browserSlots';
+
+const DESKTOP_ONLY = 'Available in the desktop app (the browser preview runs the demo only).';
+const SETTINGS_KEY = 'endzone.preview.settings';
+
+/** Local, approximate overrides so controls respond in the browser preview. */
+interface Overrides {
+  directorOn: boolean;
+  frozenFeatured: number | null;
+  pinned: number | null;
+  /** Clicked tile. Featured, but not pinned. */
+  chosen: number | null;
+  /** Heard tile while the director is off. Null while the director is on. */
+  audioTile: number | null;
+  forcedLive: Set<number>;
+  /** Tiles whose commercial detection the user turned off. */
+  commercialsOff: Set<number>;
+  hidden: Set<number>;
+  /** Finals the user chose to keep watching (the engine's `close_hold`). */
+  kept: Set<number>;
+}
+
+/**
+ * R1 + R2 (engine.rs audible check): only the audio tile is heard, and not while its game is
+ * off. R11: a final the user kept watching is the one exception.
+ */
+export function audibleTile(
+  t: Pick<TileView, 'index' | 'brk'>,
+  audioTile: number | null,
+  kept: boolean,
+): boolean {
+  const keptFinal = t.brk.state === 'final' && kept;
+  return t.index === audioTile && (!t.brk.muted || keptFinal);
+}
+
+function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
+  let featured = o.chosen ?? s.featured;
+  if (o.pinned != null) featured = o.pinned;
+  else if (!o.directorOn && o.frozenFeatured != null) featured = o.frozenFeatured;
+  // The director never features a game that's off (R7). Recorded frames already obey it;
+  // this covers states forced by the capture switches.
+  const off = (i: number | null) => {
+    const st = s.tiles.find((t) => t.index === i)?.brk.state;
+    return st != null && gameOff(st) && !o.forcedLive.has(i!);
+  };
+  if (o.directorOn && o.pinned == null && o.chosen == null && off(featured)) {
+    featured = s.tiles.find((t) => !gameOff(t.brk.state) && !o.hidden.has(t.index))?.index ?? featured;
+  }
+  const audioTile = o.directorOn ? featured : o.audioTile;
+  const tiles = s.tiles
+    .map((t) => {
+      const forced = o.forcedLive.has(t.index) && t.brk.state !== 'live' && t.brk.state !== 'final';
+      let brk = forced
+        ? { ...t.brk, state: 'live' as const, muted: false, countdown: null, chip: '' }
+        : t.brk;
+      const breaksOff = o.commercialsOff.has(t.index) || t.breaksOff === true;
+      // A linear channel has no commercial detection either (core `TileView::layout_state`).
+      const noCommercials = breaksOff || t.linear === true;
+      if (noCommercials && (brk.state === 'break' || brk.state === 'likely_break')) {
+        brk = { ...brk, state: 'live', muted: false, countdown: null, chip: '' };
+      }
+      const kept = brk.state === 'final' && o.kept.has(t.index);
+      return {
+        ...t,
+        brk,
+        breaksOff,
+        featured: t.index === featured,
+        pinned: t.index === o.pinned,
+        audible: audibleTile({ index: t.index, brk }, audioTile, kept),
+        kept,
+      };
+    })
+    .filter((t) => !o.hidden.has(t.index));
+  const caption =
+    o.pinned != null && s.caption
+      ? {
+          ...s.caption,
+          reason: 'pinned' as const,
+          reasonLabel: 'Pinned by you',
+          headline: 'You pinned this game',
+          context: 'Director paused for this tile · press Enter again or Esc to resume',
+        }
+      : s.caption;
+  return {
+    ...s,
+    tiles,
+    featured,
+    pinned: o.pinned,
+    directorOn: o.directorOn,
+    audioFollow: o.directorOn,
+    audioTile,
+    caption,
+  };
+}
+
+/**
+ * Capture controls for the browser preview (used by scripts/screenshots.mjs):
+ * `?frame=N` starts the demo timeline at frame N, `&freeze=1` holds it there, `&logos=demo`
+ * gives the fictional teams generated placeholder logos (the demo slate has none, so the
+ * monogram fallback shows by default).
+ */
+export type PreviewState = 'live' | 'likely' | 'break' | 'half' | 'delay' | 'final';
+const PREVIEW_STATES: PreviewState[] = ['live', 'likely', 'break', 'half', 'delay', 'final'];
+
+export interface PreviewParams {
+  frame: number;
+  freeze: boolean;
+  logos: boolean;
+  /** `tiles=8`: add a synthetic eighth tile (fictional game) so 8-up layouts fill. */
+  tiles8: boolean;
+  /** `t1..t8=live|likely|break|half|delay|final`: force a tile's break state (0-based keys). */
+  states: Map<number, PreviewState>;
+  /** `kept=2,5`: finals already kept (1-based, like the mockup). */
+  kept: number[];
+  /** `audio=N`: director off, tile N (1-based) has the audio. */
+  audio: number | null;
+  /** `follow=0`: director off. The audio stays where the frame left it. */
+  follow: boolean;
+  /** `main=N`: feature tile N (1-based). */
+  main: number | null;
+  /** `promo=1`: the phone's screens show one director promotion (the Keep toast). */
+  promo: boolean;
+  /** `provider=N`: tile N (1-based) is a provider-window source (placeholder URL). */
+  provider: number | null;
+  /** `screen=live`: the desktop shell opens on Live instead of Multiview. */
+  screen: 'live' | null;
+  /** `slate=multi`: append fictional games in other sports. */
+  slate: boolean;
+  /** `channels=demo`: a fictional linear lineup for the channel grid. */
+  channels: boolean;
+  /** `sources=demo`: Settings › Sources starts with placeholder entries (one failing). */
+  sources: boolean;
+  /** `checks=slow`: demo Check / Refresh take a few seconds, to capture the loading line. */
+  slowChecks: boolean;
+}
+
+/**
+ * Capture controls for the browser preview (used by scripts/screenshots.mjs and the review
+ * captures): `?frame=N` starts the demo timeline at frame N, `&freeze=1` holds it there,
+ * `&logos=demo` gives the fictional teams generated placeholder logos (the demo slate has none,
+ * so the monogram fallback shows by default). The tile switches mirror the multiview mockup's.
+ * Placeholder data only.
+ */
+export function previewParams(search: string): PreviewParams {
+  const q = new URLSearchParams(search);
+  const n = Number.parseInt(q.get('frame') ?? '', 10);
+  const num = (k: string) => {
+    const v = Number.parseInt(q.get(k) ?? '', 10);
+    return Number.isFinite(v) && v >= 1 && v <= 8 ? v : null;
+  };
+  const states = new Map<number, PreviewState>();
+  for (let i = 1; i <= 8; i++) {
+    const v = q.get(`t${i}`) as PreviewState | null;
+    if (v && PREVIEW_STATES.includes(v)) states.set(i - 1, v);
+  }
+  const kept = (q.get('kept') ?? '')
+    .split(',')
+    .map((x) => Number.parseInt(x, 10))
+    .filter((x) => Number.isFinite(x) && x >= 1 && x <= 8);
+  return {
+    frame: Number.isFinite(n) && n >= 0 ? n : 0,
+    freeze: q.get('freeze') === '1',
+    logos: q.get('logos') === 'demo',
+    tiles8: q.get('tiles') === '8',
+    states,
+    kept,
+    audio: num('audio'),
+    follow: q.get('follow') !== '0' && num('audio') == null,
+    main: num('main'),
+    promo: q.get('promo') === '1',
+    provider: num('provider'),
+    screen: q.get('screen') === 'live' ? 'live' : null,
+    slate: q.get('slate') === 'multi',
+    channels: q.get('channels') === 'demo',
+    sources: q.get('sources') === 'demo',
+    slowChecks: q.get('checks') === 'slow',
+  };
+}
+
+/** Fictional eighth game for `tiles=8` captures. */
+const EXTRA_GAME: Omit<GameView, 'breakState'> = {
+  id: 'preview-8',
+  away: { id: 'pv-okc', abbr: 'OKC', name: 'Oak Crossing', color: '#2f6f9f', rank: null },
+  home: { id: 'pv-pnh', abbr: 'PNH', name: 'Pine Hollow', color: '#8a3b2e', rank: 19 },
+  awayScore: 21,
+  homeScore: 17,
+  status: 'in_progress',
+  period: 3,
+  clockSecs: 8 * 60 + 41,
+  clockLabel: 'Q3 8:41',
+  situationLabel: '2nd & 7 · PNH 38',
+  possession: 'away',
+  homeWp: 0.42,
+  redZone: false,
+};
+
+function forcedBreak(base: TileBreakView, st: PreviewState, now: number): TileBreakView {
+  const quiet = { countdown: null, countdownMs: null, chip: '', backFlash: null, halftime: false };
+  switch (st) {
+    case 'live':
+      return { ...base, ...quiet, state: 'live', muted: false, cause: null, evidence: '' };
+    case 'likely':
+      return {
+        ...base,
+        ...quiet,
+        state: 'likely_break',
+        muted: false,
+        confidence: 0.55,
+        cause: 'change_of_possession',
+        chip: 'Likely break · change of possession · no snap 38s',
+        evidence: 'no snap 38s',
+        since: now - 38_000,
+      };
+    case 'break':
+      return {
+        ...base,
+        ...quiet,
+        state: 'break',
+        muted: true,
+        confidence: 0.94,
+        cause: 'score_pat',
+        evidence: '94% sure · scorebug gone 3/3 · no snap 12s',
+        countdown: 'Back in ~0:48',
+        countdownMs: 48_000,
+        since: now - 102_000,
+      };
+    case 'half':
+      return {
+        ...base,
+        ...quiet,
+        state: 'halftime',
+        halftime: true,
+        muted: true,
+        confidence: 1,
+        cause: 'halftime',
+        evidence: 'data feed: End of Half',
+        countdown: 'Back in ~13:48',
+        countdownMs: 828_000,
+        since: now - 372_000,
+      };
+    case 'delay':
+      return {
+        ...base,
+        ...quiet,
+        state: 'delay',
+        muted: true,
+        confidence: 1,
+        cause: 'weather_delay',
+        evidence: 'data feed: weather delay',
+        since: now - 1_140_000,
+      };
+    case 'final':
+      return {
+        ...base,
+        ...quiet,
+        state: 'final',
+        muted: true,
+        confidence: 1,
+        cause: null,
+        evidence: 'data feed: Final',
+        since: now - 60_000,
+      };
+  }
+}
+
+const STATUS_FOR: Partial<Record<BreakState, GameView['status']>> = {
+  halftime: 'halftime',
+  delay: 'delayed',
+  final: 'final',
+};
+const CLOCK_FOR: Partial<Record<BreakState, string>> = { halftime: 'HALF', delay: 'DELAY', final: 'FINAL' };
+
+/** Apply the capture switches to a recorded frame (8th tile, forced states). */
+function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
+  let games = s.games;
+  let tiles = s.tiles;
+  if (p.tiles8 && !tiles.some((t) => t.index === 7) && tiles[0]) {
+    const base = tiles[0];
+    games = [...games, { ...EXTRA_GAME, breakState: 'live' }];
+    tiles = [
+      ...tiles,
+      {
+        ...base,
+        index: 7,
+        gameId: EXTRA_GAME.id,
+        featured: false,
+        audible: false,
+        pinned: false,
+        redZone: false,
+        brk: forcedBreak(base.brk, 'live', s.now),
+        source: base.source ? { ...base.source, id: 'preview-src-8', label: 'Demo stream 8' } : null,
+      },
+    ];
+  }
+  if (p.provider != null) {
+    const at = p.provider - 1;
+    tiles = tiles.map((t) =>
+      t.index === at
+        ? {
+            ...t,
+            source: {
+              label: 'Provider window',
+              typeLabel: 'Provider window',
+              detail: '',
+              kind: { kind: 'provider_window' as const, external_url: 'https://provider.example.com/watch' },
+            },
+          }
+        : t,
+    );
+  }
+  if (p.slate) games = [...games, ...multiSlateGames(s.now)];
+  if (p.states.size === 0) return { ...s, games, tiles };
+  tiles = tiles.map((t) => {
+    const st = p.states.get(t.index);
+    return st ? { ...t, brk: forcedBreak(t.brk, st, s.now), redZone: st === 'live' && t.redZone } : t;
+  });
+  games = games.map((g) => {
+    const t = tiles.find((x) => x.gameId === g.id);
+    if (!t || !p.states.has(t.index)) return g;
+    const st = t.brk.state;
+    return {
+      ...g,
+      breakState: st,
+      status: STATUS_FOR[st] ?? (g.status === 'final' ? 'in_progress' : g.status),
+      clockLabel: CLOCK_FOR[st] ?? g.clockLabel,
+      situationLabel: st === 'live' || st === 'likely_break' ? g.situationLabel : '',
+      redZone: st === 'live' && g.redZone,
+    };
+  });
+  return { ...s, games, tiles };
+}
+
+function side(
+  id: string,
+  abbr: string,
+  name: string,
+  color: string,
+  rank: number | null = null,
+  conference: string | null = null,
+): GameView['away'] {
+  return { id, abbr, name, color, rank, conference };
+}
+
+/** Fictional games so a multi-sport Live page can be screenshotted. Names are made up. */
+function multiSlateGames(now: number): GameView[] {
+  const soon = now + 90 * 60 * 1000;
+  const live = (id: string, over: Partial<GameView>): GameView => ({
+    id,
+    away: side('a', 'AAA', 'Away', '#888'),
+    home: side('h', 'HHH', 'Home', '#444'),
+    awayScore: 10,
+    homeScore: 7,
+    status: 'in_progress',
+    period: 2,
+    clockSecs: 400,
+    clockLabel: '2nd',
+    situationLabel: 'In play',
+    possession: 'away',
+    homeWp: 0.4,
+    redZone: false,
+    breakState: 'live',
+    ...over,
+  });
+  return [
+    live('slate-pfb', {
+      sport: 'pro_football',
+      away: side('nrd', 'NRD', 'North Ridge', '#c9a227', 4, 'North'),
+      home: side('svl', 'SVL', 'Southvale', '#1f4b8f', null, 'North'),
+      situationLabel: '2nd & 7 · NRD 34',
+      broadcasts: ['Harbor Network'],
+    }),
+    live('slate-pbb', {
+      sport: 'basketball',
+      away: side('qcy', 'QCY', 'Quarry City', '#e07a3d', 2, 'West'),
+      home: side('mpl', 'MPL', 'Maple Court', '#2e7d4f', null, 'West'),
+      period: 4,
+      clockSecs: 192,
+      clockLabel: 'Q4 3:12',
+      situationLabel: 'QCY ball',
+      broadcasts: ['Harbor 2'],
+    }),
+    live('slate-pbb-later', {
+      sport: 'basketball',
+      status: 'scheduled',
+      awayScore: 0,
+      homeScore: 0,
+      period: 0,
+      clockSecs: 0,
+      clockLabel: '',
+      situationLabel: '',
+      possession: null,
+      homeWp: null,
+      startsAt: soon,
+      away: side('brk', 'BRK', 'Brookline', '#7a4ea3'),
+      home: side('elm', 'ELM', 'Elmhurst', '#3d6b4f'),
+      broadcasts: ['Harbor 2'],
+    }),
+    live('slate-cbb', {
+      sport: 'college_basketball',
+      away: side('pcr', 'PCR', 'Pinecrest', '#2f6db5', 9, 'Valley'),
+      home: side('rvb', 'RVB', 'Riverbend', '#b8432f', 21, 'Valley'),
+      awayScore: 47,
+      homeScore: 51,
+      period: 2,
+      clockSecs: 800,
+      clockLabel: '2nd half 13:20',
+      situationLabel: '',
+      possession: 'home',
+      homeWp: 0.64,
+      broadcasts: ['Ridge Sports'],
+      teamStats: [
+        ['Field goal %', '41.9', '45.5'],
+        ['3-pointers', '7/18', '6/15'],
+        ['Rebounds', '21', '24'],
+        ['Assists', '9', '11'],
+        ['Free throw %', '80.0', '71.4'],
+      ],
+    }),
+    live('slate-soccer', {
+      sport: 'soccer',
+      away: side('mdw', 'MDW', 'Meadowvale', '#c9473f', null, 'Harbor League'),
+      home: side('kgp', 'KGP', 'Kingsport', '#1f6fb2', null, 'Harbor League'),
+      awayScore: 1,
+      homeScore: 1,
+      period: 2,
+      clockSecs: 1380,
+      clockLabel: "67'",
+      situationLabel: '',
+      possession: null,
+      homeWp: null,
+      broadcasts: ['Pine Network'],
+      detail: { yellow: [2, 1] },
+      teamStats: [
+        ['Possession %', '47.7', '52.3'],
+        ['Shots', '9', '11'],
+        ['Shots on target', '3', '4'],
+        ['Corners', '2', '6'],
+        ['Fouls', '10', '8'],
+        ['Yellow cards', '2', '1'],
+      ],
+    }),
+    live('slate-hockey', {
+      sport: 'hockey',
+      away: side('glc', 'GLC', 'Glacier', '#7eb6d6', 1),
+      home: side('frg', 'FRG', 'Forge', '#c45c26'),
+      awayScore: 2,
+      homeScore: 2,
+      period: 3,
+      clockSecs: 521,
+      clockLabel: '3rd 8:41',
+      situationLabel: 'GLC power play',
+      broadcasts: ['Lakeshore Sports'],
+    }),
+    live('slate-hockey-break', {
+      sport: 'hockey',
+      status: 'intermission',
+      breakState: 'intermission',
+      away: side('pks', 'PKS', 'Peaks', '#4a6fa5'),
+      home: side('dun', 'DUN', 'Dune', '#b4532a'),
+      awayScore: 1,
+      homeScore: 0,
+      period: 2,
+      clockSecs: 0,
+      clockLabel: '2nd intermission',
+      situationLabel: '',
+      possession: null,
+      broadcasts: ['Lakeshore Sports'],
+    }),
+    live('slate-cfb-later', {
+      status: 'scheduled',
+      awayScore: 0,
+      homeScore: 0,
+      period: 0,
+      clockSecs: 0,
+      clockLabel: '',
+      situationLabel: '',
+      possession: null,
+      homeWp: null,
+      startsAt: soon + 60 * 60 * 1000,
+      away: side('hbr', 'HBR', 'Harbor', '#1d4e89', 12, 'Lakes'),
+      home: side('cnd', 'CND', 'Cinder', '#8a3a2a', 18, 'Lakes'),
+      broadcasts: ['Ridge Sports'],
+    }),
+    live('slate-cfb-final', {
+      status: 'final',
+      breakState: 'final',
+      awayScore: 24,
+      homeScore: 31,
+      period: 4,
+      clockSecs: 0,
+      clockLabel: 'Final',
+      situationLabel: '',
+      possession: null,
+      homeWp: null,
+      away: side('ash', 'ASH', 'Ashland', '#5c6b3a', null, 'Ridge'),
+      home: side('vlt', 'VLT', 'Vale Tech', '#6b3a4a', null, 'Ridge'),
+      broadcasts: ['Quarry Channel'],
+    }),
+  ];
+}
+
+const DEMO_CHANNELS: LinearChannel[] = [
+  { id: 'harbor', type: 'linear', name: 'Harbor Network', description: 'League & regional', manifestUrl: 'https://example.invalid/harbor.m3u8' },
+  { id: 'harbor-2', type: 'linear', name: 'Harbor 2', description: 'League & regional', manifestUrl: 'https://example.invalid/harbor2.m3u8' },
+  { id: 'lakeshore', type: 'linear', name: 'Lakeshore Sports', description: 'League & regional', manifestUrl: 'https://example.invalid/lakeshore.m3u8' },
+  { id: 'ridge', type: 'linear', name: 'Ridge Sports', description: 'League & regional', manifestUrl: 'https://example.invalid/ridge.m3u8' },
+  { id: 'quarry', type: 'linear', name: 'Quarry Channel', description: 'League & regional', manifestUrl: 'https://example.invalid/quarry.m3u8' },
+  { id: 'pine', type: 'linear', name: 'Pine Network', description: 'League & regional', manifestUrl: 'https://example.invalid/pine.m3u8' },
+  { id: 'cedar', type: 'linear', name: 'Cedar Plus', description: 'League & regional', manifestUrl: 'https://example.invalid/cedar.m3u8' },
+  { id: 'northline', type: 'linear', name: 'Northline', description: 'League & regional', manifestUrl: 'https://example.invalid/northline.m3u8' },
+  { id: 'westbend', type: 'linear', name: 'Westbend', description: 'League & regional', manifestUrl: 'https://example.invalid/westbend.m3u8' },
+  { id: 'clearwater', type: 'linear', name: 'Clearwater', description: 'League & regional', manifestUrl: 'https://example.invalid/clearwater.m3u8' },
+];
+
+function withPlaceholderLogos(s: UiSnapshot): UiSnapshot {
+  return {
+    ...s,
+    games: s.games.map((g) => ({
+      ...g,
+      away: { ...g.away, logo: g.away.logo ?? placeholderLogo(g.away) },
+      home: { ...g.home, logo: g.home.logo ?? placeholderLogo(g.home) },
+    })),
+  };
+}
+
+/** Browser preview bridge: plays the engine-exported demo timeline (src/demo/timeline.json). */
+export class BrowserBridge implements Bridge {
+  readonly kind = 'browser' as const;
+  private frames: UiSnapshot[] = [];
+  private i = 0;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private listeners = new Set<(s: UiSnapshot) => void>();
+  private o: Overrides = {
+    directorOn: true,
+    frozenFeatured: null,
+    pinned: null,
+    chosen: null,
+    audioTile: null,
+    forcedLive: new Set(),
+    commercialsOff: new Set(),
+    hidden: new Set(),
+    kept: new Set(),
+  };
+  private preview: PreviewParams;
+  private slots: SlotOverrides;
+  /** Tiles whose game is final, and whether each held the audio when it went final. */
+  private wentFinal = new Map<number, boolean>();
+  private lastAudio: number | null = null;
+  private sources: SourcesState = { sources: [], tiles: [] };
+  private demoSources = new DemoSources(() =>
+    (this.frames[this.i]?.games ?? []).map((g) => ({ id: g.id, away: g.away.name, home: g.home.name })),
+  );
+  private seeded = false;
+  private loading: Promise<void> | null = null;
+
+  private freeze = false;
+  private logos = false;
+
+  constructor(
+    private stepMs = 2000,
+    search: string = typeof location !== 'undefined' ? location.search : '',
+  ) {
+    const p = previewParams(search);
+    this.preview = p;
+    this.slots = initialSlotOverrides(p.promo);
+    this.i = p.frame;
+    this.freeze = p.freeze;
+    this.logos = p.logos;
+    p.kept.forEach((k) => {
+      this.o.kept.add(k - 1);
+      if (!p.states.has(k - 1)) p.states.set(k - 1, 'final');
+    });
+    if (p.audio != null) {
+      this.o.directorOn = false;
+      this.o.audioTile = p.audio - 1;
+    } else if (!p.follow) {
+      this.o.directorOn = false;
+    }
+    if (p.main != null) this.o.chosen = p.main - 1;
+  }
+
+  private async load() {
+    if (!this.loading) {
+      this.loading = import('../demo/timeline.json').then((m) => {
+        this.frames = (m.default as unknown as UiSnapshot[]) ?? [];
+        if (this.i >= this.frames.length) this.i = 0;
+        // `follow=0`: the audio stays where the recording had it.
+        if (!this.preview.follow && this.o.audioTile == null) {
+          this.o.audioTile = this.frames[this.i]?.audioTile ?? null;
+        }
+      });
+    }
+    return this.loading;
+  }
+
+  private current(): UiSnapshot | null {
+    const f = this.frames[this.i];
+    if (!f) return null;
+    const s = applySlots(
+      this.annotateFinals(applyOverrides(withPreview(f, this.preview), this.o), f.audioTile),
+      this.slots,
+    );
+    return this.logos ? withPlaceholderLogos(s) : s;
+  }
+
+  /** Mirror of the engine's `had_audio`: did the tile hold the audio when it went final? */
+  private annotateFinals(s: UiSnapshot, recordedAudio: number | null): UiSnapshot {
+    const tiles = s.tiles.map((t) => {
+      if (t.brk.state !== 'final') {
+        this.wentFinal.delete(t.index);
+        return { ...t, hadAudio: false };
+      }
+      if (!this.wentFinal.has(t.index)) {
+        // A capture switch can start a tile final; then the audio tile from before the
+        // switch (the `audio=` switch, else the recording's) counts as the one it held.
+        const before =
+          this.lastAudio ?? (this.preview.audio != null ? this.preview.audio - 1 : recordedAudio);
+        this.wentFinal.set(t.index, before === t.index);
+      }
+      return { ...t, hadAudio: this.wentFinal.get(t.index) ?? false };
+    });
+    return { ...s, tiles };
+  }
+
+  private emit() {
+    const s = this.current();
+    if (s) {
+      this.lastAudio = s.audioTile;
+      this.listeners.forEach((l) => l(s));
+    }
+  }
+
+  subscribe(onSnapshot: (s: UiSnapshot) => void): () => void {
+    this.listeners.add(onSnapshot);
+    void this.load().then(() => {
+      this.emit();
+      if (!this.timer && this.frames.length > 1 && !this.freeze) {
+        this.timer = setInterval(() => {
+          this.i = (this.i + 1) % this.frames.length;
+          // Clear forced-live once the recording itself is live again.
+          const f = this.frames[this.i];
+          f?.tiles.forEach((t) => t.brk.state === 'live' && this.o.forcedLive.delete(t.index));
+          this.emit();
+        }, this.stepMs);
+      }
+    });
+    return () => {
+      this.listeners.delete(onSnapshot);
+      if (!this.listeners.size && this.timer) {
+        clearInterval(this.timer);
+        this.timer = null;
+      }
+    };
+  }
+
+  async command(cmd: Command): Promise<CommandResult> {
+    const cur = this.current();
+    const ok = (message: string | null = null): CommandResult => ({ ok: true, message });
+    if (isSlotCommand(cmd)) {
+      const r = slotCommand(cur, this.slots, cmd);
+      if (r.ok) this.emit();
+      return r;
+    }
+    switch (cmd.type) {
+      case 'toggle_pin': {
+        const t = cur?.tiles.find((x) => x.index === cmd.tile);
+        if (this.o.pinned === cmd.tile) this.o.pinned = null;
+        else if (t && gameOff(t.brk.state)) {
+          return { ok: false, message: 'That game is in break · press B if it’s back' };
+        } else {
+          this.o.pinned = cmd.tile;
+          this.o.chosen = null;
+        }
+        break;
+      }
+      case 'feature':
+        this.o.pinned = null;
+        this.o.chosen = cmd.tile;
+        break;
+      case 'unpin':
+        this.o.pinned = null;
+        break;
+      case 'set_director':
+        this.o.directorOn = cmd.on;
+        if (cmd.on) {
+          this.o.audioTile = null;
+          this.o.frozenFeatured = null;
+        } else {
+          this.o.frozenFeatured = cur?.featured ?? null;
+          this.o.audioTile = cur?.audioTile ?? cur?.featured ?? null;
+        }
+        break;
+      case 'set_audio_tile':
+        if (!this.o.directorOn) this.o.audioTile = cmd.tile;
+        break;
+      case 'clear_audio':
+        if (!this.o.directorOn) this.o.audioTile = null;
+        break;
+      case 'keep_stream': {
+        const t = cur?.tiles.find((x) => x.index === cmd.tile);
+        if (t?.brk.state !== 'final') return { ok: false, message: 'That tile isn’t final' };
+        this.o.kept.add(cmd.tile);
+        break;
+      }
+      case 'reset_scorebug':
+        break;
+      case 'set_commercials':
+        if (cmd.on) this.o.commercialsOff.delete(cmd.tile);
+        else this.o.commercialsOff.add(cmd.tile);
+        break;
+      case 'its_back':
+      case 'not_a_break': {
+        // R5: "It's back" can't hold a final live.
+        const t = cur?.tiles.find((x) => x.index === cmd.tile);
+        if (t?.brk.state === 'final') return { ok: false, message: 'That game is final' };
+        this.o.forcedLive.add(cmd.tile);
+        this.preview.states.delete(cmd.tile);
+        break;
+      }
+      case 'map_tile':
+        break;
+      default:
+        return { ok: false, message: DESKTOP_ONLY };
+    }
+    this.emit();
+    return ok();
+  }
+
+  async getSettings(): Promise<Settings> {
+    let base: Settings;
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      base = raw
+        ? clampSettings({ ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) })
+        : DEFAULT_SETTINGS;
+    } catch {
+      base = DEFAULT_SETTINGS;
+    }
+    if (this.preview.channels && base.savedAddons.length === 0) {
+      return { ...base, savedAddons: [{ name: 'Demo lineup', url: 'https://example.invalid/demo-addon' }] };
+    }
+    return base;
+  }
+
+  async saveSettings(patch: Partial<Settings>): Promise<Settings> {
+    const next = clampSettings({ ...(await this.getSettings()), ...patch, dataAdapter: 'demo' as const });
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+    } catch {
+      /* storage unavailable */
+    }
+    return next;
+  }
+
+  async setSecret(): Promise<Settings> {
+    throw new BridgeError(DESKTOP_ONLY);
+  }
+
+  private async sourcesView(): Promise<SourcesState> {
+    if (this.preview.sources && !this.seeded) {
+      await this.load();
+      this.seeded = true;
+      this.demoSources.seed(Date.now());
+    }
+    return this.demoSources.state(this.sources);
+  }
+
+  async listSources(): Promise<SourcesState> {
+    return this.sourcesView();
+  }
+
+  async readManifest(): Promise<never> {
+    throw new BridgeError(DESKTOP_ONLY);
+  }
+  async addAddonStream(
+    _manifestUrl: string,
+    _channelId: string,
+    _channelName: string,
+    _index: number,
+    _contentType: string,
+  ): Promise<never> {
+    throw new BridgeError(DESKTOP_ONLY);
+  }
+  async detectSource(text: string, fileName?: string | null, kind?: DetectedKind | null): Promise<SourcePreview> {
+    return detectDemo(text, fileName, kind);
+  }
+  async saveSource(request: SaveSourceRequest): Promise<SourcesState> {
+    await this.sourcesView();
+    this.demoSources.save(request);
+    return this.sourcesView();
+  }
+  async editSource(id: string, change: EntryChange): Promise<SourcesState> {
+    this.demoSources.edit(id, change);
+    return this.sourcesView();
+  }
+  async removeSourceEntry(id: string): Promise<SourcesState> {
+    this.demoSources.remove(id);
+    return this.sourcesView();
+  }
+  async undoRemoveSource(id: string): Promise<SourcesState> {
+    this.demoSources.undo(id);
+    return this.sourcesView();
+  }
+  async listChannels(id: string): Promise<ChannelView[]> {
+    return this.demoSources.channels(id);
+  }
+  private async slowCheck() {
+    if (this.preview.slowChecks) await new Promise((r) => setTimeout(r, 6000));
+  }
+  async checkSource(id: string | null): Promise<SourcesState> {
+    await this.slowCheck();
+    this.demoSources.check(id);
+    return this.sourcesView();
+  }
+  async refreshSource(id: string): Promise<SourcesState> {
+    await this.slowCheck();
+    this.demoSources.refresh(id);
+    return this.sourcesView();
+  }
+  async findStreams(query: string): Promise<FoundStream[]> {
+    await this.sourcesView();
+    return this.demoSources.findStreams(query);
+  }
+  async testStream(target: { sourceId: string } | { url: string; headers: [string, string][] }): Promise<TestVerdict> {
+    return this.demoSources.test(target);
+  }
+  async pinStream(gameId: string, sourceId: string | null): Promise<SourcesState> {
+    this.demoSources.pin(gameId, sourceId);
+    return this.sourcesView();
+  }
+  async addonDetails(id: string): Promise<AddonInfo> {
+    return this.demoSources.addon(id);
+  }
+
+  async removeSource(id: string): Promise<SourcesState> {
+    this.sources = { ...this.sources, sources: this.sources.sources.filter((s) => s.id !== id) };
+    return this.sources;
+  }
+
+  async tryMirror(_tile: number): Promise<SourcesState> {
+    throw new BridgeError('No other stream for this game');
+  }
+
+  async findAnother(_tile: number): Promise<number> {
+    throw new BridgeError('No other stream for this game');
+  }
+
+  async watchGame(): Promise<number> {
+    throw new BridgeError('Add a stream in Sources. Looking up an add-on channel is desktop only.');
+  }
+
+  async listLinearChannels(): Promise<LinearChannel[]> {
+    if (this.preview.channels) return DEMO_CHANNELS;
+    throw new BridgeError(DESKTOP_ONLY);
+  }
+
+  async watchChannel(): Promise<number> {
+    if (this.preview.channels) return 4;
+    throw new BridgeError(DESKTOP_ONLY);
+  }
+
+  async assignSource(tile: number, sourceId: string | null): Promise<SourcesState> {
+    while (this.sources.tiles.length <= tile && this.sources.tiles.length < 8) {
+      const index = this.sources.tiles.length;
+      this.sources.tiles.push({
+        index,
+        sourceId: null,
+        gameId: null,
+        matchedBy: null,
+        delayMs: 0,
+        detection: 'data_only',
+      });
+    }
+    const row = this.sources.tiles.find((t) => t.index === tile);
+    if (row) row.sourceId = sourceId;
+    if (sourceId == null) this.o.hidden.add(tile);
+    else this.o.hidden.delete(tile);
+    this.emit();
+    return this.sources;
+  }
+
+  async openExternal(url: string): Promise<void> {
+    if (validateHttpUrl(url)) return;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  /** The browser preview has no data feed; nothing to retry. */
+  async retryData(): Promise<void> {}
+
+  async openProviderWindow(_tile: number, url: string): Promise<void> {
+    return this.openExternal(url);
+  }
+}

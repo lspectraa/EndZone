@@ -1,0 +1,165 @@
+# Open questions
+
+These come from the UI exploration notes (2026-11-14). One is answered. For the rest, the MVP
+ships the mockup behaviour as the default and makes the choice a setting where that was cheap.
+Each entry gives the default and where to change it.
+
+| # | Question | Status | Shipped default | Configurable? |
+|---|---|---|---|---|
+| 1 | Which visual direction (or mix)? | **Answered: Control Room, for now** | 01 Control Room is the default theme | Theme tokens in `src/theme/tokens.css` keep other looks possible (ADR-008) |
+| 2 | Break tiles: dim in place or collapse? | **Answered 2026-11-18: neither, a lower-third** | A lower-third band over the visible stream (multiview v3) | No. "Collapse to a bar" was removed on 2026-11-18 |
+| 3 | Featured game hits a break: auto-swap or hold a slate? | Default chosen (kept under ADR-010) | Swap to the best live game by FeatureScore (the fallback order when nothing passes the filter) | Settings → When the featured game goes to break → "Hold a “back after break” slate" (`FeaturedBreakPolicy::HoldSlate`; a game that is over is still left) |
+| 4 | Pinning: pause for that tile, or turn the director off? | Default chosen (kept under ADR-010) | Pause the director for the pinned tile; unpin resumes. A game that beats the pinned one by stickiness + margin shows as a suggestion toast | Settings → Pinning a tile → "Turns the director off" (`PinMode::TurnDirectorOff`) |
+| 5 | Default minimum dwell and sensitivity? | **Superseded 2026-11-22 (ADR-010)** | No minimum dwell, sensitivity or red-zone lock. Anti-thrash is stickiness 10 + margin 12 (a cut needs +22), waived when the featured game's moment ends, it enters garbage time or its picture degrades | Settings → Director: switch margin 0–40, stickiness 0–20, highlight discount 0.1–1, lookahead on/off; Favorites → must-feature override. Every other knob is in `director/config.rs` |
+| 6 | Is "Just scored" its own reason? | **Superseded 2026-11-22 (ADR-010)** | No. The spec has no "just scored" tier: a big win-probability swing is the "just happened" cue (`RecentSwingBonus` 10–15, `wp_swing` reason), and a score in the data still holds the cut until the featured stream has shown it | `SwingConfig` in `director/config.rs` |
+| 7 | Spoiler-free mode for MVP or later? | Default chosen | Shipped as a **beta** setting, off by default: hides scores and win probability in the grid and ticker | Settings → "Spoiler-free (beta)". Captions, news and clips still mention scores; a full pass is follow-up work |
+| 8 | Is the app name OK? | Default chosen | **EndZone**, from the repository name (the notes' "Endline" was a placeholder) | Rename is a find-and-replace of the product name plus `src-tauri/tauri.conf.json` `productName`/`identifier` |
+| 9 | Per-tile delay: manual only, or auto-calibrate? | Default chosen | Manual only: −/+ 0.5 s per click in the sources table, clamped 0–120 s | Auto-calibration from scoring-play timestamps is follow-up work (the replay harness already reports delay-hold time) |
+
+## Decision log
+
+- **Q1 (answered 2026-11-14 by Spectra):** "this should be the look for now". The UI matches
+  `01-control-room`:
+  - dark broadcast-truck palette
+  - director and audio-follow switches, plus the Sources count, in the top bar
+  - monospace ticker with win-probability bars
+  - 4×3 stage with the red "PGM · Featured" tally
+  - caption box with reason chip, "Why we're here" and dwell meter (now a switch-pressure
+    meter)
+  - director leverage list and news on the right rail (now each tile's FeatureScore)
+  - highlights strip
+  - footer with the placeholder note and key legend
+
+  Because 01 dims in place, dim-in-place stays the default (Q2).
+- **Q3/Q4** follow the mockup's "current behaviour" lines in the notes.
+- **Q5 (2026-11-14, superseded 2026-11-22):** sensitivity mapped to a switch margin of
+  30/24/18/12/9/6/4 leverage points for levels 1–7, after a 20 s minimum dwell, with a red-zone
+  lock. Spectra's featured game algorithm (ADR-010) replaced all three with the spec's
+  stickiness + margin. Stored `sensitivity`, `minDwellS` and `redZoneLock` values are ignored on
+  load.
+- **Q6 (superseded 2026-11-22):** the "Just scored" reason and its weight went with the old
+  scorer. The swing bonus and the score-in-flight hold cover what it did.
+
+- **Q2 (answered 2026-11-18 by Spectra):** breaks are a lower-third band with the stream
+  visible underneath, never a full overlay; "Collapse to a bar" is removed. In the same review:
+  finals are the user's call (Keep watching / Swap in a live game / Remove tile; the 10-minute
+  auto-close is gone), and a kept final plays with sound (R11).
+- **Multiview v3 minor questions (2026-11-18):** built with the mockup defaults: no separate
+  director-caption toggle (CC = broadcast captions; the director caption shows on the main
+  tile); `M` is a client-side master mute, not `clear_audio`; Remove tile on a final is
+  immediate with a toast and no undo; Keep watching a final you weren't hearing keeps the
+  picture only (the chip offers Listen); audio-follow turns off after Keep watching brings the
+  sound back; the break gradient covers the bottom ≈45% of the tile.
+
+## Other questions raised while building
+
+- **Scorebug detection on live streams.** The matcher and its state machine are in the core and
+  tested on fixtures. Sampling frames from the hls.js and mpv players is not wired yet, so live
+  tiles run data-only detection (the sources table says "Data only"). The next step is to sample
+  a downscaled frame every 1–2 s from `<video>` with a canvas, or use the mpv screenshot IPC, and
+  call `Engine::bug_sample`.
+- **mpv for tuner / MPEG-TS streams.** The core builds the launch arguments and IPC messages
+  (`sources::mpv`). The shell does not spawn mpv yet; those tiles show a "Needs mpv" note.
+  Embedded libmpv is still deferred (ADR-004).
+- **CFBD field names.** The adapter follows the public API docs and parses tolerantly. Check it
+  against a real response with your own key.
+- **News and clips in demo mode.** The user's feeds and playlists are polled in live mode only.
+  Demo mode keeps its placeholder headlines so the demo stays fictional.
+
+## Featured game algorithm: stubs and follow-ups (2026-11-22)
+
+The FeatureScore director (ADR-010) implements SPEC v1.1 for the sports the app tags. These
+inputs are in no feed yet, so each is an explicit stub with a documented default. None of them
+falls back to the old scorer.
+
+| Stub | Default today | To complete it |
+|---|---|---|
+| Leverage index (`LeverageConfig::approximate_when_missing`) | Approximated from the expected win-probability swing of the next score; baseball from the run value and the base/out state | An adapter that ingests a feed LI. The approximation drives baseball's P3 and high-leverage triggers, so check it against real LI |
+| Win probability when the feed has none (`WinProbConfig::estimate_when_missing`) | Logistic estimate from margin and time left, used for tension and LI only; never printed, never used for garbage time | Nothing, if every board carries WP. Turning it off makes tension 0 for those games |
+| Series stakes and "high implication" (`inputs::stakes`) | Postseason from the feed's season type (pro football postseason = elimination); no clinch / decider multiplier, no +15 flat bonus | Series state and seeding / rivalry data on the game |
+| Hockey strength and empty net (`inputs::hockey_strength`) | Power play, 5-on-3 and empty-net triggers never fire | Strength and empty-net fields from a hockey board |
+| Onside kick (`inputs::onside_kick`) | Never fires | A kickoff type on the play feed |
+
+College basketball and soccer are scored since 2026-12-06 (`Sport::CollegeBasketball`,
+`Sport::Soccer`; ADR-007 and ADR-010 updates). A check of the live boards that day is in
+`docs/ESPN_DATA.md`. It settled the board and the shapes that were open:
+
+- College basketball asks for group 50 (NCAA Division I). The board without a group was four
+  games that involved a ranked team; group 50 was 41 games. Group 51 is everyone outside that
+  division and is not requested.
+- The one built-in soccer board is league 700, the scoreboard header's first winter club
+  league. It was in progress that afternoon (halftime and full time). Other leagues were also
+  live, including a first half, a second half and extra time. A typed path still replaces 700.
+- Soccer halftime is `STATUS_HALFTIME` (id 23, state still in progress). Extra time in progress
+  is `STATUS_OVERTIME` (id 24) with period 3. A postponed match is `STATUS_POSTPONED` (id 6)
+  with state **post**, and the name is checked before that state so it stays postponed.
+  College basketball in progress is `STATUS_IN_PROGRESS` with a half in the detail
+  ("10:09 - 1st Half"). Its live `situation` is a last play and a win probability, not a
+  possession, a down or a shot clock. Rank 99 means unranked. Team logos on the scoreboard are
+  `logo` and `logoDark` strings; the parser prefers `logoDark`.
+
+What they still lack:
+
+- **Soccer** (SPEC §5): the minute, stoppage time, extra time and the shootout are in. Format /
+  stage, aggregate score and VAR are in no board we read. Red cards are read from the board's
+  details and shown, but do not move the score: should a red card late in a close game be a
+  trigger? Spectra to decide. `season.type` on a soccer event is a season id, not 2 or 3, so
+  postseason stakes never apply to a cup.
+- **College basketball:** halves, the 30-second shot clock, the safe-lead garbage rule and media
+  timeouts are in. The scoreboard has no bonus, no possession and no media-timeout flag, so the
+  last-shot trigger and the ball half of the safe lead do not fire, and a media timeout is still
+  the slate's clock cue. A summary header has foul and possession keys; on the live game they
+  were empty while the box score had real fouls. The app does not poll that summary.
+- **Status names still not seen** on a live board, matched loosely by text until they are:
+  soccer shootout / penalties, the pause before extra time, abandoned; college basketball
+  halftime and end-of-period. Finals through 3OT, and soccer first half, second half, halftime,
+  extra time, full time and postponed, were seen and are fixtures.
+- **More than one soccer league.** One board per sport stays. League 700 is the right single
+  winter board. Following several leagues at once is still a product choice.
+- **Soccer clock on the picture.** A count-up scorebug clock past 20:00 is read only when the
+  feed's own clock is past 20:59 too; with no feed clock, a soccer stream syncs from the score.
+- **A live football situation** was not on the board at about 17:30 UTC (the college week was
+  final and pro football had not kicked off). The parser still reads down, distance, red zone
+  and possession from the same `situation` object the synthetic fixture covers.
+- **Lower-priority sports** (SPEC §5 analogs).
+- **API vs. stream desync** (SPEC §7): the director trusts the feed for anticipation, but the
+  core has no log to record a discrepancy. A replay metric would be the place for it.
+- **Cadence:** the director re-scores on every engine tick, not every 5–10 s. The shell ticks
+  every `min(commercial check, 1 s)` (Settings → Timing, ADR-011). It is cheap and
+  deterministic, so there was no reason to slow it down.
+- **Watermark reader follow-ups (ADR-011, 2026-11-23).** The network-watermark stub is resolved.
+  Open: linking a detected replay to the play it shows (SPEC §9), translucent marks with little
+  edge contrast, and stylised tag fonts on platforms without a system text engine (Linux).
+  The network mark alone now counts as a highlight on streams where it has been seen to leave
+  for commercials, for up to 30 s (ADR-011, 2026-12-05); the 3-sample trust rule and the 30 s
+  limit need checking on real broadcasts. Hockey strength is still a stub, so the power-play imminent bonus never fires.
+
+## Live page (2026-12-06)
+
+Spectra has not decided these. The Live page ships the v8 mockup's default behind one flag each
+in `src/lib/liveConfig.ts`. Flip the flag; don't fork the screen.
+
+| | Question | Flag | Mockup default |
+|---|---|---|---|
+| a | Worth a look sits above Your teams | `LIVE_SECTION_ORDER` | worth, then teams |
+| b | What you missed starts collapsed on desktop | `MISSED_COLLAPSED_BY_DEFAULT` | collapsed on desktop and phone. A saved toggle still wins |
+| c | The status chip does not change the hero | `STATUS_CHIP_FILTERS_HERO` | `false`. Sport and conference still filter the hero |
+| d | A channel's Live and Next rows come from today's games | `CHANNEL_SCHEDULE_SOURCE` | `games_feed`, matched on `GameView.broadcasts`. `off` hides the rows |
+| e | Desktop "Show N more" caps | `GAME_LIST_CAP` | 8 cards, 8 rows. Phone 4 and 6 |
+| f | Section order under the hero | `LIVE_SECTION_ORDER` | multiview, channels, worth, teams, missed, games. The hero stays under the filter bar |
+| g | Sport tab labels | `SPORT_TAB_LABELS` | All, CFB, Pro FB, CBB, Pro BB, Hockey, Soccer, Baseball |
+| h | Add at kickoff | `WATCH_LATER_AUTO_ADD` | on, beside Remind me. Uses a free tile. If every tile is busy, a toast; it does not replace a busy tile and it does not join tile 5 |
+
+What you missed, the alert rules and Add at kickoff are not on the page yet. The flags are in
+place so those sections can follow the same defaults. The College BB and Soccer tabs appear on
+days those games exist (2026-12-06), like every other sport's tab.
+
+## Director score in the game sheet (decided 2026-12-06)
+
+Spectra asked for the director score in the game panel. It shows in the game sheet opened from
+a game on the Live page, desktop and phone, labelled "Director score", with the reason and the
+main factors the engine already sends (situation points, the multipliers that are not 1, the
+bonuses that are not 0). It stays off the rail, the phone stage, the tiles and the game cards.
+Spoiler-free hides it, value and factors (they rise as a game gets close), and so does a stream
+still behind the feed. Open: should the sheet also show it for a game with no tile (the director
+only scores tiled games today)?

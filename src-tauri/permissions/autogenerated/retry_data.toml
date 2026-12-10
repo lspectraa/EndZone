@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-retry-data"
+description = "Enables the retry_data command without any pre-configured scope."
+commands.allow = ["retry_data"]
+
+[[permission]]
+identifier = "deny-retry-data"
+description = "Denies the retry_data command without any pre-configured scope."
+commands.deny = ["retry_data"]

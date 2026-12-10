@@ -1,0 +1,23 @@
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { App } from './App';
+import { isMobileUi } from './mobile/boot';
+import './styles/fonts.css';
+import './theme/tokens.css';
+import './styles/app.css';
+import './styles/floodlight.css';
+import './styles/multiview.css';
+import './styles/settings.css';
+
+const root = document.getElementById('root');
+if (!root) throw new Error('missing #root');
+if (isMobileUi()) {
+  // The phone UI (Android app, or `?mobile=1`) is its own tree, loaded on demand.
+  void import('./mobile/mount').then((m) => m.mountMobile(root));
+} else {
+  createRoot(root).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+}

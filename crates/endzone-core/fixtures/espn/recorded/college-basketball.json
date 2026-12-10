@@ -1,0 +1,758 @@
+{
+  "events": [
+    {
+      "id": "401906776",
+      "date": "2026-12-06T17:00Z",
+      "competitions": [
+        {
+          "id": "401906776",
+          "date": "2026-12-06T17:00Z",
+          "status": {
+            "clock": 609.0,
+            "displayClock": "10:09",
+            "period": 1,
+            "type": {
+              "id": "2",
+              "name": "STATUS_IN_PROGRESS",
+              "state": "in",
+              "completed": false,
+              "description": "In Progress",
+              "detail": "10:09 - 1st Half",
+              "shortDetail": "10:09 - 1st"
+            }
+          },
+          "competitors": [
+            {
+              "id": "57",
+              "homeAway": "home",
+              "score": "23",
+              "team": {
+                "id": "57",
+                "abbreviation": "FLA",
+                "displayName": "Florida Gators",
+                "shortDisplayName": "Florida",
+                "name": "Gators",
+                "color": "0021a5",
+                "alternateColor": "fa4616",
+                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/57.png",
+                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/57.png",
+                "conferenceId": "23"
+              },
+              "curatedRank": {
+                "current": 3
+              },
+              "statistics": [
+                {
+                  "name": "rebounds",
+                  "displayValue": "8",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "avgRebounds",
+                  "displayValue": "8.0",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "assists",
+                  "displayValue": "4",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "fieldGoalsAttempted",
+                  "displayValue": "13",
+                  "abbreviation": "FGA"
+                },
+                {
+                  "name": "fieldGoalsMade",
+                  "displayValue": "7",
+                  "abbreviation": "FGM"
+                },
+                {
+                  "name": "fieldGoalPct",
+                  "displayValue": "53.8",
+                  "abbreviation": "FG%"
+                },
+                {
+                  "name": "freeThrowPct",
+                  "displayValue": "71.4",
+                  "abbreviation": "FT%"
+                },
+                {
+                  "name": "freeThrowsAttempted",
+                  "displayValue": "7",
+                  "abbreviation": "FTA"
+                },
+                {
+                  "name": "freeThrowsMade",
+                  "displayValue": "5",
+                  "abbreviation": "FTM"
+                },
+                {
+                  "name": "points",
+                  "displayValue": "23",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "threePointFieldGoalsAttempted",
+                  "displayValue": "8",
+                  "abbreviation": "3PA"
+                },
+                {
+                  "name": "threePointFieldGoalsMade",
+                  "displayValue": "4",
+                  "abbreviation": "3PM"
+                },
+                {
+                  "name": "avgPoints",
+                  "displayValue": "23.0",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "avgAssists",
+                  "displayValue": "4.0",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "threePointFieldGoalPct",
+                  "displayValue": "50.0",
+                  "abbreviation": "3P%"
+                }
+              ]
+            },
+            {
+              "id": "261",
+              "homeAway": "away",
+              "score": "13",
+              "team": {
+                "id": "261",
+                "abbreviation": "UVM",
+                "displayName": "Vermont Catamounts",
+                "shortDisplayName": "Vermont",
+                "name": "Catamounts",
+                "color": "154734",
+                "alternateColor": "ffc72c",
+                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/261.png",
+                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/261.png",
+                "conferenceId": "1"
+              },
+              "curatedRank": {
+                "current": 99
+              },
+              "statistics": [
+                {
+                  "name": "rebounds",
+                  "displayValue": "6",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "avgRebounds",
+                  "displayValue": "6.0",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "assists",
+                  "displayValue": "3",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "fieldGoalsAttempted",
+                  "displayValue": "14",
+                  "abbreviation": "FGA"
+                },
+                {
+                  "name": "fieldGoalsMade",
+                  "displayValue": "6",
+                  "abbreviation": "FGM"
+                },
+                {
+                  "name": "fieldGoalPct",
+                  "displayValue": "42.9",
+                  "abbreviation": "FG%"
+                },
+                {
+                  "name": "freeThrowPct",
+                  "displayValue": "0.0",
+                  "abbreviation": "FT%"
+                },
+                {
+                  "name": "freeThrowsAttempted",
+                  "displayValue": "0",
+                  "abbreviation": "FTA"
+                },
+                {
+                  "name": "freeThrowsMade",
+                  "displayValue": "0",
+                  "abbreviation": "FTM"
+                },
+                {
+                  "name": "points",
+                  "displayValue": "13",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "threePointFieldGoalsAttempted",
+                  "displayValue": "6",
+                  "abbreviation": "3PA"
+                },
+                {
+                  "name": "threePointFieldGoalsMade",
+                  "displayValue": "1",
+                  "abbreviation": "3PM"
+                },
+                {
+                  "name": "avgPoints",
+                  "displayValue": "13.0",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "avgAssists",
+                  "displayValue": "3.0",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "threePointFieldGoalPct",
+                  "displayValue": "16.7",
+                  "abbreviation": "3P%"
+                }
+              ]
+            }
+          ],
+          "timeValid": true,
+          "situation": {
+            "lastPlay": {
+              "id": "401906776122618692",
+              "text": "Alex Lloyd makes free throw 1 of 1",
+              "probability": {
+                "homeWinPercentage": 0.996,
+                "awayWinPercentage": 0.0040000000000000036,
+                "tiePercentage": 0.0
+              },
+              "team": {
+                "id": "57"
+              }
+            }
+          },
+          "broadcasts": [
+            {
+              "market": "national",
+              "names": [
+                "SEC Network"
+              ]
+            }
+          ],
+          "format": {
+            "regulation": {
+              "periods": 2
+            }
+          }
+        }
+      ],
+      "season": {
+        "year": 2027,
+        "type": 2,
+        "slug": "regular-season"
+      },
+      "shortName": "UVM @ FLA"
+    },
+    {
+      "id": "401909791",
+      "date": "2026-12-06T22:00Z",
+      "competitions": [
+        {
+          "id": "401909791",
+          "date": "2026-12-06T22:00Z",
+          "status": {
+            "clock": 0.0,
+            "displayClock": "0:00",
+            "period": 0,
+            "type": {
+              "id": "1",
+              "name": "STATUS_SCHEDULED",
+              "state": "pre",
+              "completed": false,
+              "description": "Scheduled",
+              "detail": "Sun, December 6th at 5:00 PM EST",
+              "shortDetail": "12/6 - 5:00 PM EST"
+            }
+          },
+          "competitors": [
+            {
+              "id": "142",
+              "homeAway": "home",
+              "score": "0",
+              "team": {
+                "id": "142",
+                "abbreviation": "MIZ",
+                "displayName": "Missouri Tigers",
+                "shortDisplayName": "Missouri",
+                "name": "Tigers",
+                "color": "f1b82d",
+                "alternateColor": "000000",
+                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/142.png",
+                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/142.png",
+                "conferenceId": "23"
+              },
+              "curatedRank": {
+                "current": 99
+              },
+              "statistics": [
+                {
+                  "name": "rebounds",
+                  "displayValue": "341",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "avgRebounds",
+                  "displayValue": "37.9",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "assists",
+                  "displayValue": "158",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "fieldGoalsAttempted",
+                  "displayValue": "517",
+                  "abbreviation": "FGA"
+                },
+                {
+                  "name": "fieldGoalsMade",
+                  "displayValue": "275",
+                  "abbreviation": "FGM"
+                },
+                {
+                  "name": "fieldGoalPct",
+                  "displayValue": "53.2",
+                  "abbreviation": "FG%"
+                },
+                {
+                  "name": "freeThrowPct",
+                  "displayValue": "74.9",
+                  "abbreviation": "FT%"
+                },
+                {
+                  "name": "freeThrowsAttempted",
+                  "displayValue": "219",
+                  "abbreviation": "FTA"
+                },
+                {
+                  "name": "freeThrowsMade",
+                  "displayValue": "164",
+                  "abbreviation": "FTM"
+                },
+                {
+                  "name": "points",
+                  "displayValue": "789",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "threePointFieldGoalsAttempted",
+                  "displayValue": "199",
+                  "abbreviation": "3PA"
+                },
+                {
+                  "name": "threePointFieldGoalsMade",
+                  "displayValue": "75",
+                  "abbreviation": "3PM"
+                },
+                {
+                  "name": "avgPoints",
+                  "displayValue": "87.7",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "avgAssists",
+                  "displayValue": "17.6",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "threePointFieldGoalPct",
+                  "displayValue": "37.7",
+                  "abbreviation": "3P%"
+                }
+              ]
+            },
+            {
+              "id": "2305",
+              "homeAway": "away",
+              "score": "0",
+              "team": {
+                "id": "2305",
+                "abbreviation": "KU",
+                "displayName": "Kansas Jayhawks",
+                "shortDisplayName": "Kansas",
+                "name": "Jayhawks",
+                "color": "0051ba",
+                "alternateColor": "e8000d",
+                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2305.png",
+                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2305.png",
+                "conferenceId": "8"
+              },
+              "curatedRank": {
+                "current": 10
+              },
+              "statistics": [
+                {
+                  "name": "rebounds",
+                  "displayValue": "377",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "avgRebounds",
+                  "displayValue": "41.9",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "assists",
+                  "displayValue": "157",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "fieldGoalsAttempted",
+                  "displayValue": "535",
+                  "abbreviation": "FGA"
+                },
+                {
+                  "name": "fieldGoalsMade",
+                  "displayValue": "271",
+                  "abbreviation": "FGM"
+                },
+                {
+                  "name": "fieldGoalPct",
+                  "displayValue": "50.7",
+                  "abbreviation": "FG%"
+                },
+                {
+                  "name": "freeThrowPct",
+                  "displayValue": "68.2",
+                  "abbreviation": "FT%"
+                },
+                {
+                  "name": "freeThrowsAttempted",
+                  "displayValue": "255",
+                  "abbreviation": "FTA"
+                },
+                {
+                  "name": "freeThrowsMade",
+                  "displayValue": "174",
+                  "abbreviation": "FTM"
+                },
+                {
+                  "name": "points",
+                  "displayValue": "773",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "threePointFieldGoalsAttempted",
+                  "displayValue": "176",
+                  "abbreviation": "3PA"
+                },
+                {
+                  "name": "threePointFieldGoalsMade",
+                  "displayValue": "57",
+                  "abbreviation": "3PM"
+                },
+                {
+                  "name": "avgPoints",
+                  "displayValue": "85.9",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "avgAssists",
+                  "displayValue": "17.4",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "threePointFieldGoalPct",
+                  "displayValue": "32.4",
+                  "abbreviation": "3P%"
+                }
+              ]
+            }
+          ],
+          "timeValid": true,
+          "broadcasts": [
+            {
+              "market": "national",
+              "names": [
+                "ESPN"
+              ]
+            }
+          ],
+          "odds": [
+            {
+              "details": "KU -5.5",
+              "overUnder": 152.5,
+              "spread": 5.5,
+              "provider": {
+                "id": "100",
+                "name": "DraftKings"
+              }
+            }
+          ],
+          "format": {
+            "regulation": {
+              "periods": 2
+            }
+          }
+        }
+      ],
+      "season": {
+        "year": 2027,
+        "type": 2,
+        "slug": "regular-season"
+      },
+      "shortName": "KU VS MIZ"
+    },
+    {
+      "id": "401926138",
+      "date": "2026-12-06T04:30Z",
+      "competitions": [
+        {
+          "id": "401926138",
+          "date": "2026-12-06T04:30Z",
+          "status": {
+            "clock": 0.0,
+            "displayClock": "0:00",
+            "period": 3,
+            "type": {
+              "id": "3",
+              "name": "STATUS_FINAL",
+              "state": "post",
+              "completed": true,
+              "description": "Final",
+              "detail": "Final/OT",
+              "shortDetail": "Final/OT"
+            }
+          },
+          "competitors": [
+            {
+              "id": "26",
+              "homeAway": "home",
+              "score": "89",
+              "team": {
+                "id": "26",
+                "abbreviation": "UCLA",
+                "displayName": "UCLA Bruins",
+                "shortDisplayName": "UCLA",
+                "name": "Bruins",
+                "color": "2774ae",
+                "alternateColor": "f2a900",
+                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/26.png",
+                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/26.png",
+                "conferenceId": "7"
+              },
+              "curatedRank": {
+                "current": 14
+              },
+              "statistics": [
+                {
+                  "name": "rebounds",
+                  "displayValue": "38",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "avgRebounds",
+                  "displayValue": "38.0",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "assists",
+                  "displayValue": "21",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "fieldGoalsAttempted",
+                  "displayValue": "67",
+                  "abbreviation": "FGA"
+                },
+                {
+                  "name": "fieldGoalsMade",
+                  "displayValue": "36",
+                  "abbreviation": "FGM"
+                },
+                {
+                  "name": "fieldGoalPct",
+                  "displayValue": "53.7",
+                  "abbreviation": "FG%"
+                },
+                {
+                  "name": "freeThrowPct",
+                  "displayValue": "58.3",
+                  "abbreviation": "FT%"
+                },
+                {
+                  "name": "freeThrowsAttempted",
+                  "displayValue": "12",
+                  "abbreviation": "FTA"
+                },
+                {
+                  "name": "freeThrowsMade",
+                  "displayValue": "7",
+                  "abbreviation": "FTM"
+                },
+                {
+                  "name": "points",
+                  "displayValue": "89",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "threePointFieldGoalsAttempted",
+                  "displayValue": "20",
+                  "abbreviation": "3PA"
+                },
+                {
+                  "name": "threePointFieldGoalsMade",
+                  "displayValue": "10",
+                  "abbreviation": "3PM"
+                },
+                {
+                  "name": "avgPoints",
+                  "displayValue": "89.0",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "avgAssists",
+                  "displayValue": "21.0",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "threePointFieldGoalPct",
+                  "displayValue": "50.0",
+                  "abbreviation": "3P%"
+                }
+              ]
+            },
+            {
+              "id": "2250",
+              "homeAway": "away",
+              "score": "81",
+              "team": {
+                "id": "2250",
+                "abbreviation": "GONZ",
+                "displayName": "Gonzaga Bulldogs",
+                "shortDisplayName": "Gonzaga",
+                "name": "Bulldogs",
+                "color": "041e42",
+                "alternateColor": "c8102e",
+                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2250.png",
+                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2250.png",
+                "conferenceId": "21"
+              },
+              "curatedRank": {
+                "current": 99
+              },
+              "statistics": [
+                {
+                  "name": "rebounds",
+                  "displayValue": "37",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "avgRebounds",
+                  "displayValue": "37.0",
+                  "abbreviation": "REB"
+                },
+                {
+                  "name": "assists",
+                  "displayValue": "14",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "fieldGoalsAttempted",
+                  "displayValue": "70",
+                  "abbreviation": "FGA"
+                },
+                {
+                  "name": "fieldGoalsMade",
+                  "displayValue": "29",
+                  "abbreviation": "FGM"
+                },
+                {
+                  "name": "fieldGoalPct",
+                  "displayValue": "41.4",
+                  "abbreviation": "FG%"
+                },
+                {
+                  "name": "freeThrowPct",
+                  "displayValue": "75.0",
+                  "abbreviation": "FT%"
+                },
+                {
+                  "name": "freeThrowsAttempted",
+                  "displayValue": "20",
+                  "abbreviation": "FTA"
+                },
+                {
+                  "name": "freeThrowsMade",
+                  "displayValue": "15",
+                  "abbreviation": "FTM"
+                },
+                {
+                  "name": "points",
+                  "displayValue": "81",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "threePointFieldGoalsAttempted",
+                  "displayValue": "29",
+                  "abbreviation": "3PA"
+                },
+                {
+                  "name": "threePointFieldGoalsMade",
+                  "displayValue": "8",
+                  "abbreviation": "3PM"
+                },
+                {
+                  "name": "avgPoints",
+                  "displayValue": "81.0",
+                  "abbreviation": "PTS"
+                },
+                {
+                  "name": "avgAssists",
+                  "displayValue": "14.0",
+                  "abbreviation": "AST"
+                },
+                {
+                  "name": "threePointFieldGoalPct",
+                  "displayValue": "27.6",
+                  "abbreviation": "3P%"
+                }
+              ]
+            }
+          ],
+          "timeValid": true,
+          "broadcasts": [
+            {
+              "market": "national",
+              "names": [
+                "Fox"
+              ]
+            }
+          ],
+          "format": {
+            "regulation": {
+              "periods": 2
+            }
+          }
+        }
+      ],
+      "season": {
+        "year": 2027,
+        "type": 2,
+        "slug": "regular-season"
+      },
+      "shortName": "GONZ VS UCLA"
+    }
+  ],
+  "leagues": [
+    {
+      "id": "41",
+      "uid": "s:40~l:41",
+      "name": "NCAA Men's Basketball",
+      "abbreviation": "NCAAM",
+      "slug": "mens-college-basketball"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Speaker with a cross (notification / PiP "Unmute" button). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,9v6h4l5,5V4L7,9H3zM22,10.41L20.59,9 18,11.59 15.41,9 14,10.41 16.59,13 14,15.59 15.41,17 18,14.41 20.59,17 22,15.59 19.41,13z" />
+</vector>

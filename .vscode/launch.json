@@ -1,0 +1,104 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Desktop app",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run tauri dev",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "UI only (browser demo)",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run dev",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Android: Dev on the phone (USB)",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run android:dev",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Android: Dev on the phone (Windows PowerShell)",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run android:dev:win",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Android: Dev on the phone (Wi-Fi)",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "node scripts/android.mjs dev --wifi",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Android: Build debug APK",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run android:build:debug",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Android: Install debug APK",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run android:install",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Android: Build release APK",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run android:build",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Android: Logcat",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run android:logcat",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Phone UI in the browser (?mobile=1)",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run dev -- --open /?mobile=1",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Debug desktop shell",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/target/debug/endzone",
+      "args": [],
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Replay harness",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "cargo run -p endzone-core --bin replay -- --out replay-out",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Rust tests",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "cargo test --workspace",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "UI tests",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm test",
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}

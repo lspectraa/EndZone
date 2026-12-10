@@ -1,0 +1,18 @@
+# Architecture Decision Records
+
+| # | Decision | Status |
+|---|---|---|
+| [001](ADR-001-stack.md) | Tauri 2 + React 19 + TypeScript + Vite | Accepted |
+| [002](ADR-002-core-shell-split.md) | Pure Rust core crate, thin Tauri shell | Accepted |
+| [003](ADR-003-no-sources-stance.md) | Ship no sources; source restrictions removed 2026-11-28 | Accepted, amended |
+| [004](ADR-004-player-abstraction.md) | Player abstraction: hls.js first, mpv as subprocess backend, provider windows, no DRM | Accepted |
+| [005](ADR-005-data-adapters.md) | CFBD default adapter, ESPN opt-in, polling budget | Accepted |
+| [006](ADR-006-director.md) | Deterministic, explainable director | Superseded by 010 |
+| [007](ADR-007-break-detector.md) | Hybrid break detector (data prior + scorebug confirmation) | Accepted |
+| [008](ADR-008-theming.md) | Design tokens; Control Room is the default theme | Accepted |
+| [009](ADR-009-demo-and-replay.md) | One engine for live, demo and replay | Accepted |
+| [010](ADR-010-featured-game-algorithm.md) | Featured game algorithm (FeatureScore) | Accepted, amended by 011 |
+| [011](ADR-011-big-moments-latency-watermarks.md) | Big moments, stream latency, tunable intervals, watermark detection | Accepted |
+| [012](ADR-012-android.md) | Android app: phone UI, four tiles, background audio and PiP, ML Kit OCR | Accepted |
+| [013](ADR-013-auto-updater.md) | Auto updater and tag-triggered release pipeline, as in Texture Manager 2 | Accepted |
+| [014](ADR-014-source-manager.md) | Settings › Sources: a ranked playlist and source manager; adding only saves | Accepted (defaults open) |

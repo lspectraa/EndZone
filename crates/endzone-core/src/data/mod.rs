@@ -1,0 +1,133 @@
+//! Data adapters: describe HTTP requests and parse responses into core models.
+//!
+//! The core performs no I/O. The shell executes [`HttpRequest`]s and passes bodies back. Tests
+//! parse recorded/synthetic fixtures with fictional names — never live endpoints.
+
+pub mod budget;
+pub mod cfbd;
+pub mod espn;
+pub mod parse;
+pub mod slate;
+
+use crate::http::HttpRequest;
+use crate::model::{Game, Pregame, Situation, Sport, WinProbPoint};
+use serde::{Deserialize, Serialize};
+
+pub use crate::model::Play;
+
+#[derive(Debug, thiserror::Error)]
+pub enum DataError {
+    #[error("could not parse {what}: {source}")]
+    Json {
+        what: &'static str,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("unexpected response shape: {0}")]
+    Shape(String),
+}
+
+impl DataError {
+    pub(crate) fn json(what: &'static str) -> impl FnOnce(serde_json::Error) -> DataError {
+        move |source| DataError::Json { what, source }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdapterKind {
+    /// CollegeFootballData — default; user-supplied API key.
+    Cfbd,
+    /// ESPN site API — opt-in, off by default, personal use only.
+    Espn,
+}
+
+impl AdapterKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            AdapterKind::Cfbd => "CollegeFootballData (your API key)",
+            AdapterKind::Espn => "ESPN site API (personal use only)",
+        }
+    }
+}
+
+/// Which slate to fetch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlateQuery {
+    pub year: u16,
+    pub week: Option<u8>,
+    /// `YYYYMMDD` (ESPN scoreboard `dates=`).
+    pub date: Option<String>,
+}
+
+/// Result of parsing a play-by-play response.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PlaysUpdate {
+    pub plays: Vec<Play>,
+    pub win_probs: Vec<WinProbPoint>,
+    /// Current situation if the play feed carries it (fresher than the scoreboard).
+    pub situation: Option<Situation>,
+}
+
+/// A source of live game data.
+pub trait DataAdapter: Send + Sync {
+    fn kind(&self) -> AdapterKind;
+
+    /// Whether the adapter can run (e.g. CFBD needs an API key).
+    fn is_configured(&self) -> bool;
+
+    /// One call that covers every game on the slate for a single sport.
+    fn scoreboard_request(&self, q: &SlateQuery) -> HttpRequest;
+
+    /// Every scoreboard to poll. College football is one call; a multi-sport feed returns one
+    /// call per sport, each tagged so the games can be scored on that sport's clock.
+    fn scoreboard_requests(&self, q: &SlateQuery) -> Vec<(Sport, HttpRequest)> {
+        vec![(Sport::CollegeFootball, self.scoreboard_request(q))]
+    }
+
+    fn parse_scoreboard(&self, body: &str) -> Result<Vec<Game>, DataError>;
+
+    /// Parse a scoreboard that was requested for `sport`. The default ignores the tag.
+    fn parse_scoreboard_for(&self, body: &str, sport: Sport) -> Result<Vec<Game>, DataError> {
+        let _ = sport;
+        self.parse_scoreboard(body)
+    }
+
+    /// Play-by-play for one game (only polled for high-leverage games, see [`budget`]).
+    fn plays_request(&self, game_id: &str) -> Option<HttpRequest>;
+
+    /// Play-by-play when the game's sport is known. Non-football sports skip it: their
+    /// summaries aren't football drives, and the scoreboard is enough to feature a game.
+    fn plays_request_for(&self, game_id: &str, sport: Sport) -> Option<HttpRequest> {
+        let _ = sport;
+        self.plays_request(game_id)
+    }
+    fn parse_plays(&self, game_id: &str, body: &str) -> Result<PlaysUpdate, DataError>;
+
+    /// Per-play win probability, when it is a separate call.
+    fn win_prob_request(&self, game_id: &str) -> Option<HttpRequest>;
+    fn parse_win_prob(&self, game_id: &str, body: &str) -> Result<Vec<WinProbPoint>, DataError>;
+
+    /// Pregame win probability / spread for upset detection.
+    fn pregame_request(&self, q: &SlateQuery) -> Option<HttpRequest>;
+    fn parse_pregame(&self, body: &str) -> Result<Vec<Pregame>, DataError>;
+
+    /// Requests that find scoreboard paths for sports the user favorited.
+    /// A failure here does not stop the scoreboard.
+    fn take_discovery(&mut self, now: crate::model::Millis) -> Vec<HttpRequest> {
+        let _ = now;
+        Vec::new()
+    }
+
+    /// Read one discovery response. True when a new scoreboard path was learned.
+    fn learn_discovery(&mut self, url: &str, body: &str) -> bool {
+        let _ = (url, body);
+        false
+    }
+
+    /// One discovery request failed. The next poll can try a later step.
+    fn discovery_failed(&mut self, now: crate::model::Millis) {
+        let _ = now;
+    }
+}

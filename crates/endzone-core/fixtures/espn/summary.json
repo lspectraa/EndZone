@@ -1,0 +1,34 @@
+{
+  "header": { "competitions": [ { "competitors": [ { "id": "2001", "homeAway": "home" }, { "id": "2002", "homeAway": "away" } ] } ] },
+  "drives": {
+    "previous": [
+      {
+        "id": "d21", "team": { "id": "2002" },
+        "plays": [
+          { "id": "801-2", "sequenceNumber": "1402", "type": { "text": "Pass Reception" }, "text": "CWT pass complete for 9 yds",
+            "awayScore": 17, "homeScore": 20, "period": { "number": 4 }, "clock": { "displayValue": "2:31" },
+            "start": { "down": 2, "distance": 4, "yardsToEndzone": 25, "team": { "id": "2002" } }, "wallclock": "2026-11-14T23:41:47Z" },
+          { "id": "801-3", "sequenceNumber": "1403", "type": { "text": "Pass Reception" }, "text": "CWT pass complete to the IWS 4 for 12 yds",
+            "awayScore": 17, "homeScore": 20, "period": { "number": 4 }, "clock": { "displayValue": "2:11" },
+            "start": { "down": 1, "distance": 10, "yardsToEndzone": 16, "team": { "id": "2002" } }, "wallclock": "2026-11-14T23:42:30Z" },
+          { "id": "801-4", "sequenceNumber": "1404", "type": { "text": "Rushing Touchdown" }, "text": "CWT rush for 4 yds, TOUCHDOWN",
+            "awayScore": 23, "homeScore": 20, "period": { "number": 4 }, "clock": { "displayValue": "1:44" }, "scoringPlay": true,
+            "start": { "down": 1, "distance": 4, "yardsToEndzone": 4, "team": { "id": "2002" } }, "wallclock": "2026-11-14T23:43:31Z" }
+        ]
+      }
+    ],
+    "current": {
+      "id": "d22", "team": { "id": "2001" },
+      "plays": [
+        { "id": "801-6", "sequenceNumber": "1406", "type": { "text": "Kickoff" }, "text": "Kickoff, touchback",
+          "awayScore": 23, "homeScore": 20, "period": { "number": 4 }, "clock": { "displayValue": "1:44" },
+          "start": { "yardsToEndzone": 65, "team": { "id": "2001" } }, "wallclock": "2026-11-14T23:47:02Z" }
+      ]
+    }
+  },
+  "winprobability": [
+    { "playId": "801-3", "homeWinPercentage": 0.35 },
+    { "playId": "801-2", "homeWinPercentage": 0.48 },
+    { "playId": "801-4", "homeWinPercentage": 0.12 }
+  ]
+}

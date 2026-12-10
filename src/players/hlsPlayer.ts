@@ -1,0 +1,276 @@
+import type Hls from 'hls.js';
+import type { CapturedFrame, Player } from './types';
+
+/** Plain-words playback errors. Never include the URL: it can carry access tokens. */
+export const STREAM_ERRORS = {
+  network: "Couldn't load the stream. Check the URL, or whether the server is up and reachable.",
+  timeout: "The stream didn't start in time. Check the URL, or whether the server is up and reachable.",
+  notFound: "The stream wasn't found (HTTP 404). Check the URL.",
+  media: 'The stream loaded but its video couldn’t be decoded.',
+  playlist: "The stream's playlist couldn't be read. It may not be a valid HLS stream.",
+  codec: "This stream's video format isn't supported by the phone's player.",
+  unsupported: "This stream's address isn't supported by the phone's player.",
+  encrypted: "The stream is encrypted and its key couldn't be loaded.",
+  other: 'This stream can’t play in the built-in player.',
+} as const;
+
+const TIMEOUT_DETAILS = new Set(['manifestLoadTimeOut', 'levelLoadTimeOut', 'fragLoadTimeOut', 'keyLoadTimeOut']);
+const PLAYLIST_DETAILS = new Set(['manifestParsingError', 'levelParsingError']);
+const CODEC_DETAILS = new Set(['bufferAddCodecError', 'manifestIncompatibleCodecsError']);
+const ENCRYPTED_DETAILS = new Set(['fragDecryptError', 'keyLoadError', 'keyLoadTimeOut']);
+const MEDIA_DETAILS = new Set(['fragParsingError', 'bufferAppendError', 'remuxAllocError']);
+
+function refused(status: number): string {
+  return `The server refused the stream (HTTP ${status}).`;
+}
+
+function withStatus(base: string, status: number | undefined): string {
+  if (status == null || status <= 0) return base;
+  return `${base} The server responded with HTTP ${status}.`;
+}
+
+/**
+ * Map an hls.js fatal error (type, detail, HTTP status) or a media-element error code to a
+ * message. Known causes are named. Nothing from the URL or the raw exception is copied in.
+ */
+export function streamErrorMessage(
+  kind: string | number | undefined,
+  detail?: string,
+  status?: number,
+): string {
+  const http = typeof status === 'number' && status > 0 ? status : undefined;
+  if (detail && TIMEOUT_DETAILS.has(detail) && detail !== 'keyLoadTimeOut') return STREAM_ERRORS.timeout;
+  if (detail && PLAYLIST_DETAILS.has(detail) && !CODEC_DETAILS.has(detail)) return STREAM_ERRORS.playlist;
+  if (detail && CODEC_DETAILS.has(detail)) return STREAM_ERRORS.codec;
+  if (detail && ENCRYPTED_DETAILS.has(detail)) return withStatus(STREAM_ERRORS.encrypted, http);
+  if (http === 404) return STREAM_ERRORS.notFound;
+  if (http === 401 || http === 403) return refused(http);
+  if (kind === 'networkError' || kind === 2) return withStatus(STREAM_ERRORS.network, http);
+  if (kind === 4) return STREAM_ERRORS.unsupported;
+  if (kind === 'mediaError' || kind === 3 || (detail != null && MEDIA_DETAILS.has(detail))) return STREAM_ERRORS.media;
+  return STREAM_ERRORS.other;
+}
+
+/** Index passed to hls.js `autoLevelCapping`. `-1` means no cap. */
+export function levelCapIndex(levels: { height?: number }[], limit: number | null): number {
+  if (limit == null) return -1;
+  let cap = -1;
+  let lowest = -1;
+  let lowestHeight = Number.POSITIVE_INFINITY;
+  levels.forEach((level, i) => {
+    const height = level.height ?? 0;
+    if (height > 0 && height < lowestHeight) {
+      lowestHeight = height;
+      lowest = i;
+    }
+    if (height <= limit) cap = i;
+  });
+  return cap === -1 ? lowest : cap;
+}
+
+/**
+ * Built-in player for HLS/HTTP URLs: hls.js (MSE) where available, native HLS otherwise
+ * (WebKit). Small tiles cap the level at ≈720p (GameDay-TV pattern, research §2.5).
+ * Request headers from add-on `proxyHeaders` can't be set from a webview for media requests
+ * except via hls.js xhrSetup, which is used when present.
+ */
+export class HlsPlayer implements Player {
+  readonly backend = 'hls' as const;
+  readonly canReadFrames = true;
+  readonly isExternalWindow = false;
+  private video: HTMLVideoElement;
+  private hls: Hls | null = null;
+  private quality: 'featured' | 'small' = 'small';
+  private maxHeight: number | null = null;
+  private destroyed = false;
+  private errorCb: ((message: string) => void) | null = null;
+  private failed = false;
+  private grab: HTMLCanvasElement | null = null;
+
+  constructor(
+    private url: string,
+    private headers: [string, string][] = [],
+  ) {
+    this.video = document.createElement('video');
+    this.video.muted = true;
+    this.video.playsInline = true;
+    this.video.autoplay = true;
+    this.video.setAttribute('aria-hidden', 'true');
+    // Native playback (and hls.js when the media element itself gives up).
+    this.video.addEventListener('error', () => this.fail(this.video.error?.code));
+  }
+
+  onError(cb: (message: string) => void): void {
+    this.errorCb = cb;
+  }
+
+  private fail(kind?: string | number, detail?: string, status?: number) {
+    if (this.destroyed || this.failed) return;
+    this.failed = true;
+    this.errorCb?.(streamErrorMessage(kind, detail, status));
+  }
+
+  attach(container: HTMLElement): void {
+    container.prepend(this.video);
+    void this.load();
+  }
+
+  /** hls.js is loaded lazily so the demo and provider-only setups don't pay for it. */
+  private async load() {
+    const safeHeaders = this.headers.filter(([k]) => !/^(referer|user-agent|origin)$/i.test(k));
+    const { default: HlsCtor } = await import('hls.js');
+    if (this.destroyed) return;
+    if (HlsCtor.isSupported()) {
+      this.hls = new HlsCtor({
+        capLevelToPlayerSize: true,
+        lowLatencyMode: false,
+        xhrSetup: (xhr) => {
+          // Browsers forbid Referer/User-Agent here; other headers are passed through.
+          for (const [k, v] of safeHeaders) xhr.setRequestHeader(k, v);
+        },
+      });
+      // hls.js retries recoverable errors itself; only fatal ones end playback.
+      this.hls.on(HlsCtor.Events.ERROR, (_e, data) => {
+        if (!data.fatal) return;
+        const status = data.response?.code;
+        this.fail(data.type, data.details, typeof status === 'number' ? status : undefined);
+      });
+      this.hls.loadSource(this.url);
+      this.hls.attachMedia(this.video);
+      this.applyQuality();
+    } else {
+      // Native HLS (WebKit) or progressive file.
+      this.video.src = this.url;
+    }
+    void this.video.play().catch(() => undefined);
+  }
+
+  setMuted(muted: boolean): void {
+    this.video.muted = muted;
+  }
+
+  setVolume(volume: number): void {
+    const v = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1;
+    if (this.video.volume !== v) this.video.volume = v;
+  }
+
+  setQuality(q: 'featured' | 'small'): void {
+    this.quality = q;
+    this.applyQuality();
+  }
+
+  setMaxHeight(height: number | null): void {
+    this.maxHeight = height;
+    this.applyQuality();
+  }
+
+  private applyQuality() {
+    if (!this.hls) return;
+    const limit = this.maxHeight ?? (this.quality === 'featured' ? null : 720);
+    if (limit == null) {
+      this.hls.autoLevelCapping = -1;
+      return;
+    }
+    this.hls.autoLevelCapping = levelCapIndex(this.hls.levels ?? [], limit);
+  }
+
+  setCaptions(on: boolean): void {
+    const tracks = this.video.textTracks;
+    for (let i = 0; i < (tracks?.length ?? 0); i++) {
+      const t = tracks[i];
+      if (t && (t.kind === 'captions' || t.kind === 'subtitles')) t.mode = on ? 'showing' : 'hidden';
+    }
+  }
+
+  setPictureInPicture(on: boolean): void {
+    const doc = document as Document & {
+      pictureInPictureElement?: Element | null;
+      exitPictureInPicture?: () => Promise<void>;
+    };
+    const v = this.video as HTMLVideoElement & { requestPictureInPicture?: () => Promise<unknown> };
+    if (on && doc.pictureInPictureElement !== v) void v.requestPictureInPicture?.().catch(() => undefined);
+    else if (!on && doc.pictureInPictureElement === v)
+      void doc.exitPictureInPicture?.().catch(() => undefined);
+  }
+
+  captureFrame(): CapturedFrame | null {
+    const v = this.video;
+    if (this.destroyed || v.readyState < 2 || v.videoWidth < 2 || v.videoHeight < 2) return null;
+    const scale = Math.min(416 / v.videoWidth, 234 / v.videoHeight, 1);
+    const w = Math.max(16, Math.round(v.videoWidth * scale));
+    const h = Math.max(9, Math.round(v.videoHeight * scale));
+    if (w > 640 || h > 400) return null;
+    if (!this.grab) this.grab = document.createElement('canvas');
+    this.grab.width = w;
+    this.grab.height = h;
+    const ctx = this.grab.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    try {
+      ctx.drawImage(v, 0, 0, w, h);
+      const motion = grayOf(ctx, w, h);
+      const ocr = captureBands(v);
+      return { width: w, height: h, gray: motion, ...(ocr ? { ocr } : {}) };
+    } catch {
+      return null;
+    }
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.hls?.destroy();
+    this.hls = null;
+    this.video.removeAttribute('src');
+    this.video.load();
+    this.video.remove();
+  }
+}
+
+/** Bands a little taller than the edge the core treats as a scorebug. */
+const TOP_FRAC = 0.35;
+const BOTTOM_FRAC = 0.3;
+const OCR_MAX_W = 1280;
+
+let bandCanvas: HTMLCanvasElement | null = null;
+
+function captureBands(video: HTMLVideoElement): NonNullable<CapturedFrame['ocr']> | null {
+  const srcW = video.videoWidth;
+  const srcH = video.videoHeight;
+  const scale = Math.min(OCR_MAX_W / srcW, 2);
+  const w = Math.max(16, Math.round(srcW * scale));
+  const topH = Math.max(8, Math.round(srcH * TOP_FRAC * scale));
+  const botH = Math.max(8, Math.round(srcH * BOTTOM_FRAC * scale));
+  const h = topH + botH;
+  if (w > OCR_MAX_W || h > 800) return null;
+  if (!bandCanvas) bandCanvas = document.createElement('canvas');
+  bandCanvas.width = w;
+  bandCanvas.height = h;
+  const ctx = bandCanvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(video, 0, 0, srcW, srcH * TOP_FRAC, 0, 0, w, topH);
+  ctx.drawImage(video, 0, srcH * (1 - BOTTOM_FRAC), srcW, srcH * BOTTOM_FRAC, 0, topH, w, botH);
+  return {
+    width: w,
+    height: h,
+    top: topH,
+    top_frac: TOP_FRAC,
+    bottom_frac: BOTTOM_FRAC,
+    gray: grayOf(ctx, w, h),
+  };
+}
+
+function grayOf(ctx: CanvasRenderingContext2D, w: number, h: number): string {
+  const data = ctx.getImageData(0, 0, w, h).data;
+  const bytes = new Uint8Array(w * h);
+  for (let i = 0; i < bytes.length; i++) {
+    const o = i * 4;
+    const r = data[o] ?? 0;
+    const g = data[o + 1] ?? 0;
+    const b = data[o + 2] ?? 0;
+    bytes[i] = (r * 299 + g * 587 + b * 114) / 1000;
+  }
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, Math.min(i + 0x8000, bytes.length)));
+  }
+  return btoa(bin);
+}

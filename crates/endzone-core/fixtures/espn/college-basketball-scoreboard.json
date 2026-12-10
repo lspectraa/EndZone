@@ -1,0 +1,167 @@
+{
+  "_note": "Synthetic college basketball scoreboard in the ESPN site API shape. Fictional teams, placeholder data only.",
+  "leagues": [{ "id": "41", "abbreviation": "College Hoops", "name": "College Hoops" }],
+  "events": [
+    {
+      "id": "cb1",
+      "date": "2026-12-06T19:00Z",
+      "season": { "type": 2 },
+      "competitions": [
+        {
+          "status": {
+            "clock": 800.0,
+            "displayClock": "13:20",
+            "period": 2,
+            "type": { "id": "2", "state": "in", "name": "STATUS_IN_PROGRESS", "detail": "13:20 - 2nd Half", "shortDetail": "13:20 - 2nd Half" }
+          },
+          "competitors": [
+            {
+              "homeAway": "home",
+              "score": "51",
+              "curatedRank": { "current": 12 },
+              "team": { "id": "41", "abbreviation": "LKS", "displayName": "Lakeshire Lakers", "shortDisplayName": "Lakeshire", "name": "Lakers", "color": "5aa0e0", "logo": "https://img.example.org/hoops/lks.png", "conferenceId": "7" },
+              "statistics": [
+                { "name": "rebounds", "abbreviation": "REB", "displayValue": "24" },
+                { "name": "avgRebounds", "abbreviation": "REB", "displayValue": "35.1" },
+                { "name": "assists", "abbreviation": "AST", "displayValue": "11" },
+                { "name": "fieldGoalsAttempted", "abbreviation": "FGA", "displayValue": "44" },
+                { "name": "fieldGoalsMade", "abbreviation": "FGM", "displayValue": "20" },
+                { "name": "fieldGoalPct", "abbreviation": "FG%", "displayValue": "45.5" },
+                { "name": "freeThrowPct", "abbreviation": "FT%", "displayValue": "71.4" },
+                { "name": "threePointFieldGoalsAttempted", "abbreviation": "3PA", "displayValue": "15" },
+                { "name": "threePointFieldGoalsMade", "abbreviation": "3PM", "displayValue": "6" },
+                { "name": "points", "abbreviation": "PTS", "displayValue": "51" },
+                { "name": "avgPoints", "abbreviation": "PTS", "displayValue": "78.2" }
+              ]
+            },
+            {
+              "homeAway": "away",
+              "score": "47",
+              "curatedRank": { "current": 99 },
+              "team": { "id": "42", "abbreviation": "ERU", "displayName": "Ember Ridge Foxes", "shortDisplayName": "Ember Ridge", "name": "Foxes", "color": "e05a7a", "conferenceId": "7" },
+              "statistics": [
+                { "name": "rebounds", "abbreviation": "REB", "displayValue": "21" },
+                { "name": "assists", "abbreviation": "AST", "displayValue": "9" },
+                { "name": "fieldGoalPct", "abbreviation": "FG%", "displayValue": "41.9" },
+                { "name": "freeThrowPct", "abbreviation": "FT%", "displayValue": "80.0" },
+                { "name": "threePointFieldGoalsAttempted", "abbreviation": "3PA", "displayValue": "18" },
+                { "name": "threePointFieldGoalsMade", "abbreviation": "3PM", "displayValue": "7" },
+                { "name": "points", "abbreviation": "PTS", "displayValue": "47" }
+              ]
+            }
+          ],
+          "situation": {
+            "possession": "42",
+            "lastPlay": { "text": "Jump shot made, assisted", "probability": { "homeWinPercentage": 0.64 } }
+          },
+          "broadcasts": [{ "market": "national", "names": ["Ch 9.2"] }]
+        }
+      ]
+    },
+    {
+      "id": "cb2",
+      "date": "2026-12-06T19:30Z",
+      "competitions": [
+        {
+          "status": {
+            "clock": 45.3,
+            "displayClock": "45.3",
+            "period": 2,
+            "type": { "id": "2", "state": "in", "name": "STATUS_IN_PROGRESS", "detail": "0:45 - 2nd Half", "shortDetail": "0:45 - 2nd Half" }
+          },
+          "competitors": [
+            { "homeAway": "home", "score": "68", "team": { "id": "43", "abbreviation": "IWS", "displayName": "Ironwood State" } },
+            { "homeAway": "away", "score": "67", "team": { "id": "44", "abbreviation": "CWT", "displayName": "Coldwater Tech" } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cb3",
+      "date": "2026-12-06T18:00Z",
+      "competitions": [
+        {
+          "status": {
+            "clock": 0.0,
+            "displayClock": "0:00",
+            "period": 1,
+            "type": { "id": "23", "state": "in", "name": "STATUS_HALFTIME", "detail": "Halftime", "shortDetail": "Halftime" }
+          },
+          "competitors": [
+            { "homeAway": "home", "score": "30", "team": { "id": "45", "abbreviation": "MVU", "displayName": "Maple Valley" } },
+            { "homeAway": "away", "score": "33", "team": { "id": "46", "abbreviation": "NGT", "displayName": "Northgate" } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cb4",
+      "date": "2026-12-06T16:00Z",
+      "competitions": [
+        {
+          "status": {
+            "clock": 0.0,
+            "displayClock": "0:00",
+            "period": 3,
+            "type": { "id": "3", "state": "post", "name": "STATUS_FINAL", "detail": "Final/OT", "shortDetail": "Final/OT" }
+          },
+          "competitors": [
+            { "homeAway": "home", "score": "81", "team": { "id": "47", "abbreviation": "SPB", "displayName": "Silver Pines" } },
+            { "homeAway": "away", "score": "84", "team": { "id": "48", "abbreviation": "RKF", "displayName": "Rockford Bay" } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cb5",
+      "date": "2026-12-07T01:00Z",
+      "competitions": [
+        {
+          "status": {
+            "clock": 0.0,
+            "displayClock": "0:00",
+            "period": 0,
+            "type": { "id": "1", "state": "pre", "name": "STATUS_SCHEDULED", "detail": "Sun, December 6th at 8:00 PM EST", "shortDetail": "12/6 - 8:00 PM EST" }
+          },
+          "competitors": [
+            {
+              "homeAway": "home",
+              "score": "0",
+              "team": { "id": "49", "abbreviation": "HLC", "displayName": "Highland College" },
+              "statistics": [
+                { "name": "avgPoints", "abbreviation": "PTS", "displayValue": "74.0" },
+                { "name": "fieldGoalPct", "abbreviation": "FG%", "displayValue": "46.1" },
+                { "name": "rebounds", "abbreviation": "REB", "displayValue": "180" }
+              ]
+            },
+            {
+              "homeAway": "away",
+              "score": "0",
+              "team": { "id": "50", "abbreviation": "BWU", "displayName": "Brightwater" },
+              "statistics": [
+                { "name": "fieldGoalPct", "abbreviation": "FG%", "displayValue": "43.8" },
+                { "name": "rebounds", "abbreviation": "REB", "displayValue": "171" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cb6",
+      "date": "2026-12-06T17:00Z",
+      "competitions": [
+        {
+          "status": {
+            "period": 0,
+            "type": { "id": "6", "state": "post", "name": "STATUS_POSTPONED", "detail": "Postponed", "shortDetail": "Postponed" }
+          },
+          "competitors": [
+            { "homeAway": "home", "score": "0", "team": { "id": "51", "abbreviation": "GLN", "displayName": "Glenhaven" } },
+            { "homeAway": "away", "score": "0", "team": { "id": "52", "abbreviation": "OKM", "displayName": "Oakmont" } }
+          ]
+        }
+      ]
+    }
+  ]
+}

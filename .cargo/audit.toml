@@ -1,0 +1,10 @@
+# Open RustSec advisories for Cargo.lock (workspace root).
+# `npm run check:deps` runs `cargo audit --deny warnings`, so an ID that is
+# not listed here fails the check. Keep a reason on every entry. Do not ignore
+# an advisory that has a compatible fix (bump the crate instead).
+#
+# Empty on purpose: cargo-audit was not available when this file was added
+# (docs/SECURITY.md). Fill it in on the first `npm run check:deps` run.
+
+[advisories]
+ignore = []

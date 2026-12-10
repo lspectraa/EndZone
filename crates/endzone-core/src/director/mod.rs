@@ -1,0 +1,1980 @@
+//! The director: EndZone's featured-game algorithm (SPEC v1.1, ADR-010, which supersedes ADR-006).
+//!
+//! Every tick it computes a FeatureScore for each tile ([`score`]) from the situation triggers of
+//! the game's freshest state ([`situations`]), the stream's content type ([`content`]), the user's
+//! favorites, the game's stakes and the delayed-stream lookahead ([`inputs`]). Then it picks
+//! ([`Director::tick`]):
+//!
+//! 1. **Pin** — a pinned tile stays featured; suggestions become toasts.
+//! 2. **Director off** — the grid stays put; suggestions become toasts. A game the user
+//!    picked holds for `manual_hold_ms` (a commercial on that tile still leaves at once).
+//! 3. **Never feature a break** — a featured tile that enters BREAK is left at once; one in
+//!    LIKELY_BREAK after its stream delay (a weak stoppage with the scorebug on screen, or a
+//!    review, is held). Tiles in LIKELY_BREAK are never cut *to*. A tile that just came back
+//!    from a commercial is not cut to until the next commercial check still shows the game,
+//!    unless the featured tile is itself off the air: a known break is left for that game.
+//! 4. **Filter and rank** — items below the minimum FeatureScore, and garbage-time games, are not
+//!    featured unless they are a favorite team's (or nothing better exists). Ties: higher
+//!    leverage, then the game that finishes sooner, then user preference, then live over a
+//!    highlight.
+//! 5. **Hysteresis** — the featured item keeps a stickiness bonus and a challenger must beat it by
+//!    a margin, unless the featured item's score dropped sharply (it entered garbage time, its
+//!    situation ended, or its content type degraded).
+//! 6. **Don't cut away before the play is on screen** — the featured game is judged on the better
+//!    of its stream's state and its freshest state, a moment that ended in the data before the
+//!    stream showed it keeps its score until the stream catches up (`InFlight`), and a score in
+//!    the data holds the cut until the stream has shown it.
+//!
+//! Deterministic and explainable: no clock reads, no randomness, no model call. Every score carries
+//! its [`FeatureBreakdown`].
+
+pub mod auto_layout;
+pub mod caption;
+pub mod config;
+pub mod content;
+pub mod inputs;
+pub mod moments;
+pub mod score;
+pub mod situations;
+pub mod slots;
+
+use crate::breaks::watermark::WatermarkSignal;
+use crate::breaks::Stoppage;
+use crate::data::slate::Slate;
+use crate::model::{
+    BreakState, DetectionMode, Game, GameId, GameStatus, Millis, PlayType, Side,
+    MAX_STREAM_DELAY_MS,
+};
+pub use auto_layout::AutoStyle;
+use caption::{Caption, CaptionFacts, CaptionWriter};
+pub use config::{AutoLayoutConfig, DirectorConfig, FeaturedBreakPolicy, PinMode, SlotConfig};
+use content::ContentTracker;
+pub use content::ContentType;
+use inputs::Swing;
+pub use moments::{BigMoment, MomentKind};
+pub use score::FeatureBreakdown;
+use score::{FeatureParts, Lookahead};
+use serde::{Deserialize, Serialize};
+pub use situations::Reason;
+use situations::{EvalCtx, SituationEval};
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, HashMap};
+
+/// A tile the director may feature.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Candidate {
+    pub tile: u8,
+    pub game_id: GameId,
+    pub break_state: BreakState,
+    /// When the tile entered its current break state.
+    pub break_since: Millis,
+    /// How far the stream lags the data (ms).
+    pub delay_ms: u64,
+    /// Stoppage behind a LIKELY_BREAK/BREAK (None when live).
+    #[serde(default)]
+    pub cause: Option<Stoppage>,
+    /// The tile's scorebug is visibly on screen (decoded tiles only).
+    #[serde(default)]
+    pub bug_on_screen: bool,
+    /// The stream clock matches the feed, so a moment can change which game is featured.
+    /// Demo and data-only tiles are always ready. A decoded stream waits until its picture
+    /// clock lines up.
+    #[serde(default = "yes")]
+    pub clock_ready: bool,
+    /// Whether the tile has frames to read (decoded / simulated) or is data only.
+    #[serde(default = "data_only")]
+    pub detection: DetectionMode,
+    /// The watermark reader's state for this tile (REPLAY / HIGHLIGHT / LIVE tag, network mark
+    /// on screen or gone) with its confidence. Unknown when the tile has no recent frame.
+    #[serde(default)]
+    pub watermark: WatermarkSignal,
+    /// False after a decoded tile leaves a commercial, until the next commercial check still
+    /// shows the game. Older snapshots and tiles that did not just return default to ready.
+    #[serde(default = "yes")]
+    pub return_confirmed: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn data_only() -> DetectionMode {
+    DetectionMode::DataOnly
+}
+
+/// One row of the director rail: a tile's FeatureScore and why.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TileScore {
+    pub tile: u8,
+    pub game_id: GameId,
+    pub matchup: String,
+    /// FeatureScore (rounded to 0.1). Unbounded: multipliers can take it past 100.
+    pub score: f32,
+    pub reason: Reason,
+    /// Short human-readable reason with the content type ("Live — CWT two-minute drill").
+    pub reason_text: String,
+    pub content: ContentType,
+    /// The delayed-stream lookahead bonus is part of this score.
+    pub anticipation: bool,
+    /// The game is in garbage time (sticky).
+    pub garbage: bool,
+    /// Not eligible (break / not live / non-content).
+    pub excluded: bool,
+    pub break_state: BreakState,
+    pub breakdown: FeatureBreakdown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToastKind {
+    /// The director cut (quiet).
+    Switch,
+    /// A suggestion that didn't move the grid (director off or pinned).
+    Suggestion,
+    Info,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Toast {
+    pub kind: ToastKind,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionKind {
+    /// First pick when the stage starts.
+    Initial,
+    /// A FeatureScore-driven cut.
+    Switch,
+    /// Left a featured tile because it went to break / ended.
+    LeaveBreak,
+    Pin,
+    Unpin,
+    /// A big moment (scoring play or lead change) preempted the hysteresis.
+    BigMoment,
+}
+
+/// The big moment behind a [`DecisionKind::BigMoment`] cut.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MomentCut {
+    pub kind: MomentKind,
+    /// "Go-ahead touchdown".
+    pub label: String,
+    pub tier: u8,
+    /// When the moment reaches the stream (data time + the tile's stream delay).
+    pub air_at: Millis,
+    /// The cut landed this long before the moment aired. Negative: the director learned of it
+    /// too late and cut after it aired (logged, still cut).
+    pub lead_ms: i64,
+}
+
+/// What became of one big moment (the replay report and tests read this log).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MomentOutcome {
+    /// Cut to the game `lead_ms` before the moment aired.
+    Cut { at: Millis, lead_ms: u64 },
+    /// Cut `late_ms` after the moment aired: the director learned of it late, or it waited
+    /// behind a hold or the featured game's own score. Still cut, inside the late window.
+    Late { at: Millis, late_ms: u64 },
+    /// Cut late, and the stream was already showing a replay: the viewer sees the moment
+    /// again in the replay instead of live.
+    Replay { at: Millis, late_ms: u64 },
+    /// It happened on the featured game: held there until it played out.
+    Held,
+    /// Director off, a pin or a manual pick: shown as a suggestion only.
+    Suggested,
+    /// Not cut: its window closed behind a stronger hold, a score still reaching the featured
+    /// stream, or a break on its own tile.
+    Missed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MomentRecord {
+    pub moment: BigMoment,
+    pub tile: u8,
+    /// When the director first saw the moment in the data.
+    pub seen_at: Millis,
+    /// When it reaches the tile's stream.
+    pub air_at: Millis,
+    pub outcome: MomentOutcome,
+}
+
+/// The featured tile is held for a big moment until `until`; only a stronger tier preempts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MomentHold {
+    pub tile: u8,
+    pub until: Millis,
+    pub tier: u8,
+    pub label: String,
+    pub side: Side,
+    /// When the moment reaches the stream (the rail says "coming up" until then).
+    pub air_at: Millis,
+    /// The hold's own end. `until` runs past it only while the held stream shows a replay
+    /// (`BigMomentConfig::replay_hold_max_ms`).
+    #[serde(default)]
+    pub base_until: Millis,
+    /// The hold is running past `base_until` because the held stream is on a replay.
+    #[serde(default)]
+    pub replay: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct MomentState {
+    seen_at: Millis,
+    side: Side,
+    done: bool,
+}
+
+/// A big moment on one tile, with its timing.
+#[derive(Debug, Clone)]
+struct DueMoment {
+    idx: usize,
+    m: BigMoment,
+    seen_at: Millis,
+    air_at: Millis,
+    cut_at: Millis,
+}
+
+enum MomentStep {
+    Idle,
+    Wait(Pending),
+    Cut(DueMoment),
+}
+
+/// One logged decision, for the replay harness.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Decision {
+    pub at: Millis,
+    pub kind: DecisionKind,
+    pub from: Option<u8>,
+    pub to: u8,
+    pub game_id: GameId,
+    pub reason: Reason,
+    /// FeatureScore of the target when the decision was made.
+    pub score: f32,
+    #[serde(default = "unknown_content")]
+    pub content: ContentType,
+    /// A preemptive switch: driven by the delayed-stream lookahead (SPEC §3.6, §4.5), or a big
+    /// moment cut before it reached the stream.
+    #[serde(default)]
+    pub preemptive: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub big_moment: Option<MomentCut>,
+}
+
+fn unknown_content() -> ContentType {
+    ContentType::Unknown
+}
+
+/// How firmly the featured tile is held right now.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Dwell {
+    /// When the tile became featured.
+    pub since: Millis,
+    /// Points a challenger needs over the featured FeatureScore (stickiness + margin, or 0).
+    pub barrier: f32,
+    /// The featured item's score dropped sharply: any higher challenger may take over.
+    pub free: bool,
+    /// Best challenger's score over what it would need, 0..1.
+    pub pressure: f32,
+    /// A big moment holds the featured tile until this time.
+    #[serde(default)]
+    pub hold_until: Option<Millis>,
+    /// The hold is running on through a replay of the moment.
+    #[serde(default)]
+    pub hold_replay: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pending {
+    pub tile: u8,
+    pub ready_at: Millis,
+    pub reason: Reason,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectorOutput {
+    pub enabled: bool,
+    pub featured: Option<u8>,
+    pub featured_game: Option<GameId>,
+    pub switched: bool,
+    /// The cut this tick was preemptive (driven by the lookahead).
+    pub preemptive: bool,
+    pub caption: Option<Caption>,
+    pub scores: Vec<TileScore>,
+    pub dwell: Option<Dwell>,
+    pub pinned: Option<u8>,
+    pub pending: Option<Pending>,
+    pub toasts: Vec<Toast>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PinError {
+    #[error("tile {0} has no game")]
+    NoGame(u8),
+    #[error("{0} is in break · press B if it's back")]
+    InBreak(String),
+}
+
+/// The game state a stream shows, or the freshest state the scorer may look at for it.
+#[derive(Debug, Clone, Copy)]
+struct View<'a> {
+    game: &'a Game,
+    at: Millis,
+}
+
+/// The scoreboard from `now − (delay − lead)` (never later than now). With `lead = 0` this is what
+/// the stream is showing; with the lookahead it is the freshest state that reaches the stream
+/// within `lead`. While the history is still shorter than the delay, the earliest sample stands
+/// in. Once history covers the delay, `game_as_of` keeps the sample that was in effect then,
+/// including the one sitting on the retention boundary.
+fn view<'a>(slate: &'a Slate, id: &str, delay: u64, lead: u64, now: Millis) -> Option<View<'a>> {
+    let back = delay.saturating_sub(lead);
+    if back == 0 {
+        return slate.game(id).map(|game| View { game, at: now });
+    }
+    let at = now.saturating_sub(back);
+    if let Some(game) = slate.game_as_of(id, at) {
+        return Some(View { game, at });
+    }
+    if let Some((at, game)) = slate.earliest(id) {
+        return Some(View { game, at });
+    }
+    slate.game(id).map(|game| View { game, at: now })
+}
+
+/// Everything the director worked out for one tile this tick.
+#[derive(Debug, Clone)]
+struct Scored<'a> {
+    c: Candidate,
+    stream: View<'a>,
+    fresh: View<'a>,
+    eval_fresh: SituationEval,
+    eval_stream: SituationEval,
+    /// Score as a challenger (freshest state + lookahead).
+    challenger: FeatureBreakdown,
+    /// Score as the featured item: the better of the stream's state and the freshest state.
+    incumbent: FeatureBreakdown,
+    /// Strongest tier in either state (for "situation ended").
+    incumbent_tier: Option<u8>,
+    reason: Reason,
+    content: ContentType,
+    garbage: bool,
+    favorite: bool,
+    lookahead_reason: Option<Reason>,
+    /// A stronger situation in the scored state than on the stream: what it is worth and when
+    /// the stream reaches it.
+    in_flight: Option<InFlight>,
+    /// The recent swing as of what the stream shows (captions; the score uses the fresh view's).
+    swing_stream: Option<Swing>,
+    leverage_index: Option<f32>,
+    /// Baseball: the side held hitless in the stream's state.
+    hitless_stream: Option<(Side, bool)>,
+    excitement: f32,
+    /// Can stay featured.
+    eligible: bool,
+    /// Can be cut to.
+    cut_ok: bool,
+}
+
+impl Scored<'_> {
+    fn margin(&self) -> i32 {
+        self.eval_fresh.margin
+    }
+
+    /// Share of the game left (the game that finishes sooner wins a tie).
+    fn share_left(&self) -> f32 {
+        let g = self.fresh.game;
+        if let Some(b) = g.diamond() {
+            let half = if b.half.batting() == Some(Side::Away)
+                || b.half == crate::model::InningHalf::Middle
+            {
+                1.0
+            } else {
+                0.5
+            };
+            return (f32::from(g.sport.periods().saturating_sub(g.period)) + half) / 9.0;
+        }
+        let total = (u32::from(g.sport.periods()) * g.sport.period_secs()).max(1) as f32;
+        g.regulation_secs_left() as f32 / total
+    }
+
+    fn reason_text(&self) -> String {
+        reason_text(
+            self.content,
+            self.reason,
+            self.fresh.game,
+            self.favorite,
+            self.lookahead_reason == Some(self.reason),
+        )
+    }
+}
+
+/// Short reason string with the content type (SPEC §3.8, §4.2): "Live — CWT two-minute drill",
+/// "Highlight — CWT two-minute drill (your team)".
+pub fn reason_text(
+    content: ContentType,
+    reason: Reason,
+    g: &Game,
+    favorite: bool,
+    coming_up: bool,
+) -> String {
+    let side = match reason {
+        Reason::TwoMinuteDrill
+        | Reason::GoalToGo
+        | Reason::RedZone
+        | Reason::FourthDown
+        | Reason::TwoPointTry
+        | Reason::LastShot
+        | Reason::TyingRunUp
+        | Reason::WalkOff
+        | Reason::LateHighLeverage
+        | Reason::HighLeverage => g.situation.possession,
+        _ => None,
+    };
+    let subject = side.map_or_else(|| g.matchup(), |s| g.team(s).abbr.clone());
+    let mut out = format!(
+        "{} — {} {}",
+        content.label(),
+        subject,
+        reason.label().to_lowercase()
+    );
+    if favorite {
+        out.push_str(" (your team)");
+    }
+    if coming_up {
+        out.push_str(" · coming up");
+    }
+    out
+}
+
+/// Tie-break order (SPEC §4.3): FeatureScore, then higher live leverage, then the game that
+/// finishes sooner, then stronger user preference, then live gameplay over a highlight, then the
+/// wilder game, then the lower tile number (determinism).
+fn rank(a: &Scored, b: &Scored, score: impl Fn(&Scored) -> f32) -> Ordering {
+    let cmp_f = |x: f32, y: f32| {
+        if (x - y).abs() <= 1e-3 {
+            Ordering::Equal
+        } else {
+            x.partial_cmp(&y).unwrap_or(Ordering::Equal)
+        }
+    };
+    cmp_f(score(a), score(b))
+        .then_with(|| {
+            cmp_f(
+                a.leverage_index.unwrap_or(0.0),
+                b.leverage_index.unwrap_or(0.0),
+            )
+        })
+        .then_with(|| cmp_f(b.share_left(), a.share_left()))
+        .then_with(|| cmp_f(a.challenger.user_team, b.challenger.user_team))
+        .then_with(|| b.content.rank().cmp(&a.content.rank()))
+        .then_with(|| cmp_f(a.excitement, b.excitement))
+        .then_with(|| b.c.tile.cmp(&a.c.tile))
+}
+
+/// Fallback when nothing passes the filter (SPEC §3.2, §7): a favorite's game, then the closest
+/// game, then the wildest one.
+fn fallback_rank(a: &Scored, b: &Scored) -> Ordering {
+    a.favorite
+        .cmp(&b.favorite)
+        .then_with(|| b.margin().cmp(&a.margin()))
+        .then_with(|| {
+            a.excitement
+                .partial_cmp(&b.excitement)
+                .unwrap_or(Ordering::Equal)
+        })
+        .then_with(|| rank(a, b, |s| s.challenger.total))
+}
+
+/// A moment the featured game's data showed before its stream did. Until the stream reaches it
+/// (`until`), the featured game keeps at least `total` and the "situation ended" and garbage-time
+/// waivers wait, so the director never drops a moment the viewer hasn't seen yet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct InFlight {
+    /// FeatureScore of the moment as the scorer saw it, without the lookahead bonus.
+    total: f32,
+    until: Millis,
+}
+
+/// Add a moment to the held set, keeping only entries that no other entry covers (a bigger score
+/// held at least as long).
+fn hold_moment(held: &mut Vec<InFlight>, m: InFlight) {
+    if held
+        .iter()
+        .any(|h| h.total >= m.total && h.until >= m.until)
+    {
+        return;
+    }
+    held.retain(|h| !(h.total <= m.total && h.until <= m.until));
+    held.push(m);
+}
+
+#[derive(Debug, Clone)]
+pub struct Director {
+    pub cfg: DirectorConfig,
+    featured: Option<u8>,
+    featured_since: Millis,
+    reason: Reason,
+    pinned: Option<u8>,
+    /// Strongest tier the featured game has shown since the cut ("situation ended" detection).
+    peak_tier: Option<u8>,
+    /// Best content class the featured tile has shown since the cut ("content degraded").
+    peak_content: Option<ContentType>,
+    /// Since when the featured tile has been on a replay or highlight (the waiver waits for
+    /// `ContentConfig::replay_waiver_ms`).
+    replay_since: Option<Millis>,
+    /// Moments of the featured game still on their way to its stream.
+    in_flight: Vec<InFlight>,
+    content: ContentTracker,
+    /// Sticky garbage time: game → the margin line it must fall back below.
+    garbage: HashMap<GameId, i32>,
+    /// (tile, trigger) → when the trigger first showed in the freshest state.
+    fresh_since: HashMap<(u8, Reason), Millis>,
+    last_suggestion: Option<(u8, Reason, Millis)>,
+    log: Vec<Decision>,
+    pending_toasts: Vec<Toast>,
+    /// Big moments seen, by (game, data time).
+    moments: BTreeMap<(GameId, Millis), MomentState>,
+    /// The big-moment hold on the featured tile.
+    hold: Option<MomentHold>,
+    /// A click (manual feature) holds this tile until this time. Big moments become
+    /// suggestions, and a challenger cannot cut in. A game that goes off (a commercial,
+    /// halftime, an intermission, a delay or the final) still leaves.
+    manual_until: Millis,
+    /// The tile the click held. Only that tile holds: a cut the director makes ends the hold,
+    /// so a replacement never inherits the rest of it (Nov 28 audit, E4).
+    manual_tile: Option<u8>,
+    moment_log: Vec<MomentRecord>,
+}
+
+impl Director {
+    pub fn new(cfg: DirectorConfig) -> Self {
+        Self {
+            cfg,
+            featured: None,
+            featured_since: 0,
+            reason: Reason::BestAvailable,
+            pinned: None,
+            peak_tier: None,
+            peak_content: None,
+            replay_since: None,
+            in_flight: vec![],
+            content: ContentTracker::default(),
+            garbage: HashMap::new(),
+            fresh_since: HashMap::new(),
+            last_suggestion: None,
+            log: vec![],
+            pending_toasts: vec![],
+            moments: BTreeMap::new(),
+            hold: None,
+            manual_until: 0,
+            manual_tile: None,
+            moment_log: vec![],
+        }
+    }
+
+    /// Every big moment the director acted on (or let go), oldest first.
+    pub fn moment_log(&self) -> &[MomentRecord] {
+        &self.moment_log
+    }
+
+    /// The current big-moment hold, if any.
+    pub fn hold(&self) -> Option<&MomentHold> {
+        self.hold.as_ref()
+    }
+
+    pub fn featured(&self) -> Option<u8> {
+        self.featured
+    }
+
+    pub fn pinned(&self) -> Option<u8> {
+        self.pinned
+    }
+
+    pub fn decisions(&self) -> &[Decision] {
+        &self.log
+    }
+
+    pub fn set_enabled(&mut self, on: bool) {
+        self.cfg.enabled = on;
+        self.pending_toasts.push(Toast {
+            kind: ToastKind::Info,
+            text: if on {
+                "Director on".into()
+            } else {
+                "Director off · grid stays put, suggestions show as toasts".into()
+            },
+        });
+    }
+
+    fn push_log(&mut self, decision: Decision) {
+        self.log.push(decision);
+        let extra = self.log.len().saturating_sub(256);
+        if extra > 0 {
+            self.log.drain(0..extra);
+        }
+    }
+
+    fn reset_hold(&mut self) {
+        self.peak_tier = None;
+        self.peak_content = None;
+        self.replay_since = None;
+        self.in_flight.clear();
+        self.hold = None;
+    }
+
+    /// The biggest moment of the featured game that its stream hasn't reached yet.
+    fn held_moment(&self, now: Millis) -> Option<f32> {
+        self.in_flight
+            .iter()
+            .filter(|h| now < h.until)
+            .map(|h| h.total)
+            .reduce(f32::max)
+    }
+
+    /// Pin a tile (or unpin if it's already pinned).
+    pub fn toggle_pin(
+        &mut self,
+        tile: u8,
+        now: Millis,
+        slate: &Slate,
+        cands: &[Candidate],
+    ) -> Result<(), PinError> {
+        if self.pinned == Some(tile) {
+            self.unpin(now);
+            return Ok(());
+        }
+        let c = cands
+            .iter()
+            .find(|c| c.tile == tile)
+            .ok_or(PinError::NoGame(tile))?;
+        let matchup = slate
+            .game(&c.game_id)
+            .map(|g| g.matchup())
+            .unwrap_or_default();
+        if !c.break_state.is_live() {
+            return Err(PinError::InBreak(matchup));
+        }
+        let from = self.featured;
+        self.pinned = Some(tile);
+        self.featured = Some(tile);
+        self.featured_since = now;
+        self.reason = Reason::Pinned;
+        self.reset_hold();
+        if self.cfg.pin_mode == PinMode::TurnDirectorOff {
+            self.cfg.enabled = false;
+        }
+        self.push_log(Decision {
+            at: now,
+            kind: DecisionKind::Pin,
+            from,
+            to: tile,
+            game_id: c.game_id.clone(),
+            reason: Reason::Pinned,
+            score: 0.0,
+            content: ContentType::Unknown,
+            preemptive: false,
+            big_moment: None,
+        });
+        self.pending_toasts.push(Toast {
+            kind: ToastKind::Info,
+            text: format!("Pinned {matchup} · director paused for this tile"),
+        });
+        Ok(())
+    }
+
+    pub fn unpin(&mut self, now: Millis) {
+        let Some(tile) = self.pinned.take() else {
+            return;
+        };
+        self.featured_since = now;
+        self.reason = Reason::BestAvailable; // recomputed next tick
+        self.reset_hold();
+        self.push_log(Decision {
+            at: now,
+            kind: DecisionKind::Unpin,
+            from: Some(tile),
+            to: tile,
+            game_id: String::new(),
+            reason: Reason::Pinned,
+            score: 0.0,
+            content: ContentType::Unknown,
+            preemptive: false,
+            big_moment: None,
+        });
+        self.pending_toasts.push(Toast {
+            kind: ToastKind::Info,
+            text: if self.cfg.enabled {
+                "Unpinned · director resumes".into()
+            } else {
+                "Unpinned · director is off (press D to turn it on)".into()
+            },
+        });
+    }
+
+    /// Show this tile large without pinning it. A pin on another tile is released so the switch
+    /// sticks. The director stays off this game for [`DirectorConfig::manual_hold_ms`], except
+    /// when the game goes off (a commercial, halftime, an intermission, a delay or the final),
+    /// which leaves at once. Clicking the game already on screen restarts that hold.
+    pub fn feature(&mut self, tile: u8, now: Millis, matchup: &str) {
+        self.manual_until = now.saturating_add(self.cfg.manual_hold_ms);
+        self.manual_tile = Some(tile);
+        if self.featured == Some(tile) {
+            return;
+        }
+        let from = self.featured;
+        self.pinned = None;
+        self.featured = Some(tile);
+        self.featured_since = now;
+        self.reason = Reason::BestAvailable;
+        self.reset_hold();
+        self.push_log(Decision {
+            at: now,
+            kind: DecisionKind::Switch,
+            from,
+            to: tile,
+            game_id: String::new(),
+            reason: Reason::BestAvailable,
+            score: 0.0,
+            content: ContentType::Unknown,
+            preemptive: false,
+            big_moment: None,
+        });
+        self.pending_toasts.push(Toast {
+            kind: ToastKind::Info,
+            text: format!("Watching {matchup}"),
+        });
+    }
+
+    /// Feature a tile the user chose when no game is matched to it.
+    /// Returns whether the tile is pinned afterwards.
+    pub fn feature_manual(&mut self, tile: u8, now: Millis) -> bool {
+        if self.pinned == Some(tile) {
+            self.unpin(now);
+            return false;
+        }
+        let from = self.featured;
+        self.pinned = Some(tile);
+        self.featured = Some(tile);
+        self.featured_since = now;
+        self.reason = Reason::Pinned;
+        self.reset_hold();
+        if self.cfg.pin_mode == PinMode::TurnDirectorOff {
+            self.cfg.enabled = false;
+        }
+        self.push_log(Decision {
+            at: now,
+            kind: DecisionKind::Pin,
+            from,
+            to: tile,
+            game_id: String::new(),
+            reason: Reason::Pinned,
+            score: 0.0,
+            content: ContentType::Unknown,
+            preemptive: false,
+            big_moment: None,
+        });
+        self.pending_toasts.push(Toast {
+            kind: ToastKind::Info,
+            text: format!(
+                "Featured tile {} · no matched game, so the director is holding here",
+                tile + 1
+            ),
+        });
+        true
+    }
+
+    /// Keep one sourced tile large when nothing is matched yet, without pinning it.
+    pub fn hold_unmatched(&mut self, tile: u8, now: Millis) {
+        if self.featured.is_some() || self.pinned.is_some() {
+            return;
+        }
+        self.featured = Some(tile);
+        self.featured_since = now;
+    }
+
+    /// Lookahead windows: SituationScore counts the freshest state that reaches a stream within
+    /// `full_lead_ms`; the anticipation bonus looks as far as `max_lead_ms` (faded). Turning the
+    /// lookahead off scores what the stream shows.
+    fn leads(&self) -> (u64, u64) {
+        let a = &self.cfg.anticipation;
+        if a.enabled {
+            (a.full_lead_ms, a.max_lead_ms.max(a.full_lead_ms))
+        } else {
+            (0, 0)
+        }
+    }
+
+    fn eval_ctx(&self, slate: &Slate, v: View<'_>) -> EvalCtx {
+        let g = v.game;
+        let dead_ball_after_score = slate.last_play_as_of(&g.id, v.at).is_some_and(|p| {
+            p.play_type.is_scoring()
+                || matches!(p.play_type, PlayType::ExtraPoint | PlayType::TwoPoint)
+        });
+        EvalCtx {
+            dead_ball_after_score,
+            home_wp: inputs::home_wp(g, &self.cfg).map(|(wp, _)| wp),
+            feed_wp: g.win_prob.map(|w| w.home),
+            leverage_index: inputs::leverage_index(g, &self.cfg),
+            stage: inputs::stakes(g).0,
+            hitless: inputs::hitless_side(g, slate, &self.cfg),
+        }
+    }
+
+    /// FeatureScore parts shared by both views.
+    #[allow(clippy::too_many_arguments)]
+    fn parts(
+        &self,
+        g: &Game,
+        eval: &SituationEval,
+        ctx: &EvalCtx,
+        garbage: bool,
+        content: ContentType,
+        anticipation: f32,
+        swing: Option<Swing>,
+        trusted: bool,
+        imminent: f32,
+    ) -> FeatureParts {
+        let cfg = &self.cfg;
+        let li = if trusted { ctx.leverage_index } else { None };
+        let situation = score::situation_score(eval, ctx.home_wp, li, cfg);
+        let favorites = inputs::favorite_sides(g, cfg);
+        let (stage, high_implication) = inputs::stakes(g);
+        FeatureParts {
+            situation,
+            sport_weight: cfg.sport_weight(g.sport),
+            playoff: stage.multiplier(cfg),
+            liveness: if garbage { cfg.liveness.garbage } else { 1.0 },
+            content: content.multiplier(&cfg.content),
+            user_team: score::user_team_bonus(&favorites, g, eval, cfg),
+            user_sport: if cfg.favorite_sports.contains(&g.sport) {
+                cfg.user.sport_bonus
+            } else {
+                0.0
+            },
+            anticipation,
+            swing: score::swing_bonus(swing, cfg),
+            upset_ranked: score::upset_ranked_bonus(g, eval, cfg),
+            high_implication: if high_implication {
+                cfg.playoff.high_implication_bonus
+            } else {
+                0.0
+            },
+            imminent: if trusted { imminent } else { 0.0 },
+        }
+    }
+
+    /// Sticky garbage time (SPEC §3.2): once in, a game stays in until its margin falls back below
+    /// the line it crossed. The stored line only ever moves down: a lead that grows while the
+    /// game is in garbage time does not raise the bar for leaving it.
+    fn garbage_now(&mut self, g: &Game, eval: &SituationEval) -> bool {
+        match eval.garbage_line {
+            Some(line) => {
+                self.garbage
+                    .entry(g.id.clone())
+                    .and_modify(|l| *l = (*l).min(line))
+                    .or_insert(line);
+                true
+            }
+            None => match self.garbage.get(&g.id) {
+                Some(line) if eval.margin >= *line => true,
+                Some(_) => {
+                    self.garbage.remove(&g.id);
+                    false
+                }
+                None => false,
+            },
+        }
+    }
+
+    fn score_candidate<'s>(
+        &mut self,
+        now: Millis,
+        slate: &'s Slate,
+        c: &Candidate,
+    ) -> Option<Scored<'s>> {
+        let (situation_lead, anticipation_lead) = self.leads();
+        let stream = view(slate, &c.game_id, c.delay_ms, 0, now)?;
+        let fresh = view(slate, &c.game_id, c.delay_ms, situation_lead, now)?;
+        let ahead = view(slate, &c.game_id, c.delay_ms, anticipation_lead, now)?;
+        // A decoded stream whose clock has not lined up with the feed cannot win the feature on a
+        // moment: its triggers, leverage and lookahead do not count until it is synced.
+        let trusted = c.clock_ready;
+        let ctx_fresh = self.eval_ctx(slate, fresh);
+        let ctx_stream = self.eval_ctx(slate, stream);
+        let mut eval_fresh = situations::evaluate(fresh.game, &ctx_fresh, &self.cfg);
+        let mut eval_stream = if stream.at == fresh.at {
+            eval_fresh.clone()
+        } else {
+            situations::evaluate(stream.game, &ctx_stream, &self.cfg)
+        };
+        let mut eval_ahead = if ahead.at == fresh.at {
+            eval_fresh.clone()
+        } else {
+            situations::evaluate(ahead.game, &self.eval_ctx(slate, ahead), &self.cfg)
+        };
+        if !trusted {
+            eval_fresh.triggers.clear();
+            eval_stream.triggers.clear();
+            eval_ahead.triggers.clear();
+        }
+        let garbage = self.garbage_now(fresh.game, &eval_fresh);
+        let raw = content::classify(c);
+        let content = self.content.update(
+            c.tile,
+            raw,
+            now,
+            self.cfg.content.smoothing_ms,
+            c.break_state.game_off(),
+        );
+
+        // Delayed-stream lookahead: the strongest P1–P3 trigger in the data ahead of the stream
+        // that the stream does not show yet, and when it will.
+        let mut lookahead = None;
+        let mut lookahead_reason = None;
+        let top = eval_ahead
+            .triggers
+            .iter()
+            .find(|t| t.reason.tier().is_some_and(|tier| tier <= 3))
+            .copied();
+        self.fresh_since
+            .retain(|(tile, r), _| *tile != c.tile || eval_ahead.has(*r));
+        if let Some(t) = top {
+            let since = *self
+                .fresh_since
+                .entry((c.tile, t.reason))
+                .or_insert(ahead.at);
+            if ahead.at > stream.at && !eval_stream.has(t.reason) {
+                lookahead = Some(Lookahead {
+                    tier: t.reason.tier().unwrap_or(9),
+                    remaining_ms: (since + c.delay_ms).saturating_sub(now),
+                });
+                lookahead_reason = Some(t.reason);
+            }
+        }
+        let approaching =
+            trusted && situations::approaching_window(fresh.game, &eval_fresh, &self.cfg);
+        let anticipation = score::anticipation_bonus(lookahead, approaching, &self.cfg);
+        let swing = inputs::recent_swing(slate, &c.game_id, fresh.at, &self.cfg);
+        let swing_stream = inputs::recent_swing(slate, &c.game_id, stream.at, &self.cfg);
+        let challenger = score::combine(&self.parts(
+            fresh.game,
+            &eval_fresh,
+            &ctx_fresh,
+            garbage,
+            content,
+            anticipation,
+            swing,
+            trusted,
+            score::imminent_bonus(fresh.game, &eval_fresh, &self.cfg),
+        ));
+        let on_screen = score::combine(&self.parts(
+            stream.game,
+            &eval_stream,
+            &ctx_stream,
+            garbage,
+            content,
+            0.0,
+            swing_stream,
+            trusted,
+            score::imminent_bonus(stream.game, &eval_stream, &self.cfg),
+        ));
+        let incumbent = if on_screen.total > challenger.total {
+            on_screen
+        } else {
+            challenger
+        };
+        let incumbent_tier = match (eval_fresh.top_tier(), eval_stream.top_tier()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        // The scored state shows a stronger situation than the stream does: the stream reaches it
+        // at `fresh.at + delay`. Held for the featured game so the moment airs before a cut.
+        let tier_rank = |t: Option<u8>| t.unwrap_or(u8::MAX);
+        let in_flight = (fresh.at > stream.at
+            && tier_rank(eval_fresh.top_tier()) < tier_rank(eval_stream.top_tier()))
+        .then(|| InFlight {
+            total: challenger.total - challenger.anticipation,
+            until: fresh.at + c.delay_ms,
+        });
+        let favorite = !inputs::favorite_sides(fresh.game, &self.cfg).is_empty();
+        let reason = match eval_fresh.primary() {
+            Some(p) => p.reason,
+            None if challenger.swing > 0.0 => Reason::WpSwing,
+            None if challenger.user_team > 0.0 => Reason::FavoriteTeam,
+            None => Reason::BestAvailable,
+        };
+        let is_featured = self.featured == Some(c.tile);
+        let content_ok = !(self.cfg.content.exclude_other && content == ContentType::Other);
+        // The stream decides whether the game is on: a game final in the data may still be
+        // playing on a delayed stream.
+        let stream_on = stream.game.status == GameStatus::InProgress;
+        let live_tile = c.break_state.is_live() || (is_featured && self.watchable_likely(c));
+        // A commercial that just ended is live, but the next check has to agree before a cut.
+        // Cutting on the first return puts an ad on the featured tile when the scorebug flash was wrong.
+        let cut_ok = c.break_state.is_live() && stream_on && content_ok && c.return_confirmed;
+        let eligible = if is_featured {
+            live_tile && stream_on && content_ok
+        } else {
+            cut_ok
+        };
+        Some(Scored {
+            c: c.clone(),
+            stream,
+            fresh,
+            hitless_stream: ctx_stream.hitless,
+            leverage_index: if trusted {
+                ctx_fresh.leverage_index
+            } else {
+                None
+            },
+            excitement: inputs::excitement(slate, &c.game_id, fresh.at),
+            eval_fresh,
+            eval_stream,
+            challenger,
+            incumbent,
+            incumbent_tier,
+            reason,
+            content,
+            garbage,
+            favorite,
+            lookahead_reason,
+            in_flight,
+            swing_stream,
+            eligible,
+            cut_ok,
+        })
+    }
+
+    /// FeatureScore of a game with no tile (for the polling budget): no stream, content unknown.
+    pub fn rate_untiled(&self, slate: &Slate, g: &Game, now: Millis) -> (f32, SituationEval) {
+        let v = View { game: g, at: now };
+        let ctx = self.eval_ctx(slate, v);
+        let eval = situations::evaluate(g, &ctx, &self.cfg);
+        let garbage = eval.garbage_line.is_some()
+            || self
+                .garbage
+                .get(&g.id)
+                .is_some_and(|line| eval.margin >= *line);
+        let approaching = situations::approaching_window(g, &eval, &self.cfg);
+        let anticipation = score::anticipation_bonus(None, approaching, &self.cfg);
+        let swing = inputs::recent_swing(slate, &g.id, now, &self.cfg);
+        let b = score::combine(&self.parts(
+            g,
+            &eval,
+            &ctx,
+            garbage,
+            ContentType::Unknown,
+            anticipation,
+            swing,
+            true,
+            score::imminent_bonus(g, &eval, &self.cfg),
+        ));
+        (b.total, eval)
+    }
+
+    /// Run one decision step.
+    pub fn tick(&mut self, now: Millis, slate: &Slate, cands: &[Candidate]) -> DirectorOutput {
+        self.tick_with_writer(now, slate, cands, None)
+    }
+
+    pub fn tick_with_writer(
+        &mut self,
+        now: Millis,
+        slate: &Slate,
+        cands: &[Candidate],
+        writer: Option<&dyn CaptionWriter>,
+    ) -> DirectorOutput {
+        let mut toasts = std::mem::take(&mut self.pending_toasts);
+        let replay_max = self.cfg.big_moment.replay_hold_max_ms;
+        if self.hold.as_ref().is_some_and(|h| {
+            self.featured != Some(h.tile)
+                || now >= h.base_until.saturating_add(replay_max)
+                || (now >= h.until && replay_max == 0)
+        }) {
+            self.hold = None;
+        }
+        let tiles: Vec<u8> = cands.iter().map(|c| c.tile).collect();
+        self.content.retain(|t| tiles.contains(&t));
+        self.fresh_since.retain(|(t, _), _| tiles.contains(t));
+
+        // 1. Score every tile.
+        let mut scored: Vec<Scored> = Vec::new();
+        for c in cands {
+            if let Some(s) = self.score_candidate(now, slate, c) {
+                scored.push(s);
+            }
+        }
+        let cfg = self.cfg.clone();
+        self.hold_through_replay(now, &scored);
+
+        // 2. Filter and rank the challengers (SPEC §4.3).
+        let any_clean = scored.iter().any(|s| s.cut_ok && !s.garbage);
+        let passes = |s: &Scored| {
+            s.cut_ok
+                && (s.challenger.total >= cfg.min_feature_score || s.favorite)
+                && (!s.garbage || (s.favorite && !any_clean))
+        };
+        let best: Option<Scored> = scored
+            .iter()
+            .filter(|s| passes(s))
+            .max_by(|a, b| rank(a, b, |s| s.challenger.total))
+            .cloned();
+        let fallback: Option<Scored> = scored
+            .iter()
+            .filter(|s| s.cut_ok)
+            .max_by(|a, b| fallback_rank(a, b))
+            .cloned();
+        // Optional "must feature my team if close and late" override (SPEC §3.5).
+        let must: Option<Scored> = if cfg.user.must_feature_close_late {
+            scored
+                .iter()
+                .filter(|s| s.cut_ok && s.favorite && s.eval_fresh.close_late)
+                .max_by(|a, b| rank(a, b, |s| s.challenger.total))
+                .cloned()
+        } else {
+            None
+        };
+
+        let mut switched = false;
+        let mut preemptive = false;
+        let mut pending = None;
+        let featured_entry = self
+            .featured
+            .and_then(|f| scored.iter().find(|s| s.c.tile == f).cloned());
+        let barrier = cfg.switch_barrier();
+        let mut free = false;
+        // The challenger the featured game is measured against (the dwell's switch pressure).
+        let mut rival: Option<(u8, f32)> = best.as_ref().map(|b| (b.c.tile, b.challenger.total));
+
+        // Big moments first (ADR-011): a scoring play or lead change the feed reports
+        // cuts to its game before the delayed stream shows it, past the hysteresis.
+        let mut moment_pending = None;
+        let mut moment_cut = false;
+        if self.featured.is_some() && featured_entry.is_some() {
+            match self.moment_step(now, slate, &scored, &mut toasts) {
+                MomentStep::Cut(d) => {
+                    let s = scored[d.idx].clone();
+                    let lead = d.air_at as i64 - now as i64;
+                    let from = self.featured;
+                    self.cut_moment(now, from, &s, &d);
+                    toasts.push(self.moment_toast(slate, &s, &d.m, lead));
+                    switched = true;
+                    preemptive = lead > 0;
+                    moment_cut = true;
+                }
+                MomentStep::Wait(p) => moment_pending = Some(p),
+                MomentStep::Idle => {}
+            }
+        }
+        // The featured tile is held for a big moment: normal cuts wait (a break still forces a
+        // leave; a likely break waits for the hold).
+        let holding = self
+            .hold
+            .as_ref()
+            .filter(|h| Some(h.tile) == self.featured && now < h.until)
+            .map(|h| h.until);
+
+        if moment_cut {
+            // Done for this tick.
+        } else if let Some(p) = self.pinned {
+            // Pinned: grid stays; suggestions become toasts.
+            let pinned_score = scored
+                .iter()
+                .find(|s| s.c.tile == p)
+                .map_or(0.0, |s| s.incumbent.total);
+            if let Some(b) = &best {
+                if b.c.tile != p && b.challenger.total > pinned_score + barrier {
+                    self.suggest(now, b, slate, "you've pinned a game", &mut toasts);
+                }
+            }
+        } else if self.featured.is_none() || featured_entry.is_none() {
+            // Initial pick (not a cut): the best item, else the fallback, else the first tile
+            // that is not waiting on a commercial-return check.
+            let pick = must
+                .clone()
+                .or_else(|| best.clone())
+                .or_else(|| fallback.clone())
+                .or_else(|| scored.iter().find(|s| s.c.return_confirmed).cloned());
+            if let Some(s) = pick {
+                self.cut(now, None, &s, DecisionKind::Initial, false);
+            }
+        } else if let Some(f) = featured_entry.clone() {
+            // The user's pick holds the tile. A game that goes off (a commercial, halftime, an
+            // intermission, a delay or the final) still leaves, so a click never sits on dead air.
+            let user_hold = self.manual_hold(now) == Some(f.c.tile) && !f.c.break_state.game_off();
+            if !user_hold && !f.eligible {
+                // Featured tile is in (likely) break, off air, or the game ended.
+                let ready_at = match f.c.break_state {
+                    BreakState::LikelyBreak => {
+                        // A field goal or try is itself the stoppage: stay until it has been on
+                        // the stream for a moment.
+                        let shown = slate
+                            .last_score(&f.c.game_id)
+                            .filter(|_| self.score_in_flight(slate, &f.c, now))
+                            .map_or(0, |ls| {
+                                ls.at + f.c.delay_ms + cfg.safeguards.score_on_stream_grace_ms
+                            });
+                        let held = holding.unwrap_or(0);
+                        (f.c.break_since + f.c.delay_ms).max(shown).max(held)
+                    }
+                    _ => now,
+                };
+                // Hold-slate keeps a featured game through a break, never past its end (SPEC §7:
+                // a game that is over leaves the feature).
+                let game_over = f.c.break_state == BreakState::Final
+                    || f.stream.game.status != GameStatus::InProgress;
+                let hold_slate = cfg.on_featured_break == FeaturedBreakPolicy::HoldSlate
+                    && f.c.break_state != BreakState::Live
+                    && !game_over;
+                let mut target = must
+                    .clone()
+                    .or_else(|| best.clone())
+                    .or_else(|| fallback.clone())
+                    .filter(|t| t.c.tile != f.c.tile);
+                // The feature has to leave a game that is off even when the only other live
+                // game just came back and is waiting on its confirming check. Staying puts
+                // the break on the feature while a game is on somewhere else. The next check
+                // still drops a false return. A likely break is not game-off, so it keeps
+                // its delay.
+                if target.is_none() && f.c.break_state.game_off() {
+                    target = scored
+                        .iter()
+                        .filter(|s| {
+                            s.c.tile != f.c.tile
+                                && s.c.break_state.is_live()
+                                && s.stream.game.status == GameStatus::InProgress
+                                && !(cfg.content.exclude_other && s.content == ContentType::Other)
+                        })
+                        .max_by(|a, b| rank(a, b, |s| s.challenger.total))
+                        .cloned();
+                }
+                if cfg.enabled && !hold_slate {
+                    if now >= ready_at {
+                        if let Some(t) = target {
+                            self.cut(now, Some(f.c.tile), &t, DecisionKind::LeaveBreak, false);
+                            switched = true;
+                            toasts.push(self.switch_toast(slate, &t, false));
+                        }
+                    } else {
+                        pending = target.map(|t| Pending {
+                            tile: t.c.tile,
+                            ready_at,
+                            reason: t.reason,
+                        });
+                    }
+                } else if !cfg.enabled {
+                    if let Some(t) = &target {
+                        self.suggest(now, t, slate, "director off", &mut toasts);
+                    }
+                }
+            } else if !user_hold {
+                // Hysteresis (SPEC §4.4), waived when the featured item's score dropped sharply.
+                let situation_ended = self
+                    .peak_tier
+                    .is_some_and(|peak| f.incumbent_tier.is_none_or(|now_tier| now_tier > peak));
+                let content_degraded = self
+                    .peak_content
+                    .is_some_and(|c0| f.content.rank() > c0.rank());
+                // A moment still on its way to the featured stream keeps its score, and the
+                // drop waivers wait until it has aired. A degraded picture still frees the cut:
+                // the stream isn't showing the game.
+                let held = self.held_moment(now);
+                let incumbent_total = held.map_or(f.incumbent.total, |h| h.max(f.incumbent.total));
+                let dropped = held.is_none() && (f.garbage || situation_ended);
+                // A replay or highlight waives the barrier only once it has lasted: an in-game
+                // replay is part of the broadcast, a highlight package is not live action. A
+                // picture that is lost (Unknown) or off (Other) frees the cut at once.
+                let replay = f.content == ContentType::HighlightOrReplay;
+                let since = if replay {
+                    *self.replay_since.get_or_insert(now)
+                } else {
+                    self.replay_since = None;
+                    now
+                };
+                let degraded = content_degraded
+                    && (!replay || now.saturating_sub(since) >= cfg.content.replay_waiver_ms);
+                free = dropped || degraded;
+                let mut required = if free {
+                    incumbent_total
+                } else {
+                    incumbent_total + barrier
+                };
+                if replay && !dropped && cfg.content.replay_rebound_guard {
+                    // The challenger must also be within the barrier of the featured game's
+                    // live-picture score, or the end of the replay would cut straight back
+                    // (two cuts for one replay).
+                    let live = f.incumbent.with_content(cfg.content.live_gameplay);
+                    required = required.max(live - barrier);
+                }
+                // The must-feature override (SPEC §3.5) holds the featured game while it is the
+                // user's close-and-late game: only another must-feature game may take over, and
+                // only past the hysteresis. Otherwise the next tick would force it straight back.
+                let featured_is_must =
+                    cfg.user.must_feature_close_late && f.favorite && f.eval_fresh.close_late;
+                let forced = must
+                    .as_ref()
+                    .filter(|m| m.c.tile != f.c.tile && !featured_is_must)
+                    .cloned();
+                let challenger = if featured_is_must {
+                    must.clone().filter(|m| m.c.tile != f.c.tile)
+                } else {
+                    forced.clone().or_else(|| best.clone())
+                };
+                rival = challenger
+                    .as_ref()
+                    .filter(|b| b.c.tile != f.c.tile)
+                    .map(|b| (b.c.tile, b.challenger.total));
+                if let Some(b) = challenger {
+                    let wins = forced.is_some() || b.challenger.total > required;
+                    if b.c.tile != f.c.tile && wins {
+                        if let Some(until) = holding.filter(|_| cfg.enabled) {
+                            pending = Some(Pending {
+                                tile: b.c.tile,
+                                ready_at: until,
+                                reason: b.reason,
+                            });
+                        } else if !cfg.enabled {
+                            self.suggest(now, &b, slate, "director off", &mut toasts);
+                        } else if self.score_in_flight(slate, &f.c, now) {
+                            // A score in the data that the featured stream hasn't shown yet (plus
+                            // a few seconds for the call) holds the cut.
+                            let ready_at = slate.last_score(&f.c.game_id).map_or(now, |ls| {
+                                ls.at + f.c.delay_ms + cfg.safeguards.score_on_stream_grace_ms
+                            });
+                            pending = Some(Pending {
+                                tile: b.c.tile,
+                                ready_at,
+                                reason: b.reason,
+                            });
+                        } else if moment_pending.as_ref().is_some_and(|p| p.tile == b.c.tile) {
+                            // This score is already a big moment that is not due to cut yet.
+                            // Switching on the score now would land on the game without the
+                            // moment, and the moment would then only hold a game it did not cut to.
+                            pending = moment_pending.clone();
+                        } else {
+                            // Preemptive: the reason is still ahead of the target's stream, or
+                            // the lookahead bonus is what cleared the bar (SPEC §3.6, §4.5).
+                            let pre = b.challenger.anticipation > 0.0
+                                && b.lookahead_reason.is_some()
+                                && (b.lookahead_reason == Some(b.reason)
+                                    || b.challenger.total - b.challenger.anticipation <= required);
+                            self.cut(now, Some(f.c.tile), &b, DecisionKind::Switch, pre);
+                            switched = true;
+                            preemptive = pre;
+                            toasts.push(self.switch_toast(slate, &b, pre));
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Hold bookkeeping and the caption reason for the featured game.
+        let featured_now = self
+            .featured
+            .and_then(|f| scored.iter().find(|s| s.c.tile == f));
+        if let (Some(f), None) = (featured_now, self.pinned) {
+            if !switched
+                && featured_entry
+                    .as_ref()
+                    .is_some_and(|e| e.c.tile == f.c.tile)
+            {
+                if let Some(t) = f.incumbent_tier {
+                    self.peak_tier = Some(self.peak_tier.map_or(t, |p| p.min(t)));
+                }
+                if self
+                    .peak_content
+                    .is_none_or(|c0| f.content.rank() < c0.rank())
+                {
+                    self.peak_content = Some(f.content);
+                }
+                self.in_flight.retain(|h| now < h.until);
+                if let Some(m) = f.in_flight {
+                    hold_moment(&mut self.in_flight, m);
+                }
+            }
+            self.reason = f.reason;
+        }
+        // A cut just happened, or a big moment holds the tile: nothing is free to take over.
+        if switched || holding.is_some() {
+            free = false;
+        }
+        if moment_pending.is_some() {
+            pending = moment_pending;
+        }
+
+        // 4. Output.
+        let caption = featured_now.and_then(|f| self.caption_for(f, &scored, writer));
+        let mut rows: Vec<TileScore> = scored
+            .iter()
+            .map(|s| {
+                let is_featured = self.featured == Some(s.c.tile);
+                let b = if is_featured {
+                    s.incumbent
+                } else {
+                    s.challenger
+                };
+                let moment = self
+                    .hold
+                    .as_ref()
+                    .filter(|h| is_featured && h.tile == s.c.tile && now < h.until);
+                TileScore {
+                    tile: s.c.tile,
+                    game_id: s.c.game_id.clone(),
+                    matchup: s.fresh.game.matchup(),
+                    score: (b.total * 10.0).round() / 10.0,
+                    reason: if moment.is_some() {
+                        Reason::BigMoment
+                    } else {
+                        s.reason
+                    },
+                    reason_text: match moment {
+                        Some(h) => format!(
+                            "{} — {} {}{}",
+                            s.content.label(),
+                            s.fresh.game.team(h.side).abbr,
+                            h.label.to_lowercase(),
+                            if now < h.air_at { " · coming up" } else { "" }
+                        ),
+                        None => s.reason_text(),
+                    },
+                    content: s.content,
+                    anticipation: s.challenger.anticipation > 0.0 && s.lookahead_reason.is_some(),
+                    garbage: s.garbage,
+                    excluded: !s.eligible,
+                    break_state: s.c.break_state,
+                    breakdown: b.rounded(),
+                }
+            })
+            .collect();
+        rows.sort_by(|a, b| {
+            a.excluded
+                .cmp(&b.excluded)
+                .then(b.score.partial_cmp(&a.score).unwrap_or(Ordering::Equal))
+                .then(a.tile.cmp(&b.tile))
+        });
+
+        let held = self.held_moment(now);
+        let dwell = self.featured.map(|ft| {
+            let f_score = scored
+                .iter()
+                .find(|s| s.c.tile == ft)
+                .map_or(0.0, |s| s.incumbent.total)
+                .max(held.unwrap_or(0.0));
+            let need = if free { f_score } else { f_score + barrier };
+            let hold = self.hold.as_ref().filter(|h| h.tile == ft && now < h.until);
+            let hold_until = hold.map(|h| h.until);
+            let hold_replay = hold.is_some_and(|h| h.replay);
+            let pressure = rival
+                .filter(|(tile, _)| *tile != ft)
+                .map_or(0.0, |(_, total)| (total / need.max(1.0)).clamp(0.0, 1.0));
+            Dwell {
+                since: self.featured_since,
+                barrier: if free { 0.0 } else { barrier },
+                free,
+                pressure,
+                hold_until,
+                hold_replay,
+            }
+        });
+
+        DirectorOutput {
+            enabled: self.cfg.enabled,
+            featured: self.featured,
+            featured_game: featured_now.map(|s| s.c.game_id.clone()),
+            switched,
+            preemptive,
+            caption,
+            scores: rows,
+            dwell,
+            pinned: self.pinned,
+            pending,
+            toasts,
+        }
+    }
+
+    /// The "Why we're here" card for the featured tile, from what its stream shows. It only
+    /// appears for a reason that is on screen (or coming up on it), never over a commercial.
+    fn caption_for(
+        &self,
+        f: &Scored,
+        all: &[Scored],
+        writer: Option<&dyn CaptionWriter>,
+    ) -> Option<Caption> {
+        if !f.c.break_state.is_live() || !f.c.clock_ready {
+            return None;
+        }
+        let g = f.stream.game;
+        let (reason, coming_up) = if self.pinned.is_some() {
+            (Reason::Pinned, false)
+        } else if let Some(p) = f.eval_stream.primary() {
+            (p.reason, false)
+        } else if let Some(r) = f.lookahead_reason {
+            (r, true)
+        } else if f
+            .swing_stream
+            .is_some_and(|w| w.abs >= self.cfg.swing.min_swing)
+        {
+            (Reason::WpSwing, false)
+        } else {
+            return None;
+        };
+        // The swing as of what each stream shows, so it agrees with the win probability printed
+        // beside it.
+        let max_swing = all
+            .iter()
+            .filter_map(|s| s.swing_stream.map(|w| w.abs))
+            .fold(0.0f32, f32::max);
+        let facts = CaptionFacts {
+            game: g,
+            eval: &f.eval_stream,
+            content: f.content,
+            coming_up,
+            favorite: f.favorite,
+            feed_wp: g.win_prob.map(|w| w.home),
+            swing: f.swing_stream,
+            biggest_swing: f
+                .swing_stream
+                .is_some_and(|w| w.abs >= max_swing && max_swing >= self.cfg.swing.min_swing),
+            hitless: f.hitless_stream,
+        };
+        let base = caption::build(reason, &facts);
+        Some(caption::with_writer(base, writer, &facts))
+    }
+
+    /// The featured tile is in LIKELY_BREAK but visibly still showing the game.
+    fn watchable_likely(&self, c: &Candidate) -> bool {
+        let held = c.bug_on_screen
+            && c.cause
+                .is_some_and(|s| s.prior() <= self.cfg.safeguards.likely_hold_max_prior);
+        // A review keeps the game on the air even where there is no scorebug to read.
+        let on_air = c.cause.is_some_and(Stoppage::on_air);
+        c.break_state == BreakState::LikelyBreak && (held || on_air)
+    }
+
+    /// The candidate's game has a scoring play in the data that its stream hasn't shown yet (or
+    /// only just showed). Cutting away now would miss it on screen.
+    fn score_in_flight(&self, slate: &Slate, c: &Candidate, now: Millis) -> bool {
+        let grace = self.cfg.safeguards.score_on_stream_grace_ms;
+        slate
+            .last_score(&c.game_id)
+            .is_some_and(|ls| now >= ls.at && now < ls.at + c.delay_ms + grace)
+    }
+
+    /// The tile a click still holds: the hold has time left and that tile is the feature.
+    fn manual_hold(&self, now: Millis) -> Option<u8> {
+        self.manual_tile
+            .filter(|t| now < self.manual_until && self.featured == Some(*t))
+    }
+
+    fn cut(
+        &mut self,
+        now: Millis,
+        from: Option<u8>,
+        s: &Scored,
+        kind: DecisionKind,
+        preemptive: bool,
+    ) {
+        self.featured = Some(s.c.tile);
+        self.featured_since = now;
+        self.reason = s.reason;
+        // The director's own cut ends a click's hold (Nov 28 audit, E4).
+        self.manual_until = 0;
+        self.manual_tile = None;
+        self.peak_tier = s.eval_fresh.top_tier();
+        self.peak_content = Some(s.content);
+        self.replay_since = None;
+        self.in_flight = s.in_flight.into_iter().collect();
+        self.hold = None;
+        self.push_log(Decision {
+            at: now,
+            kind,
+            from,
+            to: s.c.tile,
+            game_id: s.c.game_id.clone(),
+            reason: s.reason,
+            score: s.challenger.total,
+            content: s.content,
+            preemptive,
+            big_moment: None,
+        });
+    }
+
+    fn record_moment(&mut self, d: &DueMoment, tile: u8, outcome: MomentOutcome) {
+        self.moment_log.push(MomentRecord {
+            moment: d.m.clone(),
+            tile,
+            seen_at: d.seen_at,
+            air_at: d.air_at,
+            outcome,
+        });
+        let extra = self.moment_log.len().saturating_sub(256);
+        if extra > 0 {
+            self.moment_log.drain(0..extra);
+        }
+    }
+
+    /// Mark a moment (and its twin log entries) handled.
+    fn finish_moment(&mut self, m: &BigMoment) {
+        for ((g, at), st) in self.moments.iter_mut() {
+            if g == &m.game_id && st.side == m.side && at.abs_diff(m.at) <= moments::SAME_MOMENT_MS
+            {
+                st.done = true;
+            }
+        }
+    }
+
+    fn extend_hold(&mut self, tile: u8, until: Millis, m: &BigMoment, air_at: Millis) {
+        match &mut self.hold {
+            Some(h) if h.tile == tile => {
+                if until > h.until {
+                    h.until = until;
+                    h.base_until = until;
+                    h.replay = false;
+                    h.label = m.label();
+                    h.side = m.side;
+                    h.air_at = air_at;
+                }
+                h.tier = h.tier.min(m.tier);
+            }
+            _ => {
+                self.hold = Some(MomentHold {
+                    tile,
+                    until,
+                    tier: m.tier,
+                    label: m.label(),
+                    side: m.side,
+                    air_at,
+                    base_until: until,
+                    replay: false,
+                });
+            }
+        }
+    }
+
+    /// Hold through the replay (ADR-011): a hold that ends while the held stream shows
+    /// a replay or highlight (most often the replay of the moment itself) runs on until the
+    /// stream is back to live play, at most `replay_hold_max_ms` past its own end. Otherwise an
+    /// ended hold is dropped. The extension never starts again once the stream was live at the
+    /// end of the hold.
+    fn hold_through_replay(&mut self, now: Millis, scored: &[Scored]) {
+        let max = self.cfg.big_moment.replay_hold_max_ms;
+        let Some(h) = self.hold.as_mut() else {
+            return;
+        };
+        if now < h.until {
+            return;
+        }
+        let replay = scored
+            .iter()
+            .find(|s| s.c.tile == h.tile)
+            .is_some_and(|s| s.content == ContentType::HighlightOrReplay);
+        let cap = h.base_until.saturating_add(max);
+        if replay && now < cap {
+            h.until = now.saturating_add(1);
+            h.replay = true;
+        } else {
+            self.hold = None;
+        }
+    }
+
+    /// The big-moment step: find the moments in the data on every tile, hold the featured game
+    /// through its own, and pick the one moment elsewhere to cut to (strongest tier, then the
+    /// one that airs first, then the higher FeatureScore, then the lower tile).
+    ///
+    /// Timing: a moment at data time `at` reaches its stream at `air = at + delay` (the tile's
+    /// learned or set delay, else the default stream delay). The cut is scheduled for
+    /// `air − pre_roll` (never before the director saw it). If the director only learns of it
+    /// after `air`, it still cuts, logged as late, until `air + late_window`.
+    ///
+    /// Guards: a pin, director off or a recent click turn it into a suggestion; the target must
+    /// be cut-eligible (live, never a break); a score still reaching the featured stream holds
+    /// the cut (+ grace); an active hold lets only a stronger tier through.
+    fn moment_step(
+        &mut self,
+        now: Millis,
+        slate: &Slate,
+        scored: &[Scored],
+        toasts: &mut Vec<Toast>,
+    ) -> MomentStep {
+        let bm = self.cfg.big_moment.clone();
+        if !bm.enabled {
+            self.hold = None;
+            return MomentStep::Idle;
+        }
+        let window = bm.late_window_ms.max(bm.hold_ms);
+        let floor = now.saturating_sub(MAX_STREAM_DELAY_MS.saturating_add(window));
+        self.moments.retain(|(_, at), _| *at >= floor);
+        let mut due: Vec<DueMoment> = Vec::new();
+        for (idx, s) in scored.iter().enumerate() {
+            let delay = s.c.delay_ms;
+            let from = now.saturating_sub(delay.saturating_add(window));
+            for m in moments::detect(slate, &s.c.game_id, from, now, &self.cfg) {
+                let key = (m.game_id.clone(), m.at);
+                if !self.moments.contains_key(&key) {
+                    // The same score logged twice (the board, then the play) is one moment.
+                    let twin = self
+                        .moments
+                        .iter()
+                        .find(|((g, at), st)| {
+                            g == &m.game_id
+                                && st.side == m.side
+                                && at.abs_diff(m.at) <= moments::SAME_MOMENT_MS
+                        })
+                        .map(|(_, st)| *st);
+                    let st = twin.unwrap_or(MomentState {
+                        seen_at: now,
+                        side: m.side,
+                        done: false,
+                    });
+                    self.moments.insert(key.clone(), st);
+                }
+                let st = self.moments[&key];
+                if st.done {
+                    continue;
+                }
+                let air_at = m.at.saturating_add(delay);
+                let cut_at = st.seen_at.max(air_at.saturating_sub(bm.pre_roll_ms));
+                due.push(DueMoment {
+                    idx,
+                    m,
+                    seen_at: st.seen_at,
+                    air_at,
+                    cut_at,
+                });
+            }
+        }
+        let featured = self.featured;
+        // Two tiles on one game: one moment, on the featured tile if it is one of them, else the
+        // tile whose picture is live play rather than a replay, then the one that airs first.
+        due.sort_by(|a, b| {
+            let (sa, sb) = (&scored[a.idx], &scored[b.idx]);
+            (a.m.game_id.as_str(), a.m.at)
+                .cmp(&(b.m.game_id.as_str(), b.m.at))
+                .then((Some(sb.c.tile) == featured).cmp(&(Some(sa.c.tile) == featured)))
+                .then(sa.content.rank().cmp(&sb.content.rank()))
+                .then(a.air_at.cmp(&b.air_at))
+                .then(sa.c.tile.cmp(&sb.c.tile))
+        });
+        due.dedup_by(|b, a| a.m.game_id == b.m.game_id && a.m.at == b.m.at);
+        let mut rest: Vec<DueMoment> = Vec::new();
+        for d in due {
+            let tile = scored[d.idx].c.tile;
+            if Some(tile) == featured {
+                // On the featured stream already: stay until it has aired and played out.
+                let until = d.air_at.max(now).saturating_add(bm.hold_ms);
+                self.extend_hold(tile, until, &d.m, d.air_at);
+                self.finish_moment(&d.m);
+                self.record_moment(&d, tile, MomentOutcome::Held);
+            } else if now >= d.air_at.saturating_add(bm.late_window_ms) {
+                self.finish_moment(&d.m);
+                self.record_moment(&d, tile, MomentOutcome::Missed);
+            } else {
+                rest.push(d);
+            }
+        }
+        let Some(best) = rest.into_iter().min_by(|a, b| {
+            let (sa, sb) = (&scored[a.idx], &scored[b.idx]);
+            a.m.tier
+                .cmp(&b.m.tier)
+                .then(a.air_at.cmp(&b.air_at))
+                .then_with(|| {
+                    sb.challenger
+                        .total
+                        .partial_cmp(&sa.challenger.total)
+                        .unwrap_or(Ordering::Equal)
+                })
+                .then(sa.c.tile.cmp(&sb.c.tile))
+        }) else {
+            return MomentStep::Idle;
+        };
+        let s = &scored[best.idx];
+        let tile = s.c.tile;
+        if self.pinned.is_some() || !self.cfg.enabled || self.manual_hold(now).is_some() {
+            // The user's choice wins: say so once it is due, then let it go.
+            if now >= best.cut_at {
+                let why = if self.pinned.is_some() {
+                    "you've pinned a game"
+                } else if !self.cfg.enabled {
+                    "director off"
+                } else {
+                    "you picked a game"
+                };
+                let who = slate
+                    .game(&s.c.game_id)
+                    .map(|g| g.matchup())
+                    .unwrap_or_default();
+                toasts.push(Toast {
+                    kind: ToastKind::Suggestion,
+                    text: format!("Director suggests {who} ({}) · {why}", best.m.label()),
+                });
+                self.finish_moment(&best.m);
+                self.record_moment(&best, tile, MomentOutcome::Suggested);
+            }
+            return MomentStep::Idle;
+        }
+        if !s.cut_ok {
+            // Never cut to a break or a game that is off; it may come back inside the window.
+            return MomentStep::Idle;
+        }
+        let mut ready = best.cut_at;
+        if let Some(f) = featured.and_then(|f| scored.iter().find(|x| x.c.tile == f)) {
+            // A featured tile in a break is left at once; otherwise its own score airs first, its
+            // hold lets only a stronger moment through, and a decisive spot of its own (P1/P2)
+            // yields only to a decisive moment.
+            if !f.c.break_state.game_off() {
+                let protected = f.eligible
+                    && f.incumbent_tier
+                        .is_some_and(|t| t <= bm.protect_situation_tier);
+                if protected && best.m.tier > 1 {
+                    return MomentStep::Idle;
+                }
+                if self.score_in_flight(slate, &f.c, now) {
+                    let shown = slate.last_score(&f.c.game_id).map_or(now, |ls| {
+                        ls.at + f.c.delay_ms + self.cfg.safeguards.score_on_stream_grace_ms
+                    });
+                    ready = ready.max(shown);
+                }
+                if let Some(h) = self
+                    .hold
+                    .as_ref()
+                    .filter(|h| h.tile == f.c.tile && now < h.until)
+                {
+                    if best.m.tier >= h.tier {
+                        ready = ready.max(h.until);
+                    }
+                }
+            }
+        }
+        if now < ready {
+            return MomentStep::Wait(Pending {
+                tile,
+                ready_at: ready,
+                reason: Reason::BigMoment,
+            });
+        }
+        MomentStep::Cut(best)
+    }
+
+    fn cut_moment(&mut self, now: Millis, from: Option<u8>, s: &Scored, d: &DueMoment) {
+        let lead = d.air_at as i64 - now as i64;
+        self.cut(now, from, s, DecisionKind::BigMoment, lead > 0);
+        self.reason = Reason::BigMoment;
+        if let Some(last) = self.log.last_mut() {
+            last.reason = Reason::BigMoment;
+            last.big_moment = Some(MomentCut {
+                kind: d.m.kind,
+                label: d.m.label(),
+                tier: d.m.tier,
+                air_at: d.air_at,
+                lead_ms: lead,
+            });
+        }
+        let until = d
+            .air_at
+            .max(now)
+            .saturating_add(self.cfg.big_moment.hold_ms);
+        self.extend_hold(s.c.tile, until, &d.m, d.air_at);
+        self.finish_moment(&d.m);
+        let outcome = if lead >= 0 {
+            MomentOutcome::Cut {
+                at: now,
+                lead_ms: lead as u64,
+            }
+        } else if s.content == ContentType::HighlightOrReplay {
+            MomentOutcome::Replay {
+                at: now,
+                late_ms: lead.unsigned_abs(),
+            }
+        } else {
+            MomentOutcome::Late {
+                at: now,
+                late_ms: lead.unsigned_abs(),
+            }
+        };
+        self.record_moment(d, s.c.tile, outcome);
+    }
+
+    fn moment_toast(&self, slate: &Slate, s: &Scored, m: &BigMoment, lead_ms: i64) -> Toast {
+        let who = slate
+            .game(&s.c.game_id)
+            .map(|g| format!("{} at {}", g.away.name, g.home.name))
+            .unwrap_or_default();
+        let what = m.label();
+        let text = if lead_ms > 0 {
+            format!("Switched early to {who} — {what} coming up on this stream")
+        } else if lead_ms < 0 && s.content == ContentType::HighlightOrReplay {
+            format!("Switched to {who} · replay of the {}", what.to_lowercase())
+        } else if lead_ms < 0 {
+            format!("Switched to {who} · {what} (just aired)")
+        } else {
+            format!("Switched to {who} · {what}")
+        };
+        Toast {
+            kind: ToastKind::Switch,
+            text,
+        }
+    }
+
+    fn switch_toast(&self, slate: &Slate, s: &Scored, preemptive: bool) -> Toast {
+        let who = slate
+            .game(&s.c.game_id)
+            .map(|g| format!("{} at {}", g.away.name, g.home.name))
+            .unwrap_or_default();
+        let text = if preemptive {
+            format!(
+                "Switched early to {who} — {} coming up on this stream",
+                s.lookahead_reason.unwrap_or(s.reason).label()
+            )
+        } else {
+            format!("Switched to {who} · {}", s.reason_text())
+        };
+        Toast {
+            kind: ToastKind::Switch,
+            text,
+        }
+    }
+
+    fn suggest(
+        &mut self,
+        now: Millis,
+        s: &Scored,
+        slate: &Slate,
+        why: &str,
+        toasts: &mut Vec<Toast>,
+    ) {
+        let repeat = self.last_suggestion.is_some_and(|(t, r, at)| {
+            t == s.c.tile
+                && r == s.reason
+                && now.saturating_sub(at) < self.cfg.safeguards.suggestion_cooldown_ms
+        });
+        if repeat {
+            return;
+        }
+        self.last_suggestion = Some((s.c.tile, s.reason, now));
+        let m = slate
+            .game(&s.c.game_id)
+            .map(|g| g.matchup())
+            .unwrap_or_default();
+        toasts.push(Toast {
+            kind: ToastKind::Suggestion,
+            text: format!("Director suggests {m} ({}) · {why}", s.reason.label()),
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests;

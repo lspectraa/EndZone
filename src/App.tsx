@@ -1,0 +1,890 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createBridge, DEFAULT_SETTINGS, withoutSpoilerMode, type Bridge } from './bridge';
+import { previewParams } from './bridge/browser';
+import { Dock, DockStrip, type AudioReadout, type DockMenu } from './components/Dock';
+import type { Quality } from './lib/multiview';
+import { Home } from './components/Home';
+import { Rail } from './components/Rail';
+import { SettingsPanel } from './components/SettingsPanel';
+import type { SectionId } from './components/settings/parts';
+import { ShortcutsSheet } from './components/ShortcutsSheet';
+import { Stage, type SwapRequest } from './components/Stage';
+import { Ticker } from './components/Ticker';
+import { Toasts, type ToastItem } from './components/Toasts';
+import { TopBar } from './components/TopBar';
+import { Wipe } from './components/Wipe';
+import { AppUpdateBanner } from './components/AppUpdateBanner';
+import { useAppUpdate } from './updater/useAppUpdate';
+import { setReducedMotion } from './players/demoField';
+import type { CapturedFrame } from './players';
+import { showsOnHome } from './lib/boards';
+import { useLinearChannels } from './lib/useLinearChannels';
+import { gameOff, matchup } from './lib/format';
+import { autoBoard, isNamedLayout, layoutInfo, nextLayout, type NamedLayout } from './lib/slots';
+import { useDockState } from './lib/useDockState';
+import { favoriteKey, type FavoriteTeam } from './lib/favorites';
+import { breakNotice } from './lib/recommend';
+import type { Command, GameView, LinearChannel, Settings, UiSnapshot } from './types';
+
+function usePrefersReducedMotion(): boolean {
+  const query =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+  const forced = typeof location !== 'undefined' && new URLSearchParams(location.search).get('rm') === '1';
+  const [rm, setRm] = useState<boolean>(forced || !!query?.matches);
+  useEffect(() => {
+    if (!query || forced) return;
+    const on = () => setRm(query.matches);
+    query.addEventListener?.('change', on);
+    return () => query.removeEventListener?.('change', on);
+  }, [query, forced]);
+  return rm;
+}
+
+/** Wipe timing (mockup: 0.62 s shard pass, screen swaps at 0.3 s, gone by 0.72 s). */
+const WIPE_MID_MS = 300;
+const WIPE_MS = 720;
+
+const isTyping = (el: EventTarget | null) =>
+  el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+
+/** Persisted view preferences (same pattern as the rail toggle). */
+function loadPref<T>(key: string, ok: (v: string) => v is T & string): T | null {
+  try {
+    const v = localStorage.getItem(key);
+    return v != null && ok(v) ? (v as T) : null;
+  } catch {
+    return null;
+  }
+}
+function savePref(key: string, v: string | null) {
+  try {
+    if (v == null) localStorage.removeItem(key);
+    else localStorage.setItem(key, v);
+  } catch {
+    // The choice still holds for this session.
+  }
+}
+const isQuality = (v: string): v is Quality => ['auto', '1080', '720', '480'].includes(v);
+const short = (g: GameView | undefined, i: number) => (g ? `${g.away.abbr}–${g.home.abbr}` : `Tile ${i + 1}`);
+
+export function App({ bridge: injected }: { bridge?: Bridge }) {
+  const bridge = useMemo(() => injected ?? createBridge(), [injected]);
+  const [snap, setSnap] = useState<UiSnapshot | null>(null);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [sourceCount, setSourceCount] = useState(0);
+  const [panel, setPanel] = useState<'settings' | null>(null);
+  // Settings opens on Data from the gear, and on Sources from the Sources button, `S` or a tile.
+  const [settingsTab, setSettingsTab] = useState<SectionId>('data');
+  const [screen, setScreen] = useState<'home' | 'watch'>(() => {
+    const browser = (injected?.kind ?? 'browser') === 'browser';
+    if (
+      browser &&
+      typeof location !== 'undefined' &&
+      previewParams(location.search).screen === 'live'
+    )
+      return 'home';
+    return 'watch';
+  });
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const channels = useLinearChannels(bridge, settings.savedAddons);
+  const [railOpen, setRailOpen] = useState(() => {
+    try {
+      return localStorage.getItem('endzone.rail') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const landed = useRef(false);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const [settingsReady, setSettingsReady] = useState(false);
+  // One silent update check 1500 ms after settings load; Settings › Updates checks on demand.
+  const appUpdate = useAppUpdate({ ready: settingsReady });
+  const [localToasts, setLocalToasts] = useState<ToastItem[]>([]);
+  const focused = useRef<number | null>(null);
+  // ---- multiview v3: layout, master volume, control bar, menus ----
+  const [layoutPref, setLayoutPref] = useState<NamedLayout | null>(() =>
+    loadPref('endzone.layout', isNamedLayout),
+  );
+  const [quality, setQualityState] = useState<Quality>(
+    () => loadPref('endzone.quality', isQuality) ?? 'auto',
+  );
+  const [menu, setMenu] = useState<DockMenu>(null);
+  const [sheet, setSheet] = useState(false);
+  const [liveSheet, setLiveSheet] = useState(false);
+  const [swap, setSwap] = useState<SwapRequest | null>(null);
+  const [cc, setCc] = useState(false);
+  const [popOut, setPopOut] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [selected, setSelected] = useState<number | null>(null);
+  const visibleRef = useRef<number[]>([]);
+  const frozen = useMemo(
+    () =>
+      (injected?.kind ?? 'browser') === 'browser' &&
+      typeof location !== 'undefined' &&
+      previewParams(location.search).freeze,
+    [injected],
+  );
+  const dock = useDockState({ autoHide: !frozen, menuOpen: menu != null || sheet || swap != null });
+  const toastSeq = useRef(0);
+  const rm = usePrefersReducedMotion();
+  // LIVE rolls in on the first Home render of the session only.
+  const [titlePlayed, setTitlePlayed] = useState(false);
+  // Home ⇄ Settings: an amber-then-black shard wipes across; the screen swaps under it at the
+  // midpoint. Reduced motion skips the wipe and swaps at once.
+  const [wipeKey, setWipeKey] = useState(0);
+  const wipeTimers = useRef<number[]>([]);
+  const wiping = useRef(false);
+  const wipeSeq = useRef(0);
+  useEffect(() => () => wipeTimers.current.forEach((t) => window.clearTimeout(t)), []);
+  const throughWipe = useCallback(
+    (mid: () => void) => {
+      if (rm) {
+        mid();
+        return;
+      }
+      // Until the screen swaps, a second Esc or click is ignored (as in the mockup). After the
+      // swap a new wipe may start; the older wipe's end timer then leaves it alone.
+      if (wiping.current) return;
+      wiping.current = true;
+      wipeSeq.current += 1;
+      const seq = wipeSeq.current;
+      setWipeKey(seq);
+      wipeTimers.current.push(
+        window.setTimeout(() => {
+          wiping.current = false;
+          mid();
+        }, WIPE_MID_MS),
+      );
+      wipeTimers.current.push(
+        window.setTimeout(() => {
+          if (wipeSeq.current === seq) setWipeKey(0);
+        }, WIPE_MS),
+      );
+    },
+    [rm],
+  );
+  // Focus goes back to whatever opened Settings (the gear, the Sources button, a tile).
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const openSettings = useCallback(
+    () =>
+      throughWipe(() => {
+        returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setSettingsTab('data');
+        setPanel('settings');
+      }),
+    [throughWipe],
+  );
+  const openSources = useCallback(
+    () =>
+      throughWipe(() => {
+        returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setSettingsTab('src');
+        setPanel('settings');
+      }),
+    [throughWipe],
+  );
+  // Esc or "← Live" closes Settings. Focus returns to the gear, or to the stage when
+  // Settings was opened from the feed status on Multiview (the gear is Live-only).
+  const closeSettings = useCallback(
+    () =>
+      throughWipe(() => {
+        setPanel(null);
+        // Sources may have changed in Settings › Sources.
+        void bridge
+          .listSources()
+          .then((s) => setSourceCount(s.sources.length))
+          .catch(() => undefined);
+        window.setTimeout(() => {
+          const back = returnFocus.current;
+          returnFocus.current = null;
+          if (back?.isConnected && back !== document.body) back.focus();
+          else (document.getElementById('open-settings') ?? document.getElementById('stage'))?.focus();
+        }, 0);
+      }),
+    [throughWipe, bridge],
+  );
+
+  useEffect(() => setReducedMotion(rm), [rm]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('endzone.rail', railOpen ? '1' : '0');
+    } catch {
+      // The layout still follows the button for this session.
+    }
+  }, [railOpen]);
+  useEffect(() => bridge.subscribe(setSnap), [bridge]);
+  useEffect(() => {
+    if (!snap || landed.current) return;
+    landed.current = true;
+    if (snap.mode === 'live') setScreen('home');
+  }, [snap]);
+  useEffect(() => {
+    let stop = false;
+    const pull = () => {
+      void bridge.listSources().then((s) => {
+        if (stop) return;
+        setSourceCount(s.sources.length);
+      });
+    };
+    pull();
+    const id = window.setInterval(pull, 2000);
+    return () => {
+      stop = true;
+      window.clearInterval(id);
+    };
+  }, [bridge]);
+
+  useEffect(() => {
+    const on = () => setFullscreen(document.fullscreenElement != null);
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+
+  const toast = useCallback((text: string) => {
+    toastSeq.current += 1;
+    const id = `local-${toastSeq.current}`;
+    setLocalToasts((t) => [{ id, text }, ...t].slice(0, 5));
+  }, []);
+  useEffect(() => {
+    void bridge
+      .getSettings()
+      .then((s) => {
+        const next = withoutSpoilerMode(s);
+        settingsRef.current = next;
+        setSettings(next);
+        setSettingsReady(true);
+      })
+      .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
+  }, [bridge, toast]);
+
+  const send = useCallback(
+    async (cmd: Command) => {
+      try {
+        const r = await bridge.command(cmd);
+        if (!r.ok && r.message) toast(r.message);
+      } catch (e) {
+        toast(e instanceof Error ? e.message : 'Command failed');
+      }
+    },
+    [bridge, toast],
+  );
+
+  // Picture samples can fail closed (no readable frame). Don't toast that once a second.
+  const onFrame = useCallback(
+    (tile: number, frame: CapturedFrame) =>
+      bridge
+        .command({
+          type: 'observe_frame',
+          tile,
+          width: frame.width,
+          height: frame.height,
+          gray: frame.gray,
+          ocr: frame.ocr ?? null,
+        })
+        .catch(() => undefined),
+    [bridge],
+  );
+
+  const focusedTile = useCallback((): number | null => {
+    const el = document.activeElement as HTMLElement | null;
+    const d = el?.closest?.('[data-tile]')?.getAttribute('data-tile');
+    return d != null ? Number(d) : focused.current;
+  }, []);
+
+  const snapRef = useRef(snap);
+  snapRef.current = snap;
+  const findingRef = useRef(false);
+  const queued = useRef<GameView[][]>([]);
+  const play = useCallback(
+    async (list: GameView[]) => {
+      if (list.length === 0) return;
+      if (findingRef.current) {
+        queued.current.push(list);
+        return;
+      }
+      findingRef.current = true;
+      try {
+        let batch: GameView[] | undefined = list;
+        while (batch && batch.length > 0) {
+          let first: number | null = null;
+          const fresh = batch.filter(
+            (g) => !snapRef.current?.tiles.some((t) => t.gameId === g.id && t.source),
+          );
+          const note = breakNotice(fresh);
+          if (note) toast(note);
+          for (const g of batch) {
+            const already = snapRef.current?.tiles.find((t) => t.gameId === g.id && t.source);
+            if (already) {
+              if (first == null) first = already.index;
+              continue;
+            }
+            setPendingId(g.id);
+            try {
+              const tile = await bridge.watchGame(g.id);
+              const mapped = await bridge.command({ type: 'map_tile', tile, game_id: g.id });
+              if (!mapped.ok) {
+                toast(mapped.message ?? `Could not open ${matchup(g)}`);
+                continue;
+              }
+              if (first == null) first = tile;
+            } catch (e) {
+              toast(e instanceof Error ? e.message : `No stream for ${matchup(g)}`);
+            }
+          }
+          if (first != null) {
+            await send({ type: 'feature', tile: first });
+            setScreen('watch');
+          }
+          batch = queued.current.shift();
+        }
+      } finally {
+        findingRef.current = false;
+        setPendingId(null);
+      }
+    },
+    [bridge, send, toast],
+  );
+
+  const watchChannel = useCallback(
+    async (ch: LinearChannel) => {
+      setPendingId(`ch:${ch.manifestUrl}:${ch.id}`);
+      try {
+        const tile = await bridge.watchChannel(ch.manifestUrl, ch.id, ch.type, ch.name);
+        await send({ type: 'feature', tile });
+        setScreen('watch');
+      } catch (e) {
+        toast(e instanceof Error ? e.message : `No stream for ${ch.name}`);
+      } finally {
+        setPendingId(null);
+      }
+    },
+    [bridge, send, toast],
+  );
+
+  const removeTile = useCallback(
+    (tile: number) => {
+      const id = snapRef.current?.tiles.find((t) => t.index === tile)?.source?.id;
+      const run = id ? bridge.removeSource(id) : bridge.assignSource(tile, null);
+      void run
+        .then((s) => setSourceCount(s.sources.length))
+        .catch((e) => toast(e instanceof Error ? e.message : 'Could not remove the stream'));
+    },
+    [bridge, toast],
+  );
+
+  // ---- multiview v3 actions ----
+  const layoutAuto = layoutPref == null;
+  const layout: NamedLayout =
+    layoutPref ?? autoBoard(snap?.tiles ?? [], snap?.featured ?? null, [], snap?.autoStyle).layout;
+  const setLayout = useCallback(
+    (id: NamedLayout | 'auto') => {
+      setMenu(null);
+      if (id === 'auto') {
+        setLayoutPref(null);
+        savePref('endzone.layout', null);
+        toast('Layout · Auto');
+        return;
+      }
+      setLayoutPref(id);
+      savePref('endzone.layout', id);
+      const info = layoutInfo(id);
+      toast(`Layout · ${info.label} · ${info.tiles} on screen`);
+    },
+    [toast],
+  );
+  const setQuality = useCallback((q: Quality) => {
+    setQualityState(q);
+    savePref('endzone.quality', q);
+  }, []);
+  const saveTimer = useRef<number | null>(null);
+  useEffect(() => () => void (saveTimer.current != null && window.clearTimeout(saveTimer.current)), []);
+  /** Master volume / mute: applied at once, saved shortly after (a drag sends many values). */
+  const setMaster = useCallback(
+    (patch: { masterVolume?: number; masterMuted?: boolean }) => {
+      const next = withoutSpoilerMode({ ...settingsRef.current, ...patch });
+      settingsRef.current = next;
+      setSettings(next);
+      if (saveTimer.current != null) window.clearTimeout(saveTimer.current);
+      saveTimer.current = window.setTimeout(() => {
+        void bridge
+          .saveSettings({ masterVolume: next.masterVolume, masterMuted: next.masterMuted })
+          .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
+      }, 400);
+    },
+    [bridge, toast],
+  );
+  const toggleMute = useCallback(() => {
+    const muted = !settingsRef.current.masterMuted;
+    setMaster({ masterMuted: muted });
+    toast(muted ? 'All streams muted' : 'Sound back on');
+  }, [setMaster, toast]);
+  const nudgeVolume = useCallback(
+    (delta: number) => {
+      const v = Math.max(0, Math.min(100, Math.round(settingsRef.current.masterVolume + delta)));
+      setMaster({
+        masterVolume: v,
+        ...(settingsRef.current.masterMuted && delta > 0 ? { masterMuted: false } : {}),
+      });
+    },
+    [setMaster],
+  );
+  const setCollapsed = useCallback(
+    (c: boolean) => {
+      dock.setCollapsed(c);
+      if (c) setMenu(null);
+    },
+    [dock],
+  );
+  /** Hear this tile while the director is off. It also lifts the master mute. */
+  const giveAudio = useCallback(
+    (tile: number) => {
+      if (snapRef.current?.directorOn) return;
+      const t = snapRef.current?.tiles.find((x) => x.index === tile);
+      if (settingsRef.current.masterMuted) setMaster({ masterMuted: false });
+      void send({ type: 'set_audio_tile', tile });
+      const g = snapRef.current?.games.find((x) => x.id === t?.gameId);
+      if (t && t.brk.muted && !(t.brk.state === 'final' && t.kept))
+        toast(`Audio → tile ${tile + 1} · auto-muted until it’s back`);
+      else toast(`Audio → tile ${tile + 1} · ${short(g, tile)}`);
+    },
+    [send, setMaster, toast],
+  );
+  /** Keep watching (K): the final stays up; if it held the audio when it went final, the sound comes back (R11). */
+  const keepWatching = useCallback(
+    async (tile: number) => {
+      const s = snapRef.current;
+      const t = s?.tiles.find((x) => x.index === tile);
+      if (!t || t.brk.state !== 'final') return;
+      await send({ type: 'keep_stream', tile });
+      if (s?.audioTile === tile) toast(`Tile ${tile + 1} keeps playing · sound on`);
+      else if (t.hadAudio && !s?.directorOn) {
+        await send({ type: 'set_audio_tile', tile });
+        toast(`Tile ${tile + 1} keeps playing · sound back on`);
+      } else if (!s?.directorOn)
+        toast(`Tile ${tile + 1} keeps playing · press Listen for its sound`);
+      else toast(`Tile ${tile + 1} keeps playing`);
+    },
+    [send, toast],
+  );
+  const makeMain = useCallback(
+    (tile: number) => {
+      if (snapRef.current?.pinned === tile) return;
+      void send({ type: 'toggle_pin', tile });
+    },
+    [send],
+  );
+  const removeWithToast = useCallback(
+    (tile: number) => {
+      removeTile(tile);
+      toast(`Tile ${tile + 1} removed`);
+    },
+    [removeTile, toast],
+  );
+  const openGame = useCallback(
+    async (gameId: string, replacing: number, final: boolean): Promise<number | null> => {
+      const g = snapRef.current?.games.find((x) => x.id === gameId);
+      try {
+        const tile = await bridge.watchGame(gameId);
+        const mapped = await bridge.command({ type: 'map_tile', tile, game_id: gameId });
+        if (!mapped.ok) {
+          toast(mapped.message ?? `Could not open ${g ? matchup(g) : 'that game'}`);
+          return null;
+        }
+        if (final && tile !== replacing) removeTile(replacing);
+        toast(`Tile ${replacing + 1} · ${short(g, tile)}`);
+        return tile;
+      } catch (e) {
+        toast(e instanceof Error ? e.message : `No stream for ${g ? matchup(g) : 'that game'}`);
+        return null;
+      }
+    },
+    [bridge, removeTile, toast],
+  );
+  const openSwap = useCallback((tile: number, anchor: DOMRect | null, liveOnly: boolean) => {
+    setMenu(null);
+    setSwap((cur) => (cur?.tile === tile && cur.liveOnly === liveOnly ? null : { tile, anchor, liveOnly }));
+  }, []);
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
+    else
+      void document.documentElement
+        .requestFullscreen?.()
+        .catch(() => toast('Fullscreen isn’t available here'));
+  }, [toast]);
+  const openMenu = useCallback(
+    (m: DockMenu) => {
+      if (m && !dock.up) dock.setCollapsed(false);
+      setMenu(m);
+    },
+    [dock],
+  );
+
+  const syncIndex = selected ?? snap?.featured ?? null;
+  const syncTile = snap?.tiles.find((t) => t.index === syncIndex) ?? null;
+
+  // Keyboard map (NOTES "Keyboard map"): 1–8 focus, Enter pin (on the tile), Z make main, W swap,
+  // G next layout, Esc closes a menu then unpins · M mute all, ↑/↓ volume, V hear this tile
+  // (only while the director is off; otherwise the audio follows the director) ·
+  // H controls, , / . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, ?.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (panel || sheet || liveSheet || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isTyping(e.target)) return;
+      if (/^[1-8]$/.test(e.key)) {
+        const el = document.querySelector<HTMLElement>(`[data-tile="${Number(e.key) - 1}"]:not([inert])`);
+        if (el) {
+          e.preventDefault();
+          el.focus();
+        }
+        return;
+      }
+      const k = e.key.toLowerCase();
+      if (e.key === 'Escape') {
+        if (swap) setSwap(null);
+        else if (menu) setMenu(null);
+        else if (snap?.pinned != null) void send({ type: 'unpin' });
+        return;
+      }
+      const inside = (sel: string) => e.target instanceof Element && e.target.closest(sel) != null;
+      const t = focusedTile() ?? snap?.featured ?? null;
+      const tv = snap?.tiles.find((x) => x.index === t);
+      const needTile = () => {
+        if (t == null) toast('Focus a tile first (1–8)');
+        return t != null;
+      };
+      if (k === 'arrowup' || k === 'arrowdown') {
+        if (inside('.dock, .strip, .pop, [role="menu"], [role="slider"]')) return;
+        nudgeVolume(k === 'arrowup' ? 5 : -5);
+      }       else if (k === 'd' && snap) void send({ type: 'set_director', on: !snap.directorOn });
+      else if (k === 's') openSources();
+      else if (k === 'b' || k === 'n') {
+        const ft = focusedTile();
+        if (ft == null) toast('Focus a tile first (1–8)');
+        else void send({ type: k === 'b' ? 'its_back' : 'not_a_break', tile: ft });
+      } else if (k === 'm') toggleMute();
+      else if (k === 'g') setLayout(nextLayout(layout));
+      else if (k === 'h') setCollapsed(!dock.collapsed);
+      else if (k === '?') setSheet(true);
+      else if (k === 'q') openMenu(menu === 'quality' ? null : 'quality');
+      else if (k === 'c') setCc((on) => !on);
+      else if (k === 'p') setPopOut((on) => !on);
+      else if (k === 'f') toggleFullscreen();
+      else if (k === 'k') {
+        if (tv?.brk.state === 'final' && !tv.kept) void keepWatching(tv.index);
+        else toast('No final card on this tile');
+      } else if (k === 'z') {
+        if (needTile()) makeMain(t!);
+      }       else if (k === 'v') {
+        if (!snap?.directorOn && needTile()) giveAudio(t!);
+      } else if (k === 'w') {
+        if (needTile()) {
+          const btn = document.querySelector<HTMLElement>(`[data-tile="${t}"] [aria-label^="Swap the game"]`);
+          openSwap(t!, btn?.getBoundingClientRect() ?? null, false);
+        }
+      } else if (k === 'r') {
+        const retry =
+          t != null ? document.querySelector<HTMLElement>(`[data-tile="${t}"] .play-error .btn`) : null;
+        if (retry) retry.click();
+        else toast('Nothing to retry');
+      } else if (k === ',' || k === '.') {
+        if (syncIndex == null) toast('Focus a tile first (1–8)');
+        else void send({ type: 'nudge_delay', tile: syncIndex, delta_ms: k === ',' ? -500 : 500 });
+      } else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [
+    panel,
+    sheet,
+    liveSheet,
+    swap,
+    menu,
+    snap,
+    send,
+    toast,
+    focusedTile,
+    nudgeVolume,
+    toggleMute,
+    setLayout,
+    layout,
+    setCollapsed,
+    dock.collapsed,
+    openMenu,
+    toggleFullscreen,
+    keepWatching,
+    makeMain,
+    giveAudio,
+    openSwap,
+    syncIndex,
+    openSources,
+  ]);
+
+  const audio: AudioReadout = (() => {
+    const a = snap?.audioTile ?? null;
+    const at = snap?.tiles.find((x) => x.index === a);
+    if (a == null || !at) return { tile: 'none', autoMuted: false };
+    const held = at.brk.state === 'final' && at.kept;
+    return { tile: `T${a + 1}`, autoMuted: gameOff(at.brk.state) && !held };
+  })();
+
+  const dockProps = {
+    up: dock.up,
+    collapsed: dock.collapsed,
+    onCollapse: setCollapsed,
+    dockRef: dock.dockRef,
+    sync: syncTile
+      ? { tile: syncTile.index + 1, delayMs: syncTile.delayMs, auto: !syncTile.delayLocked }
+      : null,
+    onNudge: (delta: number) =>
+      syncIndex != null && void send({ type: 'nudge_delay', tile: syncIndex, delta_ms: delta }),
+    onSyncAuto: (follow: boolean) =>
+      syncIndex != null && void send({ type: 'set_delay_follow', tile: syncIndex, on: follow }),
+    volume: settings.masterVolume,
+    muted: settings.masterMuted,
+    onVolume: (v: number) =>
+      setMaster({ masterVolume: v, ...(settings.masterMuted && v > 0 ? { masterMuted: false } : {}) }),
+    onMute: toggleMute,
+    audio,
+    layout,
+    layoutAuto,
+    onLayout: setLayout,
+    menu,
+    onMenu: openMenu,
+    directorOn: snap?.directorOn ?? true,
+    onDirector: () => snap && void send({ type: 'set_director', on: !snap.directorOn }),
+    quality,
+    onQuality: setQuality,
+    qualityTile: syncTile ? syncTile.index + 1 : null,
+    cc,
+    onCaptions: () => setCc((on) => !on),
+    popOut,
+    onPopOut: () => setPopOut((on) => !on),
+    fullscreen,
+    onFullscreen: toggleFullscreen,
+    onShortcuts: () => setSheet(true),
+  };
+
+  const games = snap?.games ?? [];
+  const featuredTile = snap?.tiles.find((t) => t.index === snap.featured);
+  const toasts: ToastItem[] = [
+    ...localToasts,
+    ...(snap?.toasts ?? []).map((t) => ({ id: `e-${t.id}`, text: t.text })),
+  ];
+
+  return (
+    <div
+      className={`app${rm ? ' rm' : ''}${railOpen ? '' : ' rail-off'}`}
+      data-theme="floodlight"
+    >
+      <a className="skip" href="#stage">
+        Skip to games
+      </a>
+      <TopBar
+        mode={snap?.mode ?? 'demo'}
+        sourceCount={sourceCount}
+        dataStatus={snap?.dataStatus ?? null}
+        onRetryData={() =>
+          void bridge.retryData().catch((e) => toast(e instanceof Error ? e.message : String(e)))
+        }
+        onSources={openSources}
+        onSettings={openSettings}
+        onHome={() => setScreen('home')}
+        onWatch={() => setScreen('watch')}
+        home={screen === 'home'}
+        railOpen={railOpen}
+        onToggleRail={() => setRailOpen((on) => !on)}
+      />
+      <Ticker games={games.filter((g) => showsOnHome(g))} featuredGame={featuredTile?.gameId ?? null} />
+      {screen === 'home' && snap ? (
+        <Home
+          games={games}
+          scores={snap.scores}
+          open={snap.tiles
+            .filter((t) => t.source)
+            .map((t) => ({
+              index: t.index,
+              gameId: t.gameId,
+              sourceId: t.source?.id ?? null,
+              label: t.source?.label ?? null,
+              featured: t.index === snap.featured,
+              audible: t.audible,
+              inBreak: t.brk.muted || ['break', 'halftime', 'intermission', 'delay'].includes(t.brk.state),
+            }))}
+          mode={snap.mode}
+          spoilerFree={settings.spoilerFree}
+          animateTitle={!titlePlayed && !rm}
+          onTitlePlayed={() => setTitlePlayed(true)}
+          favorites={settingsReady ? settings.favoriteTeams : []}
+          pendingId={pendingId}
+          channels={channels}
+          onPlay={(list) => void play(list)}
+          onWatchChannel={(ch) => void watchChannel(ch)}
+          onToggleTeam={
+            settingsReady
+              ? (team: FavoriteTeam) => {
+                  const cur = settingsRef.current.favoriteTeams;
+                  const has = cur.some(
+                    (t) => favoriteKey(t.sport, t.id) === favoriteKey(team.sport, team.id),
+                  );
+                  if (!has && cur.length >= 40) {
+                    toast('You can star up to 40 teams');
+                    return;
+                  }
+                  const favoriteTeams = has
+                    ? cur.filter((t) => favoriteKey(t.sport, t.id) !== favoriteKey(team.sport, team.id))
+                    : [...cur, team];
+                  const next = withoutSpoilerMode({ ...settingsRef.current, favoriteTeams });
+                  settingsRef.current = next;
+                  setSettings(next);
+                  void bridge
+                    .saveSettings({ favoriteTeams })
+                    .then((saved) => {
+                      const shown = withoutSpoilerMode(saved);
+                      settingsRef.current = shown;
+                      setSettings(shown);
+                    })
+                    .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
+                }
+              : undefined
+          }
+          onWatch={() => setScreen('watch')}
+          onSheetChange={setLiveSheet}
+        />
+      ) : snap ? (
+        <Stage
+          tiles={snap.tiles}
+          games={games}
+          featured={snap.featured}
+          caption={snap.caption}
+          dwell={snap.dwell}
+          reducedMotion={rm}
+          useMpvForTuners={settings.useMpvForTuners}
+          breakCheckMs={settings.breakCheckMs}
+          spoilerFree={settings.spoilerFree}
+          layout={layout}
+          layoutAuto={layoutAuto}
+          autoStyle={snap.autoStyle}
+          now={snap.now}
+          audioTile={snap.audioTile}
+          audioFollow={snap.directorOn}
+          masterVolume={settings.masterVolume}
+          masterMuted={settings.masterMuted}
+          quality={quality}
+          captions={cc}
+          popOut={popOut}
+          controlsUp={dock.up}
+          swap={swap}
+          onSwapClose={() => setSwap(null)}
+          onSwap={openSwap}
+          onOpenGame={openGame}
+          onMakeMain={makeMain}
+          onListen={giveAudio}
+          onVisible={(v) => (visibleRef.current = v)}
+          controls={
+            <>
+              <Dock {...dockProps} />
+              <DockStrip {...dockProps} />
+            </>
+          }
+          onPin={(tile) => void send({ type: 'toggle_pin', tile })}
+          onFeature={(tile) => {
+            setSelected(tile);
+            void send({ type: 'feature', tile });
+          }}
+          onBack={(tile) => void send({ type: 'its_back', tile })}
+          onNotBreak={(tile) => void send({ type: 'not_a_break', tile })}
+          onResetScorebug={(tile) => void send({ type: 'reset_scorebug', tile })}
+          onToggleCommercials={(tile, on) => void send({ type: 'set_commercials', tile, on })}
+          onFindAnother={(tile) => {
+            toast('Finding another stream');
+            void bridge.findAnother(tile).then(
+              () => toast('Found another stream'),
+              (e) => toast(e instanceof Error ? e.message : String(e)),
+            );
+          }}
+          onOpenProvider={(tile, url) =>
+            void bridge
+              .openProviderWindow(tile, url)
+              .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)))
+          }
+          onFocusTile={(t) => {
+            focused.current = t;
+            setSelected(t);
+          }}
+          onOpenSources={openSources}
+          onFrame={onFrame}
+          onToggleMute={(tile) => {
+            if (snap.directorOn) return;
+            const audible = snap.tiles.some((t) => t.index === tile && t.audible);
+            if (audible) void send({ type: 'clear_audio' });
+            else giveAudio(tile);
+          }}
+          onRemove={removeWithToast}
+          onKeep={(tile) => void keepWatching(tile)}
+          onPlaybackFailed={(tile) =>
+            bridge.tryMirror(tile).then(
+              () => {
+                toast('Trying another stream');
+              },
+              (e: unknown) => {
+                toast(e instanceof Error ? e.message : 'No other stream for this game');
+                return Promise.reject(e instanceof Error ? e : new Error('No other stream for this game'));
+              },
+            )
+          }
+        />
+      ) : (
+        <main id="stage" className="stagew stage" aria-label="Multiview grid" aria-busy="true" tabIndex={-1}>
+          <div className="tile empty" style={{ gridArea: '1 / 1 / 4 / 5' }}>
+            Starting…
+          </div>
+        </main>
+      )}
+      {railOpen && (
+        <Rail
+          now={snap?.now ?? 0}
+          scores={snap?.scores ?? []}
+          featured={snap?.featured ?? null}
+          news={snap?.news ?? []}
+          tiles={snap?.tiles ?? []}
+          games={games}
+          onShow={(tile) => {
+            void send({ type: 'feature', tile });
+            setScreen('watch');
+          }}
+          onRemove={removeTile}
+          onOpen={(url) => void bridge.openExternal(url)}
+        />
+      )}
+      <Toasts items={toasts} ready={snap != null} />
+      {appUpdate.bannerVisible && appUpdate.availableUpdate && (
+        <AppUpdateBanner update={appUpdate.availableUpdate} onDismiss={appUpdate.dismissBanner} />
+      )}
+      {panel === 'settings' && (
+        <SettingsPanel
+          bridge={bridge}
+          settings={settings}
+          games={games}
+          tiles={snap?.tiles ?? []}
+          reducedMotion={rm}
+          initialTab={settingsTab}
+          onChange={(s) => {
+            const next = withoutSpoilerMode(s);
+            settingsRef.current = next;
+            setSettings(next);
+          }}
+          onClose={closeSettings}
+          onNudgeDelay={(tile, delta) => void send({ type: 'nudge_delay', tile, delta_ms: delta })}
+          onFollowPicture={(tile, follow) => void send({ type: 'set_delay_follow', tile, on: follow })}
+          appUpdate={appUpdate}
+        />
+      )}
+      {sheet && <ShortcutsSheet onClose={() => setSheet(false)} />}
+      {wipeKey > 0 && <Wipe key={wipeKey} />}
+    </div>
+  );
+}

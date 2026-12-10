@@ -1,0 +1,159 @@
+{
+  "_note": "Synthetic soccer scoreboard in the ESPN site API shape. Fictional league, clubs and broadcaster, placeholder data only.",
+  "leagues": [{ "id": "700", "abbreviation": "Harbor League", "name": "Harbor League" }],
+  "season": { "type": 1 },
+  "events": [
+    {
+      "id": "s1",
+      "date": "2026-12-06T15:00Z",
+      "competitions": [
+        {
+          "status": {
+            "clock": 1320.0,
+            "displayClock": "22'",
+            "period": 1,
+            "type": { "id": "25", "state": "in", "name": "STATUS_FIRST_HALF", "detail": "22'", "shortDetail": "22'" }
+          },
+          "competitors": [
+            {
+              "homeAway": "home",
+              "score": "1",
+              "form": "WWDLW",
+              "team": { "id": "61", "abbreviation": "HBR", "displayName": "Harbor City", "shortDisplayName": "Harbor", "name": "Harbor City", "color": "1f6fb2", "logo": "https://img.example.org/pitch/hbr.png" },
+              "statistics": [
+                { "name": "appearances", "abbreviation": "APP", "displayValue": "11" },
+                { "name": "foulsCommitted", "abbreviation": "FC", "displayValue": "4" },
+                { "name": "wonCorners", "abbreviation": "CW", "displayValue": "3" },
+                { "name": "possessionPct", "abbreviation": "PP", "displayValue": "52.3" },
+                { "name": "shotsOnTarget", "abbreviation": "ST", "displayValue": "2" },
+                { "name": "totalGoals", "abbreviation": "G", "displayValue": "1" },
+                { "name": "totalShots", "abbreviation": "SH", "displayValue": "6" }
+              ]
+            },
+            {
+              "homeAway": "away",
+              "score": "0",
+              "form": "LDWWD",
+              "team": { "id": "62", "abbreviation": "MDW", "displayName": "Meadowvale", "color": "c9473f" },
+              "statistics": [
+                { "name": "foulsCommitted", "abbreviation": "FC", "displayValue": "6" },
+                { "name": "wonCorners", "abbreviation": "CW", "displayValue": "1" },
+                { "name": "possessionPct", "abbreviation": "PP", "displayValue": "47.7" },
+                { "name": "shotsOnTarget", "abbreviation": "ST", "displayValue": "0" },
+                { "name": "totalGoals", "abbreviation": "G", "displayValue": "0" },
+                { "name": "totalShots", "abbreviation": "SH", "displayValue": "3" }
+              ]
+            }
+          ],
+          "details": [
+            { "type": { "id": "70", "text": "Goal" }, "clock": { "value": 780.0, "displayValue": "13'" }, "team": { "id": "61" }, "scoreValue": 1, "scoringPlay": true, "redCard": false, "yellowCard": false, "penaltyKick": false, "ownGoal": false, "shootout": false },
+            { "type": { "id": "94", "text": "Yellow Card" }, "clock": { "value": 1080.0, "displayValue": "18'" }, "team": { "id": "62" }, "scoreValue": 0, "scoringPlay": false, "redCard": false, "yellowCard": true, "penaltyKick": false, "ownGoal": false, "shootout": false },
+            { "type": { "id": "94", "text": "Yellow Card" }, "clock": { "value": 1260.0, "displayValue": "21'" }, "team": { "id": "62" }, "scoreValue": 0, "scoringPlay": false, "redCard": false, "yellowCard": true, "penaltyKick": false, "ownGoal": false, "shootout": false }
+          ],
+          "broadcasts": [{ "market": "home", "names": ["Ch 4.1"] }]
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "date": "2026-12-06T13:30Z",
+      "competitions": [
+        {
+          "status": {
+            "clock": 5400.0,
+            "displayClock": "90'+3'",
+            "period": 2,
+            "type": { "id": "26", "state": "in", "name": "STATUS_SECOND_HALF", "detail": "90'+3'", "shortDetail": "90'+3'" }
+          },
+          "competitors": [
+            { "homeAway": "home", "score": "2", "team": { "id": "63", "abbreviation": "STB", "displayName": "Stonebridge" } },
+            { "homeAway": "away", "score": "2", "team": { "id": "64", "abbreviation": "ALT", "displayName": "Alderton" } }
+          ],
+          "details": [
+            { "type": { "id": "93", "text": "Red Card" }, "clock": { "value": 3900.0, "displayValue": "65'" }, "team": { "id": "64" }, "redCard": true, "yellowCard": false }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "date": "2026-12-06T14:00Z",
+      "competitions": [
+        {
+          "status": {
+            "clock": 2700.0,
+            "displayClock": "45'",
+            "period": 1,
+            "type": { "id": "23", "state": "in", "name": "STATUS_HALFTIME", "detail": "HT", "shortDetail": "HT" }
+          },
+          "competitors": [
+            { "homeAway": "home", "score": "0", "team": { "id": "65", "abbreviation": "WCF", "displayName": "Westcliff" } },
+            { "homeAway": "away", "score": "0", "team": { "id": "66", "abbreviation": "BRM", "displayName": "Bramley" } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "date": "2026-12-06T12:00Z",
+      "competitions": [
+        {
+          "status": {
+            "clock": 5400.0,
+            "displayClock": "90'+4'",
+            "period": 2,
+            "type": { "id": "28", "state": "post", "name": "STATUS_FULL_TIME", "detail": "FT", "shortDetail": "FT" }
+          },
+          "competitors": [
+            { "homeAway": "home", "score": "3", "team": { "id": "67", "abbreviation": "KGP", "displayName": "Kingsport" } },
+            { "homeAway": "away", "score": "1", "team": { "id": "68", "abbreviation": "FWD", "displayName": "Fernwood" } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s5",
+      "date": "2026-12-06T17:30Z",
+      "competitions": [
+        {
+          "status": {
+            "clock": 0.0,
+            "displayClock": "0'",
+            "type": { "id": "1", "state": "pre", "name": "STATUS_SCHEDULED", "detail": "Sun, December 6th at 12:30 PM EST", "shortDetail": "12/6 - 12:30 PM EST" }
+          },
+          "competitors": [
+            {
+              "homeAway": "home",
+              "score": "0",
+              "team": { "id": "69", "abbreviation": "RVT", "displayName": "Rivertown" },
+              "statistics": [{ "name": "possessionPct", "abbreviation": "PP", "displayValue": "55.0" }]
+            },
+            {
+              "homeAway": "away",
+              "score": "0",
+              "team": { "id": "70", "abbreviation": "ASH", "displayName": "Ashby" },
+              "statistics": [{ "name": "possessionPct", "abbreviation": "PP", "displayValue": "45.0" }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s6",
+      "date": "2026-12-06T15:00Z",
+      "competitions": [
+        {
+          "status": {
+            "clock": 0.0,
+            "displayClock": "0'",
+            "type": { "id": "6", "state": "post", "name": "STATUS_POSTPONED", "detail": "Postponed", "shortDetail": "Postponed" }
+          },
+          "competitors": [
+            { "homeAway": "home", "score": "0", "team": { "id": "71", "abbreviation": "PNH", "displayName": "Pinehurst" } },
+            { "homeAway": "away", "score": "0", "team": { "id": "72", "abbreviation": "CLV", "displayName": "Cloverdale" } }
+          ]
+        }
+      ]
+    }
+  ]
+}

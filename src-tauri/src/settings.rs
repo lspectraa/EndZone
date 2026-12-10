@@ -1,0 +1,425 @@
+//! Local settings store: one JSON file in the OS app-config dir.
+//!
+//! Holds preferences, the user's sources and the polling-budget counter, plus the user's own
+//! API keys. Keys are only ever returned to the UI as hints ("set (…7f2a)"), never logged, and
+//! the file is created owner-read/write only on Unix. Nothing here is committed: the file lives
+//! outside the repo.
+
+use endzone_core::secret::Secret;
+use endzone_core::session::{Prefs, Session};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+pub const FILE_NAME: &str = "settings.json";
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Secrets {
+    cfbd_key: Option<String>,
+    youtube_key: Option<String>,
+}
+
+/// Redacted on purpose: `Stored` derives `Debug`, and a stray `{:?}` must never print a key.
+impl std::fmt::Debug for Secrets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let state = |v: &Option<String>| if v.is_some() { "<redacted>" } else { "None" };
+        f.debug_struct("Secrets")
+            .field("cfbd_key", &state(&self.cfbd_key))
+            .field("youtube_key", &state(&self.youtube_key))
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Budget {
+    /// `YYYY-MM` the counter belongs to.
+    pub month: String,
+    pub used: u32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Stored {
+    pub prefs: Prefs,
+    pub session: Session,
+    pub budget: Budget,
+    secrets: Secrets,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SecretKind {
+    Cfbd,
+    Youtube,
+}
+
+/// What `get_settings` returns: preferences plus key hints (never the keys).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsView {
+    #[serde(flatten)]
+    pub prefs: Prefs,
+    pub cfbd_key_hint: String,
+    pub youtube_key_hint: String,
+}
+
+/// Each section is parsed on its own, so one bad section cannot drop the keys or the sources.
+fn parse_lenient(value: &serde_json::Value) -> (Stored, bool) {
+    let mut skipped = false;
+    let take = |key: &str| -> Option<serde_json::Value> {
+        let part = value.get(key)?;
+        if part.is_null() {
+            return None;
+        }
+        Some(part.clone())
+    };
+    let prefs = match take("prefs") {
+        Some(v) => match serde_json::from_value(v) {
+            Ok(p) => p,
+            Err(_) => {
+                skipped = true;
+                Prefs::default()
+            }
+        },
+        None => Prefs::default(),
+    };
+    let session = match take("session") {
+        Some(v) => match serde_json::from_value(v) {
+            Ok(p) => p,
+            Err(_) => {
+                skipped = true;
+                Session::default()
+            }
+        },
+        None => Session::default(),
+    };
+    let budget = match take("budget") {
+        Some(v) => match serde_json::from_value(v) {
+            Ok(p) => p,
+            Err(_) => {
+                skipped = true;
+                Budget::default()
+            }
+        },
+        None => Budget::default(),
+    };
+    let secrets = match take("secrets") {
+        Some(v) => match serde_json::from_value(v) {
+            Ok(p) => p,
+            Err(_) => {
+                skipped = true;
+                Secrets::default()
+            }
+        },
+        None => Secrets::default(),
+    };
+    (
+        Stored {
+            prefs,
+            session,
+            budget,
+            secrets,
+        },
+        skipped,
+    )
+}
+
+fn hint(v: &Option<String>) -> String {
+    match v {
+        Some(k) if !k.is_empty() => Secret::new(k.clone()).hint(),
+        _ => "not set".into(),
+    }
+}
+
+impl Stored {
+    pub fn view(&self) -> SettingsView {
+        SettingsView {
+            prefs: self.prefs.clone(),
+            cfbd_key_hint: hint(&self.secrets.cfbd_key),
+            youtube_key_hint: hint(&self.secrets.youtube_key),
+        }
+    }
+
+    pub fn secret(&self, kind: SecretKind) -> Secret {
+        let v = match kind {
+            SecretKind::Cfbd => &self.secrets.cfbd_key,
+            SecretKind::Youtube => &self.secrets.youtube_key,
+        };
+        Secret::new(v.clone().unwrap_or_default())
+    }
+
+    /// Store (or clear, when blank) a key. Whitespace is trimmed; nothing is logged.
+    pub fn set_secret(&mut self, kind: SecretKind, value: &str) -> Result<(), String> {
+        let v = value.trim();
+        if v.len() > 256 || v.chars().any(char::is_control) {
+            return Err("That doesn't look like an API key".into());
+        }
+        let slot = match kind {
+            SecretKind::Cfbd => &mut self.secrets.cfbd_key,
+            SecretKind::Youtube => &mut self.secrets.youtube_key,
+        };
+        *slot = (!v.is_empty()).then(|| v.to_string());
+        Ok(())
+    }
+
+    /// Count calls against this month's budget (resets when the month changes).
+    pub fn note_budget(&mut self, month: &str, used: u32) {
+        if self.budget.month != month {
+            self.budget = Budget {
+                month: month.into(),
+                used: 0,
+            };
+        }
+        self.budget.used = used;
+    }
+
+    pub fn used_this_month(&self, month: &str) -> u32 {
+        if self.budget.month == month {
+            self.budget.used
+        } else {
+            0
+        }
+    }
+}
+
+/// Settings file location and persistence.
+#[derive(Debug, Clone)]
+pub struct Store {
+    path: PathBuf,
+}
+
+impl Store {
+    pub fn new(dir: &Path) -> Self {
+        Self {
+            path: dir.join(FILE_NAME),
+        }
+    }
+
+    /// Load, falling back to defaults (first run: empty sources, demo data).
+    /// The runtime uses [`Self::load_report`] so it can surface a warning. Tests use this.
+    #[allow(dead_code)]
+    pub fn load(&self) -> Stored {
+        self.load_report().0
+    }
+
+    /// Load, and say when part of the file was skipped or the whole file was set aside.
+    /// A section that does not parse is skipped; the other sections stay. A file that is
+    /// not JSON is renamed so the next save cannot erase it.
+    pub fn load_report(&self) -> (Stored, Option<String>) {
+        let Ok(text) = fs::read_to_string(&self.path) else {
+            return (Stored::default(), None);
+        };
+        if text.trim().is_empty() {
+            return (Stored::default(), None);
+        }
+        let value: serde_json::Value = match serde_json::from_str(&text) {
+            Ok(v) => v,
+            Err(_) => {
+                self.backup_unreadable();
+                return (
+                    Stored::default(),
+                    Some("Settings could not be read. The file was kept aside.".into()),
+                );
+            }
+        };
+        let (mut stored, skipped) = parse_lenient(&value);
+        stored.prefs.sanitize();
+        stored.session.sanitize();
+        let warning = skipped
+            .then(|| "Some settings could not be read and were left as they were.".to_string());
+        (stored, warning)
+    }
+
+    fn backup_unreadable(&self) {
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let dest = self.path.with_file_name(format!("settings.json.bad-{ts}"));
+        let _ = fs::rename(&self.path, dest);
+    }
+
+    /// Write atomically (temp file + rename), owner-only permissions on Unix.
+    pub fn save(&self, s: &Stored) -> Result<(), String> {
+        let dir = self.path.parent().ok_or("bad settings path")?;
+        fs::create_dir_all(dir).map_err(|e| format!("could not create settings dir: {e}"))?;
+        let tmp = self.path.with_extension("json.tmp");
+        let body = serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?;
+        {
+            let mut opts = fs::OpenOptions::new();
+            opts.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let mut f = opts
+                .open(&tmp)
+                .map_err(|e| format!("could not write settings: {e}"))?;
+            f.write_all(&body)
+                .map_err(|e| format!("could not write settings: {e}"))?;
+            f.sync_all()
+                .map_err(|e| format!("could not write settings: {e}"))?;
+        }
+        fs::rename(&tmp, &self.path).map_err(|e| format!("could not save settings: {e}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("endzone-test-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn first_run_is_empty_demo() {
+        let s = Store::new(&tmp_dir("first")).load();
+        assert!(s.session.sources.is_empty());
+        let v = serde_json::to_value(s.view()).unwrap();
+        assert_eq!(v["dataAdapter"], "demo");
+        assert_eq!(v["cfbdKeyHint"], "not set");
+    }
+
+    #[test]
+    fn keys_round_trip_but_views_only_show_hints() {
+        let dir = tmp_dir("keys");
+        let store = Store::new(&dir);
+        let mut s = store.load();
+        s.set_secret(SecretKind::Cfbd, "  abcdefgh12345678  ")
+            .unwrap();
+        store.save(&s).unwrap();
+        let back = store.load();
+        assert_eq!(back.secret(SecretKind::Cfbd).expose(), "abcdefgh12345678");
+        let view = serde_json::to_string(&back.view()).unwrap();
+        assert!(!view.contains("abcdefgh12345678"));
+        assert!(view.contains("5678"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(dir.join(FILE_NAME))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o077, 0, "settings file must be owner-only");
+        }
+        let mut cleared = back;
+        cleared.set_secret(SecretKind::Cfbd, " ").unwrap();
+        assert!(cleared.secret(SecretKind::Cfbd).is_empty());
+        assert!(cleared.set_secret(SecretKind::Cfbd, "a\nb").is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn debug_output_never_contains_keys() {
+        let mut s = Stored::default();
+        s.set_secret(SecretKind::Cfbd, "cfbdsecret0123456789")
+            .unwrap();
+        s.set_secret(SecretKind::Youtube, "ytsecret0123456789")
+            .unwrap();
+        let dbg = format!("{s:?} {:?}", s.view());
+        assert!(!dbg.contains("cfbdsecret"), "{dbg}");
+        assert!(!dbg.contains("ytsecret"), "{dbg}");
+        assert!(dbg.contains("<redacted>"));
+    }
+
+    #[test]
+    fn hand_edited_settings_are_sanitized_on_load() {
+        let dir = tmp_dir("edited");
+        fs::create_dir_all(&dir).unwrap();
+        let body = serde_json::json!({
+            "prefs": { "directorMargin": 99, "highlightDiscount": 0, "sensitivity": 99,
+                       "minDwellS": 1, "dataAdapter": "espn" },
+            "session": {
+                "sources": {
+                    "sources": [
+                        { "id": "src-1", "label": "ok", "origin": "HLS stream URL",
+                          "broadcastHint": null,
+                          "kind": { "kind": "stream_url", "url": "https://stream.example.org/a.m3u8",
+                                    "headers": [["Cookie", "a=b"], ["Referer", "https://example.org/"]] } },
+                        { "id": "src-2", "label": "bad", "origin": "HLS stream URL",
+                          "broadcastHint": null,
+                          "kind": { "kind": "stream_url", "url": "http://127.0.0.1:11470/x", "headers": [] } }
+                    ],
+                    "nextId": 2
+                },
+                "tiles": []
+            }
+        });
+        fs::write(dir.join(FILE_NAME), body.to_string()).unwrap();
+        let s = Store::new(&dir).load();
+        assert_eq!(s.prefs.director_margin, 40.0);
+        assert_eq!(s.prefs.highlight_discount, 0.1);
+        assert_eq!(
+            serde_json::to_value(s.view()).unwrap()["dataAdapter"],
+            "demo",
+            "ESPN needs the acknowledgement"
+        );
+        let srcs = &s.session.sources.sources;
+        assert_eq!(srcs.len(), 1, "the streaming-server URL is dropped");
+        let json = serde_json::to_string(&srcs[0]).unwrap();
+        assert!(!json.contains("Cookie"), "{json}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn budget_resets_each_month() {
+        let mut s = Stored::default();
+        s.note_budget("2026-11", 40);
+        assert_eq!(s.used_this_month("2026-11"), 40);
+        assert_eq!(s.used_this_month("2026-12"), 0);
+        s.note_budget("2026-12", 3);
+        assert_eq!(s.budget.used, 3);
+    }
+
+    #[test]
+    fn a_team_missing_its_sport_does_not_drop_the_key_or_the_sources() {
+        let dir = tmp_dir("lenient");
+        let store = Store::new(&dir);
+        let body = r#"{
+            "prefs": { "favoriteTeams": [{ "id": "t1", "name": "Lakeshire", "abbr": "LKS" }] },
+            "secrets": { "cfbdKey": "abcdefgh12345678" },
+            "session": { "sources": { "sources": [{
+                "id": "src-1",
+                "label": "Ch 4",
+                "kind": { "kind": "stream_url", "url": "https://stream.example.org/a.m3u8", "headers": [] },
+                "origin": "HLS stream URL"
+            }] } }
+        }"#;
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(FILE_NAME), body).unwrap();
+        let s = store.load();
+        assert_eq!(s.secret(SecretKind::Cfbd).expose(), "abcdefgh12345678");
+        assert_eq!(s.session.sources.sources.len(), 1);
+        assert_eq!(s.prefs.favorite_teams[0].sport, "");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_unreadable_file_is_kept_aside_and_survives_the_next_save() {
+        let dir = tmp_dir("backup");
+        let store = Store::new(&dir);
+        let original = b"{ this is not json, and it holds a key";
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(FILE_NAME), original).unwrap();
+        let (s, warning) = store.load_report();
+        assert!(s.secret(SecretKind::Cfbd).is_empty());
+        assert!(warning.is_some());
+        let bad = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .find(|e| e.file_name().to_string_lossy().contains(".bad-"))
+            .expect("backup");
+        let kept = fs::read(bad.path()).unwrap();
+        assert_eq!(kept, original);
+        store.save(&Stored::default()).unwrap();
+        assert_eq!(fs::read(bad.path()).unwrap(), original);
+        let _ = fs::remove_dir_all(dir);
+    }
+}

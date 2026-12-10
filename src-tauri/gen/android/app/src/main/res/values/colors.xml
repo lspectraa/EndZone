@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Floodlight surface and accent (src/theme/tokens.css): the window behind the WebView. -->
+    <color name="floodlight_bg">#FF07080A</color>
+    <color name="floodlight_amber">#FFFFB547</color>
+</resources>

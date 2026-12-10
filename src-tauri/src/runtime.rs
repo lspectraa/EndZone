@@ -1,0 +1,3647 @@
+//! Shell runtime: owns the engine (demo or live), the settings store and the polling state.
+//! No Tauri types here so it can be unit-tested; `lib.rs` wraps it in commands and a thread.
+
+use crate::logos::LogoCache;
+use crate::settings::{SecretKind, SettingsView, Store, Stored};
+use endzone_core::data::cfbd::CfbdAdapter;
+use endzone_core::data::espn::EspnAdapter;
+use endzone_core::data::{AdapterKind, DataAdapter};
+use endzone_core::demo::{DemoDriver, DEMO_SEED};
+use endzone_core::engine::{Command, CommandResult, Engine, EngineMode, UiSnapshot};
+use endzone_core::health::{self, DataStatus, FetchFailure};
+use endzone_core::http::HttpRequest;
+use endzone_core::media;
+use endzone_core::model::Millis;
+use endzone_core::session::{self, civil_date, slate_query_at, LivePoller, PollTarget};
+use endzone_core::sources::addon::{self, AcceptedStream, StreamTriage};
+use endzone_core::sources::entries::FallbackStep;
+#[cfg(test)]
+use endzone_core::sources::lineup::Channel;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::time::Instant;
+
+mod entries;
+pub use entries::{CheckTarget, EntryChange, Held, SaveRequest};
+
+/// Scoreboard date in the machine's local civil day. UTC would drop an evening game
+/// after midnight UTC and leave the stream unmatched.
+fn local_slate_query(unix_ms: Millis) -> endzone_core::data::SlateQuery {
+    slate_query_at(unix_ms, local_offset_secs())
+}
+
+/// Windows reports bias as minutes to add to local time to get UTC.
+/// `daylight` is true when the zone is currently on daylight time.
+/// Used by the Windows path and by tests; the Unix path reads `tm_gmtoff` directly.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn offset_from(bias_min: i32, daylight_bias_min: i32, daylight: bool) -> i64 {
+    let extra = if daylight { daylight_bias_min } else { 0 };
+    -i64::from(bias_min.saturating_add(extra)) * 60
+}
+
+fn local_offset_secs() -> i64 {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetTimeZoneInformation(info: *mut i32) -> u32;
+        }
+        let mut info = [0i32; 43];
+        let rc = unsafe { GetTimeZoneInformation(info.as_mut_ptr()) };
+        if rc == 0xFFFF_FFFF {
+            return 0;
+        }
+        // DaylightBias is the last field of TIME_ZONE_INFORMATION.
+        offset_from(info[0], info[42], rc == 2)
+    }
+    #[cfg(unix)]
+    {
+        let mut now: libc::time_t = 0;
+        if unsafe { libc::time(&mut now) } == -1 {
+            return 0;
+        }
+        let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
+        if unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
+            return 0;
+        }
+        tm.tm_gmtoff
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        0
+    }
+}
+
+const NEWS_EVERY_MS: u64 = 10 * 60_000;
+const CLIPS_EVERY_MS: u64 = 15 * 60_000;
+const ERROR_TOAST_EVERY_MS: u64 = 60_000;
+const BUDGET_SAVE_EVERY_MS: u64 = 60_000;
+
+enum Mode {
+    Demo {
+        driver: Box<DemoDriver>,
+        started: Instant,
+    },
+    Live {
+        engine: Box<Engine>,
+        poller: Option<Box<LivePoller>>,
+    },
+}
+
+/// A request the polling thread should make, and where its body goes.
+#[derive(Debug, Clone)]
+pub enum JobKind {
+    Data(PollTarget),
+    News { label: String },
+    Clips,
+}
+
+#[derive(Debug, Clone)]
+pub struct Job {
+    pub kind: JobKind,
+    pub request: HttpRequest,
+    /// Which adapter built this request. A rebuild drops anything older.
+    pub generation: u64,
+}
+
+/// How long a mirror that failed to play stays out of the rotation.
+const MIRROR_FAIL_TTL_MS: Millis = 10 * 60 * 1000;
+
+/// Streams to try after `index`, then the ones listed before it.
+fn siblings_after(accepted: &[AcceptedStream], index: usize) -> Vec<AcceptedStream> {
+    let mut out = Vec::new();
+    if index < accepted.len() {
+        out.extend(accepted.iter().skip(index + 1).cloned());
+        out.extend(accepted.iter().take(index).cloned());
+    }
+    out
+}
+
+/// One linear network from a saved add-on, remembered for this session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedChannel {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    pub description: String,
+    pub manifest_url: String,
+    /// Remote https mark from the catalog. The webview never sees this; the shell
+    /// swaps it for a local cache URL before the list leaves the process.
+    pub logo: Option<String>,
+}
+
+pub struct Runtime {
+    store: Store,
+    pub stored: Stored,
+    mode: Mode,
+    last: Option<UiSnapshot>,
+    /// Stream lists read this session, keyed by manifest URL, content type, and channel id,
+    /// with the time each was read. Used for `addon::STREAM_LIST_TTL_MS`, then read again.
+    /// Not written to the settings file.
+    stream_cache: BTreeMap<(String, String, String), (Millis, StreamTriage)>,
+    /// Channel cards from the last catalog read, for this set of manifest URLs.
+    channel_list: Option<(Vec<String>, Vec<CachedChannel>)>,
+    next_news: Millis,
+    next_clips: Millis,
+    last_error_toast: Millis,
+    last_budget_save: Millis,
+    /// Delay learned for a game whose stream was taken off the grid for a period break.
+    return_delay: BTreeMap<String, (u64, bool)>,
+    /// Games this process has seen in progress, at halftime, or in an intermission.
+    /// A final that was never one of those stays off the grid.
+    seen_live: BTreeSet<String>,
+    /// Mirrors that failed to play, per game, with the time they failed.
+    failed_mirrors: BTreeMap<String, BTreeMap<String, Millis>>,
+    /// Bumped in [`Runtime::rebuild`]. In-flight jobs from the previous adapter are dropped.
+    data_generation: u64,
+    /// Shown once when the settings file had to be repaired.
+    notice: Option<String>,
+    /// Other add-on streams from the same channel, in the order to try them.
+    /// Keyed by the source id currently on a tile.
+    failover: BTreeMap<String, Vec<AcceptedStream>>,
+    /// Sources the user put on a tile. A halftime or intermission does not take these off.
+    watched: BTreeSet<String>,
+    /// Stream addresses already shown for a game. A later "find another" skips these.
+    /// Kept for this process only.
+    tried_urls: BTreeMap<String, BTreeSet<String>>,
+    /// Feed team logos, downloaded once and served locally (see `logos.rs`). `None` in tests.
+    logos: Option<Arc<LogoCache>>,
+    /// Source entries removed in the last ten seconds, so Undo can put them back.
+    /// Kept in memory only: closing the app makes a removal final.
+    pending_removals: Vec<endzone_core::sources::entries::RemovedEntry>,
+    /// The playlist or tuner lineup the shell read for the paste-box preview. Saving takes
+    /// these channels, never a list from the webview.
+    held: Option<Held>,
+}
+
+fn month_of(now: Millis) -> String {
+    let (y, m, _) = civil_date(now);
+    format!("{y:04}-{m:02}")
+}
+
+/// How Watch opens one game. `Search` has not touched a stream list yet.
+pub enum WatchStep {
+    Playing(u8),
+    Saved(String),
+    Search {
+        game: Box<endzone_core::model::Game>,
+        games: Vec<endzone_core::model::Game>,
+        urls: Vec<String>,
+    },
+}
+
+/// A catalog search that must not reopen a stream already tried for this game.
+pub struct AnotherSearch {
+    pub tile: u8,
+    pub game: endzone_core::model::Game,
+    pub games: Vec<endzone_core::model::Game>,
+    pub urls: Vec<String>,
+    /// [`SourceKind::playback_key`] values to leave out.
+    pub skip: Vec<String>,
+}
+
+/// Why Watch could not put a stream on a tile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenError {
+    /// Every tile already has a stream. Nothing was saved.
+    BoardFull,
+    Message(String),
+}
+
+impl std::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OpenError::BoardFull => write!(
+                f,
+                "All {} tiles are in use",
+                endzone_core::sources::MAX_TILES
+            ),
+            OpenError::Message(m) => f.write_str(m),
+        }
+    }
+}
+
+/// Read a band sample with the system text engine and attach the words.
+/// A failed read skips the frame, so the built-in matcher does not decide it.
+fn skip_unreadable_frame(cmd: &mut Command) -> bool {
+    let Command::ObserveFrame { read, ocr, .. } = cmd else {
+        return false;
+    };
+    let Some(sample) = ocr.take() else {
+        return false;
+    };
+    match crate::ocr::recognize(&sample) {
+        crate::ocr::Outcome::Words(words) => {
+            *read = Some(words);
+            false
+        }
+        crate::ocr::Outcome::Failed => true,
+        crate::ocr::Outcome::Unavailable => false,
+    }
+}
+
+impl Runtime {
+    pub fn new(store: Store, now: Millis) -> Self {
+        let (stored, notice) = store.load_report();
+        let watched = stored.session.watched.clone();
+        let mut rt = Self {
+            store,
+            stored,
+            mode: Mode::Demo {
+                driver: Box::new(DemoDriver::new(DEMO_SEED, Default::default())),
+                started: Instant::now(),
+            },
+            last: None,
+            stream_cache: BTreeMap::new(),
+            channel_list: None,
+            next_news: 0,
+            next_clips: 0,
+            last_error_toast: 0,
+            last_budget_save: now,
+            return_delay: BTreeMap::new(),
+            seen_live: BTreeSet::new(),
+            failed_mirrors: BTreeMap::new(),
+            failover: BTreeMap::new(),
+            watched,
+            tried_urls: BTreeMap::new(),
+            logos: None,
+            data_generation: 0,
+            notice,
+            pending_removals: Vec::new(),
+            held: None,
+        };
+        rt.sync_entries();
+        rt.rebuild(now);
+        rt
+    }
+
+    fn live_adapter(&self) -> Option<AdapterKind> {
+        let has_key = !self.stored.secret(SecretKind::Cfbd).is_empty();
+        self.stored.prefs.live_adapter(has_key)
+    }
+
+    /// Demo data unless the user has a data adapter configured or has added a stream.
+    pub fn wants_live(&self) -> bool {
+        self.live_adapter().is_some() || self.stored.session.has_streams()
+    }
+
+    pub fn is_demo(&self) -> bool {
+        matches!(self.mode, Mode::Demo { .. })
+    }
+
+    /// Recreate the engine for the current settings (mode or adapter changed).
+    /// The engine the UI is talking to (demo or live).
+    fn engine_ref(&self) -> &Engine {
+        match &self.mode {
+            Mode::Demo { driver, .. } => driver.engine(),
+            Mode::Live { engine, .. } => engine,
+        }
+    }
+
+    pub fn rebuild(&mut self, now: Millis) {
+        self.data_generation = self.data_generation.saturating_add(1);
+        let cfg = self.stored.prefs.engine_config();
+        // The phone's screens carry over to the new engine; the layer resets its times when the
+        // new clock is behind the old one.
+        let slots = self.engine_ref().slot_layer().clone();
+        if !self.wants_live() {
+            let mut driver = Box::new(DemoDriver::new(DEMO_SEED, cfg));
+            driver.engine_mut().set_slot_layer(slots);
+            self.mode = Mode::Demo {
+                driver,
+                started: Instant::now(),
+            };
+            self.last = None;
+            return;
+        }
+        let mut engine = Engine::new(EngineMode::Live, cfg);
+        engine.set_slot_layer(slots);
+        let poller = self.live_adapter().map(|kind| {
+            let adapter: Box<dyn DataAdapter> = match kind {
+                AdapterKind::Cfbd => {
+                    Box::new(CfbdAdapter::new(self.stored.secret(SecretKind::Cfbd)))
+                }
+                AdapterKind::Espn => Box::new(
+                    EspnAdapter::new(true)
+                        .with_sport_paths(self.stored.prefs.espn_paths())
+                        .with_favorites(&self.stored.prefs.favorite_sports),
+                ),
+            };
+            let used = self.stored.used_this_month(&month_of(now));
+            let mut poller = LivePoller::new(adapter, local_slate_query(now), used);
+            poller.set_poll_intervals(&self.stored.prefs.budget_config());
+            Box::new(poller)
+        });
+        // Streams only (no adapter) is explained by the status line in the snapshot.
+        if self.live_adapter() == Some(AdapterKind::Espn) {
+            engine.info(now, endzone_core::data::espn::PERSONAL_USE_NOTICE);
+        }
+        self.mode = Mode::Live {
+            engine: Box::new(engine),
+            poller,
+        };
+        self.next_news = 0;
+        self.next_clips = 0;
+        self.last = None;
+        self.refresh_tiles();
+    }
+
+    /// Push the session's tiles to the live engine (after sources change or a scoreboard).
+    fn refresh_tiles(&mut self) {
+        let released = {
+            let Mode::Live { engine, poller } = &mut self.mode else {
+                return;
+            };
+            let mut tiles = self.stored.session.engine_tiles(poller.is_some());
+            // Keep engine-side manual mapping and delay edits for tiles that still exist.
+            for t in &mut tiles {
+                if let Some(e) = engine.tiles.iter().find(|e| e.index == t.index) {
+                    if e.matched_by.as_deref() == Some("manual") {
+                        t.game_id = e.game_id.clone();
+                        t.matched_by = e.matched_by.clone();
+                    }
+                    t.delay_ms = e.delay_ms;
+                    t.delay_locked = e.delay_locked;
+                }
+            }
+            let games: Vec<_> = engine.slate.games().cloned().collect();
+            let sources = self.stored.session.sources.sources.clone();
+            session::auto_map(&mut tiles, &sources, &games);
+            let tile_sources = self.stored.session.tile_sources();
+            let previous: Vec<(u8, Option<String>)> = engine
+                .tiles
+                .iter()
+                .map(|t| (t.index, t.source_id.clone()))
+                .collect();
+            engine.set_tiles(tiles, tile_sources);
+            let current = engine.tiles.clone();
+            // A keep stays when only the mapped game changes. It goes when the
+            // stream leaves the tile.
+            previous
+                .into_iter()
+                .filter(|(index, source)| {
+                    current
+                        .iter()
+                        .find(|t| t.index == *index)
+                        .is_none_or(|t| &t.source_id != source)
+                })
+                .map(|(index, _)| index)
+                .collect::<Vec<_>>()
+        };
+        for index in released {
+            self.stored.session.kept.remove(&index);
+        }
+        let kept = self.stored.session.kept.clone();
+        if let Mode::Live { engine, .. } = &mut self.mode {
+            engine.restore_kept(&kept);
+        }
+    }
+
+    /// Re-check the tile↔game mapping after new scoreboard data.
+    fn remap_if_needed(&mut self, now: Millis) {
+        if self.reconcile_board(now) {
+            self.refresh_tiles();
+            return;
+        }
+        let games = match &self.mode {
+            Mode::Live { engine, .. } => engine.slate.games().cloned().collect::<Vec<_>>(),
+            Mode::Demo { .. } => return,
+        };
+        let Mode::Live { engine, .. } = &mut self.mode else {
+            return;
+        };
+        let mut tiles = engine.tiles.clone();
+        session::auto_map(&mut tiles, &self.stored.session.sources.sources, &games);
+        if tiles != engine.tiles {
+            let sources = self.stored.session.tile_sources();
+            engine.set_tiles(tiles, sources);
+        }
+    }
+
+    /// Drop duplicate streams, take period breaks off the grid, and put a stream back
+    /// when the picture's clock says play has resumed.
+    fn reconcile_board(&mut self, now: Millis) -> bool {
+        if self.is_demo() {
+            return false;
+        }
+        let games = match &self.mode {
+            Mode::Live { engine, .. } => engine.slate.games().cloned().collect::<Vec<_>>(),
+            Mode::Demo { .. } => return false,
+        };
+        let mut changed = false;
+        let keep: BTreeSet<String> = self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .filter_map(|t| t.source_id.clone())
+            .collect();
+        let dupes = endzone_core::sources::matching::duplicate_source_ids(
+            &self.stored.session.sources.sources,
+            &keep,
+        );
+        for id in dupes {
+            self.watched.remove(&id);
+            self.stored.session.watched.remove(&id);
+            changed |= self.stored.session.remove_source(&id);
+        }
+        let stale = endzone_core::sources::matching::stale_addon_ids(
+            &self.stored.session.sources.sources,
+            &games,
+            &keep,
+        );
+        for id in stale {
+            self.watched.remove(&id);
+            self.stored.session.watched.remove(&id);
+            changed |= self.stored.session.remove_source(&id);
+        }
+        changed |= self.drop_unopened_finals();
+        changed |= self.keep_one_copy();
+        changed |= self.park_period_breaks(now);
+        changed |= self.place_idle_sources(&games, now);
+        if changed {
+            let _ = self.store.save(&self.stored);
+        }
+        changed
+    }
+
+    /// How far this game's stream sits behind the feed. Remembered across a period break
+    /// so the tile does not come back while the picture is still in the break.
+    fn delay_for(&self, game_id: &str) -> (u64, bool) {
+        if let Mode::Live { engine, .. } = &self.mode {
+            if let Some(t) = engine
+                .tiles
+                .iter()
+                .find(|t| t.game_id.as_deref() == Some(game_id) && t.source_id.is_some())
+            {
+                return (t.delay_ms, t.delay_locked);
+            }
+        }
+        if let Some(t) = self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .find(|t| t.game_id.as_deref() == Some(game_id) && t.delay_ms > 0)
+        {
+            return (t.delay_ms, t.delay_locked);
+        }
+        self.return_delay
+            .get(game_id)
+            .copied()
+            .unwrap_or((0, false))
+    }
+
+    /// The scoreboard the stream is showing, shifted by its delay.
+    fn on_the_stream(
+        &self,
+        game: &endzone_core::model::Game,
+        now: Millis,
+    ) -> endzone_core::model::GameStatus {
+        let (delay, _) = self.delay_for(&game.id);
+        let Mode::Live { engine, .. } = &self.mode else {
+            return game.status;
+        };
+        let at = now.saturating_sub(delay);
+        engine
+            .slate
+            .game_as_of(&game.id, at)
+            .map(|g| g.status)
+            .unwrap_or(game.status)
+    }
+
+    /// A game that is already final when this run first sees it leaves the grid.
+    /// One that went final while its stream was up stays until the user removes it.
+    /// A tile with no stream lets go as soon as the game is final. The source stays
+    /// saved. A final the user kept stays.
+    fn drop_unopened_finals(&mut self) -> bool {
+        let (live, finished) = {
+            let Mode::Live { engine, .. } = &self.mode else {
+                return false;
+            };
+            let mut live = Vec::new();
+            let mut finished = Vec::new();
+            for t in &engine.tiles {
+                let Some(id) = t.game_id.clone() else {
+                    continue;
+                };
+                let Some(status) = engine.slate.game(&id).map(|g| g.status) else {
+                    continue;
+                };
+                match status {
+                    endzone_core::model::GameStatus::InProgress
+                    | endzone_core::model::GameStatus::Halftime
+                    | endzone_core::model::GameStatus::Intermission => live.push(id),
+                    // Already final when this run first sees it: take the tile down.
+                    // A game that went final while it was on a stream stays up. A tile
+                    // with no stream has nothing to keep watching, so it lets go.
+                    // A final the user kept stays across a restart.
+                    endzone_core::model::GameStatus::Final
+                        if !self.stored.session.kept.contains(&t.index)
+                            && (t.source_id.is_none() || !self.seen_live.contains(&id)) =>
+                    {
+                        finished.push((t.index, id));
+                    }
+                    _ => {}
+                }
+            }
+            (live, finished)
+        };
+        for id in live {
+            self.seen_live.insert(id);
+        }
+        let mut changed = false;
+        for (index, _id) in finished {
+            if let Some(t) = self
+                .stored
+                .session
+                .tiles
+                .iter_mut()
+                .find(|t| t.index == index)
+            {
+                t.game_id = None;
+                t.matched_by = None;
+            }
+            if self.stored.session.assign(index, None).is_ok() {
+                changed = true;
+            } else if let Mode::Live { engine, .. } = &mut self.mode {
+                if let Some(t) = engine
+                    .tiles
+                    .iter_mut()
+                    .find(|t| t.index == index && t.game_id.is_some())
+                {
+                    t.game_id = None;
+                    t.matched_by = None;
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    /// A second tile for a game already on the grid steps aside. The source stays saved
+    /// so it can be tried if the one on screen fails.
+    fn keep_one_copy(&mut self) -> bool {
+        let games = match &self.mode {
+            Mode::Live { engine, .. } => engine.slate.games().cloned().collect::<Vec<_>>(),
+            Mode::Demo { .. } => return false,
+        };
+        let extra = endzone_core::sources::matching::extra_tiles_for_same_game(
+            &self.stored.session.tiles,
+            &self.stored.session.sources.sources,
+            &games,
+            &self.watched,
+        );
+        let mut changed = false;
+        for index in extra {
+            if self.stored.session.assign(index, None).is_ok() {
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// A halftime or an intermission leaves the grid, except a source the user put up.
+    /// That one stays, muted, until they take it off. The source stays saved either way.
+    fn park_period_breaks(&mut self, now: Millis) -> bool {
+        let parked: Vec<(u8, String, u64, bool)> = {
+            let Mode::Live { engine, .. } = &self.mode else {
+                return false;
+            };
+            engine
+                .tiles
+                .iter()
+                .filter_map(|t| {
+                    let id = t.game_id.clone()?;
+                    let source = t.source_id.clone()?;
+                    // The user asked for this one. It stays up, muted, through the break.
+                    if self.watched.contains(&source) {
+                        return None;
+                    }
+                    let at = now.saturating_sub(t.delay_ms);
+                    let status = engine
+                        .slate
+                        .game_as_of(&id, at)
+                        .or_else(|| engine.slate.game(&id))
+                        .map(|g| g.status)?;
+                    matches!(
+                        status,
+                        endzone_core::model::GameStatus::Halftime
+                            | endzone_core::model::GameStatus::Intermission
+                    )
+                    .then_some((t.index, id, t.delay_ms, t.delay_locked))
+                })
+                .collect()
+        };
+        let mut changed = false;
+        for (index, id, delay, locked) in parked {
+            if delay > 0 {
+                self.return_delay.insert(id.clone(), (delay, locked));
+            }
+            if let Some(t) = self
+                .stored
+                .session
+                .tiles
+                .iter_mut()
+                .find(|t| t.index == index)
+            {
+                t.game_id = Some(id);
+                t.delay_ms = delay;
+                t.delay_locked = locked;
+            }
+            if self.stored.session.assign(index, None).is_ok() {
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Saved sources open on a free tile when the stream's clock says the game is in progress.
+    /// One source per game.
+    fn place_idle_sources(&mut self, games: &[endzone_core::model::Game], now: Millis) -> bool {
+        let playing: Vec<_> = games
+            .iter()
+            .filter(|g| self.on_the_stream(g, now) == endzone_core::model::GameStatus::InProgress)
+            .cloned()
+            .collect();
+        if playing.is_empty() {
+            return false;
+        }
+        let assigned: std::collections::BTreeSet<String> = self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .filter_map(|t| t.source_id.clone())
+            .collect();
+        let mut taken: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        for t in &self.stored.session.tiles {
+            let Some(id) = t.source_id.as_deref() else {
+                continue;
+            };
+            let Some(src) = self
+                .stored
+                .session
+                .sources
+                .sources
+                .iter()
+                .find(|s| s.id == id)
+            else {
+                continue;
+            };
+            if let Some(g) =
+                endzone_core::sources::matching::best_matched(src, playing.iter(), games)
+            {
+                taken.insert(g.id.clone());
+            }
+        }
+        // Pinned streams first, then the user's ranking. Paused sources and hidden channels
+        // never open by themselves.
+        let list = &self.stored.session.sources;
+        let mut picks: Vec<(String, String)> = playing
+            .iter()
+            .filter_map(|g| {
+                let pin = list.pin_for(&g.id)?;
+                (list.usable(pin) && !assigned.contains(pin))
+                    .then(|| (pin.to_string(), g.id.clone()))
+            })
+            .collect();
+        picks.extend(
+            list.ranked_usable()
+                .into_iter()
+                .filter(|s| s.origin != "Add-on manifest")
+                .filter(|s| !assigned.contains(&s.id))
+                .filter_map(|s| {
+                    let g =
+                        endzone_core::sources::matching::best_matched(s, playing.iter(), games)?;
+                    Some((s.id.clone(), g.id.clone()))
+                }),
+        );
+        let mut placed = false;
+        for (id, game_id) in picks {
+            if !taken.insert(game_id.clone()) {
+                continue;
+            }
+            let slot = self
+                .stored
+                .session
+                .tiles
+                .iter()
+                .find(|t| t.source_id.is_none() && t.game_id.as_deref() == Some(game_id.as_str()))
+                .map(|t| t.index);
+            let ok = if let Some(index) = slot {
+                self.stored.session.assign(index, Some(&id)).is_ok()
+            } else {
+                self.stored.session.assign_next(&id).is_ok()
+            };
+            if ok {
+                if let Some((delay, locked)) = self.return_delay.get(&game_id).copied() {
+                    if let Some(t) = self
+                        .stored
+                        .session
+                        .tiles
+                        .iter_mut()
+                        .find(|t| t.source_id.as_deref() == Some(id.as_str()))
+                    {
+                        if t.delay_ms == 0 {
+                            t.delay_ms = delay;
+                            t.delay_locked = locked;
+                        }
+                    }
+                }
+                placed = true;
+            }
+        }
+        placed
+    }
+
+    /// Manifest addresses of the add-ons that are switched on, best-ranked first.
+    pub fn addon_manifest_urls(&self) -> Vec<String> {
+        self.stored
+            .session
+            .sources
+            .entries
+            .iter()
+            .filter(|e| {
+                e.enabled
+                    && e.kind == endzone_core::sources::entries::EntryKind::Addon
+                    && !e.address.is_empty()
+            })
+            .map(|e| e.address.clone())
+            .collect()
+    }
+
+    pub fn slate_games(&self) -> Vec<endzone_core::model::Game> {
+        match &self.mode {
+            Mode::Live { engine, .. } => engine.slate.games().cloned().collect(),
+            Mode::Demo { driver, .. } => driver.engine().slate.games().cloned().collect(),
+        }
+    }
+
+    fn tile_playing(&self, game_id: &str) -> Option<u8> {
+        let from_engine = match &self.mode {
+            Mode::Live { engine, .. } => engine.tiles.iter().find_map(|t| {
+                (t.game_id.as_deref() == Some(game_id) && t.source_id.is_some()).then_some(t.index)
+            }),
+            Mode::Demo { .. } => None,
+        };
+        from_engine.or_else(|| {
+            self.stored.session.tiles.iter().find_map(|t| {
+                (t.game_id.as_deref() == Some(game_id) && t.source_id.is_some()).then_some(t.index)
+            })
+        })
+    }
+
+    /// What Watch should do. A saved source is used as it is. A search is only
+    /// the list of manifests; the stream list is fetched after the caller picks
+    /// one channel.
+    pub fn watch_step(&self, game_id: &str) -> Result<WatchStep, String> {
+        let games = self.slate_games();
+        let game = games
+            .iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or_else(|| "That game isn't on the board".to_string())?;
+        if let Some(index) = self.tile_playing(game_id) {
+            return Ok(WatchStep::Playing(index));
+        }
+        if let Some(id) = self.saved_for(&game, &games) {
+            return Ok(WatchStep::Saved(id));
+        }
+        let urls = self.addon_manifest_urls();
+        if urls.is_empty() {
+            return Err("No stream in your sources for this game".into());
+        }
+        Ok(WatchStep::Search {
+            game: Box::new(game),
+            games,
+            urls,
+        })
+    }
+
+    /// Search the catalogs again for the game on this tile, skipping streams already shown.
+    pub fn another_search(&mut self, tile: u8) -> Result<AnotherSearch, String> {
+        if self.is_demo() {
+            return Err("No other stream for this game".into());
+        }
+        let (game_id, source_id, linear) = {
+            let t = self
+                .stored
+                .session
+                .tiles
+                .iter()
+                .find(|t| t.index == tile)
+                .ok_or("No such tile")?;
+            (t.game_id.clone(), t.source_id.clone(), t.linear)
+        };
+        if source_id.is_none() {
+            return Err("This tile has no stream".into());
+        }
+        if linear {
+            return Err("A channel isn't matched to a game".into());
+        }
+        let game_id = game_id.ok_or("That tile isn't on a game")?;
+        let games = self.slate_games();
+        let game = games
+            .iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or_else(|| "That game isn't on the board".to_string())?;
+        self.note_played(tile);
+        let mut skip = self.tried_urls.get(&game_id).cloned().unwrap_or_default();
+        let other_ids: Vec<String> = self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .filter(|t| t.index != tile)
+            .filter_map(|t| t.source_id.clone())
+            .collect();
+        for id in other_ids {
+            if let Some(key) = self.source_key(Some(&id)) {
+                skip.insert(key);
+            }
+        }
+        let urls = self.addon_manifest_urls();
+        if urls.is_empty() {
+            return Err("No other stream for this game".into());
+        }
+        Ok(AnotherSearch {
+            tile,
+            game,
+            games,
+            urls,
+            skip: skip.into_iter().collect(),
+        })
+    }
+
+    /// Put `stream` on this tile in place of the one playing. The game stays.
+    pub fn replace_stream(
+        &mut self,
+        now: Millis,
+        tile: u8,
+        stream: &AcceptedStream,
+        channel_name: &str,
+        description: &str,
+        siblings: &[AcceptedStream],
+        manifest_url: Option<&str>,
+    ) -> Result<u8, String> {
+        let (game_id, current_id) = {
+            let t = self
+                .stored
+                .session
+                .tiles
+                .iter()
+                .find(|t| t.index == tile)
+                .ok_or("No such tile")?;
+            (t.game_id.clone(), t.source_id.clone())
+        };
+        let incoming = stream.kind.playback_key();
+        if incoming.is_some() && self.source_key(current_id.as_deref()) == incoming {
+            return Err("That stream is already on this tile".into());
+        }
+        let other_ids: Vec<String> = self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .filter(|t| t.index != tile)
+            .filter_map(|t| t.source_id.clone())
+            .collect();
+        if incoming.as_ref().is_some_and(|key| {
+            other_ids
+                .iter()
+                .any(|id| self.source_key(Some(id)).as_ref() == Some(key))
+        }) {
+            return Err("That stream is already on another tile".into());
+        }
+        let name = endzone_core::sources::clean_label(
+            channel_name.trim(),
+            endzone_core::sources::MAX_LABEL,
+        );
+        // Match an already saved stream by its address. The channel title is the game,
+        // so a name match would hand back the source already on this tile.
+        let saved =
+            incoming.as_ref().and_then(|key| {
+                self.stored.session.sources.sources.iter().find_map(|s| {
+                    (s.kind.playback_key().as_ref() == Some(key)).then(|| s.id.clone())
+                })
+            });
+        if saved
+            .as_deref()
+            .is_some_and(|id| current_id.as_deref() == Some(id))
+        {
+            return Err("That stream is already on this tile".into());
+        }
+        let reused = saved.is_some();
+        let id = if let Some(id) = saved {
+            id
+        } else {
+            let id = self
+                .stored
+                .session
+                .sources
+                .add_addon_stream(stream, &name)
+                .ok_or("The stream could not be saved")?
+                .id
+                .clone();
+            if let Some(url) = manifest_url {
+                self.attach_to_addon(&id, url)?;
+            }
+            id
+        };
+        if self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .any(|t| t.index != tile && t.source_id.as_deref() == Some(id.as_str()))
+        {
+            return Err("That stream is already on another tile".into());
+        }
+        if !reused {
+            self.keep_channel_text(&id, channel_name, description, stream);
+        }
+        self.note_played(tile);
+        self.stored
+            .session
+            .swap_source(tile, &id)
+            .map_err(|e| e.to_string())?;
+        self.apply_linear(&id, false);
+        self.hold(&id);
+        self.remember_failover(&id, siblings);
+        if let Some(game_id) = game_id {
+            if let Some(key) = stream.kind.playback_key() {
+                self.tried_urls.entry(game_id).or_default().insert(key);
+            }
+        }
+        self.after_sources_change(now)?;
+        Ok(tile)
+    }
+
+    fn source_key(&self, id: Option<&str>) -> Option<String> {
+        let id = id?;
+        self.stored
+            .session
+            .sources
+            .get(id)
+            .and_then(|s| s.kind.playback_key())
+    }
+
+    /// Remember the address currently on this tile, under its game.
+    fn note_played(&mut self, tile: u8) {
+        let (game_id, source_id) = {
+            let Some(t) = self.stored.session.tiles.iter().find(|t| t.index == tile) else {
+                return;
+            };
+            (t.game_id.clone(), t.source_id.clone())
+        };
+        let Some(game_id) = game_id else {
+            return;
+        };
+        let Some(key) = self.source_key(source_id.as_deref()) else {
+            return;
+        };
+        self.tried_urls.entry(game_id).or_default().insert(key);
+    }
+
+    fn saved_for(
+        &self,
+        game: &endzone_core::model::Game,
+        games: &[endzone_core::model::Game],
+    ) -> Option<String> {
+        let busy: BTreeSet<&str> = self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .filter_map(|t| {
+                let sid = t.source_id.as_deref()?;
+                let other = t.game_id.as_deref().is_some_and(|id| id != game.id);
+                other.then_some(sid)
+            })
+            .collect();
+        let list = &self.stored.session.sources;
+        if let Some(pin) = list.pin_for(&game.id) {
+            if !busy.contains(pin) && list.usable(pin) {
+                return Some(pin.to_string());
+            }
+        }
+        // Best match wins; between equal matches, the higher-ranked source.
+        list.ranked_usable()
+            .into_iter()
+            .enumerate()
+            .filter(|(_, s)| !busy.contains(s.id.as_str()))
+            .filter(|(_, s)| endzone_core::sources::matching::fits_game(s, game, games))
+            .max_by_key(|(i, s)| {
+                (
+                    endzone_core::sources::matching::match_rank(s, game, games),
+                    std::cmp::Reverse(*i),
+                )
+            })
+            .map(|(_, s)| s.id.clone())
+    }
+
+    /// Put a saved source on a free tile. A source already on a tile stays there.
+    pub fn assign_saved(&mut self, now: Millis, source_id: &str) -> Result<u8, String> {
+        if let Some(index) = self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .find(|t| t.source_id.as_deref() == Some(source_id))
+            .map(|t| t.index)
+        {
+            self.hold(source_id);
+            return Ok(index);
+        }
+        let index = self
+            .stored
+            .session
+            .assign_next(source_id)
+            .map_err(|e| e.to_string())?;
+        self.watched.insert(source_id.to_string());
+        self.after_sources_change(now)?;
+        Ok(index)
+    }
+
+    /// Save one channel's chosen mirror and return the tile it landed on.
+    ///
+    /// A saved stream can be taken straight back off the tile (another copy of the game
+    /// was already up, or the board reconciled before the tile was held). This tries the
+    /// chosen mirror, then the other streams from that channel, until one stays.
+    pub fn open_fetched(
+        &mut self,
+        now: Millis,
+        channel_name: &str,
+        description: &str,
+        stream: &AcceptedStream,
+        siblings: &[AcceptedStream],
+        linear: bool,
+        manifest_url: Option<&str>,
+    ) -> Result<u8, OpenError> {
+        let mut queue = Vec::new();
+        queue.push(stream.clone());
+        for next in siblings {
+            if queue.iter().any(|s| s.kind == next.kind) {
+                continue;
+            }
+            queue.push(next.clone());
+        }
+        let mut last = OpenError::Message("The stream could not be saved".into());
+        for candidate in queue.into_iter().take(4) {
+            let rest: Vec<AcceptedStream> = siblings
+                .iter()
+                .filter(|s| s.kind != candidate.kind)
+                .cloned()
+                .collect();
+            match self.open_one(
+                now,
+                channel_name,
+                description,
+                &candidate,
+                &rest,
+                linear,
+                manifest_url,
+            ) {
+                Ok(index) => return Ok(index),
+                Err(OpenError::BoardFull) => return Err(OpenError::BoardFull),
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    }
+
+    fn tile_of(&self, id: &str) -> Option<u8> {
+        self.stored
+            .session
+            .tiles
+            .iter()
+            .find(|t| t.source_id.as_deref() == Some(id))
+            .map(|t| t.index)
+    }
+
+    fn open_one(
+        &mut self,
+        now: Millis,
+        channel_name: &str,
+        description: &str,
+        stream: &AcceptedStream,
+        siblings: &[AcceptedStream],
+        linear: bool,
+        manifest_url: Option<&str>,
+    ) -> Result<u8, OpenError> {
+        let name = endzone_core::sources::clean_label(
+            channel_name.trim(),
+            endzone_core::sources::MAX_LABEL,
+        );
+        let existing = endzone_core::sources::matching::saved_source_id(
+            &self.stored.session.sources.sources,
+            &name,
+            &stream.kind,
+        );
+        if let Some(id) = &existing {
+            if let Some(index) = self.tile_of(id) {
+                self.apply_linear(id, linear);
+                let _ = self.after_sources_change(now);
+                return Ok(index);
+            }
+        }
+        if !self.has_room() {
+            return Err(OpenError::BoardFull);
+        }
+        let added = existing.is_none();
+        let id = self
+            .save_addon_stream(
+                stream,
+                channel_name,
+                description,
+                siblings,
+                linear,
+                manifest_url,
+            )
+            .map_err(OpenError::Message)?;
+        // Watch puts the stream on a tile (adding from Settings never does).
+        if self.tile_of(&id).is_none() {
+            if self.place(&id).is_ok() {
+                self.hold(&id);
+            }
+        } else {
+            self.hold(&id);
+        }
+        self.after_sources_change(now).map_err(OpenError::Message)?;
+        if let Some(index) = self.tile_of(&id) {
+            return Ok(index);
+        }
+        if added {
+            self.forget_source(&id);
+        }
+        Err(OpenError::Message(
+            "The stream was saved, but it did not stay on a tile".into(),
+        ))
+    }
+
+    fn has_room(&self) -> bool {
+        self.stored
+            .session
+            .tiles
+            .iter()
+            .any(|t| t.source_id.is_none())
+            || self.stored.session.tiles.len() < endzone_core::sources::MAX_TILES
+    }
+
+    /// Take a source back out when Watch saved it and no tile kept it.
+    fn forget_source(&mut self, id: &str) {
+        self.stored.session.remove_source(id);
+        self.watched.remove(id);
+        self.stored.session.watched.remove(id);
+        let _ = self.store.save(&self.stored);
+    }
+
+    fn live_games(&self) -> Vec<endzone_core::model::Game> {
+        match &self.mode {
+            Mode::Live { engine, .. } => engine
+                .slate
+                .games()
+                .filter(|g| {
+                    matches!(
+                        g.status,
+                        endzone_core::model::GameStatus::InProgress
+                            | endzone_core::model::GameStatus::Halftime
+                            | endzone_core::model::GameStatus::Intermission
+                            | endzone_core::model::GameStatus::Delayed
+                    )
+                })
+                .cloned()
+                .collect(),
+            Mode::Demo { .. } => Vec::new(),
+        }
+    }
+
+    pub fn tick(&mut self, now: Millis) -> UiSnapshot {
+        if self.reconcile_board(now) {
+            self.refresh_tiles();
+        }
+        // Finals never close on their own: the user keeps, swaps or removes the tile.
+        let mut snap = match &mut self.mode {
+            Mode::Demo { driver, started } => {
+                driver.snapshot_at(started.elapsed().as_millis() as u64)
+            }
+            Mode::Live { engine, .. } => engine.tick(now),
+        };
+        self.prune_failed_mirrors(now);
+        snap.data_status = self.data_status(now);
+        if let Some(text) = self.notice.take() {
+            snap.toasts.insert(
+                0,
+                endzone_core::engine::ToastView {
+                    id: 0,
+                    kind: endzone_core::engine::ToastKind::Info,
+                    text,
+                    at: now,
+                },
+            );
+        }
+        if let Some(cache) = &self.logos {
+            // The webview only ever gets local `ezlogo:` URLs; downloads run off this thread.
+            cache.rewrite(&mut snap.games, now);
+            cache.pump();
+        }
+        self.last = Some(snap.clone());
+        snap
+    }
+
+    /// Serve feed team logos from the local cache from now on.
+    pub fn set_logo_cache(&mut self, cache: Arc<LogoCache>) {
+        self.logos = Some(cache);
+    }
+
+    /// The logo cache, when the shell has a cache directory.
+    pub fn logo_cache(&self) -> Option<Arc<LogoCache>> {
+        self.logos.clone()
+    }
+
+    pub fn snapshot(&mut self, now: Millis) -> UiSnapshot {
+        match &self.last {
+            Some(s) => s.clone(),
+            None => self.tick(now),
+        }
+    }
+
+    /// Whether a picture sample is due. Live mode uses the wall clock; demo mode uses
+    /// the same elapsed clock as [`Runtime::command`]. An early frame skips the text read.
+    pub fn frame_due(&self, tile: u8, now: Millis) -> bool {
+        match &self.mode {
+            Mode::Live { engine, .. } => engine.frame_due(tile, now),
+            Mode::Demo { driver, started } => driver
+                .engine()
+                .frame_due(tile, started.elapsed().as_millis() as u64),
+        }
+    }
+
+    /// How long the polling thread sleeps between passes (Settings → Commercial check, never
+    /// slower than 1 s). Read on every pass, so a change applies without a restart.
+    pub fn loop_interval_ms(&self) -> u64 {
+        self.stored.prefs.loop_interval_ms()
+    }
+
+    pub fn command(&mut self, now: Millis, mut cmd: Command) -> CommandResult {
+        // A picture sample sooner than the commercial check is dropped before the text read.
+        if let (Command::ObserveFrame { tile, .. }, Mode::Live { engine, .. }) = (&cmd, &self.mode)
+        {
+            if !engine.frame_due(*tile, now) {
+                return CommandResult {
+                    ok: true,
+                    message: None,
+                    label: None,
+                };
+            }
+        }
+        if skip_unreadable_frame(&mut cmd) {
+            self.tick(now);
+            return CommandResult {
+                ok: true,
+                message: None,
+                label: None,
+            };
+        }
+        let res = match &mut self.mode {
+            Mode::Demo { driver, started } => {
+                driver.command(started.elapsed().as_millis() as u64, cmd)
+            }
+            Mode::Live { engine, .. } => {
+                let remember = match &cmd {
+                    Command::SetCommercials { tile, .. } => Some(*tile),
+                    _ => None,
+                };
+                let before = engine.tiles.clone();
+                let r = engine.command(now, cmd);
+                let kept = engine.kept_tiles();
+                let tiles_changed = engine.tiles != before;
+                if tiles_changed {
+                    let tiles = engine.tiles.clone();
+                    self.stored.session.sync_from_engine(&tiles);
+                }
+                let saved_breaks = remember.is_some() && r.ok;
+                if let Some(tile) = remember.filter(|_| r.ok) {
+                    let off = engine
+                        .tiles
+                        .iter()
+                        .find(|t| t.index == tile)
+                        .is_some_and(|t| t.breaks_off);
+                    self.stored.session.set_breaks_off(tile, off);
+                }
+                if self.stored.session.kept != kept {
+                    self.stored.session.kept = kept;
+                    let _ = self.store.save(&self.stored);
+                } else if tiles_changed || saved_breaks {
+                    let _ = self.store.save(&self.stored);
+                }
+                r
+            }
+        };
+        self.tick(now);
+        res
+    }
+
+    // ---- settings ----
+
+    pub fn settings(&self) -> SettingsView {
+        self.stored.view()
+    }
+
+    pub fn save_settings(
+        &mut self,
+        now: Millis,
+        patch: &serde_json::Value,
+    ) -> Result<SettingsView, String> {
+        let before_adapter = self.live_adapter();
+        let next = self
+            .stored
+            .prefs
+            .patched(patch)
+            .map_err(|e| e.to_string())?;
+        let feeds_changed = next.news_feeds != self.stored.prefs.news_feeds
+            || next.clip_playlists != self.stored.prefs.clip_playlists;
+        let boards_changed = next.favorite_sports != self.stored.prefs.favorite_sports
+            || next.espn_sport_paths != self.stored.prefs.espn_sport_paths;
+        self.stored.prefs = next;
+        // An add-on address saved through Settings gets its source entry.
+        self.sync_entries();
+        self.store.save(&self.stored)?;
+        if self.live_adapter() != before_adapter
+            || self.wants_live() == self.is_demo()
+            || boards_changed
+        {
+            self.rebuild(now);
+        } else {
+            let cfg = self.stored.prefs.engine_config();
+            let budget = self.stored.prefs.budget_config();
+            match &mut self.mode {
+                Mode::Demo { driver, .. } => driver.engine_mut().apply_config(&cfg),
+                Mode::Live { engine, poller } => {
+                    engine.apply_config(&cfg);
+                    // Poll intervals apply on the next pass; the month's call count is kept.
+                    if let Some(p) = poller {
+                        p.set_poll_intervals(&budget);
+                    }
+                    if feeds_changed {
+                        engine.clear_media();
+                        self.next_news = 0;
+                        self.next_clips = 0;
+                    }
+                }
+            }
+        }
+        Ok(self.stored.view())
+    }
+
+    pub fn set_secret(
+        &mut self,
+        now: Millis,
+        kind: SecretKind,
+        value: &str,
+    ) -> Result<SettingsView, String> {
+        self.stored.set_secret(kind, value)?;
+        self.store.save(&self.stored)?;
+        if kind == SecretKind::Cfbd {
+            self.rebuild(now);
+        } else {
+            self.next_clips = 0;
+        }
+        Ok(self.stored.view())
+    }
+
+    // ---- sources ----
+
+    pub fn sources(&self) -> session::SourcesState {
+        let mut state = self.stored.session.state();
+        state.pending = self
+            .pending_removals
+            .iter()
+            .map(|r| session::PendingRemoval {
+                entry_id: r.entry.id.clone(),
+                name: r.entry.name.clone(),
+                channels: r.sources.len(),
+                expires_at: r.expires_at(),
+            })
+            .collect();
+        state
+    }
+
+    fn after_sources_change(&mut self, now: Millis) -> Result<session::SourcesState, String> {
+        self.sync_entries();
+        self.prune_removals(now);
+        self.store.save(&self.stored)?;
+        if self.wants_live() == self.is_demo() {
+            self.rebuild(now);
+        } else {
+            self.refresh_tiles();
+        }
+        self.tick(now);
+        Ok(self.sources())
+    }
+
+    /// Put a saved source on a free tile (Watch only; adding a source never does this).
+    /// `Err` means every tile already has one.
+    fn place(&mut self, id: &str) -> Result<u8, String> {
+        self.stored
+            .session
+            .assign_next(id)
+            .map_err(|e| e.to_string())
+    }
+
+    /// This source was put up by the user. A period break leaves it on the grid.
+    fn hold(&mut self, id: &str) {
+        self.watched.insert(id.to_string());
+        self.stored.session.watched.insert(id.to_string());
+    }
+
+    /// Save a stream address as a stream-link entry (tests; the UI uses `save_source`).
+    #[cfg(test)]
+    pub fn add_stream_url(
+        &mut self,
+        now: Millis,
+        url: &str,
+        hint: Option<String>,
+    ) -> Result<session::SourcesState, String> {
+        // Adding only saves. A stream goes on a tile from Live.
+        let hint = hint.map(|h| h.trim().to_string()).unwrap_or_default();
+        self.stored
+            .session
+            .sources
+            .add_stream_link("", url, &hint, &[])
+            .map_err(|e| e.to_string())?;
+        self.after_sources_change(now)
+    }
+
+    pub fn cache_triage(
+        &mut self,
+        now: Millis,
+        manifest_url: &str,
+        content_type: &str,
+        channel_id: &str,
+        t: StreamTriage,
+    ) {
+        self.stream_cache.insert(
+            (
+                manifest_url.to_string(),
+                content_type.to_string(),
+                channel_id.to_string(),
+            ),
+            (now, t),
+        );
+    }
+
+    /// A read ahead of Watch. A fresh list stored while it was in flight (for example by a
+    /// Watch or a Sources read) is newer and stays.
+    pub fn cache_prefetched(
+        &mut self,
+        now: Millis,
+        manifest_url: &str,
+        content_type: &str,
+        channel_id: &str,
+        t: StreamTriage,
+    ) {
+        if self
+            .cached_triage(now, manifest_url, content_type, channel_id)
+            .is_none()
+        {
+            self.cache_triage(now, manifest_url, content_type, channel_id, t);
+        }
+    }
+
+    /// The stream list read for this channel, while it is still fresh. An older one is a miss,
+    /// so its addresses are read again.
+    pub fn cached_triage(
+        &self,
+        now: Millis,
+        manifest_url: &str,
+        content_type: &str,
+        channel_id: &str,
+    ) -> Option<StreamTriage> {
+        self.stream_cache
+            .get(&(
+                manifest_url.to_string(),
+                content_type.to_string(),
+                channel_id.to_string(),
+            ))
+            .filter(|(read_at, _)| addon::stream_list_fresh(*read_at, now))
+            .map(|(_, t)| t.clone())
+    }
+
+    /// The channel cards already read for these manifests, in list order.
+    pub fn cached_channels(&self, urls: &[String]) -> Option<Vec<CachedChannel>> {
+        let (cached_urls, channels) = self.channel_list.as_ref()?;
+        (cached_urls == urls).then(|| channels.clone())
+    }
+
+    pub fn store_channels(&mut self, urls: Vec<String>, channels: Vec<CachedChannel>) {
+        self.channel_list = Some((urls, channels));
+    }
+
+    /// The chosen stream and the other streams from that channel, later ones first.
+    pub fn cached_choice(
+        &self,
+        now: Millis,
+        manifest_url: &str,
+        content_type: &str,
+        channel_id: &str,
+        index: usize,
+    ) -> Option<(AcceptedStream, Vec<AcceptedStream>)> {
+        let t = self.cached_triage(now, manifest_url, content_type, channel_id)?;
+        let stream = t.accepted.get(index)?.clone();
+        Some((stream, siblings_after(&t.accepted, index)))
+    }
+
+    /// Save a stream picked from an add-on. Adding only saves; nothing goes on a tile.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_addon_stream(
+        &mut self,
+        now: Millis,
+        stream: &AcceptedStream,
+        channel_name: &str,
+        description: &str,
+        siblings: &[AcceptedStream],
+        linear: bool,
+        manifest_url: Option<&str>,
+    ) -> Result<session::SourcesState, String> {
+        self.save_addon_stream(
+            stream,
+            channel_name,
+            description,
+            siblings,
+            linear,
+            manifest_url,
+        )?;
+        self.after_sources_change(now)
+    }
+
+    /// Save (or refresh) an add-on stream and return its id. It joins the add-on's entry.
+    fn save_addon_stream(
+        &mut self,
+        stream: &AcceptedStream,
+        channel_name: &str,
+        description: &str,
+        siblings: &[AcceptedStream],
+        linear: bool,
+        manifest_url: Option<&str>,
+    ) -> Result<String, String> {
+        let name = endzone_core::sources::clean_label(
+            channel_name.trim(),
+            endzone_core::sources::MAX_LABEL,
+        );
+        if let Some(id) = endzone_core::sources::matching::saved_source_id(
+            &self.stored.session.sources.sources,
+            &name,
+            &stream.kind,
+        ) {
+            self.refresh_saved(&id, stream, siblings, channel_name, description);
+            self.apply_linear(&id, linear);
+            return Ok(id);
+        }
+        let id = self
+            .stored
+            .session
+            .sources
+            .add_addon_stream(stream, &name)
+            .ok_or("The stream could not be saved")?
+            .id
+            .clone();
+        self.keep_channel_text(&id, channel_name, description, stream);
+        self.apply_linear(&id, linear);
+        self.remember_failover(&id, siblings);
+        if let Some(url) = manifest_url {
+            self.attach_to_addon(&id, url)?;
+        }
+        Ok(id)
+    }
+
+    /// The stream belongs to this add-on. The entry is created when the address is new,
+    /// so a watched stream is not left for `ensure_entries` to adopt.
+    fn attach_to_addon(&mut self, source_id: &str, manifest_url: &str) -> Result<(), String> {
+        let url = manifest_url.trim();
+        if url.is_empty() {
+            return Ok(());
+        }
+        let eid = match self
+            .stored
+            .session
+            .sources
+            .addon_entry(url)
+            .map(|e| e.id.clone())
+        {
+            Some(id) => id,
+            None => self
+                .stored
+                .session
+                .sources
+                .add_addon("Add-on", url)
+                .map_err(|e| e.to_string())?,
+        };
+        self.stored.session.sources.attach(&eid, source_id);
+        Ok(())
+    }
+
+    /// Remember whether this stream is a linear network, and keep that tile unmapped.
+    /// A tile the user mapped to a game is not a channel (the core's `assign_games` rule).
+    fn apply_linear(&mut self, id: &str, linear: bool) {
+        self.stored.session.sources.set_linear(id, linear);
+        let channel = self
+            .stored
+            .session
+            .sources
+            .get(id)
+            .is_some_and(endzone_core::sources::matching::is_channel_source);
+        if let Some(t) = self
+            .stored
+            .session
+            .tiles
+            .iter_mut()
+            .find(|t| t.source_id.as_deref() == Some(id))
+        {
+            t.linear = channel && t.matched_by.as_deref() != Some("manual");
+            if t.linear {
+                t.game_id = None;
+                t.matched_by = Some("channel".into());
+            }
+        }
+    }
+
+    /// Remember the channel title, not the mirror's network label.
+    fn keep_channel_text(
+        &mut self,
+        id: &str,
+        channel_name: &str,
+        description: &str,
+        stream: &AcceptedStream,
+    ) {
+        let existing = self
+            .stored
+            .session
+            .sources
+            .get(id)
+            .map(|s| s.match_text.clone())
+            .unwrap_or_default();
+        let text = endzone_core::sources::matching::channel_text_to_keep(
+            channel_name,
+            description,
+            &stream.match_text,
+            &existing,
+            &self.live_games(),
+        );
+        let _ = self.stored.session.sources.set_match_text(id, &text);
+    }
+
+    /// The channel is already saved. Refresh the address when nothing is playing it.
+    /// A tile that is already on this channel keeps its address so playback is not restarted;
+    /// the new address is remembered as the next try if that one fails.
+    fn refresh_saved(
+        &mut self,
+        id: &str,
+        stream: &AcceptedStream,
+        siblings: &[AcceptedStream],
+        channel_name: &str,
+        description: &str,
+    ) {
+        let on_tile = self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .any(|t| t.source_id.as_deref() == Some(id));
+        if !on_tile {
+            let _ = self
+                .stored
+                .session
+                .sources
+                .set_stream(id, stream.kind.clone(), String::new());
+        }
+        self.keep_channel_text(id, channel_name, description, stream);
+        let stored = self.stored.session.sources.get(id).map(|s| s.kind.clone());
+        let mut next = Vec::new();
+        if on_tile {
+            next.push(stream.clone());
+        }
+        next.extend(siblings.iter().cloned());
+        next.retain(|s| stored.as_ref() != Some(&s.kind));
+        self.remember_failover(id, &next);
+    }
+
+    fn remember_failover(&mut self, source_id: &str, siblings: &[AcceptedStream]) {
+        let next: Vec<_> = siblings
+            .iter()
+            .filter(|s| !matches!(s.kind, endzone_core::model::SourceKind::Demo))
+            .cloned()
+            .collect();
+        if next.is_empty() {
+            self.failover.remove(source_id);
+            self.stored.session.sources.clear_mirrors(source_id);
+        } else {
+            let kinds = next.iter().map(|s| s.kind.clone()).collect();
+            self.failover.insert(source_id.to_string(), next);
+            self.stored.session.sources.set_mirrors(source_id, kinds);
+        }
+    }
+
+    /// Mirrors saved with the source. Used when this process has not seen the channel yet.
+    fn saved_mirrors(&self, id: &str) -> Vec<AcceptedStream> {
+        self.stored
+            .session
+            .sources
+            .mirrors_of(id)
+            .into_iter()
+            .filter(|k| !matches!(k, endzone_core::model::SourceKind::Demo))
+            .map(|kind| AcceptedStream {
+                label: String::new(),
+                match_text: String::new(),
+                kind,
+                not_web_ready: false,
+                handled_as: String::new(),
+            })
+            .collect()
+    }
+
+    /// Put the next untried stream from the same add-on channel into the library.
+    /// These addresses were saved with the channel, so a title that does not repeat
+    /// the matchup is still an alternate of the stream already on the tile.
+    fn take_sibling(&mut self, current: &str, skip: &BTreeSet<String>) -> Option<String> {
+        let mut rest = match self.failover.remove(current) {
+            Some(list) => list,
+            None => self.saved_mirrors(current),
+        };
+        if rest.is_empty() {
+            return None;
+        }
+        let current_kind = self
+            .stored
+            .session
+            .sources
+            .get(current)
+            .map(|s| s.kind.clone());
+        let name = self
+            .stored
+            .session
+            .sources
+            .get(current)
+            .and_then(|s| s.broadcast_hint.clone())
+            .unwrap_or_default();
+        let on_tiles: BTreeSet<String> = self
+            .stored
+            .session
+            .tiles
+            .iter()
+            .filter_map(|t| t.source_id.clone())
+            .collect();
+        while !rest.is_empty() {
+            let stream = rest.remove(0);
+            if current_kind.as_ref().is_some_and(|k| k == &stream.kind) {
+                continue;
+            }
+            let existing_id = self
+                .stored
+                .session
+                .sources
+                .sources
+                .iter()
+                .find(|s| s.kind == stream.kind)
+                .map(|s| s.id.clone());
+            if let Some(id) = existing_id {
+                if id != current
+                    && !on_tiles.contains(&id)
+                    && !skip.contains(&id)
+                    && self.stored.session.sources.usable(&id)
+                {
+                    self.remember_failover(&id, &rest);
+                    self.stored.session.sources.clear_mirrors(current);
+                    return Some(id);
+                }
+                continue;
+            }
+            let was_linear = self
+                .stored
+                .session
+                .sources
+                .get(current)
+                .is_some_and(|s| s.linear);
+            let id = match self.stored.session.sources.add_addon_stream(&stream, &name) {
+                Some(added) => added.id.clone(),
+                None => continue,
+            };
+            if was_linear {
+                self.stored.session.sources.set_linear(&id, true);
+            }
+            // The new address belongs to the same source entry as the one that failed.
+            let entry = self
+                .stored
+                .session
+                .sources
+                .entry_of(current)
+                .map(|e| e.id.clone());
+            if let Some(eid) = entry {
+                self.stored.session.sources.attach(&eid, &id);
+            }
+            self.remember_failover(&id, &rest);
+            self.stored.session.sources.clear_mirrors(current);
+            return Some(id);
+        }
+        self.stored.session.sources.clear_mirrors(current);
+        None
+    }
+
+    /// Another saved add-on stream from the same channel that fits this game.
+    /// A shared hint on two streams the user added is not enough.
+    fn same_channel_mirror(
+        &self,
+        current: &str,
+        skip: &BTreeSet<String>,
+        game_id: Option<&str>,
+        games: &[endzone_core::model::Game],
+    ) -> Option<String> {
+        let source = self.stored.session.sources.get(current)?;
+        if source.origin != "Add-on manifest" {
+            return None;
+        }
+        let hint = source.broadcast_hint.clone().filter(|h| !h.is_empty())?;
+        let kind = source.kind.clone();
+        let game = game_id.and_then(|id| games.iter().find(|g| g.id == id));
+        self.stored
+            .session
+            .sources
+            .ranked_usable()
+            .into_iter()
+            .find(|s| {
+                s.id != current
+                    && !skip.contains(&s.id)
+                    && s.origin == "Add-on manifest"
+                    && s.broadcast_hint.as_deref() == Some(hint.as_str())
+                    && s.kind != kind
+                    && game.is_some_and(|g| {
+                        endzone_core::sources::matching::fits_game(s, g, games)
+                            || self.stored.session.tiles.iter().any(|t| {
+                                t.source_id.as_deref() == Some(s.id.as_str())
+                                    && t.game_id.as_deref() == Some(g.id.as_str())
+                            })
+                    })
+            })
+            .map(|s| s.id.clone())
+    }
+
+    pub fn remove_source(
+        &mut self,
+        now: Millis,
+        id: &str,
+    ) -> Result<session::SourcesState, String> {
+        if !self.stored.session.remove_source(id) {
+            return Err("No such source".into());
+        }
+        self.watched.remove(id);
+        self.stored.session.watched.remove(id);
+        self.after_sources_change(now)
+    }
+
+    /// The stream on this tile failed to load. Try the next add-on mirror from the
+    /// same channel, then another saved stream of the same game.
+    pub fn try_mirror(&mut self, now: Millis, tile: u8) -> Result<session::SourcesState, String> {
+        if self.is_demo() {
+            return Err("No other stream for this game".into());
+        }
+        let (game_id, current) = {
+            let t = self
+                .stored
+                .session
+                .tiles
+                .iter()
+                .find(|t| t.index == tile)
+                .ok_or("No such tile")?;
+            let current = t.source_id.clone().ok_or("This tile has no stream")?;
+            (t.game_id.clone(), current)
+        };
+        // Failures are kept per game; a tile with no game yet keeps them under its own key, so
+        // the same-channel fallback below doesn't cycle back to an address that just failed.
+        let fail_key = game_id.clone().unwrap_or_else(|| format!("tile:{tile}"));
+        self.failed_mirrors
+            .entry(fail_key.clone())
+            .or_default()
+            .insert(current.clone(), now);
+        let mut skip = self.failed_ids(&fail_key, now);
+        for t in &self.stored.session.tiles {
+            if t.index != tile {
+                if let Some(id) = &t.source_id {
+                    skip.insert(id.clone());
+                }
+            }
+        }
+        let games = match &self.mode {
+            Mode::Live { engine, .. } => engine.slate.games().cloned().collect::<Vec<_>>(),
+            Mode::Demo { .. } => Vec::new(),
+        };
+        // The user's ranking decides: the pin for this game, then enabled sources from the
+        // top of the list. The failed stream's own channel mirrors are tried at its rank.
+        let plan =
+            self.stored
+                .session
+                .sources
+                .fallback_order(&games, game_id.as_deref(), &current, &skip);
+        let mut next = None;
+        for step in plan {
+            match step {
+                FallbackStep::Pinned(id) | FallbackStep::Source(id) => {
+                    next = Some(id);
+                    break;
+                }
+                FallbackStep::CurrentEntry => {
+                    if let Some(id) = self.take_sibling(&current, &skip) {
+                        next = Some(id);
+                        break;
+                    }
+                    if let Some(id) =
+                        self.same_channel_mirror(&current, &skip, game_id.as_deref(), &games)
+                    {
+                        next = Some(id);
+                        break;
+                    }
+                }
+            }
+        }
+        let next = next.ok_or("No other stream for this game")?;
+        self.note_played(tile);
+        self.stored
+            .session
+            .swap_source(tile, &next)
+            .map_err(|e| e.to_string())?;
+        self.note_played(tile);
+        // Keep the replacement through a period break, and drop the failed address's list.
+        self.hold(&next);
+        self.failover.remove(&current);
+        self.stored.session.sources.clear_mirrors(&current);
+        self.after_sources_change(now)
+    }
+
+    fn failed_ids(&self, game_id: &str, now: Millis) -> BTreeSet<String> {
+        self.failed_mirrors
+            .get(game_id)
+            .map(|m| {
+                m.iter()
+                    .filter(|(_, at)| now.saturating_sub(**at) < MIRROR_FAIL_TTL_MS)
+                    .map(|(id, _)| id.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn prune_failed_mirrors(&mut self, now: Millis) {
+        for m in self.failed_mirrors.values_mut() {
+            m.retain(|_, at| now.saturating_sub(*at) < MIRROR_FAIL_TTL_MS);
+        }
+        self.failed_mirrors.retain(|_, m| !m.is_empty());
+    }
+
+    pub fn assign_source(
+        &mut self,
+        now: Millis,
+        tile: u8,
+        source_id: Option<&str>,
+    ) -> Result<session::SourcesState, String> {
+        self.stored
+            .session
+            .assign(tile, source_id)
+            .map_err(|e| e.to_string())?;
+        self.after_sources_change(now)
+    }
+
+    // ---- polling ----
+
+    /// Requests due now (data per the polling budget, plus the user's feeds/playlists).
+    pub fn due_jobs(&mut self, now: Millis) -> Vec<Job> {
+        let generation = self.data_generation;
+        let Mode::Live { engine, poller } = &mut self.mode else {
+            return vec![];
+        };
+        let mut jobs: Vec<Job> = poller
+            .as_mut()
+            .map(|p| {
+                p.query = local_slate_query(now);
+                p.due(now, engine)
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .map(|j| Job {
+                kind: JobKind::Data(j.target),
+                request: j.request,
+                generation,
+            })
+            .collect();
+        if now >= self.next_news {
+            self.next_news = now + NEWS_EVERY_MS;
+            for f in &self.stored.prefs.news_feeds {
+                if let Ok(request) = media::feed_request(&f.url) {
+                    jobs.push(Job {
+                        kind: JobKind::News {
+                            label: f.label.clone(),
+                        },
+                        request,
+                        generation,
+                    });
+                }
+            }
+        }
+        if now >= self.next_clips {
+            self.next_clips = now + CLIPS_EVERY_MS;
+            let key = self.stored.secret(SecretKind::Youtube);
+            if !key.is_empty() {
+                for p in &self.stored.prefs.clip_playlists {
+                    let id = media::uploads_playlist_id(p).unwrap_or_else(|| p.clone());
+                    jobs.push(Job {
+                        kind: JobKind::Clips,
+                        generation,
+                        request: media::playlist_request(&id, &key),
+                    });
+                }
+            }
+        }
+        jobs
+    }
+
+    /// Feed a finished request back in. Data-feed failures go to the poller's health (backoff
+    /// and the status line in the snapshot); other errors become a rate-limited toast. Nothing
+    /// shown ever includes a key.
+    pub fn ingest(&mut self, now: Millis, job: &Job, body: Result<String, FetchFailure>) {
+        if job.generation != self.data_generation {
+            return;
+        }
+        let Mode::Live { engine, poller } = &mut self.mode else {
+            return;
+        };
+        let host = crate::net::host_of(&job.request.url).to_string();
+        let mut feed_reported = false;
+        let result: Result<(), String> = match &job.kind {
+            JobKind::Data(t) => match poller.as_mut() {
+                Some(p) => {
+                    let r = p.ingest_response(engine, now, t, &host, body.as_deref());
+                    // Scoreboard failures and feed-wide ones (offline, rate limit, refused key)
+                    // are on the status line; a single play-by-play page failing is not.
+                    feed_reported = r.is_err()
+                        && (matches!(t, PollTarget::Scoreboard(_))
+                            || body.as_ref().err().is_some_and(FetchFailure::is_global));
+                    r
+                }
+                None => Err("no adapter".into()),
+            },
+            JobKind::News { label } => body.map_err(|e| e.to_string()).map(|b| {
+                for item in media::parse_feed(&b, label, now, 6).into_iter().rev() {
+                    engine.add_news(item);
+                }
+            }),
+            JobKind::Clips => body.map_err(|e| e.to_string()).and_then(|b| {
+                let clips = media::parse_playlist_items(&b, now).map_err(|e| e.to_string())?;
+                for c in clips.into_iter().rev() {
+                    engine.add_clip(c);
+                }
+                Ok(())
+            }),
+        };
+        if let Err(e) = result {
+            // The status line already explains feed-wide problems; toast the rest.
+            if !feed_reported && now.saturating_sub(self.last_error_toast) >= ERROR_TOAST_EVERY_MS {
+                self.last_error_toast = now;
+                let what = match job.kind {
+                    JobKind::Data(_) => "Data",
+                    JobKind::News { .. } => "News feed",
+                    JobKind::Clips => "Clips",
+                };
+                let msg = format!("{what}: {e}");
+                let msg = endzone_core::secret::scrub(&msg, &self.stored.secret(SecretKind::Cfbd));
+                let msg =
+                    endzone_core::secret::scrub(&msg, &self.stored.secret(SecretKind::Youtube));
+                engine.info(now, msg);
+            }
+        }
+        if matches!(job.kind, JobKind::Data(PollTarget::Scoreboard(_))) {
+            self.remap_if_needed(now);
+        }
+        self.note_budget(now);
+    }
+
+    /// "Retry now" on the data status line: poll on the next tick.
+    pub fn retry_data(&mut self) -> Result<(), String> {
+        match &mut self.mode {
+            Mode::Live {
+                poller: Some(p), ..
+            } => {
+                p.health.retry_now();
+                Ok(())
+            }
+            _ => Err("No data adapter to retry".into()),
+        }
+    }
+
+    /// The status line for the snapshot (live mode only).
+    fn data_status(&self, now: Millis) -> Option<DataStatus> {
+        let Mode::Live { poller, .. } = &self.mode else {
+            return None;
+        };
+        match poller {
+            Some(p) => p.health.status(now).map(|mut s| {
+                s.message =
+                    endzone_core::secret::scrub(&s.message, &self.stored.secret(SecretKind::Cfbd));
+                s
+            }),
+            None => Some(health::no_adapter_status()),
+        }
+    }
+
+    fn note_budget(&mut self, now: Millis) {
+        let Mode::Live {
+            poller: Some(p), ..
+        } = &self.mode
+        else {
+            return;
+        };
+        let used = p.used_this_month();
+        self.stored.note_budget(&month_of(now), used);
+        if now.saturating_sub(self.last_budget_save) >= BUDGET_SAVE_EVERY_MS {
+            self.last_budget_save = now;
+            let _ = self.store.save(&self.stored);
+        }
+    }
+
+    pub fn persist(&self) {
+        let _ = self.store.save(&self.stored);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use endzone_core::model::{
+        DetectionMode, Game, GameStatus, Situation, SourceKind, Sport, Team, WinProb,
+    };
+    use std::path::PathBuf;
+
+    const NOW: Millis = 1_794_679_200_000;
+
+    fn rt(name: &str) -> (Runtime, PathBuf) {
+        let d = std::env::temp_dir().join(format!("endzone-rt-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        (Runtime::new(Store::new(&d), NOW), d)
+    }
+
+    /// Save an add-on stream and put it on a tile, as Watch does. Adding from Settings only
+    /// saves, so the mirror tests use this to get a stream onto the grid.
+    fn add_on_tile(
+        r: &mut Runtime,
+        now: Millis,
+        stream: &AcceptedStream,
+        name: &str,
+        description: &str,
+        siblings: &[AcceptedStream],
+        linear: bool,
+    ) -> Result<session::SourcesState, String> {
+        let id = r.save_addon_stream(stream, name, description, siblings, linear, None)?;
+        if r.tile_of(&id).is_none() {
+            r.place(&id)?;
+        }
+        r.hold(&id);
+        r.after_sources_change(now)
+    }
+
+    #[test]
+    fn a_job_from_a_replaced_adapter_is_ignored() {
+        let (mut r, d) = rt("gen");
+        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
+            .unwrap();
+        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
+            .unwrap();
+        let old = r.due_jobs(NOW)[0].clone();
+        r.rebuild(NOW + 1);
+        let before = r.tick(NOW + 2).data_status.map(|s| s.kind);
+        r.ingest(
+            NOW + 3,
+            &old,
+            Err(FetchFailure::Other {
+                host: "api.example.org".into(),
+                why: "down".into(),
+            }),
+        );
+        assert_eq!(r.tick(NOW + 4).data_status.map(|s| s.kind), before);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn daylight_bias_is_applied_only_while_daylight_is_in_effect() {
+        assert_eq!(offset_from(300, -60, false), -5 * 3600);
+        assert_eq!(offset_from(300, -60, true), -4 * 3600);
+    }
+
+    #[test]
+    fn first_run_is_demo_with_no_sources_and_no_calls() {
+        let (mut r, d) = rt("demo");
+        assert!(r.is_demo());
+        assert!(r.sources().sources.is_empty());
+        assert!(r.due_jobs(NOW).is_empty());
+        let s = r.tick(NOW);
+        assert_eq!(s.mode, EngineMode::Demo);
+        assert!(!s.tiles.is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn adding_a_stream_only_saves_and_a_stream_on_a_tile_switches_to_live() {
+        let (mut r, d) = rt("streams");
+        let st = r
+            .add_stream_url(
+                NOW,
+                "https://stream.example.org/live/index.m3u8",
+                Some("Ch 4".into()),
+            )
+            .unwrap();
+        assert_eq!(st.sources.len(), 1);
+        // Add only saves: no tile, no hold, nothing plays, still the demo.
+        assert!(st.tiles.is_empty());
+        assert!(r.watched.is_empty() && r.stored.session.watched.is_empty());
+        assert!(r.is_demo());
+        assert_eq!(st.entries.len(), 1);
+        assert_eq!(
+            st.entries[0].kind,
+            endzone_core::sources::entries::EntryKind::StreamLink
+        );
+        // Putting it on a tile (Live) is a separate step.
+        r.assign_saved(NOW, "src-1").unwrap();
+        assert!(!r.is_demo());
+        let snap = r.tick(NOW + 1_000);
+        assert_eq!(snap.mode, EngineMode::Live);
+        assert_eq!(snap.tiles.len(), 1);
+        assert_eq!(snap.tiles[0].detection, DetectionMode::DataAndScorebug);
+        assert_eq!(
+            snap.tiles[0].source.as_ref().unwrap().type_label,
+            "HLS stream URL"
+        );
+        // Streams only: no data adapter, so nothing is polled, and the status line says why.
+        assert!(r.due_jobs(NOW + 2_000).is_empty());
+        let st = snap.data_status.as_ref().expect("streams-only status line");
+        assert_eq!(st.kind, health::DataStatusKind::NoAdapter);
+        assert_eq!(st.actions, vec![health::Recovery::OpenSettings]);
+        assert!(r.retry_data().is_err());
+        assert!(r
+            .add_stream_url(NOW, "magnet:?xt=urn:btih:0", None)
+            .is_err());
+        r.remove_source(NOW, "src-1").unwrap();
+        assert!(r.is_demo());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn commercial_detection_stays_off_for_that_stream_after_a_restart() {
+        let (mut r, d) = rt("breaks-off");
+        r.add_stream_url(
+            NOW,
+            "https://stream.example.org/live/index.m3u8",
+            Some("Ch 4".into()),
+        )
+        .unwrap();
+        r.assign_saved(NOW, "src-1").unwrap();
+        let off = r.command(NOW + 1, Command::SetCommercials { tile: 0, on: false });
+        assert!(off.ok, "{off:?}");
+        assert!(r.tick(NOW + 2).tiles[0].breaks_off);
+        drop(r);
+        let mut again = Runtime::new(Store::new(&d), NOW + 3);
+        assert!(again.tick(NOW + 4).tiles[0].breaks_off);
+        let on = again.command(NOW + 5, Command::SetCommercials { tile: 0, on: true });
+        assert!(on.ok, "{on:?}");
+        assert!(!again.tick(NOW + 6).tiles[0].breaks_off);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn find_another_skips_urls_already_played_and_replaces_the_tile() {
+        let (mut r, d) = rt("another");
+        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
+            .unwrap();
+        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
+            .unwrap();
+        let jobs = r.due_jobs(NOW);
+        let sb = jobs
+            .iter()
+            .find(|j| {
+                matches!(
+                    j.kind,
+                    JobKind::Data(PollTarget::Scoreboard(Sport::CollegeFootball))
+                )
+            })
+            .unwrap()
+            .clone();
+        let body = include_str!("../../crates/endzone-core/fixtures/cfbd/scoreboard.json");
+        r.ingest(NOW, &sb, Ok(body.into()));
+        r.tick(NOW + 1);
+        r.stored.prefs.saved_addons.push(session::SavedAddon {
+            name: "Example".into(),
+            url: "https://addons.example.net/manifest.json".into(),
+        });
+        r.add_stream_url(
+            NOW + 2,
+            "https://stream.example.org/wrong.m3u8",
+            Some("Wrong".into()),
+        )
+        .unwrap();
+        r.assign_saved(NOW + 2, "src-1").unwrap();
+        let tile = r
+            .stored
+            .session
+            .tiles
+            .iter()
+            .find(|t| t.source_id.is_some())
+            .unwrap()
+            .index;
+        {
+            let t = r
+                .stored
+                .session
+                .tiles
+                .iter_mut()
+                .find(|t| t.index == tile)
+                .unwrap();
+            t.game_id = Some("901".into());
+            t.matched_by = Some("manual".into());
+            t.linear = false;
+        }
+        let search = r.another_search(tile).unwrap();
+        assert_eq!(search.game.id, "901");
+        assert!(search.skip.iter().any(|u| u.ends_with("/wrong.m3u8")));
+        let next = stream("https://stream.example.org/right.m3u8", "Right");
+        r.replace_stream(NOW + 3, tile, &next, "Right", "USC at Lakeshire", &[], None)
+            .unwrap();
+        let playing = r
+            .stored
+            .session
+            .tiles
+            .iter()
+            .find(|t| t.index == tile)
+            .unwrap();
+        assert_eq!(playing.game_id.as_deref(), Some("901"));
+        let src = r
+            .stored
+            .session
+            .sources
+            .get(playing.source_id.as_deref().unwrap())
+            .unwrap();
+        assert!(src.kind.playback_key().unwrap().ends_with("/right.m3u8"));
+        let again = r.another_search(tile).unwrap();
+        assert!(again.skip.iter().any(|u| u.ends_with("/wrong.m3u8")));
+        assert!(again.skip.iter().any(|u| u.ends_with("/right.m3u8")));
+        let same = stream("https://stream.example.org/right.m3u8", "Right");
+        assert!(r
+            .replace_stream(NOW + 4, tile, &same, "Right", "", &[], None)
+            .is_err());
+        let refreshed = stream("https://stream.example.org/right.m3u8?token=new", "Right");
+        assert!(r
+            .replace_stream(NOW + 5, tile, &refreshed, "Right", "", &[], None)
+            .is_err());
+        let still = r
+            .stored
+            .session
+            .tiles
+            .iter()
+            .find(|t| t.index == tile)
+            .unwrap();
+        let still_src = r
+            .stored
+            .session
+            .sources
+            .get(still.source_id.as_deref().unwrap())
+            .unwrap();
+        assert!(still_src
+            .kind
+            .playback_key()
+            .unwrap()
+            .ends_with("/right.m3u8"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn cfbd_key_and_adapter_start_live_polling_without_leaking_the_key() {
+        let (mut r, d) = rt("cfbd");
+        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
+            .unwrap();
+        assert!(r.is_demo(), "no key yet → still demo");
+        let v = r
+            .set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
+            .unwrap();
+        assert_eq!(v.cfbd_key_hint, "set (…1234)");
+        assert!(!r.is_demo());
+        let jobs = r.due_jobs(NOW);
+        assert!(matches!(
+            jobs[0].kind,
+            JobKind::Data(PollTarget::Scoreboard(Sport::CollegeFootball))
+        ));
+        assert!(!jobs[0].request.url.contains("cfbd-key-not-real"));
+        let body = include_str!("../../crates/endzone-core/fixtures/cfbd/scoreboard.json");
+        let sb = jobs[0].clone();
+        r.ingest(NOW, &sb, Ok(body.into()));
+        let snap = r.tick(NOW + 1_000);
+        assert!(!snap.games.is_empty());
+        assert_eq!(snap.tiles.len(), session::DATA_ONLY_TILES);
+        assert!(snap.tiles.iter().any(|t| t.game_id.is_some()));
+        assert_eq!(snap.data_status, None, "healthy feed: no status line");
+        // A feed-wide failure becomes the status line (not a toast), with the key nowhere.
+        r.ingest(
+            NOW + 2_000,
+            &sb,
+            Err(FetchFailure::Unauthorized {
+                host: "api.example.org".into(),
+                status: 401,
+            }),
+        );
+        let snap = r.tick(NOW + 3_000);
+        let st = snap.data_status.clone().expect("status line");
+        assert_eq!(st.kind, health::DataStatusKind::BadKey);
+        assert!(st.actions.contains(&health::Recovery::OpenSettings));
+        let json = serde_json::to_string(&snap).unwrap();
+        assert!(!json.contains("cfbd-key-not-real"));
+        assert!(snap.toasts.iter().all(|t| !t.text.starts_with("Data:")));
+        assert!(
+            r.due_jobs(NOW + 600_000).is_empty(),
+            "refused key: no polling"
+        );
+        r.retry_data().unwrap();
+        assert!(
+            !r.due_jobs(NOW + 600_000).is_empty(),
+            "retry now polls again"
+        );
+        // A non-feed-wide failure (one play-by-play page) still toasts, scrubbed.
+        let plays = Job {
+            kind: JobKind::Data(PollTarget::Plays("g1".into())),
+            request: sb.request.clone(),
+            generation: r.data_generation,
+        };
+        r.ingest(
+            NOW + 700_000,
+            &plays,
+            Err(FetchFailure::Other {
+                host: "api.example.org".into(),
+                why: "bad cfbd-key-not-real-1234".into(),
+            }),
+        );
+        let snap = r.tick(NOW + 700_001);
+        assert!(snap
+            .toasts
+            .iter()
+            .all(|t| !t.text.contains("cfbd-key-not-real")));
+        assert!(snap.toasts.iter().any(|t| t.text.starts_with("Data:")));
+        let file = std::fs::read_to_string(d.join(crate::settings::FILE_NAME)).unwrap();
+        assert!(file.contains("cfbd-key-not-real-1234"), "stored locally");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn timing_settings_apply_live_without_a_rebuild() {
+        let (mut r, d) = rt("timing");
+        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
+            .unwrap();
+        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-5678")
+            .unwrap();
+        assert!(!r.is_demo());
+        assert_eq!(r.loop_interval_ms(), 1_000, "the old 1 s tick");
+        let generation = r.data_generation;
+        let first = r.due_jobs(NOW);
+        assert!(first
+            .iter()
+            .any(|j| matches!(j.kind, JobKind::Data(PollTarget::Scoreboard(_)))));
+        let polls = |r: &mut Runtime, at: Millis| {
+            r.due_jobs(at)
+                .iter()
+                .any(|j| matches!(j.kind, JobKind::Data(PollTarget::Scoreboard(_))))
+        };
+        assert!(!polls(&mut r, NOW + 6_000), "15 s scoreboard not up yet");
+        let v = r
+            .save_settings(
+                NOW + 6_000,
+                &serde_json::json!({
+                    "scoreboardPollMs": 5_000, "playsPollMs": 45_000, "breakCheckMs": 500,
+                    "bigMomentHoldMs": 25_000, "defaultStreamDelayMs": 30_000,
+                    "watermarkConfidence": 0.85
+                }),
+            )
+            .unwrap();
+        assert_eq!(v.prefs.scoreboard_poll_ms, 5_000);
+        assert_eq!(r.data_generation, generation, "no rebuild");
+        assert_eq!(r.loop_interval_ms(), 500);
+        let Mode::Live { engine, poller } = &r.mode else {
+            panic!("live")
+        };
+        assert_eq!(poller.as_ref().unwrap().poll_intervals(), (5_000, 45_000));
+        assert_eq!(engine.detector.cfg.check_interval_ms, 500);
+        assert_eq!(engine.director.cfg.big_moment.hold_ms, 25_000);
+        assert_eq!(engine.director.cfg.latency.default_stream_delay_ms, 30_000);
+        assert_eq!(engine.director.cfg.content.watermark.enter, 0.85);
+        // The faster scoreboard is due at once (5 s since the last one).
+        assert!(polls(&mut r, NOW + 6_000));
+        // Stored and clamped: a reload keeps them, and an out-of-range save is clamped.
+        let v = r
+            .save_settings(NOW + 7_000, &serde_json::json!({"scoreboardPollMs": 1}))
+            .unwrap();
+        assert_eq!(v.prefs.scoreboard_poll_ms, 5_000);
+        let (reloaded, _) = Store::new(&d).load_report();
+        assert_eq!(reloaded.prefs.plays_poll_ms, 45_000);
+        assert_eq!(reloaded.prefs.default_stream_delay_ms, 30_000);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn settings_apply_without_rebuilding_the_demo() {
+        let (mut r, d) = rt("settings");
+        let v = r
+            .save_settings(
+                NOW,
+                &serde_json::json!({
+                    "directorMargin": 6, "breakPresentation": "collapse",
+                    "masterVolume": 40, "masterMuted": true
+                }),
+            )
+            .unwrap();
+        assert_eq!(v.prefs.director_margin, 6.0);
+        assert_eq!((v.prefs.master_volume, v.prefs.master_muted), (40, true));
+        assert!(r.is_demo());
+        assert!(r
+            .save_settings(NOW, &serde_json::json!({"dataAdapter": "espn"}))
+            .is_err());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn copy_protected_channels_are_refused() {
+        let (mut r, d) = rt("drm");
+        let ch = Channel {
+            number: Some("4.1".into()),
+            name: "Ch A".into(),
+            url: "http://192.168.1.50:5004/auto/v4.1".into(),
+            hd: true,
+            drm: true,
+            group: None,
+            headers: vec![],
+        };
+        let ok = Channel {
+            drm: false,
+            url: "http://192.168.1.50:5004/auto/v4.2".into(),
+            ..ch.clone()
+        };
+        let tuner = SaveRequest {
+            kind: Some(endzone_core::sources::detect::DetectedKind::Tuner),
+            address: "192.168.1.50:5004".into(),
+            ..Default::default()
+        };
+        // Nothing read yet: the webview can't save a lineup the shell never read.
+        assert!(r.save_source(NOW, &tuner).is_err());
+        // A lineup read for a different address is not used either.
+        r.hold_preview(Held {
+            kind: endzone_core::sources::entries::EntryKind::Tuner,
+            address: "192.168.1.99".into(),
+            channels: vec![ok.clone()],
+            skipped: 0,
+        });
+        assert!(r.save_source(NOW, &tuner).is_err());
+        r.hold_preview(Held {
+            kind: endzone_core::sources::entries::EntryKind::Tuner,
+            address: "192.168.1.50:5004".into(),
+            channels: vec![ch.clone(), ok.clone()],
+            skipped: 0,
+        });
+        let st = r.save_source(NOW, &tuner).unwrap();
+        assert_eq!(st.sources.len(), 1, "the copy-protected channel is refused");
+        assert_eq!(st.sources[0].label, "Antenna tuner · ch 4.1");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn news_feeds_are_polled_in_live_mode_only() {
+        let (mut r, d) = rt("news");
+        r.save_settings(
+            NOW,
+            &serde_json::json!({"newsFeeds": [{"label": "Mine", "url": "https://news.example.org/rss"}]}),
+        )
+        .unwrap();
+        assert!(r.due_jobs(NOW).is_empty());
+        r.add_stream_url(NOW, "https://stream.example.org/a.m3u8", None)
+            .unwrap();
+        r.assign_saved(NOW, "src-1").unwrap();
+        let jobs = r.due_jobs(NOW);
+        assert_eq!(jobs.len(), 1);
+        let rss = r#"<rss><channel><item><title>Lakeshire wins</title><link>https://news.example.org/a</link><description>body</description></item></channel></rss>"#;
+        r.ingest(NOW, &jobs[0], Ok(rss.into()));
+        let snap = r.tick(NOW + 1);
+        assert_eq!(snap.news[0].headline, "Lakeshire wins");
+        assert!(
+            r.due_jobs(NOW + 1_000).is_empty(),
+            "not again for 10 minutes"
+        );
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    fn stream(url: &str, label: &str) -> AcceptedStream {
+        AcceptedStream {
+            label: label.into(),
+            match_text: "Example at Home".into(),
+            kind: SourceKind::StreamUrl {
+                url: url.into(),
+                headers: vec![],
+            },
+            not_web_ready: false,
+            handled_as: "Direct URL".into(),
+        }
+    }
+
+    fn triage(url: &str) -> StreamTriage {
+        StreamTriage {
+            accepted: vec![stream(url, "Mirror A")],
+            ignored: vec![],
+        }
+    }
+
+    /// Nov 28 audit E2: a channel's stream list is used for a few minutes, then read again, so
+    /// Watch hours after launch does not get the launch-time (often tokenized) address.
+    #[test]
+    fn a_cached_stream_list_expires() {
+        let (mut r, d) = rt("triage-ttl");
+        let key = ("https://addons.example.net/manifest.json", "tv", "ch-1");
+        r.cache_triage(
+            NOW,
+            key.0,
+            key.1,
+            key.2,
+            triage("https://stream.example.org/a.m3u8"),
+        );
+        assert!(r.cached_triage(NOW, key.0, key.1, key.2).is_some());
+        let last = NOW + addon::STREAM_LIST_TTL_MS;
+        assert!(r.cached_triage(last, key.0, key.1, key.2).is_some());
+        assert!(r.cached_triage(last + 1, key.0, key.1, key.2).is_none());
+        assert!(r.cached_choice(last + 1, key.0, key.1, key.2, 0).is_none());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A read ahead of Watch never replaces a fresh list stored while it was in flight, so the
+    /// row the user picked still points at the same stream. A stale one is replaced.
+    #[test]
+    fn a_prefetch_keeps_a_fresher_stream_list() {
+        let (mut r, d) = rt("triage-prefetch");
+        let key = ("https://addons.example.net/manifest.json", "tv", "ch-1");
+        let url = |t: &StreamTriage| match &t.accepted[0].kind {
+            SourceKind::StreamUrl { url, .. } => url.clone(),
+            other => panic!("{other:?}"),
+        };
+        r.cache_triage(
+            NOW + 5,
+            key.0,
+            key.1,
+            key.2,
+            triage("https://stream.example.org/fresh.m3u8"),
+        );
+        r.cache_prefetched(
+            NOW + 6,
+            key.0,
+            key.1,
+            key.2,
+            triage("https://stream.example.org/prefetch.m3u8"),
+        );
+        let kept = r.cached_triage(NOW + 6, key.0, key.1, key.2).unwrap();
+        assert_eq!(url(&kept), "https://stream.example.org/fresh.m3u8");
+        let later = NOW + 5 + addon::STREAM_LIST_TTL_MS + 1;
+        r.cache_prefetched(
+            later,
+            key.0,
+            key.1,
+            key.2,
+            triage("https://stream.example.org/prefetch.m3u8"),
+        );
+        let replaced = r.cached_triage(later, key.0, key.1, key.2).unwrap();
+        assert_eq!(url(&replaced), "https://stream.example.org/prefetch.m3u8");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_failed_addon_stream_tries_the_next_mirror_from_that_channel() {
+        let (mut r, d) = rt("mirrors");
+        let first = stream("https://stream.example.org/a.m3u8", "Mirror A");
+        let second = stream("https://stream.example.org/b.m3u8", "Mirror B");
+        let third = stream("https://stream.example.org/c.m3u8", "Mirror C");
+        add_on_tile(
+            &mut r,
+            NOW,
+            &first,
+            "Example at Home",
+            "",
+            &[second, third],
+            false,
+        )
+        .unwrap();
+        let st = r.try_mirror(NOW + 1, 0).unwrap();
+        assert!(
+            st.sources.iter().any(
+                |s| matches!(&s.kind, SourceKind::StreamUrl { url, .. } if url.ends_with("/a.m3u8"))
+            ),
+            "the failed address stays saved"
+        );
+        assert!(st.sources.iter().any(
+            |s| matches!(&s.kind, SourceKind::StreamUrl { url, .. } if url.ends_with("/b.m3u8"))
+        ));
+        let tile_id = st.tiles[0].source_id.as_deref();
+        let playing = st.sources.iter().find(|s| Some(s.id.as_str()) == tile_id);
+        match playing.map(|s| &s.kind) {
+            Some(SourceKind::StreamUrl { url, .. }) => {
+                assert_eq!(url, "https://stream.example.org/b.m3u8");
+            }
+            other => panic!("unexpected source {other:?}"),
+        }
+        let st = r.try_mirror(NOW + 2, 0).unwrap();
+        let tile_id = st.tiles[0].source_id.as_deref();
+        let playing = st.sources.iter().find(|s| Some(s.id.as_str()) == tile_id);
+        match playing.map(|s| &s.kind) {
+            Some(SourceKind::StreamUrl { url, .. }) => {
+                assert_eq!(url, "https://stream.example.org/c.m3u8");
+            }
+            other => panic!("unexpected source {other:?}"),
+        }
+        assert_eq!(st.sources.len(), 3);
+        assert!(r.try_mirror(NOW + 3, 0).is_err());
+        // A cooled-down failure can be tried again, and nothing was deleted.
+        let game = Game {
+            id: "g".into(),
+            sport: Sport::CollegeFootball,
+            home: Team {
+                id: "iws".into(),
+                abbr: "IWS".into(),
+                name: "Ironwood State".into(),
+                color: "#888888".into(),
+                rank: None,
+                short_name: String::new(),
+                aliases: Vec::new(),
+                logo: None,
+                conference: None,
+            },
+            away: Team {
+                id: "cwt".into(),
+                abbr: "CWT".into(),
+                name: "Coldwater Tech".into(),
+                color: "#888888".into(),
+                rank: None,
+                short_name: String::new(),
+                aliases: Vec::new(),
+                logo: None,
+                conference: None,
+            },
+            home_score: 0,
+            away_score: 0,
+            status: GameStatus::InProgress,
+            period: 1,
+            clock_secs: 900,
+            situation: Situation::default(),
+            win_prob: Some(WinProb::new(0.5)),
+            pregame: None,
+            broadcasts: vec![],
+            last_play_text: None,
+            starts_at: None,
+            baseball: None,
+            season_type: None,
+            soccer: None,
+            team_stats: Vec::new(),
+        };
+        if let Mode::Live { engine, .. } = &mut r.mode {
+            engine.ingest_scoreboard(NOW, vec![game]);
+        }
+        r.stored.session.tiles[0].game_id = Some("g".into());
+        for src in &mut r.stored.session.sources.sources {
+            src.match_text = "Coldwater Tech at Ironwood State".into();
+        }
+        let again = r.try_mirror(NOW + MIRROR_FAIL_TTL_MS + 4, 0).unwrap();
+        assert_eq!(again.sources.len(), 3);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_mapped_game_tries_a_mirror_whose_title_does_not_name_it() {
+        let (mut r, d) = rt("mirror-generic");
+        let first = stream("https://stream.example.org/a.m3u8", "Mirror A");
+        let second = stream("https://stream.example.org/b.m3u8", "Mirror B");
+        add_on_tile(&mut r, NOW, &first, "Example at Home", "", &[second], false).unwrap();
+        let game = Game {
+            id: "g".into(),
+            sport: Sport::CollegeFootball,
+            home: Team {
+                id: "iws".into(),
+                abbr: "IWS".into(),
+                name: "Ironwood State".into(),
+                color: "#888888".into(),
+                rank: None,
+                short_name: String::new(),
+                aliases: Vec::new(),
+                logo: None,
+                conference: None,
+            },
+            away: Team {
+                id: "cwt".into(),
+                abbr: "CWT".into(),
+                name: "Coldwater Tech".into(),
+                color: "#888888".into(),
+                rank: None,
+                short_name: String::new(),
+                aliases: Vec::new(),
+                logo: None,
+                conference: None,
+            },
+            home_score: 0,
+            away_score: 0,
+            status: GameStatus::InProgress,
+            period: 1,
+            clock_secs: 900,
+            situation: Situation::default(),
+            win_prob: Some(WinProb::new(0.5)),
+            pregame: None,
+            broadcasts: vec![],
+            last_play_text: None,
+            starts_at: None,
+            baseball: None,
+            season_type: None,
+            soccer: None,
+            team_stats: Vec::new(),
+        };
+        if let Mode::Live { engine, .. } = &mut r.mode {
+            engine.ingest_scoreboard(NOW, vec![game]);
+        }
+        r.stored.session.tiles[0].game_id = Some("g".into());
+        let st = r.try_mirror(NOW + 1, 0).unwrap();
+        let tile_id = st.tiles[0].source_id.as_deref();
+        let playing = st.sources.iter().find(|s| Some(s.id.as_str()) == tile_id);
+        match playing.map(|s| &s.kind) {
+            Some(SourceKind::StreamUrl { url, .. }) => {
+                assert_eq!(url, "https://stream.example.org/b.m3u8");
+            }
+            other => panic!("unexpected source {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_channel_mirror_is_tried_after_the_memory_list_is_gone() {
+        let (mut r, d) = rt("mirror-kept");
+        let first = stream("https://stream.example.org/a.m3u8", "Mirror A");
+        let second = stream("https://stream.example.org/b.m3u8", "Mirror B");
+        add_on_tile(
+            &mut r,
+            NOW,
+            &first,
+            "Coldwater Tech at Ironwood State",
+            "",
+            &[second],
+            false,
+        )
+        .unwrap();
+        r.failover.clear();
+        let st = r.try_mirror(NOW + 1, 0).unwrap();
+        let tile_id = st.tiles[0].source_id.clone().unwrap();
+        assert!(r.watched.contains(&tile_id));
+        let playing = st.sources.iter().find(|s| s.id == tile_id);
+        match playing.map(|s| &s.kind) {
+            Some(SourceKind::StreamUrl { url, .. }) => {
+                assert_eq!(url, "https://stream.example.org/b.m3u8");
+            }
+            other => panic!("unexpected source {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    fn football(id: &str, status: GameStatus) -> Game {
+        Game {
+            id: id.into(),
+            sport: Sport::CollegeFootball,
+            home: Team {
+                id: "iws".into(),
+                abbr: "IWS".into(),
+                name: "Ironwood State".into(),
+                color: "#888888".into(),
+                rank: None,
+                short_name: String::new(),
+                aliases: Vec::new(),
+                logo: None,
+                conference: None,
+            },
+            away: Team {
+                id: "cwt".into(),
+                abbr: "CWT".into(),
+                name: "Coldwater Tech".into(),
+                color: "#888888".into(),
+                rank: None,
+                short_name: String::new(),
+                aliases: Vec::new(),
+                logo: None,
+                conference: None,
+            },
+            home_score: 17,
+            away_score: 21,
+            status,
+            period: 4,
+            clock_secs: 0,
+            situation: Situation::default(),
+            win_prob: Some(WinProb::new(0.5)),
+            pregame: None,
+            broadcasts: vec![],
+            last_play_text: None,
+            starts_at: None,
+            baseball: None,
+            season_type: None,
+            soccer: None,
+            team_stats: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_bad_saved_mirror_is_not_added() {
+        let (mut r, d) = rt("bad-mirror");
+        let first = stream("https://stream.example.org/a.m3u8", "Main");
+        add_on_tile(
+            &mut r,
+            NOW,
+            &first,
+            "Coldwater Tech at Ironwood State",
+            "",
+            &[],
+            false,
+        )
+        .unwrap();
+        let id = r.stored.session.tiles[0].source_id.clone().unwrap();
+        r.failover.clear();
+        r.stored.session.sources.set_mirrors(
+            &id,
+            vec![SourceKind::StreamUrl {
+                url: "file:///x".into(),
+                headers: vec![],
+            }],
+        );
+        let before = r.stored.session.sources.len();
+        let err = r.try_mirror(NOW + 1, 0).unwrap_err();
+        assert!(err.contains("No other stream"), "{err}");
+        assert_eq!(r.stored.session.sources.len(), before);
+        assert!(r.stored.session.sources.sources.iter().all(
+            |s| !matches!(&s.kind, SourceKind::StreamUrl { url, .. } if url.starts_with("file:"))
+        ));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_same_hint_does_not_swap_a_different_game() {
+        let (mut r, d) = rt("hint");
+        r.add_stream_url(
+            NOW,
+            "https://stream.example.org/a.m3u8",
+            Some("Saturday game".into()),
+        )
+        .unwrap();
+        r.add_stream_url(
+            NOW,
+            "https://stream.example.org/b.m3u8",
+            Some("Saturday game".into()),
+        )
+        .unwrap();
+        let before = r.stored.session.sources.sources.clone();
+        let err = r.try_mirror(NOW + 1, 0).unwrap_err();
+        assert!(err.contains("No other stream"), "{err}");
+        assert_eq!(r.stored.session.sources.sources, before);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn an_addon_sibling_for_the_same_game_is_still_picked() {
+        let (mut r, d) = rt("sibling-game");
+        let first = stream("https://stream.example.org/a.m3u8", "A");
+        let second = stream("https://stream.example.org/b.m3u8", "B");
+        add_on_tile(&mut r, NOW, &first, "Coldwater Tech", "", &[], false).unwrap();
+        add_on_tile(&mut r, NOW, &second, "Ironwood State", "", &[], false).unwrap();
+        if let Mode::Live { engine, .. } = &mut r.mode {
+            engine.ingest_scoreboard(NOW, vec![football("g", GameStatus::InProgress)]);
+        }
+        r.tick(NOW + 1);
+        for s in &mut r.stored.session.sources.sources {
+            s.broadcast_hint = Some("Saturday game".into());
+            s.match_text = "Coldwater Tech at Ironwood State".into();
+            s.origin = "Add-on manifest".into();
+        }
+        r.stored.session.tiles[0].game_id = Some("g".into());
+        if r.stored.session.tiles.len() > 1 {
+            r.stored.session.assign(1, None).unwrap();
+        }
+        r.failover.clear();
+        r.stored
+            .session
+            .sources
+            .clear_mirrors(r.stored.session.tiles[0].source_id.as_deref().unwrap());
+        let st = r.try_mirror(NOW + 2, 0).unwrap();
+        let tile_id = st.tiles[0].source_id.clone().unwrap();
+        let playing = st.sources.iter().find(|s| s.id == tile_id).unwrap();
+        match &playing.kind {
+            SourceKind::StreamUrl { url, .. } => {
+                assert_eq!(url, "https://stream.example.org/b.m3u8");
+            }
+            other => panic!("unexpected source {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_full_board_saves_nothing() {
+        let (mut r, d) = rt("full");
+        for i in 0..8 {
+            r.add_stream_url(
+                NOW,
+                &format!("https://stream.example.org/{i}.m3u8"),
+                Some(format!("Channel {i}")),
+            )
+            .unwrap();
+            r.assign_saved(NOW, &format!("src-{}", i + 1)).unwrap();
+        }
+        let before = r.stored.session.sources.len();
+        let err = r
+            .open_fetched(
+                NOW,
+                "Coldwater Tech at Ironwood State",
+                "",
+                &stream("https://stream.example.org/extra.m3u8", "Extra"),
+                &[],
+                false,
+                None,
+            )
+            .unwrap_err();
+        assert_eq!(err, OpenError::BoardFull);
+        assert_eq!(r.stored.session.sources.len(), before);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_stream_that_does_not_stay_is_not_saved() {
+        let (mut r, d) = rt("rollback");
+        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
+            .unwrap();
+        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
+            .unwrap();
+        if let Mode::Live { engine, .. } = &mut r.mode {
+            engine.ingest_scoreboard(NOW, vec![football("g", GameStatus::InProgress)]);
+        }
+        r.open_fetched(
+            NOW,
+            "Coldwater Tech at Ironwood State",
+            "",
+            &stream("https://stream.example.org/a.m3u8", "A"),
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        let err = r
+            .open_fetched(
+                NOW + 1,
+                "CWT at IWS",
+                "",
+                &stream("https://stream.example.org/b.m3u8", "B"),
+                &[],
+                false,
+                None,
+            )
+            .unwrap_err();
+        assert!(matches!(err, OpenError::Message(_)), "{err}");
+        assert_eq!(r.stored.session.sources.len(), 1);
+        assert!(r.stored.session.sources.sources.iter().all(|s| {
+            !matches!(&s.kind, SourceKind::StreamUrl { url, .. } if url.ends_with("/b.m3u8"))
+        }));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_game_that_is_already_final_is_not_restored_at_startup() {
+        let (mut r, d) = rt("already-final");
+        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
+            .unwrap();
+        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
+            .unwrap();
+        let first = stream("https://stream.example.org/a.m3u8", "A");
+        add_on_tile(
+            &mut r,
+            NOW,
+            &first,
+            "Coldwater Tech at Ironwood State",
+            "",
+            &[],
+            false,
+        )
+        .unwrap();
+        r.stored.session.tiles[0].game_id = Some("g".into());
+        r.stored.session.tiles[0].matched_by = Some("manual".into());
+        r.stored.session.kept.clear();
+        r.store.save(&r.stored).unwrap();
+
+        let mut again = Runtime::new(Store::new(&d), NOW + 50_000);
+        if let Mode::Live { engine, .. } = &mut again.mode {
+            engine.ingest_scoreboard(NOW + 50_000, vec![football("g", GameStatus::Final)]);
+        }
+        again.refresh_tiles();
+        again.tick(NOW + 60_000);
+        assert!(
+            again
+                .stored
+                .session
+                .tiles
+                .iter()
+                .all(|t| t.game_id.as_deref() != Some("g")),
+            "a final from before this start stayed on a tile"
+        );
+        let snap = again.tick(NOW + 61_000);
+        assert!(snap.tiles.iter().all(|t| t.game_id.as_deref() != Some("g")));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_kept_final_is_still_there_after_a_restart() {
+        let (mut r, d) = rt("kept");
+        let first = stream("https://stream.example.org/a.m3u8", "A");
+        add_on_tile(
+            &mut r,
+            NOW,
+            &first,
+            "Coldwater Tech at Ironwood State",
+            "",
+            &[],
+            false,
+        )
+        .unwrap();
+        let mut g = football("g", GameStatus::InProgress);
+        if let Mode::Live { engine, .. } = &mut r.mode {
+            engine.ingest_scoreboard(NOW, vec![g.clone()]);
+        }
+        r.stored.session.tiles[0].game_id = Some("g".into());
+        r.stored.session.tiles[0].matched_by = Some("manual".into());
+        r.stored.session.tiles[0].detection = endzone_core::model::DetectionMode::DataOnly;
+        r.refresh_tiles();
+        r.tick(NOW + 1_000);
+        g.status = GameStatus::Final;
+        if let Mode::Live { engine, .. } = &mut r.mode {
+            engine.ingest_scoreboard(NOW + 2_000, vec![g.clone()]);
+        }
+        r.tick(NOW + 40_000);
+        r.tick(NOW + 120_000);
+        let kept = r.command(
+            NOW + 120_000,
+            endzone_core::engine::Command::KeepStream { tile: 0 },
+        );
+        assert!(kept.ok, "keep failed: {kept:?}");
+        let mut again = Runtime::new(Store::new(&d), NOW + 50_000);
+        if let Mode::Live { engine, .. } = &mut again.mode {
+            engine.ingest_scoreboard(NOW + 50_000, vec![g]);
+        }
+        again.tick(NOW + 60_000);
+        let snap = again.tick(NOW + 120_000);
+        let tile = snap.tiles.iter().find(|t| t.index == 0).unwrap();
+        assert!(tile.source.is_some(), "the kept final was dropped");
+        assert!(tile.kept, "the keep did not survive the restart");
+
+        let (mut fresh, d2) = rt("unkept");
+        add_on_tile(
+            &mut fresh,
+            NOW,
+            &first,
+            "Coldwater Tech at Ironwood State",
+            "",
+            &[],
+            false,
+        )
+        .unwrap();
+        fresh.watched.clear();
+        fresh.stored.session.watched.clear();
+        fresh.stored.session.kept.clear();
+        fresh.stored.session.tiles[0].game_id = Some("g".into());
+        fresh.stored.session.tiles[0].matched_by = Some("manual".into());
+        if let Mode::Live { engine, .. } = &mut fresh.mode {
+            engine.ingest_scoreboard(NOW, vec![football("g", GameStatus::Final)]);
+        }
+        fresh.refresh_tiles();
+        fresh.tick(NOW + 1_000);
+        assert!(
+            fresh
+                .stored
+                .session
+                .tiles
+                .iter()
+                .all(|t| t.source_id.is_none()),
+            "an unkept final stayed on the grid"
+        );
+        let _ = std::fs::remove_dir_all(d);
+        let _ = std::fs::remove_dir_all(d2);
+    }
+
+    // ---- Settings › Sources ----
+
+    /// Three stream links that all fit game "g". The first is on tile 0 and is about to fail.
+    fn ranked(name: &str) -> (Runtime, PathBuf) {
+        let (mut r, d) = rt(name);
+        for host in ["a", "b", "c"] {
+            r.add_stream_url(
+                NOW,
+                &format!("https://{host}.example.org/live.m3u8"),
+                Some("Coldwater Tech at Ironwood State".into()),
+            )
+            .unwrap();
+        }
+        assert!(r.stored.session.tiles.is_empty(), "adding only saves");
+        r.assign_saved(NOW, "src-1").unwrap();
+        if let Mode::Live { engine, .. } = &mut r.mode {
+            engine.ingest_scoreboard(NOW, vec![football("g", GameStatus::InProgress)]);
+        }
+        r.tick(NOW + 1);
+        let t = &mut r.stored.session.tiles[0];
+        t.game_id = Some("g".into());
+        t.matched_by = Some("manual".into());
+        (r, d)
+    }
+
+    fn on_tile0(st: &session::SourcesState) -> String {
+        st.tiles
+            .iter()
+            .find(|t| t.index == 0)
+            .and_then(|t| t.source_id.clone())
+            .unwrap()
+    }
+
+    #[test]
+    fn a_failed_stream_falls_back_in_the_visible_rank_and_remembers_failures() {
+        let (mut r, d) = ranked("rank-order");
+        let st = r.try_mirror(NOW + 2, 0).unwrap();
+        assert_eq!(on_tile0(&st), "src-2", "the next source down the list");
+        let st = r.try_mirror(NOW + 3, 0).unwrap();
+        assert_eq!(
+            on_tile0(&st),
+            "src-3",
+            "src-1 failed a moment ago, so it is skipped"
+        );
+        assert!(
+            r.try_mirror(NOW + 4, 0).is_err(),
+            "every other stream failed recently"
+        );
+        // Ten minutes later the failures are forgotten and the top of the list comes back.
+        let st = r.try_mirror(NOW + 5 + MIRROR_FAIL_TTL_MS, 0).unwrap();
+        assert_eq!(on_tile0(&st), "src-1");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn reordering_the_list_changes_which_stream_is_tried_next() {
+        let (mut r, d) = ranked("rank-reorder");
+        r.edit_entry(NOW + 1, "ent-3", &EntryChange::Move { to: 0 })
+            .unwrap();
+        let ranks: Vec<String> = r.sources().entries.iter().map(|e| e.id.clone()).collect();
+        assert_eq!(ranks, vec!["ent-3", "ent-1", "ent-2"]);
+        let st = r.try_mirror(NOW + 2, 0).unwrap();
+        assert_eq!(on_tile0(&st), "src-3");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_paused_source_is_skipped_by_the_fallback() {
+        let (mut r, d) = ranked("rank-paused");
+        r.edit_entry(NOW + 1, "ent-2", &EntryChange::Enable { on: false })
+            .unwrap();
+        let st = r.try_mirror(NOW + 2, 0).unwrap();
+        assert_eq!(on_tile0(&st), "src-3");
+        // Paused add-ons are not searched either.
+        r.edit_entry(NOW + 3, "ent-2", &EntryChange::Enable { on: true })
+            .unwrap();
+        assert!(r.sources().entries.iter().all(|e| e.enabled));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_pinned_stream_is_tried_first_for_its_game() {
+        let (mut r, d) = ranked("rank-pin");
+        let st = r.pin_stream(NOW + 1, "g", Some("src-3")).unwrap();
+        assert_eq!(st.pins.len(), 1);
+        assert_eq!(st.pins[0].source_id, "src-3");
+        let st = r.try_mirror(NOW + 2, 0).unwrap();
+        assert_eq!(on_tile0(&st), "src-3");
+        let st = r.pin_stream(NOW + 3, "g", None).unwrap();
+        assert!(st.pins.is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_removed_source_can_be_undone_for_ten_seconds_only() {
+        let (mut r, d) = rt("undo");
+        r.add_stream_url(NOW, "https://a.example.org/a.m3u8", None)
+            .unwrap();
+        r.add_stream_url(NOW, "https://b.example.org/b.m3u8", None)
+            .unwrap();
+        let before = r.stored.session.sources.clone();
+        let st = r.remove_entry(NOW, "ent-1").unwrap();
+        assert_eq!(st.entries.len(), 1);
+        assert_eq!(st.pending.len(), 1);
+        assert_eq!(st.pending[0].expires_at, NOW + 10_000);
+        let st = r.undo_remove(NOW + 9_999, "ent-1").unwrap();
+        assert!(st.pending.is_empty());
+        assert_eq!(
+            r.stored.session.sources, before,
+            "entry, rank and channels back"
+        );
+        r.remove_entry(NOW + 20_000, "ent-1").unwrap();
+        assert!(r.undo_remove(NOW + 30_000, "ent-1").is_err());
+        assert!(
+            r.sources().pending.is_empty(),
+            "removal is final after ten seconds"
+        );
+        assert!(r.stored.session.sources.get("src-1").is_none());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn removing_an_addon_takes_its_channels_and_undo_brings_them_back() {
+        let (mut r, d) = rt("undo-addon");
+        let url = "https://addons.example.net/manifest.json";
+        r.save_source(
+            NOW,
+            &SaveRequest {
+                kind: Some(endzone_core::sources::detect::DetectedKind::Addon),
+                address: url.into(),
+                name: "Example add-on".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        r.add_addon_stream(
+            NOW,
+            &stream("https://stream.example.org/a.m3u8", "A"),
+            "Example Sports 1",
+            "",
+            &[],
+            false,
+            Some(url),
+        )
+        .unwrap();
+        assert_eq!(r.stored.prefs.saved_addons.len(), 1);
+        assert_eq!(r.sources().entries[0].channel_count, 1);
+        let st = r.remove_entry(NOW + 1, "ent-1").unwrap();
+        assert!(st.sources.is_empty(), "its channel went with it");
+        assert!(r.stored.prefs.saved_addons.is_empty());
+        assert!(r.addon_manifest_urls().is_empty());
+        let st = r.undo_remove(NOW + 2, "ent-1").unwrap();
+        assert_eq!(st.sources.len(), 1);
+        assert_eq!(r.stored.prefs.saved_addons[0].url, url);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    fn save_addon(r: &mut Runtime, now: Millis, name: &str, url: &str) {
+        r.save_source(
+            now,
+            &SaveRequest {
+                kind: Some(endzone_core::sources::detect::DetectedKind::Addon),
+                address: url.into(),
+                name: name.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+
+    /// A is paused and ranked first. C is the first enabled add-on, so an unattached
+    /// stream would land there. B is the add-on the watch came from.
+    fn paused_a_then_b(r: &mut Runtime) -> (String, String) {
+        let a = "https://a.example.net/manifest.json";
+        let c = "https://c.example.net/manifest.json";
+        let b = "https://b.example.net/manifest.json";
+        save_addon(r, NOW, "A", a);
+        let a_id = r.sources().entries[0].id.clone();
+        save_addon(r, NOW, "C", c);
+        save_addon(r, NOW, "B", b);
+        r.edit_entry(NOW, &a_id, &EntryChange::Enable { on: false })
+            .unwrap();
+        (a_id, b.to_string())
+    }
+
+    #[test]
+    fn a_stream_watched_from_an_addon_stays_on_that_addon() {
+        let (mut r, d) = rt("watch-addon");
+        let (a_id, b) = paused_a_then_b(&mut r);
+        r.open_fetched(
+            NOW,
+            "Example Sports 1",
+            "",
+            &stream("https://stream.example.org/from-b.m3u8", "B"),
+            &[],
+            false,
+            Some(&b),
+        )
+        .unwrap();
+        let id = r
+            .stored
+            .session
+            .sources
+            .sources
+            .iter()
+            .find(|s| {
+                matches!(&s.kind, SourceKind::StreamUrl { url, .. } if url.ends_with("/from-b.m3u8"))
+            })
+            .unwrap()
+            .id
+            .clone();
+        assert_eq!(r.stored.session.sources.entry_of(&id).unwrap().address, b);
+        assert!(r.stored.session.sources.usable(&id));
+        r.remove_entry(NOW + 1, &a_id).unwrap();
+        assert!(
+            r.stored.session.sources.get(&id).is_some(),
+            "removing the paused add-on leaves the stream watched from B"
+        );
+        assert_eq!(r.stored.session.sources.entry_of(&id).unwrap().address, b);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn replace_stream_attaches_to_the_addon_it_came_from() {
+        let (mut r, d) = rt("replace-addon");
+        let (_, b) = paused_a_then_b(&mut r);
+        r.add_stream_url(
+            NOW,
+            "https://stream.example.org/old.m3u8",
+            Some("Old".into()),
+        )
+        .unwrap();
+        let old = r
+            .stored
+            .session
+            .sources
+            .sources
+            .iter()
+            .find(|s| {
+                matches!(&s.kind, SourceKind::StreamUrl { url, .. } if url.ends_with("/old.m3u8"))
+            })
+            .unwrap()
+            .id
+            .clone();
+        r.assign_saved(NOW, &old).unwrap();
+        let tile = r.stored.session.tiles[0].index;
+        {
+            let t = r
+                .stored
+                .session
+                .tiles
+                .iter_mut()
+                .find(|t| t.index == tile)
+                .unwrap();
+            t.game_id = Some("g1".into());
+            t.matched_by = Some("manual".into());
+        }
+        r.replace_stream(
+            NOW + 1,
+            tile,
+            &stream("https://stream.example.org/from-b.m3u8", "From B"),
+            "From B",
+            "Coldwater at Ironwood",
+            &[],
+            Some(&b),
+        )
+        .unwrap();
+        let id = r
+            .stored
+            .session
+            .tiles
+            .iter()
+            .find(|t| t.index == tile)
+            .unwrap()
+            .source_id
+            .clone()
+            .unwrap();
+        assert_eq!(r.stored.session.sources.entry_of(&id).unwrap().address, b);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn saving_a_playlist_only_saves() {
+        let (mut r, d) = rt("save-playlist");
+        let text = "#EXTM3U\n#EXTINF:-1 group-title=\"Sports\",Example Sports 1\nhttps://a.example.com/1.m3u8\n#EXTINF:-1,Example News\nhttps://a.example.com/n.m3u8\n";
+        let st = r
+            .save_source(
+                NOW,
+                &SaveRequest {
+                    kind: Some(endzone_core::sources::detect::DetectedKind::M3uText),
+                    text: text.into(),
+                    name: "My list".into(),
+                    groups_off: vec!["Sports".into()],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(st.entries.len(), 1);
+        assert_eq!(st.entries[0].channel_count, 2);
+        assert_eq!(
+            st.entries[0].hidden_count, 1,
+            "the group switched off in the preview"
+        );
+        assert!(st.tiles.is_empty(), "no tile");
+        assert!(r.watched.is_empty(), "no hold");
+        assert!(r.is_demo(), "nothing plays");
+        // A playlist address must be read first unless the user chooses Save anyway.
+        let req = SaveRequest {
+            kind: Some(endzone_core::sources::detect::DetectedKind::PlaylistUrl),
+            address: "https://lists.example.com/list.m3u".into(),
+            ..Default::default()
+        };
+        assert!(r.save_source(NOW, &req).is_err());
+        let st = r
+            .save_source(
+                NOW,
+                &SaveRequest {
+                    force: true,
+                    failed_reason: "lists.example.com didn't answer.".into(),
+                    ..req
+                },
+            )
+            .unwrap();
+        let saved = &st.entries[1];
+        assert_eq!(
+            saved.status,
+            endzone_core::sources::entries::StatusView::Failing
+        );
+        assert!(saved.reason.contains("didn't answer"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn refresh_entry_stores_a_new_token_on_the_same_channel() {
+        let (mut r, d) = rt("refresh-token");
+        let text = "#EXTM3U\n#EXTINF:-1,Example Sports 1\nhttps://a.example.com/1.m3u8?token=old\n";
+        r.save_source(
+            NOW,
+            &SaveRequest {
+                kind: Some(endzone_core::sources::detect::DetectedKind::M3uText),
+                text: text.into(),
+                name: "List".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let eid = r.sources().entries[0].id.clone();
+        let sid = r.stored.session.sources.entry(&eid).unwrap().channels[0].clone();
+        r.failover.insert(
+            sid.clone(),
+            vec![stream("https://mirror.example.com/1.m3u8", "Mirror")],
+        );
+        r.refresh_entry(
+            NOW + 1,
+            &eid,
+            &[Channel {
+                number: None,
+                name: "Example Sports 1".into(),
+                url: "https://a.example.com/1.m3u8?token=new".into(),
+                hd: false,
+                drm: false,
+                group: None,
+                headers: vec![],
+            }],
+            0,
+        )
+        .unwrap();
+        let (url, _) = r.test_target(&sid).unwrap();
+        assert_eq!(url, "https://a.example.com/1.m3u8?token=new");
+        assert!(
+            !r.failover.contains_key(&sid),
+            "the failover list for the old address is dropped"
+        );
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn an_older_settings_file_loads_into_entries() {
+        let d = std::env::temp_dir().join(format!("endzone-rt-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let store = Store::new(&d);
+        let mut old = Stored::default();
+        old.session.sources.add(
+            "HLS stream URL · a.example.org".into(),
+            SourceKind::StreamUrl {
+                url: "https://a.example.org/a.m3u8".into(),
+                headers: vec![],
+            },
+            Some("Ch 4".into()),
+            "HLS stream URL",
+        );
+        old.prefs.saved_addons.push(session::SavedAddon {
+            name: "Example".into(),
+            url: "https://addons.example.net/manifest.json".into(),
+        });
+        store.save(&old).unwrap();
+        let r = Runtime::new(Store::new(&d), NOW);
+        let st = r.sources();
+        assert_eq!(st.sources.len(), 1);
+        assert_eq!(st.entries.len(), 2);
+        assert_eq!(
+            r.stored.prefs.saved_addons.len(),
+            1,
+            "the add-on list is kept"
+        );
+        assert_eq!(
+            r.addon_manifest_urls(),
+            vec!["https://addons.example.net/manifest.json"]
+        );
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

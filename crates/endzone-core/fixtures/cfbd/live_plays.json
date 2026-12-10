@@ -1,0 +1,36 @@
+{
+  "id": 901, "status": "in_progress", "period": 4, "clock": "01:44", "possession": "home",
+  "down": 1, "distance": 10, "yardsToGoal": 75,
+  "teams": [
+    { "teamId": 2001, "team": "Ironwood State", "homeAway": "home", "points": 20 },
+    { "teamId": 2002, "team": "Coldwater Tech", "homeAway": "away", "points": 23 }
+  ],
+  "drives": [
+    {
+      "id": "901-d21", "offenseId": 2002, "offense": "Coldwater Tech",
+      "plays": [
+        { "id": "901-1", "homeScore": 20, "awayScore": 17, "period": 4, "clock": "03:02", "wallClock": "2026-11-14T23:41:05.000Z",
+          "teamId": 2002, "team": "Coldwater Tech", "down": 1, "distance": 10, "yardsToGoal": 31, "playType": "Rush",
+          "playText": "CWT rush up the middle for 6 yds" },
+        { "id": "901-2", "homeScore": 20, "awayScore": 17, "period": 4, "clock": "02:31", "wallClock": "2026-11-14T23:41:47.000Z",
+          "teamId": 2002, "team": "Coldwater Tech", "down": 2, "distance": 4, "yardsToGoal": 25, "playType": "Pass Reception",
+          "playText": "CWT pass complete for 9 yds" },
+        { "id": "901-3", "homeScore": 20, "awayScore": 17, "period": 4, "clock": "02:11", "wallClock": "2026-11-14T23:42:30.000Z",
+          "teamId": 2002, "team": "Coldwater Tech", "down": 1, "distance": 10, "yardsToGoal": 16, "playType": "Pass Reception",
+          "playText": "CWT pass complete to the IWS 4 for 12 yds" },
+        { "id": "901-4", "homeScore": 20, "awayScore": 23, "period": 4, "clock": "01:44", "wallClock": "2026-11-14T23:43:31.000Z",
+          "teamId": 2002, "team": "Coldwater Tech", "down": 1, "distance": 4, "yardsToGoal": 4, "playType": "Rushing Touchdown",
+          "playText": "CWT rush for 4 yds, TOUCHDOWN" }
+      ]
+    },
+    {
+      "id": "901-d22", "offenseId": 2001, "offense": "Ironwood State",
+      "plays": [
+        { "id": "901-5", "homeScore": 20, "awayScore": 23, "period": 4, "clock": "01:44", "wallClock": "2026-11-14T23:44:20.000Z",
+          "teamId": 2001, "team": "Ironwood State", "playType": "Timeout", "playText": "Timeout Ironwood State, clock 01:44" },
+        { "id": "901-6", "homeScore": 20, "awayScore": 23, "period": 4, "clock": "01:44", "wallClock": "2026-11-14T23:47:02.000Z",
+          "teamId": 2001, "team": "Ironwood State", "yardsToGoal": 75, "playType": "Kickoff", "playText": "Kickoff, touchback" }
+      ]
+    }
+  ]
+}

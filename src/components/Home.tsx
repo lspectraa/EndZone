@@ -1,0 +1,393 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import type { EngineMode, GameView, LinearChannel, TileScore } from '../types';
+import type { FavoriteTeam } from '../lib/favorites';
+import { liveSummary, pickHero } from '../lib/hero';
+import { LIVE_SECTION_ORDER, WORTH_A_LOOK_MAX, type LiveSectionId } from '../lib/liveConfig';
+import { confChips, heroPool, slate, statusCounts, withStatus, type LiveFilters } from '../lib/liveFilters';
+import { loadCollapsed, loadLiveView, loadPinned, saveCollapsed, saveLiveView, savePinned } from '../lib/livePrefs';
+import { recommendGames } from '../lib/recommend';
+import { visibleTabs } from '../lib/sportTabs';
+import { Hero } from './Hero';
+import { StatsPanel } from './live/StatsPanel';
+import { StoryCard } from './live/StoryCard';
+import { TeamLogo } from './TeamLogo';
+import { ChannelGrid, channelRows } from './live/ChannelGrid';
+import { FilterBar } from './live/FilterBar';
+import { GameSheet } from './live/GameSheet';
+import { GamesList, type GamesView } from './live/GamesList';
+import { LiveHead } from './live/LiveHead';
+import { OnMultiview } from './live/OnMultiview';
+import { Section } from './live/Section';
+import { WorthStrip } from './live/WorthStrip';
+import { YourTeams } from './live/YourTeams';
+import { channelKey, matchName, type OpenTile } from './live/bits';
+
+export type { OpenTile };
+
+function filtersOf(view: ReturnType<typeof loadLiveView>): LiveFilters {
+  return { sport: view.sport, status: view.status, conf: view.conf };
+}
+
+/** The Live page: one slate for the hero, the channels and the games. */
+export function Home({
+  games,
+  open = [],
+  mode = 'demo',
+  favorites = [],
+  pendingId = null,
+  channels = [],
+  spoilerFree = false,
+  animateTitle = false,
+  onPlay,
+  onWatch,
+  onWatchChannel,
+  onToggleTeam,
+  onTitlePlayed,
+  onSheetChange,
+  scores = [],
+}: {
+  games: GameView[];
+  /** Tiles that already have a stream. */
+  open?: OpenTile[];
+  mode?: EngineMode;
+  favorites?: FavoriteTeam[];
+  /** The one game or channel whose stream is being looked up. */
+  pendingId?: string | null;
+  /** Linear networks from a saved add-on. */
+  channels?: LinearChannel[];
+  /** Hide every score and win probability on this page. */
+  spoilerFree?: boolean;
+  /** Roll the LIVE title in (first Home render of the session only). */
+  animateTitle?: boolean;
+  onPlay: (games: GameView[]) => void;
+  onWatch: () => void;
+  onWatchChannel?: (channel: LinearChannel) => void;
+  onToggleTeam?: (team: FavoriteTeam) => void;
+  /** Told once Home has mounted, so the title entrance never replays. */
+  onTitlePlayed?: () => void;
+  /** True while the game sheet is open, so the shell can ignore shortcut keys. */
+  onSheetChange?: (open: boolean) => void;
+  /** Director rows from the snapshot. Only the game sheet shows a score from them. */
+  scores?: TileScore[];
+}) {
+  useEffect(() => {
+    onTitlePlayed?.();
+    // Mount only: the entrance belongs to the first render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const [view, setView] = useState(loadLiveView);
+  const [collapsed, setCollapsed] = useState(loadCollapsed);
+  const [pinned, setPinned] = useState(loadPinned);
+  const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [sheet, setSheet] = useState<GameView | null>(null);
+  const barRef = useRef<HTMLElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const [barStuck, setBarStuck] = useState(false);
+  const barStuckRef = useRef(false);
+  const filters = filtersOf(view);
+  const now = Date.now();
+
+  useEffect(() => {
+    onSheetChange?.(sheet != null);
+  }, [sheet, onSheetChange]);
+
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const main = mainRef.current;
+    if (!bar || !main) return;
+    const apply = () => main.style.setProperty('--fbar-h', `${bar.offsetHeight}px`);
+    const sync = () => {
+      apply();
+      const laidOut = bar.offsetHeight > 0 && main.clientHeight > 0;
+      const stuck =
+        laidOut && bar.getBoundingClientRect().top <= main.getBoundingClientRect().top + 1;
+      if (stuck === barStuckRef.current) return;
+      barStuckRef.current = stuck;
+      setBarStuck(stuck);
+    };
+    sync();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(sync);
+    watch.observe(bar);
+    watch.observe(main);
+    main.addEventListener('scroll', sync, { passive: true });
+    return () => {
+      watch.disconnect();
+      main.removeEventListener('scroll', sync);
+    };
+  }, [channels.length, games.length]);
+
+  const tabs = visibleTabs(games, now);
+  const sport = tabs.includes(filters.sport) ? filters.sport : 'all';
+  const active: LiveFilters = { ...filters, sport };
+  const base = slate(games, active, favorites, now);
+  const counts = statusCounts(base);
+  const listed = withStatus(base, active.status);
+  const pool = heroPool(games, active, favorites, now);
+  const playing = open.filter((t) => t.sourceId || t.label);
+  const liveGames = withStatus(pool, 'live');
+  const top = recommendGames(liveGames, new Set(), 1, spoilerFree).map((r) => r.game);
+  const hero = pickHero(liveGames, playing, top);
+  const picks = recommendGames(liveGames, new Set(hero ? [hero.game.id] : []), WORTH_A_LOOK_MAX, spoilerFree);
+  const summary = liveSummary(base);
+  const soon = base.filter((g) => g.status === 'scheduled').length;
+  const extra = [summary.line2, soon > 0 ? `${soon} upcoming` : null].filter((b): b is string => !!b).join(' · ');
+  const narrowed = active.sport !== 'all' || active.conf !== 'all';
+  const rows = channelRows(channels, base, active.status, narrowed, pinned, pinnedOnly);
+  const selected = new Set(picked);
+  const chosen = games.filter((g) => selected.has(g.id));
+  const play1 = (game: GameView) => onPlay([game]);
+  const toggle = (game: GameView) =>
+    setPicked((cur) => (cur.includes(game.id) ? cur.filter((id) => id !== game.id) : [...cur, game.id]));
+
+  const writeView = (next: ReturnType<typeof loadLiveView>) => {
+    setView(next);
+    saveLiveView(next);
+  };
+  const gamesView: GamesView = { group: view.group, density: view.density, mineFirst: view.mineFirst };
+  const isCollapsed = (id: LiveSectionId) => collapsed[id] === true;
+  const toggleSection = (id: LiveSectionId) => {
+    const next = !isCollapsed(id);
+    setCollapsed((cur) => ({ ...cur, [id]: next }));
+    saveCollapsed(id, next);
+  };
+  const jump = (id: string) => {
+    const rm = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: rm ? 'auto' : 'smooth' });
+  };
+  const sheetChannel = sheet
+    ? (channels.find((ch) => (sheet.broadcasts ?? []).some((name) => name === ch.name)) ?? null)
+    : null;
+
+  const sportBoard = slate(games, { ...active, conf: 'all', status: 'all' }, favorites, now);
+  const sections: Record<LiveSectionId, ReactNode> = {
+    multiview: (
+      <Section
+        key="multiview"
+        id="sec-multiview"
+        headingId="home-mv-t"
+        title="On the multiview"
+        collapsed={isCollapsed('multiview')}
+        onToggle={() => toggleSection('multiview')}
+      >
+        <OnMultiview games={games} playing={playing} spoilerFree={spoilerFree} onWatch={onWatch} />
+      </Section>
+    ),
+    channels: (
+      <Section
+        key="channels"
+        id="sec-channels"
+        headingId="home-ch-t"
+        title="Channels"
+        note={
+          channels.length === 0
+            ? undefined
+            : `${channels.length} ${channels.length === 1 ? 'channel' : 'channels'}`
+        }
+        collapsed={isCollapsed('channels')}
+        onToggle={() => toggleSection('channels')}
+      >
+        {channels.length === 0 ? (
+          <p className="card-note">Save an add-on in Settings › Sources. Its channels are listed here.</p>
+        ) : (
+          <ChannelGrid
+            rows={rows}
+            pinned={pinned}
+            pinnedOnly={pinnedOnly}
+            pendingId={pendingId}
+            finalEmpty={active.status === 'final'}
+            onPin={(key) =>
+              setPinned((cur) => {
+                const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
+                savePinned(next);
+                return next;
+              })
+            }
+            onPinnedOnly={setPinnedOnly}
+            onWatch={(ch) => onWatchChannel?.(ch)}
+            onOpen={setSheet}
+          />
+        )}
+      </Section>
+    ),
+    worth:
+      picks.length === 0 ? null : (
+        <Section
+          key="worth"
+          id="sec-worth"
+          headingId="home-rec-t"
+          title="Worth a look"
+          note="Close games and ranked matchups, while they’re in play."
+          collapsed={isCollapsed('worth')}
+          onToggle={() => toggleSection('worth')}
+        >
+          <WorthStrip
+            picks={picks}
+            selected={selected}
+            tiles={playing}
+            pendingId={pendingId}
+            spoilerFree={spoilerFree}
+            onPlay={play1}
+            onToggle={toggle}
+            onGoWatch={onWatch}
+          />
+        </Section>
+      ),
+    teams: (
+      <Section
+        key="teams"
+        id="sec-teams"
+        headingId="home-fav-t"
+        title="Your teams"
+        note="starred"
+        collapsed={isCollapsed('teams')}
+        onToggle={() => toggleSection('teams')}
+      >
+        <YourTeams
+          favorites={favorites}
+          games={games}
+          tiles={playing}
+          pendingId={pendingId}
+          spoilerFree={spoilerFree}
+          onPlay={play1}
+          onGoWatch={onWatch}
+        />
+      </Section>
+    ),
+    missed: null,
+    games: (
+      <Section
+        key="games"
+        id="sec-games"
+        headingId="home-all-t"
+        title="All games"
+        collapsed={isCollapsed('games')}
+        onToggle={() => toggleSection('games')}
+      >
+        <GamesList
+          games={listed}
+          view={gamesView}
+          favorites={favorites}
+          sport={sport}
+          now={now}
+          tiles={playing}
+          selected={selected}
+          pendingId={pendingId}
+          spoilerFree={spoilerFree}
+          expanded={expanded}
+          onView={(next) => writeView({ ...view, ...next, sport })}
+          onToggleExpand={(key) =>
+            setExpanded((cur) => {
+              const n = new Set(cur);
+              if (n.has(key)) n.delete(key);
+              else n.add(key);
+              return n;
+            })
+          }
+          onPlay={play1}
+          onToggleSelect={toggle}
+          onGoWatch={onWatch}
+          onToggleTeam={onToggleTeam}
+          onOpen={setSheet}
+          filtered={active.sport !== 'all' || active.status !== 'all' || active.conf !== 'all'}
+          onClear={() => writeView({ ...view, sport: 'all', status: 'all', conf: 'all' })}
+        />
+      </Section>
+    ),
+  };
+
+  return (
+    <main id="stage" ref={mainRef} className="home fl-home" aria-label="Scoreboard">
+      <LiveHead
+        live={summary.live}
+        later={counts.later}
+        onMultiview={playing.length}
+        extra={extra}
+        mode={mode}
+        animate={animateTitle}
+      />
+      <FilterBar
+        barRef={barRef}
+        stuck={barStuck}
+        tabs={tabs}
+        filters={active}
+        counts={counts}
+        conferences={confChips(sportBoard, sport)}
+        onChange={(next) => writeView({ ...view, ...next })}
+        onJump={jump}
+      />
+      {hero ? (
+        <div className="st-top">
+          <div className="feat-wrap rise d1">
+            <Hero
+              pick={hero}
+              spoilerFree={spoilerFree}
+              pending={pendingId === hero.game.id}
+              selected={selected.has(hero.game.id)}
+              onPlay={play1}
+              onWatch={onWatch}
+              onToggleSelect={toggle}
+            />
+          </div>
+          <StoryCard game={hero.game} spoilerFree={spoilerFree} />
+        </div>
+      ) : (
+        <p className="empty-note">
+          {channels.length > 0
+            ? 'Nothing is in play right now. A channel from an add-on you saved is below.'
+            : 'Nothing is in play right now. Games on the scoreboard show up here when they start.'}
+        </p>
+      )}
+      {hero ? <StatsPanel game={hero.game} spoilerFree={spoilerFree} /> : null}
+      {LIVE_SECTION_ORDER.map((id) => sections[id])}
+      {chosen.length > 0 && (
+        <div className="tray home-pick" role="region" aria-label="Selected games">
+          <p>{chosen.length} selected</p>
+          <ul>
+            {chosen.map((g) => (
+              <li key={g.id}>
+                <button type="button" onClick={() => toggle(g)} aria-label={`Remove ${matchName(g)}`}>
+                  <TeamLogo team={g.away} size={18} />
+                  {g.away.abbr}–{g.home.abbr}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="fbtn sm pri" disabled={pendingId != null} onClick={() => onPlay(chosen)}>
+            Add to multiview
+          </button>
+          <button type="button" className="fbtn sm" onClick={() => setPicked([])}>
+            Clear
+          </button>
+        </div>
+      )}
+      {sheet ? (
+        <GameSheet
+          game={sheet}
+          watching={playing.some((t) => t.gameId === sheet.id)}
+          pending={pendingId === sheet.id}
+          channel={sheetChannel}
+          pinned={sheetChannel != null && pinned.includes(channelKey(sheetChannel))}
+          scores={scores}
+          spoilerFree={spoilerFree}
+          onClose={() => setSheet(null)}
+          onPlay={play1}
+          onGoWatch={onWatch}
+          onPin={
+            sheetChannel
+              ? () =>
+                  setPinned((cur) => {
+                    const key = channelKey(sheetChannel);
+                    const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
+                    savePinned(next);
+                    return next;
+                  })
+              : null
+          }
+        />
+      ) : null}
+    </main>
+  );
+}

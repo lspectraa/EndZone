@@ -1,0 +1,692 @@
+# Changelog
+
+All notable changes to EndZone. Dates are UTC.
+
+## [Unreleased] — Audit fixes: Nov 28, Dec 6 and Dec 7 audits (2026-12-08)
+
+Requested by Spectra on 2026-12-07 and 2026-12-08: fix the open EndZone Nov 28, Dec 6 and Dec 7 audit findings on
+this branch. Finding IDs are in the commit messages.
+
+- **License (Dec 7 E5).** The repo is licensed GPL-3.0 (root `LICENSE`). `package.json`, `package-lock.json`, the
+  Cargo workspace (members inherit it) and `tauri.conf.json` `bundle.license` now say `GPL-3.0-only`; AGENTS.md and
+  the fonts README say so too, and the fonts keep their own OFL licences. A test keeps the four in step.
+- **Updater key (Dec 7 E1).** The real updater public key is committed; the test pins its exact value and the docs no
+  longer call it a placeholder. **Signing helper (E6):** the test fails if `-p ""` returns.
+- **Updates.** Android: the APK URL is pinned to this repo's release, fetched with public roots only, taken from the
+  shell's own check, and checked against the installed app's signer before install (Dec 6 E1, E2). Backing out of
+  the installer no longer breaks "Download and install" (E3). A Windows install or a relaunch saves the learned
+  state first (E7). Linux and an Android release without an APK say "No update is published for this device yet"
+  instead of an error (Dec 6 E8, Dec 7 E2).
+- **Director and detection.** "Linear channel" is decided on every mapping pass, and linear tiles are no longer
+  sampled (Nov 28 E1, E7). The add-on channel walk is capped and stream lists expire (E2). A return check is no
+  longer owed forever when the picture checks stop (E3). A click holds only its own tile and not through halftime
+  (E4). Dash, "v" and "x" event titles are games; "… at Night" is a channel (E5).
+- **Guards and cleanup.** `tests/ships_empty.rs` checks again that no source list or logo image ships (Nov 28 E6).
+  The phone ticker hides a pending score (Dec 6 E9). Unused Live-page storage helpers are gone (E10).
+- **Empty states and key hints (Dec 7 E3, E4, E7).** Empty Live sections and the empty phone Multiview say what to
+  do again (one short line each, the phone card has a Live button); the college-only feed's pointer to the
+  personal-use scoreboard sits next to the feed picker in Settings › Data. Controls with a key binding carry
+  `aria-keyshortcuts`. The `.m-empty`, `.note-in` and `.ch-empty` rules are in use again.
+
+## [Unreleased] — Settings › Sources: a playlist and source manager (2026-12-08)
+
+Requested by Spectra on 2026-12-07 (via The Designer): "this will be for settings sources and managing streams as
+needed", "it functions more as a playlist and source manager rather than a game browser". ADR-014 has the decisions
+and the defaults still waiting on Spectra.
+
+- **Sources moved into Settings** as section 02. The top-bar Sources button, the `S` key and a tile's Sources button
+  open it. The old Sources modal is gone on desktop and phone.
+- **One ranked list** with one entry per playlist, add-on, stream link or antenna tuner. Each entry has a switch to
+  pause it, Manage, Check now, and Remove with a 10-second Undo. Entries reorder with a drag handle or the Move up /
+  Move down buttons.
+- **The fallback follows the list.** When a stream fails, EndZone tries the game's pinned stream, then your sources
+  from top to bottom. Paused sources, hidden channels and groups switched off are skipped. A failed stream is still
+  skipped for 10 minutes.
+- **Adding only saves.** Nothing starts playing and no "Add to tile" appears. Watch from Live as before.
+- **One paste box.** It takes a link, M3U text or a dropped `.m3u` file and works out what it is: playlist, playlist
+  link, add-on (`/manifest.json` or `stremio://`), stream link or antenna tuner. A preview shows the checks, the
+  groups to keep, the first channels and the skipped lines before anything is saved. Errors say what went wrong and
+  what to try, with "Save anyway" and "pick the type".
+- **Manage views.** Playlist: channel search, hide and unhide, multi-select, hide a group, group switches, rename,
+  Refresh now. Add-on: what it provides, catalog switches, Check now with a version check, Configure, and paste the
+  new address. Stream link: name, address, "it carries", Referer / User-Agent behind Advanced, and Test with a
+  reason and next step.
+- **Find streams** searches enabled sources by team or game and shows how each result matched. Each result has
+  Test, Pin / Preferred, or Turn on for a paused source. It never plays anything. Pins are per game and tried first.
+- **Status** is checked by hand with Check now and Check all: Working, Failing, Needs set-up, Paused, "checked
+  2 min ago". One quiet banner appears when a source fails. There is a loading line and an empty state with the four
+  "what can I add" cards.
+- **The per-tile delay table left Sources.** It lives in Settings › Stream delay, and the Sources footer links
+  there. The notices "Only add sources you're authorized to use." and the DRM line stay.
+- **Settings migrate** on load: per-channel sources and `savedAddons` become entries without loss, and older files
+  still load.
+- **IPC:** 12 new commands, 5 old add/import commands removed (36 in all). The main window sets
+  `dragDropEnabled: false` so HTML5 drag and drop reaches the UI.
+- **Tests:** core (entries, ranking and fallback, pins, undo window, migration, detection, check verdicts), runtime
+  (fallback follows the rank, reorder changes the outcome, paused skipped, pin first, undo, add-on removal, add only
+  saves, old settings load) and vitest for the section and the demo driver. No test calls the network.
+
+## [Unreleased] — Auto updater and release pipeline (2026-12-06)
+
+Requested by Spectra on 2026-12-06: "begin planning and implementing an auto updater and build pipeline. should work
+exactly as tm2 does. i will generate keys after youre done". Everything mirrors Texture Manager 2 (`release/0.5.0`);
+ADR-013 and `docs/RELEASING.md` list the few EndZone differences.
+
+- **Release workflow.** New `.github/workflows/publish.yml` (TM2's), run only by a pushed `v*` tag or by hand. It
+  builds the Windows MSI and the macOS DMGs for Apple Silicon and Intel (ad-hoc signed, signature verified) with
+  `--locked`, signs the updater artifacts, and uploads them with `latest.json` to a **draft** release. The Android
+  job is in the workflow and skipped (`if: false`), so a publish does not build an APK or upload
+  `android-latest.json` yet. `ci.yml` is unchanged.
+- **Desktop auto updater.** `tauri-plugin-updater` and `tauri-plugin-process` (desktop only), `plugins.updater` in
+  `tauri.conf.json` with the release endpoint and the public key (a placeholder at first; Release Setup committed
+  the real key),
+  `createUpdaterArtifacts`, and macOS `signingIdentity "-"`.
+- **Android in-app updates.** TM2's APK updater: `android-latest.json`, GitHub-only https downloads, SHA-256 check,
+  the system installer through a FileProvider limited to `cache/updates/`, and `REQUEST_INSTALL_PACKAGES`. Pure logic
+  in `endzone-core/src/update.rs`; five Android-only commands (29 in all).
+- **Update UI.** One silent check 1.5 s after launch, an "Update available" banner (Install and restart / Download
+  and install / Later) on the desktop and the phone, and Settings › Updates with "Check for updates".
+  `?simulateUpdate=1` tries it without a release.
+- **Version and dependency scripts** from TM2: `npm run sync:version` (package.json is the one version source),
+  `check:env`, `check:deps`, `check-tauri-versions.mjs`, and `npm run setup:updater-signing` (generates the updater
+  key and writes the public key; not run here). `.gitignore` blocks `*.key`, `*.jks`, `*.keystore`.
+- **Tooling.** Tauri pinned to 2.12.5 / tauri-build 2.7.4; MSRV 1.90 (the plugins need it); `.nvmrc` 24.
+- **Tests.** Vitest for the updater service (TM2's 10 tests plus the desktop path), the hook, the banner and both
+  Settings entries; Rust tests for the core update logic, the Android download helpers, the release config (versions,
+  updater config, workflow triggers and secrets, key patterns) and the updated security and Android config checks.
+  No test calls the network.
+
+## [Unreleased] — College basketball, soccer and the director score in the game sheet (2026-12-06)
+
+Requested by Spectra on 2026-12-06 (PR #11 follow-up).
+
+- **College basketball and soccer are real sports.** `Sport::CollegeBasketball` (two 20-minute
+  halves, 5-minute overtimes) and `Sport::Soccer` (two 45-minute halves, a clock that counts up,
+  stoppage and extra time, the shootout) go through the core, the ESPN boards (league numbers
+  only; the path is learned or typed), the director and the Live page. Clocks read
+  "2nd half 13:20" and "67'" / "90+3'". Team stats (field goal %, 3-pointers, rebounds, assists,
+  free throw %; possession, shots, shots on target, corners, fouls, yellow cards) and soccer
+  cards come from the board when it sends them and are blank while a delayed stream catches
+  up. The older boards stay synthetic. Trimmed public payloads from 2026-12-06 are in
+  `fixtures/espn/recorded/`. No test calls the network.
+- **Their own director rules** (`CollegeBasketballRules`, `SoccerRules` in `director/config.rs`).
+  College: the clutch lines on halves, a 30-second last shot, overtime, the safe-lead garbage
+  rule. Soccer: close is a goal or level, late is the last 15 minutes plus stoppage and extra
+  time, extra time is overtime, the shootout is sudden death, three up (or two up late) is
+  garbage, and every goal is a big moment.
+- **Commercials per sport.** College basketball's media timeouts (the first dead ball under 16,
+  12, 8 and 4 minutes) are cued from the scoreboard. Soccer takes none while the game is on:
+  nothing calls a likely break or a commercial on a soccer tile; halftime, the pause before
+  extra time, a delay and the final still apply. `breaks_off` and linear win as for every sport
+  (ADR-007 update).
+- **College BB and Soccer tabs and heroes.** The tabs appear on days those games exist. College
+  basketball uses the court hero, soccer the pitch with the minute, stoppage time and cards.
+  Stat bars read "7/18" and "45.5" correctly.
+- **The director score shows in the game sheet**, desktop and phone (tap a game row on the
+  phone's Live page), labelled, with its main factors. It stays off the rail, the phone stage,
+  the tiles and the game cards, and spoiler-free hides it.
+- **The live scoreboards were checked** (`docs/ESPN_DATA.md`). College basketball now requests
+  group 50, so the board is the division rather than the short list of games that involve a
+  ranked team. Dark logos come from `logoDark`. Pro basketball uses the same team-stat rows as
+  college. A game that has not started, and a postponed one, do not show statistics (those are
+  season totals or zeros).   The hoops situation bar no longer names a team with the ball when
+  the feed didn't say who has it: the live college basketball situation is a last play and a
+  win probability.
+- **Hero names stay off the center slash** on the narrower Live hero, and the phone game sheet
+  keeps the director score's factors above the tab bar.
+
+## [Unreleased] — Director, multiview and commercial tweaks (2026-12-05)
+
+Requested by Spectra on 2026-12-05.
+
+- **One Live page.** Games and channels share Live. The nav is Live and Multiview. The settings
+  gear is in the top bar and hidden on Multiview; on the phone it opens the full settings sheet
+  instead of a bottom tab. The director score is not shown. A sport with no game today has no
+  tab. Each sport's hero uses its own field, and the story line is a stat line.
+- **Side by side is gone from the PC multiview.** The layout and its "Also live" bench are
+  removed from the Layout menu, `G`, Auto and the code (CSS, geometry, tests). Seven layouts
+  remain: Focus, 1 + 3, Quad, 1 + 5, Six, 1 + 7, Eight. A saved Side by side pick falls back to
+  Auto. Two games on Auto use 1 + 3 (the spare slots take games in commercial, else stay empty).
+  The phone's 1 + 3 / 2 × 2 screens are unchanged.
+- **Auto uses an equal grid when no game stands out.** The core now decides Auto's shape
+  (`director/auto_layout.rs`, `snap.autoStyle`): 1 + n only while one game in play leads the
+  runner-up by more than the switch margin (`directorMargin`); otherwise Quad, Six or Eight.
+  Exactly on the margin and ties count as close. A new shape waits 5 s while the same games
+  stay on; a change in which games are on applies at once. Settings → Switch margin says so.
+  The demo timeline was re-exported with the new field.
+- **A commercial is called from the game clock, not from any text.** Once a stream's game
+  clock has been seen running, only the clock (running, stopped or 0:00), a halftime mark,
+  overtime or the game's score mean the scorebug is up. An ad's "SAVE 25%", a phone number or a
+  promo time ("SAT 7:30") is now a missing scorebug instead of keeping the tile live. Baseball
+  and streams whose clock hasn't been read yet keep the old number rule. Desktop and Android
+  use the same core path (ADR-007 update).
+- **A highlight is never a commercial.** A frame without the scorebug that shows a REPLAY or
+  HIGHLIGHT tag, or the network mark, is a highlight: it no longer counts toward "back after
+  break", a black frame or silence during it doesn't confirm a likely break, and a tagged
+  replay with the network mark can end a commercial. The mark alone counts only on streams
+  where it has been seen to leave for a commercial, and for at most 30 s after the scorebug was
+  last up. The highlight discount (×0.55) is unchanged (ADR-011 update).
+- **Commercial detection off wins over the clock rule and the highlight path.** Spectra's
+  per-stream toggle (merged from main, 6ae6bf7) and linear channels turn commercial detection
+  off. There, neither the game-clock rule, the highlight path, nor a stoppage in the feed can
+  call, end or learn from a commercial, and a black frame or silence is ignored. The flag is
+  applied before a feed event is routed, not only at the next tick. Halftime, intermission, a
+  delay and the final still apply. Flipping the toggle mid-highlight or mid-miss-run starts the picture
+  evidence over, and the director no longer puts such a stream "off air" when the network mark
+  goes away (ADR-007 update).
+
+## [Unreleased] — Android audit fixes (2026-12-05)
+
+Fixes for the Dec 4 audit of the Android work (E1–E14). Built and tested on the build machine;
+device behaviour still needs the checklist in `docs/android.md` (items 15–21 are new).
+
+- **The phone's four tiles moved into the core** (`crates/endzone-core/src/director/slots.rs`,
+  `SlotConfig`, run by `Engine::tick`, Rust tests incl. real-engine scenarios). The phone turns
+  it on with the `set_slots` engine command and reads `snap.slots`; Keep, pin, swap, add and
+  remove are engine commands. `src/mobile/lib/tileSlots.ts` is a thin adapter; the browser
+  preview mirrors it approximately (`src/bridge/browserSlots.ts`).
+- **Fixed: a game in a break scored 0 and lost its screen.** Tiles keep the director's real
+  score; commercials, halftime and other stoppages get 3 min of grace, an unconfirmed return
+  30 s. Pins always leave room for the program, the tile you hear and one director screen, and
+  re-trim when capacity drops. Keep suppressions last until they expire, clock restarts reset
+  the timers, and a forced cut never bounces a fresh tile straight back.
+- **One margin.** The separate "Director sensitivity 1–7" dial is gone; the swap margin is the
+  director's switch margin (`directorMargin`, Settings › Director).
+- **Backups off.** `allowBackup="false"` plus backup and data-extraction rules that exclude
+  every domain, so `settings.json` and its API keys stay out of cloud backup and device
+  transfer. The unused FileProvider is removed.
+- **TLS trusts the phone's CAs.** On Android the shell's own HTTP trusts the bundled webpki roots
+  plus the phone's `AndroidCAStore` (system and user-added CAs, read over JNI, validated and
+  de-duplicated). Nothing is restricted; desktop TLS is unchanged.
+- **Release signing fails loudly.** A release build without a complete `keystore.properties`
+  stops with a clear error unless you ask for a debug-signed sideload build
+  (`npm run android:build:sideload`, `ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1` or
+  `-Pendzone.allowDebugSignedRelease=true`). The Gradle download is pinned with
+  `distributionSha256Sum`.
+- **`npm run clippy:android`** lints the Android-only Rust code for `aarch64-linux-android`
+  with `-D warnings` (CI wiring is the owner's call).
+- **Phone media bridge** probes the native plugin before use, surfaces failures (`lastError`,
+  a console warning) and clamps the volume.
+- **Provider tiles on Android** say "Opens in the desktop app." instead of offering a button
+  that hits Tauri's ACL error; refused commands show plain text.
+- **Config checks.** Every key in `tauri.android.conf.json` is checked against an allowlist, and
+  the dangerous-switch checks run on the merged Android config. The Android dev CSP allows
+  `ws://*:1421` for live reload over Wi-Fi.
+- **Docs.** `docs/android.md` (signing table, the sideload opt-in, `clippy:android`, new device
+  checks), `docs/SECURITY.md` (23 commands, three capabilities, `mobile_media` limits, Android
+  TLS, backups), `docs/ARCHITECTURE.md` and ADR-012 amendments; tests keep the command list and
+  doc references in sync. `MainActivity` takes its background from the theme colour resource.
+
+## [Unreleased] — Android app (2026-12-04)
+
+ADR-012. Built and unit-tested; device behaviour still needs a test on the phone
+(checklist in `docs/android.md`).
+
+- **Android shell.** Tauri 2 mobile target with the Gradle project committed
+  (`src-tauri/gen/android`), `tauri.android.conf.json`, capabilities split into `default`,
+  `desktop` (provider windows) and `mobile` (`mobile_media`). Cleartext and mixed content are
+  allowed in every build type (all domains, system + user CAs), so streams play as on the
+  desktop. TLS on Android uses rustls with `webpki-root-certs` (2026-12-05: plus the phone's CA
+  store); desktop TLS is unchanged. Release APKs use an optional, git-ignored
+  `keystore.properties` (2026-12-05: required for release builds unless explicitly opted out).
+- **Phone UI** (`src/mobile`, chosen at boot; `?mobile=1` in a browser): On now, Games,
+  Multiview (1 + 3 / 2 × 2), Player and Settings. Controls hide ~4 s after the last touch, a tap
+  reveals them, double-tap opens the Player, long-press opens the tile menu. One persistent wall,
+  so streams never reload between views. The toast lane, the final card and the dock never
+  overlap; safe areas respected. Provider-window tiles say "Opens on the desktop".
+- **Four tiles, no held queue.** A pure layer over the engine picks the four playing tiles by
+  FeatureScore: a swap margin (2026-12-05: the director's `directorMargin`; the sensitivity dial
+  was removed), 20 s protection, 3 min break grace, pinned and listening tiles never demoted,
+  big-moment cuts at once, and a toast with **Keep** for every director promotion. Fewer tiles on
+  mobile data (Settings › Phone). Moved into the core on 2026-12-05 (above).
+- **Background audio and PiP.** A Kotlin media plugin: foreground `mediaPlayback` service with a
+  media session and notification (Mute/Unmute, Stop), audio focus (calls mute and restore),
+  headphones-out mute, the WebView kept running in the background and in PiP, PiP with
+  auto-enter on Android 12+ and a Mute button. Side keys change the phone's media volume; one
+  EndZone volume + mute sits on top.
+- **Scorebug OCR on Android** with ML Kit Text Recognition v2 (Latin model bundled, no
+  download); the core reader is the fallback after a failed or slow read.
+- **Tooling.** `.vscode` Android launch configs and tasks (desktop ones kept),
+  `scripts/android.mjs` (cross-platform) and `scripts/android-dev.ps1` (Windows), npm
+  `android:*` scripts, `npm run screenshots:mobile` (412 × 915 captures + layout audit).
+
+## [Unreleased] — Source restrictions removed (2026-11-28)
+
+- Add-on results are no longer dropped because they include a peer-to-peer, usenet, or archive
+  field. A plain URL, video id, or external link is used for playback. A result with nothing
+  the player can open is skipped, with no policy warning.
+- The disabled "Import add-ons from an account" control is removed. Account import was never
+  implemented.
+- The repo-wide `portfolio_safe.rs` denylist is removed. The "Only add sources you're authorized
+  to use." notice and the ESPN "personal use only" acknowledgement stay.
+
+## [Unreleased] — Big moments, tunable intervals and watermark detection (2026-11-23)
+
+ADR-011 amends ADR-010.
+
+### Director
+
+- **Fixed: big moments never caused a cut.** Scoring events never reached the FeatureScore
+  director: `Engine::route` sent them only to the break detector, the scoring game's own
+  triggers switched off on the dead ball after the score, the swing bonus couldn't clear the
+  22-point barrier, the lookahead ignored scores, and an unsynced decoded stream had its
+  triggers cleared (ADR-011 has the file references).
+- **Big-moment path:** a touchdown, field goal, safety, goal, home run, run or lead-changing
+  basket in another game is a moment with a tier per sport. It preempts the hysteresis and is
+  scheduled for 10 s before it reaches that tile's stream (the feed's lead over the video is
+  used, not wasted). A moment learned too late still cuts up to 30 s after it aired, logged as
+  late. Guards: pin, director off and a recent click make it a suggestion; never a BREAK or
+  LIKELY tile; a hold lets only a stronger moment through; a featured decisive spot yields only
+  to a decisive moment; two simultaneous scores give one cut, not two.
+- **Big-moment hold:** after the moment airs the director stays on that game for 15 s (longer
+  while its stream shows the replay, up to 20 s). The rail says "… touchdown · coming up" until
+  it airs, the dwell says "big moment, holding Ns".
+- **Stream latency:** each tile uses its own learned or locked delay, else the new default
+  stream delay. Unsynced decoded streams can now win the feature on a big moment.
+- **Imminent signals:** goal to go +10, red zone +5, runner in scoring position +6, close and
+  late +4 (hockey power play +8 once a feed reports strength). Priority only; the barrier is
+  unchanged.
+- **Watermark detection replaces the stub:** REPLAY / HIGHLIGHT / LIVE tags (system text read
+  or the built-in reader) and the network mark learned while the scorebug is up, with
+  confidence and hysteresis. A replay or highlight gets the 0.55 discount from the real signal;
+  a replay on the featured game waives the barrier only after 8 s and never costs two cuts; a
+  late cut into a replay is logged as one; a tagged replay is not taken for a commercial.
+
+### Settings
+
+- **08 Timing:** commercial check (0.25–5 s, default 1 s), scoreboard poll and play-by-play poll
+  (5–120 s, default 15 s), big-moment hold (0–120 s, default 15 s), default stream delay
+  (0–180 s, default 0). Stored, clamped, and applied to the running app without a restart. The
+  old fixed 1 s shell tick and frame sampler and the fixed 15 s polls are gone.
+- **Director → Watermark confidence** (0.50–0.95, default 0.70; SPEC §6).
+
+### Fixed
+
+- Mirror failover cycled back to a failed address on a tile that wasn't mapped to a game
+  (`runtime::tests::a_failed_addon_stream_tries_the_next_mirror_from_that_channel` passes).
+- A frame narrower than 24 px no longer panics the picture watch.
+- The Settings section kicker read "of 07" after a section was added; it now counts sections.
+
+### Eval
+
+- Football (24 seeds): scoring plays caught live 59.7% → 90.5%, red-zone trips featured
+  77.2% → 90.1%, switches per hour 26.6 → 32.2, median dwell 94.1 s → 75.6 s. Baseball: runs
+  caught live 48.8% → 75.5%. Both baselines refreshed with the rationale in docs/EVAL.md; the
+  baseball probe test now turns big moments off too. New report rows: big-moment cuts and
+  outcomes.
+
+## [Unreleased] — Featured game algorithm: the FeatureScore director (2026-11-22)
+
+Spectra's Featured Game Algorithm spec (v1.1, 2026-11-21) replaces the director. ADR-010
+supersedes ADR-006.
+
+### Director
+
+- **One score per stream:** `FeatureScore = SituationScore × SportBaseWeight ×
+  PlayoffMultiplier × LivenessMultiplier × ContentTypeMultiplier + UserTeamBonus +
+  UserSportBonus + AnticipationBonus + RecentSwingBonus + UpsetOrRankedBonus`, returned with its
+  breakdown.
+- **Situation rules per sport** on the P1–P9 tiers (100 … 10), for college and pro football,
+  basketball, hockey and baseball, with close / late definitions and a sticky garbage line.
+  The top trigger counts in full, the others it doesn't subsume add 10% (cap 10), plus
+  win-probability tension (≤ 15) and leverage index points (≤ 20).
+- **Playoffs and favourites:** postseason 1.6, elimination 2.2, clinch 2.5; favourite sport
+  1.3 / 1.15; favourite team +20, +15 close and late or +10 trailing in a big spot, cap 50;
+  optional "always feature my team when close and late".
+- **Lookahead of delayed streams:** a P1–P3 moment that hasn't reached a stream yet adds
+  50 / 40 / 30, fading with how far ahead it is. A cut it drives toasts "Switched early to …".
+- **Highlights:** content type is live (1.0), highlight (0.55), unknown (0.75) or non-content
+  (excluded), smoothed over 1.5 s. The network-watermark detector is a stub, so highlights are
+  not detected yet.
+- **Anti-thrash:** stickiness 10 + margin 12. Waived when the featured game's moment ends, it
+  enters garbage time or its picture degrades. A moment that ended in the data before the
+  featured stream showed it is held until it airs, and the must-feature override holds the
+  user's game instead of flip-flopping.
+- **Kept:** never feature a break, the stream-delay hold, the score-in-flight hold, pin /
+  manual feature / director off, determinism, data-only captions, audio follows the director.
+- **Fixed:** the hold-slate break policy no longer keeps a finished game featured; a swing
+  caption uses the swing the stream shows, so its numbers match the printed win probability;
+  a garbage-time line no longer rises with a growing lead.
+- **Removed:** the leverage scorer (`signals.rs`, `Weights`), sensitivity 1–7, minimum dwell,
+  the fading switch cost, the red-zone and scoring-position locks, and the "Just scored" and
+  "Scoring position" reasons. Red zone, Close & late, Upset, Win-prob swing, No-hit watch and
+  Pinned carry over into the new 28-reason set. No flag brings the old director back.
+- **Stubs** (named, documented, listed in ADR-010 and docs/OPEN_QUESTIONS.md): watermark
+  detector, leverage index (approximated), win probability when the feed has none (estimated),
+  series stakes / high implication, hockey strength and empty net, onside kicks. Soccer,
+  college basketball and the lower-priority sports are follow-ups.
+
+### UI
+
+- **Director rail:** "feature score now", bars scaled to the top score, the featured game's
+  reason ("Live — CWT two-minute drill"), Highlight / Coming up / Garbage time markers, a
+  formula tooltip per row, and the hysteresis rule in place of "Min dwell · red-zone lock".
+- **Caption:** a switch-pressure meter replaces the dwell countdown; a highlight is tagged.
+- **Settings → Director:** switch margin (0–40), stickiness (0–20), highlight discount (0.1–1),
+  lookahead on/off. **Favorites:** "Always feature my team when close and late". The
+  sensitivity dial, minimum-dwell meter and red-zone lock are gone; stored values are ignored.
+
+### Eval
+
+- Both replay baselines refreshed for the intended change (docs/EVAL.md has the before and
+  after). Football scoring caught live 74.7% → 59.7%, red-zone trips 90.9% → 77.2%; baseball
+  late, close spots 86.0% → 90.8%. Floors and tolerances unchanged; no break featured on any
+  seed. `replay` takes `--margin`, `--stickiness` and `--director-config`.
+
+## [Unreleased] — Multiview v3: layouts, control bar, lower-third breaks, finals (2026-11-18)
+
+Approved by Spectra on 2026-11-18. Spec: the multiview NOTES "Implementation brief" and mockup.
+
+### Layouts
+
+- **Up to 8 tiles, 8 layouts:** Focus, Side by side (with an "Also live" bench), 1 + 3, Quad,
+  1 + 5, Six, 1 + 7 and Eight (3 · 3 · 2). Every tile is exactly 16:9. The Layout menu in the
+  control bar groups them by tile count (1 · 2 · 4 · 6 · 8); `G` steps through. Until the user
+  picks one, the layout follows the tile count (the main-plus shape). Tiles past a layout's
+  count stay mounted off-screen, muted, so swapping one in is instant.
+- **Swap:** the hover swap button and `W` open a picker that trades slots with another tile or
+  opens a live game that is on no tile. `Z` / double-click makes a tile main.
+
+### Control bar
+
+- Score sync (−/+ 0.5 s, AUTO), **one master volume for all streams** (slider, `M`, `↑`/`↓`,
+  saved as `masterVolume`/`masterMuted` in settings), "Audio on T#" with the audio-follow
+  switch, Layout, Director auto-switch, Quality, CC, PiP and Fullscreen. There is no
+  play/pause, no Go live and no LIVE indicator.
+- The bar collapses to a slim strip (handle or `H`; the choice is remembered) and idles to the
+  strip after 2.6 s, never while a menu is open or the bar is hovered or focused.
+- `M` is a client-side master mute; it never clears the engine's audio tile. The auto
+  mute/unmute rules (R1–R10) are unchanged. `?` opens the shortcuts sheet.
+
+### Breaks: a lower-third, never a full overlay
+
+- A commercial, halftime, intermission or weather delay draws a lower-third band over the
+  still-visible stream: a gradient on the bottom ≈45% of the tile, the title, the held score
+  (dashes in spoiler-free), time in break with a meter, the clock and audio state, It's back
+  (`B`) and Listen to the best live game. Compact tiles get one line: title, timer, It's back.
+  Nothing dims, blurs or filters the picture.
+- **Removed (2026-11-18): "Collapse to a bar".** The `collapse` break presentation, its
+  Settings chooser ("Tiles in break") and the Dim/Bar summary are gone. A stored
+  `"breakPresentation": "collapse"` is ignored and loads as the default without an error.
+
+### Finals: the user decides
+
+- **Changed (2026-11-18): no auto-close.** `FINAL_CLOSE_MS` (a final tile closed itself after
+  10 minutes) is removed; a final stays until the user acts. The final card offers Keep
+  watching (`K`), Swap in a live game and Remove tile. The director never features a final.
+- **R11 (new):** a final the user keeps watching plays with sound when it had the audio
+  (engine `audible` exception; the shell sends `keep_stream`, then `set_audio_tile`, which turns
+  audio-follow off until `A`). If the user wasn't hearing it, Keep watching keeps the picture
+  only and the audio chip offers Listen. A final that isn't kept stays muted.
+- Remove tile removes at once with a confirmation toast (no undo).
+
+### Defaults for the six minor questions (mockup defaults)
+
+1. No separate director-caption toggle: CC means broadcast captions; the director caption
+   always shows on the large main tile.
+2. `M` is a client-side master mute, not `clear_audio`.
+3. Remove tile on a final removes immediately, with a toast and no undo.
+4. Keep watching a final you weren't hearing keeps the picture only; the chip offers Listen.
+5. Audio-follow turns off after Keep watching brings the sound back (manual pick, until `A`).
+6. The break gradient is the ≈45% bottom band, as mocked.
+
+### Tooling
+
+- `src-tauri/src/ocr.rs`: `place_word` is Windows-only; it now carries
+  `#[cfg_attr(not(windows), allow(dead_code))]` (clippy `-D warnings` failed on Linux on
+  `main`).
+
+## [Unreleased] — Floodlight v3 and team logos (2026-11-17)
+
+### Floodlight v3 (Home and Settings)
+
+- **Theme:** Floodlight tokens on `[data-theme='floodlight']` (night-game palette, paper and
+  amber, shard/cut shapes, `--ease`/`--snap`/`--k` motion) cover the whole app. Fonts are
+  bundled as woff2 subsets (Anybody, Big Shoulders Display, Geist, Geist Mono; SIL OFL texts in
+  `src/assets/fonts/`); nothing is fetched at runtime.
+- **Endline headings:** one `<Heading>` component for ON NOW, SETTINGS, section and card titles:
+  Anybody Italic caps with the yard-line slice, a run-on line and a lamp-sweep entrance (the
+  Home title plays once per session). The painted letters are decoration; the heading text is in
+  a visually hidden span.
+- **Home:** featured-game hero (team-colour split, amber slash, logo slots with faded logo
+  ghosts, big scores with a score flash, field strip, win-probability bar, "Just scored" chip),
+  On the multiview and Your teams cards, Picks (the hero is left out), all games by sport, and
+  the Home ⇄ Settings shard wipe. Spoiler-free renders dashes in the hero, cards and picks, hides
+  the win-probability bar and drops score-based reasons (Tied, One score, Toss-up).
+- **Settings:** full-screen control room with a vertical tablist of seven sections. Every
+  control drives a real setting or command: director dial (sensitivity), shot-clock meter
+  (minimum dwell), picture-card radios (data source, break policy, pinning, tiles in break),
+  big switches, the NO SPOILERS reveal (spoiler-free), and a stream-delay knob for each tile's
+  real delay (`nudge_delay`; follow-picture switch = `set_delay_follow`). Esc or "← On now"
+  closes it through the wipe and focus returns to the gear.
+- **Accessibility:** reduced motion (media query or the in-app switch) runs no animation or
+  transition on Home or in Settings and shows headings settled. Tablist, dial, meter, knob and
+  radios are keyboard operable with visible focus rings. axe-core reports 0 violations on Home,
+  Home spoiler-free, Home with logos and every Settings tab. Monograms pick dark or light ink by
+  contrast; the ticker is focusable when it scrolls.
+- **Tooling:** clippy 1.100's `drain_collect` lint fixed in the ESPN adapter; `Rail.tsx` and
+  `recommend.test.ts` formatted (they failed `prettier --check` on `main`).
+
+### Team logos (on by default)
+
+- **Policy:** ADR-003 has a dated amendment (2026-11-17): team logos delivered by the data
+  adapters are shown by default, with no opt-in and no gating. AGENTS.md rule 1 now reads "No
+  real names or marks in what we write; team logos from the feeds are on". Everything we author
+  (demo slate, fixtures, tests, docs examples, screenshots) stays fictional, and no logo image
+  file ships in the repo; `portfolio_safe.rs` checks that.
+- **Adapters:** the ESPN-style adapter reads the team `logos` list and prefers the
+  dark-background variant (then the plain `logo`, then the first https entry). The CFBD adapter
+  reads `logos`/`logo` when the scoreboard response carries them; no extra request was added.
+- **Local cache:** the shell (`src-tauri/src/logos.rs`) downloads each logo once into the app
+  cache dir (`logos/`): https only, at most 3 redirects (each re-checked), no cookies, 10 s
+  timeout, 512 KiB per file, PNG/JPEG/GIF/WebP checked by magic bytes (no SVG), 3 downloads at
+  a time, 48 MiB total with oldest-first eviction, re-fetch after 7 days, 30 min back-off after a
+  failure. Snapshots carry `ezlogo://localhost/<key>` (or `http://ezlogo.localhost/<key>` on
+  Windows) once a logo is cached, and no logo until then, so the webview never loads a remote
+  host.
+- **CSP:** `img-src` is now `'self' data: blob: ezlogo: http://ezlogo.localhost` in both `csp`
+  and `devCsp`. The `https:` source added in ca21571 for direct feed logos is removed, so this
+  narrows the policy.
+- **UI:** `TeamLogo` shows the cached logo and falls back to the team-colour monogram only when
+  there is no logo or it fails to load. The browser demo stays fictional and shows monograms;
+  `?logos=demo` attaches locally generated placeholder shields for screenshots.
+
+## [Unreleased] — Baseball support (2026-11-16)
+
+### Added
+
+- **Baseball through the opt-in ESPN-style adapter.** Add a "baseball" row under Extra
+  scoreboards and type the path yourself. No league path ships. Boards are scoreboard-only:
+  inning and half, outs, count, runners, pitcher, hits and errors, delays, postponements and
+  doubleheader numbers. Source matching prefers the doubleheader game a title names.
+- **Director:** runners in scoring position are baseball's red zone, with a scoring-position
+  lock. It also weighs baseball's own close-and-late rule, walk-off chances, a full count with
+  runners on, the tying or go-ahead run late, a no-hit/perfect-game watch (toggle) and the
+  board's win-probability swing. New reasons are "Scoring position" and "No-hit watch".
+  Captions use inning, outs, runners and count, and each has a spoiler-safe twin.
+- **Breaks:** half-inning ends and mid-inning pitching changes (toggle) are commercials.
+  Reviews hold on screen without muting, and mound visits stay live. A weather delay dims the
+  tile with "Back when play resumes", and a postponement closes like a final.
+- **UI:** scorebug with inning arrow, outs, count and base diamond; baseball ticker rows;
+  sport filter and favorites; Delay/Postponed titles; spoiler-free captions; an Extra
+  scoreboards editor and the two baseball toggles in Settings.
+- **Eval:** `sim::baseball` replays pitch-level synthetic baseball days with ground-truth
+  breaks. A second gate (`baseline-baseball.json`) covers runs caught, half-innings with a
+  runner in scoring position featured, late and close spots, switches, dwell and breaks. Also
+  added: `replay --sport baseball` and a committed baseball replay fixture.
+- **Scanner:** baseball league, club, ballpark, event and network terms, in any case.
+  Hyphenated compounds are checked by their parts.
+
+### Eval
+
+Baseball (24 seeds, debug): runs caught live 57.9%, seen 72.7%, half-innings with a runner in
+scoring position featured 73.3%, late and close spots 86.0%, 13.4 switches per hour, median
+dwell 150 s, featured in break 0 s. Scorebug precision/recall 98.8%/95.2%, data-only
+87.1%/98.3%. Football is identical to `main` on all 24 seeds, so `baseline.json` was not
+refreshed.
+
+## [Unreleased] — Nov 15 audit (2026-11-16)
+
+### Fixed
+
+- A playback error or an auto-close unassigns the tile and keeps the source. A failed mirror is
+  skipped for ten minutes, then can be tried again.
+- Port 11470 is refused on every host, including IPv6 loopback, mapped addresses, and names the
+  core cannot resolve.
+- A picture-watch size change no longer reads off the previous frame.
+- A settings file with one bad section keeps the other sections. A file that is not JSON is
+  renamed aside and survives the next save.
+- Data-only tiles enter a commercial break again after a named stoppage and 45 seconds with no
+  snap. Decoded tiles stay picture-driven. The eval gate now checks the worst seed and absolute
+  floors, and `--write-baseline` will not replace the file with a regression.
+- YouTube embeds smaller than 200×200 link out instead of embedding. The iframe is not created
+  before the tile has been measured.
+- The slate date uses the machine's local offset, including a daylight bias on Windows.
+- Favorite teams are keyed by sport and team id. Team-name matching uses whole tokens.
+- Extra scoreboard sports are paths the user supplies. The built-in board stays college
+  football. The portfolio scanner matches league slugs in any case.
+
+### Eval (24 seeds, release)
+
+Data-only recall went from 32.9% on the pre-fix tree to 78.8% after the restore (the stale
+baseline file had said 82.1%). Data-only precision is 67.3%, detect lag 36.9 s, return lag
+41.3 s. Scorebug detect lag stays 6.9 s, which is where current main already was. Median dwell
+is 112.6 s. The committed baseline is the debug sweep, which is what `cargo test` runs. See
+`docs/EVAL.md`.
+
+## [Unreleased] — hardening pass 2 (2026-11-15)
+
+### Added
+
+- **Miss log.** Every scoring play that isn't caught live gets a reason: no warning, outranked,
+  tile in break, lock, dwell, delay hold, margin, or cut away. The reasons show in the replay
+  and sweep reports, alongside a split of switches into forced leaves and leverage cuts.
+- **Data-feed status line** (`health.rs`, `FeedStatus`). Covers offline, rate limited, refused
+  API key, data error, no games today, and streams only. Each line shows the age of the data,
+  a retry countdown, and Retry now / Open settings buttons. Polling backs off on failures.
+  There's a new `retry_data` command.
+- **"Stream won't play" tile state.** Shows Retry and Sources buttons and never shows the URL.
+
+### Changed
+
+- **Director catches more scores.** Caught live rose from 64.8% to 74.3% on the 24-seed sweep,
+  and red-zone trips featured from 84.8% to 89.7%. Changes:
+  - a scoring-threat signal
+  - imminent-score cuts
+  - no red-zone signal on the dead ball after a score
+  - a score-in-flight hold
+  - retuned weights
+- **Less churn.** Switches dropped from 35.3 to 24.6 per hour, and median dwell rose from 77 s
+  to 114 s. Changes:
+  - a scorebug-aware LIKELY hold
+  - a fading switch cost
+  - the detector needs 7 missing scorebug samples after a weak stoppage, so scorebug false
+    mute episodes fell from 43% to 15%
+- **Red-zone trip metric:** a trip now ends at the scoring play.
+- **`featuredLikelyShare`** now counts LIKELY time without the scorebug on screen.
+
+## Hardening pass 1 (2026-11-15)
+
+### Added
+
+- **Eval baseline and regression gate.** `replay --sweep N` replays N synthetic Saturdays and
+  reports the mean ± sd and range of 17 director and break-detector metrics, including the new
+  median dwell. `fixtures/replay/baseline.json` holds the 24-seed baseline.
+  `tests/eval_gate.rs` fails `cargo test` on a regression, a hard-rule breach, or a stale
+  baseline. Metrics are explained in `docs/EVAL.md`.
+
+### Changed
+
+- **Control Room pixel match.** Region boxes and the type scale match the 01 mockup at
+  1440×900 and 1280×800 (`docs/screenshots/comparison.md`).
+  - Small-tile scorebug: the clock truncates with an ellipsis instead of being cut off behind
+    the badges.
+  - Toasts: those already in the first snapshot are no longer replayed, and only one shows at
+    a time.
+- **`npm run screenshots`** (`scripts/screenshots.mjs`) captures both sizes and audits the
+  layout for clipped text, overlaps and offscreen regions. The browser preview accepts
+  `?frame=N&freeze=1` for deterministic captures.
+
+### Security
+
+- **IPC is now ACL-controlled.** `build.rs` declares the app's 17 commands, and the one
+  capability grants exactly those plus event listen/unlisten to the main window. The unused
+  `core_version` command and `core:default` are gone.
+- **Stricter URL rules everywhere a URL enters.** Credentials, control characters, bad ports,
+  odd numeric hosts and non-ASCII hosts are rejected. The local streaming-server port is
+  refused for every URL.
+- **Redirects are checked hop by hop.** API keys never follow a redirect to another host.
+- **Untrusted headers and labels from add-ons, playlists and tuners are cleaned.**
+- **`add_channel` accepts only channels the shell itself read**, so the webview can't forge
+  the DRM flag.
+- **Tighter CSP**, with no inline styles and no remote images, plus a separate `devCsp`.
+  Video embeds are sandboxed, and provider windows navigate to http(s) only.
+- **Keys stay out of output.** Settings `Debug` output is redacted, and toasts scrub both
+  keys.
+- **Settings are re-validated on load.**
+- **New tests:** property/fuzz tests (`tests/input_fuzz.rs`) and config tests
+  (`src-tauri/src/security_tests.rs`). Findings and fixes are in `docs/SECURITY.md`.
+
+## [0.1.0] — 2026-11-15 (MVP, unreleased)
+
+First working build: a local, ad-free whiparound multiview for college football with a
+deterministic director, commercial-break detection and a bring-your-own-sources model.
+All data in the repo is fictional.
+
+### Added
+
+- **Scaffold.** A Cargo workspace (`crates/endzone-core`, `src-tauri`) plus a React 19 /
+  TypeScript / Vite frontend, with ESLint, Prettier, rustfmt and clippy configured. It also
+  includes the project rules (`AGENTS.md`) and ADR-001 to ADR-009.
+- **Data.** CollegeFootballData adapter (the default; you bring your own key) and an opt-in
+  ESPN site API adapter labelled "personal use only". Both work as request descriptors plus
+  tolerant JSON parsing. A polling budget does one scoreboard call for every game and fetches
+  play-by-play only for high-leverage games, stretching intervals as the monthly budget runs
+  low.
+- **Director.**
+  - Leverage comes from red zone, close and late, win-probability swing, upset, just scored,
+    rank and favourite signals.
+  - Switching rules: sensitivity 1–7, a 20 s minimum dwell, the red-zone lock, a stream-delay
+    hold, and never featuring a tile in break.
+  - Pin modes and the featured-break policy are configurable.
+  - Captions are deterministic: a 70-character headline using numbers from data only.
+- **Break detector.** A LIVE → LIKELY → BREAK state machine from stoppage priors and "no snap"
+  timers, optionally confirmed by scorebug template matching, black frames and silence. It
+  counts down using pod lengths, shows "Back any moment" instead of going negative, and records
+  B and N overrides as labelled examples.
+- **Sources.**
+  - Accepts an HLS stream URL, an add-on manifest URL (`url`, `ytId` and `externalUrl` only;
+    peer-to-peer, usenet and archive results are ignored), or a local tuner lineup or M3U file
+    (copy-protected channels are refused).
+  - Provider windows run in remote-control mode.
+  - Sources auto-match to games by broadcast hint, with manual mapping available.
+  - The sources list ships empty and shows the authorisation notice.
+- **Engine, simulator, demo and replay.**
+  - One tick runs data → breaks → director → `UiSnapshot`.
+  - A deterministic synthetic Saturday drives the demo (seed 7, 30-minute loop).
+  - The `replay` binary scores the director and break detector against synthetic or
+    CFBD-format slates and writes Markdown and JSON reports.
+- **Control Room UI** (Spectra's pick).
+  - Layout: top bar switches, a monospace ticker with win-probability bars, and a 4×3 stage
+    with the "PGM · Featured" tally and FLIP moves.
+  - Panels: a caption box with reason chip, "Why we're here" and dwell meter, a director
+    leverage rail, news, highlights, and the sources and settings panels.
+  - Breaks dim in place by default; collapse is a setting.
+  - Accessibility: keyboard map, focus-trapped dialogs, reduced motion, and AA contrast.
+- **Desktop shell.**
+  - Storage: a settings store in the OS app-config dir. It is written atomically, is
+    owner-only, and returns keys to the UI only as hints.
+  - Runtime: a demo/live runtime with a 1 s snapshot loop and budgeted polling.
+  - Commands: all sources and settings commands, plus provider windows with no IPC access.
+  - Hardening: a CSP, and a headless smoke-exit hook used by `scripts/smoke-xvfb.sh`.
+- **Docs and CI.** `docs/ARCHITECTURE.md`, `docs/OPEN_QUESTIONS.md` (Q1 answered: Control
+  Room), a sample replay report, a demo screenshot, and one pull-request-only Linux CI
+  workflow.
+
+### Known limitations
+
+- Live tiles use data-only break detection; frame sampling from players isn't wired yet.
+- mpv is not spawned yet: tuner and MPEG-TS tiles show a "Needs mpv" note.
+- The CFBD field mapping follows the public docs and has not been checked against a live
+  response in this build.
+- Spoiler-free mode is a beta that hides scores in the grid and ticker only.

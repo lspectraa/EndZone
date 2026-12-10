@@ -1,0 +1,216 @@
+{
+  "schemaVersion": 1,
+  "suite": "baseball",
+  "note": "Synthetic, fictional slates from endzone-core::sim. Placeholder data only. Mean and spread per metric across seeds. The gate compares means, the worst seed, and absolute floors.",
+  "regenerate": "cargo run -p endzone-core --bin replay -- --sport baseball --sweep 24 --write-baseline crates/endzone-core/fixtures/replay/baseline-baseball.json",
+  "slate": "demo::baseball_config(seed) — 8 fictional scoreboard-only baseball games (one doubleheader), 6 data + scorebug tiles, 2 data-only tiles",
+  "engineConfig": "EngineConfig::default()",
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24
+  ],
+  "metrics": {
+    "bigSpotsFeatured": {
+      "label": "Late, close spots featured (8th on, tying or go-ahead run up)",
+      "unit": "share",
+      "better": "higher",
+      "tolerance": 0.04,
+      "mean": 0.9091,
+      "sd": 0.0928,
+      "min": 0.6667,
+      "max": 1.0
+    },
+    "dataOnlyDetectLagS": {
+      "label": "Detect lag, data only",
+      "unit": "s",
+      "better": "lower",
+      "tolerance": 2.0,
+      "mean": 2.375,
+      "sd": 1.0014,
+      "min": 0.8,
+      "max": 3.9
+    },
+    "dataOnlyPrecision": {
+      "label": "Break precision, data only",
+      "unit": "share",
+      "better": "higher",
+      "tolerance": 0.02,
+      "mean": 0.8624,
+      "sd": 0.0136,
+      "min": 0.839,
+      "max": 0.885
+    },
+    "dataOnlyRecall": {
+      "label": "Break recall, data only",
+      "unit": "share",
+      "better": "higher",
+      "tolerance": 0.02,
+      "mean": 0.9834,
+      "sd": 0.0071,
+      "min": 0.971,
+      "max": 0.995
+    },
+    "dataOnlyReturnLagS": {
+      "label": "Return lag, data only",
+      "unit": "s",
+      "better": "lower",
+      "tolerance": 2.0,
+      "mean": 17.2375,
+      "sd": 10.9052,
+      "min": 12.5,
+      "max": 68.5
+    },
+    "featuredInBreakS": {
+      "label": "Featured while muted in a break (hard rule)",
+      "unit": "s",
+      "better": "zero",
+      "tolerance": 0.0,
+      "mean": 0.0,
+      "sd": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "featuredLikelyShare": {
+      "label": "Share of live time featured while LIKELY_BREAK, no scorebug on screen",
+      "unit": "share",
+      "better": "lower",
+      "tolerance": 0.01,
+      "mean": 0.0257,
+      "sd": 0.0066,
+      "min": 0.0151,
+      "max": 0.0382
+    },
+    "featuredTrueBreakShare": {
+      "label": "Share of live time the featured stream really showed a break",
+      "unit": "share",
+      "better": "lower",
+      "tolerance": 0.01,
+      "mean": 0.1165,
+      "sd": 0.0206,
+      "min": 0.0731,
+      "max": 0.1395
+    },
+    "medianDwellS": {
+      "label": "Median dwell on a featured game",
+      "unit": "s",
+      "better": "higher",
+      "tolerance": 3.0,
+      "mean": 108.0417,
+      "sd": 14.833,
+      "min": 78.0,
+      "max": 136.0
+    },
+    "rispFeatured": {
+      "label": "Half-innings with a runner in scoring position featured",
+      "unit": "share",
+      "better": "higher",
+      "tolerance": 0.03,
+      "mean": 0.6399,
+      "sd": 0.0711,
+      "min": 0.4808,
+      "max": 0.7895
+    },
+    "runsCaughtLive": {
+      "label": "Run-scoring plays caught live",
+      "unit": "share",
+      "better": "higher",
+      "tolerance": 0.03,
+      "mean": 0.755,
+      "sd": 0.0772,
+      "min": 0.5714,
+      "max": 0.871
+    },
+    "runsSeen": {
+      "label": "Run-scoring plays seen (live or look-in ≤ 60 s)",
+      "unit": "share",
+      "better": "higher",
+      "tolerance": 0.03,
+      "mean": 0.8029,
+      "sd": 0.0738,
+      "min": 0.6571,
+      "max": 0.9167
+    },
+    "scorebugDetectLagS": {
+      "label": "Detect lag, data + scorebug",
+      "unit": "s",
+      "better": "lower",
+      "tolerance": 0.5,
+      "mean": 7.3333,
+      "sd": 0.085,
+      "min": 7.2,
+      "max": 7.5
+    },
+    "scorebugFalseEpisodeShare": {
+      "label": "Short false mute episodes, data + scorebug",
+      "unit": "share",
+      "better": "lower",
+      "tolerance": 0.03,
+      "mean": 0.0894,
+      "sd": 0.0287,
+      "min": 0.0364,
+      "max": 0.1496
+    },
+    "scorebugPrecision": {
+      "label": "Break precision, data + scorebug",
+      "unit": "share",
+      "better": "higher",
+      "tolerance": 0.01,
+      "mean": 0.9882,
+      "sd": 0.0012,
+      "min": 0.985,
+      "max": 0.99
+    },
+    "scorebugRecall": {
+      "label": "Break recall, data + scorebug",
+      "unit": "share",
+      "better": "higher",
+      "tolerance": 0.01,
+      "mean": 0.9516,
+      "sd": 0.0043,
+      "min": 0.948,
+      "max": 0.963
+    },
+    "scorebugReturnLagS": {
+      "label": "Return lag, data + scorebug",
+      "unit": "s",
+      "better": "lower",
+      "tolerance": 0.5,
+      "mean": 1.8125,
+      "sd": 0.1715,
+      "min": 1.6,
+      "max": 2.3
+    },
+    "switchesPerHour": {
+      "label": "Switches per live hour",
+      "unit": "/h",
+      "better": "lower",
+      "tolerance": 1.5,
+      "mean": 18.0375,
+      "sd": 2.6773,
+      "min": 13.2,
+      "max": 23.5
+    }
+  }
+}

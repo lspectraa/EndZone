@@ -1,0 +1,325 @@
+# EndZone on Android
+
+The Android app is the same EndZone (same Rust core, shell and engine), with a phone UI
+(`src/mobile`) built for a 6–7" screen: a 1 + 3 or 2 × 2 multiview of at most **four** playing
+tiles, a Player view, background audio and picture-in-picture. Decisions are in
+[ADR-012](adr/ADR-012-android.md).
+
+> Status: built and checked on the build machine (Rust, Vitest and Kotlin JVM tests,
+> `npm run clippy:android`, the debug APK build, browser captures of the phone UI at 412 × 915).
+> The items marked **needs a device test** below and the whole device checklist have not been
+> run on a phone yet.
+
+## What you get on the phone
+
+| Area | Phone | Desktop |
+|---|---|---|
+| Tiles | Up to 4 playing (fewer on mobile data, see Settings › Phone) | Up to 8 |
+| Layouts | 1 + 3 (program + bench) and 2 × 2 | Eight named layouts |
+| Director | Same engine. The core's slot layer picks which 4 tiles are on screen: by FeatureScore, a swap must beat the weakest screen by the director's switch margin (12 by default, Settings › Director), a new tile stays at least 20 s, a screen in a commercial, at halftime or in a delay keeps its place for 3 min (30 s just after a commercial until the return is confirmed), pinned tiles and the tile you hear are never taken off, big-moment cuts (ADR-011) come on at once. Every director change shows a toast with **Keep** (puts the old game back and holds that choice) | Director picks the featured tile |
+| Audio | One EndZone volume + mute on top of the phone's media volume (side keys, Bluetooth) | Master volume + mute |
+| Background | Keeps playing with the screen off or in another app (media notification with Mute/Unmute and Stop) — **needs a device test** | n/a |
+| Picture-in-picture | The game you hear shrinks to a 16:9 window when you leave the app (auto-enter on Android 12+), with a Mute button — **needs a device test** | n/a |
+| Scorebug text | ML Kit Text Recognition v2, Latin model bundled in the APK (no download); the core's own reader stays as the fallback — **needs a device test** | Windows OCR / Vision / core reader |
+| Provider sign-in windows | Not offered. Those tiles say "Opens on the desktop" | Provider windows |
+| Raw MPEG-TS / tuner `.ts` URLs | "Needs mpv on the desktop" (the WebView can't play them, same as desktop without mpv) | mpv backend |
+| Streams | Every stream the desktop's built-in player plays: HLS and progressive over **http or https**, tuners with HLS, M3U, add-on results. No source rules; cleartext is allowed in debug and release | Same |
+
+Controls on the multiview hide about 4 s after your last touch. A tap on hidden controls only
+brings them back. Double-tap a tile for the Player; long-press for its menu (Listen, Watch full
+screen, Pin, Swap game, Score sync, Remove tile).
+
+## Prerequisites (once)
+
+1. **Node 24**, **Rust stable** (`rustup`), and **Git**.
+2. **Android Studio** (for the SDK). In *SDK Manager* install:
+   - Android SDK Platform 37 (or the newest),
+   - Android SDK Platform-Tools (`adb`),
+   - Android SDK Build-Tools,
+   - NDK (Side by side) **27.2.12479018** (r27c) or newer,
+   - Android SDK Command-line Tools.
+3. **JDK 17**: Android Studio's bundled JBR works (`C:\Program Files\Android\Android Studio\jbr`).
+4. Environment variables (Windows: *System Properties › Environment Variables*):
+   - `JAVA_HOME` = the JDK 17 folder
+   - `ANDROID_HOME` = `%LOCALAPPDATA%\Android\Sdk`
+   - `NDK_HOME` = `%ANDROID_HOME%\ndk\27.2.12479018`
+5. `npm install`, then `npm run android:init` (checks the above and adds the Rust target
+   `aarch64-linux-android`). The Gradle project in `src-tauri/gen/android` is committed; `init`
+   does **not** regenerate it.
+
+Check everything with `npm run android:doctor`.
+
+### The phone (Galaxy S26 Ultra or any Android 8+ phone)
+
+1. *Settings › About phone › Software information* → tap **Build number** 7 times.
+2. *Settings › Developer options* → **USB debugging** on.
+3. Plug in over USB-C, accept **Allow USB debugging** on the phone. `adb devices` lists it.
+
+### Wireless debugging (no cable)
+
+Android 11 and newer, the S26 Ultra included:
+
+1. Phone and PC on the same Wi-Fi. *Settings › Developer options* → **Wireless debugging** on.
+2. Tap **Pair device with pairing code**. On the PC: `adb pair <ip>:<pairing-port>`, then type
+   the six-digit code.
+3. `adb connect <ip>:<port>`, using the port on the *Wireless debugging* screen (not the
+   pairing port). `adb devices` lists the phone.
+4. Everything below works the same as over USB (`android:dev`, `android:install`, `android:logcat`):
+   `adb reverse` runs over the wireless connection. If the phone shows a white screen anyway,
+   use **Android: Dev on the phone (Wi-Fi)** (`npm run android:dev -- --wifi`), which serves Vite
+   on the PC's LAN address; allow Node through the Windows firewall for private networks when it
+   asks (ports 1420 and 1421).
+5. Live reload (HMR) works over Wi-Fi too: Vite's HMR socket is then `ws://<PC's LAN IP>:1421`,
+   which the Android dev CSP allows (`ws://*:1421`, in `src-tauri/tauri.android.conf.json`; dev
+   builds only, release builds use the production CSP). If edits stop reloading, check that the
+   phone can reach port 1421 on the PC.
+
+## Run it from Cursor (or VS Code)
+
+Open the repo folder. Run and Debug (Ctrl+Shift+D) has:
+
+| Configuration | What it does |
+|---|---|
+| **Android: Dev on the phone (USB)** | `npm run android:dev`: finds the phone (USB first), sets `adb reverse` for 1420/1421, runs `tauri android dev --host 127.0.0.1`. Edits reload on the phone |
+| Android: Dev on the phone (Windows PowerShell) | Same flow in PowerShell (`scripts/android-dev.ps1`); starts an emulator only if no phone is online and an AVD exists |
+| Android: Dev on the phone (Wi-Fi) | Phone and PC on the same network, no `adb reverse` |
+| Android: Build debug APK | `npm run android:build:debug` |
+| Android: Install debug APK | `npm run android:install` (`adb install -r`) |
+| Android: Build release APK | `npm run android:build`. Needs your release keystore (below); without one it stops with an error. For a sideload build without a keystore use `npm run android:build:sideload` in the terminal |
+| Android: Logcat | `npm run android:logcat` (EndZone, Tauri and WebView logs) |
+| Phone UI in the browser (?mobile=1) | Vite with the phone UI and the in-browser demo |
+
+The desktop entries (Desktop app, UI only, Debug desktop shell, Replay, tests) are unchanged.
+Terminal › Run Task has the same Android tasks plus `android:doctor`, `android:reverse` and
+`screenshots:mobile`.
+
+From a terminal:
+
+```sh
+npm run android:dev            # phone on USB, live reload
+npm run android:build:debug    # arm64 debug APK
+npm run android:install        # install it on the phone
+npm run android:build          # release APK (needs keystore.properties, below)
+npm run android:build:sideload # release APK signed with the debug key, for your own phone
+npm run android:logcat
+```
+
+The debug APK is at
+`src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`.
+
+### Release signing
+
+`npm run android:build` builds `.../apk/universal/release/app-universal-release.apk` for arm64
+phones (the S26 Ultra is arm64). Debug and release are signed differently:
+
+| Build | Signed with | Needs |
+|---|---|---|
+| `npm run android:build:debug` | The Android debug key on this machine (`~/.android/debug.keystore`) | Nothing |
+| `npm run android:build` | Your release key from `keystore.properties` | The keystore (below). **Without it the build fails** with "No release keystore: …" |
+| `npm run android:build:sideload` | The debug key, as a release build | An explicit opt-in (this script sets it) |
+
+- **Your own key (recommended for anything you keep):** create a keystore yourself (never commit
+  it), then put `src-tauri/gen/android/keystore.properties` next to `settings.gradle`:
+
+  ```properties
+  storeFile=/absolute/path/to/your-release.jks
+  storePassword=…
+  keyAlias=…
+  keyPassword=…
+  ```
+
+  All four keys must be set and `storeFile` must exist; otherwise the build stops and names
+  what is missing (even with the opt-in below, so a broken keystore setup never turns into a
+  debug-signed APK by accident). Both files are git-ignored.
+- **A debug-signed release, for sideloading on your own phone:** without a keystore, a release
+  build is refused unless you ask for the debug key explicitly. Any of these does that:
+  - `npm run android:build:sideload` (= `node scripts/android.mjs build --debug-signed`),
+  - the environment variable `ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1` for any release build
+    (also `npx tauri android build`),
+  - the Gradle property `-Pendzone.allowDebugSignedRelease=true` when you run Gradle yourself.
+
+  Gradle then prints a warning that the APK is debug-signed. Anyone with that machine's debug
+  key can sign an "update", so don't hand such an APK to others. Updates must keep the same key:
+  switching from the debug key to your own needs an uninstall first (Android refuses an update
+  signed by another key), and that uninstall deletes the app's settings.
+- Debug builds never check any of this.
+- **Release builds in CI** (`.github/workflows/publish.yml`, `docs/RELEASING.md`): the
+  `publish-android` job is skipped (`if: false`), so a tag or a manual publish does not build
+  an Android target. When that condition is removed, the job writes the same four-key
+  `keystore.properties` from three repository secrets, `ANDROID_KEYSTORE_BASE64` (the `.jks`,
+  base64), `ANDROID_KEY_ALIAS` and `ANDROID_KEYSTORE_PASSWORD` (used as store and key password,
+  as in Texture Manager 2). A tag push then fails without them. A manual run without them
+  builds a debug-signed release for sideload testing by setting
+  `ENDZONE_ALLOW_DEBUG_SIGNED_RELEASE=1`; never publish that APK.
+
+The Gradle download is pinned: `gradle/wrapper/gradle-wrapper.properties` carries the official
+`distributionSha256Sum` from gradle.org, so a tampered or wrong distribution fails the wrapper.
+
+## Checks before a commit
+
+The usual list in `AGENTS.md`, plus the Android-only Rust code, which `cargo clippy --workspace`
+never builds (it only builds the host):
+
+```sh
+npm run clippy:android   # cargo clippy -p endzone --target aarch64-linux-android -- -D warnings
+(cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest)   # Kotlin JVM tests
+```
+
+`clippy:android` (`scripts/clippy-android.mjs`) type-checks and lints everything under
+`#[cfg(target_os = "android")]` / `#[cfg(mobile)]` (the TLS root set and the JNI CA-store read,
+the phone command stubs) with the NDK's clang and `llvm-ar` for the crates that compile C. It
+needs the Rust target `aarch64-linux-android` and the NDK (`NDK_HOME`, `ANDROID_NDK_HOME`, or the
+newest `$ANDROID_HOME/ndk/<version>`), and fails on any warning. Nothing is linked. CI doesn't run
+it yet: wiring it into the workflow is the owner's call.
+
+## The phone UI in a browser
+
+`npm run dev`, then open `http://localhost:1420/?mobile=1` (Chrome device mode, 412 × 915).
+`?mobile=0` goes back to the desktop UI and `?mobile=auto` clears the choice (it is remembered
+in `localStorage` as `endzone.ui`). Preview switches used by the captures:
+`&tab=multiview|games|settings`, `&player=1`, `&pip=1`, `&layout=grid`, `&sheet=controls|slab|swap`,
+`&page=director|phone`, `&insets=s26`, `&freeze=1`, `&logos=demo`, `&promo=1` (a director
+promotion, so the Keep toast shows) and `&provider=N` (tile N becomes a provider-window tile).
+
+`npm run build && npm run screenshots:mobile -- --out <dir>` captures 16 screens at 412 × 915
+and fails on overlaps (toast vs dock, final card vs toast, stage under the nav) or clipped text.
+
+## How it works
+
+- **Boot.** `src/main.tsx` loads `src/mobile` (dynamic import) when `src/mobile/boot.ts` says
+  so: the Tauri app on an Android user agent, or `?mobile=1`. The desktop UI is untouched.
+- **The 4-tile layer** runs in the core (`crates/endzone-core/src/director/slots.rs`) on the
+  engine clock: required tiles (the one you hear, the program), pins, silent fills, at most one
+  margin promotion per tick, break grace, Keep = revert + suppress. The phone turns it on with
+  `set_slots` and reads `snap.slots`; Keep, pin, swap, add and remove are engine commands. The
+  swap margin is the director's switch margin (`directorMargin`, 0–40, default 12).
+- **One wall.** All playing tiles live in one grid ordered with CSS `order`, so a stream never
+  reloads when you switch between Multiview, Player and PiP.
+- **Native media plugin** (`src-tauri/gen/android/.../EndZoneMediaPlugin.kt`), reached only
+  through the shell command `mobile_media` (`src-tauri/src/mobile.rs`, Android capability
+  `mobile.json`). Events come back as the `mobile-media` app event.
+  - `MediaPlaybackService`: foreground service, type `mediaPlayback`, media session, media-style
+    notification (Mute/Unmute, Stop), audio focus, wake and Wi-Fi locks while a session is up.
+  - `MainActivity`: side keys on `STREAM_MUSIC`; keeps the WebView running past `onPause` /
+    `onStop` while background audio is on or in PiP (wry pauses it otherwise); PiP params
+    (16:9, auto-enter on 12+, `onUserLeaveHint` before that); PiP changes switch the UI to the
+    PiP layout; closing the PiP window mutes.
+  - Focus: a call mutes and restores; another media app mutes; headphones out mutes.
+- **Scorebug OCR** (`ScorebugOcrPlugin.kt`, `src-tauri/src/ocr.rs`): the same bands as the
+  desktop readers, read by ML Kit on a worker thread with a 3 s limit; a failed read falls back
+  to the core reader; five failures rest the system read for a minute. ML Kit's words reach the
+  core as the same `ScreenWord`s as the desktop's, so the game-clock rule for commercials
+  (ADR-007, 2026-12-05) is the same on the phone.
+- **Network.** `network_security_config.xml` allows cleartext for all domains and trusts system
+  and user CAs; the WebView allows mixed content (owner decisions, kept in release). The shell's
+  own HTTP (feeds, add-ons, tuners, playlists, logos) uses rustls with the bundled
+  `webpki-root-certs` **plus** the phone's `AndroidCAStore` (system and user-added CAs), read
+  once over JNI (`src-tauri/src/android_ca.rs`), validated and de-duplicated
+  (`src-tauri/src/net.rs`). A CA you installed for a home server works for Rust fetches as it
+  does for the WebView; if the store can't be read, the bundled roots still work. Desktop TLS
+  is unchanged.
+- **In-app updates** (Texture Manager 2's Android updater; `docs/RELEASING.md`). The desktop
+  updater plugin isn't built for Android. About 1.5 s after settings load, and from Settings ›
+  Updates, the shell's `android_check_app_update` reads `android-latest.json` from the latest
+  GitHub release (`src-tauri/src/android_update.rs`; parsing, version compare and URL checks in
+  `crates/endzone-core/src/update.rs`). **Download and install** first asks whether EndZone may
+  install packages (`REQUEST_INSTALL_PACKAGES`, the "Install unknown apps" setting), downloads
+  the APK over https from github.com / `*.githubusercontent.com` only (redirects included) to
+  the app cache (`cache/updates/update.apk`), checks its SHA-256 against the manifest, and hands
+  that one file to the system installer through `ApkUpdatePlugin.kt` and a FileProvider whose
+  only root is `cache/updates/`. Android shows its own install prompt; nothing installs
+  silently. Updates must be signed with the same release key and raise the version.
+- **Backups.** `allowBackup="false"`, and the backup and data-extraction rules exclude every
+  domain, so `settings.json` (with your API keys) stays out of Google cloud backup and
+  device-to-device transfer. A new phone starts with empty settings.
+
+## Device checklist (S26 Ultra)
+
+Run these on the phone before relying on the app; none of them has been run on a device yet.
+
+1. Install the debug APK; the app opens on *Live* with the demo slate. Settings is the gear, not a tab.
+2. Add your own HLS stream (http and https) in Settings › Sources; it plays in a tile.
+3. Multiview: 1 + 3 and 2 × 2; controls hide after ~4 s; a tap brings them back; double-tap
+   opens the Player; long-press opens the tile menu.
+4. Director: a promotion shows the toast; **Keep** puts the old game back and it stays back for
+   about 20 s. A pinned tile and the tile you hear are never taken off; a new tile stays at least
+   20 s; a big moment (ADR-011) comes on at once.
+5. Commercial break: lower-third, audio auto-mutes, comes back on its own.
+6. Background audio: with a game playing, (a) screen off and (b) switch to another app with
+   Auto picture-in-picture off. Audio keeps going in both cases.
+7. Notification and media session: the notification shows the game and score; Mute / Unmute
+   and Stop work; the lock-screen controls and a headset's play/pause button mute and unmute.
+8. Picture-in-picture: Home or swipe up with a game playing → a 16:9 window opens on its own;
+   Mute in PiP works; expanding returns to the Player; closing the PiP window mutes.
+9. Volume: the side keys change the media volume (also in the background); Settings › Phone
+   shows the phone level; EndZone volume and mute stay on top.
+10. Bluetooth: connecting a headset moves the sound to it; its buttons work (item 7);
+    disconnecting it or pulling wired headphones mutes. A phone call mutes, then sound comes back.
+11. Scorebug OCR: real broadcasts' scorebugs are read (score sync follows the game; logcat
+    shows no repeated ML Kit errors).
+12. Release build: `npm run android:build` (with your keystore) or `npm run
+    android:build:sideload`, install it, and play an `http://` stream and a LAN
+    tuner/IPTV URL. Cleartext must work in release, not just debug.
+13. Rotate to landscape and back; safe areas around the punch-hole and gesture bar. Swipe the
+    app away and reopen it: your sources and settings are still there. Leave it idle with the
+    screen off for ~30 min with a game playing (Doze): audio keeps going, or note when it stops.
+14. Battery and heat: 4 tiles on Wi-Fi for 30 min. Note the battery drop and whether the phone
+    gets hot or throttles. Mobile data: only the chosen number of tiles play (Settings › Phone),
+    720p cap.
+
+Added after the Dec 4 audit (also not run on a device yet):
+
+15. Director break grace: a tile whose game goes to a commercial or halftime keeps its screen
+    (no promotion toast for it) for about 3 minutes; right after the break it gets about 30 s
+    before a better game can take its place.
+16. Backups: with a CFBD key saved, `adb shell bmgr backupnow app.endzone.desktop` backs up
+    nothing for EndZone (backups are off for the app), and a Smart Switch / device-to-device
+    transfer to another phone does not bring the sources or the key along (the app starts empty).
+17. Your own CA: install a CA certificate on the phone (*Settings › Security and privacy › More
+    security settings › Install from device storage › CA certificate*) and add an **https**
+    add-on, playlist or tuner whose server uses a certificate from that CA. Reading the manifest,
+    importing the playlist or reading the tuner works (those requests come from Rust, not the
+    WebView). The CFBD feed and team logos still load.
+18. Release signing: without `keystore.properties`, `npm run android:build` stops with "No release
+    keystore"; `npm run android:build:sideload` builds with a debug-key warning and the APK
+    installs. With your keystore, `npm run android:build` works and `apksigner verify
+    --print-certs` shows your certificate.
+19. Wi-Fi live reload: `npm run android:dev -- --wifi`, edit a file under `src/mobile`, and the
+    phone reloads without a rebuild.
+20. Provider tiles: a source with an `externalUrl` (a service's own page) shows "Opens on the
+    desktop" on its tile; nothing on the phone shows a raw "not allowed" error.
+21. Phone media bridge: Settings › Phone shows the phone's media volume (not "in the Android
+    app"); the playback-notification button appears until you allow it; `npm run
+    android:logcat` shows no repeated `mobile_media` warnings while you play, mute and PiP.
+
+Added with the director tweaks (Dec 5; not run on a device yet):
+
+22. Commercial from the game clock: on a decoded football or basketball stream, a commercial
+    with prices, phone numbers or a promo time ("SAT 7:30") on screen goes "back after break"
+    within about 10 s, and a timeout with the clock stopped stays live. The tile comes back
+    when the scorebug and its clock return.
+23. Highlights: after the first commercial on a stream, a replay or highlight package with the
+    network's corner mark (or a REPLAY tag) keeps the tile live (the rail says "Highlight"),
+    and a replay with a REPLAY tag right after a commercial brings the tile back.
+
+Added with the auto updater (Dec 6; not run on a device yet):
+
+24. In-app update: install release-signed vX, publish vX+1 (`docs/RELEASING.md`), open the app.
+    About 1.5 s later the "Update available" banner shows; **Download and install** opens the
+    "Install unknown apps" setting the first time (allow EndZone, come back, tap again), shows
+    the download percentage, then the system installer. After installing, the app opens as
+    vX+1 with your sources and settings. This also checks the FileProvider root
+    (`cache/updates/`) on a real device.
+25. Settings › Updates › **Check for updates** says "You are on the latest version (vX)." when
+    current, and "Could not check for updates. …" in airplane mode (the launch check stays
+    silent offline).
+
+- **`adb devices` is empty:** another cable/port, accept the USB prompt, or *Revoke USB
+  debugging authorizations* and plug in again.
+- **Port 1420 in use:** stop the other `npm run dev` / `tauri dev`.
+- **White screen in dev:** the phone can't reach Vite; re-run `node scripts/android.mjs reverse`
+  (USB) or use the Wi-Fi configuration.
+- **Bench tiles freeze while muted:** the Android WebView may pause muted video it considers
+  off-screen; report it with logcat output (device test item).
+- **Release install fails with a signature error:** uninstall the old build first (different
+  signing key).

@@ -1,0 +1,37 @@
+# ADR-005: Data adapters — CFBD default, ESPN opt-in, polling budget
+
+**Status:** Accepted · 2026-11-14
+
+## Context
+CollegeFootballData (CFBD) has a documented API with live scoreboard, live plays (paid tier),
+per-play win probability (`/metrics/wp`) and pregame win probability. The ESPN site API is richer
+(red-zone flag, live WP) but undocumented and its terms of use forbid automated access.
+Polling 8 games' plays every 15 s for 4 hours ≈ 7,680 calls, most of a monthly paid tier.
+
+## Decision
+- A `DataAdapter` trait in the core: builds `HttpRequest` descriptors and parses response bodies
+  into `Game`, `Play`, `WinProb` models. The shell performs HTTP; tests parse recorded/synthetic
+  fixtures with fictional names. No live network calls in tests.
+- **CFBD** is the default. The user supplies an API key; it is held in a `Secret` type whose
+  `Debug`/`Display` are redacted, stored in the local settings file, never logged or committed.
+- **ESPN** adapter is opt-in, off by default, labelled "personal use only".
+- **Polling budget** (`data::budget`): one scoreboard call per interval covers every game;
+  play-by-play and WP are fetched only for high-leverage games (red zone, close & late, recent
+  scoring, featured, or a director FeatureScore of 50 or more) up to a per-interval cap, with a monthly call budget that widens intervals as
+  the budget runs down.
+
+## Consequences
+Without a key, the app runs in demo mode. CFBD live plays may be cached up to ~5 s, so the
+director accounts for data lag plus per-tile stream delay.
+
+## Addendum (2026-11-16): baseball through the opt-in adapter
+
+Baseball is one more user-typed path on the ESPN-style adapter, keyed by the neutral sport
+name `baseball`. No league slug appears in code, fixtures or docs, and CFBD stays the default
+and the only built-in board. A baseball board is **scoreboard-only**: `plays_request_for`
+returns nothing for it, so the polling budget never spends calls on a play feed. The parser
+reads the half from the status detail ("Top/Mid/Bot/End"), plus the count, outs, runners,
+pitcher id, hits/errors (numbers or strings), delays, postponements and doubleheader notes.
+Doubleheader game numbers come from a "Game N" note when there is one, and otherwise from start
+time. Source auto-matching prefers the game a title names ("game 2") and, after that, the live
+game over the scheduled one.

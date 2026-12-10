@@ -1,0 +1,903 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, vi } from 'vitest';
+import type { Player } from '../players';
+import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
+
+// A fake player that lets the test fire a playback error.
+const made: { onErr: ((m: string) => void) | null; destroyed: boolean }[] = [];
+let captured: (() => { width: number; height: number; gray: string } | null) | null = null;
+vi.mock('../players', async (orig) => {
+  const real = await orig<typeof import('../players')>();
+  return {
+    ...real,
+    createPlayer: (
+      source: { kind: string; url?: string },
+      _tile: number,
+      opts: { useMpvForTuners: boolean },
+    ): Player => {
+      const rec = { onErr: null as ((m: string) => void) | null, destroyed: false };
+      made.push(rec);
+      const path = (source.url ?? '').split(/[?#]/)[0]?.toLowerCase() ?? '';
+      const ts = path.endsWith('.ts');
+      let backend: Player['backend'] = 'hls';
+      if (source.kind === 'video_embed') backend = 'embed';
+      else if (source.kind === 'provider_window') backend = 'provider';
+      else if ((source.kind === 'tuner' || source.kind === 'stream_url') && ts) {
+        backend = opts.useMpvForTuners ? 'mpv' : 'unsupported';
+      }
+      return {
+        backend,
+        canReadFrames: backend === 'hls',
+        isExternalWindow: backend === 'mpv' || backend === 'provider',
+        attach: () => undefined,
+        setMuted: () => undefined,
+        setVolume: () => undefined,
+        setQuality: () => undefined,
+        onError: (cb) => (rec.onErr = cb),
+        destroy: () => (rec.destroyed = true),
+        captureFrame:
+          backend === 'hls'
+            ? () => captured?.() ?? { width: 2, height: 2, gray: 'AAAA' }
+            : undefined,
+      };
+    },
+  };
+});
+
+const { Tile } = await import('./Tile');
+
+const noop = () => undefined;
+
+describe('Tile stream errors', () => {
+  it('shows a plain-words error with Retry and Sources, and Retry recreates the player', async () => {
+    made.length = 0;
+    const onOpenSources = vi.fn();
+    const t = tile(0, 'g1', {
+      source: {
+        label: 'HLS stream URL · stream.example.org',
+        typeLabel: 'HLS stream URL',
+        detail: 'stream.example.org',
+        kind: {
+          kind: 'stream_url',
+          url: 'https://stream.example.org/live/index.m3u8?token=abc',
+          headers: [],
+        },
+      },
+    });
+    const user = userEvent.setup();
+    render(
+      <Tile
+        tile={t}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onOpenSources={onOpenSources}
+      />,
+    );
+    expect(screen.queryByText('Stream won’t play')).toBeNull();
+    act(() =>
+      made[0]!.onErr!("Couldn't load the stream. Check the URL, or whether the server is up and reachable."),
+    );
+    const note = screen.getByText('Stream won’t play').closest('.play-error') as HTMLElement;
+    expect(note).toHaveAttribute('role', 'status');
+    expect(note.textContent).not.toContain('token=abc');
+    await user.click(screen.getByRole('button', { name: 'Sources' }));
+    expect(onOpenSources).toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(made).toHaveLength(2);
+    expect(made[0]!.destroyed).toBe(true);
+    expect(screen.queryByText('Stream won’t play')).toBeNull();
+  });
+
+  it('tries another source before showing the error, and shows it when none is left', async () => {
+    const message = "Couldn't load the stream. Check the URL, or whether the server is up and reachable.";
+    const withId = tile(0, 'g1', {
+      source: {
+        id: 'src-1',
+        label: 'Add-on channel',
+        typeLabel: 'HLS stream URL',
+        detail: '',
+        kind: { kind: 'stream_url', url: 'https://stream.example.org/a.m3u8' },
+      },
+    });
+    const props = {
+      tile: withId,
+      game: game('g1'),
+      caption: null,
+      dwell: null,
+      captionDelayed: false,
+      useMpvForTuners: false,
+      onPin: noop,
+      onFeature: noop,
+      onToggleMute: noop,
+      onRemove: noop,
+      onKeep: noop,
+      onBack: noop,
+      onNotBreak: noop,
+      onOpenProvider: noop,
+      onFocusTile: noop,
+    };
+    made.length = 0;
+    const swapped = vi.fn(() => Promise.resolve());
+    const { unmount } = render(<Tile {...props} onPlaybackFailed={swapped} />);
+    await act(async () => {
+      made[0]!.onErr!(message);
+    });
+    expect(swapped).toHaveBeenCalledWith(0);
+    expect(screen.queryByText('Stream won’t play')).toBeNull();
+    unmount();
+
+    made.length = 0;
+    const none = vi.fn(() => Promise.reject(new Error('No other stream for this game')));
+    render(<Tile {...props} onPlaybackFailed={none} />);
+    await act(async () => {
+      made[0]!.onErr!(message);
+    });
+    expect(screen.getByText('Stream won’t play')).toBeInTheDocument();
+  });
+
+  it('right-click opens pin, mute, and remove without pinning on the menu click', async () => {
+    const onPin = vi.fn();
+    const onToggleMute = vi.fn();
+    const onRemove = vi.fn();
+    const t = tile(0, 'g1', { audible: false, pinned: false });
+    const user = userEvent.setup();
+    render(
+      <Tile
+        tile={t}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={onPin}
+        onFeature={noop}
+        onToggleMute={onToggleMute}
+        onRemove={onRemove}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
+    const menu = screen.getByRole('menu', { name: 'Tile 1 · Coldwater Tech at Ironwood State' });
+    expect(menu).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'Unmute' }));
+    expect(onToggleMute).toHaveBeenCalledWith(0);
+    expect(onPin).not.toHaveBeenCalled();
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove stream' }));
+    expect(onRemove).toHaveBeenCalledWith(0);
+  });
+
+  it('turns commercial detection off and on for that stream', async () => {
+    const onToggleCommercials = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <Tile
+        tile={tile(0, 'g1')}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onToggleCommercials={onToggleCommercials}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
+    await user.click(screen.getByRole('menuitem', { name: 'Turn off commercial detection' }));
+    expect(onToggleCommercials).toHaveBeenCalledWith(0, false);
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    rerender(
+      <Tile
+        tile={tile(0, 'g1', { breaksOff: true })}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onToggleCommercials={onToggleCommercials}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
+    await user.click(screen.getByRole('menuitem', { name: 'Turn on commercial detection' }));
+    expect(onToggleCommercials).toHaveBeenLastCalledWith(0, true);
+  });
+
+  it('hides commercial detection on a linear channel', () => {
+    render(
+      <Tile
+        tile={tile(0, 'g1', { linear: true })}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onToggleCommercials={vi.fn()}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(screen.queryByRole('menuitem', { name: /commercial detection/ })).toBeNull();
+  });
+
+  it('finds another stream for the game on this tile', async () => {
+    const onFindAnother = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <Tile
+        tile={tile(1, 'g1')}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onFindAnother={onFindAnother}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 2:/ }));
+    expect(screen.getByRole('menu', { name: 'Tile 2 · Coldwater Tech at Ironwood State' })).toHaveTextContent(
+      'Coldwater Tech at Ironwood State',
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Find another stream' }));
+    expect(onFindAnother).toHaveBeenCalledWith(1);
+
+    rerender(
+      <Tile
+        tile={tile(1, 'g1', { linear: true })}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onFindAnother={onFindAnother}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 2:/ }));
+    expect(screen.queryByRole('menuitem', { name: 'Find another stream' })).toBeNull();
+  });
+
+  it('a click switches the tile without pinning it', async () => {
+    const onPin = vi.fn();
+    const onFeature = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Tile
+        tile={tile(0, 'g1')}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={onPin}
+        onFeature={onFeature}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(onFeature).toHaveBeenCalledWith(0);
+    expect(onPin).not.toHaveBeenCalled();
+  });
+
+  it('offers Remove tile and Keep watching on a final', async () => {
+    const onRemove = vi.fn();
+    const onKeep = vi.fn();
+    const t = tile(0, 'g1', {
+      brk: { ...liveBrk, state: 'final', muted: true, evidence: 'game is final' },
+    });
+    const user = userEvent.setup();
+    render(
+      <Tile
+        tile={t}
+        game={game('g1', { status: 'final', clockLabel: 'FINAL' })}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={onRemove}
+        onKeep={onKeep}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /It’s back/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Swap in a live game' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Remove tile 1' }));
+    expect(onRemove).toHaveBeenCalledWith(0);
+    await user.click(screen.getByRole('button', { name: /^Keep watching/ }));
+    expect(onKeep).toHaveBeenCalledWith(0);
+  });
+
+  it('tries the next mirror when the built-in player cannot start this address', () => {
+    const swapped = vi.fn(() => Promise.resolve());
+    const t = tile(0, 'g1', {
+      source: {
+        id: 'src-1',
+        label: 'Add-on channel',
+        typeLabel: 'HLS stream URL',
+        detail: '',
+        kind: { kind: 'stream_url', url: 'https://stream.example.org/a.ts' },
+      },
+    });
+    render(
+      <Tile
+        tile={t}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onPlaybackFailed={swapped}
+      />,
+    );
+    expect(swapped).toHaveBeenCalledWith(0);
+    expect(screen.queryByText('Stream won’t play')).toBeNull();
+  });
+
+  it('does not retire a tuner when mpv is selected and the player never starts', () => {
+    vi.useFakeTimers();
+    made.length = 0;
+    const onPlaybackFailed = vi.fn();
+    const t = tile(0, 'g1', {
+      source: {
+        id: 'src-1',
+        label: 'Antenna tuner · ch 4.1',
+        typeLabel: 'Antenna tuner',
+        detail: 'ch 4.1',
+        kind: {
+          kind: 'tuner',
+          url: 'http://192.168.1.50/auto/v4.1.ts',
+          channel: '4.1',
+          name: 'Example',
+        },
+      },
+    });
+    render(
+      <Tile
+        tile={t}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onPlaybackFailed={onPlaybackFailed}
+      />,
+    );
+    act(() => made[0]!.onErr!('window closed'));
+    act(() => {
+      vi.advanceTimersByTime(21_000);
+    });
+    expect(onPlaybackFailed).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it('links out of a YouTube embed that is smaller than 200 by 200', () => {
+    const Original = globalThis.ResizeObserver;
+    class Small implements ResizeObserver {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe(): void {
+        this.cb([{ contentRect: { width: 120, height: 80 } } as ResizeObserverEntry], this);
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    globalThis.ResizeObserver = Small;
+    const t = tile(0, 'g1', {
+      source: {
+        label: 'Clip',
+        typeLabel: 'Video embed',
+        detail: '',
+        kind: { kind: 'video_embed', video_id: 'abcdefghijk' },
+      },
+    });
+    render(
+      <Tile
+        tile={t}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+      />,
+    );
+    expect(screen.queryByTitle('Tile 1 video embed')).toBeNull();
+    const link = screen.getByRole('link', { name: /Open on YouTube/ });
+    expect(link).toHaveAttribute('href', 'https://www.youtube.com/watch?v=abcdefghijk');
+    expect(link).toHaveAttribute('target', '_blank');
+    globalThis.ResizeObserver = Original;
+  });
+
+  it('escape closes the tile menu and does not pin', () => {
+    const onPin = vi.fn();
+    render(
+      <Tile
+        tile={tile(0, 'g1', { pinned: true })}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={onPin}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(
+      screen.getByRole('menu', { name: 'Tile 1 · Coldwater Tech at Ironwood State' }),
+    ).toBeInTheDocument();
+    const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    act(() => {
+      window.dispatchEvent(ev);
+    });
+    expect(ev.defaultPrevented).toBe(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(onPin).not.toHaveBeenCalled();
+  });
+});
+
+describe('Tile commercial check', () => {
+  const stream = (breakCheckMs?: number) => {
+    const onFrame = vi.fn();
+    const t = tile(0, 'g1', {
+      source: {
+        label: 'HLS stream URL · stream.example.org',
+        typeLabel: 'HLS stream URL',
+        detail: 'stream.example.org',
+        kind: { kind: 'stream_url', url: 'https://stream.example.org/live/index.m3u8', headers: [] },
+      },
+    });
+    const view = render(
+      <Tile
+        tile={t}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        breakCheckMs={breakCheckMs}
+        onFrame={onFrame}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+      />,
+    );
+    return { onFrame, view, t };
+  };
+
+  it('samples the picture on the Settings interval and follows a change', () => {
+    vi.useFakeTimers();
+    try {
+      const { onFrame } = stream();
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(onFrame).toHaveBeenCalledTimes(10);
+      onFrame.mockClear();
+      const slow = stream(2_500);
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(slow.onFrame).toHaveBeenCalledTimes(4);
+      // A new value from Settings restarts the sampler on it.
+      slow.view.rerender(
+        <Tile
+          tile={slow.t}
+          game={game('g1')}
+          caption={null}
+          dwell={null}
+          captionDelayed={false}
+          useMpvForTuners={false}
+          breakCheckMs={500}
+          onFrame={slow.onFrame}
+          onPin={noop}
+          onFeature={noop}
+          onToggleMute={noop}
+          onRemove={noop}
+          onKeep={noop}
+          onBack={noop}
+          onNotBreak={noop}
+          onOpenProvider={noop}
+          onFocusTile={noop}
+        />,
+      );
+      slow.onFrame.mockClear();
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(slow.onFrame).toHaveBeenCalledTimes(10);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('Tile baseball bug', () => {
+  const actions = {
+    onPin: noop,
+    onFeature: noop,
+    onToggleMute: noop,
+    onRemove: noop,
+    onKeep: noop,
+    onBack: noop,
+    onNotBreak: noop,
+    onOpenProvider: noop,
+    onFocusTile: noop,
+  };
+  const show = (
+    t: ReturnType<typeof tile>,
+    g: ReturnType<typeof game>,
+    extra: Partial<Parameters<typeof Tile>[0]> = {},
+  ) =>
+    render(
+      <Tile
+        tile={t}
+        game={g}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        {...actions}
+        {...extra}
+      />,
+    ).container;
+
+  it('draws the inning, outs, count and occupied bases, with the words in the tile label', () => {
+    const c = show(tile(0, 'b1', { scoringPosition: true }), baseballGame('b1'));
+    const bug = c.querySelector('.bug') as HTMLElement;
+    expect(bug).toHaveAttribute('aria-hidden', 'true');
+    expect(bug.querySelector('.inn')).toHaveTextContent('▼8');
+    expect(bug.querySelectorAll('.outs i')).toHaveLength(3);
+    expect(bug.querySelectorAll('.outs i.on')).toHaveLength(1);
+    expect(bug.querySelector('.cnt')).toHaveTextContent('2-1');
+    expect(bug.querySelectorAll('.dia rect')).toHaveLength(3);
+    const on = [...bug.querySelectorAll('.dia rect.on')].map((r) => r.getAttribute('data-base'));
+    expect(on.sort()).toEqual(['second', 'third']);
+    expect(bug.querySelector('.dh')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Tile 1:/ })).toHaveAccessibleName(
+      'Tile 1: Ember Ridge 3, Lakeshire 2, live, bottom of the 8th, 1 out, 2 balls 1 strike, runners on 2nd and 3rd',
+    );
+  });
+
+  it('shows only the inning between halves and a G2 tag for a doubleheader', () => {
+    const c = show(
+      tile(0, 'b1'),
+      baseballGame('b1', { clockLabel: 'Mid 5th', period: 5 }, { half: 'middle', doubleheaderGame: 2 }),
+    );
+    expect(c.querySelector('.inn')).toHaveTextContent('Mid 5');
+    expect(c.querySelector('.bb')).toBeNull();
+    expect(c.querySelector('.dh')).toHaveTextContent('G2');
+    expect(screen.getByRole('button', { name: /^Tile 1:/ }).getAttribute('aria-label')).toContain(
+      'middle of the 5th, game 2 of a doubleheader',
+    );
+  });
+
+  it('shows the clock read off the stream instead of the feed clock', () => {
+    const c = show(tile(0, 'g1', { screenClock: 'Q3 12:04' }), game('g1'));
+    expect(c.querySelector('.bug .qc')).toHaveTextContent('Q3 12:04');
+    expect(c.querySelector('.bug .qc')).not.toHaveTextContent('Q4 2:11');
+    expect(screen.getByRole('button', { name: /^Tile 1:/ }).getAttribute('aria-label')).toContain(
+      'stream clock Q3 12:04',
+    );
+  });
+
+  it('adds nothing new to a football bug', () => {
+    const c = show(tile(0, 'g1', { redZone: true }), game('g1'));
+    expect(c.querySelector('.bug .qc')).toHaveTextContent('Q4 2:11');
+    expect(c.querySelector('.bug .bb, .bug .inn, .bug .dia, .bug .outs, .bug .dh')).toBeNull();
+    const el = c.querySelector('.tile') as HTMLElement;
+    expect(el).toHaveClass('redzone');
+    expect(el).not.toHaveClass('risp');
+  });
+
+  it('marks runners in scoring position while live only', () => {
+    const live = show(tile(0, 'b1', { scoringPosition: true }), baseballGame('b1'));
+    expect(live.querySelector('.tile')).toHaveClass('risp');
+    expect(live.querySelector('.tile')).not.toHaveClass('redzone');
+    const brk = show(
+      tile(1, 'b1', { scoringPosition: true, brk: { ...liveBrk, state: 'likely_break' } }),
+      baseballGame('b1'),
+    );
+    expect(brk.querySelector('.tile')).not.toHaveClass('risp');
+  });
+
+  it('titles a weather delay and a postponed game', () => {
+    show(
+      tile(0, 'b1', {
+        brk: { ...liveBrk, state: 'delay', muted: true, countdown: 'Back when play resumes' },
+      }),
+      baseballGame('b1', { status: 'delayed', clockLabel: 'DELAY', situationLabel: '' }),
+    );
+    expect(screen.getByText('Weather delay')).toBeInTheDocument();
+    expect(screen.getByText(/Back when play resumes/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Tile 1:/ }).getAttribute('aria-label')).toContain(
+      'in a weather delay, muted',
+    );
+    show(
+      tile(1, 'b2', { brk: { ...liveBrk, state: 'final', muted: true } }),
+      baseballGame('b2', { status: 'postponed', clockLabel: 'PPD', situationLabel: '' }),
+    );
+    expect(screen.getAllByText('Postponed').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Final')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Tile 2:/ }).getAttribute('aria-label')).toContain(
+      'postponed',
+    );
+  });
+
+  it('keeps the why-we-are-here card off in both spoiler modes', () => {
+    const caption = {
+      reason: 'high_leverage' as const,
+      reasonLabel: 'High leverage',
+      kicker: "Why we're here",
+      headline: 'LKS down 1 · runners on 2nd & 3rd · 1 out, bottom 8th',
+      context: 'Win probability 44%',
+      content: 'live_gameplay' as const,
+      reasonText: 'Live — LKS high leverage',
+      spoilerSafe: {
+        reasonLabel: 'High leverage',
+        headline: 'Runners on 2nd & 3rd · 1 out, bottom 8th',
+        context: 'A big at-bat',
+      },
+    };
+    const t = tile(0, 'b1', { featured: true });
+    const { rerender } = render(
+      <Tile
+        tile={t}
+        game={baseballGame('b1')}
+        caption={caption}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        {...actions}
+      />,
+    );
+    expect(screen.queryByText("Why we're here")).toBeNull();
+    expect(screen.queryByText(caption.headline)).toBeNull();
+    rerender(
+      <Tile
+        tile={t}
+        game={baseballGame('b1')}
+        caption={caption}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        spoilerFree
+        {...actions}
+      />,
+    );
+    expect(screen.queryByText(caption.headline)).toBeNull();
+    expect(screen.queryByText('Runners on 2nd & 3rd · 1 out, bottom 8th')).toBeNull();
+    expect(screen.queryByText(/44%/)).toBeNull();
+  });
+});
+
+describe('Tile picture crop', () => {
+  const actions = {
+    onPin: noop,
+    onFeature: noop,
+    onToggleMute: noop,
+    onRemove: noop,
+    onKeep: noop,
+    onBack: noop,
+    onNotBreak: noop,
+    onOpenProvider: noop,
+    onFocusTile: noop,
+  };
+
+  beforeEach(() => localStorage.removeItem('endzone.picture'));
+
+  it('starts on fill and applies the crop the user picks', async () => {
+    const user = userEvent.setup();
+    render(
+      <Tile
+        tile={tile(0, 'g1')}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        {...actions}
+      />,
+    );
+    const surface = screen.getByRole('button', { name: /^Tile 1:/ });
+    expect(surface).toHaveAttribute('data-crop', 'fill');
+    await user.click(screen.getByRole('button', { name: 'Picture: Fill' }));
+    await user.click(screen.getByRole('menuitemradio', { name: /Stretch/ }));
+    expect(surface).toHaveAttribute('data-crop', 'stretch');
+    expect(screen.getByRole('button', { name: 'Picture: Stretch' })).toBeInTheDocument();
+    expect(screen.queryByRole('menu', { name: 'Picture' })).toBeNull();
+  });
+});
+
+describe('Tile frame samples', () => {
+  it('sends one frame while the previous sample is still in flight', () => {
+    vi.useFakeTimers();
+    captured = () => ({ width: 2, height: 2, gray: 'AA' });
+    const onFrame = vi.fn(() => new Promise<void>(() => undefined));
+    const t = tile(0, 'g1', {
+      source: {
+        label: 'HLS stream URL · stream.example.org',
+        typeLabel: 'HLS stream URL',
+        detail: 'stream.example.org',
+        kind: { kind: 'stream_url', url: 'https://stream.example.org/a.m3u8', headers: [] },
+      },
+    });
+    render(
+      <Tile
+        tile={t}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+        onFrame={onFrame}
+      />,
+    );
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(onFrame).toHaveBeenCalledTimes(1);
+    captured = null;
+    vi.useRealTimers();
+  });
+});
+
+describe('Tile provider window (E10)', () => {
+  const providerTile = tile(0, 'g1', {
+    source: {
+      label: 'Provider',
+      typeLabel: 'Provider window',
+      detail: '',
+      kind: { kind: 'provider_window', external_url: 'https://provider.example.com/watch' },
+    },
+  });
+  const props = {
+    tile: providerTile,
+    game: game('g1'),
+    caption: null,
+    dwell: null,
+    captionDelayed: false,
+    useMpvForTuners: false,
+    onPin: noop,
+    onFeature: noop,
+    onToggleMute: noop,
+    onRemove: noop,
+    onKeep: noop,
+    onBack: noop,
+    onNotBreak: noop,
+    onFocusTile: noop,
+  };
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    vi.unstubAllGlobals();
+  });
+
+  it('offers Open window on the desktop', async () => {
+    const onOpenProvider = vi.fn();
+    render(<Tile {...props} onOpenProvider={onOpenProvider} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open window' }));
+    expect(onOpenProvider).toHaveBeenCalledWith(0, 'https://provider.example.com/watch');
+  });
+
+  it('has no Open window in the Android app, only a plain note', () => {
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (Linux; Android 16; SM-S948B) Mobile' });
+    render(<Tile {...props} onOpenProvider={noop} />);
+    expect(screen.queryByRole('button', { name: 'Open window' })).toBeNull();
+    expect(screen.getByText('Opens in the desktop app.')).toBeInTheDocument();
+  });
+});

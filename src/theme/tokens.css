@@ -1,0 +1,221 @@
+/*
+ * Design tokens. A visual direction is one block of custom properties on [data-theme=…].
+ * Components never hard-code colours, fonts or radii; they read these tokens.
+ *
+ * Default theme: Control Room (owner's pick, Nov 14 2026) — dark broadcast truck, red PGM
+ * tally, monospace data. Values ported from the 01-control-room mockup.
+ */
+:root,
+[data-theme='control-room'] {
+  /* surfaces */
+  --bg: #0a0c0f;
+  --chrome: #0d1014;
+  --panel: #12161c;
+  --panel-2: #10141a;
+  --stage-bg: #06080a;
+  --field: #0d1015;
+  --footer-bg: #07090c;
+  --line: #262d38;
+  /* text */
+  --ink: #e9eef4;
+  --ink-2: #dbe2ea;
+  --ink-3: #b9c3cf;
+  --mut: #93a0b1;
+  /* accent = program tally */
+  --acc: #ff4136;
+  --acc-ring: rgba(255, 65, 54, 0.25);
+  --on-acc: #1a0200;
+  --focus: #4cc2ff;
+  --ok: #4ade80;
+  /* break states */
+  --likely: #ffb020;
+  --likely-ink: #ffc657;
+  --likely-line: rgba(255, 176, 32, 0.45);
+  --brk-bg: #3a4352;
+  --brk-ink: #ffffff;
+  --auth-bg: rgba(255, 176, 32, 0.08);
+  /* overlays on video */
+  --bug-bg: rgba(6, 8, 11, 0.86);
+  --chip-bg: rgba(6, 8, 11, 0.82);
+  --chip-ink: #cfd6df;
+  --cap-bg: rgba(7, 9, 12, 0.9);
+  --pinned-bg: #e9eef4;
+  --pinned-ink: #0a0c0f;
+  --scrim: rgba(2, 3, 5, 0.55);
+  /* reason colours (always paired with an icon + label) */
+  --r-decider: #ff7ab8;
+  --r-close-late: #ffb020;
+  --r-red-zone: #ff5a4f;
+  --r-wp-swing: #4cc2ff;
+  --r-upset: #c99bff;
+  --r-favorite: #4ade80;
+  --r-best: var(--chip-ink);
+  --r-pinned: #e9eef4;
+  /* baseball: scoring position is the red-zone analog; no-hit watch gets its own hue */
+  --r-scoring-position: var(--r-red-zone);
+  --r-no-hitter: #2dd4bf;
+  --risp-ring: var(--acc-ring);
+  /* baseball bug: occupied base, recorded out, and the empty outline for both */
+  --base-on: #ffd166;
+  --out-on: #e9eef4;
+  --bb-off: rgba(233, 238, 244, 0.5);
+  /* type */
+  --f-ui: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --f-num: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, monospace;
+  --f-disp: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  /* shape + layout */
+  --r: 4px;
+  --r-tile: 3px;
+  --gap: 6px;
+  --rail-w: 300px;
+  --top-h: 48px;
+  --ticker-h: 54px;
+  --clips-h: 116px;
+  --note-h: 26px;
+  /* motion */
+  --t-fast: 160ms;
+  --t-move: 620ms;
+  /* logo contrast: tight dark shadow, and a soft lift behind dark marks at sticker size */
+  --logo-sh-1: rgba(0, 0, 0, 0.8);
+  --logo-sh-2: rgba(0, 0, 0, 0.55);
+  --logo-sh-3: rgba(0, 0, 0, 0.28);
+  --logo-stk-1: rgba(0, 0, 0, 0.85);
+  --logo-stk-2: rgba(0, 0, 0, 0.6);
+  --logo-stk-3: rgba(0, 0, 0, 0.35);
+  --logo-lift-0: rgba(243, 239, 230, 0.18);
+  --logo-lift-1: rgba(243, 239, 230, 0.06);
+  color-scheme: dark;
+}
+
+/*
+ * Floodlight (owner's pick, Nov 17 2026; mockup "Floodlight v3"). Night-game amber is the one
+ * dominant colour; the tally red is kept for live and red-zone status only. Overrides the Control
+ * Room values above, so every component keeps reading the same token names, and adds the
+ * Floodlight-only tokens (paper, amber, shard shapes, the Endline heading system, motion curves).
+ * Fonts are bundled locally (src/styles/fonts.css, SIL OFL), never fetched.
+ */
+[data-theme='floodlight'] {
+  /* motion time scale (1 = normal; captures may slow it down) */
+  --k: 1;
+  /* surfaces */
+  --bg: #07080a;
+  --bg-2: #0b0c0f;
+  --surf: #101216;
+  --surf-2: #161a1f;
+  --surf-3: #1f232a;
+  --chrome: #0e0f12;
+  --panel: #101216;
+  --panel-2: #0b0c0f;
+  --stage-bg: #050607;
+  --field: #0b0c0f;
+  --footer-bg: #07080a;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-2: rgba(255, 255, 255, 0.16);
+  /* text */
+  --ink: #f3efe6;
+  --ink-2: #d9d5cc;
+  --ink-3: #c4c0b7;
+  --mut: #a8a8a0;
+  --mut-2: #8e8e88;
+  --paper: #f3efe6;
+  --on-paper: #0b0b0c;
+  /* text on paper that is quieter than --on-paper (still ≥ 7:1 on paper) */
+  --on-paper-mut: #3d3a35;
+  /* amber accents on a paper surface */
+  --on-paper-amber: #8a5200;
+  /* the one accent */
+  --amber: #ffb547;
+  --sp-football: #ffb547;
+  --sp-hoops: #ff7a4f;
+  --sp-hockey: #4cc2ff;
+  --sp-soccer: #4ade80;
+  --sp-neutral: var(--amber);
+  --amber-2: #ffcf7a;
+  --amber-deep: #c97a14;
+  --amber-ink: #1d1200;
+  --amber-soft: rgba(255, 181, 71, 0.14);
+  --amber-line: rgba(255, 181, 71, 0.55);
+  --amber-glow: rgba(255, 181, 71, 0.65);
+  /* tally: live and red-zone only */
+  --tally: #ff5247;
+  --tally-ink: #ff8f87;
+  --tally-on-paper: #b3261e;
+  --acc: #ff5247;
+  --acc-ring: rgba(255, 82, 71, 0.25);
+  --on-acc: #1a0200;
+  --focus: #7cc8ff;
+  --ok: #5fe08f;
+  /* break states */
+  --likely: #ffb547;
+  --likely-ink: #ffcf7a;
+  --likely-line: rgba(255, 181, 71, 0.45);
+  /* overlays */
+  --pinned-bg: #f3efe6;
+  --pinned-ink: #0b0b0c;
+  --scrim: rgba(2, 3, 5, 0.6);
+  --shadow-hard: #000;
+  --black-plate: #000;
+  /* Settings art: fictional sample scorebug */
+  --sample-a: #2d6fb8;
+  --sample-h: #b8452d;
+  /* multiview: tile plates, the break lower-third, the control bar */
+  --band: #050506;
+  --tile-bg: #050607;
+  --plate: rgba(8, 9, 11, 0.82);
+  --plate-2: rgba(10, 11, 13, 0.92);
+  --band-bg: rgba(5, 5, 6, 0.9);
+  --band-chip: rgba(5, 5, 6, 0.82);
+  --l3-scrim-1: rgba(4, 5, 7, 0.8);
+  --l3-scrim-2: rgba(4, 5, 7, 0.5);
+  --l3-scrim-0: rgba(4, 5, 7, 0);
+  --fin-shade: rgba(5, 6, 8, 0.78);
+  --fin-shade-2: rgba(5, 6, 8, 0.12);
+  --dock-1: rgba(22, 24, 29, 0.97);
+  --dock-2: rgba(9, 10, 12, 0.97);
+  --pop-1: rgba(22, 24, 29, 0.98);
+  --pop-2: rgba(10, 11, 13, 0.98);
+  --handle-bg: rgba(14, 15, 18, 0.97);
+  --sheet-scrim: rgba(3, 4, 5, 0.72);
+  --sheet-1: #111317;
+  --sheet-2: #0a0b0d;
+  --sw-on-tally: #3a1512;
+  --sw-on-amber: #3a2a10;
+  --chip-am-bg: rgba(29, 20, 6, 0.92);
+  --fill-muted: #4a4a46;
+  --fill-muted-2: #2a2a28;
+  --tick-paper: #8a867d;
+  --tile-line: rgba(255, 255, 255, 0.08);
+  --soft-shadow: rgba(0, 0, 0, 0.6);
+  --field-green: #123a22;
+  --field-ball: #e2b07a;
+  --monogram-ink: #fff;
+  /* type */
+  --f-ui: 'EZ Geist', 'Geist', 'Inter', system-ui, sans-serif;
+  --f-num: 'EZ Mono', 'Geist Mono', ui-monospace, monospace;
+  --f-disp: 'EZ Shoulders', 'Big Shoulders Display', 'Arial Narrow', sans-serif;
+  /* Endline headings: Anybody Italic, wdth 118 (104 in the narrow Settings rail), wght 800 */
+  --f-head: 'EZ Endline', 'Anybody', 'Arial Black', sans-serif;
+  --eh-slice: 46%;
+  --eh-gap: 5px;
+  --eh-line: rgba(255, 181, 71, 0.55);
+  --eh-stretch: 118%;
+  --eh-stretch-narrow: 104%;
+  /* page titles (LIVE, SETTINGS): amber; set to var(--ink) for paper */
+  --eh-page: var(--amber);
+  /* run-on yard line on small card headers (On the multiview, Your teams): 0 = off */
+  --eh-card-run: 0px;
+  /* shapes */
+  --shard: polygon(5% 0, 100% 0, 95% 100%, 0 100%);
+  --cut: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .06 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --r: 0;
+  --r-tile: 0;
+  /* layout */
+  --rail-w: 300px;
+  --top-h: 58px;
+  --ticker-h: 40px;
+  --note-h: 30px;
+  /* motion curves */
+  --ease: cubic-bezier(0.2, 0.9, 0.1, 1);
+  --snap: cubic-bezier(0.7, 0, 0.2, 1);
+}

@@ -1,0 +1,325 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { App } from './App';
+import { mockBridge, snapshot } from './test/fixtures';
+
+async function setup(snap = snapshot()) {
+  localStorage.removeItem('endzone.rail');
+  const bridge = mockBridge(snap);
+  const user = userEvent.setup();
+  render(<App bridge={bridge} />);
+  await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
+  return { bridge, user };
+}
+
+describe('App shell', () => {
+  it('keeps a live game that started today on the score ribbon', async () => {
+    const s = snapshot();
+    const games = s.games.map((g, i) => (i === 0 ? { ...g, startsAt: Date.now() } : g));
+    await setup({ ...s, games });
+    const ribbon = screen.getByRole('region', { name: 'Live scores' });
+    expect(within(ribbon).getAllByText('Q4 2:11').length).toBeGreaterThan(0);
+    expect(within(ribbon).getAllByText(/CWT/).length).toBeGreaterThan(0);
+  });
+
+  it('renders the common regions with placeholder data', async () => {
+    await setup();
+    expect(screen.getByText('EndZone')).toBeInTheDocument();
+    expect(screen.getByTitle(/showing a fictional demo slate/)).toHaveTextContent('Demo');
+    expect(screen.getByRole('region', { name: 'Live scores' })).toBeInTheDocument();
+    expect(screen.getByRole('main', { name: 'Multiview grid' })).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Highlights/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Skip to games' })).toHaveAttribute('href', '#stage');
+  });
+
+  it('hides the director panel so the grid uses the full width', async () => {
+    const { user } = await setup();
+    expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    expect(screen.queryByRole('complementary', { name: 'Director and news' })).not.toBeInTheDocument();
+    expect(document.querySelector('.app')).toHaveClass('rail-off');
+    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeInTheDocument();
+  });
+
+  it('exposes switches with aria-checked and the sources count', async () => {
+    await setup();
+    const top = screen.getByRole('banner');
+    expect(within(top).queryByRole('switch', { name: /Director/ })).not.toBeInTheDocument();
+    expect(within(top).queryByRole('switch', { name: /Audio follows/ })).not.toBeInTheDocument();
+    const bar = screen.getByRole('region', { name: 'Player controls' });
+    expect(within(bar).getByRole('switch', { name: 'Director auto-switch' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(within(bar).queryByRole('switch', { name: /Audio follows/ })).not.toBeInTheDocument();
+    expect(within(bar).queryByText(/Follows director/)).not.toBeInTheDocument();
+    expect(within(bar).queryByText(/^Audio on/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Sources/ })).toHaveTextContent('0');
+  });
+
+  it('labels tiles for screen readers and marks pinned with aria-pressed', async () => {
+    await setup();
+    const t1 = screen.getByRole('button', { name: /^Tile 1:/ });
+    expect(t1).toHaveAccessibleName('Tile 1: Coldwater Tech 17, Ironwood State 20, live, featured, audio on');
+    expect(t1).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: /^Tile 3:/ })).toHaveAccessibleName(
+      'Tile 3: Saltmarsh A&M 10, Harbor Point 14, in commercial break, muted',
+    );
+    expect(screen.getByRole('button', { name: /^Tile 4:/ })).toHaveAccessibleName(/likely going to break/);
+  });
+
+  it('keeps the why-we-are-here card off the featured game', async () => {
+    await setup();
+    const featured = screen.getByRole('button', { name: /^Tile 1:/ });
+    expect(within(featured).queryByText("Why we're here")).not.toBeInTheDocument();
+    expect(
+      within(featured).queryByText('CWT 1st & Goal at the IWS 4 · down 3 · 2:11 left'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('renders win-probability bars as labelled images with numbers', async () => {
+    await setup();
+    expect(screen.getAllByRole('img', { name: 'Win probability CWT 65%, IWS 35%' }).length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it('shows break and likely-break overlays with their overrides', async () => {
+    const { bridge, user } = await setup();
+    const brk = screen.getByRole('button', { name: /^Tile 3:/ });
+    // A lower-third over the live picture, not a dimmed card (compact at this tile size).
+    const band = within(brk).getByRole('status', { name: 'Tile 3 commercial break' });
+    expect(band).toHaveAttribute('title', expect.stringMatching(/94% sure · scorebug gone 3\/3/));
+    expect(within(band).getByText('Commercial break')).toBeInTheDocument();
+    expect(brk).not.toHaveClass('dimmed');
+    expect(brk.querySelector('.brk, .shade.on')).toBeNull();
+    await user.click(within(brk).getByRole('button', { name: /It’s back/ }));
+    expect(bridge.command).toHaveBeenCalledWith({ type: 'its_back', tile: 2 });
+
+    const likely = screen.getByRole('button', { name: /^Tile 4:/ });
+    expect(within(likely).getByText('Likely break')).toBeInTheDocument();
+    await user.click(within(likely).getByRole('button', { name: /Not a break/ }));
+    expect(bridge.command).toHaveBeenCalledWith({ type: 'not_a_break', tile: 3 });
+  });
+
+  it('ignores a stored spoiler-free flag', async () => {
+    const bridge = mockBridge(snapshot(), { ...(await mockBridge().getSettings()), spoilerFree: true });
+    const { container } = render(<App bridge={bridge} />);
+    await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
+    expect(container.querySelector('.app')).not.toHaveClass('spoiler-free');
+    expect(screen.getAllByText('17').length).toBeGreaterThan(0);
+  });
+
+  it('links news out only when a URL exists', async () => {
+    const snap = snapshot({
+      news: [
+        {
+          id: 'n',
+          headline: 'Quarry Hill wins',
+          source: 'My feed',
+          at: 0,
+          url: 'https://news.example.org/q',
+        },
+      ],
+    });
+    const { bridge, user } = await setup(snap);
+    await user.click(screen.getByRole('button', { name: /Quarry Hill wins/ }));
+    expect(bridge.openExternal).toHaveBeenCalledWith('https://news.example.org/q');
+  });
+});
+
+describe('keyboard map', () => {
+  it('1–8 focus tiles; Enter and Space pin the focused tile', async () => {
+    const { bridge, user } = await setup();
+    await user.keyboard('2');
+    expect(screen.getByRole('button', { name: /^Tile 2:/ })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(bridge.command).toHaveBeenCalledWith({ type: 'toggle_pin', tile: 1 });
+    await user.keyboard(' ');
+    expect(bridge.command).toHaveBeenCalledTimes(2);
+  });
+
+  it('D toggles the director and A does not split the audio', async () => {
+    const { bridge, user } = await setup();
+    await user.keyboard('d');
+    expect(bridge.command).toHaveBeenCalledWith({ type: 'set_director', on: false });
+    await user.keyboard('a');
+    expect(bridge.command).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'set_audio_follow' }));
+    expect(bridge.command).toHaveBeenCalledTimes(1);
+  });
+
+  it('B and N act on the focused tile', async () => {
+    const { bridge, user } = await setup();
+    await user.keyboard('3');
+    await user.keyboard('b');
+    expect(bridge.command).toHaveBeenCalledWith({ type: 'its_back', tile: 2 });
+    await user.keyboard('4');
+    await user.keyboard('n');
+    expect(bridge.command).toHaveBeenCalledWith({ type: 'not_a_break', tile: 3 });
+  });
+
+  it('B with no focused tile asks the user to focus one', async () => {
+    const { bridge, user } = await setup();
+    await user.keyboard('b');
+    expect(bridge.command).not.toHaveBeenCalled();
+    expect(await screen.findByText('Focus a tile first (1–8)')).toBeInTheDocument();
+  });
+
+  it('Esc unpins when a tile is pinned', async () => {
+    const snap = snapshot({
+      pinned: 0,
+      tiles: snapshot().tiles.map((t) => (t.index === 0 ? { ...t, pinned: true } : t)),
+    });
+    const { bridge, user } = await setup(snap);
+    expect(screen.getByRole('button', { name: /^Tile 1:/ })).toHaveAttribute('aria-pressed', 'true');
+    await user.keyboard('{Escape}');
+    expect(bridge.command).toHaveBeenCalledWith({ type: 'unpin' });
+  });
+
+  it('S opens Settings on the Sources section; Esc closes and returns focus', async () => {
+    const { user } = await setup();
+    const sourcesBtn = screen.getByRole('button', { name: /Sources/ });
+    sourcesBtn.focus();
+    await user.keyboard('s');
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' });
+    expect(within(dialog).getByRole('tab', { name: 'Sources' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(dialog).getByRole('tabpanel', { name: 'Sources' })).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole('tab', { name: 'Sources' })).toHaveFocus());
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(sourcesBtn).toHaveFocus());
+  });
+
+  it('the Sources button opens Settings on the Sources section', async () => {
+    const { user } = await setup();
+    await user.click(screen.getByRole('button', { name: /Sources/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' });
+    expect(within(dialog).getByRole('tab', { name: 'Sources' })).toHaveAttribute('aria-selected', 'true');
+    expect(await within(dialog).findByRole('textbox', { name: /Paste a link/ })).toBeInTheDocument();
+  });
+
+  it('ignores shortcut keys while a Live sheet is open', async () => {
+    const { bridge, user } = await setup();
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    await user.click(within(nav).getByRole('button', { name: 'Live' }));
+    await user.click(screen.getByRole('button', { name: 'Open Coldwater Tech at Ironwood State' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    vi.mocked(bridge.saveSettings).mockClear();
+    await user.keyboard('m');
+    expect(bridge.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it('ignores shortcuts while typing in a field', async () => {
+    const { bridge, user } = await setup();
+    await user.keyboard('s');
+    const input = await screen.findByRole('textbox', { name: /Paste a link/ });
+    await user.type(input, 'dab');
+    expect(bridge.command).not.toHaveBeenCalled();
+    expect(input).toHaveValue('dab');
+  });
+
+  it('traps focus inside the dialog', async () => {
+    const { user } = await setup();
+    await user.keyboard('s');
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' });
+    for (let i = 0; i < 40; i++) await user.tab();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+});
+
+describe('reduced motion', () => {
+  it('adds the rm class when the user prefers reduced motion', async () => {
+    const mm = vi.fn().mockImplementation((q: string) => ({
+      matches: q.includes('reduce'),
+      media: q,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    vi.stubGlobal('matchMedia', mm);
+    Object.defineProperty(window, 'matchMedia', { value: mm, configurable: true });
+    const { container } = render(<App bridge={mockBridge()} />);
+    await act(async () => undefined);
+    expect(container.querySelector('.app')).toHaveClass('rm');
+    vi.unstubAllGlobals();
+    Object.defineProperty(window, 'matchMedia', { value: undefined, configurable: true });
+  });
+});
+
+describe('Floodlight motion', () => {
+  function mockReducedMotion(matches: boolean) {
+    const mm = vi.fn(() => ({
+      matches,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    Object.defineProperty(window, 'matchMedia', { value: mm, configurable: true });
+  }
+
+  afterEach(() => {
+    Object.defineProperty(window, 'matchMedia', { value: undefined, configurable: true });
+  });
+
+  it('rolls the Home title in once, then shows it settled', async () => {
+    mockReducedMotion(false);
+    const { user } = await setup();
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    await user.click(within(nav).getByRole('button', { name: 'Live' }));
+    expect(screen.getAllByTestId('eh')[0]).toHaveClass('go');
+    await user.click(within(nav).getByRole('button', { name: 'Multiview' }));
+    await user.click(within(nav).getByRole('button', { name: 'Live' }));
+    expect(screen.getAllByTestId('eh')[0]).not.toHaveClass('go');
+  });
+
+  it('switches the whole app to reduced motion: no entrance, no wipe', async () => {
+    mockReducedMotion(true);
+    const { user } = await setup();
+    expect(document.querySelector('.app')).toHaveClass('rm');
+    expect(document.querySelector('.app')).toHaveAttribute('data-theme', 'floodlight');
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    await user.click(within(nav).getByRole('button', { name: 'Live' }));
+    for (const eh of screen.getAllByTestId('eh')) expect(eh).not.toHaveClass('go');
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.queryByTestId('wipe')).toBeNull();
+    // Settings opens at once and settled: no rise, no panelIn, no title roll.
+    const d = screen.getByRole('dialog', { name: 'Settings' });
+    expect(d.querySelectorAll('.rise, .in, .go, .pop')).toHaveLength(0);
+  });
+
+  it('opens Settings through the wipe, and Esc wipes back with focus on the gear', async () => {
+    mockReducedMotion(false);
+    const { user } = await setup();
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    await user.click(within(nav).getByRole('button', { name: 'Live' }));
+    const gear = screen.getByRole('button', { name: 'Settings' });
+    await user.click(gear);
+    expect(screen.getByTestId('wipe')).toBeInTheDocument();
+    const d = await screen.findByRole('dialog', { name: 'Settings' });
+    // The dialog moves focus in an effect, which can land just after it mounts.
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Data' })).toHaveFocus());
+    expect(d.querySelectorAll('.set-menu .rise')).toHaveLength(9);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
+    await waitFor(() => expect(gear).toHaveFocus());
+  });
+
+  it('has exactly two screens in the nav: Live and Multiview', async () => {
+    await setup();
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Live', 'Multiview']);
+  });
+
+  it('shows the Settings gear on Live and hides it on Multiview', async () => {
+    const { user } = await setup();
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    await user.click(within(nav).getByRole('button', { name: 'Live' }));
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
+    await user.click(within(nav).getByRole('button', { name: 'Multiview' }));
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+  });
+});

@@ -1,0 +1,7 @@
+{
+  "metas": [
+    { "id": "exch:1", "type": "tv", "name": "Example 1" },
+    { "id": "exch:2", "type": "tv", "name": "Example 2", "description": "EZN 2" },
+    { "id": "exch:3", "type": "tv", "name": "Example 3" }
+  ]
+}

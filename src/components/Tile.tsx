@@ -1,0 +1,885 @@
+import { forwardRef, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
+import type { BaseballView, Caption as CaptionT, DwellView, GameView, TileView } from '../types';
+import { canEmbed } from '../lib/embed';
+import { tileSize, type Quality, type TileSize } from '../lib/multiview';
+import { gameOff, inningMark, tileAriaLabel } from '../lib/format';
+import {
+  PICTURE_MODES,
+  loadPicture,
+  pictureHint,
+  pictureKey,
+  pictureLabel,
+  savePicture,
+  type PictureMode,
+} from '../lib/picture';
+import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Player } from '../players';
+import { STREAM_ERRORS } from '../players/hlsPlayer';
+import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
+import { onAndroidShell } from '../bridge/mobileNative';
+import {
+  CheckIcon,
+  CloseIcon,
+  CommercialIcon,
+  EyeIcon,
+  MakeMainIcon,
+  MuteIcon,
+  PinOutlineIcon,
+  PlayIcon,
+  PlugIcon,
+  RefreshIcon,
+  SpeakerIcon,
+  SwapIcon,
+  UnpinIcon,
+} from './icons';
+import { TeamLogo } from './TeamLogo';
+import { AudioChip, BreakLowerThird, FinalCard, KeptFinalTag, LikelyChip } from './TileOverlays';
+
+export interface TileActions {
+  onPin: (tile: number) => void;
+  /** Click: feature this tile without pinning it. */
+  onFeature: (tile: number) => void;
+  onBack: (tile: number) => void;
+  onNotBreak: (tile: number) => void;
+  onOpenProvider: (tile: number, url: string) => void;
+  onFocusTile: (tile: number) => void;
+  /** Open Settings › Sources (recovery for a stream that won't play). */
+  onOpenSources?: () => void;
+  /** A decoded frame, about once a second, including while the game is on. Provider windows never call this. */
+  onFrame?: (tile: number, frame: CapturedFrame) => void | Promise<unknown>;
+  /** Mute this tile, or give it the audio if it is muted. */
+  onToggleMute: (tile: number) => void;
+  /** Take the stream off this tile. */
+  onRemove: (tile: number) => void;
+  /** Forget the learned scorebug and search the picture again. */
+  onResetScorebug?: (tile: number) => void;
+  /** `on` turns commercial detection on for this stream. */
+  onToggleCommercials?: (tile: number, on: boolean) => void;
+  /** Search again and replace this tile's stream with a different address. */
+  onFindAnother?: (tile: number) => void;
+  /** Keep watching a final (it stays up; finals never close on their own). */
+  onKeep: (tile: number) => void;
+  /**
+   * The stream failed to load. Try another source for this game.
+   * Resolve when a different source was put on the tile. Reject when none is left,
+   * and the tile then shows the error.
+   */
+  onPlaybackFailed?: (tile: number) => void | Promise<void>;
+  /** Make this tile the main game (it also pins, so the director won't switch straight away). */
+  onMakeMain?: (tile: number) => void;
+  /** Open the swap picker for this tile (`liveOnly` from a final card). */
+  onSwap?: (tile: number, anchor: DOMRect | null, liveOnly: boolean) => void;
+  /** "Listen to …" on a break: give that tile the audio (a manual pick). */
+  onListen?: (tile: number) => void;
+}
+
+interface Props extends TileActions {
+  tile: TileView;
+  game: GameView | undefined;
+  caption: CaptionT | null;
+  dwell: DwellView | null;
+  captionDelayed: boolean;
+  style?: CSSProperties;
+  useMpvForTuners: boolean;
+  /** How often to sample the picture for the commercial check (ms; Settings → Timing). */
+  breakCheckMs?: number;
+  spoilerFree?: boolean;
+  /** Slot size from the stage. Measured from the element when absent. */
+  size?: { w: number; h: number } | null;
+  /** Off-screen (past the layout's count): kept warm, hidden and muted. */
+  offscreen?: boolean;
+  /** Slot 0 of a 1 + N layout: the large main tile. */
+  isMain?: boolean;
+  /** Engine clock, for time in break. */
+  now?: number;
+  audioTile?: number | null;
+  audioFollow?: boolean;
+  /** One volume for every stream, 0–100. */
+  masterVolume?: number;
+  masterMuted?: boolean;
+  /** Best live game to offer on a break's "Listen to …". */
+  listen?: { tile: number; label: string } | null;
+  quality?: Quality;
+  captions?: boolean;
+  popOut?: boolean;
+  /** Bottom inset (px) that keeps on-tile buttons clear of the control bar or strip. */
+  safe?: number;
+}
+
+function sourceKey(t: TileView): string {
+  return t.source ? JSON.stringify(t.source.kind) : 'none';
+}
+
+function useSize(ref: React.RefObject<HTMLElement | null>) {
+  const [box, setBox] = useState({ width: 0, height: 0, known: false });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((es) =>
+      es.forEach((e) => setBox({ width: e.contentRect.width, height: e.contentRect.height, known: true })),
+    );
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return box;
+}
+
+/** Three bases as rotated squares: 2nd at the top, 1st right, 3rd left. Filled when occupied. */
+function Diamond({ b }: { b: BaseballView }) {
+  const base = (cx: number, cy: number, on: boolean, name: string) => (
+    <rect
+      data-base={name}
+      className={on ? 'on' : undefined}
+      x={cx - 3.2}
+      y={cy - 3.2}
+      width={6.4}
+      height={6.4}
+      transform={`rotate(45 ${cx} ${cy})`}
+    />
+  );
+  return (
+    <svg className="dia" viewBox="0 0 24 18" aria-hidden="true" focusable="false">
+      {base(12, 5.5, b.onSecond, 'second')}
+      {base(18.5, 12, b.onFirst, 'first')}
+      {base(5.5, 12, b.onThird, 'third')}
+    </svg>
+  );
+}
+
+/** Baseball part of the bug: inning, outs (filled dot = out), count and the bases. */
+function BaseballBug({ g, b, compact }: { g: GameView; b: BaseballView; compact: boolean }) {
+  const batting = b.half === 'top' || b.half === 'bottom';
+  return (
+    <>
+      <span className="qc clk inn">{inningMark(g, b)}</span>
+      {batting && (
+        <span className="bb">
+          <span className="outs" data-outs={b.outs}>
+            {[0, 1, 2].map((i) => (
+              <i key={i} className={i < b.outs ? 'on' : undefined} />
+            ))}
+          </span>
+          {!compact && (
+            <span className="cnt">
+              {b.balls}-{b.strikes}
+            </span>
+          )}
+          {!compact && <Diamond b={b} />}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** The per-tile score bug (top-left): number + PGM, team slabs with marks, clock, situation. */
+function Bug({
+  t,
+  g,
+  clock,
+  size,
+  spoilerFree,
+}: {
+  t: TileView;
+  g: GameView;
+  clock?: string | null;
+  size: TileSize;
+  spoilerFree: boolean;
+}) {
+  const st = t.brk.state;
+  const live = st === 'live' || st === 'likely_break';
+  const fin = st === 'final';
+  const mark = size.tiny ? 18 : size.compact ? 20 : 26;
+  const hideScore = spoilerFree || !!g.scorePending;
+  const team = (tm: GameView['home'], s: number, o: number, side: 'home' | 'away') => (
+    <span
+      className={`tm${!hideScore && s < o ? ' trail' : ''}`}
+      style={{ ['--c' as string]: tm.color } as CSSProperties}
+    >
+      <TeamLogo team={tm} size={mark} />
+      {tm.rank && !size.compact ? <sup>{tm.rank}</sup> : null}
+      <b className="ab">{tm.abbr}</b>
+      {live && g.possession === side && !size.compact && !g.scorePending ? <i className="pos" /> : null}
+      <s className="sc" data-spoiler="score">
+        {hideScore ? '–' : s}
+      </s>
+    </span>
+  );
+  const b = g.baseball;
+  const dh = b?.doubleheaderGame;
+  let label = clock || g.clockLabel;
+  if (fin) label = g.status === 'postponed' ? 'PPD' : 'FINAL';
+  else if (st === 'break' && !t.brk.halftime) label = `${label} · BRK`;
+  const dd = live && !size.compact && g.situationLabel && !b && !g.scorePending ? g.situationLabel : '';
+  return (
+    <div className="bug" aria-hidden="true">
+      <span className="num">
+        {t.index + 1}
+        {t.featured && !size.compact ? <em>PGM</em> : null}
+      </span>
+      {team(g.away, g.awayScore, g.homeScore, 'away')}
+      {team(g.home, g.homeScore, g.awayScore, 'home')}
+      {b && g.status === 'in_progress' ? (
+        <BaseballBug g={g} b={b} compact={size.compact} />
+      ) : (
+        <span className={`qc clk${fin ? ' fin' : ''}`}>{label}</span>
+      )}
+      {dh ? <span className="dh">G{dh}</span> : null}
+      {dd ? <span className={`dd${t.redZone ? ' rz' : ''}`}>{t.redZone ? `▲ ${dd}` : dd}</span> : null}
+    </div>
+  );
+}
+
+const fmtDelay = (ms: number) => `${ms > 0 ? '+' : ''}${(ms / 1000).toFixed(1)}s`;
+const QUALITY_CAP: Record<Quality, number | null> = { auto: null, '1080': 1080, '720': 720, '480': 480 };
+
+/** One multiview tile: player surface + chrome (bug, audio chip, actions) + overlays. */
+export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef) {
+  const { tile: t, game: g } = p;
+  const host = useRef<HTMLDivElement | null>(null);
+  const player = useRef<Player | null>(null);
+  const box = useSize(host);
+  const w = p.size?.w ?? (box.known ? box.width : null);
+  const h = p.size?.h ?? (box.known ? box.height : null);
+  const size = tileSize(w, h);
+  const key = sourceKey(t);
+  const [playError, setPlayError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const reported = useRef<string | null>(null);
+  const onFrame = useRef(p.onFrame);
+  onFrame.current = p.onFrame;
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const cropId = pictureKey(t.source?.id, t.index);
+  const [crop, setCrop] = useState<PictureMode>(() => loadPicture(cropId));
+  const [cropOpen, setCropOpen] = useState(false);
+  const cropBtn = useRef<HTMLButtonElement>(null);
+  const swapBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    setCrop(loadPicture(cropId));
+  }, [cropId]);
+
+  // Player lifecycle follows the source (and "Retry" after a playback error).
+  useEffect(() => {
+    const el = host.current;
+    if (!el || !t.source) return;
+    setPlayError(null);
+    const pl = createPlayer(t.source.kind, t.index, { useMpvForTuners: p.useMpvForTuners });
+    const sourceId = t.source.id;
+    const kind = t.source.kind.kind;
+    let giveUp = 0;
+    let cancel = false;
+    let shown: string | null = null;
+    const show = (msg: string) => {
+      if (cancel || shown) return;
+      shown = msg;
+      setPlayError(msg);
+    };
+    // Ask for another source before showing the error. A second failure of the
+    // same address, or no other source, is what the overlay is for.
+    const fail = (msg: string) => {
+      if (giveUp) {
+        window.clearTimeout(giveUp);
+        giveUp = 0;
+      }
+      const tryNext =
+        (pl.backend === 'hls' || pl.backend === 'unsupported') &&
+        !!sourceId &&
+        reported.current !== sourceId;
+      if (!tryNext) {
+        show(msg);
+        return;
+      }
+      reported.current = sourceId;
+      const pending = p.onPlaybackFailed?.(t.index);
+      if (pending == null) {
+        show(msg);
+        return;
+      }
+      void Promise.resolve(pending).then(
+        () => undefined,
+        () => show(msg),
+      );
+    };
+    pl.onError?.((msg) => {
+      if (pl.backend === 'hls' || pl.backend === 'unsupported') fail(msg);
+      else if (!cancel) setPlayError(msg);
+    });
+    pl.attach(el);
+    player.current = pl;
+    if (pl.backend === 'hls' && (kind === 'stream_url' || kind === 'tuner')) {
+      // A stream that never delivers a frame is the same as a fatal error.
+      giveUp = window.setTimeout(() => {
+        const video = el.querySelector('video');
+        if (video && video.readyState >= 1) return;
+        fail(STREAM_ERRORS.timeout);
+      }, 20_000);
+    }
+    if (pl.backend === 'unsupported' && (kind === 'stream_url' || kind === 'tuner')) {
+      fail(STREAM_ERRORS.network);
+    }
+    return () => {
+      cancel = true;
+      if (giveUp) window.clearTimeout(giveUp);
+      pl.destroy();
+      player.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, t.index, p.useMpvForTuners, attempt]);
+
+  const st = t.brk.state;
+  // Sample the whole time a decoded stream is up. A commercial has to be visible before any
+  // data feed has called a stoppage, and with no feed at all.
+  const kindName = t.source?.kind.kind;
+  const sample = t.detection === 'data_and_scorebug' && (kindName === 'stream_url' || kindName === 'tuner');
+  const checkMs = timingMs(COMMERCIAL_CHECK_METER, p.breakCheckMs);
+  useEffect(() => {
+    const pl = player.current;
+    if (!sample || pl?.backend !== 'hls' || !pl.captureFrame) return;
+    let busy = false;
+    const timer = window.setInterval(() => {
+      if (busy) return;
+      const frame = pl.captureFrame?.();
+      if (!frame) return;
+      const sent = onFrame.current?.(t.index, frame);
+      if (sent != null && typeof (sent as Promise<unknown>).then === 'function') {
+        busy = true;
+        void Promise.resolve(sent).finally(() => {
+          busy = false;
+        });
+      }
+    }, checkMs);
+    return () => window.clearInterval(timer);
+  }, [sample, key, t.index, attempt, checkMs]);
+
+  const masterMuted = p.masterMuted ?? false;
+  const volume = (p.masterVolume ?? 100) / 100;
+  const quality = p.quality ?? 'auto';
+  useEffect(() => {
+    const pl = player.current;
+    if (!pl) return;
+    // R1 (engine `audible`) decides who is heard; the master mute/volume is a client gain on
+    // top, and an off-screen tile waits muted.
+    pl.setMuted(!t.audible || masterMuted || !!p.offscreen);
+    pl.setVolume(volume);
+    pl.setQuality(t.featured ? 'featured' : 'small');
+    pl.setMaxHeight?.(QUALITY_CAP[quality]);
+    pl.setCaptions?.(!!p.captions && t.audible);
+    pl.setPictureInPicture?.(!!p.popOut && t.audible);
+    // The demo picture shows a sample commercial during a commercial only; the stream stays
+    // visible under the lower-third.
+    if (pl instanceof DemoFieldPlayer) pl.update(g ?? null, st === 'break' && !t.brk.halftime);
+  });
+
+  const off = gameOff(st);
+  const kept = st === 'final' && !!t.kept;
+  const isAudioTile = p.audioTile === t.index;
+  const heard = t.audible && !masterMuted && !playError;
+  const cls = [
+    'tile',
+    t.featured && 'featured',
+    t.featured && 'pgm',
+    st === 'break' && 'is-break',
+    st === 'halftime' && 'is-half',
+    st === 'intermission' && 'is-intermission',
+    st === 'delay' && 'is-delay',
+    st === 'final' && 'is-final',
+    kept && 'kept',
+    st === 'likely_break' && 'is-likely',
+    t.pinned && 'is-pinned',
+    t.redZone && st === 'live' && 'redzone',
+    t.scoringPosition && st === 'live' && 'risp',
+    t.audible && 'audible',
+    heard && 'aud',
+    size.mid && 's-mid',
+    size.compact && 'compact s-cmp',
+    size.tiny && 's-tiny',
+    size.short && 's-short',
+    p.offscreen && 'offscreen',
+    playError && 'is-error',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const kind = t.source?.kind;
+  const tsStream = (kind?.kind === 'tuner' || kind?.kind === 'stream_url') && !webPlayable(kind.url);
+  const hasPicture =
+    kind?.kind === 'demo' ||
+    kind?.kind === 'video_embed' ||
+    ((kind?.kind === 'stream_url' || kind?.kind === 'tuner') && !tsStream);
+  const setRefs = (el: HTMLDivElement | null) => {
+    host.current = el;
+    if (typeof outerRef === 'function') outerRef(el);
+    else if (outerRef) outerRef.current = el;
+  };
+  const style = {
+    ...p.style,
+    ...(w != null && h != null ? { '--tile-w': `${w}px`, '--tile-h': `${h}px` } : {}),
+    '--safe': `${p.safe ?? 0}px`,
+  } as CSSProperties;
+  return (
+    <div
+      ref={setRefs}
+      className={cls}
+      data-crop={crop}
+      style={style}
+      role="button"
+      tabIndex={p.offscreen ? -1 : 0}
+      aria-hidden={p.offscreen ? true : undefined}
+      inert={p.offscreen ? true : undefined}
+      aria-pressed={t.pinned}
+      aria-label={tileAriaLabel(t, g, p.spoilerFree)}
+      data-tile={t.index}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest('button, a, [role="menu"], [role="dialog"]')) return;
+        p.onFeature(t.index);
+      }}
+      onDoubleClick={(e) => {
+        if ((e.target as HTMLElement).closest('button, a')) return;
+        p.onMakeMain?.(t.index);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setMenu({ x: e.clientX, y: e.clientY });
+      }}
+      onFocus={() => p.onFocusTile(t.index)}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          p.onPin(t.index);
+        }
+      }}
+    >
+      {kind?.kind === 'provider_window' && (
+        <div className="player-note">
+          <div>
+            <b>Provider window</b>
+            Plays in the provider’s own window (remote-control mode). Data-only break detection.
+            <br />
+            {onAndroidShell() ? (
+              // The phone has no provider windows (desktop capability only).
+              <span>Opens in the desktop app.</span>
+            ) : (
+              <button className="btn" onClick={() => p.onOpenProvider(t.index, kind.external_url)}>
+                Open window
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {kind?.kind === 'video_embed' && w != null && h != null && canEmbed(w, h) && (
+        <iframe
+          title={`Tile ${t.index + 1} video embed`}
+          src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(kind.video_id)}?mute=1&controls=1`}
+          allow="encrypted-media; picture-in-picture"
+          referrerPolicy="strict-origin-when-cross-origin"
+          sandbox="allow-scripts allow-same-origin allow-presentation"
+        />
+      )}
+      {kind?.kind === 'video_embed' && w != null && h != null && !canEmbed(w, h) && (
+        <div className="player-note">
+          <a
+            href={`https://www.youtube.com/watch?v=${encodeURIComponent(kind.video_id)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Too small to embed · Open on YouTube
+          </a>
+        </div>
+      )}
+      {tsStream && (
+        <div className="player-note">
+          {p.useMpvForTuners ? (
+            <div>
+              <b>mpv support not available yet</b>
+              MPEG-TS stream · the director mutes and unmutes that window.
+            </div>
+          ) : (
+            <div>
+              <b>Needs mpv</b>
+              This MPEG-TS stream can’t play in the built-in player. Enable mpv in Settings.
+            </div>
+          )}
+        </div>
+      )}
+      {playError && (
+        <div className="player-note play-error" role="status">
+          <div>
+            <b>Stream won’t play</b>
+            {playError}
+            <br />
+            <button className="btn" onClick={() => setAttempt((n) => n + 1)}>
+              Retry
+            </button>
+            {p.onOpenSources && (
+              <button className="btn" onClick={() => p.onOpenSources?.()}>
+                Sources
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {!t.source && (
+        <div className="player-note">
+          <div>
+            <b>No source</b>
+            Press S to add one.
+          </div>
+        </div>
+      )}
+      {off && st !== 'final' && (
+        <BreakLowerThird
+          tile={t}
+          game={g}
+          now={p.now ?? t.brk.since}
+          size={size}
+          spoilerFree={p.spoilerFree ?? false}
+          isAudioTile={isAudioTile}
+          heardTile={p.audioTile != null && p.audioTile !== t.index ? p.audioTile : null}
+          listen={p.listen && p.listen.tile !== t.index ? p.listen : null}
+          onBack={() => p.onBack(t.index)}
+          onListen={(i) => p.onListen?.(i)}
+        />
+      )}
+      {st === 'final' && !kept && (
+        <FinalCard
+          tile={t}
+          game={g}
+          size={size}
+          spoilerFree={p.spoilerFree ?? false}
+          soundBack={isAudioTile || !!t.hadAudio}
+          onKeep={() => p.onKeep(t.index)}
+          onSwap={(anchor) => p.onSwap?.(t.index, anchor, true)}
+          onRemove={() => p.onRemove(t.index)}
+        />
+      )}
+      {g && (
+        <Bug
+          t={t}
+          g={g}
+          clock={st === 'live' || st === 'likely_break' ? t.screenClock : null}
+          size={size}
+          spoilerFree={p.spoilerFree ?? false}
+        />
+      )}
+      {!g && (
+        <div className="bug" aria-hidden="true">
+          <span className="num">
+            {t.index + 1}
+            {t.featured && !size.compact ? <em>PGM</em> : null}
+          </span>
+        </div>
+      )}
+      <div className="tact">
+        <AudioChip
+          tile={t}
+          isAudioTile={isAudioTile}
+          audioFollow={p.audioFollow ?? true}
+          masterMuted={masterMuted}
+          noSignal={!!playError}
+          onClick={() => p.onToggleMute(t.index)}
+        />
+        {hasPicture && (
+          <button
+            ref={cropBtn}
+            type="button"
+            className="tb hov crop"
+            aria-haspopup="menu"
+            aria-expanded={cropOpen}
+            aria-label={`Picture: ${pictureLabel(crop)}`}
+            title={pictureHint(crop)}
+            onClick={() => {
+              setMenu(null);
+              setCropOpen((open) => !open);
+            }}
+          >
+            <span aria-hidden="true">{pictureLabel(crop)}</span>
+          </button>
+        )}
+        {p.onMakeMain && !p.isMain && (
+          <button
+            type="button"
+            className="tb hov"
+            aria-label={`Make tile ${t.index + 1} the main game`}
+            onClick={() => p.onMakeMain?.(t.index)}
+          >
+            <MakeMainIcon />
+          </button>
+        )}
+        <button
+          type="button"
+          className={`tb pin${t.pinned ? '' : ' hov'}`}
+          aria-pressed={t.pinned}
+          aria-label={`${t.pinned ? 'Unpin' : 'Pin'} tile ${t.index + 1}`}
+          onClick={() => p.onPin(t.index)}
+        >
+          <PinOutlineIcon />
+        </button>
+        {p.onSwap && (
+          <button
+            ref={swapBtn}
+            type="button"
+            className="tb hov"
+            aria-haspopup="dialog"
+            aria-label={`Swap the game on tile ${t.index + 1}`}
+            onClick={() => p.onSwap?.(t.index, swapBtn.current?.getBoundingClientRect() ?? null, false)}
+          >
+            <SwapIcon />
+          </button>
+        )}
+      </div>
+      {t.source && !size.compact && !off && st !== 'likely_break' && (
+        <div className="tinfo" aria-hidden="true">
+          <span>{t.source.typeLabel}</span>
+          {t.source.detail ? <span>{t.source.detail}</span> : null}
+          <span>
+            Sync {fmtDelay(t.delayMs)}
+            {t.delayLocked ? ' · held' : ' · auto'}
+          </span>
+        </div>
+      )}
+      {kept && <KeptFinalTag soundOn={heard} compact={size.compact} />}
+      {st === 'likely_break' && (
+        <LikelyChip tile={t} compact={size.compact} onNotBreak={() => p.onNotBreak(t.index)} />
+      )}
+      {cropOpen &&
+        cropBtn.current &&
+        // Menus render on <body>: the tile's overflow would clip them.
+        createPortal(
+          <CropMenu
+            anchor={cropBtn.current}
+            mode={crop}
+            onClose={() => setCropOpen(false)}
+            onPick={(mode) => {
+              setCrop(mode);
+              savePicture(cropId, mode);
+              setCropOpen(false);
+            }}
+          />,
+          document.body,
+        )}
+      {menu &&
+        createPortal(
+          <TileMenu
+            tile={t}
+            game={g}
+            x={menu.x}
+            y={menu.y}
+            onClose={() => setMenu(null)}
+            onPin={() => p.onPin(t.index)}
+            onToggleMute={() => p.onToggleMute(t.index)}
+            onRemove={() => p.onRemove(t.index)}
+            onKeep={() => p.onKeep(t.index)}
+            onBack={() => p.onBack(t.index)}
+            onNotBreak={() => p.onNotBreak(t.index)}
+            onResetScorebug={p.onResetScorebug ? () => p.onResetScorebug?.(t.index) : undefined}
+            onToggleCommercials={
+              p.onToggleCommercials
+                ? () => p.onToggleCommercials?.(t.index, t.breaksOff === true)
+                : undefined
+            }
+            onFindAnother={p.onFindAnother ? () => p.onFindAnother?.(t.index) : undefined}
+            onOpenSources={p.onOpenSources}
+          />,
+          document.body,
+        )}
+      {/* The "Why we're here" card stays off. The director still writes the caption. */}
+    </div>
+  );
+});
+
+function CropMenu({
+  anchor,
+  mode,
+  onClose,
+  onPick,
+}: {
+  anchor: HTMLElement;
+  mode: PictureMode;
+  onClose: () => void;
+  onPick: (mode: PictureMode) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    const onPointer = (e: PointerEvent) => {
+      if (ref.current?.contains(e.target as Node) || anchor.contains(e.target as Node)) return;
+      onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onPointer);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onPointer);
+    };
+  }, [anchor, onClose]);
+  const rect = anchor.getBoundingClientRect();
+  const width = 260;
+  const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+  const top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 220));
+  return createPortal(
+    <div
+      ref={ref}
+      className="tile-menu crop-menu"
+      role="menu"
+      aria-label="Picture"
+      style={{ left, top, width }}
+    >
+      {PICTURE_MODES.map((item) => (
+        <button
+          key={item}
+          type="button"
+          role="menuitemradio"
+          aria-checked={item === mode}
+          onClick={() => onPick(item)}
+        >
+          <b>{pictureLabel(item)}</b>
+          <span>{pictureHint(item)}</span>
+        </button>
+      ))}
+    </div>,
+    document.body,
+  );
+}
+
+function tileMenuLabel(t: TileView, game: GameView | undefined): string {
+  const n = `Tile ${t.index + 1}`;
+  if (!game) return n;
+  return `${n} · ${game.away.name} at ${game.home.name}`;
+}
+
+function TileMenu({
+  tile: t,
+  game,
+  x,
+  y,
+  onClose,
+  onPin,
+  onToggleMute,
+  onRemove,
+  onKeep,
+  onBack,
+  onNotBreak,
+  onResetScorebug,
+  onToggleCommercials,
+  onFindAnother,
+  onOpenSources,
+}: {
+  tile: TileView;
+  game: GameView | undefined;
+  x: number;
+  y: number;
+  onClose: () => void;
+  onPin: () => void;
+  onToggleMute: () => void;
+  onRemove: () => void;
+  onKeep: () => void;
+  onBack: () => void;
+  onNotBreak: () => void;
+  onResetScorebug?: () => void;
+  onToggleCommercials?: () => void;
+  onFindAnother?: () => void;
+  onOpenSources?: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    const onPointer = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onPointer);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onPointer);
+    };
+  }, [onClose]);
+  const act = (fn: () => void) => {
+    fn();
+    onClose();
+  };
+  const left = Math.max(8, Math.min(x, window.innerWidth - 348));
+  const top = Math.max(8, Math.min(y, window.innerHeight - 480));
+  const showLeave = Boolean(t.source || onOpenSources);
+  const label = tileMenuLabel(t, game);
+  return createPortal(
+    <div
+      ref={ref}
+      className="tile-menu ctx"
+      role="menu"
+      aria-label={label}
+      style={{ left, top }}
+    >
+      <p className="kick">
+        <span className="m">{label}</span>
+      </p>
+      <button type="button" role="menuitem" onClick={() => act(onPin)}>
+        {t.pinned ? <UnpinIcon /> : <PinOutlineIcon />}
+        <span>{t.pinned ? 'Unpin' : 'Pin'}</span>
+      </button>
+      <button type="button" role="menuitem" onClick={() => act(onToggleMute)}>
+        {t.audible ? <MuteIcon /> : <SpeakerIcon />}
+        <span>{t.audible ? 'Mute' : 'Unmute'}</span>
+      </button>
+      {t.brk.state === 'likely_break' && (
+        <button type="button" role="menuitem" onClick={() => act(onNotBreak)}>
+          <CheckIcon />
+          <span>Not a break</span>
+        </button>
+      )}
+      {gameOff(t.brk.state) && (
+        <button type="button" role="menuitem" onClick={() => act(onBack)}>
+          <PlayIcon />
+          <span>It’s back</span>
+        </button>
+      )}
+      {t.brk.state === 'final' && !t.kept && (
+        <button type="button" role="menuitem" onClick={() => act(onKeep)}>
+          <EyeIcon />
+          <span>Keep watching</span>
+        </button>
+      )}
+      {t.source && onResetScorebug && (
+        <button type="button" role="menuitem" onClick={() => act(onResetScorebug)}>
+          <RefreshIcon />
+          <span>Reset scorebug</span>
+        </button>
+      )}
+      {t.source && !t.linear && onToggleCommercials && (
+        <button type="button" role="menuitem" onClick={() => act(onToggleCommercials)}>
+          <CommercialIcon slashed={t.breaksOff !== true} />
+          <span>{t.breaksOff ? 'Turn on commercial detection' : 'Turn off commercial detection'}</span>
+        </button>
+      )}
+      {t.source && t.gameId && !t.linear && onFindAnother && (
+        <button type="button" role="menuitem" onClick={() => act(onFindAnother)}>
+          <SwapIcon />
+          <span>Find another stream</span>
+        </button>
+      )}
+      {showLeave && <div className="rule" role="separator" />}
+      {t.source && (
+        <button type="button" role="menuitem" className="danger" onClick={() => act(onRemove)}>
+          <CloseIcon />
+          <span>Remove stream</span>
+        </button>
+      )}
+      {onOpenSources && (
+        <button type="button" role="menuitem" onClick={() => act(onOpenSources)}>
+          <PlugIcon />
+          <span>Sources</span>
+        </button>
+      )}
+    </div>,
+    document.body,
+  );
+}

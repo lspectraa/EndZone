@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-watch-channel"
+description = "Enables the watch_channel command without any pre-configured scope."
+commands.allow = ["watch_channel"]
+
+[[permission]]
+identifier = "deny-watch-channel"
+description = "Denies the watch_channel command without any pre-configured scope."
+commands.deny = ["watch_channel"]

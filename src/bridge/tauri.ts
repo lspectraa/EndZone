@@ -1,0 +1,175 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import type {
+  AddonInfo,
+  ChannelView,
+  Command,
+  CommandResult,
+  DetectedKind,
+  EntryChange,
+  FoundStream,
+  LinearChannel,
+  ManifestRead,
+  SaveSourceRequest,
+  Settings,
+  SourcePreview,
+  SourcesState,
+  TestVerdict,
+  UiSnapshot,
+} from '../types';
+import { BridgeError, type Bridge } from './types';
+
+/** What to say when this platform's capability doesn't grant a command (desktop-only, phone-only). */
+const NOT_HERE: Record<string, string> = {
+  open_provider_window: 'Provider windows open in the desktop app.',
+  save_state_now: 'Desktop updates are only in the desktop app.',
+  mobile_media: 'Phone features are only in the Android app.',
+};
+
+/**
+ * The text a failed command shows. Tauri's ACL refusal ("open_provider_window not allowed on
+ * window …, referenced by: capability: desktop …") becomes a plain sentence; other errors pass
+ * through unchanged.
+ */
+export function bridgeErrorText(cmd: string, e: unknown): string {
+  const raw = typeof e === 'string' ? e : e instanceof Error ? e.message : 'Command failed';
+  const denied = raw.startsWith(`${cmd} not allowed`) || raw.startsWith('command not allowed on any window');
+  return denied ? (NOT_HERE[cmd] ?? 'That isn’t available in this version of the app.') : raw;
+}
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    throw new BridgeError(bridgeErrorText(cmd, e));
+  }
+}
+
+/**
+ * Save the learned state now (desktop only). The updater calls it before an install or relaunch
+ * exits the app, which skips the shell's save on window close (Dec 6 audit, E7).
+ */
+export function saveStateNow(): Promise<void> {
+  return call('save_state_now');
+}
+
+/** Desktop bridge: the Rust engine runs in the shell and emits `snapshot` events. */
+export class TauriBridge implements Bridge {
+  readonly kind = 'tauri' as const;
+
+  subscribe(onSnapshot: (s: UiSnapshot) => void): () => void {
+    let unlisten: (() => void) | null = null;
+    let closed = false;
+    void listen<UiSnapshot>('snapshot', (e) => onSnapshot(e.payload)).then((u) => {
+      if (closed) u();
+      else unlisten = u;
+    });
+    void call<UiSnapshot>('get_snapshot').then((s) => !closed && onSnapshot(s));
+    return () => {
+      closed = true;
+      unlisten?.();
+    };
+  }
+
+  command(cmd: Command): Promise<CommandResult> {
+    return call('engine_command', { cmd });
+  }
+  getSettings(): Promise<Settings> {
+    return call('get_settings');
+  }
+  saveSettings(patch: Partial<Settings>): Promise<Settings> {
+    return call('save_settings', { patch });
+  }
+  setSecret(kind: 'cfbd' | 'youtube', value: string): Promise<Settings> {
+    return call('set_secret', { kind, value });
+  }
+  retryData(): Promise<void> {
+    return call('retry_data');
+  }
+  listSources(): Promise<SourcesState> {
+    return call('list_sources');
+  }
+  readManifest(url: string): Promise<ManifestRead> {
+    return call('read_manifest', { url });
+  }
+  addAddonStream(
+    manifestUrl: string,
+    channelId: string,
+    channelName: string,
+    index: number,
+    contentType: string,
+  ): Promise<SourcesState> {
+    return call('add_addon_stream', {
+      manifestUrl,
+      channelId,
+      channelName,
+      index,
+      contentType,
+    });
+  }
+  detectSource(text: string, fileName?: string | null, kind?: DetectedKind | null): Promise<SourcePreview> {
+    return call('detect_source', { text, fileName: fileName ?? null, kind: kind ?? null });
+  }
+  saveSource(request: SaveSourceRequest): Promise<SourcesState> {
+    return call('save_source', { request });
+  }
+  editSource(id: string, change: EntryChange): Promise<SourcesState> {
+    return call('edit_source', { id, change });
+  }
+  removeSourceEntry(id: string): Promise<SourcesState> {
+    return call('remove_source_entry', { id });
+  }
+  undoRemoveSource(id: string): Promise<SourcesState> {
+    return call('undo_remove_source', { id });
+  }
+  listChannels(id: string): Promise<ChannelView[]> {
+    return call('list_channels', { id });
+  }
+  checkSource(id: string | null): Promise<SourcesState> {
+    return call('check_source', { id });
+  }
+  refreshSource(id: string): Promise<SourcesState> {
+    return call('refresh_source', { id });
+  }
+  findStreams(query: string): Promise<FoundStream[]> {
+    return call('find_streams', { query });
+  }
+  testStream(target: { sourceId: string } | { url: string; headers: [string, string][] }): Promise<TestVerdict> {
+    return 'sourceId' in target
+      ? call('test_stream', { sourceId: target.sourceId, url: null, headers: null })
+      : call('test_stream', { sourceId: null, url: target.url, headers: target.headers });
+  }
+  pinStream(gameId: string, sourceId: string | null): Promise<SourcesState> {
+    return call('pin_stream', { gameId, sourceId });
+  }
+  addonDetails(id: string): Promise<AddonInfo> {
+    return call('addon_details', { id });
+  }
+  removeSource(id: string): Promise<SourcesState> {
+    return call('remove_source', { id });
+  }
+  assignSource(tile: number, sourceId: string | null): Promise<SourcesState> {
+    return call('assign_source', { tile, sourceId });
+  }
+  watchGame(gameId: string): Promise<number> {
+    return call('watch_game', { gameId });
+  }
+  listLinearChannels(): Promise<LinearChannel[]> {
+    return call('list_linear_channels');
+  }
+  watchChannel(manifestUrl: string, channelId: string, contentType: string, name: string): Promise<number> {
+    return call('watch_channel', { manifestUrl, channelId, contentType, name });
+  }
+  tryMirror(tile: number): Promise<SourcesState> {
+    return call('try_mirror', { tile });
+  }
+  findAnother(tile: number): Promise<number> {
+    return call('find_another_stream', { tile });
+  }
+  openExternal(url: string): Promise<void> {
+    return call('open_external', { url });
+  }
+  openProviderWindow(tile: number, url: string): Promise<void> {
+    return call('open_provider_window', { tile, url });
+  }
+}

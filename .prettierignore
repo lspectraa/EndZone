@@ -1,0 +1,10 @@
+dist
+target
+node_modules
+src-tauri/gen
+src-tauri/icons
+package-lock.json
+*.md
+crates
+src/demo/timeline.json
+docs/screenshots/layout-report.json

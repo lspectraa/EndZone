@@ -1,0 +1,51 @@
+{
+  "events": [
+    {
+      "id": "801",
+      "name": "Coldwater Tech at Ironwood State",
+      "competitions": [
+        {
+          "id": "801",
+          "status": { "clock": 131, "displayClock": "2:11", "period": 4, "type": { "state": "in", "name": "STATUS_IN_PROGRESS", "completed": false } },
+          "competitors": [
+            { "homeAway": "home", "score": "20", "team": { "id": "2001", "abbreviation": "IWS", "displayName": "Ironwood State", "color": "C9473F" }, "curatedRank": { "current": 99 } },
+            { "homeAway": "away", "score": "17", "team": { "id": "2002", "abbreviation": "CWT", "displayName": "Coldwater Tech", "color": "36b3a8" }, "curatedRank": { "current": 9 } }
+          ],
+          "situation": {
+            "down": 1, "distance": 4, "yardLine": 96, "possession": "2002", "isRedZone": true,
+            "downDistanceText": "1st & Goal at IWS 4", "possessionText": "IWS 4", "homeTimeouts": 2, "awayTimeouts": 1,
+            "lastPlay": { "id": "801-3", "text": "CWT pass complete to the IWS 4 for 12 yds", "type": { "text": "Pass Reception" },
+                          "probability": { "homeWinPercentage": 0.35, "awayWinPercentage": 0.65 } }
+          },
+          "broadcasts": [ { "market": "national", "names": ["Ch 4.1"] } ]
+        }
+      ]
+    },
+    {
+      "id": "802",
+      "competitions": [
+        {
+          "status": { "displayClock": "0:00", "period": 2, "type": { "state": "in", "name": "STATUS_HALFTIME" } },
+          "competitors": [
+            { "homeAway": "home", "score": "13", "team": { "id": "2009", "abbreviation": "CGS", "displayName": "Cinder Gap" } },
+            { "homeAway": "away", "score": "13", "team": { "id": "2010", "abbreviation": "FMU", "displayName": "Fenwick Moor" } }
+          ],
+          "broadcasts": []
+        }
+      ]
+    },
+    {
+      "id": "803",
+      "date": "2026-11-14T23:30Z",
+      "competitions": [
+        {
+          "status": { "displayClock": "0:00", "period": 0, "type": { "state": "pre", "name": "STATUS_SCHEDULED" } },
+          "competitors": [
+            { "homeAway": "home", "score": "0", "team": { "id": "2013", "abbreviation": "HPU", "displayName": "Harbor Point" } },
+            { "homeAway": "away", "score": "0", "team": { "id": "2014", "abbreviation": "SAM", "displayName": "Saltmarsh A&M" } }
+          ]
+        }
+      ]
+    }
+  ]
+}

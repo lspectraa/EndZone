@@ -1,0 +1,760 @@
+// TypeScript mirror of the engine's serde types (crates/endzone-core/src/engine.rs and friends).
+// Keep in sync with the Rust structs: field names are camelCase, enum values snake_case.
+
+import type { FavoriteTeam } from './lib/favorites';
+
+export type Side = 'home' | 'away';
+export type GameStatus =
+  'scheduled' | 'in_progress' | 'halftime' | 'intermission' | 'final' | 'delayed' | 'postponed';
+/** `delay`: a weather delay. The game is off (lower-third, muted) until play resumes. */
+export type BreakState = 'live' | 'likely_break' | 'break' | 'halftime' | 'intermission' | 'delay' | 'final';
+export type DetectionMode = 'data_and_scorebug' | 'data_only';
+/** Why a game is featured (core `director::situations::Reason`; SPEC priority tiers P1–P9). */
+export type ReasonId =
+  // P1 sudden-death deciders
+  | 'ot_two_point_round'
+  | 'shootout'
+  | 'playoff_overtime'
+  | 'walk_off'
+  // P2 final two minutes, one score
+  | 'two_minute_drill'
+  | 'one_possession_late'
+  | 'last_shot'
+  // P3 late high leverage
+  | 'empty_net'
+  | 'late_high_leverage'
+  // P4 overtime / extra innings
+  | 'overtime'
+  | 'extra_innings'
+  // P5 big single play
+  | 'two_point_try'
+  | 'onside_kick'
+  | 'five_on_three'
+  // P6 and the sport-tuned scoring chances
+  | 'power_play'
+  | 'goal_to_go'
+  | 'red_zone'
+  | 'fourth_down'
+  | 'high_leverage'
+  | 'tying_run_up'
+  // P7 historic watch
+  | 'no_hitter'
+  // P8 close and late
+  | 'close_late'
+  // P9 context
+  | 'upset'
+  | 'ranked'
+  // additive cues and fallbacks
+  | 'big_moment'
+  | 'wp_swing'
+  | 'favorite_team'
+  | 'best_available'
+  | 'pinned';
+/** What a stream is showing (core `director::content::ContentType`, SPEC §2.5). */
+export type ContentType = 'live_gameplay' | 'highlight_or_replay' | 'unknown' | 'other';
+export type Stoppage =
+  | 'kickoff'
+  | 'score_pat'
+  | 'change_of_possession'
+  | 'quarter_end'
+  | 'team_timeout'
+  | 'two_minute_mark'
+  | 'halftime'
+  | 'half_inning'
+  | 'pitching_change'
+  | 'review'
+  | 'weather_delay'
+  | 'media_timeout'
+  | 'unknown';
+export type EngineMode = 'demo' | 'live' | 'replay';
+export type ToastKind = 'switch' | 'suggestion' | 'info';
+
+export interface Team {
+  id: string;
+  abbr: string;
+  name: string;
+  color: string;
+  rank: number | null;
+  /** Nickname when it differs from `name`. */
+  shortName?: string;
+  /** HTTPS logo from the data feed. */
+  logo?: string | null;
+  /** Conference or division from the feed. Absent when the feed has none. */
+  conference?: string | null;
+}
+
+export interface GameView {
+  id: string;
+  home: Team;
+  away: Team;
+  homeScore: number;
+  awayScore: number;
+  status: GameStatus;
+  period: number;
+  clockSecs: number;
+  clockLabel: string;
+  situationLabel: string;
+  possession: Side | null;
+  homeWp: number | null;
+  redZone: boolean;
+  breakState: BreakState;
+  /** Missing on older snapshots; those are college football. */
+  sport?: Sport;
+  /** Baseball: a runner on second or third while someone is batting. Absent for other sports. */
+  scoringPosition?: boolean;
+  /** Baseball: inning half, outs, count, runners and line. Absent for other sports. */
+  baseball?: BaseballView | null;
+  /** Kickoff or first pitch, unix milliseconds. Absent when the feed didn't say. */
+  startsAt?: number | null;
+  /** The stream delay is known and this score and down have not reached the picture yet. */
+  scorePending?: boolean;
+  /**
+   * False after a decoded tile leaves a commercial, until the next commercial check
+   * still shows the game. Absent on older snapshots, which are confirmed.
+   */
+  returnConfirmed?: boolean;
+  /** Feed broadcast names. Not a spoiler. Absent on older snapshots. */
+  broadcasts?: string[];
+  /** Extra situation numbers. Absent until the feed sends them. */
+  detail?: SportDetail | null;
+  /** Up to a handful of team stat rows: label, away, home. Absent when the feed has none. */
+  teamStats?: [string, string, string][];
+}
+
+/** Optional situation numbers. Each field is shown only when the feed sent it. */
+export interface SportDetail {
+  shot?: string;
+  possession?: 'away' | 'home';
+  run?: ['away' | 'home', string];
+  fouls?: [number, number];
+  pp?: 'away' | 'home';
+  ppt?: string;
+  sog?: [number, number];
+  /** Soccer: the minute of stoppage time being played (core `SportDetail.added`). */
+  added?: number;
+  /** Soccer: yellow cards, away then home. Absent until there is one. */
+  yellow?: [number, number];
+  /** Soccer: red cards, away then home. Absent until there is one. */
+  red?: [number, number];
+}
+
+export type Sport =
+  | 'college_football'
+  | 'pro_football'
+  | 'hockey'
+  | 'basketball'
+  | 'baseball'
+  | 'college_basketball'
+  | 'soccer';
+
+/** `middle` / `end`: between halves (the clock label says "Mid 5th" / "End 5th"). */
+export type InningHalf = 'top' | 'middle' | 'bottom' | 'end';
+
+/** Live baseball state (core `model::BaseballState`). `GameView.period` is the inning. */
+export interface BaseballView {
+  half: InningHalf;
+  outs: number;
+  balls: number;
+  strikes: number;
+  onFirst: boolean;
+  onSecond: boolean;
+  onThird: boolean;
+  /** Feed id of the pitcher on the mound, when the scoreboard names one. */
+  pitcher?: string;
+  /** Hits and errors are part of the line score: spoilers, like runs. */
+  awayHits: number;
+  homeHits: number;
+  awayErrors: number;
+  homeErrors: number;
+  /** 1 or 2 when the same teams play twice on the slate. */
+  doubleheaderGame?: number;
+}
+
+export interface TileBreakView {
+  state: BreakState;
+  since: number;
+  confidence: number;
+  cause: Stoppage | null;
+  evidence: string;
+  chip: string;
+  countdown: string | null;
+  countdownMs: number | null;
+  muted: boolean;
+  halftime: boolean;
+  mode: DetectionMode;
+  backFlash: string | null;
+}
+
+export type SourceKind =
+  | { kind: 'stream_url'; url: string; headers?: [string, string][] }
+  | { kind: 'video_embed'; video_id: string }
+  | { kind: 'provider_window'; external_url: string }
+  | { kind: 'tuner'; url: string; channel: string; name: string }
+  | { kind: 'demo' };
+
+export interface TileSource {
+  /** Absent on older snapshots. */
+  id?: string;
+  label: string;
+  typeLabel: string;
+  detail: string;
+  kind: SourceKind;
+}
+
+export interface TileView {
+  index: number;
+  gameId: string | null;
+  featured: boolean;
+  audible: boolean;
+  pinned: boolean;
+  redZone: boolean;
+  /** Baseball: runners in scoring position. Absent on older snapshots and other sports. */
+  scoringPosition?: boolean;
+  brk: TileBreakView;
+  source: TileSource | null;
+  detection: DetectionMode;
+  /** Commercial detection is off for this stream. Absent on older snapshots (detection on). */
+  breaksOff?: boolean;
+  /** A linear channel. Commercial detection stays off. Absent on older snapshots. */
+  linear?: boolean;
+  delayMs: number;
+  /** The user edited the delay. Absent on older snapshots. */
+  delayLocked?: boolean;
+  /** What a decoded picture is doing. Absent on older snapshots. */
+  picture?: PictureStatus;
+  matchedBy: string | null;
+  /** Final and the user picked Keep watching: not auto-muted while it holds the audio (R11). */
+  kept?: boolean;
+  /** Final, and this tile held the audio on the tick it went final. */
+  hadAudio?: boolean;
+  /** Clock read off the stream, such as "Q3 12:04". Absent until a frame shows one. */
+  screenClock?: string | null;
+}
+
+export type PictureStatus = 'off' | 'learning' | 'reading' | 'held';
+
+export interface Caption {
+  reason: ReasonId;
+  reasonLabel: string;
+  kicker: string;
+  headline: string;
+  context: string;
+  /** Live gameplay, a highlight or unknown: the reason string carries it (SPEC §3.8). */
+  content: ContentType;
+  /** Short reason with the content type, such as "Live — CWT two-minute drill". */
+  reasonText: string;
+  /** The same card without scores, margins or win probability (baseball captions). */
+  spoilerSafe?: SpoilerSafeCaption | null;
+}
+
+export interface SpoilerSafeCaption {
+  reasonLabel: string;
+  headline: string;
+  context: string;
+}
+
+/** How firmly the featured tile is held (core `engine::DwellView`). */
+export interface DwellView {
+  /** How long the tile has been featured. */
+  onAirMs: number;
+  /** Points a challenger needs over the featured FeatureScore (stickiness + margin, or 0). */
+  barrier: number;
+  /** The featured game's moment ended, it went to garbage time or its picture degraded. */
+  free: boolean;
+  /** Best challenger's score over what it would need, in thousandths (the meter fill). */
+  pressurePermille: number;
+  label: string;
+  /** A big moment holds the featured tile for this much longer (absent when no hold). */
+  holdMs?: number | null;
+}
+
+/** One FeatureScore with its parts (core `director::score::FeatureBreakdown`, SPEC §3). */
+export interface FeatureBreakdown {
+  situation: number;
+  sportWeight: number;
+  playoff: number;
+  liveness: number;
+  content: number;
+  userTeam: number;
+  userSport: number;
+  anticipation: number;
+  swing: number;
+  upsetRanked: number;
+  highImplication: number;
+  /** ImminentBonus: a score may be one snap, shot or pitch away (older snapshots omit it). */
+  imminent?: number;
+  total: number;
+}
+
+/** One row of the director rail (core `director::TileScore`). */
+export interface TileScore {
+  tile: number;
+  gameId: string;
+  matchup: string;
+  /** FeatureScore, rounded to 0.1. Unbounded: playoff and sport multipliers can pass 100. */
+  score: number;
+  reason: ReasonId;
+  reasonText: string;
+  content: ContentType;
+  /** The delayed-stream lookahead bonus is part of this score. */
+  anticipation: boolean;
+  /** Garbage time (sticky until the margin comes back under the line). */
+  garbage: boolean;
+  excluded: boolean;
+  breakState: BreakState;
+  breakdown: FeatureBreakdown;
+}
+
+export interface ToastView {
+  id: number;
+  kind: ToastKind;
+  text: string;
+  at: number;
+}
+
+export interface NewsItem {
+  id: string;
+  headline: string;
+  source: string;
+  at: number;
+  url: string | null;
+}
+
+export interface Clip {
+  id: string;
+  title: string;
+  durationSecs: number;
+  gameId: string | null;
+  channel: string;
+  videoId: string | null;
+  url: string | null;
+  at: number;
+}
+
+/** Data-feed problem or empty-state line (core `health::DataStatus`). Plain words, hosts only. */
+export type DataStatusKind =
+  'offline' | 'rate_limited' | 'bad_key' | 'adapter_error' | 'no_games' | 'no_adapter';
+export type DataRecovery = 'retry_now' | 'open_settings';
+
+export interface DataStatus {
+  kind: DataStatusKind;
+  severity: 'info' | 'warning' | 'error';
+  title: string;
+  message: string;
+  /** Milliseconds until the next automatic try; null waits for the user. */
+  retryInMs: number | null;
+  /** Age of the newest data on screen; null when nothing has loaded yet. */
+  dataAgeMs: number | null;
+  actions: DataRecovery[];
+}
+
+export interface UiSnapshot {
+  now: number;
+  mode: EngineMode;
+  games: GameView[];
+  tiles: TileView[];
+  featured: number | null;
+  pinned: number | null;
+  directorOn: boolean;
+  audioFollow: boolean;
+  audioTile: number | null;
+  caption: Caption | null;
+  dwell: DwellView | null;
+  /** The director rail: every tile's FeatureScore, best first, excluded tiles last. */
+  scores: TileScore[];
+  toasts: ToastView[];
+  news: NewsItem[];
+  clips: Clip[];
+  /** Absent when the data feed is healthy (and always in demo mode). */
+  dataStatus?: DataStatus | null;
+  /** The phone's screens (core `director/slots.rs`). Absent until the phone sends `set_slots`. */
+  slots?: SlotsView | null;
+  /**
+   * The desktop's Auto layout shape (core `director/auto_layout.rs`): `grid` when no game in play
+   * leads the others by more than the switch margin, else `main_plus`. Absent on old snapshots.
+   */
+  autoStyle?: AutoStyle;
+}
+
+/** Auto's shape: a main tile plus the rest, or equal tiles. */
+export type AutoStyle = 'main_plus' | 'grid';
+
+// ---- the phone's screens (crates/endzone-core/src/director/slots.rs) ----
+
+export type SlotPhase = 'live' | 'break' | 'returning';
+
+export interface SlotCandidate {
+  tile: number;
+  /** Comparable director score (core `slot_score`). */
+  score: number;
+  phase: SlotPhase;
+  /** Engine time the phase began. */
+  since: number;
+  keptFinal: boolean;
+}
+
+export type PromotionKind = 'margin' | 'program' | 'listening' | 'manual';
+
+export interface Promotion {
+  id: number;
+  at: number;
+  kind: PromotionKind;
+  incoming: number;
+  outgoing: number;
+}
+
+/** Why a shown tile can't be replaced right now. */
+export type SlotGuard = 'pinned' | 'listening' | 'program' | 'new' | 'break' | 'returning' | 'kept';
+
+export interface SlotsView {
+  capacity: number;
+  /** Swap margin: the director's switch margin (`directorMargin`). */
+  margin: number;
+  protectMs: number;
+  breakGraceMs: number;
+  returnGraceMs: number;
+  removeMs: number;
+  /** Tiles on screen, in screen order. */
+  order: number[];
+  pins: number[];
+  /** The newest promotion (the toast). */
+  last: Promotion | null;
+  /** Every tile that can play here, with its slot score. */
+  candidates: SlotCandidate[];
+  /** Score a waiting game needs to come on screen, or null. */
+  cutLine: number | null;
+  next: { tile: number; score: number } | null;
+  /** Guarded shown tiles; a tile that is absent is replaceable. */
+  guards: Partial<Record<number, SlotGuard>>;
+}
+
+export type Command =
+  | { type: 'toggle_pin'; tile: number }
+  | { type: 'feature'; tile: number }
+  | { type: 'unpin' }
+  | { type: 'its_back'; tile: number }
+  | { type: 'not_a_break'; tile: number }
+  | { type: 'reset_scorebug'; tile: number }
+  | { type: 'set_commercials'; tile: number; on: boolean }
+  | { type: 'set_director'; on: boolean }
+  | { type: 'set_audio_tile'; tile: number }
+  | { type: 'clear_audio' }
+  | { type: 'keep_stream'; tile: number }
+  | { type: 'nudge_delay'; tile: number; delta_ms: number }
+  | { type: 'set_delay_follow'; tile: number; on: boolean }
+  | {
+      type: 'observe_frame';
+      tile: number;
+      width: number;
+      height: number;
+      gray: string;
+      read?: { text: string; x: number; y: number; w: number; h: number }[] | null;
+      ocr?: {
+        width: number;
+        height: number;
+        top: number;
+        top_frac: number;
+        bottom_frac: number;
+        gray: string;
+      } | null;
+    }
+  | { type: 'map_tile'; tile: number; game_id: string | null }
+  /** The phone's screens: capacity 1–4 turns the layer on, 0 off. */
+  | { type: 'set_slots'; capacity: number; unplayable: number[] }
+  | { type: 'keep_slot'; id: number }
+  | { type: 'pin_slot'; tile: number }
+  | { type: 'swap_slot'; outgoing: number; incoming: number }
+  | { type: 'add_slot'; tile: number }
+  | { type: 'remove_slot'; tile: number };
+
+export interface CommandResult {
+  ok: boolean;
+  message: string | null;
+}
+
+// ---- settings & sources (src-tauri/src/settings.rs, sources commands) ----
+
+export type DataAdapterId = 'demo' | 'cfbd' | 'espn';
+/** Sports an extra scoreboard path may be tagged with (core `Prefs::espn_paths`). */
+export type ExtraBoardSport =
+  | 'pro_football'
+  | 'hockey'
+  | 'pro_basketball'
+  | 'baseball'
+  | 'college_basketball'
+  | 'soccer';
+
+export interface EspnSportPath {
+  /** One of [`ExtraBoardSport`]; the core drops rows with any other value. */
+  sport: string;
+  /** Relative scoreboard path the user typed. EndZone ships none. */
+  path: string;
+}
+
+export interface Settings {
+  dataAdapter: DataAdapterId;
+  /** Never the key itself: "not set" / "set (…7f2a)". */
+  cfbdKeyHint: string;
+  /** User acknowledged the personal-use-only notice for the ESPN adapter. */
+  espnPersonalUseAck: boolean;
+  /** Points a challenger must beat the featured game by (hysteresis margin, 0–40). */
+  directorMargin: number;
+  /** Stickiness bonus the featured game keeps (0–20). */
+  directorStickiness: number;
+  /** Score multiplier for a highlight or replay (0.1–1.0; 1 turns the discount off). */
+  highlightDiscount: number;
+  /**
+   * How sure the watermark reader must be before it calls a REPLAY / HIGHLIGHT / LIVE tag or the
+   * network mark (0.5–0.95; core `WatermarkConfig::enter`).
+   */
+  watermarkConfidence: number;
+  /** Look ahead of delayed streams and switch early for a big moment. */
+  directorLookahead: boolean;
+  /** Always feature a favorite team's close, late game. */
+  favoriteMustFeature: boolean;
+  featuredBreakPolicy: 'swap_to_next_best' | 'hold_slate';
+  pinMode: 'pause_for_tile' | 'turn_director_off';
+  spoilerFree: boolean;
+  newsFeeds: { label: string; url: string }[];
+  /** Video-platform playlist ids for the clip strip (user-supplied; none bundled). */
+  clipPlaylists: string[];
+  youtubeKeyHint: string;
+  useMpvForTuners: boolean;
+  /** Add-on manifests the user saved. Empty until they save one. */
+  savedAddons: { name: string; url: string }[];
+  /** Favorite-sport ids, first pick first. The director gives the first a UserSportBonus. */
+  favoriteSports: string[];
+  /** Teams the user starred. The director adds a UserTeamBonus when they play. */
+  favoriteTeams: FavoriteTeam[];
+  /** Baseball: feature late no-hit and perfect-game bids. */
+  baseballNoHitWatch: boolean;
+  /** Baseball: a mid-inning pitching change dims the tile like a break. */
+  baseballPitchingChangeBreaks: boolean;
+  /** Extra scoreboards for the ESPN adapter. Empty means the college board only. */
+  espnSportPaths: EspnSportPath[];
+  /** One volume for every stream, 0–100 (client gain, applied after the audio rules). */
+  masterVolume: number;
+  /** Mute all (M). Leaves which tile has the audio alone. */
+  masterMuted: boolean;
+  /** Timing (Settings → Timing), all in ms. The shell clamps each into its bounds. */
+  /** How often a decoded stream's picture is checked for a commercial (250–5000). */
+  breakCheckMs: number;
+  /** Scoreboard poll interval (5000–120000). */
+  scoreboardPollMs: number;
+  /** Play-by-play poll interval for the high-leverage games (5000–120000). */
+  playsPollMs: number;
+  /** How long the director stays on a game after its big moment airs (0–120000). */
+  bigMomentHoldMs: number;
+  /** Assumed delay of a stream nobody measured or set (0–180000). */
+  defaultStreamDelayMs: number;
+}
+
+export interface UserSource {
+  id: string;
+  label: string;
+  kind: SourceKind;
+  broadcastHint: string | null;
+  /** Stream title and other text used to match a game. */
+  matchText?: string;
+  origin: string;
+}
+
+export interface TileAssignment {
+  index: number;
+  sourceId: string | null;
+  gameId: string | null;
+  matchedBy: string | null;
+  delayMs: number;
+  detection: DetectionMode;
+}
+
+export interface SourcesState {
+  sources: UserSource[];
+  tiles: TileAssignment[];
+  /** Settings › Sources entries in rank order (1 = tried first). Absent on older shells. */
+  entries?: SourceEntry[];
+  /** Game id → the stream tried first for it. */
+  pins?: PinView[];
+  /** Removed in the last ten seconds; Undo can bring them back. */
+  pending?: PendingRemoval[];
+}
+
+export type EntryKind = 'playlist' | 'addon' | 'stream_link' | 'tuner';
+export type EntryStatus = 'unchecked' | 'working' | 'failing' | 'needs_setup' | 'paused';
+
+export interface GroupView {
+  name: string;
+  count: number;
+  on: boolean;
+}
+
+/** One thing the user added: a playlist, an add-on, a stream link or an antenna tuner. */
+export interface SourceEntry {
+  id: string;
+  kind: EntryKind;
+  kindLabel: string;
+  name: string;
+  enabled: boolean;
+  rank: number;
+  address: string;
+  host: string;
+  carries: string;
+  status: EntryStatus;
+  /** Why the last check failed (with the next step), or a note on a working source. */
+  reason: string;
+  lastChecked: number | null;
+  channelCount: number;
+  hiddenCount: number;
+  skipped: number;
+  groups: GroupView[];
+  catalogsOff: string[];
+  headers: [string, string][];
+  version: string;
+}
+
+export interface PinView {
+  gameId: string;
+  sourceId: string;
+  label: string;
+}
+
+export interface PendingRemoval {
+  entryId: string;
+  name: string;
+  channels: number;
+  expiresAt: number;
+}
+
+export interface ChannelView {
+  id: string;
+  name: string;
+  group: string;
+  hidden: boolean;
+  groupOff: boolean;
+  host: string;
+}
+
+export type DetectedKind = 'm3u_text' | 'playlist_url' | 'addon' | 'stream_link' | 'tuner' | 'unknown';
+
+export interface SourcePreview {
+  kind: DetectedKind;
+  address: string;
+  host: string;
+  name: string;
+  checks: { ok: boolean; text: string }[];
+  playlist: {
+    channels: number;
+    skipped: number;
+    protected: number;
+    groups: { name: string; count: number }[];
+    first: string[];
+  } | null;
+  problem: { reason: string; nextStep: string } | null;
+  addon: AddonInfo | null;
+}
+
+export interface AddonInfo {
+  name: string;
+  version: string;
+  supportsLive: boolean;
+  hasStreams: boolean;
+  catalogs: { key: string; name: string; type: string; on: boolean }[];
+  configureUrl: string;
+  update: string | null;
+}
+
+export interface SaveSourceRequest {
+  kind: DetectedKind;
+  address?: string;
+  text?: string;
+  name?: string;
+  carries?: string;
+  headers?: [string, string][];
+  force?: boolean;
+  failedReason?: string;
+  groupsOff?: string[];
+}
+
+export type EntryChange =
+  | { type: 'enable'; on: boolean }
+  | { type: 'rename'; name: string }
+  | { type: 'move'; to: number }
+  | { type: 'stream_link'; name: string; address: string; carries: string; headers: [string, string][] }
+  | { type: 'addon_address'; address: string }
+  | { type: 'hide_channels'; ids: string[]; hidden: boolean }
+  | { type: 'hide_group'; group: string; hidden: boolean }
+  | { type: 'group'; group: string; on: boolean }
+  | { type: 'catalog'; key: string; on: boolean }
+  | { type: 'rename_channel'; channel: string; name: string };
+
+export interface FoundStream {
+  sourceId: string;
+  entryId: string;
+  entryName: string;
+  entryKind: EntryKind;
+  entryEnabled: boolean;
+  label: string;
+  gameId: string | null;
+  game: string;
+  reason: string;
+  pinned: boolean;
+}
+
+export interface TestVerdict {
+  ok: boolean;
+  reason: string;
+  nextStep: string;
+}
+
+export interface HandlingLine {
+  text: string;
+  supported: boolean;
+}
+
+export type CatalogRole = 'game' | 'channel';
+
+export interface ListedChannel {
+  id: string;
+  type: string;
+  name: string;
+  description?: string | null;
+  catalog: string;
+  /** A matchup is a game. Anything else in the catalog is a linear network. */
+  role: CatalogRole;
+}
+
+/** A sports network from a saved add-on, offered when no game is on. */
+export interface LinearChannel {
+  id: string;
+  type: string;
+  name: string;
+  description: string;
+  manifestUrl: string;
+  /** Local cache URL for the network mark, once the shell has downloaded it. */
+  logo?: string | null;
+}
+
+export interface ManifestRead {
+  name: string;
+  version: string;
+  supportsLive: boolean;
+  hasStreams: boolean;
+  catalogs: { type: string; id: string; name: string | null }[];
+  handling: HandlingLine[];
+  channels: ListedChannel[];
+}
+
+export interface StreamTriage {
+  accepted: { label: string; kind: SourceKind; notWebReady: boolean; handledAs: string }[];
+  ignored: [string, string][];
+}
+
+export interface TunerChannel {
+  number: string | null;
+  name: string;
+  url: string;
+  hd: boolean;
+  drm: boolean;
+  group: string | null;
+  headers: [string, string][];
+}
