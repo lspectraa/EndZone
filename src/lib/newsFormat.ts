@@ -1,4 +1,4 @@
-import type { Sport } from '../types';
+import type { FeedStatusView, Sport } from '../types';
 
 /** A picture URL only when it is the shell's local `ezimg:` cache; anything else is not loaded. */
 export function localImage(url: string | null | undefined): string | null {
@@ -55,4 +55,48 @@ const SPORT_GLYPH: Record<Sport, string> = {
 export function sportGlyph(sport: Sport | null): string {
   if (!sport) return 'NEWS';
   return SPORT_GLYPH[sport];
+}
+
+/** The short feed status in the News aside: "Updated 4 min ago", "Not working", "Paused". */
+export function feedStatusShort(feed: FeedStatusView, now: number): string {
+  switch (feed.state) {
+    case 'working':
+      return feed.lastOkAt != null ? `Updated ${ageFrom(now, feed.lastOkAt)}` : 'Working';
+    case 'failing':
+      return 'Not working';
+    case 'paused':
+      return 'Paused';
+    case 'checking':
+      return 'Checking…';
+    case 'new':
+      return 'Not checked yet';
+    default: {
+      const never: never = feed.state;
+      return never;
+    }
+  }
+}
+
+/** The status line on a Manage feeds row: "Working · checked 4 min ago · 26 stories". */
+export function feedStatusLine(feed: FeedStatusView, now: number): string {
+  switch (feed.state) {
+    case 'working': {
+      const parts = ['Working'];
+      if (feed.lastOkAt != null) parts.push(`checked ${ageFrom(now, feed.lastOkAt)}`);
+      parts.push(feed.items === 1 ? '1 story' : `${feed.items} stories`);
+      return parts.join(' · ');
+    }
+    case 'failing':
+      return `Failing · ${feed.reason ?? `${feed.host} didn't answer`}`;
+    case 'paused':
+      return 'Paused';
+    case 'checking':
+      return 'Checking…';
+    case 'new':
+      return 'Not checked yet';
+    default: {
+      const never: never = feed.state;
+      return never;
+    }
+  }
 }

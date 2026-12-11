@@ -54,26 +54,35 @@ export function NewsCard({ item, now, game, onOpen }: Props) {
       )}
       <div className="nc-body">
         <p className="nc-meta">
-          {item.source} · {age}
-          {item.author ? ` · By ${item.author}` : ''}
+          <b className="nc-pub">{item.source}</b>
+          <span>{age}</span>
+          {item.author && <span>By {item.author}</span>}
+          {item.yourTeam && <span className="nc-tag">Your team</span>}
         </p>
         <h3 className="nc-h">{item.headline}</h3>
         {item.teaser && <p className="nc-t">{item.teaser}</p>}
-        <p className="nc-sub">
-          {item.sport && <span>{sportLabel(item.sport)}</span>}
+        <div className="nc-sub">
+          {item.sport && <span className="nc-sp">{sportLabel(item.sport)}</span>}
           {item.teams.map((team) => (
-            <span key={team}>{team}</span>
+            <span key={team} className="nc-team">
+              {team}
+            </span>
           ))}
           {chip && <span className="nc-chip">{chip}</span>}
           {extra > 0 && (
-            <span>
+            <span className="nc-x">
               +{extra} {extra === 1 ? 'source' : 'sources'}
             </span>
           )}
-        </p>
-        <button type="button" className="nc-open" onClick={() => onOpen(item.id)}>
-          Summary
-        </button>
+          <button
+            type="button"
+            className="nc-open"
+            aria-label={`Summary: ${item.headline}`}
+            onClick={() => onOpen(item.id)}
+          >
+            Summary <span aria-hidden="true">›</span>
+          </button>
+        </div>
       </div>
     </article>
   );

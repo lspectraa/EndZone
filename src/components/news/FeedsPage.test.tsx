@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
@@ -83,6 +84,21 @@ describe('AddFeed', () => {
         builtin: false,
       }),
     );
+    // The form empties, so a second click can't add the same feed again.
+    expect(screen.queryByRole('button', { name: 'Add feed' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Feed address' })).toHaveValue('');
+  });
+
+  it('Cancel clears the checked feed', async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    render(<AddFeed now={0} check={async () => check()} onSave={vi.fn()} onCancel={onCancel} />);
+    await user.type(screen.getByRole('textbox', { name: 'Feed address' }), 'https://example.org/rss');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(onCancel).toHaveBeenCalled();
+    expect(screen.queryByText(/Address opens/)).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Feed address' })).toHaveValue('');
   });
 
   it('F3 reason per kind and Use this alternate', async () => {
@@ -167,6 +183,24 @@ describe('FeedsPage', () => {
     expect(removed.newsFeeds.some((f) => f.id === 'espn-ncf')).toBe(true);
   });
 
+  it('does not add a feed that is already in the list', async () => {
+    const user = userEvent.setup();
+    const bridge = mockBridge();
+    function Harness() {
+      const [current, setCurrent] = useState(settings([]));
+      return <FeedsPage bridge={bridge} settings={current} now={0} onChange={setCurrent} onBack={vi.fn()} />;
+    }
+    render(<Harness />);
+    for (let i = 0; i < 2; i++) {
+      await user.type(screen.getByRole('textbox', { name: 'Feed address' }), 'https://example.org/rss');
+      await user.click(screen.getByRole('button', { name: 'Add' }));
+      await user.click(await screen.findByRole('button', { name: 'Add feed' }));
+    }
+    expect(bridge.saveSettings).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole('switch', { name: /My feed/ })).toHaveLength(1);
+    expect(screen.getByText('My feed is already in your feeds')).toBeInTheDocument();
+  });
+
   it('Alt+arrow reorder announces the position', async () => {
     const user = userEvent.setup();
     const bridge = mockBridge();
@@ -209,6 +243,39 @@ describe('FeedsPage', () => {
     );
     await user.click(await screen.findByRole('button', { name: 'Fix it' }));
     expect(document.getElementById('feed-row-espn-ncf')).toHaveFocus();
+  });
+
+  it('each row says how its feed is doing', async () => {
+    const bridge = mockBridge();
+    const status: FeedStatusView = {
+      id: 'espn-ncf',
+      label: 'ESPN College Football',
+      host: 'www.espn.com',
+      builtin: true,
+      enabled: true,
+      sport: 'college_football',
+      team: null,
+      order: 0,
+      state: 'working',
+      reason: null,
+      lastOkAt: 0,
+      items: 38,
+      hasImages: false,
+    };
+    vi.mocked(bridge.getFeeds).mockResolvedValue([status]);
+    render(
+      <FeedsPage
+        bridge={bridge}
+        settings={settings([DEFAULT_SETTINGS.newsFeeds[0]!])}
+        now={4 * 60_000}
+        onChange={vi.fn()}
+        onBack={vi.fn()}
+      />,
+    );
+    const row = document.getElementById('feed-row-espn-ncf') as HTMLElement;
+    expect(await within(row).findByText('Working · checked 4 min ago · 38 stories')).toBeInTheDocument();
+    expect(within(row).getByText('Built in · College football')).toBeInTheDocument();
+    expect(within(row).getByText('www.espn.com · text only')).toBeInTheDocument();
   });
 
   it('refetches feed status when the news revision moves', async () => {

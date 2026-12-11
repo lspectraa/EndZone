@@ -94,6 +94,16 @@ export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }:
     }
   };
 
+  const reset = () => {
+    setUrl('');
+    setError(null);
+    setProbe(null);
+    setName('');
+    setSport(null);
+    setTeam('');
+  };
+
+  // The form empties after Add feed or Cancel, so the same feed can't be added twice by a second click.
   const save = () => {
     if (!probe) return;
     onSave({
@@ -105,6 +115,7 @@ export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }:
       sport: sport ?? undefined,
       team: team.trim() || undefined,
     });
+    reset();
   };
 
   const reason = probe ? reasonFor(probe.kind, hostOf(url)) : null;
@@ -146,7 +157,12 @@ export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }:
           </ul>
           <label>
             Name it
-            <input aria-label="Name it" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
+            <input
+              aria-label="Name it"
+              maxLength={40}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
           </label>
           <div role="radiogroup" aria-label="Sport">
             {SPORT_CHOICES.map((choice) => (
@@ -184,7 +200,14 @@ export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }:
           <button type="button" className="fbtn pri" onClick={() => save()}>
             Add feed
           </button>
-          <button type="button" className="fbtn" onClick={onCancel}>
+          <button
+            type="button"
+            className="fbtn"
+            onClick={() => {
+              reset();
+              onCancel();
+            }}
+          >
             Cancel
           </button>
         </div>

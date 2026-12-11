@@ -1,4 +1,5 @@
-import { ageFrom, attribution, dayGroup } from './newsFormat';
+import type { FeedStatusView } from '../types';
+import { ageFrom, attribution, dayGroup, feedStatusLine, feedStatusShort } from './newsFormat';
 
 describe('newsFormat', () => {
   it('ages and day groups from snap.now', () => {
@@ -13,5 +14,35 @@ describe('newsFormat', () => {
     expect(attribution({ builtin: true, source: 'ESPN College Football' })).toBe('Provided by ESPN.');
     expect(attribution({ builtin: true, source: 'Yahoo College Football' })).toBe('Provided by Yahoo.');
     expect(attribution({ builtin: false, source: 'My feed' })).toBe('Added by you.');
+  });
+
+  it('words feed status for the aside and the Manage feeds row', () => {
+    const now = 10_000_000;
+    const base: FeedStatusView = {
+      id: 'f',
+      label: 'Cedar notes',
+      host: 'cedar.example',
+      builtin: false,
+      enabled: true,
+      sport: null,
+      team: null,
+      order: 0,
+      state: 'working',
+      reason: null,
+      lastOkAt: now - 4 * 60_000,
+      items: 26,
+      hasImages: true,
+    };
+    expect(feedStatusShort(base, now)).toBe('Updated 4 min ago');
+    expect(feedStatusLine(base, now)).toBe('Working · checked 4 min ago · 26 stories');
+    expect(feedStatusLine({ ...base, items: 1, lastOkAt: null }, now)).toBe('Working · 1 story');
+    const failing = { ...base, state: 'failing' as const };
+    expect(feedStatusShort(failing, now)).toBe('Not working');
+    expect(feedStatusLine(failing, now)).toBe("Failing · cedar.example didn't answer");
+    expect(feedStatusLine({ ...failing, reason: 'That link opens a web page, not a feed.' }, now)).toBe(
+      'Failing · That link opens a web page, not a feed.',
+    );
+    expect(feedStatusShort({ ...base, state: 'paused' }, now)).toBe('Paused');
+    expect(feedStatusLine({ ...base, state: 'new' }, now)).toBe('Not checked yet');
   });
 });

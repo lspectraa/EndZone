@@ -134,27 +134,51 @@ export function NewsPage({
   else if (visible.length === 0 && filtered) empty = 'No stories match.';
 
   const updated = page?.updatedAt != null ? ageFrom(now, page.updatedAt) : null;
+  const stories = page?.counts.stories ?? visible.length;
+  const feedsOnCount = page?.counts.feedsOn ?? feedsOn;
+  const mine = page?.counts.forYourTeams ?? visible.filter((item) => item.yourTeam).length;
+  const failing = page?.failing ?? 0;
 
   return (
     <main className="news-page" aria-labelledby="news-page-title">
       <div className="news-main">
         <header className="news-page-h">
-          <Heading as="h1" id="news-page-title" lines={['News']} label="News" tone="amber" />
-          <p>
-            {page?.counts.stories ?? visible.length} stories · {page?.counts.feedsOn ?? feedsOn} feeds on ·{' '}
-            {page?.counts.forYourTeams ?? visible.filter((item) => item.yourTeam).length} for your teams
-            {updated ? ` · Updated ${updated}` : ''}
-            {(page?.failing ?? 0) > 0 && (
+          <Heading
+            as="h1"
+            id="news-page-title"
+            lines={['News']}
+            label="News"
+            tone="amber"
+            run={0}
+            kicker={{
+              label: 'News',
+              stat: `${stories} ${stories === 1 ? 'story' : 'stories'}`,
+              decorative: true,
+            }}
+          />
+          <p className="news-counts">
+            <span>
+              <b>{stories}</b> {stories === 1 ? 'story' : 'stories'}
+            </span>{' '}
+            <span>
+              <b>{feedsOnCount}</b> {feedsOnCount === 1 ? 'feed' : 'feeds'} on
+            </span>{' '}
+            <span>
+              <b>{mine}</b> for your teams
+            </span>
+          </p>
+          <p className="news-upd">
+            {updated ? `Updated ${updated}` : ''}
+            {failing > 0 && (
               <>
-                {' '}
-                ·{' '}
-                <button type="button" className="hl-all" onClick={() => onManage()}>
-                  {page?.failing} {page?.failing === 1 ? 'feed needs attention' : 'feeds need attention'}
+                {updated ? ' · ' : ''}
+                <button type="button" className="news-attn" onClick={() => onManage()}>
+                  {failing} {failing === 1 ? 'feed needs attention' : 'feeds need attention'}
                 </button>
               </>
             )}
           </p>
-          <button type="button" className="fbtn sm" onClick={() => onManage()}>
+          <button type="button" className="fbtn pri sm news-manage" onClick={() => onManage()}>
             Manage feeds
           </button>
         </header>
@@ -165,12 +189,16 @@ export function NewsPage({
           </p>
         )}
         {empty ? (
-          <p role="status">
+          <p role="status" className="news-empty">
             {empty}
             {empty.startsWith('No stories') && (
               <>
                 {' '}
-                <button type="button" onClick={() => onFilters({ sport: 'all', source: 'all', team: 'any' })}>
+                <button
+                  type="button"
+                  className="news-attn"
+                  onClick={() => onFilters({ sport: 'all', source: 'all', team: 'any' })}
+                >
                   Clear filters
                 </button>
               </>
@@ -179,7 +207,12 @@ export function NewsPage({
         ) : (
           grouped.map((group) => (
             <section key={group.name} aria-labelledby={`day-${group.name}`}>
-              <h2 id={`day-${group.name}`}>{group.name}</h2>
+              <h2 id={`day-${group.name}`} className="news-day">
+                {group.name}
+                <span className="news-day-n" aria-hidden="true">
+                  {group.items.length}
+                </span>
+              </h2>
               <ul className="nc-list" role="list">
                 {group.items.map((item) => (
                   <li key={item.id}>
@@ -198,7 +231,7 @@ export function NewsPage({
         {canMore && visible.length > 0 && (
           <button
             type="button"
-            className="fbtn"
+            className="fbtn sm news-more"
             onClick={() => {
               const oldest = all[all.length - 1];
               if (oldest) setBefore(oldest.at);
@@ -208,7 +241,7 @@ export function NewsPage({
           </button>
         )}
       </div>
-      <FeedAside feeds={statuses} onManage={() => onManage()} />
+      <FeedAside feeds={statuses} now={now} onManage={() => onManage()} />
     </main>
   );
 }

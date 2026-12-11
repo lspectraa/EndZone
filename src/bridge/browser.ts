@@ -12,6 +12,7 @@ import type {
   FeedStatusView,
   GameDetail,
   FoundStream,
+  NewsCard,
   NewsItem,
   NewsPage,
   NewsQuery,
@@ -29,6 +30,14 @@ import type {
 import { DemoSources, detectDemo } from './demoSources';
 import { BridgeError, DEFAULT_SETTINGS, validateHttpUrl, type Bridge } from './types';
 import { clampSettings } from '../lib/settingsControls';
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return '';
+  }
+}
 
 const DEMO_NEWS: NewsItem[] = [
   {
@@ -242,8 +251,7 @@ export function previewParams(search: string): PreviewParams {
     .filter((x) => Number.isFinite(x) && x >= 1 && x <= 8);
   if (q.get('final') === 'countdown' && !states.has(0)) states.set(0, 'final');
   const screenRaw = q.get('screen');
-  const screen =
-    screenRaw === 'live' || screenRaw === 'news' || screenRaw === 'feeds' ? screenRaw : null;
+  const screen = screenRaw === 'live' || screenRaw === 'news' || screenRaw === 'feeds' ? screenRaw : null;
   return {
     frame: Number.isFinite(n) && n >= 0 ? n : 0,
     freeze: q.get('freeze') === '1',
@@ -406,10 +414,7 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
   if (p.fill) {
     const keep = tiles
       .filter(
-        (t) =>
-          t.brk.state === 'live' ||
-          t.brk.state === 'likely_break' ||
-          p.states.get(t.index) === 'final',
+        (t) => t.brk.state === 'live' || t.brk.state === 'likely_break' || p.states.get(t.index) === 'final',
       )
       .slice(0, p.fill)
       .map((t) => t.index);
@@ -1097,42 +1102,84 @@ export class BrowserBridge implements Bridge {
     return this.sources;
   }
 
+  /**
+   * The demo's stored stories: the current frame's headline cards (the ones Home and the fillers
+   * show) plus the placeholder story, newest first.
+   */
+  private demoNews(): NewsItem[] {
+    const cards = (this.frames[this.i]?.news ?? []) as Partial<NewsCard>[];
+    const fromFrame: NewsItem[] = cards.flatMap((c) =>
+      c.id && c.headline && c.at != null
+        ? [
+            {
+              id: c.id,
+              feedId: 'placeholder',
+              source: c.source ?? 'placeholder',
+              builtin: c.builtin ?? false,
+              headline: c.headline,
+              teaser: null,
+              author: null,
+              categories: [],
+              via: null,
+              at: c.at,
+              atFromFeed: true,
+              firstSeen: c.at,
+              url: null,
+              image: c.image ?? null,
+              sport: c.sport ?? 'college_football',
+              teams: c.teams ?? [],
+              gameId: c.gameId ?? null,
+              alsoIn: [],
+            },
+          ]
+        : [],
+    );
+    return [...DEMO_NEWS, ...fromFrame].sort((x, y) => y.at - x.at);
+  }
+
   async getNews(query?: NewsQuery): Promise<NewsPage> {
+    await this.load();
     const limit = Math.min(60, Math.max(1, query?.limit ?? 30));
-    const items = DEMO_NEWS.filter((item) => {
-      if (query?.ids && query.ids.length > 0 && !query.ids.includes(item.id)) return false;
-      if (query?.sport && item.sport !== query.sport) return false;
-      if (query?.before != null && item.at >= query.before) return false;
-      return true;
-    }).slice(0, limit);
+    const all = this.demoNews();
+    const items = all
+      .filter((item) => {
+        if (query?.ids && query.ids.length > 0 && !query.ids.includes(item.id)) return false;
+        if (query?.sport && item.sport !== query.sport) return false;
+        if (query?.before != null && item.at >= query.before) return false;
+        return true;
+      })
+      .slice(0, limit);
+    const feedsOn = (await this.getSettings()).newsFeeds.filter((f) => f.enabled).length;
     return {
       items: items.map((item) => ({ ...item, yourTeam: false, onTile: null })),
       rev: 1,
-      counts: { stories: DEMO_NEWS.length, feedsOn: 1, forYourTeams: 0 },
-      updatedAt: null,
+      counts: { stories: all.length, feedsOn, forYourTeams: 0 },
+      updatedAt: this.frames[this.i]?.now ?? null,
       failing: 0,
       stale: false,
     };
   }
 
+  /** Every saved feed answers in the demo (paused when off); nothing is fetched. */
   async getFeeds(): Promise<FeedStatusView[]> {
-    return [
-      {
-        id: 'placeholder',
-        label: 'placeholder',
-        host: 'news.example',
-        builtin: false,
-        enabled: true,
-        sport: null,
-        team: null,
-        order: 0,
-        state: 'working',
-        reason: null,
-        lastOkAt: null,
-        items: DEMO_NEWS.length,
-        hasImages: false,
-      },
-    ];
+    await this.load();
+    const now = this.frames[this.i]?.now ?? null;
+    const stories = this.demoNews().length;
+    return (await this.getSettings()).newsFeeds.map((feed, order) => ({
+      id: feed.id,
+      label: feed.label,
+      host: hostOf(feed.url),
+      builtin: feed.builtin,
+      enabled: feed.enabled,
+      sport: null,
+      team: feed.team ?? null,
+      order,
+      state: feed.enabled ? ('working' as const) : ('paused' as const),
+      reason: null,
+      lastOkAt: feed.enabled ? now : null,
+      items: feed.enabled ? stories : 0,
+      hasImages: false,
+    }));
   }
 
   async checkFeed(url: string): Promise<FeedCheck> {

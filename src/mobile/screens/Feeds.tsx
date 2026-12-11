@@ -30,6 +30,15 @@ export function Feeds({
     onChange(await bridge.saveSettings({ newsFeeds }));
   };
 
+  // A feed already in the list (same address) is not added twice.
+  const add = (feed: NewsFeedPref) => {
+    if (feeds.some((row) => row.id === feed.id)) {
+      setNotice(`${feed.label} is already in your feeds`);
+      return;
+    }
+    void save([...feeds, feed]);
+  };
+
   const move = (index: number, dir: -1 | 1) => {
     const next = index + dir;
     if (next < 0 || next >= feeds.length) return;
@@ -57,6 +66,7 @@ export function Feeds({
             key={feed.id || feed.url}
             feed={feed}
             status={statuses.find((row) => row.id === feed.id)}
+            now={now}
             index={index}
             total={feeds.length}
             onToggle={(enabled) => save(feeds.map((row) => (row.id === feed.id ? { ...row, enabled } : row)))}
@@ -75,7 +85,7 @@ export function Feeds({
           teamUnderMore
           check={(url) => bridge.checkFeed(url)}
           onCancel={() => undefined}
-          onSave={(feed) => void save([...feeds, feed])}
+          onSave={(feed) => add(feed)}
         />
       </div>
       <p className="m-sub">Only add feeds you're allowed to use. EndZone shows the headline and links out.</p>

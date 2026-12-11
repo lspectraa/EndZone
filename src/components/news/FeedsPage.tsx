@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useFeedStatuses } from '../../lib/useNews';
 import type { Bridge } from '../../bridge';
 import type { NewsFeedPref, Settings } from '../../types';
+import { Heading } from '../Heading';
 import { AddFeed } from './AddFeed';
 import { FeedRow } from './FeedRow';
 
@@ -31,6 +32,15 @@ export function FeedsPage({ bridge, settings, now, newsRev = 0, onChange, onBack
     onChange(await bridge.saveSettings({ newsFeeds }));
   };
 
+  // A feed already in the list (same address) is not added twice.
+  const add = (feed: NewsFeedPref) => {
+    if (feeds.some((row) => row.id === feed.id)) {
+      setNotice(`${feed.label} is already in your feeds`);
+      return;
+    }
+    void save([...feeds, feed]);
+  };
+
   const move = (index: number, dir: -1 | 1) => {
     const next = index + dir;
     if (next < 0 || next >= feeds.length) return;
@@ -51,30 +61,59 @@ export function FeedsPage({ bridge, settings, now, newsRev = 0, onChange, onBack
       <p className="sr-only" aria-live="polite">
         {notice}
       </p>
-      <header>
-        <p>
-          <button type="button" onClick={onBack}>
+      <header className="feeds-h">
+        <p className="feeds-crumb">
+          <button type="button" className="news-attn" onClick={onBack}>
             News
           </button>{' '}
-          / Manage feeds
+          / <b>Manage feeds</b>
         </p>
-        <h1 id="feeds-title">Manage feeds</h1>
-        <p>{on} on</p>
+        <Heading
+          as="h1"
+          id="feeds-title"
+          lines={['Feeds']}
+          label="Manage feeds"
+          tone="amber"
+          kicker={{ label: 'News · Feeds', stat: `${on} on`, decorative: true }}
+        />
       </header>
       {failing && (
-        <p role="status">
-          {failing.label} isn't working: {failing.reason ?? `${failing.host} didn't answer`}.{' '}
-          <button type="button" onClick={() => document.getElementById(`feed-row-${failing.id}`)?.focus()}>
+        <p role="status" className="feeds-band">
+          <span className="feeds-dia" aria-hidden="true" />
+          <span>
+            <b>{failing.label} isn't working.</b> {failing.reason ?? `${failing.host} didn't answer`}.
+          </span>
+          <button
+            type="button"
+            className="news-attn"
+            onClick={() => document.getElementById(`feed-row-${failing.id}`)?.focus()}
+          >
             Fix it
           </button>
         </p>
       )}
+      <AddFeed
+        now={now}
+        check={(url) => bridge.checkFeed(url)}
+        onCancel={() => undefined}
+        onSave={(feed) => add(feed)}
+      />
+      <div className="feeds-h2">
+        <h2>Your feeds</h2>
+        <small>
+          {feeds.length} · top is preferred when two feeds carry the same story · Alt+↑/↓ to reorder
+        </small>
+        <button type="button" className="fbtn sm" onClick={() => void bridge.refreshNews()}>
+          Check all
+        </button>
+      </div>
       <ul className="feed-list" role="list">
         {feeds.map((feed, index) => (
           <FeedRow
             key={feed.id || feed.url}
             feed={feed}
             status={statuses.find((row) => row.id === feed.id)}
+            now={now}
             index={index}
             total={feeds.length}
             onToggle={(enabled) => save(feeds.map((row) => (row.id === feed.id ? { ...row, enabled } : row)))}
@@ -87,16 +126,7 @@ export function FeedsPage({ bridge, settings, now, newsRev = 0, onChange, onBack
           />
         ))}
       </ul>
-      <button type="button" onClick={() => void bridge.refreshNews()}>
-        Check all
-      </button>
-      <AddFeed
-        now={now}
-        check={(url) => bridge.checkFeed(url)}
-        onCancel={() => undefined}
-        onSave={(feed) => void save([...feeds, feed])}
-      />
-      <section aria-label="Where stories show">
+      <section className="feeds-where" aria-label="Where stories show">
         <h2>Where stories show</h2>
         <button
           type="button"
@@ -116,7 +146,7 @@ export function FeedsPage({ bridge, settings, now, newsRev = 0, onChange, onBack
           Fill spare multiview tiles
         </button>
       </section>
-      <p>
+      <p className="feeds-note">
         Only add feeds you're allowed to use. EndZone shows the headline, the publisher's own teaser and
         picture, and links out. It never shows article text.
       </p>

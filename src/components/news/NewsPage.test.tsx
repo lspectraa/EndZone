@@ -91,7 +91,12 @@ describe('NewsPage', () => {
         bridge={bridge}
         now={now}
         items={[
-          story({ id: 'a', headline: 'Cedar story', sport: 'college_football', source: 'ESPN College Football' }),
+          story({
+            id: 'a',
+            headline: 'Cedar story',
+            sport: 'college_football',
+            source: 'ESPN College Football',
+          }),
           story({
             id: 'b',
             headline: 'Harbor hockey',
@@ -141,8 +146,16 @@ describe('NewsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();
     const today = screen.getByRole('heading', { name: 'Today' }).closest('section') as HTMLElement;
     expect(within(today).getByRole('heading', { name: 'Today story' })).toBeInTheDocument();
-    expect(within(screen.getByRole('heading', { name: 'Yesterday' }).closest('section') as HTMLElement).getByText('Yesterday story')).toBeInTheDocument();
-    expect(within(screen.getByRole('heading', { name: 'Earlier' }).closest('section') as HTMLElement).getByText('Earlier story')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('heading', { name: 'Yesterday' }).closest('section') as HTMLElement).getByText(
+        'Yesterday story',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('heading', { name: 'Earlier' }).closest('section') as HTMLElement).getByText(
+        'Earlier story',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('empty, first-fetch, offline and no-match states', async () => {
@@ -205,9 +218,7 @@ describe('NewsPage', () => {
     staleView.unmount();
 
     const none = mockBridge();
-    render(
-      <Harness bridge={none} now={now} items={[story({ sport: 'hockey', headline: 'Only hockey' })]} />,
-    );
+    render(<Harness bridge={none} now={now} items={[story({ sport: 'hockey', headline: 'Only hockey' })]} />);
     await screen.findByRole('heading', { name: 'Only hockey' });
     await user.click(screen.getByRole('tab', { name: /^CFB/ }));
     expect(screen.getByText(/No stories match/)).toBeInTheDocument();
@@ -225,7 +236,8 @@ describe('NewsPage', () => {
     const queries: Array<{ before?: number | null }> = [];
     vi.mocked(bridge.getNews).mockImplementation(async (query) => {
       queries.push({ before: query?.before });
-      if (query?.before != null) return result([story({ id: 'older', headline: 'Older story', at: query.before - 1 })]);
+      if (query?.before != null)
+        return result([story({ id: 'older', headline: 'Older story', at: query.before - 1 })]);
       return result(first);
     });
     render(
@@ -299,9 +311,11 @@ describe('FeedAside', () => {
         hasImages: false,
       },
     ];
-    render(<FeedAside feeds={feeds} onManage={onManage} />);
+    render(<FeedAside feeds={feeds} now={1 + 4 * 60_000} onManage={onManage} />);
     expect(document.querySelector('.nf-dot-working')).toBeTruthy();
     expect(document.querySelector('.nf-dot-failing')).toBeTruthy();
+    expect(screen.getByText('Updated 4 min ago')).toBeInTheDocument();
+    expect(screen.getByText('Not working')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Manage feeds' }));
     expect(onManage).toHaveBeenCalled();
   });
