@@ -13,6 +13,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::io::Read;
+use std::net::{SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -424,8 +425,140 @@ fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
+/// Looks a host name up. The real one asks the system resolver; tests inject answers.
+pub type Lookup = dyn Fn(&str) -> std::io::Result<Vec<SocketAddr>> + Send + Sync;
+
+fn system_lookup(host: &str) -> std::io::Result<Vec<SocketAddr>> {
+    (host, 0).to_socket_addrs().map(Iterator::collect)
+}
+
+/// The resolver of the picture client: a name a feed gave us connects only to public addresses
+/// (Dec 10 audit E10). Each redirect hop to a new host resolves through here again. A proxy the
+/// environment names is the one exception, since the proxy then looks the picture's host up.
+pub struct PublicDns {
+    lookup: Arc<Lookup>,
+    proxies: HashSet<String>,
+}
+
+impl PublicDns {
+    pub fn new(lookup: Arc<Lookup>, proxies: HashSet<String>) -> PublicDns {
+        PublicDns { lookup, proxies }
+    }
+
+    /// The addresses `host` may be reached at; an error when it has none.
+    pub fn addresses(&self, host: &str) -> Result<Vec<SocketAddr>, String> {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        let proxy = self.proxies.contains(&host);
+        if !proxy && endzone_core::sources::url::host_is_intranet(&host) {
+            return Err("not a public host".into());
+        }
+        let found = (self.lookup)(&host).map_err(|_| "image host not found".to_string())?;
+        let keep: Vec<SocketAddr> = found
+            .into_iter()
+            .filter(|a| proxy || endzone_core::sources::url::ip_is_public(a.ip()))
+            .collect();
+        if keep.is_empty() {
+            return Err("image host is not on the public internet".into());
+        }
+        Ok(keep)
+    }
+}
+
+impl reqwest::dns::Resolve for PublicDns {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let dns = PublicDns {
+            lookup: self.lookup.clone(),
+            proxies: self.proxies.clone(),
+        };
+        Box::pin(DnsJob::spawn(dns, name.as_str().to_string()))
+    }
+}
+
+type DnsSlot = (
+    Option<Result<Vec<SocketAddr>, String>>,
+    Option<std::task::Waker>,
+);
+
+/// One lookup on a helper thread: the system lookup blocks, and the client's runtime must not.
+struct DnsJob {
+    slot: Arc<Mutex<DnsSlot>>,
+}
+
+impl DnsJob {
+    fn spawn(dns: PublicDns, host: String) -> DnsJob {
+        let slot: Arc<Mutex<DnsSlot>> = Arc::new(Mutex::new((None, None)));
+        let shared = slot.clone();
+        let started = std::thread::Builder::new()
+            .name("ezimg-dns".into())
+            .spawn(move || {
+                let out = dns.addresses(&host);
+                let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
+                s.0 = Some(out);
+                if let Some(w) = s.1.take() {
+                    w.wake();
+                }
+            });
+        if started.is_err() {
+            slot.lock().unwrap_or_else(|e| e.into_inner()).0 =
+                Some(Err("image host lookup failed".into()));
+        }
+        DnsJob { slot }
+    }
+}
+
+impl std::future::Future for DnsJob {
+    type Output = Result<reqwest::dns::Addrs, Box<dyn std::error::Error + Send + Sync>>;
+
+    fn poll(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let mut s = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+        match s.0.take() {
+            Some(Ok(addrs)) => std::task::Poll::Ready(Ok(Box::new(addrs.into_iter()))),
+            Some(Err(e)) => std::task::Poll::Ready(Err(e.into())),
+            None => {
+                s.1 = Some(cx.waker().clone());
+                std::task::Poll::Pending
+            }
+        }
+    }
+}
+
+/// Host names of the proxies reqwest takes from the environment (it reads only these variables
+/// without its `system-proxy` feature). Values are never logged.
+fn env_proxy_hosts() -> HashSet<String> {
+    [
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+    ]
+    .iter()
+    .filter_map(|k| std::env::var(k).ok())
+    .filter_map(|v| proxy_host(&v))
+    .collect()
+}
+
+/// `http://user:pw@proxy.corp:3128/` → `proxy.corp`.
+fn proxy_host(value: &str) -> Option<String> {
+    let rest = value.trim();
+    let rest = rest.split_once("://").map_or(rest, |(_, r)| r);
+    let rest = rest.rsplit_once('@').map_or(rest, |(_, r)| r);
+    let host = if let Some(v6) = rest.strip_prefix('[') {
+        v6.split(']').next()?
+    } else {
+        rest.split([':', '/']).next()?
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    (!host.is_empty()).then_some(host)
+}
+
 /// The real downloader: https only on every hop, few redirects, no cookies (reqwest keeps no
-/// cookie store without the `cookies` feature), short timeouts, body read up to the cap.
+/// cookie store without the `cookies` feature), short timeouts, body read up to the cap, and
+/// only public addresses ([`PublicDns`]).
 pub struct HttpFetcher {
     client: reqwest::blocking::Client,
     max_file: usize,
@@ -433,6 +566,11 @@ pub struct HttpFetcher {
 
 impl HttpFetcher {
     pub fn new(max_file: usize) -> Result<HttpFetcher, String> {
+        let dns = PublicDns::new(Arc::new(system_lookup), env_proxy_hosts());
+        Self::with_dns(max_file, dns, true)
+    }
+
+    fn with_dns(max_file: usize, dns: PublicDns, proxies: bool) -> Result<HttpFetcher, String> {
         let policy = reqwest::redirect::Policy::custom(|attempt| {
             let ok = allow_redirect(attempt.previous().len(), attempt.url().as_str());
             if ok {
@@ -445,7 +583,9 @@ impl HttpFetcher {
             .timeout(Duration::from_secs(10))
             .connect_timeout(Duration::from_secs(5))
             .redirect(policy)
-            .https_only(true);
+            .https_only(true)
+            .dns_resolver(Arc::new(dns));
+        let builder = if proxies { builder } else { builder.no_proxy() };
         // Same trust roots as the data fetcher (on Android the webpki roots plus the device CA
         // store with user-added CAs; the OS store elsewhere).
         let client = crate::net::tls_roots(builder)
@@ -587,6 +727,69 @@ mod tests {
         fn fetch(&self, url: &str) -> Result<Fetched, String> {
             (self.answer)(url)
         }
+    }
+
+    fn answers(host: &str) -> std::io::Result<Vec<SocketAddr>> {
+        let ips: &[&str] = match host {
+            "pics.example" => &["10.0.0.5"],
+            "mixed.example" => &["127.0.0.1", "93.184.216.34", "fd00::1"],
+            "cgnat.example" => &["100.64.0.9"],
+            "proxy.corp" => &["10.0.0.1"],
+            _ => &[],
+        };
+        if ips.is_empty() {
+            return Err(std::io::ErrorKind::NotFound.into());
+        }
+        Ok(ips
+            .iter()
+            .map(|ip| SocketAddr::new(ip.parse().unwrap(), 0))
+            .collect())
+    }
+
+    #[test]
+    fn picture_hosts_resolve_to_public_addresses_only() {
+        // Dec 10 audit E10: a feed could name a host that resolves into the local network.
+        let dns = PublicDns::new(Arc::new(answers), HashSet::from(["proxy.corp".to_string()]));
+        assert!(dns.addresses("pics.example").is_err());
+        assert!(dns.addresses("cgnat.example").is_err());
+        let mixed = dns.addresses("mixed.example").unwrap();
+        assert_eq!(
+            mixed,
+            vec![SocketAddr::new("93.184.216.34".parse().unwrap(), 0)]
+        );
+        assert!(dns.addresses("router").is_err());
+        assert!(dns.addresses("nas.lan").is_err());
+        // The proxy from the environment looks the picture's host up itself.
+        assert!(dns.addresses("proxy.corp").is_ok());
+    }
+
+    #[test]
+    fn a_private_answer_stops_the_download_before_it_connects() {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let seen = asked.clone();
+        let lookup = move |host: &str| {
+            seen.fetch_add(1, Ordering::SeqCst);
+            answers(host)
+        };
+        let dns = PublicDns::new(Arc::new(lookup), HashSet::new());
+        // No proxy, so the only network step would be the (injected) lookup.
+        let fetcher = HttpFetcher::with_dns(NEWS_MAX_FILE, dns, false).unwrap();
+        assert!(fetcher.fetch("https://pics.example/a.png").is_err());
+        assert_eq!(asked.load(Ordering::SeqCst), 1, "it failed at the lookup");
+    }
+
+    #[test]
+    fn proxy_hosts_from_environment_values() {
+        assert_eq!(
+            proxy_host("http://user:pw@Proxy.Corp:3128/").as_deref(),
+            Some("proxy.corp")
+        );
+        assert_eq!(proxy_host("10.0.0.1:8080").as_deref(), Some("10.0.0.1"));
+        assert_eq!(
+            proxy_host("socks5://[fd00::1]:1080").as_deref(),
+            Some("fd00::1")
+        );
+        assert_eq!(proxy_host("  "), None);
     }
 
     fn tmp(name: &str) -> PathBuf {

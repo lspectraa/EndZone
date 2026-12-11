@@ -504,27 +504,42 @@ fn cap_chars(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
+/// Quoted `src` values of the `<img>` tags in teaser HTML. Other tags (`<script>`, `<iframe>`,
+/// `<video>`) never name a picture (Dec 10 audit E10).
 fn img_srcs(html: &str) -> Vec<String> {
     let mut out = Vec::new();
     let lower = html.to_ascii_lowercase();
-    let bytes = lower.as_bytes();
-    let mut i = 0;
-    while i + 4 < bytes.len() {
-        if bytes[i..].starts_with(b"src=") {
-            let quote = bytes.get(i + 4).copied();
-            if quote == Some(b'"') || quote == Some(b'\'') {
-                let start = i + 5;
-                if let Some(rel) = html[start..].find(quote.unwrap() as char) {
-                    let src = html[start..start + rel].trim().to_string();
-                    if !src.is_empty() {
-                        out.push(src);
-                    }
-                    i = start + rel;
-                    continue;
+    let mut from = 0;
+    while let Some(at) = lower[from..].find("<img") {
+        let tag_start = from + at + 4;
+        let Some(len) = lower[tag_start..].find('>') else {
+            break;
+        };
+        let tag_end = tag_start + len;
+        from = tag_end;
+        let tag = &lower[tag_start..tag_end];
+        if !tag.starts_with(|c: char| c.is_ascii_whitespace() || c == '/') {
+            continue; // `<imgfoo>`, not an image tag
+        }
+        let mut i = 0;
+        while let Some(rel) = tag[i..].find("src=") {
+            let at = i + rel;
+            i = at + 4;
+            if !tag[..at].ends_with(|c: char| c.is_ascii_whitespace()) {
+                continue; // `data-src=` and the like
+            }
+            let Some(quote) = tag[i..].chars().next().filter(|q| *q == '"' || *q == '\'') else {
+                continue;
+            };
+            let value_start = tag_start + i + 1;
+            if let Some(n) = html[value_start..tag_end].find(quote) {
+                let src = html[value_start..value_start + n].trim();
+                if !src.is_empty() {
+                    out.push(src.to_string());
                 }
             }
+            break;
         }
-        i += 1;
     }
     out
 }
@@ -773,6 +788,19 @@ mod tests {
         assert_eq!(it.title, "Entry");
         assert_eq!(it.link, "https://desk.example/entry-1");
         assert_eq!(it.published_raw, "2026-12-09T12:00:00Z");
+    }
+
+    #[test]
+    fn only_img_tags_name_a_teaser_picture() {
+        // Dec 10 audit E10: any `src=` used to count, so a script or frame URL was fetched.
+        let html = r#"<script src="https://x.example/a.js"></script>
+            <iframe src='https://x.example/frame'></iframe><video src="https://x.example/v.mp4">
+            <img data-src="https://x.example/lazy.jpg" src="https://img.example/a.jpg">
+            <IMG alt="b" SRC='https://img.example/b.png'/><imgx src="https://x.example/no.jpg">"#;
+        assert_eq!(
+            img_srcs(html),
+            ["https://img.example/a.jpg", "https://img.example/b.png"]
+        );
     }
 
     #[test]
