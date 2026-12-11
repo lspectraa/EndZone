@@ -62,8 +62,15 @@ pub fn jitter(feed_id: &str) -> f64 {
     bucket as f64 / 100.0
 }
 
+/// Background (the phone app is not visible) pauses every feed; the due time itself never
+/// encodes it, so a fetch that finishes while backgrounded is due again on return. No stored
+/// due time lies more than the 6 h backoff cap past the last attempt.
 pub fn is_due(state: &FeedState, now: Millis, policy: SchedulePolicy) -> bool {
-    !policy.background && now >= state.next_due
+    let due = match state.last_attempt {
+        Some(at) => state.next_due.min(at.saturating_add(MAX_DELAY_MS)),
+        None => state.next_due,
+    };
+    !policy.background && now >= due
 }
 
 pub fn plan_success(
@@ -87,11 +94,7 @@ pub fn plan_not_modified(
     policy: SchedulePolicy,
     cfg: &NewsConfig,
 ) {
-    state.last_attempt = Some(now);
-    state.last_ok = Some(now);
-    state.fail_count = 0;
-    state.last_error_kind = None;
-    state.next_due = next_after(now, feed_id, policy, cfg, 1);
+    plan_success(state, now, feed_id, policy, cfg);
 }
 
 pub fn plan_failure(
@@ -123,9 +126,6 @@ fn next_after(
     cfg: &NewsConfig,
     factor: u64,
 ) -> Millis {
-    if policy.background {
-        return Millis::MAX;
-    }
     let base = interval_ms(cfg, policy).saturating_mul(factor);
     let scaled = (base as f64 * (1.0 + jitter(feed_id))).round() as u64;
     now.saturating_add(scaled.min(MAX_DELAY_MS))
@@ -252,9 +252,54 @@ mod tests {
         };
         assert!(!is_due(&state, 1_000_000, paused));
         assert!(is_due(&state, 1_000_000, SchedulePolicy::DESKTOP));
+        // A fetch that finishes while the app is in the background still gets a normal due
+        // time, so polling resumes on return instead of never.
         let mut planned = state.clone();
         plan_success(&mut planned, 10, "espn-ncf", paused, &cfg());
-        assert_eq!(planned.next_due, Millis::MAX);
+        assert!(planned.next_due < 10 + 2 * cfg().interval_ms);
+        assert!(!is_due(&planned, planned.next_due, paused));
+        assert!(is_due(&planned, planned.next_due, SchedulePolicy::DESKTOP));
+    }
+
+    #[test]
+    fn a_stored_due_time_past_the_backoff_cap_still_comes_due() {
+        // Stores written before this fix could hold `Millis::MAX` after a background fetch.
+        let stuck = FeedState {
+            last_attempt: Some(1_000),
+            next_due: Millis::MAX,
+            ..FeedState::default()
+        };
+        assert!(!is_due(
+            &stuck,
+            1_000 + MAX_DELAY_MS - 1,
+            SchedulePolicy::DESKTOP
+        ));
+        assert!(is_due(
+            &stuck,
+            1_000 + MAX_DELAY_MS,
+            SchedulePolicy::DESKTOP
+        ));
+        let fresh = FeedState::default();
+        assert!(is_due(&fresh, 0, SchedulePolicy::DESKTOP));
+    }
+
+    #[test]
+    fn not_modified_plans_like_success() {
+        let mut ok = FeedState {
+            fail_count: 2,
+            ..FeedState::default()
+        };
+        let mut same = ok.clone();
+        plan_success(&mut ok, 5_000, "espn-ncb", SchedulePolicy::DESKTOP, &cfg());
+        plan_not_modified(
+            &mut same,
+            5_000,
+            "espn-ncb",
+            SchedulePolicy::DESKTOP,
+            &cfg(),
+        );
+        assert_eq!(ok, same);
+        assert_eq!(same.fail_count, 0);
     }
 
     #[test]
