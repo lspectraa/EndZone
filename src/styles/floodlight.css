@@ -253,13 +253,13 @@
 [data-theme='floodlight'] .nav button:hover {
   color: var(--ink);
 }
-[data-theme='floodlight'] .nav button[aria-pressed='true'] {
+[data-theme='floodlight'] .nav button[aria-current='page'] {
   color: var(--on-paper);
 }
-[data-theme='floodlight'] .nav button[aria-pressed='true']::before {
+[data-theme='floodlight'] .nav button[aria-current='page']::before {
   transform: scaleX(1) rotate(-2deg);
 }
-[data-theme='floodlight'] .nav button[aria-pressed='true']::after {
+[data-theme='floodlight'] .nav button[aria-current='page']::after {
   content: '';
   position: absolute;
   left: 18%;
