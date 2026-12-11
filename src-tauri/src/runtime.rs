@@ -1377,6 +1377,11 @@ impl Runtime {
         if let Some(cache) = &self.news_images {
             cache.pump();
         }
+        if self.news_dirty {
+            // A change that came within 2 s of the last save is written here, not only by
+            // the next ingest: Android can end the process without a clean exit (E13).
+            self.save_news_debounced(now);
+        }
         self.last = Some(snap.clone());
         snap
     }
@@ -2537,8 +2542,7 @@ impl Runtime {
         else {
             let order = self.enabled_news_order();
             self.news_store.remove_feed(&feed_id, &order);
-            self.news_dirty = true;
-            self.write_news_store();
+            self.flush_news(now);
             return;
         };
         let cfg = news::config::NewsConfig::default();
@@ -2913,6 +2917,14 @@ impl Runtime {
         self.detail_on_phone = true;
     }
 
+    /// The plugin could not answer. Assume metered until the next reading, which is due in
+    /// the usual 60 s rather than on every loop (Dec 10 audit E13).
+    #[cfg_attr(not(any(test, target_os = "android")), allow(dead_code))]
+    pub fn note_meter_failed(&mut self, now: Millis) {
+        let background = self.schedule_policy.background;
+        self.note_meter(now, true, background);
+    }
+
     fn local_image(&self, remote: Option<&str>, now: Millis) -> Option<String> {
         let remote = remote?;
         let cache = self.news_images.as_ref()?;
@@ -2929,10 +2941,14 @@ impl Runtime {
 
     fn save_news_debounced(&mut self, now: Millis) {
         if now.saturating_sub(self.last_news_save) >= 2_000 {
-            self.last_news_save = now;
-            self.news_dirty = false;
-            self.write_news_store();
+            self.flush_news(now);
         }
+    }
+
+    fn flush_news(&mut self, now: Millis) {
+        self.last_news_save = now;
+        self.news_dirty = false;
+        self.write_news_store();
     }
 
     /// Written to a temporary file and renamed over the store, so a crash or a full disk
@@ -3733,6 +3749,32 @@ mod tests {
         let (mut again, _) = rt_dir(&d);
         let page = again.get_news(NOW + 6_000, endzone_core::news::store::NewsQuery::default());
         assert!(page.items.iter().any(|i| i.item.headline == "Saved"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_quick_second_ingest_is_saved_by_the_next_ticks() {
+        // Dec 10 audit E13: a change inside the 2 s debounce waited for the next ingest.
+        let (mut r, d) = rt("news-flush");
+        let jobs = news_jobs(&mut r, NOW);
+        let body = |n: u32| {
+            format!(
+                r#"<rss><channel><item><title>Story {n}</title><link>https://news.example.org/{n}</link></item></channel></rss>"#
+            )
+            .into_bytes()
+        };
+        r.ingest_news(NOW + 5_000, &jobs[0], feed_body(body(1)));
+        r.ingest_news(NOW + 5_500, &jobs[1], feed_body(body(2)));
+        r.tick(NOW + 8_500);
+        let (mut again, _) = rt_dir(&d);
+        let page = again.get_news(NOW + 9_000, endzone_core::news::store::NewsQuery::default());
+        for n in [1, 2] {
+            let headline = format!("Story {n}");
+            assert!(
+                page.items.iter().any(|i| i.item.headline == headline),
+                "{headline}"
+            );
+        }
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -5091,6 +5133,18 @@ mod tests {
         assert!(r.schedule_policy.metered);
         assert!(!r.schedule_policy.background);
         assert!(r.detail_on_phone);
+        assert!(!r.meter_refresh_due(5_000 + 59_000));
+        assert!(r.meter_refresh_due(5_000 + 60_000));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_failed_meter_reading_assumes_metered_and_waits() {
+        // Dec 10 audit E13: a plugin error left the desktop default and retried every loop.
+        let (mut r, d) = espn_live("meter-fail");
+        assert!(!r.schedule_policy.metered);
+        r.note_meter_failed(5_000);
+        assert!(r.schedule_policy.metered);
         assert!(!r.meter_refresh_due(5_000 + 59_000));
         assert!(r.meter_refresh_due(5_000 + 60_000));
         let _ = std::fs::remove_dir_all(d);
