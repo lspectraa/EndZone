@@ -11,6 +11,7 @@ import { ShortcutsSheet } from './components/ShortcutsSheet';
 import { Stage, type SwapRequest } from './components/Stage';
 import { Ticker } from './components/Ticker';
 import { Toasts, type ToastItem } from './components/Toasts';
+import { DEFAULT_NEWS_FILTERS, type NewsFilterState } from './components/news/NewsFilters';
 import { NewsPage } from './components/news/NewsPage';
 import { NewsSummary } from './components/news/NewsSummary';
 import { TopBar, type AppScreen } from './components/TopBar';
@@ -87,6 +88,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   });
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [summaryId, setSummaryId] = useState<string | null>(null);
+  const [newsFilters, setNewsFilters] = useState<NewsFilterState>(DEFAULT_NEWS_FILTERS);
   const channels = useLinearChannels(bridge, settings.savedAddons);
   const [railOpen, setRailOpen] = useState(() => {
     try {
@@ -704,7 +706,18 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       />
       <Ticker games={games.filter((g) => showsOnHome(g))} featuredGame={featuredTile?.gameId ?? null} />
       {screen === 'news' || screen === 'feeds' ? (
-        <NewsPage bridge={bridge} now={snap?.now ?? 0} newsRev={snap?.newsRev} onOpen={setSummaryId} />
+        <NewsPage
+          bridge={bridge}
+          now={snap?.now ?? 0}
+          newsRev={snap?.newsRev}
+          filters={newsFilters}
+          onFilters={setNewsFilters}
+          feeds={settings.newsFeeds}
+          favorites={settings.favoriteTeams}
+          games={games}
+          onOpen={setSummaryId}
+          onManage={() => setScreen('feeds')}
+        />
       ) : screen === 'home' && snap ? (
         <Home
           games={games}
