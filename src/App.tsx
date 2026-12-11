@@ -810,7 +810,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           news={snap.news}
           newsFill={settings.newsFillTiles}
           onOpenNews={setSummaryId}
-          board={multiviewState(snap.tiles, snap.tiles.filter((t) => t.source).length)}
+          board={multiviewState(snap.tiles, sourceCount)}
           onHome={() => setScreen('home')}
           audioTile={snap.audioTile}
           audioFollow={snap.directorOn}

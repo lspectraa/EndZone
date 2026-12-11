@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { App } from './App';
 import { mockBridge, snapshot } from './test/fixtures';
+import type { SourcesState } from './types';
 
 async function setup(snap = snapshot()) {
   localStorage.removeItem('endzone.rail');
@@ -330,6 +331,18 @@ describe('Floodlight motion', () => {
 });
 
 describe('App', () => {
+  it('No games on says "No sources yet" only when no source is saved', async () => {
+    const s = snapshot();
+    const empty = { ...s, tiles: [] };
+    const bridge = mockBridge(empty);
+    const saved = { id: 'src-1', label: 'Example stream' } as unknown as SourcesState['sources'][number];
+    vi.mocked(bridge.listSources).mockResolvedValue({ sources: [saved], tiles: [] });
+    render(<App bridge={bridge} />);
+    await waitFor(() => expect(bridge.listSources).toHaveBeenCalled());
+    expect(await screen.findByRole('heading', { name: /No games on right now/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/No sources yet/)).toBeNull());
+  });
+
   it('J opens News', async () => {
     const { user } = await setup();
     await user.keyboard('j');
