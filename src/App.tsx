@@ -12,6 +12,7 @@ import { Stage, type SwapRequest } from './components/Stage';
 import { Ticker } from './components/Ticker';
 import { Toasts, type ToastItem } from './components/Toasts';
 import { DEFAULT_NEWS_FILTERS, type NewsFilterState } from './components/news/NewsFilters';
+import { FeedsPage } from './components/news/FeedsPage';
 import { NewsPage } from './components/news/NewsPage';
 import { NewsSummary } from './components/news/NewsSummary';
 import { TopBar, type AppScreen } from './components/TopBar';
@@ -705,7 +706,18 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         onToggleRail={() => setRailOpen((on) => !on)}
       />
       <Ticker games={games.filter((g) => showsOnHome(g))} featuredGame={featuredTile?.gameId ?? null} />
-      {screen === 'news' || screen === 'feeds' ? (
+      {screen === 'feeds' ? (
+        <FeedsPage
+          bridge={bridge}
+          settings={settings}
+          now={snap?.now ?? 0}
+          onChange={(s) => {
+            settingsRef.current = s;
+            setSettings(s);
+          }}
+          onBack={() => setScreen('news')}
+        />
+      ) : screen === 'news' ? (
         <NewsPage
           bridge={bridge}
           now={snap?.now ?? 0}
@@ -915,6 +927,10 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
             setSettings(next);
           }}
           onClose={closeSettings}
+          onManageFeeds={() => {
+            setPanel(null);
+            setScreen('feeds');
+          }}
           onNudgeDelay={(tile, delta) => void send({ type: 'nudge_delay', tile, delta_ms: delta })}
           onFollowPicture={(tile, follow) => void send({ type: 'set_delay_follow', tile, on: follow })}
           appUpdate={appUpdate}

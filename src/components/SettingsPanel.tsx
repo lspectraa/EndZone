@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Bridge } from '../bridge';
-import { cleanSportPath, validateHttpUrl } from '../bridge';
+import { cleanSportPath } from '../bridge';
 import type { EspnSportPath, ExtraBoardSport, GameView, Settings, Team, TileView } from '../types';
 import { boardFor } from '../lib/boards';
 import { favoriteGroups, favoriteKey, teamsFromGames, type FavoriteTeam } from '../lib/favorites';
@@ -44,6 +44,8 @@ interface Props {
   closeLabel?: string;
   onChange: (s: Settings) => void;
   onClose: () => void;
+  /** Opens Manage feeds (the news list lives there, not in this panel). */
+  onManageFeeds?: () => void;
   onNudgeDelay?: (tile: number, deltaMs: number) => void;
   onFollowPicture?: (tile: number, follow: boolean) => void;
   /** Update check state (`useAppUpdate`); Settings › Updates shows when it is given. */
@@ -386,6 +388,7 @@ export function SettingsPanel({
   closeLabel = 'Live',
   onChange,
   onClose,
+  onManageFeeds,
   onNudgeDelay,
   onFollowPicture,
   appUpdate,
@@ -395,8 +398,6 @@ export function SettingsPanel({
   const [tab, setTab] = useState<SectionId>(initialTab);
   const [cfbdKey, setCfbdKey] = useState('');
   const [ytKey, setYtKey] = useState('');
-  const [feedLabel, setFeedLabel] = useState('');
-  const [feedUrl, setFeedUrl] = useState('');
   const [playlist, setPlaylist] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [srcSummary, setSrcSummary] = useState('');
@@ -807,92 +808,17 @@ export function SettingsPanel({
     news: () => (
       <>
         <SectionHead id="news" n="08" title="News & clips" total={total}>
-          ESPN and Yahoo Sports are built in. Turn one off here, or add your own. Headlines link out. EndZone
-          bundles no clip channels.
+          EndZone ships a few news feeds (ESPN, Yahoo Sports) that you can turn off, and no clip channels. Stories
+          open in your browser.
         </SectionHead>
         <div className="grid2">
-          <Box span title="RSS feeds">
-            {s.newsFeeds.length > 0 && (
-              <ul className="list">
-                {s.newsFeeds.map((f) => (
-                  <li key={f.id || f.url}>
-                    <BigSwitch
-                      label={
-                        <>
-                          {f.label}
-                          {f.builtin ? <span className="tag"> Built in</span> : null}
-                        </>
-                      }
-                      checked={f.enabled}
-                      onChange={(on) =>
-                        void save({
-                          newsFeeds: s.newsFeeds.map((x) =>
-                            (x.id || x.url) === (f.id || f.url) ? { ...x, enabled: on } : x,
-                          ),
-                        })
-                      }
-                    />
-                    {!f.builtin && f.url ? <code>{f.url}</code> : null}
-                    {!f.builtin && (
-                      <button
-                        type="button"
-                        className="rm-btn"
-                        aria-label={`Remove ${f.label}`}
-                        onClick={() =>
-                          void save({
-                            newsFeeds: s.newsFeeds.filter((x) => (x.id || x.url) !== (f.id || f.url)),
-                          })
-                        }
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="inrow">
-              <input
-                className="inp narrow"
-                type="text"
-                aria-label="Feed label"
-                placeholder="Label"
-                value={feedLabel}
-                onChange={(e) => setFeedLabel(e.target.value)}
-              />
-              <input
-                className="inp"
-                type="url"
-                aria-label="RSS feed URL"
-                placeholder="https://news.example.org/feed.xml"
-                value={feedUrl}
-                onChange={(e) => setFeedUrl(e.target.value)}
-              />
-              <button
-                type="button"
-                className="fbtn sm"
-                onClick={() => {
-                  const v = validateHttpUrl(feedUrl);
-                  if (v) return setErr(v);
-                  void save({
-                    newsFeeds: [
-                      ...s.newsFeeds,
-                      {
-                        id: '',
-                        label: feedLabel.trim() || 'Feed',
-                        url: feedUrl.trim(),
-                        enabled: true,
-                        builtin: false,
-                      },
-                    ],
-                  });
-                  setFeedLabel('');
-                  setFeedUrl('');
-                }}
-              >
-                Add feed
-              </button>
-            </div>
+          <Box span title="News feeds" aside={`${s.newsFeeds.filter((f) => f.enabled).length} on`}>
+            <p>
+              Turn feeds on or off, change their order, or add one of your own.
+            </p>
+            <button type="button" className="fbtn sm" onClick={onManageFeeds}>
+              Manage feeds
+            </button>
           </Box>
           <Box title="Video API key" aside={`${s.youtubeKeyHint} · for clip playlists`}>
             <label className="sr-only" htmlFor="set-yt">
