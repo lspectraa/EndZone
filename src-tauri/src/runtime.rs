@@ -1279,31 +1279,28 @@ impl Runtime {
     }
 
     /// Take down finals whose deadline has arrived. Kept finals have no deadline.
+    /// Demo mode closes on the demo clock and only drops the demo tile; nothing is saved.
     fn close_expired_finals(&mut self, now: Millis) -> bool {
-        let due = match &self.mode {
-            Mode::Live { engine, .. } => engine.finals_due(now),
-            Mode::Demo { .. } => return false,
+        if let Mode::Demo { driver, .. } = &mut self.mode {
+            let due = driver.finals_due();
+            if due.is_empty() {
+                return false;
+            }
+            let line = final_closed_line(driver.engine(), &due);
+            driver.close_finals(&due);
+            if let Some(text) = line {
+                self.notice = Some(text);
+            }
+            return true;
+        }
+        let Mode::Live { engine, .. } = &self.mode else {
+            return false;
         };
+        let due = engine.finals_due(now);
         if due.is_empty() {
             return false;
         }
-        let line = {
-            let Mode::Live { engine, .. } = &self.mode else {
-                return false;
-            };
-            due.iter().find_map(|index| {
-                let id = engine
-                    .tiles
-                    .iter()
-                    .find(|t| t.index == *index)
-                    .and_then(|t| t.game_id.as_deref())?;
-                let g = engine.slate.game(id)?;
-                Some(format!(
-                    "Final closed · {} {}, {} {}",
-                    g.away.abbr, g.away_score, g.home.abbr, g.home_score
-                ))
-            })
-        };
+        let line = final_closed_line(engine, &due);
         let mut changed = false;
         for index in due {
             if let Some(t) = self
@@ -1345,9 +1342,12 @@ impl Runtime {
             Mode::Live { engine, .. } => engine.tick(now),
         };
         if self.close_expired_finals(now) {
-            if let Mode::Live { engine, .. } = &mut self.mode {
-                snap = engine.tick(now);
-            }
+            snap = match &mut self.mode {
+                Mode::Demo { driver, started } => {
+                    driver.snapshot_at(started.elapsed().as_millis() as u64)
+                }
+                Mode::Live { engine, .. } => engine.tick(now),
+            };
         }
         self.prune_failed_mirrors(now);
         snap.data_status = self.data_status(now);
@@ -2430,6 +2430,22 @@ impl Runtime {
         self.news_path = dir.join("store.json");
         self.news_store = read_news_store(&self.news_path);
     }
+}
+
+/// The quiet toast for a final that closed on its own: "Final closed · ALA 24, UGA 17".
+fn final_closed_line(engine: &Engine, due: &[u8]) -> Option<String> {
+    due.iter().find_map(|index| {
+        let id = engine
+            .tiles
+            .iter()
+            .find(|t| t.index == *index)
+            .and_then(|t| t.game_id.as_deref())?;
+        let g = engine.slate.game(id)?;
+        Some(format!(
+            "Final closed · {} {}, {} {}",
+            g.away.abbr, g.away_score, g.home.abbr, g.home_score
+        ))
+    })
 }
 
 fn read_news_store(path: &std::path::Path) -> NewsStore {
