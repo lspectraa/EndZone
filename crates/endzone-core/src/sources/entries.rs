@@ -749,6 +749,11 @@ impl SourceList {
         let mut fresh: Vec<Channel> = Vec::new();
         let mut matched: Vec<(String, Channel)> = Vec::new();
         for c in channels.iter().take(MAX_PLAYLIST_CHANNELS) {
+            // A channel the list now marks copy-protected, or whose address fails the check a new
+            // channel gets, is gone: its saved id is dropped, not refreshed.
+            if c.drm || url::parse_http_url(&c.url).is_err() {
+                continue;
+            }
             let key = SourceKind::StreamUrl {
                 url: c.url.trim().to_string(),
                 headers: vec![],
@@ -1718,6 +1723,22 @@ mod tests {
         assert_eq!(e.channels[0], keep);
         assert_eq!(e.channels.len(), 2);
         assert_eq!(e.skipped, 2);
+    }
+
+    #[test]
+    fn a_kept_channel_the_list_now_marks_drm_is_gone() {
+        // Dec 9 audit E10: matching must not skip the checks a new channel gets.
+        let (mut l, a, _) = two_lists();
+        let first = l.entry(&a).unwrap().channels[0].clone();
+        let url = match &l.get(&first).unwrap().kind {
+            SourceKind::StreamUrl { url, .. } => url.clone(),
+            other => panic!("{other:?}"),
+        };
+        let mut protected = chan("Example Sports 1", &url, Some("Sports"));
+        protected.drm = true;
+        let removed = l.refresh_playlist(&a, &[protected], 0).unwrap();
+        assert!(removed.contains(&first), "{removed:?}");
+        assert!(!l.entry(&a).unwrap().channels.contains(&first));
     }
 
     #[test]
