@@ -135,7 +135,7 @@ describe('MobileApp', () => {
 
   it('opens on Live with two tabs; the gear opens Settings as a sheet', async () => {
     const { user, nav } = await setup();
-    expect(within(nav).getAllByRole('button')).toHaveLength(2);
+    expect(within(nav).getAllByRole('button')).toHaveLength(3);
     expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
     expect(within(nav).queryByRole('button', { name: /Games/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
@@ -148,14 +148,10 @@ describe('MobileApp', () => {
   it('an empty Multiview says why and has a way back to Live (Dec7-E3)', async () => {
     const { user, nav } = await setup(five(T0, [100, 70], { order: [] }));
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
-    const card = document.querySelector('.m-empty-card') as HTMLElement;
-    expect(card).toBeTruthy();
-    expect(card).toHaveTextContent('Nothing on screen');
-    expect(card).toHaveTextContent(
-      'EndZone ships with no sources. Add your own streams in Settings › Sources.',
-    );
+    expect(screen.getByRole('heading', { name: /No games/ })).toBeInTheDocument();
+    expect(screen.getByText(/No sources yet/)).toBeInTheDocument();
     expect(within(nav).getByRole('button', { name: /Live/ })).not.toHaveAttribute('aria-current', 'page');
-    await user.click(within(card).getByRole('button', { name: 'Live' }));
+    await user.click(screen.getByRole('button', { name: 'Go to Home' }));
     expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
   });
 
@@ -581,5 +577,58 @@ describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
     await user.click(row);
     expect(await screen.findByRole('heading', { level: 3, name: 'Updates' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Check for updates/ })).toBeInTheDocument();
+  });
+
+  it('MobileNav › News tab', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /News/ }));
+    expect(within(nav).getByRole('button', { name: /News/ })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('heading', { name: 'News' })).toBeInTheDocument();
+  });
+
+  it('mobile Home › headlines under the story buttons', async () => {
+    await setup();
+    const watch = document.querySelector('.m-cta .m-btn.pri') as HTMLElement;
+    const headlines = screen.getByRole('region', { name: 'Headlines' });
+    const story = screen.getByRole('region', { name: 'The story right now' });
+    expect(headlines).toHaveTextContent('walk-on');
+    expect(watch.compareDocumentPosition(headlines) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(headlines.compareDocumentPosition(story) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('MobileWall › fillers fill empty cells', async () => {
+    const { user, nav } = await setup(five(T0, [100, 70, 50], { order: [0, 1] }));
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    expect(document.querySelectorAll('[data-filler]')).toHaveLength(2);
+  });
+
+  it('MobileApp › no games on', async () => {
+    const { user, nav } = await setup(five(T0, [100], { order: [] }));
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    expect(screen.getByRole('heading', { name: /No games on right now/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Go to Home' }));
+    expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('TapHint › portrait pill sits below the wall', async () => {
+    const previous = `${window.location.pathname}${window.location.search}`;
+    window.history.replaceState({}, '', `${window.location.pathname}?tab=multiview&hint=1`);
+    const first = five(T0, [100, 70, 50, 40]);
+    const bridge = mockBridge(first);
+    (bridge as { kind: string }).kind = 'browser';
+    render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
+    await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
+    // The fade starts at opacity 0, so the role query treats the pill as hidden.
+    const pill = document.querySelector('.m-hintbar');
+    const wall = document.querySelector('.m-wall');
+    expect(pill).toBeInstanceOf(HTMLElement);
+    expect(wall).toBeInstanceOf(HTMLElement);
+    if (!(pill instanceof HTMLElement) || !(wall instanceof HTMLElement)) return;
+    expect(pill.textContent).toMatch(/Tap the screen for controls/);
+    expect(pill.getAttribute('role')).toBe('status');
+    expect(wall.contains(pill)).toBe(false);
+    expect(pill.getAttribute('data-place')).toBe('below-wall');
+    expect(wall.compareDocumentPosition(pill) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    window.history.replaceState({}, '', previous);
   });
 });

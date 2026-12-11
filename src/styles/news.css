@@ -395,8 +395,8 @@
 
 .hl-phone .hl-thumb,
 .hl-phone .hl-strip {
-  width: 60px;
-  height: 40px;
+  width: var(--hl-row-thumb-w, 60px);
+  height: var(--hl-row-thumb-h, 40px);
 }
 
 .st-lead-col {

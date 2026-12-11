@@ -12,6 +12,7 @@ export const BACK = {
   settings: 70,
   player: 50,
   gameSheet: 40,
+  feeds: 35,
   tab: 10,
 } as const;
 

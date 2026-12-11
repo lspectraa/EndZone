@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { Bridge } from '../../bridge';
 import { TeamLogo } from '../../components/TeamLogo';
 import { BACK, useBackLayer } from '../../lib/backStack';
 import { kickoffLabel } from '../../lib/format';
@@ -24,6 +25,7 @@ interface Props {
   onFind: (g: GameView) => void;
   onOpenTile: (tile: number) => void;
   onMultiview: () => void;
+  bridge?: Bridge | null;
 }
 
 /** All games, folded onto the Live page until the full one-page layout lands. */
@@ -36,6 +38,7 @@ export function LiveGames({
   onFind,
   onOpenTile,
   onMultiview,
+  bridge = null,
 }: Props) {
   const [f, setF] = useState<GameFilter>('all');
   const [sheet, setSheet] = useState<string | null>(null);
@@ -110,7 +113,15 @@ export function LiveGames({
           Open
         </button>
       </div>
-      {sheetGame ? <PhoneGameSheet game={sheetGame} snap={snap} onClose={() => setSheet(null)} /> : null}
+      {sheetGame ? (
+        <PhoneGameSheet
+          game={sheetGame}
+          snap={snap}
+          bridge={bridge}
+          headlines={snap.news}
+          onClose={() => setSheet(null)}
+        />
+      ) : null}
     </div>
   );
 }

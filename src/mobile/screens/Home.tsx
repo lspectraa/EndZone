@@ -1,4 +1,6 @@
 import type { CSSProperties } from 'react';
+import type { Bridge } from '../../bridge';
+import { HeadlineRows } from '../../components/news/HeadlineRows';
 import { SituationBar } from '../../components/SituationBar';
 import { SportMotif } from '../../components/SportMotif';
 import { TeamLogo } from '../../components/TeamLogo';
@@ -28,6 +30,9 @@ export function Home({
   onTile,
   onAdd,
   onFind,
+  onOpenNews,
+  onAllNews,
+  bridge = null,
 }: {
   snap: UiSnapshot;
   settings: Settings;
@@ -42,6 +47,9 @@ export function Home({
   onTile: (tile: number) => void;
   onAdd: (tile: number) => void;
   onFind: (g: GameView) => void;
+  onOpenNews?: (id: string) => void;
+  onAllNews?: () => void;
+  bridge?: Bridge | null;
 }) {
   const sum = liveSummary(snap.games);
   const ft = snap.tiles.find((t) => t.index === snap.featured);
@@ -105,12 +113,7 @@ export function Home({
           {sum.line2 ? <small>{sum.line2}</small> : null}
         </span>
       </p>
-      {hero && (
-        <>
-          <HeroCard g={hero} snap={snap} />
-          <StoryRotator game={hero} />
-        </>
-      )}
+      {hero && <HeroCard g={hero} snap={snap} />}
       <div className="m-cta">
         <button type="button" className="m-btn pri" onClick={onWatch} disabled={shown.length === 0}>
           <Icon name="watch" />
@@ -121,6 +124,18 @@ export function Home({
           Multiview · {shown.length}
         </button>
       </div>
+      {settings.newsOnLive && (
+        <HeadlineRows
+          cards={snap.news}
+          count={3}
+          variant="phone"
+          now={snap.now}
+          layout="list"
+          onOpen={(id) => onOpenNews?.(id)}
+          onAll={() => onAllNews?.()}
+        />
+      )}
+      {hero && <StoryRotator game={hero} />}
       {sourceCount === 0 && snap.mode !== 'demo' && (
         <div className="m-empty-card">
           <b>No streams yet</b>
@@ -175,6 +190,7 @@ export function Home({
         onFind={onFind}
         onOpenTile={onTile}
         onMultiview={onMultiview}
+        bridge={bridge}
       />
     </div>
   );

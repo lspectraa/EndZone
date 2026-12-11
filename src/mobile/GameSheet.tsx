@@ -1,7 +1,10 @@
+import type { Bridge } from '../bridge';
 import { DirectorScore } from '../components/live/DirectorScore';
 import { matchName } from '../components/live/bits';
 import { directorScoreFor } from '../lib/directorScore';
-import type { GameView, UiSnapshot } from '../types';
+import { useGameDetail } from '../lib/useGameDetail';
+import type { GameView, NewsCard, UiSnapshot } from '../types';
+import { GameNumbersTabs } from './GameNumbersTabs';
 import { statusLine } from './lib/view';
 import { Sheet } from './parts';
 
@@ -9,13 +12,17 @@ import { Sheet } from './parts';
 export function PhoneGameSheet({
   game,
   snap,
-
+  bridge = null,
+  headlines = [],
   onClose,
 }: {
   game: GameView;
   snap: UiSnapshot;
+  bridge?: Bridge | null;
+  headlines?: NewsCard[];
   onClose: () => void;
 }) {
+  const detail = useGameDetail(bridge, game.id, snap.detailRev ?? 0);
   const tile = snap.tiles.find((t) => t.gameId === game.id && t.source);
   const where = tile ? `On tile ${tile.index + 1}` : (game.broadcasts?.[0] ?? 'No channel listed');
   return (
@@ -32,6 +39,7 @@ export function PhoneGameSheet({
       <div className="m-card">
         <DirectorScore id="m-game-ds" view={directorScoreFor(snap.scores, game)} />
       </div>
+      <GameNumbersTabs detail={detail} headlines={headlines} />
     </Sheet>
   );
 }

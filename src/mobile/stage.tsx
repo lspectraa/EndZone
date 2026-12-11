@@ -5,7 +5,7 @@ import { MobileTile, type TileHandlers, type TileRole } from './MobileTile';
 import { Icon, Meter, type IconName } from './parts';
 import { gameFor, isCommercial, scoreLine, statusLine, tileName } from './lib/view';
 
-export type Tab = 'home' | 'multiview';
+export type Tab = 'home' | 'multiview' | 'news';
 
 // ---------------------------------------------------------------------------------------------
 // Wall: every shown tile, always mounted in tile order. Screens only change roles and CSS order,
@@ -332,6 +332,7 @@ export function Dock({
 const NAV: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'home', label: 'Live', icon: 'goal' },
   { id: 'multiview', label: 'Multiview', icon: 'grid' },
+  { id: 'news', label: 'News', icon: 'list' },
 ];
 
 export function NavBar({

@@ -10,14 +10,16 @@ interface Props {
   onClose: () => void;
   onWatch: (gameId: string) => void;
   openNews: (id: string) => void;
+  /** The phone sheet already provides the dialog. */
+  embedded?: boolean;
 }
 
 /** Summary of one headline. Text only; the article opens in the browser by id. */
-export function NewsSummary({ id, bridge, onClose, onWatch, openNews }: Props) {
+export function NewsSummary({ id, bridge, onClose, onWatch, openNews, embedded = false }: Props) {
   const item = useNewsItem(bridge, id);
   const categories = item?.categories.slice(0, 3) ?? [];
-  return (
-    <Dialog labelledBy="news-summary-title" onClose={onClose} className="news-summary" initialFocus=".news-summary-actions .fbtn">
+  const body = (
+    <>
       <h2 id="news-summary-title">{item?.headline ?? 'Story'}</h2>
       {item == null ? (
         <p role="status">Loading story</p>
@@ -91,6 +93,12 @@ export function NewsSummary({ id, bridge, onClose, onWatch, openNews }: Props) {
           </p>
         </>
       )}
+    </>
+  );
+  if (embedded) return <div className="news-summary">{body}</div>;
+  return (
+    <Dialog labelledBy="news-summary-title" onClose={onClose} className="news-summary" initialFocus=".news-summary-actions .fbtn">
+      {body}
     </Dialog>
   );
 }

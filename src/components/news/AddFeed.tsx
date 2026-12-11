@@ -57,10 +57,12 @@ interface Props {
   check: (url: string) => Promise<FeedCheck>;
   onSave: (feed: NewsFeedPref) => void;
   onCancel: () => void;
+  /** Phone: the team field sits under More. */
+  teamUnderMore?: boolean;
 }
 
 /** Paste a feed address, see what it contains, then save it. */
-export function AddFeed({ now, check, onSave, onCancel }: Props) {
+export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }: Props) {
   const [url, setUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [probe, setProbe] = useState<FeedCheck | null>(null);
@@ -159,10 +161,20 @@ export function AddFeed({ now, check, onSave, onCancel }: Props) {
               </button>
             ))}
           </div>
-          <label>
-            Team
-            <input aria-label="Team" value={team} onChange={(e) => setTeam(e.target.value)} />
-          </label>
+          {teamUnderMore ? (
+            <details>
+              <summary>More</summary>
+              <label>
+                Team
+                <input aria-label="Team" value={team} onChange={(e) => setTeam(e.target.value)} />
+              </label>
+            </details>
+          ) : (
+            <label>
+              Team
+              <input aria-label="Team" value={team} onChange={(e) => setTeam(e.target.value)} />
+            </label>
+          )}
           <ul aria-label="First 3 stories">
             {probe.preview.slice(0, 3).map((item: NewsItem) => (
               <li key={item.id}>{item.headline}</li>

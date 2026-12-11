@@ -3,6 +3,7 @@ import { createBridge, DEFAULT_SETTINGS, type Bridge } from '../bridge';
 import { previewParams } from '../bridge/browser';
 import { createNativeMedia, type NativeMedia } from '../bridge/mobileNative';
 import { AppUpdateBanner } from '../components/AppUpdateBanner';
+import { NoGamesOn } from '../components/NoGamesOn';
 import { Dialog } from '../components/Dialog';
 import { SettingsPanel } from '../components/SettingsPanel';
 import type { SectionId } from '../components/settings/parts';
@@ -33,7 +34,11 @@ import { gameFor, isCommercial, playableHere, promotionText, sessionLine, tileNa
 import type { TileRole } from './MobileTile';
 import { ControlsSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
 import { Icon } from './parts';
+import { MobileHeadlineFiller } from './MobileHeadlineFiller';
+import { NewsSheet } from './NewsSheet';
 import { Home } from './screens/Home';
+import { Feeds } from './screens/Feeds';
+import { News } from './screens/News';
 import { DirectorPage, PhonePage, SettingsList, type SettingsPage } from './screens/Settings';
 import {
   BenchInfo,
@@ -56,7 +61,7 @@ type Overlay =
   | { kind: 'swap'; tile: number | null; liveOnly: boolean }
   | null;
 
-const TABS: Tab[] = ['home', 'multiview'];
+const TABS: Tab[] = ['home', 'multiview', 'news'];
 const PROMO_TOAST_MS = 8_000;
 const INFO_TOAST_MS = 3_500;
 const DOUBLE_TAP_MS = 350;
@@ -101,9 +106,11 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
   const mapped: Tab | null =
     tab === 'multiview'
       ? 'multiview'
-      : tab === 'home' || tab === 'games' || tab === 'settings'
-        ? 'home'
-        : null;
+      : tab === 'news'
+        ? 'news'
+        : tab === 'home' || tab === 'games' || tab === 'settings'
+          ? 'home'
+          : null;
   return {
     tab: mapped && TABS.includes(mapped) ? mapped : null,
     settings,
@@ -159,6 +166,8 @@ export function MobileApp({
   const [sourceCount, setSourceCount] = useState(0);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [hint, setHint] = useState(preview.hint);
+  const [feedsOpen, setFeedsOpen] = useState(false);
+  const [storyId, setStoryId] = useState<string | null>(null);
   const [docHidden, setDocHidden] = useState(typeof document !== 'undefined' && document.hidden);
   /** Tiles whose stream is showing the error card. */
   const [broken, setBroken] = useState<Set<number>>(() => new Set());
@@ -372,7 +381,11 @@ export function MobileApp({
   const view: 'mv' | 'player' | 'pip' = pip ? 'pip' : player ? 'player' : 'mv';
   const covered = view === 'mv' && tab !== 'multiview';
   const settingsSection: SectionId | null =
-    page === 'sources' ? 'src' : page && page !== 'director' && page !== 'phone' ? page : null;
+    page === 'sources'
+      ? 'src'
+      : page && page !== 'director' && page !== 'phone' && page !== 'news'
+        ? page
+        : null;
   const viewRef = useRef(view);
   viewRef.current = view;
   useBackLayer(overlay != null, () => setOverlay(null), BACK.overlay);
@@ -390,6 +403,8 @@ export function MobileApp({
     },
     BACK.settings,
   );
+  useBackLayer(storyId != null, () => setStoryId(null), BACK.gameSheet);
+  useBackLayer(feedsOpen, () => setFeedsOpen(false), BACK.feeds);
   useBackLayer(player && view !== 'pip', () => setPlayer(false), BACK.player);
   useBackLayer(tab !== 'home' && view === 'mv', () => setTab('home'), BACK.tab);
   useEffect(() => {
@@ -675,6 +690,16 @@ export function MobileApp({
       .sort((a, b) => b.score - a.score)[0];
     return r ? { tile: r.tile, label: r.matchup } : null;
   })();
+  const spare =
+    view === 'mv' &&
+    (layout === 'grid' || layout === 'one_plus_three') &&
+    order.length > 0 &&
+    order.length < 4 &&
+    settings.newsFillTiles &&
+    snap.news.length > 0
+      ? 4 - order.length
+      : 0;
+  const finalUp = items.some((w) => w.role !== 'hidden' && w.tile.brk.state === 'final');
 
   const slabTile = overlay?.kind === 'slab' ? snap.tiles.find((t) => t.index === overlay.tile) : undefined;
   const slabItems: SlabItem[] = slabTile
@@ -818,6 +843,18 @@ export function MobileApp({
             onStreamError,
           }}
         >
+          {Array.from({ length: spare }, (_, i) => (
+            <MobileHeadlineFiller
+              key={`fill-${i}`}
+              cards={snap.news}
+              now={snap.now}
+              width={layout === 'one_plus_three' ? 160 : 190}
+              height={layout === 'one_plus_three' ? 140 : 220}
+              controls={dockShown}
+              order={(order.length + i) * 10}
+              onOpen={setStoryId}
+            />
+          ))}
           {view === 'mv' && layout === 'one_plus_three' && order.length > 1 && (
             <p className="m-benchk kick" style={{ order: 5 } as CSSProperties}>
               Bench
@@ -846,17 +883,12 @@ export function MobileApp({
           )}
         </Wall>
         {view === 'mv' && shown.length === 0 && (
-          <div className="m-empty-card">
-            <b>Nothing on screen</b>
-            <p>
-              {sourceCount === 0
-                ? 'EndZone ships with no sources. Add your own streams in Settings › Sources.'
-                : 'Pick a game on Live to put it on screen.'}
-            </p>
-            <button type="button" className="m-btn sm" onClick={() => setTab('home')}>
-              Live
-            </button>
-          </div>
+          <NoGamesOn
+            variant="phone"
+            parked={snap.games.filter((g) => g.status === 'halftime').length}
+            firstRun={sourceCount === 0}
+            onHome={() => setTab('home')}
+          />
         )}
         {view === 'player' && pt && (
           <div className="m-pinfo">
@@ -894,8 +926,8 @@ export function MobileApp({
         )}
       </main>
 
-      {hint && view === 'mv' && tab === 'multiview' && (
-        <div className="m-hintbar" role="status">
+      {hint && view === 'mv' && tab === 'multiview' && !finalUp && overlay?.kind !== 'controls' && (
+        <div className="m-hintbar" role="status" data-place="below-wall">
           Tap the screen for controls
         </div>
       )}
@@ -922,9 +954,47 @@ export function MobileApp({
                 void send({ type: 'add_slot', tile }).then((ok) => ok && toast(`Tile ${tile + 1} on screen`))
               }
               onFind={(g) => void watchGame(g, (tile) => setPendingAdd({ tile, replace: null }))}
+              onOpenNews={setStoryId}
+              onAllNews={() => {
+                setTab('news');
+                setFeedsOpen(false);
+              }}
+              bridge={bridge}
+            />
+          )}
+          {tab === 'news' && !feedsOpen && (
+            <News
+              bridge={bridge}
+              now={snap.now}
+              newsRev={snap.newsRev}
+              games={snap.games}
+              onOpen={setStoryId}
+              onFeeds={() => setFeedsOpen(true)}
+            />
+          )}
+          {tab === 'news' && feedsOpen && (
+            <Feeds
+              bridge={bridge}
+              settings={settings}
+              now={snap.now}
+              onChange={setSettings}
+              onBack={() => setFeedsOpen(false)}
             />
           )}
         </div>
+      )}
+      {storyId && (
+        <NewsSheet
+          id={storyId}
+          bridge={bridge}
+          onClose={() => setStoryId(null)}
+          onWatch={(gameId) => {
+            const game = snap.games.find((g) => g.id === gameId);
+            if (game) void watchGame(game, (tile) => setPendingAdd({ tile, replace: null }));
+            setStoryId(null);
+          }}
+          openNews={(id) => void bridge.openNews(id)}
+        />
       )}
 
       <ToastLane toast={laneToast} />
@@ -943,6 +1013,8 @@ export function MobileApp({
           tab={tab}
           onTab={(t) => {
             setTab(t);
+            setFeedsOpen(false);
+            setStoryId(null);
             setSettingsOpen(false);
             setPage(null);
             autoHide.poke();
@@ -1032,7 +1104,16 @@ export function MobileApp({
               prefs={prefs}
               sourceCount={sourceCount}
               appVersion={appUpdate.currentVersion}
-              onOpen={setPage}
+              onOpen={(p) => {
+                if (p === 'news') {
+                  setSettingsOpen(false);
+                  setPage(null);
+                  setTab('news');
+                  setFeedsOpen(true);
+                  return;
+                }
+                setPage(p);
+              }}
             />
           )}
           {page === 'director' && (
