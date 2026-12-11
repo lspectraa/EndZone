@@ -1,0 +1,141 @@
+/* News page, summary card, and later headline rows. Colours are news tokens only. */
+
+.news-page {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 22px 28px 40px;
+  background: var(--news-surface);
+  color: var(--ink);
+}
+
+.news-page-h h1 {
+  margin: 0;
+  font-family: var(--f-disp);
+  font-size: 42px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.news-page-h p,
+.news-by,
+.news-sport,
+.news-foot,
+.news-nolink,
+.news-row-meta {
+  color: var(--news-meta);
+}
+
+.news-list {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.news-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  text-align: left;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.news-row-h {
+  font-family: var(--f-disp);
+  font-size: 22px;
+  line-height: 1.15;
+}
+
+.news-summary {
+  width: min(480px, 100vw);
+}
+
+.news-summary h2 {
+  margin: 0;
+  font-family: var(--f-disp);
+  font-size: 32px;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+}
+
+.news-hero,
+.news-glyph {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: linear-gradient(160deg, var(--news-chip), var(--news-surface));
+}
+
+.news-glyph {
+  display: grid;
+  place-items: center;
+  font-family: var(--f-num);
+  font-size: 28px;
+  letter-spacing: 0.14em;
+  color: var(--news-chip-ink);
+}
+
+.news-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.news-chip {
+  padding: 4px 8px;
+  background: var(--news-chip);
+  color: var(--news-chip-ink);
+  font-family: var(--f-num);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.news-teaser {
+  margin: 0;
+  color: var(--ink);
+}
+
+.news-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.news-teams {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.news-teams img {
+  height: 28px;
+  width: auto;
+}
+
+.news-nosound {
+  background: var(--news-nosound);
+  color: var(--news-nosound-ink);
+}
+
+.news-countdown {
+  color: var(--news-countdown);
+  background: var(--news-final);
+}
+
+.news-countdown-bar {
+  background: var(--news-countdown-bar);
+}

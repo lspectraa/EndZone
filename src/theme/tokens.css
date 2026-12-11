@@ -85,6 +85,16 @@
   --logo-lift-0: rgba(243, 239, 230, 0.18);
   --logo-lift-1: rgba(243, 239, 230, 0.06);
   color-scheme: dark;
+  /* news: meta on surface, chip ink on chip, no-sound pill, countdown text and bar on the dimmed final */
+  --news-surface: #12161c;
+  --news-meta: #c5ced8;
+  --news-chip: #243044;
+  --news-chip-ink: #f2f6fb;
+  --news-nosound: #3a4352;
+  --news-nosound-ink: #ffffff;
+  --news-final: #14181e;
+  --news-countdown: #f4f7fb;
+  --news-countdown-bar: #ffb020;
 }
 
 /*
@@ -218,4 +228,14 @@
   /* motion curves */
   --ease: cubic-bezier(0.2, 0.9, 0.1, 1);
   --snap: cubic-bezier(0.7, 0, 0.2, 1);
+  /* news: same roles as Control Room, tuned for Floodlight surfaces */
+  --news-surface: #101216;
+  --news-meta: #c8c4bb;
+  --news-chip: #2a2418;
+  --news-chip-ink: #f3efe6;
+  --news-nosound: #3a3428;
+  --news-nosound-ink: #fff8e8;
+  --news-final: #16130e;
+  --news-countdown: #f3efe6;
+  --news-countdown-bar: #ffb020;
 }

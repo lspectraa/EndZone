@@ -106,7 +106,7 @@ describe('App shell', () => {
     expect(bridge.command).toHaveBeenCalledWith({ type: 'not_a_break', tile: 3 });
   });
 
-  it('links news out only when a URL exists', async () => {
+  it('opens a summary for a headline instead of leaving the app', async () => {
     const snap = snapshot({
       news: [
         {
@@ -127,7 +127,8 @@ describe('App shell', () => {
     });
     const { bridge, user } = await setup(snap);
     await user.click(screen.getByRole('button', { name: /Quarry Hill wins/ }));
-    expect(bridge.openNews).toHaveBeenCalledWith('n');
+    expect(await screen.findByRole('dialog', { name: 'Story' })).toBeInTheDocument();
+    expect(bridge.openNews).not.toHaveBeenCalled();
   });
 });
 
@@ -306,14 +307,15 @@ describe('Floodlight motion', () => {
     await waitFor(() => expect(gear).toHaveFocus());
   });
 
-  it('has exactly two screens in the nav: Live and Multiview', async () => {
+  it('has exactly three screens in the nav: Live, Multiview and News', async () => {
     await setup();
     const nav = screen.getByRole('navigation', { name: 'Screens' });
     expect(
       within(nav)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['Live', 'Multiview']);
+    ).toEqual(['Live', 'Multiview', 'News']);
+    expect(within(nav).getByRole('button', { name: 'Multiview' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('shows the Settings gear on Live and hides it on Multiview', async () => {
@@ -324,5 +326,32 @@ describe('Floodlight motion', () => {
     expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
     await user.click(within(nav).getByRole('button', { name: 'Multiview' }));
     expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+  });
+});
+
+describe('App', () => {
+  it('J opens News', async () => {
+    const { user } = await setup();
+    await user.keyboard('j');
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    expect(within(nav).getByRole('button', { name: 'News' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('heading', { name: 'News' })).toBeInTheDocument();
+  });
+
+  it('J is ignored in inputs and dialogs', async () => {
+    const { user } = await setup();
+    const nav = () => screen.getByRole('navigation', { name: 'Screens' });
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    input.focus();
+    await user.keyboard('j');
+    expect(within(nav()).getByRole('button', { name: 'News' })).not.toHaveAttribute('aria-current');
+    input.remove();
+    await user.click(within(nav()).getByRole('button', { name: 'Live' }));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    await user.keyboard('j');
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    expect(within(nav()).getByRole('button', { name: 'News' })).not.toHaveAttribute('aria-current');
   });
 });

@@ -11,7 +11,9 @@ import { ShortcutsSheet } from './components/ShortcutsSheet';
 import { Stage, type SwapRequest } from './components/Stage';
 import { Ticker } from './components/Ticker';
 import { Toasts, type ToastItem } from './components/Toasts';
-import { TopBar } from './components/TopBar';
+import { NewsPage } from './components/news/NewsPage';
+import { NewsSummary } from './components/news/NewsSummary';
+import { TopBar, type AppScreen } from './components/TopBar';
 import { Wipe } from './components/Wipe';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { useAppUpdate } from './updater/useAppUpdate';
@@ -77,13 +79,14 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [panel, setPanel] = useState<'settings' | null>(null);
   // Settings opens on Data from the gear, and on Sources from the Sources button, `S` or a tile.
   const [settingsTab, setSettingsTab] = useState<SectionId>('data');
-  const [screen, setScreen] = useState<'home' | 'watch'>(() => {
+  const [screen, setScreen] = useState<AppScreen>(() => {
     const browser = (injected?.kind ?? 'browser') === 'browser';
     if (browser && typeof location !== 'undefined' && previewParams(location.search).screen === 'live')
       return 'home';
     return 'watch';
   });
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [summaryId, setSummaryId] = useState<string | null>(null);
   const channels = useLinearChannels(bridge, settings.savedAddons);
   const [railOpen, setRailOpen] = useState(() => {
     try {
@@ -528,6 +531,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     const onKey = (e: KeyboardEvent) => {
       if (panel || sheet || liveSheet || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTyping(e.target)) return;
+      if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
       if (/^[1-8]$/.test(e.key)) {
         const el = document.querySelector<HTMLElement>(`[data-tile="${Number(e.key) - 1}"]:not([inert])`);
         if (el) {
@@ -538,6 +542,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       }
       const k = e.key.toLowerCase();
       if (e.key === 'Escape') {
+        if (screen === 'feeds') {
+          setScreen('news');
+          e.preventDefault();
+          return;
+        }
         if (swap) setSwap(null);
         else if (menu) setMenu(null);
         else if (snap?.pinned != null) void send({ type: 'unpin' });
@@ -579,7 +588,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           const btn = document.querySelector<HTMLElement>(`[data-tile="${t}"] [aria-label^="Swap the game"]`);
           openSwap(t!, btn?.getBoundingClientRect() ?? null, false);
         }
-      } else if (k === 'r') {
+      } else if (k === 'j') setScreen('news');
+      else if (k === 'r') {
         const retry =
           t != null ? document.querySelector<HTMLElement>(`[data-tile="${t}"] .play-error .btn`) : null;
         if (retry) retry.click();
@@ -596,6 +606,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     panel,
     sheet,
     liveSheet,
+    screen,
     swap,
     menu,
     snap,
@@ -686,12 +697,15 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         onSettings={openSettings}
         onHome={() => setScreen('home')}
         onWatch={() => setScreen('watch')}
-        home={screen === 'home'}
+        onNews={() => setScreen('news')}
+        screen={screen}
         railOpen={railOpen}
         onToggleRail={() => setRailOpen((on) => !on)}
       />
       <Ticker games={games.filter((g) => showsOnHome(g))} featuredGame={featuredTile?.gameId ?? null} />
-      {screen === 'home' && snap ? (
+      {screen === 'news' || screen === 'feeds' ? (
+        <NewsPage bridge={bridge} now={snap?.now ?? 0} newsRev={snap?.newsRev} onOpen={setSummaryId} />
+      ) : screen === 'home' && snap ? (
         <Home
           games={games}
           scores={snap.scores}
@@ -847,12 +861,27 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
             setScreen('watch');
           }}
           onRemove={removeTile}
-          onOpen={(id) => void bridge.openNews(id)}
+          onOpen={setSummaryId}
         />
       )}
       <Toasts items={toasts} ready={snap != null} />
       {appUpdate.bannerVisible && appUpdate.availableUpdate && (
         <AppUpdateBanner update={appUpdate.availableUpdate} onDismiss={appUpdate.dismissBanner} />
+      )}
+      {summaryId && (
+        <NewsSummary
+          id={summaryId}
+          bridge={bridge}
+          onClose={() => setSummaryId(null)}
+          onWatch={(gameId) => {
+            setSummaryId(null);
+            const replacing = snap?.featured ?? 0;
+            void openGame(gameId, replacing, false);
+          }}
+          openNews={(id) => {
+            void bridge.openNews(id);
+          }}
+        />
       )}
       {panel === 'settings' && (
         <SettingsPanel

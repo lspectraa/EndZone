@@ -201,6 +201,20 @@ describe('browser', () => {
   });
 });
 
+describe('browser driver', () => {
+  it('demo news', async () => {
+    const b = new BrowserBridge();
+    const page = await b.getNews();
+    expect(page.items.length).toBeGreaterThan(0);
+    const item = page.items[0];
+    expect(item?.teaser).toBeTruthy();
+    expect(item?.author).toBeTruthy();
+    expect(item?.categories.length).toBeGreaterThan(0);
+    expect(item?.teaser ?? '').not.toMatch(/<[^>]+>/);
+    expect(item?.headline ?? '').not.toMatch(/<[^>]+>/);
+  });
+});
+
 describe('browser preview switches', () => {
   it('reads screen=live', () => {
     expect(previewParams('?screen=live').screen).toBe('live');
