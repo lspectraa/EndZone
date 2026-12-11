@@ -239,6 +239,12 @@ pub fn parse(input: &[u8]) -> Result<RawFeed, ParseError> {
                     buf.clear();
                     continue;
                 }
+                // An Atom <source> repeats the origin feed's id, title, updated and link;
+                // none of them belongs to this entry.
+                if stack[..stack.len() - 1].iter().any(|p| p.local == "source") {
+                    cap = Cap::None;
+                    continue;
+                }
                 let it = item.as_mut().unwrap();
                 match (ns_s.as_str(), local.as_str()) {
                     (_, "title") => begin(&mut cap, &mut buf, Cap::Title),
@@ -259,13 +265,8 @@ pub fn parse(input: &[u8]) -> Result<RawFeed, ParseError> {
                         it.permalink = attr(&e, "isPermaLink")
                             .map(|v| !v.eq_ignore_ascii_case("false"))
                             .unwrap_or(true);
+                        // Captured as a link; `flush` stores it as the guid by element name.
                         begin(&mut cap, &mut buf, Cap::Link);
-                        // guid text is also the guid; Link cap stores into link only when
-                        // we flush specially. Use a dedicated path: store as guid via Link
-                        // flag. Handled below by local name on End.
-                        cap = Cap::Link;
-                        // Mark by using Link and copying to guid on end when local is guid/id.
-                        let _ = it;
                     }
                     (_, "description") | (ATOM, "summary") | ("", "summary") => {
                         begin(&mut cap, &mut buf, Cap::Desc)
@@ -399,9 +400,15 @@ fn flush(
     };
     match cap {
         Cap::Title if it.title.is_empty() => it.title = text,
-        Cap::Link if local == "guid" || local == "id" => it.guid = text,
+        Cap::Link if local == "guid" || local == "id" => {
+            if it.guid.is_empty() {
+                it.guid = text;
+            }
+        }
         Cap::Link if it.link.is_empty() => it.link = text,
         Cap::Desc if it.description_html.is_empty() => it.description_html = text,
+        // Atom: `published`, else `updated`, whichever comes first in the entry.
+        Cap::Date if local == "published" && !text.trim().is_empty() => it.published_raw = text,
         Cap::Date if it.published_raw.is_empty() => it.published_raw = text,
         Cap::Author if it.author.is_empty() => it.author = text,
         Cap::Cat => {
@@ -525,12 +532,14 @@ fn decode_to_utf8(input: &[u8]) -> Vec<u8> {
     let enc_l = enc.to_ascii_lowercase();
     if enc_l.contains("iso-8859-1") || enc_l.contains("latin1") || enc_l.contains("windows-1252") {
         let text: String = input.iter().copied().map(latin1_char).collect();
-        return text
-            .replace("ISO-8859-1", "UTF-8")
-            .replace("iso-8859-1", "UTF-8")
-            .replace("windows-1252", "UTF-8")
-            .replace("latin1", "UTF-8")
-            .into_bytes();
+        // Relabel the XML declaration only; a headline that names an encoding stays as written.
+        let prolog_end = if text.starts_with("<?xml") {
+            text.find("?>").map_or(0, |i| i + 2)
+        } else {
+            0
+        };
+        let (prolog, rest) = text.split_at(prolog_end);
+        return format!("{}{rest}", prolog.replacen(enc, "UTF-8", 1)).into_bytes();
     }
     input.to_vec()
 }
@@ -727,6 +736,48 @@ mod tests {
         let feed = parse(&fix("rss2-latin1.xml")).unwrap();
         assert!(feed.items[0].title.contains('é'));
         assert!(feed.items[0].title.contains('ü'));
+    }
+
+    #[test]
+    fn latin1_relabels_only_the_declaration() {
+        let mut body =
+            b"<?xml version=\"1.0\" encoding=\"windows-1252\"?><rss><channel><item><title>Caf"
+                .to_vec();
+        body.push(0xE9);
+        body.extend_from_slice(
+            b" fixes its windows-1252 and ISO-8859-1 bugs</title></item></channel></rss>",
+        );
+        let feed = parse(&body).unwrap();
+        assert_eq!(
+            feed.items[0].title,
+            "Caf\u{e9} fixes its windows-1252 and ISO-8859-1 bugs"
+        );
+    }
+
+    #[test]
+    fn atom_source_does_not_replace_the_entry_id_or_date() {
+        let body = br#"<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+            <title>Entry</title><id>tag:desk.example,2026:entry-1</id>
+            <link href="https://desk.example/entry-1"/>
+            <source><id>tag:wire.example,2026:feed</id><title>Wire</title>
+              <updated>2026-12-01T00:00:00Z</updated><link href="https://wire.example/"/></source>
+            <updated>2026-12-09T12:00:00Z</updated>
+          </entry></feed>"#;
+        let feed = parse(body).unwrap();
+        let it = &feed.items[0];
+        assert_eq!(it.guid, "tag:desk.example,2026:entry-1");
+        assert_eq!(it.title, "Entry");
+        assert_eq!(it.link, "https://desk.example/entry-1");
+        assert_eq!(it.published_raw, "2026-12-09T12:00:00Z");
+    }
+
+    #[test]
+    fn atom_published_wins_over_an_earlier_updated() {
+        let body = br#"<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>T</title>
+            <updated>2026-12-09T15:00:00Z</updated><published>2026-12-09T09:00:00Z</published>
+          </entry></feed>"#;
+        let feed = parse(body).unwrap();
+        assert_eq!(feed.items[0].published_raw, "2026-12-09T09:00:00Z");
     }
 
     #[test]
