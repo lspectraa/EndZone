@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+<channel>
+<title>Example desk</title>
+<link>https://news.example/dates</link>
+<item>
+<title>Fictional State with no date</title>
+<link>https://news.example/d/1</link>
+</item>
+<item>
+<title>Fictional State in the future</title>
+<link>https://news.example/d/2</link>
+<pubDate>Fri, 11 Dec 2099 10:00:00 GMT</pubDate>
+</item>
+<item>
+<title>Fictional State in 1990</title>
+<link>https://news.example/d/3</link>
+<pubDate>Fri, 11 Dec 1990 10:00:00 GMT</pubDate>
+</item>
+</channel>
+</rss>

@@ -518,6 +518,43 @@ fn secrets_never_print() {
 }
 
 #[test]
+fn feed_parser_survives_mangled_bodies() {
+    use std::path::PathBuf;
+
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/news");
+    let mut bodies = Vec::new();
+    for ent in std::fs::read_dir(&dir).unwrap() {
+        let path = ent.unwrap().path();
+        if path.is_file() {
+            bodies.push(std::fs::read(&path).unwrap());
+        }
+    }
+    assert!(!bodies.is_empty());
+    let mut rng = Rng::new(0xFEE6);
+    for i in 0..2_000 {
+        let src = &bodies[i % bodies.len()];
+        let mut mangled = src.clone();
+        if mangled.is_empty() {
+            continue;
+        }
+        let at = (rng.next_u64() as usize) % mangled.len();
+        match rng.next_u64() % 3 {
+            0 => mangled[at] ^= 1 + (rng.next_u64() as u8) % 255,
+            1 => {
+                mangled.remove(at);
+            }
+            _ => mangled.insert(at, (rng.next_u64() as u8).saturating_add(1)),
+        }
+        if let Ok(feed) = endzone_core::news::parse::parse(&mangled) {
+            for item in &feed.items {
+                let n = item.title.chars().count();
+                assert!((1..=200).contains(&n), "headline {n} chars: {}", item.title);
+            }
+        }
+    }
+}
+
+#[test]
 fn url_errors_are_user_words_not_echoes() {
     // Error text never repeats the input (which may hold a token).
     for input in [

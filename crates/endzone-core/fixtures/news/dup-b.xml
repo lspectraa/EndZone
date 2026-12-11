@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+<channel>
+<title>Desk B</title>
+<link>https://other.example/b</link>
+<item>
+<title>Fictional State edges Example Tech in overtime</title>
+<link>https://news.example/story/shared</link>
+<description>The same game, told again.</description>
+<pubDate>Fri, 11 Dec 2026 15:05:00 GMT</pubDate>
+</item>
+<item>
+<title>Fictional State edges Example Tech late</title>
+<link>https://other.example/story/near</link>
+<description>A near title from another host.</description>
+</item>
+</channel>
+</rss>

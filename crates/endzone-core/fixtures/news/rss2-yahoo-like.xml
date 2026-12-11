@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"
+  xmlns:content="http://purl.org/rss/1.0/modules/content/"
+  xmlns:dc="http://purl.org/dc/elements/1.1/"
+  xmlns:media="http://search.yahoo.com/mrss/">
+<channel>
+<title>Example desk</title>
+<link>https://news.example/yahoo</link>
+<item>
+<title>Fictional State wins the toss</title>
+<link>https://news.example/y/1</link>
+<description>A one-line teaser.</description>
+<content:encoded><![CDATA[<p>BODY-MARKER full story that must never surface.</p>]]></content:encoded>
+<source url="https://feeds.example.org/desk">Example wire</source>
+<dc:creator>A. Reporter</dc:creator>
+<dc:publisher>Example desk</dc:publisher>
+<category>Fictional</category>
+<category>Example</category>
+</item>
+</channel>
+</rss>

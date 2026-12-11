@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+<channel>
+<title>Desk A</title>
+<link>https://news.example/a</link>
+<item>
+<title>Fictional State edges Example Tech in overtime</title>
+<link>https://news.example/story/shared?utm_source=desk&amp;fbclid=abc</link>
+<description>The same game, told once.</description>
+<pubDate>Fri, 11 Dec 2026 15:00:00 GMT</pubDate>
+</item>
+</channel>
+</rss>

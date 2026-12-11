@@ -2,8 +2,11 @@
 
 Responses shaped like the public data APIs the adapters read. Tests never call the network.
 
-The files in `cfbd/`, `espn/` (except `espn/recorded/`), `addon/`, `tuner/`, `m3u/` and `replay/`
-are synthetic. Every team, score, channel label and play in those is fictional.
+The files in `cfbd/`, `espn/` (except `espn/recorded/`), `addon/`, `tuner/`, `m3u/`, `replay/` and
+`news/` are synthetic. Every team, score, channel label, play and headline in those is fictional.
+`news/` copies the element shape of public feeds (CDATA, namespaces, whitespace) and never their
+text. Hosts are reserved names such as `news.example` and `feeds.example.org`. Nothing in the
+suite fetches a feed.
 
 `espn/recorded/` is different: trimmed excerpts of public scoreboard and summary responses from
 2026-12-06 (a 2026-12-05 final and a 2026-10-24 baseball game where that day had nothing in

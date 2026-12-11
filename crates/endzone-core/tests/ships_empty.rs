@@ -332,12 +332,18 @@ fn no_spoiler_free_left() {
 fn looks_like_feed_url(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();
     let host = lower.split('/').nth(2).unwrap_or("");
+    // example.* are fixtures. purl.org and w3.org are XML namespace URIs
+    // (RSS 1.0, content, Dublin Core, Atom), not feeds the app fetches.
     if host == "example.org"
         || host.ends_with(".example.org")
         || host == "example.com"
         || host.ends_with(".example.com")
         || host == "example.net"
         || host.ends_with(".example.net")
+        || host == "purl.org"
+        || host.ends_with(".purl.org")
+        || host == "w3.org"
+        || host.ends_with(".w3.org")
     {
         return false;
     }
