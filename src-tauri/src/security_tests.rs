@@ -681,3 +681,24 @@ fn smoke_hook_and_logs_print_no_secrets() {
     assert_eq!(prints.len(), 1, "{prints:?}");
     assert!(prints[0].contains("println!("));
 }
+
+#[test]
+fn the_provider_window_doc_stays_in_one_piece() {
+    // Dec 8 audit E6: another command was pasted into the middle of this doc comment.
+    let doc: Vec<&str> = LIB_RS
+        .lines()
+        .skip_while(|l| !l.starts_with("/// Provider window:"))
+        .take_while(|l| l.starts_with("///"))
+        .collect();
+    let text = doc.join("\n");
+    assert!(text.contains("no IPC access"), "{text}");
+    assert!(text.contains("never frame-captured"), "{text}");
+    let after = LIB_RS
+        .lines()
+        .skip_while(|l| !l.starts_with("/// Provider window:"))
+        .nth(doc.len() + 1);
+    assert_eq!(
+        after.map(str::trim),
+        Some("async fn open_provider_window(app: AppHandle, tile: u8, url: String) -> Result<(), String> {")
+    );
+}

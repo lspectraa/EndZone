@@ -1627,8 +1627,6 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
         .map_err(|_| "Couldn't open the browser".to_string())
 }
 
-/// Provider window: the service's own page in a separate window (remote-control mode). It has
-/// no IPC access (capabilities cover the main window only), can only navigate to http(s)
 /// Save the learned state now (Dec 6 audit, E7). The desktop updater's Windows install exits the
 /// process from inside `downloadAndInstall`, and a macOS or Linux relaunch restarts it, both
 /// without the main window's `Destroyed` handler, so the UI calls this first. Desktop only
@@ -1642,6 +1640,8 @@ fn persist_before_update_exit(state: &AppState) {
     state.lock().persist();
 }
 
+/// Provider window: the service's own page in a separate window (remote-control mode). It has
+/// no IPC access (capabilities cover the main window only), can only navigate to http(s)
 /// pages, and is never frame-captured. Desktop only: mobile has no second window, and the
 /// mobile capability doesn't grant this command (provider sign-in isn't offered on Android).
 #[tauri::command]
