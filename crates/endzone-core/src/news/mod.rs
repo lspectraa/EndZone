@@ -15,7 +15,7 @@ pub mod store;
 pub mod url;
 
 pub use builtin::{by_id, feed_key, user_feed_id, BuiltinFeed, BUILTIN_FEEDS};
-pub use detect::{detect, DetectedKind, FeedCheck};
+pub use detect::{detect, failed_check, DetectedKind, FeedCheck};
 pub use parse::{parse, ParseError, RawFeed, RawItem, MAX_FEED_BYTES, MAX_ITEMS_PER_FEED};
 
 use parse::RawItem as Parsed;

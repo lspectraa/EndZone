@@ -41,6 +41,8 @@ function reasonFor(kind: string, host: string): string | null {
       return "That feed uses features EndZone doesn't read.";
     case 'too_big':
       return 'That feed is too big (over 2 MB).';
+    case 'http_error':
+      return `${host} answered with an error. Check the address, or try again later.`;
     default:
       return "That feed uses features EndZone doesn't read.";
   }
@@ -136,7 +138,11 @@ export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }:
           aria-label="Feed address"
           placeholder="https://news.example.org/feed.xml"
           value={url}
-          onChange={(e) => setUrl(e.target.value)}
+          onChange={(e) => {
+            setUrl(e.target.value);
+            // A check is for the address it ran on; an edited address has to be checked again.
+            setProbe(null);
+          }}
         />
         <button type="submit" className="fbtn sm" disabled={busy}>
           Add

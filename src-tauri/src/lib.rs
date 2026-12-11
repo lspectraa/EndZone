@@ -1574,17 +1574,7 @@ async fn check_feed(url: String) -> Result<endzone_core::news::FeedCheck, String
             Ok(net::FeedFetch::NotModified) => {
                 Ok(endzone_core::news::detect(&parsed.url, "", b"", now_ms()))
             }
-            Err(_) => Ok(endzone_core::news::FeedCheck {
-                kind: endzone_core::news::DetectedKind::Unreachable,
-                title: String::new(),
-                items: 0,
-                newest_at: None,
-                with_images: 0,
-                without_link: 0,
-                inferred_sport: None,
-                preview: Vec::new(),
-                alternates: Vec::new(),
-            }),
+            Err(failure) => Ok(endzone_core::news::failed_check(&failure)),
         }
     })
     .await

@@ -130,6 +130,36 @@ describe('AddFeed', () => {
     expect(await screen.findByText(/Address opens example.org/)).toBeInTheDocument();
   });
 
+  it('editing the address drops the old check (Dec 10 audit E15)', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(<AddFeed now={0} check={async () => check()} onSave={onSave} onCancel={vi.fn()} />);
+    const address = screen.getByRole('textbox', { name: 'Feed address' });
+    await user.type(address, 'https://example.org/rss');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('button', { name: 'Add feed' })).toBeInTheDocument();
+    await user.type(address, '2');
+    expect(screen.queryByRole('button', { name: 'Add feed' })).toBeNull();
+    expect(screen.queryByText(/Address opens/)).toBeNull();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('an error status is not "didn\'t answer" (Dec 10 audit E15)', async () => {
+    const user = userEvent.setup();
+    render(
+      <AddFeed
+        now={0}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+        check={async () => check({ kind: 'http_error', items: 0, preview: [] })}
+      />,
+    );
+    await user.type(screen.getByRole('textbox', { name: 'Feed address' }), 'https://example.org/404');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText(/example.org answered with an error/)).toBeInTheDocument();
+    expect(screen.queryByText(/didn't answer/)).toBeNull();
+  });
+
   it('Save anyway saves a failing feed', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();

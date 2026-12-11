@@ -2601,7 +2601,9 @@ impl Runtime {
                     schedule::plan_retry_after(state, now, secs.saturating_mul(1000));
                 } else {
                     let kind = match &err {
-                        FetchFailure::Other { why, .. } if why == "too big" => "too_big",
+                        FetchFailure::Other { why, .. } if why == endzone_core::health::TOO_BIG => {
+                            "too_big"
+                        }
                         FetchFailure::Offline { .. } | FetchFailure::Timeout { .. } => "offline",
                         _ => "http",
                     };

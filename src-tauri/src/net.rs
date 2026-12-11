@@ -247,7 +247,7 @@ pub fn fetch_feed(req: &HttpRequest) -> Result<FeedFetch, FetchFailure> {
     let mut body = resp.take(cap as u64 + 1);
     let bytes = read_capped(&mut body, cap).map_err(|_| FetchFailure::Other {
         host,
-        why: "too big".into(),
+        why: endzone_core::health::TOO_BIG.into(),
     })?;
     Ok(FeedFetch::Body {
         bytes,
