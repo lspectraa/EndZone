@@ -4,6 +4,7 @@ import { previewParams } from '../bridge/browser';
 import { createNativeMedia, type NativeMedia } from '../bridge/mobileNative';
 import { AppUpdateBanner } from '../components/AppUpdateBanner';
 import { NoGamesOn } from '../components/NoGamesOn';
+import { useNoGamesCause } from '../lib/useNoGamesCause';
 import { Dialog } from '../components/Dialog';
 import { SettingsPanel } from '../components/SettingsPanel';
 import type { SectionId } from '../components/settings/parts';
@@ -662,6 +663,10 @@ export function MobileApp({
     return () => window.clearTimeout(id);
   }, [info]);
   const laneToast = view === 'pip' ? null : (promoToast ?? info);
+  const noGamesCause = useNoGamesCause(
+    snap && shownOrder ? shownOrder.length === 0 : null,
+    !!snap?.tiles.some((t) => t.closesAt != null),
+  );
 
   if (!snap) {
     return (
@@ -922,6 +927,7 @@ export function MobileApp({
             parked={snap.games.filter((g) => g.status === 'halftime').length}
             firstRun={sourceCount === 0}
             onHome={() => setTab('home')}
+            cause={noGamesCause}
           />
         )}
         {view === 'player' && pt && (
