@@ -424,6 +424,9 @@ export function MobileApp({
   }, []);
   // Sideways playback is the games only: no nav, no titles. The system bars hide with it.
   const landscapeWatch = landscape && (view === 'player' || (view === 'mv' && tab === 'multiview'));
+  // The pill follows the first wall tile. Re-attach when that tile or the layout changes, not on
+  // every snapshot (the observer used to be rebuilt once a second).
+  const leadTile = order[0] ?? null;
   useEffect(() => {
     if (!landscape || view !== 'mv' || tab !== 'multiview') {
       setHintBox(null);
@@ -449,7 +452,7 @@ export function MobileApp({
       obs.disconnect();
       window.removeEventListener('resize', read);
     };
-  }, [landscape, view, tab, snap?.now]);
+  }, [landscape, view, tab, leadTile, layout]);
   const autoHide = useAutoHide({
     enabled:
       view !== 'pip' &&
