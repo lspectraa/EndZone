@@ -163,8 +163,12 @@ pub fn item_from_raw(raw: &Parsed, feed: &ItemFeed<'_>, now: Millis) -> Option<N
         format!("{}\n{}", feed.id, raw.guid.trim())
     } else if let Some(link) = &url {
         format!("{}\n{}", feed.id, canonical_key(link))
-    } else {
+    } else if at_from_feed {
         format!("{}\n{headline}\n{at}", feed.id)
+    } else {
+        // No guid, link or date: the headline alone, so the next poll finds the same story
+        // instead of adding a copy stamped with its own "now" (Dec 10 audit E4).
+        format!("{}\n{headline}", feed.id)
     };
     let categories = raw
         .categories

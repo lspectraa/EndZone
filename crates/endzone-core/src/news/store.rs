@@ -164,6 +164,12 @@ impl NewsStore {
             item.feed_id = feed_id.to_string();
             if let Some(existing) = self.items.iter_mut().find(|i| i.id == item.id) {
                 let first = existing.first_seen;
+                if !item.at_from_feed {
+                    // An undated story keeps the time it was first seen; "now" on every poll
+                    // kept it on top and never let it age out (Dec 10 audit E4).
+                    item.at = existing.at;
+                    item.at_from_feed = existing.at_from_feed;
+                }
                 *existing = item;
                 existing.first_seen = first;
                 updated += 1;
@@ -586,6 +592,43 @@ mod tests {
         let reset = NewsStore::from_json("{\"version\":9,\"items\":[{\"id\":\"x\"}],\"feeds\":{}}");
         assert!(reset.items.is_empty());
         assert!(NewsStore::from_json("not json").items.is_empty());
+    }
+
+    fn undated(body: &str, now: Millis) -> Vec<NewsItem> {
+        let raw = crate::news::parse::parse(body.as_bytes()).unwrap();
+        let feed = crate::news::ItemFeed {
+            id: "mine",
+            label: "Mine",
+            feed_url: "https://news.example.org/rss",
+            site_link: "",
+            builtin: false,
+            sport: None,
+        };
+        raw.items
+            .iter()
+            .filter_map(|r| crate::news::item_from_raw(r, &feed, now))
+            .collect()
+    }
+
+    #[test]
+    fn an_undated_story_keeps_its_first_time_and_its_id() {
+        // Dec 10 audit E4: an undated story was re-stamped "now" on every poll, and with no
+        // guid or link it was added again each time.
+        for item in [
+            "<item><title>Undated with a link</title><link>https://news.example.org/a</link></item>",
+            "<item><title>Undated with nothing else</title></item>",
+        ] {
+            let body = format!("<rss><channel>{item}</channel></rss>");
+            let mut store = NewsStore::empty();
+            let order = vec!["mine".to_string()];
+            let t = 1_000_000;
+            store.merge("mine", undated(&body, t), t, &order);
+            let later = t + 10 * 60 * 1000;
+            store.merge("mine", undated(&body, later), later, &order);
+            assert_eq!(store.items.len(), 1, "{item}");
+            assert_eq!(store.items[0].at, t, "{item}");
+            assert!(!store.items[0].at_from_feed);
+        }
     }
 
     #[test]
