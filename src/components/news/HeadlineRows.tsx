@@ -77,7 +77,7 @@ export function HeadlineRows({ cards, count, variant, now, onOpen, onAll, layout
           <span className="hl-k">Headlines</span>
           <span className="hl-new">New</span>
           <button type="button" className="hl-all" onClick={onAll}>
-            All news
+            All news <span aria-hidden="true">›</span>
           </button>
         </div>
       )}

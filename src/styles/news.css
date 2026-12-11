@@ -693,13 +693,64 @@
   height: var(--hl-row-thumb-h, 40px);
 }
 
+/* Home hero (HB1): the story, three headlines and CATCH ME UP share one panel. */
 .st-lead-col {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
   max-height: 480px;
   overflow: auto;
+  padding: 16px 20px;
+  background: var(--surf);
+  border: 1px solid var(--line);
+}
+
+.st-lead-col > * {
+  flex: none;
+}
+
+.st-lead-col > .st-lead.card {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  clip-path: none;
+}
+
+.st-lead-col > .hl {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.st-lead-col > .fbtn {
+  align-self: flex-start;
+  margin-top: auto;
+}
+
+.hl-lane .hl-k {
+  color: var(--amber);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.hl-lane .hl-all {
+  font: 700 11px var(--f-num);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.hl-lane .hl-meta {
+  font: 700 10.5px var(--f-num);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.hl-lane .hl-title {
+  font-weight: 700;
+  font-size: 13.5px;
 }
 
 .news-nosound {
