@@ -39,29 +39,31 @@ export function NoGamesOn({ variant, parked, firstRun, onHome, cause }: Props) {
       <p className="sr-only" aria-live="polite">
         {said}
       </p>
-      <p className="kick">Multiview</p>
-      <Heading lines={['No games', 'on right now']} as="h1" id="nogames-title" tone="amber" run={0} />
-      <p>
-        Nothing is live, and nothing is waiting to close. Go to Home to find something to watch: what's on
-        later, your teams and the headlines.
-      </p>
-      {parked > 0 && (
+      <div className="nogames-c">
+        <p className="kick">Multiview</p>
+        <Heading lines={['No games', 'on right now']} as="h1" id="nogames-title" tone="amber" run={0} />
         <p>
-          {parked} {parked === 1 ? 'game is' : 'games are'} at halftime. They come back here when play
-          resumes.
+          Nothing is live, and nothing is waiting to close. Go to Home to find something to watch: what's on
+          later, your teams and the headlines.
         </p>
-      )}
-      <button ref={home} type="button" className="fbtn pri" onClick={onHome}>
-        Go to Home
-      </button>
-      <p>Stories only fill spare tiles next to games, so none are shown here.</p>
-      {firstRun && (
-        <p>
-          {variant === 'phone'
-            ? 'No sources yet. Add a source in Settings.'
-            : 'No sources yet. Press S to add one.'}
-        </p>
-      )}
+        {parked > 0 && (
+          <p>
+            {parked} {parked === 1 ? 'game is' : 'games are'} at halftime. They come back here when play
+            resumes.
+          </p>
+        )}
+        <button ref={home} type="button" className="fbtn pri" onClick={onHome}>
+          Go to Home
+        </button>
+        <p className="nogames-n">Stories only fill spare tiles next to games, so none are shown here.</p>
+        {firstRun && (
+          <p className="nogames-n">
+            {variant === 'phone'
+              ? 'No sources yet. Add a source in Settings.'
+              : 'No sources yet. Press S to add one.'}
+          </p>
+        )}
+      </div>
     </section>
   );
 }

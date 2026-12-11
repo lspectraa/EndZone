@@ -236,7 +236,10 @@ describe('browser preview switches', () => {
     expect(previewParams('?screen=feeds').screen).toBe('feeds');
     expect(previewParams('?screen=other').screen).toBeNull();
     expect(previewParams('').screen).toBeNull();
-    expect(previewParams('?fill=1').fill).toBe(true);
+    expect(previewParams('?fill=1').fill).toBe(1);
+    expect(previewParams('?fill=2').fill).toBe(2);
+    expect(previewParams('?fill=9').fill).toBe(0);
+    expect(previewParams('').fill).toBe(0);
     expect(previewParams('?final=countdown').finalCountdown).toBe(true);
     expect(previewParams('?final=countdown').states.get(0)).toBe('final');
     expect(previewParams('?nogames=1').nogames).toBe(true);

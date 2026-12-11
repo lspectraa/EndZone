@@ -413,13 +413,54 @@
   color: var(--news-nosound-ink);
 }
 
-.news-countdown {
-  color: var(--news-countdown);
+/* Final card countdown (MF1): CLOSES IN m:ss over a bar that empties to the close. */
+.fin-cd {
+  width: min(320px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 12px 9px;
   background: var(--news-final);
+  border: 1px solid var(--line);
+  color: var(--news-countdown);
+}
+
+.fin-cd .cl {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+}
+
+.fin-cd b {
+  font: 800 24px var(--f-num);
+  letter-spacing: 0.02em;
+  color: var(--amber, var(--news-countdown-bar));
 }
 
 .news-countdown-bar {
+  display: block;
+  height: 5px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.news-countdown-bar i {
+  display: block;
+  height: 100%;
   background: var(--news-countdown-bar);
+  transform-origin: left center;
+}
+
+.ov.fin.cmp .fin-cd,
+.ov.fin.short .fin-cd {
+  padding: 4px 8px 6px;
+  gap: 3px;
+}
+
+.ov.fin.cmp .fin-cd b,
+.ov.fin.short .fin-cd b {
+  font-size: 18px;
 }
 
 .feeds-page {
@@ -487,62 +528,187 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 6px;
-  background: var(--panel);
+  padding: 8px 10px;
+  background: var(--news-surface);
   color: var(--ink);
-  border: 1px solid var(--line);
+  border: 1px dashed var(--line-2, var(--line));
+  isolation: isolate;
 }
 
-.hl-fill header,
-.hl-fill li button {
+.hl-fill header {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  height: 24px;
+  flex: none;
+}
+
+.hl-fill-k {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 9px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: var(--band, var(--news-chip));
+  color: var(--paper, var(--ink));
+  font: 800 11px var(--f-num);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: 3px 3px 0 var(--shadow-hard, transparent);
+}
+
+.hl-fill-of {
+  color: var(--news-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+.hl-fill .news-nosound {
+  margin-left: auto;
+  flex: none;
+  padding: 4px 7px;
+  font: 700 9.5px var(--f-num);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .hl-fill ul {
   list-style: none;
   margin: 0;
   padding: 0;
-}
-
-.hl-fill header,
-.hl-fill li button {
-  min-width: 0;
-}
-.hl-fill header span:first-child,
-.hl-fill li button > span:not(.hl-strip) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-.hl-fill li strong {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  min-width: 0;
-}
-.hl-fill li button {
-  width: 100%;
-  min-height: 44px;
-  text-align: left;
-  background: transparent;
-  color: inherit;
-}
-
-.nogames {
   display: flex;
   flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.hl-fill .hl-row {
+  min-height: 56px;
+  height: 56px;
   gap: 12px;
-  max-width: 640px;
-  margin: 48px auto;
-  padding: 24px;
+  padding: 4px 10px 4px 4px;
+  background: var(--news-chip);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.hl-fill .hl-row:hover {
+  border-color: var(--amber-deep, var(--line));
+}
+
+.hl-fill .hl-thumb,
+.hl-fill .hl-strip {
+  width: 84px;
+  height: 46px;
+}
+
+.hl-fill .hl-meta {
+  font: 700 10.5px var(--f-num);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hl-fill .hl-title {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.hl-fill-foot {
+  margin: auto 0 0;
+  font: 600 10.5px var(--f-num);
+  color: var(--news-meta);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hl-fill-next,
+.hl-fill-all {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: 700 11px var(--f-num);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.hl-fill-next {
+  margin-top: auto;
+}
+
+/* No games on (MB3): a full-stage panel with the Endline title and one action. */
+.nogames {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
   color: var(--ink);
 }
 
+.nogames.desktop {
+  position: absolute;
+  inset: 32px;
+  background: var(--news-surface);
+  border: 1px solid var(--line);
+}
+
+.nogames::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: -20%;
+  bottom: -20%;
+  left: 62%;
+  width: 90px;
+  transform: skewX(-20deg);
+  background: linear-gradient(180deg, var(--amber-soft, transparent), transparent);
+}
+
+.nogames-c {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  max-width: 640px;
+  padding: 40px;
+}
+
+.nogames .eh-h {
+  font-size: clamp(44px, 6vw, 84px);
+}
+
+.nogames-c > p:not(.kick):not(.nogames-n) {
+  margin: 0;
+  max-width: 520px;
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--ink-2, var(--ink));
+}
+
 .nogames .fbtn {
-  align-self: flex-start;
-  min-height: 44px;
+  min-height: 50px;
+  padding: 0 28px;
+  font-size: 15px;
+}
+
+.nogames-n {
+  margin: 0;
+  font: 600 11px var(--f-num);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--news-meta);
 }

@@ -263,13 +263,13 @@ const SHOTS = MOCKUP
       },
       {
         name: 'multiview-fillers',
-        query: '?frame=47&freeze=1&fill=1',
+        query: '?frame=47&freeze=1&fill=2',
         sizes: ['1440x900'],
         regions: { filler: '[data-filler]' },
       },
       {
         name: 'final-countdown',
-        query: '?frame=47&freeze=1&final=countdown',
+        query: '?frame=47&freeze=1&fill=2&final=countdown',
         sizes: ['1440x900'],
         regions: { final: '.ov.fin' },
       },

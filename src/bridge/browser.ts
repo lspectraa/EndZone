@@ -197,8 +197,12 @@ export interface PreviewParams {
   provider: number | null;
   /** `screen=live|news|feeds`: the desktop shell opens on that page. */
   screen: 'live' | 'news' | 'feeds' | null;
-  /** `fill=1`: keep three live tiles so spare cells show headline lists. */
-  fill: boolean;
+  /**
+   * `fill=N` (1–3): keep N games on (live, or the `final=countdown` final) and park the rest at
+   * halftime, so the spare cells show headline lists. `fill=2` also uses the equal grid (MB1:
+   * 2 live + 2 lists in Quad). 0 is off.
+   */
+  fill: number;
   /** `final=countdown`: tile 1 starts as a final with the close countdown. */
   finalCountdown: boolean;
   /** `nogames=1`: every tile is at halftime, so Multiview shows the empty state. */
@@ -253,7 +257,10 @@ export function previewParams(search: string): PreviewParams {
     promo: q.get('promo') === '1',
     provider: num('provider'),
     screen,
-    fill: q.get('fill') === '1',
+    fill: (() => {
+      const v = Number.parseInt(q.get('fill') ?? '', 10);
+      return Number.isFinite(v) && v >= 1 && v <= 3 ? v : 0;
+    })(),
     finalCountdown: q.get('final') === 'countdown',
     nogames: q.get('nogames') === '1',
     slate: q.get('slate') === 'multi',
@@ -398,8 +405,13 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
   let slots = s.slots;
   if (p.fill) {
     const keep = tiles
-      .filter((t) => t.brk.state === 'live' || t.brk.state === 'likely_break')
-      .slice(0, 3)
+      .filter(
+        (t) =>
+          t.brk.state === 'live' ||
+          t.brk.state === 'likely_break' ||
+          p.states.get(t.index) === 'final',
+      )
+      .slice(0, p.fill)
       .map((t) => t.index);
     const held = new Set(keep);
     tiles = tiles.map((t) => (held.has(t.index) ? t : { ...t, brk: forcedBreak(t.brk, 'half', s.now) }));
@@ -424,7 +436,8 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
       };
     });
   }
-  if (p.states.size === 0) return { ...s, games, tiles, slots };
+  const autoStyle = p.fill === 2 ? ('grid' as const) : s.autoStyle;
+  if (p.states.size === 0) return { ...s, games, tiles, slots, autoStyle };
   tiles = tiles.map((t) => {
     const st = p.states.get(t.index);
     return st ? { ...t, brk: forcedBreak(t.brk, st, s.now), redZone: st === 'live' && t.redZone } : t;
@@ -442,7 +455,7 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
       redZone: st === 'live' && g.redZone,
     };
   });
-  return { ...s, games, tiles, slots };
+  return { ...s, games, tiles, slots, autoStyle };
 }
 
 function side(
@@ -779,7 +792,7 @@ export class BrowserBridge implements Bridge {
     );
     // The phone refills slots up to four. These capture switches want the spare cells left empty.
     if (s.slots && (this.preview.fill || this.preview.nogames)) {
-      const order = this.preview.nogames ? [] : s.slots.order.slice(0, 3);
+      const order = this.preview.nogames ? [] : s.slots.order.slice(0, this.preview.fill);
       s = { ...s, slots: { ...s.slots, order } };
     }
     return this.logos ? withPlaceholderLogos(s) : s;

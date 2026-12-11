@@ -295,25 +295,27 @@ export function FinalCard(p: FinalProps) {
           {!p.size.short && <KickerLine label={title} stat={margin} decorative />}
           <Heading lines={title} as="h3" tone="amber" run={0} className="ttl" />
           {clock && left != null && (
-            <span
-              className="cl"
-              role="timer"
-              aria-live="off"
-              aria-label={`Closes in ${spokenCountdown(left)} unless you keep watching`}
-            >
-              <span aria-hidden="true">Closes in {clock}</span>
-            </span>
+            <div className="fin-cd">
+              <span
+                className="cl"
+                role="timer"
+                aria-live="off"
+                aria-label={`Closes in ${spokenCountdown(left)} unless you keep watching`}
+              >
+                <span aria-hidden="true">
+                  Closes in <b>{clock}</b>
+                </span>
+              </span>
+              {total > 0 && !p.size.tiny && (
+                <span className="news-countdown-bar" aria-hidden="true">
+                  <i style={{ transform: `scaleX(${fraction})` }} />
+                </span>
+              )}
+            </div>
           )}
           <span className="sr-only" aria-live="polite">
             {lastMinuteLine(p.tile.index, left)}
           </span>
-          {clock && total > 0 && (
-            <span
-              className="news-countdown-bar"
-              style={{ transform: `scaleX(${fraction})` }}
-              aria-hidden="true"
-            />
-          )}
           {!p.size.compact && !p.size.tiny && (
             <span className="cl">
               Stream still playing ·{' '}
