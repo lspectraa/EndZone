@@ -555,6 +555,23 @@ fn feed_parser_survives_mangled_bodies() {
 }
 
 #[test]
+fn sanitizer_never_panics() {
+    let mut rng = Rng::new(0x5A41);
+    let alphabet: Vec<char> = "<>/&;\"'abcdefghijklmnopqrstuvwxyz \n\u{202E}\u{0001}"
+        .chars()
+        .collect();
+    for _ in 0..2_000 {
+        let n = 1 + (rng.next_u64() as usize % 80);
+        let html: String = (0..n)
+            .map(|_| alphabet[(rng.next_u64() as usize) % alphabet.len()])
+            .collect();
+        let text = endzone_core::news::sanitize::to_plain(&html, 200);
+        assert!(text.chars().all(|c| !c.is_control()));
+        assert!(text.chars().count() <= 200);
+    }
+}
+
+#[test]
 fn url_errors_are_user_words_not_echoes() {
     // Error text never repeats the input (which may hold a token).
     for input in [

@@ -47,6 +47,7 @@ pub struct RawItem {
     pub published_raw: String,
     pub image_urls: Vec<(String, ImgHint)>,
     pub source_url: String,
+    pub source_name: String,
     pub publisher: String,
     /// `isPermaLink` was not "false", so an empty link can fall back to `guid`.
     pub permalink: bool,
@@ -95,6 +96,7 @@ struct Item {
     published_raw: String,
     image_urls: Vec<(String, ImgHint)>,
     source_url: String,
+    source_name: String,
     publisher: String,
     permalink: bool,
 }
@@ -111,6 +113,7 @@ impl Item {
             published_raw: String::new(),
             image_urls: Vec::new(),
             source_url: String::new(),
+            source_name: String::new(),
             publisher: String::new(),
             permalink: true,
         }
@@ -136,6 +139,7 @@ impl Item {
         self.author = trim_ws(&self.author);
         self.published_raw = trim_ws(&self.published_raw);
         self.source_url = trim_ws(&self.source_url);
+        self.source_name = trim_ws(&self.source_name);
         self.publisher = trim_ws(&self.publisher);
         Some(RawItem {
             guid: self.guid,
@@ -147,6 +151,7 @@ impl Item {
             published_raw: self.published_raw,
             image_urls: self.image_urls,
             source_url: self.source_url,
+            source_name: self.source_name,
             publisher: self.publisher,
             permalink: self.permalink,
         })
@@ -412,7 +417,7 @@ fn flush(
                 push_img(it, t, ImgHint::EnclosureText);
             }
         }
-        Cap::Source => {}
+        Cap::Source if it.source_name.is_empty() => it.source_name = text,
         Cap::Publisher if it.publisher.is_empty() => it.publisher = text,
         _ => {}
     }
