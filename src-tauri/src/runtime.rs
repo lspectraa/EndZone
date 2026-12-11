@@ -2906,11 +2906,18 @@ impl Runtime {
         }
     }
 
+    /// Written to a temporary file and renamed over the store, so a crash or a full disk
+    /// mid-write leaves the previous store rather than a truncated one (which reads as empty).
     fn write_news_store(&self) {
         if let Some(parent) = self.news_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let _ = std::fs::write(&self.news_path, self.news_store.to_json());
+        let tmp = self.news_path.with_extension("json.tmp");
+        let saved = std::fs::write(&tmp, self.news_store.to_json()).is_ok()
+            && std::fs::rename(&tmp, &self.news_path).is_ok();
+        if !saved {
+            let _ = std::fs::remove_file(&tmp);
+        }
     }
 }
 
@@ -3540,6 +3547,17 @@ mod tests {
         r.refresh_news(Some(feed_id)).unwrap();
         let after_check = r.tick(NOW + 22).news_rev;
         assert_ne!(after_check, after_fail, "Check now shows as checking");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn news_store_write_leaves_no_temporary_file() {
+        let (mut r, d) = rt("news-atomic");
+        let jobs = news_jobs(&mut r, NOW);
+        r.ingest_news(NOW + 5_000, &jobs[0], feed_body(rss("Saved")));
+        r.write_news_store();
+        assert!(r.news_path.exists());
+        assert!(!r.news_path.with_extension("json.tmp").exists());
         let _ = std::fs::remove_dir_all(d);
     }
 
