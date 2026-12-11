@@ -13,7 +13,7 @@ use endzone_core::engine::{Command, CommandResult, Engine, EngineMode, UiSnapsho
 use endzone_core::health::{self, DataStatus, FetchFailure};
 use endzone_core::http::HttpRequest;
 use endzone_core::media;
-use endzone_core::model::{Game, GameStatus, Millis, Situation, Team};
+use endzone_core::model::{Game, GameStatus, Millis, Situation, Sport, Team};
 use endzone_core::news::schedule::{self, FeedState, SchedulePolicy};
 use endzone_core::news::store::{NewsPage, NewsQuery, NewsStore, RankCtx};
 use endzone_core::news::{self, FeedRun, FeedStatusView, ItemFeed, NewsCard};
@@ -98,8 +98,29 @@ enum Mode {
 #[derive(Debug, Clone)]
 pub enum JobKind {
     Data(PollTarget),
-    News { feed_id: String },
+    News {
+        feed_id: String,
+    },
     Clips,
+    /// ESPN summary for a basketball or hockey game whose stats panel is open.
+    Detail {
+        game_id: String,
+    },
+}
+
+/// How long one open stats panel keeps a summary poll alive.
+const DETAIL_LEASE_MS: Millis = 150_000;
+const DETAIL_DESKTOP_MS: Millis = 60_000;
+const DETAIL_PHONE_WIFI_MS: Millis = 120_000;
+const DETAIL_METERED_MS: Millis = 180_000;
+
+/// One summary poll. Opening another game replaces it.
+struct DetailLease {
+    game_id: String,
+    until: Millis,
+    next_at: Millis,
+    /// A final summary is fetched once and then served from the cache.
+    fetched_final: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -180,6 +201,12 @@ pub struct Runtime {
     last_news_save: Millis,
     /// Desktop is never metered and never backgrounded. Android sets this in a later pass.
     schedule_policy: SchedulePolicy,
+    /// Summary poll for the open stats panel. None until `game_detail` asks.
+    detail_lease: Option<DetailLease>,
+    /// Android Wi-Fi cadence (120 s). Desktop stays at 60 s. Metered is separate.
+    detail_on_phone: bool,
+    /// The stats panel is open in the foreground. Metered polling needs this.
+    detail_foreground: bool,
     /// Last board signature relevance was computed against.
     news_board: String,
     /// Source entries removed in the last ten seconds, so Undo can put them back.
@@ -291,6 +318,9 @@ impl Runtime {
             news_dirty: false,
             last_news_save: now,
             schedule_policy: SchedulePolicy::DESKTOP,
+            detail_lease: None,
+            detail_on_phone: false,
+            detail_foreground: false,
             news_board: String::new(),
             data_generation: 0,
             notice,
@@ -2138,8 +2168,114 @@ impl Runtime {
                 }
             }
         }
+        if let Some(job) = self.due_detail(now) {
+            jobs.push(job);
+        }
         jobs.extend(self.due_news(now));
         jobs
+    }
+
+    /// Cached summary, and a 150 s lease for basketball and hockey.
+    /// Football is already filled by the plays fetch. CFBD and an unacknowledged ESPN
+    /// adapter return nothing and schedule nothing.
+    pub fn game_detail(
+        &mut self,
+        now: Millis,
+        game_id: &str,
+    ) -> Option<endzone_core::detail::GameDetail> {
+        let (sport, cached) = {
+            let Mode::Live {
+                engine,
+                poller: Some(poller),
+            } = &self.mode
+            else {
+                return None;
+            };
+            if poller.kind() != AdapterKind::Espn {
+                return None;
+            }
+            let game = engine.slate.game(game_id)?;
+            (game.sport, engine.detail(game_id).cloned())
+        };
+        if matches!(
+            sport,
+            Sport::Basketball | Sport::CollegeBasketball | Sport::Hockey
+        ) {
+            self.detail_foreground = true;
+            let same = self
+                .detail_lease
+                .as_ref()
+                .is_some_and(|l| l.game_id == game_id);
+            if same {
+                if let Some(lease) = self.detail_lease.as_mut() {
+                    lease.until = now.saturating_add(DETAIL_LEASE_MS);
+                }
+            } else {
+                self.detail_lease = Some(DetailLease {
+                    game_id: game_id.to_string(),
+                    until: now.saturating_add(DETAIL_LEASE_MS),
+                    next_at: now,
+                    fetched_final: false,
+                });
+            }
+        }
+        cached
+    }
+
+    fn detail_interval(&self) -> Option<Millis> {
+        if self.schedule_policy.metered {
+            if self.schedule_policy.background || !self.detail_foreground {
+                return None;
+            }
+            return Some(DETAIL_METERED_MS);
+        }
+        Some(if self.detail_on_phone {
+            DETAIL_PHONE_WIFI_MS
+        } else {
+            DETAIL_DESKTOP_MS
+        })
+    }
+
+    fn due_detail(&mut self, now: Millis) -> Option<Job> {
+        let (game_id, until, next_at, fetched_final) = {
+            let lease = self.detail_lease.as_ref()?;
+            (
+                lease.game_id.clone(),
+                lease.until,
+                lease.next_at,
+                lease.fetched_final,
+            )
+        };
+        if fetched_final || now >= until || now < next_at {
+            return None;
+        }
+        let interval = self.detail_interval()?;
+        let generation = self.data_generation;
+        let request = {
+            let Mode::Live {
+                engine,
+                poller: Some(poller),
+            } = &self.mode
+            else {
+                return None;
+            };
+            if poller.kind() != AdapterKind::Espn {
+                return None;
+            }
+            let sport = engine.slate.game(&game_id)?.sport;
+            if matches!(sport, Sport::CollegeFootball | Sport::ProFootball) {
+                return None;
+            }
+            poller.detail_request(&game_id, sport)?
+        };
+        if let Some(lease) = self.detail_lease.as_mut() {
+            lease.next_at = now.saturating_add(interval);
+        }
+        Some(Job {
+            kind: JobKind::Detail { game_id },
+            request,
+            generation,
+        })
     }
 
     /// Feed a finished request back in. Data-feed failures go to the poller's health (backoff
@@ -2154,6 +2290,7 @@ impl Runtime {
         };
         let host = crate::net::host_of(&job.request.url).to_string();
         let mut feed_reported = false;
+        let mut fetched_final_id: Option<String> = None;
         let result: Result<(), String> = match &job.kind {
             JobKind::Data(t) => match poller.as_mut() {
                 Some(p) => {
@@ -2168,6 +2305,31 @@ impl Runtime {
                 None => Err("no adapter".into()),
             },
             JobKind::News { .. } => Ok(()),
+            JobKind::Detail { game_id } => match &body {
+                Err(e) => Err(e.to_string()),
+                Ok(text) => {
+                    let sport = engine
+                        .slate
+                        .game(game_id)
+                        .map(|g| g.sport)
+                        .unwrap_or(Sport::Basketball);
+                    match endzone_core::detail::parse_game_detail(game_id, sport, now, text) {
+                        None => Err("could not read the game summary".into()),
+                        Some(detail) => {
+                            let done = detail.final_
+                                || engine
+                                    .slate
+                                    .game(game_id)
+                                    .is_some_and(|g| g.status == GameStatus::Final);
+                            engine.set_detail(detail, now);
+                            if done {
+                                fetched_final_id = Some(game_id.clone());
+                            }
+                            Ok(())
+                        }
+                    }
+                }
+            },
             JobKind::Clips => body.map_err(|e| e.to_string()).and_then(|b| {
                 let clips = media::parse_playlist_items(&b, now).map_err(|e| e.to_string())?;
                 for c in clips.into_iter().rev() {
@@ -2184,12 +2346,20 @@ impl Runtime {
                     JobKind::Data(_) => "Data",
                     JobKind::News { .. } => "News feed",
                     JobKind::Clips => "Clips",
+                    JobKind::Detail { .. } => "Game summary",
                 };
                 let msg = format!("{what}: {e}");
                 let msg = endzone_core::secret::scrub(&msg, &self.stored.secret(SecretKind::Cfbd));
                 let msg =
                     endzone_core::secret::scrub(&msg, &self.stored.secret(SecretKind::Youtube));
                 engine.info(now, msg);
+            }
+        }
+        if let Some(id) = fetched_final_id {
+            if let Some(lease) = self.detail_lease.as_mut() {
+                if lease.game_id == id {
+                    lease.fetched_final = true;
+                }
             }
         }
         if matches!(job.kind, JobKind::Data(PollTarget::Scoreboard(_))) {
@@ -4432,6 +4602,201 @@ mod tests {
             r.addon_manifest_urls(),
             vec!["https://addons.example.net/manifest.json"]
         );
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    fn espn_live(name: &str) -> (Runtime, PathBuf) {
+        let (mut r, d) = rt(name);
+        r.save_settings(
+            NOW,
+            &serde_json::json!({
+                "dataAdapter": "espn",
+                "espnPersonalUseAck": true,
+                "espnSportPaths": [
+                    { "sport": "pro_basketball", "path": "basketball/pro" },
+                    { "sport": "hockey", "path": "hockey/pro" },
+                ],
+            }),
+        )
+        .unwrap();
+        (r, d)
+    }
+
+    fn on_board(r: &mut Runtime, games: Vec<Game>) {
+        let Mode::Live { engine, .. } = &mut r.mode else {
+            panic!("expected a live engine");
+        };
+        engine.ingest_scoreboard(NOW, games);
+    }
+
+    fn with_sport(id: &str, sport: Sport, status: GameStatus) -> Game {
+        let mut g = football(id, status);
+        g.sport = sport;
+        g
+    }
+
+    fn detail_jobs(jobs: &[Job]) -> Vec<String> {
+        jobs.iter()
+            .filter_map(|j| match &j.kind {
+                JobKind::Detail { game_id } => Some(game_id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn detail_is_demand_driven_for_non_football() {
+        let (mut r, d) = espn_live("detail-demand");
+        on_board(
+            &mut r,
+            vec![
+                football("fb", GameStatus::InProgress),
+                with_sport("bb", Sport::Basketball, GameStatus::InProgress),
+                with_sport("sc", Sport::Soccer, GameStatus::InProgress),
+            ],
+        );
+        assert!(r.game_detail(NOW, "fb").is_none());
+        assert!(
+            detail_jobs(&r.due_jobs(NOW)).is_empty(),
+            "football comes from the plays fetch"
+        );
+        assert!(r.game_detail(NOW, "sc").is_none());
+        assert!(
+            detail_jobs(&r.due_jobs(NOW)).is_empty(),
+            "soccer has no summary panel"
+        );
+        assert!(r.game_detail(NOW, "bb").is_none());
+        let jobs = r.due_jobs(NOW);
+        assert_eq!(detail_jobs(&jobs), vec!["bb".to_string()]);
+        assert!(jobs
+            .iter()
+            .any(|j| j.request.url.contains("summary?event=bb")));
+        assert!(detail_jobs(&r.due_jobs(NOW + 59_000)).is_empty());
+        assert_eq!(
+            detail_jobs(&r.due_jobs(NOW + 60_000)),
+            vec!["bb".to_string()]
+        );
+
+        let (mut phone, dp) = espn_live("detail-phone");
+        phone.detail_on_phone = true;
+        on_board(
+            &mut phone,
+            vec![with_sport("bb", Sport::Basketball, GameStatus::InProgress)],
+        );
+        phone.game_detail(NOW, "bb");
+        assert_eq!(detail_jobs(&phone.due_jobs(NOW)), vec!["bb".to_string()]);
+        assert!(detail_jobs(&phone.due_jobs(NOW + 119_000)).is_empty());
+        assert_eq!(
+            detail_jobs(&phone.due_jobs(NOW + 120_000)),
+            vec!["bb".to_string()]
+        );
+
+        let (mut metered, dm) = espn_live("detail-metered");
+        metered.schedule_policy.metered = true;
+        metered.schedule_policy.background = true;
+        on_board(
+            &mut metered,
+            vec![with_sport("bb", Sport::Basketball, GameStatus::InProgress)],
+        );
+        metered.game_detail(NOW, "bb");
+        assert!(
+            detail_jobs(&metered.due_jobs(NOW)).is_empty(),
+            "metered and backgrounded stays quiet"
+        );
+        metered.schedule_policy.background = false;
+        assert_eq!(detail_jobs(&metered.due_jobs(NOW)), vec!["bb".to_string()]);
+        // The panel stays open, so the UI renews the 150 s lease inside the 180 s gap.
+        metered.game_detail(NOW + 60_000, "bb");
+        assert!(detail_jobs(&metered.due_jobs(NOW + 179_000)).is_empty());
+        assert_eq!(
+            detail_jobs(&metered.due_jobs(NOW + 180_000)),
+            vec!["bb".to_string()]
+        );
+        let _ = std::fs::remove_dir_all(d);
+        let _ = std::fs::remove_dir_all(dp);
+        let _ = std::fs::remove_dir_all(dm);
+    }
+
+    #[test]
+    fn detail_lease_expires() {
+        let (mut r, d) = espn_live("detail-lease");
+        on_board(
+            &mut r,
+            vec![with_sport("bb", Sport::Basketball, GameStatus::InProgress)],
+        );
+        r.game_detail(NOW, "bb");
+        assert_eq!(detail_jobs(&r.due_jobs(NOW)), vec!["bb".to_string()]);
+        assert!(
+            detail_jobs(&r.due_jobs(NOW + 150_000)).is_empty(),
+            "the lease ends at 150 s when the panel stops renewing"
+        );
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn detail_never_fetched_without_espn_ack_or_on_cfbd() {
+        let (mut r, d) = rt("detail-gate");
+        assert!(r.game_detail(NOW, "bb").is_none());
+        assert!(detail_jobs(&r.due_jobs(NOW)).is_empty());
+        assert!(r
+            .save_settings(NOW, &serde_json::json!({"dataAdapter": "espn"}))
+            .is_err());
+        assert!(detail_jobs(&r.due_jobs(NOW)).is_empty());
+        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
+            .unwrap();
+        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
+            .unwrap();
+        on_board(
+            &mut r,
+            vec![with_sport("bb", Sport::Basketball, GameStatus::InProgress)],
+        );
+        assert!(r.game_detail(NOW, "bb").is_none());
+        assert!(detail_jobs(&r.due_jobs(NOW)).is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn final_detail_fetched_once() {
+        let (mut r, d) = espn_live("detail-final");
+        on_board(
+            &mut r,
+            vec![with_sport("bb", Sport::Basketball, GameStatus::Final)],
+        );
+        r.game_detail(NOW, "bb");
+        let job = r
+            .due_jobs(NOW)
+            .into_iter()
+            .find(|j| matches!(j.kind, JobKind::Detail { .. }))
+            .expect("the first summary");
+        r.ingest(
+            NOW,
+            &job,
+            Ok(
+                include_str!("../../crates/endzone-core/fixtures/espn/synthetic-no-leaders.json")
+                    .to_string(),
+            ),
+        );
+        assert!(
+            detail_jobs(&r.due_jobs(NOW + 60_000)).is_empty(),
+            "a final summary is not fetched again"
+        );
+        assert!(r.game_detail(NOW + 60_000, "bb").is_some());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn one_lease_at_a_time() {
+        let (mut r, d) = espn_live("detail-one");
+        on_board(
+            &mut r,
+            vec![
+                with_sport("bb", Sport::Basketball, GameStatus::InProgress),
+                with_sport("hk", Sport::Hockey, GameStatus::InProgress),
+            ],
+        );
+        r.game_detail(NOW, "bb");
+        r.game_detail(NOW, "hk");
+        assert_eq!(detail_jobs(&r.due_jobs(NOW)), vec!["hk".to_string()]);
         let _ = std::fs::remove_dir_all(d);
     }
 }

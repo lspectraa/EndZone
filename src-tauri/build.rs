@@ -40,6 +40,7 @@ const COMMANDS: &[&str] = &[
     "check_feed",
     "refresh_news",
     "open_news",
+    "game_detail",
     "open_external",
     "open_provider_window",
     "save_state_now",

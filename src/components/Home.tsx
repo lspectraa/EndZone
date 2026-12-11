@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import type { Bridge } from '../bridge/types';
 import type { EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '../types';
 import type { FavoriteTeam } from '../lib/favorites';
 import { liveSummary, pickHero } from '../lib/hero';
@@ -57,6 +58,8 @@ export function Home({
   newsOnLive = true,
   onOpenNews,
   onAllNews,
+  bridge = null,
+  detailRev = 0,
 }: {
   games: GameView[];
   /** Tiles that already have a stream. */
@@ -87,6 +90,8 @@ export function Home({
   newsOnLive?: boolean;
   onOpenNews?: (id: string) => void;
   onAllNews?: () => void;
+  bridge?: Bridge | null;
+  detailRev?: number;
 }) {
   useEffect(() => {
     onTitlePlayed?.();
@@ -385,7 +390,9 @@ export function Home({
           )}
         </>
       )}
-      {hero ? <StatsPanel game={hero.game} /> : null}
+      {hero ? (
+        <StatsPanel game={hero.game} bridge={bridge} detailRev={detailRev} headlines={news} />
+      ) : null}
       {LIVE_SECTION_ORDER.map((id) => sections[id])}
       {chosen.length > 0 && (
         <div className="tray home-pick" role="region" aria-label="Selected games">

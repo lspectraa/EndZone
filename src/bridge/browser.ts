@@ -10,6 +10,7 @@ import type {
   EntryChange,
   FeedCheck,
   FeedStatusView,
+  GameDetail,
   FoundStream,
   NewsItem,
   NewsPage,
@@ -1104,6 +1105,12 @@ export class BrowserBridge implements Bridge {
     if (item?.url) await this.openExternal(item.url);
   }
 
+  async gameDetail(gameId: string): Promise<GameDetail | null> {
+    const game = (this.frames[this.i]?.games ?? []).find((row) => row.id === gameId);
+    if (!game) return null;
+    return fictionalDetail(game);
+  }
+
   async openExternal(url: string): Promise<void> {
     if (validateHttpUrl(url)) return;
     window.open(url, '_blank', 'noopener,noreferrer');
@@ -1115,4 +1122,40 @@ export class BrowserBridge implements Bridge {
   async openProviderWindow(_tile: number, url: string): Promise<void> {
     return this.openExternal(url);
   }
+}
+
+/** A small made-up summary so the demo stats panel has something to draw. */
+function fictionalDetail(g: GameView): GameDetail | null {
+  const sport = g.sport ?? 'college_football';
+  if (sport === 'baseball' || sport === 'soccer') return null;
+  const hockey = sport === 'hockey';
+  const labels = hockey ? ['1', '2', '3'] : ['1', '2', '3', '4'];
+  const line = (team: GameView['away'], total: number) => ({
+    teamId: team.id,
+    abbr: team.abbr,
+    periods: labels.map(() => '0'),
+    total: String(total),
+  });
+  return {
+    gameId: g.id,
+    sport,
+    fetchedAt: 0,
+    final: g.status === 'final',
+    periodLabels: labels,
+    linescore: [line(g.away, g.awayScore), line(g.home, g.homeScore)],
+    teamStats: [
+      {
+        key: 'totalYards',
+        label: hockey ? 'Shots' : 'Total yards',
+        away: String(g.awayScore * 10),
+        home: String(g.homeScore * 10),
+        awayV: g.awayScore * 10,
+        homeV: g.homeScore * 10,
+        lowerIsBetter: false,
+      },
+    ],
+    leaders: [],
+    timeline: { kind: 'none' },
+    venue: null,
+  };
 }

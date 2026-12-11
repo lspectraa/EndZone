@@ -370,6 +370,7 @@ export function mockBridge(snap: UiSnapshot = snapshot(), settings: Settings = D
     })),
     refreshNews: vi.fn(async () => undefined),
     openNews: vi.fn(async () => undefined),
+    gameDetail: vi.fn(async () => null),
     openExternal: vi.fn(async () => undefined),
     openProviderWindow: vi.fn(async () => undefined),
   };

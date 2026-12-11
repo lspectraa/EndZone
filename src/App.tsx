@@ -787,6 +787,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           news={snap.news}
           newsAt={snap.now}
           newsOnLive={settings.newsOnLive}
+          bridge={bridge}
+          detailRev={snap.detailRev ?? 0}
           onOpenNews={setSummaryId}
           onAllNews={() => setScreen('news')}
         />

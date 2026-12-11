@@ -147,6 +147,94 @@ export type Sport =
   | 'college_basketball'
   | 'soccer';
 
+/** ESPN summary for "The game in numbers". Absent on CFBD and until a panel asks. */
+export interface GameDetail {
+  gameId: string;
+  sport: Sport;
+  fetchedAt: number;
+  final: boolean;
+  periodLabels: string[];
+  linescore: [LineRow, LineRow];
+  teamStats: StatRow[];
+  leaders: LeaderRow[];
+  timeline: GameTimeline;
+  venue: VenueLine | null;
+}
+
+export interface LineRow {
+  teamId: string;
+  abbr: string;
+  periods: string[];
+  total: string;
+}
+
+export interface StatRow {
+  key: string;
+  label: string;
+  away: string;
+  home: string;
+  awayV: number | null;
+  homeV: number | null;
+  lowerIsBetter: boolean;
+}
+
+export interface Leader {
+  name: string;
+  pos: string | null;
+  line: string;
+}
+
+export interface LeaderRow {
+  key: string;
+  label: string;
+  away: Leader | null;
+  home: Leader | null;
+}
+
+export interface ScoringPlay {
+  period: string;
+  clock: string;
+  teamId: string;
+  kind: string;
+  text: string;
+  away: number;
+  home: number;
+}
+
+export interface ScoringRun {
+  teamId: string;
+  pointsFor: number;
+  pointsAgainst: number;
+  startPeriod: string;
+  startClock: string;
+  endPeriod: string;
+  endClock: string;
+  away: number;
+  home: number;
+}
+
+export interface ScoringGoal {
+  period: string;
+  clock: string;
+  teamId: string;
+  text: string;
+  strength: string;
+  away: number;
+  home: number;
+}
+
+export type GameTimeline =
+  | { kind: 'scoringPlays'; plays: ScoringPlay[] }
+  | { kind: 'runs'; runs: ScoringRun[]; leadChanges: number; ties: number }
+  | { kind: 'goals'; goals: ScoringGoal[] }
+  | { kind: 'none' };
+
+export interface VenueLine {
+  name: string;
+  place: string;
+  attendance: number | null;
+}
+
 /** `middle` / `end`: between halves (the clock label says "Mid 5th" / "End 5th"). */
 export type InningHalf = 'top' | 'middle' | 'bottom' | 'end';
 
@@ -444,6 +532,8 @@ export interface UiSnapshot {
   toasts: ToastView[];
   news: NewsCard[];
   newsRev?: number;
+  /** Bumped when a cached game summary changes. The body stays off the snapshot. */
+  detailRev?: number;
   clips: Clip[];
   /** Absent when the data feed is healthy (and always in demo mode). */
   dataStatus?: DataStatus | null;

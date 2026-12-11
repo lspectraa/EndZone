@@ -39,6 +39,7 @@
     "allow-check-feed",
     "allow-refresh-news",
     "allow-open-news",
+    "allow-game-detail",
     "allow-open-external"
   ]
 }

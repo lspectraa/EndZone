@@ -7,6 +7,7 @@ import type {
   EntryChange,
   FeedCheck,
   FeedStatusView,
+  GameDetail,
   NewsPage,
   NewsQuery,
   FoundStream,
@@ -88,6 +89,8 @@ export interface Bridge {
   checkFeed(url: string): Promise<FeedCheck>;
   refreshNews(feedId?: string): Promise<void>;
   openNews(id: string): Promise<void>;
+  /** Cached summary for the open stats panel. Null on CFBD and until ESPN is acknowledged. */
+  gameDetail(gameId: string): Promise<GameDetail | null>;
   openExternal(url: string): Promise<void>;
   openProviderWindow(tile: number, url: string): Promise<void>;
 }

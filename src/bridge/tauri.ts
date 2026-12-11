@@ -9,6 +9,7 @@ import type {
   EntryChange,
   FeedCheck,
   FeedStatusView,
+  GameDetail,
   FoundStream,
   NewsPage,
   NewsQuery,
@@ -186,6 +187,9 @@ export class TauriBridge implements Bridge {
   }
   openNews(id: string): Promise<void> {
     return call('open_news', { id });
+  }
+  gameDetail(gameId: string): Promise<GameDetail | null> {
+    return call('game_detail', { gameId });
   }
   openExternal(url: string): Promise<void> {
     return call('open_external', { url });

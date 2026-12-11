@@ -21,7 +21,7 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 ## IPC surface
 
-The shell exposes **42 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
+The shell exposes **43 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
 pass 2 added `retry_data`, which takes no arguments and only clears the data-feed backoff; the
 mirror, game and linear-channel commands came with the source work; the Android app added
 `mobile_media`; the auto updater (2026-12-06, ADR-013) added the five Android update commands.
@@ -114,6 +114,7 @@ Input checks on the commands:
 | `check_feed` | URL through `parse_http_url`; bounded probe (2 MiB, same redirect rules); nothing saved |
 | `refresh_news` | optional feed id must exist |
 | `open_news` | an id only; opens the **stored** http(s) URL; the webview never passes a URL |
+| `game_detail` | the game id must be on the board; ESPN acknowledgement and adapter checked; renews a 150 s lease |
 | `open_external` | http(s) only, strict URL rules |
 | `open_provider_window` | strict URL rules, tile < 8. The window navigates only to http(s) and has no IPC. Not built on Android (the mobile stub is never granted) |
 | `find_another_stream` | tile index only. The replacement comes from the shell's catalog search, never a URL from the UI. Refuses demo mode, a tile with no stream, and a linear channel |

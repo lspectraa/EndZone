@@ -1119,6 +1119,14 @@ impl LivePoller {
         self.adapter.kind()
     }
 
+    /// ESPN summary for a non-football board. Football already gets this body with plays.
+    pub fn detail_request(&self, game_id: &str, sport: Sport) -> Option<crate::http::HttpRequest> {
+        if self.adapter.kind() != AdapterKind::Espn {
+            return None;
+        }
+        self.adapter.detail_request_for(game_id, sport)
+    }
+
     pub fn used_this_month(&self) -> u32 {
         self.planner.used_this_month()
     }

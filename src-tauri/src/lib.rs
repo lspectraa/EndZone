@@ -1598,6 +1598,18 @@ fn refresh_news(state: State<'_, AppState>, feed_id: Option<String>) -> Result<(
     state.lock().refresh_news(feed_id.as_deref())
 }
 
+/// Cached ESPN summary for the open stats panel. Renews a 150 s lease for basketball
+/// and hockey. Football is already filled by the plays fetch. CFBD and an
+/// unacknowledged ESPN adapter return nothing.
+#[tauri::command]
+fn game_detail(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<Option<endzone_core::detail::GameDetail>, String> {
+    arg(&game_id, "game id")?;
+    Ok(state.lock().game_detail(now_ms(), &game_id))
+}
+
 /// Open the stored link for a headline. The webview sends an id, never a URL.
 #[tauri::command]
 fn open_news(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
@@ -1897,6 +1909,7 @@ pub fn run() {
             check_feed,
             refresh_news,
             open_news,
+            game_detail,
             open_external,
             open_provider_window,
             save_state_now,
