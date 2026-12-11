@@ -53,9 +53,11 @@ export function useRowFit(ref: RefObject<HTMLElement | null>, spec: RowSpec, fal
     const read = (next: number) => {
       if (next > 0) setHeight(next);
     };
+    // Always the border box: `padY` in the spec already counts the padding and borders, and the
+    // observer's contentRect would leave them out a second time.
     read(el.getBoundingClientRect().height);
-    const observer = new ResizeObserver((entries) => {
-      read(entries[0]?.contentRect.height ?? 0);
+    const observer = new ResizeObserver(() => {
+      read(el.getBoundingClientRect().height);
     });
     observer.observe(el);
     return () => observer.disconnect();

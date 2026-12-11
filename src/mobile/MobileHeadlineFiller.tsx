@@ -64,7 +64,7 @@ export function MobileHeadlineFiller({
   return (
     <section
       ref={ref}
-      className={`m-hfill${narrow ? ' narrow' : ''}`}
+      className={`m-hfill${narrow ? ' narrow' : ''}${controls ? ' ctl' : ''}`}
       data-filler="true"
       aria-label={
         shown.length > 0
@@ -75,7 +75,13 @@ export function MobileHeadlineFiller({
     >
       {fit.showHeader && (
         <header>
-          Headlines <span className="news-nosound">No sound</span>
+          <span className="m-hfill-k">Headlines</span>
+          {shown.length > 0 && !narrow && (
+            <span className="m-hfill-of" aria-hidden="true">
+              {offset + 1}–{offset + shown.length} of {total}
+            </span>
+          )}
+          <span className="news-nosound">No sound</span>
         </header>
       )}
       <ul>

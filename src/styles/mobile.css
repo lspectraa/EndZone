@@ -2554,49 +2554,139 @@
 }
 .m-hfill {
   min-width: 0;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  padding: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border: 1px dashed var(--line-2, var(--line));
+  background: var(--news-surface);
+  /* 3 + 3 + the 1 px borders = useRowFit's padY of 8; the header is its 22 px. */
+  padding: 3px 8px;
 }
 .m-wall[data-view='p13'] .m-hfill {
   grid-column: 1;
 }
+/* Portrait rows size to their content, so a filler sized by its own rows would shrink a row at a
+   time. Give it room for two whole rows and the header (22 + 2 x 64 + 6 + 8; narrow 2 x 44). */
+.m-app:not([data-landscape='1']) .m-hfill {
+  height: 164px;
+}
+.m-app:not([data-landscape='1']) .m-hfill.narrow {
+  height: 124px;
+}
+/* With the controls on screen the filler shows one row and no header (64 + 8; narrow 44 + 8). */
+.m-app:not([data-landscape='1']) .m-hfill.ctl {
+  height: 72px;
+}
+.m-app:not([data-landscape='1']) .m-hfill.ctl.narrow {
+  height: 52px;
+}
 .m-hfill header {
-  font: 700 12px var(--f-ui);
-  margin-bottom: 4px;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  height: 22px;
+  flex: none;
+  min-width: 0;
+}
+.m-hfill-k {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  background: var(--band, var(--news-chip));
+  color: var(--paper, var(--ink));
+  font: 800 9.5px var(--f-num);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.m-hfill-of {
+  min-width: 0;
+  line-height: 18px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 600 10px var(--f-num);
+  color: var(--news-meta);
+}
+.m-hfill header .news-nosound {
+  margin-left: auto;
+  flex: none;
+  padding: 3px 5px;
+  font: 700 8.5px var(--f-num);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 .m-hfill ul {
   list-style: none;
   margin: 0;
   padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
 }
 .m-hfill button {
   display: grid;
-  gap: 4px;
+  grid-template-columns: 56px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  column-gap: 8px;
+  align-items: start;
   width: 100%;
+  height: 64px;
+  overflow: hidden;
   text-align: left;
-  border: 0;
-  background: none;
-  color: inherit;
-  padding: 4px 0;
+  border: 1px solid var(--line);
+  background: var(--news-chip);
+  color: var(--ink);
+  padding: 4px 6px 4px 4px;
+}
+.m-hfill .m-hfill-g,
+.m-hfill img {
+  grid-row: 1 / span 2;
+  width: 56px;
+  height: 40px;
+  object-fit: cover;
+  background: var(--news-surface);
+  color: var(--news-chip-ink);
+}
+.m-hfill .m-hfill-g {
+  display: grid;
+  place-items: center;
+  font: 700 10px var(--f-num);
+  letter-spacing: 0.08em;
+}
+.m-hfill-m {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 700 9.5px/12px var(--f-num);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--news-meta);
 }
 .m-hfill strong {
   display: -webkit-box;
   -webkit-line-clamp: var(--hl-row-title-lines, 3);
   -webkit-box-orient: vertical;
   overflow: hidden;
+  font: 700 12px/1.2 var(--f-ui);
+}
+.m-hfill.narrow button {
+  grid-template-columns: 32px minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  height: 44px;
 }
 .m-hfill.narrow .m-hfill-g,
 .m-hfill.narrow img {
+  grid-row: 1;
   width: 32px;
   height: 32px;
+  font-size: 8px;
 }
-.m-hfill .m-hfill-g,
-.m-hfill img {
-  width: 56px;
-  height: 36px;
-  object-fit: cover;
-  background: var(--panel);
+.m-hfill.narrow strong {
+  -webkit-line-clamp: 2;
 }
 .m-gtabs [role='tablist'] {
   display: flex;

@@ -24,7 +24,8 @@ function card(n: number): NewsCard {
   };
 }
 
-const rect: Rect = { x: 10, y: 20, w: 320, h: 260 };
+// Room for a header, three rows and the reduced-motion Next set button (30 + 3 x 56 + 12 + 50 + 18).
+const rect: Rect = { x: 10, y: 20, w: 320, h: 280 };
 
 describe('HeadlineFiller', () => {
   afterEach(() => {
@@ -84,6 +85,37 @@ describe('HeadlineFiller', () => {
     expect(document.querySelector('video, audio, [aria-keyshortcuts], input[type="range"]')).toBeNull();
     expect(screen.queryByRole('button', { name: /mute|volume/i })).toBeNull();
     expect(screen.getByText('No sound')).toBeInTheDocument();
+  });
+
+  it('keeps room for the Next set button when motion is reduced', () => {
+    const cards = Array.from({ length: 12 }, (_, i) => card(i));
+    const short = { ...rect, h: 260 };
+    const { unmount } = render(
+      <HeadlineFiller
+        rect={short}
+        cards={cards}
+        offset={0}
+        total={12}
+        now={0}
+        reducedMotion={false}
+        onOpen={() => undefined}
+      />,
+    );
+    expect(screen.getByRole('region', { name: 'Headlines, 1 to 3 of 12, no sound' })).toBeInTheDocument();
+    unmount();
+    render(
+      <HeadlineFiller
+        rect={short}
+        cards={cards}
+        offset={0}
+        total={12}
+        now={0}
+        reducedMotion
+        onOpen={() => undefined}
+      />,
+    );
+    expect(screen.getByRole('region', { name: 'Headlines, 1 to 2 of 12, no sound' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next set ›' })).toBeInTheDocument();
   });
 
   it('pages are disjoint and rotate every 20 s, paused on hover/focus, off with reduced motion', () => {

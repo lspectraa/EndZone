@@ -4,7 +4,10 @@ import { useRowFit, type RowSpec } from '../../lib/useRowFit';
 import type { NewsCard } from '../../types';
 import { HeadlineRow } from './HeadlineRows';
 
-const SPEC: RowSpec = { header: 28, footer: 22, row: 56, gap: 6, padY: 12, max: 3 };
+// Matches news.css: a 24 px header and 6 px gaps, 56 px rows, 8 px padding plus 1 px borders. The
+// footer is the one-line note, or the 44 px Next set button when motion is reduced.
+const SPEC: RowSpec = { header: 30, footer: 22, row: 56, gap: 6, padY: 18, max: 3 };
+const SPEC_REDUCED: RowSpec = { ...SPEC, footer: 50 };
 const ROTATE_MS = 20_000;
 
 interface Props {
@@ -20,7 +23,7 @@ interface Props {
 /** A spare multiview rectangle filled with headlines. It is not a tile and it has no audio. */
 export function HeadlineFiller({ rect, cards, offset, total, now, reducedMotion, onOpen }: Props) {
   const ref = useRef<HTMLElement>(null);
-  const fit = useRowFit(ref, SPEC, rect.h);
+  const fit = useRowFit(ref, reducedMotion ? SPEC_REDUCED : SPEC, rect.h);
   const rows = fit.rows;
   const pages = rows > 0 ? Math.max(1, Math.ceil(cards.length / rows)) : 1;
   const [turn, setTurn] = useState(0);
@@ -78,6 +81,7 @@ export function HeadlineFiller({ rect, cards, offset, total, now, reducedMotion,
             ))}
           </ul>
           {pages > 1 &&
+            fit.showFooter &&
             (reducedMotion ? (
               <button
                 type="button"
@@ -87,9 +91,7 @@ export function HeadlineFiller({ rect, cards, offset, total, now, reducedMotion,
                 Next set ›
               </button>
             ) : (
-              fit.showFooter && (
-                <p className="hl-fill-foot">A new set every 20 s · paused while you point at it</p>
-              )
+              <p className="hl-fill-foot">A new set every 20 s · paused while you point at it</p>
             ))}
         </>
       )}
