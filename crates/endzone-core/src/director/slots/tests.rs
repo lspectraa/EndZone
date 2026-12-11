@@ -1566,6 +1566,73 @@ mod real {
     }
 
     #[test]
+    fn audio_moves_to_the_best_shown_tile_that_can_be_heard() {
+        // Dec 9 audit E8: not blindly the first screen, which may be in a break.
+        let (_, s) = phone();
+        let mut snap = s.clone();
+        let v = snap.slots.as_mut().unwrap();
+        v.order.retain(|t| *t != 0);
+        let first = v.order[0];
+        for t in &mut snap.tiles {
+            if t.index == first {
+                t.brk.muted = true;
+            }
+        }
+        let expected = *snap
+            .slots
+            .as_ref()
+            .unwrap()
+            .order
+            .iter()
+            .filter(|t| **t != first)
+            .max_by(|a, b| {
+                score_of(&s, **a)
+                    .partial_cmp(&score_of(&s, **b))
+                    .unwrap()
+                    .then(b.cmp(a))
+            })
+            .unwrap();
+        let mut audio = Some(0);
+        crate::engine::hear_shown_tile(&mut snap, &mut audio, true);
+        assert_eq!(snap.audio_tile, Some(expected));
+        assert_eq!(audio, Some(expected), "the director follows the heard tile");
+        assert_eq!(
+            snap.tiles.iter().find(|t| t.audible).map(|t| t.index),
+            Some(expected)
+        );
+        // With the director off only the snapshot moves; the user's pick is kept.
+        let mut snap = s.clone();
+        snap.slots.as_mut().unwrap().order.retain(|t| *t != 0);
+        let mut mine = Some(0);
+        crate::engine::hear_shown_tile(&mut snap, &mut mine, false);
+        assert_ne!(snap.audio_tile, Some(0));
+        assert_eq!(mine, Some(0));
+    }
+
+    #[test]
+    fn the_users_audio_pick_comes_back_after_its_stream_plays_again() {
+        let (mut e, _) = phone();
+        assert!(e.command(1_500, Command::SetDirector { on: false }).ok);
+        let s = e.tick(1_500);
+        let w = weakest_shown(&s);
+        assert!(e.command(1_600, Command::SetAudioTile { tile: w }).ok);
+        let s = e.tick(1_600);
+        assert_eq!(s.audio_tile, Some(w));
+        let set = |unplayable: Vec<u8>| Command::SetSlots {
+            capacity: 4,
+            unplayable,
+        };
+        assert!(e.command(2_000, set(vec![w])).ok);
+        let s = e.tick(2_000);
+        assert!(!shown(&s).contains(&w));
+        assert_ne!(s.audio_tile, Some(w), "a shown tile is heard meanwhile");
+        assert!(e.command(3_000, set(vec![])).ok);
+        let s = e.tick(2_000 + 300_000 + 1);
+        assert!(shown(&s).contains(&w), "{:?}", shown(&s));
+        assert_eq!(s.audio_tile, Some(w), "the user's pick is heard again");
+    }
+
+    #[test]
     fn unplayable_and_sourceless_tiles_are_not_candidates() {
         let (mut e, _) = phone();
         e.command(
