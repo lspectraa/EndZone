@@ -116,6 +116,17 @@ pub trait DataAdapter: Send + Sync {
 
     fn parse_plays(&self, game_id: &str, body: &str) -> Result<PlaysUpdate, DataError>;
 
+    /// [`Self::parse_plays`] for a game whose sport the caller already knows.
+    fn parse_plays_for(
+        &self,
+        game_id: &str,
+        sport: Sport,
+        body: &str,
+    ) -> Result<PlaysUpdate, DataError> {
+        let _ = sport;
+        self.parse_plays(game_id, body)
+    }
+
     /// Per-play win probability, when it is a separate call.
     fn win_prob_request(&self, game_id: &str) -> Option<HttpRequest>;
     fn parse_win_prob(&self, game_id: &str, body: &str) -> Result<Vec<WinProbPoint>, DataError>;

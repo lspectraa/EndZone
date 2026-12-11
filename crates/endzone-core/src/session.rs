@@ -1286,7 +1286,8 @@ impl LivePoller {
                 engine.slate.apply_pregame(&rows);
             }
             PollTarget::Plays(g) => {
-                let up = self.adapter.parse_plays(g, body)?;
+                let sport = engine.slate.game(g).map(|gm| gm.sport).unwrap_or_default();
+                let up = self.adapter.parse_plays_for(g, sport, body)?;
                 engine.ingest_plays(now, g, up);
             }
             PollTarget::WinProb(g) => {
