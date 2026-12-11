@@ -10,6 +10,8 @@ pub mod parse;
 pub mod rank;
 pub mod relevance;
 pub mod sanitize;
+pub mod schedule;
+pub mod store;
 pub mod url;
 
 pub use builtin::{by_id, feed_key, user_feed_id, BuiltinFeed, BUILTIN_FEEDS};

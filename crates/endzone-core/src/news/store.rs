@@ -1,0 +1,611 @@
+//! Headlines on disk. One JSON file, at most 500 items, rebuilt from the
+//! network when it is missing or from a version this build does not know.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::config::{NewsConfig, MAX_ITEMS, RETENTION_MS};
+use super::dedup;
+use super::rank::{self, Ranked};
+use super::schedule::FeedState;
+use super::NewsItem;
+use crate::model::{Millis, Sport};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewsQuery {
+    #[serde(default)]
+    pub ids: Vec<String>,
+    #[serde(default)]
+    pub sport: Option<Sport>,
+    /// `"builtin"`, `"user"`, or a feed id.
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub team: Option<String>,
+    #[serde(default)]
+    pub my_teams: bool,
+    #[serde(default)]
+    pub before: Option<Millis>,
+    #[serde(default = "default_limit")]
+    pub limit: usize,
+}
+
+fn default_limit() -> usize {
+    30
+}
+
+impl Default for NewsQuery {
+    fn default() -> Self {
+        Self {
+            ids: Vec::new(),
+            sport: None,
+            source: None,
+            team: None,
+            my_teams: false,
+            before: None,
+            limit: 30,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewsCounts {
+    pub stories: usize,
+    pub feeds_on: usize,
+    pub for_your_teams: usize,
+}
+
+/// A stored item plus the two flags the page draws.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewsView {
+    #[serde(flatten)]
+    pub item: NewsItem,
+    pub your_team: bool,
+    pub on_tile: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewsPage {
+    pub items: Vec<NewsView>,
+    pub rev: u64,
+    pub counts: NewsCounts,
+    pub updated_at: Option<Millis>,
+    pub failing: u8,
+    pub stale: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct RankCtx<'a> {
+    pub now: Millis,
+    pub enabled: &'a [String],
+    pub favourite_teams: &'a [String],
+    pub live_games: &'a [String],
+    pub on_tile: &'a BTreeMap<String, u8>,
+    pub cfg: &'a NewsConfig,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MergeResult {
+    pub added: usize,
+    pub updated: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct File {
+    version: u32,
+    items: Vec<NewsItem>,
+    feeds: BTreeMap<String, FeedState>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewsStore {
+    pub rev: u64,
+    pub items: Vec<NewsItem>,
+    pub feeds: BTreeMap<String, FeedState>,
+}
+
+impl Default for NewsStore {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
+impl NewsStore {
+    pub fn empty() -> Self {
+        Self {
+            rev: 0,
+            items: Vec::new(),
+            feeds: BTreeMap::new(),
+        }
+    }
+
+    pub fn from_json(text: &str) -> Self {
+        let Ok(file) = serde_json::from_str::<File>(text) else {
+            return Self::empty();
+        };
+        if file.version != 1 {
+            return Self::empty();
+        }
+        Self {
+            rev: 1,
+            items: file.items,
+            feeds: file.feeds,
+        }
+    }
+
+    pub fn to_json(&self) -> String {
+        let file = File {
+            version: 1,
+            items: self.items.clone(),
+            feeds: self.feeds.clone(),
+        };
+        serde_json::to_string(&file)
+            .unwrap_or_else(|_| "{\"version\":1,\"items\":[],\"feeds\":{}}".into())
+    }
+
+    pub fn merge(
+        &mut self,
+        feed_id: &str,
+        incoming: Vec<NewsItem>,
+        now: Millis,
+        order: &[String],
+    ) -> MergeResult {
+        let mut added = 0;
+        let mut updated = 0;
+        for mut item in incoming {
+            item.feed_id = feed_id.to_string();
+            if let Some(existing) = self.items.iter_mut().find(|i| i.id == item.id) {
+                let first = existing.first_seen;
+                *existing = item;
+                existing.first_seen = first;
+                updated += 1;
+            } else {
+                if item.first_seen == 0 {
+                    item.first_seen = now;
+                }
+                self.items.push(item);
+                added += 1;
+            }
+        }
+        dedup::dedup(&mut self.items, order);
+        let visible = self
+            .items
+            .iter()
+            .filter(|i| i.feed_id == feed_id && i.dup_of.is_none());
+        let count = visible.clone().count();
+        let has_images = visible.clone().any(|i| i.image.is_some());
+        let state = self.feeds.entry(feed_id.to_string()).or_default();
+        state.items = count as u32;
+        state.has_images = has_images;
+        self.rev = self.rev.wrapping_add(1);
+        MergeResult { added, updated }
+    }
+
+    pub fn prune(&mut self, now: Millis) {
+        let keep_after = now.saturating_sub(RETENTION_MS);
+        self.items.retain(|i| i.at.max(i.first_seen) >= keep_after);
+        if self.items.len() > MAX_ITEMS {
+            self.items
+                .sort_by_key(|i| std::cmp::Reverse(i.at.max(i.first_seen)));
+            self.items.truncate(MAX_ITEMS);
+        }
+    }
+
+    pub fn remove_feed(&mut self, id: &str) {
+        self.feeds.remove(id);
+        self.rev = self.rev.wrapping_add(1);
+    }
+
+    pub fn query(&self, q: &NewsQuery, ctx: &RankCtx<'_>) -> NewsPage {
+        let mut rows: Vec<&NewsItem> = self
+            .items
+            .iter()
+            .filter(|i| i.dup_of.is_none())
+            .filter(|i| ctx.enabled.iter().any(|id| id == &i.feed_id))
+            .filter(|i| q.ids.is_empty() || q.ids.iter().any(|id| id == &i.id))
+            .filter(|i| q.sport.is_none_or(|s| i.sport == Some(s)))
+            .filter(|i| match q.source.as_deref() {
+                None => true,
+                Some("builtin") => i.builtin,
+                Some("user") => !i.builtin,
+                Some(id) => i.feed_id == id,
+            })
+            .filter(|i| {
+                q.team
+                    .as_ref()
+                    .is_none_or(|t| i.teams.iter().any(|id| id == t))
+            })
+            .filter(|i| {
+                !q.my_teams
+                    || i.teams
+                        .iter()
+                        .any(|t| ctx.favourite_teams.iter().any(|f| f == t))
+            })
+            .filter(|i| q.before.is_none_or(|b| i.at < b))
+            .collect();
+        rows.sort_by(|a, b| b.at.cmp(&a.at).then(a.id.cmp(&b.id)));
+        let limit = q.limit.clamp(1, 60);
+        let stories = rows.len();
+        let for_your_teams = rows
+            .iter()
+            .filter(|i| {
+                i.teams
+                    .iter()
+                    .any(|t| ctx.favourite_teams.iter().any(|f| f == t))
+            })
+            .count();
+        let items = rows.into_iter().take(limit).map(|i| view(i, ctx)).collect();
+        NewsPage {
+            items,
+            rev: self.rev,
+            counts: NewsCounts {
+                stories,
+                feeds_on: ctx.enabled.len(),
+                for_your_teams,
+            },
+            updated_at: self.feeds.values().filter_map(|f| f.last_ok).max(),
+            failing: self.feeds.values().filter(|f| f.fail_count >= 3).count() as u8,
+            stale: self.stale(ctx),
+        }
+    }
+
+    pub fn top_cards(&self, n: usize, ctx: &RankCtx<'_>) -> Vec<NewsView> {
+        let ranked: Vec<(f64, &NewsItem)> = self
+            .items
+            .iter()
+            .filter(|i| i.dup_of.is_none())
+            .filter(|i| ctx.enabled.iter().any(|id| id == &i.feed_id))
+            .map(|i| {
+                let order = ctx
+                    .enabled
+                    .iter()
+                    .position(|id| id == &i.feed_id)
+                    .unwrap_or(0);
+                let your = i
+                    .teams
+                    .iter()
+                    .any(|t| ctx.favourite_teams.iter().any(|f| f == t));
+                let on = i
+                    .game_id
+                    .as_ref()
+                    .and_then(|g| ctx.on_tile.get(g))
+                    .is_some();
+                let live = i
+                    .game_id
+                    .as_ref()
+                    .is_some_and(|g| ctx.live_games.iter().any(|id| id == g));
+                let s = rank::score(
+                    ctx.now,
+                    i.at,
+                    your,
+                    on,
+                    live,
+                    order,
+                    ctx.enabled.len(),
+                    ctx.cfg,
+                );
+                (s, i)
+            })
+            .collect();
+        let mut keys: Vec<Ranked> = ranked
+            .iter()
+            .map(|(s, i)| Ranked {
+                id: i.id.clone(),
+                at: i.at,
+                score: *s,
+            })
+            .collect();
+        rank::sort_by_score(&mut keys);
+        keys.truncate(n.min(12));
+        keys.into_iter()
+            .filter_map(|k| {
+                ranked
+                    .iter()
+                    .find(|(_, i)| i.id == k.id)
+                    .map(|(_, i)| view(i, ctx))
+            })
+            .collect()
+    }
+
+    fn stale(&self, ctx: &RankCtx<'_>) -> bool {
+        if self.feeds.is_empty() {
+            return false;
+        }
+        let window = ctx.cfg.interval_ms.saturating_mul(3);
+        self.feeds.values().all(|f| match f.last_ok {
+            Some(ok) => ctx.now.saturating_sub(ok) > window,
+            None => true,
+        })
+    }
+}
+
+fn view(item: &NewsItem, ctx: &RankCtx<'_>) -> NewsView {
+    let your_team = item
+        .teams
+        .iter()
+        .any(|t| ctx.favourite_teams.iter().any(|f| f == t));
+    let on_tile = item
+        .game_id
+        .as_ref()
+        .and_then(|g| ctx.on_tile.get(g).copied());
+    NewsView {
+        item: item.clone(),
+        your_team,
+        on_tile,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Sport;
+
+    fn item(id: &str, feed: &str, at: Millis) -> NewsItem {
+        NewsItem {
+            id: id.into(),
+            feed_id: feed.into(),
+            source: feed.into(),
+            builtin: feed.starts_with("espn") || feed.starts_with("yahoo"),
+            headline: format!("Headline {id}"),
+            teaser: None,
+            author: None,
+            categories: Vec::new(),
+            via: None,
+            at,
+            at_from_feed: true,
+            first_seen: at,
+            url: None,
+            image: None,
+            sport: Some(Sport::CollegeFootball),
+            teams: vec!["cwt".into()],
+            game_id: None,
+            also_in: Vec::new(),
+            guid: None,
+            dup_of: None,
+        }
+    }
+
+    fn ctx<'a>(
+        enabled: &'a [String],
+        fav: &'a [String],
+        cfg: &'a NewsConfig,
+        tiles: &'a BTreeMap<String, u8>,
+    ) -> RankCtx<'a> {
+        RankCtx {
+            now: 1_000_000,
+            enabled,
+            favourite_teams: fav,
+            live_games: &[],
+            on_tile: tiles,
+            cfg,
+        }
+    }
+
+    #[test]
+    fn merge_adds_and_updates_without_duplicates() {
+        let mut store = NewsStore::empty();
+        let order = vec!["espn".into()];
+        let first = store.merge("espn", vec![item("a", "espn", 10)], 10, &order);
+        assert_eq!(
+            first,
+            MergeResult {
+                added: 1,
+                updated: 0
+            }
+        );
+        let mut again = item("a", "espn", 20);
+        again.headline = "Updated".into();
+        let second = store.merge("espn", vec![again], 20, &order);
+        assert_eq!(
+            second,
+            MergeResult {
+                added: 0,
+                updated: 1
+            }
+        );
+        assert_eq!(store.items.len(), 1);
+        assert_eq!(store.items[0].headline, "Updated");
+        assert_eq!(store.items[0].first_seen, 10);
+    }
+
+    #[test]
+    fn prune_by_age_and_cap() {
+        let mut store = NewsStore::empty();
+        store.items.push(item("old", "espn", 1));
+        store.prune(RETENTION_MS + 10_000);
+        assert!(store.items.is_empty());
+
+        let mut store = NewsStore::empty();
+        let now = 1_000_000;
+        for i in 0..MAX_ITEMS + 1 {
+            store
+                .items
+                .push(item(&format!("n{i}"), "espn", now - 1_000 + i as u64));
+        }
+        store.prune(now);
+        assert_eq!(store.items.len(), MAX_ITEMS);
+        assert!(store.items.iter().all(|i| i.id != "n0"));
+    }
+
+    #[test]
+    fn disabled_feed_items_hidden_from_query() {
+        let mut store = NewsStore::empty();
+        let order = vec!["espn".into(), "mine".into()];
+        store.merge("espn", vec![item("a", "espn", 10)], 10, &order);
+        store.merge("mine", vec![item("b", "mine", 11)], 11, &order);
+        let enabled = vec!["espn".into()];
+        let fav = Vec::new();
+        let cfg = NewsConfig::default();
+        let tiles = BTreeMap::new();
+        let page = store.query(&NewsQuery::default(), &ctx(&enabled, &fav, &cfg, &tiles));
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].item.feed_id, "espn");
+    }
+
+    #[test]
+    fn removed_feed_state_is_deleted() {
+        let mut store = NewsStore::empty();
+        store.merge("mine", vec![item("b", "mine", 11)], 11, &["mine".into()]);
+        assert!(store.feeds.contains_key("mine"));
+        store.remove_feed("mine");
+        assert!(!store.feeds.contains_key("mine"));
+        assert_eq!(store.items.len(), 1);
+    }
+
+    #[test]
+    fn store_round_trip_and_unknown_version_resets() {
+        let mut store = NewsStore::empty();
+        store.merge("espn", vec![item("a", "espn", 10)], 10, &["espn".into()]);
+        let back = NewsStore::from_json(&store.to_json());
+        assert_eq!(back.items, store.items);
+        assert_eq!(back.feeds, store.feeds);
+        let reset = NewsStore::from_json("{\"version\":9,\"items\":[{\"id\":\"x\"}],\"feeds\":{}}");
+        assert!(reset.items.is_empty());
+        assert!(NewsStore::from_json("not json").items.is_empty());
+    }
+
+    #[test]
+    fn query_filters_sport_source_team_mine() {
+        let mut store = NewsStore::empty();
+        let mut hoops = item("h", "espn", 30);
+        hoops.sport = Some(Sport::CollegeBasketball);
+        hoops.teams = vec!["iws".into()];
+        let mut user = item("u", "mine", 20);
+        user.builtin = false;
+        user.teams = vec!["cwt".into()];
+        store.merge(
+            "espn",
+            vec![item("a", "espn", 40), hoops],
+            40,
+            &["espn".into(), "mine".into()],
+        );
+        store.merge("mine", vec![user], 20, &["espn".into(), "mine".into()]);
+        let enabled = vec!["espn".into(), "mine".into()];
+        let fav = vec!["cwt".into()];
+        let cfg = NewsConfig::default();
+        let tiles = BTreeMap::new();
+        let c = ctx(&enabled, &fav, &cfg, &tiles);
+        let football = store.query(
+            &NewsQuery {
+                sport: Some(Sport::CollegeFootball),
+                ..NewsQuery::default()
+            },
+            &c,
+        );
+        assert!(football
+            .items
+            .iter()
+            .all(|i| i.item.sport == Some(Sport::CollegeFootball)));
+        let users = store.query(
+            &NewsQuery {
+                source: Some("user".into()),
+                ..NewsQuery::default()
+            },
+            &c,
+        );
+        assert_eq!(users.items.len(), 1);
+        assert!(!users.items[0].item.builtin);
+        let team = store.query(
+            &NewsQuery {
+                team: Some("iws".into()),
+                ..NewsQuery::default()
+            },
+            &c,
+        );
+        assert_eq!(team.items.len(), 1);
+        let mine = store.query(
+            &NewsQuery {
+                my_teams: true,
+                ..NewsQuery::default()
+            },
+            &c,
+        );
+        assert!(mine.items.iter().all(|i| i.your_team));
+        assert!(mine
+            .items
+            .iter()
+            .any(|i| i.item.id == "u" || i.item.id == "a"));
+    }
+
+    #[test]
+    fn query_pages_with_before() {
+        let mut store = NewsStore::empty();
+        let order = ["espn".into()];
+        store.merge(
+            "espn",
+            vec![
+                item("a", "espn", 10),
+                item("b", "espn", 20),
+                item("c", "espn", 30),
+            ],
+            30,
+            &order,
+        );
+        let enabled = vec!["espn".into()];
+        let fav = Vec::new();
+        let cfg = NewsConfig::default();
+        let tiles = BTreeMap::new();
+        let page = store.query(
+            &NewsQuery {
+                limit: 1,
+                ..NewsQuery::default()
+            },
+            &ctx(&enabled, &fav, &cfg, &tiles),
+        );
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].item.id, "c");
+        let older = store.query(
+            &NewsQuery {
+                before: Some(page.items[0].item.at),
+                limit: 2,
+                ..NewsQuery::default()
+            },
+            &ctx(&enabled, &fav, &cfg, &tiles),
+        );
+        assert_eq!(
+            older
+                .items
+                .iter()
+                .map(|i| i.item.id.as_str())
+                .collect::<Vec<_>>(),
+            ["b", "a"]
+        );
+    }
+
+    #[test]
+    fn top_cards_capped_at_12() {
+        let mut store = NewsStore::empty();
+        let batch: Vec<_> = (0..15).map(|i| item(&format!("n{i}"), "espn", i)).collect();
+        store.merge("espn", batch, 20, &["espn".into()]);
+        let enabled = vec!["espn".into()];
+        let fav = Vec::new();
+        let cfg = NewsConfig::default();
+        let tiles = BTreeMap::new();
+        let cards = store.top_cards(20, &ctx(&enabled, &fav, &cfg, &tiles));
+        assert_eq!(cards.len(), 12);
+    }
+
+    #[test]
+    fn not_modified_keeps_items() {
+        let mut store = NewsStore::empty();
+        store.merge("espn", vec![item("a", "espn", 10)], 10, &["espn".into()]);
+        let before = store.items.clone();
+        let mut state = store.feeds.get("espn").cloned().unwrap_or_default();
+        super::super::schedule::plan_not_modified(
+            &mut state,
+            50,
+            "espn",
+            super::super::schedule::SchedulePolicy::DESKTOP,
+            &NewsConfig::default(),
+        );
+        store.feeds.insert("espn".into(), state);
+        assert_eq!(store.items, before);
+        assert!(store.feeds["espn"].last_ok.is_some());
+    }
+}
