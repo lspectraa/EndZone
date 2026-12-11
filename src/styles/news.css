@@ -506,6 +506,24 @@
   padding: 0;
 }
 
+.hl-fill header,
+.hl-fill li button {
+  min-width: 0;
+}
+.hl-fill header span:first-child,
+.hl-fill li button > span:not(.hl-strip) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.hl-fill li strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-width: 0;
+}
 .hl-fill li button {
   width: 100%;
   min-height: 44px;

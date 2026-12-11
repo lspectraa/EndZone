@@ -57,6 +57,29 @@ const SHOTS = [
   { name: 'settings-director', q: '&settings=1&page=director' },
   { name: 'settings-phone', q: '&settings=1&page=phone' },
   { name: 'pip-layout', q: '&pip=1', size: [384, 216] },
+  { name: 'news', q: '&tab=news' },
+  { name: 'feeds', q: '&tab=feeds' },
+  { name: 'multiview-2x2-fillers', q: '&tab=multiview&layout=grid&fill=1' },
+  { name: 'multiview-1plus3-fillers', q: '&tab=multiview&layout=1p3&fill=1' },
+  { name: 'no-games', q: '&tab=multiview&nogames=1' },
+  { name: 'landscape-home', q: '&tab=home', size: [915, 412] },
+  { name: 'landscape-news', q: '&tab=news', size: [915, 412] },
+  { name: 'landscape-multiview', q: '&tab=multiview&layout=grid&fill=1&chrome=hidden', size: [915, 412] },
+  { name: 'landscape-final', q: '&tab=multiview&layout=grid&final=countdown&chrome=hidden', size: [915, 412] },
+  { name: 'landscape-no-games', q: '&tab=multiview&nogames=1&chrome=hidden', size: [915, 412] },
+  {
+    name: 'landscape-stats',
+    q: '&tab=home',
+    size: [915, 412],
+    setup: `(async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const row = document.querySelector('.m-grow-teams');
+      row?.scrollIntoView({ block: 'center' });
+      row?.click();
+      await wait(700);
+      return Boolean(document.querySelector('[aria-label="The game in numbers"]'));
+    })()`,
+  },
 ];
 
 function findChrome() {
@@ -251,11 +274,21 @@ async function main() {
         height: h,
         deviceScaleFactor: SCALE,
         mobile: true,
+        screenOrientation:
+          w > h ? { type: 'landscapePrimary', angle: 90 } : { type: 'portraitPrimary', angle: 0 },
       });
       const loaded = cdp.once('Page.loadEventFired');
       await s('Page.navigate', { url: base + BASE + shot.q });
       await loaded;
       await sleep(2500); // lazy timeline chunk + canvas frames
+      if (shot.setup) {
+        const { result: ran } = await s('Runtime.evaluate', {
+          expression: shot.setup,
+          awaitPromise: true,
+          returnByValue: true,
+        });
+        if (ran.value !== true) throw new Error(`${shot.name}: setup did not find its target`);
+      }
       if (shot.scrollStage) {
         await s('Runtime.evaluate', {
           expression: `(() => { const st = document.querySelector('.m-stage'); if (st) st.scrollTop = st.scrollHeight; })()`,

@@ -21,7 +21,7 @@ describe('finals', () => {
     const start = 1_700_000_000_000;
     vi.spyOn(Date, 'now').mockReturnValue(start);
     const { b, snap, stop } = await open('t1=final');
-    expect(tile(snap(), 0).closesAt).toBe(start + 300_000);
+    expect(tile(snap(), 0).closesAt).toBe(snap().now + 300_000);
     vi.spyOn(Date, 'now').mockReturnValue(start + 300_000);
     await b.command({ type: 'unpin' });
     expect(snap().tiles.some((t) => t.index === 0)).toBe(false);
@@ -232,8 +232,14 @@ describe('browser driver', () => {
 describe('browser preview switches', () => {
   it('reads screen=live', () => {
     expect(previewParams('?screen=live').screen).toBe('live');
+    expect(previewParams('?screen=news').screen).toBe('news');
+    expect(previewParams('?screen=feeds').screen).toBe('feeds');
     expect(previewParams('?screen=other').screen).toBeNull();
     expect(previewParams('').screen).toBeNull();
+    expect(previewParams('?fill=1').fill).toBe(true);
+    expect(previewParams('?final=countdown').finalCountdown).toBe(true);
+    expect(previewParams('?final=countdown').states.get(0)).toBe('final');
+    expect(previewParams('?nogames=1').nogames).toBe(true);
     expect(previewParams('?slate=multi').slate).toBe(true);
     expect(previewParams('?channels=demo').channels).toBe(true);
   });

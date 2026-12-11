@@ -195,8 +195,14 @@ export interface PreviewParams {
   promo: boolean;
   /** `provider=N`: tile N (1-based) is a provider-window source (placeholder URL). */
   provider: number | null;
-  /** `screen=live`: the desktop shell opens on Live instead of Multiview. */
-  screen: 'live' | null;
+  /** `screen=live|news|feeds`: the desktop shell opens on that page. */
+  screen: 'live' | 'news' | 'feeds' | null;
+  /** `fill=1`: keep three live tiles so spare cells show headline lists. */
+  fill: boolean;
+  /** `final=countdown`: tile 1 starts as a final with the close countdown. */
+  finalCountdown: boolean;
+  /** `nogames=1`: every tile is at halftime, so Multiview shows the empty state. */
+  nogames: boolean;
   /** `slate=multi`: append fictional games in other sports. */
   slate: boolean;
   /** `channels=demo`: a fictional linear lineup for the channel grid. */
@@ -230,6 +236,10 @@ export function previewParams(search: string): PreviewParams {
     .split(',')
     .map((x) => Number.parseInt(x, 10))
     .filter((x) => Number.isFinite(x) && x >= 1 && x <= 8);
+  if (q.get('final') === 'countdown' && !states.has(0)) states.set(0, 'final');
+  const screenRaw = q.get('screen');
+  const screen =
+    screenRaw === 'live' || screenRaw === 'news' || screenRaw === 'feeds' ? screenRaw : null;
   return {
     frame: Number.isFinite(n) && n >= 0 ? n : 0,
     freeze: q.get('freeze') === '1',
@@ -242,7 +252,10 @@ export function previewParams(search: string): PreviewParams {
     main: num('main'),
     promo: q.get('promo') === '1',
     provider: num('provider'),
-    screen: q.get('screen') === 'live' ? 'live' : null,
+    screen,
+    fill: q.get('fill') === '1',
+    finalCountdown: q.get('final') === 'countdown',
+    nogames: q.get('nogames') === '1',
     slate: q.get('slate') === 'multi',
     channels: q.get('channels') === 'demo',
     sources: q.get('sources') === 'demo',
@@ -382,7 +395,36 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
     );
   }
   if (p.slate) games = [...games, ...multiSlateGames(s.now)];
-  if (p.states.size === 0) return { ...s, games, tiles };
+  let slots = s.slots;
+  if (p.fill) {
+    const keep = tiles
+      .filter((t) => t.brk.state === 'live' || t.brk.state === 'likely_break')
+      .slice(0, 3)
+      .map((t) => t.index);
+    const held = new Set(keep);
+    tiles = tiles.map((t) => (held.has(t.index) ? t : { ...t, brk: forcedBreak(t.brk, 'half', s.now) }));
+    if (slots) slots = { ...slots, order: keep };
+  }
+  if (p.nogames) {
+    tiles = tiles.map((t) => ({ ...t, brk: forcedBreak(t.brk, 'half', s.now) }));
+    if (slots) slots = { ...slots, order: [] };
+  }
+  const touched = new Set(tiles.map((t) => t.index));
+  if (p.fill || p.nogames) {
+    games = games.map((g) => {
+      const t = tiles.find((x) => x.gameId === g.id);
+      if (!t || !touched.has(t.index)) return g;
+      const st = t.brk.state;
+      return {
+        ...g,
+        breakState: st,
+        status: STATUS_FOR[st] ?? g.status,
+        clockLabel: CLOCK_FOR[st] ?? g.clockLabel,
+        situationLabel: st === 'live' || st === 'likely_break' ? g.situationLabel : '',
+      };
+    });
+  }
+  if (p.states.size === 0) return { ...s, games, tiles, slots };
   tiles = tiles.map((t) => {
     const st = p.states.get(t.index);
     return st ? { ...t, brk: forcedBreak(t.brk, st, s.now), redZone: st === 'live' && t.redZone } : t;
@@ -400,7 +442,7 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
       redZone: st === 'live' && g.redZone,
     };
   });
-  return { ...s, games, tiles };
+  return { ...s, games, tiles, slots };
 }
 
 function side(
@@ -731,10 +773,15 @@ export class BrowserBridge implements Bridge {
   private current(): UiSnapshot | null {
     const f = this.frames[this.i];
     if (!f) return null;
-    const s = applySlots(
+    let s = applySlots(
       this.annotateFinals(applyOverrides(withPreview(f, this.preview), this.o), f.audioTile),
       this.slots,
     );
+    // The phone refills slots up to four. These capture switches want the spare cells left empty.
+    if (s.slots && (this.preview.fill || this.preview.nogames)) {
+      const order = this.preview.nogames ? [] : s.slots.order.slice(0, 3);
+      s = { ...s, slots: { ...s.slots, order } };
+    }
     return this.logos ? withPlaceholderLogos(s) : s;
   }
 
@@ -756,15 +803,19 @@ export class BrowserBridge implements Bridge {
       if (!this.finalAt.has(t.index)) this.finalAt.set(t.index, Date.now());
       const started = this.finalAt.get(t.index) ?? Date.now();
       const kept = this.o.kept.has(t.index);
-      if (!kept && Date.now() - started >= FINAL_AUTO_CLOSE_MS) {
+      const elapsed = Date.now() - started;
+      if (!kept && elapsed >= FINAL_AUTO_CLOSE_MS) {
         this.o.hidden.add(t.index);
         return [];
       }
+      // closesAt is on the snapshot clock, which is what the card counts down. The
+      // close itself waits on the wall clock, so a frozen preview still shows 5:00.
+      const left = Math.max(0, FINAL_AUTO_CLOSE_MS - elapsed);
       return [
         {
           ...t,
           hadAudio: this.wentFinal.get(t.index) ?? false,
-          closesAt: kept ? null : started + FINAL_AUTO_CLOSE_MS,
+          closesAt: kept ? null : s.now + left,
           closeTotalMs: kept ? null : FINAL_AUTO_CLOSE_MS,
         },
       ];
@@ -1076,6 +1127,19 @@ export class BrowserBridge implements Bridge {
       return {
         kind: 'refused',
         title: '',
+        items: 0,
+        newestAt: null,
+        withImages: 0,
+        withoutLink: 0,
+        inferredSport: null,
+        preview: [],
+        alternates: [],
+      };
+    }
+    if (/\/page(?:$|[/?#])|\.html(?:$|[?#])/i.test(url)) {
+      return {
+        kind: 'html',
+        title: 'Web page',
         items: 0,
         newestAt: null,
         withImages: 0,

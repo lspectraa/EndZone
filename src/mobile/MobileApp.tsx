@@ -81,6 +81,8 @@ interface MobilePreview {
   layout: LayoutChoice | null;
   chrome: 'hidden' | null;
   hint: boolean;
+  /** `tab=feeds` opens Manage feeds on the News tab. */
+  feeds: boolean;
 }
 
 function mobilePreview(search: string, browser: boolean): MobilePreview {
@@ -108,7 +110,7 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
   const mapped: Tab | null =
     tab === 'multiview'
       ? 'multiview'
-      : tab === 'news'
+      : tab === 'news' || tab === 'feeds'
         ? 'news'
         : tab === 'home' || tab === 'games' || tab === 'settings'
           ? 'home'
@@ -123,6 +125,7 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
     layout: layoutChoice(get('layout')),
     chrome: get('chrome') === 'hidden' ? 'hidden' : null,
     hint: get('hint') === '1',
+    feeds: tab === 'feeds',
   };
 }
 
@@ -169,7 +172,7 @@ export function MobileApp({
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [hint, setHint] = useState(preview.hint);
   const [hintBox, setHintBox] = useState<HintAnchor | null>(null);
-  const [feedsOpen, setFeedsOpen] = useState(false);
+  const [feedsOpen, setFeedsOpen] = useState(preview.feeds);
   const [storyId, setStoryId] = useState<string | null>(null);
   const [docHidden, setDocHidden] = useState(typeof document !== 'undefined' && document.hidden);
   /** Tiles whose stream is showing the error card. */

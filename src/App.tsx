@@ -84,8 +84,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [settingsTab, setSettingsTab] = useState<SectionId>('data');
   const [screen, setScreen] = useState<AppScreen>(() => {
     const browser = (injected?.kind ?? 'browser') === 'browser';
-    if (browser && typeof location !== 'undefined' && previewParams(location.search).screen === 'live')
-      return 'home';
+    const opened =
+      browser && typeof location !== 'undefined' ? previewParams(location.search).screen : null;
+    if (opened === 'news') return 'news';
+    if (opened === 'feeds') return 'feeds';
+    if (opened === 'live') return 'home';
     return 'watch';
   });
   const [pendingId, setPendingId] = useState<string | null>(null);
