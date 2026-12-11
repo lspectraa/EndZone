@@ -297,7 +297,9 @@ export function MobileApp({
   );
 
   // ---- the 4-tile layer (core director/slots.rs; this UI only shows it and sends commands) ----
-  const capacity = capacityFor(prefs, net);
+  // An explicit Single game plays one stream; the other screens would play hidden (and use
+  // mobile data). Auto stays as it is: it only draws one game when one or none is shown.
+  const capacity = prefs.layout === 'single' ? 1 : capacityFor(prefs, net);
   const unplayable = useMemo(() => {
     const ids = new Set(snap ? unplayableTiles(snap.tiles, playableHere) : []);
     for (const t of dropped) ids.add(t);

@@ -251,7 +251,7 @@ describe('MobileApp', () => {
   });
 
   it('single game fills Multiview, and auto does that when one game is on', async () => {
-    const { user, nav, push } = await setup();
+    const { user, nav, push, bridge } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const wall = document.querySelector('.m-wall');
     expect(wall).toHaveAttribute('data-view', 'p13');
@@ -259,13 +259,22 @@ describe('MobileApp', () => {
     expect(screen.getByRole('radio', { name: 'Auto layout' })).toBeChecked();
     await user.click(screen.getByRole('radio', { name: 'Single game' }));
     expect(wall).toHaveAttribute('data-view', 'single');
+    // Dec 9 audit E6: Single game asks the core for one screen, so no hidden stream keeps playing.
+    const lastSetSlots = () =>
+      commands(bridge)
+        .filter((c) => c.type === 'set_slots')
+        .at(-1);
+    expect(lastSetSlots()).toMatchObject({ capacity: 1 });
+    push(five(T0 + 1_000, [100, 70, 50, 40, 10], { order: [0], capacity: 1 }));
     expect(document.querySelectorAll('.m-tile.r-main')).toHaveLength(1);
     expect(document.querySelector('.m-tile.r-main')).toHaveClass('bare');
     expect(document.querySelector('.m-aud')).toBeNull();
     expect(document.querySelector('.m-pgm-l')).toBeNull();
-    expect(document.querySelectorAll('.m-tile.r-hidden')).toHaveLength(3);
+    expect(document.querySelectorAll('.m-tile.r-hidden')).toHaveLength(0);
     expect(document.querySelector('.m-binfo')).toBeNull();
     await user.click(screen.getByRole('radio', { name: 'Auto layout' }));
+    expect(lastSetSlots()).toMatchObject({ capacity: 4 });
+    push(five(T0 + 2_000, [100, 70, 50, 40, 10]));
     expect(wall).toHaveAttribute('data-view', 'p13');
     expect(document.querySelector('.m-tile.bare')).toBeNull();
     expect(document.querySelector('.m-aud')).not.toBeNull();
