@@ -197,9 +197,8 @@ export function MobileApp({
     void bridge
       .getSettings()
       .then((s) => {
-        const next = s;
-        settingsRef.current = next;
-        setSettings(next);
+        settingsRef.current = s;
+        setSettings(s);
         setSettingsReady(true);
       })
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
@@ -572,9 +571,8 @@ export function MobileApp({
       setSettings(next);
       void bridge.saveSettings({ directorMargin: v }).then(
         (saved) => {
-          const shown = saved;
-          settingsRef.current = shown;
-          setSettings(shown);
+          settingsRef.current = saved;
+          setSettings(saved);
         },
         (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
       );
@@ -1227,9 +1225,8 @@ export function MobileApp({
           initialTab={settingsSection}
           closeLabel="Settings"
           onChange={(s) => {
-            const next = s;
-            settingsRef.current = next;
-            setSettings(next);
+            settingsRef.current = s;
+            setSettings(s);
           }}
           onClose={() => {
             setPage(null);
