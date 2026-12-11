@@ -2525,7 +2525,7 @@ impl Runtime {
                         id: &feed.id,
                         label: &feed.label,
                         feed_url: &feed.url,
-                        site_link: "",
+                        site_link: &raw.site_link,
                         builtin: feed.builtin,
                         sport: feed.sport,
                     };
@@ -3547,6 +3547,20 @@ mod tests {
         r.refresh_news(Some(feed_id)).unwrap();
         let after_check = r.tick(NOW + 22).news_rev;
         assert_ne!(after_check, after_fail, "Check now shows as checking");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn relative_links_resolve_against_the_site_link() {
+        let (mut r, d) = rt("news-rel");
+        let jobs = news_jobs(&mut r, NOW);
+        let body = br#"<rss><channel><link>https://desk.example.org/sports/</link><item><title>Relative</title><link>story/9</link></item></channel></rss>"#;
+        r.ingest_news(NOW, &jobs[0], feed_body(body.to_vec()));
+        let id = r.news_store.items[0].id.clone();
+        assert_eq!(
+            r.news_url(&id).unwrap(),
+            "https://desk.example.org/sports/story/9"
+        );
         let _ = std::fs::remove_dir_all(d);
     }
 

@@ -1,5 +1,5 @@
 //! News feeds (ADR-015). The built-in table is the only place a publisher
-//! feed URL is written down. The store and the schedule arrive in later commits.
+//! feed URL is written down.
 
 mod builtin;
 pub mod config;
@@ -143,7 +143,9 @@ pub fn item_from_raw(raw: &Parsed, feed: &ItemFeed<'_>, now: Millis) -> Option<N
     if headline.is_empty() {
         return None;
     }
-    let base = if !feed.site_link.is_empty() {
+    // Relative links resolve against the feed's site link; a missing or relative one falls
+    // back to the feed URL.
+    let base = if crate::sources::url::parse_http_url(feed.site_link).is_ok() {
         feed.site_link
     } else {
         feed.feed_url
