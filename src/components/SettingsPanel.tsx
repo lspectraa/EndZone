@@ -471,7 +471,7 @@ export function SettingsPanel({
     bb: s.baseballNoHitWatch ? 'No-hit on' : '—',
     brk: s.useMpvForTuners ? 'mpv for tuners' : 'Lower-third',
     delay: delayTile ? `T${delayTile.index + 1} ${formatKnob(delayTile.delayMs)}` : '—',
-    news: `${s.newsFeeds.length} ${s.newsFeeds.length === 1 ? 'feed' : 'feeds'}`,
+    news: `${s.newsFeeds.filter((f) => f.enabled).length} on`,
     time: `Scores every ${formatSeconds(timingMs(SCOREBOARD_POLL_METER, s.scoreboardPollMs))}`,
     upd: `v${appUpdate?.currentVersion ?? ''}`,
   };
@@ -807,24 +807,46 @@ export function SettingsPanel({
     news: () => (
       <>
         <SectionHead id="news" n="08" title="News & clips" total={total}>
-          EndZone bundles no feeds or channels. Headlines and clips link out.
+          ESPN and Yahoo Sports are built in. Turn one off here, or add your own. Headlines link out. EndZone
+          bundles no clip channels.
         </SectionHead>
         <div className="grid2">
           <Box span title="RSS feeds">
             {s.newsFeeds.length > 0 && (
               <ul className="list">
                 {s.newsFeeds.map((f) => (
-                  <li key={f.url}>
-                    {f.label}
-                    <code>{f.url}</code>
-                    <button
-                      type="button"
-                      className="rm-btn"
-                      aria-label={`Remove ${f.label}`}
-                      onClick={() => void save({ newsFeeds: s.newsFeeds.filter((x) => x.url !== f.url) })}
-                    >
-                      Remove
-                    </button>
+                  <li key={f.id || f.url}>
+                    <BigSwitch
+                      label={
+                        <>
+                          {f.label}
+                          {f.builtin ? <span className="tag"> Built in</span> : null}
+                        </>
+                      }
+                      checked={f.enabled}
+                      onChange={(on) =>
+                        void save({
+                          newsFeeds: s.newsFeeds.map((x) =>
+                            (x.id || x.url) === (f.id || f.url) ? { ...x, enabled: on } : x,
+                          ),
+                        })
+                      }
+                    />
+                    {!f.builtin && f.url ? <code>{f.url}</code> : null}
+                    {!f.builtin && (
+                      <button
+                        type="button"
+                        className="rm-btn"
+                        aria-label={`Remove ${f.label}`}
+                        onClick={() =>
+                          void save({
+                            newsFeeds: s.newsFeeds.filter((x) => (x.id || x.url) !== (f.id || f.url)),
+                          })
+                        }
+                      >
+                        Remove
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -853,7 +875,16 @@ export function SettingsPanel({
                   const v = validateHttpUrl(feedUrl);
                   if (v) return setErr(v);
                   void save({
-                    newsFeeds: [...s.newsFeeds, { label: feedLabel.trim() || 'Feed', url: feedUrl.trim() }],
+                    newsFeeds: [
+                      ...s.newsFeeds,
+                      {
+                        id: '',
+                        label: feedLabel.trim() || 'Feed',
+                        url: feedUrl.trim(),
+                        enabled: true,
+                        builtin: false,
+                      },
+                    ],
                   });
                   setFeedLabel('');
                   setFeedUrl('');

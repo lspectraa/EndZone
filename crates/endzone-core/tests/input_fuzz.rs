@@ -451,6 +451,9 @@ fn settings_patches_from_the_ui_are_clamped() {
         "dataAdapter",
         "espnPersonalUseAck",
         "newsFeeds",
+        "newsOnLive",
+        "newsFillTiles",
+        "newsImagesOnMetered",
         "clipPlaylists",
         "cfbdKeyHint",
         "unknownKey",
@@ -465,7 +468,15 @@ fn settings_patches_from_the_ui_are_clamped() {
                 2 => json!(pick(&mut rng, &["demo", "cfbd", "espn", "nope"])),
                 3 => json!(rng.chance(0.5)),
                 4 => json!((0..rng.next_u64() % 30)
-                    .map(|_| json!({"label": random_string(&mut rng, 80), "url": url_input(&mut rng)}))
+                    .map(|_| json!({
+                        "id": random_string(&mut rng, 24),
+                        "label": random_string(&mut rng, 80),
+                        "url": url_input(&mut rng),
+                        "enabled": rng.chance(0.5),
+                        "builtin": rng.chance(0.3),
+                        "sport": pick(&mut rng, &["college_football", "nope", "soccer"]),
+                        "team": random_string(&mut rng, 80),
+                    }))
                     .collect::<Vec<_>>()),
                 5 => json!((0..rng.next_u64() % 20)
                     .map(|_| json!(random_string(&mut rng, 80)))
@@ -479,7 +490,8 @@ fn settings_patches_from_the_ui_are_clamped() {
             assert!((0.0..=20.0).contains(&p.director_stickiness), "{patch:?}");
             assert!((0.1..=1.0).contains(&p.highlight_discount), "{patch:?}");
             assert!(p.data_adapter != DataAdapterId::Espn || p.espn_personal_use_ack);
-            assert!(p.news_feeds.len() <= 20 && p.clip_playlists.len() <= 10);
+            let users = p.news_feeds.iter().filter(|f| !f.builtin).count();
+            assert!(users <= 20 && p.news_feeds.len() <= 26 && p.clip_playlists.len() <= 10);
             for f in &p.news_feeds {
                 url::parse_http_url(&f.url).unwrap();
                 assert!(!f.label.is_empty() && f.label.chars().count() <= 40);

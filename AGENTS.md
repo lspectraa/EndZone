@@ -30,8 +30,14 @@ These user-facing acknowledgments stay:
 - CollegeFootballData (CFBD) is the default adapter. The user supplies their own API key,
   stored locally, never committed, never logged (use `Secret`/redaction helpers).
 - Clips are YouTube IFrame embeds plus link-out only (min 200×200, at most one autoplaying
-  player). News is RSS headlines plus link-out only, never article bodies. No bundled
-  channel or feed lists in runtime data; suggested feeds may only appear in docs.
+  player). No bundled clip channel or playlist lists in runtime data.
+- News (owner decision 2026-12-10, ADR-015): show what a feed provides (headline, the
+  publisher's teaser or description as plain text, thumbnail, date, author, categories) and
+  open the article in the system browser. Never render article bodies (`content:encoded`,
+  Atom `<content>`). The reviewed built-in feeds (ESPN and Yahoo Sports, Tier 1) live only in
+  `crates/endzone-core/src/news/builtin.rs`; each can be turned off, and users add their own.
+  Feeds need no API keys. Feed pictures load only through the shell's `ezimg:` cache. Keep
+  attribution (the feed's name) on every card and summary.
 - No live network calls in tests. Use recorded or synthetic fixtures.
 - No telemetry or analytics.
 - Licensed GPL-3.0 (root `LICENSE`, the owner's choice; `GPL-3.0-only` in `package.json`, the Cargo
@@ -55,9 +61,11 @@ These user-facing acknowledgments stay:
   `director/config.rs`; timing bounds next to their config as `MsBounds`), break detector,
   scorebug matcher, watermark reader (learns the broadcaster's mark from the stream at
   runtime; never ship templates of real marks), sources (URL validation, add-on
-  client, M3U, tuner lineup, auto-match), demo slate, engine (one tick = data → breaks →
+  client, M3U, tuner lineup, auto-match), news (RSS/Atom parser, sanitizer, dedup, relevance, ranking, store, schedule; the built-in
+  feed table), game detail (ESPN summary box score, leaders, scoring timeline), demo slate, engine (one tick = data → breaks →
   director → UI snapshot), replay harness + `replay` binary.
-- `src-tauri` — thin Tauri 2 shell: commands, events, settings store, HTTP fetch, polling loop.
+- `src-tauri` — thin Tauri 2 shell: commands, events, settings store, HTTP fetch, polling
+  loop, the logo and news-picture caches (`ezlogo:`, `ezimg:`) and the news store file.
 - `src/` — React 19 + TypeScript UI. Player abstraction (`src/players`), theme tokens
   (`src/theme`), components. Talks to the shell through `src/bridge`; in a plain browser (dev,
   tests) it falls back to an in-browser demo driver.

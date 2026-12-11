@@ -2035,6 +2035,11 @@ impl Runtime {
         if now >= self.next_news {
             self.next_news = now + NEWS_EVERY_MS;
             for f in &self.stored.prefs.news_feeds {
+                // Built-ins are polled with the scheduler (later). This pass still fetches
+                // the feeds the user added.
+                if f.builtin || !f.enabled {
+                    continue;
+                }
                 if let Ok(request) = media::feed_request(&f.url) {
                     jobs.push(Job {
                         kind: JobKind::News {

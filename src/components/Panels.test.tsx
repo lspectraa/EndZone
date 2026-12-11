@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../bridge';
+import type { Settings } from '../types';
 import { game, mockBridge, snapshot } from '../test/fixtures';
 import { SettingsPanel } from './SettingsPanel';
 
@@ -42,6 +43,18 @@ describe('SettingsPanel', () => {
       />,
     );
     expect(screen.queryByText(text)).toBeNull();
+  });
+
+  it('built-in feeds can be turned off, not removed', async () => {
+    const { onChange, user } = open(DEFAULT_SETTINGS, { initialTab: 'news' });
+    const row = screen.getByText('ESPN College Football').closest('li')!;
+    expect(within(row).getByText('Built in')).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: 'Remove ESPN College Football' })).toBeNull();
+    await user.click(within(row).getByRole('switch'));
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const saved = onChange.mock.calls.at(-1)![0] as Settings;
+    expect(saved.newsFeeds.find((f) => f.id === 'espn-ncf')?.enabled).toBe(false);
+    expect(saved.newsFeeds.find((f) => f.id === 'espn-ncf')?.builtin).toBe(true);
   });
 
   it('the close button names its key (Dec7-E4)', () => {

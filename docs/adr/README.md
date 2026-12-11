@@ -4,7 +4,7 @@
 |---|---|---|
 | [001](ADR-001-stack.md) | Tauri 2 + React 19 + TypeScript + Vite | Accepted |
 | [002](ADR-002-core-shell-split.md) | Pure Rust core crate, thin Tauri shell | Accepted |
-| [003](ADR-003-no-sources-stance.md) | Ship no sources; source restrictions removed 2026-11-28 | Accepted, amended |
+| [003](ADR-003-no-sources-stance.md) | Ship no sources; source restrictions removed 2026-11-28; built-in news feeds are not sources (2026-12-10) | Accepted, amended |
 | [004](ADR-004-player-abstraction.md) | Player abstraction: hls.js first, mpv as subprocess backend, provider windows, no DRM | Accepted |
 | [005](ADR-005-data-adapters.md) | CFBD default adapter, ESPN opt-in, polling budget | Accepted |
 | [006](ADR-006-director.md) | Deterministic, explainable director | Superseded by 010 |
@@ -16,3 +16,4 @@
 | [012](ADR-012-android.md) | Android app: phone UI, four tiles, background audio and PiP, ML Kit OCR | Accepted |
 | [013](ADR-013-auto-updater.md) | Auto updater and tag-triggered release pipeline, as in Texture Manager 2 | Accepted |
 | [014](ADR-014-source-manager.md) | Settings › Sources: a ranked playlist and source manager; adding only saves | Accepted (defaults open) |
+| [015](ADR-015-news-feeds.md) | News feeds: built-in ESPN/Yahoo Tier 1 feeds, teasers and pictures, quick-xml parser, local store | Accepted |

@@ -329,6 +329,84 @@ fn no_spoiler_free_left() {
     assert!(hits.is_empty(), "spoiler-free mode is gone: {hits:?}");
 }
 
+fn looks_like_feed_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    let host = lower.split('/').nth(2).unwrap_or("");
+    if host == "example.org"
+        || host.ends_with(".example.org")
+        || host == "example.com"
+        || host.ends_with(".example.com")
+        || host == "example.net"
+        || host.ends_with(".example.net")
+    {
+        return false;
+    }
+    lower.contains("/rss") || lower.contains("atom") || lower.contains(".xml")
+}
+
+#[test]
+fn builtin_feeds_are_the_reviewed_table_only() {
+    let root = repo_root();
+    let mut dirs = vec!["src".into(), "src-tauri/src".into(), "public".into()];
+    if let Ok(crates) = fs::read_dir(root.join("crates")) {
+        for e in crates.flatten() {
+            let src = e.path().join("src");
+            if src.is_dir() {
+                dirs.push(src.strip_prefix(&root).unwrap().display().to_string());
+            }
+        }
+    }
+    let allowed = root.join("crates/endzone-core/src/news/builtin.rs");
+    let mut files = vec![];
+    for d in &dirs {
+        let p = root.join(d);
+        if p.exists() {
+            collect(&p, &mut files);
+        }
+    }
+    let mut hits = vec![];
+    for f in files {
+        if f == allowed {
+            continue;
+        }
+        let text = fs::read_to_string(&f).unwrap_or_default();
+        let mut rest = text.as_str();
+        loop {
+            let http = rest.find("http://");
+            let https = rest.find("https://");
+            let Some(i) = http.into_iter().chain(https).min() else {
+                break;
+            };
+            let tail = &rest[i..];
+            let end = tail
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, '"' | '\'' | '`' | ')' | '>' | ',')
+                })
+                .unwrap_or(tail.len());
+            let url = &tail[..end];
+            if looks_like_feed_url(url) {
+                hits.push(format!("{url} in {}", f.display()));
+            }
+            rest = &tail[end.max(1)..];
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "feed URLs belong in news/builtin.rs: {hits:?}"
+    );
+    let demo = fs::read_to_string(root.join("crates/endzone-core/src/demo.rs")).unwrap();
+    let news = demo.split("pub const NEWS").nth(1).unwrap_or("");
+    let news = news.split("];").next().unwrap_or("");
+    assert!(!news.contains("http"), "demo headlines have no URLs");
+}
+
+#[test]
+fn agents_md_news_rule_is_current() {
+    let text = fs::read_to_string(repo_root().join("AGENTS.md")).unwrap();
+    assert!(text.contains("News (owner decision 2026-12-10, ADR-015)"));
+    assert!(!text.contains("No bundled channel or feed lists"));
+}
+
 #[test]
 fn no_logo_image_files_ship_with_the_app() {
     let root = repo_root();

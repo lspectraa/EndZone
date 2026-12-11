@@ -47,7 +47,7 @@ export function SettingsList({
     director: `Switch margin ${settings.directorMargin}`,
     bb: settings.baseballNoHitWatch ? 'No-hit on' : '—',
     brk: settings.useMpvForTuners ? 'mpv for tuners' : 'Lower-third',
-    news: `${settings.newsFeeds.length} ${settings.newsFeeds.length === 1 ? 'feed' : 'feeds'}`,
+    news: `${settings.newsFeeds.filter((f) => f.enabled).length} on`,
     phone: `${prefs.cellularTiles} on mobile data${prefs.cellularCap720 ? ' · 720p' : ''}`,
     upd: appVersion ? `v${appVersion}` : undefined,
   };

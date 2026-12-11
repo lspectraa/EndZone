@@ -13,6 +13,7 @@ pub mod health;
 pub mod http;
 pub mod media;
 pub mod model;
+pub mod news;
 pub mod replay;
 pub mod secret;
 pub mod session;

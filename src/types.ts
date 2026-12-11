@@ -478,6 +478,17 @@ export interface EspnSportPath {
   path: string;
 }
 
+/** One row in Settings. A built-in row stores the id and the switch; the shell fills the URL. */
+export interface NewsFeedPref {
+  id: string;
+  label: string;
+  url: string;
+  enabled: boolean;
+  sport?: string;
+  team?: string;
+  builtin: boolean;
+}
+
 export interface Settings {
   dataAdapter: DataAdapterId;
   /** Never the key itself: "not set" / "set (…7f2a)". */
@@ -501,7 +512,13 @@ export interface Settings {
   favoriteMustFeature: boolean;
   featuredBreakPolicy: 'swap_to_next_best' | 'hold_slate';
   pinMode: 'pause_for_tile' | 'turn_director_off';
-  newsFeeds: { label: string; url: string }[];
+  newsFeeds: NewsFeedPref[];
+  /** Headlines on the Live page. */
+  newsOnLive: boolean;
+  /** Fill spare multiview tiles with headlines. */
+  newsFillTiles: boolean;
+  /** Download feed pictures on a metered connection. */
+  newsImagesOnMetered: boolean;
   /** Video-platform playlist ids for the clip strip (user-supplied; none bundled). */
   clipPlaylists: string[];
   youtubeKeyHint: string;
