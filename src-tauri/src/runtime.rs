@@ -994,6 +994,8 @@ impl Runtime {
             return Err("That stream is already on this tile".into());
         }
         let reused = saved.is_some();
+        // The add-on must still be in the list: a watch never brings back one the user removed.
+        let home = self.addon_home(manifest_url, false)?;
         let id = if let Some(id) = saved {
             id
         } else {
@@ -1005,8 +1007,8 @@ impl Runtime {
                 .ok_or("The stream could not be saved")?
                 .id
                 .clone();
-            if let Some(url) = manifest_url {
-                self.attach_to_addon(&id, url)?;
+            if let Some(eid) = &home {
+                self.stored.session.sources.attach(eid, &id);
             }
             id
         };
@@ -1140,6 +1142,10 @@ impl Runtime {
         linear: bool,
         manifest_url: Option<&str>,
     ) -> Result<u8, OpenError> {
+        // Checked before anything is saved: the fetch took seconds, and the user may have
+        // removed or paused the add-on meanwhile.
+        self.addon_home(manifest_url, false)
+            .map_err(OpenError::Message)?;
         let mut queue = Vec::new();
         queue.push(stream.clone());
         for next in siblings {
@@ -1211,6 +1217,9 @@ impl Runtime {
             return Err(OpenError::BoardFull);
         }
         let added = existing.is_none();
+        let home = self
+            .addon_home(manifest_url, false)
+            .map_err(OpenError::Message)?;
         let id = self
             .save_addon_stream(
                 stream,
@@ -1218,7 +1227,7 @@ impl Runtime {
                 description,
                 siblings,
                 linear,
-                manifest_url,
+                home.as_deref(),
             )
             .map_err(OpenError::Message)?;
         // Watch puts the stream on a tile (adding from Settings never does).
@@ -1692,13 +1701,16 @@ impl Runtime {
         linear: bool,
         manifest_url: Option<&str>,
     ) -> Result<session::SourcesState, String> {
+        // Only this explicit Settings action may save an add-on that isn't in the list yet. It
+        // happens first, so a full list fails before the stream is saved.
+        let home = self.addon_home(manifest_url, true)?;
         self.save_addon_stream(
             stream,
             channel_name,
             description,
             siblings,
             linear,
-            manifest_url,
+            home.as_deref(),
         )?;
         self.after_sources_change(now)
     }
@@ -1711,7 +1723,7 @@ impl Runtime {
         description: &str,
         siblings: &[AcceptedStream],
         linear: bool,
-        manifest_url: Option<&str>,
+        home: Option<&str>,
     ) -> Result<String, String> {
         let name = endzone_core::sources::clean_label(
             channel_name.trim(),
@@ -1737,36 +1749,42 @@ impl Runtime {
         self.keep_channel_text(&id, channel_name, description, stream);
         self.apply_linear(&id, linear);
         self.remember_failover(&id, siblings);
-        if let Some(url) = manifest_url {
-            self.attach_to_addon(&id, url)?;
+        // The stream joins its add-on, so it is not left for `ensure_entries` to adopt.
+        if let Some(eid) = home {
+            self.stored.session.sources.attach(eid, &id);
         }
         Ok(id)
     }
 
-    /// The stream belongs to this add-on. The entry is created when the address is new,
-    /// so a watched stream is not left for `ensure_entries` to adopt.
-    fn attach_to_addon(&mut self, source_id: &str, manifest_url: &str) -> Result<(), String> {
-        let url = manifest_url.trim();
-        if url.is_empty() {
-            return Ok(());
-        }
-        let eid = match self
-            .stored
-            .session
-            .sources
-            .addon_entry(url)
-            .map(|e| e.id.clone())
-        {
-            Some(id) => id,
-            None => self
+    /// The add-on entry a stream from `manifest_url` belongs to, resolved before anything is
+    /// saved. A watch only joins an add-on that is still in the list and on (Dec 9 audit E5);
+    /// `create` (Settings › Sources' own Add) may save a new one.
+    fn addon_home(
+        &mut self,
+        manifest_url: Option<&str>,
+        create: bool,
+    ) -> Result<Option<String>, String> {
+        let Some(url) = manifest_url.map(str::trim).filter(|u| !u.is_empty()) else {
+            return Ok(None);
+        };
+        let sources = &self.stored.session.sources;
+        let found = sources.addon_entry(url).or_else(|| {
+            endzone_core::sources::url::validate_manifest_url(url)
+                .ok()
+                .and_then(|(p, _)| sources.addon_entry(&p.url))
+        });
+        match found {
+            Some(e) if create || e.enabled => Ok(Some(e.id.clone())),
+            Some(_) => Err("That add-on is paused. Turn it on in Settings › Sources".into()),
+            None if create => self
                 .stored
                 .session
                 .sources
                 .add_addon("Add-on", url)
-                .map_err(|e| e.to_string())?,
-        };
-        self.stored.session.sources.attach(&eid, source_id);
-        Ok(())
+                .map(Some)
+                .map_err(|e| e.to_string()),
+            None => Err("That add-on was removed".into()),
+        }
     }
 
     /// Remember whether this stream is a linear network, and keep that tile unmapped.
@@ -4586,6 +4604,74 @@ mod tests {
             .clone()
             .unwrap();
         assert_eq!(r.stored.session.sources.entry_of(&id).unwrap().address, b);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_watch_never_brings_back_an_addon_the_user_removed() {
+        // Dec 9 audit E5: the add-on is removed while Watch is still fetching.
+        let (mut r, d) = rt("watch-removed-addon");
+        let b = "https://b.example.net/manifest.json";
+        save_addon(&mut r, NOW, "B", b);
+        let b_id = r.sources().entries[0].id.clone();
+        r.remove_entry(NOW + 1, &b_id).unwrap();
+        let sources = r.stored.session.sources.sources.len();
+        let err = r
+            .open_fetched(
+                NOW + 2,
+                "Example Sports 1",
+                "",
+                &stream("https://stream.example.org/from-b.m3u8", "B"),
+                &[stream("https://stream.example.org/from-b-2.m3u8", "B2")],
+                false,
+                Some(b),
+            )
+            .unwrap_err();
+        assert_eq!(err.to_string(), "That add-on was removed");
+        assert!(r.stored.session.sources.addon_entry(b).is_none());
+        assert_eq!(r.stored.session.sources.sources.len(), sources);
+        // Watch channel with an address that was never saved adds no entry and no stream.
+        let entries = r.sources().entries.len();
+        assert!(r
+            .open_fetched(
+                NOW + 3,
+                "Example News",
+                "",
+                &stream("https://stream.example.org/c.m3u8", "C"),
+                &[],
+                true,
+                Some("https://c.example.net/manifest.json"),
+            )
+            .is_err());
+        assert_eq!(r.sources().entries.len(), entries);
+        assert_eq!(r.stored.session.sources.sources.len(), sources);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_full_source_list_leaves_no_orphan_stream() {
+        let (mut r, d) = rt("addon-full");
+        for i in 0..endzone_core::sources::entries::MAX_ENTRIES {
+            let _ = r.stored.session.sources.add_stream_link(
+                &format!("Link {i}"),
+                &format!("https://s{i}.example.org/live.m3u8"),
+                "",
+                &[],
+            );
+        }
+        let sources = r.stored.session.sources.sources.len();
+        assert!(r
+            .add_addon_stream(
+                NOW,
+                &stream("https://stream.example.org/new.m3u8", "New"),
+                "Example Sports 1",
+                "",
+                &[],
+                false,
+                Some("https://new.example.net/manifest.json"),
+            )
+            .is_err());
+        assert_eq!(r.stored.session.sources.sources.len(), sources);
         let _ = std::fs::remove_dir_all(d);
     }
 
