@@ -7,6 +7,7 @@
 pub mod breaks;
 pub mod data;
 pub mod demo;
+pub mod detail;
 pub mod director;
 pub mod engine;
 pub mod health;

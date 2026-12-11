@@ -1112,6 +1112,17 @@ struct Summary {
     drives: Option<Drives>,
     #[serde(default, deserialize_with = "skip_bad")]
     winprobability: Vec<SummaryWp>,
+    /// Present so a summary without these keys still loads. The detail parser reads them.
+    #[serde(default)]
+    boxscore: Option<serde::de::IgnoredAny>,
+    #[serde(default)]
+    leaders: Vec<serde::de::IgnoredAny>,
+    #[serde(default, rename = "scoringPlays")]
+    scoring_plays: Vec<serde::de::IgnoredAny>,
+    #[serde(default)]
+    plays: Vec<serde::de::IgnoredAny>,
+    #[serde(default, rename = "gameInfo")]
+    game_info: Option<serde::de::IgnoredAny>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1642,6 +1653,18 @@ impl DataAdapter for EspnAdapter {
         ))
     }
 
+    fn detail_request_for(&self, game_id: &str, sport: Sport) -> Option<HttpRequest> {
+        let path = self.path_for_sport(sport)?;
+        Some(HttpRequest::get(
+            CallKind::Detail,
+            format!(
+                "{}/{path}/summary?event={}",
+                self.sports_root(),
+                encode_query(game_id)
+            ),
+        ))
+    }
+
     fn parse_plays(&self, game_id: &str, body: &str) -> Result<PlaysUpdate, DataError> {
         let s: Summary = serde_json::from_str(body).map_err(DataError::json("ESPN summary"))?;
         let comps = s
@@ -1722,10 +1745,26 @@ impl DataAdapter for EspnAdapter {
             })
             .collect();
         win_probs.sort_by_key(|w| w.play_number);
+        let _stats_present = s.boxscore.is_some()
+            || s.game_info.is_some()
+            || !s.leaders.is_empty()
+            || !s.scoring_plays.is_empty()
+            || !s.plays.is_empty();
+        let sport = if body.contains("\"shotsTotal\"") {
+            Sport::Hockey
+        } else if body.contains("\"fieldGoalPct\"") {
+            Sport::Basketball
+        } else {
+            Sport::CollegeFootball
+        };
+        let detail = _stats_present
+            .then(|| crate::detail::parse_game_detail(game_id, sport, 0, body))
+            .flatten();
         Ok(PlaysUpdate {
             plays,
             win_probs,
             situation: None,
+            detail,
         })
     }
 
@@ -2532,6 +2571,28 @@ mod tests {
         assert_eq!(up.plays[3].play_type, PlayType::Kickoff);
         assert_eq!(up.win_probs.len(), 3);
         assert!((up.win_probs[2].home - 0.12).abs() < 1e-6);
+    }
+
+    #[test]
+    fn plays_update_is_unchanged_for_the_director() {
+        let up = EspnAdapter::new(true).parse_plays("801", SUMMARY).unwrap();
+        assert_eq!(up.plays.len(), 4);
+        assert!(!up.plays[0].id.is_empty());
+        assert_eq!(up.win_probs.len(), 3);
+        assert!(up.situation.is_none());
+        assert!((up.win_probs[2].home - 0.12).abs() < 1e-6);
+    }
+
+    #[test]
+    fn detail_request_uses_the_summary_url() {
+        let a =
+            EspnAdapter::new(true).with_sport_paths([(Sport::Basketball, "basketball/pro".into())]);
+        let req = a
+            .detail_request_for("401909452", Sport::Basketball)
+            .unwrap();
+        assert_eq!(req.kind, CallKind::Detail);
+        assert!(req.url.contains("/basketball/pro/summary?event=401909452"));
+        assert!(a.detail_request_for("x", Sport::Baseball).is_none());
     }
 
     const REC_CBB: &str = include_str!("../../fixtures/espn/recorded/college-basketball.json");

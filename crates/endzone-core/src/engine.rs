@@ -275,6 +275,9 @@ pub struct UiSnapshot {
     /// Bumped when the headline list changes. The UI refetches a summary from this.
     #[serde(default)]
     pub news_rev: u64,
+    /// Bumped when a game's summary stats change. The stats themselves stay off this snapshot.
+    #[serde(default)]
+    pub detail_rev: u64,
     pub clips: Vec<Clip>,
     /// Data-feed problem or empty-state line (live mode; set by the shell from the poller's
     /// health). Absent when everything is fine.
@@ -398,6 +401,8 @@ pub struct Engine {
     has_pbp: HashSet<GameId>,
     news: VecDeque<NewsCard>,
     news_rev: u64,
+    details: BTreeMap<GameId, crate::detail::GameDetail>,
+    detail_rev: u64,
     clips: VecDeque<Clip>,
     toasts: VecDeque<ToastView>,
     next_toast: u64,
@@ -586,6 +591,8 @@ impl Engine {
             has_pbp: HashSet::new(),
             news: VecDeque::new(),
             news_rev: 0,
+            details: BTreeMap::new(),
+            detail_rev: 0,
             clips: VecDeque::new(),
             toasts: VecDeque::new(),
             next_toast: 1,
@@ -708,11 +715,37 @@ impl Engine {
     }
 
     pub fn ingest_plays(&mut self, now: Millis, game_id: &str, up: PlaysUpdate) {
+        if let Some(detail) = up.detail.clone() {
+            self.set_detail(detail, now);
+        }
         if !up.plays.is_empty() {
             self.has_pbp.insert(game_id.to_string());
         }
         let ev = self.slate.apply_plays(now, game_id, up);
         self.route(&ev);
+    }
+
+    /// Store one game's summary stats. An unchanged body does not bump [`UiSnapshot::detail_rev`].
+    pub fn set_detail(&mut self, mut detail: crate::detail::GameDetail, now: Millis) {
+        detail.fetched_at = now;
+        let id = detail.game_id.clone();
+        if let Some(old) = self.details.get(&id) {
+            let mut prev = old.clone();
+            prev.fetched_at = detail.fetched_at;
+            if prev == detail {
+                return;
+            }
+        }
+        self.details.insert(id, detail);
+        self.detail_rev = self.detail_rev.wrapping_add(1);
+    }
+
+    pub fn detail(&self, game_id: &str) -> Option<&crate::detail::GameDetail> {
+        self.details.get(game_id)
+    }
+
+    pub fn detail_rev(&self) -> u64 {
+        self.detail_rev
     }
 
     pub fn ingest_win_probs(&mut self, game_id: &str, points: &[WinProbPoint]) {
@@ -1841,6 +1874,7 @@ impl Engine {
             toasts: self.toasts.iter().cloned().collect(),
             news: self.news.iter().cloned().collect(),
             news_rev: self.news_rev,
+            detail_rev: self.detail_rev,
             clips: self.clips.iter().cloned().collect(),
             data_status: None,
             slots: None,
@@ -4582,16 +4616,30 @@ mod tests {
 
     #[test]
     fn director_ignores_news_and_detail() {
-        let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
-        let before = engine.tick(1_000);
-        engine.set_news(vec![card(1)]);
-        let after = engine.tick(2_000);
-        assert_eq!(before.featured, after.featured);
-        assert_eq!(before.scores, after.scores);
-        assert_eq!(before.tiles, after.tiles);
-        assert_eq!(before.toasts, after.toasts);
-        assert_eq!(after.news.len(), 1);
-        assert!(after.news_rev > before.news_rev);
+        let mut plain = engine();
+        let mut with = engine();
+        let before = plain.tick(1_000);
+        let _ = with.tick(1_000);
+        with.set_news(vec![card(1)]);
+        let detail = crate::detail::parse_game_detail(
+            "a",
+            crate::model::Sport::CollegeFootball,
+            0,
+            include_str!("../fixtures/espn/synthetic-empty-boxscore.json"),
+        )
+        .unwrap();
+        with.set_detail(detail, 1_000);
+        let left = plain.tick(2_000);
+        let right = with.tick(2_000);
+        assert_eq!(left.featured, right.featured);
+        assert_eq!(left.scores, right.scores);
+        assert_eq!(left.slots, right.slots);
+        assert_eq!(left.toasts, right.toasts);
+        assert_eq!(left.featured, before.featured);
+        assert_eq!(right.news.len(), 1);
+        assert!(right.news_rev > before.news_rev);
+        assert!(right.detail_rev > before.detail_rev);
+        assert!(with.detail("a").is_some());
     }
 
     #[test]

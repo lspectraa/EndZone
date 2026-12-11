@@ -311,6 +311,7 @@ mod tests {
             toasts: vec![],
             news: vec![],
             news_rev: 0,
+            detail_rev: 0,
             clips: vec![],
             data_status: None,
             slots: None,
