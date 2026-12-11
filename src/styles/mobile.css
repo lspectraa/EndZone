@@ -2613,3 +2613,88 @@
   border-color: var(--acc);
   color: var(--ink);
 }
+
+/* ---------- landscape rail, home columns, hint inside one tile ---------- */
+.m-railnav {
+  position: absolute;
+  z-index: 40;
+  top: var(--m-top);
+  bottom: var(--m-bot);
+  left: var(--m-left);
+  width: var(--m-rail-w);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+.m-railnav button {
+  min-height: var(--m-hit);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 700 12px var(--f-ui);
+}
+.m-railnav button[aria-current='page'] {
+  border-left: 3px solid var(--acc);
+}
+.m-railbadge {
+  display: block;
+  font: 700 11px var(--f-num);
+}
+.m-app[data-rail='1'] .m-stage,
+.m-app[data-rail='1'] .m-page {
+  left: calc(var(--m-left) + var(--m-rail-w));
+}
+.m-app[data-rail='1'] .m-home .m-chips {
+  display: none;
+}
+.m-app[data-rail='1'] .m-home {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  column-gap: 12px;
+}
+.m-app[data-rail='1'] .m-home .m-tab,
+.m-app[data-rail='1'] .m-home .m-ticker,
+.m-app[data-rail='1'] .m-home .m-status,
+.m-app[data-rail='1'] .m-home .m-head,
+.m-app[data-rail='1'] .m-home .m-livesum,
+.m-app[data-rail='1'] .m-home .m-games {
+  grid-column: 1 / -1;
+}
+.m-app[data-rail='1'] .m-home .m-hero,
+.m-app[data-rail='1'] .m-home .m-cta,
+.m-app[data-rail='1'] .m-home .m-story {
+  grid-column: 1;
+}
+.m-app[data-rail='1'] .m-home [aria-label='Headlines'] {
+  grid-column: 2;
+  grid-row: 6 / span 3;
+}
+.m-app[data-rail='1'] .m-news-filters {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+.m-app[data-rail='1'] .m-news-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 12px;
+}
+.m-app[data-rail='1'] .m-gsheet .m-sheet-scroll {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 12px;
+}
+.m-app[data-rail='1'] .m-gsheet .m-gtabs {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+}
+.m-app[data-landscape='1'] .m-hintbar {
+  left: var(--hint-x, 50%);
+  top: var(--hint-y, auto);
+  bottom: auto;
+  max-width: var(--hint-w, 60%);
+  transform: translate(-50%, -100%);
+}

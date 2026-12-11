@@ -107,6 +107,7 @@ export function News({
           {page?.failing} {page?.failing === 1 ? 'feed needs attention' : 'feeds need attention'}
         </p>
       )}
+      <div className="m-news-filters">
       <div className="m-news-tabs" role="tablist" aria-label="Sport">
         {TABS.map((tab) => (
           <button
@@ -140,6 +141,7 @@ export function News({
             {label}
           </button>
         ))}
+      </div>
       </div>
       {page == null ? (
         <p role="status">Getting headlines…</p>

@@ -19,6 +19,8 @@
   --m-hit: 48px;
   /* bench thumbnail column (1 + 3) */
   --m-bench-w: 46%;
+  /* landscape side navigation */
+  --m-rail-w: 84px;
   /* phone headline rows */
   --hl-row-thumb-w: 60px;
   --hl-row-thumb-h: 40px;

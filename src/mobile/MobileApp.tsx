@@ -26,6 +26,7 @@ import {
   wallView,
 } from './lib/tileSlots';
 import { useAutoHide } from './lib/useAutoHide';
+import { hintAnchor, type HintAnchor } from './lib/hintAnchor';
 import { useLandscape } from './lib/useLandscape';
 import { useNativeMedia } from './lib/useNativeMedia';
 import { INITIAL_FOCUS, onFocus, ownChange, userMuteChanged, type FocusState } from './lib/focusPolicy';
@@ -34,6 +35,7 @@ import { gameFor, isCommercial, playableHere, promotionText, sessionLine, tileNa
 import type { TileRole } from './MobileTile';
 import { ControlsSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
 import { Icon } from './parts';
+import { LandscapeRail } from './LandscapeRail';
 import { MobileHeadlineFiller } from './MobileHeadlineFiller';
 import { NewsSheet } from './NewsSheet';
 import { Home } from './screens/Home';
@@ -166,6 +168,7 @@ export function MobileApp({
   const [sourceCount, setSourceCount] = useState(0);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [hint, setHint] = useState(preview.hint);
+  const [hintBox, setHintBox] = useState<HintAnchor | null>(null);
   const [feedsOpen, setFeedsOpen] = useState(false);
   const [storyId, setStoryId] = useState<string | null>(null);
   const [docHidden, setDocHidden] = useState(typeof document !== 'undefined' && document.hidden);
@@ -416,6 +419,30 @@ export function MobileApp({
   }, []);
   // Sideways playback is the games only: no nav, no titles. The system bars hide with it.
   const landscapeWatch = landscape && (view === 'player' || (view === 'mv' && tab === 'multiview'));
+  useEffect(() => {
+    if (!landscape || view !== 'mv' || tab !== 'multiview') {
+      setHintBox(null);
+      return;
+    }
+    const read = () => {
+      const tile = document.querySelector<HTMLElement>('.m-wall .m-tile[data-pos="0"]');
+      if (!tile) return;
+      const r = tile.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      const next = hintAnchor({ x: r.left, y: r.top, width: r.width, height: r.height });
+      setHintBox((cur) => (cur && cur.x === next.x && cur.y === next.y && cur.maxW === next.maxW ? cur : next));
+    };
+    read();
+    const tile = document.querySelector('.m-wall .m-tile[data-pos="0"]');
+    if (!tile || typeof ResizeObserver === 'undefined') return;
+    const obs = new ResizeObserver(read);
+    obs.observe(tile);
+    window.addEventListener('resize', read);
+    return () => {
+      obs.disconnect();
+      window.removeEventListener('resize', read);
+    };
+  }, [landscape, view, tab, snap?.now]);
   const autoHide = useAutoHide({
     enabled:
       view !== 'pip' &&
@@ -760,7 +787,8 @@ export function MobileApp({
       ]
     : [];
 
-  const navHidden = view !== 'mv' || (tab === 'multiview' && (!chromeUp || landscape));
+  const navHidden = view !== 'mv' || landscape || (tab === 'multiview' && !chromeUp);
+  const showRail = landscape && view === 'mv' && tab !== 'multiview';
   const dockShown = (view === 'player' || (view === 'mv' && tab === 'multiview')) && chromeUp;
   const appStyle = {} as CSSProperties;
 
@@ -775,6 +803,7 @@ export function MobileApp({
       data-dock={dockShown ? '1' : undefined}
       data-toast={laneToast ? '1' : undefined}
       data-landscape={landscapeWatch ? '1' : undefined}
+      data-rail={showRail ? '1' : undefined}
       style={appStyle}
     >
       <main
@@ -884,7 +913,7 @@ export function MobileApp({
         </Wall>
         {view === 'mv' && shown.length === 0 && (
           <NoGamesOn
-            variant="phone"
+            variant={landscape ? 'landscape' : 'phone'}
             parked={snap.games.filter((g) => g.status === 'halftime').length}
             firstRun={sourceCount === 0}
             onHome={() => setTab('home')}
@@ -927,9 +956,34 @@ export function MobileApp({
       </main>
 
       {hint && view === 'mv' && tab === 'multiview' && !finalUp && overlay?.kind !== 'controls' && (
-        <div className="m-hintbar" role="status" data-place="below-wall">
+        <div
+          className="m-hintbar"
+          role="status"
+          data-place={landscape ? 'in-tile' : 'below-wall'}
+          data-anchor={landscape ? '0' : undefined}
+          style={
+            landscape && hintBox
+              ? ({
+                  ['--hint-x' as string]: `${hintBox.x}px`,
+                  ['--hint-y' as string]: `${hintBox.y}px`,
+                  ['--hint-w' as string]: `${hintBox.maxW}px`,
+                } as CSSProperties)
+              : undefined
+          }
+        >
           Tap the screen for controls
         </div>
+      )}
+      {showRail && (
+        <LandscapeRail
+          tab={feedsOpen ? 'feeds' : tab === 'news' ? 'news' : 'home'}
+          badge={shown.length}
+          onTab={(next) => {
+            setFeedsOpen(false);
+            setStoryId(null);
+            setTab(next);
+          }}
+        />
       )}
 
       {covered && (

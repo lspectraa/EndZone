@@ -36,4 +36,11 @@ describe('useRowFit', () => {
     }
     expect(fitRows(40, desktop).collapsed).toBe(true);
   });
+
+  it('LM1 gives 2 rows', () => {
+    const landscape: RowSpec = { header: 22, footer: 0, row: 64, gap: 6, padY: 8, max: 3 };
+    const fit = fitRows(170, landscape);
+    expect(fit.rows).toBe(2);
+    expect(used(170, landscape)).toBeLessThanOrEqual(170);
+  });
 });

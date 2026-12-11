@@ -11,6 +11,7 @@ import {
 import { breakdown, game, mockBridge, slotsView, snapshot, tile } from '../test/fixtures';
 import { type Bridge } from '../bridge';
 import type { SlotsView, TileScore, UiSnapshot } from '../types';
+import { hintAnchor } from './lib/hintAnchor';
 import { PREFS_KEY } from './lib/prefs';
 import { MobileApp } from './MobileApp';
 
@@ -104,7 +105,9 @@ async function setup(first: UiSnapshot = five(T0, [100, 70, 50, 40, 10])) {
   const user = userEvent.setup();
   render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
   await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
-  const nav = await screen.findByRole('navigation', { name: 'Main' });
+  const nav = await screen.findByRole('navigation', { name: 'Main' }).catch(() =>
+    screen.findByRole('navigation', { name: 'Sections' }),
+  );
   return { bridge, push, user, nav };
 }
 
@@ -630,5 +633,112 @@ describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
     expect(pill.getAttribute('data-place')).toBe('below-wall');
     expect(wall.compareDocumentPosition(pill) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     window.history.replaceState({}, '', previous);
+  });
+
+  it('MobileApp landscape › rail on Home/News/Stats, not on Multiview', async () => {
+    const listeners = new Set<(ev: { matches: boolean }) => void>();
+    const mq = {
+      matches: true,
+      media: '(orientation: landscape)',
+      addEventListener: (_: string, cb: (ev: { matches: boolean }) => void) => {
+        listeners.add(cb);
+      },
+      removeEventListener: (_: string, cb: (ev: { matches: boolean }) => void) => {
+        listeners.delete(cb);
+      },
+    };
+    vi.stubGlobal('matchMedia', (q: string) =>
+      String(q).includes('orientation')
+        ? mq
+        : { matches: false, addEventListener() {}, removeEventListener() {} },
+    );
+    try {
+      const { user } = await setup();
+      const rail = screen.getByRole('navigation', { name: 'Sections' });
+      expect(within(rail).getByRole('button', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
+      expect(document.querySelector('.m-nav')).toHaveAttribute('data-hidden', '1');
+      await user.click(within(rail).getByRole('button', { name: 'News' }));
+      expect(within(rail).getByRole('button', { name: 'News' })).toHaveAttribute('aria-current', 'page');
+      await user.click(within(rail).getByRole('button', { name: 'Live' }));
+      const details = screen.getAllByRole('button', { name: /Details for/ })[0];
+      expect(details).toBeTruthy();
+      if (details) await user.click(details);
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(screen.getByRole('navigation', { name: 'Sections' })).toBeInTheDocument();
+      await user.click(within(rail).getByRole('button', { name: /Multiview/ }));
+      expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
+      expect(document.querySelector('.m-app')).toHaveAttribute('data-landscape', '1');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('TapHint › anchored inside one tile, never on a seam', async () => {
+    const tile0 = { x: 0, y: 40, width: 400, height: 180 };
+    const tile1 = { x: 400, y: 40, width: 400, height: 180 };
+    const anchor = hintAnchor(tile0);
+    expect(anchor.x).toBe(200);
+    expect(anchor.x).toBeGreaterThan(tile0.x);
+    expect(anchor.x).toBeLessThan(tile0.x + tile0.width);
+    expect(anchor.x).not.toBe(tile1.x);
+    expect(anchor.y).toBe(tile0.y + tile0.height - 12);
+    expect(anchor.maxW).toBe(240);
+
+    const previous = `${window.location.pathname}${window.location.search}`;
+    window.history.replaceState({}, '', `${window.location.pathname}?tab=multiview&hint=1`);
+    const listeners = new Set<(ev: { matches: boolean }) => void>();
+    const mq = {
+      matches: true,
+      media: '(orientation: landscape)',
+      addEventListener: (_: string, cb: (ev: { matches: boolean }) => void) => {
+        listeners.add(cb);
+      },
+      removeEventListener: () => undefined,
+    };
+    vi.stubGlobal('matchMedia', (q: string) =>
+      String(q).includes('orientation')
+        ? mq
+        : { matches: false, addEventListener() {}, removeEventListener() {} },
+    );
+    const real = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function rect() {
+      if (this instanceof HTMLElement && this.dataset.pos === '0') {
+        return {
+          x: tile0.x,
+          y: tile0.y,
+          width: tile0.width,
+          height: tile0.height,
+          top: tile0.y,
+          left: tile0.x,
+          right: tile0.x + tile0.width,
+          bottom: tile0.y + tile0.height,
+          toJSON() {
+            return {};
+          },
+        };
+      }
+      return real.call(this);
+    };
+    try {
+      const first = five(T0, [100, 70, 50, 40]);
+      const bridge = mockBridge(first);
+      (bridge as { kind: string }).kind = 'browser';
+      render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
+      const pill = document.querySelector('.m-hintbar');
+      expect(pill).toBeInstanceOf(HTMLElement);
+      if (!(pill instanceof HTMLElement)) return;
+      await waitFor(() => expect(pill.getAttribute('data-place')).toBe('in-tile'));
+      expect(pill.getAttribute('data-anchor')).toBe('0');
+      await waitFor(() => expect(pill.style.getPropertyValue('--hint-x')).toBe('200px'));
+      expect(pill.style.getPropertyValue('--hint-y')).toBe('208px');
+      expect(pill.style.getPropertyValue('--hint-w')).toBe('240px');
+      const wall = document.querySelector('.m-wall');
+      expect(wall?.contains(pill)).toBe(false);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = real;
+      vi.unstubAllGlobals();
+      window.history.replaceState({}, '', previous);
+      void listeners;
+    }
   });
 });

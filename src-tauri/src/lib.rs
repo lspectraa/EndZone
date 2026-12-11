@@ -6,6 +6,7 @@ mod android_ca;
 mod android_update;
 mod imgcache;
 mod logos;
+mod meter;
 mod mobile;
 mod net;
 mod ocr;
@@ -1751,6 +1752,8 @@ fn spawn_loop(app: AppHandle, state: AppState) {
     std::thread::Builder::new()
         .name("endzone-poll".into())
         .spawn(move || loop {
+            #[cfg(target_os = "android")]
+            refresh_meter(&app, &state, now_ms());
             let jobs = state.lock().due_jobs(now_ms());
             for job in jobs {
                 let st = state.clone();
@@ -1776,6 +1779,29 @@ fn spawn_loop(app: AppHandle, state: AppState) {
             std::thread::sleep(Duration::from_millis(every));
         })
         .expect("polling thread");
+}
+
+/// Ask the phone whether the network is metered, at most once a minute.
+#[cfg(target_os = "android")]
+fn refresh_meter(app: &AppHandle, state: &AppState, now: Millis) {
+    if !state.lock().meter_refresh_due(now) {
+        return;
+    }
+    let Some(media) = app.try_state::<mobile::android::Media<tauri::Wry>>() else {
+        return;
+    };
+    let handle = Arc::clone(&media.0);
+    drop(media);
+    let Ok(v) = handle.run_mobile_plugin::<serde_json::Value>("isMetered", serde_json::json!({}))
+    else {
+        return;
+    };
+    let metered = v.get("metered").and_then(|b| b.as_bool()).unwrap_or(true);
+    let background = v
+        .get("background")
+        .and_then(|b| b.as_bool())
+        .unwrap_or(false);
+    state.lock().note_meter(now, metered, background);
 }
 
 /// `ENDZONE_SMOKE_EXIT_MS=<ms>`: exit cleanly after a delay (headless smoke test).

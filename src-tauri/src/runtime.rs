@@ -199,8 +199,11 @@ pub struct Runtime {
     news_in_flight: BTreeSet<String>,
     news_dirty: bool,
     last_news_save: Millis,
-    /// Desktop is never metered and never backgrounded. Android sets this in a later pass.
+    /// Desktop is never metered and never backgrounded. Android updates this from the plugin.
     schedule_policy: SchedulePolicy,
+    /// `0` until the phone reports a reading. Readings are reused for 60 s.
+    #[cfg_attr(not(any(test, target_os = "android")), allow(dead_code))]
+    meter_checked_at: Millis,
     /// Summary poll for the open stats panel. None until `game_detail` asks.
     detail_lease: Option<DetailLease>,
     /// Android Wi-Fi cadence (120 s). Desktop stays at 60 s. Metered is separate.
@@ -318,8 +321,9 @@ impl Runtime {
             news_dirty: false,
             last_news_save: now,
             schedule_policy: SchedulePolicy::DESKTOP,
+            meter_checked_at: 0,
             detail_lease: None,
-            detail_on_phone: false,
+            detail_on_phone: cfg!(target_os = "android"),
             detail_foreground: false,
             news_board: String::new(),
             data_generation: 0,
@@ -2855,10 +2859,28 @@ impl Runtime {
             .collect()
     }
 
+    /// The phone asks the plugin again when this is true.
+    #[cfg_attr(not(any(test, target_os = "android")), allow(dead_code))]
+    pub fn meter_refresh_due(&self, now: Millis) -> bool {
+        crate::meter::refresh_due(self.meter_checked_at, now)
+    }
+
+    /// Store one platform reading. Being called means this process is the phone app.
+    #[cfg_attr(not(any(test, target_os = "android")), allow(dead_code))]
+    pub fn note_meter(&mut self, now: Millis, metered: bool, background: bool) {
+        self.meter_checked_at = now;
+        self.schedule_policy.metered = metered;
+        self.schedule_policy.background = background;
+        self.detail_on_phone = true;
+    }
+
     fn local_image(&self, remote: Option<&str>, now: Millis) -> Option<String> {
         let remote = remote?;
         let cache = self.news_images.as_ref()?;
-        let queue = !self.schedule_policy.metered || self.stored.prefs.news_images_on_metered;
+        let queue = crate::meter::queue_images(
+            self.schedule_policy.metered,
+            self.stored.prefs.news_images_on_metered,
+        );
         if queue {
             cache.resolve(remote, now)
         } else {
@@ -4797,6 +4819,19 @@ mod tests {
         r.game_detail(NOW, "bb");
         r.game_detail(NOW, "hk");
         assert_eq!(detail_jobs(&r.due_jobs(NOW)), vec!["hk".to_string()]);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn note_meter_sets_the_phone_policy() {
+        let (mut r, d) = espn_live("meter-note");
+        assert!(r.meter_refresh_due(1));
+        r.note_meter(5_000, true, false);
+        assert!(r.schedule_policy.metered);
+        assert!(!r.schedule_policy.background);
+        assert!(r.detail_on_phone);
+        assert!(!r.meter_refresh_due(5_000 + 59_000));
+        assert!(r.meter_refresh_due(5_000 + 60_000));
         let _ = std::fs::remove_dir_all(d);
     }
 }
