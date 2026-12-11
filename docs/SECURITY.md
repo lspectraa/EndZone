@@ -125,7 +125,7 @@ Production (`app.security.csp`):
 
 ```text
 default-src 'self' ipc: http://ipc.localhost; script-src 'self'; style-src 'self';
-img-src 'self' data: blob: ezlogo: http://ezlogo.localhost; font-src 'self';
+img-src 'self' data: blob: ezlogo: http://ezlogo.localhost ezimg: http://ezimg.localhost; font-src 'self';
 media-src 'self' blob: data: http: https:;
 connect-src 'self' ipc: http://ipc.localhost http: https:; frame-src https://www.youtube-nocookie.com;
 worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -136,9 +136,10 @@ worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';
 - **Remote images are not allowed.** Team logos from the data feeds (on by default since the
   ADR-003 amendment of 2026-11-17) are downloaded by the shell, not the webview, and served from
   the local cache through the `ezlogo:` URI scheme (`http://ezlogo.localhost` is the same scheme
-  as Windows/Android webviews spell it). That scheme is the only `img-src` addition. Earlier
-  builds allowed `img-src https:` so feed logos could load straight from the feed's image host;
-  that allowance is gone.
+  as Windows/Android webviews spell it). News pictures follow the same rules through `ezimg:`
+  (1 MiB per file, 64 MiB total, https only, no SVG). Those two schemes are the only `img-src`
+  additions. Earlier builds allowed `img-src https:` so feed logos could load straight from the
+  feed's image host; that allowance is gone.
 - **Logo cache** (`src-tauri/src/logos.rs`): https only on every hop (at most 3 redirects, each
   re-checked by the core URL rules: no credentials, no local hosts), no cookies, 10 s timeout,
   512 KiB per file, the body must sniff as PNG/JPEG/GIF/WebP (no SVG is ever served, whatever

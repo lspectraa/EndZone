@@ -1,29 +1,26 @@
 //! Team logo cache (ADR-003 amendment, 2026-11-17: team logos from the data feeds are shown by
 //! default).
 //!
-//! The data adapters hand the UI an https logo URL per team. The webview never loads those
-//! remote URLs: the shell downloads each logo once into the app cache dir and the snapshot
-//! carries a local `ezlogo://localhost/<key>` URL instead (`http://ezlogo.localhost/<key>` on
-//! Windows), served by the `ezlogo` URI scheme handler below. Until a logo is cached the team has
-//! no logo and the UI draws its monogram.
-//!
-//! Rules: https only (every redirect hop too, at most [`MAX_REDIRECTS`]), no cookies, no
-//! credentials, a per-file size cap, the body must sniff as PNG/JPEG/GIF/WebP (no SVG, so no
-//! script-capable markup is ever served), at most [`MAX_WORKERS`] downloads at once, a total
-//! cache size cap with oldest-first eviction, re-fetch after [`TTL_MS`] (the old file keeps being
-//! served meanwhile) and a back-off after a failed download.
+//! Thin wrapper over [`crate::imgcache`] with the logo limits below. The data adapters hand the
+//! UI an https logo URL per team. The webview never loads those remote URLs: the shell downloads
+//! each logo once into the app cache dir and the snapshot carries a local
+//! `ezlogo://localhost/<key>` URL instead (`http://ezlogo.localhost/<key>` on Windows and
+//! Android), served by the `ezlogo` URI scheme. Until a logo is cached the team has no logo and
+//! the UI draws its monogram.
 
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
 
-use endzone_core::data::parse::https_logo;
 use endzone_core::engine::GameView;
 use endzone_core::model::Team;
+
+use crate::imgcache::{self, ImageCache};
+
+// The tests in this module were written against these names. Keep the imports they glob in.
+#[allow(unused_imports)]
+use std::fs;
+#[allow(unused_imports)]
+use std::sync::Mutex;
 
 /// URI scheme the webview loads cached logos from (allowed in the CSP `img-src`).
 pub const SCHEME: &str = "ezlogo";
@@ -34,217 +31,63 @@ pub const MAX_TOTAL: u64 = 48 * 1024 * 1024;
 /// Downloads running at once.
 pub const MAX_WORKERS: usize = 3;
 /// Redirect hops followed per download.
-pub const MAX_REDIRECTS: usize = 3;
+#[allow(dead_code)] // shared hop check lives in imgcache; the logo limit stays here
+pub const MAX_REDIRECTS: usize = imgcache::MAX_REDIRECTS;
 /// A cached logo is re-fetched after a week (served from the cache meanwhile).
 pub const TTL_MS: u64 = 7 * 24 * 3600 * 1000;
 /// Wait after a failed download before trying that URL again.
 pub const RETRY_MS: u64 = 30 * 60 * 1000;
-/// Most queued downloads (a scoreboard has a few hundred teams at most).
-const MAX_QUEUE: usize = 512;
 
-/// One downloaded body.
-pub struct Fetched {
-    pub content_type: Option<String>,
-    pub body: Vec<u8>,
-}
+#[cfg(test)]
+pub use imgcache::{key, valid_key, Kind};
+pub use imgcache::{Fetched, Fetcher};
 
-/// Downloads one logo. Injected so the cache is tested without a network.
-pub trait Fetcher: Send + Sync {
-    fn fetch(&self, url: &str) -> Result<Fetched, String>;
-}
-
-/// Image types we keep, sniffed from the bytes (the header alone is not trusted).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Png,
-    Jpeg,
-    Gif,
-    Webp,
-}
-
-impl Kind {
-    pub fn sniff(b: &[u8]) -> Option<Kind> {
-        if b.starts_with(b"\x89PNG\r\n\x1a\n") {
-            Some(Kind::Png)
-        } else if b.starts_with(&[0xff, 0xd8, 0xff]) {
-            Some(Kind::Jpeg)
-        } else if b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a") {
-            Some(Kind::Gif)
-        } else if b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP" {
-            Some(Kind::Webp)
-        } else {
-            None
-        }
-    }
-
-    pub fn mime(self) -> &'static str {
-        match self {
-            Kind::Png => "image/png",
-            Kind::Jpeg => "image/jpeg",
-            Kind::Gif => "image/gif",
-            Kind::Webp => "image/webp",
-        }
-    }
-
-    fn ext(self) -> &'static str {
-        match self {
-            Kind::Png => "png",
-            Kind::Jpeg => "jpg",
-            Kind::Gif => "gif",
-            Kind::Webp => "webp",
-        }
-    }
-
-    fn from_ext(ext: &str) -> Option<Kind> {
-        match ext {
-            "png" => Some(Kind::Png),
-            "jpg" => Some(Kind::Jpeg),
-            "gif" => Some(Kind::Gif),
-            "webp" => Some(Kind::Webp),
-            _ => None,
-        }
+/// The logo limits passed to the shared cache.
+pub fn spec() -> imgcache::CacheSpec {
+    imgcache::CacheSpec {
+        scheme: SCHEME,
+        max_file: MAX_FILE,
+        max_total: MAX_TOTAL,
+        ttl_ms: TTL_MS,
+        workers: MAX_WORKERS,
+        retry_ms: RETRY_MS,
     }
 }
 
-/// Check a downloaded body: an image content type (when the server sends one), within the size
-/// cap, and bytes that really are one of the accepted image formats.
+/// Check a downloaded body against the logo size cap.
+#[cfg(test)]
 pub fn validate(f: &Fetched) -> Result<Kind, String> {
-    if f.body.is_empty() {
-        return Err("empty body".into());
-    }
-    if f.body.len() > MAX_FILE {
-        return Err("logo too large".into());
-    }
-    if let Some(ct) = &f.content_type {
-        let ct = ct.trim().to_ascii_lowercase();
-        if !ct.starts_with("image/") && !ct.starts_with("application/octet-stream") {
-            return Err("not an image".into());
-        }
-    }
-    Kind::sniff(&f.body).ok_or_else(|| "unsupported image format".into())
-}
-
-/// Stable file key for a URL: 128 bits from two FNV-1a passes, as 32 hex digits.
-pub fn key(url: &str) -> String {
-    let fnv = |seed: u64| {
-        url.bytes().fold(seed, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
-        })
-    };
-    format!(
-        "{:016x}{:016x}",
-        fnv(0xcbf2_9ce4_8422_2325),
-        fnv(0x84222325_cbf29ce4 ^ url.len() as u64)
-    )
-}
-
-/// A key as produced by [`key`]: exactly 32 lowercase hex digits (rejects any path tricks).
-pub fn valid_key(k: &str) -> bool {
-    k.len() == 32
-        && k.bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    imgcache::validate(f, MAX_FILE)
 }
 
 /// The URL the webview loads a cached logo from.
+#[cfg(test)]
 pub fn local_url(key: &str) -> String {
-    if cfg!(any(windows, target_os = "android")) {
-        format!("http://{SCHEME}.localhost/{key}")
-    } else {
-        format!("{SCHEME}://localhost/{key}")
-    }
+    imgcache::local_url(SCHEME, key)
 }
 
-#[derive(Debug, Clone)]
-struct Ready {
-    kind: Kind,
-    size: u64,
-    fetched_at: u64,
-}
-
-#[derive(Default)]
-struct Inner {
-    ready: HashMap<String, Ready>,
-    failed: HashMap<String, u64>,
-    queued: HashSet<String>,
-    queue: VecDeque<(String, String)>,
-}
-
-/// The logo cache. Cheap to share (`Arc`); all state sits behind one mutex that is never held
-/// across a download.
+/// The logo cache. Cheap to share (`Arc`); all state sits behind the shared image cache.
 pub struct LogoCache {
-    dir: PathBuf,
-    fetcher: Arc<dyn Fetcher>,
-    inner: Mutex<Inner>,
-    workers: AtomicUsize,
+    inner: Arc<ImageCache>,
 }
 
 impl LogoCache {
-    /// Open (and index) the cache in `dir`. Files that don't look like ours are ignored.
+    /// Open (and index) the cache in `dir`.
     pub fn new(dir: PathBuf, fetcher: Arc<dyn Fetcher>) -> LogoCache {
-        let mut inner = Inner::default();
-        if let Ok(rd) = fs::read_dir(&dir) {
-            for e in rd.flatten() {
-                let p = e.path();
-                let (Some(stem), Some(ext)) = (
-                    p.file_stem().and_then(|s| s.to_str()),
-                    p.extension().and_then(|s| s.to_str()),
-                ) else {
-                    continue;
-                };
-                let (Some(kind), true) = (Kind::from_ext(ext), valid_key(stem)) else {
-                    continue;
-                };
-                let Ok(meta) = e.metadata() else { continue };
-                let fetched_at = meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .map_or(0, |d| d.as_millis() as u64);
-                inner.ready.insert(
-                    stem.to_string(),
-                    Ready {
-                        kind,
-                        size: meta.len(),
-                        fetched_at,
-                    },
-                );
-            }
-        }
         LogoCache {
-            dir,
-            fetcher,
-            inner: Mutex::new(inner),
-            workers: AtomicUsize::new(0),
+            inner: Arc::new(ImageCache::new(dir, spec(), fetcher)),
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(|p| p.into_inner())
+    #[cfg(test)]
+    fn lock(&self) -> std::sync::MutexGuard<'_, imgcache::Inner> {
+        self.inner.lock()
     }
 
     /// The local URL for a feed logo when it is cached, else `None` (the UI shows the monogram).
     /// Missing or stale logos are queued for download; call [`LogoCache::pump`] to start them.
     pub fn resolve(&self, remote: &str, now: u64) -> Option<String> {
-        let remote = https_logo(Some(remote))?;
-        let k = key(&remote);
-        let mut st = self.lock();
-        let hit = st
-            .ready
-            .get(&k)
-            .map(|r| now.saturating_sub(r.fetched_at) < TTL_MS);
-        let backing_off = st
-            .failed
-            .get(&k)
-            .is_some_and(|at| now.saturating_sub(*at) < RETRY_MS);
-        if hit != Some(true)
-            && !backing_off
-            && !st.queued.contains(&k)
-            && st.queue.len() < MAX_QUEUE
-        {
-            st.queued.insert(k.clone());
-            st.queue.push_back((k.clone(), remote));
-        }
-        hit.map(|_| local_url(&k))
+        self.inner.resolve(remote, now)
     }
 
     /// Swap every feed logo in a snapshot for its cached local URL (or none yet).
@@ -262,215 +105,46 @@ impl LogoCache {
     }
 
     /// Download the next queued logo, if any. Returns false when the queue is empty.
+    #[cfg(test)]
     pub fn process_one(&self, now: u64) -> bool {
-        let Some((k, url)) = self.lock().queue.pop_front() else {
-            return false;
-        };
-        let result = self.fetcher.fetch(&url).and_then(|f| {
-            let kind = validate(&f)?;
-            self.store(&k, kind, &f.body).map(|size| (kind, size))
-        });
-        let mut st = self.lock();
-        st.queued.remove(&k);
-        match result {
-            Ok((kind, size)) => {
-                st.failed.remove(&k);
-                st.ready.insert(
-                    k,
-                    Ready {
-                        kind,
-                        size,
-                        fetched_at: now,
-                    },
-                );
-                self.evict(&mut st);
-            }
-            Err(_) => {
-                st.failed.insert(k, now);
-            }
-        }
-        true
+        self.inner.process_one(now)
     }
 
     /// Start background downloads for the queue, at most [`MAX_WORKERS`] at a time.
     pub fn pump(self: &Arc<Self>) {
-        if self.lock().queue.is_empty() {
-            return;
-        }
-        while self.claim_worker() {
-            let me = Arc::clone(self);
-            let spawned = std::thread::Builder::new()
-                .name("endzone-logo".into())
-                .spawn(move || {
-                    while me.process_one(now_ms()) {}
-                    me.workers.fetch_sub(1, Ordering::AcqRel);
-                });
-            if spawned.is_err() {
-                self.workers.fetch_sub(1, Ordering::AcqRel);
-                break;
-            }
-            if self.lock().queue.len() <= self.workers.load(Ordering::Acquire) {
-                break;
-            }
-        }
-    }
-
-    /// Take a worker slot if fewer than [`MAX_WORKERS`] are running.
-    fn claim_worker(&self) -> bool {
-        let mut n = self.workers.load(Ordering::Acquire);
-        while n < MAX_WORKERS {
-            match self
-                .workers
-                .compare_exchange(n, n + 1, Ordering::AcqRel, Ordering::Acquire)
-            {
-                Ok(_) => return true,
-                Err(cur) => n = cur,
-            }
-        }
-        false
+        self.inner.pump();
     }
 
     /// Bytes and type of a cached logo for the URI scheme handler.
+    #[cfg(test)]
     pub fn read(&self, k: &str) -> Option<(Kind, Vec<u8>)> {
-        if !valid_key(k) {
-            return None;
-        }
-        let kind = self.lock().ready.get(k)?.kind;
-        let body = fs::read(self.path(k, kind)).ok()?;
-        (body.len() <= MAX_FILE && Kind::sniff(&body) == Some(kind)).then_some((kind, body))
-    }
-
-    fn path(&self, k: &str, kind: Kind) -> PathBuf {
-        self.dir.join(format!("{k}.{}", kind.ext()))
-    }
-
-    /// Write atomically (temp file + rename) and drop an older file of another type.
-    fn store(&self, k: &str, kind: Kind, body: &[u8]) -> Result<u64, String> {
-        fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
-        let tmp = self.dir.join(format!("{k}.part"));
-        fs::write(&tmp, body).map_err(|e| e.to_string())?;
-        fs::rename(&tmp, self.path(k, kind)).map_err(|e| e.to_string())?;
-        for other in [Kind::Png, Kind::Jpeg, Kind::Gif, Kind::Webp] {
-            if other != kind {
-                let _ = fs::remove_file(self.path(k, other));
-            }
-        }
-        Ok(body.len() as u64)
-    }
-
-    /// Oldest-first eviction down to [`MAX_TOTAL`].
-    fn evict(&self, st: &mut Inner) {
-        let mut total: u64 = st.ready.values().map(|r| r.size).sum();
-        if total <= MAX_TOTAL {
-            return;
-        }
-        let mut by_age: Vec<(String, u64, u64, Kind)> = st
-            .ready
-            .iter()
-            .map(|(k, r)| (k.clone(), r.fetched_at, r.size, r.kind))
-            .collect();
-        by_age.sort_by_key(|(_, at, _, _)| *at);
-        for (k, _, size, kind) in by_age {
-            if total <= MAX_TOTAL {
-                break;
-            }
-            let _ = fs::remove_file(self.path(&k, kind));
-            st.ready.remove(&k);
-            total = total.saturating_sub(size);
-        }
+        self.inner.read(k)
     }
 
     #[cfg(test)]
     fn queued_len(&self) -> usize {
-        self.lock().queue.len()
+        self.inner.queued_len()
     }
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
-}
-
-/// The real downloader: https only on every hop, few redirects, no cookies (reqwest keeps no
-/// cookie store without the `cookies` feature), short timeouts, body read up to the cap.
-pub struct HttpFetcher {
-    client: reqwest::blocking::Client,
-}
+/// The real downloader, capped at the logo file size.
+pub struct HttpFetcher(imgcache::HttpFetcher);
 
 impl HttpFetcher {
     pub fn new() -> Result<HttpFetcher, String> {
-        let policy = reqwest::redirect::Policy::custom(|attempt| {
-            let ok = attempt.previous().len() < MAX_REDIRECTS
-                && attempt.url().scheme() == "https"
-                && https_logo(Some(attempt.url().as_str())).is_some();
-            if ok {
-                attempt.follow()
-            } else {
-                attempt.stop()
-            }
-        });
-        let builder = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(10))
-            .connect_timeout(Duration::from_secs(5))
-            .redirect(policy)
-            .https_only(true);
-        // Same trust roots as the data fetcher (on Android the webpki roots plus the device CA
-        // store with user-added CAs; the OS store elsewhere).
-        let client = crate::net::tls_roots(builder)
-            .build()
-            .map_err(|e| e.to_string())?;
-        Ok(HttpFetcher { client })
+        Ok(HttpFetcher(imgcache::HttpFetcher::new(MAX_FILE)?))
     }
 }
 
 impl Fetcher for HttpFetcher {
     fn fetch(&self, url: &str) -> Result<Fetched, String> {
-        if https_logo(Some(url)).is_none() {
-            return Err("not an https logo URL".into());
-        }
-        let resp = self
-            .client
-            .get(url)
-            .header(
-                reqwest::header::ACCEPT,
-                "image/png,image/webp,image/*;q=0.8",
-            )
-            .send()
-            .map_err(|_| "logo download failed".to_string())?;
-        if !resp.status().is_success() {
-            return Err(format!("logo download returned {}", resp.status().as_u16()));
-        }
-        let content_type = resp
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_string);
-        let mut body = Vec::new();
-        resp.take(MAX_FILE as u64 + 1)
-            .read_to_end(&mut body)
-            .map_err(|_| "logo download failed".to_string())?;
-        Ok(Fetched { content_type, body })
+        Fetcher::fetch(&self.0, url)
     }
 }
 
 /// Answer an `ezlogo://localhost/<key>` request from the cache.
 pub fn respond(cache: Option<&LogoCache>, path: &str) -> tauri::http::Response<Vec<u8>> {
-    let k = path.trim_start_matches('/');
-    let hit = cache.and_then(|c| c.read(k));
-    let builder = tauri::http::Response::builder()
-        .header("X-Content-Type-Options", "nosniff")
-        .header("Cache-Control", "max-age=86400")
-        // The hidden measuring image reads pixels with crossOrigin. These are local cache bytes.
-        .header("Access-Control-Allow-Origin", "*");
-    match hit {
-        Some((kind, body)) => builder
-            .status(200)
-            .header("Content-Type", kind.mime())
-            .body(body),
-        None => builder.status(404).body(Vec::new()),
-    }
-    .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()))
+    imgcache::respond(cache.map(|c| c.inner.as_ref()), path)
 }
 
 /// Cache directory under the app's cache dir.

@@ -4,6 +4,7 @@
 #[cfg(target_os = "android")]
 mod android_ca;
 mod android_update;
+mod imgcache;
 mod logos;
 mod mobile;
 mod net;
@@ -1734,6 +1735,13 @@ pub fn run() {
                 .map(|s| Arc::clone(&s));
             logos::respond(cache.as_deref(), request.uri().path())
         })
+        .register_uri_scheme_protocol(imgcache::NEWS_SCHEME, |ctx, request| {
+            let cache = ctx
+                .app_handle()
+                .try_state::<Arc<imgcache::NewsImageCache>>()
+                .map(|s| Arc::clone(&s));
+            imgcache::respond(cache.as_deref().map(|c| c.cache()), request.uri().path())
+        })
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             let state = AppState::new(Runtime::new(Store::new(&dir), now_ms()));
@@ -1748,6 +1756,17 @@ pub fn run() {
                 ));
                 app.manage(Arc::clone(&cache));
                 state.lock().set_logo_cache(cache);
+            }
+            // News pictures, cached on disk and served as `ezimg:` URLs. Remote image URLs never
+            // reach the webview; without a cache dir the cards have no pictures.
+            if let (Ok(dir), Ok(fetcher)) = (
+                app.path().app_cache_dir(),
+                imgcache::HttpFetcher::new(imgcache::NEWS_MAX_FILE),
+            ) {
+                app.manage(Arc::new(imgcache::NewsImageCache::new(
+                    imgcache::news_cache_dir(&dir),
+                    Arc::new(fetcher),
+                )));
             }
             app.manage(state.clone());
             spawn_loop(app.handle().clone(), state);
