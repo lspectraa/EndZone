@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { GameView, TileView } from '../types';
 import { finalSideFit } from '../lib/finalFit';
-import { countdownLabel, remaining } from '../lib/finals';
+import { countdownLabel, lastMinuteLine, remaining, spokenCountdown } from '../lib/finals';
 import { mmss } from '../lib/format';
 import { breakKind, BREAK_KINDS, meterSegments, secondsInBreak, type TileSize } from '../lib/multiview';
 import { Heading, KickerLine } from './Heading';
@@ -294,13 +294,25 @@ export function FinalCard(p: FinalProps) {
         <div className="fmid">
           {!p.size.short && <KickerLine label={title} stat={margin} decorative />}
           <Heading lines={title} as="h3" tone="amber" run={0} className="ttl" />
-          {clock && (
-            <span className="cl" role="timer" aria-label={`Closes in ${clock} unless you keep watching`}>
-              Closes in {clock}
+          {clock && left != null && (
+            <span
+              className="cl"
+              role="timer"
+              aria-live="off"
+              aria-label={`Closes in ${spokenCountdown(left)} unless you keep watching`}
+            >
+              <span aria-hidden="true">Closes in {clock}</span>
             </span>
           )}
+          <span className="sr-only" aria-live="polite">
+            {lastMinuteLine(p.tile.index, left)}
+          </span>
           {clock && total > 0 && (
-            <span className="news-countdown-bar" style={{ transform: `scaleX(${fraction})` }} aria-hidden="true" />
+            <span
+              className="news-countdown-bar"
+              style={{ transform: `scaleX(${fraction})` }}
+              aria-hidden="true"
+            />
           )}
           {!p.size.compact && !p.size.tiny && (
             <span className="cl">

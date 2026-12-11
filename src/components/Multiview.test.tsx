@@ -125,13 +125,31 @@ describe('Final card', () => {
         onRemove={onRemove}
       />,
     );
-    expect(screen.getByRole('timer', { name: /Closes in 4:12/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Keep watching/ })).toHaveAttribute('aria-keyshortcuts', KEY.keep);
+    // The label steps every 30 s and the per-second text is hidden, so nothing is read each second.
+    const timer = screen.getByRole('timer', { name: 'Closes in 4:30 unless you keep watching' });
+    expect(timer).toHaveAttribute('aria-live', 'off');
+    expect(timer).toHaveTextContent('Closes in 4:12');
+    expect(screen.queryByText(/under a minute/)).toBeNull();
+    expect(screen.getByRole('button', { name: /^Keep watching/ })).toHaveAttribute(
+      'aria-keyshortcuts',
+      KEY.keep,
+    );
     fireEvent.click(screen.getByRole('button', { name: /^Keep watching/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Close tile 1 now' }));
     expect(onKeep).toHaveBeenCalledTimes(1);
     expect(onRemove).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Swap in a live game' })).toBeNull();
+  });
+
+  it('reads one line when a minute is left', () => {
+    const tile = { ...final, closesAt: 300_000, closeTotalMs: 300_000 };
+    const props = { tile, game: g, size: big, soundBack: false, onKeep: vi.fn(), onRemove: vi.fn() };
+    const { rerender } = render(<FinalCard {...props} now={230_000} />);
+    expect(screen.queryByText(/under a minute/)).toBeNull();
+    rerender(<FinalCard {...props} now={241_000} />);
+    expect(
+      screen.getByText('Tile 1 final closes in under a minute unless you keep watching.'),
+    ).toBeInTheDocument();
   });
 
   it('kept state', () => {
@@ -164,16 +182,7 @@ describe('Final card', () => {
       },
     });
     const draw = () =>
-      render(
-        <FinalCard
-          tile={final}
-          game={g}
-          size={big}
-          soundBack={false}
-          onKeep={noop}
-          onRemove={noop}
-        />,
-      );
+      render(<FinalCard tile={final} game={g} size={big} soundBack={false} onKeep={noop} onRemove={noop} />);
     try {
       const clippedName = draw();
       expect(clippedName.container.querySelectorAll('.nm.off')).toHaveLength(2);
