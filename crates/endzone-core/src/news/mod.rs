@@ -2,9 +2,13 @@
 //! feed URL is written down. The store and the schedule arrive in later commits.
 
 mod builtin;
+pub mod config;
 pub mod date;
+pub mod dedup;
 pub mod detect;
 pub mod parse;
+pub mod rank;
+pub mod relevance;
 pub mod sanitize;
 pub mod url;
 
@@ -41,6 +45,13 @@ pub struct NewsItem {
     pub teams: Vec<String>,
     pub game_id: Option<String>,
     pub also_in: Vec<String>,
+    /// Publisher guid, when the feed had one. Dedup uses it inside one feed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guid: Option<String>,
+    /// Set when a higher feed already carries this story. The item stays in the
+    /// store so a source filter can still find it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dup_of: Option<String>,
 }
 
 /// The feed a raw item belongs to. The label is the attribution line.
@@ -111,6 +122,15 @@ pub fn item_from_raw(raw: &Parsed, feed: &ItemFeed<'_>, now: Millis) -> Option<N
         teams: Vec::new(),
         game_id: None,
         also_in: Vec::new(),
+        guid: {
+            let g = raw.guid.trim();
+            if g.is_empty() {
+                None
+            } else {
+                Some(g.to_string())
+            }
+        },
+        dup_of: None,
     })
 }
 

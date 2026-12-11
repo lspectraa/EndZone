@@ -9,8 +9,7 @@ use quick_xml::name::ResolveResult;
 use quick_xml::reader::NsReader;
 use quick_xml::Error as XmlError;
 
-pub const MAX_FEED_BYTES: usize = 2 * 1024 * 1024;
-pub const MAX_ITEMS_PER_FEED: usize = 200;
+pub use super::config::{MAX_FEED_BYTES, MAX_ITEMS_PER_FEED};
 const MAX_EVENTS: usize = 200_000;
 const MAX_DEPTH: usize = 32;
 const MAX_TITLE_CHARS: usize = 200;
