@@ -70,6 +70,8 @@ pub enum CallKind {
     News,
     /// Video-platform playlist items for the clip strip.
     Clips,
+    /// One game's summary stats ("The game in numbers").
+    Detail,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

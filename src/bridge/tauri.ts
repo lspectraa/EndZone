@@ -7,7 +7,12 @@ import type {
   CommandResult,
   DetectedKind,
   EntryChange,
+  FeedCheck,
+  FeedStatusView,
+  GameDetail,
   FoundStream,
+  NewsPage,
+  NewsQuery,
   LinearChannel,
   ManifestRead,
   SaveSourceRequest,
@@ -134,7 +139,9 @@ export class TauriBridge implements Bridge {
   findStreams(query: string): Promise<FoundStream[]> {
     return call('find_streams', { query });
   }
-  testStream(target: { sourceId: string } | { url: string; headers: [string, string][] }): Promise<TestVerdict> {
+  testStream(
+    target: { sourceId: string } | { url: string; headers: [string, string][] },
+  ): Promise<TestVerdict> {
     return 'sourceId' in target
       ? call('test_stream', { sourceId: target.sourceId, url: null, headers: null })
       : call('test_stream', { sourceId: null, url: target.url, headers: target.headers });
@@ -165,6 +172,24 @@ export class TauriBridge implements Bridge {
   }
   findAnother(tile: number): Promise<number> {
     return call('find_another_stream', { tile });
+  }
+  getNews(query?: NewsQuery): Promise<NewsPage> {
+    return call('get_news', { query: query ?? null });
+  }
+  getFeeds(): Promise<FeedStatusView[]> {
+    return call('get_feeds');
+  }
+  checkFeed(url: string): Promise<FeedCheck> {
+    return call('check_feed', { url });
+  }
+  refreshNews(feedId?: string): Promise<void> {
+    return call('refresh_news', { feedId: feedId ?? null });
+  }
+  openNews(id: string): Promise<void> {
+    return call('open_news', { id });
+  }
+  gameDetail(gameId: string): Promise<GameDetail | null> {
+    return call('game_detail', { gameId });
   }
   openExternal(url: string): Promise<void> {
     return call('open_external', { url });

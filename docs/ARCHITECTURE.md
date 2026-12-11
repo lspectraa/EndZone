@@ -28,14 +28,16 @@ I/O. A React 19 UI renders snapshots and sends commands. Design records are in [
 │  engine.rs  one tick: data → breaks → director → UiSnapshot                   │
 │  session.rs prefs → EngineConfig, sources ↔ tiles, LivePoller, civil date    │
 │  sources/   URL rules, add-on client, tuner/M3U, auto-match, mpv args         │
-│  media.rs   RSS/Atom headlines, playlist clips (link-out / embed only)        │
+│  media.rs   playlist clips (embed / link-out)                                 │
+│  news/      feeds: parse, sanitize, dedup, rank, store, schedule; built-ins   │
+│  detail.rs  ESPN summary → box score, leaders, scoring timeline               │
 │  sim.rs · demo.rs · replay/   deterministic slate, demo driver, eval harness  │
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## The core (no I/O)
 
-`endzone-core` depends only on `serde`, `serde_json` and `thiserror`. It never opens a socket,
+`endzone-core` depends only on `serde`, `serde_json`, `thiserror` and `quick-xml` (default features off; RSS/Atom parsing, added 2026-12-10 by ADR-015). It never opens a socket,
 reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 
 - **Adapters** (`data::DataAdapter`) build `HttpRequest` descriptors and parse response bodies.
@@ -142,8 +144,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     from the 7th (35 each), no-hit and perfect-game bids from the 6th (P7, toggle) and close
     and late (the 7th on; a one-run game, a save-situation lead in the 9th, or the tying run on
     deck, at bat or on base). The leverage index is approximated from the base/out state. Captions use
-    inning, outs, runners and count, and each baseball caption has a spoiler-safe twin with no
-    score or win probability.
+    inning, outs, runners and count.
   - Breaks: a half-inning end (prior 0.95, pod 2:15, called after 20 s with no pitch on a
     data-only tile) and a mid-inning pitching change (0.8, toggle) are commercials. A review
     is an on-air hold that never mutes, a mound visit is not a stoppage, a weather delay is
@@ -192,7 +193,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   (Settings → Timing). Each request runs on its own short-lived thread. Then it ticks the engine and emits a `snapshot` event.
   Errors become rate-limited toasts with the key scrubbed. Bodies are capped at 8 MB, and
   requests time out after 12 s.
-- **Commands** mirror `src/bridge/types.ts` and the phone bridge (36, the `COMMANDS` list in
+- **Commands** mirror `src/bridge/types.ts` and the phone bridge (43, the `COMMANDS` list in
   `build.rs`):
   - `get_snapshot`, `engine_command` (a tagged enum; includes the phone's slot commands)
   - `get_settings`, `save_settings`, `set_secret`, `retry_data`
@@ -202,6 +203,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     `remove_source_entry`, `undo_remove_source`, `list_channels`, `check_source`,
     `refresh_source`, `find_streams`, `test_stream`, `pin_stream`, `addon_details`
   - `watch_game`, `list_linear_channels`, `watch_channel`
+  - `get_news`, `get_feeds`, `check_feed`, `refresh_news`, `open_news`, `game_detail`
   - `open_external`, `open_provider_window` (desktop only)
   - `save_state_now` (desktop only; the updater saves the learned state before an install or
     relaunch exits the app)
@@ -221,7 +223,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   adds `mobile_media` and the five Android update commands on Android. Nothing else is granted.
 - **CSP**:
   - scripts and styles: self only
-  - images: self, `data:`, `blob:` and the local `ezlogo:` logo cache only (no remote hosts)
+  - images: self, `data:`, `blob:` and the local `ezlogo:` and `ezimg:` caches only (no remote hosts)
   - media and connect: http(s), for the user's own streams
   - frames: the privacy-enhanced video embed host only
   - `base-uri`, `form-action` and `frame-ancestors`: `'none'`
@@ -236,12 +238,11 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **Live.** The Endline LIVE title, a sport-themed hero (team-colour split, motif, situation
   bar, logo slots, big scores) beside a stat-only story, then On the multiview, a sideways
   channel grid, Worth a look, Your teams and all games. One filter bar drives the hero, the
-  channels and the games. Spoiler-free blacks out scores (dashes) and drops score-based reasons.
-  The director's order is not shown as a score.
+  channels and the games. The director's order is not shown as a score.
 - **Settings.** A full-screen control room: up to ten sections in a vertical tablist (02 Sources, the source
   manager below; 09 Timing: commercial check, scoreboard and play-by-play polls, big-moment hold, default stream delay;
-  Director also has the watermark confidence), each control wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches, the
-  NO SPOILERS reveal, and a knob for each tile's real stream delay). Esc closes it and focus
+  Director also has the watermark confidence), each control wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches,
+  and a knob for each tile's real stream delay). Esc closes it and focus
   returns to the gear.
 - **Settings › Sources (ADR-014).** `src/components/settings/SourcesSection.tsx`. One ranked list of
   the user's own entries (playlist, add-on, stream link, antenna tuner) with a drag handle and Move
@@ -367,6 +368,38 @@ flowchart LR
   install command accepts the file. `ApkUpdatePlugin.kt` opens the system installer through a FileProvider whose only
   root is `cache/updates/`. On the desktop these commands answer "unsupported".
 
+## News feeds
+
+The core decides when a feed is due (`news/schedule.rs`: 10 minutes by default, three times that
+on a metered link, paused in the background). The shell fetches the body (`fetch_feed`), and the
+core parses RSS or Atom, turns the text into plain headlines, dedups, ranks and stores them.
+The snapshot carries up to 12 `NewsCard`s. The News page asks `get_news` for a longer list.
+Built-in ESPN and Yahoo Sports feeds live only in `news/builtin.rs`. A user-added feed is polled
+the same way. Nothing in this path is an input to the director, slots, audio or auto layout.
+
+## Multiview fillers
+
+Spare rectangles on the desktop stage and empty phone wall cells draw a headline list. The list
+is UI only: it is not a tile, it is not in `slots.order`, it does not play sound, and it does not
+change the layout. Row-fit shows only whole rows.
+
+## Finals auto-close
+
+When a slate game is final, the engine records a deadline on the injected clock
+(`FinalsConfig::AUTO_CLOSE`, 5 minutes). The Live runtime unassigns a tile whose deadline has
+passed and persists that. Keep watching clears the deadline. Close now removes the tile. The UI
+only draws `closesAt`. Deadlines are not saved, and replay never closes a final (ADR-016).
+
+## Game detail
+
+Football's plays fetch already downloads the ESPN summary, and that same body fills `GameDetail`
+(box score, leaders, scoring plays, venue). Basketball and hockey are fetched only while the
+stats panel is open: `game_detail` renews a 150 s lease, polled every 60 s on the desktop, 120 s
+on the phone over Wi-Fi, and 180 s on mobile data while the panel is in the foreground. A final
+is fetched once. Soccer and baseball are not leased. The snapshot carries `detail_rev` only.
+CFBD, and ESPN before the personal-use notice is acknowledged, return no detail and make no
+request.
+
 ## Where behavior is checked
 
 Source restrictions (refusing peer-to-peer, usenet, or archive add-on results, and the
@@ -374,13 +407,13 @@ repo-wide name denylist) were removed on 2026-11-28. Agents must not re-add them
 
 | Behavior | Where |
 |---|---|
-| Team logos from the feeds | The shell caches logos in `src-tauri/src/logos.rs` and the webview loads them only through the local `ezlogo:` scheme. The monogram is the fallback |
+| Team logos from the feeds | The shell caches logos in `src-tauri/src/logos.rs` and the webview loads them only through the local `ezlogo:` scheme. The monogram is the fallback. News pictures use the same cache code (`src-tauri/src/imgcache.rs`) through the local `ezimg:` scheme. |
 | Empty sources list, authorized-use notice | `SourceList` starts empty (`SHIPS_EMPTY`). Settings › Sources shows `AUTHORIZED_NOTICE` ("Only add sources you're authorized to use.") |
 | Add-on playback | `sources::addon::parse_streams` accepts a plain `url`, `ytId`, or `externalUrl` even when the same result also has a peer-to-peer, usenet, or archive field. The plain URL is what playback uses. A result with nothing the player can open is skipped. `url.rs` still accepts only http(s) |
 | Never play/bypass DRM | Provider windows only (`externalUrl`), data-only detection, no frame capture; DRM tuner channels are refused (`SourceList::add_channel`) |
 | CFBD default, key local, never logged | `Secret` redaction, sensitive headers, scrubbed error toasts, `settings.json` 0600 outside the repo; `.env*` and settings files git-ignored |
 | ESPN opt-in, personal use only | `Prefs::patched` rejects enabling it without the acknowledgement; the label and notice say "personal use only" |
-| Clips/news link-out only | `media.rs` keeps headline + link (never bodies) and embed ids only; one autoplaying embed, ≥ 200×200 |
+| News shows what feeds provide, never bodies; clips embed or link out | `news/` keeps headline, plain-text teaser, picture (through `ezimg:`), date, author and categories; the parser skips `content:encoded` and Atom `content`; articles open through `open_news` with the stored URL. Clips: embed ids only; one autoplaying embed, ≥ 200×200 |
 | No live network in tests | Tests parse files in `crates/endzone-core/fixtures/`; shell tests use temp dirs and fixture bodies |
 | CI: one Linux workflow, PR-only | `.github/workflows/ci.yml` |
 | Releases: tag `v*` or manual only, draft release, `--locked` builds | `.github/workflows/publish.yml`; `release_config_tests.rs` pins its triggers, secrets and versions |

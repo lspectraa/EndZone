@@ -151,8 +151,8 @@ export function LayoutMenu({
         ))}
       </div>
       <p className="pnote">
-        Auto sizes the layout to the games on: a main tile when one game stands out by the switch
-        margin, equal tiles when they are close.
+        Auto sizes the layout to the games on: a main tile when one game stands out by the switch margin,
+        equal tiles when they are close.
       </p>
     </div>
   );
@@ -373,9 +373,7 @@ export function Dock(p: DockProps) {
           </span>
           <Tip text="Layouts" />
         </button>
-        {p.menu === 'layout' && (
-          <LayoutMenu layout={p.layout} auto={p.layoutAuto} onPick={p.onLayout} />
-        )}
+        {p.menu === 'layout' && <LayoutMenu layout={p.layout} auto={p.layoutAuto} onPick={p.onLayout} />}
       </div>
       <div className="grp">
         <span className="gl">Director</span>

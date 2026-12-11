@@ -12,7 +12,7 @@ Each entry gives the default and where to change it.
 | 4 | Pinning: pause for that tile, or turn the director off? | Default chosen (kept under ADR-010) | Pause the director for the pinned tile; unpin resumes. A game that beats the pinned one by stickiness + margin shows as a suggestion toast | Settings → Pinning a tile → "Turns the director off" (`PinMode::TurnDirectorOff`) |
 | 5 | Default minimum dwell and sensitivity? | **Superseded 2026-11-22 (ADR-010)** | No minimum dwell, sensitivity or red-zone lock. Anti-thrash is stickiness 10 + margin 12 (a cut needs +22), waived when the featured game's moment ends, it enters garbage time or its picture degrades | Settings → Director: switch margin 0–40, stickiness 0–20, highlight discount 0.1–1, lookahead on/off; Favorites → must-feature override. Every other knob is in `director/config.rs` |
 | 6 | Is "Just scored" its own reason? | **Superseded 2026-11-22 (ADR-010)** | No. The spec has no "just scored" tier: a big win-probability swing is the "just happened" cue (`RecentSwingBonus` 10–15, `wp_swing` reason), and a score in the data still holds the cut until the featured stream has shown it | `SwingConfig` in `director/config.rs` |
-| 7 | Spoiler-free mode for MVP or later? | Default chosen | Shipped as a **beta** setting, off by default: hides scores and win probability in the grid and ticker | Settings → "Spoiler-free (beta)". Captions, news and clips still mention scores; a full pass is follow-up work |
+| 7 | Spoiler-free mode for MVP or later? | Removed 2026-12-10 | Removed at Spectra's request on 2026-12-10 (news-feeds PR). The prefs key is ignored on load. | — |
 | 8 | Is the app name OK? | Default chosen | **EndZone**, from the repository name (the notes' "Endline" was a placeholder) | Rename is a find-and-replace of the product name plus `src-tauri/tauri.conf.json` `productName`/`identifier` |
 | 9 | Per-tile delay: manual only, or auto-calibrate? | Default chosen | Manual only: −/+ 0.5 s per click in the sources table, clamped 0–120 s | Auto-calibration from scoring-play timestamps is follow-up work (the replay harness already reports delay-hold time) |
 
@@ -63,8 +63,44 @@ Each entry gives the default and where to change it.
   Embedded libmpv is still deferred (ADR-004).
 - **CFBD field names.** The adapter follows the public API docs and parses tolerantly. Check it
   against a real response with your own key.
-- **News and clips in demo mode.** The user's feeds and playlists are polled in live mode only.
-  Demo mode keeps its placeholder headlines so the demo stays fictional.
+- **News in demo mode.** Since 2026-12-10 feeds (built-in and the user's) are polled in every
+  mode, so demo mode shows real headlines; the fictional demo headlines show only until the
+  first fetch succeeds. Clip playlists are still polled in live mode only.
+
+## News feeds, game numbers and finals (2026-12-10)
+
+Spectra approved the feature and every recommended default below, and has not yet confirmed the
+four designer defaults (a)–(d). Each row is "Default chosen". The pull request is
+[#15](https://github.com/lspectraa/EndZone/pull/15).
+
+| # | Question | Shipped default |
+|---|---|---|
+| (a) | Last final closes and nothing else is on | Multiview switches to "No games on right now" by itself |
+| (b) | A kept final and the auto layout | It still counts toward the layout until it is closed |
+| (c) | Landscape Home, News and Stats | An 84 px left rail. Landscape used to be playback only |
+| (d) | Narrow phone filler (under 150 CSS px) | Source and time are dropped; the thumbnail and headline stay |
+| S1 | Yahoo `content:encoded` | Never parsed and no picture lifted from it |
+| S2 | Built-in feeds on, polled in every mode | Yes. A fresh install contacts the built-in publishers |
+| S3 | Games in a commercial when nothing is live | Keep showing them. "No games on" only when nothing is live, counting, kept or in a commercial |
+| S4 | Fillers beside live games | On/Off, default On |
+| S5 | Pictures on mobile data | Off unless the user turns them on. Cached pictures still show |
+| S6 | Teaser length | Cards clamp with CSS. The summary shows the stored teaser (600 characters) |
+| S7 | Built-in set | Six feeds. ESPN baseball is built in and off |
+| S8 | Sport labels | Generic labels ("Pro BB", "Hockey"), no league names in the UI |
+| S9 | Phone 1+3 geometry | Keep the shipping side column. Narrow is by measured width |
+| S10 | Landscape Home filter bar | Hidden in landscape. It shows again in portrait |
+| S11 | Desktop hero height | 480 px |
+| S12 | Retention and Clear headlines | 7 days / 500 items. No Clear button |
+| S13 | Football sacks row | Dropped. The summary has no team sacks stat |
+| S14 | Kept-final card | Expanded for 6 s or until the pointer leaves, then a small tag |
+| S15 | Attribution | The feed's name on every card. "Provided by …" in the summary. No publisher logos |
+| S16 | Tagging | The feed's sport, plus teams matched from aliases |
+| S17 | Restart during a countdown | The countdown is not restored. A final that was not kept is dropped |
+| S18 | Swap in a live game on the final card | In the tile menu. The card shows Keep watching and Close now |
+| S19 | CFBD box score | "The game in numbers" stays hidden. A later pull request |
+| S20 | No-games extras | Parked-games line and the first-run sources line, when they apply |
+| S21 | Home section label | Nav and page say News. The lane, rail and fillers say Headlines |
+| S22 | Follow-ups | Resolve-time private-address check, a 5:00 setting, and reqwest gzip are separate pull requests |
 
 ## Featured game algorithm: stubs and follow-ups (2026-11-22)
 
@@ -160,6 +196,6 @@ Spectra asked for the director score in the game panel. It shows in the game she
 a game on the Live page, desktop and phone, labelled "Director score", with the reason and the
 main factors the engine already sends (situation points, the multipliers that are not 1, the
 bonuses that are not 0). It stays off the rail, the phone stage, the tiles and the game cards.
-Spoiler-free hides it, value and factors (they rise as a game gets close), and so does a stream
-still behind the feed. Open: should the sheet also show it for a game with no tile (the director
+A stream still behind the feed hides it, value and factors (they rise as a game gets close).
+Open: should the sheet also show it for a game with no tile (the director
 only scores tiled games today)?

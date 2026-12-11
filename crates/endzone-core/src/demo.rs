@@ -2,8 +2,9 @@
 //! the UI. Fully usable with zero sources and no network. **Placeholder data only.**
 
 use crate::engine::{Command, CommandResult, Engine, EngineConfig, EngineMode, UiSnapshot};
-use crate::media::{Clip, NewsItem};
+use crate::media::Clip;
 use crate::model::{DetectionMode, Millis, PlayType, Side, Team};
+use crate::news::NewsCard;
 use crate::replay::{
     apply_event, engine_for, feed_stream_signals, Fixture, FixtureEvent, ReplayOptions, TileSpec,
 };
@@ -270,6 +271,23 @@ pub const DEMO_SEED: u64 = 7;
 /// Demo loops after this long.
 pub const DEMO_LOOP_MS: u64 = 30 * MIN;
 
+fn fictional_card(id: &str, headline: &str, at: Millis) -> NewsCard {
+    NewsCard {
+        id: id.to_string(),
+        source: "placeholder".into(),
+        builtin: false,
+        headline: headline.to_string(),
+        at,
+        image: None,
+        sport: None,
+        teams: Vec::new(),
+        game_id: None,
+        your_team: false,
+        on_tile: None,
+        also_in: 0,
+    }
+}
+
 /// Fictional headlines (placeholder).
 pub const NEWS: [&str; 6] = [
     "Ember Ridge's walk-on QB has three total TDs in his first start",
@@ -347,16 +365,20 @@ impl DemoDriver {
             t += 1_000;
         }
         self.last_t = self.start;
-        // Newest first: NEWS[0] is the most recent headline.
-        for (i, h) in NEWS.iter().enumerate().rev() {
-            self.engine.add_news(NewsItem {
-                id: format!("seed-news-{i}"),
-                headline: (*h).into(),
-                source: "placeholder".into(),
-                at: self.start - (i as u64 + 1) * 6 * MIN,
-                url: None,
-            });
-        }
+        // Newest first: NEWS[0] is the most recent headline. Real feeds replace these.
+        let cards = NEWS
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(i, h)| {
+                fictional_card(
+                    &format!("seed-news-{i}"),
+                    h,
+                    self.start - (i as u64 + 1) * 6 * MIN,
+                )
+            })
+            .collect();
+        self.engine.set_news(cards);
         for (i, (title, secs, gi)) in CLIPS.iter().enumerate().rev() {
             self.engine.add_clip(Clip {
                 id: format!("seed-clip-{i}"),
@@ -410,13 +432,11 @@ impl DemoDriver {
             std::cmp::Ordering::Less => format!("{name} cuts it to {us}–{them}"),
         };
         self.media_seq += 1;
-        self.engine.add_news(NewsItem {
-            id: format!("news-{}-{}", play.id, self.media_seq),
-            headline,
-            source: "placeholder".into(),
-            at: t,
-            url: None,
-        });
+        self.engine.push_news(fictional_card(
+            &format!("news-{}-{}", play.id, self.media_seq),
+            &headline,
+            t,
+        ));
         let yards = play.yards_to_goal.unwrap_or(0);
         let title = match what {
             "TD" => format!("{} {yards}-yd TD", game.team(side).abbr),

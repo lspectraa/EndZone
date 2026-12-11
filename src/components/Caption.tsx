@@ -8,19 +8,16 @@ const CARD_MS = 6_000;
 /**
  * "Why we're here" caption: reason chip + kicker, headline, context, and the switch-pressure
  * meter (how close the best challenger is to clearing the stickiness + margin). A highlight or
- * replay is tagged, since the director discounts it. In spoiler-free mode a caption that
- * carries a spoiler-safe wording (no scores, margins or win probability) shows that instead.
+ * replay is tagged, since the director discounts it.
  */
 export function Caption({
   caption,
   dwell,
-  delayed,
-  spoilerFree = false,
+  delayed = false,
 }: {
   caption: CaptionT;
   dwell: DwellView | null;
   delayed: boolean;
-  spoilerFree?: boolean;
 }) {
   const [shown, setShown] = useState(true);
   useEffect(() => {
@@ -29,7 +26,7 @@ export function Caption({
     return () => window.clearTimeout(id);
   }, [caption.reason]);
   if (!shown) return null;
-  const text = (spoilerFree && caption.spoilerSafe) || caption;
+  const text = caption;
   const tag = contentTag(caption.content);
   return (
     <div

@@ -1,4 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
 import { breakdown, snapshot } from '../test/fixtures';
 import { Rail } from './Rail';
 
@@ -91,10 +93,38 @@ describe('Rail director list', () => {
 
   it("calls soccer's only intermission the pause before extra time", () => {
     const snap = snapshot();
-    const games = snap.games.map((g, i) => (i === 0 ? { ...g, sport: 'soccer' as const, status: 'intermission' as const } : g));
+    const games = snap.games.map((g, i) =>
+      i === 0 ? { ...g, sport: 'soccer' as const, status: 'intermission' as const } : g,
+    );
     show({ games });
     const row = screen.getAllByRole('listitem')[0]!;
     expect(row).toHaveTextContent('Before extra time');
+  });
+
+  it('opens news by id', async () => {
+    const onOpen = vi.fn();
+    const user = userEvent.setup();
+    show({
+      onOpen,
+      news: [
+        {
+          id: 'n1',
+          source: 'placeholder',
+          builtin: false,
+          headline: 'Ember Ridge’s walk-on QB has three total TDs',
+          at: 640_000,
+          image: null,
+          sport: null,
+          teams: [],
+          gameId: null,
+          yourTeam: false,
+          onTile: null,
+          alsoIn: 0,
+        },
+      ],
+    });
+    await user.click(screen.getByRole('button', { name: /Ember Ridge/ }));
+    expect(onOpen).toHaveBeenCalledWith('n1');
   });
 
   it('never shows the director score or its label', () => {

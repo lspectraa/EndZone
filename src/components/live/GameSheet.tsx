@@ -17,7 +17,6 @@ export function GameSheet({
   onGoWatch,
   onPin,
   scores = [],
-  spoilerFree = false,
 }: {
   game: GameView;
   watching: boolean;
@@ -30,7 +29,6 @@ export function GameSheet({
   onPin: (() => void) | null;
   /** The snapshot's director rows. The sheet is the one place the score itself shows. */
   scores?: readonly TileScore[];
-  spoilerFree?: boolean;
 }) {
   const title = matchName(game);
   return (
@@ -64,7 +62,7 @@ export function GameSheet({
       ) : (
         <p>{game.broadcasts?.[0] ?? 'No channel listed'}</p>
       )}
-      <DirectorScore id="game-sheet-ds" view={directorScoreFor(scores, game, spoilerFree)} />
+      <DirectorScore id="game-sheet-ds" view={directorScoreFor(scores, game)} />
     </Dialog>
   );
 }

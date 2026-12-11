@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.media.AudioManager
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -243,6 +244,15 @@ class EndZoneMediaPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun releaseFocus(invoke: Invoke) {
     onMain(invoke) { MediaPlaybackService.instance?.abandonFocus() }
+  }
+
+  @Command
+  fun isMetered(invoke: Invoke) {
+    val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    val res = JSObject()
+    res.put("metered", NetworkInfo.isMetered(cm?.isActiveNetworkMetered))
+    res.put("background", NetworkInfo.inBackground(activity.hasWindowFocus()))
+    invoke.resolve(res)
   }
 
   @Command

@@ -1,0 +1,225 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { DEFAULT_SETTINGS } from '../../bridge';
+import { mockBridge } from '../../test/fixtures';
+import type { FeedCheck, FeedStatusView, NewsFeedPref, NewsItem, Settings } from '../../types';
+import { AddFeed } from './AddFeed';
+import { FeedsPage } from './FeedsPage';
+
+function preview(headline: string): NewsItem {
+  return {
+    id: headline,
+    feedId: 'x',
+    source: 'Example',
+    builtin: false,
+    headline,
+    teaser: null,
+    author: null,
+    categories: [],
+    via: null,
+    at: 1_000,
+    atFromFeed: true,
+    firstSeen: 1_000,
+    url: 'https://example.org/story',
+    image: null,
+    sport: null,
+    teams: [],
+    gameId: null,
+    alsoIn: [],
+  };
+}
+
+function check(over: Partial<FeedCheck> = {}): FeedCheck {
+  return {
+    kind: 'rss',
+    title: 'Campus wire',
+    items: 4,
+    newestAt: 1_000,
+    withImages: 2,
+    withoutLink: 1,
+    inferredSport: null,
+    preview: [preview('First story'), preview('Second story'), preview('Third story'), preview('Fourth')],
+    alternates: [],
+    ...over,
+  };
+}
+
+const userFeed: NewsFeedPref = {
+  id: 'user-1',
+  label: 'Campus wire',
+  url: 'https://example.org/rss',
+  enabled: true,
+  builtin: false,
+};
+
+function settings(feeds: NewsFeedPref[]): Settings {
+  return { ...DEFAULT_SETTINGS, newsFeeds: feeds };
+}
+
+describe('AddFeed', () => {
+  it('F2 checklist, name, sport, team and preview from checkFeed', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <AddFeed
+        now={61_000}
+        check={async () => check()}
+        onSave={onSave}
+        onCancel={vi.fn()}
+      />,
+    );
+    await user.type(screen.getByRole('textbox', { name: 'Feed address' }), 'https://example.org/rss');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText(/Address opens example.org/)).toBeInTheDocument();
+    expect(screen.getByText(/4 stories found/)).toBeInTheDocument();
+    expect(screen.getByText('2 have pictures')).toBeInTheDocument();
+    expect(screen.getByText(/No sport in the feed, pick one/)).toBeInTheDocument();
+    expect(screen.getByText(/1 have no link, skipped/)).toBeInTheDocument();
+    expect(screen.getByLabelText('First 3 stories').querySelectorAll('li')).toHaveLength(3);
+    await user.clear(screen.getByRole('textbox', { name: 'Name it' }));
+    await user.type(screen.getByRole('textbox', { name: 'Name it' }), 'My campus');
+    await user.click(screen.getByRole('radio', { name: 'CFB' }));
+    await user.type(screen.getByRole('textbox', { name: 'Team' }), 'Cedar');
+    await user.click(screen.getByRole('button', { name: 'Add feed' }));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ label: 'My campus', sport: 'college_football', team: 'Cedar', builtin: false }),
+    );
+  });
+
+  it('F3 reason per kind and Use this alternate', async () => {
+    const user = userEvent.setup();
+    const seen: string[] = [];
+    render(
+      <AddFeed
+        now={0}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+        check={async (url) => {
+          seen.push(url);
+          if (url.includes('real.xml')) return check({ kind: 'rss', title: 'Real' });
+          return check({
+            kind: 'html',
+            title: '',
+            items: 0,
+            preview: [],
+            alternates: ['https://example.org/real.xml'],
+          });
+        }}
+      />,
+    );
+    await user.type(screen.getByRole('textbox', { name: 'Feed address' }), 'https://example.org/page');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText(/That link opens a web page, not a feed/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Use this' }));
+    expect(seen.at(-1)).toBe('https://example.org/real.xml');
+    expect(await screen.findByText(/Address opens example.org/)).toBeInTheDocument();
+  });
+
+  it('Save anyway saves a failing feed', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <AddFeed
+        now={0}
+        onSave={onSave}
+        onCancel={vi.fn()}
+        check={async () => check({ kind: 'unreachable', items: 0, preview: [] })}
+      />,
+    );
+    await user.type(screen.getByRole('textbox', { name: 'Feed address' }), 'https://example.org/gone');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText(/example.org didn't answer/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save anyway' }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://example.org/gone', enabled: true }));
+  });
+});
+
+describe('FeedsPage', () => {
+  it('toggles, reorders, removes user feeds only', async () => {
+    const user = userEvent.setup();
+    const bridge = mockBridge();
+    const onChange = vi.fn();
+    const feeds = [
+      { ...DEFAULT_SETTINGS.newsFeeds[0]!, enabled: true },
+      userFeed,
+    ];
+    render(<FeedsPage bridge={bridge} settings={settings(feeds)} now={0} onChange={onChange} onBack={vi.fn()} />);
+    await user.click(screen.getByRole('switch', { name: /ESPN College Football/ }));
+    expect(onChange).toHaveBeenCalled();
+    const toggled = onChange.mock.calls.at(-1)![0] as Settings;
+    expect(toggled.newsFeeds.find((f) => f.id === 'espn-ncf')?.enabled).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'Actions for ESPN College Football' }));
+    expect(within(screen.getByRole('listitem', { name: /ESPN College Football/ })).queryByRole('menuitem', { name: 'Remove' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Actions for ESPN College Football' }));
+
+    await user.click(screen.getByRole('button', { name: 'Actions for Campus wire' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
+    const moved = onChange.mock.calls.at(-1)![0] as Settings;
+    expect(moved.newsFeeds[0]?.id).toBe('user-1');
+    await user.click(screen.getByRole('menuitem', { name: 'Remove' }));
+    const removed = onChange.mock.calls.at(-1)![0] as Settings;
+    expect(removed.newsFeeds.some((f) => f.id === 'user-1')).toBe(false);
+    expect(removed.newsFeeds.some((f) => f.id === 'espn-ncf')).toBe(true);
+  });
+
+  it('Alt+arrow reorder announces the position', async () => {
+    const user = userEvent.setup();
+    const bridge = mockBridge();
+    const feeds = [DEFAULT_SETTINGS.newsFeeds[0]!, userFeed];
+    render(<FeedsPage bridge={bridge} settings={settings(feeds)} now={0} onChange={vi.fn()} onBack={vi.fn()} />);
+    screen.getByRole('listitem', { name: /ESPN College Football/ }).focus();
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
+    expect(await screen.findByText('Moved to 2 of 2')).toBeInTheDocument();
+  });
+
+  it('failing banner focuses the row', async () => {
+    const user = userEvent.setup();
+    const bridge = mockBridge();
+    const status: FeedStatusView = {
+      id: 'espn-ncf',
+      label: 'ESPN College Football',
+      host: 'www.espn.com',
+      builtin: true,
+      enabled: true,
+      sport: 'college_football',
+      team: null,
+      order: 0,
+      state: 'failing',
+      reason: "www.espn.com didn't answer",
+      lastOkAt: null,
+      items: 0,
+      hasImages: false,
+    };
+    vi.mocked(bridge.getFeeds).mockResolvedValue([status]);
+    render(
+      <FeedsPage
+        bridge={bridge}
+        settings={settings([DEFAULT_SETTINGS.newsFeeds[0]!])}
+        now={0}
+        onChange={vi.fn()}
+        onBack={vi.fn()}
+      />,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Fix it' }));
+    expect(document.getElementById('feed-row-espn-ncf')).toHaveFocus();
+  });
+
+  it('footer notice and Where stories show switches', async () => {
+    const user = userEvent.setup();
+    const bridge = mockBridge();
+    const onChange = vi.fn();
+    render(
+      <FeedsPage bridge={bridge} settings={settings(DEFAULT_SETTINGS.newsFeeds)} now={0} onChange={onChange} onBack={vi.fn()} />,
+    );
+    expect(screen.getByText(/Only add feeds you're allowed to use/)).toBeInTheDocument();
+    expect(screen.getByText(/never shows article text/)).toBeInTheDocument();
+    expect(screen.getByText(/A section on Live, and the Live page when nothing is in play/)).toBeInTheDocument();
+    await user.click(screen.getByRole('switch', { name: 'Headlines on Live' }));
+    expect(onChange).toHaveBeenCalled();
+    const saved = onChange.mock.calls.at(-1)![0] as Settings;
+    expect(saved.newsOnLive).toBe(false);
+    await user.click(screen.getByRole('switch', { name: 'Fill spare multiview tiles' }));
+  });
+});

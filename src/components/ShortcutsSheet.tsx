@@ -48,6 +48,7 @@ const GROUPS: [string, Row[]][] = [
       [['C'], 'Closed captions', true],
       [['P'], 'Pop out the audio tile', true],
       [['F'], 'Fullscreen', true],
+      [['J'], 'News', true],
       [['?'], 'This sheet', true],
     ],
   ],
@@ -95,7 +96,13 @@ export function ShortcutsSheet({ onClose }: { onClose: () => void }) {
           decorative
         />
         <Heading id="keys-title" lines="Shortcuts" tone="amber" run={120} />
-        <button ref={close} type="button" className="fbtn sm close" aria-keyshortcuts={KEY.close} onClick={onClose}>
+        <button
+          ref={close}
+          type="button"
+          className="fbtn sm close"
+          aria-keyshortcuts={KEY.close}
+          onClick={onClose}
+        >
           Close
         </button>
         <div className="kgrid">

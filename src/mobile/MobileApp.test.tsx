@@ -9,8 +9,9 @@ import {
   type NativeMedia,
 } from '../bridge/mobileNative';
 import { breakdown, game, mockBridge, slotsView, snapshot, tile } from '../test/fixtures';
-import { DEFAULT_SETTINGS, type Bridge } from '../bridge';
+import { type Bridge } from '../bridge';
 import type { SlotsView, TileScore, UiSnapshot } from '../types';
+import { hintAnchor } from './lib/hintAnchor';
 import { PREFS_KEY } from './lib/prefs';
 import { MobileApp } from './MobileApp';
 
@@ -104,7 +105,9 @@ async function setup(first: UiSnapshot = five(T0, [100, 70, 50, 40, 10])) {
   const user = userEvent.setup();
   render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
   await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
-  const nav = await screen.findByRole('navigation', { name: 'Main' });
+  const nav = await screen.findByRole('navigation', { name: 'Main' }).catch(() =>
+    screen.findByRole('navigation', { name: 'Sections' }),
+  );
   return { bridge, push, user, nav };
 }
 
@@ -135,7 +138,7 @@ describe('MobileApp', () => {
 
   it('opens on Live with two tabs; the gear opens Settings as a sheet', async () => {
     const { user, nav } = await setup();
-    expect(within(nav).getAllByRole('button')).toHaveLength(2);
+    expect(within(nav).getAllByRole('button')).toHaveLength(3);
     expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
     expect(within(nav).queryByRole('button', { name: /Games/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
@@ -148,12 +151,10 @@ describe('MobileApp', () => {
   it('an empty Multiview says why and has a way back to Live (Dec7-E3)', async () => {
     const { user, nav } = await setup(five(T0, [100, 70], { order: [] }));
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
-    const card = document.querySelector('.m-empty-card') as HTMLElement;
-    expect(card).toBeTruthy();
-    expect(card).toHaveTextContent('Nothing on screen');
-    expect(card).toHaveTextContent('EndZone ships with no sources. Add your own streams in Settings › Sources.');
+    expect(screen.getByRole('heading', { name: /No games/ })).toBeInTheDocument();
+    expect(screen.getByText(/No sources yet/)).toBeInTheDocument();
     expect(within(nav).getByRole('button', { name: /Live/ })).not.toHaveAttribute('aria-current', 'page');
-    await user.click(within(card).getByRole('button', { name: 'Live' }));
+    await user.click(screen.getByRole('button', { name: 'Go to Home' }));
     expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
   });
 
@@ -462,15 +463,6 @@ describe('MobileApp', () => {
     expect(sent.map((c) => c.type)).toEqual(['get_state']);
   });
 
-  it('shows scores when a saved spoiler-free flag is still in settings', async () => {
-    const first = five(T0, [100, 70, 50, 40, 10]);
-    const bridge = mockBridge(first, { ...DEFAULT_SETTINGS, spoilerFree: true });
-    render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
-    await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
-    expect(screen.queryByRole('button', { name: 'Spoiler-free' })).toBeNull();
-    expect(screen.getAllByText('17').length).toBeGreaterThan(0);
-  });
-
   it('the Live ticker hides a score the stream has not shown yet (Dec6-E9)', async () => {
     const first = five(T0, [100, 70, 50, 40, 10]);
     // The engine sends 0–0 for a pending score; the ticker must not read it as a real 0–0.
@@ -481,10 +473,8 @@ describe('MobileApp', () => {
     const items = document.querySelectorAll('.m-ticker li');
     expect(items.length).toBe(5);
     const [pending, shown] = [items[0]!, items[1]!];
-    const spans = (li: Element) =>
-      Array.from(li.querySelectorAll('[data-spoiler="score"]')).map((el) => el.textContent);
-    expect(spans(pending)).toEqual(['–', '–']);
-    expect(spans(shown)).not.toContain('–');
+    expect(pending.textContent).toContain('–');
+    expect(shown.textContent).not.toContain('–');
   });
 
   it('shows the director score in the phone game sheet only, never on Live rows or the stage', async () => {
@@ -500,20 +490,6 @@ describe('MobileApp', () => {
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     expect(screen.queryByText('Director score')).toBeNull();
     expect(document.querySelector('.dscore')).toBeNull();
-  });
-
-  it('shows the director score when a saved spoiler-free flag is still in settings', async () => {
-    const first = five(T0, [100, 70, 50, 40, 10]);
-    const bridge = mockBridge(first, { ...DEFAULT_SETTINGS, spoilerFree: true });
-    const user = userEvent.setup();
-    render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
-    await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
-    await user.click(await screen.findByRole('button', { name: /Details for BBB–HOM/ }));
-    const block = within(screen.getByRole('dialog', { name: 'Away 1 at Home 1' })).getByRole('region', {
-      name: 'Director score',
-    });
-    expect(block.querySelector('.dscore-v b')).toHaveTextContent(/^70$/);
-    expect(block).not.toHaveTextContent(/spoiler-free/i);
   });
 
   it('removes a broken program tile by taking it off the screens', async () => {
@@ -597,10 +573,172 @@ describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
     await user.click(screen.getByRole('button', { name: 'Dismiss update' }));
     expect(screen.queryByText('Update available')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    const row = within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: /Updates/ });
+    const row = within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', {
+      name: /Updates/,
+    });
     expect(row).toHaveTextContent('10');
     await user.click(row);
     expect(await screen.findByRole('heading', { level: 3, name: 'Updates' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Check for updates/ })).toBeInTheDocument();
+  });
+
+  it('MobileNav › News tab', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /News/ }));
+    expect(within(nav).getByRole('button', { name: /News/ })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('heading', { name: 'News' })).toBeInTheDocument();
+  });
+
+  it('mobile Home › headlines under the story buttons', async () => {
+    await setup();
+    const watch = document.querySelector('.m-cta .m-btn.pri') as HTMLElement;
+    const headlines = screen.getByRole('region', { name: 'Headlines' });
+    const story = screen.getByRole('region', { name: 'The story right now' });
+    expect(headlines).toHaveTextContent('walk-on');
+    expect(watch.compareDocumentPosition(headlines) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(headlines.compareDocumentPosition(story) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('MobileWall › fillers fill empty cells', async () => {
+    const { user, nav } = await setup(five(T0, [100, 70, 50], { order: [0, 1] }));
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    expect(document.querySelectorAll('[data-filler]')).toHaveLength(2);
+  });
+
+  it('MobileApp › no games on', async () => {
+    const { user, nav } = await setup(five(T0, [100], { order: [] }));
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    expect(screen.getByRole('heading', { name: /No games on right now/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Go to Home' }));
+    expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('TapHint › portrait pill sits below the wall', async () => {
+    const previous = `${window.location.pathname}${window.location.search}`;
+    window.history.replaceState({}, '', `${window.location.pathname}?tab=multiview&hint=1`);
+    const first = five(T0, [100, 70, 50, 40]);
+    const bridge = mockBridge(first);
+    (bridge as { kind: string }).kind = 'browser';
+    render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
+    await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
+    // The fade starts at opacity 0, so the role query treats the pill as hidden.
+    const pill = document.querySelector('.m-hintbar');
+    const wall = document.querySelector('.m-wall');
+    expect(pill).toBeInstanceOf(HTMLElement);
+    expect(wall).toBeInstanceOf(HTMLElement);
+    if (!(pill instanceof HTMLElement) || !(wall instanceof HTMLElement)) return;
+    expect(pill.textContent).toMatch(/Tap the screen for controls/);
+    expect(pill.getAttribute('role')).toBe('status');
+    expect(wall.contains(pill)).toBe(false);
+    expect(pill.getAttribute('data-place')).toBe('below-wall');
+    expect(wall.compareDocumentPosition(pill) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    window.history.replaceState({}, '', previous);
+  });
+
+  it('MobileApp landscape › rail on Home/News/Stats, not on Multiview', async () => {
+    const listeners = new Set<(ev: { matches: boolean }) => void>();
+    const mq = {
+      matches: true,
+      media: '(orientation: landscape)',
+      addEventListener: (_: string, cb: (ev: { matches: boolean }) => void) => {
+        listeners.add(cb);
+      },
+      removeEventListener: (_: string, cb: (ev: { matches: boolean }) => void) => {
+        listeners.delete(cb);
+      },
+    };
+    vi.stubGlobal('matchMedia', (q: string) =>
+      String(q).includes('orientation')
+        ? mq
+        : { matches: false, addEventListener() {}, removeEventListener() {} },
+    );
+    try {
+      const { user } = await setup();
+      const rail = screen.getByRole('navigation', { name: 'Sections' });
+      expect(within(rail).getByRole('button', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
+      expect(document.querySelector('.m-nav')).toHaveAttribute('data-hidden', '1');
+      await user.click(within(rail).getByRole('button', { name: 'News' }));
+      expect(within(rail).getByRole('button', { name: 'News' })).toHaveAttribute('aria-current', 'page');
+      await user.click(within(rail).getByRole('button', { name: 'Live' }));
+      const details = screen.getAllByRole('button', { name: /Details for/ })[0];
+      expect(details).toBeTruthy();
+      if (details) await user.click(details);
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(screen.getByRole('navigation', { name: 'Sections' })).toBeInTheDocument();
+      await user.click(within(rail).getByRole('button', { name: /Multiview/ }));
+      expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
+      expect(document.querySelector('.m-app')).toHaveAttribute('data-landscape', '1');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('TapHint › anchored inside one tile, never on a seam', async () => {
+    const tile0 = { x: 0, y: 40, width: 400, height: 180 };
+    const tile1 = { x: 400, y: 40, width: 400, height: 180 };
+    const anchor = hintAnchor(tile0);
+    expect(anchor.x).toBe(200);
+    expect(anchor.x).toBeGreaterThan(tile0.x);
+    expect(anchor.x).toBeLessThan(tile0.x + tile0.width);
+    expect(anchor.x).not.toBe(tile1.x);
+    expect(anchor.y).toBe(tile0.y + tile0.height - 12);
+    expect(anchor.maxW).toBe(240);
+
+    const previous = `${window.location.pathname}${window.location.search}`;
+    window.history.replaceState({}, '', `${window.location.pathname}?tab=multiview&hint=1`);
+    const listeners = new Set<(ev: { matches: boolean }) => void>();
+    const mq = {
+      matches: true,
+      media: '(orientation: landscape)',
+      addEventListener: (_: string, cb: (ev: { matches: boolean }) => void) => {
+        listeners.add(cb);
+      },
+      removeEventListener: () => undefined,
+    };
+    vi.stubGlobal('matchMedia', (q: string) =>
+      String(q).includes('orientation')
+        ? mq
+        : { matches: false, addEventListener() {}, removeEventListener() {} },
+    );
+    const real = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function rect() {
+      if (this instanceof HTMLElement && this.dataset.pos === '0') {
+        return {
+          x: tile0.x,
+          y: tile0.y,
+          width: tile0.width,
+          height: tile0.height,
+          top: tile0.y,
+          left: tile0.x,
+          right: tile0.x + tile0.width,
+          bottom: tile0.y + tile0.height,
+          toJSON() {
+            return {};
+          },
+        };
+      }
+      return real.call(this);
+    };
+    try {
+      const first = five(T0, [100, 70, 50, 40]);
+      const bridge = mockBridge(first);
+      (bridge as { kind: string }).kind = 'browser';
+      render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
+      const pill = document.querySelector('.m-hintbar');
+      expect(pill).toBeInstanceOf(HTMLElement);
+      if (!(pill instanceof HTMLElement)) return;
+      await waitFor(() => expect(pill.getAttribute('data-place')).toBe('in-tile'));
+      expect(pill.getAttribute('data-anchor')).toBe('0');
+      await waitFor(() => expect(pill.style.getPropertyValue('--hint-x')).toBe('200px'));
+      expect(pill.style.getPropertyValue('--hint-y')).toBe('208px');
+      expect(pill.style.getPropertyValue('--hint-w')).toBe('240px');
+      const wall = document.querySelector('.m-wall');
+      expect(wall?.contains(pill)).toBe(false);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = real;
+      vi.unstubAllGlobals();
+      window.history.replaceState({}, '', previous);
+      void listeners;
+    }
   });
 });

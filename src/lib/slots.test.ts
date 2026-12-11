@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { planSpareRects } from './stageFill';
+import type { NewsCard } from '../types';
 import {
   arrangeOrder,
   autoBoard,
@@ -272,5 +274,62 @@ describe('arrangeOrder', () => {
   it('swaps two tiles for the swap picker', () => {
     expect(swapInOrder([0, 1, 2, 3], 1, 3)).toEqual([0, 3, 2, 1]);
     expect(swapInOrder([0, 1], 1, 9)).toEqual([0, 1]);
+  });
+
+  it('kept final counts toward layout', () => {
+    const kept = {
+      index: 0,
+      source: {},
+      kept: true,
+      brk: { state: 'final' as const, halftime: false },
+    };
+    expect(autoBoard([kept], 0)).toEqual({ layout: 'focus', order: [0] });
+  });
+
+  it('autoBoard ignores fillers', () => {
+    const on = (index: number) => ({ index, source: {}, brk: { state: 'live' as const, halftime: false } });
+    const board = autoBoard([on(0), on(1)], 0);
+    expect(board.layout).toBe('main3');
+    expect(board.order).toEqual([0, 1]);
+  });
+
+  it('layout id is identical with fillers on/off', () => {
+    const states = ['live', 'break', 'halftime', 'final', 'delay'] as const;
+    const headline = (id: string): NewsCard => ({
+      id,
+      source: 'ESPN',
+      builtin: true,
+      headline: id,
+      at: 0,
+      image: null,
+      sport: null,
+      teams: [],
+      gameId: null,
+      yourTeam: false,
+      onTile: null,
+      alsoIn: 0,
+    });
+    for (let seed = 1; seed <= 500; seed += 1) {
+      let n = seed;
+      const next = () => {
+        n = (n * 16807) % 2147483647;
+        return n;
+      };
+      const count = (next() % 8) + 1;
+      const tiles = Array.from({ length: count }, (_, index) => ({
+        index,
+        source: next() % 5 === 0 ? null : {},
+        brk: { state: states[next() % states.length]!, halftime: false },
+      }));
+      const featured = next() % count;
+      const board = autoBoard(tiles, featured);
+      const cards = Array.from({ length: next() % 2 === 0 ? 0 : 12 }, (_, i) => headline(`n${i}`));
+      for (const fill of [false, true]) {
+        const rects = layoutGeometry(board.layout, 1200, 700).rects;
+        const onCount = board.order.length;
+        planSpareRects(rects, Math.min(onCount, rects.length), onCount, cards, { newsFillTiles: fill });
+        expect(autoBoard(tiles, featured)).toEqual(board);
+      }
+    }
   });
 });

@@ -9,6 +9,7 @@ pub mod espn;
 pub mod parse;
 pub mod slate;
 
+use crate::detail::GameDetail;
 use crate::http::HttpRequest;
 use crate::model::{Game, Pregame, Situation, Sport, WinProbPoint};
 use serde::{Deserialize, Serialize};
@@ -68,6 +69,8 @@ pub struct PlaysUpdate {
     pub win_probs: Vec<WinProbPoint>,
     /// Current situation if the play feed carries it (fresher than the scoreboard).
     pub situation: Option<Situation>,
+    /// Richer summary stats. The director does not read this.
+    pub detail: Option<GameDetail>,
 }
 
 /// A source of live game data.
@@ -103,6 +106,14 @@ pub trait DataAdapter: Send + Sync {
         let _ = sport;
         self.plays_request(game_id)
     }
+
+    /// Summary stats for a game that is not already covered by play-by-play.
+    /// Football reuses [`Self::plays_request_for`]. The default is no extra call.
+    fn detail_request_for(&self, game_id: &str, sport: Sport) -> Option<HttpRequest> {
+        let _ = (game_id, sport);
+        None
+    }
+
     fn parse_plays(&self, game_id: &str, body: &str) -> Result<PlaysUpdate, DataError>;
 
     /// Per-play win probability, when it is a separate call.

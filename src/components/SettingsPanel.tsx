@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Bridge } from '../bridge';
-import { cleanSportPath, validateHttpUrl } from '../bridge';
+import { cleanSportPath } from '../bridge';
 import type { EspnSportPath, ExtraBoardSport, GameView, Settings, Team, TileView } from '../types';
 import { boardFor } from '../lib/boards';
 import { favoriteGroups, favoriteKey, teamsFromGames, type FavoriteTeam } from '../lib/favorites';
@@ -44,6 +44,8 @@ interface Props {
   closeLabel?: string;
   onChange: (s: Settings) => void;
   onClose: () => void;
+  /** Opens Manage feeds (the news list lives there, not in this panel). */
+  onManageFeeds?: () => void;
   onNudgeDelay?: (tile: number, deltaMs: number) => void;
   onFollowPicture?: (tile: number, follow: boolean) => void;
   /** Update check state (`useAppUpdate`); Settings › Updates shows when it is given. */
@@ -293,7 +295,12 @@ function StreamDelay({
   const radios = useRef<(HTMLButtonElement | null)[]>([]);
 
   if (!tile) {
-    return <p className="hint">No tile has a stream yet. Save one in Sources, then put it on a tile from Live; its delay shows up here.</p>;
+    return (
+      <p className="hint">
+        No tile has a stream yet. Save one in Sources, then put it on a tile from Live; its delay shows up
+        here.
+      </p>
+    );
   }
   const label = (t: TileView) => {
     const g = games.find((x) => x.id === t.gameId);
@@ -381,6 +388,7 @@ export function SettingsPanel({
   closeLabel = 'Live',
   onChange,
   onClose,
+  onManageFeeds,
   onNudgeDelay,
   onFollowPicture,
   appUpdate,
@@ -390,8 +398,6 @@ export function SettingsPanel({
   const [tab, setTab] = useState<SectionId>(initialTab);
   const [cfbdKey, setCfbdKey] = useState('');
   const [ytKey, setYtKey] = useState('');
-  const [feedLabel, setFeedLabel] = useState('');
-  const [feedUrl, setFeedUrl] = useState('');
   const [playlist, setPlaylist] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [srcSummary, setSrcSummary] = useState('');
@@ -466,7 +472,7 @@ export function SettingsPanel({
     bb: s.baseballNoHitWatch ? 'No-hit on' : '—',
     brk: s.useMpvForTuners ? 'mpv for tuners' : 'Lower-third',
     delay: delayTile ? `T${delayTile.index + 1} ${formatKnob(delayTile.delayMs)}` : '—',
-    news: `${s.newsFeeds.length} ${s.newsFeeds.length === 1 ? 'feed' : 'feeds'}`,
+    news: `${s.newsFeeds.filter((f) => f.enabled).length} on`,
     time: `Scores every ${formatSeconds(timingMs(SCOREBOARD_POLL_METER, s.scoreboardPollMs))}`,
     upd: `v${appUpdate?.currentVersion ?? ''}`,
   };
@@ -511,8 +517,8 @@ export function SettingsPanel({
             />
             {s.dataAdapter !== 'espn' && (
               <p className="note-in">
-                This feed is college football. Pro football, hockey, basketball and baseball use the personal-use
-                scoreboard below.
+                This feed is college football. Pro football, hockey, basketball and baseball use the
+                personal-use scoreboard below.
               </p>
             )}
           </Box>
@@ -673,11 +679,7 @@ export function SettingsPanel({
               }}
             />
           </Box>
-          <Box
-            span
-            title="Watermark confidence"
-            aside="how sure the replay reader must be · 0.5–0.95"
-          >
+          <Box span title="Watermark confidence" aside="how sure the replay reader must be · 0.5–0.95">
             <Meter
               spec={WATERMARK_METER}
               value={wmConf}
@@ -687,9 +689,8 @@ export function SettingsPanel({
               }}
             />
             <p className="hint">
-              A decoded stream showing a REPLAY or HIGHLIGHT tag, or its network mark without the
-              scorebug, is scored as a highlight (the discount above). A LIVE tag or the scorebug
-              is live play.
+              A decoded stream showing a REPLAY or HIGHLIGHT tag, or its network mark without the scorebug, is
+              scored as a highlight (the discount above). A LIVE tag or the scorebug is live play.
             </p>
           </Box>
           <Box span>
@@ -789,8 +790,8 @@ export function SettingsPanel({
     delay: () => (
       <>
         <SectionHead id="delay" n="07" title="Stream delay" total={total}>
-          Line each tile’s picture up with the scoreboard. Each tile keeps its own delay; you can also nudge it on
-          the tile itself.
+          Line each tile’s picture up with the scoreboard. Each tile keeps its own delay; you can also nudge
+          it on the tile itself.
         </SectionHead>
         <div className="grid2">
           <Box span title="Delay" aside="per tile · same nudge as the tile’s own controls">
@@ -807,61 +808,17 @@ export function SettingsPanel({
     news: () => (
       <>
         <SectionHead id="news" n="08" title="News & clips" total={total}>
-          EndZone bundles no feeds or channels. Headlines and clips link out.
+          EndZone ships a few news feeds (ESPN, Yahoo Sports) that you can turn off, and no clip channels. Stories
+          open in your browser.
         </SectionHead>
         <div className="grid2">
-          <Box span title="RSS feeds">
-            {s.newsFeeds.length > 0 && (
-              <ul className="list">
-                {s.newsFeeds.map((f) => (
-                  <li key={f.url}>
-                    {f.label}
-                    <code>{f.url}</code>
-                    <button
-                      type="button"
-                      className="rm-btn"
-                      aria-label={`Remove ${f.label}`}
-                      onClick={() => void save({ newsFeeds: s.newsFeeds.filter((x) => x.url !== f.url) })}
-                    >
-                      Remove
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="inrow">
-              <input
-                className="inp narrow"
-                type="text"
-                aria-label="Feed label"
-                placeholder="Label"
-                value={feedLabel}
-                onChange={(e) => setFeedLabel(e.target.value)}
-              />
-              <input
-                className="inp"
-                type="url"
-                aria-label="RSS feed URL"
-                placeholder="https://news.example.org/feed.xml"
-                value={feedUrl}
-                onChange={(e) => setFeedUrl(e.target.value)}
-              />
-              <button
-                type="button"
-                className="fbtn sm"
-                onClick={() => {
-                  const v = validateHttpUrl(feedUrl);
-                  if (v) return setErr(v);
-                  void save({
-                    newsFeeds: [...s.newsFeeds, { label: feedLabel.trim() || 'Feed', url: feedUrl.trim() }],
-                  });
-                  setFeedLabel('');
-                  setFeedUrl('');
-                }}
-              >
-                Add feed
-              </button>
-            </div>
+          <Box span title="News feeds" aside={`${s.newsFeeds.filter((f) => f.enabled).length} on`}>
+            <p>
+              Turn feeds on or off, change their order, or add one of your own.
+            </p>
+            <button type="button" className="fbtn sm" onClick={onManageFeeds}>
+              Manage feeds
+            </button>
           </Box>
           <Box title="Video API key" aside={`${s.youtubeKeyHint} · for clip playlists`}>
             <label className="sr-only" htmlFor="set-yt">
@@ -922,7 +879,8 @@ export function SettingsPanel({
           <Box title="Commercial check" aside="picture check per stream · 0.25–5 s">
             <TimingMeter spec={COMMERCIAL_CHECK_METER} stored={s.breakCheckMs} onSave={save} />
             <p className="hint">
-              Faster notices a commercial sooner and uses more CPU. Data-only tiles follow the score feed instead.
+              Faster notices a commercial sooner and uses more CPU. Data-only tiles follow the score feed
+              instead.
             </p>
           </Box>
           <Box title="Big-moment hold" aside="stay after a score airs · 0–120 s">
@@ -946,12 +904,16 @@ export function SettingsPanel({
               {s.dataAdapter === 'espn' && ' The ESPN feed is asked twice as often as these times.'}
             </p>
           </Box>
-          <Box span title="Default stream delay" aside="for streams whose delay isn’t measured or set · 0–180 s">
+          <Box
+            span
+            title="Default stream delay"
+            aside="for streams whose delay isn’t measured or set · 0–180 s"
+          >
             <TimingMeter spec={DEFAULT_DELAY_METER} stored={s.defaultStreamDelayMs} onSave={save} />
             <p className="hint">
               How far a stream&rsquo;s picture runs behind the score feed when nothing has measured it. The
-              director times a big-moment cut to land before the stream shows the play. A tile&rsquo;s own delay
-              (Settings &rarr; Stream delay, or the tile&rsquo;s controls) always wins.
+              director times a big-moment cut to land before the stream shows the play. A tile&rsquo;s own
+              delay (Settings &rarr; Stream delay, or the tile&rsquo;s controls) always wins.
             </p>
           </Box>
         </div>

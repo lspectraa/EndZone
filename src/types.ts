@@ -113,7 +113,7 @@ export interface GameView {
    * still shows the game. Absent on older snapshots, which are confirmed.
    */
   returnConfirmed?: boolean;
-  /** Feed broadcast names. Not a spoiler. Absent on older snapshots. */
+  /** Feed broadcast names. Shown even while a score is still pending. Absent on older snapshots. */
   broadcasts?: string[];
   /** Extra situation numbers. Absent until the feed sends them. */
   detail?: SportDetail | null;
@@ -146,6 +146,94 @@ export type Sport =
   | 'baseball'
   | 'college_basketball'
   | 'soccer';
+
+/** ESPN summary for "The game in numbers". Absent on CFBD and until a panel asks. */
+export interface GameDetail {
+  gameId: string;
+  sport: Sport;
+  fetchedAt: number;
+  final: boolean;
+  periodLabels: string[];
+  linescore: [LineRow, LineRow];
+  teamStats: StatRow[];
+  leaders: LeaderRow[];
+  timeline: GameTimeline;
+  venue: VenueLine | null;
+}
+
+export interface LineRow {
+  teamId: string;
+  abbr: string;
+  periods: string[];
+  total: string;
+}
+
+export interface StatRow {
+  key: string;
+  label: string;
+  away: string;
+  home: string;
+  awayV: number | null;
+  homeV: number | null;
+  lowerIsBetter: boolean;
+}
+
+export interface Leader {
+  name: string;
+  pos: string | null;
+  line: string;
+}
+
+export interface LeaderRow {
+  key: string;
+  label: string;
+  away: Leader | null;
+  home: Leader | null;
+}
+
+export interface ScoringPlay {
+  period: string;
+  clock: string;
+  teamId: string;
+  kind: string;
+  text: string;
+  away: number;
+  home: number;
+}
+
+export interface ScoringRun {
+  teamId: string;
+  pointsFor: number;
+  pointsAgainst: number;
+  startPeriod: string;
+  startClock: string;
+  endPeriod: string;
+  endClock: string;
+  away: number;
+  home: number;
+}
+
+export interface ScoringGoal {
+  period: string;
+  clock: string;
+  teamId: string;
+  text: string;
+  strength: string;
+  away: number;
+  home: number;
+}
+
+export type GameTimeline =
+  | { kind: 'scoringPlays'; plays: ScoringPlay[] }
+  | { kind: 'runs'; runs: ScoringRun[]; leadChanges: number; ties: number }
+  | { kind: 'goals'; goals: ScoringGoal[] }
+  | { kind: 'none' };
+
+export interface VenueLine {
+  name: string;
+  place: string;
+  attendance: number | null;
+}
 
 /** `middle` / `end`: between halves (the clock label says "Mid 5th" / "End 5th"). */
 export type InningHalf = 'top' | 'middle' | 'bottom' | 'end';
@@ -229,6 +317,10 @@ export interface TileView {
   hadAudio?: boolean;
   /** Clock read off the stream, such as "Q3 12:04". Absent until a frame shows one. */
   screenClock?: string | null;
+  /** Engine time when this final leaves the grid unless the user keeps it (ADR-016). */
+  closesAt?: number | null;
+  /** The full countdown, so the bar is remaining / closeTotalMs. */
+  closeTotalMs?: number | null;
 }
 
 export type PictureStatus = 'off' | 'learning' | 'reading' | 'held';
@@ -243,14 +335,6 @@ export interface Caption {
   content: ContentType;
   /** Short reason with the content type, such as "Live — CWT two-minute drill". */
   reasonText: string;
-  /** The same card without scores, margins or win probability (baseball captions). */
-  spoilerSafe?: SpoilerSafeCaption | null;
-}
-
-export interface SpoilerSafeCaption {
-  reasonLabel: string;
-  headline: string;
-  context: string;
 }
 
 /** How firmly the featured tile is held (core `engine::DwellView`). */
@@ -312,12 +396,95 @@ export interface ToastView {
   at: number;
 }
 
+/** Snapshot headline. No teaser or article text; the summary card loads those with get_news. */
+export interface NewsCard {
+  id: string;
+  source: string;
+  builtin: boolean;
+  headline: string;
+  at: number;
+  /** Local ezimg: URL, or null until the picture is cached. */
+  image: string | null;
+  sport: Sport | null;
+  teams: string[];
+  gameId: string | null;
+  yourTeam: boolean;
+  onTile: number | null;
+  alsoIn: number;
+}
+
+/** One stored headline, returned by get_news. Plain text only. */
 export interface NewsItem {
   id: string;
-  headline: string;
+  feedId: string;
   source: string;
+  builtin: boolean;
+  headline: string;
+  teaser: string | null;
+  author: string | null;
+  categories: string[];
+  via: string | null;
   at: number;
+  atFromFeed: boolean;
+  firstSeen: number;
   url: string | null;
+  image: string | null;
+  sport: Sport | null;
+  teams: string[];
+  gameId: string | null;
+  alsoIn: string[];
+}
+
+export interface NewsView extends NewsItem {
+  yourTeam: boolean;
+  onTile: number | null;
+}
+
+export interface NewsPage {
+  items: NewsView[];
+  rev: number;
+  counts: { stories: number; feedsOn: number; forYourTeams: number };
+  updatedAt: number | null;
+  failing: number;
+  stale: boolean;
+}
+
+export interface NewsQuery {
+  ids?: string[];
+  sport?: Sport | null;
+  source?: string | null;
+  team?: string | null;
+  myTeams?: boolean;
+  before?: number | null;
+  limit?: number;
+}
+
+export interface FeedStatusView {
+  id: string;
+  label: string;
+  host: string;
+  builtin: boolean;
+  enabled: boolean;
+  sport: Sport | null;
+  team: string | null;
+  order: number;
+  state: 'working' | 'failing' | 'paused' | 'checking' | 'new';
+  reason: string | null;
+  lastOkAt: number | null;
+  items: number;
+  hasImages: boolean;
+}
+
+export interface FeedCheck {
+  kind: string;
+  title: string;
+  items: number;
+  newestAt: number | null;
+  withImages: number;
+  withoutLink: number;
+  inferredSport: Sport | null;
+  preview: NewsItem[];
+  alternates: string[];
 }
 
 export interface Clip {
@@ -363,7 +530,10 @@ export interface UiSnapshot {
   /** The director rail: every tile's FeatureScore, best first, excluded tiles last. */
   scores: TileScore[];
   toasts: ToastView[];
-  news: NewsItem[];
+  news: NewsCard[];
+  newsRev?: number;
+  /** Bumped when a cached game summary changes. The body stays off the snapshot. */
+  detailRev?: number;
   clips: Clip[];
   /** Absent when the data feed is healthy (and always in demo mode). */
   dataStatus?: DataStatus | null;
@@ -477,18 +647,24 @@ export interface CommandResult {
 export type DataAdapterId = 'demo' | 'cfbd' | 'espn';
 /** Sports an extra scoreboard path may be tagged with (core `Prefs::espn_paths`). */
 export type ExtraBoardSport =
-  | 'pro_football'
-  | 'hockey'
-  | 'pro_basketball'
-  | 'baseball'
-  | 'college_basketball'
-  | 'soccer';
+  'pro_football' | 'hockey' | 'pro_basketball' | 'baseball' | 'college_basketball' | 'soccer';
 
 export interface EspnSportPath {
   /** One of [`ExtraBoardSport`]; the core drops rows with any other value. */
   sport: string;
   /** Relative scoreboard path the user typed. EndZone ships none. */
   path: string;
+}
+
+/** One row in Settings. A built-in row stores the id and the switch; the shell fills the URL. */
+export interface NewsFeedPref {
+  id: string;
+  label: string;
+  url: string;
+  enabled: boolean;
+  sport?: string;
+  team?: string;
+  builtin: boolean;
 }
 
 export interface Settings {
@@ -514,8 +690,13 @@ export interface Settings {
   favoriteMustFeature: boolean;
   featuredBreakPolicy: 'swap_to_next_best' | 'hold_slate';
   pinMode: 'pause_for_tile' | 'turn_director_off';
-  spoilerFree: boolean;
-  newsFeeds: { label: string; url: string }[];
+  newsFeeds: NewsFeedPref[];
+  /** Headlines on the Live page. */
+  newsOnLive: boolean;
+  /** Fill spare multiview tiles with headlines. */
+  newsFillTiles: boolean;
+  /** Download feed pictures on a metered connection. */
+  newsImagesOnMetered: boolean;
   /** Video-platform playlist ids for the clip strip (user-supplied; none bundled). */
   clipPlaylists: string[];
   youtubeKeyHint: string;

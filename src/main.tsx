@@ -8,6 +8,7 @@ import './styles/app.css';
 import './styles/floodlight.css';
 import './styles/multiview.css';
 import './styles/settings.css';
+import './styles/news.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root');

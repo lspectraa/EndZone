@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { App } from './App';
@@ -170,7 +170,8 @@ describe('Keep watching a final (K)', () => {
   it('removes a final at once with a toast (no undo)', async () => {
     const { bridge, user } = await setup(withFinal(false));
     vi.mocked(bridge.assignSource).mockResolvedValue({ sources: [], tiles: [] });
-    await user.click(screen.getByRole('button', { name: 'Remove tile 2' }));
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 2:/ }));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove stream' }));
     expect(bridge.assignSource).toHaveBeenCalledWith(1, null);
     expect(screen.getByText('Tile 2 removed')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /undo/i })).toBeNull();

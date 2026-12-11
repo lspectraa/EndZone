@@ -1,6 +1,6 @@
 # ADR-007: Hybrid break detector (data prior + scorebug confirmation)
 
-**Status:** Accepted · 2026-11-14
+**Status:** Accepted · 2026-11-14 · Finals part amended by ADR-016 (2026-12-10)
 
 ## Context
 Media timeouts aren't logged as plays. Breaks follow natural stoppages (kickoff, score/PAT, change
@@ -50,6 +50,11 @@ Decoded baseball tiles have no game clock to line up against, so the picture can
 stream delay; the user sets it per tile.
 
 ## Update (2026-11-18): finals stay until the user decides
+
+**Superseded in part on 2026-12-10 by ADR-016:** finals close themselves again, now after
+5:00 with a visible countdown, Keep watching (stops the countdown) and Close now. The rest of
+this update stands: the director never features a final, and R11 (a kept final is audible
+when it holds the audio tile) is unchanged. The text below is the record of 2026-11-18.
 
 Approved by Spectra on 2026-11-18. A final tile no longer closes itself after 10 minutes
 (`FINAL_CLOSE_MS` and the pending-close path are removed). The final card offers Keep watching,
@@ -143,3 +148,7 @@ Commercial detection is explicit per sport.
 - **`breaks_off` and `linear` win exactly as for the other sports:** no LIKELY_BREAK or BREAK,
   the clock rule and the highlight path ignored, halftime, delay and final still apply (a
   linear channel stays on air), and Auto and the phone's screens treat the tile as on.
+
+A final is still a break state. It leaves the grid on its own after 5:00 unless the user keeps
+watching (ADR-016). The detector does not start that countdown; the engine does, from the
+injected clock.

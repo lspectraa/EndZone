@@ -1,0 +1,74 @@
+import { ageFrom, sportGlyph } from '../../lib/newsFormat';
+import type { NewsCard } from '../../types';
+
+export type HeadlineVariant = 'lane' | 'rail' | 'phone';
+
+interface Props {
+  cards: NewsCard[];
+  /** How many rows to render. The rest stay off the page. */
+  count: number;
+  variant: HeadlineVariant;
+  now: number;
+  onOpen: (id: string) => void;
+  onAll: () => void;
+  /** Six compact cards under the empty-hero note. */
+  layout?: 'list' | 'grid';
+}
+
+function localImage(url: string | null): string | null {
+  if (!url) return null;
+  if (url.startsWith('ezimg:') || url.startsWith('http://ezimg.localhost')) return url;
+  return null;
+}
+
+/** Shared headline rows for the Home story lane, the Rail, and the phone. */
+export function HeadlineRows({ cards, count, variant, now, onOpen, onAll, layout = 'list' }: Props) {
+  const shown = cards.slice(0, Math.max(0, count));
+  if (shown.length === 0) return null;
+  const header = variant !== 'rail';
+  return (
+    <section className={`hl hl-${variant}${layout === 'grid' ? ' hl-grid' : ''}`} aria-label="Headlines">
+      {header && (
+        <div className="hl-h">
+          <span className="hl-k">Headlines</span>
+          <span className="hl-new">New</span>
+          <button type="button" className="hl-all" onClick={onAll}>
+            All news
+          </button>
+        </div>
+      )}
+      <ul className="hl-list" role="list">
+        {shown.map((card) => {
+          const age = ageFrom(now, card.at);
+          const image = localImage(card.image);
+          const yours = card.yourTeam ? ' · Your team' : '';
+          return (
+            <li key={card.id}>
+              <button
+                type="button"
+                className="hl-row"
+                aria-label={`${card.source}, ${age}${yours}: ${card.headline}. Opens summary`}
+                onClick={() => onOpen(card.id)}
+              >
+                {image ? (
+                  <img className="hl-thumb" src={image} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+                ) : (
+                  <span className="hl-strip" aria-hidden="true">
+                    {sportGlyph(card.sport)}
+                  </span>
+                )}
+                <span className="hl-copy">
+                  <span className="hl-meta">
+                    {card.source} · {age}
+                    {yours}
+                  </span>
+                  <span className="hl-title">{card.headline}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

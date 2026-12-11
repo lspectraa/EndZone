@@ -91,11 +91,7 @@ export const WATERMARK_METER: MeterSpec = {
  * `LatencyConfig::DEFAULT_DELAY`); the shell clamps again on save.
  */
 export type TimingKey =
-  | 'breakCheckMs'
-  | 'scoreboardPollMs'
-  | 'playsPollMs'
-  | 'bigMomentHoldMs'
-  | 'defaultStreamDelayMs';
+  'breakCheckMs' | 'scoreboardPollMs' | 'playsPollMs' | 'bigMomentHoldMs' | 'defaultStreamDelayMs';
 
 export interface TimingSpec extends MeterSpec {
   key: TimingKey;

@@ -15,7 +15,7 @@ export function WorthStrip({
   selected,
   tiles,
   pendingId,
-  spoilerFree,
+
   onPlay,
   onToggle,
   onGoWatch,
@@ -24,7 +24,6 @@ export function WorthStrip({
   selected: Set<string>;
   tiles: readonly OpenTile[];
   pendingId: string | null;
-  spoilerFree: boolean;
   onPlay: (game: GameView) => void;
   onToggle: (game: GameView) => void;
   onGoWatch: () => void;
@@ -33,21 +32,23 @@ export function WorthStrip({
     <ul className="recs">
       {picks.map((pick) => {
         const g = pick.game;
-        const held = spoilerFree || !!g.scorePending;
+        const held = !!g.scorePending;
         const lead = (mine: number, theirs: number) => (!held && mine < theirs ? ' trail' : '');
         return (
           <li key={g.id} className={`rec${selected.has(g.id) ? ' is-picked' : ''}`} style={teamVars(g)}>
-            <span className="why">{pick.reason ? <span className="tag amber">{pick.reason}</span> : null}</span>
+            <span className="why">
+              {pick.reason ? <span className="tag amber">{pick.reason}</span> : null}
+            </span>
             <div className="rows">
               <span className={`ln${lead(g.awayScore, g.homeScore)}`}>
                 <TeamLogo team={g.away} size={26} />
                 {g.away.abbr}
-                <Score n={g.awayScore} spoilerFree={held} className="n" />
+                <Score n={g.awayScore} pending={held} className="n" />
               </span>
               <span className={`ln${lead(g.homeScore, g.awayScore)}`}>
                 <TeamLogo team={g.home} size={26} />
                 {g.home.abbr}
-                <Score n={g.homeScore} spoilerFree={held} className="n" />
+                <Score n={g.homeScore} pending={held} className="n" />
               </span>
             </div>
             <div className="act">

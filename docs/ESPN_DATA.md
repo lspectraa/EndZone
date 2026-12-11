@@ -177,16 +177,28 @@ a score, and a note "World Series - Game 2". One game on the board, so it is not
 
 ## Summaries
 
-`GET {root}/{path}/summary?event={id}` is polled for football only (`plays_request_for` returns
-nothing for the other sports). The others were fetched once to see the shape, not wired in.
+`GET {root}/{path}/summary?event={id}` is polled for football with the plays, and the same body
+now also fills `GameDetail` (box score, leaders, scoring plays, venue). For basketball and hockey
+it is fetched only while the stats panel is open (`game_detail` lease: 60 s desktop, 120 s phone
+on Wi-Fi, 180 s on mobile data in the foreground). Soccer and baseball are not wired in.
 
 | Sport | Shape | Win probability | Used |
 |---|---|---|---|
 | College and pro football | `drives.previous[].plays[]` plus `winprobability[]` of `homeWinPercentage`, `tiePercentage`, `playId` | Present on the finals (197 and 178 plays) | Yes. The play's period, clock, type text, start down / distance / yards to the end zone, and the start team id match `SummaryPlay`. The header competitor `id` is the team id. |
-| College basketball | Flat `plays[]` (113), not drives. `winprobability` present. | Present | No. Polling every game's summary would spend the poll budget, and the play list is not the football shape. |
+| College basketball | Flat `plays[]` (113), not drives. `winprobability` present. | Present | Detail only, on demand (box score, leaders; runs derived from scoring entries of `plays[]`). |
 | Soccer | `keyEvents`, commentary, box score, details. No `winprobability` key. | Absent | No |
-| Pro basketball | `predictor`. `winprobability` was an empty list on a scheduled game. | Empty that day | No |
-| Hockey | No `winprobability` key. | Absent | No |
+| Pro basketball | `predictor`. `winprobability` was an empty list on a scheduled game. | Empty that day | Detail only, on demand (box score, leaders; runs derived from scoring entries of `plays[]`). |
+| Hockey | No `winprobability` key. | Absent | Detail only, on demand (goals with strength from `plays[]`; goalie saves). |
+
+Keys `detail.rs` reads, confirmed against the trimmed fixtures recorded on 2026-12-10
+(`summary-detail-college-football.json` 7 363 bytes, `summary-detail-pro-basketball.json`
+41 738 bytes, `summary-detail-hockey.json` 5 789 bytes; each under 60 KB):
+
+| Sport | Box score | Leaders | Timeline |
+|---|---|---|---|
+| Football | `totalYards`, `netPassingYards`, `rushingYards`, `firstDowns`, `thirdDownEff`, `fourthDownEff`, `turnovers` (lower), `totalPenaltiesYards` (lower), `possessionTime`. No sacks row | passing, rushing, receiving | `scoringPlays` |
+| Basketball | `fieldGoalPct`, `threePointFieldGoalsMade-threePointFieldGoalsAttempted`, `freeThrowsMade-freeThrowsAttempted`, `totalRebounds`, `assists`, `turnovers` (lower), `steals`, `blocks`, `pointsInPaint`, `fastBreakPoints` | points, rebounds, assists | runs derived from scoring plays (8 or more, at most 2 against) |
+| Hockey | `shotsTotal`, power play as goals/opportunities, `faceoffPercent`, `hits`, `blockedShots`, `giveaways` (lower), `takeaways` | points, goals, assists, plus saves from the goalies block | goals, strength Even / PP / SH |
 
 The college basketball summary header has `timeoutsAvailable: false` and, per team, `fouls`
 (all zeros, `bonusState: "NONE"`), `timeoutsRemaining: 0` and `possession: false` while the

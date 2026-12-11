@@ -451,8 +451,10 @@ fn settings_patches_from_the_ui_are_clamped() {
         "dataAdapter",
         "espnPersonalUseAck",
         "newsFeeds",
+        "newsOnLive",
+        "newsFillTiles",
+        "newsImagesOnMetered",
         "clipPlaylists",
-        "spoilerFree",
         "cfbdKeyHint",
         "unknownKey",
     ];
@@ -466,7 +468,15 @@ fn settings_patches_from_the_ui_are_clamped() {
                 2 => json!(pick(&mut rng, &["demo", "cfbd", "espn", "nope"])),
                 3 => json!(rng.chance(0.5)),
                 4 => json!((0..rng.next_u64() % 30)
-                    .map(|_| json!({"label": random_string(&mut rng, 80), "url": url_input(&mut rng)}))
+                    .map(|_| json!({
+                        "id": random_string(&mut rng, 24),
+                        "label": random_string(&mut rng, 80),
+                        "url": url_input(&mut rng),
+                        "enabled": rng.chance(0.5),
+                        "builtin": rng.chance(0.3),
+                        "sport": pick(&mut rng, &["college_football", "nope", "soccer"]),
+                        "team": random_string(&mut rng, 80),
+                    }))
                     .collect::<Vec<_>>()),
                 5 => json!((0..rng.next_u64() % 20)
                     .map(|_| json!(random_string(&mut rng, 80)))
@@ -480,7 +490,8 @@ fn settings_patches_from_the_ui_are_clamped() {
             assert!((0.0..=20.0).contains(&p.director_stickiness), "{patch:?}");
             assert!((0.1..=1.0).contains(&p.highlight_discount), "{patch:?}");
             assert!(p.data_adapter != DataAdapterId::Espn || p.espn_personal_use_ack);
-            assert!(p.news_feeds.len() <= 20 && p.clip_playlists.len() <= 10);
+            let users = p.news_feeds.iter().filter(|f| !f.builtin).count();
+            assert!(users <= 20 && p.news_feeds.len() <= 26 && p.clip_playlists.len() <= 10);
             for f in &p.news_feeds {
                 url::parse_http_url(&f.url).unwrap();
                 assert!(!f.label.is_empty() && f.label.chars().count() <= 40);
@@ -503,6 +514,60 @@ fn secrets_never_print() {
         }
         let msg = format!("request to api.example.org failed: bad key {key}");
         assert!(!endzone_core::secret::scrub(&msg, &s).contains(&key));
+    }
+}
+
+#[test]
+fn feed_parser_survives_mangled_bodies() {
+    use std::path::PathBuf;
+
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/news");
+    let mut bodies = Vec::new();
+    for ent in std::fs::read_dir(&dir).unwrap() {
+        let path = ent.unwrap().path();
+        if path.is_file() {
+            bodies.push(std::fs::read(&path).unwrap());
+        }
+    }
+    assert!(!bodies.is_empty());
+    let mut rng = Rng::new(0xFEE6);
+    for i in 0..2_000 {
+        let src = &bodies[i % bodies.len()];
+        let mut mangled = src.clone();
+        if mangled.is_empty() {
+            continue;
+        }
+        let at = (rng.next_u64() as usize) % mangled.len();
+        match rng.next_u64() % 3 {
+            0 => mangled[at] ^= 1 + (rng.next_u64() as u8) % 255,
+            1 => {
+                mangled.remove(at);
+            }
+            _ => mangled.insert(at, (rng.next_u64() as u8).saturating_add(1)),
+        }
+        if let Ok(feed) = endzone_core::news::parse::parse(&mangled) {
+            for item in &feed.items {
+                let n = item.title.chars().count();
+                assert!((1..=200).contains(&n), "headline {n} chars: {}", item.title);
+            }
+        }
+    }
+}
+
+#[test]
+fn sanitizer_never_panics() {
+    let mut rng = Rng::new(0x5A41);
+    let alphabet: Vec<char> = "<>/&;\"'abcdefghijklmnopqrstuvwxyz \n\u{202E}\u{0001}"
+        .chars()
+        .collect();
+    for _ in 0..2_000 {
+        let n = 1 + (rng.next_u64() as usize % 80);
+        let html: String = (0..n)
+            .map(|_| alphabet[(rng.next_u64() as usize) % alphabet.len()])
+            .collect();
+        let text = endzone_core::news::sanitize::to_plain(&html, 200);
+        assert!(text.chars().all(|c| !c.is_control()));
+        assert!(text.chars().count() <= 200);
     }
 }
 

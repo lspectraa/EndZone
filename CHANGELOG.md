@@ -2,6 +2,26 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — News feeds, game numbers and finals auto-close (2026-12-11)
+
+Requested by Spectra on 2026-12-10 (approved mockups `endzone-news/2026-12-10/final`).
+
+- **News.** A News page (key J) with sport, source and team filters, a summary card and Open
+  article. Six built-in feeds (ESPN college football, college basketball, baseball, soccer;
+  Yahoo Sports college football and college basketball) that you can turn off, and Manage feeds
+  to add your own with a preview first. Headlines on the Live page and in spare multiview tiles.
+  EndZone shows the headline, teaser, picture, date, author and categories, never article text.
+- **The game in numbers.** Box score, leaders and scoring plays for the featured game from the
+  ESPN summary (football; basketball and hockey while the panel is open).
+- **Finals close after 5:00** with a countdown. Keep watching stops it; Close now closes it.
+- **No games on right now** on Multiview when nothing is live, with Go to Home.
+- **Phone:** News tab, landscape Home, News and Stats with a side rail.
+- **Removed:** spoiler-free mode (an old setting is ignored).
+- **Fixed:** a spare multiview tile stayed blank when more tiles existed than were shown.
+- **Security:** the CSP `img-src` adds only the local `ezimg:` scheme; feeds are parsed as plain
+  text in the core.
+- **Docs:** ADR-015 (news feeds), ADR-016 (finals auto-close); AGENTS.md news rule updated.
+
 ## [Unreleased] — Audit fixes: Nov 28, Dec 6 and Dec 7 audits (2026-12-08)
 
 Requested by Spectra on 2026-12-07 and 2026-12-08: fix the open EndZone Nov 28, Dec 6 and Dec 7 audit findings on

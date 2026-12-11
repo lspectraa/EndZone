@@ -2,7 +2,13 @@ import { matchup, mmss } from '../../lib/format';
 import { webPlayable } from '../../players';
 import type { GameView, Promotion, TileView, UiSnapshot } from '../../types';
 
-export { filterGames, groupGames, isFavoriteGame, type GameFilter, type GameGroups } from '../../lib/liveFilters';
+export {
+  filterGames,
+  groupGames,
+  isFavoriteGame,
+  type GameFilter,
+  type GameGroups,
+} from '../../lib/liveFilters';
 
 /** Why a tile's stream can't play on the phone (null: it can). */
 export type Unplayable = 'no_source' | 'desktop_only' | 'needs_mpv';
@@ -38,9 +44,9 @@ export function tileName(t: TileView, g: GameView | undefined): string {
   return t.source?.label || `Tile ${t.index + 1}`;
 }
 
-/** "MIZ 14 · UGA 20" (scores hidden when spoiler-free or not yet on the stream). */
-export function scoreLine(g: GameView, spoilerFree: boolean): string {
-  if (g.status === 'scheduled' || spoilerFree || g.scorePending) return `${g.away.abbr} · ${g.home.abbr}`;
+/** "MIZ 14 · UGA 20" (a scheduled game, or a score the stream has not shown yet, omits the numbers). */
+export function scoreLine(g: GameView): string {
+  if (g.status === 'scheduled' || g.scorePending) return `${g.away.abbr} · ${g.home.abbr}`;
   return `${g.away.abbr} ${g.awayScore} · ${g.home.abbr} ${g.homeScore}`;
 }
 
@@ -55,7 +61,7 @@ export const isCommercial = (t: TileView): boolean => t.brk.state === 'break' &&
  * The media notification's second line: score and state, no running clock, so the
  * notification only changes when something happens ("TEX 17 · LSU 20 · Live").
  */
-export function sessionLine(g: GameView | undefined, t: TileView | undefined, spoilerFree: boolean): string {
+export function sessionLine(g: GameView | undefined, t: TileView | undefined): string {
   if (!g) return t?.source ? t.source.typeLabel : '';
   const state =
     t && isCommercial(t)
@@ -63,7 +69,7 @@ export function sessionLine(g: GameView | undefined, t: TileView | undefined, sp
       : g.status === 'in_progress'
         ? 'Live'
         : statusLine(g, undefined, 0);
-  return `${scoreLine(g, spoilerFree)} · ${state}`;
+  return `${scoreLine(g)} · ${state}`;
 }
 
 /** One status line for a row: clock and down, or what the game is doing instead. */

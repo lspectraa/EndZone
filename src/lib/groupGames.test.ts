@@ -19,8 +19,17 @@ describe('groupBy', () => {
     const status = groupBy(list, 'status', { mineFirst: false, sport: 'all', favorites: [], now: NOW });
     expect(status.map((g) => g.title)).toEqual(['Live now', 'Later', 'Final']);
 
-    const lakes = { ...list[0]!, away: { ...list[0]!.away, conference: 'Lakes' }, home: { ...list[0]!.home, conference: 'Lakes' } };
-    const conf = groupBy([lakes, list[1]!], 'conf', { mineFirst: false, sport: 'cfb', favorites: [], now: NOW });
+    const lakes = {
+      ...list[0]!,
+      away: { ...list[0]!.away, conference: 'Lakes' },
+      home: { ...list[0]!.home, conference: 'Lakes' },
+    };
+    const conf = groupBy([lakes, list[1]!], 'conf', {
+      mineFirst: false,
+      sport: 'cfb',
+      favorites: [],
+      now: NOW,
+    });
     expect(conf.map((g) => g.title)).toEqual(['Lakes', 'College']);
 
     const byTime = groupBy(list, 'time', { mineFirst: false, sport: 'all', favorites: [], now: NOW });
@@ -32,7 +41,12 @@ describe('groupBy', () => {
       away: { id: 'oth', abbr: 'OTH', name: 'Other', color: '#111', rank: null },
       home: { id: 'ot2', abbr: 'OT2', name: 'Other 2', color: '#222', rank: null },
     });
-    const groups = groupBy([game('live'), other], 'status', { mineFirst: true, sport: 'all', favorites: fav, now: NOW });
+    const groups = groupBy([game('live'), other], 'status', {
+      mineFirst: true,
+      sport: 'all',
+      favorites: fav,
+      now: NOW,
+    });
     expect(groups.map((g) => [g.title, g.games.map((x) => x.id)])).toEqual([
       ['★ Your teams', ['live']],
       ['Live now', ['other']],

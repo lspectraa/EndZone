@@ -1,6 +1,9 @@
+import { KEY } from '../lib/keyShortcuts';
 import type { DataStatus, EngineMode } from '../types';
 import { FeedStatus } from './FeedStatus';
 import { GearIcon, PlugIcon } from './icons';
+
+export type AppScreen = 'home' | 'watch' | 'news' | 'feeds';
 
 interface Props {
   mode: EngineMode;
@@ -11,7 +14,8 @@ interface Props {
   onSettings: () => void;
   onHome: () => void;
   onWatch: () => void;
-  home: boolean;
+  onNews: () => void;
+  screen: AppScreen;
   railOpen: boolean;
   onToggleRail: () => void;
 }
@@ -48,11 +52,19 @@ export function TopBar(p: Props) {
         <FeedStatus status={p.dataStatus} onRetry={() => p.onRetryData?.()} onSettings={p.onSettings} />
       )}
       <nav className="nav" aria-label="Screens">
-        <button type="button" aria-pressed={p.home} onClick={p.onHome}>
+        <button type="button" aria-current={p.screen === 'home' ? 'page' : undefined} onClick={p.onHome}>
           Live
         </button>
-        <button type="button" aria-pressed={!p.home} onClick={p.onWatch}>
+        <button type="button" aria-current={p.screen === 'watch' ? 'page' : undefined} onClick={p.onWatch}>
           Multiview
+        </button>
+        <button
+          type="button"
+          aria-current={p.screen === 'news' || p.screen === 'feeds' ? 'page' : undefined}
+          aria-keyshortcuts={KEY.news}
+          onClick={p.onNews}
+        >
+          News
         </button>
       </nav>
       <div className="ctrls">
@@ -66,7 +78,7 @@ export function TopBar(p: Props) {
             {p.sourceCount}
           </span>
         </button>
-        {p.home && (
+        {p.screen !== 'watch' && (
           <button
             className="btn ib gear"
             id="open-settings"

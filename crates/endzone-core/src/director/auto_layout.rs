@@ -271,6 +271,8 @@ mod tests {
                     kept: false,
                     had_audio: false,
                     screen_clock: None,
+                    closes_at: None,
+                    close_total_ms: None,
                 }
             })
             .collect();
@@ -308,6 +310,8 @@ mod tests {
             scores,
             toasts: vec![],
             news: vec![],
+            news_rev: 0,
+            detail_rev: 0,
             clips: vec![],
             data_status: None,
             slots: None,

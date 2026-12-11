@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { GameView, TileView } from '../types';
 import { finalSideFit } from '../lib/finalFit';
+import { countdownLabel, remaining } from '../lib/finals';
 import { mmss } from '../lib/format';
 import { breakKind, BREAK_KINDS, meterSegments, secondsInBreak, type TileSize } from '../lib/multiview';
 import { Heading, KickerLine } from './Heading';
 import { TeamLogo } from './TeamLogo';
-import { CloseIcon, EqBars, EyeIcon, MuteIcon, SpeakerIcon, SwapIcon } from './icons';
+import { CloseIcon, EqBars, EyeIcon, MuteIcon, SpeakerIcon } from './icons';
 import { KEY } from '../lib/keyShortcuts';
 
 interface LowerThirdProps {
@@ -13,7 +14,6 @@ interface LowerThirdProps {
   game: GameView | undefined;
   now: number;
   size: TileSize;
-  spoilerFree: boolean;
   /** This tile holds the audio, so R2 is what mutes it. */
   isAudioTile: boolean;
   /** The audio tile, when another tile is being heard. */
@@ -43,9 +43,7 @@ export function BreakLowerThird(p: LowerThirdProps) {
   const clock =
     kind === 'halftime' || kind === 'delay' || kind === 'intermission'
       ? (p.tile.brk.countdown ?? (kind === 'delay' ? 'Back when play resumes' : 'Back soon'))
-      : p.spoilerFree
-        ? 'Clock hidden'
-        : (g?.clockLabel ?? 'Clock unknown');
+      : (g?.clockLabel ?? 'Clock unknown');
   const next =
     kind === 'commercial'
       ? (p.tile.brk.countdown ??
@@ -69,18 +67,18 @@ export function BreakLowerThird(p: LowerThirdProps) {
           <Heading lines={compact ? k.short : k.long} label={k.long} as="h3" run={0} className="ttl" />
           {!compact && g && (
             <div
-              className={`held${p.spoilerFree ? ' sf' : ''}`}
+              className="held"
               role="img"
               aria-label={
-                p.spoilerFree || g.scorePending
+                g.scorePending
                   ? 'Score hidden'
                   : `Score held, ${g.away.abbr} ${g.awayScore}, ${g.home.abbr} ${g.homeScore}`
               }
             >
               <TeamLogo team={g.away} size={22} />
-              <b data-spoiler="score-held">{p.spoilerFree || g.scorePending ? '–' : g.awayScore}</b>
-              <i>{p.spoilerFree || g.scorePending ? 'hidden' : 'held'}</i>
-              <b data-spoiler="score-held">{p.spoilerFree || g.scorePending ? '–' : g.homeScore}</b>
+              <b>{g.scorePending ? '–' : g.awayScore}</b>
+              <i>{g.scorePending ? 'hidden' : 'held'}</i>
+              <b>{g.scorePending ? '–' : g.homeScore}</b>
               <TeamLogo team={g.home} size={22} />
             </div>
           )}
@@ -197,7 +195,9 @@ function FinalSide(p: {
         p.showName ? intrinsicWidth(side.querySelector('.nm')) : 0,
       );
       const name = p.showName && next.name;
-      setFit((prev) => (prev.name === name && prev.score === next.score ? prev : { name, score: next.score }));
+      setFit((prev) =>
+        prev.name === name && prev.score === next.score ? prev : { name, score: next.score },
+      );
     };
     measure();
     let ro: ResizeObserver | undefined;
@@ -228,11 +228,7 @@ function FinalSide(p: {
           {team.shortName ? <small>{team.shortName}</small> : null}
         </div>
       )}
-      <span
-        className={`sc${fit.score ? '' : ' off'}`}
-        data-spoiler="score-final"
-        aria-hidden={fit.score ? undefined : true}
-      >
+      <span className={`sc${fit.score ? '' : ' off'}`} aria-hidden={fit.score ? undefined : true}>
         {p.hidden ? '–' : score}
       </span>
     </div>
@@ -243,25 +239,23 @@ interface FinalProps {
   tile: TileView;
   game: GameView | undefined;
   size: TileSize;
-  spoilerFree: boolean;
   /** Keep watching will bring the sound back (the tile holds, or held, the audio). */
   soundBack: boolean;
+  now?: number;
   onKeep: () => void;
-  onSwap: (anchor: DOMRect | null) => void;
   onRemove: () => void;
 }
 
 /**
- * A final: the user decides. The postgame picture shows through the team split. The words sit
- * on a plate so they stay readable on a bright frame. A team name is left off when it would
- * clip, and the score follows if the number itself would clip, so the logo is what remains.
- * Keep watching (default, K) · Swap in a live game · Remove tile. Nothing closes or swaps
- * on its own.
+ * A final: the postgame picture shows through the team split. The words sit on a plate so they
+ * stay readable on a bright frame. A team name is left off when it would clip, and the score
+ * follows if the number itself would clip, so the logo is what remains.
+ * Closes on its own after 5:00 unless the user keeps watching. Close now takes it down.
+ * Swap lives in the tile menu.
  */
 export function FinalCard(p: FinalProps) {
-  const [revealed, setRevealed] = useState(false);
   const g = p.game;
-  const hidden = (p.spoilerFree && !revealed) || !!g?.scorePending;
+  const hidden = !!g?.scorePending;
   const postponed = g?.status === 'postponed';
   const title = postponed ? 'Postponed' : 'Final';
   const logoSize = p.size.short ? 34 : p.size.compact ? 44 : 84;
@@ -279,6 +273,11 @@ export function FinalCard(p: FinalProps) {
   const style = g
     ? ({ ['--a' as string]: g.away.color, ['--h' as string]: g.home.color } as React.CSSProperties)
     : undefined;
+  const closesAt = p.tile.closesAt;
+  const left = closesAt != null ? remaining(p.now ?? closesAt, closesAt) : null;
+  const clock = left != null ? countdownLabel(left) : null;
+  const total = p.tile.closeTotalMs ?? 0;
+  const fraction = left != null && total > 0 ? Math.min(1, left / total) : 0;
   return (
     <div
       className={`ov fin${p.size.compact ? ' cmp' : ''}${p.size.short ? ' short' : ''}`}
@@ -295,12 +294,15 @@ export function FinalCard(p: FinalProps) {
         <div className="fmid">
           {!p.size.short && <KickerLine label={title} stat={margin} decorative />}
           <Heading lines={title} as="h3" tone="amber" run={0} className="ttl" />
-          {p.spoilerFree && !revealed && (
-            <button type="button" className="fbtn sm" onClick={() => setRevealed(true)}>
-              Reveal result
-            </button>
+          {clock && (
+            <span className="cl" role="timer" aria-label={`Closes in ${clock} unless you keep watching`}>
+              Closes in {clock}
+            </span>
           )}
-          {!p.size.compact && (
+          {clock && total > 0 && (
+            <span className="news-countdown-bar" style={{ transform: `scaleX(${fraction})` }} aria-hidden="true" />
+          )}
+          {!p.size.compact && !p.size.tiny && (
             <span className="cl">
               Stream still playing ·{' '}
               {p.soundBack && !p.size.mid ? 'Keep watching brings the sound back' : 'your call'}
@@ -311,35 +313,48 @@ export function FinalCard(p: FinalProps) {
         <div className="facts">
           <button type="button" className="fbtn pri sm" aria-keyshortcuts={KEY.keep} onClick={p.onKeep}>
             <EyeIcon />
-            Keep watching
+            {p.size.tiny ? 'Keep' : 'Keep watching'}
           </button>
-          <button
-            type="button"
-            className="fbtn sm"
-            aria-haspopup="dialog"
-            aria-label="Swap in a live game"
-            onClick={(e) => p.onSwap(e.currentTarget.getBoundingClientRect())}
-          >
-            <SwapIcon />
-            {p.size.compact ? 'Swap' : 'Swap in a live game'}
-          </button>
-          <button
-            type="button"
-            className="fbtn sm rmb"
-            aria-label={`Remove tile ${p.tile.index + 1}`}
-            onClick={p.onRemove}
-          >
-            <CloseIcon />
-            {p.size.tiny ? null : p.size.compact ? 'Remove' : 'Remove tile'}
-          </button>
+          {!p.size.tiny && (
+            <button
+              type="button"
+              className="fbtn sm rmb"
+              aria-label={`Close tile ${p.tile.index + 1} now`}
+              onClick={p.onRemove}
+            >
+              <CloseIcon />
+              Close now
+            </button>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
-/** After Keep watching: the stream keeps playing; a small FINAL tag stays bottom-left. */
-export function KeptFinalTag({ soundOn, compact }: { soundOn: boolean; compact: boolean }) {
+/** After Keep watching: the stream keeps playing. The expanded card collapses to the FINAL tag. */
+export function KeptFinalTag({
+  soundOn,
+  compact,
+  expanded = false,
+  onClose,
+}: {
+  soundOn: boolean;
+  compact: boolean;
+  expanded?: boolean;
+  onClose?: () => void;
+}) {
+  if (expanded) {
+    return (
+      <div className="keptf" role="status">
+        <b>Keeping it open · no timer</b>
+        <span>Countdown stopped · stays until you close it</span>
+        <button type="button" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="keptf" aria-hidden="true">
       <b>Final</b>

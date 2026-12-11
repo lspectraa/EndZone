@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+<title>Example desk</title>
+<link rel="alternate" href="https://news.example/atom"/>
+<updated>2026-12-11T15:04:05Z</updated>
+<entry>
+<title>Fictional State edges Example Tech</title>
+<link rel="alternate" href="https://news.example/a/1"/>
+<id>https://news.example/a/1</id>
+<updated>2026-12-11T15:04:05Z</updated>
+<summary>A short summary of the game.</summary>
+<content type="html"><![CDATA[<p>BODY-MARKER full entry that must never surface.</p>]]></content>
+</entry>
+<entry>
+<title>Example Tech lists injuries</title>
+<link rel="alternate" href="https://news.example/a/2"/>
+<id>https://news.example/a/2</id>
+<updated>2026-12-11T16:00:00Z</updated>
+<content type="html"><![CDATA[<p>BODY-MARKER only body, no summary.</p>]]></content>
+</entry>
+</feed>

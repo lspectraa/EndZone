@@ -5,6 +5,11 @@ import type {
   CommandResult,
   DetectedKind,
   EntryChange,
+  FeedCheck,
+  FeedStatusView,
+  GameDetail,
+  NewsPage,
+  NewsQuery,
   FoundStream,
   LinearChannel,
   ManifestRead,
@@ -57,7 +62,9 @@ export interface Bridge {
   /** Streams in your sources for a team or game. Never plays anything. */
   findStreams(query: string): Promise<FoundStream[]>;
   /** Check that a stream address answers (saved stream, or an address being edited). */
-  testStream(target: { sourceId: string } | { url: string; headers: [string, string][] }): Promise<TestVerdict>;
+  testStream(
+    target: { sourceId: string } | { url: string; headers: [string, string][] },
+  ): Promise<TestVerdict>;
   /** Pin a stream for a game (tried first), or clear it with null. */
   pinStream(gameId: string, sourceId: string | null): Promise<SourcesState>;
   /** What an add-on provides, with catalog toggles and its configure page. */
@@ -77,13 +84,15 @@ export interface Bridge {
   tryMirror(tile: number): Promise<SourcesState>;
   /** Search the catalogs again and replace this tile with a stream at a different address. */
   findAnother(tile: number): Promise<number>;
+  getNews(query?: NewsQuery): Promise<NewsPage>;
+  getFeeds(): Promise<FeedStatusView[]>;
+  checkFeed(url: string): Promise<FeedCheck>;
+  refreshNews(feedId?: string): Promise<void>;
+  openNews(id: string): Promise<void>;
+  /** Cached summary for the open stats panel. Null on CFBD and until ESPN is acknowledged. */
+  gameDetail(gameId: string): Promise<GameDetail | null>;
   openExternal(url: string): Promise<void>;
   openProviderWindow(tile: number, url: string): Promise<void>;
-}
-
-/** Spoiler-free mode is gone. A settings file can still carry the old flag; it must not hide scores. */
-export function withoutSpoilerMode(s: Settings): Settings {
-  return s.spoilerFree ? { ...s, spoilerFree: false } : s;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -98,8 +107,17 @@ export const DEFAULT_SETTINGS: Settings = {
   favoriteMustFeature: false,
   featuredBreakPolicy: 'swap_to_next_best',
   pinMode: 'pause_for_tile',
-  spoilerFree: false,
-  newsFeeds: [],
+  newsFeeds: [
+    { id: 'espn-ncf', label: 'ESPN College Football', url: '', enabled: true, builtin: true },
+    { id: 'yahoo-cfb', label: 'Yahoo Sports College Football', url: '', enabled: true, builtin: true },
+    { id: 'espn-ncb', label: 'ESPN College Basketball', url: '', enabled: true, builtin: true },
+    { id: 'yahoo-cbb', label: 'Yahoo Sports College Basketball', url: '', enabled: true, builtin: true },
+    { id: 'espn-soccer', label: 'ESPN Soccer', url: '', enabled: true, builtin: true },
+    { id: 'espn-baseball', label: 'ESPN Baseball', url: '', enabled: false, builtin: true },
+  ],
+  newsOnLive: true,
+  newsFillTiles: true,
+  newsImagesOnMetered: false,
   clipPlaylists: [],
   youtubeKeyHint: 'not set',
   useMpvForTuners: false,

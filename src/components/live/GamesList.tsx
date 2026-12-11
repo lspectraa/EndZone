@@ -23,7 +23,7 @@ export function GamesList({
   tiles,
   selected,
   pendingId,
-  spoilerFree,
+
   expanded,
   onView,
   onToggleExpand,
@@ -43,7 +43,6 @@ export function GamesList({
   tiles: readonly OpenTile[];
   selected: Set<string>;
   pendingId: string | null;
-  spoilerFree: boolean;
   expanded: ReadonlySet<string>;
   onView: (next: GamesView) => void;
   onToggleExpand: (key: string) => void;
@@ -68,19 +67,36 @@ export function GamesList({
       <div className="gtool">
         <div role="group" aria-label="Group by">
           {modes.map((m) => (
-            <button key={m.id} type="button" aria-pressed={view.group === m.id} onClick={() => onView({ ...view, group: m.id })}>
+            <button
+              key={m.id}
+              type="button"
+              aria-pressed={view.group === m.id}
+              onClick={() => onView({ ...view, group: m.id })}
+            >
               {m.label}
             </button>
           ))}
         </div>
-        <button type="button" aria-pressed={view.mineFirst} onClick={() => onView({ ...view, mineFirst: !view.mineFirst })}>
+        <button
+          type="button"
+          aria-pressed={view.mineFirst}
+          onClick={() => onView({ ...view, mineFirst: !view.mineFirst })}
+        >
           Your teams first
         </button>
         <div role="group" aria-label="Density">
-          <button type="button" aria-pressed={view.density === 'cards'} onClick={() => onView({ ...view, density: 'cards' })}>
+          <button
+            type="button"
+            aria-pressed={view.density === 'cards'}
+            onClick={() => onView({ ...view, density: 'cards' })}
+          >
             Cards
           </button>
-          <button type="button" aria-pressed={view.density === 'rows'} onClick={() => onView({ ...view, density: 'rows' })}>
+          <button
+            type="button"
+            aria-pressed={view.density === 'rows'}
+            onClick={() => onView({ ...view, density: 'rows' })}
+          >
             Rows
           </button>
         </div>
@@ -94,13 +110,17 @@ export function GamesList({
             </button>
           </p>
         ) : (
-          <p className="empty-note">Nothing is on in the data feed. Open the multiview for streams already up.</p>
+          <p className="empty-note">
+            Nothing is on in the data feed. Open the multiview for streams already up.
+          </p>
         )
       ) : view.density === 'rows' ? (
         <div role="table" aria-label="Games">
           {groups.map((g) => {
             const open = expanded.has(g.key);
-            const { shown, rest } = GAME_LIST_CAP.enabled ? capGroup(g.games, cap, open) : { shown: g.games, rest: 0 };
+            const { shown, rest } = GAME_LIST_CAP.enabled
+              ? capGroup(g.games, cap, open)
+              : { shown: g.games, rest: 0 };
             return (
               <div key={g.key} role="rowgroup">
                 <h3>
@@ -114,7 +134,6 @@ export function GamesList({
                     selected={selected.has(game.id)}
                     pending={pendingId === game.id}
                     favorites={[...favorites]}
-                    spoilerFree={spoilerFree}
                     onPlay={onPlay}
                     onToggleSelect={onToggleSelect}
                     onGoWatch={onGoWatch}
@@ -139,7 +158,9 @@ export function GamesList({
       ) : (
         groups.map((g) => {
           const open = expanded.has(g.key);
-          const { shown, rest } = GAME_LIST_CAP.enabled ? capGroup(g.games, cap, open) : { shown: g.games, rest: 0 };
+          const { shown, rest } = GAME_LIST_CAP.enabled
+            ? capGroup(g.games, cap, open)
+            : { shown: g.games, rest: 0 };
           const hid = `grp-${g.key.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
           return (
             <section key={g.key} className="home-league" aria-labelledby={hid}>
@@ -155,7 +176,6 @@ export function GamesList({
                     selected={selected.has(game.id)}
                     pending={pendingId === game.id}
                     favorites={[...favorites]}
-                    spoilerFree={spoilerFree}
                     onPlay={onPlay}
                     onToggleSelect={onToggleSelect}
                     onGoWatch={onGoWatch}

@@ -12,6 +12,7 @@ export const BACK = {
   settings: 70,
   player: 50,
   gameSheet: 40,
+  feeds: 35,
   tab: 10,
 } as const;
 
@@ -43,11 +44,7 @@ export function useBackLayer(active: boolean, close: () => void, priority: numbe
 export function androidBack(): boolean {
   let top: Layer | null = null;
   for (const layer of layers) {
-    if (
-      !top ||
-      layer.priority > top.priority ||
-      (layer.priority === top.priority && layer.id > top.id)
-    ) {
+    if (!top || layer.priority > top.priority || (layer.priority === top.priority && layer.id > top.id)) {
       top = layer;
     }
   }

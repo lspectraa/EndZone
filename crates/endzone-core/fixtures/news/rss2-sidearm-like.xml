@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+<channel>
+<title>Example athletics</title>
+<link>https://news.example/sidearm</link>
+<item>
+<title>Fictional State opens camp</title>
+<description>A short note from camp.</description>
+<media:thumbnail url="https://img.example/thumb.jpg"/>
+</item>
+<item>
+<title>Example Tech lists the roster</title>
+<description></description>
+</item>
+</channel>
+</rss>

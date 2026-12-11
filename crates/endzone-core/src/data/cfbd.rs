@@ -560,6 +560,7 @@ impl DataAdapter for CfbdAdapter {
             plays,
             win_probs: vec![],
             situation,
+            detail: None,
         })
     }
 

@@ -92,11 +92,50 @@ pub enum DataAdapterId {
     Espn,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+fn default_true() -> bool {
+    true
+}
+
+/// One feed in the user's order. A built-in row stores the id and whether it is on; the URL
+/// comes from [`crate::news::BUILTIN_FEEDS`] on every load.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct NewsFeed {
+pub struct NewsFeedPref {
+    pub id: String,
     pub label: String,
     pub url: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default, deserialize_with = "sport_opt")]
+    pub sport: Option<Sport>,
+    pub team: Option<String>,
+    pub builtin: bool,
+}
+
+impl Default for NewsFeedPref {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            label: String::new(),
+            url: String::new(),
+            enabled: true,
+            sport: None,
+            team: None,
+            builtin: false,
+        }
+    }
+}
+
+/// A sport tag that isn't one of ours becomes "any" rather than rejecting the whole file.
+fn sport_opt<'de, D>(d: D) -> Result<Option<Sport>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(match v {
+        serde_json::Value::String(s) => serde_json::from_value(serde_json::Value::String(s)).ok(),
+        _ => None,
+    })
 }
 
 /// Non-secret preferences, persisted as JSON in the OS app-config dir. Field names match the
@@ -128,8 +167,15 @@ pub struct Prefs {
     // setting ("dim" / "collapse") is gone; a stored value is an unknown key and is ignored.
     pub featured_break_policy: FeaturedBreakPolicy,
     pub pin_mode: PinMode,
-    pub spoiler_free: bool,
-    pub news_feeds: Vec<NewsFeed>,
+    pub news_feeds: Vec<NewsFeedPref>,
+    /// Headlines on the Live page.
+    #[serde(default = "default_true")]
+    pub news_on_live: bool,
+    /// Fill spare multiview tiles with headlines.
+    #[serde(default = "default_true")]
+    pub news_fill_tiles: bool,
+    /// Download feed pictures on a metered connection (phone). Off until the user asks.
+    pub news_images_on_metered: bool,
     pub clip_playlists: Vec<String>,
     pub use_mpv_for_tuners: bool,
     /// Manifests the user saved in Settings › Sources (kept in step with the add-on entries).
@@ -211,8 +257,10 @@ impl Default for Prefs {
             favorite_must_feature: false,
             featured_break_policy: FeaturedBreakPolicy::SwapToNextBest,
             pin_mode: PinMode::PauseForTile,
-            spoiler_free: false,
             news_feeds: vec![],
+            news_on_live: true,
+            news_fill_tiles: true,
+            news_images_on_metered: false,
             clip_playlists: vec![],
             use_mpv_for_tuners: false,
             saved_addons: vec![],
@@ -250,6 +298,7 @@ impl Prefs {
     }
 }
 
+/// User-added feeds. The built-in table is extra.
 const MAX_FEEDS: usize = 20;
 /// The shell loop (polls due, engine tick, snapshot) runs at least this often. A slower
 /// commercial check only spaces out the picture samples.
@@ -267,6 +316,94 @@ fn clean_label(raw: &str, max: usize) -> String {
         .collect::<String>()
         .trim()
         .to_string()
+}
+
+/// A team tag is a short id, not a display name.
+fn team_id_ok(id: &str) -> bool {
+    let mut chars = id.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphanumeric() => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '-')) && id.len() <= 64
+}
+
+fn builtin_row(row: &crate::news::BuiltinFeed, enabled: bool) -> NewsFeedPref {
+    NewsFeedPref {
+        id: row.id.to_string(),
+        label: row.label.to_string(),
+        url: row.url.to_string(),
+        enabled,
+        sport: Some(row.sport),
+        team: None,
+        builtin: true,
+    }
+}
+
+/// Steps 1–7 of the feed migration. Built-in URLs come from the table, never from the file.
+fn normalize_feeds(raw: Vec<NewsFeedPref>) -> Vec<NewsFeedPref> {
+    use crate::news::{by_id, feed_key, user_feed_id, BUILTIN_FEEDS};
+    let mut out: Vec<NewsFeedPref> = Vec::new();
+    for mut f in raw {
+        if f.builtin || by_id(&f.id).is_some() {
+            let Some(row) = by_id(&f.id) else { continue };
+            if out.iter().any(|e| e.id == row.id) {
+                continue;
+            }
+            out.push(builtin_row(row, f.enabled));
+            continue;
+        }
+        f.builtin = false;
+        f.url = f.url.trim().to_string();
+        if sources::url::parse_http_url(&f.url).is_err() {
+            continue;
+        }
+        if let Some(row) = feed_key(&f.url).as_ref().and_then(|k| {
+            BUILTIN_FEEDS
+                .iter()
+                .find(|row| feed_key(row.url).as_ref() == Some(k))
+        }) {
+            // The user's copy of a built-in address keeps their switch and their place.
+            if let Some(pos) = out.iter().position(|e| e.id == row.id) {
+                let enabled = f.enabled;
+                out.remove(pos);
+                out.push(builtin_row(row, enabled));
+            } else {
+                out.push(builtin_row(row, f.enabled));
+            }
+            continue;
+        }
+        f.id = user_feed_id(&f.url);
+        f.label = clean_label(&f.label, 40);
+        if f.label.is_empty() {
+            f.label = "My feed".into();
+        }
+        if let Some(team) = f.team.take() {
+            let team = clean_label(&team, 64);
+            if team_id_ok(&team) {
+                f.team = Some(team);
+            }
+        }
+        if out.iter().any(|e| e.id == f.id) {
+            continue;
+        }
+        out.push(f);
+    }
+    for row in BUILTIN_FEEDS {
+        if out.iter().any(|e| e.id == row.id) {
+            continue;
+        }
+        out.push(builtin_row(row, row.default_enabled));
+    }
+    let mut users = 0;
+    out.retain(|f| {
+        if f.builtin {
+            return true;
+        }
+        users += 1;
+        users <= MAX_FEEDS
+    });
+    out
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -302,15 +439,7 @@ impl Prefs {
         self.big_moment_hold_ms = BigMomentConfig::HOLD.clamp(self.big_moment_hold_ms);
         self.default_stream_delay_ms =
             LatencyConfig::DEFAULT_DELAY.clamp(self.default_stream_delay_ms);
-        self.news_feeds
-            .retain(|f| sources::url::parse_http_url(&f.url).is_ok());
-        for f in &mut self.news_feeds {
-            f.label = f.label.trim().chars().take(40).collect();
-            if f.label.is_empty() {
-                f.label = "My feed".into();
-            }
-        }
-        self.news_feeds.truncate(MAX_FEEDS);
+        self.news_feeds = normalize_feeds(std::mem::take(&mut self.news_feeds));
         self.saved_addons
             .retain(|a| sources::url::validate_manifest_url(a.url.trim()).is_ok());
         let mut seen_addons: Vec<String> = Vec::new();
@@ -990,6 +1119,14 @@ impl LivePoller {
         self.adapter.kind()
     }
 
+    /// ESPN summary for a non-football board. Football already gets this body with plays.
+    pub fn detail_request(&self, game_id: &str, sport: Sport) -> Option<crate::http::HttpRequest> {
+        if self.adapter.kind() != AdapterKind::Espn {
+            return None;
+        }
+        self.adapter.detail_request_for(game_id, sport)
+    }
+
     pub fn used_this_month(&self) -> u32 {
         self.planner.used_this_month()
     }
@@ -1283,7 +1420,7 @@ mod tests {
         }
         assert_eq!(p.master_volume, 100, "volume clamps to 0-100");
         assert!(p.master_muted);
-        assert_eq!(p.news_feeds.len(), 1);
+        assert_eq!(p.news_feeds.iter().filter(|f| !f.builtin).count(), 1);
         assert_eq!(p.clip_playlists, vec!["PLabc_123".to_string()]);
         assert_eq!(p.saved_addons.len(), 1);
         assert_eq!(p.saved_addons[0].name, "Example Events");
@@ -1308,6 +1445,145 @@ mod tests {
         }
         let p: Prefs = serde_json::from_value(serde_json::json!({})).unwrap();
         assert_eq!((p.master_volume, p.master_muted), (100, false));
+    }
+
+    #[test]
+    fn old_settings_with_spoiler_free_load_and_drop_the_flag() {
+        let mut original = serde_json::to_value(Prefs::default()).unwrap();
+        original["masterVolume"] = serde_json::json!(42);
+        let mut stored = original.clone();
+        stored["spoilerFree"] = serde_json::json!(true);
+        let loaded: Prefs = serde_json::from_value(stored).unwrap();
+        let out = serde_json::to_value(&loaded).unwrap();
+        assert!(out.get("spoilerFree").is_none());
+        assert_eq!(out, original);
+
+        use crate::director::caption::{build, CaptionFacts};
+        use crate::director::situations::SituationEval;
+        use crate::director::{ContentType, Reason};
+        use crate::model::test_support::game;
+        let mut g = game("g");
+        g.away_score = 17;
+        g.home_score = 20;
+        let eval = SituationEval::default();
+        let cap = build(
+            Reason::BestAvailable,
+            &CaptionFacts {
+                game: &g,
+                eval: &eval,
+                content: ContentType::LiveGameplay,
+                coming_up: false,
+                favorite: false,
+                feed_wp: None,
+                swing: None,
+                biggest_swing: false,
+                hitless: None,
+            },
+        );
+        assert!(
+            cap.headline.contains("17") && cap.headline.contains("20"),
+            "{}",
+            cap.headline
+        );
+    }
+
+    #[test]
+    fn news_prefs_defaults() {
+        let mut p = Prefs::default();
+        assert!(p.news_on_live && p.news_fill_tiles && !p.news_images_on_metered);
+        p.sanitize();
+        assert_eq!(p.news_feeds.len(), crate::news::BUILTIN_FEEDS.len());
+        assert!(p.news_feeds.iter().all(|f| f.builtin));
+        let baseball = p
+            .news_feeds
+            .iter()
+            .find(|f| f.id == "espn-baseball")
+            .unwrap();
+        assert!(!baseball.enabled);
+        assert!(p.news_feeds.iter().any(|f| f.id == "espn-ncf" && f.enabled));
+    }
+
+    #[test]
+    fn builtin_feeds_append_when_missing_and_unknown_ids_drop() {
+        let mut p = Prefs {
+            news_feeds: vec![NewsFeedPref {
+                id: "not-a-feed".into(),
+                builtin: true,
+                enabled: true,
+                ..NewsFeedPref::default()
+            }],
+            ..Prefs::default()
+        };
+        p.sanitize();
+        assert!(p.news_feeds.iter().all(|f| f.id != "not-a-feed"));
+        assert_eq!(p.news_feeds.len(), crate::news::BUILTIN_FEEDS.len());
+    }
+
+    #[test]
+    fn old_label_url_feed_migrates_and_merges_into_builtin() {
+        let mut p = Prefs {
+            news_feeds: vec![NewsFeedPref {
+                label: "Yahoo".into(),
+                url: format!("https://sports.yahoo.com{}", "/college-football/rss.xml"),
+                enabled: false,
+                ..NewsFeedPref::default()
+            }],
+            ..Prefs::default()
+        };
+        p.sanitize();
+        assert_eq!(p.news_feeds[0].id, "yahoo-cfb");
+        assert!(p.news_feeds[0].builtin);
+        assert!(!p.news_feeds[0].enabled);
+        assert_eq!(
+            p.news_feeds[0].url,
+            crate::news::by_id("yahoo-cfb").unwrap().url
+        );
+        assert_eq!(
+            p.news_feeds.iter().filter(|f| f.id == "yahoo-cfb").count(),
+            1
+        );
+        assert_eq!(p.news_feeds.iter().filter(|f| !f.builtin).count(), 0);
+    }
+
+    #[test]
+    fn builtin_url_is_never_taken_from_prefs() {
+        let mut p = Prefs {
+            news_feeds: vec![NewsFeedPref {
+                id: "espn-ncf".into(),
+                label: "Nope".into(),
+                url: "https://evil.example.org/stolen".into(),
+                builtin: true,
+                enabled: false,
+                ..NewsFeedPref::default()
+            }],
+            ..Prefs::default()
+        };
+        p.sanitize();
+        let row = p.news_feeds.iter().find(|f| f.id == "espn-ncf").unwrap();
+        assert_eq!(row.url, crate::news::by_id("espn-ncf").unwrap().url);
+        assert_eq!(row.label, "ESPN College Football");
+        assert!(!row.enabled);
+        assert_ne!(row.url, "https://evil.example.org/stolen");
+    }
+
+    #[test]
+    fn max_feeds_counts_user_feeds_only() {
+        let mut p = Prefs {
+            news_feeds: (0..25)
+                .map(|i| NewsFeedPref {
+                    label: format!("F{i}"),
+                    url: format!("https://news.example.org/rss/{i}"),
+                    ..NewsFeedPref::default()
+                })
+                .collect(),
+            ..Prefs::default()
+        };
+        p.sanitize();
+        assert_eq!(p.news_feeds.iter().filter(|f| !f.builtin).count(), 20);
+        assert_eq!(
+            p.news_feeds.iter().filter(|f| f.builtin).count(),
+            crate::news::BUILTIN_FEEDS.len()
+        );
     }
 
     #[test]

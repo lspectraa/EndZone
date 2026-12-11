@@ -14,7 +14,12 @@ export const STREAM_ERRORS = {
   other: 'This stream can’t play in the built-in player.',
 } as const;
 
-const TIMEOUT_DETAILS = new Set(['manifestLoadTimeOut', 'levelLoadTimeOut', 'fragLoadTimeOut', 'keyLoadTimeOut']);
+const TIMEOUT_DETAILS = new Set([
+  'manifestLoadTimeOut',
+  'levelLoadTimeOut',
+  'fragLoadTimeOut',
+  'keyLoadTimeOut',
+]);
 const PLAYLIST_DETAILS = new Set(['manifestParsingError', 'levelParsingError']);
 const CODEC_DETAILS = new Set(['bufferAddCodecError', 'manifestIncompatibleCodecsError']);
 const ENCRYPTED_DETAILS = new Set(['fragDecryptError', 'keyLoadError', 'keyLoadTimeOut']);
@@ -47,7 +52,8 @@ export function streamErrorMessage(
   if (http === 401 || http === 403) return refused(http);
   if (kind === 'networkError' || kind === 2) return withStatus(STREAM_ERRORS.network, http);
   if (kind === 4) return STREAM_ERRORS.unsupported;
-  if (kind === 'mediaError' || kind === 3 || (detail != null && MEDIA_DETAILS.has(detail))) return STREAM_ERRORS.media;
+  if (kind === 'mediaError' || kind === 3 || (detail != null && MEDIA_DETAILS.has(detail)))
+    return STREAM_ERRORS.media;
   return STREAM_ERRORS.other;
 }
 

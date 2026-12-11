@@ -17,11 +17,12 @@ pub use crate::director::ToastKind;
 use crate::director::{
     Candidate, Director, DirectorConfig, DirectorOutput, PinError, TileScore, Toast,
 };
-use crate::media::{Clip, NewsItem};
+use crate::media::Clip;
 use crate::model::{
     BaseballState, BreakState, DetectionMode, Game, GameId, GameStatus, Millis, Side, SourceKind,
     Sport, Team, Tile, WinProbPoint,
 };
+use crate::news::NewsCard;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
@@ -182,6 +183,12 @@ pub struct TileView {
     /// The score on the player uses this instead of the feed clock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen_clock: Option<String>,
+    /// When this final leaves the grid unless the user keeps it (ADR-016). Engine time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closes_at: Option<Millis>,
+    /// The full countdown, so the bar is `remaining / close_total_ms`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close_total_ms: Option<u64>,
 }
 
 impl TileView {
@@ -264,7 +271,13 @@ pub struct UiSnapshot {
     /// The director rail: every tile's FeatureScore, best first, excluded tiles last.
     pub scores: Vec<TileScore>,
     pub toasts: Vec<ToastView>,
-    pub news: Vec<NewsItem>,
+    pub news: Vec<NewsCard>,
+    /// Bumped when the headline list changes. The UI refetches a summary from this.
+    #[serde(default)]
+    pub news_rev: u64,
+    /// Bumped when a game's summary stats change. The stats themselves stay off this snapshot.
+    #[serde(default)]
+    pub detail_rev: u64,
     pub clips: Vec<Clip>,
     /// Data-feed problem or empty-state line (live mode; set by the shell from the poller's
     /// health). Absent when everything is fine.
@@ -322,8 +335,8 @@ pub enum Command {
     SetAudioTile { tile: u8 },
     /// Silence the current audio tile. Ignored while the director is on.
     ClearAudio,
-    /// Keep watching a final (K). The tile stays up and is no longer auto-muted while it
-    /// holds the audio (R11). Finals never close on their own.
+    /// Keep watching a final (K). Stops the 5-minute auto-close. The tile stays until the
+    /// user closes it, and it is no longer auto-muted while it holds the audio (R11).
     KeepStream { tile: u8 },
     /// Delay −/+ in the sources table. Locks the delay so the picture stops overwriting it.
     NudgeDelay { tile: u8, delta_ms: i64 },
@@ -386,7 +399,10 @@ pub struct Engine {
     sources: BTreeMap<u8, TileSource>,
     audio_tile: Option<u8>,
     has_pbp: HashSet<GameId>,
-    news: VecDeque<NewsItem>,
+    news: VecDeque<NewsCard>,
+    news_rev: u64,
+    details: BTreeMap<GameId, crate::detail::GameDetail>,
+    detail_rev: u64,
     clips: VecDeque<Clip>,
     toasts: VecDeque<ToastView>,
     next_toast: u64,
@@ -398,6 +414,8 @@ pub struct Engine {
     close_hold: BTreeSet<u8>,
     /// Tiles whose game is final, and whether each held the audio when it went final.
     went_final: BTreeMap<u8, bool>,
+    /// When an unkept final leaves the grid (ADR-016). The shell removes the tile.
+    final_deadline: BTreeMap<u8, Millis>,
     /// When each tile's last picture sample was taken (the commercial-check gate).
     last_frame: BTreeMap<u8, Millis>,
     /// The phone's screens (off unless the phone turns them on).
@@ -572,6 +590,9 @@ impl Engine {
             audio_tile: None,
             has_pbp: HashSet::new(),
             news: VecDeque::new(),
+            news_rev: 0,
+            details: BTreeMap::new(),
+            detail_rev: 0,
             clips: VecDeque::new(),
             toasts: VecDeque::new(),
             next_toast: 1,
@@ -580,6 +601,7 @@ impl Engine {
             marks: BTreeMap::new(),
             close_hold: BTreeSet::new(),
             went_final: BTreeMap::new(),
+            final_deadline: BTreeMap::new(),
             last_frame: BTreeMap::new(),
             slots: SlotLayer::default(),
             auto_layout: AutoLayout::default(),
@@ -613,16 +635,46 @@ impl Engine {
 
     /// Note which tiles just went final and whether each held the audio at that moment.
     /// Runs before the director, so `audio_tile` is still the one from before this tick.
-    /// Finals never close on their own: the user keeps, swaps or removes the tile.
-    fn note_finals(&mut self, views: &BTreeMap<u8, TileBreakView>) {
+    /// An unkept final gets a deadline of now + [`FinalsConfig::auto_close_ms`]. Keeping,
+    /// releasing, or the game leaving Final clears it. A tick where the break view flickers
+    /// off Final while the game is still Final keeps the same deadline. The engine does not
+    /// remove the tile; [`Engine::finals_due`] tells the shell to.
+    fn note_finals(&mut self, now: Millis, views: &BTreeMap<u8, TileBreakView>) {
+        let auto_close = self.director.cfg.finals.auto_close_ms;
         for (index, v) in views {
-            if v.state == BreakState::Final {
+            let game_final = self
+                .tiles
+                .iter()
+                .find(|t| t.index == *index)
+                .and_then(|t| t.game_id.as_deref())
+                .and_then(|id| self.slate.game(id))
+                .is_some_and(|g| g.status == GameStatus::Final);
+            if !game_final {
+                if v.state != BreakState::Final {
+                    self.went_final.remove(index);
+                }
+                self.final_deadline.remove(index);
+            } else if v.state == BreakState::Final {
                 let held = self.audio_tile == Some(*index);
                 self.went_final.entry(*index).or_insert(held);
-            } else {
-                self.went_final.remove(index);
+                if self.close_hold.contains(index) {
+                    self.final_deadline.remove(index);
+                } else {
+                    self.final_deadline
+                        .entry(*index)
+                        .or_insert(now.saturating_add(auto_close));
+                }
             }
         }
+    }
+
+    /// Tiles whose auto-close time has arrived. Order follows the tile index.
+    pub fn finals_due(&self, now: Millis) -> Vec<u8> {
+        self.final_deadline
+            .iter()
+            .filter(|(_, at)| **at <= now)
+            .map(|(index, _)| *index)
+            .collect()
     }
 
     /// Replace the tile layout (a source or tile change). A tile keeps its picture watch
@@ -646,6 +698,7 @@ impl Engine {
             self.marks.remove(&index);
             self.close_hold.remove(&index);
             self.went_final.remove(&index);
+            self.final_deadline.remove(&index);
         }
         self.pictures
             .retain(|idx, _| tiles.iter().any(|t| t.index == *idx));
@@ -662,11 +715,37 @@ impl Engine {
     }
 
     pub fn ingest_plays(&mut self, now: Millis, game_id: &str, up: PlaysUpdate) {
+        if let Some(detail) = up.detail.clone() {
+            self.set_detail(detail, now);
+        }
         if !up.plays.is_empty() {
             self.has_pbp.insert(game_id.to_string());
         }
         let ev = self.slate.apply_plays(now, game_id, up);
         self.route(&ev);
+    }
+
+    /// Store one game's summary stats. An unchanged body does not bump [`UiSnapshot::detail_rev`].
+    pub fn set_detail(&mut self, mut detail: crate::detail::GameDetail, now: Millis) {
+        detail.fetched_at = now;
+        let id = detail.game_id.clone();
+        if let Some(old) = self.details.get(&id) {
+            let mut prev = old.clone();
+            prev.fetched_at = detail.fetched_at;
+            if prev == detail {
+                return;
+            }
+        }
+        self.details.insert(id, detail);
+        self.detail_rev = self.detail_rev.wrapping_add(1);
+    }
+
+    pub fn detail(&self, game_id: &str) -> Option<&crate::detail::GameDetail> {
+        self.details.get(game_id)
+    }
+
+    pub fn detail_rev(&self) -> u64 {
+        self.detail_rev
     }
 
     pub fn ingest_win_probs(&mut self, game_id: &str, points: &[WinProbPoint]) {
@@ -875,12 +954,29 @@ impl Engine {
         off
     }
 
-    pub fn add_news(&mut self, item: NewsItem) {
+    pub fn news_rev(&self) -> u64 {
+        self.news_rev
+    }
+
+    /// Replace the snapshot headlines. Unchanged lists do not bump [`UiSnapshot::news_rev`].
+    pub fn set_news(&mut self, items: Vec<NewsCard>) {
+        let mut items: VecDeque<NewsCard> = items.into_iter().take(MAX_NEWS).collect();
+        if self.news == items {
+            return;
+        }
+        items.truncate(MAX_NEWS);
+        self.news = items;
+        self.news_rev = self.news_rev.wrapping_add(1);
+    }
+
+    /// One fictional demo headline, newest first. The shell replaces these once a feed has items.
+    pub fn push_news(&mut self, item: NewsCard) {
         if self.news.iter().any(|n| n.id == item.id) {
             return;
         }
         self.news.push_front(item);
         self.news.truncate(MAX_NEWS);
+        self.news_rev = self.news_rev.wrapping_add(1);
     }
 
     pub fn add_clip(&mut self, clip: Clip) {
@@ -891,8 +987,8 @@ impl Engine {
         self.clips.truncate(MAX_CLIPS);
     }
 
+    /// Drop highlight clips. Headlines live in the news store, not here.
     pub fn clear_media(&mut self) {
-        self.news.clear();
         self.clips.clear();
     }
 
@@ -996,6 +1092,7 @@ impl Engine {
         for index in kept {
             if self.tiles.iter().any(|t| t.index == *index) {
                 self.close_hold.insert(*index);
+                self.final_deadline.remove(index);
             }
         }
     }
@@ -1175,6 +1272,7 @@ impl Engine {
             Command::KeepStream { tile } => {
                 if self.detector.state(tile) == BreakState::Final {
                     self.close_hold.insert(tile);
+                    self.final_deadline.remove(&tile);
                 } else {
                     res.ok = false;
                     res.message = Some("That tile isn't final".into());
@@ -1237,6 +1335,7 @@ impl Engine {
                 if changed {
                     self.close_hold.remove(&tile);
                     self.went_final.remove(&tile);
+                    self.final_deadline.remove(&tile);
                 }
             }
             Command::SetSlots {
@@ -1532,7 +1631,7 @@ impl Engine {
             }
             views.insert(index, v);
         }
-        self.note_finals(&views);
+        self.note_finals(now, &views);
         // Director. With no matched games, keep the first stream large and audible
         // so the grid is usable before a scoreboard arrives.
         let cands = self.candidates(now);
@@ -1663,6 +1762,11 @@ impl Engine {
                 // R11: a final the user chose to keep watching is the one exception. The
                 // detector still reports it muted, so its own state stays honest.
                 let kept = brk.state == BreakState::Final && self.close_hold.contains(&t.index);
+                let closes_at = if kept {
+                    None
+                } else {
+                    self.final_deadline.get(&t.index).copied()
+                };
                 let audible = self.audio_tile == Some(t.index) && (!brk.muted || kept);
                 let had_audio = brk.state == BreakState::Final
                     && self.went_final.get(&t.index).copied().unwrap_or(false);
@@ -1697,6 +1801,8 @@ impl Engine {
                     matched_by: t.matched_by.clone(),
                     kept,
                     had_audio,
+                    closes_at,
+                    close_total_ms: closes_at.map(|_| self.director.cfg.finals.auto_close_ms),
                     screen_clock: self.pictures.get(&t.index).and_then(|w| {
                         let sport = t
                             .game_id
@@ -1767,6 +1873,8 @@ impl Engine {
             scores: out.scores.clone(),
             toasts: self.toasts.iter().cloned().collect(),
             news: self.news.iter().cloned().collect(),
+            news_rev: self.news_rev,
+            detail_rev: self.detail_rev,
             clips: self.clips.iter().cloned().collect(),
             data_status: None,
             slots: None,
@@ -3514,28 +3622,129 @@ mod tests {
         assert!(snap.tiles[0].game_id.is_none());
     }
 
-    #[test]
-    fn a_final_game_never_closes_on_its_own() {
+    fn final_on(id: &str, index: u8) -> (Engine, Game) {
         let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
-        let mut g = game("g");
+        let mut g = game(id);
         g.status = GameStatus::Final;
-        let mut t = tile(0, "g");
-        t.source_id = Some("src-1".into());
+        let mut t = tile(index, id);
+        t.source_id = Some(format!("src-{index}"));
         e.set_tiles(vec![t], BTreeMap::new());
-        e.ingest_scoreboard(0, vec![g]);
+        e.ingest_scoreboard(0, vec![g.clone()]);
+        (e, g)
+    }
+
+    #[test]
+    fn a_kept_final_never_closes_on_its_own() {
+        let (mut e, _) = final_on("g", 0);
         let first = e.tick(1_000);
         assert_eq!(first.tiles[0].brk.state, BreakState::Final);
-        assert!(first.tiles[0].brk.muted);
-        assert!(!first.tiles[0].kept);
-        // Far past the old ten-minute close: the stream is still on its tile.
+        assert!(e.command(1_000, Command::KeepStream { tile: 0 }).ok);
         for at in [11 * 60 * 1000, 60 * 60 * 1000, 4 * 60 * 60 * 1000] {
             let snap = e.tick(at);
             assert_eq!(snap.tiles.len(), 1);
-            assert_eq!(snap.tiles[0].brk.state, BreakState::Final);
-            assert_eq!(e.tiles[0].source_id.as_deref(), Some("src-1"));
+            assert!(snap.tiles[0].kept);
+            assert!(snap.tiles[0].closes_at.is_none());
+            assert!(e.finals_due(at).is_empty());
+            assert_eq!(e.tiles[0].source_id.as_deref(), Some("src-0"));
         }
         let json = serde_json::to_string(&e.tick(5 * 60 * 60 * 1000)).unwrap();
+        assert!(!json.contains("closesAt"), "{json}");
         assert!(!json.contains("closesInMs"), "{json}");
+    }
+
+    #[test]
+    fn final_closes_after_auto_close_ms() {
+        let (mut e, _) = final_on("g", 0);
+        let first = e.tick(1_000);
+        assert_eq!(first.tiles[0].closes_at, Some(1_000 + 300_000));
+        assert_eq!(first.tiles[0].close_total_ms, Some(300_000));
+        assert!(e.finals_due(1_000 + 299_999).is_empty());
+        assert_eq!(e.finals_due(1_000 + 300_000), vec![0]);
+        // The engine reports the deadline. Replay and the engine tick do not unassign.
+        let later = e.tick(1_000 + 300_000);
+        assert_eq!(later.tiles.len(), 1);
+        assert_eq!(e.tiles[0].source_id.as_deref(), Some("src-0"));
+    }
+
+    #[test]
+    fn keep_stream_clears_the_deadline() {
+        let (mut e, _) = final_on("g", 0);
+        e.tick(1_000);
+        assert!(e.command(2_000, Command::KeepStream { tile: 0 }).ok);
+        let snap = e.tick(2_000);
+        assert!(snap.tiles[0].kept);
+        assert!(snap.tiles[0].closes_at.is_none());
+        assert!(e.finals_due(9_000_000).is_empty());
+    }
+
+    #[test]
+    fn deadline_survives_status_flicker_but_not_unfinal() {
+        let (mut e, mut g) = final_on("g", 0);
+        let first = e.tick(1_000);
+        let deadline = first.tiles[0].closes_at;
+        g.status = GameStatus::Final;
+        e.ingest_scoreboard(5_000, vec![g.clone()]);
+        let again = e.tick(5_000);
+        assert_eq!(again.tiles[0].closes_at, deadline);
+        g.status = GameStatus::InProgress;
+        e.ingest_scoreboard(6_000, vec![g]);
+        let open = e.tick(6_000);
+        assert!(open.tiles[0].closes_at.is_none());
+        assert!(e.finals_due(9_000_000).is_empty());
+    }
+
+    #[test]
+    fn two_finals_close_on_the_same_tick() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut games = vec![];
+        let mut tiles = vec![];
+        for index in [0_u8, 1] {
+            let id = format!("g{index}");
+            let mut g = game(&id);
+            g.status = GameStatus::Final;
+            games.push(g);
+            let mut t = tile(index, &id);
+            t.source_id = Some(format!("src-{index}"));
+            tiles.push(t);
+        }
+        e.set_tiles(tiles, BTreeMap::new());
+        e.ingest_scoreboard(0, games);
+        e.tick(1_000);
+        assert_eq!(e.finals_due(1_000 + 300_000), vec![0, 1]);
+    }
+
+    #[test]
+    fn replay_ignores_final_deadlines() {
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        let mut g = game("g");
+        g.status = GameStatus::Final;
+        let mut t = tile(0, "g");
+        t.source_id = Some("src-0".into());
+        e.set_tiles(vec![t], BTreeMap::new());
+        e.ingest_scoreboard(0, vec![g]);
+        let before = e.tick(1_000);
+        assert!(before.tiles[0].closes_at.is_some());
+        let after = e.tick(1_000 + 300_000);
+        assert_eq!(after.tiles.len(), before.tiles.len());
+        assert_eq!(after.tiles[0].game_id, before.tiles[0].game_id);
+        assert_eq!(e.tiles[0].source_id.as_deref(), Some("src-0"));
+    }
+
+    #[test]
+    fn count_zero_snapshot_has_no_auto_order() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        e.set_news(vec![card(1)]);
+        e.command(
+            0,
+            Command::SetSlots {
+                capacity: 4,
+                unplayable: vec![],
+            },
+        );
+        let snap = e.tick(1_000);
+        let order = snap.slots.map(|s| s.order).unwrap_or_default();
+        assert!(order.is_empty());
+        assert!(snap.tiles.is_empty());
     }
 
     #[test]
@@ -4370,5 +4579,91 @@ mod tests {
         assert!(!r.ok);
         assert_eq!(r.message.as_deref(), Some("No such tile"));
         assert_eq!(e.audio_tile, Some(0));
+    }
+
+    fn card(i: u8) -> crate::news::NewsCard {
+        crate::news::NewsCard {
+            id: format!("n{i}"),
+            source: "ESPN".into(),
+            builtin: true,
+            headline: "H".repeat(200),
+            at: u64::from(i),
+            image: None,
+            sport: None,
+            teams: vec![],
+            game_id: None,
+            your_team: false,
+            on_tile: None,
+            also_in: 0,
+        }
+    }
+
+    #[test]
+    fn slots_order_ignores_news() {
+        let mut engine = Engine::new(EngineMode::Demo, EngineConfig::default());
+        let before = engine.tick(1_000);
+        engine.set_news(vec![card(1), card(2)]);
+        let after = engine.tick(2_000);
+        assert_eq!(
+            before.slots.as_ref().map(|s| s.order.clone()),
+            after.slots.as_ref().map(|s| s.order.clone())
+        );
+        assert_eq!(
+            before.tiles.iter().map(|t| t.index).collect::<Vec<_>>(),
+            after.tiles.iter().map(|t| t.index).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn director_ignores_news_and_detail() {
+        let mut plain = engine();
+        let mut with = engine();
+        let before = plain.tick(1_000);
+        let _ = with.tick(1_000);
+        with.set_news(vec![card(1)]);
+        let detail = crate::detail::parse_game_detail(
+            "a",
+            crate::model::Sport::CollegeFootball,
+            0,
+            include_str!("../fixtures/espn/synthetic-empty-boxscore.json"),
+        )
+        .unwrap();
+        with.set_detail(detail, 1_000);
+        let left = plain.tick(2_000);
+        let right = with.tick(2_000);
+        assert_eq!(left.featured, right.featured);
+        assert_eq!(left.scores, right.scores);
+        assert_eq!(left.slots, right.slots);
+        assert_eq!(left.toasts, right.toasts);
+        assert_eq!(left.featured, before.featured);
+        assert_eq!(right.news.len(), 1);
+        assert!(right.news_rev > before.news_rev);
+        assert!(right.detail_rev > before.detail_rev);
+        assert!(with.detail("a").is_some());
+    }
+
+    #[test]
+    fn snapshot_news_is_capped_at_12_cards() {
+        let mut engine = Engine::new(EngineMode::Demo, EngineConfig::default());
+        engine.set_news((0..20u8).map(card).collect());
+        assert_eq!(engine.tick(0).news.len(), 12);
+    }
+
+    #[test]
+    fn snapshot_news_bytes_bounded() {
+        let mut demo =
+            crate::demo::DemoDriver::new(crate::demo::DEMO_SEED, EngineConfig::default());
+        let bare = demo.snapshot_at(0);
+        let mut empty = bare.clone();
+        empty.news.clear();
+        let mut full = empty.clone();
+        full.news = (0..12u8).map(card).collect();
+        let without = serde_json::to_string(&empty).unwrap().len();
+        let with = serde_json::to_string(&full).unwrap().len();
+        assert!(
+            with - without <= 6 * 1024,
+            "news added {} bytes",
+            with - without
+        );
     }
 }

@@ -71,8 +71,8 @@ fn production_csp_is_tight() {
     assert_eq!(get(&d, "font-src"), ["'self'"]);
     // Only the privacy-enhanced video embed may be framed.
     assert_eq!(get(&d, "frame-src"), ["https://www.youtube-nocookie.com"]);
-    // Team logos come from the shell's local cache (`ezlogo:`; `http://ezlogo.localhost` on
-    // Windows), never from remote hosts: no https:, http: or wildcards in img-src.
+    // Team logos and news pictures come from the shell's local caches
+    // (`ezlogo:`, `ezimg:`; `http://*.localhost` on Windows), never from remote hosts.
     assert_eq!(
         get(&d, "img-src"),
         [
@@ -80,7 +80,9 @@ fn production_csp_is_tight() {
             "data:",
             "blob:",
             "ezlogo:",
-            "http://ezlogo.localhost"
+            "http://ezlogo.localhost",
+            "ezimg:",
+            "http://ezimg.localhost"
         ]
     );
     // default-src never allows the network at large.

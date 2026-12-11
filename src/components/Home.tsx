@@ -1,12 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { EngineMode, GameView, LinearChannel, TileScore } from '../types';
+import type { Bridge } from '../bridge/types';
+import type { EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '../types';
 import type { FavoriteTeam } from '../lib/favorites';
 import { liveSummary, pickHero } from '../lib/hero';
 import { LIVE_SECTION_ORDER, WORTH_A_LOOK_MAX, type LiveSectionId } from '../lib/liveConfig';
 import { confChips, heroPool, slate, statusCounts, withStatus, type LiveFilters } from '../lib/liveFilters';
-import { loadCollapsed, loadLiveView, loadPinned, saveCollapsed, saveLiveView, savePinned } from '../lib/livePrefs';
+import {
+  loadCollapsed,
+  loadLiveView,
+  loadPinned,
+  saveCollapsed,
+  saveLiveView,
+  savePinned,
+} from '../lib/livePrefs';
 import { recommendGames } from '../lib/recommend';
 import { visibleTabs } from '../lib/sportTabs';
+import { HeadlineRows } from './news/HeadlineRows';
 import { Hero } from './Hero';
 import { StatsPanel } from './live/StatsPanel';
 import { StoryCard } from './live/StoryCard';
@@ -36,7 +45,6 @@ export function Home({
   favorites = [],
   pendingId = null,
   channels = [],
-  spoilerFree = false,
   animateTitle = false,
   onPlay,
   onWatch,
@@ -45,6 +53,13 @@ export function Home({
   onTitlePlayed,
   onSheetChange,
   scores = [],
+  news = [],
+  newsAt,
+  newsOnLive = true,
+  onOpenNews,
+  onAllNews,
+  bridge = null,
+  detailRev = 0,
 }: {
   games: GameView[];
   /** Tiles that already have a stream. */
@@ -55,8 +70,6 @@ export function Home({
   pendingId?: string | null;
   /** Linear networks from a saved add-on. */
   channels?: LinearChannel[];
-  /** Hide every score and win probability on this page. */
-  spoilerFree?: boolean;
   /** Roll the LIVE title in (first Home render of the session only). */
   animateTitle?: boolean;
   onPlay: (games: GameView[]) => void;
@@ -69,6 +82,16 @@ export function Home({
   onSheetChange?: (open: boolean) => void;
   /** Director rows from the snapshot. Only the game sheet shows a score from them. */
   scores?: TileScore[];
+  /** Snapshot headlines. The lane shows three; an empty hero shows six. */
+  news?: NewsCard[];
+  /** Snapshot clock for headline ages. Game filters keep their own clock. */
+  newsAt?: number;
+  /** Settings › Headlines on Live. Off hides the lane and the empty-hero grid. */
+  newsOnLive?: boolean;
+  onOpenNews?: (id: string) => void;
+  onAllNews?: () => void;
+  bridge?: Bridge | null;
+  detailRev?: number;
 }) {
   useEffect(() => {
     onTitlePlayed?.();
@@ -101,8 +124,7 @@ export function Home({
     const sync = () => {
       apply();
       const laidOut = bar.offsetHeight > 0 && main.clientHeight > 0;
-      const stuck =
-        laidOut && bar.getBoundingClientRect().top <= main.getBoundingClientRect().top + 1;
+      const stuck = laidOut && bar.getBoundingClientRect().top <= main.getBoundingClientRect().top + 1;
       if (stuck === barStuckRef.current) return;
       barStuckRef.current = stuck;
       setBarStuck(stuck);
@@ -128,12 +150,14 @@ export function Home({
   const pool = heroPool(games, active, favorites, now);
   const playing = open.filter((t) => t.sourceId || t.label);
   const liveGames = withStatus(pool, 'live');
-  const top = recommendGames(liveGames, new Set(), 1, spoilerFree).map((r) => r.game);
+  const top = recommendGames(liveGames, new Set(), 1).map((r) => r.game);
   const hero = pickHero(liveGames, playing, top);
-  const picks = recommendGames(liveGames, new Set(hero ? [hero.game.id] : []), WORTH_A_LOOK_MAX, spoilerFree);
+  const picks = recommendGames(liveGames, new Set(hero ? [hero.game.id] : []), WORTH_A_LOOK_MAX);
   const summary = liveSummary(base);
   const soon = base.filter((g) => g.status === 'scheduled').length;
-  const extra = [summary.line2, soon > 0 ? `${soon} upcoming` : null].filter((b): b is string => !!b).join(' · ');
+  const extra = [summary.line2, soon > 0 ? `${soon} upcoming` : null]
+    .filter((b): b is string => !!b)
+    .join(' · ');
   const narrowed = active.sport !== 'all' || active.conf !== 'all';
   const rows = channelRows(channels, base, active.status, narrowed, pinned, pinnedOnly);
   const selected = new Set(picked);
@@ -154,7 +178,9 @@ export function Home({
     saveCollapsed(id, next);
   };
   const jump = (id: string) => {
-    const rm = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const rm =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: rm ? 'auto' : 'smooth' });
   };
   const sheetChannel = sheet
@@ -172,7 +198,7 @@ export function Home({
         collapsed={isCollapsed('multiview')}
         onToggle={() => toggleSection('multiview')}
       >
-        <OnMultiview games={games} playing={playing} spoilerFree={spoilerFree} onWatch={onWatch} />
+        <OnMultiview games={games} playing={playing} onWatch={onWatch} />
       </Section>
     ),
     channels: (
@@ -228,7 +254,6 @@ export function Home({
             selected={selected}
             tiles={playing}
             pendingId={pendingId}
-            spoilerFree={spoilerFree}
             onPlay={play1}
             onToggle={toggle}
             onGoWatch={onWatch}
@@ -250,7 +275,6 @@ export function Home({
           games={games}
           tiles={playing}
           pendingId={pendingId}
-          spoilerFree={spoilerFree}
           onPlay={play1}
           onGoWatch={onWatch}
         />
@@ -275,7 +299,6 @@ export function Home({
           tiles={playing}
           selected={selected}
           pendingId={pendingId}
-          spoilerFree={spoilerFree}
           expanded={expanded}
           onView={(next) => writeView({ ...view, ...next, sport })}
           onToggleExpand={(key) =>
@@ -323,7 +346,6 @@ export function Home({
           <div className="feat-wrap rise d1">
             <Hero
               pick={hero}
-              spoilerFree={spoilerFree}
               pending={pendingId === hero.game.id}
               selected={selected.has(hero.game.id)}
               onPlay={play1}
@@ -331,16 +353,46 @@ export function Home({
               onToggleSelect={toggle}
             />
           </div>
-          <StoryCard game={hero.game} spoilerFree={spoilerFree} />
+          <div className="st-lead-col">
+            <StoryCard game={hero.game} />
+            {newsOnLive && (
+              <HeadlineRows
+                cards={news}
+                count={3}
+                variant="lane"
+                now={newsAt ?? now}
+                onOpen={(id) => onOpenNews?.(id)}
+                onAll={() => onAllNews?.()}
+              />
+            )}
+            <button type="button" className="fbtn sm" onClick={() => setSheet(hero.game)}>
+              Catch me up
+            </button>
+          </div>
         </div>
       ) : (
-        <p className="empty-note">
-          {channels.length > 0
-            ? 'Nothing is in play right now. A channel from an add-on you saved is below.'
-            : 'Nothing is in play right now. Games on the scoreboard show up here when they start.'}
-        </p>
+        <>
+          <p className="empty-note">
+            {channels.length > 0
+              ? 'Nothing is in play right now. A channel from an add-on you saved is below.'
+              : 'Nothing is in play right now. Games on the scoreboard show up here when they start.'}
+          </p>
+          {newsOnLive && (
+            <HeadlineRows
+              cards={news}
+              count={6}
+              variant="lane"
+              layout="grid"
+              now={newsAt ?? now}
+              onOpen={(id) => onOpenNews?.(id)}
+              onAll={() => onAllNews?.()}
+            />
+          )}
+        </>
       )}
-      {hero ? <StatsPanel game={hero.game} spoilerFree={spoilerFree} /> : null}
+      {hero ? (
+        <StatsPanel game={hero.game} bridge={bridge} detailRev={detailRev} headlines={news} />
+      ) : null}
       {LIVE_SECTION_ORDER.map((id) => sections[id])}
       {chosen.length > 0 && (
         <div className="tray home-pick" role="region" aria-label="Selected games">
@@ -355,7 +407,12 @@ export function Home({
               </li>
             ))}
           </ul>
-          <button type="button" className="fbtn sm pri" disabled={pendingId != null} onClick={() => onPlay(chosen)}>
+          <button
+            type="button"
+            className="fbtn sm pri"
+            disabled={pendingId != null}
+            onClick={() => onPlay(chosen)}
+          >
             Add to multiview
           </button>
           <button type="button" className="fbtn sm" onClick={() => setPicked([])}>
@@ -371,7 +428,6 @@ export function Home({
           channel={sheetChannel}
           pinned={sheetChannel != null && pinned.includes(channelKey(sheetChannel))}
           scores={scores}
-          spoilerFree={spoilerFree}
           onClose={() => setSheet(null)}
           onPlay={play1}
           onGoWatch={onWatch}

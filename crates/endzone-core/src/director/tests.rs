@@ -1507,7 +1507,8 @@ fn a_walk_off_spot_takes_the_feature_from_a_quiet_game() {
     let out = d.tick(0, &s, &[cand(0, "q"), cand(1, "h")]);
     assert_eq!(out.featured, Some(1));
     assert_eq!(row(&out, 1).reason, Reason::WalkOff);
-    assert!(out.caption.unwrap().spoiler_safe.is_some());
+    let caption = out.caption.unwrap();
+    assert!(caption.headline.contains('2') || caption.headline.contains('–'));
 }
 
 #[test]

@@ -25,7 +25,7 @@ export function GameCard({
   selected,
   pending,
   favorites,
-  spoilerFree,
+
   onPlay,
   onToggleSelect,
   onGoWatch,
@@ -37,7 +37,6 @@ export function GameCard({
   selected: boolean;
   pending: boolean;
   favorites: FavoriteTeam[];
-  spoilerFree: boolean;
   onPlay: (game: GameView) => void;
   onToggleSelect: (game: GameView) => void;
   onGoWatch: () => void;
@@ -50,7 +49,7 @@ export function GameCard({
   const dh = game.baseball?.doubleheaderGame;
   const sportId = sportIdOf(game);
   const title = matchName(game);
-  const hide = spoilerFree || !!game.scorePending;
+  const hide = !!game.scorePending;
   const tone = over ? ' is-final' : paused ? ' is-paused' : upcoming ? ' is-soon' : '';
   const when = upcoming ? kickoffLabel(game.startsAt) : null;
   const spot = game.status === 'in_progress' ? fieldSpot(game) : null;
@@ -69,7 +68,7 @@ export function GameCard({
           </b>
           <small>{nick ?? t.abbr}</small>
         </span>
-        <Score n={n} spoilerFree={hide} className={`s${!hide && n < other ? ' trail' : ''}`} />
+        <Score n={n} pending={hide} className={`s${!hide && n < other ? ' trail' : ''}`} />
         <Star team={t} sportId={sportId} on={starred(favorites, sportId, t.id)} onToggle={onToggleTeam} />
       </div>
     );
@@ -114,7 +113,13 @@ export function GameCard({
         {!over && game.status !== 'scheduled' ? (
           <>
             <SelectMark title={title} selected={selected} onToggle={() => onToggleSelect(game)} />
-            <WatchButton game={game} watching={tile != null} pending={pending} onPlay={onPlay} onGoWatch={onGoWatch} />
+            <WatchButton
+              game={game}
+              watching={tile != null}
+              pending={pending}
+              onPlay={onPlay}
+              onGoWatch={onGoWatch}
+            />
           </>
         ) : null}
       </div>

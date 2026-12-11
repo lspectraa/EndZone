@@ -1,0 +1,37 @@
+# ADR-016: Finals auto-close after 5:00
+
+**Status:** Accepted · 2026-12-11 · defaults (a) and (b) open.
+
+## Context
+
+A final used to stay on its tile until the user removed it. On a phone with the screen off, a
+UI timer would not run. The engine clock is injected (ADR-002), so a deadline there is the same
+on desktop, Android, demo, and tests.
+
+## Decision
+
+1. `FinalsConfig::AUTO_CLOSE` is 300_000 ms (one minute to 30). There is no settings control in
+   this change. `src/lib/finals.ts` pins the same number.
+2. The engine records `now + auto_close_ms` the first time an unkept tile is Final. Keep
+   watching clears it. The game leaving Final clears it. A break-view flicker while the game is
+   still Final keeps the same deadline.
+3. The snapshot exposes `closes_at` and `close_total_ms`. `finals_due` lists tiles whose time
+   has come. The engine does not unassign them. Replay never calls `finals_due`, so a replay
+   does not take a final down.
+4. The shell, after the live tick, unassigns each due tile, saves, and posts an info toast with
+   the score. A final that was already final at startup is still dropped by the existing rule.
+   A deadline is not restored after a restart. A kept final is.
+5. The card shows the countdown, Keep watching, and Close now. Swap moves to the tile menu.
+   When nothing is in play and nothing is in a commercial, the multiview shows "No games on
+   right now" and Go to Home. A kept final still counts as a game on the layout.
+
+## Consequences
+
+The user sees a final close unless they keep it. Android closes it while the webview is paused
+because the Rust loop keeps the clock. The eval gate is unchanged because replay does not
+unassign.
+
+## Alternatives rejected
+
+A timer in the webview misses a phone with the screen off. Persisting the deadline would resume
+a partial countdown after a quit, which this decision does not do.

@@ -4,7 +4,9 @@
 #[cfg(target_os = "android")]
 mod android_ca;
 mod android_update;
+mod imgcache;
 mod logos;
+mod meter;
 mod mobile;
 mod net;
 mod ocr;
@@ -1533,6 +1535,92 @@ async fn addon_details(state: State<'_, AppState>, id: String) -> Result<AddonIn
 
 // ---- outside the app ----
 
+/// Headlines for the News page. Images are local `ezimg:` URLs or absent.
+#[tauri::command]
+fn get_news(
+    state: State<'_, AppState>,
+    query: Option<endzone_core::news::store::NewsQuery>,
+) -> endzone_core::news::store::NewsPage {
+    let mut query = query.unwrap_or_default();
+    query.limit = query.limit.clamp(1, 60);
+    query.ids.truncate(60);
+    state.lock().get_news(now_ms(), query)
+}
+
+/// Every feed in the user's order, with its last result.
+#[tauri::command]
+fn get_feeds(state: State<'_, AppState>) -> Vec<endzone_core::news::FeedStatusView> {
+    state.lock().get_feeds()
+}
+
+/// Probe a URL before it is saved. Nothing is written.
+#[tauri::command]
+async fn check_feed(url: String) -> Result<endzone_core::news::FeedCheck, String> {
+    arg(&url, "feed url")?;
+    let parsed = parse_http_url(&url).map_err(|e| e.to_string())?;
+    blocking(move || {
+        let req = HttpRequest::get(CallKind::News, parsed.url.clone());
+        match net::fetch_feed(&req) {
+            Ok(net::FeedFetch::Body {
+                bytes,
+                content_type,
+                ..
+            }) => Ok(endzone_core::news::detect(
+                &parsed.url,
+                &content_type,
+                &bytes,
+                now_ms(),
+            )),
+            Ok(net::FeedFetch::NotModified) => {
+                Ok(endzone_core::news::detect(&parsed.url, "", b"", now_ms()))
+            }
+            Err(_) => Ok(endzone_core::news::FeedCheck {
+                kind: endzone_core::news::DetectedKind::Unreachable,
+                title: String::new(),
+                items: 0,
+                newest_at: None,
+                with_images: 0,
+                without_link: 0,
+                inferred_sport: None,
+                preview: Vec::new(),
+                alternates: Vec::new(),
+            }),
+        }
+    })
+    .await
+}
+
+/// Mark one feed, or every enabled feed, due now.
+#[tauri::command]
+fn refresh_news(state: State<'_, AppState>, feed_id: Option<String>) -> Result<(), String> {
+    if let Some(id) = &feed_id {
+        arg(id, "feed id")?;
+    }
+    state.lock().refresh_news(feed_id.as_deref())
+}
+
+/// Cached ESPN summary for the open stats panel. Renews a 150 s lease for basketball
+/// and hockey. Football is already filled by the plays fetch. CFBD and an
+/// unacknowledged ESPN adapter return nothing.
+#[tauri::command]
+fn game_detail(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<Option<endzone_core::detail::GameDetail>, String> {
+    arg(&game_id, "game id")?;
+    Ok(state.lock().game_detail(now_ms(), &game_id))
+}
+
+/// Open the stored link for a headline. The webview sends an id, never a URL.
+#[tauri::command]
+fn open_news(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    arg(&id, "story id")?;
+    let url = state.lock().news_url(&id)?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|_| "Couldn't open the browser".to_string())
+}
+
 /// Open a news/clip link in the system browser (http/https only).
 #[tauri::command]
 fn open_external(app: AppHandle, url: String) -> Result<(), String> {
@@ -1664,6 +1752,8 @@ fn spawn_loop(app: AppHandle, state: AppState) {
     std::thread::Builder::new()
         .name("endzone-poll".into())
         .spawn(move || loop {
+            #[cfg(target_os = "android")]
+            refresh_meter(&app, &state, now_ms());
             let jobs = state.lock().due_jobs(now_ms());
             for job in jobs {
                 let st = state.clone();
@@ -1671,8 +1761,13 @@ fn spawn_loop(app: AppHandle, state: AppState) {
                 let _ = std::thread::Builder::new()
                     .name("endzone-fetch".into())
                     .spawn(move || {
-                        let body = net::fetch_classified(&job.request);
-                        st.lock().ingest(now_ms(), &job, body);
+                        if matches!(job.kind, runtime::JobKind::News { .. }) {
+                            let fetched = net::fetch_feed(&job.request);
+                            st.lock().ingest_news(now_ms(), &job, fetched);
+                        } else {
+                            let body = net::fetch_classified(&job.request);
+                            st.lock().ingest(now_ms(), &job, body);
+                        }
                     });
             }
             let snap = state.lock().tick(now_ms());
@@ -1684,6 +1779,29 @@ fn spawn_loop(app: AppHandle, state: AppState) {
             std::thread::sleep(Duration::from_millis(every));
         })
         .expect("polling thread");
+}
+
+/// Ask the phone whether the network is metered, at most once a minute.
+#[cfg(target_os = "android")]
+fn refresh_meter(app: &AppHandle, state: &AppState, now: Millis) {
+    if !state.lock().meter_refresh_due(now) {
+        return;
+    }
+    let Some(media) = app.try_state::<mobile::android::Media<tauri::Wry>>() else {
+        return;
+    };
+    let handle = Arc::clone(&media.0);
+    drop(media);
+    let Ok(v) = handle.run_mobile_plugin::<serde_json::Value>("isMetered", serde_json::json!({}))
+    else {
+        return;
+    };
+    let metered = v.get("metered").and_then(|b| b.as_bool()).unwrap_or(true);
+    let background = v
+        .get("background")
+        .and_then(|b| b.as_bool())
+        .unwrap_or(false);
+    state.lock().note_meter(now, metered, background);
 }
 
 /// `ENDZONE_SMOKE_EXIT_MS=<ms>`: exit cleanly after a delay (headless smoke test).
@@ -1734,6 +1852,13 @@ pub fn run() {
                 .map(|s| Arc::clone(&s));
             logos::respond(cache.as_deref(), request.uri().path())
         })
+        .register_uri_scheme_protocol(imgcache::NEWS_SCHEME, |ctx, request| {
+            let cache = ctx
+                .app_handle()
+                .try_state::<Arc<imgcache::NewsImageCache>>()
+                .map(|s| Arc::clone(&s));
+            imgcache::respond(cache.as_deref().map(|c| c.cache()), request.uri().path())
+        })
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             let state = AppState::new(Runtime::new(Store::new(&dir), now_ms()));
@@ -1748,6 +1873,19 @@ pub fn run() {
                 ));
                 app.manage(Arc::clone(&cache));
                 state.lock().set_logo_cache(cache);
+            }
+            // News pictures, cached on disk and served as `ezimg:` URLs. Remote image URLs never
+            // reach the webview; without a cache dir the cards have no pictures.
+            if let Ok(dir) = app.path().app_cache_dir() {
+                state.lock().set_news_dir(dir.join("news"));
+                if let Ok(fetcher) = imgcache::HttpFetcher::new(imgcache::NEWS_MAX_FILE) {
+                    let cache = Arc::new(imgcache::NewsImageCache::new(
+                        imgcache::news_cache_dir(&dir),
+                        Arc::new(fetcher),
+                    ));
+                    app.manage(Arc::clone(&cache));
+                    state.lock().set_news_images(cache);
+                }
             }
             app.manage(state.clone());
             spawn_loop(app.handle().clone(), state);
@@ -1792,6 +1930,12 @@ pub fn run() {
             watch_game,
             list_linear_channels,
             watch_channel,
+            get_news,
+            get_feeds,
+            check_feed,
+            refresh_news,
+            open_news,
+            game_detail,
             open_external,
             open_provider_window,
             save_state_now,

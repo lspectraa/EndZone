@@ -61,13 +61,13 @@ describe('format helpers', () => {
 });
 
 describe('baseball words', () => {
-  it('says the inning, outs, count and runners, and hides only the score when spoiler-free', () => {
+  it('says the inning, outs, count and runners, and the score', () => {
     const g = baseballGame('b');
     expect(tileAriaLabel(tile(0, 'b'), g)).toBe(
       'Tile 1: Ember Ridge 3, Lakeshire 2, live, bottom of the 8th, 1 out, 2 balls 1 strike, runners on 2nd and 3rd',
     );
-    expect(tileAriaLabel(tile(0, 'b', { featured: true }), g, true)).toBe(
-      'Tile 1: Ember Ridge at Lakeshire, live, bottom of the 8th, 1 out, 2 balls 1 strike, runners on 2nd and 3rd, featured',
+    expect(tileAriaLabel(tile(0, 'b', { featured: true }), g)).toBe(
+      'Tile 1: Ember Ridge 3, Lakeshire 2, live, bottom of the 8th, 1 out, 2 balls 1 strike, runners on 2nd and 3rd, featured',
     );
   });
 

@@ -6,12 +6,11 @@ import { Score, matchName, teamVars, type OpenTile } from './bits';
 export function OnMultiview({
   games,
   playing,
-  spoilerFree,
+
   onWatch,
 }: {
   games: readonly GameView[];
   playing: readonly OpenTile[];
-  spoilerFree: boolean;
   onWatch: () => void;
 }) {
   const program = playing.find((t) => t.featured);
@@ -24,57 +23,64 @@ export function OnMultiview({
         <>
           <p className="card-note live-sec-note">{note}</p>
           <ul className="mv">
-          {playing.map((t) => {
-            const game = games.find((g) => g.id === t.gameId);
-            const name = game ? matchName(game) : (t.label ?? `Tile ${t.index + 1}`);
-            const sr = [`Tile ${t.index + 1}: ${name}`, t.inBreak ? 'in break' : null, t.audible ? 'audio' : null, t.label ?? null]
-              .filter(Boolean)
-              .join(', ');
-            const hide = spoilerFree || !!game?.scorePending;
-            return (
-              <li key={t.index}>
-                <button
-                  type="button"
-                  className={`mvt${t.inBreak ? ' brk' : ''}${t.featured ? ' pgm' : ''}`}
-                  style={game ? teamVars(game) : undefined}
-                  title={t.label ?? undefined}
-                  onClick={onWatch}
-                >
-                  <span className="sr-only">{sr}</span>
-                  <span aria-hidden="true">
-                    <span className="pitch" />
-                    <span className="num">
-                      {t.featured ? 'PGM ' : ''}
-                      {t.index + 1}
-                    </span>
-                    {t.audible ? <span className="aud">Audio</span> : null}
-                    {t.inBreak ? <span className="b">Break</span> : null}
-                    {game ? (
-                      <span className="logos">
-                        <TeamLogo team={game.away} size={30} />
-                        <i>at</i>
-                        <TeamLogo team={game.home} size={30} />
+            {playing.map((t) => {
+              const game = games.find((g) => g.id === t.gameId);
+              const name = game ? matchName(game) : (t.label ?? `Tile ${t.index + 1}`);
+              const sr = [
+                `Tile ${t.index + 1}: ${name}`,
+                t.inBreak ? 'in break' : null,
+                t.audible ? 'audio' : null,
+                t.label ?? null,
+              ]
+                .filter(Boolean)
+                .join(', ');
+              const hide = !!game?.scorePending;
+              return (
+                <li key={t.index}>
+                  <button
+                    type="button"
+                    className={`mvt${t.inBreak ? ' brk' : ''}${t.featured ? ' pgm' : ''}`}
+                    style={game ? teamVars(game) : undefined}
+                    title={t.label ?? undefined}
+                    onClick={onWatch}
+                  >
+                    <span className="sr-only">{sr}</span>
+                    <span aria-hidden="true">
+                      <span className="pitch" />
+                      <span className="num">
+                        {t.featured ? 'PGM ' : ''}
+                        {t.index + 1}
                       </span>
-                    ) : null}
-                    <span className="lbl">
+                      {t.audible ? <span className="aud">Audio</span> : null}
+                      {t.inBreak ? <span className="b">Break</span> : null}
                       {game ? (
-                        <>
-                          {game.away.abbr} <Score n={game.awayScore} spoilerFree={hide} /> · {game.home.abbr}{' '}
-                          <Score n={game.homeScore} spoilerFree={hide} />
-                        </>
-                      ) : (
-                        (t.label ?? `Tile ${t.index + 1}`)
-                      )}
+                        <span className="logos">
+                          <TeamLogo team={game.away} size={30} />
+                          <i>at</i>
+                          <TeamLogo team={game.home} size={30} />
+                        </span>
+                      ) : null}
+                      <span className="lbl">
+                        {game ? (
+                          <>
+                            {game.away.abbr} <Score n={game.awayScore} pending={hide} /> · {game.home.abbr}{' '}
+                            <Score n={game.homeScore} pending={hide} />
+                          </>
+                        ) : (
+                          (t.label ?? `Tile ${t.index + 1}`)
+                        )}
+                      </span>
                     </span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </>
       ) : (
-        <p className="card-note">No tiles yet. Press Watch on a game, or select a few and add them together.</p>
+        <p className="card-note">
+          No tiles yet. Press Watch on a game, or select a few and add them together.
+        </p>
       )}
       <div className="actions">
         <button type="button" className="fbtn pri" onClick={onWatch}>

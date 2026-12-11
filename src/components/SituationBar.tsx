@@ -14,17 +14,8 @@ function idle(g: GameView): string | null {
 }
 
 /** The live situation under a hero. Extra rows appear only when the feed sent them. */
-export function SituationBar({ game, spoilerFree, mob = false }: { game: GameView; spoilerFree: boolean; mob?: boolean }) {
+export function SituationBar({ game, mob = false }: { game: GameView; mob?: boolean }) {
   const theme = themeFor(game.sport);
-  if (spoilerFree) {
-    return (
-      <div className={`sbar sb-${theme} sf${mob ? ' mob' : ''}`}>
-        <span>
-          {game.clockLabel} · situation hidden · spoiler-free
-        </span>
-      </div>
-    );
-  }
   const quiet = idle(game);
   if (quiet) {
     return (
@@ -49,7 +40,10 @@ function possessor(g: GameView) {
 }
 
 function Football({ game, mob }: { game: GameView; mob: boolean }) {
-  const parts = game.situationLabel.split(' · ').map((s) => s.trim()).filter(Boolean);
+  const parts = game.situationLabel
+    .split(' · ')
+    .map((s) => s.trim())
+    .filter(Boolean);
   const down = parts[0] ?? '';
   const at = parts.slice(1).join(' · ');
   const spot = fieldSpot(game);
@@ -66,7 +60,9 @@ function Football({ game, mob }: { game: GameView; mob: boolean }) {
           {game.away.abbr}
         </span>
         {rz ? <span className="rz" data-rz="1" /> : null}
-        {spot != null ? <span className="ball" data-spot={spot} style={{ left: `${onStrip(spot)}%` }} /> : null}
+        {spot != null ? (
+          <span className="ball" data-spot={spot} style={{ left: `${onStrip(spot)}%` }} />
+        ) : null}
         <span className="ez h" style={{ ['--c' as string]: game.home.color }}>
           {game.home.abbr}
         </span>

@@ -34,6 +34,12 @@
     "allow-watch-game",
     "allow-list-linear-channels",
     "allow-watch-channel",
+    "allow-get-news",
+    "allow-get-feeds",
+    "allow-check-feed",
+    "allow-refresh-news",
+    "allow-open-news",
+    "allow-game-detail",
     "allow-open-external"
   ]
 }

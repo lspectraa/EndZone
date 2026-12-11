@@ -4,8 +4,8 @@ import { storyFor } from '../../lib/story';
 import { KickerLine } from '../Heading';
 
 /** The story beside the hero. Catch me up is wired when the digest exists. */
-export function StoryCard({ game, spoilerFree }: { game: GameView; spoilerFree: boolean }) {
-  const story = storyFor(game, { spoilerFree });
+export function StoryCard({ game }: { game: GameView }) {
+  const story = storyFor(game);
   return (
     <section className="st-lead card" aria-label="The story right now">
       <KickerLine label="The story right now" stat={sportLabel(game.sport)} />

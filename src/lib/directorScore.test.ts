@@ -20,7 +20,10 @@ const row = (gameId: string, score: number, over = {}): TileScore => ({
 
 describe('director score for the game sheet', () => {
   it('reads the score and only the factors that moved it', () => {
-    const v = directorScoreFor([row('g', 87.4, { situation: 72, sportWeight: 1.15, userTeam: 4, swing: 0.02 })], game('g'), false);
+    const v = directorScoreFor(
+      [row('g', 87.4, { situation: 72, sportWeight: 1.15, userTeam: 4, swing: 0.02 })],
+      game('g'),
+    );
     expect(v).toEqual({
       kind: 'score',
       score: 87,
@@ -38,10 +41,12 @@ describe('director score for the game sheet', () => {
     ]);
   });
 
-  it('hides it while spoiler-free is on or the stream is behind, and says when there is none', () => {
+  it('hides it while the stream is behind, and says when there is none', () => {
     const rows = [row('g', 60)];
-    expect(directorScoreFor(rows, game('g'), true)).toMatchObject({ kind: 'hidden', note: expect.stringMatching(/spoiler-free/) });
-    expect(directorScoreFor(rows, game('g', { scorePending: true }), false)).toMatchObject({ kind: 'hidden' });
-    expect(directorScoreFor(rows, game('other'), false)).toMatchObject({ kind: 'none', note: expect.stringMatching(/Not on the multiview/) });
+    expect(directorScoreFor(rows, game('g', { scorePending: true }))).toMatchObject({ kind: 'hidden' });
+    expect(directorScoreFor(rows, game('other'))).toMatchObject({
+      kind: 'none',
+      note: expect.stringMatching(/Not on the multiview/),
+    });
   });
 });

@@ -57,7 +57,7 @@ export interface TileActions {
   onToggleCommercials?: (tile: number, on: boolean) => void;
   /** Search again and replace this tile's stream with a different address. */
   onFindAnother?: (tile: number) => void;
-  /** Keep watching a final (it stays up; finals never close on their own). */
+  /** Keep watching a final: stops its 5-minute auto-close; it stays until the user closes it. */
   onKeep: (tile: number) => void;
   /**
    * The stream failed to load. Try another source for this game.
@@ -83,7 +83,6 @@ interface Props extends TileActions {
   useMpvForTuners: boolean;
   /** How often to sample the picture for the commercial check (ms; Settings → Timing). */
   breakCheckMs?: number;
-  spoilerFree?: boolean;
   /** Slot size from the stage. Measured from the element when absent. */
   size?: { w: number; h: number } | null;
   /** Off-screen (past the layout's count): kept warm, hidden and muted. */
@@ -172,24 +171,12 @@ function BaseballBug({ g, b, compact }: { g: GameView; b: BaseballView; compact:
 }
 
 /** The per-tile score bug (top-left): number + PGM, team slabs with marks, clock, situation. */
-function Bug({
-  t,
-  g,
-  clock,
-  size,
-  spoilerFree,
-}: {
-  t: TileView;
-  g: GameView;
-  clock?: string | null;
-  size: TileSize;
-  spoilerFree: boolean;
-}) {
+function Bug({ t, g, clock, size }: { t: TileView; g: GameView; clock?: string | null; size: TileSize }) {
   const st = t.brk.state;
   const live = st === 'live' || st === 'likely_break';
   const fin = st === 'final';
   const mark = size.tiny ? 18 : size.compact ? 20 : 26;
-  const hideScore = spoilerFree || !!g.scorePending;
+  const hideScore = !!g.scorePending;
   const team = (tm: GameView['home'], s: number, o: number, side: 'home' | 'away') => (
     <span
       className={`tm${!hideScore && s < o ? ' trail' : ''}`}
@@ -199,9 +186,7 @@ function Bug({
       {tm.rank && !size.compact ? <sup>{tm.rank}</sup> : null}
       <b className="ab">{tm.abbr}</b>
       {live && g.possession === side && !size.compact && !g.scorePending ? <i className="pos" /> : null}
-      <s className="sc" data-spoiler="score">
-        {hideScore ? '–' : s}
-      </s>
+      <s className="sc">{hideScore ? '–' : s}</s>
     </span>
   );
   const b = g.baseball;
@@ -256,6 +241,17 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   useEffect(() => {
     setCrop(loadPicture(cropId));
   }, [cropId]);
+  const keptFinal = t.brk.state === 'final' && !!t.kept;
+  const [keptCard, setKeptCard] = useState(keptFinal);
+  useEffect(() => {
+    if (!keptFinal) {
+      setKeptCard(false);
+      return;
+    }
+    setKeptCard(true);
+    const id = window.setTimeout(() => setKeptCard(false), 6_000);
+    return () => window.clearTimeout(id);
+  }, [keptFinal]);
 
   // Player lifecycle follows the source (and "Retry" after a playback error).
   useEffect(() => {
@@ -281,9 +277,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         giveUp = 0;
       }
       const tryNext =
-        (pl.backend === 'hls' || pl.backend === 'unsupported') &&
-        !!sourceId &&
-        reported.current !== sourceId;
+        (pl.backend === 'hls' || pl.backend === 'unsupported') && !!sourceId && reported.current !== sourceId;
       if (!tryNext) {
         show(msg);
         return;
@@ -426,7 +420,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       aria-hidden={p.offscreen ? true : undefined}
       inert={p.offscreen ? true : undefined}
       aria-pressed={t.pinned}
-      aria-label={tileAriaLabel(t, g, p.spoilerFree)}
+      aria-label={tileAriaLabel(t, g)}
       data-tile={t.index}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('button, a, [role="menu"], [role="dialog"]')) return;
@@ -532,7 +526,6 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           game={g}
           now={p.now ?? t.brk.since}
           size={size}
-          spoilerFree={p.spoilerFree ?? false}
           isAudioTile={isAudioTile}
           heardTile={p.audioTile != null && p.audioTile !== t.index ? p.audioTile : null}
           listen={p.listen && p.listen.tile !== t.index ? p.listen : null}
@@ -545,21 +538,14 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           tile={t}
           game={g}
           size={size}
-          spoilerFree={p.spoilerFree ?? false}
+          now={p.now}
           soundBack={isAudioTile || !!t.hadAudio}
           onKeep={() => p.onKeep(t.index)}
-          onSwap={(anchor) => p.onSwap?.(t.index, anchor, true)}
           onRemove={() => p.onRemove(t.index)}
         />
       )}
       {g && (
-        <Bug
-          t={t}
-          g={g}
-          clock={st === 'live' || st === 'likely_break' ? t.screenClock : null}
-          size={size}
-          spoilerFree={p.spoilerFree ?? false}
-        />
+        <Bug t={t} g={g} clock={st === 'live' || st === 'likely_break' ? t.screenClock : null} size={size} />
       )}
       {!g && (
         <div className="bug" aria-hidden="true">
@@ -637,7 +623,16 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           </span>
         </div>
       )}
-      {kept && <KeptFinalTag soundOn={heard} compact={size.compact} />}
+      {kept && (
+        <div onPointerLeave={() => setKeptCard(false)}>
+          <KeptFinalTag
+            soundOn={heard}
+            compact={size.compact}
+            expanded={keptCard}
+            onClose={() => p.onRemove(t.index)}
+          />
+        </div>
+      )}
       {st === 'likely_break' && (
         <LikelyChip tile={t} compact={size.compact} onNotBreak={() => p.onNotBreak(t.index)} />
       )}
@@ -673,12 +668,13 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
             onNotBreak={() => p.onNotBreak(t.index)}
             onResetScorebug={p.onResetScorebug ? () => p.onResetScorebug?.(t.index) : undefined}
             onToggleCommercials={
-              p.onToggleCommercials
-                ? () => p.onToggleCommercials?.(t.index, t.breaksOff === true)
-                : undefined
+              p.onToggleCommercials ? () => p.onToggleCommercials?.(t.index, t.breaksOff === true) : undefined
             }
             onFindAnother={p.onFindAnother ? () => p.onFindAnother?.(t.index) : undefined}
             onOpenSources={p.onOpenSources}
+            onSwapLive={
+              p.onSwap ? () => p.onSwap?.(t.index, new DOMRect(menu.x, menu.y, 0, 0), true) : undefined
+            }
           />,
           document.body,
         )}
@@ -768,6 +764,7 @@ function TileMenu({
   onToggleCommercials,
   onFindAnother,
   onOpenSources,
+  onSwapLive,
 }: {
   tile: TileView;
   game: GameView | undefined;
@@ -784,6 +781,7 @@ function TileMenu({
   onToggleCommercials?: () => void;
   onFindAnother?: () => void;
   onOpenSources?: () => void;
+  onSwapLive?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -812,13 +810,7 @@ function TileMenu({
   const showLeave = Boolean(t.source || onOpenSources);
   const label = tileMenuLabel(t, game);
   return createPortal(
-    <div
-      ref={ref}
-      className="tile-menu ctx"
-      role="menu"
-      aria-label={label}
-      style={{ left, top }}
-    >
+    <div ref={ref} className="tile-menu ctx" role="menu" aria-label={label} style={{ left, top }}>
       <p className="kick">
         <span className="m">{label}</span>
       </p>
@@ -836,7 +828,13 @@ function TileMenu({
           <span>Not a break</span>
         </button>
       )}
-      {gameOff(t.brk.state) && (
+      {t.brk.state === 'final' && onSwapLive && (
+        <button type="button" role="menuitem" onClick={() => act(onSwapLive)}>
+          <SwapIcon />
+          <span>Swap in a live game</span>
+        </button>
+      )}
+      {gameOff(t.brk.state) && t.brk.state !== 'final' && (
         <button type="button" role="menuitem" onClick={() => act(onBack)}>
           <PlayIcon />
           <span>It’s back</span>

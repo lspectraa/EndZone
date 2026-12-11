@@ -1,0 +1,1377 @@
+//! ESPN summary stats for "The game in numbers".
+//!
+//! Parsed from the same summary body as play-by-play. Nothing here is an input to the
+//! director, the break detector, or captions. Tests read trimmed fixtures only.
+
+use crate::model::{Millis, Sport};
+use serde::Deserialize;
+use serde::Serialize;
+
+/// A run counts once a team has scored this many points in the stretch.
+pub const RUN_MIN_POINTS: u16 = 8;
+/// The other team may score this many during that stretch.
+pub const RUN_MAX_AGAINST: u16 = 2;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameDetail {
+    pub game_id: String,
+    pub sport: Sport,
+    pub fetched_at: Millis,
+    #[serde(rename = "final")]
+    pub final_: bool,
+    pub period_labels: Vec<String>,
+    /// Away, then home.
+    pub linescore: [LineRow; 2],
+    pub team_stats: Vec<StatRow>,
+    pub leaders: Vec<LeaderRow>,
+    pub timeline: Timeline,
+    pub venue: Option<VenueLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LineRow {
+    pub team_id: String,
+    pub abbr: String,
+    pub periods: Vec<String>,
+    pub total: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatRow {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub away: String,
+    pub home: String,
+    pub away_v: Option<f32>,
+    pub home_v: Option<f32>,
+    pub lower_is_better: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeaderRow {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub away: Option<Leader>,
+    pub home: Option<Leader>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Leader {
+    pub name: String,
+    pub pos: Option<String>,
+    pub line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Timeline {
+    ScoringPlays {
+        plays: Vec<ScoringPlay>,
+    },
+    Runs {
+        runs: Vec<Run>,
+        lead_changes: u16,
+        ties: u16,
+    },
+    Goals {
+        goals: Vec<Goal>,
+    },
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScoringPlay {
+    pub period: String,
+    pub clock: String,
+    pub team_id: String,
+    pub kind: String,
+    pub text: String,
+    pub away: u16,
+    pub home: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Run {
+    pub team_id: String,
+    pub points_for: u16,
+    pub points_against: u16,
+    pub start_period: String,
+    pub start_clock: String,
+    pub end_period: String,
+    pub end_clock: String,
+    pub away: u16,
+    pub home: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Goal {
+    pub period: String,
+    pub clock: String,
+    pub team_id: String,
+    pub text: String,
+    pub strength: String,
+    pub away: u16,
+    pub home: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VenueLine {
+    pub name: String,
+    pub place: String,
+    pub attendance: Option<u32>,
+}
+
+#[derive(Debug, Clone)]
+struct Event {
+    period: String,
+    clock: String,
+    team_id: String,
+    points: u16,
+    away: u16,
+    home: u16,
+    text: String,
+    kind: String,
+    strength: Option<String>,
+}
+
+/// Build a detail from one summary body. `None` when the body is not JSON.
+pub fn parse_game_detail(
+    game_id: &str,
+    sport: Sport,
+    fetched_at: Millis,
+    body: &str,
+) -> Option<GameDetail> {
+    let raw: Raw = serde_json::from_str(body).ok()?;
+    Some(assemble(game_id, sport, fetched_at, &raw))
+}
+
+/// Add a percent sign when the feed omitted one.
+pub fn pct_text(raw: &str) -> String {
+    let t = raw.trim();
+    if t.is_empty() || t.contains('%') {
+        t.to_string()
+    } else {
+        format!("{t}%")
+    }
+}
+
+fn assemble(game_id: &str, sport: Sport, fetched_at: Millis, raw: &Raw) -> GameDetail {
+    let comp = raw.header.as_ref().and_then(|h| h.competitions.first());
+    let status = comp.and_then(|c| c.status.as_ref()).map(|s| &s.kind);
+    let final_ = status.is_some_and(|s| {
+        s.completed.unwrap_or(false)
+            || s.state.as_deref() == Some("post")
+            || s.description
+                .as_deref()
+                .is_some_and(|d| d.to_ascii_lowercase().contains("final"))
+    });
+    let hint = status
+        .map(|s| {
+            format!(
+                "{} {}",
+                s.short_detail.as_deref().unwrap_or(""),
+                s.alt_detail.as_deref().unwrap_or("")
+            )
+        })
+        .unwrap_or_default();
+    let away_c = comp.and_then(|c| find_side(&c.competitors, "away"));
+    let home_c = comp.and_then(|c| find_side(&c.competitors, "home"));
+    let away_row = line_row(away_c);
+    let home_row = line_row(home_c);
+    let n = away_row.periods.len().max(home_row.periods.len());
+    let period_labels = period_labels(sport, n, &hint);
+    let away_id = away_c.map(|c| c.id.clone()).unwrap_or_default();
+    let home_id = home_c.map(|c| c.id.clone()).unwrap_or_default();
+    let stats = stat_rows(sport, raw, &away_id, &home_id);
+    let mut leaders = leader_rows(sport, raw, &away_id, &home_id);
+    if sport == Sport::Hockey {
+        if let Some(saves) = goalie_saves(raw, &away_id, &home_id) {
+            leaders.push(saves);
+        }
+    }
+    let events = events_of(raw);
+    let timeline = timeline_of(sport, &events, box_lead_changes(raw));
+    let venue = venue_of(raw);
+    GameDetail {
+        game_id: game_id.to_string(),
+        sport,
+        fetched_at,
+        final_,
+        period_labels,
+        linescore: [away_row, home_row],
+        team_stats: stats,
+        leaders,
+        timeline,
+        venue,
+    }
+}
+
+fn find_side<'a>(rows: &'a [RawComp], side: &str) -> Option<&'a RawComp> {
+    rows.iter()
+        .find(|c| c.home_away.eq_ignore_ascii_case(side))
+        .or_else(|| {
+            if side == "away" {
+                rows.first()
+            } else {
+                rows.get(1)
+            }
+        })
+}
+
+fn line_row(c: Option<&RawComp>) -> LineRow {
+    let Some(c) = c else {
+        return LineRow {
+            team_id: String::new(),
+            abbr: String::new(),
+            periods: vec![],
+            total: String::new(),
+        };
+    };
+    LineRow {
+        team_id: c.id.clone(),
+        abbr: c
+            .team
+            .as_ref()
+            .and_then(|t| t.abbreviation.clone())
+            .unwrap_or_default(),
+        periods: c
+            .linescores
+            .iter()
+            .map(|l| l.display_value.clone().unwrap_or_default())
+            .collect(),
+        total: c.score.clone().unwrap_or_default(),
+    }
+}
+
+fn period_labels(sport: Sport, n: usize, hint: &str) -> Vec<String> {
+    let shootout = hint.to_ascii_lowercase().contains("so");
+    (1..=n)
+        .map(|i| {
+            if sport == Sport::Hockey {
+                if i <= 3 {
+                    i.to_string()
+                } else if i == n && shootout {
+                    "SO".into()
+                } else if i == 4 {
+                    "OT".into()
+                } else {
+                    format!("{}OT", i - 3)
+                }
+            } else if i <= 4 {
+                i.to_string()
+            } else if i == 5 {
+                "OT".into()
+            } else {
+                format!("{}OT", i - 4)
+            }
+        })
+        .collect()
+}
+
+struct Spec {
+    key: &'static str,
+    label: &'static str,
+    lower: bool,
+    pct: bool,
+}
+
+fn table(sport: Sport) -> &'static [Spec] {
+    if sport.is_football() {
+        &[
+            Spec {
+                key: "totalYards",
+                label: "Total yards",
+                lower: false,
+                pct: false,
+            },
+            Spec {
+                key: "netPassingYards",
+                label: "Passing",
+                lower: false,
+                pct: false,
+            },
+            Spec {
+                key: "rushingYards",
+                label: "Rushing",
+                lower: false,
+                pct: false,
+            },
+            Spec {
+                key: "firstDowns",
+                label: "First downs",
+                lower: false,
+                pct: false,
+            },
+            Spec {
+                key: "thirdDownEff",
+                label: "3rd down",
+                lower: false,
+                pct: false,
+            },
+            Spec {
+                key: "fourthDownEff",
+                label: "4th down",
+                lower: false,
+                pct: false,
+            },
+            Spec {
+                key: "turnovers",
+                label: "Turnovers",
+                lower: true,
+                pct: false,
+            },
+            Spec {
+                key: "totalPenaltiesYards",
+                label: "Penalties",
+                lower: true,
+                pct: false,
+            },
+            Spec {
+                key: "possessionTime",
+                label: "Possession",
+                lower: false,
+                pct: false,
+            },
+        ]
+    } else if sport.is_basketball() {
+        &[
+            Spec {
+                key: "fieldGoalPct",
+                label: "FG%",
+                lower: false,
+                pct: true,
+            },
+            Spec {
+                key: "threePointFieldGoalsMade-threePointFieldGoalsAttempted",
+                label: "3PT",
+                lower: false,
+                pct: false,
+            },
+            Spec {
+                key: "freeThrowsMade-freeThrowsAttempted",
+                label: "FT",
+                lower: false,
+                pct: false,
+            },
+            Spec {
+                key: "totalRebounds",
+                label: "Rebounds",
+                lower: false,
+                pct: false,
+            },
+            Spec {
+                key: "assists",
+                label: "Assists",
+                lower: false,
+                pct: false,
+            },
+            Spec {
+                key: "turnovers",
+                label: "Turnovers",
+                lower: true,
+                pct: false,
+            },
+            Spec {
+                key: "steals",
+                label: "Steals",
+                lower: false,
+                pct: false,
+            },
+            Spec {
+                key: "blocks",
+                label: "Blocks",
+                lower: false,
+                pct: false,
+            },
+            Spec {
+                key: "pointsInPaint",
+                label: "In the paint",
+                lower: false,
+                pct: false,
+            },
+            Spec {
+                key: "fastBreakPoints",
+                label: "Fast break",
+                lower: false,
+                pct: false,
+            },
+        ]
+    } else if sport == Sport::Hockey {
+        &[
+            Spec {
+                key: "shotsTotal",
+                label: "Shots",
+                lower: false,
+                pct: false,
+            },
+            Spec {
+                key: "faceoffPercent",
+                label: "Faceoffs",
+                lower: false,
+                pct: true,
+            },
+            Spec {
+                key: "hits",
+                label: "Hits",
+                lower: false,
+                pct: false,
+            },
+            Spec {
+                key: "blockedShots",
+                label: "Blocked",
+                lower: false,
+                pct: false,
+            },
+            Spec {
+                key: "giveaways",
+                label: "Giveaways",
+                lower: true,
+                pct: false,
+            },
+            Spec {
+                key: "takeaways",
+                label: "Takeaways",
+                lower: false,
+                pct: false,
+            },
+        ]
+    } else {
+        &[]
+    }
+}
+
+fn stat_map<'a>(raw: &'a Raw, side_id: &str, side: &str) -> Vec<(&'a str, &'a str)> {
+    let teams = raw
+        .boxscore
+        .as_ref()
+        .map(|b| b.teams.as_slice())
+        .unwrap_or(&[]);
+    let team = teams.iter().find(|t| {
+        t.home_away.eq_ignore_ascii_case(side)
+            || t.team.as_ref().and_then(|x| x.id.as_deref()) == Some(side_id)
+    });
+    team.map(|t| {
+        t.statistics
+            .iter()
+            .filter_map(|s| Some((s.name.as_deref()?, s.display_value.as_deref().unwrap_or(""))))
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+fn lookup<'a>(pairs: &[(&'a str, &'a str)], key: &str) -> Option<&'a str> {
+    pairs.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
+}
+
+fn stat_rows(sport: Sport, raw: &Raw, away_id: &str, home_id: &str) -> Vec<StatRow> {
+    let away = stat_map(raw, away_id, "away");
+    let home = stat_map(raw, home_id, "home");
+    let mut rows = Vec::new();
+    let specs = table(sport);
+    if specs.is_empty() {
+        return other_rows(&away, &home);
+    }
+    for spec in specs {
+        let a = lookup(&away, spec.key).unwrap_or("");
+        let h = lookup(&home, spec.key).unwrap_or("");
+        if a.is_empty() && h.is_empty() {
+            continue;
+        }
+        let (away_s, home_s) = if spec.pct {
+            (pct_text(a), pct_text(h))
+        } else {
+            (a.to_string(), h.to_string())
+        };
+        rows.push(StatRow {
+            key: spec.key,
+            label: spec.label,
+            away_v: first_number(&away_s),
+            home_v: first_number(&home_s),
+            away: away_s,
+            home: home_s,
+            lower_is_better: spec.lower,
+        });
+    }
+    if sport == Sport::Hockey {
+        rows.push(power_play_row(&away, &home));
+        rows.sort_by_key(|r| hockey_order(r.key));
+    }
+    rows
+}
+
+fn hockey_order(key: &str) -> u8 {
+    match key {
+        "shotsTotal" => 0,
+        "powerPlay" => 1,
+        "faceoffPercent" => 2,
+        "hits" => 3,
+        "blockedShots" => 4,
+        "giveaways" => 5,
+        "takeaways" => 6,
+        _ => 9,
+    }
+}
+
+fn power_play_row(away: &[(&str, &str)], home: &[(&str, &str)]) -> StatRow {
+    let cell = |pairs: &[(&str, &str)]| {
+        let g = lookup(pairs, "powerPlayGoals").unwrap_or("0");
+        let o = lookup(pairs, "powerPlayOpportunities").unwrap_or("0");
+        if g.is_empty() && o.is_empty() {
+            String::new()
+        } else {
+            format!("{g}/{o}")
+        }
+    };
+    let away_s = cell(away);
+    let home_s = cell(home);
+    StatRow {
+        key: "powerPlay",
+        label: "Power play",
+        away_v: first_number(&away_s),
+        home_v: first_number(&home_s),
+        away: away_s,
+        home: home_s,
+        lower_is_better: false,
+    }
+}
+
+fn other_rows(away: &[(&str, &str)], home: &[(&str, &str)]) -> Vec<StatRow> {
+    let mut keys: Vec<&str> = away.iter().map(|(k, _)| *k).collect();
+    for (k, _) in home {
+        if !keys.contains(k) {
+            keys.push(k);
+        }
+    }
+    keys.truncate(8);
+    keys.into_iter()
+        .map(|key| {
+            let a = lookup(away, key).unwrap_or("").to_string();
+            let h = lookup(home, key).unwrap_or("").to_string();
+            StatRow {
+                key: "other",
+                label: "Stat",
+                away_v: first_number(&a),
+                home_v: first_number(&h),
+                away: a,
+                home: h,
+                lower_is_better: false,
+            }
+        })
+        .collect()
+}
+
+fn leader_rows(sport: Sport, raw: &Raw, away_id: &str, home_id: &str) -> Vec<LeaderRow> {
+    let wanted: &[(&str, &str)] = if sport.is_football() {
+        &[
+            ("passingYards", "Passing"),
+            ("rushingYards", "Rushing"),
+            ("receivingYards", "Receiving"),
+        ]
+    } else if sport.is_basketball() {
+        &[
+            ("points", "Points"),
+            ("rebounds", "Rebounds"),
+            ("assists", "Assists"),
+        ]
+    } else if sport == Sport::Hockey {
+        &[
+            ("points", "Points"),
+            ("goals", "Goals"),
+            ("assists", "Assists"),
+        ]
+    } else {
+        &[]
+    };
+    wanted
+        .iter()
+        .filter_map(|(key, label)| {
+            let away = leader_on(raw, away_id, key);
+            let home = leader_on(raw, home_id, key);
+            if away.is_none() && home.is_none() {
+                None
+            } else {
+                Some(LeaderRow {
+                    key,
+                    label,
+                    away,
+                    home,
+                })
+            }
+        })
+        .collect()
+}
+
+fn leader_on(raw: &Raw, team_id: &str, key: &str) -> Option<Leader> {
+    let side = raw
+        .leaders
+        .iter()
+        .find(|s| s.team.as_ref().and_then(|t| t.id.as_deref()) == Some(team_id))?;
+    let cat = side
+        .leaders
+        .iter()
+        .find(|c| c.name.as_deref() == Some(key))?;
+    let one = cat.leaders.first()?;
+    let name = one
+        .athlete
+        .as_ref()
+        .and_then(|a| a.display_name.clone())
+        .unwrap_or_default();
+    if name.is_empty() {
+        return None;
+    }
+    let pos = one
+        .athlete
+        .as_ref()
+        .and_then(|a| a.position.as_ref())
+        .and_then(|p| p.abbreviation.clone())
+        .filter(|p| !p.is_empty());
+    Some(Leader {
+        name,
+        pos,
+        line: one.display_value.clone().unwrap_or_default(),
+    })
+}
+
+fn goalie_saves(raw: &Raw, away_id: &str, home_id: &str) -> Option<LeaderRow> {
+    let away = goalie_on(raw, away_id);
+    let home = goalie_on(raw, home_id);
+    if away.is_none() && home.is_none() {
+        None
+    } else {
+        Some(LeaderRow {
+            key: "saves",
+            label: "Saves",
+            away,
+            home,
+        })
+    }
+}
+
+fn goalie_on(raw: &Raw, team_id: &str) -> Option<Leader> {
+    let group = raw
+        .boxscore
+        .as_ref()?
+        .players
+        .iter()
+        .find(|g| g.team.as_ref().and_then(|t| t.id.as_deref()) == Some(team_id))?;
+    let mut best: Option<Leader> = None;
+    for block in &group.statistics {
+        if block.name.as_deref() != Some("goalies") {
+            continue;
+        }
+        for ath in &block.athletes {
+            let name = ath
+                .athlete
+                .as_ref()
+                .and_then(|a| a.display_name.clone())
+                .unwrap_or_default();
+            let line = ath.saves.clone().unwrap_or_default();
+            if name.is_empty() {
+                continue;
+            }
+            let saves: u16 = line.parse().unwrap_or(0);
+            let better = best
+                .as_ref()
+                .map(|b| saves > b.line.parse().unwrap_or(0))
+                .unwrap_or(true);
+            if better {
+                best = Some(Leader {
+                    name,
+                    pos: Some("G".into()),
+                    line,
+                });
+            }
+        }
+    }
+    best
+}
+
+fn events_of(raw: &Raw) -> Vec<Event> {
+    let src = if !raw.scoring_plays.is_empty() {
+        &raw.scoring_plays
+    } else {
+        &raw.plays
+    };
+    let scoring_list = !raw.scoring_plays.is_empty();
+    src.iter()
+        .filter(|p| scoring_list || p.scoring_play == Some(true))
+        .map(|p| Event {
+            period: p
+                .period
+                .as_ref()
+                .and_then(|n| n.display_value.clone())
+                .or_else(|| {
+                    p.period
+                        .as_ref()
+                        .and_then(|n| n.number.map(|v| v.to_string()))
+                })
+                .unwrap_or_default(),
+            clock: p
+                .clock
+                .as_ref()
+                .and_then(|c| c.display_value.clone())
+                .unwrap_or_default(),
+            team_id: p
+                .team
+                .as_ref()
+                .and_then(|t| t.id.clone())
+                .unwrap_or_default(),
+            points: p.score_value.unwrap_or(0),
+            away: p.away_score.unwrap_or(0),
+            home: p.home_score.unwrap_or(0),
+            text: p.text.clone().unwrap_or_default(),
+            kind: p
+                .scoring_type
+                .as_ref()
+                .and_then(|t| t.display_name.clone().or_else(|| t.name.clone()))
+                .or_else(|| p.kind.as_ref().and_then(|t| t.text.clone()))
+                .unwrap_or_default(),
+            strength: p.strength.as_ref().and_then(|s| s.text.clone()),
+        })
+        .collect()
+}
+
+fn timeline_of(sport: Sport, events: &[Event], box_leads: Option<u16>) -> Timeline {
+    if sport.is_football() {
+        Timeline::ScoringPlays {
+            plays: events
+                .iter()
+                .map(|e| ScoringPlay {
+                    period: e.period.clone(),
+                    clock: e.clock.clone(),
+                    team_id: e.team_id.clone(),
+                    kind: e.kind.clone(),
+                    text: e.text.clone(),
+                    away: e.away,
+                    home: e.home,
+                })
+                .collect(),
+        }
+    } else if sport.is_basketball() {
+        let (derived, ties) = lead_and_ties(events);
+        let runs = runs_of(events);
+        Timeline::Runs {
+            runs,
+            lead_changes: box_leads.unwrap_or(derived),
+            ties,
+        }
+    } else if sport == Sport::Hockey {
+        Timeline::Goals {
+            goals: events
+                .iter()
+                .map(|e| Goal {
+                    period: e.period.clone(),
+                    clock: e.clock.clone(),
+                    team_id: e.team_id.clone(),
+                    text: e.text.clone(),
+                    strength: strength_label(e.strength.as_deref().unwrap_or("")),
+                    away: e.away,
+                    home: e.home,
+                })
+                .collect(),
+        }
+    } else {
+        Timeline::None
+    }
+}
+
+fn strength_label(text: &str) -> String {
+    let t = text.to_ascii_lowercase();
+    if t.contains("short") {
+        "SH".into()
+    } else if t.contains("power") {
+        "PP".into()
+    } else {
+        "Even".into()
+    }
+}
+
+/// Sign changes of `home - away`, ignoring zeros. Ties are later arrivals at a tied score.
+fn lead_and_ties(events: &[Event]) -> (u16, u16) {
+    let mut changes = 0u16;
+    let mut ties = 0u16;
+    let mut prev = 0i8;
+    let mut scored = false;
+    for e in events {
+        let margin = e.home as i32 - e.away as i32;
+        if margin == 0 {
+            if scored {
+                ties = ties.saturating_add(1);
+            }
+            scored = true;
+            continue;
+        }
+        scored = true;
+        let sign = if margin > 0 { 1 } else { -1 };
+        if prev != 0 && sign != prev {
+            changes = changes.saturating_add(1);
+        }
+        prev = sign;
+    }
+    (changes, ties)
+}
+
+fn runs_of(events: &[Event]) -> Vec<Run> {
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < events.len() {
+        let team = events[i].team_id.as_str();
+        let mut last = None;
+        let mut j = i;
+        let mut for_pts = 0u16;
+        let mut against = 0u16;
+        while j < events.len() {
+            let p = &events[j];
+            if p.team_id == team {
+                for_pts = for_pts.saturating_add(p.points);
+            } else if against.saturating_add(p.points) > RUN_MAX_AGAINST {
+                break;
+            } else {
+                against = against.saturating_add(p.points);
+            }
+            if for_pts >= RUN_MIN_POINTS && against <= RUN_MAX_AGAINST {
+                last = Some((j, for_pts, against));
+            }
+            j += 1;
+        }
+        if let Some((end, points_for, points_against)) = last {
+            let start = &events[i];
+            let finish = &events[end];
+            found.push(Run {
+                team_id: team.to_string(),
+                points_for,
+                points_against,
+                start_period: start.period.clone(),
+                start_clock: start.clock.clone(),
+                end_period: finish.period.clone(),
+                end_clock: finish.clock.clone(),
+                away: finish.away,
+                home: finish.home,
+            });
+            i = end + 1;
+        } else {
+            i += 1;
+        }
+    }
+    found.sort_by(|a, b| {
+        (b.points_for as i16 - b.points_against as i16)
+            .cmp(&(a.points_for as i16 - a.points_against as i16))
+    });
+    found.truncate(4);
+    found.sort_by(|a, b| (&a.start_period, &a.start_clock).cmp(&(&b.start_period, &b.start_clock)));
+    found
+}
+
+fn box_lead_changes(raw: &Raw) -> Option<u16> {
+    let teams = raw.boxscore.as_ref()?;
+    for t in &teams.teams {
+        for s in &t.statistics {
+            if s.name.as_deref() == Some("leadChanges") {
+                return s.display_value.as_deref().and_then(|v| v.parse().ok());
+            }
+        }
+    }
+    None
+}
+
+fn venue_of(raw: &Raw) -> Option<VenueLine> {
+    let info = raw.game_info.as_ref()?;
+    let venue = info.venue.as_ref()?;
+    let name = venue.full_name.clone().unwrap_or_default();
+    if name.is_empty() {
+        return None;
+    }
+    let city = venue
+        .address
+        .as_ref()
+        .and_then(|a| a.city.clone())
+        .unwrap_or_default();
+    let state = venue
+        .address
+        .as_ref()
+        .and_then(|a| a.state.clone())
+        .unwrap_or_default();
+    let place = match (city.is_empty(), state.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => city,
+        (true, false) => state,
+        (false, false) => format!("{city}, {state}"),
+    };
+    Some(VenueLine {
+        name,
+        place,
+        attendance: info.attendance,
+    })
+}
+
+fn first_number(s: &str) -> Option<f32> {
+    let t = s.trim().trim_end_matches('%').trim();
+    if let Some((m, sec)) = t.split_once(':') {
+        if !sec.contains(':') {
+            let mins: f32 = m.parse().ok()?;
+            let secs: f32 = sec.parse().ok()?;
+            return Some(mins * 60.0 + secs);
+        }
+    }
+    let bytes = t.as_bytes();
+    let mut end = 0;
+    if bytes.first() == Some(&b'-') {
+        end = 1;
+    }
+    let start = end;
+    while end < bytes.len() && (bytes[end].is_ascii_digit() || bytes[end] == b'.') {
+        end += 1;
+    }
+    if end == start {
+        return None;
+    }
+    let from = if bytes.first() == Some(&b'-') {
+        0
+    } else {
+        start
+    };
+    t[from..end].parse().ok()
+}
+
+#[derive(Debug, Deserialize)]
+struct Raw {
+    #[serde(default)]
+    header: Option<RawHeader>,
+    #[serde(default)]
+    boxscore: Option<RawBox>,
+    #[serde(default)]
+    leaders: Vec<RawLeaderSide>,
+    #[serde(default, rename = "scoringPlays")]
+    scoring_plays: Vec<RawPlay>,
+    #[serde(default)]
+    plays: Vec<RawPlay>,
+    #[serde(default, rename = "gameInfo")]
+    game_info: Option<RawInfo>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawHeader {
+    #[serde(default)]
+    competitions: Vec<RawHeaderComp>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawHeaderComp {
+    #[serde(default)]
+    competitors: Vec<RawComp>,
+    #[serde(default)]
+    status: Option<RawStatus>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawStatus {
+    #[serde(rename = "type", default)]
+    kind: RawStatusType,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawStatusType {
+    #[serde(default)]
+    state: Option<String>,
+    #[serde(default)]
+    completed: Option<bool>,
+    #[serde(default)]
+    short_detail: Option<String>,
+    #[serde(default)]
+    alt_detail: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawComp {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    home_away: String,
+    #[serde(default)]
+    score: Option<String>,
+    #[serde(default)]
+    linescores: Vec<RawDisplay>,
+    #[serde(default)]
+    team: Option<RawTeam>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawDisplay {
+    #[serde(default, rename = "displayValue")]
+    display_value: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawTeam {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    abbreviation: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawBox {
+    #[serde(default)]
+    teams: Vec<RawBoxTeam>,
+    #[serde(default)]
+    players: Vec<RawPlayerGroup>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawBoxTeam {
+    #[serde(default)]
+    home_away: String,
+    #[serde(default)]
+    team: Option<RawTeam>,
+    #[serde(default)]
+    statistics: Vec<RawStat>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawStat {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default, rename = "displayValue")]
+    display_value: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawPlayerGroup {
+    #[serde(default)]
+    team: Option<RawTeam>,
+    #[serde(default)]
+    statistics: Vec<RawPlayerBlock>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawPlayerBlock {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    athletes: Vec<RawAthleteRow>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawAthleteRow {
+    #[serde(default)]
+    athlete: Option<RawAthlete>,
+    #[serde(default)]
+    saves: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawAthlete {
+    #[serde(default, rename = "displayName")]
+    display_name: Option<String>,
+    #[serde(default)]
+    position: Option<RawPos>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawPos {
+    #[serde(default)]
+    abbreviation: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawLeaderSide {
+    #[serde(default)]
+    team: Option<RawTeam>,
+    #[serde(default)]
+    leaders: Vec<RawLeaderCat>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawLeaderCat {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    leaders: Vec<RawLeader>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawLeader {
+    #[serde(default, rename = "displayValue")]
+    display_value: Option<String>,
+    #[serde(default)]
+    athlete: Option<RawAthlete>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawPlay {
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    away_score: Option<u16>,
+    #[serde(default)]
+    home_score: Option<u16>,
+    #[serde(default)]
+    period: Option<RawPeriod>,
+    #[serde(default)]
+    clock: Option<RawDisplay>,
+    #[serde(default)]
+    team: Option<RawTeam>,
+    #[serde(default)]
+    scoring_play: Option<bool>,
+    #[serde(default)]
+    score_value: Option<u16>,
+    #[serde(rename = "type", default)]
+    kind: Option<RawText>,
+    #[serde(default)]
+    scoring_type: Option<RawText>,
+    #[serde(default)]
+    strength: Option<RawText>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawPeriod {
+    #[serde(default)]
+    number: Option<u8>,
+    #[serde(default, rename = "displayValue")]
+    display_value: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawText {
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default, rename = "displayName")]
+    display_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawInfo {
+    #[serde(default)]
+    venue: Option<RawVenue>,
+    #[serde(default)]
+    attendance: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawVenue {
+    #[serde(default, rename = "fullName")]
+    full_name: Option<String>,
+    #[serde(default)]
+    address: Option<RawAddress>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawAddress {
+    #[serde(default)]
+    city: Option<String>,
+    #[serde(default)]
+    state: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CFB: &str =
+        include_str!("../fixtures/espn/recorded/summary-detail-college-football.json");
+    const BB: &str = include_str!("../fixtures/espn/recorded/summary-detail-pro-basketball.json");
+    const HK: &str = include_str!("../fixtures/espn/recorded/summary-detail-hockey.json");
+
+    fn row<'a>(d: &'a GameDetail, key: &str) -> &'a StatRow {
+        d.team_stats.iter().find(|r| r.key == key).expect(key)
+    }
+
+    fn leader<'a>(d: &'a GameDetail, key: &str) -> &'a LeaderRow {
+        d.leaders.iter().find(|r| r.key == key).expect(key)
+    }
+
+    #[test]
+    fn football_detail_from_recorded_summary() {
+        let d = parse_game_detail("401869533", Sport::CollegeFootball, 1_000, CFB).unwrap();
+        assert!(d.final_);
+        assert_eq!(d.linescore[0].abbr, "TTU");
+        assert_eq!(d.linescore[0].periods, ["10", "10", "13", "0"]);
+        assert_eq!(d.linescore[0].total, "33");
+        assert_eq!(d.linescore[1].abbr, "UTAH");
+        assert_eq!(d.linescore[1].total, "34");
+        assert_eq!(d.period_labels, ["1", "2", "3", "4"]);
+        let yards = row(&d, "totalYards");
+        assert_eq!(yards.away, "345");
+        assert_eq!(yards.home, "523");
+        assert_eq!(row(&d, "possessionTime").away, "28:25");
+        assert!(row(&d, "turnovers").lower_is_better);
+        assert!(d.team_stats.iter().all(|r| r.key != "sacks"));
+        assert_eq!(
+            leader(&d, "passingYards").away.as_ref().unwrap().name,
+            "Thomas Castellanos"
+        );
+        assert_eq!(
+            leader(&d, "passingYards").home.as_ref().unwrap().name,
+            "Devon Dampier"
+        );
+        match d.timeline {
+            Timeline::ScoringPlays { plays } => assert_eq!(plays.len(), 11),
+            other => panic!("football timeline {other:?}"),
+        }
+        let venue = d.venue.unwrap();
+        assert_eq!(venue.name, "AT&T Stadium");
+        assert_eq!(venue.place, "Arlington, TX");
+        assert_eq!(venue.attendance, Some(63416));
+    }
+
+    #[test]
+    fn basketball_detail_from_recorded_summary() {
+        let d = parse_game_detail("401909452", Sport::Basketball, 0, BB).unwrap();
+        assert_eq!(row(&d, "fieldGoalPct").away, "54%");
+        assert_eq!(row(&d, "fieldGoalPct").home, "46%");
+        assert_eq!(
+            row(&d, "threePointFieldGoalsMade-threePointFieldGoalsAttempted").away,
+            "11-29"
+        );
+        assert_eq!(
+            leader(&d, "points").away.as_ref().unwrap().name,
+            "Jayson Tatum"
+        );
+        assert_eq!(
+            leader(&d, "points").home.as_ref().unwrap().name,
+            "Daniss Jenkins"
+        );
+        assert_eq!(d.linescore[0].abbr, "BOS");
+        assert_eq!(d.linescore[1].abbr, "DET");
+    }
+
+    #[test]
+    fn basketball_runs_and_lead_changes_match_boxscore() {
+        let d = parse_game_detail("401909452", Sport::Basketball, 0, BB).unwrap();
+        let Timeline::Runs {
+            runs,
+            lead_changes,
+            ties,
+        } = d.timeline
+        else {
+            panic!("runs");
+        };
+        assert!(!runs.is_empty());
+        assert!(runs.len() <= 4);
+        assert!(runs.iter().all(|r| r.points_for >= RUN_MIN_POINTS));
+        assert!(runs.iter().all(|r| r.points_against <= RUN_MAX_AGAINST));
+        let raw: Raw = serde_json::from_str(BB).unwrap();
+        let events = events_of(&raw);
+        let (derived, derived_ties) = lead_and_ties(&events);
+        assert_eq!(ties, derived_ties);
+        assert_eq!(
+            derived, 4,
+            "derived lead changes match the box score on this fixture"
+        );
+        assert_eq!(lead_changes, 4);
+    }
+
+    #[test]
+    fn hockey_goals_with_strength() {
+        let d = parse_game_detail("401892865", Sport::Hockey, 0, HK).unwrap();
+        let Timeline::Goals { ref goals } = d.timeline else {
+            panic!("goals");
+        };
+        assert_eq!(goals.len(), 7);
+        assert!(goals.iter().any(|g| g.strength == "PP"));
+        assert!(goals.iter().any(|g| g.strength == "Even"));
+        assert!(goals
+            .iter()
+            .all(|g| g.strength == "Even" || g.strength == "PP" || g.strength == "SH"));
+        assert_eq!(goals.last().unwrap().period, "OT");
+        assert_eq!(d.period_labels, ["1", "2", "3", "OT"]);
+        assert_eq!(row(&d, "powerPlay").away, "1/2");
+        assert_eq!(row(&d, "faceoffPercent").away, "40.4%");
+    }
+
+    #[test]
+    fn hockey_goalie_saves_leader() {
+        let d = parse_game_detail("401892865", Sport::Hockey, 0, HK).unwrap();
+        let saves = leader(&d, "saves");
+        assert_eq!(saves.away.as_ref().unwrap().name, "Scott Wedgewood");
+        assert_eq!(saves.away.as_ref().unwrap().line, "15");
+        assert_eq!(saves.home.as_ref().unwrap().name, "Joonas Korpisalo");
+        assert_eq!(saves.home.as_ref().unwrap().line, "34");
+    }
+
+    #[test]
+    fn pct_with_and_without_percent_sign() {
+        let body = include_str!("../fixtures/espn/synthetic-pct.json");
+        let d = parse_game_detail("p", Sport::Basketball, 0, body).unwrap();
+        assert_eq!(row(&d, "fieldGoalPct").away, "54%");
+        assert_eq!(row(&d, "fieldGoalPct").home, "46%");
+        assert_eq!(pct_text("50.0"), "50.0%");
+        assert_eq!(pct_text("50.0%"), "50.0%");
+    }
+
+    #[test]
+    fn overtime_and_shootout_labels() {
+        let ot = parse_game_detail(
+            "ot",
+            Sport::CollegeFootball,
+            0,
+            include_str!("../fixtures/espn/synthetic-overtime.json"),
+        )
+        .unwrap();
+        assert_eq!(ot.period_labels, ["1", "2", "3", "4", "OT"]);
+        let so = parse_game_detail(
+            "so",
+            Sport::Hockey,
+            0,
+            include_str!("../fixtures/espn/synthetic-shootout.json"),
+        )
+        .unwrap();
+        assert_eq!(so.period_labels, ["1", "2", "3", "OT", "SO"]);
+    }
+
+    #[test]
+    fn missing_leaders_and_empty_boxscore_are_fine() {
+        let none = parse_game_detail(
+            "n",
+            Sport::CollegeFootball,
+            0,
+            include_str!("../fixtures/espn/synthetic-no-leaders.json"),
+        )
+        .unwrap();
+        assert!(none.leaders.is_empty());
+        assert_eq!(row(&none, "totalYards").away, "100");
+        let empty = parse_game_detail(
+            "e",
+            Sport::CollegeFootball,
+            0,
+            include_str!("../fixtures/espn/synthetic-empty-boxscore.json"),
+        )
+        .unwrap();
+        assert!(empty.team_stats.is_empty());
+        assert_eq!(empty.linescore[0].total, "3");
+        let quiet = parse_game_detail(
+            "q",
+            Sport::Basketball,
+            0,
+            include_str!("../fixtures/espn/synthetic-no-scoring.json"),
+        )
+        .unwrap();
+        match quiet.timeline {
+            Timeline::Runs {
+                runs, lead_changes, ..
+            } => {
+                assert!(runs.is_empty());
+                assert_eq!(lead_changes, 0);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}

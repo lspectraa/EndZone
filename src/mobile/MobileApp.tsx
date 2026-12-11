@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { createBridge, DEFAULT_SETTINGS, withoutSpoilerMode, type Bridge } from '../bridge';
+import { createBridge, DEFAULT_SETTINGS, type Bridge } from '../bridge';
 import { previewParams } from '../bridge/browser';
 import { createNativeMedia, type NativeMedia } from '../bridge/mobileNative';
 import { AppUpdateBanner } from '../components/AppUpdateBanner';
+import { NoGamesOn } from '../components/NoGamesOn';
 import { Dialog } from '../components/Dialog';
 import { SettingsPanel } from '../components/SettingsPanel';
 import type { SectionId } from '../components/settings/parts';
@@ -25,6 +26,7 @@ import {
   wallView,
 } from './lib/tileSlots';
 import { useAutoHide } from './lib/useAutoHide';
+import { hintAnchor, type HintAnchor } from './lib/hintAnchor';
 import { useLandscape } from './lib/useLandscape';
 import { useNativeMedia } from './lib/useNativeMedia';
 import { INITIAL_FOCUS, onFocus, ownChange, userMuteChanged, type FocusState } from './lib/focusPolicy';
@@ -33,7 +35,12 @@ import { gameFor, isCommercial, playableHere, promotionText, sessionLine, tileNa
 import type { TileRole } from './MobileTile';
 import { ControlsSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
 import { Icon } from './parts';
+import { LandscapeRail } from './LandscapeRail';
+import { MobileHeadlineFiller } from './MobileHeadlineFiller';
+import { NewsSheet } from './NewsSheet';
 import { Home } from './screens/Home';
+import { Feeds } from './screens/Feeds';
+import { News } from './screens/News';
 import { DirectorPage, PhonePage, SettingsList, type SettingsPage } from './screens/Settings';
 import {
   BenchInfo,
@@ -56,7 +63,7 @@ type Overlay =
   | { kind: 'swap'; tile: number | null; liveOnly: boolean }
   | null;
 
-const TABS: Tab[] = ['home', 'multiview'];
+const TABS: Tab[] = ['home', 'multiview', 'news'];
 const PROMO_TOAST_MS = 8_000;
 const INFO_TOAST_MS = 3_500;
 const DOUBLE_TAP_MS = 350;
@@ -74,6 +81,8 @@ interface MobilePreview {
   layout: LayoutChoice | null;
   chrome: 'hidden' | null;
   hint: boolean;
+  /** `tab=feeds` opens Manage feeds on the News tab. */
+  feeds: boolean;
 }
 
 function mobilePreview(search: string, browser: boolean): MobilePreview {
@@ -82,11 +91,30 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
   const tab = get('tab');
   const sheet = get('sheet');
   const page = get('page');
-  const PAGES = ['data', 'fav', 'dir', 'bb', 'brk', 'delay', 'news', 'time', 'upd', 'director', 'phone', 'sources'];
+  const PAGES = [
+    'data',
+    'fav',
+    'dir',
+    'bb',
+    'brk',
+    'delay',
+    'news',
+    'time',
+    'upd',
+    'director',
+    'phone',
+    'sources',
+  ];
   // The Games and Settings tabs are gone. Old links land on Live, and `tab=settings` opens the sheet.
   const settings = get('settings') === '1' || tab === 'settings';
   const mapped: Tab | null =
-    tab === 'multiview' ? 'multiview' : tab === 'home' || tab === 'games' || tab === 'settings' ? 'home' : null;
+    tab === 'multiview'
+      ? 'multiview'
+      : tab === 'news' || tab === 'feeds'
+        ? 'news'
+        : tab === 'home' || tab === 'games' || tab === 'settings'
+          ? 'home'
+          : null;
   return {
     tab: mapped && TABS.includes(mapped) ? mapped : null,
     settings,
@@ -97,6 +125,7 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
     layout: layoutChoice(get('layout')),
     chrome: get('chrome') === 'hidden' ? 'hidden' : null,
     hint: get('hint') === '1',
+    feeds: tab === 'feeds',
   };
 }
 
@@ -142,6 +171,9 @@ export function MobileApp({
   const [sourceCount, setSourceCount] = useState(0);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [hint, setHint] = useState(preview.hint);
+  const [hintBox, setHintBox] = useState<HintAnchor | null>(null);
+  const [feedsOpen, setFeedsOpen] = useState(preview.feeds);
+  const [storyId, setStoryId] = useState<string | null>(null);
   const [docHidden, setDocHidden] = useState(typeof document !== 'undefined' && document.hidden);
   /** Tiles whose stream is showing the error card. */
   const [broken, setBroken] = useState<Set<number>>(() => new Set());
@@ -164,7 +196,7 @@ export function MobileApp({
     void bridge
       .getSettings()
       .then((s) => {
-        const next = withoutSpoilerMode(s);
+        const next = s;
         settingsRef.current = next;
         setSettings(next);
         setSettingsReady(true);
@@ -234,7 +266,7 @@ export function MobileApp({
   const saveTimer = useRef<number | null>(null);
   const setMaster = useCallback(
     (patch: { masterVolume?: number; masterMuted?: boolean }) => {
-      const next = withoutSpoilerMode({ ...settingsRef.current, ...patch });
+      const next = { ...settingsRef.current, ...patch };
       settingsRef.current = next;
       setSettings(next);
       if (saveTimer.current != null) window.clearTimeout(saveTimer.current);
@@ -307,10 +339,7 @@ export function MobileApp({
       return changed ? next : prev;
     });
   }, [shownOrder]);
-  const order = useMemo(
-    () => displayOrder(shownOrder ?? [], program, layout),
-    [shownOrder, program, layout],
-  );
+  const order = useMemo(() => displayOrder(shownOrder ?? [], program, layout), [shownOrder, program, layout]);
 
   // Preview: open a sheet once the tiles are up.
   const sheetDone = useRef(false);
@@ -336,7 +365,7 @@ export function MobileApp({
     session: {
       active: onScreen,
       title: lt ? tileName(lt, lg) : 'EndZone',
-      subtitle: lt ? sessionLine(lg, lt, settings.spoilerFree) : '',
+      subtitle: lt ? sessionLine(lg, lt) : '',
       muted: settings.masterMuted || !!lt?.brk.muted,
     },
     background: prefs.backgroundAudio,
@@ -358,7 +387,11 @@ export function MobileApp({
   const view: 'mv' | 'player' | 'pip' = pip ? 'pip' : player ? 'player' : 'mv';
   const covered = view === 'mv' && tab !== 'multiview';
   const settingsSection: SectionId | null =
-    page === 'sources' ? 'src' : page && page !== 'director' && page !== 'phone' ? page : null;
+    page === 'sources'
+      ? 'src'
+      : page && page !== 'director' && page !== 'phone' && page !== 'news'
+        ? page
+        : null;
   const viewRef = useRef(view);
   viewRef.current = view;
   useBackLayer(overlay != null, () => setOverlay(null), BACK.overlay);
@@ -376,6 +409,8 @@ export function MobileApp({
     },
     BACK.settings,
   );
+  useBackLayer(storyId != null, () => setStoryId(null), BACK.gameSheet);
+  useBackLayer(feedsOpen, () => setFeedsOpen(false), BACK.feeds);
   useBackLayer(player && view !== 'pip', () => setPlayer(false), BACK.player);
   useBackLayer(tab !== 'home' && view === 'mv', () => setTab('home'), BACK.tab);
   useEffect(() => {
@@ -386,8 +421,31 @@ export function MobileApp({
     };
   }, []);
   // Sideways playback is the games only: no nav, no titles. The system bars hide with it.
-  const landscapeWatch =
-    landscape && (view === 'player' || (view === 'mv' && tab === 'multiview'));
+  const landscapeWatch = landscape && (view === 'player' || (view === 'mv' && tab === 'multiview'));
+  useEffect(() => {
+    if (!landscape || view !== 'mv' || tab !== 'multiview') {
+      setHintBox(null);
+      return;
+    }
+    const read = () => {
+      const tile = document.querySelector<HTMLElement>('.m-wall .m-tile[data-pos="0"]');
+      if (!tile) return;
+      const r = tile.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      const next = hintAnchor({ x: r.left, y: r.top, width: r.width, height: r.height });
+      setHintBox((cur) => (cur && cur.x === next.x && cur.y === next.y && cur.maxW === next.maxW ? cur : next));
+    };
+    read();
+    const tile = document.querySelector('.m-wall .m-tile[data-pos="0"]');
+    if (!tile || typeof ResizeObserver === 'undefined') return;
+    const obs = new ResizeObserver(read);
+    obs.observe(tile);
+    window.addEventListener('resize', read);
+    return () => {
+      obs.disconnect();
+      window.removeEventListener('resize', read);
+    };
+  }, [landscape, view, tab, snap?.now]);
   const autoHide = useAutoHide({
     enabled:
       view !== 'pip' &&
@@ -506,12 +564,12 @@ export function MobileApp({
   }, []);
   const setMargin = useCallback(
     (v: number) => {
-      const next = withoutSpoilerMode({ ...settingsRef.current, directorMargin: v });
+      const next = { ...settingsRef.current, directorMargin: v };
       settingsRef.current = next;
       setSettings(next);
       void bridge.saveSettings({ directorMargin: v }).then(
         (saved) => {
-          const shown = withoutSpoilerMode(saved);
+          const shown = saved;
           settingsRef.current = shown;
           setSettings(shown);
         },
@@ -662,6 +720,16 @@ export function MobileApp({
       .sort((a, b) => b.score - a.score)[0];
     return r ? { tile: r.tile, label: r.matchup } : null;
   })();
+  const spare =
+    view === 'mv' &&
+    (layout === 'grid' || layout === 'one_plus_three') &&
+    order.length > 0 &&
+    order.length < 4 &&
+    settings.newsFillTiles &&
+    snap.news.length > 0
+      ? 4 - order.length
+      : 0;
+  const finalUp = items.some((w) => w.role !== 'hidden' && w.tile.brk.state === 'final');
 
   const slabTile = overlay?.kind === 'slab' ? snap.tiles.find((t) => t.index === overlay.tile) : undefined;
   const slabItems: SlabItem[] = slabTile
@@ -722,7 +790,8 @@ export function MobileApp({
       ]
     : [];
 
-  const navHidden = view !== 'mv' || (tab === 'multiview' && (!chromeUp || landscape));
+  const navHidden = view !== 'mv' || landscape || (tab === 'multiview' && !chromeUp);
+  const showRail = landscape && view === 'mv' && tab !== 'multiview';
   const dockShown = (view === 'player' || (view === 'mv' && tab === 'multiview')) && chromeUp;
   const appStyle = {} as CSSProperties;
 
@@ -737,6 +806,7 @@ export function MobileApp({
       data-dock={dockShown ? '1' : undefined}
       data-toast={laneToast ? '1' : undefined}
       data-landscape={landscapeWatch ? '1' : undefined}
+      data-rail={showRail ? '1' : undefined}
       style={appStyle}
     >
       <main
@@ -792,7 +862,6 @@ export function MobileApp({
             now: snap.now,
             masterVolume: settings.masterVolume,
             masterMuted: settings.masterMuted,
-            spoilerFree: settings.spoilerFree,
             sampleMs,
             maxHeight,
             onTap,
@@ -806,6 +875,18 @@ export function MobileApp({
             onStreamError,
           }}
         >
+          {Array.from({ length: spare }, (_, i) => (
+            <MobileHeadlineFiller
+              key={`fill-${i}`}
+              cards={snap.news}
+              now={snap.now}
+              width={layout === 'one_plus_three' ? 160 : 190}
+              height={layout === 'one_plus_three' ? 140 : 220}
+              controls={dockShown}
+              order={(order.length + i) * 10}
+              onOpen={setStoryId}
+            />
+          ))}
           {view === 'mv' && layout === 'one_plus_three' && order.length > 1 && (
             <p className="m-benchk kick" style={{ order: 5 } as CSSProperties}>
               Bench
@@ -824,34 +905,22 @@ export function MobileApp({
                   snap={snap}
                   position={k + 1}
                   guard={guardOf(slots, i)}
-                  spoilerFree={settings.spoilerFree}
                   listening={listening === i}
                   a={rowActions}
                 />
               ) : null;
             })}
           {view === 'mv' && layout === 'grid' && (
-            <GridRows
-              order={order}
-              snap={snap}
-              listening={listening}
-              spoilerFree={settings.spoilerFree}
-              a={rowActions}
-            />
+            <GridRows order={order} snap={snap} listening={listening} a={rowActions} />
           )}
         </Wall>
         {view === 'mv' && shown.length === 0 && (
-          <div className="m-empty-card">
-            <b>Nothing on screen</b>
-            <p>
-              {sourceCount === 0
-                ? 'EndZone ships with no sources. Add your own streams in Settings › Sources.'
-                : 'Pick a game on Live to put it on screen.'}
-            </p>
-            <button type="button" className="m-btn sm" onClick={() => setTab('home')}>
-              Live
-            </button>
-          </div>
+          <NoGamesOn
+            variant={landscape ? 'landscape' : 'phone'}
+            parked={snap.games.filter((g) => g.status === 'halftime').length}
+            firstRun={sourceCount === 0}
+            onHome={() => setTab('home')}
+          />
         )}
         {view === 'player' && pt && (
           <div className="m-pinfo">
@@ -862,7 +931,7 @@ export function MobileApp({
               onBack={(tile) => void send({ type: 'its_back', tile })}
               onListen={listen}
             />
-            <PlayerHero t={pt} snap={snap} spoilerFree={settings.spoilerFree} />
+            <PlayerHero t={pt} snap={snap} />
             <div className="m-pchips">
               <span className={`m-chip2${snap.directorOn ? ' on' : ''}`}>
                 <Icon name="speaker" />
@@ -883,17 +952,41 @@ export function MobileApp({
               rows={snap.scores}
               shown={shown}
               slotScores={slotScores}
-              spoilerFree={settings.spoilerFree}
               onPick={(tile) => void send({ type: 'feature', tile })}
             />
           </div>
         )}
       </main>
 
-      {hint && view === 'mv' && tab === 'multiview' && (
-        <div className="m-hintbar" role="status">
+      {hint && view === 'mv' && tab === 'multiview' && !finalUp && overlay?.kind !== 'controls' && (
+        <div
+          className="m-hintbar"
+          role="status"
+          data-place={landscape ? 'in-tile' : 'below-wall'}
+          data-anchor={landscape ? '0' : undefined}
+          style={
+            landscape && hintBox
+              ? ({
+                  ['--hint-x' as string]: `${hintBox.x}px`,
+                  ['--hint-y' as string]: `${hintBox.y}px`,
+                  ['--hint-w' as string]: `${hintBox.maxW}px`,
+                } as CSSProperties)
+              : undefined
+          }
+        >
           Tap the screen for controls
         </div>
+      )}
+      {showRail && (
+        <LandscapeRail
+          tab={feedsOpen ? 'feeds' : tab === 'news' ? 'news' : 'home'}
+          badge={shown.length}
+          onTab={(next) => {
+            setFeedsOpen(false);
+            setStoryId(null);
+            setTab(next);
+          }}
+        />
       )}
 
       {covered && (
@@ -918,9 +1011,47 @@ export function MobileApp({
                 void send({ type: 'add_slot', tile }).then((ok) => ok && toast(`Tile ${tile + 1} on screen`))
               }
               onFind={(g) => void watchGame(g, (tile) => setPendingAdd({ tile, replace: null }))}
+              onOpenNews={setStoryId}
+              onAllNews={() => {
+                setTab('news');
+                setFeedsOpen(false);
+              }}
+              bridge={bridge}
+            />
+          )}
+          {tab === 'news' && !feedsOpen && (
+            <News
+              bridge={bridge}
+              now={snap.now}
+              newsRev={snap.newsRev}
+              games={snap.games}
+              onOpen={setStoryId}
+              onFeeds={() => setFeedsOpen(true)}
+            />
+          )}
+          {tab === 'news' && feedsOpen && (
+            <Feeds
+              bridge={bridge}
+              settings={settings}
+              now={snap.now}
+              onChange={setSettings}
+              onBack={() => setFeedsOpen(false)}
             />
           )}
         </div>
+      )}
+      {storyId && (
+        <NewsSheet
+          id={storyId}
+          bridge={bridge}
+          onClose={() => setStoryId(null)}
+          onWatch={(gameId) => {
+            const game = snap.games.find((g) => g.id === gameId);
+            if (game) void watchGame(game, (tile) => setPendingAdd({ tile, replace: null }));
+            setStoryId(null);
+          }}
+          openNews={(id) => void bridge.openNews(id)}
+        />
       )}
 
       <ToastLane toast={laneToast} />
@@ -939,6 +1070,8 @@ export function MobileApp({
           tab={tab}
           onTab={(t) => {
             setTab(t);
+            setFeedsOpen(false);
+            setStoryId(null);
             setSettingsOpen(false);
             setPage(null);
             autoHide.poke();
@@ -980,7 +1113,6 @@ export function MobileApp({
           tile={overlay.tile}
           shown={shown}
           liveOnly={overlay.liveOnly}
-          spoilerFree={settings.spoilerFree}
           onClose={() => setOverlay(null)}
           onPick={(incoming) => {
             setOverlay(null);
@@ -1029,7 +1161,16 @@ export function MobileApp({
               prefs={prefs}
               sourceCount={sourceCount}
               appVersion={appUpdate.currentVersion}
-              onOpen={setPage}
+              onOpen={(p) => {
+                if (p === 'news') {
+                  setSettingsOpen(false);
+                  setPage(null);
+                  setTab('news');
+                  setFeedsOpen(true);
+                  return;
+                }
+                setPage(p);
+              }}
             />
           )}
           {page === 'director' && (
@@ -1077,7 +1218,7 @@ export function MobileApp({
           initialTab={settingsSection}
           closeLabel="Settings"
           onChange={(s) => {
-            const next = withoutSpoilerMode(s);
+            const next = s;
             settingsRef.current = next;
             setSettings(next);
           }}
@@ -1105,20 +1246,12 @@ export function MobileApp({
 }
 
 /** Player score hero: logos, names, scores, clock and down, win probability. */
-function PlayerHero({
-  t,
-  snap,
-  spoilerFree,
-}: {
-  t: { index: number; gameId: string | null };
-  snap: UiSnapshot;
-  spoilerFree: boolean;
-}) {
+function PlayerHero({ t, snap }: { t: { index: number; gameId: string | null }; snap: UiSnapshot }) {
   const g = snap.games.find((x) => x.id === t.gameId);
   if (!g) return null;
   const tile = snap.tiles.find((x) => x.index === t.index);
-  const hide = spoilerFree || g.status === 'scheduled' || !!g.scorePending;
-  const wp = g.homeWp != null && !spoilerFree ? Math.round((1 - g.homeWp) * 100) : null;
+  const hide = g.status === 'scheduled' || !!g.scorePending;
+  const wp = g.homeWp != null ? Math.round((1 - g.homeWp) * 100) : null;
   return (
     <section className="m-phero" aria-label={`${matchup(g)} score`}>
       <div className="side">

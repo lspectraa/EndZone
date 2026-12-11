@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createBridge, DEFAULT_SETTINGS, withoutSpoilerMode, type Bridge } from './bridge';
+import { createBridge, DEFAULT_SETTINGS, type Bridge } from './bridge';
 import { previewParams } from './bridge/browser';
 import { Dock, DockStrip, type AudioReadout, type DockMenu } from './components/Dock';
 import type { Quality } from './lib/multiview';
@@ -9,9 +9,14 @@ import { SettingsPanel } from './components/SettingsPanel';
 import type { SectionId } from './components/settings/parts';
 import { ShortcutsSheet } from './components/ShortcutsSheet';
 import { Stage, type SwapRequest } from './components/Stage';
+import { multiviewState } from './lib/multiviewState';
 import { Ticker } from './components/Ticker';
 import { Toasts, type ToastItem } from './components/Toasts';
-import { TopBar } from './components/TopBar';
+import { DEFAULT_NEWS_FILTERS, type NewsFilterState } from './components/news/NewsFilters';
+import { FeedsPage } from './components/news/FeedsPage';
+import { NewsPage } from './components/news/NewsPage';
+import { NewsSummary } from './components/news/NewsSummary';
+import { TopBar, type AppScreen } from './components/TopBar';
 import { Wipe } from './components/Wipe';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { useAppUpdate } from './updater/useAppUpdate';
@@ -77,17 +82,18 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [panel, setPanel] = useState<'settings' | null>(null);
   // Settings opens on Data from the gear, and on Sources from the Sources button, `S` or a tile.
   const [settingsTab, setSettingsTab] = useState<SectionId>('data');
-  const [screen, setScreen] = useState<'home' | 'watch'>(() => {
+  const [screen, setScreen] = useState<AppScreen>(() => {
     const browser = (injected?.kind ?? 'browser') === 'browser';
-    if (
-      browser &&
-      typeof location !== 'undefined' &&
-      previewParams(location.search).screen === 'live'
-    )
-      return 'home';
+    const opened =
+      browser && typeof location !== 'undefined' ? previewParams(location.search).screen : null;
+    if (opened === 'news') return 'news';
+    if (opened === 'feeds') return 'feeds';
+    if (opened === 'live') return 'home';
     return 'watch';
   });
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [summaryId, setSummaryId] = useState<string | null>(null);
+  const [newsFilters, setNewsFilters] = useState<NewsFilterState>(DEFAULT_NEWS_FILTERS);
   const channels = useLinearChannels(bridge, settings.savedAddons);
   const [railOpen, setRailOpen] = useState(() => {
     try {
@@ -252,7 +258,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     void bridge
       .getSettings()
       .then((s) => {
-        const next = withoutSpoilerMode(s);
+        const next = s;
         settingsRef.current = next;
         setSettings(next);
         setSettingsReady(true);
@@ -404,7 +410,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   /** Master volume / mute: applied at once, saved shortly after (a drag sends many values). */
   const setMaster = useCallback(
     (patch: { masterVolume?: number; masterMuted?: boolean }) => {
-      const next = withoutSpoilerMode({ ...settingsRef.current, ...patch });
+      const next = { ...settingsRef.current, ...patch };
       settingsRef.current = next;
       setSettings(next);
       if (saveTimer.current != null) window.clearTimeout(saveTimer.current);
@@ -463,8 +469,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       else if (t.hadAudio && !s?.directorOn) {
         await send({ type: 'set_audio_tile', tile });
         toast(`Tile ${tile + 1} keeps playing · sound back on`);
-      } else if (!s?.directorOn)
-        toast(`Tile ${tile + 1} keeps playing · press Listen for its sound`);
+      } else if (!s?.directorOn) toast(`Tile ${tile + 1} keeps playing · press Listen for its sound`);
       else toast(`Tile ${tile + 1} keeps playing`);
     },
     [send, toast],
@@ -528,11 +533,12 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   // Keyboard map (NOTES "Keyboard map"): 1–8 focus, Enter pin (on the tile), Z make main, W swap,
   // G next layout, Esc closes a menu then unpins · M mute all, ↑/↓ volume, V hear this tile
   // (only while the director is off; otherwise the audio follows the director) ·
-  // H controls, , / . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, ?.
+  // H controls, / . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, ?.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (panel || sheet || liveSheet || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTyping(e.target)) return;
+      if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
       if (/^[1-8]$/.test(e.key)) {
         const el = document.querySelector<HTMLElement>(`[data-tile="${Number(e.key) - 1}"]:not([inert])`);
         if (el) {
@@ -543,6 +549,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       }
       const k = e.key.toLowerCase();
       if (e.key === 'Escape') {
+        if (screen === 'feeds') {
+          setScreen('news');
+          e.preventDefault();
+          return;
+        }
         if (swap) setSwap(null);
         else if (menu) setMenu(null);
         else if (snap?.pinned != null) void send({ type: 'unpin' });
@@ -558,7 +569,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       if (k === 'arrowup' || k === 'arrowdown') {
         if (inside('.dock, .strip, .pop, [role="menu"], [role="slider"]')) return;
         nudgeVolume(k === 'arrowup' ? 5 : -5);
-      }       else if (k === 'd' && snap) void send({ type: 'set_director', on: !snap.directorOn });
+      } else if (k === 'd' && snap) void send({ type: 'set_director', on: !snap.directorOn });
       else if (k === 's') openSources();
       else if (k === 'b' || k === 'n') {
         const ft = focusedTile();
@@ -577,14 +588,15 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         else toast('No final card on this tile');
       } else if (k === 'z') {
         if (needTile()) makeMain(t!);
-      }       else if (k === 'v') {
+      } else if (k === 'v') {
         if (!snap?.directorOn && needTile()) giveAudio(t!);
       } else if (k === 'w') {
         if (needTile()) {
           const btn = document.querySelector<HTMLElement>(`[data-tile="${t}"] [aria-label^="Swap the game"]`);
           openSwap(t!, btn?.getBoundingClientRect() ?? null, false);
         }
-      } else if (k === 'r') {
+      } else if (k === 'j') setScreen('news');
+      else if (k === 'r') {
         const retry =
           t != null ? document.querySelector<HTMLElement>(`[data-tile="${t}"] .play-error .btn`) : null;
         if (retry) retry.click();
@@ -601,6 +613,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     panel,
     sheet,
     liveSheet,
+    screen,
     swap,
     menu,
     snap,
@@ -676,10 +689,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   ];
 
   return (
-    <div
-      className={`app${rm ? ' rm' : ''}${railOpen ? '' : ' rail-off'}`}
-      data-theme="floodlight"
-    >
+    <div className={`app${rm ? ' rm' : ''}${railOpen ? '' : ' rail-off'}`} data-theme="floodlight">
       <a className="skip" href="#stage">
         Skip to games
       </a>
@@ -694,12 +704,37 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         onSettings={openSettings}
         onHome={() => setScreen('home')}
         onWatch={() => setScreen('watch')}
-        home={screen === 'home'}
+        onNews={() => setScreen('news')}
+        screen={screen}
         railOpen={railOpen}
         onToggleRail={() => setRailOpen((on) => !on)}
       />
       <Ticker games={games.filter((g) => showsOnHome(g))} featuredGame={featuredTile?.gameId ?? null} />
-      {screen === 'home' && snap ? (
+      {screen === 'feeds' ? (
+        <FeedsPage
+          bridge={bridge}
+          settings={settings}
+          now={snap?.now ?? 0}
+          onChange={(s) => {
+            settingsRef.current = s;
+            setSettings(s);
+          }}
+          onBack={() => setScreen('news')}
+        />
+      ) : screen === 'news' ? (
+        <NewsPage
+          bridge={bridge}
+          now={snap?.now ?? 0}
+          newsRev={snap?.newsRev}
+          filters={newsFilters}
+          onFilters={setNewsFilters}
+          feeds={settings.newsFeeds}
+          favorites={settings.favoriteTeams}
+          games={games}
+          onOpen={setSummaryId}
+          onManage={() => setScreen('feeds')}
+        />
+      ) : screen === 'home' && snap ? (
         <Home
           games={games}
           scores={snap.scores}
@@ -715,7 +750,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
               inBreak: t.brk.muted || ['break', 'halftime', 'intermission', 'delay'].includes(t.brk.state),
             }))}
           mode={snap.mode}
-          spoilerFree={settings.spoilerFree}
           animateTitle={!titlePlayed && !rm}
           onTitlePlayed={() => setTitlePlayed(true)}
           favorites={settingsReady ? settings.favoriteTeams : []}
@@ -737,13 +771,13 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
                   const favoriteTeams = has
                     ? cur.filter((t) => favoriteKey(t.sport, t.id) !== favoriteKey(team.sport, team.id))
                     : [...cur, team];
-                  const next = withoutSpoilerMode({ ...settingsRef.current, favoriteTeams });
+                  const next = { ...settingsRef.current, favoriteTeams };
                   settingsRef.current = next;
                   setSettings(next);
                   void bridge
                     .saveSettings({ favoriteTeams })
                     .then((saved) => {
-                      const shown = withoutSpoilerMode(saved);
+                      const shown = saved;
                       settingsRef.current = shown;
                       setSettings(shown);
                     })
@@ -753,6 +787,13 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           }
           onWatch={() => setScreen('watch')}
           onSheetChange={setLiveSheet}
+          news={snap.news}
+          newsAt={snap.now}
+          newsOnLive={settings.newsOnLive}
+          bridge={bridge}
+          detailRev={snap.detailRev ?? 0}
+          onOpenNews={setSummaryId}
+          onAllNews={() => setScreen('news')}
         />
       ) : snap ? (
         <Stage
@@ -764,11 +805,18 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           reducedMotion={rm}
           useMpvForTuners={settings.useMpvForTuners}
           breakCheckMs={settings.breakCheckMs}
-          spoilerFree={settings.spoilerFree}
           layout={layout}
           layoutAuto={layoutAuto}
           autoStyle={snap.autoStyle}
           now={snap.now}
+          news={snap.news}
+          newsFill={settings.newsFillTiles}
+          onOpenNews={setSummaryId}
+          board={multiviewState(
+            snap.tiles,
+            snap.tiles.filter((t) => t.source).length,
+          )}
+          onHome={() => setScreen('home')}
           audioTile={snap.audioTile}
           audioFollow={snap.directorOn}
           masterVolume={settings.masterVolume}
@@ -857,12 +905,27 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
             setScreen('watch');
           }}
           onRemove={removeTile}
-          onOpen={(url) => void bridge.openExternal(url)}
+          onOpen={setSummaryId}
         />
       )}
       <Toasts items={toasts} ready={snap != null} />
       {appUpdate.bannerVisible && appUpdate.availableUpdate && (
         <AppUpdateBanner update={appUpdate.availableUpdate} onDismiss={appUpdate.dismissBanner} />
+      )}
+      {summaryId && (
+        <NewsSummary
+          id={summaryId}
+          bridge={bridge}
+          onClose={() => setSummaryId(null)}
+          onWatch={(gameId) => {
+            setSummaryId(null);
+            const replacing = snap?.featured ?? 0;
+            void openGame(gameId, replacing, false);
+          }}
+          openNews={(id) => {
+            void bridge.openNews(id);
+          }}
+        />
       )}
       {panel === 'settings' && (
         <SettingsPanel
@@ -873,11 +936,15 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           reducedMotion={rm}
           initialTab={settingsTab}
           onChange={(s) => {
-            const next = withoutSpoilerMode(s);
+            const next = s;
             settingsRef.current = next;
             setSettings(next);
           }}
           onClose={closeSettings}
+          onManageFeeds={() => {
+            setPanel(null);
+            setScreen('feeds');
+          }}
           onNudgeDelay={(tile, delta) => void send({ type: 'nudge_delay', tile, delta_ms: delta })}
           onFollowPicture={(tile, follow) => void send({ type: 'set_delay_follow', tile, on: follow })}
           appUpdate={appUpdate}

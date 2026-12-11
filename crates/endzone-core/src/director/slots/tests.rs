@@ -471,7 +471,7 @@ fn labels_an_audio_move_to_an_off_screen_game_as_a_listening_promotion() {
 }
 
 #[test]
-fn ignores_a_suppression_for_a_cut() {
+fn a_removed_tile_stays_off_even_when_it_becomes_the_program() {
     let scores = with(&BASE4, &[(4, 1.0)]);
     let o = lp(0, 0);
     let (s, t) = settled(&scores, &o);
@@ -479,8 +479,14 @@ fn ignores_a_suppression_for_a_cut() {
     assert_eq!(removed.suppressed[&3], t + rules().remove_ms);
     let filled = run(&removed, &inp(t, &scores, &o));
     assert_eq!(filled.order, [0, 1, 2, 4]);
+    // A user remove (including a stream that will not play) holds through a later cut.
     let cut = run(&filled, &inp(t + 1000, &scores, &lp(3, 3)));
-    assert!(cut.order.contains(&3));
+    assert!(!cut.order.contains(&3));
+    assert!(
+        run(&filled, &inp(t + rules().remove_ms + 1, &scores, &lp(3, 3)))
+            .order
+            .contains(&3)
+    );
 }
 
 // ---- Keep ----

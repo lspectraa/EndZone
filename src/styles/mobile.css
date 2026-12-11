@@ -1489,7 +1489,7 @@
 .m-hintbar {
   position: absolute;
   left: 50%;
-  bottom: calc(var(--m-bot) + 24px);
+  bottom: calc(var(--m-bot) + 8px);
   z-index: 40;
   transform: translateX(-50%);
   padding: 8px 16px;
@@ -2482,4 +2482,219 @@
 .update-banner--mobile .update-banner-actions button {
   min-height: var(--m-hit);
   padding: 8px 16px;
+}
+
+/* ---------- phone news ---------- */
+.m-news-bar,
+.m-news-chips,
+.m-news-tabs {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.m-news-tabs,
+.m-news-chips {
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  margin: 8px 0;
+}
+.m-news-tabs button,
+.m-news-chips button {
+  scroll-snap-align: start;
+  min-height: var(--m-hit);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font: 700 12px var(--f-ui);
+  white-space: nowrap;
+}
+.m-news-chips button[aria-checked='true'],
+.m-news-tabs button[aria-selected='true'] {
+  border-color: var(--acc);
+  color: var(--ink);
+}
+.m-ncard {
+  display: grid;
+  grid-template-columns: 105px minmax(0, 1fr);
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: none;
+  color: inherit;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.m-ncard img,
+.m-ncard-g {
+  width: 105px;
+  height: 70px;
+  object-fit: cover;
+  background: var(--panel);
+  display: grid;
+  place-items: center;
+}
+.m-ncard-h {
+  display: -webkit-box;
+  -webkit-line-clamp: var(--hl-row-title-lines, 3);
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font: 700 16px/1.25 var(--f-ui);
+}
+.m-ncard-m,
+.m-ncard-s {
+  color: var(--news-meta);
+  font: 500 12px var(--f-ui);
+}
+.m-feedadd {
+  position: sticky;
+  bottom: 0;
+  background: var(--panel);
+  padding: 8px 0;
+}
+.m-hfill {
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 8px;
+}
+.m-wall[data-view='p13'] .m-hfill {
+  grid-column: 1;
+}
+.m-hfill header {
+  font: 700 12px var(--f-ui);
+  margin-bottom: 4px;
+}
+.m-hfill ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.m-hfill button {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: none;
+  color: inherit;
+  padding: 4px 0;
+}
+.m-hfill strong {
+  display: -webkit-box;
+  -webkit-line-clamp: var(--hl-row-title-lines, 3);
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.m-hfill.narrow .m-hfill-g,
+.m-hfill.narrow img {
+  width: 32px;
+  height: 32px;
+}
+.m-hfill .m-hfill-g,
+.m-hfill img {
+  width: 56px;
+  height: 36px;
+  object-fit: cover;
+  background: var(--panel);
+}
+.m-gtabs [role='tablist'] {
+  display: flex;
+  gap: 8px;
+}
+.m-gtabs [role='tab'] {
+  min-height: var(--m-hit);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font: 800 12px var(--f-ui);
+}
+.m-gtabs [role='tab'][aria-selected='true'] {
+  border-color: var(--acc);
+  color: var(--ink);
+}
+
+/* ---------- landscape rail, home columns, hint inside one tile ---------- */
+.m-railnav {
+  position: absolute;
+  z-index: 40;
+  top: var(--m-top);
+  bottom: var(--m-bot);
+  left: var(--m-left);
+  width: var(--m-rail-w);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+.m-railnav button {
+  min-height: var(--m-hit);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 700 12px var(--f-ui);
+}
+.m-railnav button[aria-current='page'] {
+  border-left: 3px solid var(--acc);
+}
+.m-railbadge {
+  display: block;
+  font: 700 11px var(--f-num);
+}
+.m-app[data-rail='1'] .m-stage,
+.m-app[data-rail='1'] .m-page {
+  left: calc(var(--m-left) + var(--m-rail-w));
+}
+.m-app[data-rail='1'] .m-home .m-chips {
+  display: none;
+}
+.m-app[data-rail='1'] .m-home {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  column-gap: 12px;
+}
+.m-app[data-rail='1'] .m-home .m-tab,
+.m-app[data-rail='1'] .m-home .m-ticker,
+.m-app[data-rail='1'] .m-home .m-status,
+.m-app[data-rail='1'] .m-home .m-head,
+.m-app[data-rail='1'] .m-home .m-livesum,
+.m-app[data-rail='1'] .m-home .m-games {
+  grid-column: 1 / -1;
+}
+.m-app[data-rail='1'] .m-home .m-hero,
+.m-app[data-rail='1'] .m-home .m-cta,
+.m-app[data-rail='1'] .m-home .m-story {
+  grid-column: 1;
+}
+.m-app[data-rail='1'] .m-home [aria-label='Headlines'] {
+  grid-column: 2;
+  grid-row: 6 / span 3;
+}
+.m-app[data-rail='1'] .m-news-filters {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+.m-app[data-rail='1'] .m-news-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 12px;
+}
+.m-app[data-rail='1'] .m-gsheet .m-sheet-scroll {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 12px;
+}
+.m-app[data-rail='1'] .m-gsheet .m-gtabs {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+}
+.m-app[data-landscape='1'] .m-hintbar {
+  left: var(--hint-x, 50%);
+  top: var(--hint-y, auto);
+  bottom: auto;
+  max-width: var(--hint-w, 60%);
+  transform: translate(-50%, -100%);
 }

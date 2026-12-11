@@ -11,7 +11,7 @@ export function YourTeams({
   games,
   tiles,
   pendingId,
-  spoilerFree,
+
   onPlay,
   onGoWatch,
 }: {
@@ -19,11 +19,11 @@ export function YourTeams({
   games: readonly GameView[];
   tiles: readonly OpenTile[];
   pendingId: string | null;
-  spoilerFree: boolean;
   onPlay: (game: GameView) => void;
   onGoWatch: () => void;
 }) {
-  if (favorites.length === 0) return <p className="card-note">Star a team on a game card to follow it here.</p>;
+  if (favorites.length === 0)
+    return <p className="card-note">Star a team on a game card to follow it here.</p>;
   return (
     <ul className="favs">
       {favorites.map((team) => {
@@ -44,8 +44,8 @@ export function YourTeams({
                       : `${game.status === 'final' ? 'Final' : game.clockLabel} · ${game.away.abbr} `}
                     {game.scorePending ? null : (
                       <>
-                        <Score n={game.awayScore} spoilerFree={spoilerFree} />–
-                        <Score n={game.homeScore} spoilerFree={spoilerFree} /> {game.home.abbr}
+                        <Score n={game.awayScore} />–
+                        <Score n={game.homeScore} /> {game.home.abbr}
                       </>
                     )}
                   </>

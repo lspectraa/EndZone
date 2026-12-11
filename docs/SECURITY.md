@@ -21,7 +21,7 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 ## IPC surface
 
-The shell exposes **37 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
+The shell exposes **43 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
 pass 2 added `retry_data`, which takes no arguments and only clears the data-feed backoff; the
 mirror, game and linear-channel commands came with the source work; the Android app added
 `mobile_media`; the auto updater (2026-12-06, ADR-013) added the five Android update commands.
@@ -107,8 +107,14 @@ Input checks on the commands:
 | `save_source` | a playlist or tuner is saved only from the channels the shell itself read for the preview (matched by address), so the UI can't invent a URL, clear a channel's DRM flag or add headers. Pasted text is parsed again in the shell. Stream links pass the strict URL rules; headers go through `clean_headers` (Referer / User-Agent allowed, connection and credential headers refused). Adding only saves |
 | `edit_source`, `remove_source_entry`, `undo_remove_source`, `list_channels`, `pin_stream` | a tagged enum for edits; ids must exist; names are cleaned and capped; a new stream or add-on address passes the same URL rules. Undo works only within ten seconds (in memory) |
 | `check_source`, `refresh_source`, `test_stream`, `addon_details` | manual only. One bounded request per source through the normal client; a Test reads at most 64 KiB and never plays anything |
-| `save_settings` | known keys only; ranges clamped; feed URLs validated; ESPN needs the acknowledgement |
+| `save_settings` | known keys only; ranges clamped; feed URLs validated; built-in feed URLs come from the table, never from the patch; ESPN needs the acknowledgement |
 | `set_secret` | ≤ 256 characters, no control characters. It never returns the value; the UI only gets "set (…last 4)" |
+| `get_news` | query fields clamped (`limit ≤ 60`); returns plain text and local image URLs only |
+| `get_feeds` | no arguments |
+| `check_feed` | URL through `parse_http_url`; bounded probe (2 MiB, same redirect rules); nothing saved |
+| `refresh_news` | optional feed id must exist |
+| `open_news` | an id only; opens the **stored** http(s) URL; the webview never passes a URL |
+| `game_detail` | the game id must be on the board; ESPN acknowledgement and adapter checked; renews a 150 s lease |
 | `open_external` | http(s) only, strict URL rules |
 | `open_provider_window` | strict URL rules, tile < 8. The window navigates only to http(s) and has no IPC. Not built on Android (the mobile stub is never granted) |
 | `find_another_stream` | tile index only. The replacement comes from the shell's catalog search, never a URL from the UI. Refuses demo mode, a tile with no stream, and a linear channel |
@@ -125,7 +131,7 @@ Production (`app.security.csp`):
 
 ```text
 default-src 'self' ipc: http://ipc.localhost; script-src 'self'; style-src 'self';
-img-src 'self' data: blob: ezlogo: http://ezlogo.localhost; font-src 'self';
+img-src 'self' data: blob: ezlogo: http://ezlogo.localhost ezimg: http://ezimg.localhost; font-src 'self';
 media-src 'self' blob: data: http: https:;
 connect-src 'self' ipc: http://ipc.localhost http: https:; frame-src https://www.youtube-nocookie.com;
 worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -136,9 +142,10 @@ worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';
 - **Remote images are not allowed.** Team logos from the data feeds (on by default since the
   ADR-003 amendment of 2026-11-17) are downloaded by the shell, not the webview, and served from
   the local cache through the `ezlogo:` URI scheme (`http://ezlogo.localhost` is the same scheme
-  as Windows/Android webviews spell it). That scheme is the only `img-src` addition. Earlier
-  builds allowed `img-src https:` so feed logos could load straight from the feed's image host;
-  that allowance is gone.
+  as Windows/Android webviews spell it). News pictures follow the same rules through `ezimg:`
+  (1 MiB per file, 64 MiB total, https only, no SVG). Those two schemes are the only `img-src`
+  additions. Earlier builds allowed `img-src https:` so feed logos could load straight from the
+  feed's image host; that allowance is gone.
 - **Logo cache** (`src-tauri/src/logos.rs`): https only on every hop (at most 3 redirects, each
   re-checked by the core URL rules: no credentials, no local hosts), no cookies, 10 s timeout,
   512 KiB per file, the body must sniff as PNG/JPEG/GIF/WebP (no SVG is ever served, whatever
@@ -177,6 +184,12 @@ worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';
   under this CSP in the Xvfb smoke run.
 
 ## Untrusted input rules
+
+**Feeds (RSS/Atom).** A DOCTYPE is refused. Depth is at most 32. A document is refused past
+200 000 events, 2 MiB or 200 items. Text becomes plain text: tags stripped, entities decoded
+once, controls and bidi marks removed, length caps applied. Link and image URLs go through
+`parse_http_url`; images are https only. Tracking parameters are stripped. Nothing from a feed
+is rendered as HTML (the ESLint `dangerouslySetInnerHTML` rule).
 
 **URLs** (`parse_http_url`, used everywhere a URL enters):
 
@@ -334,6 +347,8 @@ Mirrors Texture Manager 2 (`docs/RELEASING.md`).
   moderate advisories, all in dev-only tooling.
 - **Rust advisories.** `cargo audit` isn't installed in this environment, so Rust
   dependencies haven't been scanned. Run it before release.
+- A user-added feed whose public host name resolves to a private address is fetched; there is
+  no resolve-time check, as for every other user URL today.
 
 ## Pass 2: data-feed errors
 

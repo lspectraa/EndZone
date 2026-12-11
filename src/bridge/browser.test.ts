@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { UiSnapshot } from '../types';
 import { audibleTile, BrowserBridge, previewParams } from './browser';
 
@@ -15,6 +15,20 @@ async function open(query: string) {
   return { b, snap: () => last!, stop };
 }
 const tile = (s: UiSnapshot, i: number) => s.tiles.find((t) => t.index === i)!;
+
+describe('finals', () => {
+  it('browser driver closes after 5:00', async () => {
+    const start = 1_700_000_000_000;
+    vi.spyOn(Date, 'now').mockReturnValue(start);
+    const { b, snap, stop } = await open('t1=final');
+    expect(tile(snap(), 0).closesAt).toBe(snap().now + 300_000);
+    vi.spyOn(Date, 'now').mockReturnValue(start + 300_000);
+    await b.command({ type: 'unpin' });
+    expect(snap().tiles.some((t) => t.index === 0)).toBe(false);
+    stop();
+    vi.restoreAllMocks();
+  });
+});
 
 describe('browser bridge audio rules (mirror of engine.rs)', () => {
   it('R1 + R6: only the featured audio tile is heard with follow on', async () => {
@@ -146,11 +160,10 @@ describe('browser bridge settings', () => {
   it('loads a stored "collapse" break presentation as the default, without an error', async () => {
     localStorage.setItem(
       'endzone.preview.settings',
-      JSON.stringify({ breakPresentation: 'collapse', spoilerFree: true, masterVolume: 40 }),
+      JSON.stringify({ breakPresentation: 'collapse', masterVolume: 40 }),
     );
     try {
       const s = await new BrowserBridge(2000, '?freeze=1').getSettings();
-      expect(s.spoilerFree).toBe(true);
       expect(s.masterVolume).toBe(40);
       expect(s.masterMuted).toBe(false);
       expect(s.scoreboardPollMs).toBe(15_000);
@@ -176,11 +189,57 @@ describe('browser bridge settings', () => {
   });
 });
 
+describe('browser', () => {
+  it('old preview settings with spoilerFree still load', async () => {
+    localStorage.setItem(
+      'endzone.preview.settings',
+      JSON.stringify({ spoilerFree: true, masterVolume: 40, breakPresentation: 'collapse' }),
+    );
+    try {
+      const { b, snap, stop } = await open('');
+      const s = await b.getSettings();
+      expect(s.masterVolume).toBe(40);
+      expect(Object.keys(s)).not.toContain('spoilerFree');
+      expect(snap().games.some((g) => g.awayScore > 0 || g.homeScore > 0)).toBe(true);
+      await b.saveSettings({});
+      const saved = JSON.parse(localStorage.getItem('endzone.preview.settings') ?? '{}') as Record<
+        string,
+        unknown
+      >;
+      expect(saved.spoilerFree).toBeUndefined();
+      expect(saved.masterVolume).toBe(40);
+      stop();
+    } finally {
+      localStorage.removeItem('endzone.preview.settings');
+    }
+  });
+});
+
+describe('browser driver', () => {
+  it('demo news', async () => {
+    const b = new BrowserBridge();
+    const page = await b.getNews();
+    expect(page.items.length).toBeGreaterThan(0);
+    const item = page.items[0];
+    expect(item?.teaser).toBeTruthy();
+    expect(item?.author).toBeTruthy();
+    expect(item?.categories.length).toBeGreaterThan(0);
+    expect(item?.teaser ?? '').not.toMatch(/<[^>]+>/);
+    expect(item?.headline ?? '').not.toMatch(/<[^>]+>/);
+  });
+});
+
 describe('browser preview switches', () => {
   it('reads screen=live', () => {
     expect(previewParams('?screen=live').screen).toBe('live');
+    expect(previewParams('?screen=news').screen).toBe('news');
+    expect(previewParams('?screen=feeds').screen).toBe('feeds');
     expect(previewParams('?screen=other').screen).toBeNull();
     expect(previewParams('').screen).toBeNull();
+    expect(previewParams('?fill=1').fill).toBe(true);
+    expect(previewParams('?final=countdown').finalCountdown).toBe(true);
+    expect(previewParams('?final=countdown').states.get(0)).toBe('final');
+    expect(previewParams('?nogames=1').nogames).toBe(true);
     expect(previewParams('?slate=multi').slate).toBe(true);
     expect(previewParams('?channels=demo').channels).toBe(true);
   });
@@ -194,7 +253,9 @@ describe('browser preview switches', () => {
     expect(sports.has('college_basketball')).toBe(true);
     expect(sports.has('soccer')).toBe(true);
     const settings = await b.getSettings();
-    expect(settings.savedAddons).toEqual([{ name: 'Demo lineup', url: 'https://example.invalid/demo-addon' }]);
+    expect(settings.savedAddons).toEqual([
+      { name: 'Demo lineup', url: 'https://example.invalid/demo-addon' },
+    ]);
     const channels = await b.listLinearChannels();
     expect(channels.map((c) => c.name)).toContain('Harbor Network');
     expect(channels).toHaveLength(10);

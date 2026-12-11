@@ -1,0 +1,504 @@
+{
+  "home": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": null,
+      "finals": []
+    }
+  },
+  "home-scrolled-games": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": null,
+      "finals": []
+    }
+  },
+  "multiview-1plus3": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": [
+        0,
+        747,
+        412,
+        68
+      ],
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": [
+        0,
+        0,
+        412,
+        747
+      ],
+      "finals": []
+    }
+  },
+  "multiview-2x2": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": [
+        0,
+        747,
+        412,
+        68
+      ],
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": [
+        0,
+        0,
+        412,
+        747
+      ],
+      "finals": []
+    }
+  },
+  "controls-revealed": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": [
+        0,
+        747,
+        412,
+        68
+      ],
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": [
+        0,
+        0,
+        412,
+        747
+      ],
+      "finals": []
+    }
+  },
+  "controls-hidden": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": null,
+      "stage": [
+        0,
+        0,
+        412,
+        891
+      ],
+      "finals": []
+    }
+  },
+  "controls-sheet": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": [
+        0,
+        0,
+        412,
+        747
+      ],
+      "finals": []
+    }
+  },
+  "slab-menu": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": [
+        0,
+        0,
+        412,
+        747
+      ],
+      "finals": []
+    }
+  },
+  "player": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": [
+        0,
+        823,
+        412,
+        68
+      ],
+      "nav": null,
+      "stage": [
+        0,
+        0,
+        412,
+        823
+      ],
+      "finals": []
+    }
+  },
+  "break": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": [
+        0,
+        823,
+        412,
+        68
+      ],
+      "nav": null,
+      "stage": [
+        0,
+        0,
+        412,
+        823
+      ],
+      "finals": []
+    }
+  },
+  "final-card": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": [
+        0,
+        747,
+        412,
+        68
+      ],
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": [
+        0,
+        0,
+        412,
+        747
+      ],
+      "finals": [
+        [
+          10,
+          147,
+          392,
+          109
+        ]
+      ]
+    }
+  },
+  "promotion-toast": {
+    "problems": [],
+    "boxes": {
+      "toast": [
+        16,
+        691,
+        380,
+        48
+      ],
+      "dock": [
+        0,
+        747,
+        412,
+        68
+      ],
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": [
+        0,
+        0,
+        412,
+        683
+      ],
+      "finals": []
+    }
+  },
+  "settings": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": null,
+      "finals": []
+    }
+  },
+  "settings-director": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": null,
+      "finals": []
+    }
+  },
+  "settings-phone": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": null,
+      "finals": []
+    }
+  },
+  "pip-layout": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": null,
+      "stage": [
+        0,
+        0,
+        384,
+        216
+      ],
+      "finals": []
+    }
+  },
+  "news": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": null,
+      "finals": []
+    }
+  },
+  "feeds": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": null,
+      "finals": []
+    }
+  },
+  "multiview-2x2-fillers": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": [
+        0,
+        747,
+        412,
+        68
+      ],
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": [
+        0,
+        0,
+        412,
+        747
+      ],
+      "finals": []
+    }
+  },
+  "multiview-1plus3-fillers": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": [
+        0,
+        747,
+        412,
+        68
+      ],
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": [
+        0,
+        0,
+        412,
+        747
+      ],
+      "finals": []
+    }
+  },
+  "no-games": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": [
+        0,
+        747,
+        412,
+        68
+      ],
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": [
+        0,
+        0,
+        412,
+        747
+      ],
+      "finals": []
+    }
+  },
+  "landscape-home": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": null,
+      "stage": null,
+      "finals": []
+    }
+  },
+  "landscape-news": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": null,
+      "stage": null,
+      "finals": []
+    }
+  },
+  "landscape-multiview": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": null,
+      "stage": [
+        0,
+        0,
+        915,
+        412
+      ],
+      "finals": []
+    }
+  },
+  "landscape-final": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": null,
+      "stage": [
+        0,
+        0,
+        915,
+        412
+      ],
+      "finals": []
+    }
+  },
+  "landscape-no-games": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": null,
+      "stage": [
+        0,
+        0,
+        915,
+        412
+      ],
+      "finals": []
+    }
+  },
+  "landscape-stats": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": null,
+      "stage": null,
+      "finals": []
+    }
+  }
+}

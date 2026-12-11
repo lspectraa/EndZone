@@ -984,6 +984,32 @@ impl Default for AutoLayoutConfig {
     }
 }
 
+/// How long a final stays on its tile before the shell takes it down (ADR-016).
+/// The engine stores the deadline. It does not remove the tile. `src/lib/finals.ts`
+/// `FINAL_AUTO_CLOSE_MS` is the same 300_000.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FinalsConfig {
+    pub auto_close_ms: u64,
+}
+
+impl FinalsConfig {
+    /// Bounds for [`FinalsConfig::auto_close_ms`]. Five minutes, between one minute and 30.
+    pub const AUTO_CLOSE: MsBounds = MsBounds {
+        min: 60_000,
+        max: 1_800_000,
+        default: 300_000,
+    };
+}
+
+impl Default for FinalsConfig {
+    fn default() -> Self {
+        Self {
+            auto_close_ms: Self::AUTO_CLOSE.default,
+        }
+    }
+}
+
 /// Safeguards the director keeps around the score (product contracts, not scoring).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -1052,6 +1078,9 @@ pub struct DirectorConfig {
     pub slots: SlotConfig,
     /// The desktop's Auto layout style (`auto_layout.rs`).
     pub auto_layout: AutoLayoutConfig,
+    /// When a final leaves the grid on its own (ADR-016).
+    #[serde(default)]
+    pub finals: FinalsConfig,
 }
 
 impl Default for DirectorConfig {
@@ -1085,6 +1114,7 @@ impl Default for DirectorConfig {
             latency: LatencyConfig::default(),
             slots: SlotConfig::default(),
             auto_layout: AutoLayoutConfig::default(),
+            finals: FinalsConfig::default(),
         }
     }
 }
@@ -1228,5 +1258,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(old, DirectorConfig::default());
+    }
+
+    #[test]
+    fn auto_close_bound_is_pinned() {
+        // Same number as `FINAL_AUTO_CLOSE_MS` in src/lib/finals.ts.
+        assert_eq!(FinalsConfig::AUTO_CLOSE.default, 300_000);
+        assert_eq!(FinalsConfig::default().auto_close_ms, 300_000);
+        const {
+            assert!(FinalsConfig::AUTO_CLOSE.min <= FinalsConfig::AUTO_CLOSE.default);
+            assert!(FinalsConfig::AUTO_CLOSE.default <= FinalsConfig::AUTO_CLOSE.max);
+        }
+        let old: DirectorConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.finals.auto_close_ms, 300_000);
     }
 }

@@ -624,7 +624,7 @@
 /* ----- featured-game hero (drawn exactly as the mockup) ----- */
 .feat {
   position: relative;
-  height: 338px;
+  height: 480px;
   isolation: isolate;
   /* team names size against the hero's width so long names never collide (1280 and below) */
   container-type: inline-size;
@@ -1567,11 +1567,6 @@
   border-color: var(--shadow-hard);
 }
 
-/* ---------- spoiler-free ---------- */
-.spoiler-free .feat .fwp {
-  display: none;
-}
-
 /* ---------- reduced motion: nothing moves (media query and the in-app .rm switch) ---------- */
 @media (prefers-reduced-motion: reduce) {
   [data-theme='floodlight'] *,
@@ -1588,11 +1583,6 @@
 .rm[data-theme='floodlight'] *::after {
   animation: none !important;
   transition: none !important;
-}
-
-/* Home renders a dash, never the number, when spoiler-free is on: let the dash show. */
-.spoiler-free .fl-home [data-spoiler='score'] {
-  visibility: visible;
 }
 
 /* Rail headings get the same shard plate as the Home card headers. */
@@ -1887,11 +1877,21 @@
 }
 
 /* ----- sport-themed hero, story, stats ----- */
-.feat.sp-football { --sp: var(--sp-football); }
-.feat.sp-hoops { --sp: var(--sp-hoops); }
-.feat.sp-hockey { --sp: var(--sp-hockey); }
-.feat.sp-soccer { --sp: var(--sp-soccer); }
-.feat.sp-neutral { --sp: var(--sp-neutral); }
+.feat.sp-football {
+  --sp: var(--sp-football);
+}
+.feat.sp-hoops {
+  --sp: var(--sp-hoops);
+}
+.feat.sp-hockey {
+  --sp: var(--sp-hockey);
+}
+.feat.sp-soccer {
+  --sp: var(--sp-soccer);
+}
+.feat.sp-neutral {
+  --sp: var(--sp-neutral);
+}
 .mot {
   position: absolute;
   inset: 0;
@@ -1913,7 +1913,9 @@
   stroke-width: 2;
   opacity: 0.45;
 }
-.mot .dot { fill: currentColor; }
+.mot .dot {
+  fill: currentColor;
+}
 .spk {
   display: inline-flex;
   align-items: center;
@@ -1937,7 +1939,10 @@
   margin: 8px 0;
   font: 800 28px/1.05 var(--f-disp);
 }
-.st-p, .st-stat { color: var(--ink-2); }
+.st-p,
+.st-stat {
+  color: var(--ink-2);
+}
 .sbar {
   display: flex;
   flex-wrap: wrap;
@@ -1983,9 +1988,15 @@
   grid-template-rows: 0fr;
   transition: grid-template-rows 0.2s ease;
 }
-.stx.open .stx-w { grid-template-rows: 1fr; }
-.stx-in { overflow: hidden; }
-.rm .stx-w { transition: none; }
+.stx.open .stx-w {
+  grid-template-rows: 1fr;
+}
+.stx-in {
+  overflow: hidden;
+}
+.rm .stx-w {
+  transition: none;
+}
 .sx-b {
   display: block;
   height: 4px;
@@ -1995,4 +2006,53 @@
   display: block;
   height: 100%;
   background: var(--a, var(--amber));
+}
+.gn h3 {
+  margin: 8px 0 4px;
+  font: 700 15px var(--f-ui);
+}
+.gn table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 600 13px var(--f-ui);
+}
+.gn th,
+.gn td {
+  padding: 2px 6px;
+  text-align: right;
+  color: var(--ink);
+}
+.gn th:first-child,
+.gn td:first-child {
+  text-align: left;
+}
+.gn-stats,
+.gn-lead,
+.gn-tl {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+.gn-stats li,
+.gn-lead li,
+.gn-tl li {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.gn-stats li {
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: auto auto;
+}
+.gn-stats .sx-b {
+  grid-column: 1 / -1;
+}
+.gn-venue,
+.gn-story {
+  margin: 6px 0 0;
+  color: var(--news-meta);
+  font: 500 13px var(--f-ui);
 }
