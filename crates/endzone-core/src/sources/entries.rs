@@ -212,6 +212,8 @@ pub enum EntryError {
     NoEntry,
     #[error("It's too late to undo; the source was removed")]
     UndoExpired,
+    #[error("That change doesn't apply to this kind of source")]
+    WrongKind,
     #[error("You have the most sources EndZone keeps ({MAX_ENTRIES}). Remove one first.")]
     Full,
     #[error("{0}")]
@@ -719,12 +721,24 @@ impl SourceList {
         Ok(eid)
     }
 
+    /// Save new channels on an entry. A tuner's channels are saved the way `add_tuner` saves
+    /// them (tuner kind, channel number, "Local tuner"), so a refresh adds the same kind of
+    /// channel the first save did (Dec 8 audit E3).
     fn fill_channels(&mut self, eid: &str, channels: &[Channel]) {
+        let tuner = self.entry(eid).is_some_and(|e| e.kind == EntryKind::Tuner);
         for c in channels.iter().take(MAX_PLAYLIST_CHANNELS) {
-            let Some(id) = self.add_playlist_channel(c).map(|s| s.id.clone()) else {
+            let added = if tuner {
+                self.add_channel(c)
+            } else {
+                self.add_playlist_channel(c)
+            };
+            let Some(id) = added.map(|s| s.id.clone()) else {
                 continue;
             };
             self.attach(eid, &id);
+            if tuner {
+                continue;
+            }
             if let Some(g) = c.group.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
                 if let Some(e) = self.entry_mut(eid) {
                     e.groups.insert(id, clean_label(g, MAX_LABEL));
@@ -849,11 +863,7 @@ impl SourceList {
     ) -> Result<String, EntryError> {
         self.check_room()?;
         let eid = self.add_entry(EntryKind::Tuner, name, host);
-        for c in channels.iter().take(MAX_PLAYLIST_CHANNELS) {
-            if let Some(id) = self.add_channel(c).map(|s| s.id.clone()) {
-                self.attach(&eid, &id);
-            }
-        }
+        self.fill_channels(&eid, channels);
         Ok(eid)
     }
 
@@ -928,6 +938,11 @@ impl SourceList {
     ) -> Result<(), EntryError> {
         let p = url::validate_stream_url(address)?;
         let e = self.entry(entry_id).ok_or(EntryError::NoEntry)?;
+        // Only a stream link has one address to edit; a playlist's first channel is not it
+        // (Dec 8 audit E4).
+        if e.kind != EntryKind::StreamLink {
+            return Err(EntryError::WrongKind);
+        }
         let sid = e.channels.first().cloned();
         let carries = clean_label(carries, MAX_CARRIES);
         let headers = clean_headers(headers);
@@ -978,6 +993,9 @@ impl SourceList {
     ) -> Result<(), EntryError> {
         let (p, _) = url::validate_manifest_url(manifest_url)?;
         let e = self.entry_mut(entry_id).ok_or(EntryError::NoEntry)?;
+        if e.kind != EntryKind::Addon {
+            return Err(EntryError::WrongKind);
+        }
         e.address = p.url;
         e.status = EntryStatus::Unchecked;
         e.reason.clear();
@@ -1791,6 +1809,63 @@ mod tests {
             l.mirrors_of(&sid).is_empty(),
             "a new address drops the mirrors saved for the old one"
         );
+    }
+
+    fn tuner_chan(number: &str) -> Channel {
+        Channel {
+            number: Some(number.into()),
+            name: format!("EX{number}"),
+            url: format!("http://192.168.1.20:5004/auto/v{number}"),
+            hd: false,
+            drm: false,
+            group: None,
+            headers: vec![],
+        }
+    }
+
+    #[test]
+    fn a_tuner_refresh_adds_new_channels_as_tuner_channels() {
+        // Dec 8 audit E3: new channels came in as playlist stream urls.
+        let mut l = SourceList::default();
+        let eid = l
+            .add_tuner("Antenna", "192.168.1.20", &[tuner_chan("4.1")])
+            .unwrap();
+        l.refresh_playlist(&eid, &[tuner_chan("4.1"), tuner_chan("5.1")], 0)
+            .unwrap();
+        let channels = l.entry(&eid).unwrap().channels.clone();
+        assert_eq!(channels.len(), 2);
+        let added = l.get(&channels[1]).unwrap();
+        assert!(
+            matches!(&added.kind, SourceKind::Tuner { channel, .. } if channel == "5.1"),
+            "{:?}",
+            added.kind
+        );
+        assert_eq!(added.origin, "Local tuner");
+        assert_eq!(added.label, "Antenna tuner · ch 5.1");
+    }
+
+    #[test]
+    fn kind_specific_edits_leave_other_kinds_alone() {
+        // Dec 8 audit E4: a stream-link or add-on edit sent for a playlist rewrote it.
+        let mut l = SourceList::default();
+        let eid = l
+            .add_playlist(
+                "A",
+                "https://lists.example.com/a.m3u",
+                &[chan("One", "https://a.example.com/1.m3u8", None)],
+                0,
+            )
+            .unwrap();
+        let before = l.clone();
+        assert_eq!(
+            l.update_stream_link(&eid, "X", "https://b.example.com/x.m3u8", "", &[]),
+            Err(EntryError::WrongKind)
+        );
+        assert_eq!(
+            l.set_addon_address(&eid, "https://addons.example.net/x/manifest.json"),
+            Err(EntryError::WrongKind)
+        );
+        assert_eq!(l, before);
     }
 
     #[test]
