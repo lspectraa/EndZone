@@ -126,6 +126,41 @@ describe('Stage', () => {
     expect(screen.getAllByText('Empty slot · press S to add a source')).toHaveLength(1);
   });
 
+  it('spare rect after hidden tiles shows a filler', () => {
+    const s = snapshot();
+    const cards = Array.from({ length: 6 }, (_, i) => ({
+      id: `n${i}`,
+      source: 'ESPN',
+      builtin: true,
+      headline: `Story ${i}`,
+      at: 0,
+      image: null,
+      sport: 'college_football' as const,
+      teams: [],
+      gameId: null,
+      yourTeam: false,
+      onTile: null,
+      alsoIn: 0,
+    }));
+    const { liveBrk } = { liveBrk: s.tiles[0]!.brk };
+    const away = [2, 3, 4, 5].map((index) =>
+      tile(index, `g${index}`, { brk: { ...liveBrk, state: 'halftime' } }),
+    );
+    render(
+      <Stage
+        {...base}
+        tiles={[...s.tiles.slice(0, 2), ...away]}
+        games={s.games}
+        featured={0}
+        news={cards}
+        newsFill
+      />,
+    );
+    expect(document.querySelector('[data-filler]')).not.toBeNull();
+    expect(screen.getByText('Story 0')).toBeInTheDocument();
+    expect(document.querySelector('[data-tile="0"]')).not.toHaveAttribute('data-filler');
+  });
+
   it('shows empty slots when a layout has more slots than tiles', () => {
     const s = snapshot();
     render(<Stage {...base} tiles={s.tiles.slice(0, 3)} games={s.games} featured={0} layout="quad" />);

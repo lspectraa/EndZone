@@ -30,6 +30,7 @@ vi.mock('../players', async (orig) => {
 });
 
 const { Tile } = await import('./Tile');
+const { HeadlineFiller } = await import('./news/HeadlineFiller');
 const { BreakLowerThird, FinalCard, KeptFinalTag, AudioChip } = await import('./TileOverlays');
 const { Dock, DockStrip } = await import('./Dock');
 const { ShortcutsSheet } = await import('./ShortcutsSheet');
@@ -277,6 +278,37 @@ describe('Master volume on the players', () => {
     fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Reset scorebug' }));
     expect(onResetScorebug).toHaveBeenCalledWith(0);
+  });
+
+  it('does not give a headline filler a player when volume applies to tiles', () => {
+    const before = players.length;
+    render(
+      <HeadlineFiller
+        rect={{ x: 0, y: 0, w: 300, h: 260 }}
+        cards={[
+          {
+            id: 'n',
+            source: 'ESPN',
+            builtin: true,
+            headline: 'Story',
+            at: 0,
+            image: null,
+            sport: null,
+            teams: [],
+            gameId: null,
+            yourTeam: false,
+            onTile: null,
+            alsoIn: 0,
+          },
+        ]}
+        offset={0}
+        total={1}
+        now={0}
+        reducedMotion
+        onOpen={() => undefined}
+      />,
+    );
+    expect(players.length).toBe(before);
   });
 
   it('applies one gain to every player and the master mute on top of R1', () => {

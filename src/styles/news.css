@@ -480,3 +480,36 @@
 .feeds-page button {
   min-height: 44px;
 }
+
+.hl-fill {
+  position: absolute;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.hl-fill header,
+.hl-fill li button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hl-fill ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.hl-fill li button {
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  background: transparent;
+  color: inherit;
+}

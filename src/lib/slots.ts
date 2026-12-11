@@ -189,6 +189,9 @@ export function autoPresence(t: AutoTile): 'on' | 'commercial' | 'away' | 'empty
  * one is left. Intermissions, halftimes, and delays stay off the grid (the panel still lists
  * them). A final stays up. One game on is Focus until another is on. When every game is in a
  * commercial, the layout follows those.
+ *
+ * Headline fillers are not tiles. They are drawn later, in rectangles this order does not use,
+ * and they never change `layout` or `order`.
  */
 export function autoBoard(
   tiles: readonly AutoTile[],

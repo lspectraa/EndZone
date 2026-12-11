@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import type { AutoStyle, Caption as CaptionT, DwellView, GameView, TileView } from '../types';
+import type { AutoStyle, Caption as CaptionT, DwellView, GameView, NewsCard, TileView } from '../types';
 import {
   arrangeOrder,
   autoBoard,
   autoLayout,
+  autoPresence,
   layoutFor,
   layoutGeometry,
   layoutInfo,
@@ -11,6 +12,8 @@ import {
   type NamedLayout,
   type Rect,
 } from '../lib/slots';
+import { planSpareRects } from '../lib/stageFill';
+import { HeadlineFiller } from './news/HeadlineFiller';
 import type { Quality } from '../lib/multiview';
 import { SwapPicker, type SwapChoice } from './SwapPicker';
 import { Tile, type TileActions } from './Tile';
@@ -56,6 +59,10 @@ interface Props extends TileActions {
   onOpenGame?: (gameId: string, replacing: number, final: boolean) => Promise<number | null>;
   /** Tiles on screen, slot order (for keys and the dock). */
   onVisible?: (visible: number[]) => void;
+  /** Headlines for spare rectangles. A filler is not a tile: no digit key, no swap, no audio. */
+  news?: NewsCard[];
+  newsFill?: boolean;
+  onOpenNews?: (id: string) => void;
 }
 
 /** Stage size used before the first measurement (and in tests without ResizeObserver). */
@@ -264,11 +271,33 @@ export function Stage(p: Props) {
             Empty slot · press S to add a source
           </div>
         ) : (
-          rects.slice(p.tiles.length).map((r, k) => (
-            <div key={`empty-${k}`} className="tile empty" style={place(r)} aria-hidden="true">
-              Empty slot · press S to add a source
-            </div>
-          ))
+          planSpareRects(
+            rects,
+            visible.length,
+            visible.filter((index) => {
+              const tile = byIndex.get(index);
+              return tile != null && autoPresence(tile) === 'on';
+            }).length,
+            p.news ?? [],
+            { newsFillTiles: p.newsFill === true },
+          ).map((spare, k) =>
+            spare.kind === 'filler' ? (
+              <HeadlineFiller
+                key={`fill-${k}`}
+                rect={spare.rect}
+                cards={spare.cards}
+                offset={spare.offset}
+                total={spare.total}
+                now={p.now ?? 0}
+                reducedMotion={p.reducedMotion}
+                onOpen={p.onOpenNews ?? (() => undefined)}
+              />
+            ) : (
+              <div key={`empty-${k}`} className="tile empty" style={place(spare.rect)} aria-hidden="true">
+                Empty slot · press S to add a source
+              </div>
+            ),
+          )
         )}
       </div>
       {p.controls}

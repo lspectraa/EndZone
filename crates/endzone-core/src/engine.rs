@@ -4414,6 +4414,22 @@ mod tests {
     }
 
     #[test]
+    fn slots_order_ignores_news() {
+        let mut engine = Engine::new(EngineMode::Demo, EngineConfig::default());
+        let before = engine.tick(1_000);
+        engine.set_news(vec![card(1), card(2)]);
+        let after = engine.tick(2_000);
+        assert_eq!(
+            before.slots.as_ref().map(|s| s.order.clone()),
+            after.slots.as_ref().map(|s| s.order.clone())
+        );
+        assert_eq!(
+            before.tiles.iter().map(|t| t.index).collect::<Vec<_>>(),
+            after.tiles.iter().map(|t| t.index).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
     fn director_ignores_news_and_detail() {
         let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
         let before = engine.tick(1_000);

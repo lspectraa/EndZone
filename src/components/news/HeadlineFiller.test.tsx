@@ -1,0 +1,150 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { planSpareRects } from '../../lib/stageFill';
+import { game, liveBrk, snapshot, tile } from '../../test/fixtures';
+import type { NewsCard } from '../../types';
+import type { Rect } from '../../lib/slots';
+import { Stage } from '../Stage';
+import { HeadlineFiller } from './HeadlineFiller';
+
+function card(n: number): NewsCard {
+  return {
+    id: `n${n}`,
+    source: 'ESPN',
+    builtin: true,
+    headline: `Story ${n}`,
+    at: 0,
+    image: null,
+    sport: 'college_football',
+    teams: [],
+    gameId: null,
+    yourTeam: false,
+    onTile: null,
+    alsoIn: 0,
+  };
+}
+
+const rect: Rect = { x: 10, y: 20, w: 320, h: 260 };
+
+describe('HeadlineFiller', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('fills only empty rects, never slot 0 or a live tile', () => {
+    const cards = [0, 1, 2, 3, 4, 5].map(card);
+    const live = [tile(0, 'g1', { featured: true }), tile(1, 'g2')];
+    const away = [2, 3, 4, 5].map((index) => tile(index, `g${index}`, { brk: { ...liveBrk, state: 'halftime' } }));
+    const s = snapshot();
+    render(
+      <Stage
+        tiles={[...live, ...away]}
+        games={[...s.games, game('g4'), game('g5')]}
+        featured={0}
+        caption={null}
+        dwell={null}
+        reducedMotion
+        useMpvForTuners={false}
+        news={cards}
+        newsFill
+        now={0}
+        onOpenNews={() => undefined}
+        onPin={() => undefined}
+        onFeature={() => undefined}
+        onBack={() => undefined}
+        onNotBreak={() => undefined}
+        onOpenProvider={() => undefined}
+        onFocusTile={() => undefined}
+        onToggleMute={() => undefined}
+        onRemove={() => undefined}
+        onKeep={() => undefined}
+      />,
+    );
+    const filler = document.querySelector('[data-filler]');
+    expect(filler).not.toBeNull();
+    expect(filler?.getAttribute('data-tile')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Tile 1:/ })).toBeInTheDocument();
+    expect(document.querySelector('[data-tile="0"]')).not.toBe(filler);
+  });
+
+  it('has no audio controls and is skipped by Volume all', () => {
+    render(
+      <HeadlineFiller
+        rect={rect}
+        cards={[card(0)]}
+        offset={0}
+        total={1}
+        now={0}
+        reducedMotion
+        onOpen={() => undefined}
+      />,
+    );
+    expect(document.querySelector('video, audio, [aria-keyshortcuts], input[type="range"]')).toBeNull();
+    expect(screen.queryByRole('button', { name: /mute|volume/i })).toBeNull();
+    expect(screen.getByText('No sound')).toBeInTheDocument();
+  });
+
+  it('pages are disjoint and rotate every 20 s, paused on hover/focus, off with reduced motion', () => {
+    const cards = Array.from({ length: 12 }, (_, i) => card(i));
+    const rects = [
+      { x: 0, y: 0, w: 100, h: 100 },
+      { x: 0, y: 0, w: 100, h: 100 },
+      { x: 0, y: 0, w: 100, h: 100 },
+      { x: 0, y: 0, w: 100, h: 100 },
+    ];
+    const plan = planSpareRects(rects, 2, 2, cards, { newsFillTiles: true });
+    const fillers = plan.filter((row) => row.kind === 'filler');
+    const ids = fillers.flatMap((row) => (row.kind === 'filler' ? row.cards.map((item) => item.id) : []));
+    expect(new Set(ids).size).toBe(ids.length);
+
+    vi.useFakeTimers();
+    const first = fillers[0];
+    if (first?.kind !== 'filler') throw new Error('expected a filler');
+    const { rerender } = render(
+      <HeadlineFiller
+        rect={rect}
+        cards={first.cards}
+        offset={first.offset}
+        total={first.total}
+        now={60_000}
+        reducedMotion={false}
+        onOpen={() => undefined}
+      />,
+    );
+    expect(screen.getByText('Story 0')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(20_000);
+    });
+    expect(screen.getByText('Story 3')).toBeInTheDocument();
+    fireEvent.mouseEnter(screen.getByRole('region', { name: 'Headlines, no sound' }));
+    act(() => {
+      vi.advanceTimersByTime(20_000);
+    });
+    expect(screen.getByText('Story 3')).toBeInTheDocument();
+    fireEvent.mouseLeave(screen.getByRole('region', { name: 'Headlines, no sound' }));
+    fireEvent.focus(screen.getByRole('button', { name: /Story 3/ }));
+    act(() => {
+      vi.advanceTimersByTime(20_000);
+    });
+    expect(screen.getByText('Story 3')).toBeInTheDocument();
+
+    rerender(
+      <HeadlineFiller
+        rect={rect}
+        cards={first.cards}
+        offset={first.offset}
+        total={first.total}
+        now={60_000}
+        reducedMotion
+        onOpen={() => undefined}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Next set' })).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(20_000);
+    });
+    expect(screen.getByText('Story 3')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Next set' }));
+    expect(screen.getByText('Story 0')).toBeInTheDocument();
+  });
+});

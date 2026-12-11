@@ -803,6 +803,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           layoutAuto={layoutAuto}
           autoStyle={snap.autoStyle}
           now={snap.now}
+          news={snap.news}
+          newsFill={settings.newsFillTiles}
+          onOpenNews={setSummaryId}
           audioTile={snap.audioTile}
           audioFollow={snap.directorOn}
           masterVolume={settings.masterVolume}
