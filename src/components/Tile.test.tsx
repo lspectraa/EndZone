@@ -371,8 +371,8 @@ describe('Tile stream errors', () => {
       />,
     );
     expect(screen.queryByRole('button', { name: /It’s back/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Swap in a live game' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Remove tile 1' }));
+    expect(screen.getByRole('button', { name: 'Close tile 1 now' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close tile 1 now' }));
     expect(onRemove).toHaveBeenCalledWith(0);
     await user.click(screen.getByRole('button', { name: /^Keep watching/ }));
     expect(onKeep).toHaveBeenCalledWith(0);

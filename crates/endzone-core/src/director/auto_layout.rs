@@ -271,6 +271,8 @@ mod tests {
                     kept: false,
                     had_audio: false,
                     screen_clock: None,
+                    closes_at: None,
+                    close_total_ms: None,
                 }
             })
             .collect();

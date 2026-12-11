@@ -1,3 +1,4 @@
+import { FINAL_AUTO_CLOSE_MS } from '../lib/finals';
 import { gameOff } from '../lib/format';
 import type {
   AddonInfo,
@@ -676,6 +677,8 @@ export class BrowserBridge implements Bridge {
   private slots: SlotOverrides;
   /** Tiles whose game is final, and whether each held the audio when it went final. */
   private wentFinal = new Map<number, boolean>();
+  /** When the preview first showed this tile as final (`Date.now`). */
+  private finalAt = new Map<number, number>();
   private lastAudio: number | null = null;
   private sources: SourcesState = { sources: [], tiles: [] };
   private demoSources = new DemoSources(() =>
@@ -736,10 +739,11 @@ export class BrowserBridge implements Bridge {
 
   /** Mirror of the engine's `had_audio`: did the tile hold the audio when it went final? */
   private annotateFinals(s: UiSnapshot, recordedAudio: number | null): UiSnapshot {
-    const tiles = s.tiles.map((t) => {
+    const tiles = s.tiles.flatMap((t) => {
       if (t.brk.state !== 'final') {
         this.wentFinal.delete(t.index);
-        return { ...t, hadAudio: false };
+        this.finalAt.delete(t.index);
+        return [{ ...t, hadAudio: false, closesAt: null, closeTotalMs: null }];
       }
       if (!this.wentFinal.has(t.index)) {
         // A capture switch can start a tile final; then the audio tile from before the
@@ -748,7 +752,21 @@ export class BrowserBridge implements Bridge {
           this.lastAudio ?? (this.preview.audio != null ? this.preview.audio - 1 : recordedAudio);
         this.wentFinal.set(t.index, before === t.index);
       }
-      return { ...t, hadAudio: this.wentFinal.get(t.index) ?? false };
+      if (!this.finalAt.has(t.index)) this.finalAt.set(t.index, Date.now());
+      const started = this.finalAt.get(t.index) ?? Date.now();
+      const kept = this.o.kept.has(t.index);
+      if (!kept && Date.now() - started >= FINAL_AUTO_CLOSE_MS) {
+        this.o.hidden.add(t.index);
+        return [];
+      }
+      return [
+        {
+          ...t,
+          hadAudio: this.wentFinal.get(t.index) ?? false,
+          closesAt: kept ? null : started + FINAL_AUTO_CLOSE_MS,
+          closeTotalMs: kept ? null : FINAL_AUTO_CLOSE_MS,
+        },
+      ];
     });
     return { ...s, tiles };
   }

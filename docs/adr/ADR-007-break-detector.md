@@ -143,3 +143,7 @@ Commercial detection is explicit per sport.
 - **`breaks_off` and `linear` win exactly as for the other sports:** no LIKELY_BREAK or BREAK,
   the clock rule and the highlight path ignored, halftime, delay and final still apply (a
   linear channel stays on air), and Auto and the phone's screens treat the tile as on.
+
+A final is still a break state. It leaves the grid on its own after 5:00 unless the user keeps
+watching (ADR-016). The detector does not start that countdown; the engine does, from the
+injected clock.

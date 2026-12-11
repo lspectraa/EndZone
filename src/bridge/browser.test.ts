@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { UiSnapshot } from '../types';
 import { audibleTile, BrowserBridge, previewParams } from './browser';
 
@@ -15,6 +15,20 @@ async function open(query: string) {
   return { b, snap: () => last!, stop };
 }
 const tile = (s: UiSnapshot, i: number) => s.tiles.find((t) => t.index === i)!;
+
+describe('finals', () => {
+  it('browser driver closes after 5:00', async () => {
+    const start = 1_700_000_000_000;
+    vi.spyOn(Date, 'now').mockReturnValue(start);
+    const { b, snap, stop } = await open('t1=final');
+    expect(tile(snap(), 0).closesAt).toBe(start + 300_000);
+    vi.spyOn(Date, 'now').mockReturnValue(start + 300_000);
+    await b.command({ type: 'unpin' });
+    expect(snap().tiles.some((t) => t.index === 0)).toBe(false);
+    stop();
+    vi.restoreAllMocks();
+  });
+});
 
 describe('browser bridge audio rules (mirror of engine.rs)', () => {
   it('R1 + R6: only the featured audio tile is heard with follow on', async () => {

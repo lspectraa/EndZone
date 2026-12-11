@@ -161,6 +161,60 @@ describe('Stage', () => {
     expect(document.querySelector('[data-tile="0"]')).not.toHaveAttribute('data-filler');
   });
 
+  it('no games on shows message and Go to Home, no fillers', () => {
+    const onHome = vi.fn();
+    const cards = [
+      {
+        id: 'n',
+        source: 'ESPN',
+        builtin: true,
+        headline: 'Story',
+        at: 0,
+        image: null,
+        sport: 'college_football' as const,
+        teams: [],
+        gameId: null,
+        yourTeam: false,
+        onTile: null,
+        alsoIn: 0,
+      },
+    ];
+    render(
+      <Stage
+        {...base}
+        tiles={[]}
+        games={[]}
+        featured={null}
+        news={cards}
+        newsFill
+        board={{ kind: 'noGames', parked: 2, firstRun: false }}
+        onHome={onHome}
+      />,
+    );
+    expect(screen.getByRole('heading', { name: /No games on right now/ })).toBeInTheDocument();
+    expect(screen.getByText(/2 games are at halftime/)).toBeInTheDocument();
+    expect(document.querySelector('[data-filler]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Home' }));
+    expect(onHome).toHaveBeenCalled();
+  });
+
+  it('last final closing leads to no games on', () => {
+    render(
+      <Stage
+        {...base}
+        tiles={[]}
+        games={[]}
+        featured={null}
+        board={{ kind: 'noGames', parked: 0, firstRun: true }}
+        onHome={() => undefined}
+      />,
+    );
+    expect(screen.getByText(/Final closed. No games on right now/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go to Home' })).toHaveFocus();
+    expect(screen.getByText(/No sources yet/)).toBeInTheDocument();
+    expect(document.querySelector('[data-filler]')).toBeNull();
+  });
+
   it('shows empty slots when a layout has more slots than tiles', () => {
     const s = snapshot();
     render(<Stage {...base} tiles={s.tiles.slice(0, 3)} games={s.games} featured={0} layout="quad" />);

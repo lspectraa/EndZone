@@ -9,6 +9,7 @@ import { SettingsPanel } from './components/SettingsPanel';
 import type { SectionId } from './components/settings/parts';
 import { ShortcutsSheet } from './components/ShortcutsSheet';
 import { Stage, type SwapRequest } from './components/Stage';
+import { multiviewState } from './lib/multiviewState';
 import { Ticker } from './components/Ticker';
 import { Toasts, type ToastItem } from './components/Toasts';
 import { DEFAULT_NEWS_FILTERS, type NewsFilterState } from './components/news/NewsFilters';
@@ -806,6 +807,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           news={snap.news}
           newsFill={settings.newsFillTiles}
           onOpenNews={setSummaryId}
+          board={multiviewState(
+            snap.tiles,
+            snap.tiles.filter((t) => t.source).length,
+          )}
+          onHome={() => setScreen('home')}
           audioTile={snap.audioTile}
           audioFollow={snap.directorOn}
           masterVolume={settings.masterVolume}

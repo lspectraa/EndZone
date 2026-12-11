@@ -537,9 +537,9 @@ impl Runtime {
     }
 
     /// A game that is already final when this run first sees it leaves the grid.
-    /// One that went final while its stream was up stays until the user removes it.
-    /// A tile with no stream lets go as soon as the game is final. The source stays
-    /// saved. A final the user kept stays.
+    /// One that went final while its stream was up stays until it auto-closes (ADR-016)
+    /// or the user removes it. A tile with no stream lets go as soon as the game is
+    /// final. The source stays saved. A final the user kept stays.
     fn drop_unopened_finals(&mut self) -> bool {
         let (live, finished) = {
             let Mode::Live { engine, .. } = &self.mode else {
@@ -1244,17 +1244,77 @@ impl Runtime {
         }
     }
 
+    /// Take down finals whose deadline has arrived. Kept finals have no deadline.
+    fn close_expired_finals(&mut self, now: Millis) -> bool {
+        let due = match &self.mode {
+            Mode::Live { engine, .. } => engine.finals_due(now),
+            Mode::Demo { .. } => return false,
+        };
+        if due.is_empty() {
+            return false;
+        }
+        let line = {
+            let Mode::Live { engine, .. } = &self.mode else {
+                return false;
+            };
+            due.iter().find_map(|index| {
+                let id = engine
+                    .tiles
+                    .iter()
+                    .find(|t| t.index == *index)
+                    .and_then(|t| t.game_id.as_deref())?;
+                let g = engine.slate.game(id)?;
+                Some(format!(
+                    "Final closed · {} {}, {} {}",
+                    g.away.abbr, g.away_score, g.home.abbr, g.home_score
+                ))
+            })
+        };
+        let mut changed = false;
+        for index in due {
+            if let Some(t) = self
+                .stored
+                .session
+                .tiles
+                .iter_mut()
+                .find(|t| t.index == index)
+            {
+                if t.game_id.is_some() {
+                    t.game_id = None;
+                    t.matched_by = None;
+                    changed = true;
+                }
+            }
+            if self.stored.session.assign(index, None).is_ok() {
+                changed = true;
+            }
+            self.stored.session.kept.remove(&index);
+        }
+        if changed {
+            self.refresh_tiles();
+            let _ = self.store.save(&self.stored);
+        }
+        if let Some(text) = line {
+            self.notice = Some(text);
+        }
+        changed
+    }
+
     pub fn tick(&mut self, now: Millis) -> UiSnapshot {
         if self.reconcile_board(now) {
             self.refresh_tiles();
         }
-        // Finals never close on their own: the user keeps, swaps or removes the tile.
         let mut snap = match &mut self.mode {
             Mode::Demo { driver, started } => {
                 driver.snapshot_at(started.elapsed().as_millis() as u64)
             }
             Mode::Live { engine, .. } => engine.tick(now),
         };
+        if self.close_expired_finals(now) {
+            if let Mode::Live { engine, .. } = &mut self.mode {
+                snap = engine.tick(now);
+            }
+        }
         self.prune_failed_mirrors(now);
         snap.data_status = self.data_status(now);
         if let Some(text) = self.notice.take() {
@@ -3893,6 +3953,74 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(d);
         let _ = std::fs::remove_dir_all(d2);
+    }
+
+    fn watch_then_final(name: &str) -> (Runtime, PathBuf, Game) {
+        let (mut r, d) = rt(name);
+        let first = stream("https://stream.example.org/a.m3u8", "A");
+        add_on_tile(
+            &mut r,
+            NOW,
+            &first,
+            "Coldwater Tech at Ironwood State",
+            "",
+            &[],
+            false,
+        )
+        .unwrap();
+        let mut g = football("g", GameStatus::InProgress);
+        if let Mode::Live { engine, .. } = &mut r.mode {
+            engine.ingest_scoreboard(NOW, vec![g.clone()]);
+        }
+        r.stored.session.tiles[0].game_id = Some("g".into());
+        r.stored.session.tiles[0].matched_by = Some("manual".into());
+        r.stored.session.tiles[0].detection = endzone_core::model::DetectionMode::DataOnly;
+        r.refresh_tiles();
+        r.tick(NOW + 1_000);
+        g.status = GameStatus::Final;
+        if let Mode::Live { engine, .. } = &mut r.mode {
+            engine.ingest_scoreboard(NOW + 2_000, vec![g.clone()]);
+        }
+        r.tick(NOW + 40_000);
+        (r, d, g)
+    }
+
+    #[test]
+    fn expired_final_is_unassigned_and_persisted() {
+        let (mut r, d, _) = watch_then_final("expire");
+        let snap = r.tick(NOW + 40_000 + 300_000);
+        assert!(
+            snap.tiles.iter().all(|t| t.game_id.as_deref() != Some("g")),
+            "the final was still on the grid"
+        );
+        assert!(snap
+            .toasts
+            .iter()
+            .any(|t| t.text.starts_with("Final closed")));
+        let again = Runtime::new(Store::new(&d), NOW + 400_000);
+        assert!(again
+            .stored
+            .session
+            .tiles
+            .iter()
+            .all(|t| t.game_id.as_deref() != Some("g")));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn kept_final_never_expires() {
+        let (mut r, d, _) = watch_then_final("keep-open");
+        let kept = r.command(
+            NOW + 50_000,
+            endzone_core::engine::Command::KeepStream { tile: 0 },
+        );
+        assert!(kept.ok, "{kept:?}");
+        let snap = r.tick(NOW + 40_000 + 300_000);
+        let tile = snap.tiles.iter().find(|t| t.index == 0).unwrap();
+        assert!(tile.kept);
+        assert!(tile.closes_at.is_none());
+        assert!(tile.source.is_some());
+        let _ = std::fs::remove_dir_all(d);
     }
 
     // ---- Settings › Sources ----

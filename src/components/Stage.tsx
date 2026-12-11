@@ -14,6 +14,8 @@ import {
 } from '../lib/slots';
 import { planSpareRects } from '../lib/stageFill';
 import { HeadlineFiller } from './news/HeadlineFiller';
+import { NoGamesOn } from './NoGamesOn';
+import type { MultiviewState } from '../lib/multiviewState';
 import type { Quality } from '../lib/multiview';
 import { SwapPicker, type SwapChoice } from './SwapPicker';
 import { Tile, type TileActions } from './Tile';
@@ -63,6 +65,9 @@ interface Props extends TileActions {
   news?: NewsCard[];
   newsFill?: boolean;
   onOpenNews?: (id: string) => void;
+  /** Empty multiview. Games and commercial-only boards leave this unset or set to another kind. */
+  board?: MultiviewState;
+  onHome?: () => void;
 }
 
 /** Stage size used before the first measurement (and in tests without ResizeObserver). */
@@ -239,6 +244,18 @@ export function Stage(p: Props) {
   const place = (r: Rect | undefined): CSSProperties =>
     r ? { left: r.x, top: r.y, width: r.w, height: r.h } : { left: 0, top: 0, width: 0, height: 0 };
   const swapTile = p.swap ? byIndex.get(p.swap.tile) : undefined;
+  if (p.board?.kind === 'noGames') {
+    return (
+      <main id="stage" className="stagew stage" aria-label="Multiview grid" tabIndex={-1}>
+        <NoGamesOn
+          variant="desktop"
+          parked={p.board.parked}
+          firstRun={p.board.firstRun}
+          onHome={p.onHome ?? (() => undefined)}
+        />
+      </main>
+    );
+  }
   return (
     <main
       ref={main}

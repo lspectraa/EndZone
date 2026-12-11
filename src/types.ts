@@ -229,6 +229,10 @@ export interface TileView {
   hadAudio?: boolean;
   /** Clock read off the stream, such as "Q3 12:04". Absent until a frame shows one. */
   screenClock?: string | null;
+  /** Engine time when this final leaves the grid unless the user keeps it (ADR-016). */
+  closesAt?: number | null;
+  /** The full countdown, so the bar is remaining / closeTotalMs. */
+  closeTotalMs?: number | null;
 }
 
 export type PictureStatus = 'off' | 'learning' | 'reading' | 'held';

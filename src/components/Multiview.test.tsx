@@ -110,35 +110,37 @@ describe('Final card', () => {
   const g = game('g1', { status: 'final', clockLabel: 'FINAL', awayScore: 24, homeScore: 20 });
   const final = tile(0, 'g1', { brk: { ...liveBrk, state: 'final', muted: true } });
 
-  it('gives the user three choices and closes on none of its own', () => {
+  it('countdown, Keep watching, Close now', () => {
     const onKeep = vi.fn();
-    const onSwap = vi.fn();
     const onRemove = vi.fn();
+    const closesAt = 300_000;
     render(
       <FinalCard
-        tile={final}
+        tile={{ ...final, closesAt, closeTotalMs: 300_000 }}
         game={g}
         size={big}
+        now={48_000}
         soundBack
         onKeep={onKeep}
-        onSwap={onSwap}
         onRemove={onRemove}
       />,
     );
-    expect(
-      screen.getByRole('status', { name: /Tile 1 final: Coldwater Tech 24, Ironwood State 20/ }),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Keep watching brings the sound back/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Keep watching/ })).toHaveAttribute(
-      'aria-keyshortcuts',
-      KEY.keep,
-    );
+    expect(screen.getByRole('timer', { name: /Closes in 4:12/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Keep watching/ })).toHaveAttribute('aria-keyshortcuts', KEY.keep);
     fireEvent.click(screen.getByRole('button', { name: /^Keep watching/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Swap in a live game' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Remove tile 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close tile 1 now' }));
     expect(onKeep).toHaveBeenCalledTimes(1);
-    expect(onSwap).toHaveBeenCalledTimes(1);
     expect(onRemove).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Swap in a live game' })).toBeNull();
+  });
+
+  it('kept state', () => {
+    const onClose = vi.fn();
+    render(<KeptFinalTag soundOn compact={false} expanded onClose={onClose} />);
+    expect(screen.getByText(/Keeping it open/)).toBeInTheDocument();
+    expect(screen.getByText(/Countdown stopped/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('drops text that would clip and keeps the team logo', () => {
@@ -169,7 +171,6 @@ describe('Final card', () => {
           size={big}
           soundBack={false}
           onKeep={noop}
-          onSwap={noop}
           onRemove={noop}
         />,
       );

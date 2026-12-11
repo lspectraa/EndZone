@@ -276,6 +276,16 @@ describe('arrangeOrder', () => {
     expect(swapInOrder([0, 1], 1, 9)).toEqual([0, 1]);
   });
 
+  it('kept final counts toward layout', () => {
+    const kept = {
+      index: 0,
+      source: {},
+      kept: true,
+      brk: { state: 'final' as const, halftime: false },
+    };
+    expect(autoBoard([kept], 0)).toEqual({ layout: 'focus', order: [0] });
+  });
+
   it('autoBoard ignores fillers', () => {
     const on = (index: number) => ({ index, source: {}, brk: { state: 'live' as const, halftime: false } });
     const board = autoBoard([on(0), on(1)], 0);

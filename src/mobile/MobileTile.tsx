@@ -6,6 +6,7 @@ import { STREAM_ERRORS } from '../players/hlsPlayer';
 import type { GameView, TileView } from '../types';
 import { TeamLogo } from '../components/TeamLogo';
 import { Icon } from './parts';
+import { countdownLabel, remaining } from '../lib/finals';
 import { breakClock, isCommercial, UNPLAYABLE_TEXT, unplayable } from './lib/view';
 
 /** Where a tile is drawn. `hidden` keeps it playing (and heard) without taking space. */
@@ -303,9 +304,22 @@ export function MobileTile(p: Props) {
       )}
       {role !== 'pip' && st === 'likely_break' && <span className="m-chip am">Likely break</span>}
       {role === 'main' && st === 'final' && g && (
-        <FinalCard t={t} g={g} onKeep={p.onKeep} onSwap={p.onSwapLive} onRemove={p.onRemove} />
+        <FinalCard t={t} g={g} now={p.now} onKeep={p.onKeep} onSwap={p.onSwapLive} onRemove={p.onRemove} />
       )}
-      {small && st === 'final' && <span className="m-finplate">{t.kept ? 'Final · kept' : 'Final'}</span>}
+      {small && st === 'final' && (
+        <span className="m-finplate">
+          {t.kept
+            ? 'Final · kept'
+            : t.closesAt != null
+              ? `Final · ${countdownLabel(remaining(p.now, t.closesAt))}`
+              : 'Final'}
+          {!t.kept && t.closesAt != null && (
+            <button type="button" onClick={() => p.onRemove(t.index)}>
+              Close now
+            </button>
+          )}
+        </span>
+      )}
       {error && (
         <div className="m-note err" role="status">
           <b>Stream won’t play</b>
@@ -376,13 +390,14 @@ function AudioChip({
 function FinalCard({
   t,
   g,
-
+  now,
   onKeep,
   onSwap,
   onRemove,
 }: {
   t: TileView;
   g: GameView;
+  now: number;
   onKeep: (tile: number) => void;
   onSwap: (tile: number) => void;
   onRemove: (tile: number) => void;
@@ -390,11 +405,18 @@ function FinalCard({
   const win = g.homeScore === g.awayScore ? null : g.homeScore > g.awayScore ? g.home : g.away;
   const by = Math.abs(g.homeScore - g.awayScore);
   const line = win ? `${win.abbr} by ${by}` : 'Tied';
+  const left = t.closesAt != null && !t.kept ? remaining(now, t.closesAt) : null;
+  const clock = left != null ? countdownLabel(left) : null;
   return (
     <div className="m-final" role="group" aria-label={`Final, tile ${t.index + 1}`}>
       <div className="m-final-h">
         <b>Final</b>
         <span>{line}</span>
+        {clock && (
+          <span role="timer" aria-label={`Closes in ${clock}`}>
+            {clock}
+          </span>
+        )}
       </div>
       <p>
         {t.kept
@@ -411,7 +433,7 @@ function FinalCard({
           Swap in live
         </button>
         <button type="button" className="m-btn sm ghost" onClick={() => onRemove(t.index)}>
-          Remove
+          {clock ? 'Close now' : 'Remove'}
         </button>
       </div>
     </div>

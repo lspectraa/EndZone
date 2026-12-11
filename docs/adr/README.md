@@ -8,7 +8,7 @@
 | [004](ADR-004-player-abstraction.md) | Player abstraction: hls.js first, mpv as subprocess backend, provider windows, no DRM | Accepted |
 | [005](ADR-005-data-adapters.md) | CFBD default adapter, ESPN opt-in, polling budget | Accepted |
 | [006](ADR-006-director.md) | Deterministic, explainable director | Superseded by 010 |
-| [007](ADR-007-break-detector.md) | Hybrid break detector (data prior + scorebug confirmation) | Accepted |
+| [007](ADR-007-break-detector.md) | Hybrid break detector (data prior + scorebug confirmation) | Accepted, finals auto-close in 016 |
 | [008](ADR-008-theming.md) | Design tokens; Control Room is the default theme | Accepted |
 | [009](ADR-009-demo-and-replay.md) | One engine for live, demo and replay | Accepted |
 | [010](ADR-010-featured-game-algorithm.md) | Featured game algorithm (FeatureScore) | Accepted, amended by 011 |
@@ -17,3 +17,4 @@
 | [013](ADR-013-auto-updater.md) | Auto updater and tag-triggered release pipeline, as in Texture Manager 2 | Accepted |
 | [014](ADR-014-source-manager.md) | Settings › Sources: a ranked playlist and source manager; adding only saves | Accepted (defaults open) |
 | [015](ADR-015-news-feeds.md) | News feeds: built-in ESPN/Yahoo Tier 1 feeds, teasers and pictures, quick-xml parser, local store | Accepted |
+| [016](ADR-016-finals-auto-close.md) | Finals auto-close after 5:00 with a countdown; Keep watching stops it | Accepted (defaults a/b open) |

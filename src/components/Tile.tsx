@@ -57,7 +57,7 @@ export interface TileActions {
   onToggleCommercials?: (tile: number, on: boolean) => void;
   /** Search again and replace this tile's stream with a different address. */
   onFindAnother?: (tile: number) => void;
-  /** Keep watching a final (it stays up; finals never close on their own). */
+  /** Keep watching a final: stops its 5-minute auto-close; it stays until the user closes it. */
   onKeep: (tile: number) => void;
   /**
    * The stream failed to load. Try another source for this game.
@@ -241,6 +241,17 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   useEffect(() => {
     setCrop(loadPicture(cropId));
   }, [cropId]);
+  const keptFinal = t.brk.state === 'final' && !!t.kept;
+  const [keptCard, setKeptCard] = useState(keptFinal);
+  useEffect(() => {
+    if (!keptFinal) {
+      setKeptCard(false);
+      return;
+    }
+    setKeptCard(true);
+    const id = window.setTimeout(() => setKeptCard(false), 6_000);
+    return () => window.clearTimeout(id);
+  }, [keptFinal]);
 
   // Player lifecycle follows the source (and "Retry" after a playback error).
   useEffect(() => {
@@ -527,9 +538,9 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           tile={t}
           game={g}
           size={size}
+          now={p.now}
           soundBack={isAudioTile || !!t.hadAudio}
           onKeep={() => p.onKeep(t.index)}
-          onSwap={(anchor) => p.onSwap?.(t.index, anchor, true)}
           onRemove={() => p.onRemove(t.index)}
         />
       )}
@@ -612,7 +623,16 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           </span>
         </div>
       )}
-      {kept && <KeptFinalTag soundOn={heard} compact={size.compact} />}
+      {kept && (
+        <div onPointerLeave={() => setKeptCard(false)}>
+          <KeptFinalTag
+            soundOn={heard}
+            compact={size.compact}
+            expanded={keptCard}
+            onClose={() => p.onRemove(t.index)}
+          />
+        </div>
+      )}
       {st === 'likely_break' && (
         <LikelyChip tile={t} compact={size.compact} onNotBreak={() => p.onNotBreak(t.index)} />
       )}
@@ -652,6 +672,9 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
             }
             onFindAnother={p.onFindAnother ? () => p.onFindAnother?.(t.index) : undefined}
             onOpenSources={p.onOpenSources}
+            onSwapLive={
+              p.onSwap ? () => p.onSwap?.(t.index, new DOMRect(menu.x, menu.y, 0, 0), true) : undefined
+            }
           />,
           document.body,
         )}
@@ -741,6 +764,7 @@ function TileMenu({
   onToggleCommercials,
   onFindAnother,
   onOpenSources,
+  onSwapLive,
 }: {
   tile: TileView;
   game: GameView | undefined;
@@ -757,6 +781,7 @@ function TileMenu({
   onToggleCommercials?: () => void;
   onFindAnother?: () => void;
   onOpenSources?: () => void;
+  onSwapLive?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -803,7 +828,13 @@ function TileMenu({
           <span>Not a break</span>
         </button>
       )}
-      {gameOff(t.brk.state) && (
+      {t.brk.state === 'final' && onSwapLive && (
+        <button type="button" role="menuitem" onClick={() => act(onSwapLive)}>
+          <SwapIcon />
+          <span>Swap in a live game</span>
+        </button>
+      )}
+      {gameOff(t.brk.state) && t.brk.state !== 'final' && (
         <button type="button" role="menuitem" onClick={() => act(onBack)}>
           <PlayIcon />
           <span>It’s back</span>
