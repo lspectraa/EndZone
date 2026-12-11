@@ -58,9 +58,9 @@ export function NoGamesOn({ variant, parked, firstRun, onHome, cause }: Props) {
         <p className="nogames-n">Stories only fill spare tiles next to games, so none are shown here.</p>
         {firstRun && (
           <p className="nogames-n">
-            {variant === 'phone'
-              ? 'No sources yet. Add a source in Settings.'
-              : 'No sources yet. Press S to add one.'}
+            {variant === 'desktop'
+              ? 'No sources yet. Press S to add one.'
+              : 'No sources yet. Add a source in Settings.'}
           </p>
         )}
       </div>

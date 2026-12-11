@@ -1317,6 +1317,47 @@
   font-size: 15px;
 }
 
+/* Phone (PMN / LMN): the panel fills the stage width, so the copy wraps inside it. */
+.nogames.phone {
+  min-height: 100%;
+  place-items: start stretch;
+}
+
+/* Landscape: the wall keeps the full stage height, so the panel lies over it. */
+.nogames.landscape {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow-y: auto;
+  place-items: center start;
+  background: var(--bg);
+}
+
+.nogames.phone .nogames-c,
+.nogames.landscape .nogames-c {
+  max-width: none;
+  min-width: 0;
+  padding: 28px var(--m-pad, 16px);
+}
+
+.nogames.landscape .nogames-c {
+  gap: 10px;
+  padding: 16px var(--m-pad, 16px) 16px max(var(--m-left, 0px), 24px);
+}
+
+.nogames.phone .eh-h {
+  font-size: clamp(30px, 9vw, 44px);
+}
+
+.nogames.landscape .eh-h {
+  font-size: 34px;
+}
+
+.nogames.phone .nogames-c > p:not(.kick):not(.nogames-n),
+.nogames.landscape .nogames-c > p:not(.kick):not(.nogames-n) {
+  font-size: 14.5px;
+}
+
 .nogames-n {
   margin: 0;
   font: 600 11px var(--f-num);
