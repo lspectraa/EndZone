@@ -1519,11 +1519,12 @@ impl Runtime {
                         engine.clear_media();
                         self.next_clips = 0;
                     }
-                    if feeds_changed {
-                        self.drop_removed_feeds();
-                    }
                 }
             }
+        }
+        // In every mode: demo polls news too, and a rebuild keeps the store (Dec 10 audit E12).
+        if feeds_changed {
+            self.drop_removed_feeds();
         }
         Ok(self.stored.view())
     }
@@ -2534,7 +2535,8 @@ impl Runtime {
             .find(|f| f.id == feed_id)
             .cloned()
         else {
-            self.news_store.remove_feed(&feed_id);
+            let order = self.enabled_news_order();
+            self.news_store.remove_feed(&feed_id, &order);
             self.news_dirty = true;
             self.write_news_store();
             return;
@@ -2576,15 +2578,9 @@ impl Runtime {
                         state.last_modified = last_modified;
                         schedule::plan_success(state, now, &feed.id, policy, &cfg);
                     }
-                    let order: Vec<String> = self
-                        .stored
-                        .prefs
-                        .news_feeds
-                        .iter()
-                        .map(|f| f.id.clone())
-                        .collect();
+                    let order = self.enabled_news_order();
                     self.news_store.merge(&feed.id, items, now, &order);
-                    self.news_store.prune(now);
+                    self.news_store.prune(now, &order);
                 }
                 Err(_) => {
                     let state = self.news_store.feeds.entry(feed_id).or_default();
@@ -2598,7 +2594,7 @@ impl Runtime {
                     ..
                 } = &err
                 {
-                    schedule::plan_retry_after(state, now, secs.saturating_mul(1000), "429");
+                    schedule::plan_retry_after(state, now, secs.saturating_mul(1000));
                 } else {
                     let kind = match &err {
                         FetchFailure::Other { why, .. } if why == "too big" => "too_big",
@@ -2686,17 +2682,10 @@ impl Runtime {
                 }
                 vec![id.to_string()]
             }
-            None => self
-                .stored
-                .prefs
-                .news_feeds
-                .iter()
-                .filter(|f| f.enabled)
-                .map(|f| f.id.clone())
-                .collect(),
+            None => self.enabled_news_order(),
         };
         for id in ids {
-            self.news_store.feeds.entry(id).or_default().next_due = 0;
+            schedule::plan_check_now(self.news_store.feeds.entry(id).or_default());
         }
         self.news_store.touch();
         Ok(())
@@ -2733,10 +2722,14 @@ impl Runtime {
             .filter(|id| !keep.contains(*id))
             .cloned()
             .collect();
+        let order = self.enabled_news_order();
         for id in gone {
-            self.news_store.remove_feed(&id);
+            self.news_store.remove_feed(&id, &order);
             self.news_in_flight.remove(&id);
         }
+        // A feed turned on, off or moved changes which copy of a story shows.
+        self.news_store.redup(&order);
+        self.news_dirty = true;
     }
 
     fn apply_news(&mut self, now: Millis, snap: &mut UiSnapshot) {
@@ -2798,15 +2791,19 @@ impl Runtime {
             .collect()
     }
 
-    fn rank_ctx(&self, now: Millis) -> RankParts {
-        let enabled: Vec<String> = self
-            .stored
+    /// The feeds that are on, in the user's order. Only these take part in dedup.
+    fn enabled_news_order(&self) -> Vec<String> {
+        self.stored
             .prefs
             .news_feeds
             .iter()
             .filter(|f| f.enabled)
             .map(|f| f.id.clone())
-            .collect();
+            .collect()
+    }
+
+    fn rank_ctx(&self, now: Millis) -> RankParts {
+        let enabled = self.enabled_news_order();
         let favourite_teams: Vec<String> = self
             .stored
             .prefs
@@ -3520,6 +3517,61 @@ mod tests {
             &j.kind,
             JobKind::News { feed_id: id } if id == feed_id
         )));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn check_all_waits_out_a_servers_retry_after() {
+        // Dec 10 audit E12.
+        let (mut r, d) = rt("news-429");
+        let job = news_jobs(&mut r, NOW)[0].clone();
+        let JobKind::News { feed_id } = &job.kind else {
+            panic!("news");
+        };
+        r.ingest_news(
+            NOW,
+            &job,
+            Err(FetchFailure::RateLimited {
+                host: "news.example".into(),
+                retry_after_s: Some(3_600),
+            }),
+        );
+        r.refresh_news(None).unwrap();
+        let soon = news_jobs(&mut r, NOW + 1_000);
+        assert!(soon
+            .iter()
+            .all(|j| !matches!(&j.kind, JobKind::News { feed_id: id } if id == feed_id)));
+        assert_eq!(r.news_store.feeds[feed_id].next_due, NOW + 3_600_000);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn removing_a_feed_in_demo_mode_takes_its_stories() {
+        // Dec 10 audit E12: removal was only handled in live mode without a rebuild.
+        let (mut r, d) = rt("news-remove-demo");
+        assert!(r.is_demo());
+        let mine = serde_json::json!({"label": "Mine", "url": "https://news.example.org/rss"});
+        r.save_settings(NOW, &serde_json::json!({ "newsFeeds": [mine] }))
+            .unwrap();
+        let id = r
+            .stored
+            .prefs
+            .news_feeds
+            .iter()
+            .find(|f| !f.builtin)
+            .unwrap()
+            .id
+            .clone();
+        let job = news_jobs(&mut r, NOW)
+            .into_iter()
+            .find(|j| matches!(&j.kind, JobKind::News { feed_id } if feed_id == &id))
+            .expect("the user's feed is due");
+        r.ingest_news(NOW, &job, feed_body(rss("Lakeshire wins")));
+        assert!(r.news_store.items.iter().any(|i| i.feed_id == id));
+        r.save_settings(NOW + 1, &serde_json::json!({ "newsFeeds": [] }))
+            .unwrap();
+        assert!(r.news_store.items.iter().all(|i| i.feed_id != id));
+        assert!(!r.news_store.feeds.contains_key(&id));
         let _ = std::fs::remove_dir_all(d);
     }
 

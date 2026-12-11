@@ -175,21 +175,15 @@ impl NewsStore {
                 added += 1;
             }
         }
-        dedup::dedup(&mut self.items, order);
-        let visible = self
-            .items
-            .iter()
-            .filter(|i| i.feed_id == feed_id && i.dup_of.is_none());
-        let count = visible.clone().count();
-        let has_images = visible.clone().any(|i| i.image.is_some());
-        let state = self.feeds.entry(feed_id.to_string()).or_default();
-        state.items = count as u32;
-        state.has_images = has_images;
-        self.rev = self.rev.wrapping_add(1);
+        self.feeds.entry(feed_id.to_string()).or_default();
+        self.redup(order);
         MergeResult { added, updated }
     }
 
-    pub fn prune(&mut self, now: Millis) {
+    /// Drops old stories, then marks duplicates again so a copy whose winner went shows.
+    /// `order` is the enabled feeds in the user's order.
+    pub fn prune(&mut self, now: Millis, order: &[String]) {
+        let before = self.items.len();
         let keep_after = now.saturating_sub(RETENTION_MS);
         self.items.retain(|i| i.at.max(i.first_seen) >= keep_after);
         if self.items.len() > MAX_ITEMS {
@@ -197,10 +191,31 @@ impl NewsStore {
                 .sort_by_key(|i| std::cmp::Reverse(i.at.max(i.first_seen)));
             self.items.truncate(MAX_ITEMS);
         }
+        if self.items.len() != before {
+            self.redup(order);
+        }
     }
 
-    pub fn remove_feed(&mut self, id: &str) {
+    /// A removed feed takes its stories with it.
+    pub fn remove_feed(&mut self, id: &str, order: &[String]) {
         self.feeds.remove(id);
+        self.items.retain(|i| i.feed_id != id);
+        self.redup(order);
+    }
+
+    /// Marks duplicates for `order` (the enabled feeds, in the user's order) and recounts each
+    /// feed's visible stories. Runs when a feed is merged, pruned, removed, turned on or off,
+    /// or moved.
+    pub fn redup(&mut self, order: &[String]) {
+        dedup::dedup(&mut self.items, order);
+        for (id, state) in self.feeds.iter_mut() {
+            let visible = self
+                .items
+                .iter()
+                .filter(|i| &i.feed_id == id && i.dup_of.is_none());
+            state.items = visible.clone().count() as u32;
+            state.has_images = visible.clone().any(|i| i.image.is_some());
+        }
         self.rev = self.rev.wrapping_add(1);
     }
 
@@ -443,7 +458,7 @@ mod tests {
     fn prune_by_age_and_cap() {
         let mut store = NewsStore::empty();
         store.items.push(item("old", "espn", 1));
-        store.prune(RETENTION_MS + 10_000);
+        store.prune(RETENTION_MS + 10_000, &[]);
         assert!(store.items.is_empty());
 
         let mut store = NewsStore::empty();
@@ -453,7 +468,7 @@ mod tests {
                 .items
                 .push(item(&format!("n{i}"), "espn", now - 1_000 + i as u64));
         }
-        store.prune(now);
+        store.prune(now, &["espn".into()]);
         assert_eq!(store.items.len(), MAX_ITEMS);
         assert!(store.items.iter().all(|i| i.id != "n0"));
     }
@@ -512,13 +527,53 @@ mod tests {
     }
 
     #[test]
-    fn removed_feed_state_is_deleted() {
+    fn removed_feed_takes_its_state_and_stories() {
         let mut store = NewsStore::empty();
+        store.merge("espn", vec![item("a", "espn", 10)], 10, &["espn".into()]);
         store.merge("mine", vec![item("b", "mine", 11)], 11, &["mine".into()]);
         assert!(store.feeds.contains_key("mine"));
-        store.remove_feed("mine");
+        store.remove_feed("mine", &["espn".into()]);
         assert!(!store.feeds.contains_key("mine"));
         assert_eq!(store.items.len(), 1);
+        assert_eq!(store.items[0].feed_id, "espn");
+    }
+
+    fn shared(id: &str, feed: &str, at: Millis) -> NewsItem {
+        let mut it = item(id, feed, at);
+        it.url = Some("https://news.example/story/shared".into());
+        it
+    }
+
+    #[test]
+    fn a_story_shows_again_when_the_feed_that_won_it_is_turned_off() {
+        // Dec 10 audit E3.
+        let mut store = NewsStore::empty();
+        let both = vec!["espn".to_string(), "yahoo".to_string()];
+        store.merge("espn", vec![shared("a", "espn", 10)], 10, &both);
+        store.merge("yahoo", vec![shared("b", "yahoo", 10)], 10, &both);
+        assert_eq!(store.feeds["yahoo"].items, 0);
+        let only_yahoo = vec!["yahoo".to_string()];
+        store.merge("yahoo", vec![shared("b", "yahoo", 10)], 20, &only_yahoo);
+        let cfg = NewsConfig::default();
+        let tiles = BTreeMap::new();
+        let page = store.query(&NewsQuery::default(), &ctx(&only_yahoo, &[], &cfg, &tiles));
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].item.id, "b");
+        assert_eq!(store.feeds["yahoo"].items, 1);
+    }
+
+    #[test]
+    fn pruning_the_winner_shows_the_other_copy() {
+        let mut store = NewsStore::empty();
+        let both = vec!["espn".to_string(), "yahoo".to_string()];
+        store.merge("espn", vec![shared("a", "espn", 10)], 10, &both);
+        let now = RETENTION_MS + 1_000;
+        store.merge("yahoo", vec![shared("b", "yahoo", now)], now, &both);
+        assert!(store.items.iter().any(|i| i.dup_of.is_some()));
+        store.prune(now, &both);
+        assert_eq!(store.items.len(), 1);
+        assert!(store.items[0].dup_of.is_none());
+        assert_eq!(store.feeds["yahoo"].items, 1);
     }
 
     #[test]

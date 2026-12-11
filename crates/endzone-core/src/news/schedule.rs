@@ -121,11 +121,21 @@ pub fn plan_failure(
     state.next_due = next_after(now, feed_id, policy, cfg, 1_u64 << shift);
 }
 
-pub fn plan_retry_after(state: &mut FeedState, now: Millis, retry_after_ms: u64, kind: &str) {
+/// The error kind [`plan_retry_after`] records.
+pub const RETRY_AFTER_KIND: &str = "429";
+
+pub fn plan_retry_after(state: &mut FeedState, now: Millis, retry_after_ms: u64) {
     state.last_attempt = Some(now);
     state.fail_count = state.fail_count.saturating_add(1);
-    state.last_error_kind = Some(kind.to_string());
+    state.last_error_kind = Some(RETRY_AFTER_KIND.to_string());
     state.next_due = now.saturating_add(retry_after_ms.min(MAX_DELAY_MS));
+}
+
+/// "Check" / "Check all": due now, unless the server asked us to wait (Dec 10 audit E12).
+pub fn plan_check_now(state: &mut FeedState) {
+    if state.last_error_kind.as_deref() != Some(RETRY_AFTER_KIND) {
+        state.next_due = 0;
+    }
 }
 
 fn next_after(
@@ -231,8 +241,27 @@ mod tests {
     #[test]
     fn retry_after_is_capped_at_6h() {
         let mut state = FeedState::default();
-        plan_retry_after(&mut state, 5_000, 10 * HOUR_MS, "429");
+        plan_retry_after(&mut state, 5_000, 10 * HOUR_MS);
         assert_eq!(state.next_due, 5_000 + MAX_DELAY_MS);
+    }
+
+    #[test]
+    fn a_check_keeps_a_servers_retry_after_but_skips_backoff() {
+        let mut told = FeedState::default();
+        plan_retry_after(&mut told, 5_000, HOUR_MS);
+        plan_check_now(&mut told);
+        assert_eq!(told.next_due, 5_000 + HOUR_MS);
+        let mut failed = FeedState::default();
+        plan_failure(
+            &mut failed,
+            5_000,
+            "f",
+            "http",
+            SchedulePolicy::DESKTOP,
+            &cfg(),
+        );
+        plan_check_now(&mut failed);
+        assert_eq!(failed.next_due, 0);
     }
 
     #[test]
