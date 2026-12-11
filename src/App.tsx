@@ -758,6 +758,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           }
           onWatch={() => setScreen('watch')}
           onSheetChange={setLiveSheet}
+          news={snap.news}
+          newsAt={snap.now}
+          newsOnLive={settings.newsOnLive}
+          onOpenNews={setSummaryId}
+          onAllNews={() => setScreen('news')}
         />
       ) : snap ? (
         <Stage

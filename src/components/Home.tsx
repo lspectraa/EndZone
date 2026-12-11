@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { EngineMode, GameView, LinearChannel, TileScore } from '../types';
+import type { EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '../types';
 import type { FavoriteTeam } from '../lib/favorites';
 import { liveSummary, pickHero } from '../lib/hero';
 import { LIVE_SECTION_ORDER, WORTH_A_LOOK_MAX, type LiveSectionId } from '../lib/liveConfig';
@@ -14,6 +14,7 @@ import {
 } from '../lib/livePrefs';
 import { recommendGames } from '../lib/recommend';
 import { visibleTabs } from '../lib/sportTabs';
+import { HeadlineRows } from './news/HeadlineRows';
 import { Hero } from './Hero';
 import { StatsPanel } from './live/StatsPanel';
 import { StoryCard } from './live/StoryCard';
@@ -51,6 +52,11 @@ export function Home({
   onTitlePlayed,
   onSheetChange,
   scores = [],
+  news = [],
+  newsAt,
+  newsOnLive = true,
+  onOpenNews,
+  onAllNews,
 }: {
   games: GameView[];
   /** Tiles that already have a stream. */
@@ -73,6 +79,14 @@ export function Home({
   onSheetChange?: (open: boolean) => void;
   /** Director rows from the snapshot. Only the game sheet shows a score from them. */
   scores?: TileScore[];
+  /** Snapshot headlines. The lane shows three; an empty hero shows six. */
+  news?: NewsCard[];
+  /** Snapshot clock for headline ages. Game filters keep their own clock. */
+  newsAt?: number;
+  /** Settings › Headlines on Live. Off hides the lane and the empty-hero grid. */
+  newsOnLive?: boolean;
+  onOpenNews?: (id: string) => void;
+  onAllNews?: () => void;
 }) {
   useEffect(() => {
     onTitlePlayed?.();
@@ -334,14 +348,42 @@ export function Home({
               onToggleSelect={toggle}
             />
           </div>
-          <StoryCard game={hero.game} />
+          <div className="st-lead-col">
+            <StoryCard game={hero.game} />
+            {newsOnLive && (
+              <HeadlineRows
+                cards={news}
+                count={3}
+                variant="lane"
+                now={newsAt ?? now}
+                onOpen={(id) => onOpenNews?.(id)}
+                onAll={() => onAllNews?.()}
+              />
+            )}
+            <button type="button" className="fbtn sm" onClick={() => setSheet(hero.game)}>
+              Catch me up
+            </button>
+          </div>
         </div>
       ) : (
-        <p className="empty-note">
-          {channels.length > 0
-            ? 'Nothing is in play right now. A channel from an add-on you saved is below.'
-            : 'Nothing is in play right now. Games on the scoreboard show up here when they start.'}
-        </p>
+        <>
+          <p className="empty-note">
+            {channels.length > 0
+              ? 'Nothing is in play right now. A channel from an add-on you saved is below.'
+              : 'Nothing is in play right now. Games on the scoreboard show up here when they start.'}
+          </p>
+          {newsOnLive && (
+            <HeadlineRows
+              cards={news}
+              count={6}
+              variant="lane"
+              layout="grid"
+              now={newsAt ?? now}
+              onOpen={(id) => onOpenNews?.(id)}
+              onAll={() => onAllNews?.()}
+            />
+          )}
+        </>
       )}
       {hero ? <StatsPanel game={hero.game} /> : null}
       {LIVE_SECTION_ORDER.map((id) => sections[id])}

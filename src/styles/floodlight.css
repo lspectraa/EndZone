@@ -624,7 +624,7 @@
 /* ----- featured-game hero (drawn exactly as the mockup) ----- */
 .feat {
   position: relative;
-  height: 338px;
+  height: 480px;
   isolation: isolate;
   /* team names size against the hero's width so long names never collide (1280 and below) */
   container-type: inline-size;

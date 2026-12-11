@@ -4,10 +4,27 @@ import { beforeEach, vi } from 'vitest';
 import { kickoffLabel } from '../lib/format';
 import { GAME_LIST_CAP, LIVE_SECTION_ORDER } from '../lib/liveConfig';
 import { baseballGame, breakdown, game } from '../test/fixtures';
-import type { GameView, LinearChannel } from '../types';
+import type { GameView, LinearChannel, NewsCard } from '../types';
 import { Home } from './Home';
 
 const noop = () => undefined;
+
+function headline(id: string, text: string): NewsCard {
+  return {
+    id,
+    source: 'ESPN',
+    builtin: true,
+    headline: text,
+    at: 1_000,
+    image: null,
+    sport: 'college_football',
+    teams: [],
+    gameId: null,
+    yourTeam: false,
+    onTile: null,
+    alsoIn: 0,
+  };
+}
 
 describe('Home', () => {
   beforeEach(() => {
@@ -53,6 +70,63 @@ describe('Home', () => {
     );
     expect(screen.queryByRole('button', { name: /Watch/ })).toBeNull();
     expect(screen.getByText(/None live/)).toHaveTextContent('1 final');
+  });
+
+  it('story lane shows 3 rows and All news', async () => {
+    const onAll = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Home
+        games={[game('g1', { status: 'in_progress' })]}
+        news={['One', 'Two', 'Three', 'Four', 'Five'].map((text, i) => headline(`n${i}`, text))}
+        newsAt={60_000}
+        onPlay={noop}
+        onWatch={noop}
+        onOpenNews={vi.fn()}
+        onAllNews={onAll}
+      />,
+    );
+    const lane = screen.getByRole('region', { name: 'Headlines' });
+    expect(within(lane).getAllByRole('button', { name: /Opens summary/ })).toHaveLength(3);
+    expect(within(lane).queryByText('Four')).toBeNull();
+    await user.click(within(lane).getByRole('button', { name: 'All news' }));
+    expect(onAll).toHaveBeenCalled();
+  });
+
+  it('nothing in play shows headline grid', () => {
+    render(
+      <Home
+        games={[]}
+        news={Array.from({ length: 8 }, (_, i) => headline(`n${i}`, `Headline ${i}`))}
+        newsAt={0}
+        onPlay={noop}
+        onWatch={noop}
+        onOpenNews={vi.fn()}
+        onAllNews={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText('Nothing is in play right now. Games on the scoreboard show up here when they start.'),
+    ).toBeInTheDocument();
+    const grid = screen.getByRole('region', { name: 'Headlines' });
+    expect(grid).toHaveClass('hl-grid');
+    expect(within(grid).getAllByRole('button', { name: /Opens summary/ })).toHaveLength(6);
+    expect(within(grid).getByRole('button', { name: 'All news' })).toBeInTheDocument();
+  });
+
+  it('headlines off hides the lane', () => {
+    render(
+      <Home
+        games={[game('g1', { status: 'in_progress' })]}
+        news={[headline('n1', 'One')]}
+        newsOnLive={false}
+        onPlay={noop}
+        onWatch={noop}
+      />,
+    );
+    expect(screen.queryByRole('region', { name: 'Headlines' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'All news' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'The story right now' })).toBeInTheDocument();
   });
 
   it('filters every section by sport tab', async () => {

@@ -1,6 +1,7 @@
 import { matchup } from '../lib/format';
 import { reasonFamily } from '../lib/reasons';
 import type { BreakState, GameStatus, GameView, NewsCard, Sport, TileScore, TileView } from '../types';
+import { HeadlineRows } from './news/HeadlineRows';
 
 interface Props {
   now: number;
@@ -77,12 +78,7 @@ function markers(r: TileScore): string[] {
   return m;
 }
 
-function ago(ms: number): string {
-  const m = Math.max(0, Math.round(ms / 60000));
-  return m < 1 ? 'now' : m < 60 ? `${m}m` : `${Math.round(m / 60)}h`;
-}
-
-/** Right rail: open tiles, the director list, and news headlines (link-out only). */
+/** Right rail: open tiles, the director list, and headlines that open a summary. */
 export function Rail({ now, scores, featured, news, tiles, games, onShow, onRemove, onOpen }: Props) {
   const open = tiles
     .filter((t) => t.source)
@@ -182,23 +178,19 @@ export function Rail({ now, scores, featured, news, tiles, games, onShow, onRemo
       </section>
       <section className="news-sec" aria-labelledby="news-h">
         <h2 id="news-h">
-          <b>News</b> <span>headlines link out</span>
+          <b>News</b> <span>headlines</span>
         </h2>
         {news.length === 0 ? (
           <p className="rules">Add RSS feeds in Settings to see headlines here.</p>
         ) : (
-          <ol className="news">
-            {news.map((n) => (
-              <li key={n.id}>
-                <button className="nolink" onClick={() => onOpen(n.id)}>
-                  <span className="nh">{n.headline}</span>
-                  <span className="nt">
-                    {ago(now - n.at)} · {n.source}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ol>
+          <HeadlineRows
+            cards={news}
+            count={12}
+            variant="rail"
+            now={now}
+            onOpen={onOpen}
+            onAll={() => undefined}
+          />
         )}
       </section>
     </aside>
