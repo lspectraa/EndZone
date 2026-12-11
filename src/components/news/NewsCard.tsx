@@ -1,5 +1,5 @@
 import { kickoffLabel, sportLabel } from '../../lib/format';
-import { ageFrom, sportGlyph } from '../../lib/newsFormat';
+import { ageFrom, localImage, sportGlyph } from '../../lib/newsFormat';
 import type { GameView, NewsView } from '../../types';
 
 interface Props {
@@ -7,12 +7,6 @@ interface Props {
   now: number;
   game?: GameView;
   onOpen: (id: string) => void;
-}
-
-function localImage(url: string | null): string | null {
-  if (!url) return null;
-  if (url.startsWith('ezimg:') || url.startsWith('http://ezimg.localhost')) return url;
-  return null;
 }
 
 function gameChip(item: NewsView, game: GameView | undefined, now: number): string | null {
@@ -45,7 +39,14 @@ export function NewsCard({ item, now, game, onOpen }: Props) {
   return (
     <article className={`nc${image ? ' nc-wide' : ' nc-text'}`}>
       {image ? (
-        <img className="nc-img" src={image} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+        <img
+          className="nc-img"
+          src={image}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+        />
       ) : (
         <span className="nc-strip" aria-hidden="true">
           {sportGlyph(item.sport)}

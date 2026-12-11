@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Bridge } from '../../bridge';
 import { sportLabel } from '../../lib/format';
-import { ageFrom, dayGroup, sportGlyph, type DayGroup } from '../../lib/newsFormat';
+import { ageFrom, dayGroup, localImage, sportGlyph, type DayGroup } from '../../lib/newsFormat';
 import { SPORT_TAB_LABELS } from '../../lib/liveConfig';
 import type { SportTab } from '../../lib/sportTabs';
 import { useNewsPage } from '../../lib/useNews';
@@ -43,12 +43,6 @@ function publisher(source: string): 'espn' | 'yahoo' | 'other' {
   if (lower.includes('espn')) return 'espn';
   if (lower.includes('yahoo')) return 'yahoo';
   return 'other';
-}
-
-function localImage(url: string | null): string | null {
-  if (!url) return null;
-  if (url.startsWith('ezimg:') || url.startsWith('http://ezimg.localhost')) return url;
-  return null;
 }
 
 /** Phone News: sport tabs, publisher chips, day groups, and cards with no teaser. */
@@ -95,9 +89,7 @@ export function News({
     <div className="m-page-in m-news">
       <PageHead kicker="NEWS" title="News" id="m-news-t" />
       <div className="m-news-bar">
-        <p>
-          {updated ? `Updated ${updated}` : 'Updated just now'}
-        </p>
+        <p>{updated ? `Updated ${updated}` : 'Updated just now'}</p>
         <button type="button" className="m-btn xs" onClick={onFeeds}>
           Feeds
         </button>
@@ -108,40 +100,40 @@ export function News({
         </p>
       )}
       <div className="m-news-filters">
-      <div className="m-news-tabs" role="tablist" aria-label="Sport">
-        {TABS.map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            role="tab"
-            aria-selected={sport === tab}
-            onClick={() => setSport(tab)}
-          >
-            {SPORT_TAB_LABELS[tab]}
-          </button>
-        ))}
-      </div>
-      <div className="m-news-chips" role="radiogroup" aria-label="Publisher">
-        {(
-          [
-            ['all', 'ALL'],
-            ['espn', 'ESPN'],
-            ['yahoo', 'YAHOO'],
-            ['user', 'ADDED BY YOU'],
-            ['mine', '☆ MY TEAMS'],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="radio"
-            aria-checked={chip === id}
-            onClick={() => setChip(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+        <div className="m-news-tabs" role="tablist" aria-label="Sport">
+          {TABS.map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={sport === tab}
+              onClick={() => setSport(tab)}
+            >
+              {SPORT_TAB_LABELS[tab]}
+            </button>
+          ))}
+        </div>
+        <div className="m-news-chips" role="radiogroup" aria-label="Publisher">
+          {(
+            [
+              ['all', 'ALL'],
+              ['espn', 'ESPN'],
+              ['yahoo', 'YAHOO'],
+              ['user', 'ADDED BY YOU'],
+              ['mine', '☆ MY TEAMS'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={chip === id}
+              onClick={() => setChip(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
       {page == null ? (
         <p role="status">Getting headlines…</p>
@@ -154,7 +146,12 @@ export function News({
             <ul className="m-news-list">
               {group.items.map((item) => (
                 <li key={item.id}>
-                  <PhoneCard item={item} now={now} game={games.find((g) => g.id === item.gameId)} onOpen={onOpen} />
+                  <PhoneCard
+                    item={item}
+                    now={now}
+                    game={games.find((g) => g.id === item.gameId)}
+                    onOpen={onOpen}
+                  />
                 </li>
               ))}
             </ul>
