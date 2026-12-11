@@ -1,5 +1,12 @@
 import type { Sport } from '../types';
 
+/** A picture URL only when it is the shell's local `ezimg:` cache; anything else is not loaded. */
+export function localImage(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (url.startsWith('ezimg:') || url.startsWith('http://ezimg.localhost')) return url;
+  return null;
+}
+
 /** Relative age from the snapshot clock. Never reads the system clock. */
 export function ageFrom(now: number, at: number): string {
   const ms = Math.max(0, now - at);

@@ -38,6 +38,8 @@ import { ControlsSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
 import { Icon } from './parts';
 import { LandscapeRail } from './LandscapeRail';
 import { MobileHeadlineFiller } from './MobileHeadlineFiller';
+import { splitCards } from '../lib/stageFill';
+import { autoPresence } from '../lib/slots';
 import { NewsSheet } from './NewsSheet';
 import { Home } from './screens/Home';
 import { Feeds } from './screens/Feeds';
@@ -725,15 +727,23 @@ export function MobileApp({
       .sort((a, b) => b.score - a.score)[0];
     return r ? { tile: r.tile, label: r.matchup } : null;
   })();
+  // As on the desktop (plan §2.4): stories fill empty cells only next to a game that is on,
+  // never next to commercials alone, and each cell gets its own stories.
+  const gameOn = order.some((i) => {
+    const t = snap.tiles.find((x) => x.index === i);
+    return t != null && autoPresence(t) === 'on';
+  });
   const spare =
     view === 'mv' &&
     (layout === 'grid' || layout === 'one_plus_three') &&
     order.length > 0 &&
     order.length < 4 &&
+    gameOn &&
     settings.newsFillTiles &&
     snap.news.length > 0
       ? 4 - order.length
       : 0;
+  const shares = splitCards(snap.news, spare).filter((share) => share.cards.length > 0);
   const finalUp = items.some((w) => w.role !== 'hidden' && w.tile.brk.state === 'final');
 
   const slabTile = overlay?.kind === 'slab' ? snap.tiles.find((t) => t.index === overlay.tile) : undefined;
@@ -880,10 +890,12 @@ export function MobileApp({
             onStreamError,
           }}
         >
-          {Array.from({ length: spare }, (_, i) => (
+          {shares.map((share, i) => (
             <MobileHeadlineFiller
               key={`fill-${i}`}
-              cards={snap.news}
+              cards={share.cards}
+              offset={share.offset}
+              total={snap.news.length}
               now={snap.now}
               width={layout === 'one_plus_three' ? 160 : 190}
               height={layout === 'one_plus_three' ? 140 : 220}

@@ -105,9 +105,9 @@ async function setup(first: UiSnapshot = five(T0, [100, 70, 50, 40, 10])) {
   const user = userEvent.setup();
   render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
   await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
-  const nav = await screen.findByRole('navigation', { name: 'Main' }).catch(() =>
-    screen.findByRole('navigation', { name: 'Sections' }),
-  );
+  const nav = await screen
+    .findByRole('navigation', { name: 'Main' })
+    .catch(() => screen.findByRole('navigation', { name: 'Sections' }));
   return { bridge, push, user, nav };
 }
 
@@ -600,9 +600,26 @@ describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
   });
 
   it('MobileWall › fillers fill empty cells', async () => {
-    const { user, nav } = await setup(five(T0, [100, 70, 50], { order: [0, 1] }));
+    const first = five(T0, [100, 70, 50], { order: [0, 1] });
+    const story = first.news[0]!;
+    const news = [0, 1, 2, 3].map((n) => ({ ...story, id: `n${n}`, headline: `Story ${n}` }));
+    const { user, nav } = await setup({ ...first, news });
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
-    expect(document.querySelectorAll('[data-filler]')).toHaveLength(2);
+    const fillers = [...document.querySelectorAll('[data-filler]')];
+    expect(fillers).toHaveLength(2);
+    // Each cell has its own stories, in rank order.
+    expect(fillers[0]).toHaveAccessibleName(/^Headlines, 1 to \d of 4, no sound$/);
+    expect(fillers[0]).toHaveTextContent('Story 0');
+    expect(fillers[1]).not.toHaveTextContent('Story 0');
+    expect(fillers[1]).toHaveTextContent('Story 2');
+  });
+
+  it('MobileWall › no fillers next to commercials alone', async () => {
+    const first = five(T0, [100, 70, 50], { order: [0, 1] });
+    const tiles = first.tiles.map((t) => ({ ...t, brk: { ...t.brk, state: 'break' as const, muted: true } }));
+    const { user, nav } = await setup({ ...first, tiles });
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    expect(document.querySelectorAll('[data-filler]')).toHaveLength(0);
   });
 
   it('MobileApp › no games on', async () => {
