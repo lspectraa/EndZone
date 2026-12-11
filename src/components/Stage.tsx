@@ -31,7 +31,6 @@ interface Props extends TileActions {
   useMpvForTuners: boolean;
   /** Settings → Timing → Commercial check: how often a decoded tile's picture is sampled (ms). */
   breakCheckMs?: number;
-  spoilerFree?: boolean;
   /** The named layout on screen. With Auto, the stage sizes it from who is actually on. */
   layout?: NamedLayout;
   /** Auto hides intermissions and shrinks while games are in commercial. A chosen layout does not. */
@@ -198,7 +197,6 @@ export function Stage(p: Props) {
     captionDelayed: switched && !p.reducedMotion,
     useMpvForTuners: p.useMpvForTuners,
     breakCheckMs: p.breakCheckMs,
-    spoilerFree: p.spoilerFree ?? false,
     offscreen: slot < 0,
     isMain: slot === 0 && !info.equal,
     now: p.now,
@@ -234,8 +232,6 @@ export function Stage(p: Props) {
   const place = (r: Rect | undefined): CSSProperties =>
     r ? { left: r.x, top: r.y, width: r.w, height: r.h } : { left: 0, top: 0, width: 0, height: 0 };
   const swapTile = p.swap ? byIndex.get(p.swap.tile) : undefined;
-  const sf = p.spoilerFree ?? false;
-
   return (
     <main
       ref={main}
@@ -285,7 +281,6 @@ export function Stage(p: Props) {
           visible={visible}
           liveOnly={p.swap.liveOnly}
           anchor={p.swap.anchor}
-          spoilerFree={sf}
           onPick={pickSwap}
           onRemove={() => {
             const i = p.swap!.tile;

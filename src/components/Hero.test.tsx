@@ -14,7 +14,6 @@ function hero(awayLogo?: string) {
   return render(
     <Hero
       pick={{ game: g, tile: null, program: false }}
-      spoilerFree={false}
       pending={false}
       onPlay={vi.fn()}
       onWatch={vi.fn()}
@@ -37,7 +36,12 @@ describe('Hero logos', () => {
   it('themes the hero by sport', () => {
     const g = game('hk', { sport: 'hockey' });
     const { container } = render(
-      <Hero pick={{ game: g, tile: null, program: false }} spoilerFree={false} pending={false} onPlay={vi.fn()} onWatch={vi.fn()} />,
+      <Hero
+        pick={{ game: g, tile: null, program: false }}
+        pending={false}
+        onPlay={vi.fn()}
+        onWatch={vi.fn()}
+      />,
     );
     expect(screen.getByRole('article')).toHaveClass('sp-hockey');
     expect(container.querySelector('svg.mot')).toBeTruthy();
@@ -58,7 +62,12 @@ describe('Hero logos', () => {
     ] as const) {
       const g = game(`h-${sport}`, { sport });
       const { unmount } = render(
-        <Hero pick={{ game: g, tile: null, program: false }} spoilerFree={false} pending={false} onPlay={vi.fn()} onWatch={vi.fn()} />,
+        <Hero
+          pick={{ game: g, tile: null, program: false }}
+          pending={false}
+          onPlay={vi.fn()}
+          onWatch={vi.fn()}
+        />,
       );
       expect(screen.getByRole('article')).toHaveClass(cls);
       unmount();

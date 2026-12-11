@@ -15,7 +15,12 @@ interface Props {
   onOpen: (url: string) => void;
 }
 
-function statusLabel(state: BreakState, gameStatus: GameStatus | undefined, halftime: boolean, sport?: Sport): string {
+function statusLabel(
+  state: BreakState,
+  gameStatus: GameStatus | undefined,
+  halftime: boolean,
+  sport?: Sport,
+): string {
   switch (gameStatus) {
     case 'halftime':
       return 'Halftime';

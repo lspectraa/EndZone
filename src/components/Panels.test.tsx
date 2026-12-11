@@ -18,7 +18,8 @@ describe('SettingsPanel', () => {
   const tab = (name: string) => screen.getByRole('tab', { name });
 
   it('the college-only feeds point at the personal-use scoreboard for other sports (Dec7-E3)', () => {
-    const text = /This feed is college football\. Pro football, hockey, basketball and baseball use the personal-use/;
+    const text =
+      /This feed is college football\. Pro football, hockey, basketball and baseball use the personal-use/;
     const { unmount } = render(
       <SettingsPanel
         bridge={mockBridge(snapshot(), { ...DEFAULT_SETTINGS, dataAdapter: 'cfbd' })}
@@ -45,7 +46,10 @@ describe('SettingsPanel', () => {
 
   it('the close button names its key (Dec7-E4)', () => {
     open();
-    expect(screen.getByRole('button', { name: /close settings/ })).toHaveAttribute('aria-keyshortcuts', 'Escape');
+    expect(screen.getByRole('button', { name: /close settings/ })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Escape',
+    );
   });
 
   it('is a full-screen dialog with nine sections in a vertical tablist, Sources second', () => {

@@ -8,13 +8,23 @@ function statNumber(v: string): number {
 }
 
 /** Team stats, collapsed until asked. The wave chart waits for a moments digest. */
-export function StatsPanel({ game, spoilerFree }: { game: GameView; spoilerFree: boolean }) {
+export function StatsPanel({ game }: { game: GameView }) {
   const [open, setOpen] = useState(false);
   const rows = (game.teamStats ?? []).slice(0, 6);
   const note = rows.length > 0 ? `${rows.length} stats · ${sportLabel(game.sport)}` : 'not in the feed yet';
   return (
-    <section className={`stx${open ? ' open' : ''}`} aria-label="Stats" style={{ ['--a' as string]: game.away.color, ['--h' as string]: game.home.color }}>
-      <button type="button" className="stx-b" aria-expanded={open} aria-controls="stx-w" onClick={() => setOpen((v) => !v)}>
+    <section
+      className={`stx${open ? ' open' : ''}`}
+      aria-label="Stats"
+      style={{ ['--a' as string]: game.away.color, ['--h' as string]: game.home.color }}
+    >
+      <button
+        type="button"
+        className="stx-b"
+        aria-expanded={open}
+        aria-controls="stx-w"
+        onClick={() => setOpen((v) => !v)}
+      >
         <span>
           <b>Stats</b> <small>{note}</small>
         </span>
@@ -30,12 +40,12 @@ export function StatsPanel({ game, spoilerFree }: { game: GameView; spoilerFree:
                 // "45.5", "7/18" (made of attempted: the made count), "6".
                 const a = statNumber(away);
                 const b = statNumber(home);
-                const pct = spoilerFree || !(a + b) ? 50 : Math.round((a / (a + b)) * 100);
+                const pct = !(a + b) ? 50 : Math.round((a / (a + b)) * 100);
                 return (
                   <li key={label}>
-                    <span data-spoiler="score">{spoilerFree ? '–' : away}</span>
+                    <span>{away}</span>
                     <span>{label}</span>
-                    <span data-spoiler="score">{spoilerFree ? '–' : home}</span>
+                    <span>{home}</span>
                     <span className="sx-b" aria-hidden="true">
                       <i style={{ width: `${pct}%` }} />
                     </span>

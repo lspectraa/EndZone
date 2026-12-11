@@ -82,14 +82,21 @@ export function ChannelGrid({
   const step = (dir: number) => {
     const el = scroller.current;
     if (!el) return;
-    const rm = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const rm =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: rm ? 'auto' : 'smooth' });
   };
   const pinSet = new Set(pinned);
   return (
     <div className="ch-wrap">
       <div className="ch-tools">
-        <button type="button" className="fbtn sm pin" aria-pressed={pinnedOnly} onClick={() => onPinnedOnly(!pinnedOnly)}>
+        <button
+          type="button"
+          className="fbtn sm pin"
+          aria-pressed={pinnedOnly}
+          onClick={() => onPinnedOnly(!pinnedOnly)}
+        >
           Pinned only
         </button>
         <button type="button" aria-label="Scroll channels back" onClick={() => step(-1)}>
@@ -121,7 +128,10 @@ export function ChannelGrid({
             return (
               <li key={row.key} className="ch-card">
                 <div className="ch-name">
-                  <TeamLogo team={{ abbr: channelAbbr(ch.name), color: 'var(--surf-3)', logo: ch.logo }} size={52} />
+                  <TeamLogo
+                    team={{ abbr: channelAbbr(ch.name), color: 'var(--surf-3)', logo: ch.logo }}
+                    size={52}
+                  />
                   <span>
                     <b>{ch.name}</b>
                     <small>{familyOf(ch)}</small>

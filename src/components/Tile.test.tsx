@@ -37,9 +37,7 @@ vi.mock('../players', async (orig) => {
         onError: (cb) => (rec.onErr = cb),
         destroy: () => (rec.destroyed = true),
         captureFrame:
-          backend === 'hls'
-            ? () => captured?.() ?? { width: 2, height: 2, gray: 'AAAA' }
-            : undefined,
+          backend === 'hls' ? () => captured?.() ?? { width: 2, height: 2, gray: 'AAAA' } : undefined,
       };
     },
   };
@@ -729,7 +727,7 @@ describe('Tile baseball bug', () => {
     );
   });
 
-  it('keeps the why-we-are-here card off in both spoiler modes', () => {
+  it('does not paint the why-we-are-here card on the tile', () => {
     const caption = {
       reason: 'high_leverage' as const,
       reasonLabel: 'High leverage',
@@ -738,14 +736,9 @@ describe('Tile baseball bug', () => {
       context: 'Win probability 44%',
       content: 'live_gameplay' as const,
       reasonText: 'Live — LKS high leverage',
-      spoilerSafe: {
-        reasonLabel: 'High leverage',
-        headline: 'Runners on 2nd & 3rd · 1 out, bottom 8th',
-        context: 'A big at-bat',
-      },
     };
     const t = tile(0, 'b1', { featured: true });
-    const { rerender } = render(
+    render(
       <Tile
         tile={t}
         game={baseballGame('b1')}
@@ -758,20 +751,6 @@ describe('Tile baseball bug', () => {
     );
     expect(screen.queryByText("Why we're here")).toBeNull();
     expect(screen.queryByText(caption.headline)).toBeNull();
-    rerender(
-      <Tile
-        tile={t}
-        game={baseballGame('b1')}
-        caption={caption}
-        dwell={null}
-        captionDelayed={false}
-        useMpvForTuners={false}
-        spoilerFree
-        {...actions}
-      />,
-    );
-    expect(screen.queryByText(caption.headline)).toBeNull();
-    expect(screen.queryByText('Runners on 2nd & 3rd · 1 out, bottom 8th')).toBeNull();
     expect(screen.queryByText(/44%/)).toBeNull();
   });
 });
@@ -895,7 +874,10 @@ describe('Tile provider window (E10)', () => {
 
   it('has no Open window in the Android app, only a plain note', () => {
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
-    vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (Linux; Android 16; SM-S948B) Mobile' });
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      userAgent: 'Mozilla/5.0 (Linux; Android 16; SM-S948B) Mobile',
+    });
     render(<Tile {...props} onOpenProvider={noop} />);
     expect(screen.queryByRole('button', { name: 'Open window' })).toBeNull();
     expect(screen.getByText('Opens in the desktop app.')).toBeInTheDocument();

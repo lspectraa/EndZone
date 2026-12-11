@@ -113,7 +113,7 @@ export interface GameView {
    * still shows the game. Absent on older snapshots, which are confirmed.
    */
   returnConfirmed?: boolean;
-  /** Feed broadcast names. Not a spoiler. Absent on older snapshots. */
+  /** Feed broadcast names. Shown even while a score is still pending. Absent on older snapshots. */
   broadcasts?: string[];
   /** Extra situation numbers. Absent until the feed sends them. */
   detail?: SportDetail | null;
@@ -243,14 +243,6 @@ export interface Caption {
   content: ContentType;
   /** Short reason with the content type, such as "Live — CWT two-minute drill". */
   reasonText: string;
-  /** The same card without scores, margins or win probability (baseball captions). */
-  spoilerSafe?: SpoilerSafeCaption | null;
-}
-
-export interface SpoilerSafeCaption {
-  reasonLabel: string;
-  headline: string;
-  context: string;
 }
 
 /** How firmly the featured tile is held (core `engine::DwellView`). */
@@ -477,12 +469,7 @@ export interface CommandResult {
 export type DataAdapterId = 'demo' | 'cfbd' | 'espn';
 /** Sports an extra scoreboard path may be tagged with (core `Prefs::espn_paths`). */
 export type ExtraBoardSport =
-  | 'pro_football'
-  | 'hockey'
-  | 'pro_basketball'
-  | 'baseball'
-  | 'college_basketball'
-  | 'soccer';
+  'pro_football' | 'hockey' | 'pro_basketball' | 'baseball' | 'college_basketball' | 'soccer';
 
 export interface EspnSportPath {
   /** One of [`ExtraBoardSport`]; the core drops rows with any other value. */
@@ -514,7 +501,6 @@ export interface Settings {
   favoriteMustFeature: boolean;
   featuredBreakPolicy: 'swap_to_next_best' | 'hold_slate';
   pinMode: 'pause_for_tile' | 'turn_director_off';
-  spoilerFree: boolean;
   newsFeeds: { label: string; url: string }[];
   /** Video-platform playlist ids for the clip strip (user-supplied; none bundled). */
   clipPlaylists: string[];

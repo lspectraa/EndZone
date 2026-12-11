@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createBridge, DEFAULT_SETTINGS, withoutSpoilerMode, type Bridge } from './bridge';
+import { createBridge, DEFAULT_SETTINGS, type Bridge } from './bridge';
 import { previewParams } from './bridge/browser';
 import { Dock, DockStrip, type AudioReadout, type DockMenu } from './components/Dock';
 import type { Quality } from './lib/multiview';
@@ -79,11 +79,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [settingsTab, setSettingsTab] = useState<SectionId>('data');
   const [screen, setScreen] = useState<'home' | 'watch'>(() => {
     const browser = (injected?.kind ?? 'browser') === 'browser';
-    if (
-      browser &&
-      typeof location !== 'undefined' &&
-      previewParams(location.search).screen === 'live'
-    )
+    if (browser && typeof location !== 'undefined' && previewParams(location.search).screen === 'live')
       return 'home';
     return 'watch';
   });
@@ -252,7 +248,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     void bridge
       .getSettings()
       .then((s) => {
-        const next = withoutSpoilerMode(s);
+        const next = s;
         settingsRef.current = next;
         setSettings(next);
         setSettingsReady(true);
@@ -404,7 +400,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   /** Master volume / mute: applied at once, saved shortly after (a drag sends many values). */
   const setMaster = useCallback(
     (patch: { masterVolume?: number; masterMuted?: boolean }) => {
-      const next = withoutSpoilerMode({ ...settingsRef.current, ...patch });
+      const next = { ...settingsRef.current, ...patch };
       settingsRef.current = next;
       setSettings(next);
       if (saveTimer.current != null) window.clearTimeout(saveTimer.current);
@@ -463,8 +459,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       else if (t.hadAudio && !s?.directorOn) {
         await send({ type: 'set_audio_tile', tile });
         toast(`Tile ${tile + 1} keeps playing · sound back on`);
-      } else if (!s?.directorOn)
-        toast(`Tile ${tile + 1} keeps playing · press Listen for its sound`);
+      } else if (!s?.directorOn) toast(`Tile ${tile + 1} keeps playing · press Listen for its sound`);
       else toast(`Tile ${tile + 1} keeps playing`);
     },
     [send, toast],
@@ -528,7 +523,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   // Keyboard map (NOTES "Keyboard map"): 1–8 focus, Enter pin (on the tile), Z make main, W swap,
   // G next layout, Esc closes a menu then unpins · M mute all, ↑/↓ volume, V hear this tile
   // (only while the director is off; otherwise the audio follows the director) ·
-  // H controls, , / . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, ?.
+  // H controls, / . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, ?.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (panel || sheet || liveSheet || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -558,7 +553,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       if (k === 'arrowup' || k === 'arrowdown') {
         if (inside('.dock, .strip, .pop, [role="menu"], [role="slider"]')) return;
         nudgeVolume(k === 'arrowup' ? 5 : -5);
-      }       else if (k === 'd' && snap) void send({ type: 'set_director', on: !snap.directorOn });
+      } else if (k === 'd' && snap) void send({ type: 'set_director', on: !snap.directorOn });
       else if (k === 's') openSources();
       else if (k === 'b' || k === 'n') {
         const ft = focusedTile();
@@ -577,7 +572,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         else toast('No final card on this tile');
       } else if (k === 'z') {
         if (needTile()) makeMain(t!);
-      }       else if (k === 'v') {
+      } else if (k === 'v') {
         if (!snap?.directorOn && needTile()) giveAudio(t!);
       } else if (k === 'w') {
         if (needTile()) {
@@ -676,10 +671,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   ];
 
   return (
-    <div
-      className={`app${rm ? ' rm' : ''}${railOpen ? '' : ' rail-off'}`}
-      data-theme="floodlight"
-    >
+    <div className={`app${rm ? ' rm' : ''}${railOpen ? '' : ' rail-off'}`} data-theme="floodlight">
       <a className="skip" href="#stage">
         Skip to games
       </a>
@@ -715,7 +707,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
               inBreak: t.brk.muted || ['break', 'halftime', 'intermission', 'delay'].includes(t.brk.state),
             }))}
           mode={snap.mode}
-          spoilerFree={settings.spoilerFree}
           animateTitle={!titlePlayed && !rm}
           onTitlePlayed={() => setTitlePlayed(true)}
           favorites={settingsReady ? settings.favoriteTeams : []}
@@ -737,13 +728,13 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
                   const favoriteTeams = has
                     ? cur.filter((t) => favoriteKey(t.sport, t.id) !== favoriteKey(team.sport, team.id))
                     : [...cur, team];
-                  const next = withoutSpoilerMode({ ...settingsRef.current, favoriteTeams });
+                  const next = { ...settingsRef.current, favoriteTeams };
                   settingsRef.current = next;
                   setSettings(next);
                   void bridge
                     .saveSettings({ favoriteTeams })
                     .then((saved) => {
-                      const shown = withoutSpoilerMode(saved);
+                      const shown = saved;
                       settingsRef.current = shown;
                       setSettings(shown);
                     })
@@ -764,7 +755,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           reducedMotion={rm}
           useMpvForTuners={settings.useMpvForTuners}
           breakCheckMs={settings.breakCheckMs}
-          spoilerFree={settings.spoilerFree}
           layout={layout}
           layoutAuto={layoutAuto}
           autoStyle={snap.autoStyle}
@@ -873,7 +863,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           reducedMotion={rm}
           initialTab={settingsTab}
           onChange={(s) => {
-            const next = withoutSpoilerMode(s);
+            const next = s;
             settingsRef.current = next;
             setSettings(next);
           }}

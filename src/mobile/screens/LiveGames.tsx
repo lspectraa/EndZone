@@ -27,7 +27,16 @@ interface Props {
 }
 
 /** All games, folded onto the Live page until the full one-page layout lands. */
-export function LiveGames({ snap, settings, shown, pendingId, onAdd, onFind, onOpenTile, onMultiview }: Props) {
+export function LiveGames({
+  snap,
+  settings,
+  shown,
+  pendingId,
+  onAdd,
+  onFind,
+  onOpenTile,
+  onMultiview,
+}: Props) {
   const [f, setF] = useState<GameFilter>('all');
   const [sheet, setSheet] = useState<string | null>(null);
   const sheetGame = sheet ? snap.games.find((g) => g.id === sheet) : undefined;
@@ -75,7 +84,6 @@ export function LiveGames({ snap, settings, shown, pendingId, onAdd, onFind, onO
                   g={g}
                   snap={snap}
                   shown={shown}
-                  spoilerFree={settings.spoilerFree}
                   pending={pendingId === g.id}
                   onAdd={onAdd}
                   onFind={onFind}
@@ -102,9 +110,7 @@ export function LiveGames({ snap, settings, shown, pendingId, onAdd, onFind, onO
           Open
         </button>
       </div>
-      {sheetGame ? (
-        <PhoneGameSheet game={sheetGame} snap={snap} spoilerFree={settings.spoilerFree} onClose={() => setSheet(null)} />
-      ) : null}
+      {sheetGame ? <PhoneGameSheet game={sheetGame} snap={snap} onClose={() => setSheet(null)} /> : null}
     </div>
   );
 }
@@ -113,7 +119,7 @@ function GameRow({
   g,
   snap,
   shown,
-  spoilerFree,
+
   pending,
   onAdd,
   onFind,
@@ -123,7 +129,6 @@ function GameRow({
   g: GameView;
   snap: UiSnapshot;
   shown: number[];
-  spoilerFree: boolean;
   pending: boolean;
   onAdd: (tile: number) => void;
   onFind: (g: GameView) => void;
@@ -133,7 +138,7 @@ function GameRow({
   const tile: TileView | undefined = snap.tiles.find((t) => t.gameId === g.id && t.source);
   const on = tile ? shown.includes(tile.index) : false;
   const why = tile ? unplayable(tile) : null;
-  const hide = spoilerFree || g.status === 'scheduled' || !!g.scorePending;
+  const hide = g.status === 'scheduled' || !!g.scorePending;
   const team = (tm: GameView['home'], s: number, o: number) => (
     <span className={`tm${!hide && s < o ? ' trail' : ''}`}>
       <TeamLogo team={tm} size={24} />
@@ -194,7 +199,9 @@ function GameRow({
       <button type="button" className="m-grow-teams" onClick={() => onDetails(g)}>
         {team(g.away, g.awayScore, g.homeScore)}
         {team(g.home, g.homeScore, g.awayScore)}
-        <span className="sr-only">Details for {g.away.abbr}–{g.home.abbr}</span>
+        <span className="sr-only">
+          Details for {g.away.abbr}–{g.home.abbr}
+        </span>
       </button>
       <span className="m-grow-st">
         <b>{g.status === 'scheduled' ? kickoffLabel(g.startsAt) : statusLine(g, tile, snap.now)}</b>

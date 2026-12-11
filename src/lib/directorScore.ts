@@ -15,7 +15,6 @@ export type DirectorScoreView =
   | { kind: 'hidden'; note: string }
   | { kind: 'none'; note: string };
 
-const SPOILER_NOTE = 'Hidden while spoiler-free is on. The score moves with the margin and the clock.';
 const PENDING_NOTE = 'Shows once the stream catches up with the feed.';
 const NO_TILE_NOTE = 'Not on the multiview, so the director has not scored it.';
 
@@ -53,11 +52,10 @@ export function scoreFactors(b: FeatureBreakdown): ScoreFactor[] {
 }
 
 /**
- * The director score for `game` from the snapshot's rows. Spoiler-free hides it (it rises when
- * a game gets close, so it gives the score away), and so does a stream still behind the feed.
+ * The director score for `game` from the snapshot's rows. A stream still behind the feed
+ * hides it until the picture catches up.
  */
-export function directorScoreFor(scores: readonly TileScore[], game: GameView, spoilerFree: boolean): DirectorScoreView {
-  if (spoilerFree) return { kind: 'hidden', note: SPOILER_NOTE };
+export function directorScoreFor(scores: readonly TileScore[], game: GameView): DirectorScoreView {
   if (game.scorePending) return { kind: 'hidden', note: PENDING_NOTE };
   const row = scores.find((r) => r.gameId === game.id);
   if (!row) return { kind: 'none', note: NO_TILE_NOTE };

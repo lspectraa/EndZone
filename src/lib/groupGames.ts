@@ -88,7 +88,11 @@ export function groupBy(list: readonly GameView[], mode: GroupMode, opts: GroupO
 }
 
 /** Show the first `cap` games unless the group is expanded. `rest` is how many "Show N more" covers. */
-export function capGroup(games: readonly GameView[], cap: number, expanded: boolean): { shown: GameView[]; rest: number } {
+export function capGroup(
+  games: readonly GameView[],
+  cap: number,
+  expanded: boolean,
+): { shown: GameView[]; rest: number } {
   if (expanded || games.length <= cap) return { shown: [...games], rest: 0 };
   return { shown: games.slice(0, cap), rest: games.length - cap };
 }

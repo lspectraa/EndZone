@@ -53,7 +53,7 @@ const breakTile = (over = {}) =>
   });
 
 describe('Break lower-third', () => {
-  const show = (spoilerFree: boolean, size = big, listen = { tile: 0, label: 'CWT–IWS' }) => {
+  const show = (size = big, listen = { tile: 0, label: 'CWT–IWS' }) => {
     const onBack = vi.fn();
     const onListen = vi.fn();
     render(
@@ -62,7 +62,6 @@ describe('Break lower-third', () => {
         game={game('g3', { awayScore: 10, homeScore: 14 })}
         now={65_000}
         size={size}
-        spoilerFree={spoilerFree}
         isAudioTile={false}
         heardTile={0}
         listen={listen}
@@ -74,7 +73,7 @@ describe('Break lower-third', () => {
   };
 
   it('is a lower-third band with the held score, timer, meter and evidence', () => {
-    show(false);
+    show();
     const band = screen.getByRole('status', { name: /Tile 3/ });
     expect(band).toHaveClass('ov', 'bk');
     expect(band.querySelector('.l3scrim')).not.toBeNull();
@@ -85,17 +84,8 @@ describe('Break lower-third', () => {
     expect(screen.getByText(/muted · audio on T1/)).toBeInTheDocument();
   });
 
-  it('hides the held score in spoiler-free mode', () => {
-    show(true);
-    expect(screen.getByRole('img', { name: 'Score hidden' })).toBeInTheDocument();
-    expect(screen.queryByText('10')).toBeNull();
-    expect(screen.queryByText('14')).toBeNull();
-    expect(screen.getByText('hidden')).toBeInTheDocument();
-    expect(screen.getByText(/Clock hidden/)).toBeInTheDocument();
-  });
-
   it('offers It’s back and Listen', () => {
-    const { onBack, onListen } = show(false);
+    const { onBack, onListen } = show();
     expect(screen.getByRole('button', { name: /It’s back/ })).toHaveAttribute('aria-keyshortcuts', KEY.back);
     fireEvent.click(screen.getByRole('button', { name: /It’s back/ }));
     expect(onBack).toHaveBeenCalled();
@@ -104,7 +94,7 @@ describe('Break lower-third', () => {
   });
 
   it('shrinks to one line on a compact tile: title, timer, It’s back', () => {
-    show(false, small);
+    show(small);
     const band = screen.getByRole('status', { name: /Tile 3/ });
     expect(band).toHaveClass('cmp');
     expect(band.querySelector('.held')).toBeNull();
@@ -128,7 +118,6 @@ describe('Final card', () => {
         tile={final}
         game={g}
         size={big}
-        spoilerFree={false}
         soundBack
         onKeep={onKeep}
         onSwap={onSwap}
@@ -139,7 +128,10 @@ describe('Final card', () => {
       screen.getByRole('status', { name: /Tile 1 final: Coldwater Tech 24, Ironwood State 20/ }),
     ).toBeInTheDocument();
     expect(screen.getByText(/Keep watching brings the sound back/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Keep watching/ })).toHaveAttribute('aria-keyshortcuts', KEY.keep);
+    expect(screen.getByRole('button', { name: /^Keep watching/ })).toHaveAttribute(
+      'aria-keyshortcuts',
+      KEY.keep,
+    );
     fireEvent.click(screen.getByRole('button', { name: /^Keep watching/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Swap in a live game' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove tile 1' }));
@@ -174,7 +166,6 @@ describe('Final card', () => {
           tile={final}
           game={g}
           size={big}
-          spoilerFree={false}
           soundBack={false}
           onKeep={noop}
           onSwap={noop}
@@ -207,26 +198,6 @@ describe('Final card', () => {
       if (offset) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', offset);
       else Reflect.deleteProperty(HTMLElement.prototype, 'offsetWidth');
     }
-  });
-
-  it('hides the result in spoiler-free mode until Reveal', () => {
-    render(
-      <FinalCard
-        tile={final}
-        game={g}
-        size={big}
-        spoilerFree
-        soundBack={false}
-        onKeep={noop}
-        onSwap={noop}
-        onRemove={noop}
-      />,
-    );
-    expect(screen.getByRole('status', { name: 'Tile 1 final: result hidden' })).toBeInTheDocument();
-    expect(screen.queryByText('24')).toBeNull();
-    expect(screen.getByText(/your call/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal result' }));
-    expect(screen.getByText('24')).toBeInTheDocument();
   });
 
   it('tags a kept final as still streaming, with sound when it has it', () => {
@@ -302,13 +273,7 @@ describe('Master volume on the players', () => {
 
   it('resets scorebug detection from the tile menu', () => {
     const onResetScorebug = vi.fn();
-    render(
-      <Tile
-        {...props}
-        tile={tile(0, 'g1', { source: stream })}
-        onResetScorebug={onResetScorebug}
-      />,
-    );
+    render(<Tile {...props} tile={tile(0, 'g1', { source: stream })} onResetScorebug={onResetScorebug} />);
     fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Reset scorebug' }));
     expect(onResetScorebug).toHaveBeenCalledWith(0);
@@ -405,7 +370,10 @@ describe('Control bar', () => {
       [strip, 'Shortcuts', KEY.shortcuts],
     ];
     for (const [where, name, key] of cases) {
-      expect(within(where).getByRole('button', { name }), String(name)).toHaveAttribute('aria-keyshortcuts', key);
+      expect(within(where).getByRole('button', { name }), String(name)).toHaveAttribute(
+        'aria-keyshortcuts',
+        key,
+      );
     }
     expect(within(dock).getByRole('switch', { name: 'Director auto-switch' })).toHaveAttribute(
       'aria-keyshortcuts',
@@ -418,7 +386,10 @@ describe('Control bar', () => {
     for (const key of Object.values(KEY)) {
       expect(listed.has(keyLabel(key)), `the sheet lists ${key}`).toBe(true);
     }
-    expect(within(sheet).getByRole('button', { name: 'Close' })).toHaveAttribute('aria-keyshortcuts', 'Escape');
+    expect(within(sheet).getByRole('button', { name: 'Close' })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Escape',
+    );
   });
 
   it('has no play/pause, no Go live and no LIVE indicator', () => {

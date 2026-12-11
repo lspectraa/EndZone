@@ -60,7 +60,11 @@ describe('boards', () => {
   });
 
   it('puts college basketball before the pro game and soccer after hockey', () => {
-    expect(boardFor('college_basketball')).toMatchObject({ sport: 'Basketball', league: 'College', favoriteId: 'college_basketball' });
+    expect(boardFor('college_basketball')).toMatchObject({
+      sport: 'Basketball',
+      league: 'College',
+      favoriteId: 'college_basketball',
+    });
     expect(boardFor('soccer')).toMatchObject({ sport: 'Soccer', favoriteId: 'soccer' });
     const sections = sportSections([
       baseballGame('b1'),

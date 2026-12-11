@@ -43,7 +43,6 @@ export function Home({
   onAdd: (tile: number) => void;
   onFind: (g: GameView) => void;
 }) {
-  const sf = settings.spoilerFree;
   const sum = liveSummary(snap.games);
   const ft = snap.tiles.find((t) => t.index === snap.featured);
   const hero = gameFor(snap, ft) ?? snap.games.find((g) => g.status === 'in_progress') ?? snap.games[0];
@@ -73,13 +72,13 @@ export function Home({
             {live.map((g) => {
               // A score the stream hasn't shown yet is hidden like every other Live surface does
               // (the engine sends 0 for it; Dec 6 audit, E9).
-              const hide = sf || !!g.scorePending;
+              const hide = !!g.scorePending;
               return (
                 <li key={g.id}>
                   <TeamLogo team={g.away} size={16} />
-                  {g.away.abbr} <span data-spoiler="score">{hide ? '–' : g.awayScore}</span>
+                  {g.away.abbr} <span>{hide ? '–' : g.awayScore}</span>
                   <TeamLogo team={g.home} size={16} />
-                  {g.home.abbr} <span data-spoiler="score">{hide ? '–' : g.homeScore}</span>
+                  {g.home.abbr} <span>{hide ? '–' : g.homeScore}</span>
                   <em>{g.clockLabel}</em>
                 </li>
               );
@@ -108,8 +107,8 @@ export function Home({
       </p>
       {hero && (
         <>
-          <HeroCard g={hero} snap={snap} spoilerFree={sf} />
-          <StoryRotator game={hero} spoilerFree={sf} />
+          <HeroCard g={hero} snap={snap} />
+          <StoryRotator game={hero} />
         </>
       )}
       <div className="m-cta">
@@ -159,7 +158,7 @@ export function Home({
                     <TeamLogo team={g.home} size={22} />
                   </span>
                 ) : null}
-                <b>{g ? scoreLine(g, sf) : t.source?.label}</b>
+                <b>{g ? scoreLine(g) : t.source?.label}</b>
                 <small>{statusLine(g, t, snap.now)}</small>
               </button>
             );
@@ -181,9 +180,9 @@ export function Home({
   );
 }
 
-function HeroCard({ g, snap, spoilerFree }: { g: GameView; snap: UiSnapshot; spoilerFree: boolean }) {
+function HeroCard({ g, snap }: { g: GameView; snap: UiSnapshot }) {
   const wp = wpPercents(g);
-  const hide = spoilerFree || g.status === 'scheduled' || !!g.scorePending;
+  const hide = g.status === 'scheduled' || !!g.scorePending;
   const cap = snap.caption;
   const t = snap.tiles.find((x) => x.gameId === g.id);
   const theme = themeFor(g.sport);
@@ -193,7 +192,7 @@ function HeroCard({ g, snap, spoilerFree }: { g: GameView; snap: UiSnapshot; spo
       <SportMotif theme={theme} />
       <div className="m-hero-tags">
         {g.redZone && <span className="m-tag">Red zone</span>}
-        {cap && !spoilerFree && <span className="m-tag paper">{cap.reasonLabel}</span>}
+        {cap && <span className="m-tag paper">{cap.reasonLabel}</span>}
         <span className="m-hero-clk">{statusLine(g, t, snap.now)}</span>
       </div>
       <div className="m-hero-teams">
@@ -201,22 +200,18 @@ function HeroCard({ g, snap, spoilerFree }: { g: GameView; snap: UiSnapshot; spo
           <TeamLogo team={g.away} size={46} sticker />
           <b>{g.away.name}</b>
           {g.away.shortName ? <small>{g.away.shortName}</small> : null}
-          <span className="big" data-spoiler="score">
-            {hide ? '–' : g.awayScore}
-          </span>
+          <span className="big">{hide ? '–' : g.awayScore}</span>
         </div>
         <div className="side r">
           <TeamLogo team={g.home} size={46} sticker />
           <b>{g.home.name}</b>
           {g.home.shortName ? <small>{g.home.shortName}</small> : null}
-          <span className="big" data-spoiler="score">
-            {hide ? '–' : g.homeScore}
-          </span>
+          <span className="big">{hide ? '–' : g.homeScore}</span>
         </div>
       </div>
-      <SituationBar game={g} spoilerFree={spoilerFree} mob />
-      {cap && !spoilerFree && <p className="m-hero-cap">{cap.headline}</p>}
-      {wp && !spoilerFree && (
+      <SituationBar game={g} mob />
+      {cap && <p className="m-hero-cap">{cap.headline}</p>}
+      {wp && (
         <div
           className="m-wp"
           aria-label={`Win probability ${g.away.abbr} ${wp.away}%, ${g.home.abbr} ${wp.home}%`}

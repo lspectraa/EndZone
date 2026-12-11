@@ -17,7 +17,13 @@ describe('live page flags', () => {
     expect(MISSED_COLLAPSED_BY_DEFAULT).toEqual({ desktop: true, phone: true });
     expect(STATUS_CHIP_FILTERS_HERO).toBe(false);
     expect(CHANNEL_SCHEDULE_SOURCE).toBe('games_feed');
-    expect(GAME_LIST_CAP).toEqual({ enabled: true, desktopCards: 9, desktopRows: 9, phoneCards: 4, phoneRows: 6 });
+    expect(GAME_LIST_CAP).toEqual({
+      enabled: true,
+      desktopCards: 9,
+      desktopRows: 9,
+      phoneCards: 4,
+      phoneRows: 6,
+    });
     expect(SPORT_TAB_LABELS.cfb).toBe('CFB');
     expect(SPORT_TAB_LABELS.soccer).toBe('Soccer');
     expect(WORTH_A_LOOK_MAX).toBe(3);

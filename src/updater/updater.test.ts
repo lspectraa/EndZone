@@ -279,7 +279,9 @@ describe('desktop update checks (Tauri updater plugin)', () => {
     expect(firstSave).toBeLessThan(update.downloadAndInstall.mock.invocationCallOrder[0]!);
     await relaunchAppAfterUpdate();
     expect(saves()).toHaveLength(2);
-    expect(mocks.invoke.mock.invocationCallOrder[1]).toBeLessThan(mocks.relaunch.mock.invocationCallOrder[0]!);
+    expect(mocks.invoke.mock.invocationCallOrder[1]).toBeLessThan(
+      mocks.relaunch.mock.invocationCallOrder[0]!,
+    );
   });
 
   it('a failed save never blocks the update', async () => {

@@ -13,7 +13,6 @@ interface LowerThirdProps {
   game: GameView | undefined;
   now: number;
   size: TileSize;
-  spoilerFree: boolean;
   /** This tile holds the audio, so R2 is what mutes it. */
   isAudioTile: boolean;
   /** The audio tile, when another tile is being heard. */
@@ -43,9 +42,7 @@ export function BreakLowerThird(p: LowerThirdProps) {
   const clock =
     kind === 'halftime' || kind === 'delay' || kind === 'intermission'
       ? (p.tile.brk.countdown ?? (kind === 'delay' ? 'Back when play resumes' : 'Back soon'))
-      : p.spoilerFree
-        ? 'Clock hidden'
-        : (g?.clockLabel ?? 'Clock unknown');
+      : (g?.clockLabel ?? 'Clock unknown');
   const next =
     kind === 'commercial'
       ? (p.tile.brk.countdown ??
@@ -69,18 +66,18 @@ export function BreakLowerThird(p: LowerThirdProps) {
           <Heading lines={compact ? k.short : k.long} label={k.long} as="h3" run={0} className="ttl" />
           {!compact && g && (
             <div
-              className={`held${p.spoilerFree ? ' sf' : ''}`}
+              className="held"
               role="img"
               aria-label={
-                p.spoilerFree || g.scorePending
+                g.scorePending
                   ? 'Score hidden'
                   : `Score held, ${g.away.abbr} ${g.awayScore}, ${g.home.abbr} ${g.homeScore}`
               }
             >
               <TeamLogo team={g.away} size={22} />
-              <b data-spoiler="score-held">{p.spoilerFree || g.scorePending ? '–' : g.awayScore}</b>
-              <i>{p.spoilerFree || g.scorePending ? 'hidden' : 'held'}</i>
-              <b data-spoiler="score-held">{p.spoilerFree || g.scorePending ? '–' : g.homeScore}</b>
+              <b>{g.scorePending ? '–' : g.awayScore}</b>
+              <i>{g.scorePending ? 'hidden' : 'held'}</i>
+              <b>{g.scorePending ? '–' : g.homeScore}</b>
               <TeamLogo team={g.home} size={22} />
             </div>
           )}
@@ -197,7 +194,9 @@ function FinalSide(p: {
         p.showName ? intrinsicWidth(side.querySelector('.nm')) : 0,
       );
       const name = p.showName && next.name;
-      setFit((prev) => (prev.name === name && prev.score === next.score ? prev : { name, score: next.score }));
+      setFit((prev) =>
+        prev.name === name && prev.score === next.score ? prev : { name, score: next.score },
+      );
     };
     measure();
     let ro: ResizeObserver | undefined;
@@ -228,11 +227,7 @@ function FinalSide(p: {
           {team.shortName ? <small>{team.shortName}</small> : null}
         </div>
       )}
-      <span
-        className={`sc${fit.score ? '' : ' off'}`}
-        data-spoiler="score-final"
-        aria-hidden={fit.score ? undefined : true}
-      >
+      <span className={`sc${fit.score ? '' : ' off'}`} aria-hidden={fit.score ? undefined : true}>
         {p.hidden ? '–' : score}
       </span>
     </div>
@@ -243,7 +238,6 @@ interface FinalProps {
   tile: TileView;
   game: GameView | undefined;
   size: TileSize;
-  spoilerFree: boolean;
   /** Keep watching will bring the sound back (the tile holds, or held, the audio). */
   soundBack: boolean;
   onKeep: () => void;
@@ -259,9 +253,8 @@ interface FinalProps {
  * on its own.
  */
 export function FinalCard(p: FinalProps) {
-  const [revealed, setRevealed] = useState(false);
   const g = p.game;
-  const hidden = (p.spoilerFree && !revealed) || !!g?.scorePending;
+  const hidden = !!g?.scorePending;
   const postponed = g?.status === 'postponed';
   const title = postponed ? 'Postponed' : 'Final';
   const logoSize = p.size.short ? 34 : p.size.compact ? 44 : 84;
@@ -295,11 +288,6 @@ export function FinalCard(p: FinalProps) {
         <div className="fmid">
           {!p.size.short && <KickerLine label={title} stat={margin} decorative />}
           <Heading lines={title} as="h3" tone="amber" run={0} className="ttl" />
-          {p.spoilerFree && !revealed && (
-            <button type="button" className="fbtn sm" onClick={() => setRevealed(true)}>
-              Reveal result
-            </button>
-          )}
           {!p.size.compact && (
             <span className="cl">
               Stream still playing ·{' '}

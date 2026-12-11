@@ -1567,11 +1567,6 @@
   border-color: var(--shadow-hard);
 }
 
-/* ---------- spoiler-free ---------- */
-.spoiler-free .feat .fwp {
-  display: none;
-}
-
 /* ---------- reduced motion: nothing moves (media query and the in-app .rm switch) ---------- */
 @media (prefers-reduced-motion: reduce) {
   [data-theme='floodlight'] *,
@@ -1588,11 +1583,6 @@
 .rm[data-theme='floodlight'] *::after {
   animation: none !important;
   transition: none !important;
-}
-
-/* Home renders a dash, never the number, when spoiler-free is on: let the dash show. */
-.spoiler-free .fl-home [data-spoiler='score'] {
-  visibility: visible;
 }
 
 /* Rail headings get the same shard plate as the Home card headers. */
@@ -1887,11 +1877,21 @@
 }
 
 /* ----- sport-themed hero, story, stats ----- */
-.feat.sp-football { --sp: var(--sp-football); }
-.feat.sp-hoops { --sp: var(--sp-hoops); }
-.feat.sp-hockey { --sp: var(--sp-hockey); }
-.feat.sp-soccer { --sp: var(--sp-soccer); }
-.feat.sp-neutral { --sp: var(--sp-neutral); }
+.feat.sp-football {
+  --sp: var(--sp-football);
+}
+.feat.sp-hoops {
+  --sp: var(--sp-hoops);
+}
+.feat.sp-hockey {
+  --sp: var(--sp-hockey);
+}
+.feat.sp-soccer {
+  --sp: var(--sp-soccer);
+}
+.feat.sp-neutral {
+  --sp: var(--sp-neutral);
+}
 .mot {
   position: absolute;
   inset: 0;
@@ -1913,7 +1913,9 @@
   stroke-width: 2;
   opacity: 0.45;
 }
-.mot .dot { fill: currentColor; }
+.mot .dot {
+  fill: currentColor;
+}
 .spk {
   display: inline-flex;
   align-items: center;
@@ -1937,7 +1939,10 @@
   margin: 8px 0;
   font: 800 28px/1.05 var(--f-disp);
 }
-.st-p, .st-stat { color: var(--ink-2); }
+.st-p,
+.st-stat {
+  color: var(--ink-2);
+}
 .sbar {
   display: flex;
   flex-wrap: wrap;
@@ -1983,9 +1988,15 @@
   grid-template-rows: 0fr;
   transition: grid-template-rows 0.2s ease;
 }
-.stx.open .stx-w { grid-template-rows: 1fr; }
-.stx-in { overflow: hidden; }
-.rm .stx-w { transition: none; }
+.stx.open .stx-w {
+  grid-template-rows: 1fr;
+}
+.stx-in {
+  overflow: hidden;
+}
+.rm .stx-w {
+  transition: none;
+}
 .sx-b {
   display: block;
   height: 4px;

@@ -142,8 +142,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     from the 7th (35 each), no-hit and perfect-game bids from the 6th (P7, toggle) and close
     and late (the 7th on; a one-run game, a save-situation lead in the 9th, or the tying run on
     deck, at bat or on base). The leverage index is approximated from the base/out state. Captions use
-    inning, outs, runners and count, and each baseball caption has a spoiler-safe twin with no
-    score or win probability.
+    inning, outs, runners and count.
   - Breaks: a half-inning end (prior 0.95, pod 2:15, called after 20 s with no pitch on a
     data-only tile) and a mid-inning pitching change (0.8, toggle) are commercials. A review
     is an on-air hold that never mutes, a mound visit is not a stoppage, a weather delay is
@@ -236,12 +235,11 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **Live.** The Endline LIVE title, a sport-themed hero (team-colour split, motif, situation
   bar, logo slots, big scores) beside a stat-only story, then On the multiview, a sideways
   channel grid, Worth a look, Your teams and all games. One filter bar drives the hero, the
-  channels and the games. Spoiler-free blacks out scores (dashes) and drops score-based reasons.
-  The director's order is not shown as a score.
+  channels and the games. The director's order is not shown as a score.
 - **Settings.** A full-screen control room: up to ten sections in a vertical tablist (02 Sources, the source
   manager below; 09 Timing: commercial check, scoreboard and play-by-play polls, big-moment hold, default stream delay;
-  Director also has the watermark confidence), each control wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches, the
-  NO SPOILERS reveal, and a knob for each tile's real stream delay). Esc closes it and focus
+  Director also has the watermark confidence), each control wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches,
+  and a knob for each tile's real stream delay). Esc closes it and focus
   returns to the gear.
 - **Settings › Sources (ADR-014).** `src/components/settings/SourcesSection.tsx`. One ranked list of
   the user's own entries (playlist, add-on, stream link, antenna tuner) with a drag handle and Move

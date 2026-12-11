@@ -12,7 +12,7 @@ Each entry gives the default and where to change it.
 | 4 | Pinning: pause for that tile, or turn the director off? | Default chosen (kept under ADR-010) | Pause the director for the pinned tile; unpin resumes. A game that beats the pinned one by stickiness + margin shows as a suggestion toast | Settings → Pinning a tile → "Turns the director off" (`PinMode::TurnDirectorOff`) |
 | 5 | Default minimum dwell and sensitivity? | **Superseded 2026-11-22 (ADR-010)** | No minimum dwell, sensitivity or red-zone lock. Anti-thrash is stickiness 10 + margin 12 (a cut needs +22), waived when the featured game's moment ends, it enters garbage time or its picture degrades | Settings → Director: switch margin 0–40, stickiness 0–20, highlight discount 0.1–1, lookahead on/off; Favorites → must-feature override. Every other knob is in `director/config.rs` |
 | 6 | Is "Just scored" its own reason? | **Superseded 2026-11-22 (ADR-010)** | No. The spec has no "just scored" tier: a big win-probability swing is the "just happened" cue (`RecentSwingBonus` 10–15, `wp_swing` reason), and a score in the data still holds the cut until the featured stream has shown it | `SwingConfig` in `director/config.rs` |
-| 7 | Spoiler-free mode for MVP or later? | Default chosen | Shipped as a **beta** setting, off by default: hides scores and win probability in the grid and ticker | Settings → "Spoiler-free (beta)". Captions, news and clips still mention scores; a full pass is follow-up work |
+| 7 | Spoiler-free mode for MVP or later? | Removed 2026-12-10 | Removed at Spectra's request on 2026-12-10 (news-feeds PR). The prefs key is ignored on load. | — |
 | 8 | Is the app name OK? | Default chosen | **EndZone**, from the repository name (the notes' "Endline" was a placeholder) | Rename is a find-and-replace of the product name plus `src-tauri/tauri.conf.json` `productName`/`identifier` |
 | 9 | Per-tile delay: manual only, or auto-calibrate? | Default chosen | Manual only: −/+ 0.5 s per click in the sources table, clamped 0–120 s | Auto-calibration from scoring-play timestamps is follow-up work (the replay harness already reports delay-hold time) |
 
@@ -160,6 +160,6 @@ Spectra asked for the director score in the game panel. It shows in the game she
 a game on the Live page, desktop and phone, labelled "Director score", with the reason and the
 main factors the engine already sends (situation points, the multipliers that are not 1, the
 bonuses that are not 0). It stays off the rail, the phone stage, the tiles and the game cards.
-Spoiler-free hides it, value and factors (they rise as a game gets close), and so does a stream
-still behind the feed. Open: should the sheet also show it for a game with no tile (the director
+A stream still behind the feed hides it, value and factors (they rise as a game gets close).
+Open: should the sheet also show it for a game with no tile (the director
 only scores tiled games today)?

@@ -106,14 +106,6 @@ describe('App shell', () => {
     expect(bridge.command).toHaveBeenCalledWith({ type: 'not_a_break', tile: 3 });
   });
 
-  it('ignores a stored spoiler-free flag', async () => {
-    const bridge = mockBridge(snapshot(), { ...(await mockBridge().getSettings()), spoilerFree: true });
-    const { container } = render(<App bridge={bridge} />);
-    await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
-    expect(container.querySelector('.app')).not.toHaveClass('spoiler-free');
-    expect(screen.getAllByText('17').length).toBeGreaterThan(0);
-  });
-
   it('links news out only when a URL exists', async () => {
     const snap = snapshot({
       news: [
@@ -310,7 +302,11 @@ describe('Floodlight motion', () => {
   it('has exactly two screens in the nav: Live and Multiview', async () => {
     await setup();
     const nav = screen.getByRole('navigation', { name: 'Screens' });
-    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Live', 'Multiview']);
+    expect(
+      within(nav)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Live', 'Multiview']);
   });
 
   it('shows the Settings gear on Live and hides it on Multiview', async () => {

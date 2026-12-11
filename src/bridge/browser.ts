@@ -22,6 +22,18 @@ import type {
 import { DemoSources, detectDemo } from './demoSources';
 import { BridgeError, DEFAULT_SETTINGS, validateHttpUrl, type Bridge } from './types';
 import { clampSettings } from '../lib/settingsControls';
+
+/** Keep only keys the current settings shape knows. An old file can still carry a removed flag. */
+function knownSettings(raw: unknown): Settings {
+  const parsed = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const next: Settings = { ...DEFAULT_SETTINGS };
+  for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
+    if (Object.prototype.hasOwnProperty.call(parsed, key)) {
+      (next as unknown as Record<string, unknown>)[key] = parsed[key];
+    }
+  }
+  return clampSettings(next);
+}
 import { placeholderLogo } from '../lib/placeholderLogo';
 import {
   applySlots,
@@ -531,16 +543,76 @@ function multiSlateGames(now: number): GameView[] {
 }
 
 const DEMO_CHANNELS: LinearChannel[] = [
-  { id: 'harbor', type: 'linear', name: 'Harbor Network', description: 'League & regional', manifestUrl: 'https://example.invalid/harbor.m3u8' },
-  { id: 'harbor-2', type: 'linear', name: 'Harbor 2', description: 'League & regional', manifestUrl: 'https://example.invalid/harbor2.m3u8' },
-  { id: 'lakeshore', type: 'linear', name: 'Lakeshore Sports', description: 'League & regional', manifestUrl: 'https://example.invalid/lakeshore.m3u8' },
-  { id: 'ridge', type: 'linear', name: 'Ridge Sports', description: 'League & regional', manifestUrl: 'https://example.invalid/ridge.m3u8' },
-  { id: 'quarry', type: 'linear', name: 'Quarry Channel', description: 'League & regional', manifestUrl: 'https://example.invalid/quarry.m3u8' },
-  { id: 'pine', type: 'linear', name: 'Pine Network', description: 'League & regional', manifestUrl: 'https://example.invalid/pine.m3u8' },
-  { id: 'cedar', type: 'linear', name: 'Cedar Plus', description: 'League & regional', manifestUrl: 'https://example.invalid/cedar.m3u8' },
-  { id: 'northline', type: 'linear', name: 'Northline', description: 'League & regional', manifestUrl: 'https://example.invalid/northline.m3u8' },
-  { id: 'westbend', type: 'linear', name: 'Westbend', description: 'League & regional', manifestUrl: 'https://example.invalid/westbend.m3u8' },
-  { id: 'clearwater', type: 'linear', name: 'Clearwater', description: 'League & regional', manifestUrl: 'https://example.invalid/clearwater.m3u8' },
+  {
+    id: 'harbor',
+    type: 'linear',
+    name: 'Harbor Network',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/harbor.m3u8',
+  },
+  {
+    id: 'harbor-2',
+    type: 'linear',
+    name: 'Harbor 2',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/harbor2.m3u8',
+  },
+  {
+    id: 'lakeshore',
+    type: 'linear',
+    name: 'Lakeshore Sports',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/lakeshore.m3u8',
+  },
+  {
+    id: 'ridge',
+    type: 'linear',
+    name: 'Ridge Sports',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/ridge.m3u8',
+  },
+  {
+    id: 'quarry',
+    type: 'linear',
+    name: 'Quarry Channel',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/quarry.m3u8',
+  },
+  {
+    id: 'pine',
+    type: 'linear',
+    name: 'Pine Network',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/pine.m3u8',
+  },
+  {
+    id: 'cedar',
+    type: 'linear',
+    name: 'Cedar Plus',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/cedar.m3u8',
+  },
+  {
+    id: 'northline',
+    type: 'linear',
+    name: 'Northline',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/northline.m3u8',
+  },
+  {
+    id: 'westbend',
+    type: 'linear',
+    name: 'Westbend',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/westbend.m3u8',
+  },
+  {
+    id: 'clearwater',
+    type: 'linear',
+    name: 'Clearwater',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/clearwater.m3u8',
+  },
 ];
 
 function withPlaceholderLogos(s: UiSnapshot): UiSnapshot {
@@ -761,9 +833,7 @@ export class BrowserBridge implements Bridge {
     let base: Settings;
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
-      base = raw
-        ? clampSettings({ ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) })
-        : DEFAULT_SETTINGS;
+      base = raw ? knownSettings(JSON.parse(raw) as unknown) : DEFAULT_SETTINGS;
     } catch {
       base = DEFAULT_SETTINGS;
     }
@@ -774,7 +844,7 @@ export class BrowserBridge implements Bridge {
   }
 
   async saveSettings(patch: Partial<Settings>): Promise<Settings> {
-    const next = clampSettings({ ...(await this.getSettings()), ...patch, dataAdapter: 'demo' as const });
+    const next = knownSettings({ ...(await this.getSettings()), ...patch, dataAdapter: 'demo' as const });
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
     } catch {
@@ -812,7 +882,11 @@ export class BrowserBridge implements Bridge {
   ): Promise<never> {
     throw new BridgeError(DESKTOP_ONLY);
   }
-  async detectSource(text: string, fileName?: string | null, kind?: DetectedKind | null): Promise<SourcePreview> {
+  async detectSource(
+    text: string,
+    fileName?: string | null,
+    kind?: DetectedKind | null,
+  ): Promise<SourcePreview> {
     return detectDemo(text, fileName, kind);
   }
   async saveSource(request: SaveSourceRequest): Promise<SourcesState> {
@@ -852,7 +926,9 @@ export class BrowserBridge implements Bridge {
     await this.sourcesView();
     return this.demoSources.findStreams(query);
   }
-  async testStream(target: { sourceId: string } | { url: string; headers: [string, string][] }): Promise<TestVerdict> {
+  async testStream(
+    target: { sourceId: string } | { url: string; headers: [string, string][] },
+  ): Promise<TestVerdict> {
     return this.demoSources.test(target);
   }
   async pinStream(gameId: string, sourceId: string | null): Promise<SourcesState> {

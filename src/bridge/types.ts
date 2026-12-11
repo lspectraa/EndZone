@@ -57,7 +57,9 @@ export interface Bridge {
   /** Streams in your sources for a team or game. Never plays anything. */
   findStreams(query: string): Promise<FoundStream[]>;
   /** Check that a stream address answers (saved stream, or an address being edited). */
-  testStream(target: { sourceId: string } | { url: string; headers: [string, string][] }): Promise<TestVerdict>;
+  testStream(
+    target: { sourceId: string } | { url: string; headers: [string, string][] },
+  ): Promise<TestVerdict>;
   /** Pin a stream for a game (tried first), or clear it with null. */
   pinStream(gameId: string, sourceId: string | null): Promise<SourcesState>;
   /** What an add-on provides, with catalog toggles and its configure page. */
@@ -81,11 +83,6 @@ export interface Bridge {
   openProviderWindow(tile: number, url: string): Promise<void>;
 }
 
-/** Spoiler-free mode is gone. A settings file can still carry the old flag; it must not hide scores. */
-export function withoutSpoilerMode(s: Settings): Settings {
-  return s.spoilerFree ? { ...s, spoilerFree: false } : s;
-}
-
 export const DEFAULT_SETTINGS: Settings = {
   dataAdapter: 'demo',
   cfbdKeyHint: 'not set',
@@ -98,7 +95,6 @@ export const DEFAULT_SETTINGS: Settings = {
   favoriteMustFeature: false,
   featuredBreakPolicy: 'swap_to_next_best',
   pinMode: 'pause_for_tile',
-  spoilerFree: false,
   newsFeeds: [],
   clipPlaylists: [],
   youtubeKeyHint: 'not set',

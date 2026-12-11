@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { createBridge, DEFAULT_SETTINGS, withoutSpoilerMode, type Bridge } from '../bridge';
+import { createBridge, DEFAULT_SETTINGS, type Bridge } from '../bridge';
 import { previewParams } from '../bridge/browser';
 import { createNativeMedia, type NativeMedia } from '../bridge/mobileNative';
 import { AppUpdateBanner } from '../components/AppUpdateBanner';
@@ -82,11 +82,28 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
   const tab = get('tab');
   const sheet = get('sheet');
   const page = get('page');
-  const PAGES = ['data', 'fav', 'dir', 'bb', 'brk', 'delay', 'news', 'time', 'upd', 'director', 'phone', 'sources'];
+  const PAGES = [
+    'data',
+    'fav',
+    'dir',
+    'bb',
+    'brk',
+    'delay',
+    'news',
+    'time',
+    'upd',
+    'director',
+    'phone',
+    'sources',
+  ];
   // The Games and Settings tabs are gone. Old links land on Live, and `tab=settings` opens the sheet.
   const settings = get('settings') === '1' || tab === 'settings';
   const mapped: Tab | null =
-    tab === 'multiview' ? 'multiview' : tab === 'home' || tab === 'games' || tab === 'settings' ? 'home' : null;
+    tab === 'multiview'
+      ? 'multiview'
+      : tab === 'home' || tab === 'games' || tab === 'settings'
+        ? 'home'
+        : null;
   return {
     tab: mapped && TABS.includes(mapped) ? mapped : null,
     settings,
@@ -164,7 +181,7 @@ export function MobileApp({
     void bridge
       .getSettings()
       .then((s) => {
-        const next = withoutSpoilerMode(s);
+        const next = s;
         settingsRef.current = next;
         setSettings(next);
         setSettingsReady(true);
@@ -234,7 +251,7 @@ export function MobileApp({
   const saveTimer = useRef<number | null>(null);
   const setMaster = useCallback(
     (patch: { masterVolume?: number; masterMuted?: boolean }) => {
-      const next = withoutSpoilerMode({ ...settingsRef.current, ...patch });
+      const next = { ...settingsRef.current, ...patch };
       settingsRef.current = next;
       setSettings(next);
       if (saveTimer.current != null) window.clearTimeout(saveTimer.current);
@@ -307,10 +324,7 @@ export function MobileApp({
       return changed ? next : prev;
     });
   }, [shownOrder]);
-  const order = useMemo(
-    () => displayOrder(shownOrder ?? [], program, layout),
-    [shownOrder, program, layout],
-  );
+  const order = useMemo(() => displayOrder(shownOrder ?? [], program, layout), [shownOrder, program, layout]);
 
   // Preview: open a sheet once the tiles are up.
   const sheetDone = useRef(false);
@@ -336,7 +350,7 @@ export function MobileApp({
     session: {
       active: onScreen,
       title: lt ? tileName(lt, lg) : 'EndZone',
-      subtitle: lt ? sessionLine(lg, lt, settings.spoilerFree) : '',
+      subtitle: lt ? sessionLine(lg, lt) : '',
       muted: settings.masterMuted || !!lt?.brk.muted,
     },
     background: prefs.backgroundAudio,
@@ -386,8 +400,7 @@ export function MobileApp({
     };
   }, []);
   // Sideways playback is the games only: no nav, no titles. The system bars hide with it.
-  const landscapeWatch =
-    landscape && (view === 'player' || (view === 'mv' && tab === 'multiview'));
+  const landscapeWatch = landscape && (view === 'player' || (view === 'mv' && tab === 'multiview'));
   const autoHide = useAutoHide({
     enabled:
       view !== 'pip' &&
@@ -506,12 +519,12 @@ export function MobileApp({
   }, []);
   const setMargin = useCallback(
     (v: number) => {
-      const next = withoutSpoilerMode({ ...settingsRef.current, directorMargin: v });
+      const next = { ...settingsRef.current, directorMargin: v };
       settingsRef.current = next;
       setSettings(next);
       void bridge.saveSettings({ directorMargin: v }).then(
         (saved) => {
-          const shown = withoutSpoilerMode(saved);
+          const shown = saved;
           settingsRef.current = shown;
           setSettings(shown);
         },
@@ -792,7 +805,6 @@ export function MobileApp({
             now: snap.now,
             masterVolume: settings.masterVolume,
             masterMuted: settings.masterMuted,
-            spoilerFree: settings.spoilerFree,
             sampleMs,
             maxHeight,
             onTap,
@@ -824,20 +836,13 @@ export function MobileApp({
                   snap={snap}
                   position={k + 1}
                   guard={guardOf(slots, i)}
-                  spoilerFree={settings.spoilerFree}
                   listening={listening === i}
                   a={rowActions}
                 />
               ) : null;
             })}
           {view === 'mv' && layout === 'grid' && (
-            <GridRows
-              order={order}
-              snap={snap}
-              listening={listening}
-              spoilerFree={settings.spoilerFree}
-              a={rowActions}
-            />
+            <GridRows order={order} snap={snap} listening={listening} a={rowActions} />
           )}
         </Wall>
         {view === 'mv' && shown.length === 0 && (
@@ -862,7 +867,7 @@ export function MobileApp({
               onBack={(tile) => void send({ type: 'its_back', tile })}
               onListen={listen}
             />
-            <PlayerHero t={pt} snap={snap} spoilerFree={settings.spoilerFree} />
+            <PlayerHero t={pt} snap={snap} />
             <div className="m-pchips">
               <span className={`m-chip2${snap.directorOn ? ' on' : ''}`}>
                 <Icon name="speaker" />
@@ -883,7 +888,6 @@ export function MobileApp({
               rows={snap.scores}
               shown={shown}
               slotScores={slotScores}
-              spoilerFree={settings.spoilerFree}
               onPick={(tile) => void send({ type: 'feature', tile })}
             />
           </div>
@@ -980,7 +984,6 @@ export function MobileApp({
           tile={overlay.tile}
           shown={shown}
           liveOnly={overlay.liveOnly}
-          spoilerFree={settings.spoilerFree}
           onClose={() => setOverlay(null)}
           onPick={(incoming) => {
             setOverlay(null);
@@ -1077,7 +1080,7 @@ export function MobileApp({
           initialTab={settingsSection}
           closeLabel="Settings"
           onChange={(s) => {
-            const next = withoutSpoilerMode(s);
+            const next = s;
             settingsRef.current = next;
             setSettings(next);
           }}
@@ -1105,20 +1108,12 @@ export function MobileApp({
 }
 
 /** Player score hero: logos, names, scores, clock and down, win probability. */
-function PlayerHero({
-  t,
-  snap,
-  spoilerFree,
-}: {
-  t: { index: number; gameId: string | null };
-  snap: UiSnapshot;
-  spoilerFree: boolean;
-}) {
+function PlayerHero({ t, snap }: { t: { index: number; gameId: string | null }; snap: UiSnapshot }) {
   const g = snap.games.find((x) => x.id === t.gameId);
   if (!g) return null;
   const tile = snap.tiles.find((x) => x.index === t.index);
-  const hide = spoilerFree || g.status === 'scheduled' || !!g.scorePending;
-  const wp = g.homeWp != null && !spoilerFree ? Math.round((1 - g.homeWp) * 100) : null;
+  const hide = g.status === 'scheduled' || !!g.scorePending;
+  const wp = g.homeWp != null ? Math.round((1 - g.homeWp) * 100) : null;
   return (
     <section className="m-phero" aria-label={`${matchup(g)} score`}>
       <div className="side">

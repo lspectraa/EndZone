@@ -452,7 +452,6 @@ fn settings_patches_from_the_ui_are_clamped() {
         "espnPersonalUseAck",
         "newsFeeds",
         "clipPlaylists",
-        "spoilerFree",
         "cfbdKeyHint",
         "unknownKey",
     ];

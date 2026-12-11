@@ -128,7 +128,6 @@ pub struct Prefs {
     // setting ("dim" / "collapse") is gone; a stored value is an unknown key and is ignored.
     pub featured_break_policy: FeaturedBreakPolicy,
     pub pin_mode: PinMode,
-    pub spoiler_free: bool,
     pub news_feeds: Vec<NewsFeed>,
     pub clip_playlists: Vec<String>,
     pub use_mpv_for_tuners: bool,
@@ -211,7 +210,6 @@ impl Default for Prefs {
             favorite_must_feature: false,
             featured_break_policy: FeaturedBreakPolicy::SwapToNextBest,
             pin_mode: PinMode::PauseForTile,
-            spoiler_free: false,
             news_feeds: vec![],
             clip_playlists: vec![],
             use_mpv_for_tuners: false,
@@ -1308,6 +1306,46 @@ mod tests {
         }
         let p: Prefs = serde_json::from_value(serde_json::json!({})).unwrap();
         assert_eq!((p.master_volume, p.master_muted), (100, false));
+    }
+
+    #[test]
+    fn old_settings_with_spoiler_free_load_and_drop_the_flag() {
+        let mut original = serde_json::to_value(Prefs::default()).unwrap();
+        original["masterVolume"] = serde_json::json!(42);
+        let mut stored = original.clone();
+        stored["spoilerFree"] = serde_json::json!(true);
+        let loaded: Prefs = serde_json::from_value(stored).unwrap();
+        let out = serde_json::to_value(&loaded).unwrap();
+        assert!(out.get("spoilerFree").is_none());
+        assert_eq!(out, original);
+
+        use crate::director::caption::{build, CaptionFacts};
+        use crate::director::situations::SituationEval;
+        use crate::director::{ContentType, Reason};
+        use crate::model::test_support::game;
+        let mut g = game("g");
+        g.away_score = 17;
+        g.home_score = 20;
+        let eval = SituationEval::default();
+        let cap = build(
+            Reason::BestAvailable,
+            &CaptionFacts {
+                game: &g,
+                eval: &eval,
+                content: ContentType::LiveGameplay,
+                coming_up: false,
+                favorite: false,
+                feed_wp: None,
+                swing: None,
+                biggest_swing: false,
+                hitless: None,
+            },
+        );
+        assert!(
+            cap.headline.contains("17") && cap.headline.contains("20"),
+            "{}",
+            cap.headline
+        );
     }
 
     #[test]

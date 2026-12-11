@@ -207,7 +207,7 @@ Changed (each is the fix, or a direct consequence of it):
   knows two pixel faces, so a stylised tag needs the system text engine; a replay is not linked
   to the play it shows (SPEC §9 lists metadata association as future work), so a hold extends
   through any replay on the held stream; spoiler-free mode does not filter the rail's or the
-  toasts' reason text (true of every reason, before this change too).
+  toasts' reason text (true of every reason, before this change too) (spoiler-free mode was removed on 2026-12-10).
 
 ## Update (2026-12-05): a highlight is never a commercial
 

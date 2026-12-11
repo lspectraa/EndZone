@@ -37,7 +37,11 @@ describe('channel schedule', () => {
     expect(channelStatus(ch('Pine Network'), [live])).toBe('unknown');
     expect(channelStatus(ch('Harbor Network'), [laterEarly])).toBe('later');
     expect(channelStatus(ch('Harbor Network'), [live])).toBe('live');
-    expect(channelStatus(ch('Harbor Network'), [game('done', { status: 'final', broadcasts: ['Harbor Network'] })])).toBe('none');
+    expect(
+      channelStatus(ch('Harbor Network'), [
+        game('done', { status: 'final', broadcasts: ['Harbor Network'] }),
+      ]),
+    ).toBe('none');
   });
 
   it('uses the description, else strips a trailing number', () => {

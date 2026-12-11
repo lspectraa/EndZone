@@ -18,7 +18,8 @@ export function groupGames(games: readonly GameView[]): GameGroups {
   const out: GameGroups = { live: [], paused: [], later: [], final: [] };
   for (const g of games) {
     if (g.status === 'in_progress') out.live.push(g);
-    else if (g.status === 'halftime' || g.status === 'intermission' || g.status === 'delayed') out.paused.push(g);
+    else if (g.status === 'halftime' || g.status === 'intermission' || g.status === 'delayed')
+      out.paused.push(g);
     else if (g.status === 'scheduled') out.later.push(g);
     else out.final.push(g);
   }
@@ -113,7 +114,12 @@ export function withStatus(list: readonly GameView[], status: LiveFilters['statu
   return list.filter((g) => statusOf(g) === status);
 }
 
-export function statusCounts(list: readonly GameView[]): { all: number; live: number; later: number; final: number } {
+export function statusCounts(list: readonly GameView[]): {
+  all: number;
+  live: number;
+  later: number;
+  final: number;
+} {
   const c = { all: list.length, live: 0, later: 0, final: 0 };
   for (const g of list) c[statusOf(g)] += 1;
   return c;

@@ -19,7 +19,6 @@ const JUST_SCORED_MS = 12_000;
 
 interface Props {
   pick: HeroPick;
-  spoilerFree: boolean;
   pending: boolean;
   /** Included in the home selection, so this game can go to the multiview with others. */
   selected?: boolean;
@@ -97,11 +96,11 @@ function useScoreFlash(game: GameView) {
 /**
  * Featured-game hero, drawn as in the Floodlight mockup: the court split diagonally in the two
  * teams' colours (from the data feed) with an amber slash, logo slots, huge scores, a callout, a
- * field strip and the win-probability bar. Spoiler-free blanks scores and win probability.
+ * field strip and the win-probability bar.
  */
 export function Hero({
   pick,
-  spoilerFree,
+
   pending,
   selected = false,
   onPlay,
@@ -112,12 +111,12 @@ export function Hero({
   const flash = useScoreFlash(g);
   const name = `${g.away.name} at ${g.home.name}`;
   const paused = pausedWord(g.status);
-  const hide = spoilerFree || !!g.scorePending;
+  const hide = !!g.scorePending;
   const theme = themeFor(g.sport);
   const channel = g.broadcasts?.[0];
   const wp = hide ? null : wpPercents(g);
   const zone = hide ? null : g.redZone ? 'Red zone' : g.scoringPosition ? 'Scoring position' : null;
-  const reason = gameReason(g, spoilerFree)
+  const reason = gameReason(g)
     .split(' · ')
     .filter((b) => b && b !== zone)
     .join(' · ');
@@ -130,7 +129,6 @@ export function Hero({
       <div
         key={flashing ? `${side}-${flash.key}` : side}
         className={`score ${side === 'away' ? 'a' : 'h'}${trail(n, other)}${flashing ? ' flash' : ''}`}
-        data-spoiler="score"
       >
         {hide ? '–' : n}
       </div>
@@ -190,7 +188,7 @@ export function Hero({
           <h2 className="sr-only" id={headingId}>
             {program ? 'On program' : 'Top pick'}: {name}
           </h2>
-          <SituationBar game={g} spoilerFree={spoilerFree} />
+          <SituationBar game={g} />
           {wp ? (
             <div
               className="fwp"

@@ -185,6 +185,150 @@ fn bundled_images(root: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// Drop `#[cfg(test)]` items so a migration test may name a removed key.
+fn production_rust(text: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0i32;
+    let mut in_str = false;
+    let mut escape = false;
+    let mut in_line = false;
+    let mut window = String::new();
+    let mut skipping: Option<i32> = None;
+    let mut saw_brace = false;
+    for c in text.chars() {
+        if in_line {
+            if c == '\n' {
+                in_line = false;
+            }
+            if skipping.is_none() {
+                out.push(c);
+            }
+            continue;
+        }
+        if in_str {
+            if escape {
+                escape = false;
+            } else if c == '\\' {
+                escape = true;
+            } else if c == '"' {
+                in_str = false;
+            }
+            if skipping.is_none() {
+                out.push(c);
+            }
+            continue;
+        }
+        if c == '"' {
+            in_str = true;
+            if skipping.is_none() {
+                out.push(c);
+                window.push(c);
+            }
+            continue;
+        }
+        if c == '/' && window.ends_with('/') {
+            in_line = true;
+            if skipping.is_none() {
+                out.push(c);
+            }
+            continue;
+        }
+        if c == '{' {
+            depth += 1;
+            if skipping.is_some() {
+                saw_brace = true;
+            }
+        }
+        if let Some(parent) = skipping {
+            if !saw_brace && c == ';' {
+                skipping = None;
+                window.clear();
+                continue;
+            }
+            if c == '}' {
+                depth -= 1;
+            }
+            if saw_brace && depth <= parent {
+                skipping = None;
+                saw_brace = false;
+                window.clear();
+            }
+            continue;
+        }
+        if c == '}' {
+            depth -= 1;
+        }
+        out.push(c);
+        window.push(c);
+        if window.len() > 24 {
+            window.remove(0);
+        }
+        if window.ends_with("#[cfg(test)]") {
+            out.truncate(out.len() - "#[cfg(test)]".len());
+            skipping = Some(depth);
+            saw_brace = false;
+            window.clear();
+        }
+    }
+    out
+}
+
+const SPOILER_NEEDLES: &[&str] = &[
+    "spoilerFree",
+    "spoiler_free",
+    "SpoilerSafe",
+    "spoiler_safe",
+    "data-spoiler",
+    "withoutSpoilerMode",
+    "SPOILER_NOTE",
+    "SPOILER_LINE",
+];
+
+fn spoiler_hits(root: &Path) -> Vec<String> {
+    let mut dirs = vec!["src".to_string(), "src-tauri/src".to_string()];
+    if let Ok(crates) = fs::read_dir(root.join("crates")) {
+        for e in crates.flatten() {
+            let src = e.path().join("src");
+            if src.is_dir() {
+                dirs.push(src.strip_prefix(root).unwrap().display().to_string());
+            }
+        }
+    }
+    let mut files = vec![];
+    for d in &dirs {
+        let p = root.join(d);
+        if p.exists() {
+            collect(&p, &mut files);
+        }
+    }
+    let mut hits = vec![];
+    for f in files {
+        let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.ends_with(".test.ts") || name.ends_with(".test.tsx") {
+            continue;
+        }
+        let text = fs::read_to_string(&f).unwrap_or_default();
+        let ext = f.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let scanned = if ext == "rs" {
+            production_rust(&text)
+        } else {
+            text
+        };
+        for needle in SPOILER_NEEDLES {
+            if scanned.contains(needle) {
+                hits.push(format!("{} contains {needle}", f.display()));
+            }
+        }
+    }
+    hits
+}
+
+#[test]
+fn no_spoiler_free_left() {
+    let hits = spoiler_hits(&repo_root());
+    assert!(hits.is_empty(), "spoiler-free mode is gone: {hits:?}");
+}
+
 #[test]
 fn no_logo_image_files_ship_with_the_app() {
     let root = repo_root();

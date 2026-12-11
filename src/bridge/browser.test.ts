@@ -146,11 +146,10 @@ describe('browser bridge settings', () => {
   it('loads a stored "collapse" break presentation as the default, without an error', async () => {
     localStorage.setItem(
       'endzone.preview.settings',
-      JSON.stringify({ breakPresentation: 'collapse', spoilerFree: true, masterVolume: 40 }),
+      JSON.stringify({ breakPresentation: 'collapse', masterVolume: 40 }),
     );
     try {
       const s = await new BrowserBridge(2000, '?freeze=1').getSettings();
-      expect(s.spoilerFree).toBe(true);
       expect(s.masterVolume).toBe(40);
       expect(s.masterMuted).toBe(false);
       expect(s.scoreboardPollMs).toBe(15_000);
@@ -176,6 +175,32 @@ describe('browser bridge settings', () => {
   });
 });
 
+describe('browser', () => {
+  it('old preview settings with spoilerFree still load', async () => {
+    localStorage.setItem(
+      'endzone.preview.settings',
+      JSON.stringify({ spoilerFree: true, masterVolume: 40, breakPresentation: 'collapse' }),
+    );
+    try {
+      const { b, snap, stop } = await open('');
+      const s = await b.getSettings();
+      expect(s.masterVolume).toBe(40);
+      expect(Object.keys(s)).not.toContain('spoilerFree');
+      expect(snap().games.some((g) => g.awayScore > 0 || g.homeScore > 0)).toBe(true);
+      await b.saveSettings({});
+      const saved = JSON.parse(localStorage.getItem('endzone.preview.settings') ?? '{}') as Record<
+        string,
+        unknown
+      >;
+      expect(saved.spoilerFree).toBeUndefined();
+      expect(saved.masterVolume).toBe(40);
+      stop();
+    } finally {
+      localStorage.removeItem('endzone.preview.settings');
+    }
+  });
+});
+
 describe('browser preview switches', () => {
   it('reads screen=live', () => {
     expect(previewParams('?screen=live').screen).toBe('live');
@@ -194,7 +219,9 @@ describe('browser preview switches', () => {
     expect(sports.has('college_basketball')).toBe(true);
     expect(sports.has('soccer')).toBe(true);
     const settings = await b.getSettings();
-    expect(settings.savedAddons).toEqual([{ name: 'Demo lineup', url: 'https://example.invalid/demo-addon' }]);
+    expect(settings.savedAddons).toEqual([
+      { name: 'Demo lineup', url: 'https://example.invalid/demo-addon' },
+    ]);
     const channels = await b.listLinearChannels();
     expect(channels.map((c) => c.name)).toContain('Harbor Network');
     expect(channels).toHaveLength(10);

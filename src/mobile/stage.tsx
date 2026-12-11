@@ -35,7 +35,6 @@ export function Wall({
     now: number;
     masterVolume: number;
     masterMuted: boolean;
-    spoilerFree: boolean;
     sampleMs: (role: TileRole) => number | null;
     maxHeight: number | null;
   };
@@ -56,7 +55,6 @@ export function Wall({
           now={common.now}
           masterVolume={common.masterVolume}
           masterMuted={common.masterMuted}
-          spoilerFree={common.spoilerFree}
           sampleMs={common.sampleMs(w.role)}
           maxHeight={common.maxHeight}
           pinned={w.pinned}
@@ -99,7 +97,7 @@ export function BenchInfo({
   snap,
   position,
   guard,
-  spoilerFree,
+
   listening,
   a,
 }: {
@@ -107,7 +105,6 @@ export function BenchInfo({
   snap: UiSnapshot;
   position: number;
   guard: SlotGuard | null;
-  spoilerFree: boolean;
   listening: boolean;
   a: RowActions;
 }) {
@@ -116,7 +113,7 @@ export function BenchInfo({
   return (
     <div className="m-binfo" style={{ order: position * 10 + 1 } as CSSProperties}>
       <div className="m-binfo-t">
-        <b className="m-mu">{g ? scoreLine(g, spoilerFree) : tileName(t, g)}</b>
+        <b className="m-mu">{g ? scoreLine(g) : tileName(t, g)}</b>
         <span className="m-st">{statusLine(g, t, snap.now)}</span>
         {fin ? (
           <span className="m-binfo-fin">
@@ -153,13 +150,12 @@ export function GridRows({
   order,
   snap,
   listening,
-  spoilerFree,
+
   a,
 }: {
   order: number[];
   snap: UiSnapshot;
   listening: number | null;
-  spoilerFree: boolean;
   a: RowActions;
 }) {
   return (
@@ -173,7 +169,7 @@ export function GridRows({
           <li key={i} className={t.featured ? 'pgm' : undefined}>
             <span className="n">{i + 1}</span>
             <span className="m-grows-t">
-              <b className="m-mu">{g ? scoreLine(g, spoilerFree) : tileName(t, g)}</b>
+              <b className="m-mu">{g ? scoreLine(g) : tileName(t, g)}</b>
               <span className="m-st">{statusLine(g, t, snap.now)}</span>
             </span>
             <button
@@ -206,14 +202,13 @@ export function DirectorQueue({
   rows,
   shown,
   slotScores,
-  spoilerFree,
+
   onPick,
 }: {
   snap: UiSnapshot;
   rows: TileScore[];
   shown: number[];
   slotScores: Map<number, number>;
-  spoilerFree: boolean;
   onPick: (tile: number) => void;
 }) {
   const list = rows
@@ -241,7 +236,7 @@ export function DirectorQueue({
                   </span>
                 ) : null}
                 <span className="m-queue-t">
-                  <b>{g ? scoreLine(g, spoilerFree) : r.matchup}</b>
+                  <b>{g ? scoreLine(g) : r.matchup}</b>
                   <span className="m-st">
                     {statusLine(g, t, snap.now)}
                     {on ? '' : ' · off screen'}

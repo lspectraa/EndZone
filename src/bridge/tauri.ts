@@ -134,7 +134,9 @@ export class TauriBridge implements Bridge {
   findStreams(query: string): Promise<FoundStream[]> {
     return call('find_streams', { query });
   }
-  testStream(target: { sourceId: string } | { url: string; headers: [string, string][] }): Promise<TestVerdict> {
+  testStream(
+    target: { sourceId: string } | { url: string; headers: [string, string][] },
+  ): Promise<TestVerdict> {
     return 'sourceId' in target
       ? call('test_stream', { sourceId: target.sourceId, url: null, headers: null })
       : call('test_stream', { sourceId: null, url: target.url, headers: target.headers });

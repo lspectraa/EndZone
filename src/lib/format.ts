@@ -146,7 +146,7 @@ function runnersWords(b: BaseballView): string {
 /**
  * The inning, outs, count and runners in plain words: "bottom of the 8th, 1 out, 2 balls 1
  * strike, runners on 2nd and 3rd". Between halves only the inning ("middle of the 5th"). None of
- * this is a spoiler; runs and hits are.
+ * Runs and hits stay off this line.
  */
 export function baseballWords(g: GameView): string | null {
   const b = g.baseball;
@@ -192,10 +192,10 @@ export function inningMark(g: GameView, b: BaseballView): string {
 }
 
 /** Screen-reader label for a tile (NOTES "Accessibility"). */
-export function tileAriaLabel(t: TileView, g: GameView | undefined, spoilerFree = false): string {
+export function tileAriaLabel(t: TileView, g: GameView | undefined): string {
   const n = `Tile ${t.index + 1}`;
   if (!g) return `${n}: no game assigned`;
-  const hideScore = spoilerFree || !!g.scorePending;
+  const hideScore = !!g.scorePending;
   const who = hideScore
     ? `${g.away.name} at ${g.home.name}`
     : `${g.away.name} ${g.awayScore}, ${g.home.name} ${g.homeScore}`;

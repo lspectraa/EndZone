@@ -9,7 +9,7 @@ import {
   type NativeMedia,
 } from '../bridge/mobileNative';
 import { breakdown, game, mockBridge, slotsView, snapshot, tile } from '../test/fixtures';
-import { DEFAULT_SETTINGS, type Bridge } from '../bridge';
+import { type Bridge } from '../bridge';
 import type { SlotsView, TileScore, UiSnapshot } from '../types';
 import { PREFS_KEY } from './lib/prefs';
 import { MobileApp } from './MobileApp';
@@ -151,7 +151,9 @@ describe('MobileApp', () => {
     const card = document.querySelector('.m-empty-card') as HTMLElement;
     expect(card).toBeTruthy();
     expect(card).toHaveTextContent('Nothing on screen');
-    expect(card).toHaveTextContent('EndZone ships with no sources. Add your own streams in Settings › Sources.');
+    expect(card).toHaveTextContent(
+      'EndZone ships with no sources. Add your own streams in Settings › Sources.',
+    );
     expect(within(nav).getByRole('button', { name: /Live/ })).not.toHaveAttribute('aria-current', 'page');
     await user.click(within(card).getByRole('button', { name: 'Live' }));
     expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
@@ -462,15 +464,6 @@ describe('MobileApp', () => {
     expect(sent.map((c) => c.type)).toEqual(['get_state']);
   });
 
-  it('shows scores when a saved spoiler-free flag is still in settings', async () => {
-    const first = five(T0, [100, 70, 50, 40, 10]);
-    const bridge = mockBridge(first, { ...DEFAULT_SETTINGS, spoilerFree: true });
-    render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
-    await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
-    expect(screen.queryByRole('button', { name: 'Spoiler-free' })).toBeNull();
-    expect(screen.getAllByText('17').length).toBeGreaterThan(0);
-  });
-
   it('the Live ticker hides a score the stream has not shown yet (Dec6-E9)', async () => {
     const first = five(T0, [100, 70, 50, 40, 10]);
     // The engine sends 0–0 for a pending score; the ticker must not read it as a real 0–0.
@@ -481,10 +474,8 @@ describe('MobileApp', () => {
     const items = document.querySelectorAll('.m-ticker li');
     expect(items.length).toBe(5);
     const [pending, shown] = [items[0]!, items[1]!];
-    const spans = (li: Element) =>
-      Array.from(li.querySelectorAll('[data-spoiler="score"]')).map((el) => el.textContent);
-    expect(spans(pending)).toEqual(['–', '–']);
-    expect(spans(shown)).not.toContain('–');
+    expect(pending.textContent).toContain('–');
+    expect(shown.textContent).not.toContain('–');
   });
 
   it('shows the director score in the phone game sheet only, never on Live rows or the stage', async () => {
@@ -500,20 +491,6 @@ describe('MobileApp', () => {
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     expect(screen.queryByText('Director score')).toBeNull();
     expect(document.querySelector('.dscore')).toBeNull();
-  });
-
-  it('shows the director score when a saved spoiler-free flag is still in settings', async () => {
-    const first = five(T0, [100, 70, 50, 40, 10]);
-    const bridge = mockBridge(first, { ...DEFAULT_SETTINGS, spoilerFree: true });
-    const user = userEvent.setup();
-    render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
-    await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
-    await user.click(await screen.findByRole('button', { name: /Details for BBB–HOM/ }));
-    const block = within(screen.getByRole('dialog', { name: 'Away 1 at Home 1' })).getByRole('region', {
-      name: 'Director score',
-    });
-    expect(block.querySelector('.dscore-v b')).toHaveTextContent(/^70$/);
-    expect(block).not.toHaveTextContent(/spoiler-free/i);
   });
 
   it('removes a broken program tile by taking it off the screens', async () => {
@@ -597,7 +574,9 @@ describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
     await user.click(screen.getByRole('button', { name: 'Dismiss update' }));
     expect(screen.queryByText('Update available')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    const row = within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: /Updates/ });
+    const row = within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', {
+      name: /Updates/,
+    });
     expect(row).toHaveTextContent('10');
     await user.click(row);
     expect(await screen.findByRole('heading', { level: 3, name: 'Updates' })).toBeInTheDocument();

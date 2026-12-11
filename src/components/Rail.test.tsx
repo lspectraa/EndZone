@@ -91,7 +91,9 @@ describe('Rail director list', () => {
 
   it("calls soccer's only intermission the pause before extra time", () => {
     const snap = snapshot();
-    const games = snap.games.map((g, i) => (i === 0 ? { ...g, sport: 'soccer' as const, status: 'intermission' as const } : g));
+    const games = snap.games.map((g, i) =>
+      i === 0 ? { ...g, sport: 'soccer' as const, status: 'intermission' as const } : g,
+    );
     show({ games });
     const row = screen.getAllByRole('listitem')[0]!;
     expect(row).toHaveTextContent('Before extra time');

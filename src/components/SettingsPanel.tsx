@@ -293,7 +293,12 @@ function StreamDelay({
   const radios = useRef<(HTMLButtonElement | null)[]>([]);
 
   if (!tile) {
-    return <p className="hint">No tile has a stream yet. Save one in Sources, then put it on a tile from Live; its delay shows up here.</p>;
+    return (
+      <p className="hint">
+        No tile has a stream yet. Save one in Sources, then put it on a tile from Live; its delay shows up
+        here.
+      </p>
+    );
   }
   const label = (t: TileView) => {
     const g = games.find((x) => x.id === t.gameId);
@@ -511,8 +516,8 @@ export function SettingsPanel({
             />
             {s.dataAdapter !== 'espn' && (
               <p className="note-in">
-                This feed is college football. Pro football, hockey, basketball and baseball use the personal-use
-                scoreboard below.
+                This feed is college football. Pro football, hockey, basketball and baseball use the
+                personal-use scoreboard below.
               </p>
             )}
           </Box>
@@ -673,11 +678,7 @@ export function SettingsPanel({
               }}
             />
           </Box>
-          <Box
-            span
-            title="Watermark confidence"
-            aside="how sure the replay reader must be · 0.5–0.95"
-          >
+          <Box span title="Watermark confidence" aside="how sure the replay reader must be · 0.5–0.95">
             <Meter
               spec={WATERMARK_METER}
               value={wmConf}
@@ -687,9 +688,8 @@ export function SettingsPanel({
               }}
             />
             <p className="hint">
-              A decoded stream showing a REPLAY or HIGHLIGHT tag, or its network mark without the
-              scorebug, is scored as a highlight (the discount above). A LIVE tag or the scorebug
-              is live play.
+              A decoded stream showing a REPLAY or HIGHLIGHT tag, or its network mark without the scorebug, is
+              scored as a highlight (the discount above). A LIVE tag or the scorebug is live play.
             </p>
           </Box>
           <Box span>
@@ -789,8 +789,8 @@ export function SettingsPanel({
     delay: () => (
       <>
         <SectionHead id="delay" n="07" title="Stream delay" total={total}>
-          Line each tile’s picture up with the scoreboard. Each tile keeps its own delay; you can also nudge it on
-          the tile itself.
+          Line each tile’s picture up with the scoreboard. Each tile keeps its own delay; you can also nudge
+          it on the tile itself.
         </SectionHead>
         <div className="grid2">
           <Box span title="Delay" aside="per tile · same nudge as the tile’s own controls">
@@ -922,7 +922,8 @@ export function SettingsPanel({
           <Box title="Commercial check" aside="picture check per stream · 0.25–5 s">
             <TimingMeter spec={COMMERCIAL_CHECK_METER} stored={s.breakCheckMs} onSave={save} />
             <p className="hint">
-              Faster notices a commercial sooner and uses more CPU. Data-only tiles follow the score feed instead.
+              Faster notices a commercial sooner and uses more CPU. Data-only tiles follow the score feed
+              instead.
             </p>
           </Box>
           <Box title="Big-moment hold" aside="stay after a score airs · 0–120 s">
@@ -946,12 +947,16 @@ export function SettingsPanel({
               {s.dataAdapter === 'espn' && ' The ESPN feed is asked twice as often as these times.'}
             </p>
           </Box>
-          <Box span title="Default stream delay" aside="for streams whose delay isn’t measured or set · 0–180 s">
+          <Box
+            span
+            title="Default stream delay"
+            aside="for streams whose delay isn’t measured or set · 0–180 s"
+          >
             <TimingMeter spec={DEFAULT_DELAY_METER} stored={s.defaultStreamDelayMs} onSave={save} />
             <p className="hint">
               How far a stream&rsquo;s picture runs behind the score feed when nothing has measured it. The
-              director times a big-moment cut to land before the stream shows the play. A tile&rsquo;s own delay
-              (Settings &rarr; Stream delay, or the tile&rsquo;s controls) always wins.
+              director times a big-moment cut to land before the stream shows the play. A tile&rsquo;s own
+              delay (Settings &rarr; Stream delay, or the tile&rsquo;s controls) always wins.
             </p>
           </Box>
         </div>

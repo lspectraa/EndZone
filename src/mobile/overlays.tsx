@@ -283,7 +283,7 @@ export function SwapSheet({
   tile,
   shown,
   liveOnly,
-  spoilerFree,
+
   onPick,
   onFind,
   onClose,
@@ -292,7 +292,6 @@ export function SwapSheet({
   tile: number | null;
   shown: number[];
   liveOnly: boolean;
-  spoilerFree: boolean;
   onPick: (incoming: number) => void;
   onFind: (g: GameView) => void;
   onClose: () => void;
@@ -327,7 +326,7 @@ export function SwapSheet({
                     </span>
                   )}
                   <span>
-                    <b>{g ? scoreLine(g, spoilerFree) : tileName(t, g)}</b>
+                    <b>{g ? scoreLine(g) : tileName(t, g)}</b>
                     <small>{statusLine(g, t, snap.now)}</small>
                   </span>
                 </button>
@@ -346,7 +345,7 @@ export function SwapSheet({
                   <TeamLogo team={g.home} size={22} />
                 </span>
                 <span>
-                  <b>{scoreLine(g, spoilerFree)}</b>
+                  <b>{scoreLine(g)}</b>
                   <small>Find a stream</small>
                 </span>
               </button>
