@@ -540,6 +540,30 @@ describe('useDockState', () => {
     outside.remove();
   });
 
+  it('a press that is cancelled or loses the window does not keep the bar down (Dec 9 audit E9)', () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useDockState());
+    const bar = document.createElement('div');
+    const outside = document.createElement('button');
+    document.body.append(bar, outside);
+    result.current.dockRef.current = bar;
+    act(() => outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+    expect(result.current.up).toBe(false);
+    act(() => window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true })));
+    act(() => vi.advanceTimersByTime(0));
+    act(() => void window.dispatchEvent(new Event('pointermove')));
+    expect(result.current.up).toBe(true);
+    act(() => outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+    expect(result.current.up).toBe(false);
+    act(() => void window.dispatchEvent(new Event('pointermove')));
+    expect(result.current.up).toBe(false);
+    act(() => void window.dispatchEvent(new Event('blur')));
+    act(() => void window.dispatchEvent(new Event('pointermove')));
+    expect(result.current.up).toBe(true);
+    bar.remove();
+    outside.remove();
+  });
+
   it('remembers the collapsed choice', () => {
     const { result, unmount } = renderHook(() => useDockState({ autoHide: false }));
     act(() => result.current.setCollapsed(true));
