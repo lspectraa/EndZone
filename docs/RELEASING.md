@@ -136,6 +136,10 @@ on the APK download) as "no update is published for this device", not as a faile
 `package-lock.json`. It also runs as part of `beforeBuildCommand`, and `node scripts/sync-version.mjs --check` reports
 drift without writing. The `versions_agree` test fails CI when the copies differ.
 
+- If `crates/endzone-core/src/news/builtin.rs` changed since the last release, re-read each
+  built-in publisher's RSS terms (the `terms_url` column) within the week before tagging, and
+  record the date in the PR. Drop a row rather than ship a feed whose terms no longer fit.
+
 1. Bump `"version"` in the root `package.json` (numeric `X.Y.Z` only: MSI rejects pre-release versions).
 2. `npm run sync:version`, then commit and merge to `main`.
 3. Tag `vX.Y.Z` (the same version) and push it, or run the workflow by hand. A manual run creates

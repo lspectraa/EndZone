@@ -69,8 +69,15 @@ or your own authorised content only.
 
 ## News and clips
 
-- [ ] Add your own RSS feed. Headlines appear within a minute, in live mode only, and open in
-      the system browser. No article bodies are shown.
+- [ ] Built-in feeds show headlines on first run.
+- [ ] Add a feed: the preview appears, then Add.
+- [ ] Paste a web page. The reasons say it is not a feed.
+- [ ] Turn a built-in feed off. Its stories leave.
+- [ ] Open a summary, then Open article. The system browser opens. No article body is shown.
+- [ ] Spare multiview tiles show a headline list.
+- [ ] A final counts down. Keep watching stops it. Close now closes it.
+- [ ] When nothing is on, Multiview says "No games on right now" and Go to Home returns to Live.
+- [ ] J opens News.
 - [ ] Add a video-platform key and a playlist or channel id. Clips appear and play in the
       embedded player at 640×360, one at a time. "Open" links out.
 

@@ -4,7 +4,9 @@ EndZone is a local, ad-free "whiparound" multiview desktop app for college footb
 their own streams (the app ships with **none**). A deterministic director picks the featured game
 by its FeatureScore (ADR-010), cuts to big moments before the delayed stream shows them
 (ADR-011), enlarges it, moves audio to it and explains why ("Why we're here"). Games in a commercial break mute under a lower-third "back after break" band, with the
-stream still visible.
+stream still visible. A final closes itself 5 minutes after it ends, with a visible countdown, unless the user keeps
+watching it (ADR-016). Spare multiview tiles show a headline list; it never takes a live
+game's place, never counts toward the layout and never plays sound.
 
 ## Source restrictions
 

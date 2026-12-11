@@ -186,6 +186,9 @@ and fails on overlaps (toast vs dock, final card vs toast, stage under the nav) 
 
 ## How it works
 
+- **News and data use.** On mobile data, feeds refresh every 30 minutes and no new pictures
+  download unless "Pictures on mobile data" is on. With the app in the background, news polling
+  pauses. Game numbers for basketball and hockey load only while the stats panel is open.
 - **Boot.** `src/main.tsx` loads `src/mobile` (dynamic import) when `src/mobile/boot.ts` says
   so: the Tauri app on an Android user agent, or `?mobile=1`. The desktop UI is untouched.
 - **The 4-tile layer** runs in the core (`crates/endzone-core/src/director/slots.rs`) on the
@@ -291,6 +294,34 @@ Added after the Dec 4 audit (also not run on a device yet):
 21. Phone media bridge: Settings › Phone shows the phone's media volume (not "in the Android
     app"); the playback-notification button appears until you allow it; `npm run
     android:logcat` shows no repeated `mobile_media` warnings while you play, mute and PiP.
+
+Added with news feeds (2026-12-11; not run on a device yet):
+
+26. Fresh install on Wi-Fi: the News tab shows built-in headlines within about a minute.
+    Manage feeds lists five built-ins on and ESPN baseball off.
+27. Rotate to landscape on Home, News and Stats: the 84 px rail shows. Multiview in landscape is
+    full screen with no rail.
+28. Landscape fillers: each headline list shows two whole rows, with no clipped third row. The
+    tap pill sits inside the first live tile and never on the seam. It hides while a final card
+    shows.
+29. A final: the countdown runs. Lock the screen with playback on for six minutes: the final is
+    gone on return, one toast shows, and if it was the last game "No games on right now" shows.
+30. Keep watching: the countdown stops. Force-stop and reopen: the kept final is still there.
+31. Mobile data: no new pictures download (cached ones still show) and feeds refresh about every
+    30 minutes (Manage feeds "checked N min ago"). Turning "Pictures on mobile data" on loads them.
+32. Home button for 15 minutes: "checked N min ago" does not advance. It refreshes on return.
+33. Picture-in-picture: no headline list inside PiP. Audio is unchanged.
+34. Back: Feeds returns to News. The summary sheet closes on back. Go to Home goes to Home.
+35. Open article opens the system browser. Returning keeps the News scroll position.
+36. A user-typed basketball or hockey board with the ESPN notice acknowledged: "The game in
+    numbers" loads. Close the panel and confirm the traffic stops (data usage over five minutes).
+37. TalkBack: a headline row reads the source, the age and the headline. The countdown does not
+    speak every second.
+38. System font size at 130 percent: lists still show only whole rows.
+
+Desktop, by hand on Windows and macOS and through `scripts/smoke-xvfb.sh` on Linux: pictures
+render through `ezimg:` (Windows `http://ezimg.localhost`), J opens News, Alt+arrow reorders
+feeds, the countdown announces once at 1:00, and reduced motion stops filler rotation.
 
 Added with the director tweaks (Dec 5; not run on a device yet):
 

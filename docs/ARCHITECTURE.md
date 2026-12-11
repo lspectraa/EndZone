@@ -28,14 +28,16 @@ I/O. A React 19 UI renders snapshots and sends commands. Design records are in [
 │  engine.rs  one tick: data → breaks → director → UiSnapshot                   │
 │  session.rs prefs → EngineConfig, sources ↔ tiles, LivePoller, civil date    │
 │  sources/   URL rules, add-on client, tuner/M3U, auto-match, mpv args         │
-│  media.rs   RSS/Atom headlines, playlist clips (link-out / embed only)        │
+│  media.rs   playlist clips (embed / link-out)                                 │
+│  news/      feeds: parse, sanitize, dedup, rank, store, schedule; built-ins   │
+│  detail.rs  ESPN summary → box score, leaders, scoring timeline               │
 │  sim.rs · demo.rs · replay/   deterministic slate, demo driver, eval harness  │
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## The core (no I/O)
 
-`endzone-core` depends only on `serde`, `serde_json` and `thiserror`. It never opens a socket,
+`endzone-core` depends only on `serde`, `serde_json`, `thiserror` and `quick-xml` (default features off; RSS/Atom parsing, added 2026-12-10 by ADR-015). It never opens a socket,
 reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 
 - **Adapters** (`data::DataAdapter`) build `HttpRequest` descriptors and parse response bodies.
@@ -221,7 +223,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   adds `mobile_media` and the five Android update commands on Android. Nothing else is granted.
 - **CSP**:
   - scripts and styles: self only
-  - images: self, `data:`, `blob:` and the local `ezlogo:` logo cache only (no remote hosts)
+  - images: self, `data:`, `blob:` and the local `ezlogo:` and `ezimg:` caches only (no remote hosts)
   - media and connect: http(s), for the user's own streams
   - frames: the privacy-enhanced video embed host only
   - `base-uri`, `form-action` and `frame-ancestors`: `'none'`
@@ -366,6 +368,38 @@ flowchart LR
   install command accepts the file. `ApkUpdatePlugin.kt` opens the system installer through a FileProvider whose only
   root is `cache/updates/`. On the desktop these commands answer "unsupported".
 
+## News feeds
+
+The core decides when a feed is due (`news/schedule.rs`: 10 minutes by default, three times that
+on a metered link, paused in the background). The shell fetches the body (`fetch_feed`), and the
+core parses RSS or Atom, turns the text into plain headlines, dedups, ranks and stores them.
+The snapshot carries up to 12 `NewsCard`s. The News page asks `get_news` for a longer list.
+Built-in ESPN and Yahoo Sports feeds live only in `news/builtin.rs`. A user-added feed is polled
+the same way. Nothing in this path is an input to the director, slots, audio or auto layout.
+
+## Multiview fillers
+
+Spare rectangles on the desktop stage and empty phone wall cells draw a headline list. The list
+is UI only: it is not a tile, it is not in `slots.order`, it does not play sound, and it does not
+change the layout. Row-fit shows only whole rows.
+
+## Finals auto-close
+
+When a slate game is final, the engine records a deadline on the injected clock
+(`FinalsConfig::AUTO_CLOSE`, 5 minutes). The Live runtime unassigns a tile whose deadline has
+passed and persists that. Keep watching clears the deadline. Close now removes the tile. The UI
+only draws `closesAt`. Deadlines are not saved, and replay never closes a final (ADR-016).
+
+## Game detail
+
+Football's plays fetch already downloads the ESPN summary, and that same body fills `GameDetail`
+(box score, leaders, scoring plays, venue). Basketball and hockey are fetched only while the
+stats panel is open: `game_detail` renews a 150 s lease, polled every 60 s on the desktop, 120 s
+on the phone over Wi-Fi, and 180 s on mobile data while the panel is in the foreground. A final
+is fetched once. Soccer and baseball are not leased. The snapshot carries `detail_rev` only.
+CFBD, and ESPN before the personal-use notice is acknowledged, return no detail and make no
+request.
+
 ## Where behavior is checked
 
 Source restrictions (refusing peer-to-peer, usenet, or archive add-on results, and the
@@ -373,13 +407,13 @@ repo-wide name denylist) were removed on 2026-11-28. Agents must not re-add them
 
 | Behavior | Where |
 |---|---|
-| Team logos from the feeds | The shell caches logos in `src-tauri/src/logos.rs` and the webview loads them only through the local `ezlogo:` scheme. The monogram is the fallback |
+| Team logos from the feeds | The shell caches logos in `src-tauri/src/logos.rs` and the webview loads them only through the local `ezlogo:` scheme. The monogram is the fallback. News pictures use the same cache code (`src-tauri/src/imgcache.rs`) through the local `ezimg:` scheme. |
 | Empty sources list, authorized-use notice | `SourceList` starts empty (`SHIPS_EMPTY`). Settings › Sources shows `AUTHORIZED_NOTICE` ("Only add sources you're authorized to use.") |
 | Add-on playback | `sources::addon::parse_streams` accepts a plain `url`, `ytId`, or `externalUrl` even when the same result also has a peer-to-peer, usenet, or archive field. The plain URL is what playback uses. A result with nothing the player can open is skipped. `url.rs` still accepts only http(s) |
 | Never play/bypass DRM | Provider windows only (`externalUrl`), data-only detection, no frame capture; DRM tuner channels are refused (`SourceList::add_channel`) |
 | CFBD default, key local, never logged | `Secret` redaction, sensitive headers, scrubbed error toasts, `settings.json` 0600 outside the repo; `.env*` and settings files git-ignored |
 | ESPN opt-in, personal use only | `Prefs::patched` rejects enabling it without the acknowledgement; the label and notice say "personal use only" |
-| Clips/news link-out only | `media.rs` keeps headline + link (never bodies) and embed ids only; one autoplaying embed, ≥ 200×200 |
+| News shows what feeds provide, never bodies; clips embed or link out | `news/` keeps headline, plain-text teaser, picture (through `ezimg:`), date, author and categories; the parser skips `content:encoded` and Atom `content`; articles open through `open_news` with the stored URL. Clips: embed ids only; one autoplaying embed, ≥ 200×200 |
 | No live network in tests | Tests parse files in `crates/endzone-core/fixtures/`; shell tests use temp dirs and fixture bodies |
 | CI: one Linux workflow, PR-only | `.github/workflows/ci.yml` |
 | Releases: tag `v*` or manual only, draft release, `--locked` builds | `.github/workflows/publish.yml`; `release_config_tests.rs` pins its triggers, secrets and versions |

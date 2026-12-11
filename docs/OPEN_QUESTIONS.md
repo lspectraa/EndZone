@@ -63,8 +63,44 @@ Each entry gives the default and where to change it.
   Embedded libmpv is still deferred (ADR-004).
 - **CFBD field names.** The adapter follows the public API docs and parses tolerantly. Check it
   against a real response with your own key.
-- **News and clips in demo mode.** The user's feeds and playlists are polled in live mode only.
-  Demo mode keeps its placeholder headlines so the demo stays fictional.
+- **News in demo mode.** Since 2026-12-10 feeds (built-in and the user's) are polled in every
+  mode, so demo mode shows real headlines; the fictional demo headlines show only until the
+  first fetch succeeds. Clip playlists are still polled in live mode only.
+
+## News feeds, game numbers and finals (2026-12-10)
+
+Spectra approved the feature and every recommended default below, and has not yet confirmed the
+four designer defaults (a)–(d). Each row is "Default chosen". The pull request is
+[#15](https://github.com/lspectraa/EndZone/pull/15).
+
+| # | Question | Shipped default |
+|---|---|---|
+| (a) | Last final closes and nothing else is on | Multiview switches to "No games on right now" by itself |
+| (b) | A kept final and the auto layout | It still counts toward the layout until it is closed |
+| (c) | Landscape Home, News and Stats | An 84 px left rail. Landscape used to be playback only |
+| (d) | Narrow phone filler (under 150 CSS px) | Source and time are dropped; the thumbnail and headline stay |
+| S1 | Yahoo `content:encoded` | Never parsed and no picture lifted from it |
+| S2 | Built-in feeds on, polled in every mode | Yes. A fresh install contacts the built-in publishers |
+| S3 | Games in a commercial when nothing is live | Keep showing them. "No games on" only when nothing is live, counting, kept or in a commercial |
+| S4 | Fillers beside live games | On/Off, default On |
+| S5 | Pictures on mobile data | Off unless the user turns them on. Cached pictures still show |
+| S6 | Teaser length | Cards clamp with CSS. The summary shows the stored teaser (600 characters) |
+| S7 | Built-in set | Six feeds. ESPN baseball is built in and off |
+| S8 | Sport labels | Generic labels ("Pro BB", "Hockey"), no league names in the UI |
+| S9 | Phone 1+3 geometry | Keep the shipping side column. Narrow is by measured width |
+| S10 | Landscape Home filter bar | Hidden in landscape. It shows again in portrait |
+| S11 | Desktop hero height | 480 px |
+| S12 | Retention and Clear headlines | 7 days / 500 items. No Clear button |
+| S13 | Football sacks row | Dropped. The summary has no team sacks stat |
+| S14 | Kept-final card | Expanded for 6 s or until the pointer leaves, then a small tag |
+| S15 | Attribution | The feed's name on every card. "Provided by …" in the summary. No publisher logos |
+| S16 | Tagging | The feed's sport, plus teams matched from aliases |
+| S17 | Restart during a countdown | The countdown is not restored. A final that was not kept is dropped |
+| S18 | Swap in a live game on the final card | In the tile menu. The card shows Keep watching and Close now |
+| S19 | CFBD box score | "The game in numbers" stays hidden. A later pull request |
+| S20 | No-games extras | Parked-games line and the first-run sources line, when they apply |
+| S21 | Home section label | Nav and page say News. The lane, rail and fillers say Headlines |
+| S22 | Follow-ups | Resolve-time private-address check, a 5:00 setting, and reqwest gzip are separate pull requests |
 
 ## Featured game algorithm: stubs and follow-ups (2026-11-22)
 

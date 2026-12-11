@@ -185,6 +185,12 @@ worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';
 
 ## Untrusted input rules
 
+**Feeds (RSS/Atom).** A DOCTYPE is refused. Depth is at most 32. A document is refused past
+200 000 events, 2 MiB or 200 items. Text becomes plain text: tags stripped, entities decoded
+once, controls and bidi marks removed, length caps applied. Link and image URLs go through
+`parse_http_url`; images are https only. Tracking parameters are stripped. Nothing from a feed
+is rendered as HTML (the ESLint `dangerouslySetInnerHTML` rule).
+
 **URLs** (`parse_http_url`, used everywhere a URL enters):
 
 - http/https only, at most 4096 bytes, no whitespace or control characters.
@@ -341,6 +347,8 @@ Mirrors Texture Manager 2 (`docs/RELEASING.md`).
   moderate advisories, all in dev-only tooling.
 - **Rust advisories.** `cargo audit` isn't installed in this environment, so Rust
   dependencies haven't been scanned. Run it before release.
+- A user-added feed whose public host name resolves to a private address is fetched; there is
+  no resolve-time check, as for every other user URL today.
 
 ## Pass 2: data-feed errors
 
