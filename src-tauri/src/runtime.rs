@@ -4767,6 +4767,45 @@ mod tests {
     }
 
     #[test]
+    fn check_all_goes_on_past_an_entry_removed_mid_run() {
+        // Dec 8 audit E5: the run stopped with an error at the removed entry.
+        let (mut r, d) = rt("check-all-gone");
+        let ids: Vec<String> = (1..=3)
+            .map(|i| {
+                r.stored
+                    .session
+                    .sources
+                    .add_stream_link(
+                        &format!("Link {i}"),
+                        &format!("https://s{i}.example.org/live.m3u8"),
+                        "",
+                        &[],
+                    )
+                    .unwrap()
+            })
+            .collect();
+        let ok = endzone_core::sources::check::Verdict {
+            ok: true,
+            reason: "Plays".into(),
+            next_step: String::new(),
+        };
+        r.record_check_in_run(NOW, &ids[0], &ok, None).unwrap();
+        r.remove_entry(NOW, &ids[1]).unwrap();
+        r.record_check_in_run(NOW, &ids[1], &ok, None).unwrap();
+        r.record_check_in_run(NOW, &ids[2], &ok, None).unwrap();
+        let list = &r.stored.session.sources;
+        for id in [&ids[0], &ids[2]] {
+            assert_eq!(
+                list.entry(id).unwrap().status,
+                endzone_core::sources::entries::EntryStatus::Working,
+                "{id}"
+            );
+        }
+        assert!(r.record_check(NOW, &ids[1], &ok, None).is_err());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
     fn a_full_source_list_leaves_no_orphan_stream() {
         let (mut r, d) = rt("addon-full");
         for i in 0..endzone_core::sources::entries::MAX_ENTRIES {

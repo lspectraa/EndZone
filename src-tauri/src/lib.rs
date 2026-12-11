@@ -1413,6 +1413,7 @@ async fn check_source(
     id: Option<String>,
 ) -> Result<SourcesState, String> {
     arg(id.as_deref().unwrap_or(""), "source id")?;
+    let all = id.is_none();
     let ids: Vec<String> = match id {
         Some(id) => vec![id],
         None => state
@@ -1429,9 +1430,15 @@ async fn check_source(
             continue;
         };
         let (verdict, version) = blocking(move || Ok(run_check(target))).await?;
-        state
-            .lock()
-            .record_check(now_ms(), &id, &verdict, version.as_deref())?;
+        if all {
+            state
+                .lock()
+                .record_check_in_run(now_ms(), &id, &verdict, version.as_deref())?;
+        } else {
+            state
+                .lock()
+                .record_check(now_ms(), &id, &verdict, version.as_deref())?;
+        }
     }
     Ok(state.lock().sources())
 }
