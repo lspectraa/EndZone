@@ -8,18 +8,14 @@ export const STREAM_ERRORS = {
   notFound: "The stream wasn't found (HTTP 404). Check the URL.",
   media: 'The stream loaded but its video couldn’t be decoded.',
   playlist: "The stream's playlist couldn't be read. It may not be a valid HLS stream.",
-  codec: "This stream's video format isn't supported by the phone's player.",
-  unsupported: "This stream's address isn't supported by the phone's player.",
+  codec: "This stream's video format isn't supported by the built-in player.",
+  unsupported: "This stream's address isn't supported by the built-in player.",
   encrypted: "The stream is encrypted and its key couldn't be loaded.",
   other: 'This stream can’t play in the built-in player.',
 } as const;
 
-const TIMEOUT_DETAILS = new Set([
-  'manifestLoadTimeOut',
-  'levelLoadTimeOut',
-  'fragLoadTimeOut',
-  'keyLoadTimeOut',
-]);
+// A key that times out is an encryption problem (ENCRYPTED_DETAILS), not a slow server.
+const TIMEOUT_DETAILS = new Set(['manifestLoadTimeOut', 'levelLoadTimeOut', 'fragLoadTimeOut']);
 const PLAYLIST_DETAILS = new Set(['manifestParsingError', 'levelParsingError']);
 const CODEC_DETAILS = new Set(['bufferAddCodecError', 'manifestIncompatibleCodecsError']);
 const ENCRYPTED_DETAILS = new Set(['fragDecryptError', 'keyLoadError', 'keyLoadTimeOut']);
@@ -44,8 +40,8 @@ export function streamErrorMessage(
   status?: number,
 ): string {
   const http = typeof status === 'number' && status > 0 ? status : undefined;
-  if (detail && TIMEOUT_DETAILS.has(detail) && detail !== 'keyLoadTimeOut') return STREAM_ERRORS.timeout;
-  if (detail && PLAYLIST_DETAILS.has(detail) && !CODEC_DETAILS.has(detail)) return STREAM_ERRORS.playlist;
+  if (detail && TIMEOUT_DETAILS.has(detail)) return STREAM_ERRORS.timeout;
+  if (detail && PLAYLIST_DETAILS.has(detail)) return STREAM_ERRORS.playlist;
   if (detail && CODEC_DETAILS.has(detail)) return STREAM_ERRORS.codec;
   if (detail && ENCRYPTED_DETAILS.has(detail)) return withStatus(STREAM_ERRORS.encrypted, http);
   if (http === 404) return STREAM_ERRORS.notFound;
