@@ -247,7 +247,11 @@ pub fn parse(input: &[u8]) -> Result<RawFeed, ParseError> {
                 }
                 let it = item.as_mut().unwrap();
                 match (ns_s.as_str(), local.as_str()) {
-                    (_, "title") => begin(&mut cap, &mut buf, Cap::Title),
+                    // Only the item's own title: a <media:title> or a title nested in another
+                    // element (both can come first) is not the headline (Dec 10 audit E6).
+                    (ns, "title") if ns != MEDIA && matches!(parent, Some("item" | "entry")) => {
+                        begin(&mut cap, &mut buf, Cap::Title)
+                    }
                     (ns, "link") if ns != ATOM => begin(&mut cap, &mut buf, Cap::Link),
                     (ATOM, "link") | ("", "link") if kind == Some(FeedKind::Atom) => {
                         if let Some(href) = attr(&e, "href") {
@@ -769,6 +773,17 @@ mod tests {
         assert_eq!(it.title, "Entry");
         assert_eq!(it.link, "https://desk.example/entry-1");
         assert_eq!(it.published_raw, "2026-12-09T12:00:00Z");
+    }
+
+    #[test]
+    fn a_media_title_before_the_title_is_not_the_headline() {
+        let body = br#"<rss xmlns:media="http://search.yahoo.com/mrss/"><channel><item>
+            <media:title>Photo caption</media:title>
+            <media:content url="https://img.example/a.jpg"><media:title>Inner</media:title></media:content>
+            <title>The real headline</title>
+          </item></channel></rss>"#;
+        let feed = parse(body).unwrap();
+        assert_eq!(feed.items[0].title, "The real headline");
     }
 
     #[test]
