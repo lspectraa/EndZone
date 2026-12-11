@@ -208,8 +208,6 @@ pub struct Runtime {
     detail_lease: Option<DetailLease>,
     /// Android Wi-Fi cadence (120 s). Desktop stays at 60 s. Metered is separate.
     detail_on_phone: bool,
-    /// The stats panel is open in the foreground. Metered polling needs this.
-    detail_foreground: bool,
     /// Last board signature relevance was computed against.
     news_board: String,
     /// Source entries removed in the last ten seconds, so Undo can put them back.
@@ -324,7 +322,6 @@ impl Runtime {
             meter_checked_at: 0,
             detail_lease: None,
             detail_on_phone: cfg!(target_os = "android"),
-            detail_foreground: false,
             news_board: String::new(),
             data_generation: 0,
             notice,
@@ -2223,7 +2220,6 @@ impl Runtime {
             sport,
             Sport::Basketball | Sport::CollegeBasketball | Sport::Hockey
         ) {
-            self.detail_foreground = true;
             let same = self
                 .detail_lease
                 .as_ref()
@@ -2246,7 +2242,9 @@ impl Runtime {
 
     fn detail_interval(&self) -> Option<Millis> {
         if self.schedule_policy.metered {
-            if self.schedule_policy.background || !self.detail_foreground {
+            // A live lease means the panel is open: the UI renews it only while it shows.
+            // A flag set once and never cleared used to stand in for this (Dec 10 audit E1).
+            if self.schedule_policy.background {
                 return None;
             }
             return Some(DETAIL_METERED_MS);
@@ -3498,6 +3496,30 @@ mod tests {
             JobKind::News { feed_id } if feed_id == "espn-ncf"
         )));
         assert!(jobs.iter().all(|j| !j.request.url.contains("/ncf/")));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_fetch_that_lands_in_the_background_is_due_again_on_return() {
+        // Dec 10 audit E1: the phone went to the background while a fetch was in flight.
+        let (mut r, d) = rt("news-bg");
+        let job = news_jobs(&mut r, NOW)[0].clone();
+        let JobKind::News { feed_id } = &job.kind else {
+            panic!("news");
+        };
+        r.note_meter(NOW, false, true);
+        r.ingest_news(NOW + 5, &job, feed_body(rss("Lakeshire wins")));
+        assert!(r.news_store.feeds[feed_id].next_due < Millis::MAX);
+        let interval = news::config::NewsConfig::default().interval_ms;
+        let later = NOW + interval * 11 / 10 + 5;
+        let paused = news_jobs(&mut r, later);
+        assert!(paused.is_empty(), "nothing is polled in the background");
+        r.note_meter(NOW + 60_000, false, false);
+        let back = news_jobs(&mut r, later);
+        assert!(back.iter().any(|j| matches!(
+            &j.kind,
+            JobKind::News { feed_id: id } if id == feed_id
+        )));
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -4930,6 +4952,14 @@ mod tests {
         assert!(
             detail_jobs(&r.due_jobs(NOW + 150_000)).is_empty(),
             "the lease ends at 150 s when the panel stops renewing"
+        );
+        // On metered data the panel has to ask again after its lease ran out.
+        r.schedule_policy.metered = true;
+        assert!(detail_jobs(&r.due_jobs(NOW + 400_000)).is_empty());
+        r.game_detail(NOW + 400_000, "bb");
+        assert_eq!(
+            detail_jobs(&r.due_jobs(NOW + 400_000)),
+            vec!["bb".to_string()]
         );
         let _ = std::fs::remove_dir_all(d);
     }

@@ -66,11 +66,20 @@ pub fn jitter(feed_id: &str) -> f64 {
 /// encodes it, so a fetch that finishes while backgrounded is due again on return. No stored
 /// due time lies more than the 6 h backoff cap past the last attempt.
 pub fn is_due(state: &FeedState, now: Millis, policy: SchedulePolicy) -> bool {
-    let due = match state.last_attempt {
-        Some(at) => state.next_due.min(at.saturating_add(MAX_DELAY_MS)),
-        None => state.next_due,
-    };
-    !policy.background && now >= due
+    !policy.background && now >= capped_due(state)
+}
+
+/// The due time, never later than the backoff cap after the last attempt.
+fn capped_due(state: &FeedState) -> Millis {
+    state
+        .next_due
+        .min(state.last_attempt.unwrap_or(0).saturating_add(MAX_DELAY_MS))
+}
+
+/// Brings a stored due time back under the backoff cap. Stores saved by older builds can
+/// hold `Millis::MAX` from a fetch that finished in the background (Dec 10 audit E1).
+pub fn heal(state: &mut FeedState) {
+    state.next_due = capped_due(state);
 }
 
 pub fn plan_success(

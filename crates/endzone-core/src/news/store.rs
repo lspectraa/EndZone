@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::config::{NewsConfig, MAX_ITEMS, RETENTION_MS};
 use super::dedup;
 use super::rank::{self, Ranked};
-use super::schedule::FeedState;
+use super::schedule::{self, FeedState};
 use super::NewsItem;
 use crate::model::{Millis, Sport};
 
@@ -132,10 +132,12 @@ impl NewsStore {
         if file.version != 1 {
             return Self::empty();
         }
+        let mut feeds = file.feeds;
+        feeds.values_mut().for_each(schedule::heal);
         Self {
             rev: 1,
             items: file.items,
-            feeds: file.feeds,
+            feeds,
         }
     }
 
@@ -529,6 +531,22 @@ mod tests {
         let reset = NewsStore::from_json("{\"version\":9,\"items\":[{\"id\":\"x\"}],\"feeds\":{}}");
         assert!(reset.items.is_empty());
         assert!(NewsStore::from_json("not json").items.is_empty());
+    }
+
+    #[test]
+    fn a_saved_never_due_feed_heals_on_load() {
+        // Dec 10 audit E1: older builds saved `u64::MAX` for a fetch that ended backgrounded.
+        let text = format!(
+            "{{\"version\":1,\"items\":[],\"feeds\":{{\
+             \"stuck\":{{\"lastAttempt\":1000,\"nextDue\":{max}}},\
+             \"orphan\":{{\"nextDue\":{max}}},\
+             \"fine\":{{\"lastAttempt\":1000,\"nextDue\":5000}}}}}}",
+            max = Millis::MAX
+        );
+        let store = NewsStore::from_json(&text);
+        assert_eq!(store.feeds["stuck"].next_due, 1_000 + 6 * 60 * 60 * 1000);
+        assert_eq!(store.feeds["orphan"].next_due, 6 * 60 * 60 * 1000);
+        assert_eq!(store.feeds["fine"].next_due, 5_000);
     }
 
     #[test]
