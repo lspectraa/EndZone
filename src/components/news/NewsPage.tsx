@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Bridge } from '../../bridge';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { ageFrom, dayGroup, type DayGroup } from '../../lib/newsFormat';
-import { useNewsPage } from '../../lib/useNews';
-import type { FeedStatusView, GameView, NewsFeedPref, NewsView, Sport } from '../../types';
+import { useFeedStatuses, useNewsPage } from '../../lib/useNews';
+import type { GameView, NewsFeedPref, NewsView, Sport } from '../../types';
 import type { SportTab } from '../../lib/sportTabs';
 import { Heading } from '../Heading';
 import { FeedAside } from './FeedAside';
@@ -80,7 +80,6 @@ export function NewsPage({
   const [before, setBefore] = useState<number | null>(null);
   const [older, setOlder] = useState<NewsView[]>([]);
   const [canMore, setCanMore] = useState(false);
-  const [statuses, setStatuses] = useState<FeedStatusView[]>([]);
   const [head, setHead] = useState<NewsView[]>([]);
   const query = useMemo(
     () => ({
@@ -95,11 +94,13 @@ export function NewsPage({
   );
   const page = useNewsPage(bridge, query, newsRev);
 
+  // Only a filter change starts over. A new revision refetches in place, so "Show older"
+  // pages already open stay put while feeds are checked.
   useEffect(() => {
     setBefore(null);
     setOlder([]);
     setHead([]);
-  }, [filterKey, newsRev]);
+  }, [filterKey]);
 
   useEffect(() => {
     if (!page) return;
@@ -116,15 +117,7 @@ export function NewsPage({
     });
   }, [page, before]);
 
-  useEffect(() => {
-    let live = true;
-    void bridge.getFeeds().then((next) => {
-      if (live) setStatuses(next);
-    });
-    return () => {
-      live = false;
-    };
-  }, [bridge, newsRev]);
+  const statuses = useFeedStatuses(bridge, feeds, newsRev);
 
   const all = before == null ? (page?.items ?? head) : [...head, ...older];
   const visible = all.filter((item) => matches(item, filters));
@@ -190,7 +183,12 @@ export function NewsPage({
               <ul className="nc-list" role="list">
                 {group.items.map((item) => (
                   <li key={item.id}>
-                    <NewsCard item={item} now={now} game={games.find((g) => g.id === item.gameId)} onOpen={onOpen} />
+                    <NewsCard
+                      item={item}
+                      now={now}
+                      game={games.find((g) => g.id === item.gameId)}
+                      onOpen={onOpen}
+                    />
                   </li>
                 ))}
               </ul>

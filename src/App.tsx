@@ -84,8 +84,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [settingsTab, setSettingsTab] = useState<SectionId>('data');
   const [screen, setScreen] = useState<AppScreen>(() => {
     const browser = (injected?.kind ?? 'browser') === 'browser';
-    const opened =
-      browser && typeof location !== 'undefined' ? previewParams(location.search).screen : null;
+    const opened = browser && typeof location !== 'undefined' ? previewParams(location.search).screen : null;
     if (opened === 'news') return 'news';
     if (opened === 'feeds') return 'feeds';
     if (opened === 'live') return 'home';
@@ -715,6 +714,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           bridge={bridge}
           settings={settings}
           now={snap?.now ?? 0}
+          newsRev={snap?.newsRev}
           onChange={(s) => {
             settingsRef.current = s;
             setSettings(s);
@@ -812,10 +812,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           news={snap.news}
           newsFill={settings.newsFillTiles}
           onOpenNews={setSummaryId}
-          board={multiviewState(
-            snap.tiles,
-            snap.tiles.filter((t) => t.source).length,
-          )}
+          board={multiviewState(snap.tiles, snap.tiles.filter((t) => t.source).length)}
           onHome={() => setScreen('home')}
           audioTile={snap.audioTile}
           audioFollow={snap.directorOn}

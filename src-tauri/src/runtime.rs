@@ -2477,6 +2477,10 @@ impl Runtime {
                 generation,
             });
         }
+        if !jobs.is_empty() {
+            // Manage feeds shows these as "Checking".
+            self.news_store.touch();
+        }
         jobs
     }
 
@@ -2573,6 +2577,8 @@ impl Runtime {
                 }
             }
         }
+        // A 304 or a failure changes the feed's status and the page counts, not the cards.
+        self.news_store.touch();
         self.news_dirty = true;
         self.save_news_debounced(now);
     }
@@ -2660,6 +2666,7 @@ impl Runtime {
         for id in ids {
             self.news_store.feeds.entry(id).or_default().next_due = 0;
         }
+        self.news_store.touch();
         Ok(())
     }
 
@@ -2715,11 +2722,14 @@ impl Runtime {
         snap.news_rev = self.current_news_rev();
     }
 
+    /// Moves when the top cards change (engine) or when anything the News and Manage feeds
+    /// pages draw changes (store: items, feed states, checks starting). Both only grow.
     fn current_news_rev(&self) -> u64 {
-        match &self.mode {
+        let cards = match &self.mode {
             Mode::Demo { driver, .. } => driver.engine().news_rev(),
             Mode::Live { engine, .. } => engine.news_rev(),
-        }
+        };
+        cards.wrapping_add(self.news_store.rev)
     }
 
     fn note_board(&mut self, now: Millis) {
@@ -3495,6 +3505,41 @@ mod tests {
         let page = r.get_news(later, endzone_core::news::store::NewsQuery::default());
         assert!(page.items.iter().any(|i| i.item.headline == "Still here"));
         assert!(page.stale);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// The snapshot's news revision is what the News and Manage feeds pages refetch on. It
+    /// moves when a check starts and when a feed answers 304 or fails, not only when the top
+    /// cards change.
+    #[test]
+    fn news_rev_moves_when_a_feed_status_changes() {
+        let (mut r, d) = rt("news-rev");
+        let jobs = news_jobs(&mut r, NOW);
+        let job = jobs[0].clone();
+        r.ingest_news(NOW, &job, feed_body(rss("Lakeshire wins")));
+        let first = r.tick(NOW + 1).news_rev;
+        r.ingest_news(NOW + 10, &job, Ok(crate::net::FeedFetch::NotModified));
+        let after_304 = r.tick(NOW + 11);
+        assert_eq!(after_304.news[0].headline, "Lakeshire wins");
+        assert_ne!(after_304.news_rev, first, "a 304 changes the feed's status");
+        r.ingest_news(
+            NOW + 20,
+            &job,
+            Err(FetchFailure::Offline {
+                host: "news.example".into(),
+            }),
+        );
+        let after_fail = r.tick(NOW + 21).news_rev;
+        assert_ne!(
+            after_fail, after_304.news_rev,
+            "a failure changes the feed's status"
+        );
+        let JobKind::News { feed_id } = &job.kind else {
+            panic!("news");
+        };
+        r.refresh_news(Some(feed_id)).unwrap();
+        let after_check = r.tick(NOW + 22).news_rev;
+        assert_ne!(after_check, after_fail, "Check now shows as checking");
         let _ = std::fs::remove_dir_all(d);
     }
 

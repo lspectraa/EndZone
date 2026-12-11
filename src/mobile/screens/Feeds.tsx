@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { Bridge } from '../../bridge';
 import { AddFeed } from '../../components/news/AddFeed';
 import { FeedRow } from '../../components/news/FeedRow';
-import type { FeedStatusView, NewsFeedPref, Settings } from '../../types';
+import { useFeedStatuses } from '../../lib/useNews';
+import type { NewsFeedPref, Settings } from '../../types';
 import { PageHead } from '../parts';
 
 /** Manage feeds on the phone. Reorder is in each row's menu. Add stays at the bottom. */
@@ -10,28 +11,20 @@ export function Feeds({
   bridge,
   settings,
   now,
+  newsRev = 0,
   onChange,
   onBack,
 }: {
   bridge: Bridge;
   settings: Settings;
   now: number;
+  newsRev?: number;
   onChange: (s: Settings) => void;
   onBack: () => void;
 }) {
-  const [statuses, setStatuses] = useState<FeedStatusView[]>([]);
   const [notice, setNotice] = useState('');
   const feeds = settings.newsFeeds;
-
-  useEffect(() => {
-    let live = true;
-    void bridge.getFeeds().then((rows) => {
-      if (live) setStatuses(rows);
-    });
-    return () => {
-      live = false;
-    };
-  }, [bridge, feeds]);
+  const statuses = useFeedStatuses(bridge, feeds, newsRev);
 
   const save = async (newsFeeds: NewsFeedPref[]) => {
     onChange(await bridge.saveSettings({ newsFeeds }));
@@ -54,11 +47,7 @@ export function Feeds({
       <p className="sr-only" aria-live="polite">
         {notice}
       </p>
-      <PageHead
-        kicker="News"
-        title="Feeds"
-        id="m-feeds-t"
-      />
+      <PageHead kicker="News" title="Feeds" id="m-feeds-t" />
       <button type="button" className="m-btn xs" onClick={onBack}>
         News
       </button>

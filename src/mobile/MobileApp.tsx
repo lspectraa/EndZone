@@ -433,7 +433,9 @@ export function MobileApp({
       const r = tile.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) return;
       const next = hintAnchor({ x: r.left, y: r.top, width: r.width, height: r.height });
-      setHintBox((cur) => (cur && cur.x === next.x && cur.y === next.y && cur.maxW === next.maxW ? cur : next));
+      setHintBox((cur) =>
+        cur && cur.x === next.x && cur.y === next.y && cur.maxW === next.maxW ? cur : next,
+      );
     };
     read();
     const tile = document.querySelector('.m-wall .m-tile[data-pos="0"]');
@@ -1034,6 +1036,7 @@ export function MobileApp({
               bridge={bridge}
               settings={settings}
               now={snap.now}
+              newsRev={snap.newsRev}
               onChange={setSettings}
               onBack={() => setFeedsOpen(false)}
             />

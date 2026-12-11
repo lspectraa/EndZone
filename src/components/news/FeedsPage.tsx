@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
+import { useFeedStatuses } from '../../lib/useNews';
 import type { Bridge } from '../../bridge';
-import type { FeedStatusView, NewsFeedPref, Settings } from '../../types';
+import type { NewsFeedPref, Settings } from '../../types';
 import { AddFeed } from './AddFeed';
 import { FeedRow } from './FeedRow';
 
@@ -8,26 +9,18 @@ interface Props {
   bridge: Bridge;
   settings: Settings;
   now: number;
+  /** The snapshot news revision; status rows refetch when it moves. */
+  newsRev?: number;
   onChange: (s: Settings) => void;
   onBack: () => void;
   focusId?: string | null;
 }
 
 /** Manage feeds: order, switches, and adding an address. */
-export function FeedsPage({ bridge, settings, now, onChange, onBack, focusId }: Props) {
-  const [statuses, setStatuses] = useState<FeedStatusView[]>([]);
+export function FeedsPage({ bridge, settings, now, newsRev = 0, onChange, onBack, focusId }: Props) {
   const [notice, setNotice] = useState('');
   const feeds = settings.newsFeeds;
-
-  useEffect(() => {
-    let live = true;
-    void bridge.getFeeds().then((rows) => {
-      if (live) setStatuses(rows);
-    });
-    return () => {
-      live = false;
-    };
-  }, [bridge, feeds]);
+  const statuses = useFeedStatuses(bridge, feeds, newsRev);
 
   useEffect(() => {
     if (!focusId) return;
@@ -66,17 +59,12 @@ export function FeedsPage({ bridge, settings, now, onChange, onBack, focusId }: 
           / Manage feeds
         </p>
         <h1 id="feeds-title">Manage feeds</h1>
-        <p>
-          {on} on
-        </p>
+        <p>{on} on</p>
       </header>
       {failing && (
         <p role="status">
           {failing.label} isn't working: {failing.reason ?? `${failing.host} didn't answer`}.{' '}
-          <button
-            type="button"
-            onClick={() => document.getElementById(`feed-row-${failing.id}`)?.focus()}
-          >
+          <button type="button" onClick={() => document.getElementById(`feed-row-${failing.id}`)?.focus()}>
             Fix it
           </button>
         </p>
@@ -129,8 +117,8 @@ export function FeedsPage({ bridge, settings, now, onChange, onBack, focusId }: 
         </button>
       </section>
       <p>
-        Only add feeds you're allowed to use. EndZone shows the headline, the publisher's own teaser and picture,
-        and links out. It never shows article text.
+        Only add feeds you're allowed to use. EndZone shows the headline, the publisher's own teaser and
+        picture, and links out. It never shows article text.
       </p>
     </main>
   );
