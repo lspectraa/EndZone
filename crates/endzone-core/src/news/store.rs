@@ -26,8 +26,12 @@ pub struct NewsQuery {
     pub team: Option<String>,
     #[serde(default)]
     pub my_teams: bool,
+    /// Paging cursor: the last story already shown. Stories sort newest first, then by id,
+    /// so the next page is everything after (`before`, `before_id`) in that order.
     #[serde(default)]
     pub before: Option<Millis>,
+    #[serde(default)]
+    pub before_id: Option<String>,
     #[serde(default = "default_limit")]
     pub limit: usize,
 }
@@ -45,6 +49,7 @@ impl Default for NewsQuery {
             team: None,
             my_teams: false,
             before: None,
+            before_id: None,
             limit: 30,
         }
     }
@@ -250,7 +255,10 @@ impl NewsStore {
                         .iter()
                         .any(|t| ctx.favourite_teams.iter().any(|f| f == t))
             })
-            .filter(|i| q.before.is_none_or(|b| i.at < b))
+            .filter(|i| {
+                q.before
+                    .is_none_or(|b| after_cursor(i, b, q.before_id.as_deref()))
+            })
             .collect();
         rows.sort_by(|a, b| b.at.cmp(&a.at).then(a.id.cmp(&b.id)));
         let limit = q.limit.clamp(1, 60);
@@ -385,6 +393,12 @@ fn view(item: &NewsItem, ctx: &RankCtx<'_>) -> NewsView {
         your_team,
         on_tile,
     }
+}
+
+/// True when `item` sorts after the cursor (older, or as old with a later id). Without an id
+/// the cursor is a plain time and everything at that time is on the page already shown.
+fn after_cursor(item: &NewsItem, before: Millis, before_id: Option<&str>) -> bool {
+    item.at < before || (item.at == before && before_id.is_some_and(|id| item.id.as_str() > id))
 }
 
 #[cfg(test)]
@@ -645,6 +659,41 @@ mod tests {
         assert_eq!(store.feeds["stuck"].next_due, 1_000 + 6 * 60 * 60 * 1000);
         assert_eq!(store.feeds["orphan"].next_due, 6 * 60 * 60 * 1000);
         assert_eq!(store.feeds["fine"].next_due, 5_000);
+    }
+
+    #[test]
+    fn paging_keeps_stories_that_share_the_cursor_time() {
+        // Dec 10 audit E5: `at < before` skipped the rest of a batch stamped with one time.
+        let mut store = NewsStore::empty();
+        let order = vec!["espn".to_string()];
+        let batch: Vec<NewsItem> = (0..5)
+            .map(|n| item(&format!("s{n}"), "espn", 100))
+            .collect();
+        store.merge("espn", batch, 100, &order);
+        store.merge("espn", vec![item("old", "espn", 50)], 100, &order);
+        let cfg = NewsConfig::default();
+        let tiles = BTreeMap::new();
+        let ctx = ctx(&order, &[], &cfg, &tiles);
+        let mut seen = Vec::new();
+        let mut q = NewsQuery {
+            limit: 2,
+            ..NewsQuery::default()
+        };
+        loop {
+            let page = store.query(&q, &ctx);
+            let Some(last) = page.items.last() else { break };
+            q.before = Some(last.item.at);
+            q.before_id = Some(last.item.id.clone());
+            seen.extend(page.items.iter().map(|v| v.item.id.clone()));
+        }
+        assert_eq!(seen, ["s0", "s1", "s2", "s3", "s4", "old"]);
+        // A plain time cursor still means "older than".
+        let older = NewsQuery {
+            before: Some(100),
+            ..NewsQuery::default()
+        };
+        let page = store.query(&older, &ctx);
+        assert_eq!(page.items.len(), 1);
     }
 
     #[test]

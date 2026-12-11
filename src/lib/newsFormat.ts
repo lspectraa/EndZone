@@ -7,6 +7,24 @@ export function localImage(url: string | null | undefined): string | null {
   return null;
 }
 
+/** The News page order, as the core sorts it: newest first, then by id. */
+export function newestFirst(a: { at: number; id: string }, b: { at: number; id: string }): number {
+  if (a.at !== b.at) return b.at - a.at;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/**
+ * True when a story comes after the "Show more" cursor in {@link newestFirst} order. Without an
+ * id the cursor is a plain time: only older stories follow it.
+ */
+export function afterCursor(
+  item: { at: number; id: string },
+  before: number,
+  beforeId?: string | null,
+): boolean {
+  return item.at < before || (item.at === before && beforeId != null && item.id > beforeId);
+}
+
 /** Relative age from the snapshot clock. Never reads the system clock. */
 export function ageFrom(now: number, at: number): string {
   const ms = Math.max(0, now - at);

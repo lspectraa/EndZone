@@ -1,5 +1,6 @@
 import { FINAL_AUTO_CLOSE_MS } from '../lib/finals';
 import { gameOff } from '../lib/format';
+import { afterCursor, newestFirst } from '../lib/newsFormat';
 import type {
   AddonInfo,
   BreakState,
@@ -1134,7 +1135,7 @@ export class BrowserBridge implements Bridge {
           ]
         : [],
     );
-    return [...DEMO_NEWS, ...fromFrame].sort((x, y) => y.at - x.at);
+    return [...DEMO_NEWS, ...fromFrame].sort(newestFirst);
   }
 
   async getNews(query?: NewsQuery): Promise<NewsPage> {
@@ -1145,7 +1146,7 @@ export class BrowserBridge implements Bridge {
       .filter((item) => {
         if (query?.ids && query.ids.length > 0 && !query.ids.includes(item.id)) return false;
         if (query?.sport && item.sport !== query.sport) return false;
-        if (query?.before != null && item.at >= query.before) return false;
+        if (query?.before != null && !afterCursor(item, query.before, query.beforeId)) return false;
         return true;
       })
       .slice(0, limit);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Bridge } from '../../bridge';
 import type { FavoriteTeam } from '../../lib/favorites';
-import { ageFrom, dayGroup, type DayGroup } from '../../lib/newsFormat';
+import { afterCursor, ageFrom, dayGroup, type DayGroup } from '../../lib/newsFormat';
 import { useFeedStatuses, useNewsPage } from '../../lib/useNews';
 import type { GameView, NewsFeedPref, NewsView, Sport } from '../../types';
 import type { SportTab } from '../../lib/sportTabs';
@@ -77,27 +77,28 @@ export function NewsPage({
   onManage,
 }: Props) {
   const filterKey = `${filters.sport}|${filters.source}|${filters.team}`;
-  const [before, setBefore] = useState<number | null>(null);
+  const [cursor, setCursor] = useState<NewsView | null>(null);
   const [older, setOlder] = useState<NewsView[]>([]);
   const [canMore, setCanMore] = useState(false);
   const [head, setHead] = useState<NewsView[]>([]);
   const query = useMemo(
     () => ({
       limit: 60,
-      before,
+      before: cursor?.at ?? null,
+      beforeId: cursor?.id ?? null,
       sport: sportOf(filters.sport),
       source: filters.source === 'user' ? 'user' : null,
       myTeams: filters.team === 'mine',
       team: filters.team !== 'any' && filters.team !== 'mine' ? filters.team : null,
     }),
-    [before, filters],
+    [cursor, filters],
   );
   const page = useNewsPage(bridge, query, newsRev);
 
   // Only a filter change starts over. A new revision refetches in place, so "Show older"
   // pages already open stay put while feeds are checked.
   useEffect(() => {
-    setBefore(null);
+    setCursor(null);
     setOlder([]);
     setHead([]);
   }, [filterKey]);
@@ -105,21 +106,21 @@ export function NewsPage({
   useEffect(() => {
     if (!page) return;
     setCanMore(page.items.length >= 60);
-    if (before == null) {
+    if (cursor == null) {
       setHead(page.items);
       return;
     }
-    // Ignore the page that was already on screen; its times are not older than `before`.
-    if (page.items.some((item) => item.at >= before)) return;
+    // Ignore the page that was already on screen; its stories are not past the cursor.
+    if (page.items.some((item) => !afterCursor(item, cursor.at, cursor.id))) return;
     setOlder((prev) => {
       const seen = new Set(prev.map((item) => item.id));
       return [...prev, ...page.items.filter((item) => !seen.has(item.id))];
     });
-  }, [page, before]);
+  }, [page, cursor]);
 
   const statuses = useFeedStatuses(bridge, feeds, newsRev);
 
-  const all = before == null ? (page?.items ?? head) : [...head, ...older];
+  const all = cursor == null ? (page?.items ?? head) : [...head, ...older];
   const visible = all.filter((item) => matches(item, filters));
   const feedsOn = feeds.filter((feed) => feed.enabled).length;
   const filtered = filters.sport !== 'all' || filters.source !== 'all' || filters.team !== 'any';
@@ -234,7 +235,7 @@ export function NewsPage({
             className="fbtn sm news-more"
             onClick={() => {
               const oldest = all[all.length - 1];
-              if (oldest) setBefore(oldest.at);
+              if (oldest) setCursor(oldest);
             }}
           >
             Show more

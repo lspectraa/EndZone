@@ -233,11 +233,15 @@ describe('NewsPage', () => {
     const first = Array.from({ length: 60 }, (_, i) =>
       story({ id: `n${i}`, headline: `Story ${i}`, at: 50_000 - i }),
     );
-    const queries: Array<{ before?: number | null }> = [];
+    const queries: Array<{ before?: number | null; beforeId?: string | null }> = [];
     vi.mocked(bridge.getNews).mockImplementation(async (query) => {
-      queries.push({ before: query?.before });
+      queries.push({ before: query?.before, beforeId: query?.beforeId });
       if (query?.before != null)
-        return result([story({ id: 'older', headline: 'Older story', at: query.before - 1 })]);
+        return result([
+          // Same time as the cursor, later id: the next story in order (Dec 10 audit E5).
+          story({ id: 'n59z', headline: 'Same minute story', at: query.before }),
+          story({ id: 'older', headline: 'Older story', at: query.before - 1 }),
+        ]);
       return result(first);
     });
     render(
@@ -255,7 +259,8 @@ describe('NewsPage', () => {
     );
     await user.click(await screen.findByRole('button', { name: 'Show more' }));
     expect(await screen.findByRole('heading', { name: 'Older story' })).toBeInTheDocument();
-    expect(queries.some((q) => q.before === 50_000 - 59)).toBe(true);
+    expect(screen.getByRole('heading', { name: 'Same minute story' })).toBeInTheDocument();
+    expect(queries.some((q) => q.before === 50_000 - 59 && q.beforeId === 'n59')).toBe(true);
   });
 });
 

@@ -1,7 +1,28 @@
 import type { FeedStatusView } from '../types';
-import { ageFrom, attribution, dayGroup, feedStatusLine, feedStatusShort } from './newsFormat';
+import {
+  afterCursor,
+  ageFrom,
+  attribution,
+  dayGroup,
+  feedStatusLine,
+  feedStatusShort,
+  newestFirst,
+} from './newsFormat';
 
 describe('newsFormat', () => {
+  it('pages past stories that share the cursor time (Dec 10 audit E5)', () => {
+    const items = [
+      { id: 'b', at: 100 },
+      { id: 'old', at: 50 },
+      { id: 'a', at: 100 },
+      { id: 'c', at: 100 },
+    ].sort(newestFirst);
+    expect(items.map((i) => i.id)).toEqual(['a', 'b', 'c', 'old']);
+    const next = items.filter((i) => afterCursor(i, 100, 'a')).map((i) => i.id);
+    expect(next).toEqual(['b', 'c', 'old']);
+    expect(items.filter((i) => afterCursor(i, 100)).map((i) => i.id)).toEqual(['old']);
+  });
+
   it('ages and day groups from snap.now', () => {
     const now = new Date(2026, 11, 11, 15, 0, 0).getTime();
     expect(ageFrom(now, now - 30_000)).toBe('just now');
