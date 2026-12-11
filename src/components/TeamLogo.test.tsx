@@ -77,7 +77,7 @@ describe('TeamLogo', () => {
     expect(monogramInk('#fff')).toBe('dark');
     expect(monogramInk('#123456')).toBe('light');
     expect(monogramInk('#5aa0e0')).toBe('dark');
-    expect(monogramInk('var(--sample-a)')).toBe('light');
+    expect(monogramInk('var(--team-colour)')).toBe('light'); // not a hex colour: the default
     const light = render(<TeamLogo team={{ abbr: 'PLC', color: '#d6c13c' }} />);
     expect(
       (light.container.querySelector('.lg') as HTMLElement).style.getPropertyValue('--monogram-ink'),
