@@ -702,3 +702,12 @@ fn the_provider_window_doc_stays_in_one_piece() {
         Some("async fn open_provider_window(app: AppHandle, tile: u8, url: String) -> Result<(), String> {")
     );
 }
+
+#[test]
+fn the_sources_panel_shows_the_cores_drm_notice() {
+    // Dec 8 audit E9: the panel retyped the sentence instead of sharing it.
+    let panel = include_str!("../../src/components/settings/SourcesSection.tsx");
+    let quoted = format!("'{}'", endzone_core::sources::DRM_NOTICE);
+    assert!(panel.contains(&quoted), "DRM_NOTICE differs from the core");
+    assert!(panel.contains("{DRM_NOTICE}"));
+}
