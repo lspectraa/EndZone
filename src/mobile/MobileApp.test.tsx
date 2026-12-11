@@ -295,6 +295,17 @@ describe('MobileApp', () => {
     expect(dock).toHaveAttribute('data-hidden', '1');
   });
 
+  it('a tap on hidden controls only brings them back (Dec 9 audit E12)', async () => {
+    const { user, nav, bridge } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const dock = document.querySelector('.m-dock');
+    await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(dock).toHaveAttribute('data-hidden', '1');
+    await user.click(screen.getByRole('button', { name: /^Tile 2:/ }));
+    expect(dock).not.toHaveAttribute('data-hidden');
+    expect(commands(bridge).filter((c) => c.type === 'feature')).toEqual([]);
+  });
+
   it('switches between 1+3 and 2×2 and remembers it', async () => {
     const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));

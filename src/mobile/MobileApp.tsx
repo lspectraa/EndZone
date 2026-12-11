@@ -839,7 +839,9 @@ export function MobileApp({
           // The volume bar sits outside the stage, so a press here is anywhere but the control.
           if (chromeRef.current && hideChrome()) pressHides.current = true;
           else {
-            pressHides.current = false;
+            // A press on hidden controls only brings them back (useAutoHide's rule); the tap
+            // it ends in must not also change the game.
+            pressHides.current = !chromeRef.current;
             showChrome();
           }
         }}
