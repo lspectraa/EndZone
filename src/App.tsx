@@ -847,7 +847,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
             setScreen('watch');
           }}
           onRemove={removeTile}
-          onOpen={(url) => void bridge.openExternal(url)}
+          onOpen={(id) => void bridge.openNews(id)}
         />
       )}
       <Toasts items={toasts} ready={snap != null} />

@@ -1,18 +1,18 @@
 import { matchup } from '../lib/format';
 import { reasonFamily } from '../lib/reasons';
-import type { BreakState, GameStatus, GameView, NewsItem, Sport, TileScore, TileView } from '../types';
+import type { BreakState, GameStatus, GameView, NewsCard, Sport, TileScore, TileView } from '../types';
 
 interface Props {
   now: number;
   /** Every tile in director order, best first (the snapshot's `scores`). The number is never shown. */
   scores: TileScore[];
   featured: number | null;
-  news: NewsItem[];
+  news: NewsCard[];
   tiles: TileView[];
   games: GameView[];
   onShow: (tile: number) => void;
   onRemove: (tile: number) => void;
-  onOpen: (url: string) => void;
+  onOpen: (id: string) => void;
 }
 
 function statusLabel(
@@ -190,21 +190,12 @@ export function Rail({ now, scores, featured, news, tiles, games, onShow, onRemo
           <ol className="news">
             {news.map((n) => (
               <li key={n.id}>
-                {n.url ? (
-                  <button className="nolink" onClick={() => onOpen(n.url as string)}>
-                    <span className="nh">{n.headline}</span>
-                    <span className="nt">
-                      {ago(now - n.at)} · {n.source}
-                    </span>
-                  </button>
-                ) : (
-                  <div className="nolink">
-                    <span className="nh">{n.headline}</span>
-                    <span className="nt">
-                      {ago(now - n.at)} · {n.source}
-                    </span>
-                  </div>
-                )}
+                <button className="nolink" onClick={() => onOpen(n.id)}>
+                  <span className="nh">{n.headline}</span>
+                  <span className="nt">
+                    {ago(now - n.at)} · {n.source}
+                  </span>
+                </button>
               </li>
             ))}
           </ol>

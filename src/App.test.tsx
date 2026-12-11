@@ -111,16 +111,23 @@ describe('App shell', () => {
       news: [
         {
           id: 'n',
-          headline: 'Quarry Hill wins',
           source: 'My feed',
+          builtin: false,
+          headline: 'Quarry Hill wins',
           at: 0,
-          url: 'https://news.example.org/q',
+          image: null,
+          sport: null,
+          teams: [],
+          gameId: null,
+          yourTeam: false,
+          onTile: null,
+          alsoIn: 0,
         },
       ],
     });
     const { bridge, user } = await setup(snap);
     await user.click(screen.getByRole('button', { name: /Quarry Hill wins/ }));
-    expect(bridge.openExternal).toHaveBeenCalledWith('https://news.example.org/q');
+    expect(bridge.openNews).toHaveBeenCalledWith('n');
   });
 });
 

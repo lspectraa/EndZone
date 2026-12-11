@@ -1534,6 +1534,80 @@ async fn addon_details(state: State<'_, AppState>, id: String) -> Result<AddonIn
 
 // ---- outside the app ----
 
+/// Headlines for the News page. Images are local `ezimg:` URLs or absent.
+#[tauri::command]
+fn get_news(
+    state: State<'_, AppState>,
+    query: Option<endzone_core::news::store::NewsQuery>,
+) -> endzone_core::news::store::NewsPage {
+    let mut query = query.unwrap_or_default();
+    query.limit = query.limit.clamp(1, 60);
+    query.ids.truncate(60);
+    state.lock().get_news(now_ms(), query)
+}
+
+/// Every feed in the user's order, with its last result.
+#[tauri::command]
+fn get_feeds(state: State<'_, AppState>) -> Vec<endzone_core::news::FeedStatusView> {
+    state.lock().get_feeds()
+}
+
+/// Probe a URL before it is saved. Nothing is written.
+#[tauri::command]
+async fn check_feed(url: String) -> Result<endzone_core::news::FeedCheck, String> {
+    arg(&url, "feed url")?;
+    let parsed = parse_http_url(&url).map_err(|e| e.to_string())?;
+    blocking(move || {
+        let req = HttpRequest::get(CallKind::News, parsed.url.clone());
+        match net::fetch_feed(&req) {
+            Ok(net::FeedFetch::Body {
+                bytes,
+                content_type,
+                ..
+            }) => Ok(endzone_core::news::detect(
+                &parsed.url,
+                &content_type,
+                &bytes,
+                now_ms(),
+            )),
+            Ok(net::FeedFetch::NotModified) => {
+                Ok(endzone_core::news::detect(&parsed.url, "", b"", now_ms()))
+            }
+            Err(_) => Ok(endzone_core::news::FeedCheck {
+                kind: endzone_core::news::DetectedKind::Unreachable,
+                title: String::new(),
+                items: 0,
+                newest_at: None,
+                with_images: 0,
+                without_link: 0,
+                inferred_sport: None,
+                preview: Vec::new(),
+                alternates: Vec::new(),
+            }),
+        }
+    })
+    .await
+}
+
+/// Mark one feed, or every enabled feed, due now.
+#[tauri::command]
+fn refresh_news(state: State<'_, AppState>, feed_id: Option<String>) -> Result<(), String> {
+    if let Some(id) = &feed_id {
+        arg(id, "feed id")?;
+    }
+    state.lock().refresh_news(feed_id.as_deref())
+}
+
+/// Open the stored link for a headline. The webview sends an id, never a URL.
+#[tauri::command]
+fn open_news(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    arg(&id, "story id")?;
+    let url = state.lock().news_url(&id)?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|_| "Couldn't open the browser".to_string())
+}
+
 /// Open a news/clip link in the system browser (http/https only).
 #[tauri::command]
 fn open_external(app: AppHandle, url: String) -> Result<(), String> {
@@ -1672,8 +1746,13 @@ fn spawn_loop(app: AppHandle, state: AppState) {
                 let _ = std::thread::Builder::new()
                     .name("endzone-fetch".into())
                     .spawn(move || {
-                        let body = net::fetch_classified(&job.request);
-                        st.lock().ingest(now_ms(), &job, body);
+                        if matches!(job.kind, runtime::JobKind::News { .. }) {
+                            let fetched = net::fetch_feed(&job.request);
+                            st.lock().ingest_news(now_ms(), &job, fetched);
+                        } else {
+                            let body = net::fetch_classified(&job.request);
+                            st.lock().ingest(now_ms(), &job, body);
+                        }
                     });
             }
             let snap = state.lock().tick(now_ms());
@@ -1759,14 +1838,16 @@ pub fn run() {
             }
             // News pictures, cached on disk and served as `ezimg:` URLs. Remote image URLs never
             // reach the webview; without a cache dir the cards have no pictures.
-            if let (Ok(dir), Ok(fetcher)) = (
-                app.path().app_cache_dir(),
-                imgcache::HttpFetcher::new(imgcache::NEWS_MAX_FILE),
-            ) {
-                app.manage(Arc::new(imgcache::NewsImageCache::new(
-                    imgcache::news_cache_dir(&dir),
-                    Arc::new(fetcher),
-                )));
+            if let Ok(dir) = app.path().app_cache_dir() {
+                state.lock().set_news_dir(dir.join("news"));
+                if let Ok(fetcher) = imgcache::HttpFetcher::new(imgcache::NEWS_MAX_FILE) {
+                    let cache = Arc::new(imgcache::NewsImageCache::new(
+                        imgcache::news_cache_dir(&dir),
+                        Arc::new(fetcher),
+                    ));
+                    app.manage(Arc::clone(&cache));
+                    state.lock().set_news_images(cache);
+                }
             }
             app.manage(state.clone());
             spawn_loop(app.handle().clone(), state);
@@ -1811,6 +1892,11 @@ pub fn run() {
             watch_game,
             list_linear_channels,
             watch_channel,
+            get_news,
+            get_feeds,
+            check_feed,
+            refresh_news,
+            open_news,
             open_external,
             open_provider_window,
             save_state_now,

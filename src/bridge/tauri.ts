@@ -7,7 +7,11 @@ import type {
   CommandResult,
   DetectedKind,
   EntryChange,
+  FeedCheck,
+  FeedStatusView,
   FoundStream,
+  NewsPage,
+  NewsQuery,
   LinearChannel,
   ManifestRead,
   SaveSourceRequest,
@@ -167,6 +171,21 @@ export class TauriBridge implements Bridge {
   }
   findAnother(tile: number): Promise<number> {
     return call('find_another_stream', { tile });
+  }
+  getNews(query?: NewsQuery): Promise<NewsPage> {
+    return call('get_news', { query: query ?? null });
+  }
+  getFeeds(): Promise<FeedStatusView[]> {
+    return call('get_feeds');
+  }
+  checkFeed(url: string): Promise<FeedCheck> {
+    return call('check_feed', { url });
+  }
+  refreshNews(feedId?: string): Promise<void> {
+    return call('refresh_news', { feedId: feedId ?? null });
+  }
+  openNews(id: string): Promise<void> {
+    return call('open_news', { id });
   }
   openExternal(url: string): Promise<void> {
     return call('open_external', { url });

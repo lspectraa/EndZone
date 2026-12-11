@@ -304,12 +304,95 @@ export interface ToastView {
   at: number;
 }
 
+/** Snapshot headline. No teaser or article text; the summary card loads those with get_news. */
+export interface NewsCard {
+  id: string;
+  source: string;
+  builtin: boolean;
+  headline: string;
+  at: number;
+  /** Local ezimg: URL, or null until the picture is cached. */
+  image: string | null;
+  sport: Sport | null;
+  teams: string[];
+  gameId: string | null;
+  yourTeam: boolean;
+  onTile: number | null;
+  alsoIn: number;
+}
+
+/** One stored headline, returned by get_news. Plain text only. */
 export interface NewsItem {
   id: string;
-  headline: string;
+  feedId: string;
   source: string;
+  builtin: boolean;
+  headline: string;
+  teaser: string | null;
+  author: string | null;
+  categories: string[];
+  via: string | null;
   at: number;
+  atFromFeed: boolean;
+  firstSeen: number;
   url: string | null;
+  image: string | null;
+  sport: Sport | null;
+  teams: string[];
+  gameId: string | null;
+  alsoIn: string[];
+}
+
+export interface NewsView extends NewsItem {
+  yourTeam: boolean;
+  onTile: number | null;
+}
+
+export interface NewsPage {
+  items: NewsView[];
+  rev: number;
+  counts: { stories: number; feedsOn: number; forYourTeams: number };
+  updatedAt: number | null;
+  failing: number;
+  stale: boolean;
+}
+
+export interface NewsQuery {
+  ids?: string[];
+  sport?: Sport | null;
+  source?: string | null;
+  team?: string | null;
+  myTeams?: boolean;
+  before?: number | null;
+  limit?: number;
+}
+
+export interface FeedStatusView {
+  id: string;
+  label: string;
+  host: string;
+  builtin: boolean;
+  enabled: boolean;
+  sport: Sport | null;
+  team: string | null;
+  order: number;
+  state: 'working' | 'failing' | 'paused' | 'checking' | 'new';
+  reason: string | null;
+  lastOkAt: number | null;
+  items: number;
+  hasImages: boolean;
+}
+
+export interface FeedCheck {
+  kind: string;
+  title: string;
+  items: number;
+  newestAt: number | null;
+  withImages: number;
+  withoutLink: number;
+  inferredSport: Sport | null;
+  preview: NewsItem[];
+  alternates: string[];
 }
 
 export interface Clip {
@@ -355,7 +438,8 @@ export interface UiSnapshot {
   /** The director rail: every tile's FeatureScore, best first, excluded tiles last. */
   scores: TileScore[];
   toasts: ToastView[];
-  news: NewsItem[];
+  news: NewsCard[];
+  newsRev?: number;
   clips: Clip[];
   /** Absent when the data feed is healthy (and always in demo mode). */
   dataStatus?: DataStatus | null;

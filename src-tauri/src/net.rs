@@ -181,6 +181,94 @@ pub fn fetch_classified(req: &HttpRequest) -> Result<String, FetchFailure> {
     Ok(body)
 }
 
+/// A feed body, or a 304 that says the stored items are still current.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FeedFetch {
+    Body {
+        bytes: Vec<u8>,
+        etag: Option<String>,
+        last_modified: Option<String>,
+        content_type: String,
+    },
+    NotModified,
+}
+
+/// Read at most `cap` bytes. One more byte is a refusal, so a huge feed is never stored.
+pub fn read_capped(reader: &mut impl Read, cap: usize) -> Result<Vec<u8>, ()> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    while buf.len() <= cap {
+        match reader.read(&mut chunk) {
+            Ok(0) => return Ok(buf),
+            Ok(n) => {
+                let room = cap.saturating_add(1).saturating_sub(buf.len());
+                buf.extend_from_slice(&chunk[..n.min(room)]);
+                if buf.len() > cap {
+                    return Err(());
+                }
+            }
+            Err(_) => return Err(()),
+        }
+    }
+    Err(())
+}
+
+/// Fetch one news feed. The body stays bytes so the core can decode a declared Latin-1 feed.
+/// Anything over the feed cap is `too big` and is not kept.
+pub fn fetch_feed(req: &HttpRequest) -> Result<FeedFetch, FetchFailure> {
+    let host = host_of(&req.url).to_string();
+    let resp = send_raw(req)?;
+    let status = resp.status();
+    if status.as_u16() == 304 {
+        return Ok(FeedFetch::NotModified);
+    }
+    if status.is_redirection() {
+        return Err(FetchFailure::Other {
+            host,
+            why: "redirected somewhere EndZone won't follow".into(),
+        });
+    }
+    if !status.is_success() {
+        let retry_after = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok());
+        return Err(status_failure(host, status.as_u16(), retry_after));
+    }
+    let etag = header_token(&resp, reqwest::header::ETAG);
+    let last_modified = header_token(&resp, reqwest::header::LAST_MODIFIED);
+    let content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let cap = endzone_core::news::MAX_FEED_BYTES;
+    let mut body = resp.take(cap as u64 + 1);
+    let bytes = read_capped(&mut body, cap).map_err(|_| FetchFailure::Other {
+        host,
+        why: "too big".into(),
+    })?;
+    Ok(FeedFetch::Body {
+        bytes,
+        etag,
+        last_modified,
+        content_type,
+    })
+}
+
+fn header_token(
+    resp: &reqwest::blocking::Response,
+    name: reqwest::header::HeaderName,
+) -> Option<String> {
+    let value = resp.headers().get(name)?.to_str().ok()?.trim();
+    if value.is_empty() || value.len() > 256 || value.chars().any(|c| c.is_control()) {
+        None
+    } else {
+        Some(value.to_string())
+    }
+}
+
 /// A bounded GET for Test and Check: the same client, timeouts and redirect rules as
 /// [`fetch`], but it stops after `limit` bytes. Returns the content type and those bytes
 /// (lossily decoded). Nothing is played.
@@ -205,6 +293,28 @@ pub fn probe(req: &HttpRequest, limit: u64) -> Result<(String, String), FetchFai
 
 /// Send the request; a redirect the policy refused or a non-success status is a failure.
 fn send(req: &HttpRequest) -> Result<reqwest::blocking::Response, FetchFailure> {
+    let host = host_of(&req.url).to_string();
+    let resp = send_raw(req)?;
+    let status = resp.status();
+    if status.is_redirection() {
+        return Err(FetchFailure::Other {
+            host,
+            why: "redirected somewhere EndZone won't follow".into(),
+        });
+    }
+    if !status.is_success() {
+        let retry_after = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok());
+        return Err(status_failure(host, status.as_u16(), retry_after));
+    }
+    Ok(resp)
+}
+
+/// Send the request and return the response, including 304. Redirects the policy refused
+/// still arrive as a 3xx here; callers decide.
+fn send_raw(req: &HttpRequest) -> Result<reqwest::blocking::Response, FetchFailure> {
     let host = host_of(&req.url).to_string();
     let keyed = req.headers.iter().any(|h| h.is_sensitive());
     let mut rb = client(keyed).get(&req.url);
@@ -232,23 +342,7 @@ fn send(req: &HttpRequest) -> Result<reqwest::blocking::Response, FetchFailure> 
         value.set_sensitive(h.is_sensitive());
         rb = rb.header(h.name.as_str(), value);
     }
-    let resp = rb.send().map_err(|e| send_failure(&host, &e))?;
-    let status = resp.status();
-    if status.is_redirection() {
-        // The policy stopped at a hop it didn't allow.
-        return Err(FetchFailure::Other {
-            host,
-            why: "redirected somewhere EndZone won't follow".into(),
-        });
-    }
-    if !status.is_success() {
-        let retry_after = resp
-            .headers()
-            .get(reqwest::header::RETRY_AFTER)
-            .and_then(|v| v.to_str().ok());
-        return Err(status_failure(host, status.as_u16(), retry_after));
-    }
-    Ok(resp)
+    rb.send().map_err(|e| send_failure(&host, &e))
 }
 
 /// Classify a non-success status. Pure so it can be tested without a network.
@@ -330,6 +424,16 @@ mod tests {
             .tls_certs_only(reqwest::tls::Certificate::from_der(b"not a certificate"))
             .build();
         assert!(raw.is_err(), "reqwest rejects a bad root, hence the filter");
+    }
+
+    #[test]
+    fn read_capped_refuses_over_cap() {
+        let mut ok = std::io::Cursor::new(vec![1u8, 2, 3, 4]);
+        assert_eq!(read_capped(&mut ok, 4).unwrap(), vec![1, 2, 3, 4]);
+        let mut over = std::io::Cursor::new(vec![1u8, 2, 3, 4, 5]);
+        assert!(read_capped(&mut over, 4).is_err());
+        let mut empty = std::io::Cursor::new(Vec::<u8>::new());
+        assert_eq!(read_capped(&mut empty, 4).unwrap(), Vec::<u8>::new());
     }
 
     #[test]

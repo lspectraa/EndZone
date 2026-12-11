@@ -21,7 +21,7 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 ## IPC surface
 
-The shell exposes **37 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
+The shell exposes **42 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
 pass 2 added `retry_data`, which takes no arguments and only clears the data-feed backoff; the
 mirror, game and linear-channel commands came with the source work; the Android app added
 `mobile_media`; the auto updater (2026-12-06, ADR-013) added the five Android update commands.
@@ -107,8 +107,13 @@ Input checks on the commands:
 | `save_source` | a playlist or tuner is saved only from the channels the shell itself read for the preview (matched by address), so the UI can't invent a URL, clear a channel's DRM flag or add headers. Pasted text is parsed again in the shell. Stream links pass the strict URL rules; headers go through `clean_headers` (Referer / User-Agent allowed, connection and credential headers refused). Adding only saves |
 | `edit_source`, `remove_source_entry`, `undo_remove_source`, `list_channels`, `pin_stream` | a tagged enum for edits; ids must exist; names are cleaned and capped; a new stream or add-on address passes the same URL rules. Undo works only within ten seconds (in memory) |
 | `check_source`, `refresh_source`, `test_stream`, `addon_details` | manual only. One bounded request per source through the normal client; a Test reads at most 64 KiB and never plays anything |
-| `save_settings` | known keys only; ranges clamped; feed URLs validated; ESPN needs the acknowledgement |
+| `save_settings` | known keys only; ranges clamped; feed URLs validated; built-in feed URLs come from the table, never from the patch; ESPN needs the acknowledgement |
 | `set_secret` | ≤ 256 characters, no control characters. It never returns the value; the UI only gets "set (…last 4)" |
+| `get_news` | query fields clamped (`limit ≤ 60`); returns plain text and local image URLs only |
+| `get_feeds` | no arguments |
+| `check_feed` | URL through `parse_http_url`; bounded probe (2 MiB, same redirect rules); nothing saved |
+| `refresh_news` | optional feed id must exist |
+| `open_news` | an id only; opens the **stored** http(s) URL; the webview never passes a URL |
 | `open_external` | http(s) only, strict URL rules |
 | `open_provider_window` | strict URL rules, tile < 8. The window navigates only to http(s) and has no IPC. Not built on Android (the mobile stub is never granted) |
 | `find_another_stream` | tile index only. The replacement comes from the shell's catalog search, never a URL from the UI. Refuses demo mode, a tile with no stream, and a linear channel |

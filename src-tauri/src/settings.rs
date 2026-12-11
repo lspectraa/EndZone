@@ -198,6 +198,11 @@ impl Store {
         }
     }
 
+    /// Directory that holds `settings.json`. The news store in tests sits beside it.
+    pub fn dir(&self) -> &Path {
+        self.path.parent().unwrap_or(Path::new("."))
+    }
+
     /// Load, falling back to defaults (first run: empty sources, demo data).
     /// The runtime uses [`Self::load_report`] so it can surface a warning. Tests use this.
     #[allow(dead_code)]

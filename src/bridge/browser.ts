@@ -7,7 +7,12 @@ import type {
   CommandResult,
   DetectedKind,
   EntryChange,
+  FeedCheck,
+  FeedStatusView,
   FoundStream,
+  NewsItem,
+  NewsPage,
+  NewsQuery,
   GameView,
   LinearChannel,
   SaveSourceRequest,
@@ -22,6 +27,29 @@ import type {
 import { DemoSources, detectDemo } from './demoSources';
 import { BridgeError, DEFAULT_SETTINGS, validateHttpUrl, type Bridge } from './types';
 import { clampSettings } from '../lib/settingsControls';
+
+const DEMO_NEWS: NewsItem[] = [
+  {
+    id: 'demo-1',
+    feedId: 'placeholder',
+    source: 'placeholder',
+    builtin: false,
+    headline: 'Ember Ridge’s walk-on QB has three total TDs in his first start',
+    teaser: null,
+    author: null,
+    categories: [],
+    via: null,
+    at: 1_700_000_000_000,
+    atFromFeed: false,
+    firstSeen: 1_700_000_000_000,
+    url: null,
+    image: null,
+    sport: 'college_football',
+    teams: [],
+    gameId: null,
+    alsoIn: [],
+  },
+];
 
 /** Keep only keys the current settings shape knows. An old file can still carry a removed flag. */
 function knownSettings(raw: unknown): Settings {
@@ -984,6 +1012,78 @@ export class BrowserBridge implements Bridge {
     else this.o.hidden.delete(tile);
     this.emit();
     return this.sources;
+  }
+
+  async getNews(query?: NewsQuery): Promise<NewsPage> {
+    const limit = Math.min(60, Math.max(1, query?.limit ?? 30));
+    const items = DEMO_NEWS.filter((item) => {
+      if (query?.ids && query.ids.length > 0 && !query.ids.includes(item.id)) return false;
+      if (query?.sport && item.sport !== query.sport) return false;
+      if (query?.before != null && item.at >= query.before) return false;
+      return true;
+    }).slice(0, limit);
+    return {
+      items: items.map((item) => ({ ...item, yourTeam: false, onTile: null })),
+      rev: 1,
+      counts: { stories: DEMO_NEWS.length, feedsOn: 1, forYourTeams: 0 },
+      updatedAt: null,
+      failing: 0,
+      stale: false,
+    };
+  }
+
+  async getFeeds(): Promise<FeedStatusView[]> {
+    return [
+      {
+        id: 'placeholder',
+        label: 'placeholder',
+        host: 'news.example',
+        builtin: false,
+        enabled: true,
+        sport: null,
+        team: null,
+        order: 0,
+        state: 'working',
+        reason: null,
+        lastOkAt: null,
+        items: DEMO_NEWS.length,
+        hasImages: false,
+      },
+    ];
+  }
+
+  async checkFeed(url: string): Promise<FeedCheck> {
+    if (validateHttpUrl(url)) {
+      return {
+        kind: 'refused',
+        title: '',
+        items: 0,
+        newestAt: null,
+        withImages: 0,
+        withoutLink: 0,
+        inferredSport: null,
+        preview: [],
+        alternates: [],
+      };
+    }
+    return {
+      kind: 'rss',
+      title: 'Placeholder',
+      items: DEMO_NEWS.length,
+      newestAt: DEMO_NEWS[0]?.at ?? null,
+      withImages: 0,
+      withoutLink: 0,
+      inferredSport: 'college_football',
+      preview: DEMO_NEWS.slice(0, 3),
+      alternates: [],
+    };
+  }
+
+  async refreshNews(): Promise<void> {}
+
+  async openNews(id: string): Promise<void> {
+    const item = DEMO_NEWS.find((n) => n.id === id);
+    if (item?.url) await this.openExternal(item.url);
   }
 
   async openExternal(url: string): Promise<void> {

@@ -278,6 +278,16 @@ impl ImageCache {
         hit.map(|_| local_url(self.spec.scheme, &k))
     }
 
+    /// The local URL when the file is already on disk. Does not queue a download.
+    pub fn cached(&self, remote: &str, _now: u64) -> Option<String> {
+        let remote = https_logo(Some(remote))?;
+        let k = key(&remote);
+        self.lock()
+            .ready
+            .contains_key(&k)
+            .then(|| local_url(self.spec.scheme, &k))
+    }
+
     /// Download the next queued image, if any. Returns false when the queue is empty.
     pub fn process_one(&self, now: u64) -> bool {
         let Some((k, url)) = self.lock().queue.pop_front() else {
@@ -494,9 +504,12 @@ impl NewsImageCache {
         &self.inner
     }
 
-    #[cfg(test)]
     pub fn resolve(&self, remote: &str, now: u64) -> Option<String> {
         self.inner.resolve(remote, now)
+    }
+
+    pub fn cached(&self, remote: &str, now: u64) -> Option<String> {
+        self.inner.cached(remote, now)
     }
 
     #[cfg(test)]
@@ -509,7 +522,6 @@ impl NewsImageCache {
         self.inner.read(k)
     }
 
-    #[cfg(test)]
     pub fn pump(self: &Arc<Self>) {
         self.inner.pump();
     }

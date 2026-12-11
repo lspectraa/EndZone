@@ -5,6 +5,10 @@ import type {
   CommandResult,
   DetectedKind,
   EntryChange,
+  FeedCheck,
+  FeedStatusView,
+  NewsPage,
+  NewsQuery,
   FoundStream,
   LinearChannel,
   ManifestRead,
@@ -79,6 +83,11 @@ export interface Bridge {
   tryMirror(tile: number): Promise<SourcesState>;
   /** Search the catalogs again and replace this tile with a stream at a different address. */
   findAnother(tile: number): Promise<number>;
+  getNews(query?: NewsQuery): Promise<NewsPage>;
+  getFeeds(): Promise<FeedStatusView[]>;
+  checkFeed(url: string): Promise<FeedCheck>;
+  refreshNews(feedId?: string): Promise<void>;
+  openNews(id: string): Promise<void>;
   openExternal(url: string): Promise<void>;
   openProviderWindow(tile: number, url: string): Promise<void>;
 }

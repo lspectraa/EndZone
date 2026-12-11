@@ -11,6 +11,25 @@ const ACL =
   'open_provider_window not allowed on window "main", webview "main", URL: http://tauri.localhost/\n\n' +
   'allowed on: [windows: "main", URL: local]\n\nreferenced by: capability: desktop, permission: allow-open-provider-window';
 
+describe('tauri bridge', () => {
+  it('news commands', async () => {
+    tauri.invoke.mockResolvedValue(undefined);
+    const bridge = new TauriBridge();
+    await bridge.getNews({ limit: 12 });
+    await bridge.getFeeds();
+    await bridge.checkFeed('https://example.org/rss');
+    await bridge.refreshNews('espn-ncf');
+    await bridge.openNews('n1');
+    expect(tauri.invoke.mock.calls.map((c) => c[0])).toEqual([
+      'get_news',
+      'get_feeds',
+      'check_feed',
+      'refresh_news',
+      'open_news',
+    ]);
+  });
+});
+
 describe('Tauri bridge errors (E10)', () => {
   beforeEach(() => {
     tauri.invoke.mockReset();

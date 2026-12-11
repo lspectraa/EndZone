@@ -56,6 +56,78 @@ pub struct NewsItem {
     pub dup_of: Option<String>,
 }
 
+/// What the one-hertz snapshot carries. No teaser, author or categories: the summary
+/// card loads those with `get_news`. `image` is a local `ezimg:` URL or absent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewsCard {
+    pub id: String,
+    pub source: String,
+    pub builtin: bool,
+    pub headline: String,
+    pub at: Millis,
+    pub image: Option<String>,
+    pub sport: Option<Sport>,
+    pub teams: Vec<String>,
+    pub game_id: Option<String>,
+    pub your_team: bool,
+    pub on_tile: Option<u8>,
+    pub also_in: u8,
+}
+
+/// How a feed looks on Manage feeds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FeedRun {
+    Working,
+    Failing,
+    Paused,
+    Checking,
+    New,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeedStatusView {
+    pub id: String,
+    pub label: String,
+    pub host: String,
+    pub builtin: bool,
+    pub enabled: bool,
+    pub sport: Option<Sport>,
+    pub team: Option<String>,
+    pub order: u16,
+    pub state: FeedRun,
+    pub reason: Option<String>,
+    pub last_ok_at: Option<Millis>,
+    pub items: u32,
+    pub has_images: bool,
+}
+
+impl NewsCard {
+    pub fn from_item(
+        item: &NewsItem,
+        image: Option<String>,
+        your_team: bool,
+        on_tile: Option<u8>,
+    ) -> Self {
+        Self {
+            id: item.id.clone(),
+            source: item.source.clone(),
+            builtin: item.builtin,
+            headline: item.headline.clone(),
+            at: item.at,
+            image,
+            sport: item.sport,
+            teams: item.teams.clone(),
+            game_id: item.game_id.clone(),
+            your_team,
+            on_tile,
+            also_in: item.also_in.len().min(255) as u8,
+        }
+    }
+}
+
 /// The feed a raw item belongs to. The label is the attribution line.
 pub struct ItemFeed<'a> {
     pub id: &'a str,

@@ -1,7 +1,9 @@
 //! Shell runtime: owns the engine (demo or live), the settings store and the polling state.
 //! No Tauri types here so it can be unit-tested; `lib.rs` wraps it in commands and a thread.
 
+use crate::imgcache::NewsImageCache;
 use crate::logos::LogoCache;
+use crate::net::FeedFetch;
 use crate::settings::{SecretKind, SettingsView, Store, Stored};
 use endzone_core::data::cfbd::CfbdAdapter;
 use endzone_core::data::espn::EspnAdapter;
@@ -11,7 +13,10 @@ use endzone_core::engine::{Command, CommandResult, Engine, EngineMode, UiSnapsho
 use endzone_core::health::{self, DataStatus, FetchFailure};
 use endzone_core::http::HttpRequest;
 use endzone_core::media;
-use endzone_core::model::Millis;
+use endzone_core::model::{Game, GameStatus, Millis, Situation, Team};
+use endzone_core::news::schedule::{self, FeedState, SchedulePolicy};
+use endzone_core::news::store::{NewsPage, NewsQuery, NewsStore, RankCtx};
+use endzone_core::news::{self, FeedRun, FeedStatusView, ItemFeed, NewsCard};
 use endzone_core::session::{self, civil_date, slate_query_at, LivePoller, PollTarget};
 use endzone_core::sources::addon::{self, AcceptedStream, StreamTriage};
 use endzone_core::sources::entries::FallbackStep;
@@ -72,7 +77,8 @@ fn local_offset_secs() -> i64 {
     }
 }
 
-const NEWS_EVERY_MS: u64 = 10 * 60_000;
+/// News fetches running at once.
+const MAX_NEWS_IN_FLIGHT: usize = 4;
 const CLIPS_EVERY_MS: u64 = 15 * 60_000;
 const ERROR_TOAST_EVERY_MS: u64 = 60_000;
 const BUDGET_SAVE_EVERY_MS: u64 = 60_000;
@@ -92,7 +98,7 @@ enum Mode {
 #[derive(Debug, Clone)]
 pub enum JobKind {
     Data(PollTarget),
-    News { label: String },
+    News { feed_id: String },
     Clips,
 }
 
@@ -141,7 +147,6 @@ pub struct Runtime {
     stream_cache: BTreeMap<(String, String, String), (Millis, StreamTriage)>,
     /// Channel cards from the last catalog read, for this set of manifest URLs.
     channel_list: Option<(Vec<String>, Vec<CachedChannel>)>,
-    next_news: Millis,
     next_clips: Millis,
     last_error_toast: Millis,
     last_budget_save: Millis,
@@ -166,6 +171,17 @@ pub struct Runtime {
     tried_urls: BTreeMap<String, BTreeSet<String>>,
     /// Feed team logos, downloaded once and served locally (see `logos.rs`). `None` in tests.
     logos: Option<Arc<LogoCache>>,
+    /// News pictures. `None` in tests, so cards have no image until a cache is attached.
+    news_images: Option<Arc<NewsImageCache>>,
+    news_store: NewsStore,
+    news_path: std::path::PathBuf,
+    news_in_flight: BTreeSet<String>,
+    news_dirty: bool,
+    last_news_save: Millis,
+    /// Desktop is never metered and never backgrounded. Android sets this in a later pass.
+    schedule_policy: SchedulePolicy,
+    /// Last board signature relevance was computed against.
+    news_board: String,
     /// Source entries removed in the last ten seconds, so Undo can put them back.
     /// Kept in memory only: closing the app makes a removal final.
     pending_removals: Vec<endzone_core::sources::entries::RemovedEntry>,
@@ -242,8 +258,12 @@ fn skip_unreadable_frame(cmd: &mut Command) -> bool {
 
 impl Runtime {
     pub fn new(store: Store, now: Millis) -> Self {
-        let (stored, notice) = store.load_report();
+        let (mut stored, notice) = store.load_report();
+        // A first run has no file, so the built-in feeds are filled in here.
+        stored.prefs.sanitize();
         let watched = stored.session.watched.clone();
+        let news_path = store.dir().join("news").join("store.json");
+        let news_store = read_news_store(&news_path);
         let mut rt = Self {
             store,
             stored,
@@ -254,7 +274,6 @@ impl Runtime {
             last: None,
             stream_cache: BTreeMap::new(),
             channel_list: None,
-            next_news: 0,
             next_clips: 0,
             last_error_toast: 0,
             last_budget_save: now,
@@ -265,6 +284,14 @@ impl Runtime {
             watched,
             tried_urls: BTreeMap::new(),
             logos: None,
+            news_images: None,
+            news_store,
+            news_path,
+            news_in_flight: BTreeSet::new(),
+            news_dirty: false,
+            last_news_save: now,
+            schedule_policy: SchedulePolicy::DESKTOP,
+            news_board: String::new(),
             data_generation: 0,
             notice,
             pending_removals: Vec::new(),
@@ -340,7 +367,6 @@ impl Runtime {
             engine: Box::new(engine),
             poller,
         };
-        self.next_news = 0;
         self.next_clips = 0;
         self.last = None;
         self.refresh_tiles();
@@ -1247,6 +1273,10 @@ impl Runtime {
             cache.rewrite(&mut snap.games, now);
             cache.pump();
         }
+        self.apply_news(now, &mut snap);
+        if let Some(cache) = &self.news_images {
+            cache.pump();
+        }
         self.last = Some(snap.clone());
         snap
     }
@@ -1361,8 +1391,8 @@ impl Runtime {
             .prefs
             .patched(patch)
             .map_err(|e| e.to_string())?;
-        let feeds_changed = next.news_feeds != self.stored.prefs.news_feeds
-            || next.clip_playlists != self.stored.prefs.clip_playlists;
+        let feeds_changed = next.news_feeds != self.stored.prefs.news_feeds;
+        let clips_changed = next.clip_playlists != self.stored.prefs.clip_playlists;
         let boards_changed = next.favorite_sports != self.stored.prefs.favorite_sports
             || next.espn_sport_paths != self.stored.prefs.espn_sport_paths;
         self.stored.prefs = next;
@@ -1385,10 +1415,12 @@ impl Runtime {
                     if let Some(p) = poller {
                         p.set_poll_intervals(&budget);
                     }
-                    if feeds_changed {
+                    if clips_changed {
                         engine.clear_media();
-                        self.next_news = 0;
                         self.next_clips = 0;
+                    }
+                    if feeds_changed {
+                        self.drop_removed_feeds();
                     }
                 }
             }
@@ -2016,7 +2048,7 @@ impl Runtime {
     pub fn due_jobs(&mut self, now: Millis) -> Vec<Job> {
         let generation = self.data_generation;
         let Mode::Live { engine, poller } = &mut self.mode else {
-            return vec![];
+            return self.due_news(now);
         };
         let mut jobs: Vec<Job> = poller
             .as_mut()
@@ -2032,25 +2064,6 @@ impl Runtime {
                 generation,
             })
             .collect();
-        if now >= self.next_news {
-            self.next_news = now + NEWS_EVERY_MS;
-            for f in &self.stored.prefs.news_feeds {
-                // Built-ins are polled with the scheduler (later). This pass still fetches
-                // the feeds the user added.
-                if f.builtin || !f.enabled {
-                    continue;
-                }
-                if let Ok(request) = media::feed_request(&f.url) {
-                    jobs.push(Job {
-                        kind: JobKind::News {
-                            label: f.label.clone(),
-                        },
-                        request,
-                        generation,
-                    });
-                }
-            }
-        }
         if now >= self.next_clips {
             self.next_clips = now + CLIPS_EVERY_MS;
             let key = self.stored.secret(SecretKind::Youtube);
@@ -2065,6 +2078,7 @@ impl Runtime {
                 }
             }
         }
+        jobs.extend(self.due_news(now));
         jobs
     }
 
@@ -2093,11 +2107,7 @@ impl Runtime {
                 }
                 None => Err("no adapter".into()),
             },
-            JobKind::News { label } => body.map_err(|e| e.to_string()).map(|b| {
-                for item in media::parse_feed(&b, label, now, 6).into_iter().rev() {
-                    engine.add_news(item);
-                }
-            }),
+            JobKind::News { .. } => Ok(()),
             JobKind::Clips => body.map_err(|e| e.to_string()).and_then(|b| {
                 let clips = media::parse_playlist_items(&b, now).map_err(|e| e.to_string())?;
                 for c in clips.into_iter().rev() {
@@ -2173,7 +2183,508 @@ impl Runtime {
 
     pub fn persist(&self) {
         let _ = self.store.save(&self.stored);
+        self.write_news_store();
     }
+
+    /// News pictures, served as `ezimg:` URLs. Remote image URLs never reach the webview.
+    pub fn set_news_images(&mut self, cache: Arc<NewsImageCache>) {
+        self.news_images = Some(cache);
+    }
+
+    /// Move the news file (the app cache dir, once the shell knows it) and reload it.
+    pub fn set_news_dir(&mut self, dir: std::path::PathBuf) {
+        self.news_path = dir.join("store.json");
+        self.news_store = read_news_store(&self.news_path);
+    }
+}
+
+fn read_news_store(path: &std::path::Path) -> NewsStore {
+    match std::fs::read_to_string(path) {
+        Ok(text) => NewsStore::from_json(&text),
+        Err(_) => NewsStore::empty(),
+    }
+}
+
+impl Runtime {
+    fn due_news(&mut self, now: Millis) -> Vec<Job> {
+        if self.schedule_policy.background {
+            return Vec::new();
+        }
+        let room = MAX_NEWS_IN_FLIGHT.saturating_sub(self.news_in_flight.len());
+        if room == 0 {
+            return Vec::new();
+        }
+        let generation = self.data_generation;
+        let feeds = self.stored.prefs.news_feeds.clone();
+        let mut jobs = Vec::new();
+        for feed in feeds {
+            if jobs.len() >= room {
+                break;
+            }
+            if !feed.enabled || feed.url.is_empty() || self.news_in_flight.contains(&feed.id) {
+                continue;
+            }
+            let state = self
+                .news_store
+                .feeds
+                .get(&feed.id)
+                .cloned()
+                .unwrap_or_default();
+            if !schedule::is_due(&state, now, self.schedule_policy) {
+                continue;
+            }
+            let Ok(request) = schedule::feed_request(&feed.url, &state) else {
+                continue;
+            };
+            self.news_in_flight.insert(feed.id.clone());
+            jobs.push(Job {
+                kind: JobKind::News { feed_id: feed.id },
+                request,
+                generation,
+            });
+        }
+        jobs
+    }
+
+    /// A finished feed fetch. Works in demo and live. Failures stay on the feed; no toast.
+    pub fn ingest_news(&mut self, now: Millis, job: &Job, body: Result<FeedFetch, FetchFailure>) {
+        let JobKind::News { feed_id } = &job.kind else {
+            return;
+        };
+        let feed_id = feed_id.clone();
+        self.news_in_flight.remove(&feed_id);
+        if job.generation != self.data_generation {
+            return;
+        }
+        let Some(feed) = self
+            .stored
+            .prefs
+            .news_feeds
+            .iter()
+            .find(|f| f.id == feed_id)
+            .cloned()
+        else {
+            self.news_store.remove_feed(&feed_id);
+            self.news_dirty = true;
+            self.write_news_store();
+            return;
+        };
+        let cfg = news::config::NewsConfig::default();
+        let policy = self.schedule_policy;
+        match body {
+            Ok(FeedFetch::NotModified) => {
+                let state = self.news_store.feeds.entry(feed_id).or_default();
+                schedule::plan_not_modified(state, now, &feed.id, policy, &cfg);
+            }
+            Ok(FeedFetch::Body {
+                bytes,
+                etag,
+                last_modified,
+                content_type: _,
+            }) => match news::parse(&bytes) {
+                Ok(raw) => {
+                    let spec = ItemFeed {
+                        id: &feed.id,
+                        label: &feed.label,
+                        feed_url: &feed.url,
+                        site_link: "",
+                        builtin: feed.builtin,
+                        sport: feed.sport,
+                    };
+                    let games = self.board_games();
+                    let favs = self.favourite_teams();
+                    let mut items = Vec::new();
+                    for raw_item in &raw.items {
+                        if let Some(mut item) = news::item_from_raw(raw_item, &spec, now) {
+                            news::relevance::annotate(&mut item, &games, &favs, now);
+                            items.push(item);
+                        }
+                    }
+                    {
+                        let state = self.news_store.feeds.entry(feed.id.clone()).or_default();
+                        state.etag = etag;
+                        state.last_modified = last_modified;
+                        schedule::plan_success(state, now, &feed.id, policy, &cfg);
+                    }
+                    let order: Vec<String> = self
+                        .stored
+                        .prefs
+                        .news_feeds
+                        .iter()
+                        .map(|f| f.id.clone())
+                        .collect();
+                    self.news_store.merge(&feed.id, items, now, &order);
+                    self.news_store.prune(now);
+                }
+                Err(_) => {
+                    let state = self.news_store.feeds.entry(feed_id).or_default();
+                    schedule::plan_failure(state, now, &feed.id, "not_a_feed", policy, &cfg);
+                }
+            },
+            Err(err) => {
+                let state = self.news_store.feeds.entry(feed.id.clone()).or_default();
+                if let FetchFailure::RateLimited {
+                    retry_after_s: Some(secs),
+                    ..
+                } = &err
+                {
+                    schedule::plan_retry_after(state, now, secs.saturating_mul(1000), "429");
+                } else {
+                    let kind = match &err {
+                        FetchFailure::Other { why, .. } if why == "too big" => "too_big",
+                        FetchFailure::Offline { .. } | FetchFailure::Timeout { .. } => "offline",
+                        _ => "http",
+                    };
+                    schedule::plan_failure(state, now, &feed.id, kind, policy, &cfg);
+                }
+            }
+        }
+        self.news_dirty = true;
+        self.save_news_debounced(now);
+    }
+
+    pub fn get_news(&mut self, now: Millis, mut query: NewsQuery) -> NewsPage {
+        query.limit = query.limit.clamp(1, 60);
+        let parts = self.rank_ctx(now);
+        let page = self.news_store.query(&query, &parts.ctx());
+        let mut page = page;
+        for view in &mut page.items {
+            view.item.image = self.local_image(view.item.image.as_deref(), now);
+        }
+        page
+    }
+
+    pub fn get_feeds(&self) -> Vec<FeedStatusView> {
+        self.stored
+            .prefs
+            .news_feeds
+            .iter()
+            .enumerate()
+            .map(|(i, feed)| {
+                let state = self.news_store.feeds.get(&feed.id);
+                let run = if !feed.enabled {
+                    FeedRun::Paused
+                } else if self.news_in_flight.contains(&feed.id) {
+                    FeedRun::Checking
+                } else if state.is_some_and(|s| s.fail_count >= 3) {
+                    FeedRun::Failing
+                } else if state.is_none_or(|s| s.last_attempt.is_none()) {
+                    FeedRun::New
+                } else {
+                    FeedRun::Working
+                };
+                let host = crate::net::host_of(&feed.url).to_string();
+                let reason = state.and_then(|s| feed_reason(&host, s));
+                FeedStatusView {
+                    id: feed.id.clone(),
+                    label: feed.label.clone(),
+                    host,
+                    builtin: feed.builtin,
+                    enabled: feed.enabled,
+                    sport: feed.sport,
+                    team: feed.team.clone(),
+                    order: i as u16,
+                    state: run,
+                    reason,
+                    last_ok_at: state.and_then(|s| s.last_ok),
+                    items: state.map(|s| s.items).unwrap_or(0),
+                    has_images: state.is_some_and(|s| s.has_images),
+                }
+            })
+            .collect()
+    }
+
+    /// Classify a feed body. Nothing is written.
+    #[cfg(test)]
+    pub fn preview_feed(
+        &self,
+        url: &str,
+        content_type: &str,
+        body: &[u8],
+        now: Millis,
+    ) -> news::FeedCheck {
+        news::detect(url, content_type, body, now)
+    }
+
+    pub fn refresh_news(&mut self, feed_id: Option<&str>) -> Result<(), String> {
+        let ids: Vec<String> = match feed_id {
+            Some(id) => {
+                if !self.stored.prefs.news_feeds.iter().any(|f| f.id == id) {
+                    return Err("That feed is not in the list".into());
+                }
+                vec![id.to_string()]
+            }
+            None => self
+                .stored
+                .prefs
+                .news_feeds
+                .iter()
+                .filter(|f| f.enabled)
+                .map(|f| f.id.clone())
+                .collect(),
+        };
+        for id in ids {
+            self.news_store.feeds.entry(id).or_default().next_due = 0;
+        }
+        Ok(())
+    }
+
+    /// The stored http(s) URL for a headline. The webview never supplies the URL.
+    pub fn news_url(&self, id: &str) -> Result<String, String> {
+        let item = self
+            .news_store
+            .items
+            .iter()
+            .find(|i| i.id == id)
+            .ok_or("That story is no longer saved")?;
+        let url = item.url.clone().ok_or("This story has no link")?;
+        let parsed = endzone_core::sources::url::parse_http_url(&url).map_err(|e| e.to_string())?;
+        if parsed.scheme != "http" && parsed.scheme != "https" {
+            return Err("This story has no link".into());
+        }
+        Ok(parsed.url)
+    }
+
+    fn drop_removed_feeds(&mut self) {
+        let keep: BTreeSet<String> = self
+            .stored
+            .prefs
+            .news_feeds
+            .iter()
+            .map(|f| f.id.clone())
+            .collect();
+        let gone: Vec<String> = self
+            .news_store
+            .feeds
+            .keys()
+            .filter(|id| !keep.contains(*id))
+            .cloned()
+            .collect();
+        for id in gone {
+            self.news_store.remove_feed(&id);
+            self.news_in_flight.remove(&id);
+        }
+    }
+
+    fn apply_news(&mut self, now: Millis, snap: &mut UiSnapshot) {
+        self.note_board(now);
+        let cards = self.ranked_cards(now);
+        if cards.is_empty() && matches!(self.mode, Mode::Demo { .. }) {
+            snap.news_rev = self.current_news_rev();
+            return;
+        }
+        match &mut self.mode {
+            Mode::Demo { driver, .. } => driver.engine_mut().set_news(cards.clone()),
+            Mode::Live { engine, .. } => engine.set_news(cards.clone()),
+        }
+        snap.news = cards;
+        snap.news_rev = self.current_news_rev();
+    }
+
+    fn current_news_rev(&self) -> u64 {
+        match &self.mode {
+            Mode::Demo { driver, .. } => driver.engine().news_rev(),
+            Mode::Live { engine, .. } => engine.news_rev(),
+        }
+    }
+
+    fn note_board(&mut self, now: Millis) {
+        let sig = self
+            .last
+            .as_ref()
+            .map(|s| {
+                s.tiles
+                    .iter()
+                    .map(|t| format!("{}:{:?}", t.index, t.game_id))
+                    .collect::<String>()
+            })
+            .unwrap_or_default();
+        if sig == self.news_board {
+            return;
+        }
+        self.news_board = sig;
+        let games = self.board_games();
+        let favs = self.favourite_teams();
+        for item in &mut self.news_store.items {
+            news::relevance::annotate(item, &games, &favs, now);
+        }
+    }
+
+    fn ranked_cards(&mut self, now: Millis) -> Vec<NewsCard> {
+        let parts = self.rank_ctx(now);
+        self.news_store
+            .top_cards(12, &parts.ctx())
+            .into_iter()
+            .map(|view| {
+                let image = self.local_image(view.item.image.as_deref(), now);
+                NewsCard::from_item(&view.item, image, view.your_team, view.on_tile)
+            })
+            .collect()
+    }
+
+    fn rank_ctx(&self, now: Millis) -> RankParts {
+        let enabled: Vec<String> = self
+            .stored
+            .prefs
+            .news_feeds
+            .iter()
+            .filter(|f| f.enabled)
+            .map(|f| f.id.clone())
+            .collect();
+        let favourite_teams: Vec<String> = self
+            .stored
+            .prefs
+            .favorite_teams
+            .iter()
+            .map(|t| t.id.clone())
+            .collect();
+        let (live_games, on_tile) = self.live_and_tiles();
+        RankParts {
+            now,
+            enabled,
+            favourite_teams,
+            live_games,
+            on_tile,
+            cfg: news::config::NewsConfig::default(),
+        }
+    }
+
+    fn live_and_tiles(&self) -> (Vec<String>, std::collections::BTreeMap<String, u8>) {
+        let mut live = Vec::new();
+        let mut on_tile = std::collections::BTreeMap::new();
+        let Some(snap) = &self.last else {
+            return (live, on_tile);
+        };
+        for game in &snap.games {
+            if game.status.is_live() || game.status == GameStatus::Intermission {
+                live.push(game.id.clone());
+            }
+        }
+        for tile in &snap.tiles {
+            if let Some(id) = &tile.game_id {
+                on_tile.insert(id.clone(), tile.index);
+            }
+        }
+        (live, on_tile)
+    }
+
+    fn board_games(&self) -> Vec<Game> {
+        let Some(snap) = &self.last else {
+            return Vec::new();
+        };
+        snap.games
+            .iter()
+            .map(|g| Game {
+                id: g.id.clone(),
+                sport: g.sport,
+                home: g.home.clone(),
+                away: g.away.clone(),
+                home_score: g.home_score,
+                away_score: g.away_score,
+                status: g.status,
+                period: g.period,
+                clock_secs: g.clock_secs,
+                situation: Situation {
+                    possession: g.possession,
+                    down: None,
+                    distance: None,
+                    goal_to_go: false,
+                    yards_to_goal: None,
+                    is_red_zone: g.red_zone,
+                    is_try: false,
+                },
+                win_prob: None,
+                pregame: None,
+                broadcasts: Vec::new(),
+                last_play_text: None,
+                starts_at: None,
+                baseball: g.baseball.clone(),
+                season_type: None,
+                soccer: None,
+                team_stats: Vec::new(),
+            })
+            .collect()
+    }
+
+    fn favourite_teams(&self) -> Vec<Team> {
+        self.stored
+            .prefs
+            .favorite_teams
+            .iter()
+            .map(|t| Team {
+                id: t.id.clone(),
+                abbr: t.abbr.clone(),
+                name: t.name.clone(),
+                color: String::new(),
+                rank: None,
+                short_name: String::new(),
+                aliases: Vec::new(),
+                logo: None,
+                conference: None,
+            })
+            .collect()
+    }
+
+    fn local_image(&self, remote: Option<&str>, now: Millis) -> Option<String> {
+        let remote = remote?;
+        let cache = self.news_images.as_ref()?;
+        let queue = !self.schedule_policy.metered || self.stored.prefs.news_images_on_metered;
+        if queue {
+            cache.resolve(remote, now)
+        } else {
+            cache.cached(remote, now)
+        }
+    }
+
+    fn save_news_debounced(&mut self, now: Millis) {
+        if now.saturating_sub(self.last_news_save) >= 2_000 {
+            self.last_news_save = now;
+            self.news_dirty = false;
+            self.write_news_store();
+        }
+    }
+
+    fn write_news_store(&self) {
+        if let Some(parent) = self.news_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&self.news_path, self.news_store.to_json());
+    }
+}
+
+struct RankParts {
+    now: Millis,
+    enabled: Vec<String>,
+    favourite_teams: Vec<String>,
+    live_games: Vec<String>,
+    on_tile: std::collections::BTreeMap<String, u8>,
+    cfg: news::config::NewsConfig,
+}
+
+impl RankParts {
+    fn ctx(&self) -> RankCtx<'_> {
+        RankCtx {
+            now: self.now,
+            enabled: &self.enabled,
+            favourite_teams: &self.favourite_teams,
+            live_games: &self.live_games,
+            on_tile: &self.on_tile,
+            cfg: &self.cfg,
+        }
+    }
+}
+
+fn feed_reason(host: &str, state: &FeedState) -> Option<String> {
+    let kind = state.last_error_kind.as_deref()?;
+    if state.fail_count < 3 && kind != "too_big" {
+        return None;
+    }
+    let host = if host.is_empty() { "The site" } else { host };
+    Some(match kind {
+        "too_big" => format!("{host} sent a file that is too big"),
+        "not_a_feed" => format!("{host} is not a news feed any more"),
+        _ => format!("{host} didn't answer"),
+    })
 }
 
 #[cfg(test)]
@@ -2190,6 +2701,10 @@ mod tests {
         let d = std::env::temp_dir().join(format!("endzone-rt-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         (Runtime::new(Store::new(&d), NOW), d)
+    }
+
+    fn rt_dir(dir: &std::path::Path) -> (Runtime, PathBuf) {
+        (Runtime::new(Store::new(dir), NOW), dir.to_path_buf())
     }
 
     /// Save an add-on stream and put it on a tile, as Watch does. Adding from Settings only
@@ -2244,7 +2759,9 @@ mod tests {
         let (mut r, d) = rt("demo");
         assert!(r.is_demo());
         assert!(r.sources().sources.is_empty());
-        assert!(r.due_jobs(NOW).is_empty());
+        let jobs = r.due_jobs(NOW);
+        assert!(jobs.iter().all(|j| matches!(j.kind, JobKind::News { .. })));
+        assert!(!jobs.is_empty(), "demo mode still polls news");
         let s = r.tick(NOW);
         assert_eq!(s.mode, EngineMode::Demo);
         assert!(!s.tiles.is_empty());
@@ -2282,8 +2799,9 @@ mod tests {
             snap.tiles[0].source.as_ref().unwrap().type_label,
             "HLS stream URL"
         );
-        // Streams only: no data adapter, so nothing is polled, and the status line says why.
-        assert!(r.due_jobs(NOW + 2_000).is_empty());
+        // Streams only: no data adapter, so no scoreboard calls. News still polls.
+        let jobs = r.due_jobs(NOW + 2_000);
+        assert!(jobs.iter().all(|j| matches!(j.kind, JobKind::News { .. })));
         let st = snap.data_status.as_ref().expect("streams-only status line");
         assert_eq!(st.kind, health::DataStatusKind::NoAdapter);
         assert_eq!(st.actions, vec![health::Recovery::OpenSettings]);
@@ -2617,28 +3135,167 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
-    #[test]
-    fn news_feeds_are_polled_in_live_mode_only() {
-        let (mut r, d) = rt("news");
-        r.save_settings(
-            NOW,
-            &serde_json::json!({"newsFeeds": [{"label": "Mine", "url": "https://news.example.org/rss"}]}),
+    fn rss(title: &str) -> Vec<u8> {
+        format!(
+            r#"<rss><channel><item><title>{title}</title><link>https://news.example.org/a</link><enclosure url="https://img.example/pic.png" type="image/png"/></item></channel></rss>"#
         )
-        .unwrap();
-        assert!(r.due_jobs(NOW).is_empty());
-        r.add_stream_url(NOW, "https://stream.example.org/a.m3u8", None)
-            .unwrap();
-        r.assign_saved(NOW, "src-1").unwrap();
-        let jobs = r.due_jobs(NOW);
-        assert_eq!(jobs.len(), 1);
-        let rss = r#"<rss><channel><item><title>Lakeshire wins</title><link>https://news.example.org/a</link><description>body</description></item></channel></rss>"#;
-        r.ingest(NOW, &jobs[0], Ok(rss.into()));
+        .into_bytes()
+    }
+
+    fn news_jobs(r: &mut Runtime, now: Millis) -> Vec<Job> {
+        r.due_jobs(now)
+            .into_iter()
+            .filter(|j| matches!(j.kind, JobKind::News { .. }))
+            .collect()
+    }
+
+    fn feed_body(bytes: Vec<u8>) -> Result<crate::net::FeedFetch, FetchFailure> {
+        Ok(crate::net::FeedFetch::Body {
+            bytes,
+            etag: Some("\"a\"".into()),
+            last_modified: None,
+            content_type: "application/rss+xml".into(),
+        })
+    }
+
+    #[test]
+    fn news_is_polled_in_demo_mode_too() {
+        let (mut r, d) = rt("news-demo");
+        assert!(r.is_demo());
+        let jobs = news_jobs(&mut r, NOW);
+        assert!(!jobs.is_empty(), "built-in feeds are due on a fresh demo");
+        assert!(jobs.len() <= 4);
+        let JobKind::News { feed_id } = &jobs[0].kind else {
+            panic!("news");
+        };
+        let feed_id = feed_id.clone();
+        r.ingest_news(NOW, &jobs[0], feed_body(rss("Lakeshire wins")));
         let snap = r.tick(NOW + 1);
         assert_eq!(snap.news[0].headline, "Lakeshire wins");
-        assert!(
-            r.due_jobs(NOW + 1_000).is_empty(),
-            "not again for 10 minutes"
+        assert!(snap.news[0].image.is_none());
+        let again = news_jobs(&mut r, NOW + 1_000);
+        assert!(again.iter().all(|j| match &j.kind {
+            JobKind::News { feed_id: id } => id != &feed_id,
+            _ => true,
+        }));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn disabled_builtin_is_never_fetched() {
+        let (mut r, d) = rt("news-off");
+        r.save_settings(
+            NOW,
+            &serde_json::json!({"newsFeeds": [{"id": "espn-ncf", "enabled": false, "builtin": true}]}),
+        )
+        .unwrap();
+        let jobs = news_jobs(&mut r, NOW);
+        assert!(jobs.iter().all(|j| !matches!(
+            &j.kind,
+            JobKind::News { feed_id } if feed_id == "espn-ncf"
+        )));
+        assert!(jobs.iter().all(|j| !j.request.url.contains("/ncf/")));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn in_flight_news_capped_at_4() {
+        let (mut r, d) = rt("news-cap");
+        let first = news_jobs(&mut r, NOW);
+        assert_eq!(first.len(), 4);
+        let second = news_jobs(&mut r, NOW);
+        assert!(second.is_empty(), "four feeds are already in flight");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn not_modified_response_keeps_items_and_bumps_next_due() {
+        let (mut r, d) = rt("news-304");
+        let jobs = news_jobs(&mut r, NOW);
+        let job = jobs[0].clone();
+        r.ingest_news(NOW, &job, feed_body(rss("Lakeshire wins")));
+        let JobKind::News { feed_id } = &job.kind else {
+            panic!("news");
+        };
+        let due = r.news_store.feeds.get(feed_id).unwrap().next_due;
+        r.ingest_news(NOW + 10, &job, Ok(crate::net::FeedFetch::NotModified));
+        let state = r.news_store.feeds.get(feed_id).unwrap();
+        assert!(state.next_due > due);
+        let snap = r.tick(NOW + 11);
+        assert_eq!(snap.news[0].headline, "Lakeshire wins");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn offline_keeps_stored_items_and_marks_stale() {
+        let (mut r, d) = rt("news-offl");
+        let jobs = news_jobs(&mut r, NOW);
+        let job = jobs[0].clone();
+        r.ingest_news(NOW, &job, feed_body(rss("Still here")));
+        r.ingest_news(
+            NOW + 1_000,
+            &job,
+            Err(FetchFailure::Offline {
+                host: "news.example".into(),
+            }),
         );
+        let later = NOW + 4 * 60 * 60 * 1000;
+        let page = r.get_news(later, endzone_core::news::store::NewsQuery::default());
+        assert!(page.items.iter().any(|i| i.item.headline == "Still here"));
+        assert!(page.stale);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn open_news_opens_only_stored_http_urls() {
+        let (mut r, d) = rt("news-open");
+        let jobs = news_jobs(&mut r, NOW);
+        r.ingest_news(NOW, &jobs[0], feed_body(rss("Lakeshire wins")));
+        let id = r.news_store.items[0].id.clone();
+        assert!(r
+            .news_url(&id)
+            .unwrap()
+            .starts_with("https://news.example.org/"));
+        assert!(r.news_url("missing").is_err());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn check_feed_saves_nothing() {
+        let (r, d) = rt("news-check");
+        let before = r.news_store.to_json();
+        let check = r.preview_feed(
+            "https://news.example.org/rss",
+            "application/rss+xml",
+            &rss("Preview only"),
+            NOW,
+        );
+        assert_eq!(check.kind, endzone_core::news::DetectedKind::Rss);
+        assert_eq!(r.news_store.to_json(), before);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn remote_image_urls_never_reach_the_snapshot() {
+        let (mut r, d) = rt("news-img");
+        let jobs = news_jobs(&mut r, NOW);
+        r.ingest_news(NOW, &jobs[0], feed_body(rss("Picture story")));
+        let snap = r.tick(NOW + 1);
+        let text = serde_json::to_string(&snap.news).unwrap();
+        assert!(!text.contains("img.example"));
+        assert!(!text.contains("https://"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn news_store_survives_restart() {
+        let (mut r, d) = rt("news-disk");
+        let jobs = news_jobs(&mut r, NOW);
+        r.ingest_news(NOW + 5_000, &jobs[0], feed_body(rss("Saved")));
+        r.persist();
+        let (mut again, _) = rt_dir(&d);
+        let page = again.get_news(NOW + 6_000, endzone_core::news::store::NewsQuery::default());
+        assert!(page.items.iter().any(|i| i.item.headline == "Saved"));
         let _ = std::fs::remove_dir_all(d);
     }
 

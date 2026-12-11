@@ -17,11 +17,12 @@ pub use crate::director::ToastKind;
 use crate::director::{
     Candidate, Director, DirectorConfig, DirectorOutput, PinError, TileScore, Toast,
 };
-use crate::media::{Clip, NewsItem};
+use crate::media::Clip;
 use crate::model::{
     BaseballState, BreakState, DetectionMode, Game, GameId, GameStatus, Millis, Side, SourceKind,
     Sport, Team, Tile, WinProbPoint,
 };
+use crate::news::NewsCard;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
@@ -264,7 +265,10 @@ pub struct UiSnapshot {
     /// The director rail: every tile's FeatureScore, best first, excluded tiles last.
     pub scores: Vec<TileScore>,
     pub toasts: Vec<ToastView>,
-    pub news: Vec<NewsItem>,
+    pub news: Vec<NewsCard>,
+    /// Bumped when the headline list changes. The UI refetches a summary from this.
+    #[serde(default)]
+    pub news_rev: u64,
     pub clips: Vec<Clip>,
     /// Data-feed problem or empty-state line (live mode; set by the shell from the poller's
     /// health). Absent when everything is fine.
@@ -386,7 +390,8 @@ pub struct Engine {
     sources: BTreeMap<u8, TileSource>,
     audio_tile: Option<u8>,
     has_pbp: HashSet<GameId>,
-    news: VecDeque<NewsItem>,
+    news: VecDeque<NewsCard>,
+    news_rev: u64,
     clips: VecDeque<Clip>,
     toasts: VecDeque<ToastView>,
     next_toast: u64,
@@ -572,6 +577,7 @@ impl Engine {
             audio_tile: None,
             has_pbp: HashSet::new(),
             news: VecDeque::new(),
+            news_rev: 0,
             clips: VecDeque::new(),
             toasts: VecDeque::new(),
             next_toast: 1,
@@ -875,12 +881,29 @@ impl Engine {
         off
     }
 
-    pub fn add_news(&mut self, item: NewsItem) {
+    pub fn news_rev(&self) -> u64 {
+        self.news_rev
+    }
+
+    /// Replace the snapshot headlines. Unchanged lists do not bump [`UiSnapshot::news_rev`].
+    pub fn set_news(&mut self, items: Vec<NewsCard>) {
+        let mut items: VecDeque<NewsCard> = items.into_iter().take(MAX_NEWS).collect();
+        if self.news == items {
+            return;
+        }
+        items.truncate(MAX_NEWS);
+        self.news = items;
+        self.news_rev = self.news_rev.wrapping_add(1);
+    }
+
+    /// One fictional demo headline, newest first. The shell replaces these once a feed has items.
+    pub fn push_news(&mut self, item: NewsCard) {
         if self.news.iter().any(|n| n.id == item.id) {
             return;
         }
         self.news.push_front(item);
         self.news.truncate(MAX_NEWS);
+        self.news_rev = self.news_rev.wrapping_add(1);
     }
 
     pub fn add_clip(&mut self, clip: Clip) {
@@ -891,8 +914,8 @@ impl Engine {
         self.clips.truncate(MAX_CLIPS);
     }
 
+    /// Drop highlight clips. Headlines live in the news store, not here.
     pub fn clear_media(&mut self) {
-        self.news.clear();
         self.clips.clear();
     }
 
@@ -1767,6 +1790,7 @@ impl Engine {
             scores: out.scores.clone(),
             toasts: self.toasts.iter().cloned().collect(),
             news: self.news.iter().cloned().collect(),
+            news_rev: self.news_rev,
             clips: self.clips.iter().cloned().collect(),
             data_status: None,
             slots: None,
@@ -4370,5 +4394,61 @@ mod tests {
         assert!(!r.ok);
         assert_eq!(r.message.as_deref(), Some("No such tile"));
         assert_eq!(e.audio_tile, Some(0));
+    }
+
+    fn card(i: u8) -> crate::news::NewsCard {
+        crate::news::NewsCard {
+            id: format!("n{i}"),
+            source: "ESPN".into(),
+            builtin: true,
+            headline: "H".repeat(200),
+            at: u64::from(i),
+            image: None,
+            sport: None,
+            teams: vec![],
+            game_id: None,
+            your_team: false,
+            on_tile: None,
+            also_in: 0,
+        }
+    }
+
+    #[test]
+    fn director_ignores_news_and_detail() {
+        let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
+        let before = engine.tick(1_000);
+        engine.set_news(vec![card(1)]);
+        let after = engine.tick(2_000);
+        assert_eq!(before.featured, after.featured);
+        assert_eq!(before.scores, after.scores);
+        assert_eq!(before.tiles, after.tiles);
+        assert_eq!(before.toasts, after.toasts);
+        assert_eq!(after.news.len(), 1);
+        assert!(after.news_rev > before.news_rev);
+    }
+
+    #[test]
+    fn snapshot_news_is_capped_at_12_cards() {
+        let mut engine = Engine::new(EngineMode::Demo, EngineConfig::default());
+        engine.set_news((0..20u8).map(card).collect());
+        assert_eq!(engine.tick(0).news.len(), 12);
+    }
+
+    #[test]
+    fn snapshot_news_bytes_bounded() {
+        let mut demo =
+            crate::demo::DemoDriver::new(crate::demo::DEMO_SEED, EngineConfig::default());
+        let bare = demo.snapshot_at(0);
+        let mut empty = bare.clone();
+        empty.news.clear();
+        let mut full = empty.clone();
+        full.news = (0..12u8).map(card).collect();
+        let without = serde_json::to_string(&empty).unwrap().len();
+        let with = serde_json::to_string(&full).unwrap().len();
+        assert!(
+            with - without <= 6 * 1024,
+            "news added {} bytes",
+            with - without
+        );
     }
 }
