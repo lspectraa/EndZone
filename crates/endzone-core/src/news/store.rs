@@ -249,10 +249,27 @@ impl NewsStore {
                 feeds_on: ctx.enabled.len(),
                 for_your_teams,
             },
-            updated_at: self.feeds.values().filter_map(|f| f.last_ok).max(),
-            failing: self.feeds.values().filter(|f| f.fail_count >= 3).count() as u8,
+            updated_at: self.enabled_states(ctx).filter_map(|f| f.last_ok).max(),
+            failing: self
+                .enabled_states(ctx)
+                .filter(|f| f.fail_count >= 3)
+                .count()
+                .min(u8::MAX as usize) as u8,
             stale: self.stale(ctx),
         }
+    }
+
+    /// Something a page draws changed (a feed answered, failed or started a check).
+    pub fn touch(&mut self) {
+        self.rev = self.rev.wrapping_add(1);
+    }
+
+    /// States of the feeds that are turned on. A paused feed never needs attention.
+    fn enabled_states<'s>(
+        &'s self,
+        ctx: &'s RankCtx<'_>,
+    ) -> impl Iterator<Item = &'s FeedState> + 's {
+        ctx.enabled.iter().filter_map(|id| self.feeds.get(id))
     }
 
     pub fn top_cards(&self, n: usize, ctx: &RankCtx<'_>) -> Vec<NewsView> {
@@ -313,12 +330,18 @@ impl NewsStore {
             .collect()
     }
 
+    /// No feed that is on has answered within three intervals. A feed that was never tried
+    /// does not count, so a first run is "getting headlines", not "can't reach".
     fn stale(&self, ctx: &RankCtx<'_>) -> bool {
-        if self.feeds.is_empty() {
+        let tried: Vec<&FeedState> = self
+            .enabled_states(ctx)
+            .filter(|f| f.last_attempt.is_some())
+            .collect();
+        if tried.is_empty() {
             return false;
         }
         let window = ctx.cfg.interval_ms.saturating_mul(3);
-        self.feeds.values().all(|f| match f.last_ok {
+        tried.iter().all(|f| match f.last_ok {
             Some(ok) => ctx.now.saturating_sub(ok) > window,
             None => true,
         })
@@ -446,6 +469,44 @@ mod tests {
         let page = store.query(&NewsQuery::default(), &ctx(&enabled, &fav, &cfg, &tiles));
         assert_eq!(page.items.len(), 1);
         assert_eq!(page.items[0].item.feed_id, "espn");
+    }
+
+    #[test]
+    fn paused_feeds_never_count_as_failing_or_stale() {
+        let mut store = NewsStore::empty();
+        store.merge("espn", vec![item("a", "espn", 10)], 10, &["espn".into()]);
+        let cfg = NewsConfig::default();
+        let tiles = BTreeMap::new();
+        // "mine" failed three times, then the user paused it.
+        store.feeds.insert(
+            "mine".into(),
+            FeedState {
+                fail_count: 3,
+                last_attempt: Some(500_000),
+                last_ok: Some(1),
+                ..FeedState::default()
+            },
+        );
+        store.feeds.get_mut("espn").unwrap().last_attempt = Some(990_000);
+        store.feeds.get_mut("espn").unwrap().last_ok = Some(990_000);
+        let only_espn = vec!["espn".to_string()];
+        let page = store.query(&NewsQuery::default(), &ctx(&only_espn, &[], &cfg, &tiles));
+        assert_eq!(page.failing, 0);
+        assert!(!page.stale);
+        assert_eq!(page.updated_at, Some(990_000));
+        let both = vec!["espn".to_string(), "mine".to_string()];
+        let page = store.query(&NewsQuery::default(), &ctx(&both, &[], &cfg, &tiles));
+        assert_eq!(page.failing, 1);
+        // Every feed off: nothing is stale, the page says the feeds are off instead.
+        let none: Vec<String> = Vec::new();
+        let page = store.query(&NewsQuery::default(), &ctx(&none, &[], &cfg, &tiles));
+        assert!(!page.stale);
+        assert_eq!(page.failing, 0);
+        // A feed that was never tried is "getting headlines", not "can't reach".
+        let mut fresh = NewsStore::empty();
+        fresh.feeds.insert("espn".into(), FeedState::default());
+        let page = fresh.query(&NewsQuery::default(), &ctx(&only_espn, &[], &cfg, &tiles));
+        assert!(!page.stale);
     }
 
     #[test]
