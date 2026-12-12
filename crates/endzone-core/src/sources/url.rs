@@ -111,8 +111,13 @@ fn is_local_host(host: &str) -> bool {
 /// An address a download of a feed-named picture may connect to. Rejects everything
 /// [`is_local_host`] does for literals, plus shared address space (100.64/10, carrier NAT and
 /// VPN overlays), benchmarking (198.18/15), the IETF block (192.0.0/24), multicast, broadcast
-/// and the reserved 240/4. IPv4-mapped and NAT64 (64:ff9b::/96) IPv6 addresses are checked as
-/// IPv4.
+/// and the reserved 240/4.
+///
+/// IPv6 must be global unicast (2000::/3), which leaves out unique-local, link-local, the old
+/// site-local range, multicast, discard-only 100::/64 and local-use NAT64 64:ff9b:1::/48.
+/// Teredo (2001::/32) and documentation (2001:db8::/32) are refused. Addresses that carry an
+/// IPv4 address are checked as that IPv4 address: mapped (`::ffff:a.b.c.d`), compatible
+/// (`::a.b.c.d`), NAT64 (64:ff9b::/96) and 6to4 (2002::/16).
 pub fn ip_is_public(ip: IpAddr) -> bool {
     fn v4(a: Ipv4Addr) -> bool {
         let [x, y, z, _] = a.octets();
@@ -124,25 +129,46 @@ pub fn ip_is_public(ip: IpAddr) -> bool {
             || (x == 192 && y == 0 && z == 0)
             || x >= 240)
     }
+    fn embedded(hi: u16, lo: u16) -> Ipv4Addr {
+        Ipv4Addr::new((hi >> 8) as u8, hi as u8, (lo >> 8) as u8, lo as u8)
+    }
     match ip {
         IpAddr::V4(a) => v4(a),
         IpAddr::V6(a) => {
-            if let Some(m) = a.to_ipv4_mapped() {
+            if a.is_loopback() || a.is_unspecified() {
+                return false;
+            }
+            // `to_ipv4` covers both ::ffff:a.b.c.d and ::a.b.c.d.
+            if let Some(m) = a.to_ipv4() {
                 return v4(m);
             }
             let seg = a.segments();
             if seg[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
-                let [h, l] = [seg[6], seg[7]];
-                return v4(Ipv4Addr::new(
-                    (h >> 8) as u8,
-                    h as u8,
-                    (l >> 8) as u8,
-                    l as u8,
-                ));
+                return v4(embedded(seg[6], seg[7]));
             }
-            !(ipv6_is_local(a) || a.is_multicast() || (seg[0] & 0xffc0) == 0xfec0)
+            if seg[0] == 0x2002 {
+                return v4(embedded(seg[1], seg[2]));
+            }
+            if seg[0] == 0x2001 && (seg[1] == 0 || seg[1] == 0x0db8) {
+                return false;
+            }
+            (seg[0] & 0xe000) == 0x2000
         }
     }
+}
+
+/// For a host that is an IP literal (`93.184.216.34`, `[2001:4860::8888]`, `[::ffff:10.0.0.1]`),
+/// whether [`ip_is_public`] accepts it; `None` for a host name.
+///
+/// The HTTP client connects to a literal address straight away, without asking its resolver,
+/// so a resolver-level check never sees these (2026-12-11 audit E1).
+pub fn ip_literal_is_public(host: &str) -> Option<bool> {
+    let h = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host);
+    let h = h.strip_suffix('.').unwrap_or(h);
+    h.parse::<IpAddr>().ok().map(ip_is_public)
 }
 
 /// A name that only means something on a local network: a single label (`router`) or one of
@@ -465,18 +491,67 @@ mod tests {
             "ff02::1",
             "::ffff:10.0.0.5",
             "64:ff9b::a00:5",
+            // Cloud metadata services.
+            "169.254.169.254",
+            "fd00:ec2::254",
+            // IPv4 inside IPv6: compatible, mapped CGNAT, 6to4 of private space.
+            "::10.0.0.1",
+            "::100.64.0.1",
+            "::ffff:100.64.0.1",
+            "::ffff:169.254.169.254",
+            "2002:a00:1::1",
+            "2002:6440:1::1",
+            // Local-use NAT64, Teredo, documentation, discard-only, outside 2000::/3.
+            "64:ff9b:1::a00:5",
+            "64:ff9b:1::808:808",
+            "2001::1",
+            "2001:0:4136:e378::1",
+            "2001:db8::1",
+            "100::1",
+            "5f00::1",
+            "ff0e::1",
         ] {
             assert!(!ip_is_public(ip.parse().unwrap()), "{ip}");
         }
         for ip in [
             "8.8.8.8",
+            "93.184.216.34",
             "100.63.0.1",
             "100.128.0.1",
             "198.20.0.1",
             "2001:4860::8888",
+            "2606:4700::1111",
             "64:ff9b::808:808",
+            "::ffff:8.8.8.8",
+            "2002:808:808::1",
         ] {
             assert!(ip_is_public(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
+    #[test]
+    fn ip_literal_hosts_are_checked_like_resolved_addresses() {
+        // 2026-12-11 audit E1: the client never asks its resolver about a literal address.
+        for host in [
+            "100.100.100.100",
+            "169.254.169.254",
+            "[fd00:ec2::254]",
+            "[64:ff9b::a00:5]",
+            "[::ffff:10.0.0.1]",
+            "[::ffff:7f00:1]",
+            "[::10.0.0.1]",
+            "[fec0::1]",
+            "[ff02::1]",
+            "224.0.0.1",
+            "10.0.0.5.",
+        ] {
+            assert_eq!(ip_literal_is_public(host), Some(false), "{host}");
+        }
+        for host in ["93.184.216.34", "[2001:4860::8888]", "[::ffff:8.8.8.8]"] {
+            assert_eq!(ip_literal_is_public(host), Some(true), "{host}");
+        }
+        for host in ["img.example.org", "router", "[", "1.2.3", ""] {
+            assert_eq!(ip_literal_is_public(host), None, "{host}");
         }
     }
 

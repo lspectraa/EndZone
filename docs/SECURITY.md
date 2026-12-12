@@ -349,6 +349,17 @@ Mirrors Texture Manager 2 (`docs/RELEASING.md`).
   dependencies haven't been scanned. Run it before release.
 - A user-added feed whose public host name resolves to a private address is fetched; there is
   no resolve-time check, as for every other user URL today.
+- **Picture downloads (logos and news pictures) connect to public addresses only.** A host name
+  is checked when it resolves (`imgcache::PublicDns`, Dec 10 E10). The HTTP client dials an IP
+  literal without asking the resolver, so `data::parse::https_logo` refuses a non-public literal
+  itself (`sources::url::ip_literal_is_public`, 2026-12-11 audit E1) on the first request and on
+  every redirect hop: private, loopback, link-local and cloud-metadata addresses, carrier NAT,
+  benchmarking, multicast and reserved space, IPv6 outside 2000::/3, Teredo, documentation, and
+  IPv4 inside IPv6 (mapped, compatible, NAT64, 6to4) checked as IPv4. Tests:
+  `imgcache::tests::the_client_dials_a_literal_address_without_asking_its_resolver`,
+  `a_non_public_literal_address_is_refused_before_any_connection`,
+  `literal_addresses_follow_the_public_rule_in_the_cache_and_on_redirects`,
+  `parse::tests::https_logo_refuses_non_public_ip_literals`.
 
 ## Pass 2: data-feed errors
 

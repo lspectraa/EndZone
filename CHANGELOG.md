@@ -19,7 +19,8 @@ Requested by Spectra on 2026-12-10 (approved mockups `endzone-news/2026-12-10/fi
 - **Removed:** spoiler-free mode (an old setting is ignored).
 - **Fixed:** a spare multiview tile stayed blank when more tiles existed than were shown.
 - **Security:** the CSP `img-src` adds only the local `ezimg:` scheme; feeds are parsed as plain
-  text in the core.
+  text in the core. Picture and logo downloads connect to public addresses only, including a
+  URL whose host is a raw IP address (2026-12-11 audit E1).
 - **Docs:** ADR-015 (news feeds), ADR-016 (finals auto-close); AGENTS.md news rule updated.
 
 ## [0.2.0] — 2026-12-09

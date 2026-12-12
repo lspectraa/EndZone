@@ -180,7 +180,7 @@ pub fn local_url(scheme: &str, key: &str) -> String {
 }
 
 /// Whether one redirect hop may be followed: under the hop cap, and https with the same host
-/// rules as a logo URL (no credentials, no local hosts).
+/// rules as a logo URL (no credentials, no local hosts, no non-public IP literals).
 pub fn allow_redirect(previous_hops: usize, url: &str) -> bool {
     previous_hops < MAX_REDIRECTS && https_logo(Some(url)).is_some()
 }
@@ -776,6 +776,101 @@ mod tests {
         let fetcher = HttpFetcher::with_dns(NEWS_MAX_FILE, dns, false).unwrap();
         assert!(fetcher.fetch("https://pics.example/a.png").is_err());
         assert_eq!(asked.load(Ordering::SeqCst), 1, "it failed at the lookup");
+    }
+
+    fn counting_lookup() -> (Arc<AtomicUsize>, PublicDns) {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let seen = asked.clone();
+        let lookup = move |host: &str| {
+            seen.fetch_add(1, Ordering::SeqCst);
+            answers(host)
+        };
+        (asked, PublicDns::new(Arc::new(lookup), HashSet::new()))
+    }
+
+    #[test]
+    fn the_client_dials_a_literal_address_without_asking_its_resolver() {
+        // 2026-12-11 audit E1, checked here: reqwest 0.13 / hyper-util 0.1 connect to an IP
+        // literal straight away, so `PublicDns` never sees it and `https_logo` must refuse it.
+        // Loopback only: a one-shot server reads the first byte (the TLS hello) and hangs up.
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = server.local_addr().unwrap();
+        let first_byte = std::thread::spawn(move || {
+            let (mut conn, _) = server.accept().ok()?;
+            let mut b = [0u8; 1];
+            (conn.read(&mut b).ok()? == 1).then_some(b[0])
+        });
+        let (asked, dns) = counting_lookup();
+        let fetcher = HttpFetcher::with_dns(NEWS_MAX_FILE, dns, false).unwrap();
+        let sent = fetcher
+            .client
+            .get(format!("https://127.0.0.1:{}/a.png", addr.port()))
+            .send();
+        // Unblocks the server if the client never came (that connection sends nothing).
+        let _ = std::net::TcpStream::connect(addr);
+        assert!(sent.is_err(), "the one-shot server speaks no TLS");
+        assert_eq!(
+            first_byte.join().unwrap(),
+            Some(0x16),
+            "the client connected and sent a TLS handshake"
+        );
+        assert_eq!(asked.load(Ordering::SeqCst), 0, "without any lookup");
+    }
+
+    #[test]
+    fn a_non_public_literal_address_is_refused_before_any_connection() {
+        let (asked, dns) = counting_lookup();
+        let fetcher = HttpFetcher::with_dns(NEWS_MAX_FILE, dns, false).unwrap();
+        for url in [
+            "https://100.64.0.1/a.png",
+            "https://100.100.100.100:8443/x.png",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://[fd00:ec2::254]/a.png",
+            "https://[64:ff9b::a00:5]/x.png",
+            "https://[::ffff:10.0.0.1]/a.png",
+            "https://224.0.0.1/a.png",
+        ] {
+            assert_eq!(
+                fetcher.fetch(url).err().as_deref(),
+                Some("not an https image URL"),
+                "{url}"
+            );
+        }
+        assert_eq!(
+            asked.load(Ordering::SeqCst),
+            0,
+            "the guard needs no resolver"
+        );
+    }
+
+    #[test]
+    fn literal_addresses_follow_the_public_rule_in_the_cache_and_on_redirects() {
+        let dir = tmp("literals");
+        let cache = ImageCache::new(dir.clone(), news_spec(), Fake::png());
+        for bad in [
+            "https://100.64.0.1/a.png",
+            "https://198.18.0.1/a.png",
+            "https://169.254.169.254/a.png",
+            "https://[64:ff9b::a00:5]/a.png",
+            "https://[::ffff:192.168.0.1]/a.png",
+            "https://[ff02::1]/a.png",
+        ] {
+            assert_eq!(cache.resolve(bad, 0), None, "{bad}");
+            assert_eq!(cache.cached(bad, 0), None, "{bad}");
+            assert!(!allow_redirect(0, bad), "{bad}");
+        }
+        assert_eq!(cache.queued_len(), 0);
+        // Public literal addresses still work, first request and redirect hop alike.
+        let public = "https://93.184.216.34/a.png";
+        assert!(allow_redirect(0, public));
+        assert!(allow_redirect(1, "https://[2001:4860::8888]/b.png"));
+        assert_eq!(cache.resolve(public, 0), None);
+        assert_eq!(cache.queued_len(), 1);
+        assert!(cache.process_one(1));
+        assert!(cache
+            .resolve(public, 2)
+            .is_some_and(|u| u.ends_with(&key(public))));
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

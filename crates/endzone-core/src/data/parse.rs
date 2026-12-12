@@ -226,13 +226,17 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 }
 
 /// An https logo from a data feed. Anything else (http, a local host or intranet name,
-/// credentials) is dropped.
+/// credentials, an IP literal that isn't a public address) is dropped. The picture caches check
+/// every URL and redirect hop with this, so it is also their guard for literal addresses, which
+/// never reach the public-address resolver.
 pub fn https_logo(raw: Option<&str>) -> Option<String> {
+    use crate::sources::url::{host_is_intranet, ip_literal_is_public, parse_http_url};
     let raw = raw?.trim();
-    let parsed = crate::sources::url::parse_http_url(raw).ok()?;
+    let parsed = parse_http_url(raw).ok()?;
     if parsed.scheme != "https"
         || parsed.is_local
-        || crate::sources::url::host_is_intranet(&parsed.host)
+        || host_is_intranet(&parsed.host)
+        || ip_literal_is_public(&parsed.host) == Some(false)
     {
         return None;
     }
@@ -386,6 +390,46 @@ mod tests {
         assert!(plays[0].change_of_possession);
         assert!(!plays[1].change_of_possession);
         assert!(plays[2].change_of_possession);
+    }
+
+    #[test]
+    fn https_logo_refuses_non_public_ip_literals() {
+        // 2026-12-11 audit E1: the picture client connects to a literal address without asking
+        // its resolver, so this check is the only one such a URL meets.
+        for url in [
+            "https://127.0.0.1/a.png",
+            "https://10.0.0.5/a.png",
+            "https://192.168.1.1/a.png",
+            "https://169.254.169.254/latest/meta-data",
+            "https://100.64.0.1/a.png",
+            "https://100.100.100.100:8443/x.png",
+            "https://198.18.0.1/a.png",
+            "https://192.0.0.8/a.png",
+            "https://224.0.0.1/a.png",
+            "https://240.0.0.1/a.png",
+            "https://255.255.255.255/a.png",
+            "https://[::1]/a.png",
+            "https://[fd00:ec2::254]/a.png",
+            "https://[fe80::1]/a.png",
+            "https://[64:ff9b::a00:5]/a.png",
+            "https://[fec0::1]/a.png",
+            "https://[ff02::1]/a.png",
+            "https://[::ffff:10.0.0.1]/a.png",
+            "https://[::ffff:100.64.0.1]/a.png",
+            "https://[::10.0.0.1]/a.png",
+            "https://[2002:a00:1::1]/a.png",
+            "https://[2001:db8::1]/a.png",
+        ] {
+            assert_eq!(https_logo(Some(url)), None, "{url}");
+        }
+        for url in [
+            "https://93.184.216.34/a.png",
+            "https://[2001:4860::8888]/a.png",
+            "https://8.8.8.8:8443/a.png",
+            "https://cdn.example.org/a.png",
+        ] {
+            assert_eq!(https_logo(Some(url)).as_deref(), Some(url), "{url}");
+        }
     }
 
     #[test]
