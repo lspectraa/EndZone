@@ -190,7 +190,10 @@ describe('MobileApp', () => {
   it('lists all games on Live (no Games tab)', async () => {
     const { nav } = await setup();
     expect(within(nav).queryByRole('button', { name: /Games/ })).toBeNull();
-    expect(screen.getByRole('group', { name: 'Filter games' })).toBeInTheDocument();
+    const bar = screen.getByRole('region', { name: 'Filters for this page' });
+    expect(within(bar).getByRole('group', { name: 'Status' })).toBeInTheDocument();
+    expect(within(bar).getByRole('group', { name: 'League or conference' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /All games/ })).toBeInTheDocument();
   });
 
   it('turns the core slot layer on and shows the tiles it picks, the program on the big screen', async () => {
@@ -765,6 +768,154 @@ describe('MobileApp tile menu (desktop TileMenu parity)', () => {
     expect(cc).toHaveAttribute('aria-checked', 'false');
     await user.click(cc);
     expect(cc).toHaveAttribute('aria-checked', 'true');
+  });
+});
+
+describe('MobileApp Live page (desktop Live parity)', () => {
+  beforeEach(() => {
+    localStorage.removeItem(PREFS_KEY);
+    localStorage.removeItem('endzone.live.view');
+    localStorage.removeItem('endzone.channels.pinned');
+    failPlayback.tile = null;
+  });
+
+  /** Five games on tiles 0–4 (0–3 on screen) and one game with no stream yet. */
+  function withSpare(over: Partial<UiSnapshot> = {}): UiSnapshot {
+    const s = five(T0, [100, 70, 50, 40, 10]);
+    const spare = game('g9', {
+      away: { id: 'a9', abbr: 'NEW', name: 'New Away', color: '#335577', rank: 7 },
+      home: { id: 'h9', abbr: 'NHM', name: 'New Home', color: '#775533', rank: null },
+      redZone: false,
+    });
+    return { ...s, games: [...s.games, spare], ...over };
+  }
+
+  it('the filter bar narrows All games, and Clear filters brings them back', async () => {
+    const { user } = await setup(withSpare());
+    const bar = screen.getByRole('region', { name: 'Filters for this page' });
+    expect(within(bar).getByRole('button', { name: 'Live 6' })).toBeInTheDocument();
+    await user.click(within(bar).getByRole('button', { name: 'Top 25' }));
+    const games = screen.getByRole('region', { name: /All games/ });
+    expect(within(games).getAllByRole('button', { name: /Details for/ })).toHaveLength(1);
+    await user.click(within(games).getAllByRole('button', { name: 'Clear filters' })[0]!);
+    expect(within(games).getAllByRole('button', { name: /Details for/ })).toHaveLength(6);
+    expect(screen.getByRole('navigation', { name: 'Jump to a section' })).toBeInTheDocument();
+  });
+
+  it('selects games and adds them together: a stream goes on screen, a streamless game gets one found', async () => {
+    const { user, bridge } = await setup(withSpare());
+    const games = screen.getByRole('region', { name: /All games/ });
+    // On-screen games can't be selected; tile 5 (EEE) and the new game can.
+    expect(within(games).queryByRole('checkbox', { name: /Away 0/ })).toBeNull();
+    await user.click(within(games).getByRole('checkbox', { name: /Away 4/ }));
+    await user.click(within(games).getByRole('checkbox', { name: /New Away/ }));
+    const tray = screen.getByRole('region', { name: 'Selected games' });
+    expect(tray).toHaveTextContent('2 selected');
+    await user.click(within(tray).getByRole('button', { name: 'Add to multiview' }));
+    await waitFor(() => expect(bridge.watchGame).toHaveBeenCalledWith('g9'));
+    expect(commands(bridge)).toContainEqual({ type: 'add_slot', tile: 4 });
+    expect(screen.queryByRole('region', { name: 'Selected games' })).toBeNull();
+  });
+
+  it('All games: group by, cards or rows, your teams first; a star saves the team', async () => {
+    const { user, bridge } = await setup(withSpare());
+    const games = screen.getByRole('region', { name: /All games/ });
+    await user.click(within(games).getByRole('button', { name: 'Start time' }));
+    expect(within(games).getByRole('button', { name: 'Start time' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(within(games).getByRole('button', { name: 'Your teams first' }));
+    expect(within(games).getByRole('button', { name: 'Your teams first' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await user.click(within(games).getByRole('button', { name: 'Cards' }));
+    expect(JSON.parse(localStorage.getItem('endzone.live.view') ?? '{}')).toMatchObject({
+      group: 'time',
+      density: 'cards',
+      mineFirst: true,
+    });
+    // Cards show four games a group; the rest is behind Show more.
+    await user.click(within(games).getByRole('button', { name: /Show 2 more/ }));
+    await user.click(within(games).getByRole('button', { name: 'Favorite New Away' }));
+    await waitFor(() =>
+      expect(bridge.saveSettings).toHaveBeenCalledWith({
+        favoriteTeams: [expect.objectContaining({ id: 'a9', name: 'New Away' })],
+      }),
+    );
+    expect(
+      within(screen.getByRole('region', { name: /^Your teams\s*starred/ })).getByText('New Away'),
+    ).toBeInTheDocument();
+  });
+
+  it('Catch me up opens the featured game’s sheet', async () => {
+    const { user } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Catch me up' }));
+    expect(screen.getByRole('dialog', { name: 'Away 0 at Home 0' })).toBeInTheDocument();
+  });
+
+  it('On the multiview has Show and Remove per stream, and the director’s queue is on Live', async () => {
+    const { user, bridge, nav } = await setup();
+    const strip = screen.getByRole('region', { name: /On the multiview/ });
+    await user.click(within(strip).getByRole('button', { name: /Remove tile 3/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 2 });
+    expect(screen.getByRole('heading', { name: 'Director’s queue' })).toBeInTheDocument();
+    await user.click(within(strip).getByRole('button', { name: /Show tile 2/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 1 });
+    expect(within(nav).getByRole('button', { name: /Multiview/ })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('the data banner offers Open settings next to Retry now', async () => {
+    const ds = {
+      kind: 'bad_key' as const,
+      severity: 'error' as const,
+      title: 'Key refused',
+      message: 'The data feed refused the key.',
+      retryInMs: null,
+      dataAgeMs: null,
+      actions: ['retry_now' as const, 'open_settings' as const],
+    };
+    const { user, bridge } = await setup({ ...five(T0, [100, 70, 50, 40, 10]), dataStatus: ds });
+    await user.click(screen.getByRole('button', { name: 'Retry now' }));
+    expect(bridge.retryData).toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Open settings' }));
+    expect(await screen.findByRole('heading', { level: 3, name: 'Data' })).toBeInTheDocument();
+  });
+
+  it('Channels lists a saved add-on’s networks: pin one, watch one', async () => {
+    const s = five(T0, [100, 70, 50, 40, 10]);
+    const { bridge, push } = pushBridge(s);
+    const ch = {
+      id: 'hn',
+      type: 'tv',
+      name: 'Harbor Network',
+      description: '',
+      manifestUrl: 'https://addon.example/manifest.json',
+    };
+    (bridge.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...(await bridge.getSettings()),
+      savedAddons: [{ name: 'Example', url: 'https://addon.example/manifest.json' }],
+    });
+    (bridge.listLinearChannels as ReturnType<typeof vi.fn>).mockResolvedValue([ch]);
+    (bridge.watchChannel as ReturnType<typeof vi.fn>).mockResolvedValue(6);
+    const user = userEvent.setup();
+    render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
+    push(s);
+    const section = await screen.findByRole('region', { name: /Channels/ });
+    await waitFor(() => expect(within(section).getByText('Harbor Network')).toBeInTheDocument());
+    await user.click(within(section).getByRole('button', { name: 'Pin Harbor Network' }));
+    expect(within(section).getByRole('button', { name: 'Unpin Harbor Network' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await user.click(within(section).getByRole('button', { name: 'Watch Harbor Network' }));
+    await waitFor(() =>
+      expect(bridge.watchChannel).toHaveBeenCalledWith(
+        'https://addon.example/manifest.json',
+        'hn',
+        'tv',
+        'Harbor Network',
+      ),
+    );
+    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 6 }));
   });
 });
 

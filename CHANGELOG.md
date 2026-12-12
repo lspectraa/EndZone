@@ -23,6 +23,11 @@ Requested by Spectra on 2026-12-10 (approved mockups `endzone-news/2026-12-10/fi
   Remove tile. Remove and Swap work on the audio or program tile: its audio moves to the next game
   first. Kept finals on small tiles get Close; the stream error card gets Sources; the audio chip
   is a button with the director off; the break band covers halftime, intermission and delays.
+- **Phone Live page matches the desktop's:** the filter bar (sport, status, league or
+  conference, Top 25, My teams, jump links; hidden sideways per S10), Catch me up, Show and Remove
+  on the multiview strip, the director's queue, Channels from a saved add-on, Worth a look, Your
+  teams, All games with Group by, Cards or Rows, Your teams first and Clear filters, team stars,
+  select several games and add them together, and Open settings on the data banner.
 - **Phone headline fillers rotate** like the desktop's: a new set every 20 s, held while pressed
   or focused; with reduced motion they stay put and show Next set ›.
 - **Removed:** spoiler-free mode (an old setting is ignored).

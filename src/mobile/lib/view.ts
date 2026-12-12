@@ -1,4 +1,5 @@
 import { matchup, mmss } from '../../lib/format';
+import { statusOf } from '../../lib/liveFilters';
 import { webPlayable } from '../../players';
 import type { GameView, Promotion, TileView, UiSnapshot } from '../../types';
 
@@ -118,4 +119,18 @@ export function promotionText(
     text: `${lead} ${name(p.incoming)} in, ${name(p.outgoing)} out`,
     keep: p.kind === 'manual' ? null : `Keep ${keepName}`,
   };
+}
+
+/**
+ * A game can join the multiview in a batch (the desktop's select mark on Live): it is in play, it
+ * isn't on screen yet, and its stream plays here (or it has none yet, so one is looked up).
+ */
+export function selectable(
+  g: GameView,
+  c: { snap: Pick<UiSnapshot, 'tiles'>; shown: readonly number[] },
+): boolean {
+  if (statusOf(g) !== 'live') return false;
+  const t = c.snap.tiles.find((x) => x.gameId === g.id && x.source);
+  if (!t) return true;
+  return !c.shown.includes(t.index) && unplayable(t) === null;
 }

@@ -297,7 +297,7 @@ async function main() {
       }
       if (shot.scrollGames) {
         await s('Runtime.evaluate', {
-          expression: `(() => { const p = document.querySelector('.m-page'); const g = document.getElementById('m-games'); if (p && g) p.scrollTop = g.offsetTop; })()`,
+          expression: `(() => { const p = document.querySelector('.m-page'); const g = document.getElementById('m-sec-games'); if (p && g) p.scrollTop = g.offsetTop; })()`,
         });
         await sleep(400);
       }

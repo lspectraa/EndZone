@@ -63,14 +63,18 @@ export function saveCollapsed(section: LiveSectionId | string, collapsed: boolea
 const GROUPS: GroupByMode[] = ['status', 'conf', 'time'];
 const DENSITIES: Density[] = ['cards', 'rows'];
 
-export function loadLiveView(): LiveViewPrefs {
+/** `density`: the default before the user picks one (the desktop shows cards, the phone rows). */
+export function loadLiveView(density: Density = 'cards'): LiveViewPrefs {
   const v = parseJson<Partial<LiveViewPrefs>>(read(KEYS.view));
   return {
     group: v && GROUPS.includes(v.group as GroupByMode) ? (v.group as GroupByMode) : 'status',
-    density: v && DENSITIES.includes(v.density as Density) ? (v.density as Density) : 'cards',
+    density: v && DENSITIES.includes(v.density as Density) ? (v.density as Density) : density,
     mineFirst: v?.mineFirst === true,
     sport: v && SPORTS.includes(v.sport as SportTab) ? (v.sport as SportTab) : 'all',
-    status: v && STATUSES.includes(v.status as LiveViewPrefs['status']) ? (v.status as LiveViewPrefs['status']) : 'all',
+    status:
+      v && STATUSES.includes(v.status as LiveViewPrefs['status'])
+        ? (v.status as LiveViewPrefs['status'])
+        : 'all',
     conf: typeof v?.conf === 'string' && v.conf !== '' ? v.conf : 'all',
   };
 }

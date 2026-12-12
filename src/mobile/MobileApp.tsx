@@ -13,7 +13,9 @@ import { loadPicture, pictureKey, pictureLabel, savePicture, type PictureMode } 
 import type { Quality } from '../lib/multiview';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { webPlayable, type CapturedFrame } from '../players';
-import type { Command, GameView, Settings, TileView, UiSnapshot } from '../types';
+import type { Command, GameView, LinearChannel, Settings, TileView, UiSnapshot } from '../types';
+import { favoriteKey, type FavoriteTeam } from '../lib/favorites';
+import { useLinearChannels } from '../lib/useLinearChannels';
 import { useAppUpdate } from '../updater/useAppUpdate';
 import { capacityFor, currentNet, loadPrefs, savePrefs, type MobilePrefs, type NetKind } from './lib/prefs';
 import {
@@ -719,18 +721,84 @@ export function MobileApp({
     },
     [bridge, toast],
   );
-  // A found stream goes on screen once the engine shows it.
-  const [pendingAdd, setPendingAdd] = useState<{ tile: number; replace: number | null } | null>(null);
+  // Found streams go on screen once the engine shows them (several after a batch add).
+  const [pendingAdds, setPendingAdds] = useState<{ tile: number; replace: number | null }[]>([]);
+  const setPendingAdd = useCallback(
+    (p: { tile: number; replace: number | null }) => setPendingAdds((cur) => [...cur, p]),
+    [],
+  );
   useEffect(() => {
-    if (!pendingAdd || !slots?.candidates.some((c) => c.tile === pendingAdd.tile)) return;
-    setPendingAdd(null);
-    if (slots.order.includes(pendingAdd.tile)) return;
-    void send(
-      pendingAdd.replace != null
-        ? { type: 'swap_slot', outgoing: pendingAdd.replace, incoming: pendingAdd.tile }
-        : { type: 'add_slot', tile: pendingAdd.tile },
-    );
-  }, [pendingAdd, slots, send]);
+    const ready = pendingAdds.filter((p) => slots?.candidates.some((c) => c.tile === p.tile));
+    if (!slots || ready.length === 0) return;
+    setPendingAdds((cur) => cur.filter((p) => !ready.includes(p)));
+    void (async () => {
+      for (const p of ready) {
+        if (slots.order.includes(p.tile)) continue;
+        await send(
+          p.replace != null
+            ? { type: 'swap_slot', outgoing: p.replace, incoming: p.tile }
+            : { type: 'add_slot', tile: p.tile },
+        );
+      }
+    })();
+  }, [pendingAdds, slots, send]);
+  /** Live's "N selected → Add to multiview" (the desktop's batch play): one game after another. */
+  const addMany = useCallback(
+    async (games: GameView[]) => {
+      for (const g of games) {
+        const s = snapRef.current;
+        const t = s?.tiles.find((x) => x.gameId === g.id && x.source);
+        if (t) {
+          if (!s?.slots?.order.includes(t.index)) await send({ type: 'add_slot', tile: t.index });
+        } else {
+          await watchGame(g, (tile) => setPendingAdd({ tile, replace: null }));
+        }
+      }
+      setTab('multiview');
+    },
+    [send, watchGame, setPendingAdd],
+  );
+  /** A linear channel from a saved add-on; it becomes the program, as on the desktop. */
+  const watchChannel = useCallback(
+    async (ch: LinearChannel) => {
+      setPendingId(`ch:${ch.manifestUrl}:${ch.id}`);
+      try {
+        const tile = await bridge.watchChannel(ch.manifestUrl, ch.id, ch.type, ch.name);
+        await send({ type: 'feature', tile });
+        setTab('multiview');
+      } catch (e) {
+        toast(e instanceof Error ? e.message : `No stream for ${ch.name}`);
+      } finally {
+        setPendingId(null);
+      }
+    },
+    [bridge, send, toast],
+  );
+  /** Star a team on Live (the desktop's rule: at most 40). */
+  const toggleTeam = useCallback(
+    (team: FavoriteTeam) => {
+      const cur = settingsRef.current.favoriteTeams;
+      const key = favoriteKey(team.sport, team.id);
+      const has = cur.some((t) => favoriteKey(t.sport, t.id) === key);
+      if (!has && cur.length >= 40) {
+        toast('You can star up to 40 teams');
+        return;
+      }
+      const favoriteTeams = has ? cur.filter((t) => favoriteKey(t.sport, t.id) !== key) : [...cur, team];
+      const next = { ...settingsRef.current, favoriteTeams };
+      settingsRef.current = next;
+      setSettings(next);
+      void bridge.saveSettings({ favoriteTeams }).then(
+        (saved) => {
+          settingsRef.current = saved;
+          setSettings(saved);
+        },
+        (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
+      );
+    },
+    [bridge, toast],
+  );
+  const channels = useLinearChannels(bridge, settings.savedAddons);
 
   const onFrame = useCallback(
     (tile: number, frame: CapturedFrame) =>
@@ -1282,6 +1350,24 @@ export function MobileApp({
                 setFeedsOpen(false);
               }}
               bridge={bridge}
+              channels={channels}
+              slotScores={slotScores}
+              onAddMany={(games) => void addMany(games)}
+              onToggleTeam={toggleTeam}
+              onWatchChannel={(ch) => void watchChannel(ch)}
+              onShow={(tile) => {
+                if (snap.featured !== tile) void send({ type: 'feature', tile });
+                setTab('multiview');
+              }}
+              onRemoveTile={removeFromScreen}
+              onQueuePick={(tile) => {
+                void send({ type: 'feature', tile });
+                setTab('multiview');
+              }}
+              onDataSettings={() => {
+                setSettingsOpen(true);
+                setPage('data');
+              }}
             />
           )}
           {tab === 'news' && !feedsOpen && (
