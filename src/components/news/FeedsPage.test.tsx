@@ -213,7 +213,7 @@ describe('FeedsPage', () => {
     expect(removed.newsFeeds.some((f) => f.id === 'espn-ncf')).toBe(true);
   });
 
-  it('does not add a feed that is already in the list', async () => {
+  it('does not add a feed that is already in the list, and says so visibly', async () => {
     const user = userEvent.setup();
     const bridge = mockBridge();
     function Harness() {
@@ -221,14 +221,41 @@ describe('FeedsPage', () => {
       return <FeedsPage bridge={bridge} settings={current} now={0} onChange={setCurrent} onBack={vi.fn()} />;
     }
     render(<Harness />);
-    for (let i = 0; i < 2; i++) {
-      await user.type(screen.getByRole('textbox', { name: 'Feed address' }), 'https://example.org/rss');
-      await user.click(screen.getByRole('button', { name: 'Add' }));
-      await user.click(await screen.findByRole('button', { name: 'Add feed' }));
-    }
+    await user.type(screen.getByRole('textbox', { name: 'Feed address' }), 'https://example.org/rss');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await user.click(await screen.findByRole('button', { name: 'Add feed' }));
+    expect(bridge.saveSettings).toHaveBeenCalledTimes(1);
+    expect(bridge.checkFeed).toHaveBeenCalledTimes(1);
+
+    await user.type(screen.getByRole('textbox', { name: 'Feed address' }), 'https://example.org/rss');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    const notice = await screen.findByRole('status');
+    expect(notice).toBeVisible();
+    expect(notice).not.toHaveClass('sr-only');
+    expect(notice).toHaveTextContent('My feed is already in your feeds at that address');
+    expect(screen.queryByRole('button', { name: 'Add feed' })).toBeNull();
+    expect(bridge.checkFeed).toHaveBeenCalledTimes(1);
     expect(bridge.saveSettings).toHaveBeenCalledTimes(1);
     expect(screen.getAllByRole('switch', { name: /My feed/ })).toHaveLength(1);
-    expect(screen.getByText('My feed is already in your feeds')).toBeInTheDocument();
+
+    // Editing the address clears it.
+    await user.type(screen.getByRole('textbox', { name: 'Feed address' }), '2');
+    expect(screen.queryByText(/already in your feeds/)).toBeNull();
+  });
+
+  it('a saved feed matches by address, not by id (the core makes its own ids)', async () => {
+    const user = userEvent.setup();
+    const bridge = mockBridge();
+    // As the shell stores it: the core's `u-…` id, not the one Add feed made.
+    const stored: NewsFeedPref = { ...userFeed, id: 'u-0123456789ab' };
+    render(
+      <FeedsPage bridge={bridge} settings={settings([stored])} now={0} onChange={vi.fn()} onBack={vi.fn()} />,
+    );
+    await user.type(screen.getByRole('textbox', { name: 'Feed address' }), 'https://www.example.org/rss/');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText(/Campus wire is already in your feeds/)).toBeVisible();
+    expect(bridge.checkFeed).not.toHaveBeenCalled();
+    expect(bridge.saveSettings).not.toHaveBeenCalled();
   });
 
   it('Alt+arrow reorder announces the position', async () => {

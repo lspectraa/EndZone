@@ -1218,6 +1218,27 @@
   color: var(--ink-2);
 }
 
+/* Add feed: the address is already saved. Visible, and a polite status for screen readers. */
+.add-dup {
+  margin: 0;
+  padding: 12px 16px;
+  background: var(--surf);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--amber);
+  font: 500 13px var(--f-ui);
+  color: var(--ink);
+}
+
+.add-dup b {
+  margin-right: 8px;
+  padding: 3px 8px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font: 800 10px var(--f-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .add-feed [role='radiogroup'] {
   display: flex;
   flex-wrap: wrap;

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Bridge } from '../../bridge';
 import { AddFeed } from '../../components/news/AddFeed';
 import { FeedRow } from '../../components/news/FeedRow';
+import { feedAtAddress } from '../../lib/newsFormat';
 import { useFeedStatuses } from '../../lib/useNews';
 import type { NewsFeedPref, Settings } from '../../types';
 import { PageHead } from '../parts';
@@ -34,10 +35,12 @@ export function Feeds({
     onChange(await bridge.saveSettings({ newsFeeds }));
   };
 
-  // A feed already in the list (same address) is not added twice.
+  // A feed already in the list (same address) is not added twice. Add feed says so first; this
+  // catches a save that races a settings change.
   const add = (feed: NewsFeedPref) => {
-    if (feeds.some((row) => row.id === feed.id)) {
-      setNotice(`${feed.label} is already in your feeds`);
+    const twin = feedAtAddress(feeds, feed.url);
+    if (twin) {
+      setNotice(`${twin.label} is already in your feeds`);
       return;
     }
     void save([...feeds, feed]);
@@ -93,6 +96,7 @@ export function Feeds({
           check={(url) => bridge.checkFeed(url)}
           onCancel={() => undefined}
           onSave={(feed) => add(feed)}
+          existing={(url) => feedAtAddress(feeds, url)}
         />
       </div>
       <p className="m-sub">Only add feeds you're allowed to use. EndZone shows the headline and links out.</p>

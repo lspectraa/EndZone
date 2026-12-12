@@ -2,6 +2,8 @@ import type { FeedStatusView } from '../types';
 import {
   afterCursor,
   ageFrom,
+  feedAddressKey,
+  feedAtAddress,
   attribution,
   dayGroup,
   feedStatusLine,
@@ -65,5 +67,28 @@ describe('newsFormat', () => {
     );
     expect(feedStatusShort({ ...base, state: 'paused' }, now)).toBe('Paused');
     expect(feedStatusLine({ ...base, state: 'new' }, now)).toBe('Not checked yet');
+  });
+});
+
+describe('feed addresses', () => {
+  it('match the way the core keys them, keeping the query', () => {
+    expect(feedAddressKey('https://www.Example.org/rss/')).toBe('example.org/rss');
+    expect(feedAddressKey('http://example.org/rss.xml')).toBe('example.org/rss');
+    expect(feedAddressKey('https://example.org')).toBe('example.org/');
+    expect(feedAddressKey('https://example.org/rss?team=a')).not.toBe(
+      feedAddressKey('https://example.org/rss?team=b'),
+    );
+    expect(feedAddressKey('')).toBeNull();
+    expect(feedAddressKey('ftp://example.org/rss')).toBeNull();
+  });
+
+  it('finds the saved feed by address whatever its id', () => {
+    const feeds = [
+      { id: 'espn-ncf', label: 'ESPN', url: '', enabled: true, builtin: true },
+      { id: 'u-0123456789ab', label: 'Mine', url: 'https://example.org/rss', enabled: true, builtin: false },
+    ];
+    expect(feedAtAddress(feeds, ' https://www.example.org/rss.xml ')?.label).toBe('Mine');
+    expect(feedAtAddress(feeds, 'https://example.org/other')).toBeUndefined();
+    expect(feedAtAddress(feeds, 'not a url')).toBeUndefined();
   });
 });

@@ -1,4 +1,28 @@
-import type { FeedStatusView, Sport } from '../types';
+import type { FeedStatusView, NewsFeedPref, Sport } from '../types';
+
+/**
+ * A feed address reduced the way the core's `feed_key` does (host without `www.`, no scheme, no
+ * trailing `/` or `.xml`), keeping the query so `?team=a` and `?team=b` stay two feeds.
+ */
+export function feedAddressKey(url: string): string | null {
+  try {
+    const u = new URL(url.trim());
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    const host = u.host.startsWith('www.') ? u.host.slice(4) : u.host;
+    let path = u.pathname.replace(/\/+$/, '');
+    if (path.endsWith('.xml')) path = path.slice(0, -4);
+    return `${host}${path || '/'}${u.search}`;
+  } catch {
+    return null;
+  }
+}
+
+/** The saved feed at this address, if any. Ids can't be compared: the core makes its own. */
+export function feedAtAddress(feeds: NewsFeedPref[], url: string): NewsFeedPref | undefined {
+  const key = feedAddressKey(url);
+  if (key == null) return undefined;
+  return feeds.find((feed) => feedAddressKey(feed.url) === key);
+}
 
 /** A picture URL only when it is the shell's local `ezimg:` cache; anything else is not loaded. */
 export function localImage(url: string | null | undefined): string | null {

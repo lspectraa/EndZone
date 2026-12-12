@@ -49,10 +49,12 @@ interface Props {
   onCancel: () => void;
   /** Phone: the team field sits under More. */
   teamUnderMore?: boolean;
+  /** The feed already saved at an address, if any; that address is not checked or added again. */
+  existing?: (url: string) => NewsFeedPref | undefined;
 }
 
 /** Paste a feed address, see what it contains, then save it. */
-export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }: Props) {
+export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false, existing }: Props) {
   const [url, setUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [probe, setProbe] = useState<FeedCheck | null>(null);
@@ -60,12 +62,21 @@ export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }:
   const [sport, setSport] = useState<Sport | null>(null);
   const [team, setTeam] = useState('');
   const [busy, setBusy] = useState(false);
+  const [twin, setTwin] = useState<NewsFeedPref | null>(null);
 
   const run = async (next: string) => {
     const problem = validateHttpUrl(next);
+    setTwin(null);
     if (problem) {
       setError(problem);
       setProbe(null);
+      return;
+    }
+    const saved = existing?.(next);
+    if (saved) {
+      setError(null);
+      setProbe(null);
+      setTwin(saved);
       return;
     }
     setBusy(true);
@@ -88,6 +99,7 @@ export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }:
     setUrl('');
     setError(null);
     setProbe(null);
+    setTwin(null);
     setName('');
     setSport(null);
     setTeam('');
@@ -130,6 +142,7 @@ export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }:
             setUrl(e.target.value);
             // A check is for the address it ran on; an edited address has to be checked again.
             setProbe(null);
+            setTwin(null);
           }}
         />
         <button type="submit" className="fbtn sm" disabled={busy}>
@@ -137,6 +150,11 @@ export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }:
         </button>
       </div>
       {error && <p role="alert">{error}</p>}
+      {twin && (
+        <p className="add-dup" role="status">
+          <b>Already added</b> {twin.label} is already in your feeds at that address.
+        </p>
+      )}
       {probe && ok && (
         <div className="add-ok">
           <ul>
