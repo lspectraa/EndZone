@@ -19,12 +19,24 @@ interface Props {
   controls?: boolean;
   /** CSS order so the cell sits in an empty wall slot. */
   order?: number;
+  /** No auto-rotation; a Next set button instead. Defaults to the system setting. */
+  reducedMotion?: boolean;
 }
 
-function specFor(narrow: boolean, controls: boolean): RowSpec {
+/** As the desktop's filler (news/HeadlineFiller.tsx): a new set every 20 s. */
+export const ROTATE_MS = 20_000;
+
+function prefersReduced(): boolean {
+  return (
+    typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function specFor(narrow: boolean, controls: boolean, reduced: boolean): RowSpec {
   return {
     header: controls ? 0 : 22,
-    footer: 0,
+    // The 44 px Next set button and its gap, only when motion is reduced (as on the desktop).
+    footer: reduced ? 50 : 0,
     row: narrow ? 44 : 64,
     gap: 6,
     padY: 8,
@@ -43,7 +55,9 @@ export function MobileHeadlineFiller({
   height = 220,
   controls = false,
   order,
+  reducedMotion,
 }: Props) {
+  const reduced = reducedMotion ?? prefersReduced();
   const ref = useRef<HTMLElement>(null);
   const [measured, setMeasured] = useState(width);
   useEffect(() => {
@@ -59,26 +73,43 @@ export function MobileHeadlineFiller({
     return () => observer.disconnect();
   }, []);
   const narrow = measured < 150;
-  const fit = useRowFit(ref, specFor(narrow, controls), height);
-  const shown = fit.rows > 0 ? cards.slice(0, fit.rows) : [];
+  const fit = useRowFit(ref, specFor(narrow, controls, reduced), height);
+  const rows = fit.rows;
+  const pages = rows > 0 ? Math.max(1, Math.ceil(cards.length / rows)) : 1;
+  const [turn, setTurn] = useState(0);
+  const [held, setHeld] = useState(false);
+  // The list or the room can shrink between snapshots; the page wraps instead of going blank.
+  const page = turn % pages;
+  const shown = rows > 0 ? cards.slice(page * rows, page * rows + rows) : [];
+  useEffect(() => {
+    if (reduced || held || rows < 1 || pages < 2) return;
+    const id = window.setInterval(() => setTurn((n) => n + 1), ROTATE_MS);
+    return () => window.clearInterval(id);
+  }, [reduced, held, rows, pages]);
+  const start = offset + page * rows + 1;
+  const end = offset + page * rows + shown.length;
   return (
     <section
       ref={ref}
-      className={`m-hfill${narrow ? ' narrow' : ''}${controls ? ' ctl' : ''}`}
+      className={`m-hfill${narrow ? ' narrow' : ''}${controls ? ' ctl' : ''}${reduced ? ' rm' : ''}`}
       data-filler="true"
       aria-label={
-        shown.length > 0
-          ? `Headlines, ${offset + 1} to ${offset + shown.length} of ${total}, no sound`
-          : 'Headlines, no sound'
+        shown.length > 0 ? `Headlines, ${start} to ${end} of ${total}, no sound` : 'Headlines, no sound'
       }
       style={order == null ? undefined : { order }}
+      // Held while focused or pressed, as the desktop pauses while you point at it.
+      onFocus={() => setHeld(true)}
+      onBlur={() => setHeld(false)}
+      onPointerDown={() => setHeld(true)}
+      onPointerUp={() => setHeld(false)}
+      onPointerCancel={() => setHeld(false)}
     >
       {fit.showHeader && (
         <header>
           <span className="m-hfill-k">Headlines</span>
           {shown.length > 0 && !narrow && (
             <span className="m-hfill-of" aria-hidden="true">
-              {offset + 1}–{offset + shown.length} of {total}
+              {start}–{end} of {total}
             </span>
           )}
           <span className="news-nosound">No sound</span>
@@ -113,6 +144,11 @@ export function MobileHeadlineFiller({
           );
         })}
       </ul>
+      {reduced && pages > 1 && fit.showFooter && (
+        <button type="button" className="m-hfill-next" onClick={() => setTurn((n) => n + 1)}>
+          Next set ›
+        </button>
+      )}
     </section>
   );
 }

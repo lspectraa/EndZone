@@ -23,6 +23,8 @@ Requested by Spectra on 2026-12-10 (approved mockups `endzone-news/2026-12-10/fi
   Remove tile. Remove and Swap work on the audio or program tile: its audio moves to the next game
   first. Kept finals on small tiles get Close; the stream error card gets Sources; the audio chip
   is a button with the director off; the break band covers halftime, intermission and delays.
+- **Phone headline fillers rotate** like the desktop's: a new set every 20 s, held while pressed
+  or focused; with reduced motion they stay put and show Next set ›.
 - **Removed:** spoiler-free mode (an old setting is ignored).
 - **Fixed:** a spare multiview tile stayed blank when more tiles existed than were shown.
 - **Security:** the CSP `img-src` adds only the local `ezimg:` scheme; feeds are parsed as plain

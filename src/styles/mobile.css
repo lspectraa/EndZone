@@ -3038,6 +3038,22 @@
 .m-hfill.narrow strong {
   -webkit-line-clamp: 2;
 }
+/* Reduced motion: no rotation; a 44 px Next set button (the portrait heights fit one row with it). */
+.m-hfill .m-hfill-next {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 44px;
+  margin-top: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  background: var(--news-chip);
+  color: var(--ink);
+  font: 800 11px var(--f-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
 .m-gtabs [role='tablist'] {
   display: flex;
   gap: 8px;
