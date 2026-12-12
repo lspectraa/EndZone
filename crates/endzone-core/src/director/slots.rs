@@ -715,6 +715,23 @@ pub fn swap(
     Ok(next)
 }
 
+/// Trade places: two shown tiles swap screen positions. Nothing leaves the screen, so pins,
+/// protection and the program and audio tiles are untouched; only the order changes.
+pub fn trade(s: &SlotState, a: u8, b: u8) -> Result<SlotState, SlotRefusal> {
+    let (Some(ia), Some(ib)) = (
+        s.order.iter().position(|t| *t == a),
+        s.order.iter().position(|t| *t == b),
+    ) else {
+        return Err(SlotRefusal::NotShown);
+    };
+    if ia == ib {
+        return Err(SlotRefusal::AlreadyShown);
+    }
+    let mut next = s.clone();
+    next.order.swap(ia, ib);
+    Ok(next)
+}
+
 /// Add a game from the Games list: a free screen, else over the weakest unpinned tile.
 pub fn add(
     s: &SlotState,
@@ -814,6 +831,7 @@ pub enum SlotAction {
     Keep { id: u64 },
     Pin { tile: u8 },
     Swap { outgoing: u8, incoming: u8 },
+    Trade { a: u8, b: u8 },
     Add { tile: u8 },
     Remove { tile: u8 },
 }
@@ -892,6 +910,7 @@ impl SlotLayer {
             SlotAction::Keep { id } => keep(s, &input, &rules, id),
             SlotAction::Pin { tile } => toggle_pin(s, &input, &rules, tile),
             SlotAction::Swap { outgoing, incoming } => swap(s, &input, &rules, outgoing, incoming),
+            SlotAction::Trade { a, b } => trade(s, a, b),
             SlotAction::Add { tile } => add(s, &input, &rules, tile),
             SlotAction::Remove { tile } => remove(s, &input, &rules, tile),
         }?;

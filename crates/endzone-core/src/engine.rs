@@ -371,6 +371,8 @@ pub enum Command {
     PinSlot { tile: u8 },
     /// Put `incoming` on the phone screen where `outgoing` is.
     SwapSlot { outgoing: u8, incoming: u8 },
+    /// Two tiles on the phone's screens trade places.
+    TradeSlots { a: u8, b: u8 },
     /// Put a tile on the phone's screens (a free screen, else the weakest unpinned one).
     AddSlot { tile: u8 },
     /// Take a tile off the phone's screens for a while.
@@ -1377,6 +1379,9 @@ impl Engine {
             Command::PinSlot { tile } => self.slot_action(now, SlotAction::Pin { tile }, &mut res),
             Command::SwapSlot { outgoing, incoming } => {
                 self.slot_action(now, SlotAction::Swap { outgoing, incoming }, &mut res)
+            }
+            Command::TradeSlots { a, b } => {
+                self.slot_action(now, SlotAction::Trade { a, b }, &mut res)
             }
             Command::AddSlot { tile } => self.slot_action(now, SlotAction::Add { tile }, &mut res),
             Command::RemoveSlot { tile } => {

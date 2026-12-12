@@ -194,8 +194,8 @@ and fails on overlaps (toast vs dock, final card vs toast, stage under the nav) 
 - **The 4-tile layer** runs in the core (`crates/endzone-core/src/director/slots.rs`) on the
   engine clock: required tiles (the one you hear, the program), pins, silent fills, at most one
   margin promotion per tick, break grace, Keep = revert + suppress. The phone turns it on with
-  `set_slots` and reads `snap.slots`; Keep, pin, swap, add and remove are engine commands. The
-  swap margin is the director's switch margin (`directorMargin`, 0–40, default 12).
+  `set_slots` and reads `snap.slots`; Keep, pin, swap, trade places, add and remove are engine
+  commands. The swap margin is the director's switch margin (`directorMargin`, 0–40, default 12).
 - **One wall.** All playing tiles live in one grid ordered with CSS `order`, so a stream never
   reloads when you switch between Multiview, Player and PiP.
 - **Native media plugin** (`src-tauri/gen/android/.../EndZoneMediaPlugin.kt`), reached only

@@ -652,6 +652,7 @@ fn security_and_architecture_docs_match_the_commands() {
         ("KeepSlot", "keep_slot"),
         ("PinSlot", "pin_slot"),
         ("SwapSlot", "swap_slot"),
+        ("TradeSlots", "trade_slots"),
         ("AddSlot", "add_slot"),
         ("RemoveSlot", "remove_slot"),
     ] {

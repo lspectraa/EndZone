@@ -691,6 +691,27 @@ fn remove_refuses_the_audio_tile_refills_and_keeps_the_removed_game_off() {
 }
 
 #[test]
+fn trade_swaps_two_shown_screens_and_changes_nothing_else() {
+    // Program 0 holds the audio; pin 2 so a pin has to survive the trade.
+    let o = lp(0, 0);
+    let (s, t) = settled(&SIX, &o);
+    let mut s = toggle_pin(&s, &inp(t, &SIX, &o), &rules(), 2).unwrap();
+    s.last = None;
+    assert_eq!(s.order, [0, 1, 2, 3]);
+    let traded = trade(&s, 0, 3).unwrap();
+    assert_eq!(traded.order, [3, 1, 2, 0]);
+    assert_eq!(traded.pins, s.pins);
+    assert_eq!(traded.suppressed, s.suppressed);
+    assert_eq!(traded.promoted_at, s.promoted_at);
+    assert!(traded.last.is_none(), "a trade is no promotion");
+    // The next step keeps the user's arrangement.
+    assert_eq!(run(&traded, &inp(t + 1, &SIX, &o)).order, [3, 1, 2, 0]);
+    assert_eq!(trade(&s, 1, 5), Err(SlotRefusal::NotShown));
+    assert_eq!(trade(&s, 9, 1), Err(SlotRefusal::NotShown));
+    assert_eq!(trade(&s, 1, 1), Err(SlotRefusal::AlreadyShown));
+}
+
+#[test]
 fn swap_puts_the_game_in_that_screen_protects_it_and_keeps_the_old_one_off() {
     let o = lp(0, 0);
     let (s, t) = settled(&SIX, &o);
@@ -1529,6 +1550,22 @@ mod real {
             shown(&s).contains(&0),
             "after the removal window the program can return"
         );
+    }
+
+    #[test]
+    fn two_shown_tiles_trade_places_on_the_engine() {
+        let (mut e, s) = phone();
+        let before = shown(&s).to_vec();
+        let (a, b) = (before[0], before[before.len() - 1]);
+        assert!(e.command(2_000, Command::TradeSlots { a, b }).ok);
+        let s = e.tick(2_000);
+        let mut want = before.clone();
+        want.swap(0, before.len() - 1);
+        assert_eq!(shown(&s), want.as_slice());
+        let off = (0..6u8).find(|t| !before.contains(t)).unwrap();
+        let r = e.command(2_500, Command::TradeSlots { a, b: off });
+        assert!(!r.ok);
+        assert_eq!(r.message.as_deref(), Some(SlotRefusal::NotShown.message()));
     }
 
     #[test]

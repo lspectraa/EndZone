@@ -212,11 +212,13 @@ export function applySlots(s: UiSnapshot, o: SlotOverrides): UiSnapshot {
 
 type SlotCommand = Extract<
   Command,
-  { type: 'set_slots' | 'keep_slot' | 'pin_slot' | 'swap_slot' | 'add_slot' | 'remove_slot' }
+  { type: 'set_slots' | 'keep_slot' | 'pin_slot' | 'swap_slot' | 'trade_slots' | 'add_slot' | 'remove_slot' }
 >;
 
 export function isSlotCommand(cmd: Command): cmd is SlotCommand {
-  return ['set_slots', 'keep_slot', 'pin_slot', 'swap_slot', 'add_slot', 'remove_slot'].includes(cmd.type);
+  return ['set_slots', 'keep_slot', 'pin_slot', 'swap_slot', 'trade_slots', 'add_slot', 'remove_slot'].includes(
+    cmd.type,
+  );
 }
 
 /**
@@ -286,6 +288,17 @@ export function slotCommand(cur: UiSnapshot | null, o: SlotOverrides, cmd: SlotC
       o.off.add(cmd.outgoing);
       o.off.delete(cmd.incoming);
       o.unplayableOff.delete(cmd.incoming);
+      break;
+    }
+    case 'trade_slots': {
+      const a = order.indexOf(cmd.a);
+      const b = order.indexOf(cmd.b);
+      if (a < 0 || b < 0) return no(SLOT_REFUSAL.notShown);
+      if (a === b) return no(SLOT_REFUSAL.alreadyShown);
+      const next = order.slice();
+      next[a] = cmd.b;
+      next[b] = cmd.a;
+      o.order = next;
       break;
     }
     case 'add_slot': {

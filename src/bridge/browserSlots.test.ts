@@ -128,6 +128,28 @@ describe('browser preview: the phone screens (approximate mirror of director/slo
     stop();
   });
 
+  it('trade_slots swaps two shown screens, as the core does', async () => {
+    const { b, on, slots, stop } = await open();
+    await on();
+    const before = slots().order;
+    const [a, z] = [before[0]!, before[before.length - 1]!];
+    expect((await b.command({ type: 'trade_slots', a, b: z })).ok).toBe(true);
+    const want = before.slice();
+    want[0] = z;
+    want[want.length - 1] = a;
+    expect(slots().order).toEqual(want);
+    const off = [0, 1, 2, 3, 4, 5, 6].find((t) => !want.includes(t))!;
+    expect(await b.command({ type: 'trade_slots', a, b: off })).toEqual({
+      ok: false,
+      message: SLOT_REFUSAL.notShown,
+    });
+    expect(await b.command({ type: 'trade_slots', a, b: a })).toEqual({
+      ok: false,
+      message: SLOT_REFUSAL.alreadyShown,
+    });
+    stop();
+  });
+
   it('promo=1 shows one director promotion; Keep puts the old game back', async () => {
     const { b, on, slots, stop } = await open('promo=1');
     await on();
