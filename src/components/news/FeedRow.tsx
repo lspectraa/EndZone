@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { FEED_SPORT_CHOICES } from '../../lib/feedSports';
 import { sportLabel } from '../../lib/format';
 import { feedStatusLine } from '../../lib/newsFormat';
@@ -46,6 +46,7 @@ export function FeedRow({
   const [name, setName] = useState(feed.label);
   const [sport, setSport] = useState<string | null>(feed.sport ?? null);
   const [team, setTeam] = useState(feed.team ?? '');
+  const sportCaption = useId();
   const editable = !feed.builtin && onEdit != null;
   const startEdit = (what: 'name' | 'tag') => {
     setName(feed.label);
@@ -218,18 +219,21 @@ export function FeedRow({
             </label>
           ) : (
             <>
-              <div role="radiogroup" aria-label="Sport" className="feed-edit-sports">
-                {FEED_SPORT_CHOICES.map((choice) => (
-                  <button
-                    key={choice.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={sport === choice.sport}
-                    onClick={() => setSport(choice.sport)}
-                  >
-                    {choice.label}
-                  </button>
-                ))}
+              <div className="feed-edit-sport">
+                <span id={sportCaption}>Sport</span>
+                <div role="radiogroup" aria-labelledby={sportCaption} className="feed-edit-sports">
+                  {FEED_SPORT_CHOICES.map((choice) => (
+                    <button
+                      key={choice.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={sport === choice.sport}
+                      onClick={() => setSport(choice.sport)}
+                    >
+                      {choice.label}
+                    </button>
+                  ))}
+                </div>
               </div>
               <label>
                 Team

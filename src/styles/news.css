@@ -1047,7 +1047,8 @@
   border-top: 1px solid var(--line);
 }
 
-.feed-edit label {
+.feed-edit label,
+.feed-edit-sport {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1076,6 +1077,10 @@
   outline-offset: 1px;
 }
 
+.feed-edit-sport {
+  flex-basis: 100%;
+}
+
 .feed-edit-sports {
   flex-basis: 100%;
   display: flex;
@@ -1090,6 +1095,8 @@
   background: transparent;
   color: var(--ink-2);
   font: 800 12px var(--f-ui);
+  letter-spacing: normal;
+  text-transform: none;
   cursor: pointer;
 }
 

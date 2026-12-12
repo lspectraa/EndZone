@@ -317,6 +317,9 @@ describe('FeedsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Actions for Campus wire' }));
     await user.click(screen.getByRole('menuitem', { name: 'Sport and team' }));
     const form = screen.getByRole('form', { name: 'Sport and team for Campus wire' });
+    // The visible "Sport" caption names the choices, like the Team label names its box.
+    expect(within(form).getByText('Sport')).toBeVisible();
+    expect(within(form).getByRole('radiogroup', { name: 'Sport' })).toBeInTheDocument();
     expect(within(form).getByRole('radio', { name: 'CFB' })).toHaveAttribute('aria-checked', 'true');
     expect(within(form).getByRole('textbox', { name: 'Team' })).toHaveValue('cedar');
     await user.click(within(form).getByRole('radio', { name: 'Pro BB' }));
