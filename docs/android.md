@@ -189,8 +189,10 @@ in `localStorage` as `endzone.ui`). Preview switches used by the captures:
 `&page=director|phone`, `&insets=s26`, `&freeze=1`, `&logos=demo`, `&promo=1` (a director
 promotion, so the Keep toast shows) and `&provider=N` (tile N becomes a provider-window tile).
 
-`npm run build && npm run screenshots:mobile -- --out <dir>` captures 16 screens at 412 × 915
-and fails on overlaps (toast vs dock, final card vs toast, stage under the nav) or clipped text.
+`npm run build && npm run screenshots:mobile -- --out <dir>` captures 39 screens at 412 × 915
+(landscape ones at 915 × 412) and fails on overlaps (toast vs dock, final card vs toast, stage
+under the nav), clipped text, or an app shell that scrolled. `&favs=demo` stars two demo teams
+and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures.
 
 ## How it works
 

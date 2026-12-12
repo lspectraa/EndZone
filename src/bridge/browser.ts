@@ -225,6 +225,10 @@ export interface PreviewParams {
   sources: boolean;
   /** `checks=slow`: demo Check / Refresh take a few seconds, to capture the loading line. */
   slowChecks: boolean;
+  /** `favs=demo`: with no starred teams saved, star two of the demo slate's (team pills, Your teams). */
+  favs: boolean;
+  /** `feeds=failing`: the second feed that is on reports a failure (attention line, Fix it band). */
+  feedFailing: boolean;
 }
 
 /**
@@ -276,6 +280,8 @@ export function previewParams(search: string): PreviewParams {
     channels: q.get('channels') === 'demo',
     sources: q.get('sources') === 'demo',
     slowChecks: q.get('checks') === 'slow',
+    favs: q.get('favs') === 'demo',
+    feedFailing: q.get('feeds') === 'failing',
   };
 }
 
@@ -955,7 +961,18 @@ export class BrowserBridge implements Bridge {
       base = DEFAULT_SETTINGS;
     }
     if (this.preview.channels && base.savedAddons.length === 0) {
-      return { ...base, savedAddons: [{ name: 'Demo lineup', url: 'https://example.invalid/demo-addon' }] };
+      base = { ...base, savedAddons: [{ name: 'Demo lineup', url: 'https://example.invalid/demo-addon' }] };
+    }
+    if (this.preview.favs && base.favoriteTeams.length === 0) {
+      await this.load();
+      const games = (this.frames[this.i]?.games ?? []) as GameView[];
+      const favoriteTeams = games.slice(0, 2).map((g) => ({
+        id: g.home.id,
+        name: g.home.name,
+        abbr: g.home.abbr,
+        sport: g.sport ?? 'college_football',
+      }));
+      base = { ...base, favoriteTeams };
     }
     return base;
   }
@@ -1156,17 +1173,19 @@ export class BrowserBridge implements Bridge {
       rev: 1,
       counts: { stories: all.length, feedsOn, forYourTeams: 0 },
       updatedAt: this.frames[this.i]?.now ?? null,
-      failing: 0,
+      failing: this.preview.feedFailing ? 1 : 0,
       stale: false,
     };
   }
 
-  /** Every saved feed answers in the demo (paused when off); nothing is fetched. */
+  /** Every saved feed answers in the demo (paused when off; `feeds=failing` breaks one); nothing is fetched. */
   async getFeeds(): Promise<FeedStatusView[]> {
     await this.load();
     const now = this.frames[this.i]?.now ?? null;
     const stories = this.demoNews().length;
-    return (await this.getSettings()).newsFeeds.map((feed, order) => ({
+    const feeds = (await this.getSettings()).newsFeeds;
+    const failing = this.preview.feedFailing ? feeds.filter((f) => f.enabled)[1]?.id : undefined;
+    return feeds.map((feed, order) => ({
       id: feed.id,
       label: feed.label,
       host: hostOf(feed.url),
@@ -1175,10 +1194,15 @@ export class BrowserBridge implements Bridge {
       sport: null,
       team: feed.team ?? null,
       order,
-      state: feed.enabled ? ('working' as const) : ('paused' as const),
-      reason: null,
-      lastOkAt: feed.enabled ? now : null,
-      items: feed.enabled ? stories : 0,
+      state:
+        feed.id === failing
+          ? ('failing' as const)
+          : feed.enabled
+            ? ('working' as const)
+            : ('paused' as const),
+      reason: feed.id === failing ? 'The address answered 503 three times' : null,
+      lastOkAt: feed.enabled && feed.id !== failing ? now : null,
+      items: feed.enabled && feed.id !== failing ? stories : 0,
       hasImages: false,
     }));
   }

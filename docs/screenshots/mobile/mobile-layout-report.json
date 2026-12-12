@@ -159,6 +159,66 @@
       "finals": []
     }
   },
+  "swap-sheet": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": [
+        0,
+        0,
+        412,
+        747
+      ],
+      "finals": []
+    }
+  },
+  "picture-sheet": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": [
+        0,
+        0,
+        412,
+        747
+      ],
+      "finals": []
+    }
+  },
+  "controls-sheet-captions": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": [
+        0,
+        0,
+        412,
+        747
+      ],
+      "finals": []
+    }
+  },
   "player": {
     "problems": [],
     "boxes": {
@@ -321,6 +381,51 @@
       "finals": []
     }
   },
+  "live-filters-channels": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": null,
+      "finals": []
+    }
+  },
+  "live-multiselect": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": null,
+      "finals": []
+    }
+  },
+  "live-your-teams": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": null,
+      "finals": []
+    }
+  },
   "news": {
     "problems": [],
     "boxes": {
@@ -336,7 +441,97 @@
       "finals": []
     }
   },
+  "news-team-filter": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": null,
+      "finals": []
+    }
+  },
+  "news-feed-status": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": null,
+      "finals": []
+    }
+  },
   "feeds": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": null,
+      "finals": []
+    }
+  },
+  "feeds-failing-check-all": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": null,
+      "finals": []
+    }
+  },
+  "feeds-where-stories-show": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": null,
+      "finals": []
+    }
+  },
+  "settings-news-clips": {
+    "problems": [],
+    "boxes": {
+      "toast": null,
+      "dock": null,
+      "nav": [
+        0,
+        815,
+        412,
+        100
+      ],
+      "stage": null,
+      "finals": []
+    }
+  },
+  "settings-phone-pictures": {
     "problems": [],
     "boxes": {
       "toast": null,

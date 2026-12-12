@@ -266,6 +266,25 @@ describe('browser preview switches', () => {
     stop();
   });
 
+  it('favs=demo stars two demo teams and feeds=failing breaks one feed', async () => {
+    expect(previewParams('?favs=demo').favs).toBe(true);
+    expect(previewParams('?feeds=failing').feedFailing).toBe(true);
+    expect(previewParams('').favs || previewParams('').feedFailing).toBe(false);
+    const { snap, b, stop } = await open('favs=demo&feeds=failing');
+    const teams = (await b.getSettings()).favoriteTeams;
+    expect(teams).toHaveLength(2);
+    expect(teams.map((t) => t.id)).toEqual(
+      snap()
+        .games.slice(0, 2)
+        .map((g) => g.home.id),
+    );
+    const feeds = await b.getFeeds();
+    const on = (await b.getSettings()).newsFeeds.filter((f) => f.enabled);
+    expect(feeds.filter((f) => f.state === 'failing').map((f) => f.id)).toEqual([on[1]?.id]);
+    expect((await b.getNews()).failing).toBe(1);
+    stop();
+  });
+
   it('provider=N makes tile N a provider-window source (placeholder URL)', async () => {
     const { snap, stop } = await open('provider=3');
     expect(tile(snap(), 2).source?.kind).toEqual({
