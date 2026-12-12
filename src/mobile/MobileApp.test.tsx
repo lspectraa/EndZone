@@ -888,11 +888,11 @@ describe('MobileApp Live page (desktop Live parity)', () => {
       type: 'tv',
       name: 'Harbor Network',
       description: '',
-      manifestUrl: 'https://addon.example/manifest.json',
+      manifestUrl: 'https://addon.example.org/manifest.json',
     };
     (bridge.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({
       ...(await bridge.getSettings()),
-      savedAddons: [{ name: 'Example', url: 'https://addon.example/manifest.json' }],
+      savedAddons: [{ name: 'Example', url: 'https://addon.example.org/manifest.json' }],
     });
     (bridge.listLinearChannels as ReturnType<typeof vi.fn>).mockResolvedValue([ch]);
     (bridge.watchChannel as ReturnType<typeof vi.fn>).mockResolvedValue(6);
@@ -909,7 +909,7 @@ describe('MobileApp Live page (desktop Live parity)', () => {
     await user.click(within(section).getByRole('button', { name: 'Watch Harbor Network' }));
     await waitFor(() =>
       expect(bridge.watchChannel).toHaveBeenCalledWith(
-        'https://addon.example/manifest.json',
+        'https://addon.example.org/manifest.json',
         'hn',
         'tv',
         'Harbor Network',
