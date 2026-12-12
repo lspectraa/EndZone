@@ -9,15 +9,18 @@ import { Dialog } from '../components/Dialog';
 import { SettingsPanel } from '../components/SettingsPanel';
 import type { SectionId } from '../components/settings/parts';
 import { matchup } from '../lib/format';
+import { loadPicture, pictureKey, pictureLabel, savePicture, type PictureMode } from '../lib/picture';
 import type { Quality } from '../lib/multiview';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
-import type { CapturedFrame } from '../players';
-import type { Command, GameView, Settings, UiSnapshot } from '../types';
+import { webPlayable, type CapturedFrame } from '../players';
+import type { Command, GameView, Settings, TileView, UiSnapshot } from '../types';
 import { useAppUpdate } from '../updater/useAppUpdate';
 import { capacityFor, currentNet, loadPrefs, savePrefs, type MobilePrefs, type NetKind } from './lib/prefs';
 import {
   displayOrder,
   guardOf,
+  handoffTarget,
+  isRequired,
   layoutChoice,
   resolveLayout,
   type LayoutChoice,
@@ -34,7 +37,7 @@ import { INITIAL_FOCUS, onFocus, ownChange, userMuteChanged, type FocusState } f
 import { BACK, androidBack, useBackLayer } from '../lib/backStack';
 import { gameFor, isCommercial, playableHere, promotionText, sessionLine, tileName } from './lib/view';
 import type { TileRole } from './MobileTile';
-import { ControlsSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
+import { ControlsSheet, PictureSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
 import { Icon } from './parts';
 import { LandscapeRail } from './LandscapeRail';
 import { MobileHeadlineFiller } from './MobileHeadlineFiller';
@@ -61,8 +64,10 @@ import {
 } from './stage';
 
 type Overlay =
-  | { kind: 'controls' }
+  /** `tile`: the tile menu's Score sync opened it for that tile. */
+  | { kind: 'controls'; tile?: number }
   | { kind: 'slab'; tile: number }
+  | { kind: 'picture'; tile: number }
   | { kind: 'swap'; tile: number | null; liveOnly: boolean }
   | null;
 
@@ -79,7 +84,7 @@ interface MobilePreview {
   settings: boolean;
   player: boolean;
   pip: boolean;
-  sheet: 'controls' | 'slab' | 'swap' | null;
+  sheet: 'controls' | 'slab' | 'swap' | 'picture' | null;
   page: SettingsPage | null;
   layout: LayoutChoice | null;
   chrome: 'hidden' | null;
@@ -123,7 +128,7 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
     settings,
     player: get('player') === '1',
     pip: get('pip') === '1',
-    sheet: sheet === 'controls' || sheet === 'slab' || sheet === 'swap' ? sheet : null,
+    sheet: sheet === 'controls' || sheet === 'slab' || sheet === 'swap' || sheet === 'picture' ? sheet : null,
     page: page && PAGES.includes(page) ? (page as SettingsPage) : null,
     layout: layoutChoice(get('layout')),
     chrome: get('chrome') === 'hidden' ? 'hidden' : null,
@@ -178,6 +183,10 @@ export function MobileApp({
   const [feedsOpen, setFeedsOpen] = useState(preview.feeds);
   const [storyId, setStoryId] = useState<string | null>(null);
   const [docHidden, setDocHidden] = useState(typeof document !== 'undefined' && document.hidden);
+  /** Closed captions on the heard stream, for this session (as the desktop's CC button). */
+  const [captions, setCaptions] = useState(false);
+  /** Bumped when a Picture choice is saved, so the tiles read it again. */
+  const [, setPictureRev] = useState(0);
   /** Tiles whose stream is showing the error card. */
   const [broken, setBroken] = useState<Set<number>>(() => new Set());
   /** Broken tiles the user removed. They leave with the next `set_slots` and stay off for the removal window. */
@@ -352,6 +361,7 @@ export function MobileApp({
     sheetDone.current = true;
     if (preview.sheet === 'controls') setOverlay({ kind: 'controls' });
     else if (preview.sheet === 'slab') setOverlay({ kind: 'slab', tile: order[1] ?? order[0] ?? 0 });
+    else if (preview.sheet === 'picture') setOverlay({ kind: 'picture', tile: order[0] ?? 0 });
     else setOverlay({ kind: 'swap', tile: order[order.length - 1] ?? null, liveOnly: false });
   }, [preview.sheet, order]);
 
@@ -542,25 +552,132 @@ export function MobileApp({
     },
     [send, toast],
   );
+  const dropTile = useCallback(
+    (tile: number) => {
+      setDropped((prev) => {
+        if (prev.has(tile)) return prev;
+        const next = new Set(prev);
+        next.add(tile);
+        return next;
+      });
+      toast(`Tile ${tile + 1} off screen · the next best game fills it`);
+    },
+    [toast],
+  );
+  /** Hand the audio (and the program) from `from` to `to`; the core then lets `from` leave. */
+  const handOff = useCallback(
+    async (from: number, to: number) => {
+      const s = snapRef.current;
+      if (!s) return false;
+      if (s.directorOn) return send({ type: 'feature', tile: to });
+      let ok = true;
+      if ((s.audioTile ?? s.featured) === from) ok = await send({ type: 'set_audio_tile', tile: to });
+      if (ok && s.featured === from) ok = await send({ type: 'feature', tile: to });
+      return ok;
+    },
+    [send],
+  );
+  /** A screen change waiting for the core to see the hand-off (the next snapshot). */
+  const [pendingLeave, setPendingLeave] = useState<{
+    tile: number;
+    incoming: number | null;
+    at: number;
+  } | null>(null);
   const removeFromScreen = useCallback(
     (tile: number) => {
-      // A stream that won't play can be the program and the audio tile. Remove is refused
-      // then; listing it unplayable takes it off and the next game fills the screen.
+      const s = snapRef.current;
+      // A stream that won't play can be the program and the audio tile. Listing it unplayable
+      // takes it off and the next game fills the screen.
       if (brokenRef.current.has(tile)) {
-        setDropped((prev) => {
-          if (prev.has(tile)) return prev;
-          const next = new Set(prev);
-          next.add(tile);
-          return next;
-        });
-        toast(`Tile ${tile + 1} off screen · the next best game fills it`);
+        dropTile(tile);
+        return;
+      }
+      if (s && isRequired(s.audioTile, s.featured, tile)) {
+        // The core keeps the listening and program tiles on screen: give the role away first.
+        const to = handoffTarget(s.slots, s.tiles, tile);
+        if (to == null) {
+          dropTile(tile);
+          return;
+        }
+        void handOff(tile, to).then((ok) => ok && setPendingLeave({ tile, incoming: null, at: s.now }));
         return;
       }
       void send({ type: 'remove_slot', tile }).then(
         (ok) => ok && toast(`Tile ${tile + 1} off screen · the next best game fills it`),
       );
     },
-    [send, toast],
+    [send, toast, dropTile, handOff],
+  );
+  /** Swap: the incoming stream takes this screen. A listening or program tile hands its role over. */
+  const swapIn = useCallback(
+    (outgoing: number | null, incoming: number) => {
+      const s = snapRef.current;
+      if (outgoing == null) {
+        void send({ type: 'add_slot', tile: incoming });
+        return;
+      }
+      if (s && isRequired(s.audioTile, s.featured, outgoing)) {
+        void handOff(outgoing, incoming).then(
+          (ok) => ok && setPendingLeave({ tile: outgoing, incoming, at: s.now }),
+        );
+        return;
+      }
+      void send({ type: 'swap_slot', outgoing, incoming });
+    },
+    [send, handOff],
+  );
+  useEffect(() => {
+    if (!pendingLeave || !snap) return;
+    const { tile, incoming } = pendingLeave;
+    const order = snap.slots?.order ?? [];
+    if (isRequired(snap.audioTile, snap.featured, tile)) {
+      // The hand-off was refused or overtaken; give up after a few seconds.
+      if (snap.now - pendingLeave.at > 5_000) setPendingLeave(null);
+      return;
+    }
+    setPendingLeave(null);
+    if (!order.includes(tile)) return;
+    void (async () => {
+      // The new audio tile came on screen by itself (into a free screen or over the weakest
+      // one): it trades into this screen first, so the pick lands where the user asked.
+      if (incoming != null && order.includes(incoming))
+        await send({ type: 'trade_slots', a: tile, b: incoming });
+      if (incoming != null && !order.includes(incoming)) {
+        await send({ type: 'swap_slot', outgoing: tile, incoming });
+        return;
+      }
+      if (await send({ type: 'remove_slot', tile }))
+        toast(`Tile ${tile + 1} off screen · the next best game fills it`);
+    })();
+  }, [pendingLeave, snap, send, toast]);
+  const openSources = useCallback(() => {
+    setOverlay(null);
+    setSettingsOpen(true);
+    setPage('sources');
+  }, []);
+  /** Mute this tile (`clear_audio`), or listen to it; the desktop's Mute/Unmute and audio chip. */
+  const toggleAudio = useCallback(
+    (tile: number) => {
+      const s = snapRef.current;
+      if (!s) return;
+      if (s.directorOn) {
+        toast('The director has the audio · turn it off in Controls to pick');
+        return;
+      }
+      if (s.tiles.some((t) => t.index === tile && t.audible)) void send({ type: 'clear_audio' });
+      else listen(tile);
+    },
+    [send, listen, toast],
+  );
+  const findAnother = useCallback(
+    (tile: number) => {
+      toast('Finding another stream');
+      void bridge.findAnother(tile).then(
+        () => toast('Found another stream'),
+        (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
+      );
+    },
+    [bridge, toast],
   );
   const onStreamError = useCallback((tile: number, failed: boolean) => {
     setBroken((prev) => {
@@ -694,6 +811,17 @@ export function MobileApp({
     if (layout === 'single') return pos === 0 ? 'main' : 'hidden';
     return pos === 0 ? 'main' : 'bench';
   };
+  const hasPicture = (t: TileView) => {
+    const k = t.source?.kind;
+    return (
+      k?.kind === 'demo' ||
+      k?.kind === 'video_embed' ||
+      ((k?.kind === 'stream_url' || k?.kind === 'tuner') && webPlayable(k.url))
+    );
+  };
+  // The phone shows the whole picture until the user picks a crop (the desktop fills).
+  const cropFor = (t: TileView): PictureMode | null =>
+    hasPicture(t) ? loadPicture(pictureKey(t.source?.id, t.index), 'fit') : null;
   const items: WallTile[] = order.flatMap((i, pos) => {
     const t = snap.tiles.find((x) => x.index === i);
     if (!t) return [];
@@ -705,6 +833,7 @@ export function MobileApp({
         position: pos,
         pinned: !!slots?.pins.includes(i),
         promoted: !!last && last.kind !== 'manual' && last.incoming === i && snap.now - last.at < STAMP_MS,
+        crop: cropFor(t),
       },
     ];
   });
@@ -732,6 +861,20 @@ export function MobileApp({
       .sort((a, b) => b.score - a.score)[0];
     return r ? { tile: r.tile, label: r.matchup } : null;
   })();
+  /** The break band's "Listen to": the best live game on screen other than this one (as the desktop). */
+  const listenFor = (tile: number) => {
+    const t = snap.tiles.find((x) => x.index === tile);
+    if (!t?.brk.muted || view !== 'mv') return null;
+    const r = [...snap.scores]
+      .filter((x) => !x.excluded && x.tile !== tile && x.breakState === 'live' && shown.includes(x.tile))
+      .sort((a, b) => b.score - a.score || a.tile - b.tile)[0];
+    if (!r) return null;
+    const g = gameFor(
+      snap,
+      snap.tiles.find((x) => x.index === r.tile),
+    );
+    return { tile: r.tile, label: g ? `${g.away.abbr}–${g.home.abbr}` : `Tile ${r.tile + 1}` };
+  };
   // As on the desktop (plan §2.4): stories fill empty cells only next to a game that is on,
   // never next to commercials alone, and each cell gets its own stories.
   const gameOn = order.some((i) => {
@@ -752,63 +895,153 @@ export function MobileApp({
   const finalUp = items.some((w) => w.role !== 'hidden' && w.tile.brk.state === 'final');
 
   const slabTile = overlay?.kind === 'slab' ? snap.tiles.find((t) => t.index === overlay.tile) : undefined;
-  const slabItems: SlabItem[] = slabTile
-    ? [
-        {
-          id: 'listen',
-          label: 'Listen',
-          sub: `Make T${slabTile.index + 1} the audio tile`,
-          icon: 'speaker',
-          run: () => listen(slabTile.index),
-          disabled: listening === slabTile.index,
-        },
-        {
-          id: 'watch',
-          label: 'Watch full screen',
-          sub: 'Opens the single-game view',
-          icon: 'watch',
-          run: () => openPlayer(slabTile.index),
-        },
-        {
-          id: 'pin',
-          label: slots?.pins.includes(slabTile.index) ? 'Unpin tile' : 'Pin tile',
-          sub: slots?.pins.includes(slabTile.index)
-            ? 'The director may swap it again'
-            : 'Director won’t take it off',
-          icon: 'pin',
-          run: () => void send({ type: 'pin_slot', tile: slabTile.index }),
-        },
-        {
-          id: 'swap',
-          label: 'Swap game',
-          sub:
-            slabTile.index === listening
-              ? 'Has the audio · listen to another game first'
-              : slabTile.index === program
-                ? 'The program stays on screen'
-                : 'Pick another game for this screen',
-          icon: 'swap',
-          run: () => setTimeout(() => setOverlay({ kind: 'swap', tile: slabTile.index, liveOnly: false }), 0),
-          disabled: slabTile.index === listening || slabTile.index === program,
-        },
-        {
-          id: 'sync',
-          label: 'Score sync',
-          sub: `${slabTile.delayMs >= 0 ? '+' : ''}${(slabTile.delayMs / 1000).toFixed(1)} s · in Controls`,
-          icon: 'sync',
-          run: () => setTimeout(() => setOverlay({ kind: 'controls' }), 0),
-        },
-        {
-          id: 'remove',
-          label: 'Remove tile',
-          sub: 'The next best game fills the screen',
-          icon: 'remove',
-          run: () => removeFromScreen(slabTile.index),
-          disabled:
-            (slabTile.index === listening || slabTile.index === program) && !broken.has(slabTile.index),
-        },
-      ]
-    : [];
+  const slabItems: SlabItem[] = slabTile ? tileMenu(slabTile) : [];
+  const pictureTile =
+    overlay?.kind === 'picture' ? snap.tiles.find((t) => t.index === overlay.tile) : undefined;
+
+  /** The long-press menu: the desktop tile menu's actions, under the same conditions. */
+  function tileMenu(t: TileView): SlabItem[] {
+    const n = t.index + 1;
+    const st = t.brk.state;
+    const pinned = !!slots?.pins.includes(t.index);
+    const later = (next: Overlay) => () => setTimeout(() => setOverlay(next), 0);
+    const crop = cropFor(t);
+    const items: SlabItem[] = [];
+    if (t.audible) {
+      items.push({
+        id: 'mute',
+        label: 'Mute',
+        sub: snap!.directorOn
+          ? 'The director has the audio · turn it off in Controls'
+          : `Silence T${n} · no game is heard`,
+        icon: 'muted',
+        run: () => toggleAudio(t.index),
+        disabled: snap!.directorOn,
+      });
+    } else {
+      const autoMuted = listening === t.index && t.brk.muted && !t.kept;
+      items.push({
+        id: 'listen',
+        label: listening === t.index && !autoMuted ? 'Unmute' : 'Listen',
+        sub: autoMuted ? 'Auto-muted · the sound comes back on its own' : `Make T${n} the audio tile`,
+        icon: 'speaker',
+        run: () => listen(t.index),
+        disabled: autoMuted,
+      });
+    }
+    items.push(
+      {
+        id: 'watch',
+        label: 'Watch full screen',
+        sub: 'Opens the single-game view',
+        icon: 'watch',
+        run: () => openPlayer(t.index),
+      },
+      {
+        id: 'pin',
+        label: pinned ? 'Unpin tile' : 'Pin tile',
+        sub: pinned ? 'The director may swap it again' : 'Director won’t take it off',
+        icon: 'pin',
+        run: () => void send({ type: 'pin_slot', tile: t.index }),
+      },
+    );
+    if (st === 'likely_break')
+      items.push({
+        id: 'notbreak',
+        label: 'Not a break',
+        sub: 'It’s play · the check learns from it',
+        icon: 'check',
+        run: () => void send({ type: 'not_a_break', tile: t.index }),
+      });
+    if (st === 'final')
+      items.push({
+        id: 'swaplive',
+        label: 'Swap in a live game',
+        sub: 'A live game takes this screen',
+        icon: 'swap',
+        run: later({ kind: 'swap', tile: t.index, liveOnly: true }),
+      });
+    if (st === 'break' || st === 'halftime' || st === 'intermission' || st === 'delay')
+      items.push({
+        id: 'back',
+        label: 'It’s back',
+        sub: 'Play is on · the sound comes back',
+        icon: 'play',
+        run: () => void send({ type: 'its_back', tile: t.index }),
+      });
+    if (st === 'final' && !t.kept)
+      items.push({
+        id: 'keep',
+        label: 'Keep watching',
+        sub: 'Stops the 5-minute close',
+        icon: 'eye',
+        run: () => void keepWatching(t.index),
+      });
+    items.push({
+      id: 'swap',
+      label: 'Swap game',
+      sub: isRequired(snap!.audioTile, snap!.featured, t.index)
+        ? 'Trade places, or give its audio to another game'
+        : 'Trade places, or pick another game',
+      icon: 'swap',
+      run: later({ kind: 'swap', tile: t.index, liveOnly: false }),
+    });
+    if (crop)
+      items.push({
+        id: 'picture',
+        label: 'Picture',
+        sub: `${pictureLabel(crop)} · fit, fill, stretch, zoom, 4:3, 16:9`,
+        icon: 'crop',
+        run: later({ kind: 'picture', tile: t.index }),
+      });
+    items.push({
+      id: 'sync',
+      label: 'Score sync',
+      sub: `${t.delayMs >= 0 ? '+' : ''}${(t.delayMs / 1000).toFixed(1)} s · T${n} in Controls`,
+      icon: 'sync',
+      run: later({ kind: 'controls', tile: t.index }),
+    });
+    if (t.source)
+      items.push({
+        id: 'scorebug',
+        label: 'Reset scorebug',
+        sub: 'Find the score box on the picture again',
+        icon: 'refresh',
+        run: () => void send({ type: 'reset_scorebug', tile: t.index }),
+      });
+    if (t.source && !t.linear)
+      items.push({
+        id: 'commercials',
+        label: t.breaksOff ? 'Turn on commercial detection' : 'Turn off commercial detection',
+        sub: t.breaksOff ? 'Breaks mute this stream again' : 'This stream never mutes for a break',
+        icon: 'ad',
+        run: () => void send({ type: 'set_commercials', tile: t.index, on: t.breaksOff === true }),
+      });
+    if (t.source && t.gameId && !t.linear)
+      items.push({
+        id: 'another',
+        label: 'Find another stream',
+        sub: 'Look for another stream of this game',
+        icon: 'search',
+        run: () => findAnother(t.index),
+      });
+    items.push(
+      {
+        id: 'remove',
+        label: st === 'final' ? 'Close final' : 'Remove tile',
+        sub:
+          isRequired(snap!.audioTile, snap!.featured, t.index) && !broken.has(t.index)
+            ? 'Its audio moves to the next best game'
+            : 'The next best game fills the screen',
+        icon: 'remove',
+        run: () => removeFromScreen(t.index),
+        sep: true,
+        danger: true,
+      },
+      { id: 'sources', label: 'Sources', sub: 'Add or fix streams', icon: 'plug', run: openSources },
+    );
+    return items;
+  }
 
   const navHidden = view !== 'mv' || landscape || (tab === 'multiview' && !chromeUp);
   const showRail = landscape && view === 'mv' && tab !== 'multiview';
@@ -886,12 +1119,19 @@ export function MobileApp({
             masterMuted: settings.masterMuted,
             sampleMs,
             maxHeight,
+            directorOn: snap.directorOn,
+            captions,
+            listenTo: listenFor,
             onTap,
             onLongPress: (tile) => setOverlay({ kind: 'slab', tile }),
             onItsBack: (tile) => void send({ type: 'its_back', tile }),
             onKeep: (tile) => void keepWatching(tile),
             onSwapLive: (tile) => setOverlay({ kind: 'swap', tile, liveOnly: true }),
             onRemove: removeFromScreen,
+            onNotBreak: (tile) => void send({ type: 'not_a_break', tile }),
+            onAudio: toggleAudio,
+            onListen: listen,
+            onSources: openSources,
             onFrame,
             onPlaybackFailed,
             onStreamError,
@@ -1112,6 +1352,9 @@ export function MobileApp({
           snap={snap}
           settings={settings}
           listening={listening}
+          syncTile={overlay.tile ?? null}
+          captions={captions}
+          onCaptions={setCaptions}
           layout={prefs.layout}
           quality={quality}
           native={native}
@@ -1133,21 +1376,51 @@ export function MobileApp({
           onClose={() => setOverlay(null)}
         />
       )}
+      {overlay?.kind === 'picture' && pictureTile && cropFor(pictureTile) && (
+        <PictureSheet
+          tile={pictureTile}
+          game={gameFor(snap, pictureTile)}
+          mode={cropFor(pictureTile) ?? 'fit'}
+          onClose={() => setOverlay(null)}
+          onPick={(mode) => {
+            savePicture(pictureKey(pictureTile.source?.id, pictureTile.index), mode);
+            setPictureRev((n) => n + 1);
+            setOverlay(null);
+            toast(`Tile ${pictureTile.index + 1} picture · ${pictureLabel(mode)}`);
+          }}
+        />
+      )}
       {overlay?.kind === 'swap' && (
         <SwapSheet
           snap={snap}
           tile={overlay.tile}
           shown={shown}
           liveOnly={overlay.liveOnly}
+          required={overlay.tile != null && isRequired(snap.audioTile, snap.featured, overlay.tile)}
           onClose={() => setOverlay(null)}
           onPick={(incoming) => {
             setOverlay(null);
-            void send(
-              overlay.tile == null
-                ? { type: 'add_slot', tile: incoming }
-                : { type: 'swap_slot', outgoing: overlay.tile, incoming },
-            );
+            swapIn(overlay.tile, incoming);
           }}
+          onTrade={(other) => {
+            const a = overlay.tile;
+            setOverlay(null);
+            if (a == null) return;
+            // 1+3 and single draw the program on the big screen, so trading into it features the other.
+            if (layout !== 'grid' && (a === program || other === program))
+              void send({ type: 'feature', tile: a === program ? other : a });
+            else void send({ type: 'trade_slots', a, b: other });
+          }}
+          onSources={openSources}
+          onRemove={
+            overlay.tile == null
+              ? null
+              : () => {
+                  const t = overlay.tile;
+                  setOverlay(null);
+                  if (t != null) removeFromScreen(t);
+                }
+          }
           onFind={(g) => {
             const replace = overlay.tile;
             setOverlay(null);

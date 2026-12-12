@@ -26,8 +26,14 @@ tiles, a Player view, background audio and picture-in-picture. Decisions are in
 | Streams | Every stream the desktop's built-in player plays: HLS and progressive over **http or https**, tuners with HLS, M3U, add-on results. No source rules; cleartext is allowed in debug and release | Same |
 
 Controls on the multiview hide about 4 s after your last touch. A tap on hidden controls only
-brings them back. Double-tap a tile for the Player; long-press for its menu (Listen, Watch full
-screen, Pin, Swap game, Score sync, Remove tile).
+brings them back. Double-tap a tile for the Player; long-press for its menu, which has the
+desktop tile menu's actions under the same conditions: Listen or Mute, Watch full screen, Pin,
+Not a break, It's back, Keep watching and Swap in a live game (finals), Swap game (trade places
+with a tile on screen, or pick a game off screen), Picture (Fit, Fill, Stretch, Zoom, 4:3, 16:9),
+Score sync for that tile, Reset scorebug, commercial detection off/on, Find another stream,
+Remove tile and Sources. Remove and Swap work on the audio or program tile too: its audio moves
+to the next best game (or the one you picked) first. With the director off, the tile's audio chip
+mutes it or listens to it.
 
 ## Prerequisites (once)
 
@@ -177,7 +183,7 @@ it yet: wiring it into the workflow is the owner's call.
 `npm run dev`, then open `http://localhost:1420/?mobile=1` (Chrome device mode, 412 × 915).
 `?mobile=0` goes back to the desktop UI and `?mobile=auto` clears the choice (it is remembered
 in `localStorage` as `endzone.ui`). Preview switches used by the captures:
-`&tab=multiview|games|settings`, `&player=1`, `&pip=1`, `&layout=grid`, `&sheet=controls|slab|swap`,
+`&tab=multiview|games|settings`, `&player=1`, `&pip=1`, `&layout=grid`, `&sheet=controls|slab|swap|picture`,
 `&page=director|phone`, `&insets=s26`, `&freeze=1`, `&logos=demo`, `&promo=1` (a director
 promotion, so the Keep toast shows) and `&provider=N` (tile N becomes a provider-window tile).
 

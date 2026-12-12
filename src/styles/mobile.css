@@ -740,6 +740,40 @@
 .m-surface {
   z-index: 0;
 }
+/* Picture menu (the desktop's crop rules, lib/picture.ts). Unset: the whole picture. */
+.m-tile[data-crop='fill'] .m-surface :is(canvas, video),
+.m-tile[data-crop='fill'] .m-embed {
+  object-fit: cover;
+}
+.m-tile[data-crop='stretch'] .m-surface :is(canvas, video),
+.m-tile[data-crop='stretch'] .m-embed {
+  object-fit: fill;
+}
+.m-tile[data-crop='zoom'] .m-surface :is(canvas, video),
+.m-tile[data-crop='zoom'] .m-embed {
+  object-fit: cover;
+  transform: scale(1.18);
+}
+.m-tile[data-crop='43'] .m-surface :is(canvas, video),
+.m-tile[data-crop='43'] .m-embed,
+.m-tile[data-crop='169'] .m-surface :is(canvas, video),
+.m-tile[data-crop='169'] .m-embed {
+  object-fit: fill;
+  width: min(100%, calc(var(--tile-h, 100%) * var(--frame-w) / var(--frame-h)));
+  height: min(100%, calc(var(--tile-w, 100%) * var(--frame-h) / var(--frame-w)));
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.m-tile[data-crop='43'] {
+  --frame-w: 4;
+  --frame-h: 3;
+}
+.m-tile[data-crop='169'] {
+  --frame-w: 16;
+  --frame-h: 9;
+}
 .m-tile.is-final:not(.r-main) .m-surface {
   filter: saturate(0.6) brightness(0.6);
 }
@@ -911,6 +945,36 @@
   width: 16px;
   height: 16px;
 }
+/* Director off: the chip is a button. The padding is the touch target (the chip is clipped). */
+.m-audb {
+  position: absolute;
+  z-index: 7;
+  top: 0;
+  right: 0;
+  padding: 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.m-audb .m-aud {
+  position: static;
+}
+.m-tile:not(.r-main) .m-audb {
+  top: auto;
+  bottom: 0;
+  padding: 11px 5px 5px 11px;
+}
+.m-tile:not(.r-main) .m-audb .m-aud {
+  height: 22px;
+  padding: 0 7px;
+}
+.m-audb:focus-visible {
+  outline: none;
+}
+.m-audb:focus-visible .m-aud {
+  outline: 2px solid var(--focus, var(--amber));
+  outline-offset: 2px;
+}
 .m-aud.off {
   background: var(--chip-am-bg);
   color: var(--amber);
@@ -1063,6 +1127,86 @@
   padding: 0 8px;
   font-size: 10px;
 }
+.m-l3 {
+  flex-wrap: wrap;
+}
+.m-l3-b.opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 0;
+  max-width: 100%;
+  overflow: hidden;
+  background: var(--surf-3);
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-l3-b.opt .m-i {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+/* likely break: sound stays on (R4) */
+.m-likely {
+  position: absolute;
+  z-index: 8;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.m-likely > * {
+  pointer-events: auto;
+}
+.m-likely > i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+.m-likely > span {
+  display: grid;
+  padding: 3px 9px;
+  background: var(--chip-am-bg);
+  color: var(--amber);
+  font: 800 10.5px var(--f-num);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  clip-path: var(--shard);
+}
+.m-likely > span small {
+  color: var(--ink-2);
+  font: 600 10px var(--f-ui);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.m-likely .m-l3-b {
+  margin-left: auto;
+}
+.m-likely.sm {
+  right: auto;
+  left: 5px;
+  bottom: 5px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  background: var(--chip-am-bg);
+  color: var(--amber);
+  font: 800 10px var(--f-ui);
+  text-transform: uppercase;
+  clip-path: var(--shard);
+  pointer-events: auto;
+}
+.m-likely.sm > i {
+  display: inline-block;
+  margin-right: 5px;
+  vertical-align: 1px;
+}
 
 /* notes, final */
 .m-note {
@@ -1093,6 +1237,27 @@
 }
 .m-tile:not(.r-main) .m-note span {
   display: none;
+}
+.m-note .m-note-a {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.m-tile:not(.r-main) .m-note .m-note-a {
+  display: flex;
+}
+.m-finplate button {
+  margin-left: 8px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  background: var(--amber);
+  color: var(--amber-ink);
+  font: 800 10px var(--f-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: middle;
 }
 .m-finplate {
   position: absolute;
@@ -1592,11 +1757,21 @@
   font-weight: 500;
 }
 /* The phone hero takes its sport's tint, as the desktop hero does. */
-.m-hero.sp-football { --sp: var(--sp-football); }
-.m-hero.sp-hoops { --sp: var(--sp-hoops); }
-.m-hero.sp-hockey { --sp: var(--sp-hockey); }
-.m-hero.sp-soccer { --sp: var(--sp-soccer); }
-.m-hero.sp-neutral { --sp: var(--sp-neutral); }
+.m-hero.sp-football {
+  --sp: var(--sp-football);
+}
+.m-hero.sp-hoops {
+  --sp: var(--sp-hoops);
+}
+.m-hero.sp-hockey {
+  --sp: var(--sp-hockey);
+}
+.m-hero.sp-soccer {
+  --sp: var(--sp-soccer);
+}
+.m-hero.sp-neutral {
+  --sp: var(--sp-neutral);
+}
 .m-hero {
   position: relative;
   margin: 0 var(--m-pad);
@@ -2132,6 +2307,31 @@
   color: var(--mut);
   font-size: 12px;
 }
+.m-picks .t {
+  display: grid;
+  min-width: 0;
+}
+.m-picks button > .m-tag {
+  flex: none;
+  margin-left: auto;
+}
+.m-picks-h {
+  margin: 12px var(--m-pad) 2px;
+  font: 800 11px var(--f-num);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--mut);
+}
+.m-radio button[aria-checked='true'] {
+  box-shadow: inset 4px 0 0 var(--amber);
+}
+.m-radio button > .m-i {
+  margin-left: auto;
+  color: var(--amber);
+}
+.m-swap-foot {
+  margin: 14px var(--m-pad) 0;
+}
 .m-slab {
   position: fixed;
   inset: 0;
@@ -2142,7 +2342,7 @@
 .m-slab-body {
   position: relative;
   width: 100%;
-  max-height: 100%;
+  max-height: calc(100% - var(--m-top));
   overflow-y: auto;
   box-sizing: border-box;
   padding: 12px var(--m-pad) calc(var(--m-bot) + 16px);
@@ -2222,6 +2422,33 @@
 .m-slab-back {
   display: flex;
   margin: 12px 0 0 auto;
+}
+/* The full tile menu (15 items with a final or a likely break) fits a phone screen. */
+.m-slab[data-dense] ol {
+  gap: 4px;
+}
+.m-slab[data-dense] .m-slab-i {
+  min-height: 48px;
+  padding-block: 3px;
+}
+.m-slab[data-dense] .m-slab-i .t b {
+  font-size: 16.5px;
+}
+.m-slab-i .n {
+  min-width: 20px;
+  width: auto;
+}
+.m-slab li.sep {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.m-slab-i.danger .t b {
+  color: var(--tally-ink);
+}
+.m-slab-i.danger:focus-visible .t b,
+.m-slab-i.danger:active .t b {
+  color: inherit;
 }
 
 /* ---------- desktop panels, full screen on the phone ---------- */

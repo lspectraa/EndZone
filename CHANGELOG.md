@@ -16,6 +16,13 @@ Requested by Spectra on 2026-12-10 (approved mockups `endzone-news/2026-12-10/fi
 - **Finals close after 5:00** with a countdown. Keep watching stops it; Close now closes it.
 - **No games on right now** on Multiview when nothing is live, with Go to Home.
 - **Phone:** News tab, landscape Home, News and Stats with a side rail.
+- **Phone tile menu matches the desktop's** (2026-12-12): Mute, Not a break, It's back for every
+  kind of break, Keep watching and Swap in a live game on finals, Picture (crop), Reset scorebug,
+  commercial detection off/on, Find another stream and Sources. Score sync opens for the tile you
+  pressed. Swap game trades places with a tile on screen (core `trade_slots`) and has Sources and
+  Remove tile. Remove and Swap work on the audio or program tile: its audio moves to the next game
+  first. Kept finals on small tiles get Close; the stream error card gets Sources; the audio chip
+  is a button with the director off; the break band covers halftime, intermission and delays.
 - **Removed:** spoiler-free mode (an old setting is ignored).
 - **Fixed:** a spare multiview tile stayed blank when more tiles existed than were shown.
 - **Security:** the CSP `img-src` adds only the local `ezimg:` scheme; feeds are parsed as plain

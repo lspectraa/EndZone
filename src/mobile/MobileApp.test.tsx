@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -120,6 +120,8 @@ const commands = (bridge: Bridge) =>
   (
     bridge.command as unknown as { mock: { calls: [{ type: string; [k: string]: unknown }][] } }
   ).mock.calls.map((c) => c[0]);
+
+const cleanupAll = () => cleanup();
 
 /** One Android back gesture. `act` flushes the layer it closes. */
 const backGesture = () => {
@@ -566,6 +568,203 @@ describe('MobileApp', () => {
     expect(backGesture()).toBe(true);
     expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
     expect(backGesture()).toBe(false);
+  });
+});
+
+describe('MobileApp tile menu (desktop TileMenu parity)', () => {
+  beforeEach(() => {
+    localStorage.removeItem(PREFS_KEY);
+    localStorage.removeItem('endzone.picture');
+    failPlayback.tile = null;
+  });
+
+  async function menuFor(n: number, first?: UiSnapshot) {
+    const ctx = await setup(first);
+    await ctx.user.click(within(ctx.nav).getByRole('button', { name: /Multiview/ }));
+    screen.getByRole('button', { name: new RegExp(`^Tile ${n}:`) }).focus();
+    await ctx.user.keyboard('{ContextMenu}');
+    const menu = screen.getByRole('dialog', { name: new RegExp(`Tile ${n}`) });
+    const labels = () =>
+      within(menu)
+        .getAllByRole('button')
+        .map((b) => b.querySelector('b')?.textContent ?? '');
+    return { ...ctx, menu, labels };
+  }
+
+  it('a live tile has every desktop action that applies to it', async () => {
+    const { labels } = await menuFor(3);
+    expect(labels()).toEqual([
+      'Listen',
+      'Watch full screen',
+      'Pin tile',
+      'Swap game',
+      'Picture',
+      'Score sync',
+      'Reset scorebug',
+      'Turn off commercial detection',
+      'Find another stream',
+      'Remove tile',
+      'Sources',
+      '',
+    ]);
+  });
+
+  it('sends the desktop commands: reset scorebug, commercial detection, find another stream', async () => {
+    const { user, menu, bridge } = await menuFor(3);
+    await user.click(within(menu).getByRole('button', { name: /Reset scorebug/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'reset_scorebug', tile: 2 });
+    screen.getByRole('button', { name: /^Tile 3:/ }).focus();
+    await user.keyboard('{ContextMenu}');
+    await user.click(screen.getByRole('button', { name: /Turn off commercial detection/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'set_commercials', tile: 2, on: false });
+    screen.getByRole('button', { name: /^Tile 3:/ }).focus();
+    await user.keyboard('{ContextMenu}');
+    await user.click(screen.getByRole('button', { name: /Find another stream/ }));
+    expect(bridge.findAnother).toHaveBeenCalledWith(2);
+    expect(await screen.findByText('Finding another stream')).toBeInTheDocument();
+  });
+
+  it('a stream with detection off offers to turn it back on', async () => {
+    const s = five(T0, [100, 70, 50, 40, 10]);
+    s.tiles[2] = { ...s.tiles[2]!, breaksOff: true };
+    const { user, menu, bridge } = await menuFor(3, s);
+    await user.click(within(menu).getByRole('button', { name: /Turn on commercial detection/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'set_commercials', tile: 2, on: true });
+  });
+
+  it('likely break, break and final get Not a break, It’s back, and the final actions', async () => {
+    const s = five(T0, [100, 70, 50, 40, 10]);
+    const brk = s.tiles[1]!.brk;
+    s.tiles[1] = { ...s.tiles[1]!, brk: { ...brk, state: 'likely_break', chip: 'Likely break' } };
+    s.tiles[2] = { ...s.tiles[2]!, brk: { ...brk, state: 'halftime', muted: true } };
+    s.tiles[3] = { ...s.tiles[3]!, brk: { ...brk, state: 'final', muted: true }, closesAt: T0 + 200_000 };
+    const { user, menu, bridge } = await menuFor(2, s);
+    await user.click(within(menu).getByRole('button', { name: /Not a break/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'not_a_break', tile: 1 });
+    screen.getByRole('button', { name: /^Tile 3:/ }).focus();
+    await user.keyboard('{ContextMenu}');
+    await user.click(
+      within(screen.getByRole('dialog', { name: /Tile 3/ })).getByRole('button', { name: /It’s back/ }),
+    );
+    expect(commands(bridge)).toContainEqual({ type: 'its_back', tile: 2 });
+    screen.getByRole('button', { name: /^Tile 4:/ }).focus();
+    await user.keyboard('{ContextMenu}');
+    const fin = screen.getByRole('dialog', { name: /Tile 4/ });
+    expect(within(fin).getByRole('button', { name: /Swap in a live game/ })).toBeEnabled();
+    expect(within(fin).getByRole('button', { name: /Close final/ })).toBeEnabled();
+    await user.click(within(fin).getByRole('button', { name: /Keep watching/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'keep_stream', tile: 3 });
+  });
+
+  it('Mute clears the audio with the director off, and is explained with it on', async () => {
+    const on = await menuFor(1);
+    const mute = within(on.menu).getByRole('button', { name: /Mute/ });
+    expect(mute).toBeDisabled();
+    expect(mute).toHaveTextContent('The director has the audio');
+    cleanupAll();
+    const s = five(T0, [100, 70, 50, 40, 10]);
+    const { user, menu, bridge } = await menuFor(1, { ...s, directorOn: false });
+    await user.click(within(menu).getByRole('button', { name: /Mute/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'clear_audio' });
+  });
+
+  it('Remove works on the program too: its audio moves to the next best game first', async () => {
+    const { user, menu, bridge, push } = await menuFor(1);
+    const remove = within(menu).getByRole('button', { name: /Remove tile/ });
+    expect(remove).toBeEnabled();
+    expect(remove).toHaveTextContent('Its audio moves to the next best game');
+    await user.click(remove);
+    expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 1 });
+    expect(commands(bridge).some((c) => c.type === 'remove_slot')).toBe(false);
+    // The core sees the hand-off on the next tick; then tile 1 can leave.
+    const next = five(T0 + 1_000, [100, 70, 50, 40, 10]);
+    next.featured = 1;
+    next.audioTile = 1;
+    push(next);
+    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 0 }));
+  });
+
+  it('Score sync opens Controls for the long-pressed tile', async () => {
+    const { user, menu, bridge } = await menuFor(3);
+    await user.click(within(menu).getByRole('button', { name: /Score sync/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Controls' });
+    expect(within(sheet).getByText('Score sync · T3')).toBeInTheDocument();
+    await user.click(within(sheet).getByRole('button', { name: 'Scores half a second later, tile 3' }));
+    expect(commands(bridge)).toContainEqual({ type: 'nudge_delay', tile: 2, delta_ms: 500 });
+  });
+
+  it('Picture sets how the tile scales its stream and remembers it', async () => {
+    const { user, menu } = await menuFor(3);
+    await user.click(within(menu).getByRole('button', { name: /Picture/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Picture' });
+    expect(within(sheet).getByRole('radio', { name: /Fit/ })).toHaveAttribute('aria-checked', 'true');
+    await user.click(within(sheet).getByRole('radio', { name: /4:3/ }));
+    expect(document.querySelector('.m-tile[data-tile="2"]')).toHaveAttribute('data-crop', '43');
+    expect(document.querySelector('.m-tile[data-tile="1"]')).toHaveAttribute('data-crop', '43');
+    expect(JSON.parse(localStorage.getItem('endzone.picture') ?? '{}').bySource['tile:2']).toBe('43');
+  });
+
+  it('Swap game trades places with a tile on screen and has Sources and Remove', async () => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ layout: 'grid' }));
+    const { user, menu, bridge } = await menuFor(3);
+    await user.click(within(menu).getByRole('button', { name: /Swap game/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Swap tile 3' });
+    const trade = within(sheet).getByRole('list', { name: 'Trade places with a tile on screen' });
+    await user.click(within(trade).getByRole('button', { name: /BBB/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'trade_slots', a: 2, b: 1 });
+    screen.getByRole('button', { name: /^Tile 3:/ }).focus();
+    await user.keyboard('{ContextMenu}');
+    await user.click(screen.getByRole('button', { name: /Swap game/ }));
+    const again = await screen.findByRole('dialog', { name: 'Swap tile 3' });
+    expect(within(again).getByRole('button', { name: 'Sources' })).toBeInTheDocument();
+    await user.click(within(again).getByRole('button', { name: 'Remove tile' }));
+    expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 2 });
+  });
+
+  it('swapping the program hands its audio to the picked game, which lands on that screen', async () => {
+    const { user, menu, bridge, push } = await menuFor(1);
+    await user.click(within(menu).getByRole('button', { name: /Swap game/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Swap tile 1' });
+    expect(within(sheet).getByText(/The game you pick takes that over/)).toBeInTheDocument();
+    await user.click(
+      within(within(sheet).getByRole('list', { name: 'Streams off screen' })).getByRole('button'),
+    );
+    expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 4 });
+    // The core forced the new program in over the weakest screen; it trades into tile 1's place.
+    const next = five(T0 + 1_000, [100, 70, 50, 40, 10], { order: [0, 1, 2, 4] });
+    next.featured = 4;
+    next.audioTile = 4;
+    push(next);
+    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 0 }));
+    expect(commands(bridge)).toContainEqual({ type: 'trade_slots', a: 0, b: 4 });
+  });
+
+  it('the stream error card has Sources next to Retry', async () => {
+    failPlayback.tile = 0;
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const card = (await screen.findByText(/HTTP 403/)).closest('.m-note') as HTMLElement;
+    expect(within(card).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: 'Sources' }));
+    expect(await screen.findByRole('heading', { level: 3, name: 'Sources' })).toBeInTheDocument();
+  });
+
+  it('Sources in the menu opens the Sources settings', async () => {
+    const { user, menu } = await menuFor(3);
+    await user.click(within(menu).getByRole('button', { name: /^\d*Sources/ }));
+    expect(await screen.findByRole('heading', { level: 3, name: 'Sources' })).toBeInTheDocument();
+  });
+
+  it('Controls has the closed-captions switch', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    await user.click(screen.getByRole('button', { name: 'Controls' }));
+    const cc = within(screen.getByRole('dialog', { name: 'Controls' })).getByRole('switch', {
+      name: /Captions/,
+    });
+    expect(cc).toHaveAttribute('aria-checked', 'false');
+    await user.click(cc);
+    expect(cc).toHaveAttribute('aria-checked', 'true');
   });
 });
 

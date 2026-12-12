@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { TeamLogo } from '../components/TeamLogo';
+import type { PictureMode } from '../lib/picture';
 import type { GameView, SlotGuard, TileScore, TileView, UiSnapshot } from '../types';
 import { MobileTile, type TileHandlers, type TileRole } from './MobileTile';
 import { Icon, Meter, type IconName } from './parts';
@@ -19,6 +20,8 @@ export interface WallTile {
   position: number;
   pinned: boolean;
   promoted: boolean;
+  /** Picture menu choice, or null when the tile has no picture to scale. */
+  crop: PictureMode | null;
 }
 
 export function Wall({
@@ -37,6 +40,10 @@ export function Wall({
     masterMuted: boolean;
     sampleMs: (role: TileRole) => number | null;
     maxHeight: number | null;
+    directorOn: boolean;
+    captions: boolean;
+    /** The break band's "Listen to …" game for this tile. */
+    listenTo: (tile: number) => { tile: number; label: string } | null;
   };
 }) {
   const sorted = [...items].sort((a, b) => a.tile.index - b.tile.index);
@@ -59,12 +66,20 @@ export function Wall({
           maxHeight={common.maxHeight}
           pinned={w.pinned}
           promoted={w.promoted}
+          crop={w.crop}
+          directorOn={common.directorOn}
+          captions={common.captions}
+          listenTo={common.listenTo(w.tile.index)}
           onTap={common.onTap}
           onLongPress={common.onLongPress}
           onItsBack={common.onItsBack}
           onKeep={common.onKeep}
           onSwapLive={common.onSwapLive}
           onRemove={common.onRemove}
+          onNotBreak={common.onNotBreak}
+          onAudio={common.onAudio}
+          onListen={common.onListen}
+          onSources={common.onSources}
           onFrame={common.onFrame}
           onPlaybackFailed={common.onPlaybackFailed}
           onStreamError={common.onStreamError}
