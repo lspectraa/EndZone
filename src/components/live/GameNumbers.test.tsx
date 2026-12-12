@@ -20,7 +20,9 @@ function card(id: string, gameId: string | null, headline: string): NewsCard {
   };
 }
 
-function detail(partial: Partial<GameDetail> & Pick<GameDetail, 'sport' | 'timeline' | 'teamStats'>): GameDetail {
+function detail(
+  partial: Partial<GameDetail> & Pick<GameDetail, 'sport' | 'timeline' | 'teamStats'>,
+): GameDetail {
   return {
     gameId: 'g',
     fetchedAt: 1,
@@ -86,6 +88,14 @@ describe('GameNumbers', () => {
     expect(screen.getByText('Total yards')).toBeInTheDocument();
     expect(screen.getByText('Passing')).toBeInTheDocument();
     expect(screen.getByText('Castellanos pass')).toBeInTheDocument();
+    // SC1: three columns under one kicker; the leaders column names the two sides.
+    expect(screen.getByRole('heading', { level: 3, name: 'The game in numbers' })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual([
+      'Box score',
+      'Leaders',
+      'Scoring plays',
+    ]);
+    expect(screen.getByText('Thomas Castellanos 280')).toBeInTheDocument();
 
     rerender(
       <GameNumbers
@@ -126,6 +136,8 @@ describe('GameNumbers', () => {
     expect(screen.getByText('FG%')).toBeInTheDocument();
     expect(screen.getByText('12–2')).toBeInTheDocument();
     expect(screen.getByText(/Lead changes 4/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 4, name: 'Runs and lead changes' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 4, name: 'Leaders' })).toBeNull();
 
     rerender(
       <GameNumbers
@@ -176,6 +188,7 @@ describe('GameNumbers', () => {
     expect(screen.getByText('Shots')).toBeInTheDocument();
     expect(screen.getByText('Power play')).toBeInTheDocument();
     expect(screen.getByText('PP')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 4, name: 'Goals' })).toBeInTheDocument();
   });
 
   it('venue line and headlines for this game', () => {
@@ -198,6 +211,9 @@ describe('GameNumbers', () => {
       screen.getByText('AT&T Stadium · Arlington, TX · 63,416 · from the game summary'),
     ).toBeInTheDocument();
     expect(screen.getByText('Castellanos finds the end zone')).toBeInTheDocument();
+    expect(screen.getByText('Headlines for this game')).toBeInTheDocument();
     expect(screen.queryByText('A different game')).not.toBeInTheDocument();
+    // No timeline in the summary: no empty third column.
+    expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual(['Box score']);
   });
 });
