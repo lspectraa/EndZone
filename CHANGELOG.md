@@ -28,6 +28,12 @@ Requested by Spectra on 2026-12-10 (approved mockups `endzone-news/2026-12-10/fi
   on the multiview strip, the director's queue, Channels from a saved add-on, Worth a look, Your
   teams, All games with Group by, Cards or Rows, Your teams first and Clear filters, team stars,
   select several games and add them together, and Open settings on the data banner.
+- **Phone News and Manage feeds match the desktop's:** counts, favourite-team pills and an Any
+  team list, Show more past 60 stories, the stale and all-off notices with Clear filters, a Feed
+  status sheet, and "N feeds need attention" opens Manage feeds. Manage feeds gets the failing-feed
+  band with Fix it, Check all and Where stories show. News filters now survive a trip to Feeds.
+- **Phone Settings:** News & clips opens the video key and clip playlists (with Manage feeds), and
+  **Pictures on mobile data** gets a switch (Settings › Phone and Manage feeds; off by default).
 - **Phone headline fillers rotate** like the desktop's: a new set every 20 s, held while pressed
   or focused; with reduced motion they stay put and show Next set ›.
 - **Removed:** spoiler-free mode (an old setting is ignored).

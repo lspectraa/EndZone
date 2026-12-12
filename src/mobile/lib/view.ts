@@ -134,3 +134,7 @@ export function selectable(
   if (!t) return true;
   return !c.shown.includes(t.index) && unplayable(t) === null;
 }
+
+/** "Pictures on mobile data" (plan S5, docs/android.md), shown in Manage feeds and Settings › Phone. */
+export const METERED_SUB =
+  'When off, no new feed pictures download on mobile data. Saved ones still show, and Wi-Fi always loads them.';

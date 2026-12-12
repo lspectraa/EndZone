@@ -18,6 +18,7 @@ tiles, a Player view, background audio and picture-in-picture. Decisions are in
 | Layouts | 1 + 3 (program + bench) and 2 × 2 | Eight named layouts |
 | Director | Same engine. The core's slot layer picks which 4 tiles are on screen: by FeatureScore, a swap must beat the weakest screen by the director's switch margin (12 by default, Settings › Director), a new tile stays at least 20 s, a screen in a commercial, at halftime or in a delay keeps its place for 3 min (30 s just after a commercial until the return is confirmed), pinned tiles and the tile you hear are never taken off, big-moment cuts (ADR-011) come on at once. Every director change shows a toast with **Keep** (puts the old game back and holds that choice) | Director picks the featured tile |
 | Live page | The desktop's Live page in one column: sport tabs, status and league/conference chips (Top 25, My teams) and jump links (hidden sideways, as decided in S10), Catch me up, On the multiview with Show and Remove, the director's queue, Channels from a saved add-on (pin, Watch), Worth a look, Your teams, All games (group by status, conference or start time; cards or rows; your teams first; Clear filters), stars on game cards and in the game sheet, and select several games to add them together | Same |
+| News and feeds | The desktop's News page in one column: counts, sport tabs, publisher chips, favourite-team pills and an Any team list, Show more past the first 60 stories, the stale and all-off notices, a Feed status sheet (the desktop's Your feeds aside) and "N feeds need attention" opening Manage feeds. Manage feeds has the failing-feed band with Fix it, Check all and Where stories show (Headlines on Live, Fill spare multiview tiles, Pictures on mobile data). Reorder is Move up/down in each row's menu (no drag) | Same, plus drag to reorder; no Pictures on mobile data |
 | Audio | One EndZone volume + mute on top of the phone's media volume (side keys, Bluetooth) | Master volume + mute |
 | Background | Keeps playing with the screen off or in another app (media notification with Mute/Unmute and Stop) — **needs a device test** | n/a |
 | Picture-in-picture | The game you hear shrinks to a 16:9 window when you leave the app (auto-enter on Android 12+), with a Mute button — **needs a device test** | n/a |
@@ -194,7 +195,8 @@ and fails on overlaps (toast vs dock, final card vs toast, stage under the nav) 
 ## How it works
 
 - **News and data use.** On mobile data, feeds refresh every 30 minutes and no new pictures
-  download unless "Pictures on mobile data" is on. With the app in the background, news polling
+  download unless "Pictures on mobile data" is on (Settings › Phone, or Manage feeds › Where
+  stories show; off by default). With the app in the background, news polling
   pauses. Game numbers for basketball and hockey load only while the stats panel is open.
 - **Boot.** `src/main.tsx` loads `src/mobile` (dynamic import) when `src/mobile/boot.ts` says
   so: the Tauri app on an Android user agent, or `?mobile=1`. The desktop UI is untouched.

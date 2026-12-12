@@ -3120,14 +3120,92 @@ li.m-mini {
   justify-content: space-between;
 }
 .m-news-bar p {
-  margin: 0;
+  margin: 0 auto 0 0;
   font: 600 11px var(--f-num);
   letter-spacing: 0.02em;
   color: var(--news-meta);
 }
+.m-news-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0 0 6px;
+  font: 600 12px var(--f-ui);
+  color: var(--mut);
+}
+.m-news-counts b {
+  font: 800 13px var(--f-num);
+  color: var(--ink);
+}
 .m-news-attn {
   margin: 4px 0 0;
-  font: 600 12px var(--f-ui);
+}
+.m-news-attn button {
+  min-height: var(--m-hit);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 700 12px var(--f-ui);
+  color: var(--tally-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.m-news-teams button[aria-pressed='true'] {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+.m-news-any {
+  flex: none;
+  min-height: var(--m-hit);
+  max-width: 60vw;
+  padding: 0 10px;
+  border: 1px solid var(--line-2, var(--line));
+  background: var(--surf, var(--panel));
+  color: var(--ink);
+  font: 800 11px var(--f-ui);
+  letter-spacing: 0.04em;
+}
+.m-news-stale,
+.m-news-empty {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  background: var(--surf, var(--panel));
+  font: 600 13px/1.4 var(--f-ui);
+  color: var(--ink-2, var(--ink));
+}
+.m-news-stale {
+  border-color: var(--tally);
+}
+.m-news-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.m-news-more {
+  display: flex;
+  width: 100%;
+  margin: 14px 0 6px;
+}
+.m-feedstat {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.m-feedstat li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: var(--m-hit);
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.m-feedstat li.nf-aside-paused {
+  opacity: 0.55;
+}
+.m-feedstat li.nf-aside-failing small {
   color: var(--tally-ink);
 }
 .m-news-tabs,
@@ -3289,6 +3367,45 @@ li.m-mini {
 .m-feedlist .feed-menu,
 .m-feedlist .feed-edit {
   padding-left: 0;
+}
+.m-feedband {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-block: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--tally);
+  border-left-width: 4px;
+  background: var(--surf, var(--panel));
+  font: 500 13px/1.4 var(--f-ui);
+}
+.m-feedband span {
+  flex: 1 1 200px;
+}
+.m-feedhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block: 14px 0;
+}
+.m-feedhead h2 {
+  margin: 0;
+  font: 900 italic 18px var(--f-disp);
+  text-transform: uppercase;
+}
+.m-feedhead small {
+  margin-right: auto;
+  font: 600 11px var(--f-num);
+  color: var(--mut);
+}
+.m-feedwhere {
+  margin-block: 16px 8px;
+}
+.m-feedwhere h2 {
+  margin: 0 0 4px;
+  font: 900 italic 18px var(--f-disp);
+  text-transform: uppercase;
 }
 .m-feedadd {
   position: sticky;

@@ -919,6 +919,58 @@ describe('MobileApp Live page (desktop Live parity)', () => {
   });
 });
 
+describe('MobileApp news, feeds and settings (desktop parity)', () => {
+  beforeEach(() => {
+    localStorage.removeItem(PREFS_KEY);
+  });
+  afterEach(cleanupAll);
+
+  it('Settings › News & clips opens the shared section; Manage feeds goes to Feeds', async () => {
+    const { user } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: /News & clips/ }),
+    );
+    expect(await screen.findByRole('heading', { level: 3, name: 'News & clips' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Video API key')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Clip playlist or channel id' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Manage feeds' }));
+    expect(await screen.findByRole('heading', { name: 'Feeds' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 3, name: 'News & clips' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Where stories show' })).toBeInTheDocument();
+  });
+
+  it('Settings › Phone has Pictures on mobile data', async () => {
+    const { bridge, user } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: /Phone/ }),
+    );
+    const pictures = screen.getByRole('switch', { name: /Pictures on mobile data/ });
+    expect(pictures).toHaveAttribute('aria-checked', 'false');
+    expect(pictures).toHaveTextContent(/no new feed pictures download on mobile data/);
+    await user.click(pictures);
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ newsImagesOnMetered: true });
+  });
+
+  it('the News filters survive Manage feeds and other tabs', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /News/ }));
+    await user.click(await screen.findByRole('radio', { name: 'YAHOO' }));
+    await user.click(screen.getByRole('tab', { name: 'CFB' }));
+    await user.click(screen.getByRole('button', { name: 'Feeds' }));
+    expect(await screen.findByRole('heading', { name: 'Feeds' })).toBeInTheDocument();
+    await user.click(
+      within(document.querySelector<HTMLElement>('.m-feeds')!).getByRole('button', { name: 'News' }),
+    );
+    expect(screen.getByRole('radio', { name: 'YAHOO' })).toHaveAttribute('aria-checked', 'true');
+    await user.click(within(nav).getByRole('button', { name: /Live/ }));
+    await user.click(within(nav).getByRole('button', { name: /News/ }));
+    expect(screen.getByRole('radio', { name: 'YAHOO' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('tab', { name: 'CFB' })).toHaveAttribute('aria-selected', 'true');
+  });
+});
+
 describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
   beforeEach(() => {
     localStorage.removeItem(PREFS_KEY);

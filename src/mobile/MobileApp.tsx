@@ -48,7 +48,7 @@ import { autoPresence } from '../lib/slots';
 import { NewsSheet } from './NewsSheet';
 import { Home } from './screens/Home';
 import { Feeds } from './screens/Feeds';
-import { News } from './screens/News';
+import { News, type PhoneNewsFilters } from './screens/News';
 import { DirectorPage, PhonePage, SettingsList, type SettingsPage } from './screens/Settings';
 import {
   BenchInfo,
@@ -184,6 +184,12 @@ export function MobileApp({
   const [hintBox, setHintBox] = useState<HintAnchor | null>(null);
   const [feedsOpen, setFeedsOpen] = useState(preview.feeds);
   const [storyId, setStoryId] = useState<string | null>(null);
+  // As on the desktop, the News filters outlive the page (Feeds, other tabs).
+  const [newsFilters, setNewsFilters] = useState<PhoneNewsFilters>({
+    sport: 'all',
+    chip: 'all',
+    team: 'any',
+  });
   const [docHidden, setDocHidden] = useState(typeof document !== 'undefined' && document.hidden);
   /** Closed captions on the heard stream, for this session (as the desktop's CC button). */
   const [captions, setCaptions] = useState(false);
@@ -403,11 +409,7 @@ export function MobileApp({
   const view: 'mv' | 'player' | 'pip' = pip ? 'pip' : player ? 'player' : 'mv';
   const covered = view === 'mv' && tab !== 'multiview';
   const settingsSection: SectionId | null =
-    page === 'sources'
-      ? 'src'
-      : page && page !== 'director' && page !== 'phone' && page !== 'news'
-        ? page
-        : null;
+    page === 'sources' ? 'src' : page && page !== 'director' && page !== 'phone' ? page : null;
   const viewRef = useRef(view);
   viewRef.current = view;
   useBackLayer(overlay != null, () => setOverlay(null), BACK.overlay);
@@ -1376,6 +1378,10 @@ export function MobileApp({
               now={snap.now}
               newsRev={snap.newsRev}
               games={snap.games}
+              feeds={settings.newsFeeds}
+              favorites={settings.favoriteTeams}
+              filters={newsFilters}
+              onFilters={setNewsFilters}
               onOpen={setStoryId}
               onFeeds={() => setFeedsOpen(true)}
             />
@@ -1546,16 +1552,7 @@ export function MobileApp({
               prefs={prefs}
               sourceCount={sourceCount}
               appVersion={appUpdate.currentVersion}
-              onOpen={(p) => {
-                if (p === 'news') {
-                  setSettingsOpen(false);
-                  setPage(null);
-                  setTab('news');
-                  setFeedsOpen(true);
-                  return;
-                }
-                setPage(p);
-              }}
+              onOpen={setPage}
             />
           )}
           {page === 'director' && (
@@ -1585,6 +1582,9 @@ export function MobileApp({
                 native={native}
                 net={net}
                 onPrefs={setPrefs}
+                onNewsImages={(newsImagesOnMetered) =>
+                  void bridge.saveSettings({ newsImagesOnMetered }).then(setSettings, () => undefined)
+                }
                 onVolume={setVolume}
                 onMute={toggleMute}
                 onBack={() => setPage(null)}
@@ -1615,6 +1615,13 @@ export function MobileApp({
           }}
           onNudgeDelay={(tile, delta_ms) => void send({ type: 'nudge_delay', tile, delta_ms })}
           onFollowPicture={(tile, on) => void send({ type: 'set_delay_follow', tile, on })}
+          onManageFeeds={() => {
+            setPage(null);
+            setSettingsOpen(false);
+            setStoryId(null);
+            setTab('news');
+            setFeedsOpen(true);
+          }}
           appUpdate={appUpdate}
         />
       )}

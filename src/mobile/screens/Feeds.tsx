@@ -5,12 +5,14 @@ import { FeedRow } from '../../components/news/FeedRow';
 import { feedAtAddress } from '../../lib/newsFormat';
 import { useFeedStatuses } from '../../lib/useNews';
 import type { NewsFeedPref, Settings } from '../../types';
-import { PageHead } from '../parts';
+import { METERED_SUB } from '../lib/view';
+import { PageHead, Switch } from '../parts';
 
 /**
  * Manage feeds on the phone. Reorder, Rename and Sport and team are in each row's menu (no drag
  * handle: the PF1 frame has none, and touch drag is unreliable in the webview). Add stays at the
- * bottom.
+ * bottom. As on the desktop: the failing-feed band with Fix it, Check all, and Where stories show
+ * (with the phone-only Pictures on mobile data).
  */
 export function Feeds({
   bridge,
@@ -58,15 +60,46 @@ export function Feeds({
     void save(copy);
   };
 
+  const failing = statuses.find((row) => row.state === 'failing');
+  const on = feeds.filter((feed) => feed.enabled).length;
+  const toggle = (patch: Partial<Settings>) => void bridge.saveSettings(patch).then(onChange);
+
   return (
     <div className="m-page-in m-feeds">
       <p className="sr-only" aria-live="polite">
         {notice}
       </p>
       <PageHead kicker="News" title="Feeds" id="m-feeds-t" />
-      <button type="button" className="m-btn xs" onClick={onBack}>
+      <button type="button" className="m-btn sm" onClick={onBack}>
         News
       </button>
+      {failing && (
+        <p role="status" className="m-feedband">
+          <span>
+            <b>{failing.label} isn't working.</b> {failing.reason ?? `${failing.host} didn't answer`}.
+          </span>
+          <button
+            type="button"
+            className="m-btn sm"
+            onClick={() => {
+              const row = document.getElementById(`feed-row-${failing.id}`);
+              row?.scrollIntoView?.({ block: 'center' });
+              row?.focus();
+            }}
+          >
+            Fix it
+          </button>
+        </p>
+      )}
+      <div className="m-feedhead">
+        <h2>Your feeds</h2>
+        <small>
+          {feeds.length} · {on} on
+        </small>
+        <button type="button" className="m-btn sm" onClick={() => void bridge.refreshNews()}>
+          Check all
+        </button>
+      </div>
       <ul className="m-feedlist" role="list">
         {feeds.map((feed, index) => (
           <FeedRow
@@ -99,6 +132,27 @@ export function Feeds({
           existing={(url) => feedAtAddress(feeds, url)}
         />
       </div>
+      <section className="m-feedwhere" aria-labelledby="m-feedwhere-t">
+        <h2 id="m-feedwhere-t">Where stories show</h2>
+        <Switch
+          label="Headlines on Live"
+          sub="A section on Live, and the Live page when nothing is in play."
+          checked={settings.newsOnLive}
+          onChange={(newsOnLive) => toggle({ newsOnLive })}
+        />
+        <Switch
+          label="Fill spare multiview tiles"
+          sub="A headline list in a tile no game is using. It never plays sound."
+          checked={settings.newsFillTiles}
+          onChange={(newsFillTiles) => toggle({ newsFillTiles })}
+        />
+        <Switch
+          label="Pictures on mobile data"
+          sub={METERED_SUB}
+          checked={settings.newsImagesOnMetered}
+          onChange={(newsImagesOnMetered) => toggle({ newsImagesOnMetered })}
+        />
+      </section>
       <p className="m-sub">Only add feeds you're allowed to use. EndZone shows the headline and links out.</p>
     </div>
   );
