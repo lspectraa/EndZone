@@ -1,6 +1,6 @@
 # ADR-016: Finals auto-close after 5:00
 
-**Status:** Accepted · 2026-12-11 · defaults (a) and (b) open.
+**Status:** Accepted · 2026-12-10 · defaults (a) and (b) open.
 
 ## Context
 
@@ -20,7 +20,9 @@ on desktop, Android, demo, and tests.
    does not take a final down.
 4. The shell, after the live tick, unassigns each due tile, saves, and posts an info toast with
    the score. A final that was already final at startup is still dropped by the existing rule.
-   A deadline is not restored after a restart. A kept final is.
+   A deadline is not restored after a restart. A kept final is. The app's Demo mode closes a
+   due final on the demo clock by dropping its demo tile until the demo loops (added
+   2026-12-11 in the review pass; it used to sit on 0:00).
 5. The card shows the countdown, Keep watching, and Close now. Swap moves to the tile menu.
    When nothing is in play and nothing is in a commercial, the multiview shows "No games on
    right now" and Go to Home. A kept final still counts as a game on the layout.
@@ -35,3 +37,13 @@ unassign.
 
 A timer in the webview misses a phone with the screen off. Persisting the deadline would resume
 a partial countdown after a quit, which this decision does not do.
+
+## Enforced by
+
+Rust `final_closes_after_auto_close_ms`, `keep_stream_clears_the_deadline`,
+`deadline_survives_status_flicker_but_not_unfinal`, `two_finals_close_on_the_same_tick`,
+`replay_ignores_final_deadlines`, `a_kept_final_never_closes_on_its_own`,
+`auto_close_bound_is_pinned`, `a_demo_final_closes_when_its_countdown_ends`; runtime
+`expired_final_is_unassigned_and_persisted`, `kept_final_never_expires`,
+`a_kept_final_is_still_there_after_a_restart`; vitest `FinalCard`, `multiviewState`, `Stage`
+(no games on) and `finals` (the pinned 300 000 ms).

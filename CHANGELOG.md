@@ -22,10 +22,28 @@ Requested by Spectra on 2026-12-10 (approved mockups `endzone-news/2026-12-10/fi
   text in the core.
 - **Docs:** ADR-015 (news feeds), ADR-016 (finals auto-close); AGENTS.md news rule updated.
 
+## [0.2.0] — 2026-12-09
+
+The `EndZone 0.2.0` commit on `main`. It contains every section below, from Hardening pass 1
+(2026-11-15) to the audit fixes of 2026-12-08, plus these changes made just before it:
+
+- **Phone Multiview layouts.** Auto (the default), Single game, 1 + 3 and 2 × 2. Auto shows a
+  single game when one game or none is on screen.
+- **Phone landscape** for watching: the controls hide until a tap.
+- **Android back** closes the top sheet, overlay or page instead of leaving the app.
+- **Phone screens.** A stream the phone can't play leaves its screen and stays off for the
+  removal window.
+- **Sources.** Refresh now keeps a channel whose address only changed its access token and stores
+  the new address; a channel you renamed keeps its name. Streams opened with Watch, Watch channel
+  and Find another stream stay with the add-on they came from.
+- **Spoiler-free mode** is switched off (removed fully in the news-feeds section above).
+- **Releases.** Before it builds, the publish workflow creates the version tag if it is missing
+  (`pin-release-tag`, see `docs/RELEASING.md`).
+
 ## [Unreleased] — Audit fixes: Nov 28, Dec 6 and Dec 7 audits (2026-12-08)
 
 Requested by Spectra on 2026-12-07 and 2026-12-08: fix the open EndZone Nov 28, Dec 6 and Dec 7 audit findings on
-this branch. Finding IDs are in the commit messages.
+this branch. Finding IDs are given with each item.
 
 - **License (Dec 7 E5).** The repo is licensed GPL-3.0 (root `LICENSE`). `package.json`, `package-lock.json`, the
   Cargo workspace (members inherit it) and `tauri.conf.json` `bundle.license` now say `GPL-3.0-only`; AGENTS.md and

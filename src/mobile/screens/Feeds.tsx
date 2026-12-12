@@ -1,40 +1,49 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { Bridge } from '../../bridge';
 import { AddFeed } from '../../components/news/AddFeed';
 import { FeedRow } from '../../components/news/FeedRow';
-import type { FeedStatusView, NewsFeedPref, Settings } from '../../types';
+import { feedAtAddress } from '../../lib/newsFormat';
+import { useFeedStatuses } from '../../lib/useNews';
+import type { NewsFeedPref, Settings } from '../../types';
 import { PageHead } from '../parts';
 
-/** Manage feeds on the phone. Reorder is in each row's menu. Add stays at the bottom. */
+/**
+ * Manage feeds on the phone. Reorder, Rename and Sport and team are in each row's menu (no drag
+ * handle: the PF1 frame has none, and touch drag is unreliable in the webview). Add stays at the
+ * bottom.
+ */
 export function Feeds({
   bridge,
   settings,
   now,
+  newsRev = 0,
   onChange,
   onBack,
 }: {
   bridge: Bridge;
   settings: Settings;
   now: number;
+  newsRev?: number;
   onChange: (s: Settings) => void;
   onBack: () => void;
 }) {
-  const [statuses, setStatuses] = useState<FeedStatusView[]>([]);
   const [notice, setNotice] = useState('');
   const feeds = settings.newsFeeds;
-
-  useEffect(() => {
-    let live = true;
-    void bridge.getFeeds().then((rows) => {
-      if (live) setStatuses(rows);
-    });
-    return () => {
-      live = false;
-    };
-  }, [bridge, feeds]);
+  const statuses = useFeedStatuses(bridge, feeds, newsRev);
 
   const save = async (newsFeeds: NewsFeedPref[]) => {
     onChange(await bridge.saveSettings({ newsFeeds }));
+  };
+
+  // A feed already in the list (same address) is not added twice. Add feed says so first; this
+  // catches a save that races a settings change.
+  const add = (feed: NewsFeedPref) => {
+    const twin = feedAtAddress(feeds, feed.url);
+    if (twin) {
+      setNotice(`${twin.label} is already in your feeds`);
+      return;
+    }
+    void save([...feeds, feed]);
   };
 
   const move = (index: number, dir: -1 | 1) => {
@@ -54,11 +63,7 @@ export function Feeds({
       <p className="sr-only" aria-live="polite">
         {notice}
       </p>
-      <PageHead
-        kicker="News"
-        title="Feeds"
-        id="m-feeds-t"
-      />
+      <PageHead kicker="News" title="Feeds" id="m-feeds-t" />
       <button type="button" className="m-btn xs" onClick={onBack}>
         News
       </button>
@@ -68,10 +73,14 @@ export function Feeds({
             key={feed.id || feed.url}
             feed={feed}
             status={statuses.find((row) => row.id === feed.id)}
+            now={now}
             index={index}
             total={feeds.length}
             onToggle={(enabled) => save(feeds.map((row) => (row.id === feed.id ? { ...row, enabled } : row)))}
             onMove={(dir) => move(index, dir)}
+            onEdit={(patch) =>
+              void save(feeds.map((row) => (row.id === feed.id ? { ...row, ...patch } : row)))
+            }
             onRemove={() => {
               if (feed.builtin) return Promise.resolve();
               return save(feeds.filter((row) => row.id !== feed.id));
@@ -86,7 +95,8 @@ export function Feeds({
           teamUnderMore
           check={(url) => bridge.checkFeed(url)}
           onCancel={() => undefined}
-          onSave={(feed) => void save([...feeds, feed])}
+          onSave={(feed) => add(feed)}
+          existing={(url) => feedAtAddress(feeds, url)}
         />
       </div>
       <p className="m-sub">Only add feeds you're allowed to use. EndZone shows the headline and links out.</p>

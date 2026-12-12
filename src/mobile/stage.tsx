@@ -97,7 +97,6 @@ export function BenchInfo({
   snap,
   position,
   guard,
-
   listening,
   a,
 }: {
@@ -150,7 +149,6 @@ export function GridRows({
   order,
   snap,
   listening,
-
   a,
 }: {
   order: number[];
@@ -202,7 +200,6 @@ export function DirectorQueue({
   rows,
   shown,
   slotScores,
-
   onPick,
 }: {
   snap: UiSnapshot;

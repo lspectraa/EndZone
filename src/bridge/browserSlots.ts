@@ -42,8 +42,12 @@ export interface SlotOverrides {
   pins: number[];
   /** Screen order after a user action; the recording's order until then. */
   order: number[] | null;
-  /** Tiles the user took off (remove, swap, Keep). They stay off in the preview. */
+  /** Tiles the user took off (remove, swap, Keep). They stay off in the preview, but a cut to
+   * one still brings it back (core step 3). */
   off: Set<number>;
+  /** Streams that left because the phone can't play them. Only these hold back a cut
+   * (core `SlotState::left_unplayable`). */
+  unplayableOff: Set<number>;
   /** Promotions the user answered with Keep. */
   kept: Set<number>;
   /** `promo=1`: show one synthetic director promotion. */
@@ -58,6 +62,7 @@ export function initialSlotOverrides(promo = false): SlotOverrides {
     pins: [],
     order: null,
     off: new Set(),
+    unplayableOff: new Set(),
     kept: new Set(),
     promo,
     promoAt: null,
@@ -140,9 +145,9 @@ export function applySlots(s: UiSnapshot, o: SlotOverrides): UiSnapshot {
   const push = (t: number) => {
     if (pick.length < f.cap && f.has(t) && !pick.includes(t)) pick.push(t);
   };
-  f.required.filter((t) => !o.off.has(t)).forEach(push);
+  f.required.filter((t) => !o.unplayableOff.has(t)).forEach(push);
   pins.forEach(push);
-  const free = (t: number) => !o.off.has(t);
+  const free = (t: number) => !o.off.has(t) && !o.unplayableOff.has(t);
   base.filter(free).forEach(push);
   rec.order.filter(free).forEach(push);
   f.cands
@@ -229,7 +234,7 @@ export function slotCommand(cur: UiSnapshot | null, o: SlotOverrides, cmd: SlotC
       // A stream the phone can't play leaves and stays off, the same as Remove.
       if (cur?.slots) {
         for (const t of cur.slots.order) {
-          if (o.unplayable.has(t)) o.off.add(t);
+          if (o.unplayable.has(t)) o.unplayableOff.add(t);
         }
       }
       if (o.promo && o.promoAt == null && cur) o.promoAt = cur.now;
@@ -280,6 +285,7 @@ export function slotCommand(cur: UiSnapshot | null, o: SlotOverrides, cmd: SlotC
       o.pins = view.pins.filter((t) => t !== cmd.outgoing);
       o.off.add(cmd.outgoing);
       o.off.delete(cmd.incoming);
+      o.unplayableOff.delete(cmd.incoming);
       break;
     }
     case 'add_slot': {
@@ -295,6 +301,7 @@ export function slotCommand(cur: UiSnapshot | null, o: SlotOverrides, cmd: SlotC
         o.off.add(victim);
       }
       o.off.delete(cmd.tile);
+      o.unplayableOff.delete(cmd.tile);
       break;
     }
     case 'remove_slot': {

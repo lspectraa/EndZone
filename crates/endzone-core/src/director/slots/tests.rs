@@ -471,7 +471,7 @@ fn labels_an_audio_move_to_an_off_screen_game_as_a_listening_promotion() {
 }
 
 #[test]
-fn a_removed_tile_stays_off_even_when_it_becomes_the_program() {
+fn ignores_a_suppression_for_a_cut() {
     let scores = with(&BASE4, &[(4, 1.0)]);
     let o = lp(0, 0);
     let (s, t) = settled(&scores, &o);
@@ -479,14 +479,61 @@ fn a_removed_tile_stays_off_even_when_it_becomes_the_program() {
     assert_eq!(removed.suppressed[&3], t + rules().remove_ms);
     let filled = run(&removed, &inp(t, &scores, &o));
     assert_eq!(filled.order, [0, 1, 2, 4]);
-    // A user remove (including a stream that will not play) holds through a later cut.
     let cut = run(&filled, &inp(t + 1000, &scores, &lp(3, 3)));
-    assert!(!cut.order.contains(&3));
-    assert!(
-        run(&filled, &inp(t + rules().remove_ms + 1, &scores, &lp(3, 3)))
-            .order
-            .contains(&3)
+    assert!(cut.order.contains(&3));
+}
+
+// Dec 9 audit E1: the `protect_ms` suppressions never hold back a cut either.
+
+#[test]
+fn a_swapped_out_tile_comes_back_for_a_cut_inside_its_protection() {
+    let o = lp(0, 0);
+    let (s, t) = settled(&SIX, &o);
+    let sw = swap(&s, &inp(t, &SIX, &o), &rules(), 1, 5).unwrap();
+    assert_eq!(sw.suppressed[&1], t + rules().protect_ms);
+    let cut = run(&sw, &inp(t + 1000, &SIX, &lp(1, 1)));
+    assert!(cut.order.contains(&1), "{:?}", cut.order);
+    assert_eq!(
+        (last(&cut).kind, last(&cut).incoming),
+        (PromotionKind::Program, 1)
     );
+}
+
+#[test]
+fn a_cut_victim_comes_back_for_a_cut_inside_its_protection() {
+    let o = lp(0, 0);
+    let scores = with(&BASE4, &[(4, 1.0)]);
+    let s = run(&SlotState::default(), &inp(0, &scores, &o));
+    let cut = run(&s, &inp(1000, &scores, &lp(4, 4)));
+    let victim = last(&cut).outgoing;
+    assert!(suppressed(&cut, victim, 2000));
+    let back = run(&cut, &inp(2000, &scores, &lp(victim, victim)));
+    assert!(back.order.contains(&victim), "{:?}", back.order);
+}
+
+#[test]
+fn an_add_victim_comes_back_for_a_cut_inside_its_protection() {
+    let o = lp(0, 0);
+    let full = run(&SlotState::default(), &inp(0, &SIX, &o));
+    let added = add(&full, &inp(10, &SIX, &o), &rules(), 5).unwrap();
+    let victim = last(&added).outgoing;
+    assert!(suppressed(&added, victim, 20));
+    let back = run(&added, &inp(20, &SIX, &lp(victim, victim)));
+    assert!(back.order.contains(&victim), "{:?}", back.order);
+}
+
+#[test]
+fn only_a_stream_that_left_unplayable_holds_back_a_cut() {
+    let o = lp(0, 0);
+    let (s, t) = settled(&SIX, &o);
+    let mut left = s.clone();
+    left.order.retain(|x| *x != 3);
+    left.left_unplayable.insert(3, t + rules().remove_ms);
+    let held = run(&left, &inp(t + 1000, &SIX, &lp(3, 3)));
+    assert!(!held.order.contains(&3), "{:?}", held.order);
+    let later = run(&held, &inp(t + rules().remove_ms, &SIX, &lp(3, 3)));
+    assert!(later.order.contains(&3), "{:?}", later.order);
+    assert!(later.left_unplayable.is_empty());
 }
 
 // ---- Keep ----
@@ -1482,6 +1529,107 @@ mod real {
             shown(&s).contains(&0),
             "after the removal window the program can return"
         );
+    }
+
+    #[test]
+    fn a_cut_back_to_a_swapped_out_tile_is_shown_and_heard() {
+        // Dec 9 audit E1: a Swap suppression must not hold back the director's cut.
+        let (mut e, s) = phone();
+        let w = weakest_shown(&s);
+        assert!(
+            e.command(
+                2_000,
+                Command::SwapSlot {
+                    outgoing: w,
+                    incoming: 4
+                }
+            )
+            .ok
+        );
+        let s = e.tick(2_000);
+        assert!(!shown(&s).contains(&w) && shown(&s).contains(&4));
+        // Well inside `protect_ms`, the director cuts back to the game the user swapped out.
+        assert!(e.command(3_000, Command::TogglePin { tile: w }).ok);
+        let s = e.tick(3_000);
+        assert_eq!(s.featured, Some(w));
+        assert!(
+            shown(&s).contains(&w),
+            "the cut is on screen: {:?}",
+            shown(&s)
+        );
+        assert_eq!(s.audio_tile, s.featured);
+        assert_eq!(
+            s.tiles.iter().find(|t| t.audible).map(|t| t.index),
+            Some(w),
+            "the picture on screen is the one heard"
+        );
+    }
+
+    #[test]
+    fn audio_moves_to_the_best_shown_tile_that_can_be_heard() {
+        // Dec 9 audit E8: not blindly the first screen, which may be in a break.
+        let (_, s) = phone();
+        let mut snap = s.clone();
+        let v = snap.slots.as_mut().unwrap();
+        v.order.retain(|t| *t != 0);
+        let first = v.order[0];
+        for t in &mut snap.tiles {
+            if t.index == first {
+                t.brk.muted = true;
+            }
+        }
+        let expected = *snap
+            .slots
+            .as_ref()
+            .unwrap()
+            .order
+            .iter()
+            .filter(|t| **t != first)
+            .max_by(|a, b| {
+                score_of(&s, **a)
+                    .partial_cmp(&score_of(&s, **b))
+                    .unwrap()
+                    .then(b.cmp(a))
+            })
+            .unwrap();
+        let mut audio = Some(0);
+        crate::engine::hear_shown_tile(&mut snap, &mut audio, true);
+        assert_eq!(snap.audio_tile, Some(expected));
+        assert_eq!(audio, Some(expected), "the director follows the heard tile");
+        assert_eq!(
+            snap.tiles.iter().find(|t| t.audible).map(|t| t.index),
+            Some(expected)
+        );
+        // With the director off only the snapshot moves; the user's pick is kept.
+        let mut snap = s.clone();
+        snap.slots.as_mut().unwrap().order.retain(|t| *t != 0);
+        let mut mine = Some(0);
+        crate::engine::hear_shown_tile(&mut snap, &mut mine, false);
+        assert_ne!(snap.audio_tile, Some(0));
+        assert_eq!(mine, Some(0));
+    }
+
+    #[test]
+    fn the_users_audio_pick_comes_back_after_its_stream_plays_again() {
+        let (mut e, _) = phone();
+        assert!(e.command(1_500, Command::SetDirector { on: false }).ok);
+        let s = e.tick(1_500);
+        let w = weakest_shown(&s);
+        assert!(e.command(1_600, Command::SetAudioTile { tile: w }).ok);
+        let s = e.tick(1_600);
+        assert_eq!(s.audio_tile, Some(w));
+        let set = |unplayable: Vec<u8>| Command::SetSlots {
+            capacity: 4,
+            unplayable,
+        };
+        assert!(e.command(2_000, set(vec![w])).ok);
+        let s = e.tick(2_000);
+        assert!(!shown(&s).contains(&w));
+        assert_ne!(s.audio_tile, Some(w), "a shown tile is heard meanwhile");
+        assert!(e.command(3_000, set(vec![])).ok);
+        let s = e.tick(2_000 + 300_000 + 1);
+        assert!(shown(&s).contains(&w), "{:?}", shown(&s));
+        assert_eq!(s.audio_tile, Some(w), "the user's pick is heard again");
     }
 
     #[test]

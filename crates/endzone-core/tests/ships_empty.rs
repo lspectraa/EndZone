@@ -78,7 +78,33 @@ fn placeholder_host(url: &str) -> bool {
             .any(|p| host == *p || host.ends_with(&format!(".{p}")))
 }
 
-/// Problems with the files under `dirs`: a playlist file, or a manifest URL on a real host.
+/// Stream addresses in playlist text (`#EXTINF` lines) embedded in a source file: anything
+/// http(s) that ends in `.m3u8` / `.ts` or calls `/get.php`.
+fn playlist_stream_urls(text: &str) -> Vec<String> {
+    if !text.contains("#EXTINF") {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (i, _) in text.match_indices("http") {
+        let rest = &text[i..];
+        if !(rest.starts_with("http://") || rest.starts_with("https://")) {
+            continue;
+        }
+        let end = rest
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | ')' | '\\'))
+            .unwrap_or(rest.len());
+        let url = &rest[..end];
+        let path = url.split(['?', '#']).next().unwrap_or(url);
+        if path.ends_with(".m3u8") || path.ends_with(".ts") || path.contains("/get.php") {
+            out.push(url.to_string());
+        }
+    }
+    out
+}
+
+/// Problems with the files under `dirs`: a playlist file, a manifest URL on a real host, or
+/// playlist text naming a stream on a real host. Rust `#[cfg(test)]` items are skipped: they
+/// never ship.
 fn bundled_source_lists(root: &Path, dirs: &[&str]) -> Vec<String> {
     let mut files = vec![];
     for s in dirs {
@@ -98,10 +124,18 @@ fn bundled_source_lists(root: &Path, dirs: &[&str]) -> Vec<String> {
             problems.push(format!("bundled playlist: {}", f.display()));
             continue;
         }
-        let text = fs::read_to_string(&f).unwrap_or_default();
+        let mut text = fs::read_to_string(&f).unwrap_or_default();
+        if ext == "rs" {
+            text = production_rust(&text);
+        }
         for url in manifest_urls(&text) {
             if !placeholder_host(&url) {
                 problems.push(format!("bundled add-on URL {url} in {}", f.display()));
+            }
+        }
+        for url in playlist_stream_urls(&text) {
+            if !placeholder_host(&url) {
+                problems.push(format!("bundled playlist stream {url} in {}", f.display()));
             }
         }
     }
@@ -110,7 +144,10 @@ fn bundled_source_lists(root: &Path, dirs: &[&str]) -> Vec<String> {
 
 #[test]
 fn no_bundled_source_lists() {
-    let problems = bundled_source_lists(&repo_root(), &["src", "src-tauri/src", "public"]);
+    let problems = bundled_source_lists(
+        &repo_root(),
+        &["src", "src-tauri/src", "public", "crates/endzone-core/src"],
+    );
     assert!(
         problems.is_empty(),
         "EndZone ships with no sources: {problems:?}"
@@ -150,8 +187,29 @@ fn the_source_list_check_catches_a_bundled_playlist_and_manifest() {
     )
     .unwrap();
     let problems = bundled_source_lists(&dir, &["src", "public"]);
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    // Dec 8 audit E7: core code ships too, and playlist text can hide in a string.
+    fs::remove_file(dir.join("public/default.m3u")).unwrap();
+    fs::remove_file(dir.join("src/defaults.ts")).unwrap();
+    fs::create_dir_all(dir.join("core")).unwrap();
+    fs::write(
+        dir.join("core/addons.rs"),
+        "pub const A: &str = \"https://real-host.invalid/manifest.json\";\n\
+         #[cfg(test)]\nmod tests { const B: &str = \"https://test-only.invalid/manifest.json\"; }\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/inline.ts"),
+        "const L = `#EXTM3U\n#EXTINF:-1,x\nhttps://real-host.invalid/a.m3u8\n#EXTINF:-1,y\nhttps://s.example.com/b.m3u8`;",
+    )
+    .unwrap();
+    let problems = bundled_source_lists(&dir, &["src", "public", "core"]);
     let _ = fs::remove_dir_all(&dir);
     assert_eq!(problems.len(), 2, "{problems:?}");
+    assert!(
+        problems.iter().all(|p| p.contains("real-host.invalid")),
+        "{problems:?}"
+    );
 }
 
 /// Image files committed with the app. The app icon set and the favicon are EndZone's own.

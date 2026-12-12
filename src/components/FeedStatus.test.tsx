@@ -163,6 +163,9 @@ describe('stream error messages', () => {
     expect(streamErrorMessage('networkError', 'keyLoadError', 401)).toBe(
       `${STREAM_ERRORS.encrypted} The server responded with HTTP 401.`,
     );
+    expect(streamErrorMessage('networkError', 'keyLoadTimeOut')).toBe(STREAM_ERRORS.encrypted);
+    // Dec 9 audit E7: the desktop shows these too.
+    for (const m of Object.values(STREAM_ERRORS)) expect(m).not.toMatch(/phone/i);
     for (const m of [
       ...Object.values(STREAM_ERRORS),
       streamErrorMessage('networkError', 'manifestLoadError', 404),

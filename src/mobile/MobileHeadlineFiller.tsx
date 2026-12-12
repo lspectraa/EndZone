@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { ageFrom, sportGlyph } from '../lib/newsFormat';
+import { ageFrom, localImage, sportGlyph } from '../lib/newsFormat';
 import { useRowFit, type RowSpec } from '../lib/useRowFit';
 import type { NewsCard } from '../types';
 
 interface Props {
+  /** This cell's own stories (disjoint from the other cells). */
   cards: NewsCard[];
+  /** Index of `cards[0]` in the full list, and the list's length, for the region's name. */
+  offset?: number;
+  total?: number;
   now: number;
   onOpen: (id: string) => void;
   /** Measured cell width. Under 150 CSS px drops the source and the time. */
@@ -31,6 +35,8 @@ function specFor(narrow: boolean, controls: boolean): RowSpec {
 /** Headlines in an empty phone wall cell. It is not a tile and it has no audio. */
 export function MobileHeadlineFiller({
   cards,
+  offset = 0,
+  total = cards.length,
   now,
   onOpen,
   width = 180,
@@ -58,27 +64,39 @@ export function MobileHeadlineFiller({
   return (
     <section
       ref={ref}
-      className={`m-hfill${narrow ? ' narrow' : ''}`}
+      className={`m-hfill${narrow ? ' narrow' : ''}${controls ? ' ctl' : ''}`}
       data-filler="true"
-      aria-label="Headlines, no sound"
+      aria-label={
+        shown.length > 0
+          ? `Headlines, ${offset + 1} to ${offset + shown.length} of ${total}, no sound`
+          : 'Headlines, no sound'
+      }
       style={order == null ? undefined : { order }}
     >
       {fit.showHeader && (
         <header>
-          Headlines <span className="news-nosound">No sound</span>
+          <span className="m-hfill-k">Headlines</span>
+          {shown.length > 0 && !narrow && (
+            <span className="m-hfill-of" aria-hidden="true">
+              {offset + 1}–{offset + shown.length} of {total}
+            </span>
+          )}
+          <span className="news-nosound">No sound</span>
         </header>
       )}
       <ul>
         {shown.map((card) => {
-          const image =
-            card.image && (card.image.startsWith('ezimg:') || card.image.startsWith('http://ezimg.localhost'))
-              ? card.image
-              : null;
+          const image = localImage(card.image);
+          const age = ageFrom(now, card.at);
           return (
             <li key={card.id}>
-              <button type="button" onClick={() => onOpen(card.id)}>
+              <button
+                type="button"
+                aria-label={`${card.source}, ${age}: ${card.headline}. Opens summary`}
+                onClick={() => onOpen(card.id)}
+              >
                 {image ? (
-                  <img src={image} alt="" />
+                  <img src={image} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
                 ) : (
                   <span className="m-hfill-g" aria-hidden="true">
                     {sportGlyph(card.sport)}
@@ -86,7 +104,7 @@ export function MobileHeadlineFiller({
                 )}
                 {!narrow && (
                   <span className="m-hfill-m">
-                    {card.source} · {ageFrom(now, card.at)}
+                    {card.source} · {age}
                   </span>
                 )}
                 <strong>{card.headline}</strong>

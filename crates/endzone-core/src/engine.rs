@@ -556,22 +556,50 @@ fn picture_status(
     }
 }
 
-/// When the phone's audio tile is not on a screen, hear the first tile that is. A broken stream
-/// can leave while the director still features it; the picture on screen should be the one heard.
-fn hear_shown_tile(snap: &mut UiSnapshot, audio: &mut Option<u8>) {
-    let Some(order) = snap.slots.as_ref().map(|s| s.order.clone()) else {
+/// When the phone's audio tile is not on a screen, hear the best shown tile that can be heard
+/// (not in a break, or a kept final), else the first one. A broken stream can leave while the
+/// director still features it; the picture on screen should be the one heard. With the director
+/// off (`follow` false) only the snapshot changes, so the user's own pick comes back once its
+/// tile is on screen again.
+pub(crate) fn hear_shown_tile(snap: &mut UiSnapshot, audio: &mut Option<u8>, follow: bool) {
+    let Some(slots) = snap.slots.as_ref() else {
         return;
     };
     let Some(current) = *audio else {
         return;
     };
-    if order.is_empty() || order.contains(&current) {
+    if slots.order.is_empty() || slots.order.contains(&current) {
         return;
     }
-    let Some(&next) = order.first() else {
+    let score = |t: u8| {
+        slots
+            .candidates
+            .iter()
+            .find(|c| c.tile == t)
+            .map_or(0.0, |c| c.score)
+    };
+    let heard = |t: u8| {
+        snap.tiles
+            .iter()
+            .any(|v| v.index == t && (!v.brk.muted || v.kept))
+    };
+    let best = slots
+        .order
+        .iter()
+        .copied()
+        .filter(|t| heard(*t))
+        .max_by(|a, b| {
+            score(*a)
+                .partial_cmp(&score(*b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(b.cmp(a))
+        });
+    let Some(next) = best.or_else(|| slots.order.first().copied()) else {
         return;
     };
-    *audio = Some(next);
+    if follow {
+        *audio = Some(next);
+    }
     snap.audio_tile = Some(next);
     for t in &mut snap.tiles {
         t.audible = t.index == next && (!t.brk.muted || t.kept);
@@ -1884,7 +1912,7 @@ impl Engine {
         snap.slots = self.slots.tick(&snap, &self.director.cfg);
         // The phone only plays tiles on its screens. A stream that won't play can leave while it
         // is still the director's pick; hearing moves to a tile that is actually on screen.
-        hear_shown_tile(&mut snap, &mut self.audio_tile);
+        hear_shown_tile(&mut snap, &mut self.audio_tile, self.director.cfg.enabled);
         snap.auto_style = self.auto_layout.tick(&snap, &self.director.cfg);
         self.last = Some(out);
         snap

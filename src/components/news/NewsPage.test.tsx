@@ -91,7 +91,12 @@ describe('NewsPage', () => {
         bridge={bridge}
         now={now}
         items={[
-          story({ id: 'a', headline: 'Cedar story', sport: 'college_football', source: 'ESPN College Football' }),
+          story({
+            id: 'a',
+            headline: 'Cedar story',
+            sport: 'college_football',
+            source: 'ESPN College Football',
+          }),
           story({
             id: 'b',
             headline: 'Harbor hockey',
@@ -141,8 +146,16 @@ describe('NewsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();
     const today = screen.getByRole('heading', { name: 'Today' }).closest('section') as HTMLElement;
     expect(within(today).getByRole('heading', { name: 'Today story' })).toBeInTheDocument();
-    expect(within(screen.getByRole('heading', { name: 'Yesterday' }).closest('section') as HTMLElement).getByText('Yesterday story')).toBeInTheDocument();
-    expect(within(screen.getByRole('heading', { name: 'Earlier' }).closest('section') as HTMLElement).getByText('Earlier story')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('heading', { name: 'Yesterday' }).closest('section') as HTMLElement).getByText(
+        'Yesterday story',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('heading', { name: 'Earlier' }).closest('section') as HTMLElement).getByText(
+        'Earlier story',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('empty, first-fetch, offline and no-match states', async () => {
@@ -205,9 +218,7 @@ describe('NewsPage', () => {
     staleView.unmount();
 
     const none = mockBridge();
-    render(
-      <Harness bridge={none} now={now} items={[story({ sport: 'hockey', headline: 'Only hockey' })]} />,
-    );
+    render(<Harness bridge={none} now={now} items={[story({ sport: 'hockey', headline: 'Only hockey' })]} />);
     await screen.findByRole('heading', { name: 'Only hockey' });
     await user.click(screen.getByRole('tab', { name: /^CFB/ }));
     expect(screen.getByText(/No stories match/)).toBeInTheDocument();
@@ -222,10 +233,15 @@ describe('NewsPage', () => {
     const first = Array.from({ length: 60 }, (_, i) =>
       story({ id: `n${i}`, headline: `Story ${i}`, at: 50_000 - i }),
     );
-    const queries: Array<{ before?: number | null }> = [];
+    const queries: Array<{ before?: number | null; beforeId?: string | null }> = [];
     vi.mocked(bridge.getNews).mockImplementation(async (query) => {
-      queries.push({ before: query?.before });
-      if (query?.before != null) return result([story({ id: 'older', headline: 'Older story', at: query.before - 1 })]);
+      queries.push({ before: query?.before, beforeId: query?.beforeId });
+      if (query?.before != null)
+        return result([
+          // Same time as the cursor, later id: the next story in order (Dec 10 audit E5).
+          story({ id: 'n59z', headline: 'Same minute story', at: query.before }),
+          story({ id: 'older', headline: 'Older story', at: query.before - 1 }),
+        ]);
       return result(first);
     });
     render(
@@ -243,7 +259,8 @@ describe('NewsPage', () => {
     );
     await user.click(await screen.findByRole('button', { name: 'Show more' }));
     expect(await screen.findByRole('heading', { name: 'Older story' })).toBeInTheDocument();
-    expect(queries.some((q) => q.before === 50_000 - 59)).toBe(true);
+    expect(screen.getByRole('heading', { name: 'Same minute story' })).toBeInTheDocument();
+    expect(queries.some((q) => q.before === 50_000 - 59 && q.beforeId === 'n59')).toBe(true);
   });
 });
 
@@ -299,9 +316,11 @@ describe('FeedAside', () => {
         hasImages: false,
       },
     ];
-    render(<FeedAside feeds={feeds} onManage={onManage} />);
+    render(<FeedAside feeds={feeds} now={1 + 4 * 60_000} onManage={onManage} />);
     expect(document.querySelector('.nf-dot-working')).toBeTruthy();
     expect(document.querySelector('.nf-dot-failing')).toBeTruthy();
+    expect(screen.getByText('Updated 4 min ago')).toBeInTheDocument();
+    expect(screen.getByText('Not working')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Manage feeds' }));
     expect(onManage).toHaveBeenCalled();
   });

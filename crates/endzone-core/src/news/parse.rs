@@ -239,9 +239,19 @@ pub fn parse(input: &[u8]) -> Result<RawFeed, ParseError> {
                     buf.clear();
                     continue;
                 }
+                // An Atom <source> repeats the origin feed's id, title, updated and link;
+                // none of them belongs to this entry.
+                if stack[..stack.len() - 1].iter().any(|p| p.local == "source") {
+                    cap = Cap::None;
+                    continue;
+                }
                 let it = item.as_mut().unwrap();
                 match (ns_s.as_str(), local.as_str()) {
-                    (_, "title") => begin(&mut cap, &mut buf, Cap::Title),
+                    // Only the item's own title: a <media:title> or a title nested in another
+                    // element (both can come first) is not the headline (Dec 10 audit E6).
+                    (ns, "title") if ns != MEDIA && matches!(parent, Some("item" | "entry")) => {
+                        begin(&mut cap, &mut buf, Cap::Title)
+                    }
                     (ns, "link") if ns != ATOM => begin(&mut cap, &mut buf, Cap::Link),
                     (ATOM, "link") | ("", "link") if kind == Some(FeedKind::Atom) => {
                         if let Some(href) = attr(&e, "href") {
@@ -259,13 +269,8 @@ pub fn parse(input: &[u8]) -> Result<RawFeed, ParseError> {
                         it.permalink = attr(&e, "isPermaLink")
                             .map(|v| !v.eq_ignore_ascii_case("false"))
                             .unwrap_or(true);
+                        // Captured as a link; `flush` stores it as the guid by element name.
                         begin(&mut cap, &mut buf, Cap::Link);
-                        // guid text is also the guid; Link cap stores into link only when
-                        // we flush specially. Use a dedicated path: store as guid via Link
-                        // flag. Handled below by local name on End.
-                        cap = Cap::Link;
-                        // Mark by using Link and copying to guid on end when local is guid/id.
-                        let _ = it;
                     }
                     (_, "description") | (ATOM, "summary") | ("", "summary") => {
                         begin(&mut cap, &mut buf, Cap::Desc)
@@ -399,9 +404,15 @@ fn flush(
     };
     match cap {
         Cap::Title if it.title.is_empty() => it.title = text,
-        Cap::Link if local == "guid" || local == "id" => it.guid = text,
+        Cap::Link if local == "guid" || local == "id" => {
+            if it.guid.is_empty() {
+                it.guid = text;
+            }
+        }
         Cap::Link if it.link.is_empty() => it.link = text,
         Cap::Desc if it.description_html.is_empty() => it.description_html = text,
+        // Atom: `published`, else `updated`, whichever comes first in the entry.
+        Cap::Date if local == "published" && !text.trim().is_empty() => it.published_raw = text,
         Cap::Date if it.published_raw.is_empty() => it.published_raw = text,
         Cap::Author if it.author.is_empty() => it.author = text,
         Cap::Cat => {
@@ -493,27 +504,42 @@ fn cap_chars(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
+/// Quoted `src` values of the `<img>` tags in teaser HTML. Other tags (`<script>`, `<iframe>`,
+/// `<video>`) never name a picture (Dec 10 audit E10).
 fn img_srcs(html: &str) -> Vec<String> {
     let mut out = Vec::new();
     let lower = html.to_ascii_lowercase();
-    let bytes = lower.as_bytes();
-    let mut i = 0;
-    while i + 4 < bytes.len() {
-        if bytes[i..].starts_with(b"src=") {
-            let quote = bytes.get(i + 4).copied();
-            if quote == Some(b'"') || quote == Some(b'\'') {
-                let start = i + 5;
-                if let Some(rel) = html[start..].find(quote.unwrap() as char) {
-                    let src = html[start..start + rel].trim().to_string();
-                    if !src.is_empty() {
-                        out.push(src);
-                    }
-                    i = start + rel;
-                    continue;
+    let mut from = 0;
+    while let Some(at) = lower[from..].find("<img") {
+        let tag_start = from + at + 4;
+        let Some(len) = lower[tag_start..].find('>') else {
+            break;
+        };
+        let tag_end = tag_start + len;
+        from = tag_end;
+        let tag = &lower[tag_start..tag_end];
+        if !tag.starts_with(|c: char| c.is_ascii_whitespace() || c == '/') {
+            continue; // `<imgfoo>`, not an image tag
+        }
+        let mut i = 0;
+        while let Some(rel) = tag[i..].find("src=") {
+            let at = i + rel;
+            i = at + 4;
+            if !tag[..at].ends_with(|c: char| c.is_ascii_whitespace()) {
+                continue; // `data-src=` and the like
+            }
+            let Some(quote) = tag[i..].chars().next().filter(|q| *q == '"' || *q == '\'') else {
+                continue;
+            };
+            let value_start = tag_start + i + 1;
+            if let Some(n) = html[value_start..tag_end].find(quote) {
+                let src = html[value_start..value_start + n].trim();
+                if !src.is_empty() {
+                    out.push(src.to_string());
                 }
             }
+            break;
         }
-        i += 1;
     }
     out
 }
@@ -525,12 +551,14 @@ fn decode_to_utf8(input: &[u8]) -> Vec<u8> {
     let enc_l = enc.to_ascii_lowercase();
     if enc_l.contains("iso-8859-1") || enc_l.contains("latin1") || enc_l.contains("windows-1252") {
         let text: String = input.iter().copied().map(latin1_char).collect();
-        return text
-            .replace("ISO-8859-1", "UTF-8")
-            .replace("iso-8859-1", "UTF-8")
-            .replace("windows-1252", "UTF-8")
-            .replace("latin1", "UTF-8")
-            .into_bytes();
+        // Relabel the XML declaration only; a headline that names an encoding stays as written.
+        let prolog_end = if text.starts_with("<?xml") {
+            text.find("?>").map_or(0, |i| i + 2)
+        } else {
+            0
+        };
+        let (prolog, rest) = text.split_at(prolog_end);
+        return format!("{}{rest}", prolog.replacen(enc, "UTF-8", 1)).into_bytes();
     }
     input.to_vec()
 }
@@ -727,6 +755,72 @@ mod tests {
         let feed = parse(&fix("rss2-latin1.xml")).unwrap();
         assert!(feed.items[0].title.contains('é'));
         assert!(feed.items[0].title.contains('ü'));
+    }
+
+    #[test]
+    fn latin1_relabels_only_the_declaration() {
+        let mut body =
+            b"<?xml version=\"1.0\" encoding=\"windows-1252\"?><rss><channel><item><title>Caf"
+                .to_vec();
+        body.push(0xE9);
+        body.extend_from_slice(
+            b" fixes its windows-1252 and ISO-8859-1 bugs</title></item></channel></rss>",
+        );
+        let feed = parse(&body).unwrap();
+        assert_eq!(
+            feed.items[0].title,
+            "Caf\u{e9} fixes its windows-1252 and ISO-8859-1 bugs"
+        );
+    }
+
+    #[test]
+    fn atom_source_does_not_replace_the_entry_id_or_date() {
+        let body = br#"<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+            <title>Entry</title><id>tag:desk.example,2026:entry-1</id>
+            <link href="https://desk.example/entry-1"/>
+            <source><id>tag:wire.example,2026:feed</id><title>Wire</title>
+              <updated>2026-12-01T00:00:00Z</updated><link href="https://wire.example/"/></source>
+            <updated>2026-12-09T12:00:00Z</updated>
+          </entry></feed>"#;
+        let feed = parse(body).unwrap();
+        let it = &feed.items[0];
+        assert_eq!(it.guid, "tag:desk.example,2026:entry-1");
+        assert_eq!(it.title, "Entry");
+        assert_eq!(it.link, "https://desk.example/entry-1");
+        assert_eq!(it.published_raw, "2026-12-09T12:00:00Z");
+    }
+
+    #[test]
+    fn only_img_tags_name_a_teaser_picture() {
+        // Dec 10 audit E10: any `src=` used to count, so a script or frame URL was fetched.
+        let html = r#"<script src="https://x.example/a.js"></script>
+            <iframe src='https://x.example/frame'></iframe><video src="https://x.example/v.mp4">
+            <img data-src="https://x.example/lazy.jpg" src="https://img.example/a.jpg">
+            <IMG alt="b" SRC='https://img.example/b.png'/><imgx src="https://x.example/no.jpg">"#;
+        assert_eq!(
+            img_srcs(html),
+            ["https://img.example/a.jpg", "https://img.example/b.png"]
+        );
+    }
+
+    #[test]
+    fn a_media_title_before_the_title_is_not_the_headline() {
+        let body = br#"<rss xmlns:media="http://search.yahoo.com/mrss/"><channel><item>
+            <media:title>Photo caption</media:title>
+            <media:content url="https://img.example/a.jpg"><media:title>Inner</media:title></media:content>
+            <title>The real headline</title>
+          </item></channel></rss>"#;
+        let feed = parse(body).unwrap();
+        assert_eq!(feed.items[0].title, "The real headline");
+    }
+
+    #[test]
+    fn atom_published_wins_over_an_earlier_updated() {
+        let body = br#"<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>T</title>
+            <updated>2026-12-09T15:00:00Z</updated><published>2026-12-09T09:00:00Z</published>
+          </entry></feed>"#;
+        let feed = parse(body).unwrap();
+        assert_eq!(feed.items[0].published_raw, "2026-12-09T09:00:00Z");
     }
 
     #[test]

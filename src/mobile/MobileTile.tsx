@@ -6,7 +6,7 @@ import { STREAM_ERRORS } from '../players/hlsPlayer';
 import type { GameView, TileView } from '../types';
 import { TeamLogo } from '../components/TeamLogo';
 import { Icon } from './parts';
-import { countdownLabel, remaining } from '../lib/finals';
+import { countdownLabel, lastMinuteLine, remaining, spokenCountdown } from '../lib/finals';
 import { breakClock, isCommercial, UNPLAYABLE_TEXT, unplayable } from './lib/view';
 
 /** Where a tile is drawn. `hidden` keeps it playing (and heard) without taking space. */
@@ -412,12 +412,15 @@ function FinalCard({
       <div className="m-final-h">
         <b>Final</b>
         <span>{line}</span>
-        {clock && (
-          <span role="timer" aria-label={`Closes in ${clock}`}>
-            {clock}
+        {clock && left != null && (
+          <span role="timer" aria-live="off" aria-label={`Closes in ${spokenCountdown(left)}`}>
+            <span aria-hidden="true">{clock}</span>
           </span>
         )}
       </div>
+      <span className="sr-only" aria-live="polite">
+        {lastMinuteLine(t.index, left)}
+      </span>
       <p>
         {t.kept
           ? 'You kept this stream on.'

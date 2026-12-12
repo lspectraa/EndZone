@@ -387,7 +387,8 @@ change the layout. Row-fit shows only whole rows.
 
 When a slate game is final, the engine records a deadline on the injected clock
 (`FinalsConfig::AUTO_CLOSE`, 5 minutes). The Live runtime unassigns a tile whose deadline has
-passed and persists that. Keep watching clears the deadline. Close now removes the tile. The UI
+passed and persists that. In Demo mode the demo driver drops the tile on its own clock until the
+demo loops; nothing is saved. Keep watching clears the deadline. Close now removes the tile. The UI
 only draws `closesAt`. Deadlines are not saved, and replay never closes a final (ADR-016).
 
 ## Game detail

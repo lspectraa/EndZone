@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Bridge } from '../bridge';
-import type { NewsPage, NewsQuery, NewsView } from '../types';
+import type { FeedStatusView, NewsFeedPref, NewsPage, NewsQuery, NewsView } from '../types';
 
 /** Headlines for the News page. Refetches when the query or the snapshot news revision changes. */
 export function useNewsPage(bridge: Bridge, query: NewsQuery, newsRev = 0): NewsPage | null {
@@ -31,4 +31,22 @@ export function useNewsItem(bridge: Bridge, id: string): NewsView | null {
     };
   }, [bridge, id]);
   return item;
+}
+
+/**
+ * Each feed's status row. Refetches when the feed list changes and when the snapshot news
+ * revision moves (a check started, a feed answered, a 304, a failure).
+ */
+export function useFeedStatuses(bridge: Bridge, feeds: NewsFeedPref[] | null, newsRev = 0): FeedStatusView[] {
+  const [rows, setRows] = useState<FeedStatusView[]>([]);
+  useEffect(() => {
+    let live = true;
+    void bridge.getFeeds().then((next) => {
+      if (live) setRows(next);
+    });
+    return () => {
+      live = false;
+    };
+  }, [bridge, feeds, newsRev]);
+  return rows;
 }

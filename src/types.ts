@@ -456,6 +456,8 @@ export interface NewsQuery {
   team?: string | null;
   myTeams?: boolean;
   before?: number | null;
+  /** With `before`: the id of the last story shown, so stories sharing its time still page. */
+  beforeId?: string | null;
   limit?: number;
 }
 

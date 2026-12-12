@@ -1,5 +1,7 @@
 //! Feed HTML becomes plain text. Tags and their dangerous contents go away,
 //! entities decode once, and the result is capped on a word boundary.
+//! Markup a feed escaped one level too many (`&lt;p&gt;`) is stripped after
+//! decoding, so the output never has a `<` that starts a tag.
 
 const DROP: &[&str] = &[
     "script", "style", "iframe", "object", "embed", "noscript", "template", "svg", "math",
@@ -21,7 +23,10 @@ const BLOCK: &[&str] = &[
 
 pub fn to_plain(html: &str, cap: usize) -> String {
     let stripped = strip_tags(html);
-    let decoded = decode_entities(&stripped);
+    let mut decoded = decode_entities(&stripped);
+    if decoded.contains('<') {
+        decoded = strip_tags(&decoded);
+    }
     let cleaned: String = decoded.chars().filter(|c| !is_banned(*c)).collect();
     let collapsed = collapse_ws(&cleaned);
     cap_words(&collapsed, cap)
@@ -42,7 +47,7 @@ fn strip_tags(html: &str) -> String {
     let mut out = String::new();
     let mut i = 0;
     while i < b.len() {
-        if b[i] != b'<' {
+        if b[i] != b'<' || !opens_tag(b, i) {
             let ch = html[i..].chars().next().unwrap();
             out.push(ch);
             i += ch.len_utf8();
@@ -71,6 +76,16 @@ fn strip_tags(html: &str) -> String {
         i = end;
     }
     out
+}
+
+/// As in HTML, `<` starts a tag only before a letter, `/letter`, `!` or `?`. Otherwise it is
+/// text ("3 < 5" keeps its words).
+fn opens_tag(b: &[u8], at: usize) -> bool {
+    match b.get(at + 1) {
+        Some(c) if c.is_ascii_alphabetic() || *c == b'!' || *c == b'?' => true,
+        Some(b'/') => b.get(at + 2).is_some_and(|c| c.is_ascii_alphabetic()),
+        _ => false,
+    }
 }
 
 fn tag_at(html: &str, start: usize) -> (String, bool, usize) {
@@ -296,6 +311,25 @@ mod tests {
     }
 
     #[test]
+    fn markup_escaped_twice_is_still_stripped() {
+        assert_eq!(
+            to_plain("&lt;p&gt;Late &lt;b&gt;field goal&lt;/b&gt;&lt;/p&gt;", 200),
+            "Late field goal"
+        );
+        let text = to_plain("&lt;script&gt;alert(1)&lt;/script&gt;Kept", 200);
+        assert_eq!(text, "Kept");
+    }
+
+    #[test]
+    fn a_less_than_sign_in_text_is_kept() {
+        assert_eq!(
+            to_plain("<![CDATA[]]>Won 3 < 5 and 6 > 4", 200),
+            "Won 3 < 5 and 6 > 4"
+        );
+        assert_eq!(to_plain("Odds &lt; 10%", 200), "Odds < 10%");
+    }
+
+    #[test]
     fn bidi_and_control_chars_removed() {
         let html = "left\u{202E}right\u{0001} and\u{200F}done";
         assert_eq!(to_plain(html, 200), "leftright anddone");
@@ -323,28 +357,57 @@ mod tests {
         );
     }
 
+    /// Plan §8.3: seeded random HTML with nested tags, entities and controls. The output has
+    /// no `<` that starts a tag, no controls, no bidi marks, and is never longer than the cap.
     #[test]
     fn sanitizer_output_has_no_tags_or_controls() {
         let mut rng = Rng::new(0x5A17);
         let chunks = [
             "<p>",
             "</p>",
+            "<div><span>",
+            "</span></div>",
             "<script>bad()</script>",
+            "<style>p{}</style>",
             "<b>",
+            "<a href='x>y'>",
+            "<!-- note -->",
             "Fictional",
-            " ",
+            " State ",
+            "\n\t",
             "&amp;",
+            "&amp;lt;",
+            "&lt;b&gt;",
+            "&lt;/i&gt;",
+            "&lt;script&gt;x()&lt;/script&gt;",
+            "&#1;",
+            "&#xD800;",
+            "&#x202E;",
+            "\u{202E}",
+            "\u{2066}",
+            "\u{0007}",
+            "\u{0085}",
+            "3 < 5",
+            "a > b",
             "<svg>x</svg>",
+            "&unknown;",
         ];
-        for _ in 0..200 {
+        for _ in 0..500 {
             let mut html = String::new();
-            for _ in 0..8 {
+            for _ in 0..12 {
                 html.push_str(chunks[(rng.next_u64() as usize) % chunks.len()]);
             }
-            let text = to_plain(&html, 200);
-            assert!(!text.contains('<'), "{text}");
-            assert!(!text.contains('>'), "{text}");
-            assert!(text.chars().all(|c| !c.is_control() && !is_banned(c)));
+            let cap = 20 + (rng.next_u64() as usize) % 180;
+            let text = to_plain(&html, cap);
+            let b = text.as_bytes();
+            for (i, _) in text.match_indices('<') {
+                assert!(!opens_tag(b, i), "tag left in {text:?} from {html:?}");
+            }
+            assert!(
+                text.chars().all(|c| !c.is_control() && !is_banned(c)),
+                "{text:?}"
+            );
+            assert!(text.chars().count() <= cap, "{text:?} over {cap}");
         }
     }
 }

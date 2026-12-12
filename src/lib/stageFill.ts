@@ -22,6 +22,26 @@ export interface SpareEmpty {
 
 export type Spare = SpareFiller | SpareEmpty;
 
+export interface CardShare {
+  /** This filler's own cards. */
+  cards: NewsCard[];
+  /** Index of `cards[0]` in the full headline list. */
+  offset: number;
+}
+
+/**
+ * Split the headline list into `n` disjoint, equal-sized runs in rank order, so no two fillers
+ * show the same story. A run can be empty when there are fewer stories than fillers.
+ */
+export function splitCards(cards: readonly NewsCard[], n: number): CardShare[] {
+  if (n < 1) return [];
+  const size = Math.ceil(cards.length / n);
+  return Array.from({ length: n }, (_, index) => ({
+    cards: cards.slice(index * size, index * size + size),
+    offset: index * size,
+  }));
+}
+
 /**
  * What to draw in the rectangles after the visible tiles.
  * Slot 0 and any live tile stay games. Headlines fill a spare rectangle only when a game is
@@ -39,10 +59,9 @@ export function planSpareRects(
   const spare = rects.slice(visibleCount);
   const fill = prefs.newsFillTiles && onCount > 0 && cards.length > 0;
   if (!fill) return spare.map((rect) => ({ kind: 'empty', rect }));
-  const size = Math.ceil(cards.length / spare.length);
+  const shares = splitCards(cards, spare.length);
   return spare.map((rect, index) => {
-    const offset = index * size;
-    const owned = cards.slice(offset, offset + size);
+    const { cards: owned, offset } = shares[index] ?? { cards: [], offset: 0 };
     if (owned.length === 0) return { kind: 'empty' as const, rect };
     return { kind: 'filler' as const, rect, cards: owned, offset, total: cards.length };
   });

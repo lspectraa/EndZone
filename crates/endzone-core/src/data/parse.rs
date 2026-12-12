@@ -225,11 +225,15 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// An https logo from a data feed. Anything else (http, a local host, credentials) is dropped.
+/// An https logo from a data feed. Anything else (http, a local host or intranet name,
+/// credentials) is dropped.
 pub fn https_logo(raw: Option<&str>) -> Option<String> {
     let raw = raw?.trim();
     let parsed = crate::sources::url::parse_http_url(raw).ok()?;
-    if parsed.scheme != "https" || parsed.is_local {
+    if parsed.scheme != "https"
+        || parsed.is_local
+        || crate::sources::url::host_is_intranet(&parsed.host)
+    {
         return None;
     }
     Some(parsed.url)

@@ -493,8 +493,14 @@ pub fn engine_for(fx: &Fixture, mode: EngineMode, cfg: EngineConfig) -> Engine {
             ..Tile::new(t.index)
         })
         .collect();
-    let sources: BTreeMap<u8, TileSource> = fx
-        .tiles
+    e.set_tiles(tiles, tile_sources(fx));
+    e.ingest_scoreboard(fx.start_ms, fx.games.clone());
+    e
+}
+
+/// The fixture's tile labels as engine tile sources.
+pub fn tile_sources(fx: &Fixture) -> BTreeMap<u8, TileSource> {
+    fx.tiles
         .iter()
         .map(|t| {
             let (type_label, detail) = t
@@ -513,10 +519,7 @@ pub fn engine_for(fx: &Fixture, mode: EngineMode, cfg: EngineConfig) -> Engine {
                 },
             )
         })
-        .collect();
-    e.set_tiles(tiles, sources);
-    e.ingest_scoreboard(fx.start_ms, fx.games.clone());
-    e
+        .collect()
 }
 
 /// Apply one fixture event to the engine at engine time `now`.

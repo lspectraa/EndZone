@@ -1,7 +1,7 @@
 //! Same story, told twice. The feed higher in the user's order keeps its own
 //! fields. The other copy stays, marked, so a source filter can still find it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use super::url::canonical_key;
 use super::NewsItem;
@@ -16,31 +16,79 @@ const STOP: &[&str] = &[
     "this", "his", "her",
 ];
 
+/// Marks every copy of a story but one. Only feeds in `feed_order` (the enabled feeds, in
+/// the user's order) take part: a paused or removed feed's copy can never hide another.
+/// Marks from an earlier run are cleared first, so a story comes back when its winner goes.
 pub fn dedup(items: &mut [NewsItem], feed_order: &[String]) {
-    let rank = |feed: &str| {
-        feed_order
-            .iter()
-            .position(|id| id == feed)
-            .unwrap_or(usize::MAX)
-    };
-    let mut order: Vec<usize> = (0..items.len()).collect();
-    order.sort_by(|&a, &b| {
-        rank(&items[a].feed_id)
-            .cmp(&rank(&items[b].feed_id))
-            .then(a.cmp(&b))
-    });
-    let mut loser_of = vec![None; items.len()];
-    for (n, &i) in order.iter().enumerate() {
-        for &j in order.iter().take(n) {
-            if loser_of[j].is_some() {
-                continue;
+    for item in items.iter_mut() {
+        item.dup_of = None;
+        item.also_in.clear();
+    }
+    let rank: HashMap<&str, usize> = feed_order
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(n, id)| (id.as_str(), n))
+        .collect();
+    let mut order: Vec<(usize, usize)> = items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, item)| rank.get(item.feed_id.as_str()).map(|&r| (r, i)))
+        .collect();
+    order.sort_unstable();
+    let keys: Vec<Keys> = items.iter().map(Keys::of).collect();
+
+    // Each map keeps the first winner (in feed order) that carries the key.
+    let mut by_guid: HashMap<(&str, &str), usize> = HashMap::new();
+    let mut by_url: HashMap<&str, usize> = HashMap::new();
+    let mut titled: Vec<usize> = Vec::new();
+    let mut pos_of = vec![usize::MAX; items.len()];
+    let mut loser_of: Vec<Option<usize>> = vec![None; items.len()];
+    for (pos, &(_, i)) in order.iter().enumerate() {
+        pos_of[i] = pos;
+        let item = &items[i];
+        let k = &keys[i];
+        let mut best: Option<usize> = None;
+        let mut offer = |j: usize| {
+            if items[j].id != item.id && best.is_none_or(|b| pos_of[j] < pos_of[b]) {
+                best = Some(j);
             }
-            if same_story(&items[j], &items[i]) {
-                loser_of[i] = Some(j);
-                break;
+        };
+        if let Some(guid) = k.guid {
+            if let Some(&j) = by_guid.get(&(item.feed_id.as_str(), guid)) {
+                offer(j);
             }
         }
+        if let Some(url) = k.url.as_deref() {
+            if let Some(&j) = by_url.get(url) {
+                offer(j);
+            }
+        }
+        if k.title.len() >= MIN_TITLE_TOKENS {
+            if let Some(&j) = titled.iter().find(|&&j| {
+                items[j].id != item.id
+                    && items[j].at.abs_diff(item.at) <= TITLE_WINDOW_MS
+                    && jaccard_match(&keys[j].title, &k.title)
+            }) {
+                offer(j);
+            }
+        }
+        if let Some(j) = best {
+            loser_of[i] = Some(j);
+            continue;
+        }
+        if let Some(guid) = k.guid {
+            by_guid.entry((item.feed_id.as_str(), guid)).or_insert(i);
+        }
+        if let Some(url) = k.url.as_deref() {
+            by_url.entry(url).or_insert(i);
+        }
+        if k.title.len() >= MIN_TITLE_TOKENS {
+            titled.push(i);
+        }
     }
+    drop(by_guid);
+    drop(by_url);
     for (i, winner) in loser_of.into_iter().enumerate() {
         let Some(j) = winner else { continue };
         let id = items[j].id.clone();
@@ -52,37 +100,29 @@ pub fn dedup(items: &mut [NewsItem], feed_order: &[String]) {
     }
 }
 
-fn same_story(winner: &NewsItem, other: &NewsItem) -> bool {
-    if winner.id == other.id {
-        return false;
-    }
-    if winner.feed_id == other.feed_id {
-        if let (Some(a), Some(b)) = (&winner.guid, &other.guid) {
-            if !a.is_empty() && a == b {
-                return true;
-            }
-        }
-    }
-    if let (Some(a), Some(b)) = (&winner.url, &other.url) {
-        if canonical_key(a) == canonical_key(b) {
-            return true;
-        }
-    }
-    title_match(winner, other)
+const MIN_TITLE_TOKENS: usize = 5;
+
+/// What one item is compared by, worked out once per run.
+struct Keys<'a> {
+    guid: Option<&'a str>,
+    url: Option<String>,
+    title: BTreeSet<String>,
 }
 
-fn title_match(a: &NewsItem, b: &NewsItem) -> bool {
-    if a.at.abs_diff(b.at) > TITLE_WINDOW_MS {
-        return false;
+impl<'a> Keys<'a> {
+    fn of(item: &'a NewsItem) -> Self {
+        Self {
+            guid: item.guid.as_deref().filter(|g| !g.is_empty()),
+            url: item.url.as_deref().map(canonical_key),
+            title: title_tokens(&item.headline),
+        }
     }
-    let ta = title_tokens(&a.headline);
-    let tb = title_tokens(&b.headline);
-    if ta.len() < 5 || tb.len() < 5 {
-        return false;
-    }
-    let inter = ta.intersection(&tb).count() as f64;
-    let union = ta.union(&tb).count() as f64;
-    union > 0.0 && inter / union >= 0.8
+}
+
+fn jaccard_match(ta: &BTreeSet<String>, tb: &BTreeSet<String>) -> bool {
+    let inter = ta.intersection(tb).count();
+    let union = ta.len() + tb.len() - inter;
+    union > 0 && inter as f64 / union as f64 >= 0.8
 }
 
 fn title_tokens(headline: &str) -> BTreeSet<String> {
@@ -211,5 +251,152 @@ mod tests {
         let yahoo: Vec<_> = items.iter().filter(|i| i.feed_id == "yahoo").collect();
         assert_eq!(yahoo.len(), 1);
         assert!(yahoo[0].dup_of.is_some());
+    }
+
+    fn shared(feed: &str, source: &str) -> NewsItem {
+        let mut it = item(feed, source, "Story");
+        it.url = Some("https://news.example/story/shared".into());
+        it
+    }
+
+    #[test]
+    fn marks_from_an_earlier_run_clear_when_the_winner_goes() {
+        // Dec 10 audit E3: a loser stayed hidden after its winner was pruned or removed.
+        let mut items = vec![shared("espn", "ESPN"), shared("yahoo", "Yahoo Sports")];
+        let order = ["espn".to_string(), "yahoo".to_string()];
+        dedup(&mut items, &order);
+        assert!(items[1].dup_of.is_some());
+        items.remove(0);
+        dedup(&mut items, &order);
+        assert!(items[0].dup_of.is_none());
+        assert!(items[0].also_in.is_empty());
+    }
+
+    #[test]
+    fn a_paused_feed_never_hides_a_story() {
+        let mut items = vec![shared("espn", "ESPN"), shared("yahoo", "Yahoo Sports")];
+        dedup(&mut items, &["espn".into(), "yahoo".into()]);
+        assert!(items[1].dup_of.is_some());
+        // ESPN turned off: only Yahoo is in the enabled order now.
+        dedup(&mut items, &["yahoo".into()]);
+        assert!(items.iter().all(|i| i.dup_of.is_none()));
+        assert!(items.iter().all(|i| i.also_in.is_empty()));
+    }
+
+    /// The pairwise algorithm this module used before keys were precomputed (Dec 10 audit
+    /// E11), with the E3 rules (marks cleared, only ordered feeds take part).
+    fn reference(items: &mut [NewsItem], feed_order: &[String]) {
+        fn same_story(winner: &NewsItem, other: &NewsItem) -> bool {
+            if winner.id == other.id {
+                return false;
+            }
+            if winner.feed_id == other.feed_id {
+                if let (Some(a), Some(b)) = (&winner.guid, &other.guid) {
+                    if !a.is_empty() && a == b {
+                        return true;
+                    }
+                }
+            }
+            if let (Some(a), Some(b)) = (&winner.url, &other.url) {
+                if canonical_key(a) == canonical_key(b) {
+                    return true;
+                }
+            }
+            if winner.at.abs_diff(other.at) > TITLE_WINDOW_MS {
+                return false;
+            }
+            let ta = title_tokens(&winner.headline);
+            let tb = title_tokens(&other.headline);
+            if ta.len() < 5 || tb.len() < 5 {
+                return false;
+            }
+            let inter = ta.intersection(&tb).count() as f64;
+            let union = ta.union(&tb).count() as f64;
+            union > 0.0 && inter / union >= 0.8
+        }
+        for it in items.iter_mut() {
+            it.dup_of = None;
+            it.also_in.clear();
+        }
+        let rank = |feed: &str| feed_order.iter().position(|id| id == feed);
+        let mut order: Vec<usize> = (0..items.len())
+            .filter(|&i| rank(&items[i].feed_id).is_some())
+            .collect();
+        order.sort_by_key(|&i| (rank(&items[i].feed_id), i));
+        let mut loser_of = vec![None; items.len()];
+        for (n, &i) in order.iter().enumerate() {
+            for &j in order.iter().take(n) {
+                if loser_of[j].is_none() && same_story(&items[j], &items[i]) {
+                    loser_of[i] = Some(j);
+                    break;
+                }
+            }
+        }
+        for (i, winner) in loser_of.into_iter().enumerate() {
+            let Some(j) = winner else { continue };
+            let id = items[j].id.clone();
+            let label = items[i].source.clone();
+            items[i].dup_of = Some(id);
+            if !label.is_empty() && !items[j].also_in.iter().any(|l| l == &label) {
+                items[j].also_in.push(label);
+            }
+        }
+    }
+
+    #[test]
+    fn keyed_dedup_matches_the_pairwise_reference() {
+        let mut seed: u64 = 0x5eed;
+        let mut next = |n: u64| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % n
+        };
+        let feeds = ["espn", "yahoo", "mine", "paused"];
+        let words = [
+            "Fictional",
+            "State",
+            "edges",
+            "Example",
+            "Tech",
+            "tonight",
+            "overtime",
+            "coach",
+            "returns",
+            "injury",
+            "update",
+            "rivalry",
+            "week",
+            "preview",
+        ];
+        let mut items = Vec::new();
+        for n in 0..500 {
+            let feed = feeds[next(4) as usize];
+            let len = 3 + next(5) as usize;
+            let start = next(4) as usize;
+            let headline: Vec<&str> = (0..len).map(|w| words[(start + w) % words.len()]).collect();
+            let mut it = item(feed, &feed.to_uppercase(), &headline.join(" "));
+            it.id = format!("{feed}-{n}");
+            it.at = next(72) * HOUR_MS;
+            it.guid = (next(3) == 0).then(|| format!("g{}", next(20)));
+            it.url = match next(4) {
+                0 => None,
+                1 => Some(format!(
+                    "https://www.news.example/s/{}?utm_source=x",
+                    next(40)
+                )),
+                _ => Some(format!("https://news.example/s/{}", next(40))),
+            };
+            items.push(it);
+        }
+        let order: Vec<String> = ["mine", "espn", "yahoo"].map(String::from).to_vec();
+        let mut want = items.clone();
+        reference(&mut want, &order);
+        dedup(&mut items, &order);
+        assert!(want.iter().filter(|i| i.dup_of.is_some()).count() > 50);
+        for (got, want) in items.iter().zip(&want) {
+            assert_eq!(got.dup_of, want.dup_of, "{}", got.id);
+            assert_eq!(got.also_in, want.also_in, "{}", got.id);
+        }
     }
 }

@@ -24,7 +24,8 @@ function card(n: number): NewsCard {
   };
 }
 
-const rect: Rect = { x: 10, y: 20, w: 320, h: 260 };
+// Room for a header, three rows and the reduced-motion Next set button (30 + 3 x 56 + 12 + 50 + 18).
+const rect: Rect = { x: 10, y: 20, w: 320, h: 280 };
 
 describe('HeadlineFiller', () => {
   afterEach(() => {
@@ -34,7 +35,9 @@ describe('HeadlineFiller', () => {
   it('fills only empty rects, never slot 0 or a live tile', () => {
     const cards = [0, 1, 2, 3, 4, 5].map(card);
     const live = [tile(0, 'g1', { featured: true }), tile(1, 'g2')];
-    const away = [2, 3, 4, 5].map((index) => tile(index, `g${index}`, { brk: { ...liveBrk, state: 'halftime' } }));
+    const away = [2, 3, 4, 5].map((index) =>
+      tile(index, `g${index}`, { brk: { ...liveBrk, state: 'halftime' } }),
+    );
     const s = snapshot();
     render(
       <Stage
@@ -84,6 +87,37 @@ describe('HeadlineFiller', () => {
     expect(screen.getByText('No sound')).toBeInTheDocument();
   });
 
+  it('keeps room for the Next set button when motion is reduced', () => {
+    const cards = Array.from({ length: 12 }, (_, i) => card(i));
+    const short = { ...rect, h: 260 };
+    const { unmount } = render(
+      <HeadlineFiller
+        rect={short}
+        cards={cards}
+        offset={0}
+        total={12}
+        now={0}
+        reducedMotion={false}
+        onOpen={() => undefined}
+      />,
+    );
+    expect(screen.getByRole('region', { name: 'Headlines, 1 to 3 of 12, no sound' })).toBeInTheDocument();
+    unmount();
+    render(
+      <HeadlineFiller
+        rect={short}
+        cards={cards}
+        offset={0}
+        total={12}
+        now={0}
+        reducedMotion
+        onOpen={() => undefined}
+      />,
+    );
+    expect(screen.getByRole('region', { name: 'Headlines, 1 to 2 of 12, no sound' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next set ›' })).toBeInTheDocument();
+  });
+
   it('pages are disjoint and rotate every 20 s, paused on hover/focus, off with reduced motion', () => {
     const cards = Array.from({ length: 12 }, (_, i) => card(i));
     const rects = [
@@ -116,12 +150,12 @@ describe('HeadlineFiller', () => {
       vi.advanceTimersByTime(20_000);
     });
     expect(screen.getByText('Story 3')).toBeInTheDocument();
-    fireEvent.mouseEnter(screen.getByRole('region', { name: 'Headlines, no sound' }));
+    fireEvent.mouseEnter(screen.getByRole('region', { name: /^Headlines, .*no sound$/ }));
     act(() => {
       vi.advanceTimersByTime(20_000);
     });
     expect(screen.getByText('Story 3')).toBeInTheDocument();
-    fireEvent.mouseLeave(screen.getByRole('region', { name: 'Headlines, no sound' }));
+    fireEvent.mouseLeave(screen.getByRole('region', { name: /^Headlines, .*no sound$/ }));
     fireEvent.focus(screen.getByRole('button', { name: /Story 3/ }));
     act(() => {
       vi.advanceTimersByTime(20_000);
@@ -139,12 +173,29 @@ describe('HeadlineFiller', () => {
         onOpen={() => undefined}
       />,
     );
-    expect(screen.getByRole('button', { name: 'Next set' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Next set/ })).toBeInTheDocument();
     act(() => {
       vi.advanceTimersByTime(20_000);
     });
     expect(screen.getByText('Story 3')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Next set' }));
+    fireEvent.click(screen.getByRole('button', { name: /Next set/ }));
     expect(screen.getByText('Story 0')).toBeInTheDocument();
+  });
+
+  it('names its range, wraps when the list shrinks, and has no Next set for one page', () => {
+    const many = Array.from({ length: 6 }, (_, i) => card(i));
+    const props = { rect, offset: 6, total: 12, now: 0, reducedMotion: true, onOpen: () => undefined };
+    const { rerender } = render(<HeadlineFiller {...props} cards={many} />);
+    expect(screen.getByRole('region', { name: 'Headlines, 7 to 9 of 12, no sound' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'ESPN, just now: Story 0. Opens summary' }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Next set/ }));
+    expect(screen.getByRole('region', { name: 'Headlines, 10 to 12 of 12, no sound' })).toBeInTheDocument();
+    // A new snapshot with fewer stories: the second page is gone, so the filler shows the first.
+    rerender(<HeadlineFiller {...props} cards={many.slice(0, 2)} total={8} />);
+    expect(screen.getByText('Story 0')).toBeInTheDocument();
+    expect(screen.getByText('Story 1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Next set/ })).toBeNull();
   });
 });

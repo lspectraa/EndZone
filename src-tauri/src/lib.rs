@@ -1413,6 +1413,7 @@ async fn check_source(
     id: Option<String>,
 ) -> Result<SourcesState, String> {
     arg(id.as_deref().unwrap_or(""), "source id")?;
+    let all = id.is_none();
     let ids: Vec<String> = match id {
         Some(id) => vec![id],
         None => state
@@ -1429,9 +1430,15 @@ async fn check_source(
             continue;
         };
         let (verdict, version) = blocking(move || Ok(run_check(target))).await?;
-        state
-            .lock()
-            .record_check(now_ms(), &id, &verdict, version.as_deref())?;
+        if all {
+            state
+                .lock()
+                .record_check_in_run(now_ms(), &id, &verdict, version.as_deref())?;
+        } else {
+            state
+                .lock()
+                .record_check(now_ms(), &id, &verdict, version.as_deref())?;
+        }
     }
     Ok(state.lock().sources())
 }
@@ -1574,17 +1581,7 @@ async fn check_feed(url: String) -> Result<endzone_core::news::FeedCheck, String
             Ok(net::FeedFetch::NotModified) => {
                 Ok(endzone_core::news::detect(&parsed.url, "", b"", now_ms()))
             }
-            Err(_) => Ok(endzone_core::news::FeedCheck {
-                kind: endzone_core::news::DetectedKind::Unreachable,
-                title: String::new(),
-                items: 0,
-                newest_at: None,
-                with_images: 0,
-                without_link: 0,
-                inferred_sport: None,
-                preview: Vec::new(),
-                alternates: Vec::new(),
-            }),
+            Err(failure) => Ok(endzone_core::news::failed_check(&failure)),
         }
     })
     .await
@@ -1630,8 +1627,6 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
         .map_err(|_| "Couldn't open the browser".to_string())
 }
 
-/// Provider window: the service's own page in a separate window (remote-control mode). It has
-/// no IPC access (capabilities cover the main window only), can only navigate to http(s)
 /// Save the learned state now (Dec 6 audit, E7). The desktop updater's Windows install exits the
 /// process from inside `downloadAndInstall`, and a macOS or Linux relaunch restarts it, both
 /// without the main window's `Destroyed` handler, so the UI calls this first. Desktop only
@@ -1645,6 +1640,8 @@ fn persist_before_update_exit(state: &AppState) {
     state.lock().persist();
 }
 
+/// Provider window: the service's own page in a separate window (remote-control mode). It has
+/// no IPC access (capabilities cover the main window only), can only navigate to http(s)
 /// pages, and is never frame-captured. Desktop only: mobile has no second window, and the
 /// mobile capability doesn't grant this command (provider sign-in isn't offered on Android).
 #[tauri::command]
@@ -1794,6 +1791,7 @@ fn refresh_meter(app: &AppHandle, state: &AppState, now: Millis) {
     drop(media);
     let Ok(v) = handle.run_mobile_plugin::<serde_json::Value>("isMetered", serde_json::json!({}))
     else {
+        state.lock().note_meter_failed(now);
         return;
     };
     let metered = v.get("metered").and_then(|b| b.as_bool()).unwrap_or(true);

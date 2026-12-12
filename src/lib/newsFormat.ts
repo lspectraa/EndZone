@@ -1,4 +1,53 @@
-import type { Sport } from '../types';
+import type { FeedStatusView, NewsFeedPref, Sport } from '../types';
+
+/**
+ * A feed address reduced the way the core's `feed_key` does (host without `www.`, no scheme, no
+ * trailing `/` or `.xml`), keeping the query so `?team=a` and `?team=b` stay two feeds.
+ */
+export function feedAddressKey(url: string): string | null {
+  try {
+    const u = new URL(url.trim());
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    const host = u.host.startsWith('www.') ? u.host.slice(4) : u.host;
+    let path = u.pathname.replace(/\/+$/, '');
+    if (path.endsWith('.xml')) path = path.slice(0, -4);
+    return `${host}${path || '/'}${u.search}`;
+  } catch {
+    return null;
+  }
+}
+
+/** The saved feed at this address, if any. Ids can't be compared: the core makes its own. */
+export function feedAtAddress(feeds: NewsFeedPref[], url: string): NewsFeedPref | undefined {
+  const key = feedAddressKey(url);
+  if (key == null) return undefined;
+  return feeds.find((feed) => feedAddressKey(feed.url) === key);
+}
+
+/** A picture URL only when it is the shell's local `ezimg:` cache; anything else is not loaded. */
+export function localImage(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (url.startsWith('ezimg:') || url.startsWith('http://ezimg.localhost')) return url;
+  return null;
+}
+
+/** The News page order, as the core sorts it: newest first, then by id. */
+export function newestFirst(a: { at: number; id: string }, b: { at: number; id: string }): number {
+  if (a.at !== b.at) return b.at - a.at;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/**
+ * True when a story comes after the "Show more" cursor in {@link newestFirst} order. Without an
+ * id the cursor is a plain time: only older stories follow it.
+ */
+export function afterCursor(
+  item: { at: number; id: string },
+  before: number,
+  beforeId?: string | null,
+): boolean {
+  return item.at < before || (item.at === before && beforeId != null && item.id > beforeId);
+}
 
 /** Relative age from the snapshot clock. Never reads the system clock. */
 export function ageFrom(now: number, at: number): string {
@@ -48,4 +97,48 @@ const SPORT_GLYPH: Record<Sport, string> = {
 export function sportGlyph(sport: Sport | null): string {
   if (!sport) return 'NEWS';
   return SPORT_GLYPH[sport];
+}
+
+/** The short feed status in the News aside: "Updated 4 min ago", "Not working", "Paused". */
+export function feedStatusShort(feed: FeedStatusView, now: number): string {
+  switch (feed.state) {
+    case 'working':
+      return feed.lastOkAt != null ? `Updated ${ageFrom(now, feed.lastOkAt)}` : 'Working';
+    case 'failing':
+      return 'Not working';
+    case 'paused':
+      return 'Paused';
+    case 'checking':
+      return 'Checking…';
+    case 'new':
+      return 'Not checked yet';
+    default: {
+      const never: never = feed.state;
+      return never;
+    }
+  }
+}
+
+/** The status line on a Manage feeds row: "Working · checked 4 min ago · 26 stories". */
+export function feedStatusLine(feed: FeedStatusView, now: number): string {
+  switch (feed.state) {
+    case 'working': {
+      const parts = ['Working'];
+      if (feed.lastOkAt != null) parts.push(`checked ${ageFrom(now, feed.lastOkAt)}`);
+      parts.push(feed.items === 1 ? '1 story' : `${feed.items} stories`);
+      return parts.join(' · ');
+    }
+    case 'failing':
+      return `Failing · ${feed.reason ?? `${feed.host} didn't answer`}`;
+    case 'paused':
+      return 'Paused';
+    case 'checking':
+      return 'Checking…';
+    case 'new':
+      return 'Not checked yet';
+    default: {
+      const never: never = feed.state;
+      return never;
+    }
+  }
 }

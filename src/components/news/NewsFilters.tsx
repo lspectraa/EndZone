@@ -55,43 +55,71 @@ export function NewsFilters({ value, onChange, items, feeds, favorites }: Props)
 
   return (
     <div className="nf">
-      <div className="nf-tabs" role="tablist" aria-label="Sport">
-        {TABS.map((tab, index) => {
-          const selected = value.sport === tab;
-          return (
-            <button
-              key={tab}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              tabIndex={selected ? 0 : -1}
-              onClick={() => onChange({ ...value, sport: tab })}
-              onKeyDown={(e) => onTabKey(e, index)}
-            >
-              {SPORT_TAB_LABELS[tab]}
-              <span className="nf-n">{counts.get(tab) ?? 0}</span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="nf-seg" role="radiogroup" aria-label="Source">
-        <button type="button" role="radio" aria-checked={value.source === 'all'} onClick={() => onChange({ ...value, source: 'all' })}>
-          All
-        </button>
-        {publishers.map((name) => {
-          const id: NewsFilterState['source'] = `builtin:${name}`;
-          return (
-            <button key={name} type="button" role="radio" aria-checked={value.source === id} onClick={() => onChange({ ...value, source: id })}>
-              {name}
-            </button>
-          );
-        })}
-        <button type="button" role="radio" aria-checked={value.source === 'user'} onClick={() => onChange({ ...value, source: 'user' })}>
-          Added by you
-        </button>
+      <div className="nf-r1">
+        <div className="nf-tabs" role="tablist" aria-label="Sport">
+          {TABS.map((tab, index) => {
+            const selected = value.sport === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => onChange({ ...value, sport: tab })}
+                onKeyDown={(e) => onTabKey(e, index)}
+              >
+                {SPORT_TAB_LABELS[tab]}
+                <span className="nf-n">{counts.get(tab) ?? 0}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="nf-seg" role="radiogroup" aria-label="Source">
+          <span className="nf-l" aria-hidden="true">
+            Source
+          </span>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={value.source === 'all'}
+            onClick={() => onChange({ ...value, source: 'all' })}
+          >
+            All
+          </button>
+          {publishers.map((name) => {
+            const id: NewsFilterState['source'] = `builtin:${name}`;
+            return (
+              <button
+                key={name}
+                type="button"
+                role="radio"
+                aria-checked={value.source === id}
+                onClick={() => onChange({ ...value, source: id })}
+              >
+                {name}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={value.source === 'user'}
+            onClick={() => onChange({ ...value, source: 'user' })}
+          >
+            Added by you
+          </button>
+        </div>
       </div>
       <div className="nf-teams" role="group" aria-label="Team">
-        <button type="button" aria-pressed={value.team === 'mine'} onClick={() => onChange({ ...value, team: 'mine' })}>
+        <span className="nf-l" aria-hidden="true">
+          Team
+        </span>
+        <button
+          type="button"
+          aria-pressed={value.team === 'mine'}
+          onClick={() => onChange({ ...value, team: 'mine' })}
+        >
           ★ My teams
         </button>
         {favs.map((team) => (
@@ -104,21 +132,19 @@ export function NewsFilters({ value, onChange, items, feeds, favorites }: Props)
             {team.abbr}
           </button>
         ))}
-        <label>
-          Any team
-          <select
-            aria-label="Any team"
-            value={value.team === 'mine' || favs.some((t) => t.id === value.team) ? 'any' : value.team}
-            onChange={(e) => onChange({ ...value, team: e.target.value })}
-          >
-            <option value="any">Any team</option>
-            {teams.map((id) => (
-              <option key={id} value={id}>
-                {id}
-              </option>
-            ))}
-          </select>
-        </label>
+        <select
+          className="nf-any"
+          aria-label="Any team"
+          value={value.team === 'mine' || favs.some((t) => t.id === value.team) ? 'any' : value.team}
+          onChange={(e) => onChange({ ...value, team: e.target.value })}
+        >
+          <option value="any">Any team</option>
+          {teams.map((id) => (
+            <option key={id} value={id}>
+              {id}
+            </option>
+          ))}
+        </select>
       </div>
     </div>
   );

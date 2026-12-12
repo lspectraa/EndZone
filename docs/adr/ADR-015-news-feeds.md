@@ -46,4 +46,3 @@ flagged as S1.
 `builtin_feeds_are_the_reviewed_table_only`, `agents_md_news_rule_is_current`,
 `content_encoded_is_never_a_teaser`, `production_csp_is_tight`,
 `remote_image_urls_never_reach_the_snapshot`, and the ESLint `dangerouslySetInnerHTML` rule.
-The last four land with the parser, the picture cache and the shell.

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { GameView, TileView } from '../types';
 import { finalSideFit } from '../lib/finalFit';
-import { countdownLabel, remaining } from '../lib/finals';
+import { countdownLabel, lastMinuteLine, remaining, spokenCountdown } from '../lib/finals';
 import { mmss } from '../lib/format';
 import { breakKind, BREAK_KINDS, meterSegments, secondsInBreak, type TileSize } from '../lib/multiview';
 import { Heading, KickerLine } from './Heading';
@@ -294,14 +294,28 @@ export function FinalCard(p: FinalProps) {
         <div className="fmid">
           {!p.size.short && <KickerLine label={title} stat={margin} decorative />}
           <Heading lines={title} as="h3" tone="amber" run={0} className="ttl" />
-          {clock && (
-            <span className="cl" role="timer" aria-label={`Closes in ${clock} unless you keep watching`}>
-              Closes in {clock}
-            </span>
+          {clock && left != null && (
+            <div className="fin-cd">
+              <span
+                className="cl"
+                role="timer"
+                aria-live="off"
+                aria-label={`Closes in ${spokenCountdown(left)} unless you keep watching`}
+              >
+                <span aria-hidden="true">
+                  Closes in <b>{clock}</b>
+                </span>
+              </span>
+              {total > 0 && !p.size.tiny && (
+                <span className="news-countdown-bar" aria-hidden="true">
+                  <i style={{ transform: `scaleX(${fraction})` }} />
+                </span>
+              )}
+            </div>
           )}
-          {clock && total > 0 && (
-            <span className="news-countdown-bar" style={{ transform: `scaleX(${fraction})` }} aria-hidden="true" />
-          )}
+          <span className="sr-only" aria-live="polite">
+            {lastMinuteLine(p.tile.index, left)}
+          </span>
           {!p.size.compact && !p.size.tiny && (
             <span className="cl">
               Stream still playing ·{' '}

@@ -4,6 +4,7 @@ import { previewParams } from '../bridge/browser';
 import { createNativeMedia, type NativeMedia } from '../bridge/mobileNative';
 import { AppUpdateBanner } from '../components/AppUpdateBanner';
 import { NoGamesOn } from '../components/NoGamesOn';
+import { useNoGamesCause } from '../lib/useNoGamesCause';
 import { Dialog } from '../components/Dialog';
 import { SettingsPanel } from '../components/SettingsPanel';
 import type { SectionId } from '../components/settings/parts';
@@ -37,6 +38,8 @@ import { ControlsSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
 import { Icon } from './parts';
 import { LandscapeRail } from './LandscapeRail';
 import { MobileHeadlineFiller } from './MobileHeadlineFiller';
+import { splitCards } from '../lib/stageFill';
+import { autoPresence } from '../lib/slots';
 import { NewsSheet } from './NewsSheet';
 import { Home } from './screens/Home';
 import { Feeds } from './screens/Feeds';
@@ -196,9 +199,8 @@ export function MobileApp({
     void bridge
       .getSettings()
       .then((s) => {
-        const next = s;
-        settingsRef.current = next;
-        setSettings(next);
+        settingsRef.current = s;
+        setSettings(s);
         setSettingsReady(true);
       })
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
@@ -295,7 +297,9 @@ export function MobileApp({
   );
 
   // ---- the 4-tile layer (core director/slots.rs; this UI only shows it and sends commands) ----
-  const capacity = capacityFor(prefs, net);
+  // An explicit Single game plays one stream; the other screens would play hidden (and use
+  // mobile data). Auto stays as it is: it only draws one game when one or none is shown.
+  const capacity = prefs.layout === 'single' ? 1 : capacityFor(prefs, net);
   const unplayable = useMemo(() => {
     const ids = new Set(snap ? unplayableTiles(snap.tiles, playableHere) : []);
     for (const t of dropped) ids.add(t);
@@ -422,6 +426,9 @@ export function MobileApp({
   }, []);
   // Sideways playback is the games only: no nav, no titles. The system bars hide with it.
   const landscapeWatch = landscape && (view === 'player' || (view === 'mv' && tab === 'multiview'));
+  // The pill follows the first wall tile. Re-attach when that tile or the layout changes, not on
+  // every snapshot (the observer used to be rebuilt once a second).
+  const leadTile = order[0] ?? null;
   useEffect(() => {
     if (!landscape || view !== 'mv' || tab !== 'multiview') {
       setHintBox(null);
@@ -433,7 +440,9 @@ export function MobileApp({
       const r = tile.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) return;
       const next = hintAnchor({ x: r.left, y: r.top, width: r.width, height: r.height });
-      setHintBox((cur) => (cur && cur.x === next.x && cur.y === next.y && cur.maxW === next.maxW ? cur : next));
+      setHintBox((cur) =>
+        cur && cur.x === next.x && cur.y === next.y && cur.maxW === next.maxW ? cur : next,
+      );
     };
     read();
     const tile = document.querySelector('.m-wall .m-tile[data-pos="0"]');
@@ -445,7 +454,7 @@ export function MobileApp({
       obs.disconnect();
       window.removeEventListener('resize', read);
     };
-  }, [landscape, view, tab, snap?.now]);
+  }, [landscape, view, tab, leadTile, layout]);
   const autoHide = useAutoHide({
     enabled:
       view !== 'pip' &&
@@ -569,9 +578,8 @@ export function MobileApp({
       setSettings(next);
       void bridge.saveSettings({ directorMargin: v }).then(
         (saved) => {
-          const shown = saved;
-          settingsRef.current = shown;
-          setSettings(shown);
+          settingsRef.current = saved;
+          setSettings(saved);
         },
         (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
       );
@@ -660,6 +668,10 @@ export function MobileApp({
     return () => window.clearTimeout(id);
   }, [info]);
   const laneToast = view === 'pip' ? null : (promoToast ?? info);
+  const noGamesCause = useNoGamesCause(
+    snap && shownOrder ? shownOrder.length === 0 : null,
+    !!snap?.tiles.some((t) => t.closesAt != null),
+  );
 
   if (!snap) {
     return (
@@ -720,15 +732,23 @@ export function MobileApp({
       .sort((a, b) => b.score - a.score)[0];
     return r ? { tile: r.tile, label: r.matchup } : null;
   })();
+  // As on the desktop (plan §2.4): stories fill empty cells only next to a game that is on,
+  // never next to commercials alone, and each cell gets its own stories.
+  const gameOn = order.some((i) => {
+    const t = snap.tiles.find((x) => x.index === i);
+    return t != null && autoPresence(t) === 'on';
+  });
   const spare =
     view === 'mv' &&
     (layout === 'grid' || layout === 'one_plus_three') &&
     order.length > 0 &&
     order.length < 4 &&
+    gameOn &&
     settings.newsFillTiles &&
     snap.news.length > 0
       ? 4 - order.length
       : 0;
+  const shares = splitCards(snap.news, spare).filter((share) => share.cards.length > 0);
   const finalUp = items.some((w) => w.role !== 'hidden' && w.tile.brk.state === 'final');
 
   const slabTile = overlay?.kind === 'slab' ? snap.tiles.find((t) => t.index === overlay.tile) : undefined;
@@ -819,7 +839,9 @@ export function MobileApp({
           // The volume bar sits outside the stage, so a press here is anywhere but the control.
           if (chromeRef.current && hideChrome()) pressHides.current = true;
           else {
-            pressHides.current = false;
+            // A press on hidden controls only brings them back (useAutoHide's rule); the tap
+            // it ends in must not also change the game.
+            pressHides.current = !chromeRef.current;
             showChrome();
           }
         }}
@@ -875,10 +897,12 @@ export function MobileApp({
             onStreamError,
           }}
         >
-          {Array.from({ length: spare }, (_, i) => (
+          {shares.map((share, i) => (
             <MobileHeadlineFiller
               key={`fill-${i}`}
-              cards={snap.news}
+              cards={share.cards}
+              offset={share.offset}
+              total={snap.news.length}
               now={snap.now}
               width={layout === 'one_plus_three' ? 160 : 190}
               height={layout === 'one_plus_three' ? 140 : 220}
@@ -920,6 +944,7 @@ export function MobileApp({
             parked={snap.games.filter((g) => g.status === 'halftime').length}
             firstRun={sourceCount === 0}
             onHome={() => setTab('home')}
+            cause={noGamesCause}
           />
         )}
         {view === 'player' && pt && (
@@ -1034,6 +1059,7 @@ export function MobileApp({
               bridge={bridge}
               settings={settings}
               now={snap.now}
+              newsRev={snap.newsRev}
               onChange={setSettings}
               onBack={() => setFeedsOpen(false)}
             />
@@ -1218,9 +1244,8 @@ export function MobileApp({
           initialTab={settingsSection}
           closeLabel="Settings"
           onChange={(s) => {
-            const next = s;
-            settingsRef.current = next;
-            setSettings(next);
+            settingsRef.current = s;
+            setSettings(s);
           }}
           onClose={() => {
             setPage(null);

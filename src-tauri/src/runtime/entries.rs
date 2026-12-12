@@ -469,6 +469,21 @@ impl Runtime {
         self.after_sources_change(now)
     }
 
+    /// "Check all" stores one result. An entry the user removed while it was being checked is
+    /// skipped, so the rest of the run still goes through (Dec 8 audit E5).
+    pub fn record_check_in_run(
+        &mut self,
+        now: Millis,
+        id: &str,
+        verdict: &Verdict,
+        version: Option<&str>,
+    ) -> Result<(), String> {
+        if self.stored.session.sources.entry(id).is_none() {
+            return Ok(());
+        }
+        self.record_check(now, id, verdict, version).map(|_| ())
+    }
+
     /// Address of each channel in this entry, so a refresh can see which ones changed.
     fn entry_stream_urls(&self, entry_id: &str) -> Vec<(String, String)> {
         let Some(entry) = self.stored.session.sources.entry(entry_id) else {

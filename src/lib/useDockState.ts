@@ -119,10 +119,18 @@ export function useDockState({
         if (press === n) suppressMove.current = false;
       }, 0);
     };
+    // A press that ends outside the window, or a touch scroll that cancels it, sends no
+    // pointerup here: without this the bar would stay down until the next click or key.
+    const onLost = () => {
+      window.clearTimeout(release);
+      suppressMove.current = false;
+    };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', onDown);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('blur', onLost);
     return () => {
       clear();
       window.clearTimeout(release);
@@ -130,6 +138,8 @@ export function useDockState({
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('blur', onLost);
     };
   }, [poke, autoHide]);
 

@@ -105,9 +105,9 @@ async function setup(first: UiSnapshot = five(T0, [100, 70, 50, 40, 10])) {
   const user = userEvent.setup();
   render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
   await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
-  const nav = await screen.findByRole('navigation', { name: 'Main' }).catch(() =>
-    screen.findByRole('navigation', { name: 'Sections' }),
-  );
+  const nav = await screen
+    .findByRole('navigation', { name: 'Main' })
+    .catch(() => screen.findByRole('navigation', { name: 'Sections' }));
   return { bridge, push, user, nav };
 }
 
@@ -251,7 +251,7 @@ describe('MobileApp', () => {
   });
 
   it('single game fills Multiview, and auto does that when one game is on', async () => {
-    const { user, nav, push } = await setup();
+    const { user, nav, push, bridge } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const wall = document.querySelector('.m-wall');
     expect(wall).toHaveAttribute('data-view', 'p13');
@@ -259,13 +259,22 @@ describe('MobileApp', () => {
     expect(screen.getByRole('radio', { name: 'Auto layout' })).toBeChecked();
     await user.click(screen.getByRole('radio', { name: 'Single game' }));
     expect(wall).toHaveAttribute('data-view', 'single');
+    // Dec 9 audit E6: Single game asks the core for one screen, so no hidden stream keeps playing.
+    const lastSetSlots = () =>
+      commands(bridge)
+        .filter((c) => c.type === 'set_slots')
+        .at(-1);
+    expect(lastSetSlots()).toMatchObject({ capacity: 1 });
+    push(five(T0 + 1_000, [100, 70, 50, 40, 10], { order: [0], capacity: 1 }));
     expect(document.querySelectorAll('.m-tile.r-main')).toHaveLength(1);
     expect(document.querySelector('.m-tile.r-main')).toHaveClass('bare');
     expect(document.querySelector('.m-aud')).toBeNull();
     expect(document.querySelector('.m-pgm-l')).toBeNull();
-    expect(document.querySelectorAll('.m-tile.r-hidden')).toHaveLength(3);
+    expect(document.querySelectorAll('.m-tile.r-hidden')).toHaveLength(0);
     expect(document.querySelector('.m-binfo')).toBeNull();
     await user.click(screen.getByRole('radio', { name: 'Auto layout' }));
+    expect(lastSetSlots()).toMatchObject({ capacity: 4 });
+    push(five(T0 + 2_000, [100, 70, 50, 40, 10]));
     expect(wall).toHaveAttribute('data-view', 'p13');
     expect(document.querySelector('.m-tile.bare')).toBeNull();
     expect(document.querySelector('.m-aud')).not.toBeNull();
@@ -284,6 +293,17 @@ describe('MobileApp', () => {
     expect(dock).not.toHaveAttribute('data-hidden');
     await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
     expect(dock).toHaveAttribute('data-hidden', '1');
+  });
+
+  it('a tap on hidden controls only brings them back (Dec 9 audit E12)', async () => {
+    const { user, nav, bridge } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const dock = document.querySelector('.m-dock');
+    await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(dock).toHaveAttribute('data-hidden', '1');
+    await user.click(screen.getByRole('button', { name: /^Tile 2:/ }));
+    expect(dock).not.toHaveAttribute('data-hidden');
+    expect(commands(bridge).filter((c) => c.type === 'feature')).toEqual([]);
   });
 
   it('switches between 1+3 and 2×2 and remembers it', async () => {
@@ -600,9 +620,26 @@ describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
   });
 
   it('MobileWall › fillers fill empty cells', async () => {
-    const { user, nav } = await setup(five(T0, [100, 70, 50], { order: [0, 1] }));
+    const first = five(T0, [100, 70, 50], { order: [0, 1] });
+    const story = first.news[0]!;
+    const news = [0, 1, 2, 3].map((n) => ({ ...story, id: `n${n}`, headline: `Story ${n}` }));
+    const { user, nav } = await setup({ ...first, news });
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
-    expect(document.querySelectorAll('[data-filler]')).toHaveLength(2);
+    const fillers = [...document.querySelectorAll('[data-filler]')];
+    expect(fillers).toHaveLength(2);
+    // Each cell has its own stories, in rank order.
+    expect(fillers[0]).toHaveAccessibleName(/^Headlines, 1 to \d of 4, no sound$/);
+    expect(fillers[0]).toHaveTextContent('Story 0');
+    expect(fillers[1]).not.toHaveTextContent('Story 0');
+    expect(fillers[1]).toHaveTextContent('Story 2');
+  });
+
+  it('MobileWall › no fillers next to commercials alone', async () => {
+    const first = five(T0, [100, 70, 50], { order: [0, 1] });
+    const tiles = first.tiles.map((t) => ({ ...t, brk: { ...t.brk, state: 'break' as const, muted: true } }));
+    const { user, nav } = await setup({ ...first, tiles });
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    expect(document.querySelectorAll('[data-filler]')).toHaveLength(0);
   });
 
   it('MobileApp › no games on', async () => {

@@ -1,20 +1,8 @@
 import { useState } from 'react';
 import { validateHttpUrl } from '../../bridge';
 import { ageFrom } from '../../lib/newsFormat';
-import { SPORT_TAB_LABELS } from '../../lib/liveConfig';
-import type { SportTab } from '../../lib/sportTabs';
+import { FEED_SPORT_CHOICES } from '../../lib/feedSports';
 import type { FeedCheck, NewsFeedPref, NewsItem, Sport } from '../../types';
-
-const SPORT_CHOICES: { id: SportTab | 'any'; label: string; sport: Sport | null }[] = [
-  { id: 'any', label: 'Any', sport: null },
-  { id: 'cfb', label: SPORT_TAB_LABELS.cfb, sport: 'college_football' },
-  { id: 'pfb', label: SPORT_TAB_LABELS.pfb, sport: 'pro_football' },
-  { id: 'cbb', label: SPORT_TAB_LABELS.cbb, sport: 'college_basketball' },
-  { id: 'pbb', label: SPORT_TAB_LABELS.pbb, sport: 'basketball' },
-  { id: 'hockey', label: SPORT_TAB_LABELS.hockey, sport: 'hockey' },
-  { id: 'soccer', label: SPORT_TAB_LABELS.soccer, sport: 'soccer' },
-  { id: 'baseball', label: SPORT_TAB_LABELS.baseball, sport: 'baseball' },
-];
 
 function hostOf(url: string): string {
   try {
@@ -41,6 +29,8 @@ function reasonFor(kind: string, host: string): string | null {
       return "That feed uses features EndZone doesn't read.";
     case 'too_big':
       return 'That feed is too big (over 2 MB).';
+    case 'http_error':
+      return `${host} answered with an error. Check the address, or try again later.`;
     default:
       return "That feed uses features EndZone doesn't read.";
   }
@@ -59,10 +49,12 @@ interface Props {
   onCancel: () => void;
   /** Phone: the team field sits under More. */
   teamUnderMore?: boolean;
+  /** The feed already saved at an address, if any; that address is not checked or added again. */
+  existing?: (url: string) => NewsFeedPref | undefined;
 }
 
 /** Paste a feed address, see what it contains, then save it. */
-export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }: Props) {
+export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false, existing }: Props) {
   const [url, setUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [probe, setProbe] = useState<FeedCheck | null>(null);
@@ -70,12 +62,21 @@ export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }:
   const [sport, setSport] = useState<Sport | null>(null);
   const [team, setTeam] = useState('');
   const [busy, setBusy] = useState(false);
+  const [twin, setTwin] = useState<NewsFeedPref | null>(null);
 
   const run = async (next: string) => {
     const problem = validateHttpUrl(next);
+    setTwin(null);
     if (problem) {
       setError(problem);
       setProbe(null);
+      return;
+    }
+    const saved = existing?.(next);
+    if (saved) {
+      setError(null);
+      setProbe(null);
+      setTwin(saved);
       return;
     }
     setBusy(true);
@@ -94,6 +95,17 @@ export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }:
     }
   };
 
+  const reset = () => {
+    setUrl('');
+    setError(null);
+    setProbe(null);
+    setTwin(null);
+    setName('');
+    setSport(null);
+    setTeam('');
+  };
+
+  // The form empties after Add feed or Cancel, so the same feed can't be added twice by a second click.
   const save = () => {
     if (!probe) return;
     onSave({
@@ -105,6 +117,7 @@ export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }:
       sport: sport ?? undefined,
       team: team.trim() || undefined,
     });
+    reset();
   };
 
   const reason = probe ? reasonFor(probe.kind, hostOf(url)) : null;
@@ -125,13 +138,23 @@ export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }:
           aria-label="Feed address"
           placeholder="https://news.example.org/feed.xml"
           value={url}
-          onChange={(e) => setUrl(e.target.value)}
+          onChange={(e) => {
+            setUrl(e.target.value);
+            // A check is for the address it ran on; an edited address has to be checked again.
+            setProbe(null);
+            setTwin(null);
+          }}
         />
         <button type="submit" className="fbtn sm" disabled={busy}>
           Add
         </button>
       </div>
       {error && <p role="alert">{error}</p>}
+      {twin && (
+        <p className="add-dup" role="status">
+          <b>Already added</b> {twin.label} is already in your feeds at that address.
+        </p>
+      )}
       {probe && ok && (
         <div className="add-ok">
           <ul>
@@ -146,10 +169,15 @@ export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }:
           </ul>
           <label>
             Name it
-            <input aria-label="Name it" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
+            <input
+              aria-label="Name it"
+              maxLength={40}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
           </label>
           <div role="radiogroup" aria-label="Sport">
-            {SPORT_CHOICES.map((choice) => (
+            {FEED_SPORT_CHOICES.map((choice) => (
               <button
                 key={choice.id}
                 type="button"
@@ -184,7 +212,14 @@ export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }:
           <button type="button" className="fbtn pri" onClick={() => save()}>
             Add feed
           </button>
-          <button type="button" className="fbtn" onClick={onCancel}>
+          <button
+            type="button"
+            className="fbtn"
+            onClick={() => {
+              reset();
+              onCancel();
+            }}
+          >
             Cancel
           </button>
         </div>

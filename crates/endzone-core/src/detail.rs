@@ -846,29 +846,32 @@ fn runs_of(events: &[Event]) -> Vec<Run> {
         if let Some((end, points_for, points_against)) = last {
             let start = &events[i];
             let finish = &events[end];
-            found.push(Run {
-                team_id: team.to_string(),
-                points_for,
-                points_against,
-                start_period: start.period.clone(),
-                start_clock: start.clock.clone(),
-                end_period: finish.period.clone(),
-                end_clock: finish.clock.clone(),
-                away: finish.away,
-                home: finish.home,
-            });
+            found.push((
+                i,
+                Run {
+                    team_id: team.to_string(),
+                    points_for,
+                    points_against,
+                    start_period: start.period.clone(),
+                    start_clock: start.clock.clone(),
+                    end_period: finish.period.clone(),
+                    end_clock: finish.clock.clone(),
+                    away: finish.away,
+                    home: finish.home,
+                },
+            ));
             i = end + 1;
         } else {
             i += 1;
         }
     }
-    found.sort_by(|a, b| {
-        (b.points_for as i16 - b.points_against as i16)
-            .cmp(&(a.points_for as i16 - a.points_against as i16))
-    });
+    let margin = |r: &Run| i32::from(r.points_for) - i32::from(r.points_against);
+    found.sort_by_key(|(_, r)| std::cmp::Reverse(margin(r)));
     found.truncate(4);
-    found.sort_by(|a, b| (&a.start_period, &a.start_clock).cmp(&(&b.start_period, &b.start_clock)));
-    found
+    // Game order is the order of the events a run starts at. Clock strings count down and
+    // compare as text ("2:00" < "8:00", "2OT" < "OT"), so they cannot order runs (E14).
+    found.sort_by_key(|(start, _)| *start);
+    found.into_iter().map(|(_, r)| r).collect()
 }
 
 fn box_lead_changes(raw: &Raw) -> Option<u16> {
@@ -1373,5 +1376,48 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    fn scored(team: &str, period: &str, clock: &str, points: u16) -> Event {
+        Event {
+            period: period.into(),
+            clock: clock.into(),
+            team_id: team.into(),
+            points,
+            away: 0,
+            home: 0,
+            text: String::new(),
+            kind: String::new(),
+            strength: None,
+        }
+    }
+
+    #[test]
+    fn runs_list_in_game_order_not_clock_text_order() {
+        // Dec 10 audit E14: "2:00" sorted before "8:00" as text, though 8:00 comes first.
+        let events = [
+            scored("a", "1", "8:00", 3),
+            scored("a", "1", "7:40", 3),
+            scored("a", "1", "7:20", 3),
+            scored("b", "1", "2:00", 3),
+            scored("b", "1", "1:40", 3),
+            scored("b", "1", "1:20", 3),
+            scored("b", "1", "1:00", 3),
+        ];
+        let runs = runs_of(&events);
+        let starts: Vec<&str> = runs.iter().map(|r| r.start_clock.as_str()).collect();
+        assert_eq!(starts, ["8:00", "2:00"]);
+    }
+
+    #[test]
+    fn a_huge_score_value_does_not_overflow_the_run_margin() {
+        let events = [
+            scored("a", "1", "5:00", 32_768),
+            scored("b", "1", "4:50", 1),
+            scored("b", "1", "4:00", 9),
+        ];
+        let runs = runs_of(&events);
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0].points_for, 32_768);
     }
 }
