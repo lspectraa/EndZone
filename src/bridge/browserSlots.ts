@@ -216,9 +216,15 @@ type SlotCommand = Extract<
 >;
 
 export function isSlotCommand(cmd: Command): cmd is SlotCommand {
-  return ['set_slots', 'keep_slot', 'pin_slot', 'swap_slot', 'trade_slots', 'add_slot', 'remove_slot'].includes(
-    cmd.type,
-  );
+  return [
+    'set_slots',
+    'keep_slot',
+    'pin_slot',
+    'swap_slot',
+    'trade_slots',
+    'add_slot',
+    'remove_slot',
+  ].includes(cmd.type);
 }
 
 /**
