@@ -20,6 +20,7 @@ interface Props {
 /** Manage feeds: order, switches, and adding an address. */
 export function FeedsPage({ bridge, settings, now, newsRev = 0, onChange, onBack, focusId }: Props) {
   const [notice, setNotice] = useState('');
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
   const feeds = settings.newsFeeds;
   const statuses = useFeedStatuses(bridge, feeds, newsRev);
 
@@ -41,9 +42,8 @@ export function FeedsPage({ bridge, settings, now, newsRev = 0, onChange, onBack
     void save([...feeds, feed]);
   };
 
-  const move = (index: number, dir: -1 | 1) => {
-    const next = index + dir;
-    if (next < 0 || next >= feeds.length) return;
+  const moveTo = (index: number, next: number) => {
+    if (next === index || next < 0 || next >= feeds.length) return;
     const copy = feeds.slice();
     const [row] = copy.splice(index, 1);
     if (!row) return;
@@ -101,7 +101,7 @@ export function FeedsPage({ bridge, settings, now, newsRev = 0, onChange, onBack
       <div className="feeds-h2">
         <h2>Your feeds</h2>
         <small>
-          {feeds.length} · top is preferred when two feeds carry the same story · Alt+↑/↓ to reorder
+          {feeds.length} · top is preferred when two feeds carry the same story · drag or Alt+↑/↓ to reorder
         </small>
         <button type="button" className="fbtn sm" onClick={() => void bridge.refreshNews()}>
           Check all
@@ -117,7 +117,15 @@ export function FeedsPage({ bridge, settings, now, newsRev = 0, onChange, onBack
             index={index}
             total={feeds.length}
             onToggle={(enabled) => save(feeds.map((row) => (row.id === feed.id ? { ...row, enabled } : row)))}
-            onMove={(dir) => move(index, dir)}
+            onMove={(dir) => moveTo(index, index + dir)}
+            onEdit={(patch) =>
+              void save(feeds.map((row) => (row.id === feed.id ? { ...row, ...patch } : row)))
+            }
+            onDragStart={() => setDragFrom(index)}
+            onDrop={() => {
+              if (dragFrom != null) moveTo(dragFrom, index);
+              setDragFrom(null);
+            }}
             onRemove={() => {
               if (feed.builtin) return Promise.resolve();
               return save(feeds.filter((row) => row.id !== feed.id));

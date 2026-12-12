@@ -6,7 +6,11 @@ import { useFeedStatuses } from '../../lib/useNews';
 import type { NewsFeedPref, Settings } from '../../types';
 import { PageHead } from '../parts';
 
-/** Manage feeds on the phone. Reorder is in each row's menu. Add stays at the bottom. */
+/**
+ * Manage feeds on the phone. Reorder, Rename and Sport and team are in each row's menu (no drag
+ * handle: the PF1 frame has none, and touch drag is unreliable in the webview). Add stays at the
+ * bottom.
+ */
 export function Feeds({
   bridge,
   settings,
@@ -71,6 +75,9 @@ export function Feeds({
             total={feeds.length}
             onToggle={(enabled) => save(feeds.map((row) => (row.id === feed.id ? { ...row, enabled } : row)))}
             onMove={(dir) => move(index, dir)}
+            onEdit={(patch) =>
+              void save(feeds.map((row) => (row.id === feed.id ? { ...row, ...patch } : row)))
+            }
             onRemove={() => {
               if (feed.builtin) return Promise.resolve();
               return save(feeds.filter((row) => row.id !== feed.id));

@@ -2733,6 +2733,10 @@ impl Runtime {
             self.news_store.remove_feed(&id, &order);
             self.news_in_flight.remove(&id);
         }
+        // A rename or a new sport tag shows on the stories already stored.
+        for feed in &self.stored.prefs.news_feeds {
+            self.news_store.retag(&feed.id, &feed.label, feed.sport);
+        }
         // A feed turned on, off or moved changes which copy of a story shows.
         self.news_store.redup(&order);
         self.news_dirty = true;
@@ -3590,6 +3594,80 @@ mod tests {
             .unwrap();
         assert!(r.news_store.items.iter().all(|i| i.feed_id != id));
         assert!(!r.news_store.feeds.contains_key(&id));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_renamed_and_tagged_feed_keeps_it_through_a_refresh_and_a_restart() {
+        // Manage feeds ⋯ › Rename and › Sport and team.
+        let (mut r, d) = rt("news-rename");
+        let url = "https://news.example.org/rss";
+        r.save_settings(
+            NOW,
+            &serde_json::json!({ "newsFeeds": [{"label": "Mine", "url": url}] }),
+        )
+        .unwrap();
+        let id = r
+            .stored
+            .prefs
+            .news_feeds
+            .iter()
+            .find(|f| !f.builtin)
+            .unwrap()
+            .id
+            .clone();
+        let job = news_jobs(&mut r, NOW)
+            .into_iter()
+            .find(|j| matches!(&j.kind, JobKind::News { feed_id } if feed_id == &id))
+            .expect("the user's feed is due");
+        r.ingest_news(NOW, &job, feed_body(rss("Lakeshire wins")));
+        let renamed = serde_json::json!({
+            "id": id, "label": "Hardcourt Notes", "url": url, "enabled": true,
+            "sport": "basketball", "team": "texas"
+        });
+        r.save_settings(NOW + 1, &serde_json::json!({ "newsFeeds": [renamed] }))
+            .unwrap();
+        let feed = r
+            .stored
+            .prefs
+            .news_feeds
+            .iter()
+            .find(|f| f.id == id)
+            .unwrap();
+        assert_eq!(feed.label, "Hardcourt Notes");
+        assert_eq!(feed.sport, Some(endzone_core::model::Sport::Basketball));
+        assert_eq!(feed.team.as_deref(), Some("texas"));
+        let mine: Vec<_> = r
+            .news_store
+            .items
+            .iter()
+            .filter(|i| i.feed_id == id)
+            .collect();
+        assert!(!mine.is_empty());
+        assert!(
+            mine.iter().all(|i| i.source == "Hardcourt Notes"),
+            "stored stories relabel"
+        );
+        // The next fetch keeps the new name, and so does a restart.
+        r.ingest_news(NOW + 2, &job, feed_body(rss("Lakeshire wins again")));
+        assert!(r
+            .news_store
+            .items
+            .iter()
+            .filter(|i| i.feed_id == id)
+            .all(|i| i.source == "Hardcourt Notes"));
+        drop(r);
+        let again = Runtime::new(Store::new(&d), NOW + 3);
+        let feed = again
+            .stored
+            .prefs
+            .news_feeds
+            .iter()
+            .find(|f| f.id == id)
+            .unwrap();
+        assert_eq!(feed.label, "Hardcourt Notes");
+        assert_eq!(feed.sport, Some(endzone_core::model::Sport::Basketball));
+        assert_eq!(feed.team.as_deref(), Some("texas"));
         let _ = std::fs::remove_dir_all(d);
     }
 

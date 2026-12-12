@@ -2665,6 +2665,10 @@
 .m-feedlist .feed-st {
   flex-basis: 100%;
 }
+.m-feedlist .feed-menu,
+.m-feedlist .feed-edit {
+  padding-left: 0;
+}
 .m-feedadd {
   position: sticky;
   bottom: 0;

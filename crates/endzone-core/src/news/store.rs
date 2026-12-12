@@ -207,6 +207,27 @@ impl NewsStore {
         }
     }
 
+    /// A renamed or re-tagged feed: its stored stories carry the new name (the attribution line)
+    /// and, when the feed now names one, its sport, without waiting for the next fetch.
+    /// Returns whether anything changed.
+    pub fn retag(&mut self, id: &str, label: &str, sport: Option<Sport>) -> bool {
+        let mut changed = false;
+        for item in self.items.iter_mut().filter(|i| i.feed_id == id) {
+            if item.source != label {
+                item.source = label.to_string();
+                changed = true;
+            }
+            if sport.is_some() && item.sport != sport {
+                item.sport = sport;
+                changed = true;
+            }
+        }
+        if changed {
+            self.rev = self.rev.wrapping_add(1);
+        }
+        changed
+    }
+
     /// A removed feed takes its stories with it.
     pub fn remove_feed(&mut self, id: &str, order: &[String]) {
         self.feeds.remove(id);
@@ -556,6 +577,33 @@ mod tests {
         assert!(!store.feeds.contains_key("mine"));
         assert_eq!(store.items.len(), 1);
         assert_eq!(store.items[0].feed_id, "espn");
+    }
+
+    #[test]
+    fn a_renamed_feed_relabels_its_stored_stories() {
+        let mut store = NewsStore::empty();
+        let order = vec!["espn".to_string(), "mine".to_string()];
+        store.merge("espn", vec![item("a", "espn", 10)], 10, &order);
+        store.merge("mine", vec![item("b", "mine", 11)], 11, &order);
+        let rev = store.rev;
+        assert!(store.retag("mine", "Hardcourt Notes", Some(Sport::Basketball)));
+        let mine = store.items.iter().find(|i| i.feed_id == "mine").unwrap();
+        assert_eq!(mine.source, "Hardcourt Notes");
+        assert_eq!(mine.sport, Some(Sport::Basketball));
+        let espn = store.items.iter().find(|i| i.feed_id == "espn").unwrap();
+        assert_eq!(espn.source, "espn", "other feeds keep their name");
+        assert_ne!(store.rev, rev, "the UI refetches");
+        // "Any" sport keeps what the stories already had; a no-op changes nothing.
+        assert!(!store.retag("mine", "Hardcourt Notes", None));
+        assert_eq!(
+            store
+                .items
+                .iter()
+                .find(|i| i.feed_id == "mine")
+                .unwrap()
+                .sport,
+            Some(Sport::Basketball)
+        );
     }
 
     fn shared(id: &str, feed: &str, at: Millis) -> NewsItem {

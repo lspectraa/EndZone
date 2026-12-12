@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../bridge';
@@ -241,6 +241,95 @@ describe('FeedsPage', () => {
     screen.getByRole('listitem', { name: /ESPN College Football/ }).focus();
     await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
     expect(await screen.findByText('Moved to 2 of 2')).toBeInTheDocument();
+  });
+
+  it('⋯ › Rename saves the new name on the feed; built-ins have no Rename', async () => {
+    const user = userEvent.setup();
+    const bridge = mockBridge();
+    const onChange = vi.fn();
+    const feeds = [DEFAULT_SETTINGS.newsFeeds[0]!, userFeed];
+    render(
+      <FeedsPage bridge={bridge} settings={settings(feeds)} now={0} onChange={onChange} onBack={vi.fn()} />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Actions for ESPN College Football' }));
+    expect(screen.queryByRole('menuitem', { name: 'Rename' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Sport and team' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Actions for ESPN College Football' }));
+
+    await user.click(screen.getByRole('button', { name: 'Actions for Campus wire' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const form = screen.getByRole('form', { name: 'Rename Campus wire' });
+    const input = within(form).getByRole('textbox', { name: 'Feed name' });
+    expect(input).toHaveFocus();
+    await user.clear(input);
+    await user.type(input, '  Hardcourt Notes ');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({
+      newsFeeds: [feeds[0], { ...userFeed, label: 'Hardcourt Notes' }],
+    });
+    const saved = onChange.mock.calls.at(-1)![0] as Settings;
+    expect(saved.newsFeeds.find((f) => f.id === 'user-1')?.label).toBe('Hardcourt Notes');
+    expect(screen.queryByRole('form', { name: 'Rename Campus wire' })).toBeNull();
+
+    // Escape cancels without saving.
+    const calls = vi.mocked(bridge.saveSettings).mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'Actions for Campus wire' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('form', { name: 'Rename Campus wire' })).toBeNull();
+    expect(bridge.saveSettings).toHaveBeenCalledTimes(calls);
+  });
+
+  it('⋯ › Sport and team tags the feed, and Any clears the sport', async () => {
+    const user = userEvent.setup();
+    const bridge = mockBridge();
+    const tagged = { ...userFeed, sport: 'college_football' as const, team: 'cedar' };
+    render(
+      <FeedsPage bridge={bridge} settings={settings([tagged])} now={0} onChange={vi.fn()} onBack={vi.fn()} />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Actions for Campus wire' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Sport and team' }));
+    const form = screen.getByRole('form', { name: 'Sport and team for Campus wire' });
+    expect(within(form).getByRole('radio', { name: 'CFB' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(form).getByRole('textbox', { name: 'Team' })).toHaveValue('cedar');
+    await user.click(within(form).getByRole('radio', { name: 'Pro BB' }));
+    await user.clear(within(form).getByRole('textbox', { name: 'Team' }));
+    await user.type(within(form).getByRole('textbox', { name: 'Team' }), 'texas');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({
+      newsFeeds: [{ ...tagged, sport: 'basketball', team: 'texas' }],
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Actions for Campus wire' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Sport and team' }));
+    const again = screen.getByRole('form', { name: 'Sport and team for Campus wire' });
+    await user.click(within(again).getByRole('radio', { name: 'Any' }));
+    await user.clear(within(again).getByRole('textbox', { name: 'Team' }));
+    await user.click(within(again).getByRole('button', { name: 'Save' }));
+    const last = vi.mocked(bridge.saveSettings).mock.calls.at(-1)![0];
+    expect(last.newsFeeds?.[0]?.sport).toBeUndefined();
+    expect(last.newsFeeds?.[0]?.team).toBeUndefined();
+  });
+
+  it('the drag handle is labelled, drops reorder, and ↑/↓ on it moves the row', async () => {
+    const user = userEvent.setup();
+    const bridge = mockBridge();
+    const feeds = [DEFAULT_SETTINGS.newsFeeds[0]!, DEFAULT_SETTINGS.newsFeeds[1]!, userFeed];
+    render(
+      <FeedsPage bridge={bridge} settings={settings(feeds)} now={0} onChange={vi.fn()} onBack={vi.fn()} />,
+    );
+    const grip = screen.getByRole('button', { name: 'Reorder Campus wire: drag, or press up or down' });
+    expect(grip).toHaveAttribute('draggable', 'true');
+    fireEvent.dragStart(grip, { dataTransfer: { setData: vi.fn(), effectAllowed: '' } });
+    fireEvent.dragOver(screen.getByRole('listitem', { name: /ESPN College Football/ }));
+    fireEvent.drop(screen.getByRole('listitem', { name: /ESPN College Football/ }));
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ newsFeeds: [userFeed, feeds[0], feeds[1]] });
+    expect(await screen.findByText('Moved to 1 of 3')).toBeInTheDocument();
+
+    grip.focus();
+    await user.keyboard('{ArrowUp}');
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ newsFeeds: [feeds[0], userFeed, feeds[1]] });
+    expect(await screen.findByText('Moved to 2 of 3')).toBeInTheDocument();
   });
 
   it('failing banner focuses the row', async () => {

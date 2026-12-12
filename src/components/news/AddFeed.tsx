@@ -1,20 +1,8 @@
 import { useState } from 'react';
 import { validateHttpUrl } from '../../bridge';
 import { ageFrom } from '../../lib/newsFormat';
-import { SPORT_TAB_LABELS } from '../../lib/liveConfig';
-import type { SportTab } from '../../lib/sportTabs';
+import { FEED_SPORT_CHOICES } from '../../lib/feedSports';
 import type { FeedCheck, NewsFeedPref, NewsItem, Sport } from '../../types';
-
-const SPORT_CHOICES: { id: SportTab | 'any'; label: string; sport: Sport | null }[] = [
-  { id: 'any', label: 'Any', sport: null },
-  { id: 'cfb', label: SPORT_TAB_LABELS.cfb, sport: 'college_football' },
-  { id: 'pfb', label: SPORT_TAB_LABELS.pfb, sport: 'pro_football' },
-  { id: 'cbb', label: SPORT_TAB_LABELS.cbb, sport: 'college_basketball' },
-  { id: 'pbb', label: SPORT_TAB_LABELS.pbb, sport: 'basketball' },
-  { id: 'hockey', label: SPORT_TAB_LABELS.hockey, sport: 'hockey' },
-  { id: 'soccer', label: SPORT_TAB_LABELS.soccer, sport: 'soccer' },
-  { id: 'baseball', label: SPORT_TAB_LABELS.baseball, sport: 'baseball' },
-];
 
 function hostOf(url: string): string {
   try {
@@ -171,7 +159,7 @@ export function AddFeed({ now, check, onSave, onCancel, teamUnderMore = false }:
             />
           </label>
           <div role="radiogroup" aria-label="Sport">
-            {SPORT_CHOICES.map((choice) => (
+            {FEED_SPORT_CHOICES.map((choice) => (
               <button
                 key={choice.id}
                 type="button"
