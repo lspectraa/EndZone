@@ -45,7 +45,7 @@ import { LandscapeRail } from './LandscapeRail';
 import { MobileHeadlineFiller } from './MobileHeadlineFiller';
 import { splitCards } from '../lib/stageFill';
 import { autoPresence } from '../lib/slots';
-import { NewsSheet } from './NewsSheet';
+import { FeedStatusSheet, NewsSheet } from './NewsSheet';
 import { Home } from './screens/Home';
 import { Feeds } from './screens/Feeds';
 import { News, type PhoneNewsFilters } from './screens/News';
@@ -184,6 +184,7 @@ export function MobileApp({
   const [hintBox, setHintBox] = useState<HintAnchor | null>(null);
   const [feedsOpen, setFeedsOpen] = useState(preview.feeds);
   const [storyId, setStoryId] = useState<string | null>(null);
+  const [feedStatus, setFeedStatus] = useState(false);
   // As on the desktop, the News filters outlive the page (Feeds, other tabs).
   const [newsFilters, setNewsFilters] = useState<PhoneNewsFilters>({
     sport: 'all',
@@ -428,6 +429,12 @@ export function MobileApp({
     BACK.settings,
   );
   useBackLayer(storyId != null, () => setStoryId(null), BACK.gameSheet);
+  // Only over News: leaving the tab (nav, rail, a story's Watch) drops it.
+  const feedStatusShown = feedStatus && tab === 'news' && !feedsOpen;
+  useBackLayer(feedStatusShown, () => setFeedStatus(false), BACK.gameSheet);
+  useEffect(() => {
+    if (tab !== 'news') setFeedStatus(false);
+  }, [tab]);
   useBackLayer(feedsOpen, () => setFeedsOpen(false), BACK.feeds);
   useBackLayer(player && view !== 'pip', () => setPlayer(false), BACK.player);
   useBackLayer(tab !== 'home' && view === 'mv', () => setTab('home'), BACK.tab);
@@ -1384,6 +1391,7 @@ export function MobileApp({
               onFilters={setNewsFilters}
               onOpen={setStoryId}
               onFeeds={() => setFeedsOpen(true)}
+              onFeedStatus={() => setFeedStatus(true)}
             />
           )}
           {tab === 'news' && feedsOpen && (
@@ -1412,6 +1420,19 @@ export function MobileApp({
         />
       )}
 
+      {feedStatusShown && (
+        <FeedStatusSheet
+          bridge={bridge}
+          feeds={settings.newsFeeds}
+          now={snap.now}
+          newsRev={snap.newsRev}
+          onClose={() => setFeedStatus(false)}
+          onManage={() => {
+            setFeedStatus(false);
+            setFeedsOpen(true);
+          }}
+        />
+      )}
       <ToastLane toast={laneToast} />
       {view !== 'pip' && (
         <Dock

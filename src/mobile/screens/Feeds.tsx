@@ -6,6 +6,7 @@ import { feedAtAddress } from '../../lib/newsFormat';
 import { useFeedStatuses } from '../../lib/useNews';
 import type { NewsFeedPref, Settings } from '../../types';
 import { METERED_SUB } from '../lib/view';
+import { reveal } from '../lib/reveal';
 import { PageHead, Switch } from '../parts';
 
 /**
@@ -83,8 +84,8 @@ export function Feeds({
             className="m-btn sm"
             onClick={() => {
               const row = document.getElementById(`feed-row-${failing.id}`);
-              row?.scrollIntoView?.({ block: 'center' });
-              row?.focus();
+              reveal(row, 'center');
+              row?.focus({ preventScroll: true });
             }}
           >
             Fix it

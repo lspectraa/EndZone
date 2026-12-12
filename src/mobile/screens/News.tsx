@@ -1,21 +1,13 @@
 import { useState } from 'react';
 import type { Bridge } from '../../bridge';
-import { BACK, useBackLayer } from '../../lib/backStack';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { sportLabel } from '../../lib/format';
-import {
-  ageFrom,
-  dayGroup,
-  feedStatusShort,
-  localImage,
-  sportGlyph,
-  type DayGroup,
-} from '../../lib/newsFormat';
+import { ageFrom, dayGroup, localImage, sportGlyph, type DayGroup } from '../../lib/newsFormat';
 import { SPORT_TAB_LABELS } from '../../lib/liveConfig';
 import type { SportTab } from '../../lib/sportTabs';
-import { useFeedStatuses, usePagedNews } from '../../lib/useNews';
+import { usePagedNews } from '../../lib/useNews';
 import type { GameView, NewsFeedPref, NewsView, Sport } from '../../types';
-import { PageHead, Sheet } from '../parts';
+import { PageHead } from '../parts';
 
 const GROUPS: DayGroup[] = ['Today', 'Yesterday', 'Earlier'];
 const TABS = Object.keys(SPORT_TAB_LABELS) as SportTab[];
@@ -66,7 +58,7 @@ const CLEAR: PhoneNewsFilters = { sport: 'all', chip: 'all', team: 'any' };
 
 /**
  * Phone News: counts, sport tabs, publisher chips, team pills, day groups, cards with no teaser,
- * "Show more", and a sheet with each feed's status (the desktop's YOUR FEEDS aside).
+ * "Show more", and Feed status (the desktop's YOUR FEEDS aside, as a sheet).
  */
 export function News({
   bridge,
@@ -79,6 +71,7 @@ export function News({
   onFilters,
   onOpen,
   onFeeds,
+  onFeedStatus,
 }: {
   bridge: Bridge;
   now: number;
@@ -90,6 +83,8 @@ export function News({
   onFilters?: (next: PhoneNewsFilters) => void;
   onOpen: (id: string) => void;
   onFeeds: () => void;
+  /** Opens the feed status sheet (MobileApp draws it above the nav, like the story sheet). */
+  onFeedStatus?: () => void;
 }) {
   const [own, setOwn] = useState<PhoneNewsFilters>(CLEAR);
   const filters = controlled ?? own;
@@ -98,8 +93,6 @@ export function News({
     onFilters?.(next);
   };
   const { sport, chip, team } = filters;
-  const [statusOpen, setStatusOpen] = useState(false);
-  useBackLayer(statusOpen, () => setStatusOpen(false), BACK.gameSheet);
   const { page, all, canMore, more } = usePagedNews(
     bridge,
     {
@@ -111,7 +104,6 @@ export function News({
     newsRev,
     chip,
   );
-  const statuses = useFeedStatuses(bridge, feeds, newsRev);
   const want = sportOf(sport);
   const items = all.filter((item) => {
     if (want && item.sport !== want) return false;
@@ -158,12 +150,7 @@ export function News({
       </p>
       <div className="m-news-bar">
         <p>{updated ? `Updated ${updated}` : 'Updated just now'}</p>
-        <button
-          type="button"
-          className="m-btn sm ghost"
-          aria-haspopup="dialog"
-          onClick={() => setStatusOpen(true)}
-        >
+        <button type="button" className="m-btn sm ghost" aria-haspopup="dialog" onClick={onFeedStatus}>
           Feed status
         </button>
         <button type="button" className="m-btn sm" onClick={onFeeds}>
@@ -283,32 +270,6 @@ export function News({
         <button type="button" className="m-btn m-news-more" onClick={more}>
           Show more
         </button>
-      )}
-      {statusOpen && (
-        <Sheet id="m-feedstat" title="Your feeds" kicker="News" onClose={() => setStatusOpen(false)}>
-          <ul className="m-feedstat" role="list">
-            {statuses.map((feed) => (
-              <li key={feed.id} className={`nf-aside-${feed.state}`}>
-                <span className={`nf-dot nf-dot-${feed.state}`} aria-hidden="true" />
-                <span className="nf-fn">
-                  <b>{feed.label}</b>
-                  <small>{feedStatusShort(feed, now)}</small>
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p className="m-sub">Stories open as a summary first. "Open article" goes to your browser.</p>
-          <button
-            type="button"
-            className="m-btn m-cta-full"
-            onClick={() => {
-              setStatusOpen(false);
-              onFeeds();
-            }}
-          >
-            Manage feeds
-          </button>
-        </Sheet>
       )}
     </div>
   );

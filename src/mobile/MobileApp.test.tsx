@@ -969,6 +969,23 @@ describe('MobileApp news, feeds and settings (desktop parity)', () => {
     expect(screen.getByRole('radio', { name: 'YAHOO' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('tab', { name: 'CFB' })).toHaveAttribute('aria-selected', 'true');
   });
+
+  it('Feed status opens over News; back closes it, Manage feeds goes to Feeds', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /News/ }));
+    await user.click(await screen.findByRole('button', { name: 'Feed status' }));
+    expect(screen.getByRole('dialog', { name: 'Your feeds' })).toBeInTheDocument();
+    expect(backGesture()).toBe(true);
+    expect(screen.queryByRole('dialog', { name: 'Your feeds' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Feed status' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Your feeds' })).getByRole('button', {
+        name: 'Manage feeds',
+      }),
+    );
+    expect(await screen.findByRole('heading', { name: 'Feeds' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Your feeds' })).toBeNull();
+  });
 });
 
 describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {

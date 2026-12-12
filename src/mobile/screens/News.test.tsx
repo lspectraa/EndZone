@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { FeedStatusView, NewsFeedPref, NewsPage } from '../../types';
+import type { NewsFeedPref, NewsPage } from '../../types';
 import { mockBridge } from '../../test/fixtures';
 import type { NewsView } from '../../types';
 import { News } from './News';
@@ -76,7 +76,7 @@ describe('mobile News', () => {
     expect(onFeeds).toHaveBeenCalled();
   });
 
-  it('counts, the attention link, feed status and the team filter', async () => {
+  it('counts, the attention link, Feed status and the team filter', async () => {
     const user = userEvent.setup();
     const bridge = mockBridge();
     const queries: Array<{ team?: string | null }> = [];
@@ -90,12 +90,8 @@ describe('mobile News', () => {
         { failing: 2 },
       );
     });
-    const statuses: FeedStatusView[] = [
-      status({ id: 'espn-ncf', label: 'ESPN College Football', state: 'working', lastOkAt: 1_000 }),
-      status({ id: 'user-1', label: 'Campus wire', state: 'failing', builtin: false }),
-    ];
-    vi.mocked(bridge.getFeeds).mockResolvedValue(statuses);
     const onFeeds = vi.fn();
+    const onFeedStatus = vi.fn();
     render(
       <News
         bridge={bridge}
@@ -105,6 +101,7 @@ describe('mobile News', () => {
         favorites={[{ id: 'LSU', name: 'LSU Tigers', abbr: 'LSU', sport: 'college_football' }]}
         onOpen={() => undefined}
         onFeeds={onFeeds}
+        onFeedStatus={onFeedStatus}
       />,
     );
     expect(await screen.findByText('Dawgs story')).toBeInTheDocument();
@@ -115,13 +112,7 @@ describe('mobile News', () => {
     expect(onFeeds).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole('button', { name: 'Feed status' }));
-    const sheet = screen.getByRole('dialog', { name: 'Your feeds' });
-    expect(within(sheet).getByText('Campus wire')).toBeInTheDocument();
-    expect(within(sheet).getByText('Not working')).toBeInTheDocument();
-    expect(within(sheet).getByText('Updated 1 min ago')).toBeInTheDocument();
-    await user.click(within(sheet).getByRole('button', { name: 'Manage feeds' }));
-    expect(onFeeds).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole('dialog', { name: 'Your feeds' })).toBeNull();
+    expect(onFeedStatus).toHaveBeenCalledTimes(1);
 
     const teams = screen.getByRole('group', { name: 'Team' });
     await user.click(within(teams).getByRole('button', { name: 'LSU Tigers' }));
@@ -208,25 +199,6 @@ function page(items: NewsView[], over: Partial<NewsPage> = {}): NewsPage {
     updatedAt: 1_000,
     failing: 0,
     stale: false,
-    ...over,
-  };
-}
-
-function status(over: Partial<FeedStatusView>): FeedStatusView {
-  return {
-    id: 'f',
-    label: 'Feed',
-    host: 'example.org',
-    builtin: true,
-    enabled: true,
-    sport: null,
-    team: null,
-    order: 0,
-    state: 'working',
-    reason: null,
-    lastOkAt: null,
-    items: 0,
-    hasImages: false,
     ...over,
   };
 }

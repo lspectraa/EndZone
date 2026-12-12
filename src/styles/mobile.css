@@ -2140,6 +2140,10 @@ li.m-mini {
 .m-tray .m-btn.ghost {
   color: var(--on-paper);
 }
+.m-tray .m-btn.ghost::before {
+  background: transparent;
+  border-color: var(--on-paper);
+}
 
 /* ---------- Live: filter bar (portrait; hidden sideways, S10) ---------- */
 .m-fbar {
@@ -2456,16 +2460,17 @@ li.m-mini {
   display: grid;
   gap: 2px;
 }
-.m-favs b,
-.m-chlist b {
+/* The text column only: a team or channel monogram is a <b> too. */
+.m-favs .t b,
+.m-chlist .t b {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font: 800 15px var(--f-disp);
   text-transform: uppercase;
 }
-.m-favs small,
-.m-chlist small {
+.m-favs .t small,
+.m-chlist .t small {
   color: var(--mut);
   font: 600 11px var(--f-num);
 }
@@ -2915,6 +2920,14 @@ li.m-mini {
 [data-ui='mobile'] .m-app .set-screen .ph-head .big {
   display: none;
 }
+/* The text column may shrink to the screen: the intro wraps and a long title steps down. */
+[data-ui='mobile'] .m-app .set-screen .ph-head > div:last-child {
+  min-width: 0;
+}
+[data-ui='mobile'] .m-app .set-screen .ph-head .eh-h {
+  font-size: 36px;
+  overflow-wrap: anywhere;
+}
 [data-ui='mobile'] .m-app .set-screen .pcards {
   grid-auto-flow: row;
   grid-template-columns: minmax(0, 1fr);
@@ -3191,15 +3204,21 @@ li.m-mini {
 }
 .m-feedstat {
   list-style: none;
-  margin: 0;
+  margin: 0 var(--m-pad);
   padding: 0;
+}
+.m-feedstat + .m-sub {
+  margin: 10px var(--m-pad);
+}
+.m-feedstat-go {
+  margin: 0 var(--m-pad) 8px;
 }
 .m-feedstat li {
   display: flex;
   gap: 12px;
   align-items: center;
   min-height: var(--m-hit);
-  padding: 6px 0;
+  padding: 6px 0 6px 3px;
   border-top: 1px solid var(--line);
 }
 .m-feedstat li.nf-aside-paused {

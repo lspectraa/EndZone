@@ -28,6 +28,7 @@ import { PhoneGameSheet } from '../GameSheet';
 import { DirectorQueue } from '../stage';
 import { Icon, PageHead } from '../parts';
 import { gameFor, scoreLine, selectable, statusLine } from '../lib/view';
+import { reveal } from '../lib/reveal';
 import {
   PhoneAllGames,
   PhoneChannels,
@@ -154,7 +155,7 @@ export function Home({
     const rm =
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    document.getElementById(id)?.scrollIntoView?.({ block: 'start', behavior: rm ? 'auto' : 'smooth' });
+    reveal(document.getElementById(id), 'start', !rm);
   };
   return (
     <div className="m-page-in m-home">
