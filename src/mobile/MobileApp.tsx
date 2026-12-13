@@ -19,6 +19,7 @@ import { useLinearChannels } from '../lib/useLinearChannels';
 import { useAppUpdate } from '../updater/useAppUpdate';
 import { capacityFor, currentNet, loadPrefs, savePrefs, type MobilePrefs, type NetKind } from './lib/prefs';
 import {
+  batchRoom,
   displayOrder,
   guardOf,
   handoffTarget,
@@ -77,6 +78,12 @@ type Overlay =
 interface TileCrop {
   key: string;
   mode: PictureMode;
+}
+
+/** Why "Add to multiview" takes no more games: each would replace an earlier pick (2026-12-12 E3). */
+function fitText(room: number): string {
+  if (room === 0) return 'No screen is free · the program, the game you hear and pins stay on';
+  return room === 1 ? 'Only 1 game fits on screen' : `Only ${room} games fit on screen`;
 }
 
 const TABS: Tab[] = ['home', 'multiview', 'news'];
@@ -757,21 +764,34 @@ export function MobileApp({
       }
     })();
   }, [pendingAdds, slots, send]);
-  /** Live's "N selected → Add to multiview" (the desktop's batch play): one game after another. */
+  /**
+   * Live's "N selected → Add to multiview" (the desktop's batch play): one game after another,
+   * no more than fit beside the kept tiles, then the first one becomes the program as on the
+   * desktop (2026-12-12 audit E3).
+   */
   const addMany = useCallback(
     async (games: GameView[]) => {
-      for (const g of games) {
+      const s0 = snapRef.current;
+      const room = batchRoom(s0?.slots, s0?.audioTile ?? null, s0?.featured ?? null);
+      if (games.length > room) toast(fitText(room));
+      let first: number | null = null;
+      for (const g of games.slice(0, room)) {
         const s = snapRef.current;
         const t = s?.tiles.find((x) => x.gameId === g.id && x.source);
         if (t) {
-          if (!s?.slots?.order.includes(t.index)) await send({ type: 'add_slot', tile: t.index });
+          if (s?.slots?.order.includes(t.index) || (await send({ type: 'add_slot', tile: t.index })))
+            first ??= t.index;
         } else {
-          await watchGame(g, (tile) => setPendingAdd({ tile, replace: null }));
+          await watchGame(g, (tile) => {
+            setPendingAdd({ tile, replace: null });
+            first ??= tile;
+          });
         }
       }
+      if (first != null) await send({ type: 'feature', tile: first });
       setTab('multiview');
     },
-    [send, watchGame, setPendingAdd],
+    [send, watchGame, setPendingAdd, toast],
   );
   /** A linear channel from a saved add-on; it becomes the program, as on the desktop. */
   const watchChannel = useCallback(
@@ -1383,6 +1403,8 @@ export function MobileApp({
               channels={channels}
               slotScores={slotScores}
               onAddMany={(games) => void addMany(games)}
+              room={batchRoom(slots, snap.audioTile, snap.featured)}
+              onFull={(room) => toast(fitText(room))}
               onToggleTeam={toggleTeam}
               onWatchChannel={(ch) => void watchChannel(ch)}
               onShow={(tile) => {

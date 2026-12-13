@@ -138,3 +138,18 @@ export function handoffTarget(
 export function isRequired(audioTile: number | null, featured: number | null, tile: number): boolean {
   return (audioTile ?? featured) === tile || featured === tile;
 }
+
+/**
+ * How many games one "Add to multiview" batch can put on screen (2026-12-12 audit E3). The core's
+ * `add` never replaces the listening or program tile or a pin, so a pick past this number would
+ * replace an earlier pick of the same batch. Without the screen layer, the phone's most screens.
+ */
+export function batchRoom(
+  view: SlotsView | null | undefined,
+  audioTile: number | null,
+  featured: number | null,
+): number {
+  if (!view) return MAX_MOBILE_TILES;
+  const kept = view.order.filter((t) => view.pins.includes(t) || isRequired(audioTile, featured, t));
+  return Math.max(0, view.capacity - kept.length);
+}

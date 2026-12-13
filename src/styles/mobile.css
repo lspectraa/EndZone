@@ -2268,6 +2268,9 @@ li.m-mini {
   border-color: var(--amber);
   background: var(--amber);
 }
+.m-sel[aria-disabled='true'] > span {
+  opacity: 0.4;
+}
 .m-sel .m-i {
   width: 16px;
   height: 16px;

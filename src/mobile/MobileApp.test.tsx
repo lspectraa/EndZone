@@ -839,6 +839,36 @@ describe('MobileApp Live page (desktop Live parity)', () => {
     expect(screen.queryByRole('region', { name: 'Selected games' })).toBeNull();
   });
 
+  it('takes no more picks than free screens, then makes the first pick the program (2026-12-12 E3)', async () => {
+    // Four screens: the audio on tile 0 and the program on tile 1 stay, so two picks fit.
+    const s = five(T0, [100, 70, 50, 40, 10, 5]);
+    s.featured = 1;
+    s.audioTile = 0;
+    s.tiles = s.tiles.map((t) => ({ ...t, featured: t.index === 1 }));
+    const spare = withSpare().games.at(-1)!;
+    const { user, bridge } = await setup({ ...s, games: [...s.games, spare] });
+    const games = screen.getByRole('region', { name: /All games/ });
+    await user.click(within(games).getByRole('button', { name: /Show 1 more/ }));
+    await user.click(within(games).getByRole('checkbox', { name: /Away 4/ }));
+    await user.click(within(games).getByRole('checkbox', { name: /Away 5/ }));
+    const third = within(games).getByRole('checkbox', { name: /New Away/ });
+    expect(third).toHaveAttribute('aria-disabled', 'true');
+    await user.click(third);
+    expect(await screen.findByText('Only 2 games fit on screen')).toBeInTheDocument();
+    expect(third).toHaveAttribute('aria-checked', 'false');
+    const tray = screen.getByRole('region', { name: 'Selected games' });
+    expect(tray).toHaveTextContent('2 selected');
+    await user.click(within(tray).getByRole('button', { name: 'Add to multiview' }));
+    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 4 }));
+    const sent = commands(bridge).filter((c) => c.type === 'add_slot' || c.type === 'feature');
+    expect(sent).toEqual([
+      { type: 'add_slot', tile: 4 },
+      { type: 'add_slot', tile: 5 },
+      { type: 'feature', tile: 4 },
+    ]);
+    expect(bridge.watchGame).not.toHaveBeenCalled();
+  });
+
   it('All games: group by, cards or rows, your teams first; a star saves the team', async () => {
     const { user, bridge } = await setup(withSpare());
     const games = screen.getByRole('region', { name: /All games/ });
