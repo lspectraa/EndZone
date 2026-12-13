@@ -1713,7 +1713,9 @@ export function MobileApp({
                 net={net}
                 onPrefs={setPrefs}
                 onNewsImages={(newsImagesOnMetered) =>
-                  void bridge.saveSettings({ newsImagesOnMetered }).then(setSettings, () => undefined)
+                  void bridge
+                    .saveSettings({ newsImagesOnMetered })
+                    .then(setSettings, (e: unknown) => toast(e instanceof Error ? e.message : String(e)))
                 }
                 onVolume={setVolume}
                 onMute={toggleMute}

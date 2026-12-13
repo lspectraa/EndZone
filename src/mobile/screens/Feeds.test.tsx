@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../bridge';
@@ -111,5 +111,29 @@ describe('mobile Feeds', () => {
     await user.click(pictures);
     expect(bridge.saveSettings).toHaveBeenLastCalledWith({ newsImagesOnMetered: true });
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ newsImagesOnMetered: true }));
+  });
+
+  it('a switch whose save is refused stays put and says why (2026-12-12 E6)', async () => {
+    const user = userEvent.setup();
+    const bridge = mockBridge();
+    vi.mocked(bridge.saveSettings).mockRejectedValue(new Error('Settings could not be saved'));
+    const onChange = vi.fn();
+    render(
+      <Feeds
+        bridge={bridge}
+        settings={DEFAULT_SETTINGS}
+        now={1_000}
+        onChange={onChange}
+        onBack={() => undefined}
+      />,
+    );
+    const where = screen.getByRole('region', { name: 'Where stories show' });
+    const pictures = within(where).getByRole('switch', { name: /Pictures on mobile data/ });
+    await user.click(pictures);
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ newsImagesOnMetered: true });
+    const live = document.querySelector('[aria-live="polite"]');
+    await waitFor(() => expect(live).toHaveTextContent('Settings could not be saved'));
+    expect(pictures).toHaveAttribute('aria-checked', 'false');
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

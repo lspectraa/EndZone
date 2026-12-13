@@ -1128,6 +1128,20 @@ describe('MobileApp news, feeds and settings (desktop parity)', () => {
     expect(bridge.saveSettings).toHaveBeenLastCalledWith({ newsImagesOnMetered: true });
   });
 
+  it('Settings › Phone: a refused Pictures on mobile data save shows why (2026-12-12 E6)', async () => {
+    const { bridge, user } = await setup();
+    vi.mocked(bridge.saveSettings).mockRejectedValue(new Error('Settings could not be saved'));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: /Phone/ }),
+    );
+    const pictures = screen.getByRole('switch', { name: /Pictures on mobile data/ });
+    await user.click(pictures);
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ newsImagesOnMetered: true });
+    expect(await screen.findByText('Settings could not be saved')).toBeInTheDocument();
+    expect(pictures).toHaveAttribute('aria-checked', 'false');
+  });
+
   it('the News filters survive Manage feeds and other tabs', async () => {
     const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /News/ }));
