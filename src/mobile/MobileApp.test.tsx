@@ -1059,6 +1059,34 @@ describe('MobileApp Live page (desktop Live parity)', () => {
     await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 6 }));
   });
 
+  it('one channel lookup at a time: Watch waits while another channel is being found (2026-12-12 E7)', async () => {
+    const s = five(T0, [100, 70, 50, 40, 10]);
+    const { bridge, push } = pushBridge(s);
+    const url = 'https://addon.example.org/manifest.json';
+    const chs = [
+      { id: 'hn', type: 'tv', name: 'Harbor Network', description: '', manifestUrl: url },
+      { id: 'rn', type: 'tv', name: 'Ridge Network', description: '', manifestUrl: url },
+    ];
+    (bridge.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...(await bridge.getSettings()),
+      savedAddons: [{ name: 'Example', url }],
+    });
+    (bridge.listLinearChannels as ReturnType<typeof vi.fn>).mockResolvedValue(chs);
+    (bridge.watchChannel as ReturnType<typeof vi.fn>).mockImplementation(() => new Promise<number>(() => {}));
+    const user = userEvent.setup();
+    render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
+    push(s);
+    const section = await screen.findByRole('region', { name: /Channels/ });
+    await waitFor(() => expect(within(section).getByText('Ridge Network')).toBeInTheDocument());
+    await user.click(within(section).getByRole('button', { name: 'Watch Harbor Network' }));
+    expect(within(section).getByRole('button', { name: 'Finding Harbor Network' })).toBeDisabled();
+    const second = within(section).getByRole('button', { name: 'Watch Ridge Network' });
+    expect(second).toBeDisabled();
+    await user.click(second);
+    expect(bridge.watchChannel).toHaveBeenCalledTimes(1);
+    expect(commands(bridge).filter((c) => c.type === 'feature')).toEqual([]);
+  });
+
   it('pulls add-on channels only on Live with the app in front (2026-12-12 E5)', async () => {
     let hidden = true;
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });

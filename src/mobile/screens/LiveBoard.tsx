@@ -316,7 +316,7 @@ export function PhoneChannels({
                   <button
                     type="button"
                     className="m-btn xs pri"
-                    disabled={pending}
+                    disabled={pending || pendingId != null}
                     aria-label={pending ? `Finding ${ch.name}` : `Watch ${ch.name}`}
                     onClick={() => onWatch(ch)}
                   >
