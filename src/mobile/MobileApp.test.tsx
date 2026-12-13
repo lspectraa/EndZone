@@ -687,6 +687,40 @@ describe('MobileApp tile menu (desktop TileMenu parity)', () => {
     await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 0 }));
   });
 
+  it('a second listening or program removal waits for the first hand-off (2026-12-12 E4)', async () => {
+    // The audio on tile 1 (index 0), the program on tile 2 (index 1).
+    const s = five(T0, [100, 70, 50, 40, 10]);
+    s.featured = 1;
+    s.audioTile = 0;
+    s.tiles = s.tiles.map((t) => ({ ...t, featured: t.index === 1 }));
+    // With the director off, the audio hands over with set_audio_tile and the program with feature.
+    s.directorOn = false;
+    const { user, menu, bridge, push } = await menuFor(1, s);
+    await user.click(within(menu).getByRole('button', { name: /Remove tile/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'set_audio_tile', tile: 1 });
+    const removeTile = async (n: number) => {
+      screen.getByRole('button', { name: new RegExp(`^Tile ${n}:`) }).focus();
+      await user.keyboard('{ContextMenu}');
+      const m = screen.getByRole('dialog', { name: new RegExp(`Tile ${n}`) });
+      await user.click(within(m).getByRole('button', { name: /Remove tile/ }));
+    };
+    // Before the next snapshot, the program is refused with a message instead of overwriting
+    // tile 1's leave.
+    await removeTile(2);
+    expect(await screen.findByText('Tile 1 is still leaving · try again in a moment')).toBeInTheDocument();
+    expect(commands(bridge).filter((c) => c.type === 'feature')).toEqual([]);
+    // The core sees the hand-off: tile 1 leaves, and the program can go next.
+    const next = five(T0 + 1_000, [100, 70, 50, 40, 10]);
+    next.featured = 1;
+    next.audioTile = 1;
+    next.tiles = next.tiles.map((t) => ({ ...t, featured: t.index === 1, audible: t.index === 1 }));
+    next.directorOn = false;
+    push(next);
+    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 0 }));
+    await removeTile(2);
+    await waitFor(() => expect(commands(bridge).some((c) => c.type === 'feature')).toBe(true));
+  });
+
   it('Score sync opens Controls for the long-pressed tile', async () => {
     const { user, menu, bridge } = await menuFor(3);
     await user.click(within(menu).getByRole('button', { name: /Score sync/ }));
@@ -867,6 +901,61 @@ describe('MobileApp Live page (desktop Live parity)', () => {
       { type: 'feature', tile: 4 },
     ]);
     expect(bridge.watchGame).not.toHaveBeenCalled();
+  });
+
+  /** `withSpare` a moment later, with tile 5 a slot candidate carrying `gameId`. */
+  function tileFiveUp(now: number, gameId: string, over: Partial<ReturnType<typeof tile>> = {}) {
+    const s = five(now, [100, 70, 50, 40, 10, 5]);
+    s.tiles[5] = tile(5, gameId, over);
+    return { ...s, games: [...s.games, withSpare().games.at(-1)!] };
+  }
+  const findNew = () =>
+    within(screen.getByRole('region', { name: /All games/ })).getByRole('button', {
+      name: 'Find a stream for NEW–NHM',
+    });
+  const pendingSent = (bridge: Bridge) =>
+    commands(bridge).filter(
+      (c) => (c.type === 'add_slot' && c.tile === 5) || (c.type === 'swap_slot' && c.incoming === 5),
+    );
+
+  it('a found stream goes on screen for its own game only, and lapses after 10 s (2026-12-12 E4)', async () => {
+    const { user, bridge, push } = await setup(withSpare());
+    vi.mocked(bridge.watchGame).mockResolvedValue(5);
+    await user.click(findNew());
+    await waitFor(() => expect(bridge.watchGame).toHaveBeenCalledWith('g9'));
+    // Tile 5 comes up with another game: not the one that was found, so it stays off.
+    push(tileFiveUp(T0 + 2_000, 'g5'));
+    // Past 10 s nothing waits any more, even for the right game.
+    push(tileFiveUp(T0 + 11_000, 'g9'));
+    push(tileFiveUp(T0 + 12_000, 'g9'));
+    expect(pendingSent(bridge)).toEqual([]);
+  });
+
+  it('a found stream goes on screen when it comes up, and is dropped with a message when it cannot play here', async () => {
+    const { user, bridge, push } = await setup(withSpare());
+    vi.mocked(bridge.watchGame).mockResolvedValue(5);
+    await user.click(findNew());
+    await waitFor(() => expect(bridge.watchGame).toHaveBeenCalledWith('g9'));
+    push(tileFiveUp(T0 + 1_000, 'g9'));
+    await waitFor(() => expect(pendingSent(bridge)).toEqual([{ type: 'add_slot', tile: 5 }]));
+    cleanupAll();
+    const again = await setup(withSpare());
+    vi.mocked(again.bridge.watchGame).mockResolvedValue(5);
+    await again.user.click(findNew());
+    await waitFor(() => expect(again.bridge.watchGame).toHaveBeenCalledWith('g9'));
+    const desktopOnly = {
+      source: {
+        label: 'Provider',
+        typeLabel: 'Provider window',
+        detail: '',
+        kind: { kind: 'provider_window' as const, external_url: 'https://provider.example/watch' },
+      },
+    };
+    again.push(tileFiveUp(T0 + 1_000, 'g9', desktopOnly));
+    expect(await screen.findByText("Tile 6 can't play here · Opens on the desktop")).toBeInTheDocument();
+    // Even if the engine lists it later, it doesn't come on screen.
+    again.push(tileFiveUp(T0 + 2_000, 'g9'));
+    expect(pendingSent(again.bridge)).toEqual([]);
   });
 
   it('All games: group by, cards or rows, your teams first; a star saves the team', async () => {

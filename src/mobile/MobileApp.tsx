@@ -38,7 +38,16 @@ import { useLandscape } from './lib/useLandscape';
 import { useNativeMedia } from './lib/useNativeMedia';
 import { INITIAL_FOCUS, onFocus, ownChange, userMuteChanged, type FocusState } from './lib/focusPolicy';
 import { BACK, androidBack, useBackLayer } from '../lib/backStack';
-import { gameFor, isCommercial, playableHere, promotionText, sessionLine, tileName } from './lib/view';
+import {
+  gameFor,
+  isCommercial,
+  playableHere,
+  promotionText,
+  sessionLine,
+  tileName,
+  unplayable as whyUnplayable,
+  UNPLAYABLE_TEXT,
+} from './lib/view';
 import type { TileRole } from './MobileTile';
 import { ControlsSheet, PictureSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
 import { Icon } from './parts';
@@ -80,6 +89,16 @@ interface TileCrop {
   mode: PictureMode;
 }
 
+/** A found stream that goes on screen once the engine shows it, for the game it was found for. */
+interface PendingAdd {
+  tile: number;
+  gameId: string;
+  /** The screen it takes (Swap), or null for a free or the weakest screen. */
+  replace: number | null;
+  /** Engine time the stream was found. */
+  at: number;
+}
+
 /** Why "Add to multiview" takes no more games: each would replace an earlier pick (2026-12-12 E3). */
 function fitText(room: number): string {
   if (room === 0) return 'No screen is free · the program, the game you hear and pins stay on';
@@ -88,6 +107,8 @@ function fitText(room: number): string {
 
 const TABS: Tab[] = ['home', 'multiview', 'news'];
 const PROMO_TOAST_MS = 8_000;
+/** How long a found stream may take to come up before its add lapses (2026-12-12 E4). */
+const PENDING_ADD_MS = 10_000;
 const INFO_TOAST_MS = 3_500;
 const DOUBLE_TAP_MS = 350;
 const STAMP_MS = 3_000;
@@ -607,6 +628,16 @@ export function MobileApp({
     incoming: number | null;
     at: number;
   } | null>(null);
+  /**
+   * The listening or program tile handing its role over, from the tap until it has left. Only one
+   * can: a second would overwrite the first, which then never leaves (2026-12-12 audit E4).
+   */
+  const leaving = useRef<number | null>(null);
+  const leaveBusy = useCallback(() => {
+    if (leaving.current == null) return false;
+    toast(`Tile ${leaving.current + 1} is still leaving · try again in a moment`);
+    return true;
+  }, [toast]);
   const removeFromScreen = useCallback(
     (tile: number) => {
       const s = snapRef.current;
@@ -617,20 +648,25 @@ export function MobileApp({
         return;
       }
       if (s && isRequired(s.audioTile, s.featured, tile)) {
+        if (leaveBusy()) return;
         // The core keeps the listening and program tiles on screen: give the role away first.
         const to = handoffTarget(s.slots, s.tiles, tile);
         if (to == null) {
           dropTile(tile);
           return;
         }
-        void handOff(tile, to).then((ok) => ok && setPendingLeave({ tile, incoming: null, at: s.now }));
+        leaving.current = tile;
+        void handOff(tile, to).then((ok) => {
+          if (ok) setPendingLeave({ tile, incoming: null, at: s.now });
+          else leaving.current = null;
+        });
         return;
       }
       void send({ type: 'remove_slot', tile }).then(
         (ok) => ok && toast(`Tile ${tile + 1} off screen · the next best game fills it`),
       );
     },
-    [send, toast, dropTile, handOff],
+    [send, toast, dropTile, handOff, leaveBusy],
   );
   /** Swap: the incoming stream takes this screen. A listening or program tile hands its role over. */
   const swapIn = useCallback(
@@ -641,14 +677,17 @@ export function MobileApp({
         return;
       }
       if (s && isRequired(s.audioTile, s.featured, outgoing)) {
-        void handOff(outgoing, incoming).then(
-          (ok) => ok && setPendingLeave({ tile: outgoing, incoming, at: s.now }),
-        );
+        if (leaveBusy()) return;
+        leaving.current = outgoing;
+        void handOff(outgoing, incoming).then((ok) => {
+          if (ok) setPendingLeave({ tile: outgoing, incoming, at: s.now });
+          else leaving.current = null;
+        });
         return;
       }
       void send({ type: 'swap_slot', outgoing, incoming });
     },
-    [send, handOff],
+    [send, handOff, leaveBusy],
   );
   useEffect(() => {
     if (!pendingLeave || !snap) return;
@@ -656,10 +695,14 @@ export function MobileApp({
     const order = snap.slots?.order ?? [];
     if (isRequired(snap.audioTile, snap.featured, tile)) {
       // The hand-off was refused or overtaken; give up after a few seconds.
-      if (snap.now - pendingLeave.at > 5_000) setPendingLeave(null);
+      if (snap.now - pendingLeave.at > 5_000) {
+        setPendingLeave(null);
+        leaving.current = null;
+      }
       return;
     }
     setPendingLeave(null);
+    leaving.current = null;
     if (!order.includes(tile)) return;
     void (async () => {
       // The new audio tile came on screen by itself (into a free screen or over the weakest
@@ -743,16 +786,32 @@ export function MobileApp({
     },
     [bridge, toast],
   );
-  // Found streams go on screen once the engine shows them (several after a batch add).
-  const [pendingAdds, setPendingAdds] = useState<{ tile: number; replace: number | null }[]>([]);
+  // Found streams go on screen once the engine shows them (several after a batch add). One goes
+  // on only while its tile still carries the game it was found for; it lapses after
+  // PENDING_ADD_MS, or at once when the phone can't play the stream, so a reused tile never
+  // jumps on screen later (2026-12-12 audit E4).
+  const [pendingAdds, setPendingAdds] = useState<PendingAdd[]>([]);
   const setPendingAdd = useCallback(
-    (p: { tile: number; replace: number | null }) => setPendingAdds((cur) => [...cur, p]),
+    (tile: number, gameId: string, replace: number | null) =>
+      setPendingAdds((cur) => [...cur, { tile, gameId, replace, at: snapRef.current?.now ?? 0 }]),
     [],
   );
   useEffect(() => {
-    const ready = pendingAdds.filter((p) => slots?.candidates.some((c) => c.tile === p.tile));
+    if (!snap || pendingAdds.length === 0) return;
+    const ready: PendingAdd[] = [];
+    const waiting: PendingAdd[] = [];
+    for (const p of pendingAdds) {
+      if (snap.now - p.at > PENDING_ADD_MS) continue;
+      const t = snap.tiles.find((x) => x.index === p.tile);
+      const ours = t != null && t.gameId === p.gameId;
+      const why = ours && t.source ? whyUnplayable(t) : null;
+      if (why) toast(`Tile ${p.tile + 1} can't play here · ${UNPLAYABLE_TEXT[why]}`);
+      else if (ours && slots?.candidates.some((c) => c.tile === p.tile)) ready.push(p);
+      else waiting.push(p);
+    }
+    if (waiting.length === pendingAdds.length) return;
+    setPendingAdds(waiting);
     if (!slots || ready.length === 0) return;
-    setPendingAdds((cur) => cur.filter((p) => !ready.includes(p)));
     void (async () => {
       for (const p of ready) {
         if (slots.order.includes(p.tile)) continue;
@@ -763,7 +822,7 @@ export function MobileApp({
         );
       }
     })();
-  }, [pendingAdds, slots, send]);
+  }, [pendingAdds, snap, slots, send, toast]);
   /**
    * Live's "N selected → Add to multiview" (the desktop's batch play): one game after another,
    * no more than fit beside the kept tiles, then the first one becomes the program as on the
@@ -783,7 +842,7 @@ export function MobileApp({
             first ??= t.index;
         } else {
           await watchGame(g, (tile) => {
-            setPendingAdd({ tile, replace: null });
+            setPendingAdd(tile, g.id, null);
             first ??= tile;
           });
         }
@@ -1393,7 +1452,7 @@ export function MobileApp({
               onAdd={(tile) =>
                 void send({ type: 'add_slot', tile }).then((ok) => ok && toast(`Tile ${tile + 1} on screen`))
               }
-              onFind={(g) => void watchGame(g, (tile) => setPendingAdd({ tile, replace: null }))}
+              onFind={(g) => void watchGame(g, (tile) => setPendingAdd(tile, g.id, null))}
               onOpenNews={setStoryId}
               onAllNews={() => {
                 setTab('news');
@@ -1456,7 +1515,7 @@ export function MobileApp({
           onClose={() => setStoryId(null)}
           onWatch={(gameId) => {
             const game = snap.games.find((g) => g.id === gameId);
-            if (game) void watchGame(game, (tile) => setPendingAdd({ tile, replace: null }));
+            if (game) void watchGame(game, (tile) => setPendingAdd(tile, game.id, null));
             setStoryId(null);
           }}
           openNews={(id) => void bridge.openNews(id)}
@@ -1581,7 +1640,7 @@ export function MobileApp({
           onFind={(g) => {
             const replace = overlay.tile;
             setOverlay(null);
-            void watchGame(g, (tile) => setPendingAdd({ tile, replace }));
+            void watchGame(g, (tile) => setPendingAdd(tile, g.id, replace));
           }}
         />
       )}
