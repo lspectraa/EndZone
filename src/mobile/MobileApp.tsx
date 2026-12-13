@@ -73,6 +73,12 @@ type Overlay =
   | { kind: 'swap'; tile: number | null; liveOnly: boolean }
   | null;
 
+/** A wall tile's crop and the stream (`pictureKey`) it was read for. */
+interface TileCrop {
+  key: string;
+  mode: PictureMode;
+}
+
 const TABS: Tab[] = ['home', 'multiview', 'news'];
 const PROMO_TOAST_MS = 8_000;
 const INFO_TOAST_MS = 3_500;
@@ -194,8 +200,8 @@ export function MobileApp({
   const [docHidden, setDocHidden] = useState(typeof document !== 'undefined' && document.hidden);
   /** Closed captions on the heard stream, for this session (as the desktop's CC button). */
   const [captions, setCaptions] = useState(false);
-  /** Bumped when a Picture choice is saved, so the tiles read it again. */
-  const [, setPictureRev] = useState(0);
+  /** Each wall tile's crop, read once when its stream comes on (the desktop rule). */
+  const [crops, setCrops] = useState<ReadonlyMap<number, TileCrop>>(() => new Map());
   /** Tiles whose stream is showing the error card. */
   const [broken, setBroken] = useState<Set<number>>(() => new Set());
   /** Broken tiles the user removed. They leave with the next `set_slots` and stay off for the removal window. */
@@ -896,9 +902,24 @@ export function MobileApp({
       ((k?.kind === 'stream_url' || k?.kind === 'tuner') && webPlayable(k.url))
     );
   };
-  // The phone shows the whole picture until the user picks a crop (the desktop fills).
+  // The phone shows the whole picture until the user picks a crop (the desktop fills). As on the
+  // desktop tile, a wall tile reads its crop when its stream comes on and keeps it, so a pick on
+  // one tile changes only that tile and the next stream opened (2026-12-12 audit E2).
+  const wallCrops = new Map<number, TileCrop>();
+  for (const i of order) {
+    const t = snap.tiles.find((x) => x.index === i);
+    if (!t || !hasPicture(t)) continue;
+    const key = pictureKey(t.source?.id, t.index);
+    const had = crops.get(i);
+    wallCrops.set(i, had?.key === key ? had : { key, mode: loadPicture(key, 'fit') });
+  }
+  if (wallCrops.size !== crops.size || [...wallCrops].some(([i, c]) => crops.get(i) !== c)) {
+    setCrops(wallCrops);
+  }
   const cropFor = (t: TileView): PictureMode | null =>
-    hasPicture(t) ? loadPicture(pictureKey(t.source?.id, t.index), 'fit') : null;
+    hasPicture(t)
+      ? (wallCrops.get(t.index)?.mode ?? loadPicture(pictureKey(t.source?.id, t.index), 'fit'))
+      : null;
   const items: WallTile[] = order.flatMap((i, pos) => {
     const t = snap.tiles.find((x) => x.index === i);
     if (!t) return [];
@@ -1496,8 +1517,9 @@ export function MobileApp({
           mode={cropFor(pictureTile) ?? 'fit'}
           onClose={() => setOverlay(null)}
           onPick={(mode) => {
-            savePicture(pictureKey(pictureTile.source?.id, pictureTile.index), mode);
-            setPictureRev((n) => n + 1);
+            const key = pictureKey(pictureTile.source?.id, pictureTile.index);
+            savePicture(key, mode);
+            setCrops((m) => new Map(m).set(pictureTile.index, { key, mode }));
             setOverlay(null);
             toast(`Tile ${pictureTile.index + 1} picture · ${pictureLabel(mode)}`);
           }}
