@@ -1058,6 +1058,40 @@ describe('MobileApp Live page (desktop Live parity)', () => {
     );
     await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 6 }));
   });
+
+  it('pulls add-on channels only on Live with the app in front (2026-12-12 E5)', async () => {
+    let hidden = true;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    try {
+      const s = five(T0, [100, 70, 50, 40, 10]);
+      const { bridge, push } = pushBridge(s);
+      (bridge.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ...(await bridge.getSettings()),
+        savedAddons: [{ name: 'Example', url: 'https://addon.example.org/manifest.json' }],
+      });
+      const list = bridge.listLinearChannels as ReturnType<typeof vi.fn>;
+      const user = userEvent.setup();
+      render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
+      push(s);
+      const nav = await screen.findByRole('navigation', { name: 'Main' });
+      await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
+      await screen.findByRole('region', { name: /Channels/ });
+      // Live, but in the background: no catalog walk.
+      await new Promise((r) => setTimeout(r, 20));
+      expect(list).not.toHaveBeenCalled();
+      // In front, on the Multiview tab: still none.
+      await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+      hidden = false;
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(list).not.toHaveBeenCalled();
+      // Back on Live: one pull.
+      await user.click(within(nav).getByRole('button', { name: /Live/ }));
+      await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+    } finally {
+      delete (document as { hidden?: boolean }).hidden;
+    }
+  });
 });
 
 describe('MobileApp news, feeds and settings (desktop parity)', () => {

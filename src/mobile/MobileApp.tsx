@@ -892,7 +892,13 @@ export function MobileApp({
     },
     [bridge, toast],
   );
-  const channels = useLinearChannels(bridge, settings.savedAddons);
+  // Live (and its Channels list) shows only on the Home tab over the wall; off it, in the
+  // player, in PiP or in the background nothing pulls the catalog (2026-12-12 audit E5).
+  const channels = useLinearChannels(
+    bridge,
+    settings.savedAddons,
+    tab === 'home' && view === 'mv' && !docHidden,
+  );
 
   const onFrame = useCallback(
     (tile: number, frame: CapturedFrame) =>
