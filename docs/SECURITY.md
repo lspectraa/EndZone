@@ -352,8 +352,8 @@ Mirrors Texture Manager 2 (`docs/RELEASING.md`).
 - **Picture downloads (logos and news pictures) connect to public addresses only** (through an
   environment proxy, best effort: see the next item). A host name is checked when it resolves
   (`imgcache::PublicDns`, Dec 10 E10). The HTTP client dials an IP literal without asking the
-  resolver, so `data::parse::https_logo` refuses a non-public literal
-  itself (`sources::url::ip_literal_is_public`, 2026-12-11 audit E1) on the first request and on
+  resolver, so `data::parse::https_logo` refuses a non-public literal itself
+  (`sources::url::ip_literal_is_public`, 2026-12-11 audit E1) on the first request and on
   every redirect hop: private, loopback, link-local and cloud-metadata addresses, carrier NAT,
   benchmarking, multicast and reserved space, IPv6 outside 2000::/3, Teredo, documentation, and
   IPv4 inside IPv6 (mapped, compatible, NAT64, 6to4) checked as IPv4. Tests:
@@ -368,7 +368,8 @@ Mirrors Texture Manager 2 (`docs/RELEASING.md`).
   here first, on the first request and on every redirect hop (`PublicDns::check_proxied`), and
   refused unless it has a public address; the proxy's name gets no exception as a picture host.
   The proxy's own resolver is still authoritative: a name that answers differently there (split
-  DNS, rebinding between the two lookups) can still reach an internal address through the proxy. Without a proxy the resolve-time check above holds.
+  DNS, rebinding between the two lookups) can still reach an internal address through the
+  proxy. Without a proxy the resolve-time check above holds.
   Tests: `imgcache::tests::a_proxied_picture_host_is_still_checked_for_public_addresses` (a
   loopback stand-in proxy never receives a `CONNECT` for a private host),
   `a_proxied_redirect_hop_is_checked_for_public_addresses`.
