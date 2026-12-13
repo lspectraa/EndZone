@@ -199,20 +199,68 @@ describe('Stage', () => {
   });
 
   it('last final closing leads to no games on', () => {
-    render(
-      <Stage
-        {...base}
-        tiles={[]}
-        games={[]}
-        featured={null}
-        board={{ kind: 'noGames', parked: 0, firstRun: true }}
-        onHome={() => undefined}
-      />,
-    );
-    expect(screen.getByText(/Final closed. No games on right now/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Go to Home' })).toHaveFocus();
-    expect(screen.getByText(/No sources yet/)).toBeInTheDocument();
-    expect(document.querySelector('[data-filler]')).toBeNull();
+    vi.useFakeTimers();
+    try {
+      const s = snapshot();
+      const counting = [{ ...s.tiles[0]!, closesAt: 300_000, closeTotalMs: 300_000 }];
+      const props = { ...base, games: s.games, featured: null, onHome: () => undefined };
+      const { rerender } = render(
+        <Stage {...props} tiles={counting} board={{ kind: 'games', parked: 0, firstRun: true }} />,
+      );
+      rerender(<Stage {...props} tiles={[]} board={{ kind: 'noGames', parked: 0, firstRun: true }} />);
+      expect(screen.getByRole('button', { name: 'Go to Home' })).toHaveFocus();
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(screen.getByText('Final closed. No games on right now.')).toBeInTheDocument();
+      expect(screen.getByText(/No sources yet/)).toBeInTheDocument();
+      expect(document.querySelector('[data-filler]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('an empty multiview opened from the nav announces nothing and leaves focus alone', () => {
+    vi.useFakeTimers();
+    try {
+      const field = document.createElement('input');
+      document.body.append(field);
+      field.focus();
+      const { rerender } = render(
+        <Stage
+          {...base}
+          tiles={[]}
+          games={[]}
+          featured={null}
+          board={{ kind: 'noGames', parked: 0, firstRun: false }}
+          onHome={() => undefined}
+        />,
+      );
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(screen.queryByText(/Final closed/)).toBeNull();
+      expect(field).toHaveFocus();
+      // A game that drops out while a text field has focus: one line is read, focus stays put.
+      const s = snapshot();
+      const props = { ...base, games: s.games, featured: null, onHome: () => undefined };
+      rerender(
+        <Stage
+          {...props}
+          tiles={s.tiles.slice(0, 1)}
+          board={{ kind: 'games', parked: 0, firstRun: false }}
+        />,
+      );
+      rerender(<Stage {...props} tiles={[]} board={{ kind: 'noGames', parked: 0, firstRun: false }} />);
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(screen.getByText('No games on right now.')).toBeInTheDocument();
+      expect(field).toHaveFocus();
+      field.remove();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows empty slots when a layout has more slots than tiles', () => {
@@ -360,7 +408,15 @@ describe('Stage', () => {
     expect(stage).toHaveAttribute('data-layout', 'grid8');
     // A layout the user picked wins over the shape.
     rerender(
-      <Stage {...base} tiles={s.tiles} games={s.games} featured={2} autoStyle="grid" layout="main5" layoutAuto={false} />,
+      <Stage
+        {...base}
+        tiles={s.tiles}
+        games={s.games}
+        featured={2}
+        autoStyle="grid"
+        layout="main5"
+        layoutAuto={false}
+      />,
     );
     expect(stage).toHaveAttribute('data-layout', 'main5');
   });
@@ -368,9 +424,7 @@ describe('Stage', () => {
   it('hides an intermission in Auto and keeps it on a chosen layout', () => {
     const s = snapshot();
     const tiles = s.tiles.map((t) =>
-      t.index === 1
-        ? { ...t, brk: { ...t.brk, state: 'intermission' as const, muted: true } }
-        : t,
+      t.index === 1 ? { ...t, brk: { ...t.brk, state: 'intermission' as const, muted: true } } : t,
     );
     const { rerender } = render(<Stage {...base} tiles={tiles} games={s.games} featured={0} />);
     expect(tileEl(2)).toHaveClass('offscreen');

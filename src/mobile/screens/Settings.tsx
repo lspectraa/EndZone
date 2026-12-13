@@ -4,6 +4,7 @@ import { MARGIN_METER } from '../../lib/settingsControls';
 import type { Settings, SlotsView } from '../../types';
 import type { NativeView } from '../lib/useNativeMedia';
 import type { MobilePrefs, NetKind } from '../lib/prefs';
+import { METERED_SUB } from '../lib/view';
 import { Icon, Meter, PageHead, Sec, Segmented, Switch, type IconName } from '../parts';
 
 export type SettingsPage = SectionId | 'director' | 'phone' | 'sources';
@@ -26,7 +27,10 @@ function settingsRows(): typeof ROWS {
   return ROWS.filter((r) => r.id !== 'upd' || updatesShown());
 }
 
-/** Settings list: the desktop sections open full-screen; Director and Phone are phone pages. */
+/**
+ * Settings list: the desktop sections open full-screen (News & clips too: the video key, clip
+ * playlists and the way to Manage feeds); Director and Phone are phone pages.
+ */
 export function SettingsList({
   settings,
   prefs,
@@ -48,7 +52,7 @@ export function SettingsList({
     bb: settings.baseballNoHitWatch ? 'No-hit on' : '—',
     brk: settings.useMpvForTuners ? 'mpv for tuners' : 'Lower-third',
     news: `${settings.newsFeeds.filter((f) => f.enabled).length} on`,
-    phone: `${prefs.cellularTiles} on mobile data${prefs.cellularCap720 ? ' · 720p' : ''}`,
+    phone: `${prefs.cellularTiles} on mobile data${prefs.cellularCap720 ? ' · 720p' : ''}${settings.newsImagesOnMetered ? ' · pictures' : ''}`,
     upd: appVersion ? `v${appVersion}` : undefined,
   };
   return (
@@ -204,6 +208,7 @@ export function PhonePage({
   native,
   net,
   onPrefs,
+  onNewsImages,
   onVolume,
   onMute,
   onBack,
@@ -213,6 +218,8 @@ export function PhonePage({
   native: NativeView;
   net: NetKind;
   onPrefs: (p: Partial<MobilePrefs>) => void;
+  /** "Pictures on mobile data" (`newsImagesOnMetered`, shared with Manage feeds). */
+  onNewsImages: (on: boolean) => void;
   onVolume: (v: number) => void;
   onMute: () => void;
   onBack: () => void;
@@ -305,6 +312,12 @@ export function PhonePage({
           onChange={(v) => onPrefs({ cellularCap720: v })}
           label="720p cap on mobile data"
           sub="About 1.3 GB per hour per tile"
+        />
+        <Switch
+          checked={settings.newsImagesOnMetered}
+          onChange={onNewsImages}
+          label="Pictures on mobile data"
+          sub={METERED_SUB}
         />
       </div>
       <div className="m-card">

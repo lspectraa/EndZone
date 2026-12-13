@@ -16,16 +16,55 @@ Requested by Spectra on 2026-12-10 (approved mockups `endzone-news/2026-12-10/fi
 - **Finals close after 5:00** with a countdown. Keep watching stops it; Close now closes it.
 - **No games on right now** on Multiview when nothing is live, with Go to Home.
 - **Phone:** News tab, landscape Home, News and Stats with a side rail.
+- **Phone tile menu matches the desktop's** (2026-12-12): Mute, Not a break, It's back for every
+  kind of break, Keep watching and Swap in a live game on finals, Picture (crop), Reset scorebug,
+  commercial detection off/on, Find another stream and Sources. Score sync opens for the tile you
+  pressed. Swap game trades places with a tile on screen (core `trade_slots`) and has Sources and
+  Remove tile. Remove and Swap work on the audio or program tile: its audio moves to the next game
+  first. Kept finals on small tiles get Close; the stream error card gets Sources; the audio chip
+  is a button with the director off; the break band covers halftime, intermission and delays.
+- **Phone Live page matches the desktop's:** the filter bar (sport, status, league or
+  conference, Top 25, My teams, jump links; hidden sideways per S10), Catch me up, Show and Remove
+  on the multiview strip, the director's queue, Channels from a saved add-on, Worth a look, Your
+  teams, All games with Group by, Cards or Rows, Your teams first and Clear filters, team stars,
+  select several games and add them together, and Open settings on the data banner.
+- **Phone News and Manage feeds match the desktop's:** counts, favourite-team pills and an Any
+  team list, Show more past 60 stories, the stale and all-off notices with Clear filters, a Feed
+  status sheet, and "N feeds need attention" opens Manage feeds. Manage feeds gets the failing-feed
+  band with Fix it, Check all and Where stories show. News filters now survive a trip to Feeds.
+- **Phone Settings:** News & clips opens the video key and clip playlists (with Manage feeds), and
+  **Pictures on mobile data** gets a switch (Settings › Phone and Manage feeds; off by default).
+- **Phone headline fillers rotate** like the desktop's: a new set every 20 s, held while pressed
+  or focused; with reduced motion they stay put and show Next set ›.
 - **Removed:** spoiler-free mode (an old setting is ignored).
 - **Fixed:** a spare multiview tile stayed blank when more tiles existed than were shown.
 - **Security:** the CSP `img-src` adds only the local `ezimg:` scheme; feeds are parsed as plain
-  text in the core.
+  text in the core. Picture and logo downloads connect to public addresses only, including a
+  URL whose host is a raw IP address (2026-12-11 audit E1).
 - **Docs:** ADR-015 (news feeds), ADR-016 (finals auto-close); AGENTS.md news rule updated.
+
+## [0.2.0] — 2026-12-09
+
+The `EndZone 0.2.0` commit on `main`. It contains every section below, from Hardening pass 1
+(2026-11-15) to the audit fixes of 2026-12-08, plus these changes made just before it:
+
+- **Phone Multiview layouts.** Auto (the default), Single game, 1 + 3 and 2 × 2. Auto shows a
+  single game when one game or none is on screen.
+- **Phone landscape** for watching: the controls hide until a tap.
+- **Android back** closes the top sheet, overlay or page instead of leaving the app.
+- **Phone screens.** A stream the phone can't play leaves its screen and stays off for the
+  removal window.
+- **Sources.** Refresh now keeps a channel whose address only changed its access token and stores
+  the new address; a channel you renamed keeps its name. Streams opened with Watch, Watch channel
+  and Find another stream stay with the add-on they came from.
+- **Spoiler-free mode** is switched off (removed fully in the news-feeds section above).
+- **Releases.** Before it builds, the publish workflow creates the version tag if it is missing
+  (`pin-release-tag`, see `docs/RELEASING.md`).
 
 ## [Unreleased] — Audit fixes: Nov 28, Dec 6 and Dec 7 audits (2026-12-08)
 
 Requested by Spectra on 2026-12-07 and 2026-12-08: fix the open EndZone Nov 28, Dec 6 and Dec 7 audit findings on
-this branch. Finding IDs are in the commit messages.
+this branch. Finding IDs are given with each item.
 
 - **License (Dec 7 E5).** The repo is licensed GPL-3.0 (root `LICENSE`). `package.json`, `package-lock.json`, the
   Cargo workspace (members inherit it) and `tauri.conf.json` `bundle.license` now say `GPL-3.0-only`; AGENTS.md and

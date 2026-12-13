@@ -456,6 +456,8 @@ export interface NewsQuery {
   team?: string | null;
   myTeams?: boolean;
   before?: number | null;
+  /** With `before`: the id of the last story shown, so stories sharing its time still page. */
+  beforeId?: string | null;
   limit?: number;
 }
 
@@ -634,6 +636,7 @@ export type Command =
   | { type: 'keep_slot'; id: number }
   | { type: 'pin_slot'; tile: number }
   | { type: 'swap_slot'; outgoing: number; incoming: number }
+  | { type: 'trade_slots'; a: number; b: number }
   | { type: 'add_slot'; tile: number }
   | { type: 'remove_slot'; tile: number };
 

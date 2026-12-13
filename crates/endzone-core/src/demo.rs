@@ -6,7 +6,8 @@ use crate::media::Clip;
 use crate::model::{DetectionMode, Millis, PlayType, Side, Team};
 use crate::news::NewsCard;
 use crate::replay::{
-    apply_event, engine_for, feed_stream_signals, Fixture, FixtureEvent, ReplayOptions, TileSpec,
+    apply_event, engine_for, feed_stream_signals, tile_sources, Fixture, FixtureEvent,
+    ReplayOptions, TileSpec,
 };
 use crate::sim::baseball::{BaseballGameSpec, BaseballSimConfig};
 use crate::sim::{simulate, SimConfig, SimGameSpec};
@@ -470,6 +471,32 @@ impl DemoDriver {
         self.step(t, true)
     }
 
+    /// Finals whose auto-close time (ADR-016) has passed, on the demo clock.
+    pub fn finals_due(&self) -> Vec<u8> {
+        self.engine.finals_due(self.last_t)
+    }
+
+    /// Take down `due` tiles the way Live mode closes a final: the tile leaves the grid. It comes
+    /// back when the demo loops. The shell calls this, not `snapshot_at`, so the exported
+    /// browser timeline is unchanged (the browser driver closes finals itself).
+    pub fn close_finals(&mut self, due: &[u8]) {
+        if due.is_empty() {
+            return;
+        }
+        let tiles = self
+            .engine
+            .tiles
+            .iter()
+            .filter(|t| !due.contains(&t.index))
+            .cloned()
+            .collect();
+        let sources = tile_sources(&self.fx)
+            .into_iter()
+            .filter(|(index, _)| !due.contains(index))
+            .collect();
+        self.engine.set_tiles(tiles, sources);
+    }
+
     /// Engine time for an elapsed offset (for commands).
     pub fn now_for(&self, elapsed_ms: u64) -> Millis {
         self.start + elapsed_ms % self.loop_ms
@@ -588,6 +615,36 @@ mod tests {
         // Loop resets the clock.
         let l = d.snapshot_at(DEMO_LOOP_MS + 1_000);
         assert_eq!(l.now, d.now_for(1_000));
+    }
+
+    /// The shell closes a demo final when its countdown ends, as in Live mode, so the demo
+    /// never sits on "0:00". The loop brings the tile back.
+    #[test]
+    fn a_demo_final_closes_when_its_countdown_ends() {
+        let mut d = DemoDriver::new(DEMO_SEED, EngineConfig::default());
+        let mut counting = None;
+        let mut e = 0;
+        while e < DEMO_LOOP_MS - 6 * MIN {
+            let snap = d.snapshot_at(e);
+            if let Some(t) = snap.tiles.iter().find(|t| t.closes_at.is_some()) {
+                counting = Some((t.index, t.closes_at.unwrap()));
+                break;
+            }
+            e += 5_000;
+        }
+        let (index, closes_at) = counting.expect("a demo game goes final inside the loop");
+        let before = closes_at - d.now_for(e);
+        d.snapshot_at(e + before - 1_000);
+        assert!(d.finals_due().is_empty(), "not yet");
+        d.snapshot_at(e + before);
+        let due = d.finals_due();
+        assert_eq!(due, vec![index]);
+        d.close_finals(&due);
+        let snap = d.snapshot_at(e + before + 1_000);
+        assert!(snap.tiles.iter().all(|t| t.index != index));
+        assert!(d.finals_due().is_empty());
+        let looped = d.snapshot_at(DEMO_LOOP_MS);
+        assert!(looped.tiles.iter().any(|t| t.index == index));
     }
 
     #[test]

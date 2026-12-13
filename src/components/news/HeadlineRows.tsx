@@ -1,4 +1,4 @@
-import { ageFrom, sportGlyph } from '../../lib/newsFormat';
+import { ageFrom, localImage, sportGlyph } from '../../lib/newsFormat';
 import type { NewsCard } from '../../types';
 
 export type HeadlineVariant = 'lane' | 'rail' | 'phone';
@@ -15,10 +15,54 @@ interface Props {
   layout?: 'list' | 'grid';
 }
 
-function localImage(url: string | null): string | null {
-  if (!url) return null;
-  if (url.startsWith('ezimg:') || url.startsWith('http://ezimg.localhost')) return url;
-  return null;
+/** One headline button: thumbnail or sport strip, SOURCE · age, and the headline. */
+export function HeadlineRow({
+  card,
+  now,
+  onOpen,
+  meta = true,
+}: {
+  card: NewsCard;
+  now: number;
+  onOpen: (id: string) => void;
+  /** False drops the visible source and time (narrow phone cells); the name keeps them. */
+  meta?: boolean;
+}) {
+  const age = ageFrom(now, card.at);
+  const image = localImage(card.image);
+  const yours = card.yourTeam ? ' · Your team' : '';
+  return (
+    <button
+      type="button"
+      className="hl-row"
+      aria-label={`${card.source}, ${age}${yours}: ${card.headline}. Opens summary`}
+      onClick={() => onOpen(card.id)}
+    >
+      {image ? (
+        <img
+          className="hl-thumb"
+          src={image}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+        />
+      ) : (
+        <span className="hl-strip" aria-hidden="true">
+          {sportGlyph(card.sport)}
+        </span>
+      )}
+      <span className="hl-copy">
+        {meta && (
+          <span className="hl-meta">
+            {card.source} · {age}
+            {yours}
+          </span>
+        )}
+        <span className="hl-title">{card.headline}</span>
+      </span>
+    </button>
+  );
 }
 
 /** Shared headline rows for the Home story lane, the Rail, and the phone. */
@@ -33,41 +77,16 @@ export function HeadlineRows({ cards, count, variant, now, onOpen, onAll, layout
           <span className="hl-k">Headlines</span>
           <span className="hl-new">New</span>
           <button type="button" className="hl-all" onClick={onAll}>
-            All news
+            All news <span aria-hidden="true">›</span>
           </button>
         </div>
       )}
       <ul className="hl-list" role="list">
-        {shown.map((card) => {
-          const age = ageFrom(now, card.at);
-          const image = localImage(card.image);
-          const yours = card.yourTeam ? ' · Your team' : '';
-          return (
-            <li key={card.id}>
-              <button
-                type="button"
-                className="hl-row"
-                aria-label={`${card.source}, ${age}${yours}: ${card.headline}. Opens summary`}
-                onClick={() => onOpen(card.id)}
-              >
-                {image ? (
-                  <img className="hl-thumb" src={image} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
-                ) : (
-                  <span className="hl-strip" aria-hidden="true">
-                    {sportGlyph(card.sport)}
-                  </span>
-                )}
-                <span className="hl-copy">
-                  <span className="hl-meta">
-                    {card.source} · {age}
-                    {yours}
-                  </span>
-                  <span className="hl-title">{card.headline}</span>
-                </span>
-              </button>
-            </li>
-          );
-        })}
+        {shown.map((card) => (
+          <li key={card.id}>
+            <HeadlineRow card={card} now={now} onOpen={onOpen} />
+          </li>
+        ))}
       </ul>
     </section>
   );

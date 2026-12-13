@@ -12,15 +12,17 @@ fields.
 | `settings-watermark-1280x800.png` | Settings → 03 Director at 1280×800, scrolled to the highlight discount and the new watermark confidence meter (ADR-011) |
 | `layout-report.json` | Layout audit for every capture: region boxes, type scale, clipped text, overlaps, offscreen regions |
 | `news-1440x900.png` | News page: filters, day groups, a placeholder story |
-| `feeds-1440x900.png` | Manage feeds, built-in rows |
+| `feeds-1440x900.png` | Manage feeds, built-in rows, each with a drag handle |
 | `feeds-add-preview-1440x900.png` | Add a feed: the preview before it is saved |
 | `feeds-bad-link-1440x900.png` | A web page is refused as not a feed |
+| `feeds-duplicate-1440x900.png` | The same address again: "Already added", shown before any check |
+| `feeds-sport-and-team-1440x900.png` | A feed you added, ⋯ › Sport and team open below its row |
 | `home-story-lane-1440x900.png` | Live, with the Headlines lane beside the hero |
 | `multiview-fillers-1440x900.png` | Spare multiview cells filled with headlines |
 | `final-countdown-1440x900.png` | A final counting down from 5:00, with Keep |
 | `no-games-on-1440x900.png` | Multiview when nothing is live: No games on right now |
-| `game-numbers-1440x900.png` | The game in numbers, open on Live |
-| `mobile/` | Phone captures at 412×915, plus landscape at 915×412 (`landscape-home`, `landscape-news`, `landscape-multiview`, `landscape-final`, `landscape-no-games`, `landscape-stats`). Portrait adds `news`, `feeds`, `multiview-2x2-fillers`, `multiview-1plus3-fillers` and `no-games` |
+| `game-numbers-1440x900.png` | The game in numbers, open on Live: box score, leaders and timeline columns (each only when the summary has it) |
+| `mobile/` | Phone captures at 412×915, plus landscape at 915×412 (`landscape-home`, `landscape-news`, `landscape-multiview`, `landscape-final`, `landscape-no-games`, `landscape-stats`). Portrait adds `news`, `feeds`, `multiview-2x2-fillers`, `multiview-1plus3-fillers` and `no-games`. Desktop parity (2026-12-12): `slab-menu` (the full tile menu), `swap-sheet` (trade places, Sources, Remove tile), `picture-sheet`, `controls-sheet-captions`, `live-filters-channels` (filter bar and Channels), `live-multiselect` (two games picked, Add to multiview), `live-your-teams`, `news-team-filter` (counts, attention link, team pills), `news-feed-status`, `feeds-failing-check-all` (Fix it band, Check all), `feeds-where-stories-show`, `settings-news-clips` and `settings-phone-pictures` (Pictures on mobile data) |
 | `comparison.md` | Region and type-scale comparison with the 01 Control Room mockup (hardening pass 1) |
 | `endzone-demo-control-room.png` | The real Tauri shell under Xvfb (hardening pass 1 build: strict CSP + command ACL) |
 | `endzone-live-streams-only-status.png` | The real shell under Xvfb (pass 2) in live mode, with one placeholder stream and no data adapter. It shows the data-feed status line ("Streams only" · Open settings) in the top bar |

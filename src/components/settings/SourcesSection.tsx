@@ -29,6 +29,9 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const ADD_ONLY_SAVES = 'Add only saves. Nothing starts playing.';
 export const AUTHORIZED = 'Only add sources you’re authorized to use.';
+/** The core's `sources::DRM_NOTICE`, word for word (a shell test compares them). */
+export const DRM_NOTICE =
+  'EndZone never bypasses DRM; protected services open in their own window and the director only focuses, mutes and resizes them.';
 
 const KIND_TITLE: Record<DetectedKind, string> = {
   m3u_text: 'It’s a playlist',
@@ -180,15 +183,16 @@ export function SourcesSection({ bridge, total, games = [], onOpenDelay, onSumma
     if (state) onSummary?.(sourcesSummary(entries));
   }, [state, entries, onSummary]);
 
-  // The Undo toast counts down; when it runs out the removal is final.
-  useEffect(() => {
-    if (pending.length === 0) return;
-    const t = setInterval(() => setTick((n) => n + 1), 1000);
-    return () => clearInterval(t);
-  }, [pending.length]);
   const t = now();
   const liveUndo = pending.filter((p) => p.expiresAt > t);
   void tick;
+  // The Undo toast counts down; when it runs out the removal is final. The clock stops with
+  // the last live toast; `pending` itself is only refreshed by the next command (Dec 8 E10).
+  useEffect(() => {
+    if (liveUndo.length === 0) return;
+    const id = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [liveUndo.length]);
 
   const run = async (f: () => Promise<SourcesState | void>) => {
     setErr(null);
@@ -324,8 +328,7 @@ export function SourcesSection({ bridge, total, games = [], onOpenDelay, onSumma
             . To watch a game, go to Live. This section only manages sources.
           </p>
           <p className="auth">
-            <b>{AUTHORIZED}</b> EndZone never bypasses DRM; protected services open in their own window and
-            the director only focuses, mutes and resizes them.
+            <b>{AUTHORIZED}</b> {DRM_NOTICE}
           </p>
         </div>
       </div>

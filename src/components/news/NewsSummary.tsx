@@ -1,6 +1,6 @@
 import type { Bridge } from '../../bridge';
 import { sportLabel } from '../../lib/format';
-import { attribution, sportGlyph } from '../../lib/newsFormat';
+import { attribution, localImage, sportGlyph } from '../../lib/newsFormat';
 import { useNewsItem } from '../../lib/useNews';
 import { Dialog } from '../Dialog';
 
@@ -25,8 +25,15 @@ export function NewsSummary({ id, bridge, onClose, onWatch, openNews, embedded =
         <p role="status">Loading story</p>
       ) : (
         <>
-          {item.image ? (
-            <img className="news-hero" src={item.image} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+          {localImage(item.image) ? (
+            <img
+              className="news-hero"
+              src={localImage(item.image) ?? undefined}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+            />
           ) : (
             <div className="news-glyph" aria-hidden="true">
               {sportGlyph(item.sport)}
@@ -89,7 +96,8 @@ export function NewsSummary({ id, bridge, onClose, onWatch, openNews, embedded =
           </div>
           <p className="news-foot">
             Opens in your browser. EndZone shows only what the feed provides. {attribution(item)}
-            {item.alsoIn.length > 0 && ` Also in ${item.alsoIn.length} other ${item.alsoIn.length === 1 ? 'feed' : 'feeds'}.`}
+            {item.alsoIn.length > 0 &&
+              ` Also in ${item.alsoIn.length} other ${item.alsoIn.length === 1 ? 'feed' : 'feeds'}.`}
           </p>
         </>
       )}
@@ -97,7 +105,12 @@ export function NewsSummary({ id, bridge, onClose, onWatch, openNews, embedded =
   );
   if (embedded) return <div className="news-summary">{body}</div>;
   return (
-    <Dialog labelledBy="news-summary-title" onClose={onClose} className="news-summary" initialFocus=".news-summary-actions .fbtn">
+    <Dialog
+      labelledBy="news-summary-title"
+      onClose={onClose}
+      className="news-summary"
+      initialFocus=".news-summary-actions .fbtn"
+    >
       {body}
     </Dialog>
   );

@@ -236,7 +236,10 @@ describe('browser preview switches', () => {
     expect(previewParams('?screen=feeds').screen).toBe('feeds');
     expect(previewParams('?screen=other').screen).toBeNull();
     expect(previewParams('').screen).toBeNull();
-    expect(previewParams('?fill=1').fill).toBe(true);
+    expect(previewParams('?fill=1').fill).toBe(1);
+    expect(previewParams('?fill=2').fill).toBe(2);
+    expect(previewParams('?fill=9').fill).toBe(0);
+    expect(previewParams('').fill).toBe(0);
     expect(previewParams('?final=countdown').finalCountdown).toBe(true);
     expect(previewParams('?final=countdown').states.get(0)).toBe('final');
     expect(previewParams('?nogames=1').nogames).toBe(true);
@@ -260,6 +263,25 @@ describe('browser preview switches', () => {
     expect(channels.map((c) => c.name)).toContain('Harbor Network');
     expect(channels).toHaveLength(10);
     expect(await b.watchChannel()).toBe(4);
+    stop();
+  });
+
+  it('favs=demo stars two demo teams and feeds=failing breaks one feed', async () => {
+    expect(previewParams('?favs=demo').favs).toBe(true);
+    expect(previewParams('?feeds=failing').feedFailing).toBe(true);
+    expect(previewParams('').favs || previewParams('').feedFailing).toBe(false);
+    const { snap, b, stop } = await open('favs=demo&feeds=failing');
+    const teams = (await b.getSettings()).favoriteTeams;
+    expect(teams).toHaveLength(2);
+    expect(teams.map((t) => t.id)).toEqual(
+      snap()
+        .games.slice(0, 2)
+        .map((g) => g.home.id),
+    );
+    const feeds = await b.getFeeds();
+    const on = (await b.getSettings()).newsFeeds.filter((f) => f.enabled);
+    expect(feeds.filter((f) => f.state === 'failing').map((f) => f.id)).toEqual([on[1]?.id]);
+    expect((await b.getNews()).failing).toBe(1);
     stop();
   });
 

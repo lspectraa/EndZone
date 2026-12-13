@@ -208,8 +208,6 @@ pub struct Runtime {
     detail_lease: Option<DetailLease>,
     /// Android Wi-Fi cadence (120 s). Desktop stays at 60 s. Metered is separate.
     detail_on_phone: bool,
-    /// The stats panel is open in the foreground. Metered polling needs this.
-    detail_foreground: bool,
     /// Last board signature relevance was computed against.
     news_board: String,
     /// Source entries removed in the last ten seconds, so Undo can put them back.
@@ -324,7 +322,6 @@ impl Runtime {
             meter_checked_at: 0,
             detail_lease: None,
             detail_on_phone: cfg!(target_os = "android"),
-            detail_foreground: false,
             news_board: String::new(),
             data_generation: 0,
             notice,
@@ -994,6 +991,8 @@ impl Runtime {
             return Err("That stream is already on this tile".into());
         }
         let reused = saved.is_some();
+        // The add-on must still be in the list: a watch never brings back one the user removed.
+        let home = self.addon_home(manifest_url, false)?;
         let id = if let Some(id) = saved {
             id
         } else {
@@ -1005,8 +1004,8 @@ impl Runtime {
                 .ok_or("The stream could not be saved")?
                 .id
                 .clone();
-            if let Some(url) = manifest_url {
-                self.attach_to_addon(&id, url)?;
+            if let Some(eid) = &home {
+                self.stored.session.sources.attach(eid, &id);
             }
             id
         };
@@ -1140,6 +1139,10 @@ impl Runtime {
         linear: bool,
         manifest_url: Option<&str>,
     ) -> Result<u8, OpenError> {
+        // Checked before anything is saved: the fetch took seconds, and the user may have
+        // removed or paused the add-on meanwhile.
+        self.addon_home(manifest_url, false)
+            .map_err(OpenError::Message)?;
         let mut queue = Vec::new();
         queue.push(stream.clone());
         for next in siblings {
@@ -1211,6 +1214,9 @@ impl Runtime {
             return Err(OpenError::BoardFull);
         }
         let added = existing.is_none();
+        let home = self
+            .addon_home(manifest_url, false)
+            .map_err(OpenError::Message)?;
         let id = self
             .save_addon_stream(
                 stream,
@@ -1218,7 +1224,7 @@ impl Runtime {
                 description,
                 siblings,
                 linear,
-                manifest_url,
+                home.as_deref(),
             )
             .map_err(OpenError::Message)?;
         // Watch puts the stream on a tile (adding from Settings never does).
@@ -1279,31 +1285,28 @@ impl Runtime {
     }
 
     /// Take down finals whose deadline has arrived. Kept finals have no deadline.
+    /// Demo mode closes on the demo clock and only drops the demo tile; nothing is saved.
     fn close_expired_finals(&mut self, now: Millis) -> bool {
-        let due = match &self.mode {
-            Mode::Live { engine, .. } => engine.finals_due(now),
-            Mode::Demo { .. } => return false,
+        if let Mode::Demo { driver, .. } = &mut self.mode {
+            let due = driver.finals_due();
+            if due.is_empty() {
+                return false;
+            }
+            let line = final_closed_line(driver.engine(), &due);
+            driver.close_finals(&due);
+            if let Some(text) = line {
+                self.notice = Some(text);
+            }
+            return true;
+        }
+        let Mode::Live { engine, .. } = &self.mode else {
+            return false;
         };
+        let due = engine.finals_due(now);
         if due.is_empty() {
             return false;
         }
-        let line = {
-            let Mode::Live { engine, .. } = &self.mode else {
-                return false;
-            };
-            due.iter().find_map(|index| {
-                let id = engine
-                    .tiles
-                    .iter()
-                    .find(|t| t.index == *index)
-                    .and_then(|t| t.game_id.as_deref())?;
-                let g = engine.slate.game(id)?;
-                Some(format!(
-                    "Final closed · {} {}, {} {}",
-                    g.away.abbr, g.away_score, g.home.abbr, g.home_score
-                ))
-            })
-        };
+        let line = final_closed_line(engine, &due);
         let mut changed = false;
         for index in due {
             if let Some(t) = self
@@ -1345,9 +1348,12 @@ impl Runtime {
             Mode::Live { engine, .. } => engine.tick(now),
         };
         if self.close_expired_finals(now) {
-            if let Mode::Live { engine, .. } = &mut self.mode {
-                snap = engine.tick(now);
-            }
+            snap = match &mut self.mode {
+                Mode::Demo { driver, started } => {
+                    driver.snapshot_at(started.elapsed().as_millis() as u64)
+                }
+                Mode::Live { engine, .. } => engine.tick(now),
+            };
         }
         self.prune_failed_mirrors(now);
         snap.data_status = self.data_status(now);
@@ -1370,6 +1376,11 @@ impl Runtime {
         self.apply_news(now, &mut snap);
         if let Some(cache) = &self.news_images {
             cache.pump();
+        }
+        if self.news_dirty {
+            // A change that came within 2 s of the last save is written here, not only by
+            // the next ingest: Android can end the process without a clean exit (E13).
+            self.save_news_debounced(now);
         }
         self.last = Some(snap.clone());
         snap
@@ -1513,11 +1524,12 @@ impl Runtime {
                         engine.clear_media();
                         self.next_clips = 0;
                     }
-                    if feeds_changed {
-                        self.drop_removed_feeds();
-                    }
                 }
             }
+        }
+        // In every mode: demo polls news too, and a rebuild keeps the store (Dec 10 audit E12).
+        if feeds_changed {
+            self.drop_removed_feeds();
         }
         Ok(self.stored.view())
     }
@@ -1692,13 +1704,16 @@ impl Runtime {
         linear: bool,
         manifest_url: Option<&str>,
     ) -> Result<session::SourcesState, String> {
+        // Only this explicit Settings action may save an add-on that isn't in the list yet. It
+        // happens first, so a full list fails before the stream is saved.
+        let home = self.addon_home(manifest_url, true)?;
         self.save_addon_stream(
             stream,
             channel_name,
             description,
             siblings,
             linear,
-            manifest_url,
+            home.as_deref(),
         )?;
         self.after_sources_change(now)
     }
@@ -1711,7 +1726,7 @@ impl Runtime {
         description: &str,
         siblings: &[AcceptedStream],
         linear: bool,
-        manifest_url: Option<&str>,
+        home: Option<&str>,
     ) -> Result<String, String> {
         let name = endzone_core::sources::clean_label(
             channel_name.trim(),
@@ -1737,36 +1752,42 @@ impl Runtime {
         self.keep_channel_text(&id, channel_name, description, stream);
         self.apply_linear(&id, linear);
         self.remember_failover(&id, siblings);
-        if let Some(url) = manifest_url {
-            self.attach_to_addon(&id, url)?;
+        // The stream joins its add-on, so it is not left for `ensure_entries` to adopt.
+        if let Some(eid) = home {
+            self.stored.session.sources.attach(eid, &id);
         }
         Ok(id)
     }
 
-    /// The stream belongs to this add-on. The entry is created when the address is new,
-    /// so a watched stream is not left for `ensure_entries` to adopt.
-    fn attach_to_addon(&mut self, source_id: &str, manifest_url: &str) -> Result<(), String> {
-        let url = manifest_url.trim();
-        if url.is_empty() {
-            return Ok(());
-        }
-        let eid = match self
-            .stored
-            .session
-            .sources
-            .addon_entry(url)
-            .map(|e| e.id.clone())
-        {
-            Some(id) => id,
-            None => self
+    /// The add-on entry a stream from `manifest_url` belongs to, resolved before anything is
+    /// saved. A watch only joins an add-on that is still in the list and on (Dec 9 audit E5);
+    /// `create` (Settings › Sources' own Add) may save a new one.
+    fn addon_home(
+        &mut self,
+        manifest_url: Option<&str>,
+        create: bool,
+    ) -> Result<Option<String>, String> {
+        let Some(url) = manifest_url.map(str::trim).filter(|u| !u.is_empty()) else {
+            return Ok(None);
+        };
+        let sources = &self.stored.session.sources;
+        let found = sources.addon_entry(url).or_else(|| {
+            endzone_core::sources::url::validate_manifest_url(url)
+                .ok()
+                .and_then(|(p, _)| sources.addon_entry(&p.url))
+        });
+        match found {
+            Some(e) if create || e.enabled => Ok(Some(e.id.clone())),
+            Some(_) => Err("That add-on is paused. Turn it on in Settings › Sources".into()),
+            None if create => self
                 .stored
                 .session
                 .sources
                 .add_addon("Add-on", url)
-                .map_err(|e| e.to_string())?,
-        };
-        self.stored.session.sources.attach(&eid, source_id);
-        Ok(())
+                .map(Some)
+                .map_err(|e| e.to_string()),
+            None => Err("That add-on was removed".into()),
+        }
     }
 
     /// Remember whether this stream is a linear network, and keep that tile unmapped.
@@ -2205,7 +2226,6 @@ impl Runtime {
             sport,
             Sport::Basketball | Sport::CollegeBasketball | Sport::Hockey
         ) {
-            self.detail_foreground = true;
             let same = self
                 .detail_lease
                 .as_ref()
@@ -2228,7 +2248,9 @@ impl Runtime {
 
     fn detail_interval(&self) -> Option<Millis> {
         if self.schedule_policy.metered {
-            if self.schedule_policy.background || !self.detail_foreground {
+            // A live lease means the panel is open: the UI renews it only while it shows.
+            // A flag set once and never cleared used to stand in for this (Dec 10 audit E1).
+            if self.schedule_policy.background {
                 return None;
             }
             return Some(DETAIL_METERED_MS);
@@ -2432,6 +2454,22 @@ impl Runtime {
     }
 }
 
+/// The quiet toast for a final that closed on its own: "Final closed · ALA 24, UGA 17".
+fn final_closed_line(engine: &Engine, due: &[u8]) -> Option<String> {
+    due.iter().find_map(|index| {
+        let id = engine
+            .tiles
+            .iter()
+            .find(|t| t.index == *index)
+            .and_then(|t| t.game_id.as_deref())?;
+        let g = engine.slate.game(id)?;
+        Some(format!(
+            "Final closed · {} {}, {} {}",
+            g.away.abbr, g.away_score, g.home.abbr, g.home_score
+        ))
+    })
+}
+
 fn read_news_store(path: &std::path::Path) -> NewsStore {
     match std::fs::read_to_string(path) {
         Ok(text) => NewsStore::from_json(&text),
@@ -2477,6 +2515,10 @@ impl Runtime {
                 generation,
             });
         }
+        if !jobs.is_empty() {
+            // Manage feeds shows these as "Checking".
+            self.news_store.touch();
+        }
         jobs
     }
 
@@ -2498,9 +2540,9 @@ impl Runtime {
             .find(|f| f.id == feed_id)
             .cloned()
         else {
-            self.news_store.remove_feed(&feed_id);
-            self.news_dirty = true;
-            self.write_news_store();
+            let order = self.enabled_news_order();
+            self.news_store.remove_feed(&feed_id, &order);
+            self.flush_news(now);
             return;
         };
         let cfg = news::config::NewsConfig::default();
@@ -2521,7 +2563,7 @@ impl Runtime {
                         id: &feed.id,
                         label: &feed.label,
                         feed_url: &feed.url,
-                        site_link: "",
+                        site_link: &raw.site_link,
                         builtin: feed.builtin,
                         sport: feed.sport,
                     };
@@ -2540,15 +2582,9 @@ impl Runtime {
                         state.last_modified = last_modified;
                         schedule::plan_success(state, now, &feed.id, policy, &cfg);
                     }
-                    let order: Vec<String> = self
-                        .stored
-                        .prefs
-                        .news_feeds
-                        .iter()
-                        .map(|f| f.id.clone())
-                        .collect();
+                    let order = self.enabled_news_order();
                     self.news_store.merge(&feed.id, items, now, &order);
-                    self.news_store.prune(now);
+                    self.news_store.prune(now, &order);
                 }
                 Err(_) => {
                     let state = self.news_store.feeds.entry(feed_id).or_default();
@@ -2562,10 +2598,12 @@ impl Runtime {
                     ..
                 } = &err
                 {
-                    schedule::plan_retry_after(state, now, secs.saturating_mul(1000), "429");
+                    schedule::plan_retry_after(state, now, secs.saturating_mul(1000));
                 } else {
                     let kind = match &err {
-                        FetchFailure::Other { why, .. } if why == "too big" => "too_big",
+                        FetchFailure::Other { why, .. } if why == endzone_core::health::TOO_BIG => {
+                            "too_big"
+                        }
                         FetchFailure::Offline { .. } | FetchFailure::Timeout { .. } => "offline",
                         _ => "http",
                     };
@@ -2573,6 +2611,8 @@ impl Runtime {
                 }
             }
         }
+        // A 304 or a failure changes the feed's status and the page counts, not the cards.
+        self.news_store.touch();
         self.news_dirty = true;
         self.save_news_debounced(now);
     }
@@ -2648,18 +2688,12 @@ impl Runtime {
                 }
                 vec![id.to_string()]
             }
-            None => self
-                .stored
-                .prefs
-                .news_feeds
-                .iter()
-                .filter(|f| f.enabled)
-                .map(|f| f.id.clone())
-                .collect(),
+            None => self.enabled_news_order(),
         };
         for id in ids {
-            self.news_store.feeds.entry(id).or_default().next_due = 0;
+            schedule::plan_check_now(self.news_store.feeds.entry(id).or_default());
         }
+        self.news_store.touch();
         Ok(())
     }
 
@@ -2694,10 +2728,18 @@ impl Runtime {
             .filter(|id| !keep.contains(*id))
             .cloned()
             .collect();
+        let order = self.enabled_news_order();
         for id in gone {
-            self.news_store.remove_feed(&id);
+            self.news_store.remove_feed(&id, &order);
             self.news_in_flight.remove(&id);
         }
+        // A rename or a new sport tag shows on the stories already stored.
+        for feed in &self.stored.prefs.news_feeds {
+            self.news_store.retag(&feed.id, &feed.label, feed.sport);
+        }
+        // A feed turned on, off or moved changes which copy of a story shows.
+        self.news_store.redup(&order);
+        self.news_dirty = true;
     }
 
     fn apply_news(&mut self, now: Millis, snap: &mut UiSnapshot) {
@@ -2715,11 +2757,14 @@ impl Runtime {
         snap.news_rev = self.current_news_rev();
     }
 
+    /// Moves when the top cards change (engine) or when anything the News and Manage feeds
+    /// pages draw changes (store: items, feed states, checks starting). Both only grow.
     fn current_news_rev(&self) -> u64 {
-        match &self.mode {
+        let cards = match &self.mode {
             Mode::Demo { driver, .. } => driver.engine().news_rev(),
             Mode::Live { engine, .. } => engine.news_rev(),
-        }
+        };
+        cards.wrapping_add(self.news_store.rev)
     }
 
     fn note_board(&mut self, now: Millis) {
@@ -2756,15 +2801,19 @@ impl Runtime {
             .collect()
     }
 
-    fn rank_ctx(&self, now: Millis) -> RankParts {
-        let enabled: Vec<String> = self
-            .stored
+    /// The feeds that are on, in the user's order. Only these take part in dedup.
+    fn enabled_news_order(&self) -> Vec<String> {
+        self.stored
             .prefs
             .news_feeds
             .iter()
             .filter(|f| f.enabled)
             .map(|f| f.id.clone())
-            .collect();
+            .collect()
+    }
+
+    fn rank_ctx(&self, now: Millis) -> RankParts {
+        let enabled = self.enabled_news_order();
         let favourite_teams: Vec<String> = self
             .stored
             .prefs
@@ -2874,6 +2923,14 @@ impl Runtime {
         self.detail_on_phone = true;
     }
 
+    /// The plugin could not answer. Assume metered until the next reading, which is due in
+    /// the usual 60 s rather than on every loop (Dec 10 audit E13).
+    #[cfg_attr(not(any(test, target_os = "android")), allow(dead_code))]
+    pub fn note_meter_failed(&mut self, now: Millis) {
+        let background = self.schedule_policy.background;
+        self.note_meter(now, true, background);
+    }
+
     fn local_image(&self, remote: Option<&str>, now: Millis) -> Option<String> {
         let remote = remote?;
         let cache = self.news_images.as_ref()?;
@@ -2890,17 +2947,28 @@ impl Runtime {
 
     fn save_news_debounced(&mut self, now: Millis) {
         if now.saturating_sub(self.last_news_save) >= 2_000 {
-            self.last_news_save = now;
-            self.news_dirty = false;
-            self.write_news_store();
+            self.flush_news(now);
         }
     }
 
+    fn flush_news(&mut self, now: Millis) {
+        self.last_news_save = now;
+        self.news_dirty = false;
+        self.write_news_store();
+    }
+
+    /// Written to a temporary file and renamed over the store, so a crash or a full disk
+    /// mid-write leaves the previous store rather than a truncated one (which reads as empty).
     fn write_news_store(&self) {
         if let Some(parent) = self.news_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let _ = std::fs::write(&self.news_path, self.news_store.to_json());
+        let tmp = self.news_path.with_extension("json.tmp");
+        let saved = std::fs::write(&tmp, self.news_store.to_json()).is_ok()
+            && std::fs::rename(&tmp, &self.news_path).is_ok();
+        if !saved {
+            let _ = std::fs::remove_file(&tmp);
+        }
     }
 }
 
@@ -3451,6 +3519,159 @@ mod tests {
     }
 
     #[test]
+    fn a_fetch_that_lands_in_the_background_is_due_again_on_return() {
+        // Dec 10 audit E1: the phone went to the background while a fetch was in flight.
+        let (mut r, d) = rt("news-bg");
+        let job = news_jobs(&mut r, NOW)[0].clone();
+        let JobKind::News { feed_id } = &job.kind else {
+            panic!("news");
+        };
+        r.note_meter(NOW, false, true);
+        r.ingest_news(NOW + 5, &job, feed_body(rss("Lakeshire wins")));
+        assert!(r.news_store.feeds[feed_id].next_due < Millis::MAX);
+        let interval = news::config::NewsConfig::default().interval_ms;
+        let later = NOW + interval * 11 / 10 + 5;
+        let paused = news_jobs(&mut r, later);
+        assert!(paused.is_empty(), "nothing is polled in the background");
+        r.note_meter(NOW + 60_000, false, false);
+        let back = news_jobs(&mut r, later);
+        assert!(back.iter().any(|j| matches!(
+            &j.kind,
+            JobKind::News { feed_id: id } if id == feed_id
+        )));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn check_all_waits_out_a_servers_retry_after() {
+        // Dec 10 audit E12.
+        let (mut r, d) = rt("news-429");
+        let job = news_jobs(&mut r, NOW)[0].clone();
+        let JobKind::News { feed_id } = &job.kind else {
+            panic!("news");
+        };
+        r.ingest_news(
+            NOW,
+            &job,
+            Err(FetchFailure::RateLimited {
+                host: "news.example".into(),
+                retry_after_s: Some(3_600),
+            }),
+        );
+        r.refresh_news(None).unwrap();
+        let soon = news_jobs(&mut r, NOW + 1_000);
+        assert!(soon
+            .iter()
+            .all(|j| !matches!(&j.kind, JobKind::News { feed_id: id } if id == feed_id)));
+        assert_eq!(r.news_store.feeds[feed_id].next_due, NOW + 3_600_000);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn removing_a_feed_in_demo_mode_takes_its_stories() {
+        // Dec 10 audit E12: removal was only handled in live mode without a rebuild.
+        let (mut r, d) = rt("news-remove-demo");
+        assert!(r.is_demo());
+        let mine = serde_json::json!({"label": "Mine", "url": "https://news.example.org/rss"});
+        r.save_settings(NOW, &serde_json::json!({ "newsFeeds": [mine] }))
+            .unwrap();
+        let id = r
+            .stored
+            .prefs
+            .news_feeds
+            .iter()
+            .find(|f| !f.builtin)
+            .unwrap()
+            .id
+            .clone();
+        let job = news_jobs(&mut r, NOW)
+            .into_iter()
+            .find(|j| matches!(&j.kind, JobKind::News { feed_id } if feed_id == &id))
+            .expect("the user's feed is due");
+        r.ingest_news(NOW, &job, feed_body(rss("Lakeshire wins")));
+        assert!(r.news_store.items.iter().any(|i| i.feed_id == id));
+        r.save_settings(NOW + 1, &serde_json::json!({ "newsFeeds": [] }))
+            .unwrap();
+        assert!(r.news_store.items.iter().all(|i| i.feed_id != id));
+        assert!(!r.news_store.feeds.contains_key(&id));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_renamed_and_tagged_feed_keeps_it_through_a_refresh_and_a_restart() {
+        // Manage feeds ⋯ › Rename and › Sport and team.
+        let (mut r, d) = rt("news-rename");
+        let url = "https://news.example.org/rss";
+        r.save_settings(
+            NOW,
+            &serde_json::json!({ "newsFeeds": [{"label": "Mine", "url": url}] }),
+        )
+        .unwrap();
+        let id = r
+            .stored
+            .prefs
+            .news_feeds
+            .iter()
+            .find(|f| !f.builtin)
+            .unwrap()
+            .id
+            .clone();
+        let job = news_jobs(&mut r, NOW)
+            .into_iter()
+            .find(|j| matches!(&j.kind, JobKind::News { feed_id } if feed_id == &id))
+            .expect("the user's feed is due");
+        r.ingest_news(NOW, &job, feed_body(rss("Lakeshire wins")));
+        let renamed = serde_json::json!({
+            "id": id, "label": "Hardcourt Notes", "url": url, "enabled": true,
+            "sport": "basketball", "team": "texas"
+        });
+        r.save_settings(NOW + 1, &serde_json::json!({ "newsFeeds": [renamed] }))
+            .unwrap();
+        let feed = r
+            .stored
+            .prefs
+            .news_feeds
+            .iter()
+            .find(|f| f.id == id)
+            .unwrap();
+        assert_eq!(feed.label, "Hardcourt Notes");
+        assert_eq!(feed.sport, Some(endzone_core::model::Sport::Basketball));
+        assert_eq!(feed.team.as_deref(), Some("texas"));
+        let mine: Vec<_> = r
+            .news_store
+            .items
+            .iter()
+            .filter(|i| i.feed_id == id)
+            .collect();
+        assert!(!mine.is_empty());
+        assert!(
+            mine.iter().all(|i| i.source == "Hardcourt Notes"),
+            "stored stories relabel"
+        );
+        // The next fetch keeps the new name, and so does a restart.
+        r.ingest_news(NOW + 2, &job, feed_body(rss("Lakeshire wins again")));
+        assert!(r
+            .news_store
+            .items
+            .iter()
+            .filter(|i| i.feed_id == id)
+            .all(|i| i.source == "Hardcourt Notes"));
+        drop(r);
+        let again = Runtime::new(Store::new(&d), NOW + 3);
+        let feed = again
+            .stored
+            .prefs
+            .news_feeds
+            .iter()
+            .find(|f| f.id == id)
+            .unwrap();
+        assert_eq!(feed.label, "Hardcourt Notes");
+        assert_eq!(feed.sport, Some(endzone_core::model::Sport::Basketball));
+        assert_eq!(feed.team.as_deref(), Some("texas"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
     fn in_flight_news_capped_at_4() {
         let (mut r, d) = rt("news-cap");
         let first = news_jobs(&mut r, NOW);
@@ -3495,6 +3716,66 @@ mod tests {
         let page = r.get_news(later, endzone_core::news::store::NewsQuery::default());
         assert!(page.items.iter().any(|i| i.item.headline == "Still here"));
         assert!(page.stale);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// The snapshot's news revision is what the News and Manage feeds pages refetch on. It
+    /// moves when a check starts and when a feed answers 304 or fails, not only when the top
+    /// cards change.
+    #[test]
+    fn news_rev_moves_when_a_feed_status_changes() {
+        let (mut r, d) = rt("news-rev");
+        let jobs = news_jobs(&mut r, NOW);
+        let job = jobs[0].clone();
+        r.ingest_news(NOW, &job, feed_body(rss("Lakeshire wins")));
+        let first = r.tick(NOW + 1).news_rev;
+        r.ingest_news(NOW + 10, &job, Ok(crate::net::FeedFetch::NotModified));
+        let after_304 = r.tick(NOW + 11);
+        assert_eq!(after_304.news[0].headline, "Lakeshire wins");
+        assert_ne!(after_304.news_rev, first, "a 304 changes the feed's status");
+        r.ingest_news(
+            NOW + 20,
+            &job,
+            Err(FetchFailure::Offline {
+                host: "news.example".into(),
+            }),
+        );
+        let after_fail = r.tick(NOW + 21).news_rev;
+        assert_ne!(
+            after_fail, after_304.news_rev,
+            "a failure changes the feed's status"
+        );
+        let JobKind::News { feed_id } = &job.kind else {
+            panic!("news");
+        };
+        r.refresh_news(Some(feed_id)).unwrap();
+        let after_check = r.tick(NOW + 22).news_rev;
+        assert_ne!(after_check, after_fail, "Check now shows as checking");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn relative_links_resolve_against_the_site_link() {
+        let (mut r, d) = rt("news-rel");
+        let jobs = news_jobs(&mut r, NOW);
+        let body = br#"<rss><channel><link>https://desk.example.org/sports/</link><item><title>Relative</title><link>story/9</link></item></channel></rss>"#;
+        r.ingest_news(NOW, &jobs[0], feed_body(body.to_vec()));
+        let id = r.news_store.items[0].id.clone();
+        assert_eq!(
+            r.news_url(&id).unwrap(),
+            "https://desk.example.org/sports/story/9"
+        );
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn news_store_write_leaves_no_temporary_file() {
+        let (mut r, d) = rt("news-atomic");
+        let jobs = news_jobs(&mut r, NOW);
+        r.ingest_news(NOW + 5_000, &jobs[0], feed_body(rss("Saved")));
+        r.write_news_store();
+        assert!(r.news_path.exists());
+        assert!(!r.news_path.with_extension("json.tmp").exists());
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -3548,6 +3829,32 @@ mod tests {
         let (mut again, _) = rt_dir(&d);
         let page = again.get_news(NOW + 6_000, endzone_core::news::store::NewsQuery::default());
         assert!(page.items.iter().any(|i| i.item.headline == "Saved"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_quick_second_ingest_is_saved_by_the_next_ticks() {
+        // Dec 10 audit E13: a change inside the 2 s debounce waited for the next ingest.
+        let (mut r, d) = rt("news-flush");
+        let jobs = news_jobs(&mut r, NOW);
+        let body = |n: u32| {
+            format!(
+                r#"<rss><channel><item><title>Story {n}</title><link>https://news.example.org/{n}</link></item></channel></rss>"#
+            )
+            .into_bytes()
+        };
+        r.ingest_news(NOW + 5_000, &jobs[0], feed_body(body(1)));
+        r.ingest_news(NOW + 5_500, &jobs[1], feed_body(body(2)));
+        r.tick(NOW + 8_500);
+        let (mut again, _) = rt_dir(&d);
+        let page = again.get_news(NOW + 9_000, endzone_core::news::store::NewsQuery::default());
+        for n in [1, 2] {
+            let headline = format!("Story {n}");
+            assert!(
+                page.items.iter().any(|i| i.item.headline == headline),
+                "{headline}"
+            );
+        }
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -4497,6 +4804,113 @@ mod tests {
     }
 
     #[test]
+    fn a_watch_never_brings_back_an_addon_the_user_removed() {
+        // Dec 9 audit E5: the add-on is removed while Watch is still fetching.
+        let (mut r, d) = rt("watch-removed-addon");
+        let b = "https://b.example.net/manifest.json";
+        save_addon(&mut r, NOW, "B", b);
+        let b_id = r.sources().entries[0].id.clone();
+        r.remove_entry(NOW + 1, &b_id).unwrap();
+        let sources = r.stored.session.sources.sources.len();
+        let err = r
+            .open_fetched(
+                NOW + 2,
+                "Example Sports 1",
+                "",
+                &stream("https://stream.example.org/from-b.m3u8", "B"),
+                &[stream("https://stream.example.org/from-b-2.m3u8", "B2")],
+                false,
+                Some(b),
+            )
+            .unwrap_err();
+        assert_eq!(err.to_string(), "That add-on was removed");
+        assert!(r.stored.session.sources.addon_entry(b).is_none());
+        assert_eq!(r.stored.session.sources.sources.len(), sources);
+        // Watch channel with an address that was never saved adds no entry and no stream.
+        let entries = r.sources().entries.len();
+        assert!(r
+            .open_fetched(
+                NOW + 3,
+                "Example News",
+                "",
+                &stream("https://stream.example.org/c.m3u8", "C"),
+                &[],
+                true,
+                Some("https://c.example.net/manifest.json"),
+            )
+            .is_err());
+        assert_eq!(r.sources().entries.len(), entries);
+        assert_eq!(r.stored.session.sources.sources.len(), sources);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn check_all_goes_on_past_an_entry_removed_mid_run() {
+        // Dec 8 audit E5: the run stopped with an error at the removed entry.
+        let (mut r, d) = rt("check-all-gone");
+        let ids: Vec<String> = (1..=3)
+            .map(|i| {
+                r.stored
+                    .session
+                    .sources
+                    .add_stream_link(
+                        &format!("Link {i}"),
+                        &format!("https://s{i}.example.org/live.m3u8"),
+                        "",
+                        &[],
+                    )
+                    .unwrap()
+            })
+            .collect();
+        let ok = endzone_core::sources::check::Verdict {
+            ok: true,
+            reason: "Plays".into(),
+            next_step: String::new(),
+        };
+        r.record_check_in_run(NOW, &ids[0], &ok, None).unwrap();
+        r.remove_entry(NOW, &ids[1]).unwrap();
+        r.record_check_in_run(NOW, &ids[1], &ok, None).unwrap();
+        r.record_check_in_run(NOW, &ids[2], &ok, None).unwrap();
+        let list = &r.stored.session.sources;
+        for id in [&ids[0], &ids[2]] {
+            assert_eq!(
+                list.entry(id).unwrap().status,
+                endzone_core::sources::entries::EntryStatus::Working,
+                "{id}"
+            );
+        }
+        assert!(r.record_check(NOW, &ids[1], &ok, None).is_err());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_full_source_list_leaves_no_orphan_stream() {
+        let (mut r, d) = rt("addon-full");
+        for i in 0..endzone_core::sources::entries::MAX_ENTRIES {
+            let _ = r.stored.session.sources.add_stream_link(
+                &format!("Link {i}"),
+                &format!("https://s{i}.example.org/live.m3u8"),
+                "",
+                &[],
+            );
+        }
+        let sources = r.stored.session.sources.sources.len();
+        assert!(r
+            .add_addon_stream(
+                NOW,
+                &stream("https://stream.example.org/new.m3u8", "New"),
+                "Example Sports 1",
+                "",
+                &[],
+                false,
+                Some("https://new.example.net/manifest.json"),
+            )
+            .is_err());
+        assert_eq!(r.stored.session.sources.sources.len(), sources);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
     fn saving_a_playlist_only_saves() {
         let (mut r, d) = rt("save-playlist");
         let text = "#EXTM3U\n#EXTINF:-1 group-title=\"Sports\",Example Sports 1\nhttps://a.example.com/1.m3u8\n#EXTINF:-1,Example News\nhttps://a.example.com/n.m3u8\n";
@@ -4752,6 +5166,14 @@ mod tests {
             detail_jobs(&r.due_jobs(NOW + 150_000)).is_empty(),
             "the lease ends at 150 s when the panel stops renewing"
         );
+        // On metered data the panel has to ask again after its lease ran out.
+        r.schedule_policy.metered = true;
+        assert!(detail_jobs(&r.due_jobs(NOW + 400_000)).is_empty());
+        r.game_detail(NOW + 400_000, "bb");
+        assert_eq!(
+            detail_jobs(&r.due_jobs(NOW + 400_000)),
+            vec!["bb".to_string()]
+        );
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -4830,6 +5252,18 @@ mod tests {
         assert!(r.schedule_policy.metered);
         assert!(!r.schedule_policy.background);
         assert!(r.detail_on_phone);
+        assert!(!r.meter_refresh_due(5_000 + 59_000));
+        assert!(r.meter_refresh_due(5_000 + 60_000));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_failed_meter_reading_assumes_metered_and_waits() {
+        // Dec 10 audit E13: a plugin error left the desktop default and retried every loop.
+        let (mut r, d) = espn_live("meter-fail");
+        assert!(!r.schedule_policy.metered);
+        r.note_meter_failed(5_000);
+        assert!(r.schedule_policy.metered);
         assert!(!r.meter_refresh_due(5_000 + 59_000));
         assert!(r.meter_refresh_due(5_000 + 60_000));
         let _ = std::fs::remove_dir_all(d);

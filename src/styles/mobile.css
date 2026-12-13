@@ -740,6 +740,40 @@
 .m-surface {
   z-index: 0;
 }
+/* Picture menu (the desktop's crop rules, lib/picture.ts). Unset: the whole picture. */
+.m-tile[data-crop='fill'] .m-surface :is(canvas, video),
+.m-tile[data-crop='fill'] .m-embed {
+  object-fit: cover;
+}
+.m-tile[data-crop='stretch'] .m-surface :is(canvas, video),
+.m-tile[data-crop='stretch'] .m-embed {
+  object-fit: fill;
+}
+.m-tile[data-crop='zoom'] .m-surface :is(canvas, video),
+.m-tile[data-crop='zoom'] .m-embed {
+  object-fit: cover;
+  transform: scale(1.18);
+}
+.m-tile[data-crop='43'] .m-surface :is(canvas, video),
+.m-tile[data-crop='43'] .m-embed,
+.m-tile[data-crop='169'] .m-surface :is(canvas, video),
+.m-tile[data-crop='169'] .m-embed {
+  object-fit: fill;
+  width: min(100%, calc(var(--tile-h, 100%) * var(--frame-w) / var(--frame-h)));
+  height: min(100%, calc(var(--tile-w, 100%) * var(--frame-h) / var(--frame-w)));
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.m-tile[data-crop='43'] {
+  --frame-w: 4;
+  --frame-h: 3;
+}
+.m-tile[data-crop='169'] {
+  --frame-w: 16;
+  --frame-h: 9;
+}
 .m-tile.is-final:not(.r-main) .m-surface {
   filter: saturate(0.6) brightness(0.6);
 }
@@ -911,6 +945,36 @@
   width: 16px;
   height: 16px;
 }
+/* Director off: the chip is a button. The padding is the touch target (the chip is clipped). */
+.m-audb {
+  position: absolute;
+  z-index: 7;
+  top: 0;
+  right: 0;
+  padding: 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.m-audb .m-aud {
+  position: static;
+}
+.m-tile:not(.r-main) .m-audb {
+  top: auto;
+  bottom: 0;
+  padding: 11px 5px 5px 11px;
+}
+.m-tile:not(.r-main) .m-audb .m-aud {
+  height: 22px;
+  padding: 0 7px;
+}
+.m-audb:focus-visible {
+  outline: none;
+}
+.m-audb:focus-visible .m-aud {
+  outline: 2px solid var(--focus, var(--amber));
+  outline-offset: 2px;
+}
 .m-aud.off {
   background: var(--chip-am-bg);
   color: var(--amber);
@@ -1063,6 +1127,86 @@
   padding: 0 8px;
   font-size: 10px;
 }
+.m-l3 {
+  flex-wrap: wrap;
+}
+.m-l3-b.opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 0;
+  max-width: 100%;
+  overflow: hidden;
+  background: var(--surf-3);
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-l3-b.opt .m-i {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+/* likely break: sound stays on (R4) */
+.m-likely {
+  position: absolute;
+  z-index: 8;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.m-likely > * {
+  pointer-events: auto;
+}
+.m-likely > i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+.m-likely > span {
+  display: grid;
+  padding: 3px 9px;
+  background: var(--chip-am-bg);
+  color: var(--amber);
+  font: 800 10.5px var(--f-num);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  clip-path: var(--shard);
+}
+.m-likely > span small {
+  color: var(--ink-2);
+  font: 600 10px var(--f-ui);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.m-likely .m-l3-b {
+  margin-left: auto;
+}
+.m-likely.sm {
+  right: auto;
+  left: 5px;
+  bottom: 5px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  background: var(--chip-am-bg);
+  color: var(--amber);
+  font: 800 10px var(--f-ui);
+  text-transform: uppercase;
+  clip-path: var(--shard);
+  pointer-events: auto;
+}
+.m-likely.sm > i {
+  display: inline-block;
+  margin-right: 5px;
+  vertical-align: 1px;
+}
 
 /* notes, final */
 .m-note {
@@ -1093,6 +1237,27 @@
 }
 .m-tile:not(.r-main) .m-note span {
   display: none;
+}
+.m-note .m-note-a {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.m-tile:not(.r-main) .m-note .m-note-a {
+  display: flex;
+}
+.m-finplate button {
+  margin-left: 8px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  background: var(--amber);
+  color: var(--amber-ink);
+  font: 800 10px var(--f-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: middle;
 }
 .m-finplate {
   position: absolute;
@@ -1592,11 +1757,21 @@
   font-weight: 500;
 }
 /* The phone hero takes its sport's tint, as the desktop hero does. */
-.m-hero.sp-football { --sp: var(--sp-football); }
-.m-hero.sp-hoops { --sp: var(--sp-hoops); }
-.m-hero.sp-hockey { --sp: var(--sp-hockey); }
-.m-hero.sp-soccer { --sp: var(--sp-soccer); }
-.m-hero.sp-neutral { --sp: var(--sp-neutral); }
+.m-hero.sp-football {
+  --sp: var(--sp-football);
+}
+.m-hero.sp-hoops {
+  --sp: var(--sp-hoops);
+}
+.m-hero.sp-hockey {
+  --sp: var(--sp-hockey);
+}
+.m-hero.sp-soccer {
+  --sp: var(--sp-soccer);
+}
+.m-hero.sp-neutral {
+  --sp: var(--sp-neutral);
+}
 .m-hero {
   position: relative;
   margin: 0 var(--m-pad);
@@ -1702,8 +1877,15 @@
   gap: 12px;
   margin: 14px var(--m-pad) 4px;
 }
+.m-cta {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
 .m-cta .m-btn {
   flex: 1;
+}
+.m-cta .m-cta-full {
+  flex: 1 0 100%;
 }
 .m-cardh {
   display: flex;
@@ -1722,6 +1904,8 @@
   display: flex;
   gap: 10px;
   overflow-x: auto;
+  list-style: none;
+  margin: 0;
   padding: 2px var(--m-pad) 8px;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
@@ -1737,6 +1921,33 @@
   background: var(--surf);
   text-align: left;
   scroll-snap-align: start;
+}
+li.m-mini {
+  padding: 0;
+  grid-template-rows: 1fr auto;
+}
+.m-mini-b {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: 10px 10px 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.m-mini-a {
+  display: flex;
+  gap: 4px;
+  padding: 0 6px 6px;
+}
+.m-mini-a .m-btn {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 6px;
+}
+.m-lqueue .m-queue {
+  margin-top: 6px;
 }
 .m-mini.pgm {
   border-color: var(--tally);
@@ -1921,6 +2132,369 @@
 }
 .m-tray .m-btn.pri::before {
   box-shadow: none;
+}
+.m-tray.pick {
+  z-index: 5;
+  margin-bottom: 4px;
+}
+.m-tray .m-btn.ghost {
+  color: var(--on-paper);
+}
+.m-tray .m-btn.ghost::before {
+  background: transparent;
+  border-color: var(--on-paper);
+}
+
+/* ---------- Live: filter bar (portrait; hidden sideways, S10) ---------- */
+.m-fbar {
+  /* Sticks under the status-bar scrim: the page's top padding is that inset. */
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 4px;
+  padding: 6px 0;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.m-fbar-row,
+.m-fbar-jump {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 0 var(--m-pad);
+  scrollbar-width: none;
+}
+.m-fbar-row::-webkit-scrollbar,
+.m-fbar-jump::-webkit-scrollbar {
+  display: none;
+}
+.m-fbar-row > span[role='group'] {
+  display: flex;
+  gap: 6px;
+}
+.m-fbar-row button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 13px;
+  border: 1.5px solid var(--line-2);
+  background: var(--surf);
+  color: var(--ink-2);
+  font: 800 12px var(--f-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.m-fbar-row.tabs button {
+  font: 900 15px var(--f-disp);
+}
+.m-fbar-row button[aria-pressed='true'] {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+.m-fbar-row.tabs button[aria-pressed='true'] {
+  background: var(--paper);
+  border-color: var(--paper);
+  color: var(--on-paper);
+}
+.m-fbar-sep {
+  flex: none;
+  width: 1px;
+  height: 28px;
+  background: var(--line-2);
+}
+.m-fbar-jump {
+  margin-bottom: 2px;
+}
+.m-fbar-jump button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--amber);
+  font: 700 12px var(--f-ui);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.m-app[data-rail='1'] .m-fbar,
+.m-app[data-rail='1'] .m-fbar-jump {
+  display: none;
+}
+
+/* ---------- Live: sections ---------- */
+.m-lsec {
+  margin-top: 6px;
+  scroll-margin-top: 110px;
+}
+.m-lnote {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 var(--m-pad);
+  padding: 10px 12px;
+  background: var(--surf);
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+.m-lnote p {
+  flex: 1;
+  margin: 0;
+}
+.m-sel {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--amber-ink);
+}
+.m-sel > span {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--ink-2);
+  background: var(--surf);
+}
+.m-sel[aria-checked='true'] > span {
+  border-color: var(--amber);
+  background: var(--amber);
+}
+.m-sel .m-i {
+  width: 16px;
+  height: 16px;
+}
+.m-grow .m-sel {
+  margin-left: -8px;
+}
+.m-grow.picked,
+.m-gcard.picked,
+.m-worth li.picked {
+  box-shadow: inset 0 0 0 2px var(--amber);
+}
+.m-star {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mut);
+}
+.m-star.on {
+  color: var(--amber);
+}
+.m-star .m-i {
+  width: 20px;
+  height: 20px;
+}
+.m-gtool {
+  display: grid;
+  gap: 0;
+}
+.m-gtool .m-chips > span[role='group'] {
+  display: flex;
+  gap: 6px;
+}
+.m-gmore {
+  display: flex;
+  margin: 2px var(--m-pad) 8px;
+}
+.m-gcards {
+  display: grid;
+  gap: 8px;
+}
+.m-gcard {
+  margin: 0 var(--m-pad);
+  padding: 4px 6px 6px 8px;
+  background: var(--surf);
+  border-left: 3px solid transparent;
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--ca) 14%, transparent), transparent 55%);
+}
+.m-gcard.on {
+  border-left-color: var(--amber);
+}
+.m-gcard-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+.m-gcard-h .st {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 700 11.5px var(--f-num);
+  color: var(--ink-2);
+}
+.m-gcard-tm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.m-gcard-tm b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 800 16px var(--f-disp);
+  text-transform: uppercase;
+}
+.m-gcard-tm sup {
+  margin-right: 3px;
+  font: 600 9px var(--f-num);
+  color: var(--mut);
+}
+.m-gcard-tm s {
+  text-decoration: none;
+  font: 900 20px var(--f-disp);
+  font-variant-numeric: tabular-nums;
+}
+.m-gcard-tm.trail {
+  color: var(--mut);
+}
+.m-gcard-f {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.m-gcard-f > span {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-2);
+  font: 600 11.5px var(--f-num);
+}
+.m-gcard-f .m-gact {
+  min-height: 48px;
+  align-self: auto;
+}
+.m-worth,
+.m-favs,
+.m-chlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.m-worth li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin: 0 var(--m-pad);
+  padding: 0 0 0 10px;
+  background: var(--surf);
+}
+.m-worth-h {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+}
+.m-worth-b {
+  display: grid;
+  gap: 4px;
+  padding: 0 0 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.m-worth-b small {
+  color: var(--mut);
+  font: 600 11px var(--f-num);
+}
+.m-wteams {
+  display: grid;
+  gap: 3px;
+}
+.m-wteams .ln {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.m-wteams .ln b {
+  flex: 1;
+  font: 800 15px var(--f-disp);
+}
+.m-wteams .ln s {
+  padding-right: 10px;
+  text-decoration: none;
+  font: 900 17px var(--f-disp);
+  font-variant-numeric: tabular-nums;
+}
+.m-wteams .trail {
+  color: var(--mut);
+}
+.m-favs li,
+.m-chlist li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  margin: 0 var(--m-pad);
+  padding: 4px 4px 4px 10px;
+  background: var(--surf);
+}
+.m-chlist li.pin {
+  border-left: 3px solid var(--pinned-bg);
+}
+.m-favs .t,
+.m-chlist .t {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+/* The text column only: a team or channel monogram is a <b> too. */
+.m-favs .t b,
+.m-chlist .t b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 800 15px var(--f-disp);
+  text-transform: uppercase;
+}
+.m-favs .t small,
+.m-chlist .t small {
+  color: var(--mut);
+  font: 600 11px var(--f-num);
+}
+.m-favs .m-gact {
+  min-height: 52px;
+}
+.m-favoff {
+  padding: 0 10px;
+  color: var(--mut);
+  font: 700 11px var(--f-num);
+  text-transform: uppercase;
+}
+.m-chgame {
+  justify-self: start;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--amber);
+  font: 700 12px var(--f-ui);
+  text-align: left;
+}
+.m-gsheet-stars {
+  flex-wrap: wrap;
 }
 
 /* ---------- settings ---------- */
@@ -2132,6 +2706,31 @@
   color: var(--mut);
   font-size: 12px;
 }
+.m-picks .t {
+  display: grid;
+  min-width: 0;
+}
+.m-picks button > .m-tag {
+  flex: none;
+  margin-left: auto;
+}
+.m-picks-h {
+  margin: 12px var(--m-pad) 2px;
+  font: 800 11px var(--f-num);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--mut);
+}
+.m-radio button[aria-checked='true'] {
+  box-shadow: inset 4px 0 0 var(--amber);
+}
+.m-radio button > .m-i {
+  margin-left: auto;
+  color: var(--amber);
+}
+.m-swap-foot {
+  margin: 14px var(--m-pad) 0;
+}
 .m-slab {
   position: fixed;
   inset: 0;
@@ -2142,7 +2741,7 @@
 .m-slab-body {
   position: relative;
   width: 100%;
-  max-height: 100%;
+  max-height: calc(100% - var(--m-top));
   overflow-y: auto;
   box-sizing: border-box;
   padding: 12px var(--m-pad) calc(var(--m-bot) + 16px);
@@ -2223,6 +2822,33 @@
   display: flex;
   margin: 12px 0 0 auto;
 }
+/* The full tile menu (15 items with a final or a likely break) fits a phone screen. */
+.m-slab[data-dense] ol {
+  gap: 4px;
+}
+.m-slab[data-dense] .m-slab-i {
+  min-height: 48px;
+  padding-block: 3px;
+}
+.m-slab[data-dense] .m-slab-i .t b {
+  font-size: 16.5px;
+}
+.m-slab-i .n {
+  min-width: 20px;
+  width: auto;
+}
+.m-slab li.sep {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.m-slab-i.danger .t b {
+  color: var(--tally-ink);
+}
+.m-slab-i.danger:focus-visible .t b,
+.m-slab-i.danger:active .t b {
+  color: inherit;
+}
 
 /* ---------- desktop panels, full screen on the phone ---------- */
 [data-ui='mobile'] .m-app .set-screen {
@@ -2293,6 +2919,14 @@
 [data-ui='mobile'] .m-app .set-screen .ph-head .art,
 [data-ui='mobile'] .m-app .set-screen .ph-head .big {
   display: none;
+}
+/* The text column may shrink to the screen: the intro wraps and a long title steps down. */
+[data-ui='mobile'] .m-app .set-screen .ph-head > div:last-child {
+  min-width: 0;
+}
+[data-ui='mobile'] .m-app .set-screen .ph-head .eh-h {
+  font-size: 36px;
+  overflow-wrap: anywhere;
 }
 [data-ui='mobile'] .m-app .set-screen .pcards {
   grid-auto-flow: row;
@@ -2484,7 +3118,10 @@
   padding: 8px 16px;
 }
 
-/* ---------- phone news ---------- */
+/* ---------- phone news (PN1) ---------- */
+.m-news > :not(.m-head) {
+  padding-inline: var(--m-pad);
+}
 .m-news-bar,
 .m-news-chips,
 .m-news-tabs {
@@ -2492,59 +3129,302 @@
   gap: 8px;
   align-items: center;
 }
+.m-news-bar {
+  justify-content: space-between;
+}
+.m-news-bar p {
+  margin: 0 auto 0 0;
+  font: 600 11px var(--f-num);
+  letter-spacing: 0.02em;
+  color: var(--news-meta);
+}
+.m-news-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0 0 6px;
+  font: 600 12px var(--f-ui);
+  color: var(--mut);
+}
+.m-news-counts b {
+  font: 800 13px var(--f-num);
+  color: var(--ink);
+}
+.m-news-attn {
+  margin: 4px 0 0;
+}
+.m-news-attn button {
+  min-height: var(--m-hit);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 700 12px var(--f-ui);
+  color: var(--tally-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.m-news-teams button[aria-pressed='true'] {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+.m-news-any {
+  flex: none;
+  min-height: var(--m-hit);
+  max-width: 60vw;
+  padding: 0 10px;
+  border: 1px solid var(--line-2, var(--line));
+  background: var(--surf, var(--panel));
+  color: var(--ink);
+  font: 800 11px var(--f-ui);
+  letter-spacing: 0.04em;
+}
+.m-news-stale,
+.m-news-empty {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  background: var(--surf, var(--panel));
+  font: 600 13px/1.4 var(--f-ui);
+  color: var(--ink-2, var(--ink));
+}
+.m-news-stale {
+  border-color: var(--tally);
+}
+.m-news-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.m-news-more {
+  display: flex;
+  width: 100%;
+  margin: 14px 0 6px;
+}
+.m-feedstat {
+  list-style: none;
+  margin: 0 var(--m-pad);
+  padding: 0;
+}
+.m-feedstat + .m-sub {
+  margin: 10px var(--m-pad);
+}
+.m-feedstat-go {
+  margin: 0 var(--m-pad) 8px;
+}
+.m-feedstat li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: var(--m-hit);
+  padding: 6px 0 6px 3px;
+  border-top: 1px solid var(--line);
+}
+.m-feedstat li.nf-aside-paused {
+  opacity: 0.55;
+}
+.m-feedstat li.nf-aside-failing small {
+  color: var(--tally-ink);
+}
 .m-news-tabs,
 .m-news-chips {
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   margin: 8px 0;
+  scrollbar-width: none;
 }
 .m-news-tabs button,
 .m-news-chips button {
   scroll-snap-align: start;
+  flex: none;
   min-height: var(--m-hit);
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--ink);
-  font: 700 12px var(--f-ui);
+  padding: 0 12px;
+  border: 1px solid var(--line-2, var(--line));
+  background: var(--surf, var(--panel));
+  color: var(--ink-2, var(--ink));
   white-space: nowrap;
 }
-.m-news-chips button[aria-checked='true'],
+.m-news-tabs button {
+  font: 900 italic 17px var(--f-disp);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.m-news-chips button {
+  font: 800 11px var(--f-ui);
+  letter-spacing: 0.04em;
+}
 .m-news-tabs button[aria-selected='true'] {
-  border-color: var(--acc);
-  color: var(--ink);
+  background: var(--paper);
+  border-color: var(--paper);
+  color: var(--on-paper);
+}
+.m-news-chips button[aria-checked='true'] {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+.m-news section > h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 8px;
+  font: 900 italic 18px var(--f-disp);
+  text-transform: uppercase;
+}
+.m-news section > h2::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.m-news-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .m-ncard {
   display: grid;
   grid-template-columns: 105px minmax(0, 1fr);
-  gap: 10px;
   width: 100%;
+  min-height: 104px;
+  overflow: hidden;
   text-align: left;
-  border: 0;
-  background: none;
+  border: 1px solid var(--line);
+  background: var(--surf, var(--panel));
   color: inherit;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
+  padding: 0;
 }
 .m-ncard img,
 .m-ncard-g {
   width: 105px;
-  height: 70px;
+  height: 100%;
+  min-height: 104px;
   object-fit: cover;
-  background: var(--panel);
+  background: var(--news-chip);
+  color: var(--news-chip-ink);
   display: grid;
-  place-items: center;
+  place-items: end start;
+  padding: 8px;
+  font: 700 10px var(--f-num);
+  letter-spacing: 0.08em;
+}
+.m-ncard img {
+  padding: 0;
+}
+.m-ncard-b {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px 12px;
+}
+.m-ncard-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.m-ncard-chips:empty {
+  display: none;
+}
+.m-ncard-chips span {
+  padding: 2px 6px;
+  font: 800 9.5px var(--f-ui);
+  letter-spacing: 0.08em;
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.m-ncard-chips span + span {
+  background: color-mix(in srgb, var(--tally) 16%, transparent);
+  color: var(--tally-ink);
 }
 .m-ncard-h {
   display: -webkit-box;
   -webkit-line-clamp: var(--hl-row-title-lines, 3);
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font: 700 16px/1.25 var(--f-ui);
+  font: 800 14.5px/1.25 var(--f-ui);
 }
-.m-ncard-m,
-.m-ncard-s {
+.m-ncard-m {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 700 10px var(--f-num);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--news-meta);
-  font: 500 12px var(--f-ui);
+}
+.m-ncard-s {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--news-meta);
+  font: 600 11px var(--f-ui);
+}
+/* ---------- phone feeds (PF1) ---------- */
+.m-feeds > :not(.m-head) {
+  margin-inline: var(--m-pad);
+}
+.m-feedlist {
+  list-style: none;
+  margin-block: 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.m-feedlist .feed-row {
+  gap: 6px 10px;
+  padding: 8px 10px 8px 8px;
+}
+.m-feedlist .feed-st {
+  flex-basis: 100%;
+}
+.m-feedlist .feed-menu,
+.m-feedlist .feed-edit {
+  padding-left: 0;
+}
+.m-feedband {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-block: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--tally);
+  border-left-width: 4px;
+  background: var(--surf, var(--panel));
+  font: 500 13px/1.4 var(--f-ui);
+}
+.m-feedband span {
+  flex: 1 1 200px;
+}
+.m-feedhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block: 14px 0;
+}
+.m-feedhead h2 {
+  margin: 0;
+  font: 900 italic 18px var(--f-disp);
+  text-transform: uppercase;
+}
+.m-feedhead small {
+  margin-right: auto;
+  font: 600 11px var(--f-num);
+  color: var(--mut);
+}
+.m-feedwhere {
+  margin-block: 16px 8px;
+}
+.m-feedwhere h2 {
+  margin: 0 0 4px;
+  font: 900 italic 18px var(--f-disp);
+  text-transform: uppercase;
 }
 .m-feedadd {
   position: sticky;
@@ -2554,49 +3434,155 @@
 }
 .m-hfill {
   min-width: 0;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  padding: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border: 1px dashed var(--line-2, var(--line));
+  background: var(--news-surface);
+  /* 3 + 3 + the 1 px borders = useRowFit's padY of 8; the header is its 22 px. */
+  padding: 3px 8px;
 }
 .m-wall[data-view='p13'] .m-hfill {
   grid-column: 1;
 }
+/* Portrait rows size to their content, so a filler sized by its own rows would shrink a row at a
+   time. Give it room for two whole rows and the header (22 + 2 x 64 + 6 + 8; narrow 2 x 44). */
+.m-app:not([data-landscape='1']) .m-hfill {
+  height: 164px;
+}
+.m-app:not([data-landscape='1']) .m-hfill.narrow {
+  height: 124px;
+}
+/* With the controls on screen the filler shows one row and no header (64 + 8; narrow 44 + 8). */
+.m-app:not([data-landscape='1']) .m-hfill.ctl {
+  height: 72px;
+}
+.m-app:not([data-landscape='1']) .m-hfill.ctl.narrow {
+  height: 52px;
+}
 .m-hfill header {
-  font: 700 12px var(--f-ui);
-  margin-bottom: 4px;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  height: 22px;
+  flex: none;
+  min-width: 0;
+}
+.m-hfill-k {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  background: var(--band, var(--news-chip));
+  color: var(--paper, var(--ink));
+  font: 800 9.5px var(--f-num);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.m-hfill-of {
+  min-width: 0;
+  line-height: 18px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 600 10px var(--f-num);
+  color: var(--news-meta);
+}
+.m-hfill header .news-nosound {
+  margin-left: auto;
+  flex: none;
+  padding: 3px 5px;
+  font: 700 8.5px var(--f-num);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 .m-hfill ul {
   list-style: none;
   margin: 0;
   padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
 }
 .m-hfill button {
   display: grid;
-  gap: 4px;
+  grid-template-columns: 56px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  column-gap: 8px;
+  align-items: start;
   width: 100%;
+  height: 64px;
+  overflow: hidden;
   text-align: left;
-  border: 0;
-  background: none;
-  color: inherit;
-  padding: 4px 0;
+  border: 1px solid var(--line);
+  background: var(--news-chip);
+  color: var(--ink);
+  padding: 4px 6px 4px 4px;
+}
+.m-hfill .m-hfill-g,
+.m-hfill img {
+  grid-row: 1 / span 2;
+  width: 56px;
+  height: 40px;
+  object-fit: cover;
+  background: var(--news-surface);
+  color: var(--news-chip-ink);
+}
+.m-hfill .m-hfill-g {
+  display: grid;
+  place-items: center;
+  font: 700 10px var(--f-num);
+  letter-spacing: 0.08em;
+}
+.m-hfill-m {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 700 9.5px/12px var(--f-num);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--news-meta);
 }
 .m-hfill strong {
   display: -webkit-box;
   -webkit-line-clamp: var(--hl-row-title-lines, 3);
   -webkit-box-orient: vertical;
   overflow: hidden;
+  font: 700 12px/1.2 var(--f-ui);
+}
+.m-hfill.narrow button {
+  grid-template-columns: 32px minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  height: 44px;
 }
 .m-hfill.narrow .m-hfill-g,
 .m-hfill.narrow img {
+  grid-row: 1;
   width: 32px;
   height: 32px;
+  font-size: 8px;
 }
-.m-hfill .m-hfill-g,
-.m-hfill img {
-  width: 56px;
-  height: 36px;
-  object-fit: cover;
-  background: var(--panel);
+.m-hfill.narrow strong {
+  -webkit-line-clamp: 2;
+}
+/* Reduced motion: no rotation; a 44 px Next set button (the portrait heights fit one row with it). */
+.m-hfill .m-hfill-next {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 44px;
+  margin-top: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  background: var(--news-chip);
+  color: var(--ink);
+  font: 800 11px var(--f-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 .m-gtabs [role='tablist'] {
   display: flex;
@@ -2647,9 +3633,6 @@
 .m-app[data-rail='1'] .m-page {
   left: calc(var(--m-left) + var(--m-rail-w));
 }
-.m-app[data-rail='1'] .m-home .m-chips {
-  display: none;
-}
 .m-app[data-rail='1'] .m-home {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
@@ -2660,7 +3643,12 @@
 .m-app[data-rail='1'] .m-home .m-status,
 .m-app[data-rail='1'] .m-home .m-head,
 .m-app[data-rail='1'] .m-home .m-livesum,
-.m-app[data-rail='1'] .m-home .m-games {
+.m-app[data-rail='1'] .m-home .m-games,
+.m-app[data-rail='1'] .m-home .m-onmv,
+.m-app[data-rail='1'] .m-home .m-lqueue,
+.m-app[data-rail='1'] .m-home .m-lsec,
+.m-app[data-rail='1'] .m-home .m-tray,
+.m-app[data-rail='1'] .m-home .m-empty-card {
   grid-column: 1 / -1;
 }
 .m-app[data-rail='1'] .m-home .m-hero,

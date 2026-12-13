@@ -117,6 +117,13 @@ const FEED = (body) => `(async () => {
   if (!input) return false;
   ${body}
 })()`;
+// Adds the demo feed through the Add feed form (used before the duplicate and edit shots).
+const ADD_DEMO_FEED = `type(input, 'https://news.example.org/feed.xml');
+  await wait(50);
+  input.closest('form')?.querySelector('button[type="submit"]')?.click();
+  await wait(500);
+  [...document.querySelectorAll('.add-ok button')].find((b) => b.textContent === 'Add feed')?.click();
+  await wait(300);`;
 const SOURCE_SHOTS = [
   { name: '01-list', query: '?frame=16&freeze=1&sources=demo', setup: SRC('return Boolean(document.querySelector(".src-banner"));') },
   {
@@ -250,6 +257,35 @@ const SHOTS = MOCKUP
           return Boolean(document.querySelector('.add-bad'));`),
       },
       {
+        name: 'feeds-duplicate',
+        query: '?frame=47&freeze=1&screen=feeds',
+        sizes: ['1440x900'],
+        regions: { duplicate: '.add-dup' },
+        setup: FEED(`${ADD_DEMO_FEED}
+          type(input, 'https://news.example.org/feed.xml');
+          await wait(50);
+          input.closest('form')?.querySelector('button[type="submit"]')?.click();
+          await wait(300);
+          document.querySelector('.add-dup')?.scrollIntoView({ block: 'center' });
+          await wait(200);
+          return Boolean(document.querySelector('.add-dup'));`),
+      },
+      {
+        name: 'feeds-sport-and-team',
+        query: '?frame=47&freeze=1&screen=feeds',
+        sizes: ['1440x900'],
+        regions: { edit: '.feed-edit' },
+        setup: FEED(`${ADD_DEMO_FEED}
+          const menus = document.querySelectorAll('[aria-label^="Actions for"]');
+          menus[menus.length - 1]?.click();
+          await wait(100);
+          [...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === 'Sport and team')?.click();
+          await wait(200);
+          document.querySelector('.feed-edit')?.scrollIntoView({ block: 'center' });
+          await wait(200);
+          return Boolean(document.querySelector('.feed-edit'));`),
+      },
+      {
         name: 'home-story-lane',
         query: '?frame=47&freeze=1&screen=live',
         sizes: ['1440x900'],
@@ -263,13 +299,13 @@ const SHOTS = MOCKUP
       },
       {
         name: 'multiview-fillers',
-        query: '?frame=47&freeze=1&fill=1',
+        query: '?frame=47&freeze=1&fill=2',
         sizes: ['1440x900'],
         regions: { filler: '[data-filler]' },
       },
       {
         name: 'final-countdown',
-        query: '?frame=47&freeze=1&final=countdown',
+        query: '?frame=47&freeze=1&fill=2&final=countdown',
         sizes: ['1440x900'],
         regions: { final: '.ov.fin' },
       },

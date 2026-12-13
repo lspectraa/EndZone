@@ -15,6 +15,7 @@ import {
 import { planSpareRects } from '../lib/stageFill';
 import { HeadlineFiller } from './news/HeadlineFiller';
 import { NoGamesOn } from './NoGamesOn';
+import { useNoGamesCause } from '../lib/useNoGamesCause';
 import type { MultiviewState } from '../lib/multiviewState';
 import type { Quality } from '../lib/multiview';
 import { SwapPicker, type SwapChoice } from './SwapPicker';
@@ -104,6 +105,10 @@ export function Stage(p: Props) {
   const [safe, setSafe] = useState<Record<number, number>>({});
   const measured = useAreaSize(area);
   const box = measured ?? FALLBACK;
+  const noGamesCause = useNoGamesCause(
+    p.board?.kind === 'noGames',
+    p.tiles.some((t) => t.closesAt != null),
+  );
 
   const indices = p.tiles.map((t) => t.index).sort((a, b) => a - b);
   const watched = p.tiles.filter((t) => t.source).length;
@@ -252,6 +257,7 @@ export function Stage(p: Props) {
           parked={p.board.parked}
           firstRun={p.board.firstRun}
           onHome={p.onHome ?? (() => undefined)}
+          cause={noGamesCause}
         />
       </main>
     );

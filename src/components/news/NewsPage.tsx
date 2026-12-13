@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
 import type { Bridge } from '../../bridge';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { ageFrom, dayGroup, type DayGroup } from '../../lib/newsFormat';
-import { useNewsPage } from '../../lib/useNews';
-import type { FeedStatusView, GameView, NewsFeedPref, NewsView, Sport } from '../../types';
+import { useFeedStatuses, usePagedNews } from '../../lib/useNews';
+import type { GameView, NewsFeedPref, NewsView, Sport } from '../../types';
 import type { SportTab } from '../../lib/sportTabs';
 import { Heading } from '../Heading';
 import { FeedAside } from './FeedAside';
@@ -76,57 +75,20 @@ export function NewsPage({
   onOpen,
   onManage,
 }: Props) {
-  const filterKey = `${filters.sport}|${filters.source}|${filters.team}`;
-  const [before, setBefore] = useState<number | null>(null);
-  const [older, setOlder] = useState<NewsView[]>([]);
-  const [canMore, setCanMore] = useState(false);
-  const [statuses, setStatuses] = useState<FeedStatusView[]>([]);
-  const [head, setHead] = useState<NewsView[]>([]);
-  const query = useMemo(
-    () => ({
-      limit: 60,
-      before,
+  const { page, all, canMore, more } = usePagedNews(
+    bridge,
+    {
       sport: sportOf(filters.sport),
       source: filters.source === 'user' ? 'user' : null,
       myTeams: filters.team === 'mine',
       team: filters.team !== 'any' && filters.team !== 'mine' ? filters.team : null,
-    }),
-    [before, filters],
+    },
+    newsRev,
+    filters.source,
   );
-  const page = useNewsPage(bridge, query, newsRev);
 
-  useEffect(() => {
-    setBefore(null);
-    setOlder([]);
-    setHead([]);
-  }, [filterKey, newsRev]);
+  const statuses = useFeedStatuses(bridge, feeds, newsRev);
 
-  useEffect(() => {
-    if (!page) return;
-    setCanMore(page.items.length >= 60);
-    if (before == null) {
-      setHead(page.items);
-      return;
-    }
-    // Ignore the page that was already on screen; its times are not older than `before`.
-    if (page.items.some((item) => item.at >= before)) return;
-    setOlder((prev) => {
-      const seen = new Set(prev.map((item) => item.id));
-      return [...prev, ...page.items.filter((item) => !seen.has(item.id))];
-    });
-  }, [page, before]);
-
-  useEffect(() => {
-    let live = true;
-    void bridge.getFeeds().then((next) => {
-      if (live) setStatuses(next);
-    });
-    return () => {
-      live = false;
-    };
-  }, [bridge, newsRev]);
-
-  const all = before == null ? (page?.items ?? head) : [...head, ...older];
   const visible = all.filter((item) => matches(item, filters));
   const feedsOn = feeds.filter((feed) => feed.enabled).length;
   const filtered = filters.sport !== 'all' || filters.source !== 'all' || filters.team !== 'any';
@@ -141,27 +103,51 @@ export function NewsPage({
   else if (visible.length === 0 && filtered) empty = 'No stories match.';
 
   const updated = page?.updatedAt != null ? ageFrom(now, page.updatedAt) : null;
+  const stories = page?.counts.stories ?? visible.length;
+  const feedsOnCount = page?.counts.feedsOn ?? feedsOn;
+  const mine = page?.counts.forYourTeams ?? visible.filter((item) => item.yourTeam).length;
+  const failing = page?.failing ?? 0;
 
   return (
     <main className="news-page" aria-labelledby="news-page-title">
       <div className="news-main">
         <header className="news-page-h">
-          <Heading as="h1" id="news-page-title" lines={['News']} label="News" tone="amber" />
-          <p>
-            {page?.counts.stories ?? visible.length} stories · {page?.counts.feedsOn ?? feedsOn} feeds on ·{' '}
-            {page?.counts.forYourTeams ?? visible.filter((item) => item.yourTeam).length} for your teams
-            {updated ? ` · Updated ${updated}` : ''}
-            {(page?.failing ?? 0) > 0 && (
+          <Heading
+            as="h1"
+            id="news-page-title"
+            lines={['News']}
+            label="News"
+            tone="amber"
+            run={0}
+            kicker={{
+              label: 'News',
+              stat: `${stories} ${stories === 1 ? 'story' : 'stories'}`,
+              decorative: true,
+            }}
+          />
+          <p className="news-counts">
+            <span>
+              <b>{stories}</b> {stories === 1 ? 'story' : 'stories'}
+            </span>{' '}
+            <span>
+              <b>{feedsOnCount}</b> {feedsOnCount === 1 ? 'feed' : 'feeds'} on
+            </span>{' '}
+            <span>
+              <b>{mine}</b> for your teams
+            </span>
+          </p>
+          <p className="news-upd">
+            {updated ? `Updated ${updated}` : ''}
+            {failing > 0 && (
               <>
-                {' '}
-                ·{' '}
-                <button type="button" className="hl-all" onClick={() => onManage()}>
-                  {page?.failing} {page?.failing === 1 ? 'feed needs attention' : 'feeds need attention'}
+                {updated ? ' · ' : ''}
+                <button type="button" className="news-attn" onClick={() => onManage()}>
+                  {failing} {failing === 1 ? 'feed needs attention' : 'feeds need attention'}
                 </button>
               </>
             )}
           </p>
-          <button type="button" className="fbtn sm" onClick={() => onManage()}>
+          <button type="button" className="fbtn pri sm news-manage" onClick={() => onManage()}>
             Manage feeds
           </button>
         </header>
@@ -172,12 +158,16 @@ export function NewsPage({
           </p>
         )}
         {empty ? (
-          <p role="status">
+          <p role="status" className="news-empty">
             {empty}
             {empty.startsWith('No stories') && (
               <>
                 {' '}
-                <button type="button" onClick={() => onFilters({ sport: 'all', source: 'all', team: 'any' })}>
+                <button
+                  type="button"
+                  className="news-attn"
+                  onClick={() => onFilters({ sport: 'all', source: 'all', team: 'any' })}
+                >
                   Clear filters
                 </button>
               </>
@@ -186,11 +176,21 @@ export function NewsPage({
         ) : (
           grouped.map((group) => (
             <section key={group.name} aria-labelledby={`day-${group.name}`}>
-              <h2 id={`day-${group.name}`}>{group.name}</h2>
+              <h2 id={`day-${group.name}`} className="news-day">
+                {group.name}
+                <span className="news-day-n" aria-hidden="true">
+                  {group.items.length}
+                </span>
+              </h2>
               <ul className="nc-list" role="list">
                 {group.items.map((item) => (
                   <li key={item.id}>
-                    <NewsCard item={item} now={now} game={games.find((g) => g.id === item.gameId)} onOpen={onOpen} />
+                    <NewsCard
+                      item={item}
+                      now={now}
+                      game={games.find((g) => g.id === item.gameId)}
+                      onOpen={onOpen}
+                    />
                   </li>
                 ))}
               </ul>
@@ -198,19 +198,12 @@ export function NewsPage({
           ))
         )}
         {canMore && visible.length > 0 && (
-          <button
-            type="button"
-            className="fbtn"
-            onClick={() => {
-              const oldest = all[all.length - 1];
-              if (oldest) setBefore(oldest.at);
-            }}
-          >
+          <button type="button" className="fbtn sm news-more" onClick={more}>
             Show more
           </button>
         )}
       </div>
-      <FeedAside feeds={statuses} onManage={() => onManage()} />
+      <FeedAside feeds={statuses} now={now} onManage={() => onManage()} />
     </main>
   );
 }

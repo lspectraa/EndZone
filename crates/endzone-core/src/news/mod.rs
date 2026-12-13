@@ -1,5 +1,5 @@
 //! News feeds (ADR-015). The built-in table is the only place a publisher
-//! feed URL is written down. The store and the schedule arrive in later commits.
+//! feed URL is written down.
 
 mod builtin;
 pub mod config;
@@ -15,7 +15,7 @@ pub mod store;
 pub mod url;
 
 pub use builtin::{by_id, feed_key, user_feed_id, BuiltinFeed, BUILTIN_FEEDS};
-pub use detect::{detect, DetectedKind, FeedCheck};
+pub use detect::{detect, failed_check, DetectedKind, FeedCheck};
 pub use parse::{parse, ParseError, RawFeed, RawItem, MAX_FEED_BYTES, MAX_ITEMS_PER_FEED};
 
 use parse::RawItem as Parsed;
@@ -143,7 +143,9 @@ pub fn item_from_raw(raw: &Parsed, feed: &ItemFeed<'_>, now: Millis) -> Option<N
     if headline.is_empty() {
         return None;
     }
-    let base = if !feed.site_link.is_empty() {
+    // Relative links resolve against the feed's site link; a missing or relative one falls
+    // back to the feed URL.
+    let base = if crate::sources::url::parse_http_url(feed.site_link).is_ok() {
         feed.site_link
     } else {
         feed.feed_url
@@ -161,8 +163,12 @@ pub fn item_from_raw(raw: &Parsed, feed: &ItemFeed<'_>, now: Millis) -> Option<N
         format!("{}\n{}", feed.id, raw.guid.trim())
     } else if let Some(link) = &url {
         format!("{}\n{}", feed.id, canonical_key(link))
-    } else {
+    } else if at_from_feed {
         format!("{}\n{headline}\n{at}", feed.id)
+    } else {
+        // No guid, link or date: the headline alone, so the next poll finds the same story
+        // instead of adding a copy stamped with its own "now" (Dec 10 audit E4).
+        format!("{}\n{headline}", feed.id)
     };
     let categories = raw
         .categories

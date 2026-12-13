@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::parse::{self, FeedKind, ParseError, MAX_FEED_BYTES};
 use super::url::clean_link;
 use super::{item_from_raw, ItemFeed, NewsItem};
+use crate::health::{FetchFailure, TOO_BIG};
 use crate::model::{Millis, Sport};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +19,8 @@ pub enum DetectedKind {
     Empty,
     Refused,
     TooBig,
+    /// The server answered with an error status (404, 403, 429, 5xx…).
+    HttpError,
     Unreachable,
 }
 
@@ -49,6 +52,21 @@ impl FeedCheck {
             alternates: Vec::new(),
         }
     }
+}
+
+/// What "Add feed" shows when the probe itself failed. Only a failure to connect is
+/// "unreachable"; a body over the cap and an error status say so (Dec 10 audit E15).
+pub fn failed_check(failure: &FetchFailure) -> FeedCheck {
+    FeedCheck::bare(match failure {
+        FetchFailure::Other { why, .. } if why == TOO_BIG => DetectedKind::TooBig,
+        FetchFailure::RateLimited { .. }
+        | FetchFailure::Unauthorized { .. }
+        | FetchFailure::Server { .. }
+        | FetchFailure::Http { .. } => DetectedKind::HttpError,
+        FetchFailure::Offline { .. }
+        | FetchFailure::Timeout { .. }
+        | FetchFailure::Other { .. } => DetectedKind::Unreachable,
+    })
 }
 
 pub fn detect(url: &str, content_type: &str, body: &[u8], now: Millis) -> FeedCheck {
@@ -175,6 +193,52 @@ fn href_of(tag: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_probe_says_why() {
+        // Dec 10 audit E15: every failure used to read "didn't answer".
+        let host = || "news.example.org".to_string();
+        let kind = |f: FetchFailure| failed_check(&f).kind;
+        assert_eq!(
+            kind(FetchFailure::Other {
+                host: host(),
+                why: TOO_BIG.into()
+            }),
+            DetectedKind::TooBig
+        );
+        for f in [
+            FetchFailure::Http {
+                host: host(),
+                status: 404,
+            },
+            FetchFailure::Unauthorized {
+                host: host(),
+                status: 403,
+            },
+            FetchFailure::Server {
+                host: host(),
+                status: 503,
+            },
+            FetchFailure::RateLimited {
+                host: host(),
+                retry_after_s: None,
+            },
+        ] {
+            assert_eq!(kind(f), DetectedKind::HttpError);
+        }
+        for f in [
+            FetchFailure::Offline { host: host() },
+            FetchFailure::Timeout { host: host() },
+            FetchFailure::Other {
+                host: host(),
+                why: "redirect".into(),
+            },
+        ] {
+            assert_eq!(kind(f), DetectedKind::Unreachable);
+        }
+        let wire = serde_json::to_value(DetectedKind::HttpError).unwrap();
+        assert_eq!(wire, "http_error");
+    }
 
     fn fix(name: &str) -> Vec<u8> {
         let mut p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));

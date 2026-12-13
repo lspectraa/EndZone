@@ -1,17 +1,42 @@
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import type { Bridge } from '../../bridge';
+import { channelRows } from '../../components/live/ChannelGrid';
 import { HeadlineRows } from '../../components/news/HeadlineRows';
 import { SituationBar } from '../../components/SituationBar';
 import { SportMotif } from '../../components/SportMotif';
 import { TeamLogo } from '../../components/TeamLogo';
+import { BACK, useBackLayer } from '../../lib/backStack';
+import type { FavoriteTeam } from '../../lib/favorites';
 import { liveSummary } from '../../lib/hero';
 import { matchup, wpPercents } from '../../lib/format';
+import { WORTH_A_LOOK_MAX } from '../../lib/liveConfig';
+import {
+  confChips,
+  heroPool,
+  slate,
+  statusCounts,
+  withStatus,
+  type LiveFilters,
+} from '../../lib/liveFilters';
+import { loadLiveView, loadPinned, saveLiveView, savePinned } from '../../lib/livePrefs';
+import { recommendGames } from '../../lib/recommend';
+import { visibleTabs } from '../../lib/sportTabs';
 import { themeFor } from '../../lib/sportTheme';
 import { StoryRotator } from '../StoryRotator';
-import type { GameView, Settings, UiSnapshot } from '../../types';
-import { LiveGames } from './LiveGames';
+import type { GameView, LinearChannel, Settings, UiSnapshot } from '../../types';
+import { PhoneGameSheet } from '../GameSheet';
+import { DirectorQueue } from '../stage';
 import { Icon, PageHead } from '../parts';
-import { gameFor, scoreLine, statusLine } from '../lib/view';
+import { gameFor, scoreLine, selectable, statusLine } from '../lib/view';
+import { reveal } from '../lib/reveal';
+import {
+  PhoneAllGames,
+  PhoneChannels,
+  PhoneFilterBar,
+  PhoneWorth,
+  PhoneYourTeams,
+  type LiveCtx,
+} from './LiveBoard';
 
 const ADAPTER: Record<Settings['dataAdapter'], string> = { demo: 'sample slate', cfbd: 'CFBD', espn: 'ESPN' };
 
@@ -33,6 +58,15 @@ export function Home({
   onOpenNews,
   onAllNews,
   bridge = null,
+  channels = [],
+  slotScores = new Map(),
+  onAddMany,
+  onToggleTeam,
+  onWatchChannel,
+  onShow,
+  onRemoveTile,
+  onQueuePick,
+  onDataSettings,
 }: {
   snap: UiSnapshot;
   settings: Settings;
@@ -50,6 +84,20 @@ export function Home({
   onOpenNews?: (id: string) => void;
   onAllNews?: () => void;
   bridge?: Bridge | null;
+  /** Linear networks from a saved add-on (Channels). */
+  channels?: LinearChannel[];
+  /** Slot scores for the director's queue. */
+  slotScores?: Map<number, number>;
+  /** "N selected → Add to multiview". */
+  onAddMany?: (games: GameView[]) => void;
+  onToggleTeam?: (team: FavoriteTeam) => void;
+  onWatchChannel?: (ch: LinearChannel) => void;
+  /** On the multiview: make this tile the program and open Multiview. */
+  onShow?: (tile: number) => void;
+  onRemoveTile?: (tile: number) => void;
+  onQueuePick?: (tile: number) => void;
+  /** The data banner's Open settings (Settings › Data). */
+  onDataSettings?: () => void;
 }) {
   const sum = liveSummary(snap.games);
   const ft = snap.tiles.find((t) => t.index === snap.featured);
@@ -58,6 +106,57 @@ export function Home({
     (g) => g.status !== 'scheduled' && g.status !== 'final' && g.status !== 'postponed',
   );
   const ds = snap.dataStatus;
+  // ---- filters and the slate (shared rules with the desktop Live page: lib/liveFilters) ----
+  const [view, setView] = useState(() => loadLiveView('rows'));
+  const [pinned, setPinned] = useState(loadPinned);
+  const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [sheet, setSheet] = useState<string | null>(null);
+  const sheetGame = sheet ? snap.games.find((g) => g.id === sheet) : undefined;
+  useBackLayer(sheetGame != null, () => setSheet(null), BACK.gameSheet);
+  const favorites = settings.favoriteTeams;
+  const now = snap.now;
+  const tabs = visibleTabs(snap.games, now);
+  const sport = tabs.includes(view.sport) ? view.sport : 'all';
+  const active: LiveFilters = { sport, status: view.status, conf: view.conf };
+  const base = slate(snap.games, active, favorites, now);
+  const counts = statusCounts(base);
+  const listed = withStatus(base, active.status);
+  const pool = withStatus(heroPool(snap.games, active, favorites, now), 'live');
+  const picks = recommendGames(pool, new Set(hero ? [hero.id] : []), WORTH_A_LOOK_MAX);
+  const narrowed = active.sport !== 'all' || active.conf !== 'all';
+  const rows = channelRows(channels, base, active.status, narrowed, pinned, pinnedOnly);
+  const filtered = active.sport !== 'all' || active.status !== 'all' || active.conf !== 'all';
+  const writeView = (next: typeof view) => {
+    setView(next);
+    saveLiveView(next);
+  };
+  const toggle = (g: GameView) =>
+    setPicked((cur) => (cur.includes(g.id) ? cur.filter((id) => id !== g.id) : [...cur, g.id]));
+  const ctx: LiveCtx = {
+    snap,
+    shown,
+    pendingId,
+    selected: new Set(picked),
+    favorites,
+    a: {
+      onAdd,
+      onFind,
+      onOpenTile: onTile,
+      onDetails: (g) => setSheet(g.id),
+      onToggleSelect: toggle,
+      onToggleTeam: (team) => onToggleTeam?.(team),
+    },
+  };
+  // A pick that went on screen (or stopped being in play) leaves the tray.
+  const chosen = snap.games.filter((g) => picked.includes(g.id) && selectable(g, ctx));
+  const jump = (id: string) => {
+    const rm =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    reveal(document.getElementById(id), 'start', !rm);
+  };
   return (
     <div className="m-page-in m-home">
       <div className="m-tab">
@@ -98,13 +197,33 @@ export function Home({
         <div className={`m-status ${ds.severity}`} role="status">
           <b>{ds.title}</b>
           <span>{ds.message}</span>
-          {ds.actions.includes('retry_now') && (
-            <button type="button" className="m-btn xs" onClick={onRetry}>
-              Retry now
-            </button>
+          {(ds.actions.includes('retry_now') || ds.actions.includes('open_settings')) && (
+            <span className="m-row2">
+              {ds.actions.includes('open_settings') && (
+                <button type="button" className="m-btn xs" onClick={() => (onDataSettings ?? onSettings)()}>
+                  Open settings
+                </button>
+              )}
+              {ds.actions.includes('retry_now') && (
+                <button type="button" className="m-btn xs" onClick={onRetry}>
+                  Retry now
+                </button>
+              )}
+            </span>
           )}
         </div>
       )}
+      <PhoneFilterBar
+        tabs={tabs}
+        filters={active}
+        counts={counts}
+        conferences={confChips(
+          slate(snap.games, { ...active, conf: 'all', status: 'all' }, favorites, now),
+          sport,
+        )}
+        onChange={(next) => writeView({ ...view, ...next })}
+        onJump={jump}
+      />
       <PageHead kicker="Scoreboard" stat={ADAPTER[settings.dataAdapter]} title="Live" id="m-home-t" />
       <p className="m-livesum">
         <b>{sum.live}</b>
@@ -123,6 +242,11 @@ export function Home({
           <Icon name="grid" />
           Multiview · {shown.length}
         </button>
+        {hero && (
+          <button type="button" className="m-btn ghost m-cta-full" onClick={() => setSheet(hero.id)}>
+            Catch me up
+          </button>
+        )}
       </div>
       {settings.newsOnLive && (
         <HeadlineRows
@@ -150,48 +274,153 @@ export function Home({
         <h2 id="m-onmv-h" className="m-cardh">
           On the multiview <small>{shown.length} playing</small>
         </h2>
-        <div className="m-hsc">
+        <ul className="m-hsc">
           {shown.map((i) => {
             const t = snap.tiles.find((x) => x.index === i);
             if (!t) return null;
             const g = gameFor(snap, t);
+            const name = g ? scoreLine(g) : (t.source?.label ?? `Tile ${i + 1}`);
             return (
-              <button
-                key={i}
-                type="button"
-                className={`m-mini${t.featured ? ' pgm' : ''}`}
-                onClick={() => onTile(i)}
-              >
-                <span className="n">
-                  {i + 1}
-                  {t.featured ? <em>PGM</em> : null}
-                  {t.audible ? <em className="am">Audio</em> : null}
-                </span>
-                {g ? (
-                  <span className="lgs" aria-hidden="true">
-                    <TeamLogo team={g.away} size={22} />
-                    <TeamLogo team={g.home} size={22} />
+              <li key={i} className={`m-mini${t.featured ? ' pgm' : ''}`}>
+                <button type="button" className="m-mini-b" onClick={() => onTile(i)}>
+                  <span className="n">
+                    {i + 1}
+                    {t.featured ? <em>PGM</em> : null}
+                    {t.audible ? <em className="am">Audio</em> : null}
                   </span>
-                ) : null}
-                <b>{g ? scoreLine(g) : t.source?.label}</b>
-                <small>{statusLine(g, t, snap.now)}</small>
-              </button>
+                  {g ? (
+                    <span className="lgs" aria-hidden="true">
+                      <TeamLogo team={g.away} size={22} />
+                      <TeamLogo team={g.home} size={22} />
+                    </span>
+                  ) : null}
+                  <b>{name}</b>
+                  <small>{statusLine(g, t, snap.now)}</small>
+                </button>
+                <span className="m-mini-a">
+                  <button
+                    type="button"
+                    className="m-btn xs"
+                    aria-label={`Show tile ${i + 1}, ${name}`}
+                    onClick={() => (onShow ?? onTile)(i)}
+                  >
+                    Show
+                  </button>
+                  <button
+                    type="button"
+                    className="m-btn xs ghost"
+                    aria-label={`Remove tile ${i + 1}, ${name}`}
+                    onClick={() => onRemoveTile?.(i)}
+                  >
+                    Remove
+                  </button>
+                </span>
+              </li>
             );
           })}
-          {shown.length === 0 && <p className="m-empty">Nothing playing yet. Pick a game below.</p>}
-        </div>
+          {shown.length === 0 && <li className="m-empty">Nothing playing yet. Pick a game below.</li>}
+        </ul>
       </section>
-      <LiveGames
-        snap={snap}
-        settings={settings}
-        shown={shown}
+      {snap.scores.length > 0 && (
+        <div className="m-lqueue">
+          <DirectorQueue
+            snap={snap}
+            rows={snap.scores}
+            shown={shown}
+            slotScores={slotScores}
+            onPick={(tile) => onQueuePick?.(tile)}
+          />
+        </div>
+      )}
+      <PhoneChannels
+        channels={channels}
+        rows={rows}
+        pinned={pinned}
+        pinnedOnly={pinnedOnly}
         pendingId={pendingId}
-        onAdd={onAdd}
-        onFind={onFind}
-        onOpenTile={onTile}
-        onMultiview={onMultiview}
-        bridge={bridge}
+        onPin={(key) =>
+          setPinned((cur) => {
+            const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
+            savePinned(next);
+            return next;
+          })
+        }
+        onPinnedOnly={setPinnedOnly}
+        onWatch={(ch) => onWatchChannel?.(ch)}
+        onDetails={(g) => setSheet(g.id)}
+        onSources={onSources}
       />
+      <PhoneWorth picks={picks} c={ctx} />
+      <PhoneYourTeams games={snap.games} c={ctx} />
+      <PhoneAllGames
+        games={listed}
+        view={{ group: view.group, density: view.density, mineFirst: view.mineFirst }}
+        sport={sport}
+        expanded={expanded}
+        filtered={filtered}
+        c={ctx}
+        onView={(next) => writeView({ ...view, ...next, sport })}
+        onExpand={(key) =>
+          setExpanded((cur) => {
+            const n = new Set(cur);
+            if (n.has(key)) n.delete(key);
+            else n.add(key);
+            return n;
+          })
+        }
+        onClear={() => writeView({ ...view, sport: 'all', status: 'all', conf: 'all' })}
+        tray={
+          chosen.length > 0 ? null : (
+            <div className="m-tray">
+              <span>
+                <b>{shown.length}</b> on screen
+              </span>
+              <span className="lgs" aria-hidden="true">
+                {shown.slice(0, 4).map((i) => {
+                  const t = snap.tiles.find((x) => x.index === i);
+                  const g = snap.games.find((x) => x.id === t?.gameId);
+                  return g ? <TeamLogo key={i} team={g.home} size={20} /> : null;
+                })}
+              </span>
+              <button type="button" className="m-btn pri sm" onClick={onMultiview}>
+                Open
+              </button>
+            </div>
+          )
+        }
+      />
+      {chosen.length > 0 && (
+        <div className="m-tray pick" role="region" aria-label="Selected games">
+          <span>
+            <b>{chosen.length}</b> selected
+          </span>
+          <button type="button" className="m-btn sm ghost" onClick={() => setPicked([])}>
+            Clear
+          </button>
+          <button
+            type="button"
+            className="m-btn pri sm"
+            disabled={pendingId != null}
+            onClick={() => {
+              onAddMany?.(chosen);
+              setPicked([]);
+            }}
+          >
+            Add to multiview
+          </button>
+        </div>
+      )}
+      {sheetGame ? (
+        <PhoneGameSheet
+          game={sheetGame}
+          snap={snap}
+          bridge={bridge}
+          headlines={snap.news}
+          favorites={favorites}
+          onToggleTeam={onToggleTeam}
+          onClose={() => setSheet(null)}
+        />
+      ) : null}
     </div>
   );
 }

@@ -111,3 +111,30 @@ export function setSlots(capacity: number, unplayable: number[]): Command {
     unplayable,
   };
 }
+
+/**
+ * The core keeps the listening and program tiles on screen (`slots.rs`, step 3). To take one off,
+ * the phone first hands its role to another game: the best other tile on screen that isn't a
+ * final, else the best one waiting off screen. Null when there is no other game.
+ */
+export function handoffTarget(
+  view: SlotsView | null | undefined,
+  tiles: TileView[],
+  tile: number,
+): number | null {
+  if (!view) return null;
+  const final = (t: number) => tiles.find((x) => x.index === t)?.brk.state === 'final';
+  const best = (pool: { tile: number; score: number }[]) =>
+    pool
+      .filter((c) => c.tile !== tile)
+      .sort(
+        (a, b) => Number(final(a.tile)) - Number(final(b.tile)) || b.score - a.score || a.tile - b.tile,
+      )[0]?.tile ?? null;
+  const shown = view.candidates.filter((c) => view.order.includes(c.tile));
+  return best(shown) ?? best(view.candidates.filter((c) => !view.order.includes(c.tile)));
+}
+
+/** The tile holds the audio or is the program, so the core keeps it on screen. */
+export function isRequired(audioTile: number | null, featured: number | null, tile: number): boolean {
+  return (audioTile ?? featured) === tile || featured === tile;
+}

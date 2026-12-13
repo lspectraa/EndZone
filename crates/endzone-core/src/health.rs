@@ -36,6 +36,9 @@ pub enum FetchFailure {
     Other { host: String, why: String },
 }
 
+/// `Other::why` for a body over its cap.
+pub const TOO_BIG: &str = "too big";
+
 impl FetchFailure {
     pub fn host(&self) -> &str {
         match self {

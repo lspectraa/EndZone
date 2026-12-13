@@ -165,9 +165,6 @@
   --scrim: rgba(2, 3, 5, 0.6);
   --shadow-hard: #000;
   --black-plate: #000;
-  /* Settings art: fictional sample scorebug */
-  --sample-a: #2d6fb8;
-  --sample-h: #b8452d;
   /* multiview: tile plates, the break lower-third, the control bar */
   --band: #050506;
   --tile-bg: #050607;

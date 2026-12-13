@@ -1666,6 +1666,18 @@ impl DataAdapter for EspnAdapter {
     }
 
     fn parse_plays(&self, game_id: &str, body: &str) -> Result<PlaysUpdate, DataError> {
+        // Play-by-play is only asked for football (`plays_request_for`).
+        self.parse_plays_for(game_id, Sport::CollegeFootball, body)
+    }
+
+    /// The sport comes from the game the caller polled, never from the body: a football box
+    /// score can carry basketball-looking keys (Dec 10 audit E2).
+    fn parse_plays_for(
+        &self,
+        game_id: &str,
+        sport: Sport,
+        body: &str,
+    ) -> Result<PlaysUpdate, DataError> {
         let s: Summary = serde_json::from_str(body).map_err(DataError::json("ESPN summary"))?;
         let comps = s
             .header
@@ -1750,13 +1762,6 @@ impl DataAdapter for EspnAdapter {
             || !s.leaders.is_empty()
             || !s.scoring_plays.is_empty()
             || !s.plays.is_empty();
-        let sport = if body.contains("\"shotsTotal\"") {
-            Sport::Hockey
-        } else if body.contains("\"fieldGoalPct\"") {
-            Sport::Basketball
-        } else {
-            Sport::CollegeFootball
-        };
         let detail = _stats_present
             .then(|| crate::detail::parse_game_detail(game_id, sport, 0, body))
             .flatten();
@@ -2815,5 +2820,22 @@ mod tests {
             .find(|w| w.play_id == "4018695333")
             .unwrap();
         assert!((wp.home - 0.5221).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_football_summary_keeps_its_sport_whatever_keys_it_carries() {
+        // Dec 10 audit E2: a basketball-looking key used to turn football into Basketball.
+        const CFB: &str =
+            include_str!("../../fixtures/espn/recorded/summary-detail-college-football.json");
+        let body = CFB.replacen('{', "{\"fieldGoalPct\":\"1\",\"shotsTotal\":\"2\",", 1);
+        let a = EspnAdapter::new(true);
+        let college = a.parse_plays("401869533", &body).unwrap().detail.unwrap();
+        assert_eq!(college.sport, Sport::CollegeFootball);
+        let pro = a
+            .parse_plays_for("401869533", Sport::ProFootball, &body)
+            .unwrap()
+            .detail
+            .unwrap();
+        assert_eq!(pro.sport, Sport::ProFootball);
     }
 }

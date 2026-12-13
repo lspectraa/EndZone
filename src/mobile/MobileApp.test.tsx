@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -105,9 +105,9 @@ async function setup(first: UiSnapshot = five(T0, [100, 70, 50, 40, 10])) {
   const user = userEvent.setup();
   render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
   await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
-  const nav = await screen.findByRole('navigation', { name: 'Main' }).catch(() =>
-    screen.findByRole('navigation', { name: 'Sections' }),
-  );
+  const nav = await screen
+    .findByRole('navigation', { name: 'Main' })
+    .catch(() => screen.findByRole('navigation', { name: 'Sections' }));
   return { bridge, push, user, nav };
 }
 
@@ -120,6 +120,8 @@ const commands = (bridge: Bridge) =>
   (
     bridge.command as unknown as { mock: { calls: [{ type: string; [k: string]: unknown }][] } }
   ).mock.calls.map((c) => c[0]);
+
+const cleanupAll = () => cleanup();
 
 /** One Android back gesture. `act` flushes the layer it closes. */
 const backGesture = () => {
@@ -188,7 +190,10 @@ describe('MobileApp', () => {
   it('lists all games on Live (no Games tab)', async () => {
     const { nav } = await setup();
     expect(within(nav).queryByRole('button', { name: /Games/ })).toBeNull();
-    expect(screen.getByRole('group', { name: 'Filter games' })).toBeInTheDocument();
+    const bar = screen.getByRole('region', { name: 'Filters for this page' });
+    expect(within(bar).getByRole('group', { name: 'Status' })).toBeInTheDocument();
+    expect(within(bar).getByRole('group', { name: 'League or conference' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /All games/ })).toBeInTheDocument();
   });
 
   it('turns the core slot layer on and shows the tiles it picks, the program on the big screen', async () => {
@@ -251,7 +256,7 @@ describe('MobileApp', () => {
   });
 
   it('single game fills Multiview, and auto does that when one game is on', async () => {
-    const { user, nav, push } = await setup();
+    const { user, nav, push, bridge } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const wall = document.querySelector('.m-wall');
     expect(wall).toHaveAttribute('data-view', 'p13');
@@ -259,13 +264,22 @@ describe('MobileApp', () => {
     expect(screen.getByRole('radio', { name: 'Auto layout' })).toBeChecked();
     await user.click(screen.getByRole('radio', { name: 'Single game' }));
     expect(wall).toHaveAttribute('data-view', 'single');
+    // Dec 9 audit E6: Single game asks the core for one screen, so no hidden stream keeps playing.
+    const lastSetSlots = () =>
+      commands(bridge)
+        .filter((c) => c.type === 'set_slots')
+        .at(-1);
+    expect(lastSetSlots()).toMatchObject({ capacity: 1 });
+    push(five(T0 + 1_000, [100, 70, 50, 40, 10], { order: [0], capacity: 1 }));
     expect(document.querySelectorAll('.m-tile.r-main')).toHaveLength(1);
     expect(document.querySelector('.m-tile.r-main')).toHaveClass('bare');
     expect(document.querySelector('.m-aud')).toBeNull();
     expect(document.querySelector('.m-pgm-l')).toBeNull();
-    expect(document.querySelectorAll('.m-tile.r-hidden')).toHaveLength(3);
+    expect(document.querySelectorAll('.m-tile.r-hidden')).toHaveLength(0);
     expect(document.querySelector('.m-binfo')).toBeNull();
     await user.click(screen.getByRole('radio', { name: 'Auto layout' }));
+    expect(lastSetSlots()).toMatchObject({ capacity: 4 });
+    push(five(T0 + 2_000, [100, 70, 50, 40, 10]));
     expect(wall).toHaveAttribute('data-view', 'p13');
     expect(document.querySelector('.m-tile.bare')).toBeNull();
     expect(document.querySelector('.m-aud')).not.toBeNull();
@@ -284,6 +298,17 @@ describe('MobileApp', () => {
     expect(dock).not.toHaveAttribute('data-hidden');
     await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
     expect(dock).toHaveAttribute('data-hidden', '1');
+  });
+
+  it('a tap on hidden controls only brings them back (Dec 9 audit E12)', async () => {
+    const { user, nav, bridge } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const dock = document.querySelector('.m-dock');
+    await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(dock).toHaveAttribute('data-hidden', '1');
+    await user.click(screen.getByRole('button', { name: /^Tile 2:/ }));
+    expect(dock).not.toHaveAttribute('data-hidden');
+    expect(commands(bridge).filter((c) => c.type === 'feature')).toEqual([]);
   });
 
   it('switches between 1+3 and 2×2 and remembers it', async () => {
@@ -549,6 +574,420 @@ describe('MobileApp', () => {
   });
 });
 
+describe('MobileApp tile menu (desktop TileMenu parity)', () => {
+  beforeEach(() => {
+    localStorage.removeItem(PREFS_KEY);
+    localStorage.removeItem('endzone.picture');
+    failPlayback.tile = null;
+  });
+
+  async function menuFor(n: number, first?: UiSnapshot) {
+    const ctx = await setup(first);
+    await ctx.user.click(within(ctx.nav).getByRole('button', { name: /Multiview/ }));
+    screen.getByRole('button', { name: new RegExp(`^Tile ${n}:`) }).focus();
+    await ctx.user.keyboard('{ContextMenu}');
+    const menu = screen.getByRole('dialog', { name: new RegExp(`Tile ${n}`) });
+    const labels = () =>
+      within(menu)
+        .getAllByRole('button')
+        .map((b) => b.querySelector('b')?.textContent ?? '');
+    return { ...ctx, menu, labels };
+  }
+
+  it('a live tile has every desktop action that applies to it', async () => {
+    const { labels } = await menuFor(3);
+    expect(labels()).toEqual([
+      'Listen',
+      'Watch full screen',
+      'Pin tile',
+      'Swap game',
+      'Picture',
+      'Score sync',
+      'Reset scorebug',
+      'Turn off commercial detection',
+      'Find another stream',
+      'Remove tile',
+      'Sources',
+      '',
+    ]);
+  });
+
+  it('sends the desktop commands: reset scorebug, commercial detection, find another stream', async () => {
+    const { user, menu, bridge } = await menuFor(3);
+    await user.click(within(menu).getByRole('button', { name: /Reset scorebug/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'reset_scorebug', tile: 2 });
+    screen.getByRole('button', { name: /^Tile 3:/ }).focus();
+    await user.keyboard('{ContextMenu}');
+    await user.click(screen.getByRole('button', { name: /Turn off commercial detection/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'set_commercials', tile: 2, on: false });
+    screen.getByRole('button', { name: /^Tile 3:/ }).focus();
+    await user.keyboard('{ContextMenu}');
+    await user.click(screen.getByRole('button', { name: /Find another stream/ }));
+    expect(bridge.findAnother).toHaveBeenCalledWith(2);
+    expect(await screen.findByText('Finding another stream')).toBeInTheDocument();
+  });
+
+  it('a stream with detection off offers to turn it back on', async () => {
+    const s = five(T0, [100, 70, 50, 40, 10]);
+    s.tiles[2] = { ...s.tiles[2]!, breaksOff: true };
+    const { user, menu, bridge } = await menuFor(3, s);
+    await user.click(within(menu).getByRole('button', { name: /Turn on commercial detection/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'set_commercials', tile: 2, on: true });
+  });
+
+  it('likely break, break and final get Not a break, It’s back, and the final actions', async () => {
+    const s = five(T0, [100, 70, 50, 40, 10]);
+    const brk = s.tiles[1]!.brk;
+    s.tiles[1] = { ...s.tiles[1]!, brk: { ...brk, state: 'likely_break', chip: 'Likely break' } };
+    s.tiles[2] = { ...s.tiles[2]!, brk: { ...brk, state: 'halftime', muted: true } };
+    s.tiles[3] = { ...s.tiles[3]!, brk: { ...brk, state: 'final', muted: true }, closesAt: T0 + 200_000 };
+    const { user, menu, bridge } = await menuFor(2, s);
+    await user.click(within(menu).getByRole('button', { name: /Not a break/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'not_a_break', tile: 1 });
+    screen.getByRole('button', { name: /^Tile 3:/ }).focus();
+    await user.keyboard('{ContextMenu}');
+    await user.click(
+      within(screen.getByRole('dialog', { name: /Tile 3/ })).getByRole('button', { name: /It’s back/ }),
+    );
+    expect(commands(bridge)).toContainEqual({ type: 'its_back', tile: 2 });
+    screen.getByRole('button', { name: /^Tile 4:/ }).focus();
+    await user.keyboard('{ContextMenu}');
+    const fin = screen.getByRole('dialog', { name: /Tile 4/ });
+    expect(within(fin).getByRole('button', { name: /Swap in a live game/ })).toBeEnabled();
+    expect(within(fin).getByRole('button', { name: /Close final/ })).toBeEnabled();
+    await user.click(within(fin).getByRole('button', { name: /Keep watching/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'keep_stream', tile: 3 });
+  });
+
+  it('Mute clears the audio with the director off, and is explained with it on', async () => {
+    const on = await menuFor(1);
+    const mute = within(on.menu).getByRole('button', { name: /Mute/ });
+    expect(mute).toBeDisabled();
+    expect(mute).toHaveTextContent('The director has the audio');
+    cleanupAll();
+    const s = five(T0, [100, 70, 50, 40, 10]);
+    const { user, menu, bridge } = await menuFor(1, { ...s, directorOn: false });
+    await user.click(within(menu).getByRole('button', { name: /Mute/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'clear_audio' });
+  });
+
+  it('Remove works on the program too: its audio moves to the next best game first', async () => {
+    const { user, menu, bridge, push } = await menuFor(1);
+    const remove = within(menu).getByRole('button', { name: /Remove tile/ });
+    expect(remove).toBeEnabled();
+    expect(remove).toHaveTextContent('Its audio moves to the next best game');
+    await user.click(remove);
+    expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 1 });
+    expect(commands(bridge).some((c) => c.type === 'remove_slot')).toBe(false);
+    // The core sees the hand-off on the next tick; then tile 1 can leave.
+    const next = five(T0 + 1_000, [100, 70, 50, 40, 10]);
+    next.featured = 1;
+    next.audioTile = 1;
+    push(next);
+    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 0 }));
+  });
+
+  it('Score sync opens Controls for the long-pressed tile', async () => {
+    const { user, menu, bridge } = await menuFor(3);
+    await user.click(within(menu).getByRole('button', { name: /Score sync/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Controls' });
+    expect(within(sheet).getByText('Score sync · T3')).toBeInTheDocument();
+    await user.click(within(sheet).getByRole('button', { name: 'Scores half a second later, tile 3' }));
+    expect(commands(bridge)).toContainEqual({ type: 'nudge_delay', tile: 2, delta_ms: 500 });
+  });
+
+  it('Picture sets how the tile scales its stream and remembers it', async () => {
+    const { user, menu } = await menuFor(3);
+    await user.click(within(menu).getByRole('button', { name: /Picture/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Picture' });
+    expect(within(sheet).getByRole('radio', { name: /Fit/ })).toHaveAttribute('aria-checked', 'true');
+    await user.click(within(sheet).getByRole('radio', { name: /4:3/ }));
+    expect(document.querySelector('.m-tile[data-tile="2"]')).toHaveAttribute('data-crop', '43');
+    expect(document.querySelector('.m-tile[data-tile="1"]')).toHaveAttribute('data-crop', '43');
+    expect(JSON.parse(localStorage.getItem('endzone.picture') ?? '{}').bySource['tile:2']).toBe('43');
+  });
+
+  it('Swap game trades places with a tile on screen and has Sources and Remove', async () => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ layout: 'grid' }));
+    const { user, menu, bridge } = await menuFor(3);
+    await user.click(within(menu).getByRole('button', { name: /Swap game/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Swap tile 3' });
+    const trade = within(sheet).getByRole('list', { name: 'Trade places with a tile on screen' });
+    await user.click(within(trade).getByRole('button', { name: /BBB/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'trade_slots', a: 2, b: 1 });
+    screen.getByRole('button', { name: /^Tile 3:/ }).focus();
+    await user.keyboard('{ContextMenu}');
+    await user.click(screen.getByRole('button', { name: /Swap game/ }));
+    const again = await screen.findByRole('dialog', { name: 'Swap tile 3' });
+    expect(within(again).getByRole('button', { name: 'Sources' })).toBeInTheDocument();
+    await user.click(within(again).getByRole('button', { name: 'Remove tile' }));
+    expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 2 });
+  });
+
+  it('swapping the program hands its audio to the picked game, which lands on that screen', async () => {
+    const { user, menu, bridge, push } = await menuFor(1);
+    await user.click(within(menu).getByRole('button', { name: /Swap game/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Swap tile 1' });
+    expect(within(sheet).getByText(/The game you pick takes that over/)).toBeInTheDocument();
+    await user.click(
+      within(within(sheet).getByRole('list', { name: 'Streams off screen' })).getByRole('button'),
+    );
+    expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 4 });
+    // The core forced the new program in over the weakest screen; it trades into tile 1's place.
+    const next = five(T0 + 1_000, [100, 70, 50, 40, 10], { order: [0, 1, 2, 4] });
+    next.featured = 4;
+    next.audioTile = 4;
+    push(next);
+    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 0 }));
+    expect(commands(bridge)).toContainEqual({ type: 'trade_slots', a: 0, b: 4 });
+  });
+
+  it('the stream error card has Sources next to Retry', async () => {
+    failPlayback.tile = 0;
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    const card = (await screen.findByText(/HTTP 403/)).closest('.m-note') as HTMLElement;
+    expect(within(card).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: 'Sources' }));
+    expect(await screen.findByRole('heading', { level: 3, name: 'Sources' })).toBeInTheDocument();
+  });
+
+  it('Sources in the menu opens the Sources settings', async () => {
+    const { user, menu } = await menuFor(3);
+    await user.click(within(menu).getByRole('button', { name: /^\d*Sources/ }));
+    expect(await screen.findByRole('heading', { level: 3, name: 'Sources' })).toBeInTheDocument();
+  });
+
+  it('Controls has the closed-captions switch', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    await user.click(screen.getByRole('button', { name: 'Controls' }));
+    const cc = within(screen.getByRole('dialog', { name: 'Controls' })).getByRole('switch', {
+      name: /Captions/,
+    });
+    expect(cc).toHaveAttribute('aria-checked', 'false');
+    await user.click(cc);
+    expect(cc).toHaveAttribute('aria-checked', 'true');
+  });
+});
+
+describe('MobileApp Live page (desktop Live parity)', () => {
+  beforeEach(() => {
+    localStorage.removeItem(PREFS_KEY);
+    localStorage.removeItem('endzone.live.view');
+    localStorage.removeItem('endzone.channels.pinned');
+    failPlayback.tile = null;
+  });
+
+  /** Five games on tiles 0–4 (0–3 on screen) and one game with no stream yet. */
+  function withSpare(over: Partial<UiSnapshot> = {}): UiSnapshot {
+    const s = five(T0, [100, 70, 50, 40, 10]);
+    const spare = game('g9', {
+      away: { id: 'a9', abbr: 'NEW', name: 'New Away', color: '#335577', rank: 7 },
+      home: { id: 'h9', abbr: 'NHM', name: 'New Home', color: '#775533', rank: null },
+      redZone: false,
+    });
+    return { ...s, games: [...s.games, spare], ...over };
+  }
+
+  it('the filter bar narrows All games, and Clear filters brings them back', async () => {
+    const { user } = await setup(withSpare());
+    const bar = screen.getByRole('region', { name: 'Filters for this page' });
+    expect(within(bar).getByRole('button', { name: 'Live 6' })).toBeInTheDocument();
+    await user.click(within(bar).getByRole('button', { name: 'Top 25' }));
+    const games = screen.getByRole('region', { name: /All games/ });
+    expect(within(games).getAllByRole('button', { name: /Details for/ })).toHaveLength(1);
+    await user.click(within(games).getAllByRole('button', { name: 'Clear filters' })[0]!);
+    expect(within(games).getAllByRole('button', { name: /Details for/ })).toHaveLength(6);
+    expect(screen.getByRole('navigation', { name: 'Jump to a section' })).toBeInTheDocument();
+  });
+
+  it('selects games and adds them together: a stream goes on screen, a streamless game gets one found', async () => {
+    const { user, bridge } = await setup(withSpare());
+    const games = screen.getByRole('region', { name: /All games/ });
+    // On-screen games can't be selected; tile 5 (EEE) and the new game can.
+    expect(within(games).queryByRole('checkbox', { name: /Away 0/ })).toBeNull();
+    await user.click(within(games).getByRole('checkbox', { name: /Away 4/ }));
+    await user.click(within(games).getByRole('checkbox', { name: /New Away/ }));
+    const tray = screen.getByRole('region', { name: 'Selected games' });
+    expect(tray).toHaveTextContent('2 selected');
+    await user.click(within(tray).getByRole('button', { name: 'Add to multiview' }));
+    await waitFor(() => expect(bridge.watchGame).toHaveBeenCalledWith('g9'));
+    expect(commands(bridge)).toContainEqual({ type: 'add_slot', tile: 4 });
+    expect(screen.queryByRole('region', { name: 'Selected games' })).toBeNull();
+  });
+
+  it('All games: group by, cards or rows, your teams first; a star saves the team', async () => {
+    const { user, bridge } = await setup(withSpare());
+    const games = screen.getByRole('region', { name: /All games/ });
+    await user.click(within(games).getByRole('button', { name: 'Start time' }));
+    expect(within(games).getByRole('button', { name: 'Start time' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(within(games).getByRole('button', { name: 'Your teams first' }));
+    expect(within(games).getByRole('button', { name: 'Your teams first' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await user.click(within(games).getByRole('button', { name: 'Cards' }));
+    expect(JSON.parse(localStorage.getItem('endzone.live.view') ?? '{}')).toMatchObject({
+      group: 'time',
+      density: 'cards',
+      mineFirst: true,
+    });
+    // Cards show four games a group; the rest is behind Show more.
+    await user.click(within(games).getByRole('button', { name: /Show 2 more/ }));
+    await user.click(within(games).getByRole('button', { name: 'Favorite New Away' }));
+    await waitFor(() =>
+      expect(bridge.saveSettings).toHaveBeenCalledWith({
+        favoriteTeams: [expect.objectContaining({ id: 'a9', name: 'New Away' })],
+      }),
+    );
+    expect(
+      within(screen.getByRole('region', { name: /^Your teams\s*starred/ })).getByText('New Away'),
+    ).toBeInTheDocument();
+  });
+
+  it('Catch me up opens the featured game’s sheet', async () => {
+    const { user } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Catch me up' }));
+    expect(screen.getByRole('dialog', { name: 'Away 0 at Home 0' })).toBeInTheDocument();
+  });
+
+  it('On the multiview has Show and Remove per stream, and the director’s queue is on Live', async () => {
+    const { user, bridge, nav } = await setup();
+    const strip = screen.getByRole('region', { name: /On the multiview/ });
+    await user.click(within(strip).getByRole('button', { name: /Remove tile 3/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'remove_slot', tile: 2 });
+    expect(screen.getByRole('heading', { name: 'Director’s queue' })).toBeInTheDocument();
+    await user.click(within(strip).getByRole('button', { name: /Show tile 2/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 1 });
+    expect(within(nav).getByRole('button', { name: /Multiview/ })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('the data banner offers Open settings next to Retry now', async () => {
+    const ds = {
+      kind: 'bad_key' as const,
+      severity: 'error' as const,
+      title: 'Key refused',
+      message: 'The data feed refused the key.',
+      retryInMs: null,
+      dataAgeMs: null,
+      actions: ['retry_now' as const, 'open_settings' as const],
+    };
+    const { user, bridge } = await setup({ ...five(T0, [100, 70, 50, 40, 10]), dataStatus: ds });
+    await user.click(screen.getByRole('button', { name: 'Retry now' }));
+    expect(bridge.retryData).toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Open settings' }));
+    expect(await screen.findByRole('heading', { level: 3, name: 'Data' })).toBeInTheDocument();
+  });
+
+  it('Channels lists a saved add-on’s networks: pin one, watch one', async () => {
+    const s = five(T0, [100, 70, 50, 40, 10]);
+    const { bridge, push } = pushBridge(s);
+    const ch = {
+      id: 'hn',
+      type: 'tv',
+      name: 'Harbor Network',
+      description: '',
+      manifestUrl: 'https://addon.example.org/manifest.json',
+    };
+    (bridge.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...(await bridge.getSettings()),
+      savedAddons: [{ name: 'Example', url: 'https://addon.example.org/manifest.json' }],
+    });
+    (bridge.listLinearChannels as ReturnType<typeof vi.fn>).mockResolvedValue([ch]);
+    (bridge.watchChannel as ReturnType<typeof vi.fn>).mockResolvedValue(6);
+    const user = userEvent.setup();
+    render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
+    push(s);
+    const section = await screen.findByRole('region', { name: /Channels/ });
+    await waitFor(() => expect(within(section).getByText('Harbor Network')).toBeInTheDocument());
+    await user.click(within(section).getByRole('button', { name: 'Pin Harbor Network' }));
+    expect(within(section).getByRole('button', { name: 'Unpin Harbor Network' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await user.click(within(section).getByRole('button', { name: 'Watch Harbor Network' }));
+    await waitFor(() =>
+      expect(bridge.watchChannel).toHaveBeenCalledWith(
+        'https://addon.example.org/manifest.json',
+        'hn',
+        'tv',
+        'Harbor Network',
+      ),
+    );
+    await waitFor(() => expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 6 }));
+  });
+});
+
+describe('MobileApp news, feeds and settings (desktop parity)', () => {
+  beforeEach(() => {
+    localStorage.removeItem(PREFS_KEY);
+  });
+  afterEach(cleanupAll);
+
+  it('Settings › News & clips opens the shared section; Manage feeds goes to Feeds', async () => {
+    const { user } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: /News & clips/ }),
+    );
+    expect(await screen.findByRole('heading', { level: 3, name: 'News & clips' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Video API key')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Clip playlist or channel id' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Manage feeds' }));
+    expect(await screen.findByRole('heading', { name: 'Feeds' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 3, name: 'News & clips' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Where stories show' })).toBeInTheDocument();
+  });
+
+  it('Settings › Phone has Pictures on mobile data', async () => {
+    const { bridge, user } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: /Phone/ }),
+    );
+    const pictures = screen.getByRole('switch', { name: /Pictures on mobile data/ });
+    expect(pictures).toHaveAttribute('aria-checked', 'false');
+    expect(pictures).toHaveTextContent(/no new feed pictures download on mobile data/);
+    await user.click(pictures);
+    expect(bridge.saveSettings).toHaveBeenLastCalledWith({ newsImagesOnMetered: true });
+  });
+
+  it('the News filters survive Manage feeds and other tabs', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /News/ }));
+    await user.click(await screen.findByRole('radio', { name: 'YAHOO' }));
+    await user.click(screen.getByRole('tab', { name: 'CFB' }));
+    await user.click(screen.getByRole('button', { name: 'Feeds' }));
+    expect(await screen.findByRole('heading', { name: 'Feeds' })).toBeInTheDocument();
+    await user.click(
+      within(document.querySelector<HTMLElement>('.m-feeds')!).getByRole('button', { name: 'News' }),
+    );
+    expect(screen.getByRole('radio', { name: 'YAHOO' })).toHaveAttribute('aria-checked', 'true');
+    await user.click(within(nav).getByRole('button', { name: /Live/ }));
+    await user.click(within(nav).getByRole('button', { name: /News/ }));
+    expect(screen.getByRole('radio', { name: 'YAHOO' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('tab', { name: 'CFB' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('Feed status opens over News; back closes it, Manage feeds goes to Feeds', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /News/ }));
+    await user.click(await screen.findByRole('button', { name: 'Feed status' }));
+    expect(screen.getByRole('dialog', { name: 'Your feeds' })).toBeInTheDocument();
+    expect(backGesture()).toBe(true);
+    expect(screen.queryByRole('dialog', { name: 'Your feeds' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Feed status' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Your feeds' })).getByRole('button', {
+        name: 'Manage feeds',
+      }),
+    );
+    expect(await screen.findByRole('heading', { name: 'Feeds' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Your feeds' })).toBeNull();
+  });
+});
+
 describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
   beforeEach(() => {
     localStorage.removeItem(PREFS_KEY);
@@ -600,9 +1039,26 @@ describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
   });
 
   it('MobileWall › fillers fill empty cells', async () => {
-    const { user, nav } = await setup(five(T0, [100, 70, 50], { order: [0, 1] }));
+    const first = five(T0, [100, 70, 50], { order: [0, 1] });
+    const story = first.news[0]!;
+    const news = [0, 1, 2, 3].map((n) => ({ ...story, id: `n${n}`, headline: `Story ${n}` }));
+    const { user, nav } = await setup({ ...first, news });
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
-    expect(document.querySelectorAll('[data-filler]')).toHaveLength(2);
+    const fillers = [...document.querySelectorAll('[data-filler]')];
+    expect(fillers).toHaveLength(2);
+    // Each cell has its own stories, in rank order.
+    expect(fillers[0]).toHaveAccessibleName(/^Headlines, 1 to \d of 4, no sound$/);
+    expect(fillers[0]).toHaveTextContent('Story 0');
+    expect(fillers[1]).not.toHaveTextContent('Story 0');
+    expect(fillers[1]).toHaveTextContent('Story 2');
+  });
+
+  it('MobileWall › no fillers next to commercials alone', async () => {
+    const first = five(T0, [100, 70, 50], { order: [0, 1] });
+    const tiles = first.tiles.map((t) => ({ ...t, brk: { ...t.brk, state: 'break' as const, muted: true } }));
+    const { user, nav } = await setup({ ...first, tiles });
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    expect(document.querySelectorAll('[data-filler]')).toHaveLength(0);
   });
 
   it('MobileApp › no games on', async () => {

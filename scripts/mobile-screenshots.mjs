@@ -8,7 +8,8 @@
 // protocol with Node's built-in WebSocket (Node >= 22), no extra dependencies. The browser preview
 // plays the demo timeline (`?frame=N&freeze=1` pins a frame) and `?mobile=1` forces the phone UI;
 // the phone preview switches (`tab=`, `player=1`, `pip=1`, `sheet=`, `page=`, `layout=`, `promo=1`,
-// `chrome=hidden`) pick the screen. `insets=s26` draws the 34 dp status bar and 24 dp gesture bar.
+// `chrome=hidden`) pick the screen; `favs=demo`, `feeds=failing`, `channels=demo` and `slate=multi`
+// seed the preview's data. `insets=s26` draws the 34 dp status bar and 24 dp gesture bar.
 // Placeholder data only. Device scale factor 2 (PNG is 824x1830).
 //
 // The audit fails the run when, on any shot:
@@ -16,6 +17,7 @@
 //   - a final card overlaps the dock or the nav
 //   - the stage (tiles) runs under a visible dock or nav
 //   - the page scrolls sideways, or text is clipped without an ellipsis or a line clamp
+//   - the overflow-hidden app shell itself scrolled (scrollIntoView does that; the nav moves)
 
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -40,6 +42,41 @@ const H = 915;
 
 // Frame 47: scores on every tile, one tile in a commercial and one at halftime (see screenshots.mjs).
 const BASE = '?mobile=1&insets=s26&frame=47&freeze=1&logos=demo';
+/**
+ * Setup: centre the first `sel` whose text includes `text` in its own scrolling box. Not
+ * scrollIntoView: that also scrolls the overflow-hidden app shell and moves the nav.
+ */
+const scrollTo = (sel, text) => `(async () => {
+  const el = [...document.querySelectorAll(${JSON.stringify(sel)})].find((e) =>
+    e.textContent.includes(${JSON.stringify(text)}),
+  );
+  let box = el?.parentElement;
+  while (box && !['auto', 'scroll'].includes(getComputedStyle(box).overflowY)) box = box.parentElement;
+  if (!el || !box) return false;
+  const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+  box.scrollTop = Math.max(0, top - (box.clientHeight - el.offsetHeight) / 2);
+  await new Promise((r) => setTimeout(r, 400));
+  return true;
+})()`;
+
+/** Setup: scroll the Live page so section `id` sits `gap` px below the top (room for the filter bar). */
+const scrollPage = (id, gap) => `(async () => {
+  const page = document.querySelector('.m-page');
+  const sec = document.getElementById(${JSON.stringify(id)});
+  if (!page || !sec) return false;
+  page.scrollTop = sec.offsetTop - ${gap};
+  await new Promise((r) => setTimeout(r, 400));
+  return true;
+})()`;
+
+/** Setup: click the `sel` button labelled `text`, then wait for `done` to appear. */
+const clickText = (sel, text, done) => `(async () => {
+  const el = [...document.querySelectorAll(${JSON.stringify(sel)})].find((e) => e.textContent.trim() === ${JSON.stringify(text)});
+  el?.click();
+  await new Promise((r) => setTimeout(r, 600));
+  return Boolean(el && document.querySelector(${JSON.stringify(done)}));
+})()`;
+
 const SHOTS = [
   { name: 'home', q: '&tab=home' },
   { name: 'home-scrolled-games', q: '&tab=home', scrollGames: true },
@@ -49,6 +86,13 @@ const SHOTS = [
   { name: 'controls-hidden', q: '&tab=multiview&layout=1p3&chrome=hidden' },
   { name: 'controls-sheet', q: '&tab=multiview&layout=1p3&sheet=controls' },
   { name: 'slab-menu', q: '&tab=multiview&layout=1p3&sheet=slab' },
+  { name: 'swap-sheet', q: '&tab=multiview&layout=1p3&sheet=swap' },
+  { name: 'picture-sheet', q: '&tab=multiview&layout=1p3&sheet=picture' },
+  {
+    name: 'controls-sheet-captions',
+    q: '&tab=multiview&layout=1p3&sheet=controls',
+    setup: scrollTo('.m-switch', 'Captions'),
+  },
   { name: 'player', q: '&player=1' },
   { name: 'break', q: '&player=1&main=2&t2=break' },
   { name: 'final-card', q: '&tab=multiview&layout=1p3&main=2&t2=final' },
@@ -57,15 +101,59 @@ const SHOTS = [
   { name: 'settings-director', q: '&settings=1&page=director' },
   { name: 'settings-phone', q: '&settings=1&page=phone' },
   { name: 'pip-layout', q: '&pip=1', size: [384, 216] },
+  {
+    name: 'live-filters-channels',
+    q: '&tab=home&slate=multi&channels=demo',
+    setup: scrollPage('m-sec-channels', 150),
+  },
+  {
+    name: 'live-multiselect',
+    q: '&tab=home&slate=multi',
+    setup: `(async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const page = document.querySelector('.m-page');
+      const games = document.getElementById('m-sec-games');
+      if (!page || !games) return false;
+      page.scrollTop = games.offsetTop - 120;
+      await wait(300);
+      const boxes = [...document.querySelectorAll('#m-sec-games [role="checkbox"]')].slice(0, 2);
+      for (const box of boxes) box.click();
+      await wait(400);
+      return boxes.length === 2 && Boolean(document.querySelector('.m-tray.pick'));
+    })()`,
+  },
+  { name: 'live-your-teams', q: '&tab=home&favs=demo', setup: scrollPage('m-sec-teams', 150) },
   { name: 'news', q: '&tab=news' },
+  { name: 'news-team-filter', q: '&tab=news&favs=demo&feeds=failing' },
+  {
+    name: 'news-feed-status',
+    q: '&tab=news&feeds=failing',
+    setup: clickText('.m-news-bar button', 'Feed status', '.m-sheet .m-feedstat'),
+  },
   { name: 'feeds', q: '&tab=feeds' },
-  { name: 'multiview-2x2-fillers', q: '&tab=multiview&layout=grid&fill=1' },
+  { name: 'feeds-failing-check-all', q: '&tab=feeds&feeds=failing' },
+  {
+    name: 'feeds-where-stories-show',
+    q: '&tab=feeds',
+    setup: scrollTo('.m-feedwhere h2', 'Where stories show'),
+  },
+  { name: 'settings-news-clips', q: '&settings=1&page=news' },
+  {
+    name: 'settings-phone-pictures',
+    q: '&settings=1&page=phone',
+    setup: scrollTo('.m-switch', 'Pictures on mobile data'),
+  },
+  { name: 'multiview-2x2-fillers', q: '&tab=multiview&layout=grid&fill=2' },
   { name: 'multiview-1plus3-fillers', q: '&tab=multiview&layout=1p3&fill=1' },
   { name: 'no-games', q: '&tab=multiview&nogames=1' },
   { name: 'landscape-home', q: '&tab=home', size: [915, 412] },
   { name: 'landscape-news', q: '&tab=news', size: [915, 412] },
-  { name: 'landscape-multiview', q: '&tab=multiview&layout=grid&fill=1&chrome=hidden', size: [915, 412] },
-  { name: 'landscape-final', q: '&tab=multiview&layout=grid&final=countdown&chrome=hidden', size: [915, 412] },
+  { name: 'landscape-multiview', q: '&tab=multiview&layout=grid&fill=2&chrome=hidden', size: [915, 412] },
+  {
+    name: 'landscape-final',
+    q: '&tab=multiview&layout=grid&final=countdown&chrome=hidden',
+    size: [915, 412],
+  },
   { name: 'landscape-no-games', q: '&tab=multiview&nogames=1&chrome=hidden', size: [915, 412] },
   {
     name: 'landscape-stats',
@@ -218,6 +306,9 @@ function auditInPage() {
   if (hit(stage, dock)) problems.push('stage runs under the dock');
   if (hit(stage, nav)) problems.push('stage runs under the nav');
   if (document.documentElement.scrollWidth > innerWidth + 1) problems.push('page scrolls sideways');
+  const shell = document.querySelector('.m-app');
+  if (shell && (shell.scrollTop > 0 || shell.scrollLeft > 0))
+    problems.push('the app shell scrolled (the nav moved)');
   const clipped = [];
   for (const el of document.querySelectorAll('.m-app *')) {
     const cs = getComputedStyle(el);
@@ -297,7 +388,7 @@ async function main() {
       }
       if (shot.scrollGames) {
         await s('Runtime.evaluate', {
-          expression: `(() => { const p = document.querySelector('.m-page'); const g = document.getElementById('m-games'); if (p && g) p.scrollTop = g.offsetTop; })()`,
+          expression: `(() => { const p = document.querySelector('.m-page'); const g = document.getElementById('m-sec-games'); if (p && g) p.scrollTop = g.offsetTop; })()`,
         });
         await sleep(400);
       }

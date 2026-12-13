@@ -17,6 +17,8 @@ tiles, a Player view, background audio and picture-in-picture. Decisions are in
 | Tiles | Up to 4 playing (fewer on mobile data, see Settings › Phone) | Up to 8 |
 | Layouts | 1 + 3 (program + bench) and 2 × 2 | Eight named layouts |
 | Director | Same engine. The core's slot layer picks which 4 tiles are on screen: by FeatureScore, a swap must beat the weakest screen by the director's switch margin (12 by default, Settings › Director), a new tile stays at least 20 s, a screen in a commercial, at halftime or in a delay keeps its place for 3 min (30 s just after a commercial until the return is confirmed), pinned tiles and the tile you hear are never taken off, big-moment cuts (ADR-011) come on at once. Every director change shows a toast with **Keep** (puts the old game back and holds that choice) | Director picks the featured tile |
+| Live page | The desktop's Live page in one column: sport tabs, status and league/conference chips (Top 25, My teams) and jump links (hidden sideways, as decided in S10), Catch me up, On the multiview with Show and Remove, the director's queue, Channels from a saved add-on (pin, Watch), Worth a look, Your teams, All games (group by status, conference or start time; cards or rows; your teams first; Clear filters), stars on game cards and in the game sheet, and select several games to add them together | Same |
+| News and feeds | The desktop's News page in one column: counts, sport tabs, publisher chips, favourite-team pills and an Any team list, Show more past the first 60 stories, the stale and all-off notices, a Feed status sheet (the desktop's Your feeds aside) and "N feeds need attention" opening Manage feeds. Manage feeds has the failing-feed band with Fix it, Check all and Where stories show (Headlines on Live, Fill spare multiview tiles, Pictures on mobile data). Reorder is Move up/down in each row's menu (no drag) | Same, plus drag to reorder; no Pictures on mobile data |
 | Audio | One EndZone volume + mute on top of the phone's media volume (side keys, Bluetooth) | Master volume + mute |
 | Background | Keeps playing with the screen off or in another app (media notification with Mute/Unmute and Stop) — **needs a device test** | n/a |
 | Picture-in-picture | The game you hear shrinks to a 16:9 window when you leave the app (auto-enter on Android 12+), with a Mute button — **needs a device test** | n/a |
@@ -26,8 +28,14 @@ tiles, a Player view, background audio and picture-in-picture. Decisions are in
 | Streams | Every stream the desktop's built-in player plays: HLS and progressive over **http or https**, tuners with HLS, M3U, add-on results. No source rules; cleartext is allowed in debug and release | Same |
 
 Controls on the multiview hide about 4 s after your last touch. A tap on hidden controls only
-brings them back. Double-tap a tile for the Player; long-press for its menu (Listen, Watch full
-screen, Pin, Swap game, Score sync, Remove tile).
+brings them back. Double-tap a tile for the Player; long-press for its menu, which has the
+desktop tile menu's actions under the same conditions: Listen or Mute, Watch full screen, Pin,
+Not a break, It's back, Keep watching and Swap in a live game (finals), Swap game (trade places
+with a tile on screen, or pick a game off screen), Picture (Fit, Fill, Stretch, Zoom, 4:3, 16:9),
+Score sync for that tile, Reset scorebug, commercial detection off/on, Find another stream,
+Remove tile and Sources. Remove and Swap work on the audio or program tile too: its audio moves
+to the next best game (or the one you picked) first. With the director off, the tile's audio chip
+mutes it or listens to it.
 
 ## Prerequisites (once)
 
@@ -177,25 +185,28 @@ it yet: wiring it into the workflow is the owner's call.
 `npm run dev`, then open `http://localhost:1420/?mobile=1` (Chrome device mode, 412 × 915).
 `?mobile=0` goes back to the desktop UI and `?mobile=auto` clears the choice (it is remembered
 in `localStorage` as `endzone.ui`). Preview switches used by the captures:
-`&tab=multiview|games|settings`, `&player=1`, `&pip=1`, `&layout=grid`, `&sheet=controls|slab|swap`,
+`&tab=multiview|games|settings`, `&player=1`, `&pip=1`, `&layout=grid`, `&sheet=controls|slab|swap|picture`,
 `&page=director|phone`, `&insets=s26`, `&freeze=1`, `&logos=demo`, `&promo=1` (a director
 promotion, so the Keep toast shows) and `&provider=N` (tile N becomes a provider-window tile).
 
-`npm run build && npm run screenshots:mobile -- --out <dir>` captures 16 screens at 412 × 915
-and fails on overlaps (toast vs dock, final card vs toast, stage under the nav) or clipped text.
+`npm run build && npm run screenshots:mobile -- --out <dir>` captures 39 screens at 412 × 915
+(landscape ones at 915 × 412) and fails on overlaps (toast vs dock, final card vs toast, stage
+under the nav), clipped text, or an app shell that scrolled. `&favs=demo` stars two demo teams
+and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures.
 
 ## How it works
 
 - **News and data use.** On mobile data, feeds refresh every 30 minutes and no new pictures
-  download unless "Pictures on mobile data" is on. With the app in the background, news polling
+  download unless "Pictures on mobile data" is on (Settings › Phone, or Manage feeds › Where
+  stories show; off by default). With the app in the background, news polling
   pauses. Game numbers for basketball and hockey load only while the stats panel is open.
 - **Boot.** `src/main.tsx` loads `src/mobile` (dynamic import) when `src/mobile/boot.ts` says
   so: the Tauri app on an Android user agent, or `?mobile=1`. The desktop UI is untouched.
 - **The 4-tile layer** runs in the core (`crates/endzone-core/src/director/slots.rs`) on the
   engine clock: required tiles (the one you hear, the program), pins, silent fills, at most one
   margin promotion per tick, break grace, Keep = revert + suppress. The phone turns it on with
-  `set_slots` and reads `snap.slots`; Keep, pin, swap, add and remove are engine commands. The
-  swap margin is the director's switch margin (`directorMargin`, 0–40, default 12).
+  `set_slots` and reads `snap.slots`; Keep, pin, swap, trade places, add and remove are engine
+  commands. The swap margin is the director's switch margin (`directorMargin`, 0–40, default 12).
 - **One wall.** All playing tiles live in one grid ordered with CSS `order`, so a stream never
   reloads when you switch between Multiview, Player and PiP.
 - **Native media plugin** (`src-tauri/gen/android/.../EndZoneMediaPlugin.kt`), reached only

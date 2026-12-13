@@ -1,11 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type { Bridge } from '../../bridge';
+import type { FavoriteTeam } from '../../lib/favorites';
 import { sportLabel } from '../../lib/format';
-import { ageFrom, dayGroup, sportGlyph, type DayGroup } from '../../lib/newsFormat';
+import { ageFrom, dayGroup, localImage, sportGlyph, type DayGroup } from '../../lib/newsFormat';
 import { SPORT_TAB_LABELS } from '../../lib/liveConfig';
 import type { SportTab } from '../../lib/sportTabs';
-import { useNewsPage } from '../../lib/useNews';
-import type { GameView, NewsView, Sport } from '../../types';
+import { usePagedNews } from '../../lib/useNews';
+import type { GameView, NewsFeedPref, NewsView, Sport } from '../../types';
 import { PageHead } from '../parts';
 
 const GROUPS: DayGroup[] = ['Today', 'Yesterday', 'Earlier'];
@@ -45,44 +46,72 @@ function publisher(source: string): 'espn' | 'yahoo' | 'other' {
   return 'other';
 }
 
-function localImage(url: string | null): string | null {
-  if (!url) return null;
-  if (url.startsWith('ezimg:') || url.startsWith('http://ezimg.localhost')) return url;
-  return null;
+/** What the phone News page is narrowed to. MobileApp keeps it, so it survives Feeds and tabs. */
+export interface PhoneNewsFilters {
+  sport: SportTab;
+  chip: Chip;
+  /** `any`, or a team id: a favourite pill or the "Any team" list. */
+  team: string;
 }
 
-/** Phone News: sport tabs, publisher chips, day groups, and cards with no teaser. */
+const CLEAR: PhoneNewsFilters = { sport: 'all', chip: 'all', team: 'any' };
+
+/**
+ * Phone News: counts, sport tabs, publisher chips, team pills, day groups, cards with no teaser,
+ * "Show more", and Feed status (the desktop's YOUR FEEDS aside, as a sheet).
+ */
 export function News({
   bridge,
   now,
   newsRev = 0,
   games,
+  feeds = [],
+  favorites = [],
+  filters: controlled,
+  onFilters,
   onOpen,
   onFeeds,
+  onFeedStatus,
 }: {
   bridge: Bridge;
   now: number;
   newsRev?: number;
   games: GameView[];
+  feeds?: NewsFeedPref[];
+  favorites?: FavoriteTeam[];
+  filters?: PhoneNewsFilters;
+  onFilters?: (next: PhoneNewsFilters) => void;
   onOpen: (id: string) => void;
   onFeeds: () => void;
+  /** Opens the feed status sheet (MobileApp draws it above the nav, like the story sheet). */
+  onFeedStatus?: () => void;
 }) {
-  const [sport, setSport] = useState<SportTab>('all');
-  const [chip, setChip] = useState<Chip>('all');
-  const query = useMemo(
-    () => ({
-      limit: 60,
+  const [own, setOwn] = useState<PhoneNewsFilters>(CLEAR);
+  const filters = controlled ?? own;
+  const setFilters = (next: PhoneNewsFilters) => {
+    setOwn(next);
+    onFilters?.(next);
+  };
+  const { sport, chip, team } = filters;
+  const { page, all, canMore, more } = usePagedNews(
+    bridge,
+    {
       sport: sportOf(sport),
+      source: chip === 'user' ? 'user' : null,
       myTeams: chip === 'mine',
-    }),
-    [sport, chip],
+      team: team !== 'any' ? team : null,
+    },
+    newsRev,
+    chip,
   );
-  const page = useNewsPage(bridge, query, newsRev);
-  const items = (page?.items ?? []).filter((item) => {
+  const want = sportOf(sport);
+  const items = all.filter((item) => {
+    if (want && item.sport !== want) return false;
     if (chip === 'user' && item.builtin) return false;
     if (chip === 'espn' && publisher(item.source) !== 'espn') return false;
     if (chip === 'yahoo' && publisher(item.source) !== 'yahoo') return false;
     if (chip === 'mine' && !item.yourTeam) return false;
+    if (team !== 'any' && !item.teams.includes(team)) return false;
     return true;
   });
   const updated = page?.updatedAt != null ? ageFrom(now, page.updatedAt) : null;
@@ -90,63 +119,134 @@ export function News({
     name,
     items: items.filter((item) => dayGroup(now, item.at) === name),
   })).filter((group) => group.items.length > 0);
+  const favs = favorites.slice(0, 4);
+  const teams = [...new Set(all.flatMap((item) => item.teams))].slice(0, 40);
+  if (team !== 'any' && !favs.some((t) => t.id === team) && !teams.includes(team)) teams.unshift(team);
+  const feedsOn = feeds.filter((feed) => feed.enabled).length;
+  const filtered = sport !== 'all' || chip !== 'all' || team !== 'any';
+  const stories = page?.counts.stories ?? items.length;
+  const feedsOnCount = page?.counts.feedsOn ?? feedsOn;
+  const mine = page?.counts.forYourTeams ?? items.filter((item) => item.yourTeam).length;
+  const failing = page?.failing ?? 0;
+
+  let empty: string | null = null;
+  if (feeds.length > 0 && feedsOn === 0) empty = 'All feeds are off. Turn one on in Manage feeds.';
+  else if (page == null) empty = 'Getting headlines…';
+  else if (items.length === 0) empty = filtered ? 'No stories match.' : 'No stories yet.';
 
   return (
     <div className="m-page-in m-news">
       <PageHead kicker="NEWS" title="News" id="m-news-t" />
+      <p className="m-news-counts">
+        <span>
+          <b>{stories}</b> {stories === 1 ? 'story' : 'stories'}
+        </span>
+        <span>
+          <b>{feedsOnCount}</b> {feedsOnCount === 1 ? 'feed' : 'feeds'} on
+        </span>
+        <span>
+          <b>{mine}</b> for your teams
+        </span>
+      </p>
       <div className="m-news-bar">
-        <p>
-          {updated ? `Updated ${updated}` : 'Updated just now'}
-        </p>
-        <button type="button" className="m-btn xs" onClick={onFeeds}>
+        <p>{updated ? `Updated ${updated}` : 'Updated just now'}</p>
+        <button type="button" className="m-btn sm ghost" aria-haspopup="dialog" onClick={onFeedStatus}>
+          Feed status
+        </button>
+        <button type="button" className="m-btn sm" onClick={onFeeds}>
           Feeds
         </button>
       </div>
-      {(page?.failing ?? 0) > 0 && (
-        <p role="status" className="m-news-attn">
-          {page?.failing} {page?.failing === 1 ? 'feed needs attention' : 'feeds need attention'}
+      {failing > 0 && (
+        <p className="m-news-attn">
+          <button type="button" onClick={onFeeds}>
+            {failing} {failing === 1 ? 'feed needs attention' : 'feeds need attention'} ›
+          </button>
         </p>
       )}
       <div className="m-news-filters">
-      <div className="m-news-tabs" role="tablist" aria-label="Sport">
-        {TABS.map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            role="tab"
-            aria-selected={sport === tab}
-            onClick={() => setSport(tab)}
-          >
-            {SPORT_TAB_LABELS[tab]}
-          </button>
-        ))}
+        <div className="m-news-tabs" role="tablist" aria-label="Sport">
+          {TABS.map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={sport === tab}
+              onClick={() => setFilters({ ...filters, sport: tab })}
+            >
+              {SPORT_TAB_LABELS[tab]}
+            </button>
+          ))}
+        </div>
+        <div className="m-news-chips" role="radiogroup" aria-label="Publisher">
+          {(
+            [
+              ['all', 'ALL'],
+              ['espn', 'ESPN'],
+              ['yahoo', 'YAHOO'],
+              ['user', 'ADDED BY YOU'],
+              ['mine', '☆ MY TEAMS'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={chip === id}
+              onClick={() => setFilters({ ...filters, chip: id })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {(favs.length > 0 || teams.length > 0) && (
+          <div className="m-news-chips m-news-teams" role="group" aria-label="Team">
+            {favs.map((fav) => (
+              <button
+                key={`${fav.sport}:${fav.id}`}
+                type="button"
+                aria-pressed={team === fav.id}
+                aria-label={fav.name || fav.abbr}
+                onClick={() => setFilters({ ...filters, team: team === fav.id ? 'any' : fav.id })}
+              >
+                {fav.abbr}
+              </button>
+            ))}
+            <select
+              className="m-news-any"
+              aria-label="Any team"
+              value={favs.some((t) => t.id === team) ? 'any' : team}
+              onChange={(e) => setFilters({ ...filters, team: e.target.value })}
+            >
+              <option value="any">Any team</option>
+              {teams.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
-      <div className="m-news-chips" role="radiogroup" aria-label="Publisher">
-        {(
-          [
-            ['all', 'ALL'],
-            ['espn', 'ESPN'],
-            ['yahoo', 'YAHOO'],
-            ['user', 'ADDED BY YOU'],
-            ['mine', '☆ MY TEAMS'],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="radio"
-            aria-checked={chip === id}
-            onClick={() => setChip(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      </div>
-      {page == null ? (
-        <p role="status">Getting headlines…</p>
-      ) : items.length === 0 ? (
-        <p role="status">No stories match.</p>
+      {page?.stale && (
+        <p role="status" className="m-news-stale">
+          Can't reach the feeds right now · showing what was saved {updated ?? 'earlier'}
+        </p>
+      )}
+      {empty ? (
+        <p role="status" className="m-news-empty">
+          {empty}
+          {empty.startsWith('No stories match') && (
+            <button type="button" className="m-btn sm" onClick={() => setFilters(CLEAR)}>
+              Clear filters
+            </button>
+          )}
+          {empty.startsWith('All feeds are off') && (
+            <button type="button" className="m-btn sm" onClick={onFeeds}>
+              Manage feeds
+            </button>
+          )}
+        </p>
       ) : (
         groups.map((group) => (
           <section key={group.name} aria-label={group.name}>
@@ -154,12 +254,22 @@ export function News({
             <ul className="m-news-list">
               {group.items.map((item) => (
                 <li key={item.id}>
-                  <PhoneCard item={item} now={now} game={games.find((g) => g.id === item.gameId)} onOpen={onOpen} />
+                  <PhoneCard
+                    item={item}
+                    now={now}
+                    game={games.find((g) => g.id === item.gameId)}
+                    onOpen={onOpen}
+                  />
                 </li>
               ))}
             </ul>
           </section>
         ))
+      )}
+      {canMore && items.length > 0 && !empty && (
+        <button type="button" className="m-btn m-news-more" onClick={more}>
+          Show more
+        </button>
       )}
     </div>
   );
