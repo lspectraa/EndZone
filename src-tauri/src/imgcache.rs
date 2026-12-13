@@ -434,7 +434,8 @@ fn system_lookup(host: &str) -> std::io::Result<Vec<SocketAddr>> {
 
 /// The resolver of the picture client: a name a feed gave us connects only to public addresses
 /// (Dec 10 audit E10). Each redirect hop to a new host resolves through here again. A proxy the
-/// environment names is the one exception, since the proxy then looks the picture's host up.
+/// environment names is the one exception, since the proxy then looks the picture's host up;
+/// [`PublicDns::check_proxied`] covers that host instead.
 pub struct PublicDns {
     lookup: Arc<Lookup>,
     proxies: HashSet<String>,
@@ -447,8 +448,22 @@ impl PublicDns {
 
     /// The addresses `host` may be reached at; an error when it has none.
     pub fn addresses(&self, host: &str) -> Result<Vec<SocketAddr>, String> {
+        self.public(host, true)
+    }
+
+    /// Best-effort check before a download a proxy carries (2026-12-12 audit E1). The client
+    /// then sends `CONNECT host:443` and the proxy looks the host up, so [`Self::addresses`]
+    /// never sees it. The host is looked up here first and needs a public address, with no
+    /// proxy exception. The proxy's own answer still decides where it connects. IP literals
+    /// need no lookup: `https_logo` already applied the public rule to them.
+    pub fn check_proxied(&self, url: &reqwest::Url) -> Result<(), String> {
+        url.domain()
+            .map_or(Ok(()), |host| self.public(host, false).map(drop))
+    }
+
+    fn public(&self, host: &str, proxy_exempt: bool) -> Result<Vec<SocketAddr>, String> {
         let host = host.trim_end_matches('.').to_ascii_lowercase();
-        let proxy = self.proxies.contains(&host);
+        let proxy = proxy_exempt && self.proxies.contains(&host);
         if !proxy && endzone_core::sources::url::host_is_intranet(&host) {
             return Err("not a public host".into());
         }
@@ -556,24 +571,65 @@ fn proxy_host(value: &str) -> Option<String> {
     (!host.is_empty()).then_some(host)
 }
 
+/// Which proxy the picture client uses.
+enum ClientProxy {
+    /// None: the client looks every host up itself, through [`PublicDns`] (tests).
+    #[cfg(test)]
+    Off,
+    /// The proxies reqwest reads from the environment (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`).
+    Env,
+    /// One proxy for every https download (tests: a loopback stand-in).
+    #[cfg(test)]
+    Fixed(String),
+}
+
+/// Whether one redirect hop may be followed: [`allow_redirect`], and when a proxy carries the
+/// download, [`PublicDns::check_proxied`] too. That lookup blocks the client's runtime thread
+/// for the hop, which is fine for background picture downloads.
+fn hop_allowed(previous_hops: usize, url: &reqwest::Url, proxied: Option<&PublicDns>) -> bool {
+    allow_redirect(previous_hops, url.as_str())
+        && proxied.is_none_or(|dns| dns.check_proxied(url).is_ok())
+}
+
 /// The real downloader: https only on every hop, few redirects, no cookies (reqwest keeps no
 /// cookie store without the `cookies` feature), short timeouts, body read up to the cap, and
-/// only public addresses ([`PublicDns`]).
+/// only public addresses ([`PublicDns`]; through a proxy, [`PublicDns::check_proxied`]).
 pub struct HttpFetcher {
     client: reqwest::blocking::Client,
     max_file: usize,
+    /// Set when the environment names a proxy: each host is checked before it is requested.
+    proxied: Option<Arc<PublicDns>>,
 }
 
 impl HttpFetcher {
     pub fn new(max_file: usize) -> Result<HttpFetcher, String> {
         let dns = PublicDns::new(Arc::new(system_lookup), env_proxy_hosts());
-        Self::with_dns(max_file, dns, true)
+        Self::with_dns(max_file, dns, ClientProxy::Env)
     }
 
-    fn with_dns(max_file: usize, dns: PublicDns, proxies: bool) -> Result<HttpFetcher, String> {
-        let policy = reqwest::redirect::Policy::custom(|attempt| {
-            let ok = allow_redirect(attempt.previous().len(), attempt.url().as_str());
-            if ok {
+    fn with_dns(
+        max_file: usize,
+        dns: PublicDns,
+        proxy: ClientProxy,
+    ) -> Result<HttpFetcher, String> {
+        let dns = Arc::new(dns);
+        // A host the environment exempts with NO_PROXY is also checked first. That costs a
+        // second lookup and is harmless, since the resolver still checks it when it connects.
+        let proxied = match &proxy {
+            #[cfg(test)]
+            ClientProxy::Off => false,
+            ClientProxy::Env => !dns.proxies.is_empty(),
+            #[cfg(test)]
+            ClientProxy::Fixed(_) => true,
+        }
+        .then(|| dns.clone());
+        let hop_check = proxied.clone();
+        let policy = reqwest::redirect::Policy::custom(move |attempt| {
+            if hop_allowed(
+                attempt.previous().len(),
+                attempt.url(),
+                hop_check.as_deref(),
+            ) {
                 attempt.follow()
             } else {
                 attempt.stop()
@@ -584,14 +640,26 @@ impl HttpFetcher {
             .connect_timeout(Duration::from_secs(5))
             .redirect(policy)
             .https_only(true)
-            .dns_resolver(Arc::new(dns));
-        let builder = if proxies { builder } else { builder.no_proxy() };
+            .dns_resolver(dns);
+        let builder = match proxy {
+            #[cfg(test)]
+            ClientProxy::Off => builder.no_proxy(),
+            ClientProxy::Env => builder,
+            #[cfg(test)]
+            ClientProxy::Fixed(url) => {
+                builder.proxy(reqwest::Proxy::https(url).map_err(|e| e.to_string())?)
+            }
+        };
         // Same trust roots as the data fetcher (on Android the webpki roots plus the device CA
         // store with user-added CAs; the OS store elsewhere).
         let client = crate::net::tls_roots(builder)
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(HttpFetcher { client, max_file })
+        Ok(HttpFetcher {
+            client,
+            max_file,
+            proxied,
+        })
     }
 }
 
@@ -599,6 +667,10 @@ impl Fetcher for HttpFetcher {
     fn fetch(&self, url: &str) -> Result<Fetched, String> {
         if https_logo(Some(url)).is_none() {
             return Err("not an https image URL".into());
+        }
+        if let Some(dns) = &self.proxied {
+            let parsed = reqwest::Url::parse(url).map_err(|_| "not an https image URL")?;
+            dns.check_proxied(&parsed)?;
         }
         let resp = self
             .client
@@ -773,7 +845,7 @@ mod tests {
         };
         let dns = PublicDns::new(Arc::new(lookup), HashSet::new());
         // No proxy, so the only network step would be the (injected) lookup.
-        let fetcher = HttpFetcher::with_dns(NEWS_MAX_FILE, dns, false).unwrap();
+        let fetcher = HttpFetcher::with_dns(NEWS_MAX_FILE, dns, ClientProxy::Off).unwrap();
         assert!(fetcher.fetch("https://pics.example/a.png").is_err());
         assert_eq!(asked.load(Ordering::SeqCst), 1, "it failed at the lookup");
     }
@@ -801,7 +873,7 @@ mod tests {
             (conn.read(&mut b).ok()? == 1).then_some(b[0])
         });
         let (asked, dns) = counting_lookup();
-        let fetcher = HttpFetcher::with_dns(NEWS_MAX_FILE, dns, false).unwrap();
+        let fetcher = HttpFetcher::with_dns(NEWS_MAX_FILE, dns, ClientProxy::Off).unwrap();
         let sent = fetcher
             .client
             .get(format!("https://127.0.0.1:{}/a.png", addr.port()))
@@ -820,7 +892,7 @@ mod tests {
     #[test]
     fn a_non_public_literal_address_is_refused_before_any_connection() {
         let (asked, dns) = counting_lookup();
-        let fetcher = HttpFetcher::with_dns(NEWS_MAX_FILE, dns, false).unwrap();
+        let fetcher = HttpFetcher::with_dns(NEWS_MAX_FILE, dns, ClientProxy::Off).unwrap();
         for url in [
             "https://100.64.0.1/a.png",
             "https://100.100.100.100:8443/x.png",
@@ -871,6 +943,127 @@ mod tests {
             .resolve(public, 2)
             .is_some_and(|u| u.ends_with(&key(public))));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    /// A loopback stand-in for a corporate proxy. It records the first line of each request
+    /// (`CONNECT host:443 HTTP/1.1`) and refuses it, so nothing leaves the machine.
+    fn fake_proxy() -> (String, Arc<Mutex<Vec<String>>>) {
+        use std::io::{BufRead, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for conn in server.incoming() {
+                let Ok(mut conn) = conn else { return };
+                let Ok(read_half) = conn.try_clone() else {
+                    return;
+                };
+                let mut reader = std::io::BufReader::new(read_half);
+                let mut first = String::new();
+                let _ = reader.read_line(&mut first);
+                loop {
+                    let mut line = String::new();
+                    match reader.read_line(&mut line) {
+                        Ok(n) if n > 2 => continue,
+                        _ => break,
+                    }
+                }
+                // Logged before the answer, so a finished `fetch` has always been seen here.
+                log.lock().unwrap().push(first.trim_end().to_string());
+                let _ = conn.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n");
+            }
+        });
+        (url, seen)
+    }
+
+    /// `intranet.example.com` and `proxy.corp` have only private addresses.
+    fn proxied_lookup() -> (Arc<AtomicUsize>, PublicDns) {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let seen = asked.clone();
+        let lookup = move |host: &str| {
+            seen.fetch_add(1, Ordering::SeqCst);
+            match host {
+                "intranet.example.com" => Ok(vec![SocketAddr::new([10, 0, 0, 1].into(), 0)]),
+                "cdn.example.org" => Ok(vec![SocketAddr::new([93, 184, 216, 34].into(), 0)]),
+                _ => answers(host),
+            }
+        };
+        let proxies = HashSet::from(["proxy.corp".to_string()]);
+        (asked, PublicDns::new(Arc::new(lookup), proxies))
+    }
+
+    #[test]
+    fn a_proxied_picture_host_is_still_checked_for_public_addresses() {
+        // 2026-12-12 audit E1: through a proxy the client sends `CONNECT host:443` and the proxy
+        // looks the host up, so `PublicDns` never sees it when connecting.
+        let (proxy, seen) = fake_proxy();
+        let (asked, dns) = proxied_lookup();
+        let fetcher = HttpFetcher::with_dns(NEWS_MAX_FILE, dns, ClientProxy::Fixed(proxy)).unwrap();
+        // A public host goes through the proxy. The one lookup was the check; the client did
+        // not resolve the name itself.
+        assert!(
+            fetcher.fetch("https://cdn.example.org/a.png").is_err(),
+            "the proxy says 403"
+        );
+        assert_eq!(
+            seen.lock().unwrap().as_slice(),
+            ["CONNECT cdn.example.org:443 HTTP/1.1"]
+        );
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+        // Hosts with only private addresses never reach the proxy, the proxy's own name included.
+        for url in [
+            "https://intranet.example.com/a.png",
+            "https://INTRANET.example.com./a.png",
+            "https://proxy.corp/a.png",
+        ] {
+            assert_eq!(
+                fetcher.fetch(url).err().as_deref(),
+                Some("image host is not on the public internet"),
+                "{url}"
+            );
+        }
+        assert_eq!(seen.lock().unwrap().len(), 1, "no CONNECT for them");
+        // Without a proxy the resolver checks the host when it connects, so no extra lookup.
+        let (asked, dns) = proxied_lookup();
+        let direct = HttpFetcher::with_dns(NEWS_MAX_FILE, dns, ClientProxy::Off).unwrap();
+        assert!(direct.proxied.is_none());
+        assert!(direct.fetch("https://intranet.example.com/a.png").is_err());
+        assert_eq!(asked.load(Ordering::SeqCst), 1, "only the resolver asked");
+    }
+
+    #[test]
+    fn a_proxied_redirect_hop_is_checked_for_public_addresses() {
+        // The same rule on each redirect hop (`Policy::custom` calls `hop_allowed`).
+        let (asked, dns) = proxied_lookup();
+        let url = |s: &str| reqwest::Url::parse(s).unwrap();
+        let hop = url("https://intranet.example.com/a.png");
+        assert!(!hop_allowed(1, &hop, Some(&dns)));
+        assert!(!hop_allowed(
+            1,
+            &url("https://proxy.corp/a.png"),
+            Some(&dns)
+        ));
+        assert!(hop_allowed(
+            1,
+            &url("https://cdn.example.org/b.png"),
+            Some(&dns)
+        ));
+        assert!(hop_allowed(
+            1,
+            &url("https://93.184.216.34/b.png"),
+            Some(&dns)
+        ));
+        assert_eq!(asked.load(Ordering::SeqCst), 3, "a literal needs no lookup");
+        // Without a proxy the hop is left to the resolver; the old rules still apply.
+        assert!(hop_allowed(1, &hop, None));
+        assert!(!hop_allowed(1, &url("https://10.0.0.5/a.png"), None));
+        assert!(!hop_allowed(
+            MAX_REDIRECTS,
+            &url("https://cdn.example.org/b.png"),
+            Some(&dns)
+        ));
+        assert_eq!(asked.load(Ordering::SeqCst), 3);
     }
 
     #[test]

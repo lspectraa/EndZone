@@ -712,3 +712,24 @@ fn the_sources_panel_shows_the_cores_drm_notice() {
     assert!(panel.contains(&quoted), "DRM_NOTICE differs from the core");
     assert!(panel.contains("{DRM_NOTICE}"));
 }
+
+#[test]
+fn the_picture_download_doc_states_the_proxy_rule() {
+    // 2026-12-12 audit E1: the doc said "public addresses only" with no word on proxies.
+    let security = include_str!("../../docs/SECURITY.md");
+    let bullet: String = security
+        .lines()
+        .skip_while(|l| !l.contains("With an environment proxy the host check is best effort"))
+        .take_while(|l| !l.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(bullet.contains("`PublicDns::check_proxied`"), "{bullet}");
+    assert!(bullet.contains("still authoritative"), "{bullet}");
+    assert!(
+        bullet.contains("a_proxied_picture_host_is_still_checked_for_public_addresses"),
+        "{bullet}"
+    );
+    let imgcache = include_str!("imgcache.rs");
+    assert!(imgcache.contains("fn a_proxied_picture_host_is_still_checked_for_public_addresses()"));
+    assert!(imgcache.contains("fn a_proxied_redirect_hop_is_checked_for_public_addresses()"));
+}
