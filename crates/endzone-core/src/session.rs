@@ -1071,6 +1071,8 @@ pub enum PollTarget {
     WinProb(GameId),
     /// A page that names scoreboard paths. The string is the URL that was fetched.
     Discover(String),
+    /// A league's team list. The day's scoreboard does not include a team that is off.
+    Teams(Sport),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1117,6 +1119,11 @@ impl LivePoller {
 
     pub fn kind(&self) -> AdapterKind {
         self.adapter.kind()
+    }
+
+    /// Teams from the league lists, including ones with no game on this date.
+    pub fn catalog(&self) -> Vec<crate::model::CatalogTeam> {
+        self.adapter.catalog()
     }
 
     /// ESPN summary for a non-football board. Football already gets this body with plays.
@@ -1182,6 +1189,12 @@ impl LivePoller {
                 request,
             });
         }
+        for (sport, request) in self.adapter.take_roster(now) {
+            jobs.push(PollJob {
+                target: PollTarget::Teams(sport),
+                request,
+            });
+        }
         if self.pregame_due && self.last_scoreboard_games > 0 {
             if let Some(r) = self.adapter.pregame_request(&self.query) {
                 jobs.push(PollJob {
@@ -1232,6 +1245,22 @@ impl LivePoller {
                 }
                 Err(_) => {
                     self.adapter.discovery_failed(now);
+                    Ok(())
+                }
+            };
+        }
+        // A team list is not the scoreboard. A failure here must not mark the feed unhealthy
+        // or clear a status the scoreboard already set.
+        if let PollTarget::Teams(sport) = target {
+            return match response {
+                Ok(body) => {
+                    if !self.adapter.learn_roster(*sport, body) {
+                        self.adapter.roster_failed(*sport, now);
+                    }
+                    Ok(())
+                }
+                Err(_) => {
+                    self.adapter.roster_failed(*sport, now);
                     Ok(())
                 }
             };
@@ -1297,6 +1326,11 @@ impl LivePoller {
             PollTarget::Discover(url) => {
                 if self.adapter.learn_discovery(url, body) {
                     self.planner.request_scoreboard_now();
+                }
+            }
+            PollTarget::Teams(sport) => {
+                if !self.adapter.learn_roster(*sport, body) {
+                    self.adapter.roster_failed(*sport, now);
                 }
             }
         }
@@ -1495,13 +1529,10 @@ mod tests {
         p.sanitize();
         assert_eq!(p.news_feeds.len(), crate::news::BUILTIN_FEEDS.len());
         assert!(p.news_feeds.iter().all(|f| f.builtin));
-        let baseball = p
-            .news_feeds
-            .iter()
-            .find(|f| f.id == "espn-baseball")
-            .unwrap();
-        assert!(!baseball.enabled);
-        assert!(p.news_feeds.iter().any(|f| f.id == "espn-ncf" && f.enabled));
+        for row in crate::news::BUILTIN_FEEDS {
+            let saved = p.news_feeds.iter().find(|f| f.id == row.id).unwrap();
+            assert_eq!(saved.enabled, row.default_enabled, "{}", row.id);
+        }
     }
 
     #[test]
@@ -2135,6 +2166,46 @@ mod tests {
             p.health.status(10_000_000).map(|s| s.kind),
             Some(DataStatusKind::NoGames)
         );
+    }
+
+    #[test]
+    fn a_team_list_does_not_change_feed_health_and_keeps_off_day_teams() {
+        use crate::data::espn::EspnAdapter;
+        use crate::health::FetchFailure;
+        let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0), 0);
+        let jobs = p.due(1_000, &engine);
+        let teams = jobs
+            .iter()
+            .find(|j| matches!(j.target, PollTarget::Teams(Sport::CollegeFootball)))
+            .expect("college team list");
+        assert!(teams.request.url.contains("/teams?limit=1000"));
+        let host = "site.example.org";
+        let off = FetchFailure::Offline { host: host.into() };
+        p.ingest_response(&mut engine, 1_000, &teams.target, host, Err(&off))
+            .unwrap();
+        assert_eq!(p.health.status(1_000), None);
+        assert!(p.catalog().is_empty());
+
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0), 0);
+        let jobs = p.due(1_000, &engine);
+        let target = jobs
+            .iter()
+            .find(|j| matches!(j.target, PollTarget::Teams(_)))
+            .unwrap()
+            .target
+            .clone();
+        let body = r#"{"sports":[{"leagues":[{"teams":[{"team":{"id":"3","abbreviation":"RMC","displayName":"Red Mesa","color":"112233","isActive":true}}]}]}]}"#;
+        p.ingest_response(&mut engine, 1_000, &target, host, Ok(body))
+            .unwrap();
+        assert_eq!(p.health.status(1_000), None);
+        let team = p
+            .catalog()
+            .into_iter()
+            .find(|t| t.name == "Red Mesa")
+            .unwrap();
+        assert_eq!(team.id, "3");
+        assert_eq!(team.sport, Sport::CollegeFootball);
     }
 
     #[test]

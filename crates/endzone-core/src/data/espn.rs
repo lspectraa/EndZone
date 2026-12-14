@@ -28,13 +28,14 @@
 //! sends, and what this parser leaves unused, is written up in `docs/ESPN_DATA.md`.
 
 use super::parse::{
-    classify_play_type, finalize_plays, parse_clock, parse_iso8601_ms, placeholder_color,
+    classify_play_type, derive_abbr, finalize_plays, parse_clock, parse_iso8601_ms,
+    placeholder_color, team_color,
 };
 use super::{AdapterKind, DataAdapter, DataError, PlaysUpdate, SlateQuery};
 use crate::http::{encode_query, CallKind, HttpRequest};
 use crate::model::{
-    BaseballState, Broadcast, Game, GameStatus, InningHalf, Play, Pregame, Side, Situation,
-    SoccerState, Sport, Team, TeamStat, WinProb, WinProbPoint,
+    BaseballState, Broadcast, CatalogTeam, Game, GameStatus, InningHalf, Play, Pregame, Side,
+    Situation, SoccerState, Sport, Team, TeamStat, WinProb, WinProbPoint,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -58,6 +59,9 @@ pub struct EspnAdapter {
     /// League number → relative scoreboard path, learned from the provider.
     learned: BTreeMap<u32, String>,
     discover: Discover,
+    /// Teams from each league list, including ones with no game on this date.
+    roster: BTreeMap<Sport, Vec<CatalogTeam>>,
+    roster_state: BTreeMap<Sport, ListFetch>,
 }
 
 impl EspnAdapter {
@@ -69,6 +73,8 @@ impl EspnAdapter {
             favorites: Vec::new(),
             learned: BTreeMap::new(),
             discover: Discover::default(),
+            roster: BTreeMap::new(),
+            roster_state: BTreeMap::new(),
         }
     }
 
@@ -135,6 +141,39 @@ impl EspnAdapter {
             .iter()
             .find(|(s, _)| *s == sport)
             .map(|(_, path)| path.clone())
+    }
+
+    /// College is always listed. A typed path or a favorite whose path is already known is too.
+    fn roster_sports(&self) -> Vec<Sport> {
+        let mut sports = vec![Sport::CollegeFootball];
+        for (sport, _) in &self.sport_paths {
+            if !sports.contains(sport) {
+                sports.push(*sport);
+            }
+        }
+        for spec in BOARDS {
+            if self.favorites.iter().any(|f| f == spec.favorite)
+                && self.path_for(spec).is_some()
+                && !sports.contains(&spec.sport)
+            {
+                sports.push(spec.sport);
+            }
+        }
+        sports
+    }
+
+    fn teams_request(&self, sport: Sport, path: &str) -> HttpRequest {
+        let groups = if sport == Sport::CollegeFootball {
+            format!("&groups={COLLEGE_DIVISION_GROUP}")
+        } else if sport == Sport::CollegeBasketball {
+            format!("&groups={COLLEGE_BASKETBALL_GROUP}")
+        } else {
+            String::new()
+        };
+        HttpRequest::get(
+            CallKind::Scoreboard,
+            format!("{}/{path}/teams?limit=1000{groups}", self.sports_root()),
+        )
     }
 
     fn unresolved(&self) -> Vec<&'static BoardSpec> {
@@ -390,6 +429,16 @@ const BOARDS: &[BoardSpec] = &[
         fixed: None,
     },
 ];
+
+/// One league's team list: asked once, then left alone until a failure's wait is over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ListFetch {
+    Idle,
+    InFlight,
+    Ready,
+    /// Don't ask again until this time.
+    Wait(u64),
+}
 
 #[derive(Debug, Clone)]
 enum DiscoverPhase {
@@ -1003,6 +1052,12 @@ struct EspnTeam {
     /// Logo variants (`rel` tags such as `"full"`, `"default"`, `"dark"`).
     #[serde(default)]
     logos: Vec<EspnLogo>,
+    /// Absent on a scoreboard competitor. A team list uses it to drop retired clubs.
+    #[serde(default)]
+    is_active: Option<bool>,
+    /// Absent on a scoreboard competitor. A team list uses it to drop all-star sides.
+    #[serde(default)]
+    is_all_star: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1228,6 +1283,69 @@ struct SummaryWp {
 
 fn to_u8(v: Option<i16>) -> Option<u8> {
     v.filter(|d| (1..=99).contains(d)).map(|d| d as u8)
+}
+
+#[derive(Debug, Deserialize)]
+struct TeamListBody {
+    #[serde(default)]
+    sports: Vec<TeamListSport>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TeamListSport {
+    #[serde(default)]
+    leagues: Vec<TeamListLeague>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TeamListLeague {
+    #[serde(default, deserialize_with = "skip_bad")]
+    teams: Vec<TeamListSlot>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TeamListSlot {
+    team: EspnTeam,
+}
+
+/// Teams from a league list. Inactive clubs and all-star sides are left out.
+fn parse_team_list(sport: Sport, body: &str) -> Result<Vec<CatalogTeam>, DataError> {
+    let page: TeamListBody = serde_json::from_str(body).map_err(DataError::json("ESPN teams"))?;
+    let mut teams = Vec::new();
+    let mut seen = BTreeSet::new();
+    for sport_row in page.sports {
+        for league in sport_row.leagues {
+            for slot in league.teams {
+                let team = slot.team;
+                if team.is_active == Some(false) || team.is_all_star == Some(true) {
+                    continue;
+                }
+                let id = team.id.trim();
+                let name = team.display_name.trim();
+                if id.is_empty() || name.is_empty() || !seen.insert(id.to_string()) {
+                    continue;
+                }
+                let abbr = {
+                    let short = team.abbreviation.trim();
+                    if short.is_empty() {
+                        derive_abbr(name)
+                    } else {
+                        short.to_string()
+                    }
+                };
+                teams.push(CatalogTeam {
+                    id: id.to_string(),
+                    name: name.to_string(),
+                    abbr,
+                    sport,
+                    color: team_color(team.color.as_deref(), id),
+                    logo: team.best_logo(),
+                });
+            }
+        }
+    }
+    teams.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    Ok(teams)
 }
 
 fn team_of(c: &Competitor) -> Team {
@@ -1808,6 +1926,64 @@ impl DataAdapter for EspnAdapter {
 
     fn discovery_failed(&mut self, _now: crate::model::Millis) {
         self.bump_discovery();
+    }
+
+    fn take_roster(&mut self, now: crate::model::Millis) -> Vec<(Sport, HttpRequest)> {
+        if !self.enabled {
+            return Vec::new();
+        }
+        let mut jobs = Vec::new();
+        for sport in self.roster_sports() {
+            let due = match self
+                .roster_state
+                .get(&sport)
+                .copied()
+                .unwrap_or(ListFetch::Idle)
+            {
+                ListFetch::Idle => true,
+                ListFetch::Wait(at) => now >= at,
+                ListFetch::InFlight | ListFetch::Ready => false,
+            };
+            if !due {
+                continue;
+            }
+            let Some(path) = self.path_for_sport(sport) else {
+                continue;
+            };
+            self.roster_state.insert(sport, ListFetch::InFlight);
+            jobs.push((sport, self.teams_request(sport, &path)));
+        }
+        jobs
+    }
+
+    fn learn_roster(&mut self, sport: Sport, body: &str) -> bool {
+        let Ok(teams) = parse_team_list(sport, body) else {
+            return false;
+        };
+        self.roster.insert(sport, teams);
+        self.roster_state.insert(sport, ListFetch::Ready);
+        true
+    }
+
+    fn roster_failed(&mut self, sport: Sport, now: crate::model::Millis) {
+        if self.roster_state.get(&sport).copied() == Some(ListFetch::InFlight) {
+            self.roster_state
+                .insert(sport, ListFetch::Wait(now.saturating_add(600_000)));
+        }
+    }
+
+    fn catalog(&self) -> Vec<CatalogTeam> {
+        let mut teams = Vec::new();
+        for list in self.roster.values() {
+            teams.extend(list.iter().cloned());
+        }
+        teams.sort_by(|a, b| {
+            a.sport
+                .cmp(&b.sport)
+                .then(a.name.cmp(&b.name))
+                .then(a.id.cmp(&b.id))
+        });
+        teams
     }
 }
 
@@ -2837,5 +3013,61 @@ mod tests {
             .detail
             .unwrap();
         assert_eq!(pro.sport, Sport::ProFootball);
+    }
+
+    #[test]
+    fn the_team_list_keeps_a_club_that_is_not_on_today_board() {
+        let mut a =
+            EspnAdapter::new(true).with_sport_paths([(Sport::Hockey, "hockey/ice-club".into())]);
+        let jobs = a.take_roster(0);
+        assert!(jobs.iter().any(|(sport, req)| {
+            *sport == Sport::CollegeFootball
+                && req
+                    .url
+                    .contains("/football/college-football/teams?limit=1000&groups=80")
+        }));
+        assert!(jobs.iter().any(|(sport, req)| {
+            *sport == Sport::Hockey && req.url.contains("/hockey/ice-club/teams?limit=1000")
+        }));
+        assert!(
+            a.take_roster(1).is_empty(),
+            "a list in flight is not asked twice"
+        );
+        let body = r#"{"sports":[{"leagues":[{"teams":[
+            {"team":{"id":"99","abbreviation":"RMC","displayName":"Red Mesa","color":"8d3b2f","isActive":true,"logos":[{"href":"https://cdn.example.org/rmc.png","rel":["full"]}]}},
+            {"team":{"id":"7","abbreviation":"ALL","displayName":"All Stars","isAllStar":true,"isActive":true}},
+            {"team":{"id":"8","abbreviation":"OLD","displayName":"Old Club","isActive":false}}
+        ]}]}]}"#;
+        assert!(a.learn_roster(Sport::CollegeFootball, body));
+        let catalog = a.catalog();
+        assert_eq!(catalog.len(), 1);
+        assert_eq!(catalog[0].name, "Red Mesa");
+        assert_eq!(catalog[0].abbr, "RMC");
+        assert_eq!(catalog[0].sport, Sport::CollegeFootball);
+        assert_eq!(catalog[0].color, "#8d3b2f");
+        assert_eq!(
+            catalog[0].logo.as_deref(),
+            Some("https://cdn.example.org/rmc.png")
+        );
+        assert!(
+            a.take_roster(2).is_empty(),
+            "a stored list is not fetched again"
+        );
+
+        let mut failed = EspnAdapter::new(true);
+        let _ = failed.take_roster(0);
+        assert!(!failed.learn_roster(Sport::CollegeFootball, "not json"));
+        failed.roster_failed(Sport::CollegeFootball, 0);
+        assert!(
+            failed
+                .take_roster(1)
+                .iter()
+                .all(|(sport, _)| *sport != Sport::CollegeFootball),
+            "a bad list waits before it is asked again"
+        );
+        assert!(failed
+            .take_roster(600_000)
+            .iter()
+            .any(|(sport, _)| *sport == Sport::CollegeFootball));
     }
 }

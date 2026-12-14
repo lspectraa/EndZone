@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use endzone_core::engine::GameView;
-use endzone_core::model::Team;
+use endzone_core::model::{CatalogTeam, Team};
 
 use crate::imgcache::{self, ImageCache};
 
@@ -101,6 +101,15 @@ impl LogoCache {
     fn rewrite_teams<'a>(&self, teams: impl IntoIterator<Item = &'a mut Team>, now: u64) {
         for t in teams {
             t.logo = t.logo.as_deref().and_then(|u| self.resolve(u, now));
+        }
+    }
+
+    /// Local URLs for a league list. Does not queue downloads: a full college list would
+    /// fill the queue ahead of the teams that are actually on screen. An uncached logo
+    /// becomes the monogram.
+    pub fn rewrite_roster(&self, teams: &mut [CatalogTeam], now: u64) {
+        for t in teams {
+            t.logo = t.logo.as_deref().and_then(|u| self.inner.cached(u, now));
         }
     }
 

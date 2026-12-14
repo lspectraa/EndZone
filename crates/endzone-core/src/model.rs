@@ -109,6 +109,20 @@ pub enum Sport {
     Soccer,
 }
 
+/// A team from the league list, not from today's scoreboard. Favorites can star a team
+/// that has no game on the date being shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogTeam {
+    pub id: String,
+    pub name: String,
+    pub abbr: String,
+    pub sport: Sport,
+    pub color: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
+}
+
 /// Seconds in one half of a soccer match.
 const SOCCER_HALF_SECS: u32 = 45 * 60;
 /// Seconds in one half of soccer extra time.

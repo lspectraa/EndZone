@@ -11,7 +11,7 @@ pub mod slate;
 
 use crate::detail::GameDetail;
 use crate::http::HttpRequest;
-use crate::model::{Game, Pregame, Situation, Sport, WinProbPoint};
+use crate::model::{CatalogTeam, Game, Pregame, Situation, Sport, WinProbPoint};
 use serde::{Deserialize, Serialize};
 
 pub use crate::model::Play;
@@ -151,5 +151,28 @@ pub trait DataAdapter: Send + Sync {
     /// One discovery request failed. The next poll can try a later step.
     fn discovery_failed(&mut self, now: crate::model::Millis) {
         let _ = now;
+    }
+
+    /// League team lists, once per sport. These are not the day's games: a team with no
+    /// game on this date is still in the list so it can be starred.
+    fn take_roster(&mut self, now: crate::model::Millis) -> Vec<(Sport, crate::http::HttpRequest)> {
+        let _ = now;
+        Vec::new()
+    }
+
+    /// Read one team-list response. True when the list was stored.
+    fn learn_roster(&mut self, sport: Sport, body: &str) -> bool {
+        let _ = (sport, body);
+        false
+    }
+
+    /// One team-list request failed. The next poll can try again later.
+    fn roster_failed(&mut self, sport: Sport, now: crate::model::Millis) {
+        let _ = (sport, now);
+    }
+
+    /// Every team learned from the league lists.
+    fn catalog(&self) -> Vec<CatalogTeam> {
+        Vec::new()
     }
 }

@@ -1,4 +1,4 @@
-import type { GameView } from '../types';
+import type { GameView, RosterTeam } from '../types';
 import { boardFor } from './boards';
 
 /** A team the user starred. Names come from the live feed or from what they typed. */
@@ -77,6 +77,79 @@ export function teamsFromGames(games: GameView[]): TeamGroup[] {
   groups.sort((a, b) => a.label.localeCompare(b.label));
   return groups;
 }
+
+/**
+ * A full sport's list is longer than a day's slate (a college bye week, a hockey off-day).
+ * At this size and under, every team is shown. Above it, teams that are not playing and
+ * not already starred wait for a search.
+ */
+export const ROSTER_SHOW_ALL = 48;
+
+/** Teams on the scoreboard plus the league list. A team in both is kept once. */
+export function teamsForFavorites(games: GameView[], roster: readonly RosterTeam[] = []): TeamGroup[] {
+  const groups = teamsFromGames(games);
+  for (const team of roster) {
+    const board = boardFor(team.sport);
+    let group = groups.find((g) => g.sportId === board.favoriteId);
+    if (!group) {
+      group = {
+        sportId: board.favoriteId,
+        label: `${board.sport} · ${board.league}`,
+        teams: [],
+      };
+      groups.push(group);
+    }
+    if (group.teams.some((t) => t.id === team.id)) continue;
+    group.teams.push({
+      id: team.id,
+      name: team.name,
+      abbr: team.abbr,
+      sport: board.favoriteId,
+    });
+  }
+  for (const group of groups) {
+    group.teams.sort((a, b) => a.name.localeCompare(b.name));
+  }
+  groups.sort((a, b) => a.label.localeCompare(b.label));
+  return groups;
+}
+
+/** Which of `teams` to draw. A search matches the name or the abbreviation. */
+export function visibleFavoriteTeams(
+  teams: readonly FavoriteTeam[],
+  saved: readonly FavoriteTeam[],
+  onSlate: ReadonlySet<string>,
+  query: string,
+): FavoriteTeam[] {
+  const q = query.trim().toLowerCase();
+  if (q) {
+    return teams.filter((t) => t.name.toLowerCase().includes(q) || t.abbr.toLowerCase().includes(q));
+  }
+  if (teams.length <= ROSTER_SHOW_ALL) return [...teams];
+  return teams.filter(
+    (t) =>
+      onSlate.has(favoriteKey(t.sport, t.id)) ||
+      saved.some((s) => favoriteKey(s.sport, s.id) === favoriteKey(t.sport, t.id)),
+  );
+}
+
+/** Fictional schools that are not on the demo slate. Keep in step with `demo::catalog`. */
+export const PREVIEW_ROSTER: RosterTeam[] = [
+  {
+    id: 'rmc',
+    name: 'Red Mesa',
+    abbr: 'RMC',
+    sport: 'college_football',
+    color: '#8d3b2f',
+  },
+  {
+    id: 'nln',
+    name: 'Northline',
+    abbr: 'NLN',
+    sport: 'hockey',
+    color: '#2f5f8d',
+  },
+];
 
 export function favoriteGroups(): { group: string; sports: FavoriteSport[] }[] {
   const groups: { group: string; sports: FavoriteSport[] }[] = [];

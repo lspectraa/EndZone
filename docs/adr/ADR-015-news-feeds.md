@@ -12,7 +12,7 @@ The publishers' RSS terms are ESPN `https://www.espn.com/espn/news/story?page=rs
 
 ## Decision
 
-1. Six built-in feeds (the Tier 1 table) live in a reviewed const table. Prefs store only the id,
+1. Built-in feeds (the Tier 1 table: ESPN and Yahoo Sports for each sport the app follows) live in a reviewed const table. Prefs store only the id,
    whether the feed is on, and the user's order. The URL is never taken from the settings file.
 2. Show the headline, the publisher's teaser as plain text, the thumbnail, the date, the author
    and the categories, with the feed's name as attribution. Never render article bodies

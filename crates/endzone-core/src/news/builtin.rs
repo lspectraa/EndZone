@@ -17,7 +17,8 @@ pub struct BuiltinFeed {
 const ESPN_TERMS: &str = "https://www.espn.com/espn/news/story?page=rssinfo";
 const YAHOO_TERMS: &str = "https://legal.yahoo.com/xw/en/yahoo/terms/otos/index.html";
 
-/// ESPN and Yahoo Sports, Tier 1. Order is the default duplicate preference (top wins).
+/// ESPN and Yahoo Sports, Tier 1, one pair for every sport the app follows.
+/// Order is the default duplicate preference (top wins).
 pub const BUILTIN_FEEDS: &[BuiltinFeed] = &[
     BuiltinFeed {
         id: "espn-ncf",
@@ -34,6 +35,24 @@ pub const BUILTIN_FEEDS: &[BuiltinFeed] = &[
         label: "Yahoo Sports College Football",
         url: "https://sports.yahoo.com/college-football/rss/",
         sport: Sport::CollegeFootball,
+        default_enabled: true,
+        terms_url: YAHOO_TERMS,
+    },
+    BuiltinFeed {
+        id: "espn-pro-football",
+        publisher: "ESPN",
+        label: "ESPN Pro Football",
+        url: "https://www.espn.com/espn/rss/nfl/news",
+        sport: Sport::ProFootball,
+        default_enabled: true,
+        terms_url: ESPN_TERMS,
+    },
+    BuiltinFeed {
+        id: "yahoo-pro-football",
+        publisher: "Yahoo Sports",
+        label: "Yahoo Sports Pro Football",
+        url: "https://sports.yahoo.com/nfl/rss/",
+        sport: Sport::ProFootball,
         default_enabled: true,
         terms_url: YAHOO_TERMS,
     },
@@ -56,6 +75,42 @@ pub const BUILTIN_FEEDS: &[BuiltinFeed] = &[
         terms_url: YAHOO_TERMS,
     },
     BuiltinFeed {
+        id: "espn-pro-basketball",
+        publisher: "ESPN",
+        label: "ESPN Pro Basketball",
+        url: "https://www.espn.com/espn/rss/nba/news",
+        sport: Sport::Basketball,
+        default_enabled: true,
+        terms_url: ESPN_TERMS,
+    },
+    BuiltinFeed {
+        id: "yahoo-pro-basketball",
+        publisher: "Yahoo Sports",
+        label: "Yahoo Sports Pro Basketball",
+        url: "https://sports.yahoo.com/nba/rss/",
+        sport: Sport::Basketball,
+        default_enabled: true,
+        terms_url: YAHOO_TERMS,
+    },
+    BuiltinFeed {
+        id: "espn-hockey",
+        publisher: "ESPN",
+        label: "ESPN Hockey",
+        url: "https://www.espn.com/espn/rss/nhl/news",
+        sport: Sport::Hockey,
+        default_enabled: true,
+        terms_url: ESPN_TERMS,
+    },
+    BuiltinFeed {
+        id: "yahoo-hockey",
+        publisher: "Yahoo Sports",
+        label: "Yahoo Sports Hockey",
+        url: "https://sports.yahoo.com/nhl/rss/",
+        sport: Sport::Hockey,
+        default_enabled: true,
+        terms_url: YAHOO_TERMS,
+    },
+    BuiltinFeed {
         id: "espn-soccer",
         publisher: "ESPN",
         label: "ESPN Soccer",
@@ -65,13 +120,31 @@ pub const BUILTIN_FEEDS: &[BuiltinFeed] = &[
         terms_url: ESPN_TERMS,
     },
     BuiltinFeed {
+        id: "yahoo-soccer",
+        publisher: "Yahoo Sports",
+        label: "Yahoo Sports Soccer",
+        url: "https://sports.yahoo.com/soccer/rss/",
+        sport: Sport::Soccer,
+        default_enabled: true,
+        terms_url: YAHOO_TERMS,
+    },
+    BuiltinFeed {
         id: "espn-baseball",
         publisher: "ESPN",
         label: "ESPN Baseball",
         url: "https://www.espn.com/espn/rss/mlb/news",
         sport: Sport::Baseball,
-        default_enabled: false,
+        default_enabled: true,
         terms_url: ESPN_TERMS,
+    },
+    BuiltinFeed {
+        id: "yahoo-baseball",
+        publisher: "Yahoo Sports",
+        label: "Yahoo Sports Baseball",
+        url: "https://sports.yahoo.com/mlb/rss/",
+        sport: Sport::Baseball,
+        default_enabled: true,
+        terms_url: YAHOO_TERMS,
     },
 ];
 
@@ -131,7 +204,23 @@ mod tests {
             assert!(!f.publisher.is_empty() && !f.label.is_empty());
             assert!(feed_key(f.url).is_some());
         }
-        assert_eq!(ids.len(), 6);
+        assert_eq!(ids.len(), 14);
+        for sport in [
+            Sport::CollegeFootball,
+            Sport::ProFootball,
+            Sport::CollegeBasketball,
+            Sport::Basketball,
+            Sport::Hockey,
+            Sport::Soccer,
+            Sport::Baseball,
+        ] {
+            assert!(
+                BUILTIN_FEEDS
+                    .iter()
+                    .any(|f| f.sport == sport && f.default_enabled),
+                "{sport:?} needs an enabled feed"
+            );
+        }
         let yahoo = "https://sports.yahoo.com/college-football/rss.xml";
         assert_eq!(feed_key(yahoo), feed_key(BUILTIN_FEEDS[1].url));
     }

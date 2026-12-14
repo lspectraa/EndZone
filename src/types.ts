@@ -147,6 +147,16 @@ export type Sport =
   | 'college_basketball'
   | 'soccer';
 
+/** A team from the league list, including one with no game on this date. */
+export interface RosterTeam {
+  id: string;
+  name: string;
+  abbr: string;
+  sport: Sport;
+  color: string;
+  logo?: string | null;
+}
+
 /** ESPN summary for "The game in numbers". Absent on CFBD and until a panel asks. */
 export interface GameDetail {
   gameId: string;

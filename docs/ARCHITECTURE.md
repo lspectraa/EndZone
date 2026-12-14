@@ -193,7 +193,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   (Settings → Timing). Each request runs on its own short-lived thread. Then it ticks the engine and emits a `snapshot` event.
   Errors become rate-limited toasts with the key scrubbed. Bodies are capped at 8 MB, and
   requests time out after 12 s.
-- **Commands** mirror `src/bridge/types.ts` and the phone bridge (43, the `COMMANDS` list in
+- **Commands** mirror `src/bridge/types.ts` and the phone bridge (44, the `COMMANDS` list in
   `build.rs`):
   - `get_snapshot`, `engine_command` (a tagged enum; includes the phone's slot commands)
   - `get_settings`, `save_settings`, `set_secret`, `retry_data`
@@ -204,6 +204,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     `refresh_source`, `find_streams`, `test_stream`, `pin_stream`, `addon_details`
   - `watch_game`, `list_linear_channels`, `watch_channel`
   - `get_news`, `get_feeds`, `check_feed`, `refresh_news`, `open_news`, `game_detail`
+  - `team_catalog` (league teams for Favorites, including ones with no game on this date)
   - `open_external`, `open_provider_window` (desktop only)
   - `save_state_now` (desktop only; the updater saves the learned state before an install or
     relaunch exits the app)

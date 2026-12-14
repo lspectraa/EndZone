@@ -349,6 +349,7 @@ export function mockBridge(snap: UiSnapshot = snapshot(), settings: Settings = D
     watchChannel: vi.fn(async () => 0),
     tryMirror: vi.fn(async () => sources),
     findAnother: vi.fn(async () => 0),
+    teamCatalog: vi.fn(async () => []),
     getNews: vi.fn(async () => ({
       items: [],
       rev: 0,

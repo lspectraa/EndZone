@@ -13,6 +13,7 @@ import type {
   FoundStream,
   NewsPage,
   NewsQuery,
+  RosterTeam,
   LinearChannel,
   ManifestRead,
   SaveSourceRequest,
@@ -175,6 +176,9 @@ export class TauriBridge implements Bridge {
   }
   getNews(query?: NewsQuery): Promise<NewsPage> {
     return call('get_news', { query: query ?? null });
+  }
+  teamCatalog(): Promise<RosterTeam[]> {
+    return call('team_catalog');
   }
   getFeeds(): Promise<FeedStatusView[]> {
     return call('get_feeds');

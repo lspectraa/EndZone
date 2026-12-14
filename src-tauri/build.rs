@@ -36,6 +36,7 @@ const COMMANDS: &[&str] = &[
     "list_linear_channels",
     "watch_channel",
     "get_news",
+    "team_catalog",
     "get_feeds",
     "check_feed",
     "refresh_news",

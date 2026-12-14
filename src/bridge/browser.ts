@@ -1,3 +1,4 @@
+import { PREVIEW_ROSTER } from '../lib/favorites';
 import { FINAL_AUTO_CLOSE_MS } from '../lib/finals';
 import { gameOff } from '../lib/format';
 import { afterCursor, newestFirst } from '../lib/newsFormat';
@@ -17,6 +18,7 @@ import type {
   NewsItem,
   NewsPage,
   NewsQuery,
+  RosterTeam,
   GameView,
   LinearChannel,
   SaveSourceRequest,
@@ -1153,6 +1155,10 @@ export class BrowserBridge implements Bridge {
         : [],
     );
     return [...DEMO_NEWS, ...fromFrame].sort(newestFirst);
+  }
+
+  async teamCatalog(): Promise<RosterTeam[]> {
+    return PREVIEW_ROSTER;
   }
 
   async getNews(query?: NewsQuery): Promise<NewsPage> {

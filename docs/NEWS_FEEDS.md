@@ -1,6 +1,6 @@
 # News feeds you can add yourself
 
-EndZone ships six reviewed feeds (ESPN and Yahoo Sports). They live only in
+EndZone ships reviewed ESPN and Yahoo Sports feeds for every sport it follows. They live only in
 `crates/endzone-core/src/news/builtin.rs`. This page is a reading list for people who want more.
 Nothing here is fetched, bundled or turned on. Paste an address in Manage feeds only if you are
 allowed to use it. The app shows the headline, the publisher's teaser, a picture, the date, the
@@ -8,7 +8,7 @@ author and the categories, and opens the article in the browser. It never shows 
 
 ## Tier 2 — add it yourself if you are allowed to
 
-These are the publishers a 2026-12 feasibility read listed after the built-in six. Each one is
+These are the publishers a 2026-12 feasibility read listed after the first built-in feeds. Each one is
 your feed to add, not EndZone's.
 
 - **CBS.** The terms read for this report are restrictive. Add the feed only if those terms allow
@@ -19,8 +19,8 @@ your feed to add, not EndZone's.
 - **SIDEARM school feeds.** Many athletics sites publish their own feed. Add the school's address
   only when that school lets you.
 - **SB Nation.** Add it only if the site's terms allow this kind of reader.
-- **MLB.com.** The built-in baseball row is the ESPN baseball feed, and it is off until you turn
-  it on. An MLB.com feed is separate. Add it only if you are allowed to.
+- **MLB.com.** Baseball news ships as the ESPN and Yahoo baseball feeds. An MLB.com feed is
+  separate. Add it only if you are allowed to.
 - **BBC.** Add a sport feed only if the BBC's terms allow it for the way you use EndZone.
 
 ## Tier 3 — not supported

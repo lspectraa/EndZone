@@ -1,9 +1,23 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Bridge } from '../bridge';
 import { cleanSportPath } from '../bridge';
-import type { EspnSportPath, ExtraBoardSport, GameView, Settings, Team, TileView } from '../types';
+import type {
+  EspnSportPath,
+  ExtraBoardSport,
+  GameView,
+  RosterTeam,
+  Settings,
+  Team,
+  TileView,
+} from '../types';
 import { boardFor } from '../lib/boards';
-import { favoriteGroups, favoriteKey, teamsFromGames, type FavoriteTeam } from '../lib/favorites';
+import {
+  favoriteGroups,
+  favoriteKey,
+  teamsForFavorites,
+  visibleFavoriteTeams,
+  type FavoriteTeam,
+} from '../lib/favorites';
 import { Dialog } from './Dialog';
 import { Heading, KickerLine } from './Heading';
 import { TeamLogo } from './TeamLogo';
@@ -183,17 +197,32 @@ function ExtraBoards({ saved, onSave }: { saved: EspnSportPath[]; onSave: (rows:
 /** Team buttons grouped by sport; each shows the team's logo (or its monogram). */
 function FavoriteTeams({
   games,
+  roster,
   saved,
   onToggle,
 }: {
   games: GameView[];
+  roster: RosterTeam[];
   saved: FavoriteTeam[];
   onToggle: (team: FavoriteTeam, on: boolean) => void;
 }) {
-  const groups = teamsFromGames(games);
+  const [query, setQuery] = useState('');
+  const groups = teamsForFavorites(games, roster);
   const marks = new Map<string, Pick<Team, 'abbr' | 'color' | 'logo'>>();
+  const onSlate = new Set<string>();
   for (const g of games) {
-    for (const t of [g.away, g.home]) marks.set(favoriteKey(boardFor(g.sport).favoriteId, t.id), t);
+    const sport = boardFor(g.sport).favoriteId;
+    for (const t of [g.away, g.home]) {
+      const key = favoriteKey(sport, t.id);
+      marks.set(key, t);
+      onSlate.add(key);
+    }
+  }
+  for (const team of roster) {
+    const key = favoriteKey(boardFor(team.sport).favoriteId, team.id);
+    if (!marks.has(key)) {
+      marks.set(key, { abbr: team.abbr || team.name, color: team.color, logo: team.logo });
+    }
   }
   for (const team of saved) {
     const label =
@@ -208,38 +237,68 @@ function FavoriteTeams({
       group.teams.unshift(team);
     }
   }
-  if (groups.length === 0) {
-    return <p className="hint">Teams on the scoreboard show up here. Star one on the home page too.</p>;
-  }
+  const shown = groups
+    .map((group) => ({
+      ...group,
+      teams: visibleFavoriteTeams(group.teams, saved, onSlate, query),
+    }))
+    .filter((group) => group.teams.length > 0);
+  const hidden = groups.reduce((n, group) => {
+    const visible = visibleFavoriteTeams(group.teams, saved, onSlate, query).length;
+    return n + Math.max(0, group.teams.length - visible);
+  }, 0);
   return (
     <>
-      {groups.map((group) => (
-        <div key={group.sportId} className="tgroup" role="group" aria-label={group.label}>
-          <span className="tgroup-l" aria-hidden="true">
-            {group.label}
-          </span>
-          <div className="teamgrid">
-            {group.teams.map((team) => {
-              const key = favoriteKey(team.sport, team.id);
-              const on = saved.some((t) => favoriteKey(t.sport, t.id) === key);
-              const mark = marks.get(key) ?? { abbr: team.abbr || team.name, color: 'var(--surf-3)' };
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className="tbtn"
-                  aria-pressed={on}
-                  onClick={() => onToggle(team, on)}
-                >
-                  <TeamLogo team={mark} size={46} />
-                  {team.abbr || team.name}
-                  {team.abbr ? <span className="sr-only">, {team.name}</span> : null}
-                </button>
-              );
-            })}
+      <div className="inrow">
+        <input
+          className="inp"
+          type="search"
+          aria-label="Find a team"
+          placeholder="Find a team"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
+      {hidden > 0 && !query.trim() && shown.length > 0 && (
+        <p className="hint">Search to add a team that is not playing today.</p>
+      )}
+      {shown.length === 0 ? (
+        <p className="hint">
+          {query.trim()
+            ? 'No teams match.'
+            : hidden > 0
+              ? 'Search to add a team that is not playing today.'
+              : 'Teams show up here once a score feed has loaded.'}
+        </p>
+      ) : (
+        shown.map((group) => (
+          <div key={group.sportId} className="tgroup" role="group" aria-label={group.label}>
+            <span className="tgroup-l" aria-hidden="true">
+              {group.label}
+            </span>
+            <div className="teamgrid">
+              {group.teams.map((team) => {
+                const key = favoriteKey(team.sport, team.id);
+                const on = saved.some((t) => favoriteKey(t.sport, t.id) === key);
+                const mark = marks.get(key) ?? { abbr: team.abbr || team.name, color: 'var(--surf-3)' };
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className="tbtn"
+                    aria-pressed={on}
+                    onClick={() => onToggle(team, on)}
+                  >
+                    <TeamLogo team={mark} size={46} />
+                    {team.abbr || team.name}
+                    {team.abbr ? <span className="sr-only">, {team.name}</span> : null}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      ))}
+        ))
+      )}
     </>
   );
 }
@@ -401,6 +460,25 @@ export function SettingsPanel({
   const [playlist, setPlaylist] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [srcSummary, setSrcSummary] = useState('');
+  const [roster, setRoster] = useState<RosterTeam[]>([]);
+  useEffect(() => {
+    if (tab !== 'fav') return;
+    let live = true;
+    const load = () => {
+      void bridge
+        .teamCatalog()
+        .then((rows) => {
+          if (live) setRoster(rows);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const id = window.setInterval(load, 5_000);
+    return () => {
+      live = false;
+      window.clearInterval(id);
+    };
+  }, [bridge, tab]);
   useEffect(() => {
     let live = true;
     void bridge
@@ -574,9 +652,10 @@ export function SettingsPanel({
     fav: () => (
       <>
         <SectionHead id="fav" n="03" title="Favorites" total={total}>
-          Star the sports you follow. Pick teams from the scoreboard, grouped by sport. The director gives
-          your teams a bonus (more when they are close and late), and the first sport you star a smaller one.
-          A game gets a stream when you press Watch.
+          Star the sports you follow. Pick teams from the list, grouped by sport. A team with no game today
+          can still be starred; search when the list is long. The director gives your teams a bonus (more when
+          they are close and late), and the first sport you star a smaller one. A game gets a stream when you
+          press Watch.
         </SectionHead>
         <div className="grid2">
           <Box span title="Sports">
@@ -607,13 +686,10 @@ export function SettingsPanel({
               </div>
             ))}
           </Box>
-          <Box
-            span
-            title="Teams · from the scoreboard"
-            aside={`${s.favoriteTeams.length} starred · up to 40`}
-          >
+          <Box span title="Teams" aside={`${s.favoriteTeams.length} starred · up to 40`}>
             <FavoriteTeams
               games={games}
+              roster={roster}
               saved={s.favoriteTeams}
               onToggle={(team, on) => {
                 if (!on && s.favoriteTeams.length >= 40) {
@@ -808,14 +884,12 @@ export function SettingsPanel({
     news: () => (
       <>
         <SectionHead id="news" n="08" title="News & clips" total={total}>
-          EndZone ships a few news feeds (ESPN, Yahoo Sports) that you can turn off, and no clip channels. Stories
-          open in your browser.
+          EndZone ships a few news feeds (ESPN, Yahoo Sports) that you can turn off, and no clip channels.
+          Stories open in your browser.
         </SectionHead>
         <div className="grid2">
           <Box span title="News feeds" aside={`${s.newsFeeds.filter((f) => f.enabled).length} on`}>
-            <p>
-              Turn feeds on or off, change their order, or add one of your own.
-            </p>
+            <p>Turn feeds on or off, change their order, or add one of your own.</p>
             <button type="button" className="fbtn sm" onClick={onManageFeeds}>
               Manage feeds
             </button>

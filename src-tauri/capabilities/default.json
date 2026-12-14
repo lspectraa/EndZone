@@ -35,6 +35,7 @@
     "allow-list-linear-channels",
     "allow-watch-channel",
     "allow-get-news",
+    "allow-team-catalog",
     "allow-get-feeds",
     "allow-check-feed",
     "allow-refresh-news",

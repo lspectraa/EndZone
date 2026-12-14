@@ -348,6 +348,42 @@ describe('SettingsPanel', () => {
     });
   });
 
+  it('stars a team that is not playing today', async () => {
+    const { bridge, user } = open(DEFAULT_SETTINGS, { games: [game('g1')] });
+    vi.mocked(bridge.teamCatalog).mockResolvedValue([
+      { id: 'rmc', name: 'Red Mesa', abbr: 'RMC', sport: 'college_football', color: '#8d3b2f' },
+    ]);
+    await user.click(tab('Favorites'));
+    const rmc = await screen.findByRole('button', { name: 'RMC, Red Mesa' });
+    expect(rmc).toHaveAttribute('aria-pressed', 'false');
+    await user.click(rmc);
+    expect(bridge.saveSettings).toHaveBeenCalledWith({
+      favoriteTeams: [{ id: 'rmc', name: 'Red Mesa', abbr: 'RMC', sport: 'college_football' }],
+    });
+  });
+
+  it('hides a long list of teams that are not playing until you search', async () => {
+    const { bridge, user } = open(DEFAULT_SETTINGS, { games: [game('g1')] });
+    const extra = Array.from({ length: 49 }, (_, i) => ({
+      id: `s${i}`,
+      name: `School ${i}`,
+      abbr: `S${i}`,
+      sport: 'college_football' as const,
+      color: '#112233',
+    }));
+    vi.mocked(bridge.teamCatalog).mockResolvedValue([
+      ...extra,
+      { id: 'rmc', name: 'Red Mesa', abbr: 'RMC', sport: 'college_football', color: '#8d3b2f' },
+    ]);
+    await user.click(tab('Favorites'));
+    expect(await screen.findByRole('button', { name: 'CWT, Coldwater Tech' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'RMC, Red Mesa' })).toBeNull();
+    expect(screen.getByText('Search to add a team that is not playing today.')).toBeInTheDocument();
+    await user.type(screen.getByRole('searchbox', { name: 'Find a team' }), 'mesa');
+    expect(await screen.findByRole('button', { name: 'RMC, Red Mesa' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'CWT, Coldwater Tech' })).toBeNull();
+  });
+
   it('saves a favorite sport from the major-sport list', async () => {
     const { bridge, user } = open();
     await user.click(tab('Favorites'));

@@ -8,12 +8,12 @@ use crate::settings::{SecretKind, SettingsView, Store, Stored};
 use endzone_core::data::cfbd::CfbdAdapter;
 use endzone_core::data::espn::EspnAdapter;
 use endzone_core::data::{AdapterKind, DataAdapter};
-use endzone_core::demo::{DemoDriver, DEMO_SEED};
+use endzone_core::demo::{self, DemoDriver, DEMO_SEED};
 use endzone_core::engine::{Command, CommandResult, Engine, EngineMode, UiSnapshot};
 use endzone_core::health::{self, DataStatus, FetchFailure};
 use endzone_core::http::HttpRequest;
 use endzone_core::media;
-use endzone_core::model::{Game, GameStatus, Millis, Situation, Sport, Team};
+use endzone_core::model::{CatalogTeam, Game, GameStatus, Millis, Situation, Sport, Team};
 use endzone_core::news::schedule::{self, FeedState, SchedulePolicy};
 use endzone_core::news::store::{NewsPage, NewsQuery, NewsStore, RankCtx};
 use endzone_core::news::{self, FeedRun, FeedStatusView, ItemFeed, NewsCard};
@@ -1401,6 +1401,23 @@ impl Runtime {
             Some(s) => s.clone(),
             None => self.tick(now),
         }
+    }
+
+    /// League teams, including ones with no game on this date. Logos are local cache
+    /// URLs when one is already on disk; nothing new is queued from this list.
+    pub fn team_catalog(&self, now: Millis) -> Vec<CatalogTeam> {
+        let mut teams = match &self.mode {
+            Mode::Demo { .. } => demo::catalog(),
+            Mode::Live { poller, .. } => poller.as_ref().map(|p| p.catalog()).unwrap_or_default(),
+        };
+        if let Some(cache) = &self.logos {
+            cache.rewrite_roster(&mut teams, now);
+        } else {
+            for team in &mut teams {
+                team.logo = None;
+            }
+        }
+        teams
     }
 
     /// Whether a picture sample is due. Live mode uses the wall clock; demo mode uses

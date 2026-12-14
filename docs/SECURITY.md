@@ -21,7 +21,7 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 ## IPC surface
 
-The shell exposes **43 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
+The shell exposes **44 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
 pass 2 added `retry_data`, which takes no arguments and only clears the data-feed backoff; the
 mirror, game and linear-channel commands came with the source work; the Android app added
 `mobile_media`; the auto updater (2026-12-06, ADR-013) added the five Android update commands.
@@ -44,6 +44,7 @@ and `src/bridge/mobileNative.ts`, and another checks that this page names each o
   `undo_remove_source`, `list_channels`, `check_source`, `refresh_source`, `find_streams`,
   `test_stream`, `pin_stream`, `addon_details`
 - **Games and channels:** `watch_game`, `list_linear_channels`, `watch_channel`
+- **Favorites:** `team_catalog` (league teams, including ones with no game on this date; logos are local cache URLs only)
 - **Outside the app:** `open_external`, `open_provider_window` (desktop only)
 - **Desktop updates:** `save_state_now` (desktop only; no arguments, saves the learned state)
 - **Phone:** `mobile_media` (Android only)
@@ -110,6 +111,7 @@ Input checks on the commands:
 | `save_settings` | known keys only; ranges clamped; feed URLs validated; built-in feed URLs come from the table, never from the patch; ESPN needs the acknowledgement |
 | `set_secret` | ≤ 256 characters, no control characters. It never returns the value; the UI only gets "set (…last 4)" |
 | `get_news` | query fields clamped (`limit ≤ 60`); returns plain text and local image URLs only |
+| `team_catalog` | no arguments; returns league teams already learned, with logos rewritten to the local cache |
 | `get_feeds` | no arguments |
 | `check_feed` | URL through `parse_http_url`; bounded probe (2 MiB, same redirect rules); nothing saved |
 | `refresh_news` | optional feed id must exist |

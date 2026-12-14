@@ -10,6 +10,7 @@ import type {
   GameDetail,
   NewsPage,
   NewsQuery,
+  RosterTeam,
   FoundStream,
   LinearChannel,
   ManifestRead,
@@ -85,6 +86,8 @@ export interface Bridge {
   /** Search the catalogs again and replace this tile with a stream at a different address. */
   findAnother(tile: number): Promise<number>;
   getNews(query?: NewsQuery): Promise<NewsPage>;
+  /** League teams, including ones with no game on this date. */
+  teamCatalog(): Promise<RosterTeam[]>;
   getFeeds(): Promise<FeedStatusView[]>;
   checkFeed(url: string): Promise<FeedCheck>;
   refreshNews(feedId?: string): Promise<void>;
@@ -110,10 +113,24 @@ export const DEFAULT_SETTINGS: Settings = {
   newsFeeds: [
     { id: 'espn-ncf', label: 'ESPN College Football', url: '', enabled: true, builtin: true },
     { id: 'yahoo-cfb', label: 'Yahoo Sports College Football', url: '', enabled: true, builtin: true },
+    { id: 'espn-pro-football', label: 'ESPN Pro Football', url: '', enabled: true, builtin: true },
+    { id: 'yahoo-pro-football', label: 'Yahoo Sports Pro Football', url: '', enabled: true, builtin: true },
     { id: 'espn-ncb', label: 'ESPN College Basketball', url: '', enabled: true, builtin: true },
     { id: 'yahoo-cbb', label: 'Yahoo Sports College Basketball', url: '', enabled: true, builtin: true },
+    { id: 'espn-pro-basketball', label: 'ESPN Pro Basketball', url: '', enabled: true, builtin: true },
+    {
+      id: 'yahoo-pro-basketball',
+      label: 'Yahoo Sports Pro Basketball',
+      url: '',
+      enabled: true,
+      builtin: true,
+    },
+    { id: 'espn-hockey', label: 'ESPN Hockey', url: '', enabled: true, builtin: true },
+    { id: 'yahoo-hockey', label: 'Yahoo Sports Hockey', url: '', enabled: true, builtin: true },
     { id: 'espn-soccer', label: 'ESPN Soccer', url: '', enabled: true, builtin: true },
-    { id: 'espn-baseball', label: 'ESPN Baseball', url: '', enabled: false, builtin: true },
+    { id: 'yahoo-soccer', label: 'Yahoo Sports Soccer', url: '', enabled: true, builtin: true },
+    { id: 'espn-baseball', label: 'ESPN Baseball', url: '', enabled: true, builtin: true },
+    { id: 'yahoo-baseball', label: 'Yahoo Sports Baseball', url: '', enabled: true, builtin: true },
   ],
   newsOnLive: true,
   newsFillTiles: true,

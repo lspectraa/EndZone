@@ -3,7 +3,7 @@
 
 use crate::engine::{Command, CommandResult, Engine, EngineConfig, EngineMode, UiSnapshot};
 use crate::media::Clip;
-use crate::model::{DetectionMode, Millis, PlayType, Side, Team};
+use crate::model::{CatalogTeam, DetectionMode, Millis, PlayType, Side, Sport, Team};
 use crate::news::NewsCard;
 use crate::replay::{
     apply_event, engine_for, feed_stream_signals, tile_sources, Fixture, FixtureEvent,
@@ -29,6 +29,29 @@ fn team(abbr: &str, name: &str, color: &str, rank: Option<u8>) -> Team {
         logo: None,
         conference: None,
     }
+}
+
+/// Fictional schools that are not on the demo slate, so Favorites can still star them.
+/// Keep these in step with `PREVIEW_ROSTER` in `src/lib/favorites.ts`.
+pub fn catalog() -> Vec<CatalogTeam> {
+    vec![
+        CatalogTeam {
+            id: "rmc".into(),
+            name: "Red Mesa".into(),
+            abbr: "RMC".into(),
+            sport: Sport::CollegeFootball,
+            color: "#8d3b2f".into(),
+            logo: None,
+        },
+        CatalogTeam {
+            id: "nln".into(),
+            name: "Northline".into(),
+            abbr: "NLN".into(),
+            sport: Sport::Hockey,
+            color: "#2f5f8d".into(),
+            logo: None,
+        },
+    ]
 }
 
 /// The fictional teams used across demo data (from the UI mockups).
@@ -533,6 +556,21 @@ pub fn export_timeline(seed: u64, seconds: u64, every_ms: u64) -> Vec<UiSnapshot
 mod tests {
     use super::*;
     use crate::model::GameStatus;
+
+    #[test]
+    fn catalog_teams_are_not_on_the_slate() {
+        let playing: Vec<String> = teams()
+            .into_iter()
+            .flat_map(|(a, b)| [a.id, b.id])
+            .collect();
+        for team in catalog() {
+            assert!(
+                !playing.iter().any(|id| id == &team.id),
+                "{} is on the slate",
+                team.name
+            );
+        }
+    }
 
     /// The snapshot's Auto shape is the rail's: 1 + n while one game leads the runner-up by more
     /// than the switch margin, the equal grid once the top games are within it. The demo has

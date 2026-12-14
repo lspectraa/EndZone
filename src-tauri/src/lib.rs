@@ -1554,6 +1554,12 @@ fn get_news(
     state.lock().get_news(now_ms(), query)
 }
 
+/// Teams from the league list, including ones with no game on this date.
+#[tauri::command]
+fn team_catalog(state: State<'_, AppState>) -> Vec<endzone_core::model::CatalogTeam> {
+    state.lock().team_catalog(now_ms())
+}
+
 /// Every feed in the user's order, with its last result.
 #[tauri::command]
 fn get_feeds(state: State<'_, AppState>) -> Vec<endzone_core::news::FeedStatusView> {
@@ -1929,6 +1935,7 @@ pub fn run() {
             list_linear_channels,
             watch_channel,
             get_news,
+            team_catalog,
             get_feeds,
             check_feed,
             refresh_news,

@@ -13,13 +13,13 @@
 
 use super::parse::{
     classify_play_type, derive_abbr, finalize_plays, parse_clock, parse_down_distance,
-    parse_iso8601_ms, placeholder_color, side_of,
+    parse_iso8601_ms, placeholder_color, side_of, team_color,
 };
 use super::{AdapterKind, DataAdapter, DataError, PlaysUpdate, SlateQuery};
 use crate::http::{encode_query, CallKind, Header, HttpRequest};
 use crate::model::{
-    Broadcast, Game, GameStatus, Millis, Play, Pregame, SeasonType, Side, Situation, Sport, Team,
-    WinProb, WinProbPoint,
+    Broadcast, CatalogTeam, Game, GameStatus, Millis, Play, Pregame, SeasonType, Side, Situation,
+    Sport, Team, WinProb, WinProbPoint,
 };
 use crate::secret::Secret;
 use serde::Deserialize;
@@ -39,6 +39,8 @@ struct RosterEntry {
 struct Roster {
     by_id: BTreeMap<String, RosterEntry>,
     by_name: BTreeMap<String, RosterEntry>,
+    /// Every school from `/teams`, including ones with no game today.
+    teams: Vec<CatalogTeam>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,6 +157,10 @@ struct CfbdTeamRow {
     alternate_names: Vec<String>,
     #[serde(default)]
     mascot: Option<String>,
+    #[serde(default)]
+    color: Option<String>,
+    #[serde(default)]
+    logos: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -339,14 +345,42 @@ fn roster_from(body: &str) -> Result<Roster, DataError> {
         if let Some(id) = row.id.as_ref() {
             let key = id_string(id);
             if !key.is_empty() {
-                roster.by_id.insert(key, entry.clone());
+                roster.by_id.insert(key.clone(), entry.clone());
+                if !school.is_empty() && !roster.teams.iter().any(|t| t.id == key) {
+                    let abbr = entry
+                        .abbr
+                        .clone()
+                        .filter(|a| !a.is_empty())
+                        .unwrap_or_else(|| derive_abbr(school));
+                    roster.teams.push(CatalogTeam {
+                        id: key,
+                        name: school.to_string(),
+                        abbr,
+                        sport: Sport::CollegeFootball,
+                        color: team_color(row.color.as_deref(), school),
+                        logo: catalog_logo(&row.logos),
+                    });
+                }
             }
         }
         if !school.is_empty() {
             roster.by_name.insert(school.to_lowercase(), entry);
         }
     }
+    roster
+        .teams
+        .sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
     Ok(roster)
+}
+
+/// Dark-background logo when one is listed, else the first https logo.
+fn catalog_logo(logos: &[String]) -> Option<String> {
+    let https = |u: &str| crate::data::parse::https_logo(Some(u));
+    logos
+        .iter()
+        .filter(|u| u.to_ascii_lowercase().contains("dark"))
+        .find_map(|u| https(u))
+        .or_else(|| logos.iter().find_map(|u| https(u)))
 }
 
 /// The team logo when the response carries one: a `logos` entry drawn for dark backgrounds
@@ -627,6 +661,10 @@ impl DataAdapter for CfbdAdapter {
         }
     }
 
+    fn catalog(&self) -> Vec<CatalogTeam> {
+        self.roster.teams.clone()
+    }
+
     fn pregame_request(&self, q: &SlateQuery) -> Option<HttpRequest> {
         let mut path = format!("/metrics/wp/pregame?year={}", q.year);
         if let Some(w) = q.week {
@@ -820,6 +858,16 @@ mod tests {
             a.take_discovery(2).is_empty(),
             "a learned roster is not fetched again"
         );
+        let catalog = a.catalog();
+        assert_eq!(
+            catalog.len(),
+            2,
+            "both schools, whether or not they play today"
+        );
+        assert!(catalog
+            .iter()
+            .any(|t| t.id == "30" && t.name == "USC" && t.abbr == "USC"));
+        assert!(catalog.iter().any(|t| t.id == "9" && t.name == "Lakeshire"));
         let board = r#"[{
             "id":1,"status":"in_progress","period":1,"clock":"12:00",
             "homeTeam":{"id":9,"name":"Lakeshire","points":0},

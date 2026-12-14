@@ -7,6 +7,7 @@
 //! placeholders or private addresses.
 
 use endzone_core::model::SourceKind;
+use endzone_core::news::BUILTIN_FEEDS;
 use endzone_core::secret::Secret;
 use endzone_core::session::{DataAdapterId, Prefs};
 use endzone_core::sim::Rng;
@@ -491,7 +492,11 @@ fn settings_patches_from_the_ui_are_clamped() {
             assert!((0.1..=1.0).contains(&p.highlight_discount), "{patch:?}");
             assert!(p.data_adapter != DataAdapterId::Espn || p.espn_personal_use_ack);
             let users = p.news_feeds.iter().filter(|f| !f.builtin).count();
-            assert!(users <= 20 && p.news_feeds.len() <= 26 && p.clip_playlists.len() <= 10);
+            assert!(
+                users <= 20
+                    && p.news_feeds.len() <= 20 + BUILTIN_FEEDS.len()
+                    && p.clip_playlists.len() <= 10
+            );
             for f in &p.news_feeds {
                 url::parse_http_url(&f.url).unwrap();
                 assert!(!f.label.is_empty() && f.label.chars().count() <= 40);

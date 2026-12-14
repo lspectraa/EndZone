@@ -243,6 +243,19 @@ pub fn https_logo(raw: Option<&str>) -> Option<String> {
     Some(parsed.url)
 }
 
+/// `#rrggbb` from a feed colour (`112233` or `#112233`). Anything else is a placeholder.
+pub fn team_color(raw: Option<&str>, id: &str) -> String {
+    let Some(c) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return placeholder_color(id);
+    };
+    let hex = c.trim_start_matches('#');
+    if hex.len() == 6 && hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        format!("#{}", hex.to_ascii_lowercase())
+    } else {
+        placeholder_color(id)
+    }
+}
+
 /// Placeholder team colour from an id (used when a feed has no colours).
 pub fn placeholder_color(id: &str) -> String {
     const PALETTE: [&str; 12] = [
