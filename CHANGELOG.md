@@ -40,10 +40,10 @@ Requested by Spectra on 2026-12-10 (approved mockups `endzone-news/2026-12-10/fi
 - **Fixed:** a spare multiview tile stayed blank when more tiles existed than were shown.
 - **Security:** the CSP `img-src` adds only the local `ezimg:` scheme; feeds are parsed as plain
   text in the core. Picture and logo downloads connect to public addresses only, including a
-  URL whose host is a raw IP address (2026-12-11 audit E1). With an environment proxy
-  (`HTTPS_PROXY`, `ALL_PROXY`) the proxy resolves host names, so EndZone looks each picture host
-  up first and refuses it without a public address; the proxy's own resolver still decides where
-  it connects (2026-12-12 audit E1).
+  URL whose host is a raw IP address (2026-12-11 audit E1). Through a proxy (`HTTPS_PROXY`,
+  `ALL_PROXY`, or on macOS and Windows the OS proxy settings) the proxy resolves host names, so
+  EndZone looks each picture host up first, proxy or not, and refuses it without a public
+  address; the proxy's own resolver still decides where it connects (2026-12-12 audit E1).
 - **Docs:** ADR-015 (news feeds), ADR-016 (finals auto-close); AGENTS.md news rule updated.
 
 ## [0.2.0] — 2026-12-09

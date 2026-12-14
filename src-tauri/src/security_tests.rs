@@ -719,17 +719,25 @@ fn the_picture_download_doc_states_the_proxy_rule() {
     let security = include_str!("../../docs/SECURITY.md");
     let bullet: String = security
         .lines()
-        .skip_while(|l| !l.contains("With an environment proxy the host check is best effort"))
-        .take_while(|l| !l.trim().is_empty())
+        .skip_while(|l| !l.contains("Through a proxy the host check is best effort"))
+        .skip(1)
+        .take_while(|l| l.starts_with("  "))
         .collect::<Vec<_>>()
         .join(" ");
     assert!(bullet.contains("`PublicDns::check_proxied`"), "{bullet}");
     assert!(bullet.contains("still authoritative"), "{bullet}");
-    assert!(
-        bullet.contains("a_proxied_picture_host_is_still_checked_for_public_addresses"),
-        "{bullet}"
-    );
-    let imgcache = include_str!("imgcache.rs");
-    assert!(imgcache.contains("fn a_proxied_picture_host_is_still_checked_for_public_addresses()"));
-    assert!(imgcache.contains("fn a_proxied_redirect_hop_is_checked_for_public_addresses()"));
+    // Desktop builds also follow the OS proxy settings on macOS and Windows.
+    assert!(bullet.contains("`system-proxy`"), "{bullet}");
+    assert!(bullet.contains("OS proxy settings"), "{bullet}");
+    for test in [
+        "a_proxied_picture_host_is_still_checked_for_public_addresses",
+        "a_proxied_redirect_hop_is_checked_for_public_addresses",
+        "the_app_client_checks_hosts_first_even_with_no_proxy_in_the_environment",
+    ] {
+        assert!(bullet.contains(test), "{test}: {bullet}");
+        assert!(
+            include_str!("imgcache.rs").contains(&format!("fn {test}()")),
+            "{test}"
+        );
+    }
 }

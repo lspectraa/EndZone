@@ -540,8 +540,9 @@ impl std::future::Future for DnsJob {
     }
 }
 
-/// Host names of the proxies reqwest takes from the environment (it reads only these variables
-/// without its `system-proxy` feature). Values are never logged.
+/// Host names of the proxies the environment names. Values are never logged. On macOS and
+/// Windows desktop builds reqwest also follows the OS proxy settings, which this doesn't read:
+/// its `system-proxy` feature comes on through `tauri-plugin-updater`'s default features.
 fn env_proxy_hosts() -> HashSet<String> {
     [
         "HTTPS_PROXY",
@@ -576,16 +577,17 @@ enum ClientProxy {
     /// None: the client looks every host up itself, through [`PublicDns`] (tests).
     #[cfg(test)]
     Off,
-    /// The proxies reqwest reads from the environment (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`).
+    /// The proxies reqwest finds: the environment (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`) and,
+    /// on macOS and Windows desktop builds, the OS proxy settings.
     Env,
     /// One proxy for every https download (tests: a loopback stand-in).
     #[cfg(test)]
     Fixed(String),
 }
 
-/// Whether one redirect hop may be followed: [`allow_redirect`], and when a proxy carries the
-/// download, [`PublicDns::check_proxied`] too. That lookup blocks the client's runtime thread
-/// for the hop, which is fine for background picture downloads.
+/// Whether one redirect hop may be followed: [`allow_redirect`], and when the client checks
+/// hosts first (always in the app), [`PublicDns::check_proxied`] too. That lookup blocks the
+/// client's runtime thread for the hop, which is fine for background picture downloads.
 fn hop_allowed(previous_hops: usize, url: &reqwest::Url, proxied: Option<&PublicDns>) -> bool {
     allow_redirect(previous_hops, url.as_str())
         && proxied.is_none_or(|dns| dns.check_proxied(url).is_ok())
@@ -597,7 +599,7 @@ fn hop_allowed(previous_hops: usize, url: &reqwest::Url, proxied: Option<&Public
 pub struct HttpFetcher {
     client: reqwest::blocking::Client,
     max_file: usize,
-    /// Set when the environment names a proxy: each host is checked before it is requested.
+    /// Set in the app: each host is checked before it is requested and on each redirect hop.
     proxied: Option<Arc<PublicDns>>,
 }
 
@@ -613,12 +615,14 @@ impl HttpFetcher {
         proxy: ClientProxy,
     ) -> Result<HttpFetcher, String> {
         let dns = Arc::new(dns);
-        // A host the environment exempts with NO_PROXY is also checked first. That costs a
-        // second lookup and is harmless, since the resolver still checks it when it connects.
+        // The app checks every host first, proxy or not: a proxy from the OS settings (macOS,
+        // Windows) can't be seen here, so an empty environment doesn't mean no proxy. Without a
+        // proxy (or for a NO_PROXY host) that costs one more lookup per download and hop and is
+        // harmless, since the resolver checks the host again when it connects.
         let proxied = match &proxy {
             #[cfg(test)]
             ClientProxy::Off => false,
-            ClientProxy::Env => !dns.proxies.is_empty(),
+            ClientProxy::Env => true,
             #[cfg(test)]
             ClientProxy::Fixed(_) => true,
         }
@@ -1064,6 +1068,17 @@ mod tests {
             Some(&dns)
         ));
         assert_eq!(asked.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn the_app_client_checks_hosts_first_even_with_no_proxy_in_the_environment() {
+        // 2026-12-12 audit E1: on macOS and Windows desktop builds reqwest also follows the OS
+        // proxy settings (`system-proxy`, on through tauri-plugin-updater's defaults), which
+        // EndZone can't see. So the app's client checks each host first even when the
+        // environment names no proxy. Building the client makes no network call.
+        let dns = PublicDns::new(Arc::new(answers), HashSet::new());
+        let fetcher = HttpFetcher::with_dns(NEWS_MAX_FILE, dns, ClientProxy::Env).unwrap();
+        assert!(fetcher.proxied.is_some());
     }
 
     #[test]
