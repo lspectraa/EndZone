@@ -1,7 +1,7 @@
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { Player } from '../players';
-import { DOCK_IDLE_MS, useDockState } from '../lib/useDockState';
+import { DOCK_IDLE_MS, controlBarFromH, useDockState } from '../lib/useDockState';
 import { tileSize } from '../lib/multiview';
 import { game, liveBrk, tile } from '../test/fixtures';
 import type { DockProps } from './Dock';
@@ -455,13 +455,27 @@ describe('Control bar', () => {
     fireEvent.click(within(strip).getByRole('button', { name: /Controls/ }));
     expect(p.onCollapse).toHaveBeenCalledWith(false);
   });
+
+  it('reports the collapse handle closed while the fullscreen bar is hidden', () => {
+    const hidden = render(<Dock {...dockProps({ fullscreen: true, up: false, collapsed: true })} />);
+    expect(hidden.container.querySelector('.dhandle')).toHaveAttribute('aria-expanded', 'false');
+    hidden.unmount();
+    const shown = render(<Dock {...dockProps({ fullscreen: true, up: true, collapsed: true })} />);
+    expect(shown.container.querySelector('.dhandle')).toHaveAttribute('aria-expanded', 'true');
+  });
 });
 
 describe('useDockState', () => {
+  it('opens an auto-hidden bar on the first H and collapses an open one', () => {
+    expect(controlBarFromH(false, false)).toBe('open');
+    expect(controlBarFromH(false, true)).toBe('collapse');
+    expect(controlBarFromH(true, false)).toBe('expand');
+  });
+
   beforeEach(() => localStorage.removeItem('endzone.dock'));
   afterEach(() => vi.useRealTimers());
 
-  it('drops the expanded bar to the strip after 2.6 s idle, and activity brings it back', () => {
+  it('drops the expanded bar to the strip after 2.6 s idle, and a pointer move leaves it there', () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useDockState());
     expect(result.current.up).toBe(true);
@@ -470,7 +484,9 @@ describe('useDockState', () => {
     act(() => vi.advanceTimersByTime(200));
     expect(result.current.up).toBe(false);
     expect(result.current.collapsed).toBe(false);
-    act(() => void window.dispatchEvent(new Event('pointermove')));
+    act(() => window.dispatchEvent(new PointerEvent('pointermove', { clientY: 4 })));
+    expect(result.current.up).toBe(false);
+    act(() => result.current.poke());
     expect(result.current.up).toBe(true);
   });
 
@@ -500,11 +516,9 @@ describe('useDockState', () => {
     result.current.dockRef.current = bar;
     act(() => outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
     expect(result.current.up).toBe(false);
-    act(() => void window.dispatchEvent(new Event('pointermove')));
+    act(() => window.dispatchEvent(new PointerEvent('pointermove', { clientY: 4 })));
     expect(result.current.up).toBe(false);
-    act(() => window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })));
-    act(() => vi.advanceTimersByTime(0));
-    act(() => void window.dispatchEvent(new Event('pointermove')));
+    act(() => result.current.poke());
     expect(result.current.up).toBe(true);
     act(() => onBar.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
     expect(result.current.up).toBe(true);
@@ -512,7 +526,7 @@ describe('useDockState', () => {
     outside.remove();
   });
 
-  it('a press that is cancelled or loses the window does not keep the bar down (Dec 9 audit E9)', () => {
+  it('a cancelled press leaves the bar down, and pointer movement does not restore it', () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useDockState());
     const bar = document.createElement('div');
@@ -522,18 +536,65 @@ describe('useDockState', () => {
     act(() => outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
     expect(result.current.up).toBe(false);
     act(() => window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true })));
-    act(() => vi.advanceTimersByTime(0));
-    act(() => void window.dispatchEvent(new Event('pointermove')));
+    act(() => result.current.poke());
     expect(result.current.up).toBe(true);
     act(() => outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
     expect(result.current.up).toBe(false);
-    act(() => void window.dispatchEvent(new Event('pointermove')));
+    act(() => window.dispatchEvent(new PointerEvent('pointermove', { clientY: 4 })));
     expect(result.current.up).toBe(false);
-    act(() => void window.dispatchEvent(new Event('blur')));
-    act(() => void window.dispatchEvent(new Event('pointermove')));
-    expect(result.current.up).toBe(true);
     bar.remove();
     outside.remove();
+  });
+
+  it('stays collapsed when it is not an overlay', () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useDockState());
+    act(() => result.current.setCollapsed(true));
+    act(() => window.dispatchEvent(new Event('pointermove')));
+    expect(result.current.up).toBe(false);
+    expect(result.current.collapsed).toBe(true);
+    expect(localStorage.getItem('endzone.dock')).toBe('collapsed');
+  });
+
+  it('overlay mode ignores pointer and key movement and still toggles without saving a collapsed choice', () => {
+    vi.useFakeTimers();
+    localStorage.setItem('endzone.dock', 'collapsed');
+    const { result } = renderHook(() => useDockState({ overlay: true }));
+    expect(result.current.collapsed).toBe(true);
+    expect(result.current.up).toBe(true);
+    act(() => result.current.quiet());
+    expect(result.current.up).toBe(false);
+    act(() => window.dispatchEvent(new PointerEvent('pointermove', { clientY: 4 })));
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' })));
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: '1' })));
+    expect(result.current.up).toBe(false);
+    expect(localStorage.getItem('endzone.dock')).toBe('collapsed');
+    act(() => result.current.toggleOverlay());
+    expect(result.current.up).toBe(true);
+    act(() => window.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+    expect(result.current.up).toBe(false);
+    act(() => result.current.toggleOverlay());
+    expect(result.current.up).toBe(true);
+    act(() => vi.advanceTimersByTime(DOCK_IDLE_MS));
+    expect(result.current.up).toBe(false);
+    act(() => result.current.toggleOverlay());
+    expect(result.current.up).toBe(true);
+    act(() => result.current.toggleOverlay());
+    expect(result.current.up).toBe(false);
+    expect(result.current.collapsed).toBe(true);
+  });
+
+  it('does not bring a hidden fullscreen bar back when a menu opens', () => {
+    vi.useFakeTimers();
+    const { result, rerender } = renderHook(
+      ({ menuOpen }: { menuOpen: boolean }) => useDockState({ overlay: true, menuOpen }),
+      { initialProps: { menuOpen: false } },
+    );
+    act(() => result.current.quiet());
+    expect(result.current.up).toBe(false);
+    rerender({ menuOpen: true });
+    expect(result.current.up).toBe(false);
+    expect(result.current.collapsed).toBe(false);
   });
 
   it('remembers the collapsed choice', () => {

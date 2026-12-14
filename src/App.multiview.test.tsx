@@ -1,8 +1,13 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { vi } from 'vitest';
+import { afterEach, beforeEach, vi } from 'vitest';
 import { App } from './App';
+import { DOCK_IDLE_MS } from './lib/useDockState';
 import { DEFAULT_SETTINGS } from './bridge';
+import { FULLSCREEN_UNAVAILABLE } from './lib/fullscreen';
 import { liveBrk, mockBridge, snapshot, tile } from './test/fixtures';
 import type { Settings, UiSnapshot } from './types';
 
@@ -117,14 +122,97 @@ describe('Multiview keys', () => {
     expect(screen.getByRole('button', { name: /Layout: Auto/ })).toBeInTheDocument();
   });
 
+  it('H opens an auto-hidden control bar on the first press', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    localStorage.removeItem('endzone.dock');
+    render(<App bridge={mockBridge(snapshot(), DEFAULT_SETTINGS)} />);
+    await screen.findByRole('slider', { name: 'Volume, all streams' });
+    const bar = screen.getByRole('region', { name: 'Player controls' });
+    expect(bar).toHaveAttribute('data-up', 'true');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DOCK_IDLE_MS);
+    });
+    expect(bar.className).toContain('hide');
+    expect(localStorage.getItem('endzone.dock')).not.toBe('collapsed');
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }));
+    });
+    expect(bar).toHaveAttribute('data-up', 'true');
+    expect(bar.className).not.toContain('hide');
+    expect(localStorage.getItem('endzone.dock')).not.toBe('collapsed');
+    vi.useRealTimers();
+  });
+
   it('H collapses the control bar to the strip and back', async () => {
     const { user } = await setup();
     await user.keyboard('h');
     const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
     expect(strip).toHaveAttribute('data-up', 'true');
+    expect(strip).not.toHaveAttribute('data-away');
     expect(localStorage.getItem('endzone.dock')).toBe('collapsed');
     await user.keyboard('h');
     expect(screen.getByRole('region', { name: 'Player controls' })).toHaveAttribute('data-up', 'true');
+  });
+
+  it('tucks the control tab away from the pointer and brings it back for focus', async () => {
+    const { user } = await setup();
+    await user.keyboard('h');
+    const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
+    const controls = within(strip).getByRole('button', { name: /Controls/ });
+    expect(controls).toHaveFocus();
+    expect(strip).not.toHaveAttribute('data-away');
+
+    act(() => controls.blur());
+    await waitFor(() => expect(strip).toHaveAttribute('data-away', '1'));
+
+    const height = window.innerHeight || 800;
+    if (!window.innerHeight)
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
+    act(() => {
+      window.dispatchEvent(new PointerEvent('pointermove', { clientY: height - 12 }));
+    });
+    await waitFor(() => expect(strip).not.toHaveAttribute('data-away'));
+
+    act(() => {
+      window.dispatchEvent(new PointerEvent('pointermove', { clientY: 8 }));
+    });
+    await waitFor(() => expect(strip).toHaveAttribute('data-away', '1'));
+
+    act(() => controls.focus());
+    await waitFor(() => expect(strip).not.toHaveAttribute('data-away'));
+    expect(controls).toHaveFocus();
+  });
+
+  it('Esc tucks a focused Controls tab and returns focus to the grid', async () => {
+    const { user } = await setup();
+    await user.keyboard('h');
+    const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
+    const controls = within(strip).getByRole('button', { name: /Controls/ });
+    expect(controls).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(controls).not.toHaveFocus();
+    const grid = screen.getByRole('main', { name: 'Multiview grid' });
+    expect(grid.contains(document.activeElement) || document.activeElement === grid).toBe(true);
+    await waitFor(() => expect(strip).toHaveAttribute('data-away', '1'));
+  });
+
+  it('collapsing from the handle closes an open menu and focuses Controls', async () => {
+    const { user } = await setup();
+    await user.keyboard('q');
+    expect(screen.getByRole('dialog', { name: 'Quality' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Collapse' }));
+    expect(screen.queryByRole('dialog', { name: 'Quality' })).toBeNull();
+    const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
+    expect(within(strip).getByRole('button', { name: /Controls/ })).toHaveFocus();
+    expect(strip).not.toHaveAttribute('data-away');
+  });
+
+  it('the Controls tab opens the bar', async () => {
+    const { user } = await setup();
+    await user.keyboard('h');
+    await user.click(screen.getByRole('button', { name: /Controls/ }));
+    expect(screen.getByRole('region', { name: 'Player controls' })).toHaveAttribute('data-up', 'true');
+    expect(localStorage.getItem('endzone.dock')).toBe('expanded');
   });
 
   it('? opens the shortcuts sheet and Esc closes it', async () => {
@@ -175,5 +263,224 @@ describe('Keep watching a final (K)', () => {
     expect(bridge.assignSource).toHaveBeenCalledWith(1, null);
     expect(screen.getByText('Tile 2 removed')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /undo/i })).toBeNull();
+  });
+});
+
+/** The document Fullscreen API, so the browser shell can enter and leave. */
+function installFullscreen() {
+  let current: Element | null = null;
+  const request = vi.fn(async () => {
+    current = document.documentElement;
+  });
+  const exit = vi.fn(async () => {
+    current = null;
+  });
+  const own = Object.getOwnPropertyDescriptor(document, 'fullscreenElement');
+  Object.defineProperty(document, 'fullscreenElement', {
+    configurable: true,
+    get: () => current,
+  });
+  const el = document.documentElement as HTMLElement & { requestFullscreen?: () => Promise<void> };
+  const prevRequest = el.requestFullscreen;
+  const prevExit = document.exitFullscreen;
+  el.requestFullscreen = request;
+  document.exitFullscreen = exit;
+  return {
+    request,
+    exit,
+    restore() {
+      Object.defineProperty(el, 'requestFullscreen', {
+        configurable: true,
+        writable: true,
+        value: prevRequest,
+      });
+      document.exitFullscreen = prevExit;
+      if (own) Object.defineProperty(document, 'fullscreenElement', own);
+      else Reflect.deleteProperty(document, 'fullscreenElement');
+    },
+  };
+}
+
+async function enterFullscreen(user: ReturnType<typeof userEvent.setup>) {
+  await user.keyboard('f');
+  await waitFor(() => expect(document.querySelector('.app')).toHaveAttribute('data-fullscreen', '1'));
+}
+
+/** The real fullscreen rules. Vitest does not load stylesheets (`css: false`). */
+function mountFullscreenCss(): () => void {
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'styles/app.css'), 'utf8');
+  const start = css.indexOf('.app[data-fullscreen=');
+  const end = css.indexOf('/* ---------- top bar');
+  const style = document.createElement('style');
+  style.textContent = css.slice(start, end);
+  document.head.append(style);
+  return () => style.remove();
+}
+
+describe('Multiview fullscreen', () => {
+  let fs: ReturnType<typeof installFullscreen> | null = null;
+  let dropCss: (() => void) | null = null;
+  beforeEach(() => {
+    dropCss = mountFullscreenCss();
+  });
+  afterEach(() => {
+    fs?.restore();
+    fs = null;
+    dropCss?.();
+    dropCss = null;
+  });
+
+  it('stays windowed when this display cannot go fullscreen', async () => {
+    const { user } = await setup();
+    await user.keyboard('f');
+    expect(await screen.findByText(FULLSCREEN_UNAVAILABLE)).toBeInTheDocument();
+    expect(document.querySelector('.app')).not.toHaveAttribute('data-fullscreen');
+    expect(document.querySelector('.top')).toBeVisible();
+    expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeVisible();
+  });
+
+  it('fills the window with the grid and puts the chrome back on Esc', async () => {
+    fs = installFullscreen();
+    const { bridge, user } = await setup();
+    const stage = screen.getByRole('main', { name: 'Multiview grid' });
+    expect(stage).toHaveAttribute('data-layout', 'main3');
+    expect(screen.getByRole('region', { name: 'Live scores' })).toBeVisible();
+    expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeVisible();
+
+    await enterFullscreen(user);
+    expect(fs.request).toHaveBeenCalledOnce();
+    expect(document.querySelector('.top')).not.toBeVisible();
+    expect(document.querySelector('.ticker')).not.toBeVisible();
+    expect(document.querySelector('.rail')).not.toBeVisible();
+    expect(document.querySelector('.strip')).toHaveAttribute('data-away', '1');
+    expect(stage).toHaveAttribute('data-layout', 'main3');
+    expect(stage.querySelector('.bug')).not.toBeNull();
+    expect(screen.getByRole('button', { name: /^Tile 3:/ }).querySelector('.ov.bk')).not.toBeNull();
+
+    await user.keyboard('g');
+    expect(stage).toHaveAttribute('data-layout', 'quad');
+    await user.click(screen.getByRole('button', { name: /^Tile 2:/ }));
+    expect(commands(bridge)).toContainEqual({ type: 'feature', tile: 1 });
+    await user.keyboard('2');
+    expect(document.activeElement).toHaveAttribute('data-tile', '1');
+    await user.keyboard('d');
+    expect(commands(bridge)).toContainEqual({ type: 'set_director', on: false });
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.querySelector('.app')).not.toHaveAttribute('data-fullscreen'));
+    expect(fs.exit).toHaveBeenCalled();
+    expect(document.querySelector('.top')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Live scores' })).toBeVisible();
+    expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeVisible();
+    expect(stage).toHaveAttribute('data-layout', 'quad');
+  });
+
+  it('leaves by the on-screen control, and Esc closes a menu before it leaves fullscreen', async () => {
+    fs = installFullscreen();
+    const { user } = await setup();
+    await enterFullscreen(user);
+    await user.keyboard('1');
+    await user.keyboard('w');
+    expect(screen.getByRole('dialog', { name: /Swap tile 1/ })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: /Swap/ })).toBeNull();
+    expect(document.querySelector('.app')).toHaveAttribute('data-fullscreen', '1');
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.querySelector('.app')).toHaveAttribute('data-fullscreen', '1');
+
+    await user.keyboard('h');
+    await user.click(screen.getByRole('button', { name: 'Exit fullscreen' }));
+    await waitFor(() => expect(document.querySelector('.app')).not.toHaveAttribute('data-fullscreen'));
+    expect(screen.getByRole('button', { name: 'Fullscreen' })).toHaveAttribute('aria-pressed', 'false');
+    expect(document.querySelector('.top')).toBeVisible();
+  });
+
+  it('does not enter from another screen, and leaving the multiview exits', async () => {
+    fs = installFullscreen();
+    const { user } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Live' }));
+    await user.keyboard('f');
+    expect(document.querySelector('.app')).not.toHaveAttribute('data-fullscreen');
+    expect(fs.request).not.toHaveBeenCalled();
+    expect(screen.queryByText(FULLSCREEN_UNAVAILABLE)).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Multiview' }));
+    await enterFullscreen(user);
+    await user.keyboard('j');
+    await screen.findByRole('heading', { level: 1, name: 'News' });
+    await waitFor(() => expect(document.querySelector('.app')).not.toHaveAttribute('data-fullscreen'));
+    await waitFor(() => expect(fs!.exit).toHaveBeenCalled());
+    expect(document.querySelector('.top')).toBeVisible();
+  });
+
+  it('puts the rail and the collapsed control bar back the way they were', async () => {
+    fs = installFullscreen();
+    const { user } = await setup();
+    await user.keyboard('h');
+    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    expect(localStorage.getItem('endzone.rail')).toBe('0');
+    expect(localStorage.getItem('endzone.dock')).toBe('collapsed');
+
+    await enterFullscreen(user);
+    await user.keyboard('h');
+    expect(localStorage.getItem('endzone.dock')).toBe('collapsed');
+    expect(screen.getByRole('button', { name: 'Exit fullscreen' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.querySelector('.app')).not.toHaveAttribute('data-fullscreen'));
+
+    expect(localStorage.getItem('endzone.rail')).toBe('0');
+    expect(localStorage.getItem('endzone.dock')).toBe('collapsed');
+    expect(screen.queryByRole('complementary', { name: 'Director and news' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Panel' })).toHaveFocus();
+    expect(screen.getByRole('region', { name: 'Player controls, collapsed' })).toHaveAttribute(
+      'data-away',
+      '1',
+    );
+    expect(document.querySelector('.top')).toBeVisible();
+  });
+
+  it('tucks the tab when H or the collapse handle hides the fullscreen bar', async () => {
+    fs = installFullscreen();
+    const { user } = await setup();
+    await enterFullscreen(user);
+    await user.keyboard('h');
+    expect(screen.getByRole('button', { name: 'Exit fullscreen' })).toBeInTheDocument();
+    await user.keyboard('h');
+    const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
+    await waitFor(() => expect(strip).toHaveAttribute('data-away', '1'));
+    expect(screen.getByRole('button', { name: /Controls/ })).not.toHaveFocus();
+
+    await user.keyboard('h');
+    await user.click(screen.getByRole('button', { name: 'Collapse' }));
+    await waitFor(() => expect(strip).toHaveAttribute('data-away', '1'));
+    expect(screen.getByRole('button', { name: /Controls/ })).not.toHaveFocus();
+    expect(screen.getByRole('main', { name: 'Multiview grid' })).toHaveFocus();
+  });
+
+  it('puts focus back on the tile that had it when Esc leaves fullscreen', async () => {
+    fs = installFullscreen();
+    const { user } = await setup();
+    await user.keyboard('1');
+    const tile = document.querySelector<HTMLElement>('[data-tile="0"]');
+    expect(tile).toHaveFocus();
+    await enterFullscreen(user);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.querySelector('.app')).not.toHaveAttribute('data-fullscreen'));
+    await waitFor(() => expect(tile).toHaveFocus());
+  });
+
+  it('keeps focus on Controls when fullscreen starts there', async () => {
+    fs = installFullscreen();
+    const { user } = await setup();
+    await user.keyboard('h');
+    const controls = screen.getByRole('button', { name: /Controls/ });
+    expect(controls).toHaveFocus();
+    await enterFullscreen(user);
+    expect(controls).toHaveFocus();
+    expect(document.activeElement).not.toBe(document.body);
   });
 });

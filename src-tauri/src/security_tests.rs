@@ -416,6 +416,7 @@ fn platform_only_commands_stay_on_their_platform() {
             "allow-save-state-now".to_string(),
             "allow-get-display-mode".to_string(),
             "allow-set-fullscreen".to_string(),
+            "allow-window-mode".to_string(),
             "updater:default".to_string(),
             "process:default".to_string(),
         ])

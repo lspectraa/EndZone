@@ -3,6 +3,8 @@
 //! (see `capabilities/`: `default.json` grants the shared ones, `desktop.json` the provider
 //! window, the display mode and fullscreen, and `mobile.json` the phone bridge and the Android APK updater, all to the main window
 //! only).
+//! window, `window_mode` (multiview OS fullscreen) and `mobile.json` the phone bridge and the
+//! Android APK updater, all to the main window only).
 //! Keep this list, `generate_handler!` in `src/lib.rs` and the capability in sync; the
 //! `security` tests in `src/lib.rs` fail when they drift.
 
@@ -47,6 +49,7 @@ const COMMANDS: &[&str] = &[
     "save_state_now",
     "get_display_mode",
     "set_fullscreen",
+    "window_mode",
     "mobile_media",
     "android_check_app_update",
     "android_download_app_update",

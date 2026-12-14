@@ -14,6 +14,8 @@ export const BACK = {
   settings: 70,
   /** Desktop: leave the app window's fullscreen (not in TV mode, where it stays fullscreen). */
   fullscreen: 55,
+  /** Desktop: Esc on a focused Controls tab tucks it (#19). */
+  dockTab: 52,
   player: 50,
   gameSheet: 40,
   feeds: 35,

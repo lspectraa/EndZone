@@ -32,6 +32,7 @@ const NOT_HERE: Record<string, string> = {
   save_state_now: 'Desktop updates are only in the desktop app.',
   set_fullscreen: 'Fullscreen is in the desktop app.',
   get_display_mode: 'TV mode is in the desktop app.',
+  window_mode: 'Fullscreen isn’t available here',
   mobile_media: 'Phone features are only in the Android app.',
 };
 
@@ -60,6 +61,14 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
  */
 export function saveStateNow(): Promise<void> {
   return call('save_state_now');
+}
+
+/**
+ * OS fullscreen for the multiview (desktop only). Reads the frame, enters or leaves fullscreen,
+ * or puts a saved frame back. Not a general window API.
+ */
+export function windowMode(args: Record<string, unknown>): Promise<unknown> {
+  return call('window_mode', args);
 }
 
 /** Desktop bridge: the Rust engine runs in the shell and emits `snapshot` events. */

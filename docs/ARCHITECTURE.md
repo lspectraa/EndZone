@@ -210,6 +210,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     relaunch exits the app)
   - `get_display_mode`, `set_fullscreen` (desktop only; Steam Deck / TV mode, ez-002: Game Mode
     detection, the `--fullscreen` flag, the main window's fullscreen; see docs/STEAM_DECK.md)
+  - `window_mode` (desktop only; multiview OS fullscreen: read the frame, enter or leave
+    fullscreen, restore the previous frame. Not a general window API)
   - `mobile_media` (Android only)
   - `android_check_app_update`, `android_download_app_update`, `android_install_app_update`,
     `android_can_install_packages`, `android_open_install_permission_settings` (Android only;
@@ -224,6 +226,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   plus event listen/unlisten; `desktop.json` adds `open_provider_window`, `save_state_now`,
   `get_display_mode`, `set_fullscreen` and the desktop
   updater's `updater:default` and `process:default` on Linux, macOS and Windows; `mobile.json`
+  `window_mode` (multiview OS fullscreen) and the desktop updater's `updater:default` and
+  `process:default` on Linux, macOS and Windows; `mobile.json`
   adds `mobile_media` and the five Android update commands on Android. Nothing else is granted.
 - **CSP**:
   - scripts and styles: self only

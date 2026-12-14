@@ -21,7 +21,7 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 ## IPC surface
 
-The shell exposes **46 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
+The shell exposes **47 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
 pass 2 added `retry_data`, which takes no arguments and only clears the data-feed backoff; the
 mirror, game and linear-channel commands came with the source work; the Android app added
 `mobile_media`; the auto updater (2026-12-06, ADR-013) added the five Android update commands.
@@ -30,6 +30,9 @@ Settings › Sources v2 (ADR-014) replaced `add_stream_url`, `read_channel_strea
 `save_state_now`, which the desktop updater calls before an install or relaunch exits the app.
 Steam Deck / controller support (ez-002, 2026-12-13) added the desktop-only `get_display_mode` and
 `set_fullscreen`. The UI calls every one of them (a test checks this against `src/bridge/tauri.ts`
+Multiview fullscreen added `window_mode` (desktop only): read the frame, enter or leave OS
+fullscreen, and restore the previous frame. It is not a general window API.
+The UI calls every one of them (a test checks this against `src/bridge/tauri.ts`
 and `src/bridge/mobileNative.ts`, and another checks that this page names each one):
 
 - **Engine:** `get_snapshot`, `engine_command`. Engine commands are a validated tagged enum
@@ -49,6 +52,7 @@ and `src/bridge/mobileNative.ts`, and another checks that this page names each o
 - **Outside the app:** `open_external`, `open_provider_window` (desktop only)
 - **Desktop updates:** `save_state_now` (desktop only; no arguments, saves the learned state)
 - **Display (Steam Deck / TV mode):** `get_display_mode`, `set_fullscreen` (desktop only)
+- **Multiview fullscreen:** `window_mode` (desktop only; frame, fullscreen, restore)
 - **Phone:** `mobile_media` (Android only)
 - **Android updates:** `android_check_app_update`, `android_download_app_update`,
   `android_install_app_update`, `android_can_install_packages`,
@@ -61,6 +65,8 @@ How the surface is controlled:
 - **The capabilities** apply to the `main` window only. `default.json` (every platform) grants
   the shared commands plus `core:event:allow-listen` and `core:event:allow-unlisten`;
   `desktop.json` adds `open_provider_window`, `save_state_now`, `get_display_mode`, `set_fullscreen` and the desktop updater's `updater:default` and
+  `desktop.json` adds `open_provider_window`, `save_state_now`, `window_mode` (multiview OS fullscreen
+  only, not the general window API) and the desktop updater's `updater:default` and
   `process:default` (check, download and install an update, then relaunch; 2026-12-06,
   ADR-013) on Linux, macOS and Windows; `mobile.json` adds `mobile_media` (2026-12-04, ADR-012)
   and the five Android update commands on Android only. None grants `core:default` (window, app,
