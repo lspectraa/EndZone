@@ -63,7 +63,11 @@ export function Feeds({
 
   const failing = statuses.find((row) => row.state === 'failing');
   const on = feeds.filter((feed) => feed.enabled).length;
-  const toggle = (patch: Partial<Settings>) => void bridge.saveSettings(patch).then(onChange);
+  // A refused save leaves the switch where it was and says why (2026-12-12 audit E6).
+  const toggle = (patch: Partial<Settings>) =>
+    void bridge
+      .saveSettings(patch)
+      .then(onChange, (e: unknown) => setNotice(e instanceof Error ? e.message : String(e)));
 
   return (
     <div className="m-page-in m-feeds">

@@ -31,6 +31,8 @@ export interface LiveCtx {
   shown: number[];
   pendingId: string | null;
   selected: ReadonlySet<string>;
+  /** The selection already fills every free screen, so no other game can be picked. */
+  full?: boolean;
   favorites: readonly FavoriteTeam[];
   a: LiveActions;
 }
@@ -47,6 +49,7 @@ function SelectBox({ g, c }: { g: GameView; c: LiveCtx }) {
       type="button"
       role="checkbox"
       aria-checked={on}
+      aria-disabled={!on && c.full ? true : undefined}
       className="m-sel"
       aria-label={`Select ${matchName(g)}`}
       onClick={() => c.a.onToggleSelect(g)}
@@ -313,7 +316,7 @@ export function PhoneChannels({
                   <button
                     type="button"
                     className="m-btn xs pri"
-                    disabled={pending}
+                    disabled={pending || pendingId != null}
                     aria-label={pending ? `Finding ${ch.name}` : `Watch ${ch.name}`}
                     onClick={() => onWatch(ch)}
                   >

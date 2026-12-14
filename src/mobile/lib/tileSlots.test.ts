@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { slotsView, tile } from '../../test/fixtures';
 import type { TileView } from '../../types';
 import {
+  batchRoom,
   displayOrder,
   guardOf,
   handoffTarget,
@@ -107,6 +108,22 @@ describe('taking the listening or program tile off screen', () => {
     expect(isRequired(2, 1, 1)).toBe(true);
     expect(isRequired(null, 1, 1)).toBe(true);
     expect(isRequired(2, 1, 0)).toBe(false);
+  });
+
+  it('counts the screens a batch add can fill without replacing its own picks (2026-12-12 E3)', () => {
+    const s = [80, 70, 60, 50, 40, 30];
+    // Four screens, audio on 0 and program on 1: two picks fit.
+    expect(batchRoom(slotsView(s, [0, 1, 2, 3]), 0, 1)).toBe(2);
+    // The program has the audio: three.
+    expect(batchRoom(slotsView(s, [0, 1, 2, 3]), null, 0)).toBe(3);
+    // A pin holds its screen too; free screens count as room.
+    expect(batchRoom(slotsView(s, [0, 1, 2, 3], { pins: [3] }), 0, 1)).toBe(1);
+    expect(batchRoom(slotsView(s, [0, 1], { capacity: 4 }), 0, 1)).toBe(2);
+    expect(batchRoom(slotsView(s, [0], { capacity: 4 }), null, 0)).toBe(3);
+    // Mobile data caps the screens; Single leaves none beside the program.
+    expect(batchRoom(slotsView(s, [0, 1], { capacity: 2 }), 0, 1)).toBe(0);
+    expect(batchRoom(slotsView(s, [0], { capacity: 1 }), null, 0)).toBe(0);
+    expect(batchRoom(null, 0, 1)).toBe(MAX_MOBILE_TILES);
   });
 });
 

@@ -61,6 +61,8 @@ export function Home({
   channels = [],
   slotScores = new Map(),
   onAddMany,
+  room = Infinity,
+  onFull,
   onToggleTeam,
   onWatchChannel,
   onShow,
@@ -90,6 +92,10 @@ export function Home({
   slotScores?: Map<number, number>;
   /** "N selected → Add to multiview". */
   onAddMany?: (games: GameView[]) => void;
+  /** How many games a batch can add without one pick replacing another (`batchRoom`). */
+  room?: number;
+  /** A pick past `room` was refused. */
+  onFull?: (room: number) => void;
   onToggleTeam?: (team: FavoriteTeam) => void;
   onWatchChannel?: (ch: LinearChannel) => void;
   /** On the multiview: make this tile the program and open Multiview. */
@@ -132,13 +138,21 @@ export function Home({
     setView(next);
     saveLiveView(next);
   };
-  const toggle = (g: GameView) =>
-    setPicked((cur) => (cur.includes(g.id) ? cur.filter((id) => id !== g.id) : [...cur, g.id]));
+  // A pick that went on screen (or stopped being in play) leaves the tray.
+  const chosen = snap.games.filter((g) => picked.includes(g.id) && selectable(g, { snap, shown }));
+  // No more picks than free screens: a later pick would replace an earlier one (2026-12-12 E3).
+  const full = chosen.length >= room;
+  const toggle = (g: GameView) => {
+    if (picked.includes(g.id)) setPicked((cur) => cur.filter((id) => id !== g.id));
+    else if (full) onFull?.(room);
+    else setPicked((cur) => [...cur, g.id]);
+  };
   const ctx: LiveCtx = {
     snap,
     shown,
     pendingId,
     selected: new Set(picked),
+    full,
     favorites,
     a: {
       onAdd,
@@ -149,8 +163,6 @@ export function Home({
       onToggleTeam: (team) => onToggleTeam?.(team),
     },
   };
-  // A pick that went on screen (or stopped being in play) leaves the tray.
-  const chosen = snap.games.filter((g) => picked.includes(g.id) && selectable(g, ctx));
   const jump = (id: string) => {
     const rm =
       typeof window.matchMedia === 'function' &&

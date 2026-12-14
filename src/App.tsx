@@ -94,7 +94,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [summaryId, setSummaryId] = useState<string | null>(null);
   const [newsFilters, setNewsFilters] = useState<NewsFilterState>(DEFAULT_NEWS_FILTERS);
-  const channels = useLinearChannels(bridge, settings.savedAddons);
+  const channels = useLinearChannels(bridge, settings.savedAddons, true);
   const [railOpen, setRailOpen] = useState(() => {
     try {
       return localStorage.getItem('endzone.rail') !== '0';
