@@ -4,7 +4,7 @@ import type { PictureMode } from '../lib/picture';
 import type { GameView, SlotGuard, TileScore, TileView, UiSnapshot } from '../types';
 import { MobileTile, type TileHandlers, type TileRole } from './MobileTile';
 import { Icon, Meter, type IconName } from './parts';
-import { gameFor, isCommercial, scoreLine, statusLine, tileName } from './lib/view';
+import { gameFor, isCommercial, meterPct, scoreLine, statusLine, tileName } from './lib/view';
 
 export type Tab = 'home' | 'multiview' | 'news';
 
@@ -110,6 +110,7 @@ export interface RowActions {
 export function BenchInfo({
   t,
   snap,
+  score,
   position,
   guard,
   listening,
@@ -117,6 +118,7 @@ export function BenchInfo({
 }: {
   t: TileView;
   snap: UiSnapshot;
+  score: number;
   position: number;
   guard: SlotGuard | null;
   listening: boolean;
@@ -142,6 +144,8 @@ export function BenchInfo({
           </span>
         ) : (
           <span className="m-scoreline">
+            <ScoreBar score={score} />
+            <b>{score.toFixed(1)}</b>
             {listening && <span className="m-tag am">Audio</span>}
             {guard && GUARD_TEXT[guard] && <span className="m-tag ghost">{GUARD_TEXT[guard]}</span>}
           </span>
@@ -163,11 +167,13 @@ export function BenchInfo({
 export function GridRows({
   order,
   snap,
+  scores,
   listening,
   a,
 }: {
   order: number[];
   snap: UiSnapshot;
+  scores: Map<number, number>;
   listening: number | null;
   a: RowActions;
 }) {
@@ -183,7 +189,10 @@ export function GridRows({
             <span className="n">{i + 1}</span>
             <span className="m-grows-t">
               <b className="m-mu">{g ? scoreLine(g) : tileName(t, g)}</b>
-              <span className="m-st">{statusLine(g, t, snap.now)}</span>
+              <span className="m-st">
+                {statusLine(g, t, snap.now)}
+                {t.brk.state !== 'final' && <> · {(scores.get(i) ?? 0).toFixed(1)}</>}
+              </span>
             </span>
             <button
               type="button"
@@ -209,18 +218,29 @@ export function GridRows({
   );
 }
 
-/** Director's queue (Player): games in director order. The score number is never shown. */
+export function ScoreBar({ score }: { score: number }) {
+  return (
+    <span className="m-sbar" aria-hidden="true">
+      <i style={{ width: `${meterPct(score)}%` }} />
+    </span>
+  );
+}
+
+/** Director's queue: games in director order, with the score the director is using. */
 export function DirectorQueue({
   snap,
   rows,
   shown,
   slotScores,
+  cutLine = null,
   onPick,
 }: {
   snap: UiSnapshot;
   rows: TileScore[];
   shown: number[];
   slotScores: Map<number, number>;
+  /** Score an off-screen game needs to come on (core slot insight), or null. */
+  cutLine?: number | null;
   onPick: (tile: number) => void;
 }) {
   const list = rows
@@ -230,7 +250,11 @@ export function DirectorQueue({
     <section className="m-queue" aria-labelledby="m-queue-h">
       <div className="m-queue-h">
         <h2 id="m-queue-h">Director’s queue</h2>
-        <small>ordered by what’s happening · tap to switch</small>
+        <small>
+          {cutLine != null
+            ? `off-screen games need ${cutLine.toFixed(1)}`
+            : 'feature score now · tap to switch'}
+        </small>
       </div>
       {list.length === 0 && <p className="m-empty">No other live game right now.</p>}
       <ul>
@@ -238,6 +262,7 @@ export function DirectorQueue({
           const t = snap.tiles.find((x) => x.index === r.tile);
           const g = gameFor(snap, t);
           const on = shown.includes(r.tile);
+          const s = slotScores.get(r.tile) ?? r.score;
           return (
             <li key={r.tile}>
               <button type="button" onClick={() => onPick(r.tile)}>
@@ -254,6 +279,8 @@ export function DirectorQueue({
                     {on ? '' : ' · off screen'}
                   </span>
                 </span>
+                <ScoreBar score={s} />
+                <b className="m-queue-n">{s.toFixed(1)}</b>
               </button>
             </li>
           );
@@ -263,19 +290,15 @@ export function DirectorQueue({
   );
 }
 
-/** The program's commercial: auto-muted, sound back on its own; It's back / Listen to the best live game. */
+/** The program's commercial: auto-muted, sound back on its own; It's back. */
 export function BreakCard({
   t,
   snap,
-  best,
   onBack,
-  onListen,
 }: {
   t: TileView;
   snap: UiSnapshot;
-  best: { tile: number; label: string } | null;
   onBack: (tile: number) => void;
-  onListen: (tile: number) => void;
 }) {
   if (!isCommercial(t)) return null;
   const g = gameFor(snap, t);
@@ -289,11 +312,6 @@ export function BreakCard({
         <button type="button" className="m-btn pri sm" onClick={() => onBack(t.index)}>
           It’s back
         </button>
-        {best && (
-          <button type="button" className="m-btn sm" onClick={() => onListen(best.tile)}>
-            Listen to {best.label}
-          </button>
-        )}
       </div>
     </section>
   );

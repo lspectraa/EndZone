@@ -637,6 +637,19 @@
   font: 800 15px var(--f-num);
   color: var(--amber);
 }
+.m-sbar {
+  position: relative;
+  display: inline-block;
+  width: 64px;
+  height: 8px;
+  background: var(--surf-3);
+  clip-path: var(--shard);
+}
+.m-sbar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--amber);
+}
 .m-binfo-fin {
   display: flex;
   gap: 6px;
@@ -1482,6 +1495,12 @@
 .m-queue-t b {
   font: 800 16px var(--f-disp);
   text-transform: uppercase;
+}
+.m-queue-n {
+  min-width: 36px;
+  text-align: right;
+  font: 800 14px var(--f-num);
+  color: var(--amber);
 }
 .lgs {
   display: inline-flex;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createBridge, DEFAULT_SETTINGS, type Bridge } from './bridge';
 import { previewParams } from './bridge/browser';
 import { Dock, DockStrip, type AudioReadout, type DockMenu } from './components/Dock';
+import { FeedStatus } from './components/FeedStatus';
 import type { Quality } from './lib/multiview';
 import { Home } from './components/Home';
 import { Rail } from './components/Rail';
@@ -191,8 +192,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       }),
     [throughWipe],
   );
-  // Esc or "← Live" closes Settings. Focus returns to the gear, or to the stage when
-  // Settings was opened from the feed status on Multiview (the gear is Live-only).
+  // Esc or "← Live" closes Settings. Focus returns to the gear.
   const closeSettings = useCallback(
     () =>
       throughWipe(() => {
@@ -382,7 +382,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   // ---- multiview v3 actions ----
   const layoutAuto = layoutPref == null;
   const layout: NamedLayout =
-    layoutPref ?? autoBoard(snap?.tiles ?? [], snap?.featured ?? null, [], snap?.autoStyle).layout;
+    layoutPref ??
+    autoBoard(snap?.tiles ?? [], snap?.featured ?? null, [], snap?.autoStyle, snap?.autoOn).layout;
   const setLayout = useCallback(
     (id: NamedLayout | 'auto') => {
       setMenu(null);
@@ -648,7 +649,13 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     onCollapse: setCollapsed,
     dockRef: dock.dockRef,
     sync: syncTile
-      ? { tile: syncTile.index + 1, delayMs: syncTile.delayMs, auto: !syncTile.delayLocked }
+      ? {
+          tile: syncTile.index + 1,
+          delayMs: syncTile.delayMs,
+          auto: !syncTile.delayLocked,
+          source: syncTile.source?.typeLabel ?? '',
+          detail: syncTile.source?.detail ?? '',
+        }
       : null,
     onNudge: (delta: number) =>
       syncIndex != null && void send({ type: 'nudge_delay', tile: syncIndex, delta_ms: delta }),
@@ -694,10 +701,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       <TopBar
         mode={snap?.mode ?? 'demo'}
         sourceCount={sourceCount}
-        dataStatus={snap?.dataStatus ?? null}
-        onRetryData={() =>
-          void bridge.retryData().catch((e) => toast(e instanceof Error ? e.message : String(e)))
-        }
         onSources={openSources}
         onSettings={openSettings}
         onHome={() => setScreen('home')}
@@ -806,6 +809,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           layout={layout}
           layoutAuto={layoutAuto}
           autoStyle={snap.autoStyle}
+          autoOn={snap.autoOn}
           now={snap.now}
           news={snap.news}
           newsFill={settings.newsFillTiles}
@@ -813,7 +817,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           board={multiviewState(snap.tiles, sourceCount)}
           onHome={() => setScreen('home')}
           audioTile={snap.audioTile}
-          audioFollow={snap.directorOn}
           masterVolume={settings.masterVolume}
           masterMuted={settings.masterMuted}
           quality={quality}
@@ -825,7 +828,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onSwap={openSwap}
           onOpenGame={openGame}
           onMakeMain={makeMain}
-          onListen={giveAudio}
           onVisible={(v) => (visibleRef.current = v)}
           controls={
             <>
@@ -892,6 +894,10 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           now={snap?.now ?? 0}
           scores={snap?.scores ?? []}
           featured={snap?.featured ?? null}
+          stickiness={settings.directorStickiness}
+          margin={settings.directorMargin}
+          highlightDiscount={settings.highlightDiscount}
+          lookahead={settings.directorLookahead}
           news={snap?.news ?? []}
           tiles={snap?.tiles ?? []}
           games={games}
@@ -904,6 +910,15 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         />
       )}
       <Toasts items={toasts} ready={snap != null} />
+      {snap?.dataStatus && (
+        <FeedStatus
+          status={snap.dataStatus}
+          onRetry={() =>
+            void bridge.retryData().catch((e) => toast(e instanceof Error ? e.message : String(e)))
+          }
+          onSettings={openSettings}
+        />
+      )}
       {appUpdate.bannerVisible && appUpdate.availableUpdate && (
         <AppUpdateBanner update={appUpdate.availableUpdate} onDismiss={appUpdate.dismissBanner} />
       )}

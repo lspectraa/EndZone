@@ -326,12 +326,6 @@ export function MobileTile(p: Props) {
           <button type="button" className="m-l3-b" onClick={() => p.onItsBack(t.index)}>
             It’s back<span className="sr-only">, tile {t.index + 1}</span>
           </button>
-          {!small && p.listenTo && (
-            <button type="button" className="m-l3-b opt" onClick={() => p.onListen(p.listenTo!.tile)}>
-              <Icon name="speaker" />
-              Listen to {p.listenTo.label}
-            </button>
-          )}
         </div>
       )}
       {role !== 'pip' && st === 'likely_break' && (

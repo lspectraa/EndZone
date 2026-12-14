@@ -556,6 +556,11 @@ export interface UiSnapshot {
    * leads the others by more than the switch margin, else `main_plus`. Absent on old snapshots.
    */
   autoStyle?: AutoStyle;
+  /**
+   * Tiles that size Auto's grid, after the layout wait. Absent on old snapshots, which then size
+   * from the live tiles. An empty list is a settled "nobody is on".
+   */
+  autoOn?: number[];
 }
 
 /** Auto's shape: a main tile plus the rest, or equal tiles. */
@@ -741,6 +746,8 @@ export interface Settings {
   bigMomentHoldMs: number;
   /** Assumed delay of a stream nobody measured or set (0–180000). */
   defaultStreamDelayMs: number;
+  /** How long Auto must want a new shape before the grid changes (0–60000). */
+  autoLayoutSettleMs: number;
 }
 
 export interface UserSource {

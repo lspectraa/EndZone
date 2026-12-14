@@ -31,7 +31,7 @@ vi.mock('../players', async (orig) => {
 
 const { Tile } = await import('./Tile');
 const { HeadlineFiller } = await import('./news/HeadlineFiller');
-const { BreakLowerThird, FinalCard, KeptFinalTag, AudioChip } = await import('./TileOverlays');
+const { BreakLowerThird, FinalCard, KeptFinalTag } = await import('./TileOverlays');
 const { Dock, DockStrip } = await import('./Dock');
 const { ShortcutsSheet } = await import('./ShortcutsSheet');
 const { KEY, keyLabel } = await import('../lib/keyShortcuts');
@@ -54,9 +54,8 @@ const breakTile = (over = {}) =>
   });
 
 describe('Break lower-third', () => {
-  const show = (size = big, listen = { tile: 0, label: 'CWT–IWS' }) => {
+  const show = (size = big) => {
     const onBack = vi.fn();
-    const onListen = vi.fn();
     render(
       <BreakLowerThird
         tile={breakTile()}
@@ -65,12 +64,10 @@ describe('Break lower-third', () => {
         size={size}
         isAudioTile={false}
         heardTile={0}
-        listen={listen}
         onBack={onBack}
-        onListen={onListen}
       />,
     );
-    return { onBack, onListen };
+    return { onBack };
   };
 
   it('is a lower-third band with the held score, timer, meter and evidence', () => {
@@ -85,13 +82,12 @@ describe('Break lower-third', () => {
     expect(screen.getByText(/muted · audio on T1/)).toBeInTheDocument();
   });
 
-  it('offers It’s back and Listen', () => {
-    const { onBack, onListen } = show();
+  it('offers It’s back and no Listen button', () => {
+    const { onBack } = show();
     expect(screen.getByRole('button', { name: /It’s back/ })).toHaveAttribute('aria-keyshortcuts', KEY.back);
     fireEvent.click(screen.getByRole('button', { name: /It’s back/ }));
     expect(onBack).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: /Listen to\s*CWT–IWS/ }));
-    expect(onListen).toHaveBeenCalledWith(0);
+    expect(screen.queryByRole('button', { name: /Listen to/ })).toBeNull();
   });
 
   it('shrinks to one line on a compact tile: title, timer, It’s back', () => {
@@ -216,45 +212,6 @@ describe('Final card', () => {
     expect(container).toHaveTextContent('Still streaming · postgame · sound on');
     rerender(<KeptFinalTag soundOn={false} compact={false} />);
     expect(container).not.toHaveTextContent('sound on');
-  });
-});
-
-describe('Audio chip', () => {
-  const chip = (t = tile(0, 'g1', { audible: true }), over = {}) =>
-    render(
-      <AudioChip
-        tile={t}
-        isAudioTile
-        audioFollow
-        masterMuted={false}
-        noSignal={false}
-        onClick={noop}
-        {...over}
-      />,
-    );
-
-  it('shows on air with AUTO while following, and master-muted', () => {
-    const { container, unmount } = chip();
-    expect(container.querySelector('.achip.on')).toHaveTextContent('AudioAuto');
-    unmount();
-    chip(undefined, { masterMuted: true });
-    expect(screen.getByLabelText(/Audio on tile 1, all streams muted/)).toHaveClass('mm');
-  });
-
-  it('shows auto-muted with the reason on the audio tile in a break (R2)', () => {
-    chip(breakTile(), {});
-    expect(screen.getByLabelText(/auto-muted, commercial/)).toHaveClass('am');
-  });
-
-  it('offers Listen on a muted tile when the director is off, and a kept final reads as plain muted', () => {
-    const { unmount } = chip(tile(1, 'g2'), { isAudioTile: false, audioFollow: false });
-    expect(screen.getByRole('button', { name: 'Listen to tile 2' })).toHaveTextContent('MutedListen');
-    unmount();
-    chip(tile(1, 'g2', { kept: true, brk: { ...liveBrk, state: 'final', muted: true } }), {
-      isAudioTile: false,
-      audioFollow: false,
-    });
-    expect(screen.getByRole('button', { name: 'Listen to tile 2' })).not.toHaveClass('off');
   });
 });
 
@@ -408,8 +365,6 @@ describe('Control bar', () => {
       [dock, 'Pop out audio tile', KEY.popOut],
       [dock, 'Fullscreen', KEY.fullscreen],
       [strip, /Controls/, KEY.collapse],
-      [strip, 'Mute all', KEY.mute],
-      [strip, 'Shortcuts', KEY.shortcuts],
     ];
     for (const [where, name, key] of cases) {
       expect(within(where).getByRole('button', { name }), String(name)).toHaveAttribute(
@@ -469,8 +424,19 @@ describe('Control bar', () => {
     expect(p.onLayout).toHaveBeenCalledWith('grid8');
   });
 
-  it('collapses from the handle; the strip expands again and shows the mute state', () => {
-    const p = dockProps({ up: false, collapsed: true, muted: true });
+  it('collapses to a tab, with the stream line only on the open bar', () => {
+    const p = dockProps({
+      up: false,
+      collapsed: true,
+      muted: true,
+      sync: {
+        tile: 2,
+        delayMs: 83600,
+        auto: true,
+        source: 'HLS stream URL',
+        detail: 'Indiana Pacers vs Detroit Pistons',
+      },
+    });
     render(
       <>
         <Dock {...p} />
@@ -479,7 +445,13 @@ describe('Control bar', () => {
     );
     const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
     expect(strip).toHaveAttribute('data-up', 'true');
-    expect(within(strip).getByRole('button', { name: 'Unmute all' })).toBeInTheDocument();
+    expect(within(strip).getByRole('button', { name: /Controls/ })).toBeInTheDocument();
+    expect(within(strip).queryByRole('button', { name: /Mute|Unmute|Shortcuts/ })).toBeNull();
+    expect(strip).not.toHaveTextContent('HLS stream URL');
+    const bar = screen.getByRole('region', { name: 'Player controls' });
+    expect(bar).toHaveTextContent('HLS stream URL');
+    expect(bar).toHaveTextContent('Indiana Pacers vs Detroit Pistons');
+    expect(bar).toHaveTextContent('+83.6s');
     fireEvent.click(within(strip).getByRole('button', { name: /Controls/ }));
     expect(p.onCollapse).toHaveBeenCalledWith(false);
   });

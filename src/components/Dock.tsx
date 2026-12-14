@@ -25,8 +25,19 @@ export interface DockProps {
   collapsed: boolean;
   onCollapse: (collapsed: boolean) => void;
   dockRef: React.RefObject<HTMLDivElement | null>;
-  /** Score sync target: tile number (1-based), delay and whether it follows the picture. */
-  sync: { tile: number; delayMs: number; auto: boolean } | null;
+  /**
+   * Score sync for the focused tile: tile number (1-based), delay, whether it follows the
+   * picture, and the stream line that used to sit on the picture.
+   */
+  sync: {
+    tile: number;
+    delayMs: number;
+    auto: boolean;
+    /** Source kind, such as "HLS stream URL". */
+    source?: string;
+    /** Stream title or matchup. */
+    detail?: string;
+  } | null;
   onNudge: (deltaMs: number) => void;
   onSyncAuto: (follow: boolean) => void;
   volume: number;
@@ -298,7 +309,15 @@ export function Dock(p: DockProps) {
         Collapse
       </button>
       <div className="grp">
-        <span className="gl">Score sync {p.sync ? `T${p.sync.tile}` : '—'}</span>
+        <span className="gl">
+          Score sync {p.sync ? `T${p.sync.tile}` : '—'}
+          {p.sync && (p.sync.source || p.sync.detail) ? (
+            <span className="dsrc">
+              {p.sync.source ? <span>{p.sync.source}</span> : null}
+              {p.sync.detail ? <span>{p.sync.detail}</span> : null}
+            </span>
+          ) : null}
+        </span>
         <div className="sync">
           <button
             type="button"
@@ -449,7 +468,7 @@ export function Dock(p: DockProps) {
   );
 }
 
-/** The slim strip: collapsed controls, and where the idle bar drops to. */
+/** A small tab at the bottom. The full bar is the only place the controls live. */
 export function DockStrip(p: DockProps) {
   return (
     <div
@@ -469,44 +488,6 @@ export function DockStrip(p: DockProps) {
       >
         <ChevronIcon up />
         Controls
-      </button>
-      <button
-        type="button"
-        className="sm-b"
-        aria-pressed={p.muted}
-        aria-label={p.muted ? 'Unmute all' : 'Mute all'}
-        aria-keyshortcuts={KEY.mute}
-        onClick={p.onMute}
-      >
-        {p.muted ? <MuteIcon /> : <SpeakerIcon />}
-      </button>
-      <span className={`svol${p.muted ? ' mu' : ''}`}>
-        <span className="bar" aria-hidden="true">
-          <i style={{ width: `${p.volume}%` }} />
-        </span>
-        <b>{p.muted ? 'MUTE' : p.volume}</b>
-        <span className="sr-only"> percent volume</span>
-      </span>
-      <span className="sa">
-        <span className="k">Audio</span>
-        <b>{p.audio.tile}</b>
-        {p.audio.autoMuted ? <em className="amu">auto-muted</em> : null}
-      </span>
-      <span className="sl">
-        <LayoutGlyph id={p.layout} />
-        <b>{layoutInfo(p.layout).tiles}</b>
-        <span className="sr-only"> on screen, {layoutInfo(p.layout).label}</span>
-      </span>
-      <button
-        type="button"
-        className="sm-b"
-        aria-label="Shortcuts"
-        aria-keyshortcuts={KEY.shortcuts}
-        onClick={p.onShortcuts}
-      >
-        <span className="qmark" aria-hidden="true">
-          ?
-        </span>
       </button>
     </div>
   );

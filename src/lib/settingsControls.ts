@@ -91,7 +91,12 @@ export const WATERMARK_METER: MeterSpec = {
  * `LatencyConfig::DEFAULT_DELAY`); the shell clamps again on save.
  */
 export type TimingKey =
-  'breakCheckMs' | 'scoreboardPollMs' | 'playsPollMs' | 'bigMomentHoldMs' | 'defaultStreamDelayMs';
+  | 'breakCheckMs'
+  | 'scoreboardPollMs'
+  | 'playsPollMs'
+  | 'bigMomentHoldMs'
+  | 'defaultStreamDelayMs'
+  | 'autoLayoutSettleMs';
 
 export interface TimingSpec extends MeterSpec {
   key: TimingKey;
@@ -165,12 +170,28 @@ export const DEFAULT_DELAY_METER: TimingSpec = {
   defaultMs: 0,
 };
 
+/** How long Auto must want a new shape before the grid changes (core `AutoLayoutConfig::settle_ms`). */
+export const AUTO_LAYOUT_SETTLE_METER: TimingSpec = {
+  key: 'autoLayoutSettleMs',
+  label: 'Auto layout wait',
+  min: 0,
+  max: 60,
+  step: 1,
+  bigStep: 5,
+  ...seconds,
+  ticks: [0, 15, 30, 45, 60],
+  noun: 'layout wait',
+  hint: '←/→ step 1 s, PgUp/PgDn 5 s. 0 changes as soon as the scores say so.',
+  defaultMs: 8_000,
+};
+
 export const TIMING_METERS: TimingSpec[] = [
   COMMERCIAL_CHECK_METER,
   SCOREBOARD_POLL_METER,
   PLAYS_POLL_METER,
   BIG_MOMENT_HOLD_METER,
   DEFAULT_DELAY_METER,
+  AUTO_LAYOUT_SETTLE_METER,
 ];
 
 /** A stored timing value in ms, clamped into the meter's range; missing or junk → default. */

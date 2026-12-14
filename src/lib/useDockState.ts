@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-/** Idle time before the expanded control bar drops to the slim strip. */
+/** Idle time before the expanded control bar drops to the tab. */
 export const DOCK_IDLE_MS = 2600;
 const KEY = 'endzone.dock';
 
@@ -27,10 +27,10 @@ export interface DockState {
 }
 
 /**
- * Control bar state (NOTES "Components": `useDockState()`): `collapsed` is the user's persisted
- * choice; while expanded the bar auto-hides to the strip after 2.6 s idle, never while a menu is
- * open or the bar is hovered or focused. A press anywhere else hides it at once; the press
- * itself does not count as activity. `autoHide: false` pins it (captures, tests).
+ * Control bar state: `collapsed` is the user's persisted choice; while expanded the bar
+ * auto-hides to a tab after 2.6 s idle, never while a menu is open or the bar is hovered or
+ * focused. A press anywhere else hides it at once; the press itself does not count as activity.
+ * `autoHide: false` pins it (captures, tests).
  */
 export function useDockState({
   autoHide = true,

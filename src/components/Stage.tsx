@@ -43,9 +43,10 @@ interface Props extends TileActions {
   layoutAuto?: boolean;
   /** Auto's shape from the core (`snap.autoStyle`): equal grid or a main tile plus the rest. */
   autoStyle?: AutoStyle;
+  /** Tiles that size Auto, after the layout wait (`snap.autoOn`). */
+  autoOn?: number[];
   now?: number;
   audioTile?: number | null;
-  audioFollow?: boolean;
   masterVolume?: number;
   masterMuted?: boolean;
   quality?: Quality;
@@ -93,8 +94,6 @@ function useAreaSize(ref: React.RefObject<HTMLElement | null>) {
   return size;
 }
 
-const live = (t: TileView | undefined) => t?.brk.state === 'live' || t?.brk.state === 'likely_break';
-
 export function Stage(p: Props) {
   const area = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLElement>(null);
@@ -113,7 +112,7 @@ export function Stage(p: Props) {
   const indices = p.tiles.map((t) => t.index).sort((a, b) => a - b);
   const watched = p.tiles.filter((t) => t.source).length;
   const useAuto = p.layoutAuto ?? p.layout == null;
-  const board = useAuto ? autoBoard(p.tiles, p.featured, order.current, p.autoStyle) : null;
+  const board = useAuto ? autoBoard(p.tiles, p.featured, order.current, p.autoStyle, p.autoOn) : null;
   const layout: NamedLayout = board?.layout ?? p.layout ?? autoLayout(watched, p.autoStyle);
   const info = layoutInfo(layout);
   const prevFeatured = lastFeatured.current;
@@ -171,15 +170,6 @@ export function Stage(p: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rectKey, visibleKey, p.controlsUp]);
 
-  /** Best live game to offer "Listen to" on a break: the featured game, else the first live one on screen. */
-  const listenFor = (i: number) => {
-    const pick =
-      [p.featured, ...visible, ...next].find((k) => k != null && k !== i && live(byIndex.get(k))) ?? null;
-    if (pick == null) return null;
-    const g = gameOf(byIndex.get(pick));
-    return { tile: pick, label: g ? `${g.away.abbr}–${g.home.abbr}` : `Tile ${pick + 1}` };
-  };
-
   const trade = (a: number, b: number) => {
     if (a === b) return;
     // A 1 + N layout keeps the featured tile in slot 0, so trading into it features the other.
@@ -218,14 +208,12 @@ export function Stage(p: Props) {
     isMain: slot === 0 && !info.equal,
     now: p.now,
     audioTile: p.audioTile ?? null,
-    audioFollow: p.audioFollow ?? true,
     masterVolume: p.masterVolume,
     masterMuted: p.masterMuted,
     quality: p.quality,
     captions: p.captions,
     popOut: p.popOut,
     safe: safe[t.index] ?? 0,
-    listen: t.brk.muted ? listenFor(t.index) : null,
     onPin: p.onPin,
     onFeature: p.onFeature,
     onBack: p.onBack,
@@ -243,11 +231,18 @@ export function Stage(p: Props) {
     onPlaybackFailed: p.onPlaybackFailed,
     onMakeMain: p.onMakeMain,
     onSwap: p.onSwap,
-    onListen: p.onListen,
   });
 
   const place = (r: Rect | undefined): CSSProperties =>
     r ? { left: r.x, top: r.y, width: r.w, height: r.h } : { left: 0, top: 0, width: 0, height: 0 };
+  const news = p.news ?? [];
+  const spareOn = visible.filter((index) => {
+    const tile = byIndex.get(index);
+    return tile != null && autoPresence(tile) === 'on';
+  }).length;
+  const spares = planSpareRects(rects, visible.length, spareOn, news, {
+    newsFillTiles: p.newsFill === true,
+  });
   const swapTile = p.swap ? byIndex.get(p.swap.tile) : undefined;
   if (p.board?.kind === 'noGames') {
     return (
@@ -294,23 +289,15 @@ export function Stage(p: Props) {
             Empty slot · press S to add a source
           </div>
         ) : (
-          planSpareRects(
-            rects,
-            visible.length,
-            visible.filter((index) => {
-              const tile = byIndex.get(index);
-              return tile != null && autoPresence(tile) === 'on';
-            }).length,
-            p.news ?? [],
-            { newsFillTiles: p.newsFill === true },
-          ).map((spare, k) =>
+          spares.map((spare, k) =>
             spare.kind === 'filler' ? (
               <HeadlineFiller
                 key={`fill-${k}`}
                 rect={spare.rect}
-                cards={spare.cards}
-                offset={spare.offset}
-                total={spare.total}
+                cards={news}
+                offset={0}
+                stagger={spares.slice(0, k).filter((row) => row.kind === 'filler').length}
+                total={news.length}
                 now={p.now ?? 0}
                 reducedMotion={p.reducedMotion}
                 onOpen={p.onOpenNews ?? (() => undefined)}

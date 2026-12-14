@@ -96,28 +96,18 @@ describe('MobileTile', () => {
     expect(onItsBack).toHaveBeenCalledWith(1);
   });
 
-  it('the break band offers Listen to the best live game on big tiles only', () => {
-    const onListen = vi.fn();
+  it('the break band keeps It’s back and has no Listen button', () => {
     const brk = { ...liveBrk, state: 'break' as const, muted: true, since: 0 };
-    const { unmount } = render(
+    render(
       <MobileTile
         {...props(tile(0, 'g1', { brk }), {
           role: 'main',
           listenTo: { tile: 3, label: 'ERU–LKS' },
-          onListen,
         })}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: /Listen to ERU–LKS/ }));
-    expect(onListen).toHaveBeenCalledWith(3);
-    unmount();
-    render(
-      <MobileTile
-        {...props(tile(0, 'g1', { brk }), { role: 'bench', listenTo: { tile: 3, label: 'ERU–LKS' } })}
-      />,
-    );
-    expect(screen.queryByRole('button', { name: /Listen to/ })).toBeNull();
-    expect(screen.getByText('Break')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /It’s back/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Listen to ERU/ })).toBeNull();
   });
 
   it('a likely break has Not a break, big or small; the sound stays on', () => {

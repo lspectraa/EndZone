@@ -2809,7 +2809,7 @@ impl Runtime {
     fn ranked_cards(&mut self, now: Millis) -> Vec<NewsCard> {
         let parts = self.rank_ctx(now);
         self.news_store
-            .top_cards(12, &parts.ctx())
+            .top_cards(news::SNAPSHOT_HEADLINES, &parts.ctx())
             .into_iter()
             .map(|view| {
                 let image = self.local_image(view.item.image.as_deref(), now);

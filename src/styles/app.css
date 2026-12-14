@@ -141,20 +141,25 @@ kbd {
   border: 1px solid var(--likely-line);
   color: var(--likely-ink);
 }
-/* Data-feed status line (offline, rate limited, refused key, data error, empty states). */
+/* Data-feed notice: a bar at the bottom of the screen, not a line in the nav. */
 .feed-status {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  bottom: 22px;
   display: flex;
   align-items: center;
   gap: 8px;
+  width: min(720px, calc(100vw - 32px));
   min-width: 0;
-  flex: 0 1 auto;
-  max-width: 640px;
-  padding: 3px 4px 3px 10px;
+  padding: 8px 8px 8px 12px;
   border: 1px solid var(--line);
   border-radius: var(--r);
   background: var(--panel);
-  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  font-size: 13px;
   color: var(--ink-3);
+  transform: translateX(-50%);
 }
 .feed-status .fs-dot {
   flex: none;
@@ -955,8 +960,8 @@ sup {
 }
 .dl {
   display: grid;
-  grid-template-columns: 18px 1fr;
-  gap: 8px;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 4px 8px;
   align-items: start;
   font-size: 11px;
   font-family: var(--f-num);
@@ -970,6 +975,42 @@ sup {
 }
 .dl-n {
   color: var(--ink);
+}
+.dl-bar {
+  display: block;
+  height: 5px;
+  margin: 3px 0 2px;
+  background: var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.dl-bar i {
+  display: block;
+  height: 100%;
+  background: var(--mut);
+  transition: width 0.6s;
+}
+.dl.on .dl-bar i {
+  background: var(--acc);
+}
+.dl-v {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  min-width: 3.4em;
+  padding-top: 1px;
+}
+.dl.on .dl-v {
+  color: var(--acc);
+  font-weight: 700;
+}
+.dl.ex .dl-v {
+  color: var(--mut);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dl-bar i {
+    transition: none;
+  }
 }
 .dl.on .dl-n {
   color: var(--acc);

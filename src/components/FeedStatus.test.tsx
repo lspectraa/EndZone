@@ -114,6 +114,16 @@ describe('FeedStatus', () => {
 });
 
 describe('FeedStatus in the app', () => {
+  it('sits at the bottom of the screen, outside the nav', async () => {
+    const bridge = mockBridge(snapshot({ mode: 'live', dataStatus: statuses.offline }));
+    render(<App bridge={bridge} />);
+    await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
+    const notice = document.querySelector('.feed-status');
+    expect(notice).not.toBeNull();
+    expect(notice.closest('header, nav')).toBeNull();
+    expect(notice).toHaveTextContent('Offline');
+  });
+
   it('is absent when the feed is healthy', async () => {
     const bridge = mockBridge(snapshot());
     render(<App bridge={bridge} />);

@@ -195,7 +195,8 @@ days those games exist (2026-12-06), like every other sport's tab.
 Spectra asked for the director score in the game panel. It shows in the game sheet opened from
 a game on the Live page, desktop and phone, labelled "Director score", with the reason and the
 main factors the engine already sends (situation points, the multipliers that are not 1, the
-bonuses that are not 0). It stays off the rail, the phone stage, the tiles and the game cards.
+bonuses that are not 0). The rail and the phone director lists also show the number, for
+development and testing. It stays off the tiles and the game cards.
 A stream still behind the feed hides it, value and factors (they rise as a game gets close).
 Open: should the sheet also show it for a game with no tile (the director
 only scores tiled games today)?

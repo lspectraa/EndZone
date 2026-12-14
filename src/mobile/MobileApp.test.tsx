@@ -166,25 +166,23 @@ describe('MobileApp', () => {
     expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
   });
 
-  it('shows the bench and grid rows without director score numbers', async () => {
+  it('shows the director score on the bench, the grid rows and the queue', async () => {
     const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const bench = document.querySelector('.m-binfo');
-    expect(bench?.textContent ?? '').not.toMatch(/\b70\b/);
-    expect(bench?.textContent ?? '').not.toMatch(/\b50\b/);
-    expect(document.querySelector('.m-sbar')).toBeNull();
+    expect(bench?.textContent ?? '').toMatch(/\d+\.\d/);
+    expect(document.querySelector('.m-sbar')).not.toBeNull();
     await user.click(screen.getByRole('button', { name: 'Controls' }));
     await user.click(screen.getByRole('radio', { name: 'Two by two' }));
     const grows = document.querySelector('.m-grows');
-    expect(grows?.textContent ?? '').not.toMatch(/\b70\b/);
-    expect(grows?.textContent ?? '').not.toMatch(/\b50\b/);
+    expect(grows?.textContent ?? '').toMatch(/· \d+\.\d/);
     const t1 = screen.getByRole('button', { name: /^Tile 1:/ });
     t1.focus();
     await user.keyboard('{Enter}{Enter}');
     await screen.findByRole('main', { name: 'Player' });
-    expect(document.querySelector('.m-queue-n')).toBeNull();
-    expect(document.querySelector('.m-sbar')).toBeNull();
-    expect(screen.getByText(/ordered by what.s happening/)).toBeInTheDocument();
+    expect(document.querySelector('.m-queue-n')).not.toBeNull();
+    expect(document.querySelector('.m-sbar')).not.toBeNull();
+    expect(screen.getByText(/feature score now|off-screen games need/)).toBeInTheDocument();
   });
 
   it('lists all games on Live (no Games tab)', async () => {

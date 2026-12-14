@@ -292,6 +292,11 @@ pub struct UiSnapshot {
     /// Old snapshots default to the main-plus shape, which is what Auto always used.
     #[serde(default)]
     pub auto_style: AutoStyle,
+    /// Tiles that size Auto's grid, after the layout wait. The UI keeps this set until a new one
+    /// has been wanted for `settle_ms`. A stream added or removed is already reflected here.
+    /// Old snapshots default to empty, and the UI then sizes from the live tiles.
+    #[serde(default)]
+    pub auto_on: Vec<u8>,
 }
 
 /// Top and bottom bands of a decoded frame, for the system text engine.
@@ -388,7 +393,7 @@ pub struct CommandResult {
 }
 
 const MAX_TOASTS: usize = 6;
-const MAX_NEWS: usize = 12;
+const MAX_NEWS: usize = crate::news::SNAPSHOT_HEADLINES;
 const MAX_CLIPS: usize = 12;
 
 #[derive(Debug, Clone)]
@@ -1912,13 +1917,16 @@ impl Engine {
             data_status: None,
             slots: None,
             auto_style: AutoStyle::default(),
+            auto_on: Vec::new(),
         };
         let mut snap = snap;
         snap.slots = self.slots.tick(&snap, &self.director.cfg);
         // The phone only plays tiles on its screens. A stream that won't play can leave while it
         // is still the director's pick; hearing moves to a tile that is actually on screen.
         hear_shown_tile(&mut snap, &mut self.audio_tile, self.director.cfg.enabled);
-        snap.auto_style = self.auto_layout.tick(&snap, &self.director.cfg);
+        let auto = self.auto_layout.tick(&snap, &self.director.cfg);
+        snap.auto_style = auto.style;
+        snap.auto_on = auto.on;
         self.last = Some(out);
         snap
     }
@@ -4676,10 +4684,10 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_news_is_capped_at_12_cards() {
+    fn snapshot_news_is_capped() {
         let mut engine = Engine::new(EngineMode::Demo, EngineConfig::default());
-        engine.set_news((0..20u8).map(card).collect());
-        assert_eq!(engine.tick(0).news.len(), 12);
+        engine.set_news((0..40u8).map(card).collect());
+        assert_eq!(engine.tick(0).news.len(), crate::news::SNAPSHOT_HEADLINES);
     }
 
     #[test]

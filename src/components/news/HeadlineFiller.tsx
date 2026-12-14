@@ -4,9 +4,9 @@ import { useRowFit, type RowSpec } from '../../lib/useRowFit';
 import type { NewsCard } from '../../types';
 import { HeadlineRow } from './HeadlineRows';
 
-// Matches news.css: a 24 px header and 6 px gaps, 56 px rows, 8 px padding plus 1 px borders. The
-// footer is the one-line note, or the 44 px Next set button when motion is reduced.
-const SPEC: RowSpec = { header: 30, footer: 22, row: 56, gap: 6, padY: 18, max: 3 };
+// Matches news.css: a 24 px header and 6 px gaps, 56 px rows, 8 px padding plus 1 px borders.
+// The footer is only the 44 px Next set button when motion is reduced.
+const SPEC: RowSpec = { header: 30, footer: 0, row: 56, gap: 6, padY: 18, max: 24 };
 const SPEC_REDUCED: RowSpec = { ...SPEC, footer: 50 };
 const ROTATE_MS = 20_000;
 
@@ -18,19 +18,38 @@ interface Props {
   now: number;
   reducedMotion: boolean;
   onOpen: (id: string) => void;
+  /** Which spare this is, so neighbouring panels start further down the list. */
+  stagger?: number;
+}
+
+/** Stories that fill `rows`, starting further along the list for each spare panel. */
+export function fillerWindow<T>(cards: readonly T[], rows: number, stagger: number, turn: number): T[] {
+  if (rows < 1 || cards.length === 0) return [];
+  const count = Math.min(rows, cards.length);
+  const origin = ((Math.max(0, stagger) + Math.max(0, turn)) * rows) % cards.length;
+  return Array.from({ length: count }, (_, i) => cards[(origin + i) % cards.length]!);
 }
 
 /** A spare multiview rectangle filled with headlines. It is not a tile and it has no audio. */
-export function HeadlineFiller({ rect, cards, offset, total, now, reducedMotion, onOpen }: Props) {
+export function HeadlineFiller({
+  rect,
+  cards,
+  offset,
+  total,
+  now,
+  reducedMotion,
+  onOpen,
+  stagger = 0,
+}: Props) {
   const ref = useRef<HTMLElement>(null);
   const fit = useRowFit(ref, reducedMotion ? SPEC_REDUCED : SPEC, rect.h);
   const rows = fit.rows;
-  const pages = rows > 0 ? Math.max(1, Math.ceil(cards.length / rows)) : 1;
+  const pages = rows > 0 && cards.length > rows ? Math.ceil(cards.length / rows) : 1;
   const [turn, setTurn] = useState(0);
   const [paused, setPaused] = useState(false);
   // The list or the room can shrink between snapshots; the page wraps instead of going blank.
   const page = turn % pages;
-  const shown = rows > 0 ? cards.slice(page * rows, page * rows + rows) : [];
+  const shown = fillerWindow(cards, rows, stagger, page);
 
   useEffect(() => {
     if (reducedMotion || paused || rows < 1 || pages < 2) return;
@@ -38,11 +57,18 @@ export function HeadlineFiller({ rect, cards, offset, total, now, reducedMotion,
     return () => window.clearInterval(id);
   }, [reducedMotion, paused, rows, pages]);
 
-  const start = offset + page * rows + 1;
-  const end = offset + page * rows + shown.length;
+  const origin =
+    cards.length === 0 ? 0 : ((Math.max(0, stagger) + page) * rows) % cards.length;
+  const wraps = shown.length > 0 && origin + shown.length > cards.length;
+  const start = offset + origin + 1;
+  const end = start + shown.length - 1;
   const style = { left: rect.x, top: rect.y, width: rect.w, height: rect.h };
   const label =
-    shown.length > 0 ? `Headlines, ${start} to ${end} of ${total}, no sound` : 'Headlines, no sound';
+    shown.length === 0
+      ? 'Headlines, no sound'
+      : wraps
+        ? `Headlines, ${shown.length} of ${total}, no sound`
+        : `Headlines, ${start} to ${end} of ${total}, no sound`;
   const first = cards[0];
 
   return (
@@ -68,7 +94,15 @@ export function HeadlineFiller({ rect, cards, offset, total, now, reducedMotion,
           {fit.showHeader && (
             <header>
               <span className="hl-fill-k">
-                Headlines {start}–{end} <span className="hl-fill-of">of {total}</span>
+                {wraps ? (
+                  <>
+                    Headlines · {shown.length} <span className="hl-fill-of">of {total}</span>
+                  </>
+                ) : (
+                  <>
+                    Headlines {start}–{end} <span className="hl-fill-of">of {total}</span>
+                  </>
+                )}
               </span>
               <span className="news-nosound">No sound</span>
             </header>
@@ -80,19 +114,15 @@ export function HeadlineFiller({ rect, cards, offset, total, now, reducedMotion,
               </li>
             ))}
           </ul>
-          {pages > 1 &&
-            fit.showFooter &&
-            (reducedMotion ? (
-              <button
-                type="button"
-                className="hl-fill-next"
-                onClick={() => setTurn((current) => current + 1)}
-              >
-                Next set ›
-              </button>
-            ) : (
-              <p className="hl-fill-foot">A new set every 20 s · paused while you point at it</p>
-            ))}
+          {pages > 1 && fit.showFooter && reducedMotion && (
+            <button
+              type="button"
+              className="hl-fill-next"
+              onClick={() => setTurn((current) => current + 1)}
+            >
+              Next set ›
+            </button>
+          )}
         </>
       )}
     </section>

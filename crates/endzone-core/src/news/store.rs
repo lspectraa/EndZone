@@ -371,7 +371,7 @@ impl NewsStore {
             })
             .collect();
         rank::sort_by_score(&mut keys);
-        keys.truncate(n.min(12));
+        keys.truncate(n.min(super::SNAPSHOT_HEADLINES));
         keys.into_iter()
             .filter_map(|k| {
                 ranked
@@ -853,16 +853,16 @@ mod tests {
     }
 
     #[test]
-    fn top_cards_capped_at_12() {
+    fn top_cards_capped_for_the_snapshot() {
         let mut store = NewsStore::empty();
-        let batch: Vec<_> = (0..15).map(|i| item(&format!("n{i}"), "espn", i)).collect();
+        let batch: Vec<_> = (0..40).map(|i| item(&format!("n{i}"), "espn", i)).collect();
         store.merge("espn", batch, 20, &["espn".into()]);
         let enabled = vec!["espn".into()];
         let fav = Vec::new();
         let cfg = NewsConfig::default();
         let tiles = BTreeMap::new();
-        let cards = store.top_cards(20, &ctx(&enabled, &fav, &cfg, &tiles));
-        assert_eq!(cards.len(), 12);
+        let cards = store.top_cards(40, &ctx(&enabled, &fav, &cfg, &tiles));
+        assert_eq!(cards.len(), crate::news::SNAPSHOT_HEADLINES);
     }
 
     #[test]

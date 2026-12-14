@@ -161,6 +161,49 @@ describe('Stage', () => {
     expect(document.querySelector('[data-tile="0"]')).not.toHaveAttribute('data-filler');
   });
 
+  it('puts a commercial in a spare slot before a headline filler', () => {
+    const live = tile(0, 'g0');
+    const cards = Array.from({ length: 6 }, (_, i) => ({
+      id: `n${i}`,
+      source: 'ESPN',
+      builtin: true,
+      headline: `Story ${i}`,
+      at: 0,
+      image: null,
+      sport: 'college_football' as const,
+      teams: [],
+      gameId: null,
+      yourTeam: false,
+      onTile: null,
+      alsoIn: 0,
+    }));
+    render(
+      <Stage
+        {...base}
+        tiles={[
+          live,
+          tile(1, 'g1'),
+          tile(2, 'g2', { brk: { ...live.brk, state: 'break', muted: true } }),
+        ]}
+        games={[]}
+        featured={0}
+        layoutAuto
+        autoStyle="grid"
+        autoOn={[0, 1, 2]}
+        news={cards}
+        newsFill
+      />,
+    );
+    const stage = screen.getByRole('main', { name: 'Multiview grid' });
+    expect(stage).toHaveAttribute('data-layout', 'quad');
+    const commercial = document.querySelector('[data-tile="2"]');
+    const filler = document.querySelector('[data-filler]');
+    expect(commercial).not.toBeNull();
+    expect(commercial).not.toHaveClass('offscreen');
+    expect(filler).not.toBeNull();
+    expect(commercial!.compareDocumentPosition(filler!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('no games on shows message and Go to Home, no fillers', () => {
     const onHome = vi.fn();
     const cards = [

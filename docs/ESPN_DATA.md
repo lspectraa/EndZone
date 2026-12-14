@@ -218,4 +218,4 @@ scoreboard's separate made and attempted counts. The app keeps reading the score
 | Situation bar | Football situation was not live. College basketball has no possession. | No down and distance from this day's football. No "ball", shot clock, run or foul row from college basketball. |
 | Win probability | On the live college basketball last play, and on football summaries | The director can use the college basketball number. It is not printed as a caption. |
 | Odds | On most boards | Not shown. |
-| Director score | Computed in the core for a tiled game | Shown only in the game sheet, with the reason and the factors. The missing college basketball possession means the last-shot factor will not appear for those games. |
+| Director score | Computed in the core for a tiled game | Shown on the director panel and in the game sheet, with the reason and the factors. The missing college basketball possession means the last-shot factor will not appear for those games. |

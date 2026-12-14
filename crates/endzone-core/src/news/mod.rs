@@ -25,6 +25,9 @@ use url::{canonical_key, clean_image, clean_link};
 
 use crate::model::{Millis, Sport};
 
+/// Headlines kept on the live snapshot. Spare panels take as many as their height holds.
+pub const SNAPSHOT_HEADLINES: usize = 24;
+
 /// One headline, stored and returned by `get_news`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

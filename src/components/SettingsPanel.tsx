@@ -22,6 +22,7 @@ import { Dialog } from './Dialog';
 import { Heading, KickerLine } from './Heading';
 import { TeamLogo } from './TeamLogo';
 import {
+  AUTO_LAYOUT_SETTLE_METER,
   BIG_MOMENT_HOLD_METER,
   COMMERCIAL_CHECK_METER,
   DEFAULT_DELAY_METER,
@@ -734,6 +735,15 @@ export function SettingsPanel({
               }}
             />
             <p className="hint">Auto layout also uses it: equal tiles unless one game leads by more.</p>
+          </Box>
+          <Box title="Auto layout wait" aside="before the grid changes shape · 0–60 s">
+            <TimingMeter spec={AUTO_LAYOUT_SETTLE_METER} stored={s.autoLayoutSettleMs} onSave={save} />
+            <p className="hint">
+              Auto waits this long before the grid changes shape. A game in a commercial does not
+              size the grid; it fills a spare slot ahead of headlines. A game that comes back joins
+              at once. Switching games changes the layout with the audio. Adding or removing a
+              stream still changes the layout at once.
+            </p>
           </Box>
           <Box title="Stickiness" aside="bonus the featured game keeps · 0–20">
             <Meter

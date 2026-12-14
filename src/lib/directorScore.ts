@@ -7,8 +7,8 @@ export interface ScoreFactor {
 }
 
 /**
- * What the game sheet says about the director score. Only the sheet shows the number; the rail,
- * the phone stage, the tiles and the game cards never do.
+ * What the game sheet says about the director score. The sheet shows the number with its
+ * factors. The tiles and the game cards do not.
  */
 export type DirectorScoreView =
   | { kind: 'score'; score: number; reason: string; factors: ScoreFactor[] }

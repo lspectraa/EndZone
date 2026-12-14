@@ -5,7 +5,7 @@ import { game, liveBrk, snapshot, tile } from '../../test/fixtures';
 import type { NewsCard } from '../../types';
 import type { Rect } from '../../lib/slots';
 import { Stage } from '../Stage';
-import { HeadlineFiller } from './HeadlineFiller';
+import { fillerWindow, HeadlineFiller } from './HeadlineFiller';
 
 function card(n: number): NewsCard {
   return {
@@ -197,5 +197,29 @@ describe('HeadlineFiller', () => {
     expect(screen.getByText('Story 0')).toBeInTheDocument();
     expect(screen.getByText('Story 1')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Next set/ })).toBeNull();
+  });
+
+  it('fills a tall panel with stories and has no rotation note', () => {
+    const cards = Array.from({ length: 12 }, (_, i) => card(i));
+    const tall = { ...rect, h: 700 };
+    render(
+      <HeadlineFiller
+        rect={tall}
+        cards={cards}
+        offset={0}
+        total={12}
+        now={0}
+        reducedMotion={false}
+        onOpen={() => undefined}
+      />,
+    );
+    expect(screen.getAllByRole('listitem')).toHaveLength(10);
+    expect(screen.getByRole('region', { name: 'Headlines, 1 to 10 of 12, no sound' })).toBeInTheDocument();
+    expect(screen.queryByText(/A new set every/)).toBeNull();
+    expect(screen.queryByText(/paused while you point/)).toBeNull();
+    const next = fillerWindow(cards, 10, 1, 0).map((item) => item.headline);
+    expect(next[0]).toBe('Story 10');
+    expect(next).toHaveLength(10);
+    expect(new Set(next).size).toBe(10);
   });
 });

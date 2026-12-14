@@ -1,6 +1,5 @@
 import { KEY } from '../lib/keyShortcuts';
-import type { DataStatus, EngineMode } from '../types';
-import { FeedStatus } from './FeedStatus';
+import type { EngineMode } from '../types';
 import { GearIcon, PlugIcon } from './icons';
 
 export type AppScreen = 'home' | 'watch' | 'news' | 'feeds';
@@ -8,8 +7,6 @@ export type AppScreen = 'home' | 'watch' | 'news' | 'feeds';
 interface Props {
   mode: EngineMode;
   sourceCount: number;
-  dataStatus?: DataStatus | null;
-  onRetryData?: () => void;
   onSources: () => void;
   onSettings: () => void;
   onHome: () => void;
@@ -48,9 +45,6 @@ export function TopBar(p: Props) {
           Demo
         </span>
       )}
-      {p.dataStatus && (
-        <FeedStatus status={p.dataStatus} onRetry={() => p.onRetryData?.()} onSettings={p.onSettings} />
-      )}
       <nav className="nav" aria-label="Screens">
         <button type="button" aria-current={p.screen === 'home' ? 'page' : undefined} onClick={p.onHome}>
           Live
@@ -78,17 +72,15 @@ export function TopBar(p: Props) {
             {p.sourceCount}
           </span>
         </button>
-        {p.screen !== 'watch' && (
-          <button
-            className="btn ib gear"
-            id="open-settings"
-            aria-haspopup="dialog"
-            onClick={p.onSettings}
-            aria-label="Settings"
-          >
-            <GearIcon />
-          </button>
-        )}
+        <button
+          className="btn ib gear"
+          id="open-settings"
+          aria-haspopup="dialog"
+          onClick={p.onSettings}
+          aria-label="Settings"
+        >
+          <GearIcon />
+        </button>
       </div>
     </header>
   );

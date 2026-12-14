@@ -932,13 +932,7 @@ export function MobileApp({
   const maxHeight =
     quality !== 'auto' ? Number(quality) : net === 'cellular' && prefs.cellularCap720 ? 720 : null;
   const pt = snap.tiles.find((t) => t.index === playerTile);
-  const bestLive = (() => {
-    const r = [...snap.scores]
-      .filter((x) => !x.excluded && x.tile !== playerTile && x.breakState === 'live')
-      .sort((a, b) => b.score - a.score)[0];
-    return r ? { tile: r.tile, label: r.matchup } : null;
-  })();
-  /** The break band's "Listen to": the best live game on screen other than this one (as the desktop). */
+  /** The break band's former "Listen to" target. Kept so the tile props stay stable. */
   const listenFor = (tile: number) => {
     const t = snap.tiles.find((x) => x.index === tile);
     if (!t?.brk.muted || view !== 'mv') return null;
@@ -1244,6 +1238,7 @@ export function MobileApp({
                   key={`b${i}`}
                   t={t}
                   snap={snap}
+                  score={slotScores.get(i) ?? 0}
                   position={k + 1}
                   guard={guardOf(slots, i)}
                   listening={listening === i}
@@ -1252,7 +1247,7 @@ export function MobileApp({
               ) : null;
             })}
           {view === 'mv' && layout === 'grid' && (
-            <GridRows order={order} snap={snap} listening={listening} a={rowActions} />
+            <GridRows order={order} snap={snap} scores={slotScores} listening={listening} a={rowActions} />
           )}
         </Wall>
         {view === 'mv' && shown.length === 0 && (
@@ -1266,13 +1261,7 @@ export function MobileApp({
         )}
         {view === 'player' && pt && (
           <div className="m-pinfo">
-            <BreakCard
-              t={pt}
-              snap={snap}
-              best={bestLive}
-              onBack={(tile) => void send({ type: 'its_back', tile })}
-              onListen={listen}
-            />
+            <BreakCard t={pt} snap={snap} onBack={(tile) => void send({ type: 'its_back', tile })} />
             <PlayerHero t={pt} snap={snap} />
             <div className="m-pchips">
               <span className={`m-chip2${snap.directorOn ? ' on' : ''}`}>
@@ -1294,6 +1283,7 @@ export function MobileApp({
               rows={snap.scores}
               shown={shown}
               slotScores={slotScores}
+              cutLine={slots?.cutLine ?? null}
               onPick={(tile) => void send({ type: 'feature', tile })}
             />
           </div>

@@ -246,6 +246,7 @@ describe('SettingsPanel', () => {
     expect(meter).toHaveAttribute('aria-valuetext', '12 points');
     // The same margin decides Auto's grid vs 1 + n shape.
     expect(screen.getByText(/Auto layout also uses it/)).toBeInTheDocument();
+    expect(screen.getByRole('slider', { name: 'Auto layout wait' })).toHaveAttribute('aria-valuenow', '8');
     meter.focus();
     await user.keyboard('{ArrowRight}');
     expect(bridge.saveSettings).toHaveBeenLastCalledWith({ directorMargin: 13 });

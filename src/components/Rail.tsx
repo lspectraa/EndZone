@@ -1,13 +1,19 @@
 import { matchup } from '../lib/format';
-import { reasonFamily } from '../lib/reasons';
+import { formula, reasonFamily } from '../lib/reasons';
 import type { BreakState, GameStatus, GameView, NewsCard, Sport, TileScore, TileView } from '../types';
 import { HeadlineRows } from './news/HeadlineRows';
 
 interface Props {
   now: number;
-  /** Every tile in director order, best first (the snapshot's `scores`). The number is never shown. */
+  /** Every tile's FeatureScore, best first (the snapshot's `scores`). */
   scores: TileScore[];
   featured: number | null;
+  /** Hysteresis: a challenger needs stickiness + margin more than the featured game. */
+  stickiness?: number;
+  margin?: number;
+  /** Score multiplier for a highlight or replay. */
+  highlightDiscount?: number;
+  lookahead?: boolean;
   news: NewsCard[];
   tiles: TileView[];
   games: GameView[];
@@ -69,6 +75,15 @@ function paused(label: string): boolean {
   return label !== 'Live';
 }
 
+function fmt(n: number): string {
+  return String(Number(n.toFixed(2)));
+}
+
+/** FeatureScore as the panel shows it: one decimal, matching the snapshot's 0.1 rounding. */
+function scoreLabel(n: number): string {
+  return n.toFixed(1);
+}
+
 /** Markers after the reason: what kind of picture, and why the score is what it is. */
 function markers(r: TileScore): string[] {
   const m: string[] = [];
@@ -79,11 +94,27 @@ function markers(r: TileScore): string[] {
 }
 
 /** Right rail: open tiles, the director list, and headlines that open a summary. */
-export function Rail({ now, scores, featured, news, tiles, games, onShow, onRemove, onOpen }: Props) {
+export function Rail({
+  now,
+  scores,
+  featured,
+  stickiness = 10,
+  margin = 12,
+  highlightDiscount = 0.55,
+  lookahead = true,
+  news,
+  tiles,
+  games,
+  onShow,
+  onRemove,
+  onOpen,
+}: Props) {
   const open = tiles
     .filter((t) => t.source)
     .slice()
     .sort((a, b) => a.index - b.index);
+  // Scores are unbounded (playoff and sport multipliers), so bars scale to the top score.
+  const top = Math.max(100, ...scores.map((r) => r.score));
   return (
     <aside className="rail" aria-label="Director and news">
       <section className="rail-streams" aria-labelledby="streams-h">
@@ -133,16 +164,16 @@ export function Rail({ now, scores, featured, news, tiles, games, onShow, onRemo
       </section>
       <section aria-labelledby="dir-h">
         <h2 id="dir-h">
-          <b>Director</b> <span>order now</span>
+          <b>Director</b> <span>feature score now</span>
         </h2>
-        <p className="rules">Ranked by what is happening · no score shown</p>
         <ol className="dl-list">
           {scores.map((r, i) => {
             const excludedLabel = r.breakState === 'live' ? 'Off' : 'Break';
             const tags = r.excluded ? [] : markers(r);
+            const label = scoreLabel(r.score);
             const name = r.excluded
-              ? `${r.matchup}: excluded, ${excludedLabel}`
-              : `${r.matchup}: ${r.reasonText}${
+              ? `${r.matchup}: feature score ${label}, excluded, ${excludedLabel}`
+              : `${r.matchup}: feature score ${label}, ${r.reasonText}${
                   tags.length ? ', ' + tags.join(', ').toLowerCase() : ''
                 }${r.tile === featured ? ', featured' : ''}`;
             return (
@@ -151,11 +182,15 @@ export function Rail({ now, scores, featured, news, tiles, games, onShow, onRemo
                 className={`dl r-${reasonFamily(r.reason)}${r.tile === featured ? ' on' : ''}${
                   r.excluded ? ' ex' : ''
                 }`}
+                title={formula(r.breakdown, r.content)}
                 aria-label={name}
               >
                 <span className="dl-rank">{i + 1}</span>
                 <span className="dl-body">
                   <span className="dl-n">{r.matchup}</span>
+                  <span className="dl-bar" aria-hidden="true">
+                    <i style={{ width: `${(100 * Math.max(0, r.score)) / top}%` }} />
+                  </span>
                   <span className="dl-why">
                     {r.excluded ? (
                       excludedLabel
@@ -171,10 +206,18 @@ export function Rail({ now, scores, featured, news, tiles, games, onShow, onRemo
                     )}
                   </span>
                 </span>
+                <span className="dl-v">{label}</span>
               </li>
             );
           })}
         </ol>
+        <p
+          className="rules"
+          title={`Stickiness ${fmt(stickiness)} + margin ${fmt(margin)}. Hover a row for its score.`}
+        >
+          A cut needs +{fmt(stickiness + margin)} · highlights ×{fmt(highlightDiscount)}
+          {lookahead ? ' · looks ahead' : ''} · breaks never featured
+        </p>
       </section>
       <section className="news-sec" aria-labelledby="news-h">
         <h2 id="news-h">

@@ -8,7 +8,7 @@ interface Props {
 }
 
 /**
- * The data-feed status line in the top bar (backlog item 6): offline, rate limited, refused key,
+ * The data-feed notice at the bottom of the screen: offline, rate limited, refused key,
  * data error, no games today, streams only. Says what happened, how old the scores on screen
  * are, when EndZone tries again, and offers the recovery. Errors are announced assertively,
  * everything else politely.

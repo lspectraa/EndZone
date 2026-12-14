@@ -7,7 +7,9 @@
 use crate::breaks::BreakConfig;
 use crate::data::budget::{BudgetConfig, PollPlanner};
 use crate::data::{AdapterKind, DataAdapter, DataError, SlateQuery};
-use crate::director::config::{BigMomentConfig, FavoriteTeamRef, LatencyConfig, WatermarkConfig};
+use crate::director::config::{
+    AutoLayoutConfig, BigMomentConfig, FavoriteTeamRef, LatencyConfig, WatermarkConfig,
+};
 use crate::director::{DirectorConfig, FeaturedBreakPolicy, PinMode};
 use crate::engine::{Engine, EngineConfig, TileSource};
 use crate::health::{DataHealth, FetchFailure};
@@ -216,6 +218,17 @@ pub struct Prefs {
     /// (`LatencyConfig::default_stream_delay_ms`).
     #[serde(deserialize_with = "ms_or::<_, { LatencyConfig::DEFAULT_DELAY.default }>")]
     pub default_stream_delay_ms: u64,
+    /// "Auto layout wait": how long a new Auto shape must be wanted before the grid changes
+    /// (`AutoLayoutConfig::settle_ms`). A missing value is eight seconds, not zero.
+    #[serde(
+        default = "default_auto_layout_settle",
+        deserialize_with = "ms_or::<_, { AutoLayoutConfig::SETTLE.default }>"
+    )]
+    pub auto_layout_settle_ms: u64,
+}
+
+fn default_auto_layout_settle() -> u64 {
+    AutoLayoutConfig::SETTLE.default
 }
 
 /// A stored confidence: any JSON number (`sanitize` clamps it); anything else falls back to the
@@ -276,6 +289,7 @@ impl Default for Prefs {
             plays_poll_ms: BudgetConfig::PLAYS_INTERVAL.default,
             big_moment_hold_ms: BigMomentConfig::HOLD.default,
             default_stream_delay_ms: LatencyConfig::DEFAULT_DELAY.default,
+            auto_layout_settle_ms: AutoLayoutConfig::SETTLE.default,
         }
     }
 }
@@ -439,6 +453,7 @@ impl Prefs {
         self.big_moment_hold_ms = BigMomentConfig::HOLD.clamp(self.big_moment_hold_ms);
         self.default_stream_delay_ms =
             LatencyConfig::DEFAULT_DELAY.clamp(self.default_stream_delay_ms);
+        self.auto_layout_settle_ms = AutoLayoutConfig::SETTLE.clamp(self.auto_layout_settle_ms);
         self.news_feeds = normalize_feeds(std::mem::take(&mut self.news_feeds));
         self.saved_addons
             .retain(|a| sources::url::validate_manifest_url(a.url.trim()).is_ok());
@@ -580,6 +595,7 @@ impl Prefs {
         d.big_moment.hold_ms = BigMomentConfig::HOLD.clamp(self.big_moment_hold_ms);
         d.latency.default_stream_delay_ms =
             LatencyConfig::DEFAULT_DELAY.clamp(self.default_stream_delay_ms);
+        d.auto_layout.settle_ms = AutoLayoutConfig::SETTLE.clamp(self.auto_layout_settle_ms);
         cfg
     }
 
@@ -1417,6 +1433,7 @@ mod tests {
         assert_eq!(v["featuredBreakPolicy"], "swap_to_next_best");
         assert_eq!(v["pinMode"], "pause_for_tile");
         assert_eq!(v["directorMargin"], 12.0);
+        assert_eq!(v["autoLayoutSettleMs"], 8_000);
         assert_eq!(v["directorStickiness"], 10.0);
         assert!((v["highlightDiscount"].as_f64().unwrap() - 0.55).abs() < 1e-6);
         assert_eq!(v["directorLookahead"], true);
@@ -2395,6 +2412,7 @@ mod tests {
             (1_000, 15_000, 15_000, 0)
         );
         assert_eq!(d.big_moment_hold_ms, 15_000);
+        assert_eq!(d.auto_layout_settle_ms, 8_000);
         let v = serde_json::to_value(&d).unwrap();
         for k in [
             "breakCheckMs",
@@ -2402,6 +2420,7 @@ mod tests {
             "playsPollMs",
             "bigMomentHoldMs",
             "defaultStreamDelayMs",
+            "autoLayoutSettleMs",
         ] {
             assert!(v.get(k).is_some(), "{k}");
         }
@@ -2436,6 +2455,16 @@ mod tests {
         assert_eq!(cfg.breaks.check_interval_ms, 2_500);
         assert_eq!(cfg.director.big_moment.hold_ms, 30_000);
         assert_eq!(cfg.director.latency.default_stream_delay_ms, 45_000);
+        let waited = d
+            .patched(&serde_json::json!({"autoLayoutSettleMs": 90_000}))
+            .unwrap();
+        assert_eq!(waited.auto_layout_settle_ms, 60_000);
+        assert_eq!(
+            waited.engine_config().director.auto_layout.settle_ms,
+            60_000
+        );
+        let missing: Prefs = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(missing.auto_layout_settle_ms, 8_000);
         let b = p.budget_config();
         assert_eq!(
             (b.scoreboard_interval_ms, b.plays_interval_ms),

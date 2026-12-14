@@ -466,6 +466,19 @@
   text-transform: none;
   color: var(--mut);
 }
+[data-theme='floodlight'] .dl-bar {
+  height: 9px;
+  border-radius: 0;
+  background: var(--surf-3);
+  transform: skewX(-20deg);
+}
+[data-theme='floodlight'] .dl-bar i {
+  border-radius: 0;
+  background: linear-gradient(90deg, var(--amber-deep), var(--amber));
+}
+[data-theme='floodlight'] .dl.on .dl-bar i {
+  background: linear-gradient(90deg, var(--tally-on-paper), var(--tally));
+}
 [data-theme='floodlight'] .dl.on {
   color: var(--tally-ink);
 }
@@ -1824,7 +1837,7 @@
   margin-left: 10px;
 }
 
-/* ----- director score: the game sheet is the one place the number shows ----- */
+/* ----- director score: the game sheet shows the number with its factors ----- */
 .dscore {
   margin-top: 16px;
   padding-top: 12px;

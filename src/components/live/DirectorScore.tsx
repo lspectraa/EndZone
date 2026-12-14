@@ -1,6 +1,6 @@
 import type { DirectorScoreView } from '../../lib/directorScore';
 
-/** The director score in a game sheet, with the parts behind it. The sheet is the only place it shows. */
+/** The director score in a game sheet, with the parts behind it. */
 export function DirectorScore({ view, id }: { view: DirectorScoreView; id: string }) {
   return (
     <section className="dscore" aria-labelledby={id} data-kind={view.kind}>

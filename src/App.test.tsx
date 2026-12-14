@@ -319,14 +319,15 @@ describe('Floodlight motion', () => {
     expect(within(nav).getByRole('button', { name: 'Multiview' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('shows the Settings gear on Live and hides it on Multiview', async () => {
+  it('shows the Settings gear on Live and on Multiview', async () => {
     const { user } = await setup();
-    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Screens' });
     await user.click(within(nav).getByRole('button', { name: 'Live' }));
     expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
     await user.click(within(nav).getByRole('button', { name: 'Multiview' }));
-    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
   });
 });
 

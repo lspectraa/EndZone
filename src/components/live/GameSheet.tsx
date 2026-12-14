@@ -27,7 +27,7 @@ export function GameSheet({
   onPlay: (game: GameView) => void;
   onGoWatch: () => void;
   onPin: (() => void) | null;
-  /** The snapshot's director rows. The sheet is the one place the score itself shows. */
+  /** The snapshot's director rows. The sheet shows the score with its factors. */
   scores?: readonly TileScore[];
 }) {
   const title = matchName(game);

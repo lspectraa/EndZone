@@ -151,6 +151,7 @@ export const DEFAULT_SETTINGS: Settings = {
   playsPollMs: 15_000,
   bigMomentHoldMs: 15_000,
   defaultStreamDelayMs: 0,
+  autoLayoutSettleMs: 8_000,
 };
 
 export class BridgeError extends Error {}

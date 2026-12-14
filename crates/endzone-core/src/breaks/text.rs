@@ -644,7 +644,144 @@ pub(crate) fn tokens(crop: &GrayFrame, learned: &[Option<Glyph>; 10]) -> Vec<Tok
             h: blob.h,
         });
     }
+    // A colon is two small dots, too small to be a character. The clock keeps it,
+    // so a time is read as `11:04` and two scores with no colon stay scores.
+    out.extend(colons_in(crop));
     out.sort_by_key(|t| (t.x, t.y));
+    out
+}
+
+struct Speck {
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+}
+
+/// Colons in `crop`: a stacked pair of dots that is not part of a character.
+fn colons_in(crop: &GrayFrame) -> Vec<Token> {
+    let chars = blobs_in(crop);
+    let mut dots = Vec::new();
+    for mask in ink_masks(crop) {
+        dots.extend(specks(crop, &mask));
+    }
+    dots.sort_by_key(|d| (d.x, d.y));
+    let mut used = vec![false; dots.len()];
+    let mut out = Vec::new();
+    for i in 0..dots.len() {
+        if used[i] {
+            continue;
+        }
+        let mut partner = None;
+        for j in (i + 1)..dots.len() {
+            if used[j] || !stacked(&dots[i], &dots[j]) {
+                continue;
+            }
+            partner = Some(j);
+            break;
+        }
+        let Some(j) = partner else {
+            continue;
+        };
+        let a = &dots[i];
+        let b = &dots[j];
+        let x = a.x.min(b.x);
+        let y = a.y.min(b.y);
+        let w = (a.x + a.w).max(b.x + b.w).saturating_sub(x).max(1);
+        let h = (a.y + a.h).max(b.y + b.h).saturating_sub(y).max(1);
+        let inside = chars
+            .iter()
+            .any(|c| rects_overlap(c.x, c.y, c.w, c.h, x, y, w, h));
+        if inside {
+            continue;
+        }
+        used[i] = true;
+        used[j] = true;
+        out.push(Token {
+            ch: ':',
+            x,
+            y,
+            w,
+            h,
+        });
+    }
+    out
+}
+
+fn stacked(a: &Speck, b: &Speck) -> bool {
+    let (top, bot) = if a.y <= b.y { (a, b) } else { (b, a) };
+    if bot.y <= top.y {
+        return false;
+    }
+    let aligned = top.x < bot.x + bot.w + 2 && bot.x < top.x + top.w + 2;
+    if !aligned {
+        return false;
+    }
+    let gap = bot.y.saturating_sub(top.y + top.h);
+    gap <= 8 && bot.y + bot.h > top.y + top.h
+}
+
+fn specks(crop: &GrayFrame, mask: &[bool]) -> Vec<Speck> {
+    let (w, h) = (crop.width, crop.height);
+    if w == 0 || h == 0 || mask.len() != w * h {
+        return Vec::new();
+    }
+    let mut seen = vec![false; mask.len()];
+    let mut out = Vec::new();
+    for i in 0..mask.len() {
+        if !mask[i] || seen[i] {
+            continue;
+        }
+        let mut stack = vec![i];
+        let mut cells = Vec::new();
+        seen[i] = true;
+        while let Some(n) = stack.pop() {
+            cells.push(n);
+            let x = n % w;
+            let y = n / w;
+            for dy in -1isize..=1 {
+                for dx in -1isize..=1 {
+                    if dx == 0 && dy == 0 {
+                        continue;
+                    }
+                    let nx = x as isize + dx;
+                    let ny = y as isize + dy;
+                    if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
+                        continue;
+                    }
+                    let j = ny as usize * w + nx as usize;
+                    if mask[j] && !seen[j] {
+                        seen[j] = true;
+                        stack.push(j);
+                    }
+                }
+            }
+        }
+        let mut minx = w;
+        let mut miny = h;
+        let mut maxx = 0usize;
+        let mut maxy = 0usize;
+        for &c in &cells {
+            let x = c % w;
+            let y = c / w;
+            minx = minx.min(x);
+            miny = miny.min(y);
+            maxx = maxx.max(x + 1);
+            maxy = maxy.max(y + 1);
+        }
+        let gw = maxx - minx;
+        let gh = maxy - miny;
+        // A character is larger than one dot of a colon.
+        if cells.is_empty() || cells.len() > 16 || gw > 5 || gh > 5 || gw == 0 || gh == 0 {
+            continue;
+        }
+        out.push(Speck {
+            x: minx,
+            y: miny,
+            w: gw,
+            h: gh,
+        });
+    }
     out
 }
 

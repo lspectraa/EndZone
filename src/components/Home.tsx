@@ -80,7 +80,7 @@ export function Home({
   onTitlePlayed?: () => void;
   /** True while the game sheet is open, so the shell can ignore shortcut keys. */
   onSheetChange?: (open: boolean) => void;
-  /** Director rows from the snapshot. Only the game sheet shows a score from them. */
+  /** Director rows from the snapshot. The game sheet shows a score from them. */
   scores?: TileScore[];
   /** Snapshot headlines. The lane shows three; an empty hero shows six. */
   news?: NewsCard[];
@@ -390,9 +390,7 @@ export function Home({
           )}
         </>
       )}
-      {hero ? (
-        <StatsPanel game={hero.game} bridge={bridge} detailRev={detailRev} headlines={news} />
-      ) : null}
+      {hero ? <StatsPanel game={hero.game} bridge={bridge} detailRev={detailRev} headlines={news} /> : null}
       {LIVE_SECTION_ORDER.map((id) => sections[id])}
       {chosen.length > 0 && (
         <div className="tray home-pick" role="region" aria-label="Selected games">

@@ -190,6 +190,12 @@ export function autoPresence(t: AutoTile): 'on' | 'commercial' | 'away' | 'empty
  * them). A final stays up. One game on is Focus until another is on. When every game is in a
  * commercial, the layout follows those.
  *
+ * `settledOn`, when the snapshot has one, is the core's waited set (`autoOn`). A tile in that
+ * set that is in a commercial does not size the grid: commercials are bypassed, then fill a
+ * spare slot of the live layout, ahead of any headline filler. A tile that is live now is
+ * included even if that set has not added it yet, so "It's back" keeps the game on the grid.
+ * Omit it for a snapshot that predates the field.
+ *
  * Headline fillers are not tiles. They are drawn later, in rectangles this order does not use,
  * and they never change `layout` or `order`.
  */
@@ -198,25 +204,41 @@ export function autoBoard(
   featured: number | null,
   prev: readonly number[] = [],
   style: AutoStyle = 'main_plus',
+  settledOn?: readonly number[] | null,
 ): { layout: NamedLayout; order: number[] } {
   const on: number[] = [];
   const commercial: number[] = [];
+  const present = new Set<number>();
   for (const t of [...tiles].sort((a, b) => a.index - b.index)) {
+    if (t.source != null) present.add(t.index);
     const presence = autoPresence(t);
     if (presence === 'on') on.push(t.index);
     else if (presence === 'commercial') commercial.push(t.index);
+  }
+  if (settledOn) {
+    const liveNow = new Set(on);
+    on.length = 0;
+    for (const index of settledOn) {
+      // A commercial in the waited set does not size the grid. It fills a spare slot below.
+      if (liveNow.has(index)) on.push(index);
+    }
+    for (const index of liveNow) {
+      if (!on.includes(index)) on.push(index);
+    }
+    on.sort((a, b) => a - b);
   }
   const count = on.length > 0 ? on.length : commercial.length;
   if (count === 0) return { layout: 'focus', order: [] };
   const layout = autoLayout(count, style);
   const spare = Math.max(0, layoutInfo(layout).tiles - (on.length > 0 ? on.length : 0));
+  const sparePool = commercial.filter((i) => !on.includes(i));
   const commercialShown =
     on.length > 0
-      ? [...prev.filter((i) => commercial.includes(i)), ...commercial.filter((i) => !prev.includes(i))].slice(
+      ? [...prev.filter((i) => sparePool.includes(i)), ...sparePool.filter((i) => !prev.includes(i))].slice(
           0,
           spare,
         )
-      : commercial;
+      : sparePool;
   const pool = on.length > 0 ? [...on, ...commercialShown] : commercialShown;
   const main =
     featured != null && (on.length > 0 ? on.includes(featured) : pool.includes(featured))

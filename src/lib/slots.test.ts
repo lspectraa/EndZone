@@ -108,6 +108,20 @@ describe('named layouts', () => {
     expect(m.order[0]).toBe(2);
     // One game on is Focus in either shape; a final counts as on.
     expect(autoBoard([on(0), ad(1)], 0, [], 'grid').layout).toBe('focus');
+    // A commercial in the waited set does not raise the count. Four live games stay Quad,
+    // and the commercial is not given a live slot.
+    const held = [on(0), on(1), on(2), on(3), ad(4)];
+    expect(autoBoard(held, 0, [], 'grid').layout).toBe('quad');
+    expect(autoBoard(held, 0, [], 'grid', [0, 1, 2, 3, 4]).layout).toBe('quad');
+    expect(autoBoard(held, 0, [], 'grid', [0, 1, 2, 3, 4]).order).toEqual([0, 1, 2, 3]);
+    // Two live games leave spare slots. The commercial fills one, ahead of a headline filler.
+    const spareAd = autoBoard([on(0), on(1), ad(2)], 0, [], 'grid', [0, 1, 2]);
+    expect(spareAd.layout).toBe('quad');
+    expect(spareAd.order).toEqual([0, 1, 2]);
+    // A game that is live now stays on the grid even if the waited set has not added it yet.
+    const returning = autoBoard([on(0), on(1), on(2)], 0, [], 'grid', [0, 1]);
+    expect(returning.order).toContain(2);
+    expect(returning.layout).toBe('quad');
     expect(autoBoard([on(0), final(1), on(2), on(3), on(4)], 0, [], 'grid').layout).toBe('grid6');
     expect(autoBoard([], null, [], 'grid')).toEqual({ layout: 'focus', order: [] });
   });

@@ -957,22 +957,24 @@ impl Default for SlotConfig {
 
 /// The desktop's Auto layout style (`auto_layout.rs`). Whether one game stands out is decided by
 /// the director's own [`HysteresisConfig::margin`] (Settings → "Switch margin",
-/// `directorMargin`); there is no separate dial for it.
+/// `directorMargin`). How soon that new shape appears is [`AutoLayoutConfig::settle_ms`]
+/// (Settings → Director → "Auto layout wait").
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AutoLayoutConfig {
     /// While the same games stay in play, a new style (grid or 1 + n) shows only after it has
-    /// been wanted this long, so a one-tick score flicker can't flip the board. A change in which
-    /// games are in play applies at once. Suggested default.
+    /// been wanted this long, so a brief lead can't resize the board. A change in which games are
+    /// in play applies at once.
     pub settle_ms: u64,
 }
 
 impl AutoLayoutConfig {
-    /// Bounds for [`AutoLayoutConfig::settle_ms`].
+    /// Bounds for [`AutoLayoutConfig::settle_ms`]. Eight seconds: long enough that a one-play
+    /// swing does not resize the grid, short enough that a real lead still takes the main tile.
     pub const SETTLE: MsBounds = MsBounds {
         min: 0,
         max: 60_000,
-        default: 5_000,
+        default: 8_000,
     };
 }
 

@@ -1336,6 +1336,26 @@
   border-right: 6px solid var(--amber);
   border-left: 0;
 }
+.dsrc {
+  display: inline-flex;
+  gap: 6px;
+  max-width: 26ch;
+  min-width: 0;
+  overflow: hidden;
+  margin-left: 8px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.dsrc span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsrc span + span::before {
+  content: '· ';
+}
 .grp .rowc {
   display: flex;
   align-items: center;
@@ -1744,38 +1764,15 @@
 .strip {
   position: absolute;
   left: 50%;
-  bottom: 8px;
+  bottom: 0;
   z-index: 15;
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 46px;
-  padding: 0 10px 0 6px;
-  isolation: isolate;
   white-space: nowrap;
   transform: translateX(-50%);
   transition:
     transform 0.4s var(--snap),
     opacity 0.3s;
-}
-.strip::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(180deg, var(--dock-1), var(--dock-2));
-  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
-  box-shadow: inset 0 0 0 1.5px var(--line-2);
-}
-.strip::after {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  left: 10px;
-  right: 0;
-  top: 0;
-  height: 2px;
-  background: linear-gradient(90deg, var(--amber), transparent 70%);
 }
 .strip.hide {
   transform: translate(-50%, 160%);

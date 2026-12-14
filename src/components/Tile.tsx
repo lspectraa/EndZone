@@ -33,7 +33,7 @@ import {
   UnpinIcon,
 } from './icons';
 import { TeamLogo } from './TeamLogo';
-import { AudioChip, BreakLowerThird, FinalCard, KeptFinalTag, LikelyChip } from './TileOverlays';
+import { BreakLowerThird, FinalCard, KeptFinalTag, LikelyChip } from './TileOverlays';
 
 export interface TileActions {
   onPin: (tile: number) => void;
@@ -69,8 +69,6 @@ export interface TileActions {
   onMakeMain?: (tile: number) => void;
   /** Open the swap picker for this tile (`liveOnly` from a final card). */
   onSwap?: (tile: number, anchor: DOMRect | null, liveOnly: boolean) => void;
-  /** "Listen to …" on a break: give that tile the audio (a manual pick). */
-  onListen?: (tile: number) => void;
 }
 
 interface Props extends TileActions {
@@ -92,12 +90,9 @@ interface Props extends TileActions {
   /** Engine clock, for time in break. */
   now?: number;
   audioTile?: number | null;
-  audioFollow?: boolean;
   /** One volume for every stream, 0–100. */
   masterVolume?: number;
   masterMuted?: boolean;
-  /** Best live game to offer on a break's "Listen to …". */
-  listen?: { tile: number; label: string } | null;
   quality?: Quality;
   captions?: boolean;
   popOut?: boolean;
@@ -214,10 +209,9 @@ function Bug({ t, g, clock, size }: { t: TileView; g: GameView; clock?: string |
   );
 }
 
-const fmtDelay = (ms: number) => `${ms > 0 ? '+' : ''}${(ms / 1000).toFixed(1)}s`;
 const QUALITY_CAP: Record<Quality, number | null> = { auto: null, '1080': 1080, '720': 720, '480': 480 };
 
-/** One multiview tile: player surface + chrome (bug, audio chip, actions) + overlays. */
+/** One multiview tile: player surface + chrome (bug, actions) + overlays. */
 export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef) {
   const { tile: t, game: g } = p;
   const host = useRef<HTMLDivElement | null>(null);
@@ -528,9 +522,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           size={size}
           isAudioTile={isAudioTile}
           heardTile={p.audioTile != null && p.audioTile !== t.index ? p.audioTile : null}
-          listen={p.listen && p.listen.tile !== t.index ? p.listen : null}
           onBack={() => p.onBack(t.index)}
-          onListen={(i) => p.onListen?.(i)}
         />
       )}
       {st === 'final' && !kept && (
@@ -556,14 +548,6 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         </div>
       )}
       <div className="tact">
-        <AudioChip
-          tile={t}
-          isAudioTile={isAudioTile}
-          audioFollow={p.audioFollow ?? true}
-          masterMuted={masterMuted}
-          noSignal={!!playError}
-          onClick={() => p.onToggleMute(t.index)}
-        />
         {hasPicture && (
           <button
             ref={cropBtn}
@@ -613,16 +597,6 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           </button>
         )}
       </div>
-      {t.source && !size.compact && !off && st !== 'likely_break' && (
-        <div className="tinfo" aria-hidden="true">
-          <span>{t.source.typeLabel}</span>
-          {t.source.detail ? <span>{t.source.detail}</span> : null}
-          <span>
-            Sync {fmtDelay(t.delayMs)}
-            {t.delayLocked ? ' · held' : ' · auto'}
-          </span>
-        </div>
-      )}
       {kept && (
         <div onPointerLeave={() => setKeptCard(false)}>
           <KeptFinalTag

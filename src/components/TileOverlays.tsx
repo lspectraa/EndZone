@@ -6,7 +6,7 @@ import { mmss } from '../lib/format';
 import { breakKind, BREAK_KINDS, meterSegments, secondsInBreak, type TileSize } from '../lib/multiview';
 import { Heading, KickerLine } from './Heading';
 import { TeamLogo } from './TeamLogo';
-import { CloseIcon, EqBars, EyeIcon, MuteIcon, SpeakerIcon } from './icons';
+import { CloseIcon, EyeIcon } from './icons';
 import { KEY } from '../lib/keyShortcuts';
 
 interface LowerThirdProps {
@@ -18,17 +18,14 @@ interface LowerThirdProps {
   isAudioTile: boolean;
   /** The audio tile, when another tile is being heard. */
   heardTile: number | null;
-  /** Best live game to listen to instead (not this tile). */
-  listen: { tile: number; label: string } | null;
   onBack: () => void;
-  onListen: (tile: number) => void;
 }
 
 /**
  * A commercial, halftime, intermission or weather delay, drawn as a lower-third over the live
  * picture: a gradient scrim on the bottom ≈45% and nothing over the rest. One band holds the
  * title, the held score and time in break; small chips underneath hold the clock and audio
- * state, what's next, It's back and Listen. Compact tiles get one line: BREAK, timer, It's back.
+ * state, what's next, and It's back. Compact tiles get one line: BREAK, timer, It's back.
  */
 export function BreakLowerThird(p: LowerThirdProps) {
   const kind = breakKind(p.tile);
@@ -111,12 +108,6 @@ export function BreakLowerThird(p: LowerThirdProps) {
               <button type="button" className="fbtn pri sm" aria-keyshortcuts={KEY.back} onClick={p.onBack}>
                 It’s back
               </button>
-              {p.listen && (
-                <button type="button" className="fbtn sm opt" onClick={() => p.onListen(p.listen!.tile)}>
-                  <SpeakerIcon />
-                  <span className="kx">Listen to</span> {p.listen.label}
-                </button>
-              )}
             </span>
           </div>
         )}
@@ -377,122 +368,3 @@ export function KeptFinalTag({
   );
 }
 
-const OFF_WORDS: Record<string, string> = {
-  break: 'commercial',
-  halftime: 'halftime',
-  intermission: 'intermission',
-  delay: 'delay',
-  final: 'final',
-};
-
-interface ChipProps {
-  tile: TileView;
-  /** This tile is the audio tile (audible or held muted by R2). */
-  isAudioTile: boolean;
-  audioFollow: boolean;
-  masterMuted: boolean;
-  /** No picture (the stream won't play): the audio tile has no sound. */
-  noSignal: boolean;
-  onClick: () => void;
-}
-
-/**
- * The tile's audio state: on air (amber, EQ bars, AUTO when following the director) · muted by
- * the master mute · auto-muted with the reason (the audio tile whose game is off, R2) · muted
- * (hover: Listen) · no sound. A kept final that holds the audio shows as on air (R11).
- */
-export function AudioChip(p: ChipProps) {
-  const { tile: t } = p;
-  const st = t.brk.state;
-  // The director owns the audio. The chip shows where it is and does not offer a separate pick.
-  if (p.audioFollow) {
-    if (t.audible) {
-      const mm = p.masterMuted;
-      const np = p.noSignal;
-      return (
-        <span
-          className={`achip on${mm ? ' mm' : ''}${np ? ' np' : ''}`}
-          aria-label={`Audio on tile ${t.index + 1}${mm ? ', all streams muted' : ''}, follows the director`}
-        >
-          {mm || np ? <MuteIcon /> : <EqBars />}
-          <span className="lbl" aria-hidden="true">
-            {np ? 'No sound' : mm ? 'Muted' : 'Audio'}
-          </span>
-          <span className="at" aria-hidden="true">
-            Auto
-          </span>
-        </span>
-      );
-    }
-    if (p.isAudioTile && t.brk.muted) {
-      return (
-        <span
-          className="achip am"
-          aria-label={`Tile ${t.index + 1} audio auto-muted, ${OFF_WORDS[st] ?? 'off'}; it unmutes when play is back`}
-        >
-          <MuteIcon />
-          <span className="lbl" aria-hidden="true">
-            Auto-muted
-          </span>
-          <span className="why" aria-hidden="true">
-            {OFF_WORDS[st] ?? ''}
-          </span>
-        </span>
-      );
-    }
-    return null;
-  }
-  if (t.audible) {
-    const mm = p.masterMuted;
-    const np = p.noSignal;
-    return (
-      <button
-        type="button"
-        className={`achip on${mm ? ' mm' : ''}${np ? ' np' : ''}`}
-        aria-pressed="true"
-        aria-label={`Audio on tile ${t.index + 1}${mm ? ', all streams muted' : ''}. Press to mute this tile`}
-        onClick={p.onClick}
-      >
-        {mm || np ? <MuteIcon /> : <EqBars />}
-        <span className="lbl" aria-hidden="true">
-          {np ? 'No sound' : mm ? 'Muted' : 'Audio'}
-        </span>
-      </button>
-    );
-  }
-  if (p.isAudioTile && t.brk.muted) {
-    return (
-      <button
-        type="button"
-        className="achip am"
-        aria-pressed="false"
-        aria-label={`Tile ${t.index + 1} audio auto-muted, ${OFF_WORDS[st] ?? 'off'}; it unmutes when play is back`}
-        onClick={p.onClick}
-      >
-        <MuteIcon />
-        <span className="lbl" aria-hidden="true">
-          Auto-muted
-        </span>
-        <span className="why" aria-hidden="true">
-          {OFF_WORDS[st] ?? ''}
-        </span>
-      </button>
-    );
-  }
-  const off = t.brk.muted && !t.kept;
-  return (
-    <button
-      type="button"
-      className={`achip mb${off ? ' off' : ''}`}
-      aria-pressed="false"
-      aria-label={`Listen to tile ${t.index + 1}`}
-      onClick={p.onClick}
-    >
-      <MuteIcon />
-      <span className="lbl" aria-hidden="true">
-        <span className="a">{off ? 'Auto-muted' : 'Muted'}</span>
-        <span className="b">Listen</span>
-      </span>
-    </button>
-  );
-}

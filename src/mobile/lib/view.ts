@@ -29,6 +29,9 @@ export function unplayable(t: TileView): Unplayable | null {
 
 export const playableHere = (t: TileView): boolean => unplayable(t) === null;
 
+/** Score meter fill, 0–100 (scores can pass 100 with playoff multipliers). */
+export const meterPct = (score: number): number => Math.max(0, Math.min(100, Math.round(score)));
+
 export const UNPLAYABLE_TEXT: Record<Unplayable, string> = {
   no_source: 'No stream yet',
   desktop_only: 'Opens on the desktop',
