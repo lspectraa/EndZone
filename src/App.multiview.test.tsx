@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { App } from './App';
+import { DOCK_IDLE_MS } from './lib/useDockState';
 import { DEFAULT_SETTINGS } from './bridge';
 import { liveBrk, mockBridge, snapshot, tile } from './test/fixtures';
 import type { Settings, UiSnapshot } from './types';
@@ -117,14 +118,97 @@ describe('Multiview keys', () => {
     expect(screen.getByRole('button', { name: /Layout: Auto/ })).toBeInTheDocument();
   });
 
+  it('H opens an auto-hidden control bar on the first press', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    localStorage.removeItem('endzone.dock');
+    render(<App bridge={mockBridge(snapshot(), DEFAULT_SETTINGS)} />);
+    await screen.findByRole('slider', { name: 'Volume, all streams' });
+    const bar = screen.getByRole('region', { name: 'Player controls' });
+    expect(bar).toHaveAttribute('data-up', 'true');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DOCK_IDLE_MS);
+    });
+    expect(bar.className).toContain('hide');
+    expect(localStorage.getItem('endzone.dock')).not.toBe('collapsed');
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }));
+    });
+    expect(bar).toHaveAttribute('data-up', 'true');
+    expect(bar.className).not.toContain('hide');
+    expect(localStorage.getItem('endzone.dock')).not.toBe('collapsed');
+    vi.useRealTimers();
+  });
+
   it('H collapses the control bar to the strip and back', async () => {
     const { user } = await setup();
     await user.keyboard('h');
     const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
     expect(strip).toHaveAttribute('data-up', 'true');
+    expect(strip).not.toHaveAttribute('data-away');
     expect(localStorage.getItem('endzone.dock')).toBe('collapsed');
     await user.keyboard('h');
     expect(screen.getByRole('region', { name: 'Player controls' })).toHaveAttribute('data-up', 'true');
+  });
+
+  it('tucks the control tab away from the pointer and brings it back for focus', async () => {
+    const { user } = await setup();
+    await user.keyboard('h');
+    const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
+    const controls = within(strip).getByRole('button', { name: /Controls/ });
+    expect(controls).toHaveFocus();
+    expect(strip).not.toHaveAttribute('data-away');
+
+    act(() => controls.blur());
+    await waitFor(() => expect(strip).toHaveAttribute('data-away', '1'));
+
+    const height = window.innerHeight || 800;
+    if (!window.innerHeight)
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
+    act(() => {
+      window.dispatchEvent(new PointerEvent('pointermove', { clientY: height - 12 }));
+    });
+    await waitFor(() => expect(strip).not.toHaveAttribute('data-away'));
+
+    act(() => {
+      window.dispatchEvent(new PointerEvent('pointermove', { clientY: 8 }));
+    });
+    await waitFor(() => expect(strip).toHaveAttribute('data-away', '1'));
+
+    act(() => controls.focus());
+    await waitFor(() => expect(strip).not.toHaveAttribute('data-away'));
+    expect(controls).toHaveFocus();
+  });
+
+  it('Esc tucks a focused Controls tab and returns focus to the grid', async () => {
+    const { user } = await setup();
+    await user.keyboard('h');
+    const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
+    const controls = within(strip).getByRole('button', { name: /Controls/ });
+    expect(controls).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(controls).not.toHaveFocus();
+    const grid = screen.getByRole('main', { name: 'Multiview grid' });
+    expect(grid.contains(document.activeElement) || document.activeElement === grid).toBe(true);
+    await waitFor(() => expect(strip).toHaveAttribute('data-away', '1'));
+  });
+
+  it('collapsing from the handle closes an open menu and focuses Controls', async () => {
+    const { user } = await setup();
+    await user.keyboard('q');
+    expect(screen.getByRole('dialog', { name: 'Quality' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Collapse' }));
+    expect(screen.queryByRole('dialog', { name: 'Quality' })).toBeNull();
+    const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
+    expect(within(strip).getByRole('button', { name: /Controls/ })).toHaveFocus();
+    expect(strip).not.toHaveAttribute('data-away');
+  });
+
+  it('the Controls tab opens the bar', async () => {
+    const { user } = await setup();
+    await user.keyboard('h');
+    await user.click(screen.getByRole('button', { name: /Controls/ }));
+    expect(screen.getByRole('region', { name: 'Player controls' })).toHaveAttribute('data-up', 'true');
+    expect(localStorage.getItem('endzone.dock')).toBe('expanded');
   });
 
   it('? opens the shortcuts sheet and Esc closes it', async () => {

@@ -1774,8 +1774,16 @@
     transform 0.4s var(--snap),
     opacity 0.3s;
 }
+/* The expanded bar replaces the tab, so this one can leave the viewport. */
 .strip.hide {
   transform: translate(-50%, 160%);
+  opacity: 0;
+  pointer-events: none;
+}
+/* Tucked, not removed. The border box stays on the bottom edge (no downward
+   translate) so Tab does not scroll the page and a spatial nav can use the rect.
+   Opacity hides it; pointer events pass through to the tile until it is revealed. */
+.strip.away {
   opacity: 0;
   pointer-events: none;
 }

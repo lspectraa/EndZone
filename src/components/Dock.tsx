@@ -22,6 +22,12 @@ export interface AudioReadout {
 export interface DockProps {
   /** The full bar is showing; otherwise the slim strip. */
   up: boolean;
+  /**
+   * The collapsed tab is off the bottom edge. It stays in the tab order so a keyboard
+   * or controller can focus it; focus brings it back.
+   */
+  away?: boolean;
+  stripRef?: React.RefObject<HTMLDivElement | null>;
   collapsed: boolean;
   onCollapse: (collapsed: boolean) => void;
   dockRef: React.RefObject<HTMLDivElement | null>;
@@ -472,11 +478,13 @@ export function Dock(p: DockProps) {
 export function DockStrip(p: DockProps) {
   return (
     <div
-      className={`strip${p.up ? ' hide' : ''}${p.collapsed ? ' pinned' : ''}`}
+      ref={p.stripRef}
+      className={`strip${p.up ? ' hide' : ''}${!p.up && p.away ? ' away' : ''}${p.collapsed ? ' pinned' : ''}`}
       role="region"
       aria-label="Player controls, collapsed"
       inert={p.up}
-      data-up={!p.up}
+      data-up={!p.up && !p.away ? true : undefined}
+      data-away={!p.up && p.away ? '1' : undefined}
     >
       <button
         type="button"
