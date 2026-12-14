@@ -42,7 +42,10 @@ describe('App with a controller or in TV mode (ez-002)', () => {
     expect(app()).toHaveClass('zoomed');
     expect(app()).toHaveClass('hints-on');
     expect(document.documentElement).toHaveClass('ez-tv');
-    expect(screen.getByRole('note', { name: 'Controls' })).toBeInTheDocument();
+    // The Deck's controller is the input until a key or a tap says otherwise: its glyphs show.
+    const legend = screen.getByRole('note', { name: 'Controls' });
+    expect([...legend.querySelectorAll('kbd')].map((k) => k.textContent)).toContain('A');
+    expect(legend).not.toHaveTextContent('Enter');
   });
 
   it('caps the layouts the menu offers at four tiles in TV mode', async () => {

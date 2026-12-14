@@ -141,7 +141,19 @@ describe('useControllerInput: keyboard first', () => {
     layer.unmount();
   });
 
-  it('switches to pointer glyph-free hints on a click', () => {
+  it('starts on the controller in TV mode, and stays on the pointer off it', () => {
+    expect(setup({ tv: true }).result.current.input.active).toBe('pad');
+    expect(setup().result.current.input.active).toBe('pointer');
+  });
+
+  it('does not override an input already used when TV mode turns on late', () => {
+    const { result, rerender, onAction, onTyping } = setup();
+    act(() => void window.dispatchEvent(new Event('pointerdown')));
+    rerender({ tv: true, onAction, onTyping });
+    expect(result.current.input.active).toBe('pointer');
+  });
+
+  it('switches to the pointer on a click', () => {
     const { result } = setup({ tv: true });
     key('ArrowRight', $('#a'));
     expect(result.current.input.active).toBe('pad');

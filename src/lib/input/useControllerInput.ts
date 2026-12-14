@@ -69,9 +69,21 @@ export function useControllerInput(o: ControllerOptions): { input: InputState; n
   const typingRef = useRef(o.onTyping);
   typingRef.current = o.onTyping;
   const echo = useRef(new EchoFilter());
+  /** Some input arrived (a key, a click or tap, a pad button). */
+  const used = useRef(false);
+
+  // In TV mode (a Deck in Game Mode) the controller is the input until a key, click or tap says
+  // otherwise, so the legend starts with its buttons (Valve: no keyboard glyphs on a controller).
+  useEffect(() => {
+    if (!o.tv || used.current || inputRef.current.active === 'pad') return;
+    const next: InputState = { ...inputRef.current, active: 'pad' };
+    inputRef.current = next;
+    setInput(next);
+  }, [o.tv]);
 
   useEffect(() => {
     const update = (ev: InputEvent) => {
+      used.current = true;
       const next = nextInput(inputRef.current, ev, tvRef.current);
       if (next === inputRef.current) return;
       inputRef.current = next;

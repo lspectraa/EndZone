@@ -113,10 +113,10 @@ the device checklist in [STEAM_DECK.md](STEAM_DECK.md).
 ## Button legend
 
 A bar along the bottom (`src/components/ControllerHints.tsx`) shows in TV mode or while a controller is
-the active input. It shows controller glyphs when a pad is active. A Deck's D-pad, A and B in keyboard
-mode count as the pad in TV mode. It shows keys after any other key press, and hints without a key
-are left out. A click or tap counts as the pointer. Each chip has a spoken name, so a screen reader
-says "Circle", not "○".
+the active input. It shows controller glyphs when a pad is active, and in TV mode it starts on them.
+A Deck's D-pad, A and B in keyboard mode count as the pad in TV mode. It shows keys after any other
+key press, and hints without a key are left out. A click or tap counts as the pointer. Each chip has
+a spoken name, so a screen reader says "Circle", not "○".
 
 ## Code
 
