@@ -9,6 +9,7 @@ import type {
   Command,
   CommandResult,
   DetectedKind,
+  DisplayMode,
   EntryChange,
   FeedCheck,
   FeedStatusView,
@@ -231,6 +232,8 @@ export interface PreviewParams {
   favs: boolean;
   /** `feeds=failing`: the second feed that is on reports a failure (attention line, Fix it band). */
   feedFailing: boolean;
+  /** `tv=1`: pretend SteamOS Game Mode was detected (TV mode on Auto turns on; ez-002). */
+  tv: boolean;
 }
 
 /**
@@ -284,6 +287,7 @@ export function previewParams(search: string): PreviewParams {
     slowChecks: q.get('checks') === 'slow',
     favs: q.get('favs') === 'demo',
     feedFailing: q.get('feeds') === 'failing',
+    tv: q.get('tv') === '1',
   };
 }
 
@@ -1276,6 +1280,15 @@ export class BrowserBridge implements Bridge {
 
   async openProviderWindow(_tile: number, url: string): Promise<void> {
     return this.openExternal(url);
+  }
+
+  /** The preview has no Game Mode; `tv=1` pretends it was detected. */
+  async displayMode(): Promise<DisplayMode> {
+    return {
+      gameMode: { detected: this.preview.tv, signals: this.preview.tv ? ['tv=1 (preview)'] : [] },
+      launchFullscreen: false,
+      fullscreen: typeof document !== 'undefined' && document.fullscreenElement != null,
+    };
   }
 }
 

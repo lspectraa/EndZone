@@ -401,6 +401,10 @@ fn platform_only_commands_stay_on_their_platform() {
     let shared = grants(&default);
     assert!(!shared.contains("allow-open-provider-window"));
     assert!(!shared.contains("allow-mobile-media"));
+    // Steam Deck / TV mode (ez-002): the window's fullscreen is a desktop matter.
+    assert!(!shared.contains("allow-set-fullscreen"));
+    assert!(!shared.contains("allow-get-display-mode"));
+    assert!(!grants(&mobile).contains("allow-set-fullscreen"));
     assert_eq!(
         desktop["platforms"],
         serde_json::json!(["linux", "macOS", "windows"])
@@ -410,6 +414,8 @@ fn platform_only_commands_stay_on_their_platform() {
         BTreeSet::from([
             "allow-open-provider-window".to_string(),
             "allow-save-state-now".to_string(),
+            "allow-get-display-mode".to_string(),
+            "allow-set-fullscreen".to_string(),
             "updater:default".to_string(),
             "process:default".to_string(),
         ])

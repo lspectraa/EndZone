@@ -13,6 +13,7 @@ mod ocr;
 mod runtime;
 mod settings;
 
+use endzone_core::display::{self, DisplayMode, GameModeInfo, LaunchFlags};
 use endzone_core::engine::{Command, CommandResult, UiSnapshot};
 use endzone_core::http::{CallKind, Header, HttpRequest};
 use endzone_core::model::Millis;
@@ -250,10 +251,109 @@ fn get_settings(state: State<'_, AppState>) -> SettingsView {
 
 #[tauri::command]
 fn save_settings(
+    app: AppHandle,
     state: State<'_, AppState>,
+    display: State<'_, DisplayState>,
     patch: serde_json::Value,
 ) -> Result<SettingsView, String> {
-    state.lock().save_settings(now_ms(), &patch)
+    let view = state.lock().save_settings(now_ms(), &patch)?;
+    // Text size and the TV switch take effect at once (the webview zoom).
+    apply_zoom(&app, display.zoom(&view.prefs));
+    Ok(view)
+}
+
+// ---- display: Steam Deck / TV mode (ez-002) ----
+
+/// Game Mode detection and the launch flags, read once at startup. Only `XDG_CURRENT_DESKTOP`,
+/// `SteamOS` and `SteamGamepadUI` are read, and none of them is logged.
+struct DisplayState {
+    game_mode: GameModeInfo,
+    flags: LaunchFlags,
+}
+
+impl DisplayState {
+    fn from_process() -> Self {
+        Self {
+            game_mode: display::detect_game_mode(|k| std::env::var(k).ok()),
+            flags: display::parse_launch_args(std::env::args().skip(1)),
+        }
+    }
+
+    fn tv(&self, prefs: &endzone_core::session::Prefs) -> bool {
+        display::tv_active(prefs.tv_mode, self.game_mode.detected)
+    }
+
+    fn zoom(&self, prefs: &endzone_core::session::Prefs) -> f64 {
+        display::zoom(prefs.text_size, self.tv(prefs))
+    }
+}
+
+/// The text size is the main webview's zoom (desktop only; the phone UI has its own type).
+#[cfg(desktop)]
+fn apply_zoom(app: &AppHandle, zoom: f64) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_zoom(zoom);
+    }
+}
+
+#[cfg(not(desktop))]
+fn apply_zoom(_app: &AppHandle, _zoom: f64) {}
+
+/// Startup in Game Mode (or with `--fullscreen`): gamescope has no window shell, so the window
+/// fullscreens itself; then the text size.
+#[cfg(desktop)]
+fn apply_display_at_start(app: &AppHandle, display: &DisplayState, state: &AppState) {
+    let prefs = state.lock().settings().prefs;
+    if display::fullscreen_at_start(display.flags, display.tv(&prefs)) {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.set_fullscreen(true);
+        }
+    }
+    apply_zoom(app, display.zoom(&prefs));
+}
+
+#[cfg(not(desktop))]
+fn apply_display_at_start(_app: &AppHandle, _display: &DisplayState, _state: &AppState) {}
+
+/// Game Mode detection, the launch flag and the window's fullscreen state, for TV mode.
+#[tauri::command]
+fn get_display_mode(app: AppHandle, display: State<'_, DisplayState>) -> DisplayMode {
+    DisplayMode {
+        game_mode: display.game_mode.clone(),
+        launch_fullscreen: display.flags.fullscreen,
+        fullscreen: main_fullscreen(&app),
+    }
+}
+
+#[cfg(desktop)]
+fn main_fullscreen(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .and_then(|w| w.is_fullscreen().ok())
+        .unwrap_or(false)
+}
+
+#[cfg(not(desktop))]
+fn main_fullscreen(_app: &AppHandle) -> bool {
+    false
+}
+
+/// Fullscreen the main window, or leave fullscreen (Y on a controller, F on the keyboard).
+/// Returns the state asked for once the window took the request.
+#[cfg(desktop)]
+#[tauri::command]
+fn set_fullscreen(app: AppHandle, on: bool) -> Result<bool, String> {
+    let w = app
+        .get_webview_window("main")
+        .ok_or_else(|| "The main window is gone".to_string())?;
+    w.set_fullscreen(on)
+        .map_err(|_| "Fullscreen isn’t available here".to_string())?;
+    Ok(on)
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+fn set_fullscreen(_app: AppHandle, _on: bool) -> Result<bool, String> {
+    Err("Fullscreen is in the desktop app.".into())
 }
 
 #[tauri::command]
@@ -1836,6 +1936,7 @@ fn smoke_exit(app: &AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let display = DisplayState::from_process();
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
     // Desktop app updater and relaunch, as in Texture Manager 2 (latest.json on the GitHub release,
     // minisign-checked against plugins.updater.pubkey). Never built for Android or iOS.
@@ -1891,6 +1992,8 @@ pub fn run() {
                     state.lock().set_news_images(cache);
                 }
             }
+            apply_display_at_start(app.handle(), &display, &state);
+            app.manage(display);
             app.manage(state.clone());
             spawn_loop(app.handle().clone(), state);
             smoke_exit(app.handle());
@@ -1944,6 +2047,8 @@ pub fn run() {
             open_external,
             open_provider_window,
             save_state_now,
+            get_display_mode,
+            set_fullscreen,
             mobile_media,
             android_check_app_update,
             android_download_app_update,

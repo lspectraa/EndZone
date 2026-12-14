@@ -748,6 +748,29 @@ export interface Settings {
   defaultStreamDelayMs: number;
   /** How long Auto must want a new shape before the grid changes (0–60000). */
   autoLayoutSettleMs: number;
+  /** Settings › Controller & TV (ez-002). `auto` follows SteamOS Game Mode detection. */
+  tvMode: TvModePref;
+  /** Text size: the desktop webview's zoom (`auto` is Large in TV mode, Standard otherwise). */
+  textSize: TextSizePref;
+  /** Most tiles that play at once in TV mode: 1, 4, 6 or 8 (default 4). */
+  tvTileCap: number;
+}
+
+export type TvModePref = 'auto' | 'on' | 'off';
+export type TextSizePref = 'auto' | 'standard' | 'large' | 'larger';
+
+/** What the desktop shell knows about the display (`get_display_mode`, ez-002). */
+export interface DisplayMode {
+  gameMode: {
+    /** SteamOS Game Mode or Steam's gamepad UI: TV mode turns on when the switch is Auto. */
+    detected: boolean;
+    /** The variables that matched, e.g. `XDG_CURRENT_DESKTOP=gamescope`. */
+    signals: string[];
+  };
+  /** `--fullscreen` was on the command line. */
+  launchFullscreen: boolean;
+  /** The main window is fullscreen. */
+  fullscreen: boolean;
 }
 
 export interface UserSource {

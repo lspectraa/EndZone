@@ -4,6 +4,7 @@ import type {
   Command,
   CommandResult,
   DetectedKind,
+  DisplayMode,
   EntryChange,
   FeedCheck,
   FeedStatusView,
@@ -96,6 +97,10 @@ export interface Bridge {
   gameDetail(gameId: string): Promise<GameDetail | null>;
   openExternal(url: string): Promise<void>;
   openProviderWindow(tile: number, url: string): Promise<void>;
+  /** Game Mode detection and the window's fullscreen state (desktop shell; ez-002). */
+  displayMode?(): Promise<DisplayMode>;
+  /** Fullscreen the app window, or leave it. Resolves to the state asked for. */
+  setFullscreen?(on: boolean): Promise<boolean>;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -152,6 +157,9 @@ export const DEFAULT_SETTINGS: Settings = {
   bigMomentHoldMs: 15_000,
   defaultStreamDelayMs: 0,
   autoLayoutSettleMs: 8_000,
+  tvMode: 'auto',
+  textSize: 'auto',
+  tvTileCap: 4,
 };
 
 export class BridgeError extends Error {}
