@@ -870,7 +870,11 @@ sup {
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  overflow: hidden;
+  /* Scrolls when its lists outgrow the window (1280x800), so every row stays reachable by
+     keyboard and controller instead of being cut off. */
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
   background: var(--panel);
   border-left: 1px solid var(--line);
   padding: 14px;

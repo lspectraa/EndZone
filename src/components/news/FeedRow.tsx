@@ -202,7 +202,11 @@ export function FeedRow({
           }}
           onKeyDown={(e) => {
             e.stopPropagation(); // Alt+↑/↓ inside the form is not a reorder
-            if (e.key === 'Escape') setEditing(null);
+            if (e.key === 'Escape') {
+              // Handled here: back (Esc / B) must not also leave the page.
+              e.preventDefault();
+              setEditing(null);
+            }
           }}
         >
           {editing === 'name' ? (

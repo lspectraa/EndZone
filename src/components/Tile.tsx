@@ -17,6 +17,7 @@ import { createPlayer, DemoFieldPlayer, webPlayable, type CapturedFrame, type Pl
 import { STREAM_ERRORS } from '../players/hlsPlayer';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { onAndroidShell } from '../bridge/mobileNative';
+import { BACK, useBackLayer } from '../lib/backStack';
 import {
   CheckIcon,
   CloseIcon,
@@ -85,6 +86,13 @@ interface Props extends TileActions {
   size?: { w: number; h: number } | null;
   /** Off-screen (past the layout's count): kept warm, hidden and muted. */
   offscreen?: boolean;
+  /**
+   * TV mode: stop this tile's stream (off-screen, or the app is hidden and this isn't the tile
+   * you hear). Only streams decoded in the app stop; provider windows and mpv are left alone.
+   */
+  suspended?: boolean;
+  /** A new value reconnects the stream (after a suspend or a long time hidden). */
+  epoch?: number;
   /** Slot 0 of a 1 + N layout: the large main tile. */
   isMain?: boolean;
   /** Engine clock, for time in break. */
@@ -226,7 +234,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   const reported = useRef<string | null>(null);
   const onFrame = useRef(p.onFrame);
   onFrame.current = p.onFrame;
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; keyboard?: boolean } | null>(null);
   const cropId = pictureKey(t.source?.id, t.index);
   const [crop, setCrop] = useState<PictureMode>(() => loadPicture(cropId));
   const [cropOpen, setCropOpen] = useState(false);
@@ -247,10 +255,16 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     return () => window.clearTimeout(id);
   }, [keptFinal]);
 
+  // Streams the app decodes itself can be stopped and reconnected (TV mode, ez-002).
+  const decoded =
+    (t.source?.kind.kind === 'stream_url' || t.source?.kind.kind === 'tuner') &&
+    !(t.source.kind.kind === 'tuner' && p.useMpvForTuners);
+  const stopped = decoded && p.suspended === true;
+  const life = decoded ? `${p.epoch ?? 0}` : '';
   // Player lifecycle follows the source (and "Retry" after a playback error).
   useEffect(() => {
     const el = host.current;
-    if (!el || !t.source) return;
+    if (!el || !t.source || stopped) return;
     setPlayError(null);
     const pl = createPlayer(t.source.kind, t.index, { useMpvForTuners: p.useMpvForTuners });
     const sourceId = t.source.id;
@@ -311,7 +325,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       player.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, t.index, p.useMpvForTuners, attempt]);
+  }, [key, t.index, p.useMpvForTuners, attempt, stopped, life]);
 
   const st = t.brk.state;
   // Sample the whole time a decoded stream is up. A commercial has to be visible before any
@@ -336,7 +350,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       }
     }, checkMs);
     return () => window.clearInterval(timer);
-  }, [sample, key, t.index, attempt, checkMs]);
+  }, [sample, key, t.index, attempt, checkMs, stopped, life]);
 
   const masterMuted = p.masterMuted ?? false;
   const volume = (p.masterVolume ?? 100) / 100;
@@ -434,6 +448,11 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           p.onPin(t.index);
+        } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+          // The tile's menu from the keyboard (and a controller's View button): every tile action.
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          setMenu({ x: r.left + 12, y: r.top + 12, keyboard: true });
         }
       }}
     >
@@ -633,6 +652,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
             game={g}
             x={menu.x}
             y={menu.y}
+            keyboard={menu.keyboard === true}
             onClose={() => setMenu(null)}
             onPin={() => p.onPin(t.index)}
             onToggleMute={() => p.onToggleMute(t.index)}
@@ -669,6 +689,9 @@ function CropMenu({
   onPick: (mode: PictureMode) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Esc / B close the menu through the one back handler; the listener below covers a Tile
+  // rendered without the app around it.
+  useBackLayer(true, onClose, BACK.overlay);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -727,6 +750,7 @@ function TileMenu({
   game,
   x,
   y,
+  keyboard = false,
   onClose,
   onPin,
   onToggleMute,
@@ -744,6 +768,8 @@ function TileMenu({
   game: GameView | undefined;
   x: number;
   y: number;
+  /** Opened with the ContextMenu key (or a controller): focus the first item. */
+  keyboard?: boolean;
   onClose: () => void;
   onPin: () => void;
   onToggleMute: () => void;
@@ -758,6 +784,18 @@ function TileMenu({
   onSwapLive?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  useBackLayer(true, onClose, BACK.overlay);
+  // Opened from the keyboard or a controller: the first item takes focus, and focus goes back
+  // to the tile when the menu closes.
+  useEffect(() => {
+    if (!keyboard) return;
+    const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    return () => {
+      const now = document.activeElement;
+      if (back?.isConnected && (now == null || now === document.body)) back.focus();
+    };
+  }, [keyboard]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {

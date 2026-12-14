@@ -1,6 +1,7 @@
 import type { GameView, LinearChannel, TileScore } from '../../types';
 import { directorScoreFor } from '../../lib/directorScore';
 import { Dialog } from '../Dialog';
+import { BACK } from '../../lib/backStack';
 import { PinIcon, PinOutlineIcon } from '../icons';
 import { matchName, statusWord } from './bits';
 import { DirectorScore } from './DirectorScore';
@@ -32,7 +33,7 @@ export function GameSheet({
 }) {
   const title = matchName(game);
   return (
-    <Dialog labelledBy="game-sheet-t" onClose={onClose} surface="panel live-sheet">
+    <Dialog labelledBy="game-sheet-t" onClose={onClose} surface="panel live-sheet" backLayer={BACK.gameSheet}>
       <h2 id="game-sheet-t">{title}</h2>
       <p>{statusWord(game.status)}</p>
       {watching ? (

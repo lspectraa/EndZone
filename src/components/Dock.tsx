@@ -48,6 +48,8 @@ export interface DockProps {
   layout: NamedLayout;
   /** No saved pick: the layout follows how many games have a stream. */
   layoutAuto: boolean;
+  /** TV mode's live-tile cap: layouts with more tiles aren't offered. Null: no cap. */
+  maxTiles?: number | null;
   onLayout: (id: NamedLayout | 'auto') => void;
   menu: DockMenu;
   onMenu: (m: DockMenu) => void;
@@ -104,15 +106,22 @@ function onRadioKeys(e: ReactKeyboardEvent<HTMLElement>) {
 export function LayoutMenu({
   layout,
   auto,
+  maxTiles = null,
   onPick,
 }: {
   layout: NamedLayout;
   auto: boolean;
+  maxTiles?: number | null;
   onPick: (id: NamedLayout | 'auto') => void;
 }) {
+  const groups = LAYOUT_GROUPS.filter(([n]) => maxTiles == null || n <= maxTiles);
   return (
     <div className="pop lmenu" role="dialog" aria-label="Layouts" id="lmenu">
-      <KickerLine label="Layout" stat="up to 8 tiles · all 16:9" decorative />
+      <KickerLine
+        label="Layout"
+        stat={maxTiles == null ? 'up to 8 tiles · all 16:9' : `TV mode · up to ${maxTiles} tiles · all 16:9`}
+        decorative
+      />
       <div role="radiogroup" aria-label="Layout" className="lrows" onKeyDown={onRadioKeys}>
         <div className="lrow">
           <span className="ln" aria-hidden="true">
@@ -132,7 +141,7 @@ export function LayoutMenu({
             </span>
           </button>
         </div>
-        {LAYOUT_GROUPS.map(([n, ids]) => (
+        {groups.map(([n, ids]) => (
           <div className="lrow" key={n}>
             <span className="ln" aria-hidden="true">
               {n}
@@ -392,7 +401,9 @@ export function Dock(p: DockProps) {
           </span>
           <Tip text="Layouts" />
         </button>
-        {p.menu === 'layout' && <LayoutMenu layout={p.layout} auto={p.layoutAuto} onPick={p.onLayout} />}
+        {p.menu === 'layout' && (
+          <LayoutMenu layout={p.layout} auto={p.layoutAuto} maxTiles={p.maxTiles} onPick={p.onLayout} />
+        )}
       </div>
       <div className="grp">
         <span className="gl">Director</span>

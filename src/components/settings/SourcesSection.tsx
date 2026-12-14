@@ -1252,7 +1252,13 @@ function ChannelsView({
                           autoFocus
                           maxLength={80}
                           onChange={(x) => setRenaming({ ...renaming, name: x.target.value })}
-                          onKeyDown={(x) => x.key === 'Escape' && setRenaming(null)}
+                          onKeyDown={(x) => {
+                            if (x.key !== 'Escape') return;
+                            // Handled here: back must not also close the view.
+                            x.preventDefault();
+                            x.stopPropagation();
+                            setRenaming(null);
+                          }}
                         />
                         <small className="hint">was “{renaming.was}”</small>
                       </form>

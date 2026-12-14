@@ -1,0 +1,120 @@
+/*
+ * Controller and TV mode (ez-002; docs/CONTROLLER.md). TV mode is on in SteamOS Game Mode or
+ * when the user turns it on: the webview zoom makes text and targets larger (Settings ›
+ * Controller & TV › Text size), the focus ring always shows and the button legend sits along
+ * the bottom. Colours come from the theme tokens.
+ *
+ * html.ez-tv   TV mode
+ * html.ez-pad  a controller is the active input
+ * .app.hints-on  the legend is showing (TV mode or a controller)
+ * .app.zoomed    the text size is above 100 %
+ */
+
+/* ---------- focus: real DOM focus, a thick ring that always shows ---------- */
+/* In TV mode the ring also shows after a click or a touch; with a controller it also shows on
+   the focus the D-pad moves (programmatic focus doesn't always count as :focus-visible). The
+   offsets of the existing rings (inside edge-hugging controls) are kept. */
+html.ez-tv :focus,
+html.ez-pad :focus,
+html.ez-tv :focus-visible,
+html.ez-pad :focus-visible {
+  outline-style: solid;
+  outline-width: 4px;
+  outline-color: var(--focus);
+}
+/* A tile draws its ring inside (the stage clips outside it); the dark band keeps it visible on
+   bright pictures. The PGM tally stays red, so the focused tile and the featured tile differ. */
+html.ez-tv .tile:focus::after,
+html.ez-pad .tile:focus::after {
+  border: 4px solid var(--focus);
+  box-shadow: inset 0 0 0 4px var(--bg);
+}
+
+/* ---------- 1280x800 at 110–120 % (a Deck in TV mode) ---------- */
+/* The desktop minimum (1180 px) is wider than a zoomed 1280 px screen (1164 px at 110 %,
+   1067 px at 120 %); the grid's flexible columns take the difference. */
+.app.zoomed {
+  min-width: 1060px;
+}
+/* The smallest side tiles (about 200 px wide when zoomed) have no room for both the "Likely
+   break" label and the "Not a break" button: the label stays for screen readers, the amber dot
+   and the tile's amber edge still show the state. */
+.app.zoomed .tile.s-tiny .likely {
+  gap: 6px;
+  padding-left: 10px;
+}
+.app.zoomed .tile.s-tiny .likely > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* ---------- the button legend ---------- */
+.app {
+  --hints-h: 0px;
+}
+.app.hints-on {
+  --hints-h: 34px;
+  padding-bottom: var(--hints-h);
+}
+/* Full-height overlays stop above the legend, so it stays readable everywhere. */
+.app.hints-on .set-screen,
+.app.hints-on .panel,
+.app.hints-on .scrim,
+.app.hints-on .sheet {
+  bottom: var(--hints-h);
+}
+.ctl-hints {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: var(--hints-h);
+  padding: 0 16px;
+  overflow: hidden;
+  border-top: 1px solid var(--line-2);
+  background: var(--chrome);
+  color: var(--ink-2);
+  font: 600 14px var(--f-ui);
+  white-space: nowrap;
+}
+.ctl-hints .ch {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ctl-hints .cl {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ctl-hints .gl {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1.5px solid var(--ink-3);
+  border-radius: 999px;
+  background: var(--surf-2);
+  color: var(--ink);
+  font: 700 13px var(--f-num);
+  line-height: 1;
+}
+/* Keyboard keys are caps, not round buttons. */
+.ctl-hints.k-key .gl {
+  border-radius: 3px;
+}
+.ctl-hints .osk {
+  margin-left: auto;
+  color: var(--amber);
+}

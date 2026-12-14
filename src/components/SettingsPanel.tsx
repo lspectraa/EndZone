@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import type { Bridge } from '../bridge';
 import { cleanSportPath } from '../bridge';
 import type {
+  DisplayMode,
   EspnSportPath,
   ExtraBoardSport,
   GameView,
@@ -11,6 +12,7 @@ import type {
   TileView,
 } from '../types';
 import { boardFor } from '../lib/boards';
+import { TV_TILE_CAPS, tileCap, tvActive, zoomFor } from '../lib/tvMode';
 import {
   favoriteGroups,
   favoriteKey,
@@ -19,6 +21,7 @@ import {
   type FavoriteTeam,
 } from '../lib/favorites';
 import { Dialog } from './Dialog';
+import { BACK } from '../lib/backStack';
 import { Heading, KickerLine } from './Heading';
 import { TeamLogo } from './TeamLogo';
 import {
@@ -65,6 +68,11 @@ interface Props {
   onFollowPicture?: (tile: number, follow: boolean) => void;
   /** Update check state (`useAppUpdate`); Settings › Updates shows when it is given. */
   appUpdate?: AppUpdateState;
+  /**
+   * The desktop shell's display info (ez-002); Settings › Controller & TV shows when it is given
+   * (the desktop app and its browser preview, not the phone).
+   */
+  display?: DisplayMode | null;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -79,7 +87,8 @@ const SECTIONS: [SectionId, string, string][] = [
   ['delay', '07', 'Stream delay'],
   ['news', '08', 'News & clips'],
   ['time', '09', 'Timing'],
-  ['upd', '10', 'Updates'],
+  ['tv', '10', 'Controller & TV'],
+  ['upd', '11', 'Updates'],
 ];
 
 const BOARD_SPORTS: [ExtraBoardSport, string][] = [
@@ -452,9 +461,17 @@ export function SettingsPanel({
   onNudgeDelay,
   onFollowPicture,
   appUpdate,
+  display,
 }: Props) {
-  const sections = SECTIONS.filter(([id]) => id !== 'upd' || (appUpdate != null && updatesShown()));
+  const sections = SECTIONS.filter(
+    ([id]) =>
+      (id !== 'upd' || (appUpdate != null && updatesShown())) && (id !== 'tv' || display !== undefined),
+  );
   const total = sections.length;
+  /** The optional sections take the next number after the ones shown. */
+  const numberOf = (id: SectionId) => String(sections.findIndex(([s]) => s === id) + 1).padStart(2, '0');
+  const gameMode = display?.gameMode.detected === true;
+  const tvOn = tvActive(s.tvMode, gameMode);
   const [tab, setTab] = useState<SectionId>(initialTab);
   const [cfbdKey, setCfbdKey] = useState('');
   const [ytKey, setYtKey] = useState('');
@@ -553,10 +570,77 @@ export function SettingsPanel({
     delay: delayTile ? `T${delayTile.index + 1} ${formatKnob(delayTile.delayMs)}` : '—',
     news: `${s.newsFeeds.filter((f) => f.enabled).length} on`,
     time: `Scores every ${formatSeconds(timingMs(SCOREBOARD_POLL_METER, s.scoreboardPollMs))}`,
+    tv: tvOn ? `TV on · ${Math.round(zoomFor(s.textSize, tvOn) * 100)}%` : 'TV off',
     upd: `v${appUpdate?.currentVersion ?? ''}`,
   };
 
   const panels: Record<SectionId, () => ReactNode> = {
+    tv: () => (
+      <>
+        <SectionHead id="tv" n={numberOf('tv')} title="Controller & TV" total={total}>
+          A controller or a Steam Deck can drive every screen: the D-pad or arrow keys move, A or Enter
+          selects, B or Esc goes back. TV mode adds larger text, a focus ring that always shows and a button
+          legend.
+        </SectionHead>
+        <div className="grid2">
+          <Box span title="TV mode">
+            <PictureCards
+              label="TV mode"
+              value={s.tvMode}
+              options={[
+                {
+                  value: 'auto',
+                  title: 'Auto',
+                  sub: gameMode ? 'on · Steam Game Mode found' : 'on in Steam Game Mode',
+                },
+                { value: 'on', title: 'On', sub: 'arrow keys move focus' },
+                { value: 'off', title: 'Off', sub: 'desktop keys as before' },
+              ]}
+              onChange={(v) => void save({ tvMode: v })}
+            />
+            <p className="note-in" role="status">
+              {gameMode
+                ? `Steam Game Mode detected (${display?.gameMode.signals.join(', ')}). EndZone starts fullscreen.`
+                : display?.gameMode.signals.length
+                  ? `Not in Game Mode (${display.gameMode.signals.join(', ')}).`
+                  : 'Not in Steam Game Mode.'}{' '}
+              {display?.launchFullscreen ? 'Started with --fullscreen.' : ''}
+            </p>
+          </Box>
+          <Box title="Text size">
+            <PictureCards
+              label="Text size"
+              value={s.textSize}
+              options={[
+                { value: 'auto', title: 'Auto', sub: tvOn ? 'Large in TV mode' : 'Standard' },
+                { value: 'standard', title: 'Standard', sub: '100%' },
+                { value: 'large', title: 'Large', sub: '110%' },
+                { value: 'larger', title: 'Larger', sub: '120%' },
+              ]}
+              onChange={(v) => void save({ textSize: v })}
+            />
+            <p className="hint">Scales text and controls together in the desktop app.</p>
+          </Box>
+          <Box title="Tiles that play in TV mode">
+            <PictureCards
+              label="Tiles that play in TV mode"
+              value={String(tileCap(s.tvTileCap))}
+              options={TV_TILE_CAPS.map((n) => ({
+                value: String(n),
+                title: String(n),
+                sub: n === 4 ? 'default' : n === 1 ? 'one game' : `${n} tiles`,
+              }))}
+              onChange={(v) => void save({ tvTileCap: Number(v) })}
+            />
+            <p className="hint">
+              Four fills a 1280×800 screen with 2 × 2 games and keeps the Deck to four video decoders. Tiles
+              off screen, and every tile but the one you hear while EndZone is hidden, stop until they show
+              again.
+            </p>
+          </Box>
+        </div>
+      </>
+    ),
     src: () => (
       <SourcesSection
         bridge={bridge}
@@ -1008,7 +1092,7 @@ export function SettingsPanel({
       const { checkBusy, statusMessage, statusTone, currentVersion, runCheck } = appUpdate;
       return (
         <>
-          <SectionHead id="upd" n="10" title="Updates" total={total}>
+          <SectionHead id="upd" n={numberOf('upd')} title="Updates" total={total}>
             {UPDATE_TEXT.subtitle}. EndZone checks once, shortly after it starts; installs are signed and
             verified before they run.
           </SectionHead>
@@ -1051,6 +1135,7 @@ export function SettingsPanel({
       surface="set-screen"
       scrim={false}
       initialFocus='[role="tab"][aria-selected="true"]'
+      backLayer={BACK.settings}
     >
       <div className="set-side">
         <button type="button" className="fbtn sm back" aria-keyshortcuts={KEY.close} onClick={onClose}>
@@ -1068,7 +1153,7 @@ export function SettingsPanel({
           aria-orientation="vertical"
           onKeyDown={onMenuKey}
         >
-          {sections.map(([id, n, title], i) => (
+          {sections.map(([id, , title], i) => (
             <button
               key={id}
               ref={(el) => {
@@ -1086,7 +1171,7 @@ export function SettingsPanel({
               onClick={() => select(id)}
             >
               <span className="n" aria-hidden="true">
-                {n}
+                {numberOf(id)}
               </span>
               <b>{title}</b>
               <small id={`set-tab-${id}-sum`} aria-hidden="true">
