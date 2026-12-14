@@ -277,7 +277,7 @@ impl DisplayState {
     fn from_process() -> Self {
         Self {
             game_mode: display::detect_game_mode(|k| std::env::var(k).ok()),
-            flags: display::parse_launch_args(std::env::args().skip(1)),
+            flags: display::parse_launch_args(std::env::args_os().skip(1)),
         }
     }
 

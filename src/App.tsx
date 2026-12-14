@@ -149,7 +149,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   }, [bridge]);
   const tv = tvActive(settings.tvMode, display?.gameMode.detected ?? false);
   // The shell fullscreens the window itself at startup in Game Mode or with --fullscreen
-  // (apply_display_at_start). The page follows it through #18's window-fullscreen events.
+  // (apply_display_at_start). The multiview reads that state when it opens; later changes
+  // arrive as window-fullscreen events.
   /** Most tiles that play at once: capped in TV mode only. */
   const tileCapNow = tv ? tileCap(settings.tvTileCap) : null;
   const life = usePlaybackLife(tv);

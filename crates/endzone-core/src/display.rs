@@ -136,15 +136,19 @@ pub struct LaunchFlags {
 pub const FLAG_FULLSCREEN: &str = "--fullscreen";
 
 /// Read the launch flags from the arguments after the program name. Unknown arguments are
-/// ignored (GTK, Steam and the desktop file may add their own).
+/// ignored (GTK, Steam and the desktop file may add their own). An argument that is not
+/// valid UTF-8 is skipped: `std::env::args()` would panic on it, so callers pass `args_os()`.
 pub fn parse_launch_args<I, S>(args: I) -> LaunchFlags
 where
     I: IntoIterator<Item = S>,
-    S: AsRef<str>,
+    S: AsRef<std::ffi::OsStr>,
 {
     let mut flags = LaunchFlags::default();
-    for a in args {
-        if a.as_ref() == FLAG_FULLSCREEN {
+    for arg in args {
+        let Some(arg) = arg.as_ref().to_str() else {
+            continue;
+        };
+        if arg == FLAG_FULLSCREEN {
             flags.fullscreen = true;
         }
     }
@@ -260,6 +264,21 @@ mod tests {
         assert!(!tv_active(TvMode::Auto, false));
         assert!(tv_active(TvMode::On, false));
         assert!(!tv_active(TvMode::Off, true));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_non_utf8_argument_is_skipped() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+
+        let bad = OsString::from_vec(vec![0xff]);
+        assert!(!parse_launch_args([bad]).fullscreen);
+
+        // The bad argument is not the flag, and it does not hide a later real one.
+        let bad = OsString::from_vec(b"--fullscreen\xff".to_vec());
+        let flag = OsString::from("--fullscreen");
+        assert!(parse_launch_args([bad, flag]).fullscreen);
     }
 
     #[test]
