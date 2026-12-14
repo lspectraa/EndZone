@@ -28,7 +28,9 @@ import { useLinearChannels } from './lib/useLinearChannels';
 import { gameOff, matchup } from './lib/format';
 import { autoBoard, isNamedLayout, layoutInfo, nextLayout, type NamedLayout } from './lib/slots';
 import { useDockTab } from './lib/dockTab';
+import { dockAfterExit } from './lib/fullscreen';
 import { controlBarFromH, useDockState } from './lib/useDockState';
+import { useMultiviewFullscreen } from './lib/useFullscreen';
 import { favoriteKey, type FavoriteTeam } from './lib/favorites';
 import { breakNotice } from './lib/recommend';
 import type { Command, GameView, LinearChannel, Settings, UiSnapshot } from './types';
@@ -124,7 +126,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [swap, setSwap] = useState<SwapRequest | null>(null);
   const [cc, setCc] = useState(false);
   const [popOut, setPopOut] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const visibleRef = useRef<number[]>([]);
   const frozen = useMemo(
@@ -134,7 +135,54 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       previewParams(location.search).freeze,
     [injected],
   );
-  const dock = useDockState({ autoHide: !frozen, menuOpen: menu != null || sheet || swap != null });
+  const fsToast = useRef<(text: string) => void>(() => undefined);
+  const fs = useMultiviewFullscreen({
+    screen: screen === 'watch' ? 'multiview' : 'other',
+    onError: (message) => fsToast.current(message),
+  });
+  const gridFullscreen = fs.active && screen === 'watch';
+  const dock = useDockState({
+    autoHide: !frozen,
+    menuOpen: menu != null || sheet || swap != null,
+    overlay: gridFullscreen,
+  });
+  const dockMemory = useRef<{ collapsed: boolean; up: boolean } | null>(null);
+  const dockLive = useRef(dock);
+  dockLive.current = dock;
+  const wasGridFs = useRef(false);
+  /** Focus from before fullscreen, put back on the way out. */
+  const focusBeforeFs = useRef<HTMLElement | null>(null);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    const d = dockLive.current;
+    if (gridFullscreen && !wasGridFs.current) {
+      dockMemory.current = { collapsed: d.collapsed, up: d.up };
+      d.quiet();
+    } else if (!gridFullscreen && wasGridFs.current) {
+      const mem = dockMemory.current;
+      dockMemory.current = null;
+      if (mem) {
+        const next = dockAfterExit(mem);
+        if (next.showBar) d.poke();
+        else d.settle(next.idle);
+      }
+      restoreFocus.current = true;
+    }
+    wasGridFs.current = gridFullscreen;
+  }, [gridFullscreen]);
+  useEffect(() => {
+    if (gridFullscreen || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    const back = focusBeforeFs.current;
+    focusBeforeFs.current = null;
+    const usable =
+      back != null &&
+      document.contains(back) &&
+      !back.hasAttribute('inert') &&
+      back.closest('[inert]') == null;
+    if (usable) back.focus({ preventScroll: true });
+    else document.querySelector<HTMLElement>('#stage')?.focus({ preventScroll: true });
+  }, [gridFullscreen, dock.up]);
   const toastSeq = useRef(0);
   const rm = usePrefersReducedMotion();
   // LIVE rolls in on the first Home render of the session only.
@@ -243,17 +291,12 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     };
   }, [bridge]);
 
-  useEffect(() => {
-    const on = () => setFullscreen(document.fullscreenElement != null);
-    document.addEventListener('fullscreenchange', on);
-    return () => document.removeEventListener('fullscreenchange', on);
-  }, []);
-
   const toast = useCallback((text: string) => {
     toastSeq.current += 1;
     const id = `local-${toastSeq.current}`;
     setLocalToasts((t) => [{ id, text }, ...t].slice(0, 5));
   }, []);
+  fsToast.current = toast;
   useEffect(() => {
     void bridge
       .getSettings()
@@ -440,20 +483,38 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const tab = useDockTab({ barUp: dock.up, enabled: screen === 'watch' });
   const revealTab = tab.reveal;
   const dismissTab = tab.dismiss;
+  // Hiding the fullscreen bar must not focus Controls. That hold keeps the tab
+  // on the picture. Focus that was in the bar moves to the grid so the tab can tuck.
+  // The tab still reveals on its own when focus is actually inside it.
+  const parkDockFocus = useCallback(() => {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement)) return;
+    const inBar =
+      dockLive.current.dockRef.current?.contains(active) || tab.stripRef.current?.contains(active);
+    if (!inBar) return;
+    document.querySelector<HTMLElement>('#stage')?.focus({ preventScroll: true });
+  }, [tab.stripRef]);
   const setCollapsed = useCallback(
     (c: boolean) => {
+      if (gridFullscreen) {
+        if (c) {
+          parkDockFocus();
+          dock.quiet();
+          setMenu(null);
+        } else dock.poke();
+        return;
+      }
       dock.setCollapsed(c);
       if (c) {
         setMenu(null);
         revealTab();
       }
     },
-    [dock, revealTab],
+    [dock, gridFullscreen, revealTab, parkDockFocus],
   );
-  // Esc order: a feed editor, then a swap or menu, then fullscreen (when that mode
-  // exists), then a focused Controls tab, then unpin. Fullscreen has to win over the
-  // tab so one Esc leaves the screen instead of only tucking the tab. This page has
-  // no fullscreen session; the tuck is the slot that exit will sit in front of.
+  // Esc order: a feed editor, then a swap or menu, then fullscreen, then a focused
+  // Controls tab, then unpin. Fullscreen wins over the tab so one Esc leaves the
+  // screen instead of only tucking the tab.
   const dismissFocusedTab = useCallback(() => {
     if (!dismissTab()) return false;
     const idx = focusedTile() ?? snapRef.current?.featured ?? null;
@@ -530,27 +591,35 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     setMenu(null);
     setSwap((cur) => (cur?.tile === tile && cur.liveOnly === liveOnly ? null : { tile, anchor, liveOnly }));
   }, []);
-  const dockUp = dock.up;
-  const dockCollapsed = dock.collapsed;
-  const openDock = dock.poke;
-  const toggleFullscreen = useCallback(() => {
-    if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
-    else
-      void document.documentElement
-        .requestFullscreen?.()
-        .catch(() => toast('Fullscreen isn’t available here'));
-  }, [toast]);
   const openMenu = useCallback(
     (m: DockMenu) => {
-      if (m && !dock.up) dock.setCollapsed(false);
+      if (m && !dock.up) {
+        if (gridFullscreen) dock.poke();
+        else dock.setCollapsed(false);
+      }
       setMenu(m);
     },
-    [dock],
+    [dock, gridFullscreen],
   );
 
   const syncIndex = selected ?? snap?.featured ?? null;
   const syncTile = snap?.tiles.find((t) => t.index === syncIndex) ?? null;
 
+  const toggleFs = fs.toggle;
+  const escapeFs = fs.escape;
+  const fsActive = fs.active;
+  const toggleOverlay = dock.toggleOverlay;
+  const dockUp = dock.up;
+  const dockCollapsed = dock.collapsed;
+  const openDock = dock.poke;
+  const rememberFullscreenFocus = useCallback(() => {
+    if (fs.active) return;
+    const active = document.activeElement;
+    focusBeforeFs.current =
+      active instanceof HTMLElement && active !== document.body && active !== document.documentElement
+        ? active
+        : null;
+  }, [fs.active]);
   // Keyboard map (NOTES "Keyboard map"): 1–8 focus, Enter pin (on the tile), Z make main, W swap,
   // G next layout, Esc closes a menu then unpins · M mute all, ↑/↓ volume, V hear this tile
   // (only while the director is off; otherwise the audio follows the director) ·
@@ -578,7 +647,14 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         }
         if (swap) setSwap(null);
         else if (menu) setMenu(null);
-        else if (dismissFocusedTab()) e.preventDefault();
+        else if (fsActive) {
+          // A tile menu listening on the same window may still handle this Esc. It runs
+          // before the next task and calls preventDefault; that Esc only closes the menu.
+          queueMicrotask(() => {
+            if (e.defaultPrevented) return;
+            escapeFs();
+          });
+        } else if (dismissFocusedTab()) e.preventDefault();
         else if (snap?.pinned != null) void send({ type: 'unpin' });
         return;
       }
@@ -601,15 +677,22 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       } else if (k === 'm') toggleMute();
       else if (k === 'g') setLayout(nextLayout(layout));
       else if (k === 'h') {
-        const next = controlBarFromH(dockCollapsed, dockUp);
-        if (next === 'open') openDock();
-        else setCollapsed(next === 'collapse');
+        if (gridFullscreen) {
+          if (dockUp) parkDockFocus();
+          toggleOverlay();
+        } else {
+          const next = controlBarFromH(dockCollapsed, dockUp);
+          if (next === 'open') openDock();
+          else setCollapsed(next === 'collapse');
+        }
       } else if (k === '?') setSheet(true);
       else if (k === 'q') openMenu(menu === 'quality' ? null : 'quality');
       else if (k === 'c') setCc((on) => !on);
       else if (k === 'p') setPopOut((on) => !on);
-      else if (k === 'f') toggleFullscreen();
-      else if (k === 'k') {
+      else if (k === 'f') {
+        rememberFullscreenFocus();
+        void toggleFs();
+      } else if (k === 'k') {
         if (tv?.brk.state === 'final' && !tv.kept) void keepWatching(tv.index);
         else toast('No final card on this tile');
       } else if (k === 'z') {
@@ -652,11 +735,17 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     layout,
     setCollapsed,
     dismissFocusedTab,
-    dockCollapsed,
     dockUp,
+    dockCollapsed,
+    toggleOverlay,
     openDock,
+    parkDockFocus,
+    rememberFullscreenFocus,
     openMenu,
-    toggleFullscreen,
+    toggleFs,
+    escapeFs,
+    fsActive,
+    gridFullscreen,
     keepWatching,
     makeMain,
     giveAudio,
@@ -713,8 +802,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     onCaptions: () => setCc((on) => !on),
     popOut,
     onPopOut: () => setPopOut((on) => !on),
-    fullscreen,
-    onFullscreen: toggleFullscreen,
+    fullscreen: gridFullscreen,
+    onFullscreen: () => {
+      rememberFullscreenFocus();
+      void fs.toggle();
+    },
     onShortcuts: () => setSheet(true),
   };
 
@@ -726,7 +818,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   ];
 
   return (
-    <div className={`app${rm ? ' rm' : ''}${railOpen ? '' : ' rail-off'}`} data-theme="floodlight">
+    <div
+      className={`app${rm ? ' rm' : ''}${railOpen ? '' : ' rail-off'}`}
+      data-theme="floodlight"
+      data-fullscreen={gridFullscreen ? '1' : undefined}
+    >
       <a className="skip" href="#stage">
         Skip to games
       </a>

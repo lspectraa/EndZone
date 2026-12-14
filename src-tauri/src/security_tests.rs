@@ -410,6 +410,7 @@ fn platform_only_commands_stay_on_their_platform() {
         BTreeSet::from([
             "allow-open-provider-window".to_string(),
             "allow-save-state-now".to_string(),
+            "allow-window-mode".to_string(),
             "updater:default".to_string(),
             "process:default".to_string(),
         ])

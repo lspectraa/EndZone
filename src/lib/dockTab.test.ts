@@ -223,7 +223,7 @@ describe('useDockTab', () => {
     vi.unstubAllGlobals();
   });
 
-  it('drops a focus hold when fullscreen starts', async () => {
+  it('keeps focus on the tab when fullscreen starts', async () => {
     vi.useFakeTimers();
     const app = document.createElement('div');
     app.className = 'app';
@@ -239,8 +239,8 @@ describe('useDockTab', () => {
       app.setAttribute('data-fullscreen', '1');
       await Promise.resolve();
     });
-    expect(document.activeElement).not.toBe(button);
-    expect(result.current.away).toBe(true);
+    expect(document.activeElement).toBe(button);
+    expect(result.current.away).toBe(false);
   });
 
   it('does not listen while the multiview page is hidden', () => {

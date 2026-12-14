@@ -183,27 +183,11 @@ export function useDockTab(
       apply({ ...signals.current, barUp: barRef.current, ...patch, held: readHeld() });
     };
 
-    // Fullscreen is a mode change, not a flicker. A focus hold must not keep the tab
-    // painted over the picture; the pointer band is measured again for the new height.
+    // A height change (including fullscreen) remeasures the pointer band. Focus stays
+    // where it is: blurring the Controls tab would drop the keyboard onto the page body.
     const onFullscreen = () => {
       if (!alive) return;
-      const app = document.querySelector('.app');
-      if (app?.getAttribute('data-fullscreen') !== '1') {
-        sync({ near: nearNow() });
-        return;
-      }
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && stripRef.current?.contains(active)) active.blur();
-      const near = nearNow();
-      const next: TabSignals = { ...signals.current, barUp: barRef.current, near, held: false };
-      if (!next.coarse && !near) {
-        signals.current = next;
-        clearTimer();
-        visibleRef.current = false;
-        setVisible(false);
-        return;
-      }
-      apply(next);
+      sync({ near: nearNow() });
     };
 
     sync({ coarse: coarsePointer(), near: nearNow() });
