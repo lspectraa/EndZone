@@ -120,6 +120,7 @@ describe('FeedStatus in the app', () => {
     await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
     const notice = document.querySelector('.feed-status');
     expect(notice).not.toBeNull();
+    if (notice == null) return;
     expect(notice.closest('header, nav')).toBeNull();
     expect(notice).toHaveTextContent('Offline');
   });
