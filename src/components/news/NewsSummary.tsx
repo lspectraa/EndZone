@@ -3,6 +3,7 @@ import { sportLabel } from '../../lib/format';
 import { attribution, localImage, sportGlyph } from '../../lib/newsFormat';
 import { useNewsItem } from '../../lib/useNews';
 import { Dialog } from '../Dialog';
+import { BACK } from '../../lib/backStack';
 
 interface Props {
   id: string;
@@ -110,6 +111,7 @@ export function NewsSummary({ id, bridge, onClose, onWatch, openNews, embedded =
       onClose={onClose}
       className="news-summary"
       initialFocus=".news-summary-actions .fbtn"
+      backLayer={BACK.overlay}
     >
       {body}
     </Dialog>

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { Heading, KickerLine } from '../Heading';
 
-export type SectionId = 'data' | 'src' | 'fav' | 'dir' | 'bb' | 'brk' | 'delay' | 'news' | 'time' | 'upd';
+export type SectionId =
+  'data' | 'src' | 'fav' | 'dir' | 'bb' | 'brk' | 'delay' | 'news' | 'time' | 'tv' | 'upd';
 
 /** Section art for the head plate (decoration; colours come from settings.css classes). */
 const SECTION_ICON: Record<SectionId, ReactNode> = {
@@ -63,6 +64,14 @@ const SECTION_ICON: Record<SectionId, ReactNode> = {
       <path d="M6 44h48v4H6z" />
       <path className="a" d="M10 36h6v8h-6zM22 28h6v16h-6zM34 20h6v24h-6zM46 12h6v32h-6z" />
       <path d="M8 8h18v4H8zM8 16h10v4H8z" />
+    </svg>
+  ),
+  tv: (
+    <svg viewBox="0 0 60 60">
+      <path d="M10 18h40a8 8 0 0 1 8 8v12a8 8 0 0 1-8 8h-6l-6-6H22l-6 6h-6a8 8 0 0 1-8-8V26a8 8 0 0 1 8-8z" />
+      <path className="a" d="M14 30h10v4H14zM17 27h4v10h-4z" />
+      <circle className="a" cx="42" cy="28" r="2.6" />
+      <circle className="a" cx="47" cy="33" r="2.6" />
     </svg>
   ),
   upd: (

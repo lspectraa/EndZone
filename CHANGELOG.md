@@ -2,6 +2,30 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Controller and Steam Deck support (2026-12-14)
+
+Backlog item ez-002, assigned by Spectra.
+
+- **Controller.** The desktop app works with a gamepad (Xbox, PlayStation, generic) as well as the
+  keyboard. The D-pad or arrows move real focus, A or Enter selects, and B or Esc goes back. X gives
+  the sound to the focused tile, Y is fullscreen, LB/RB switch pages or Settings sections, Menu
+  opens Settings, View opens the tile or layout menu, and LT/RT set the volume. The Steam and QAM
+  buttons are never bound. A legend along the bottom shows the active controller's glyphs, or the
+  keys. Off TV mode and without a controller, the keyboard map is unchanged.
+- **Steam Deck / TV mode.** SteamOS Game Mode is detected from the environment. TV mode then
+  starts fullscreen, sets the text to 110 %, always shows a 4 px focus ring, and offers the
+  Steam + X keyboard hint in text fields. New: `--fullscreen`, and Settings › Controller & TV (TV
+  mode, Text size 100/110/120 %, Tiles that play: 1/4/6/8, default 4).
+- **Multiview in TV mode.** Layouts are capped at the tile limit. Off-screen tiles, and every tile
+  but the one you hear while the app is hidden, stop their stream. Streams reconnect after a
+  suspend, a long hide or a network drop.
+- **Back.** Esc (and B) close the top menu or dialog, then unpin, then step back to the page you came
+  from. Esc in the feed and channel rename fields only cancels the edit.
+- **Fixed:** the side rail scrolls instead of clipping at 1280×800.
+- **Packaging:** a Flatpak manifest (`packaging/flatpak/`), not built in CI.
+- **Docs:** [CONTROLLER.md](docs/CONTROLLER.md), [STEAM_DECK.md](docs/STEAM_DECK.md); SECURITY.md lists
+  `get_display_mode`. Y and F use multiview fullscreen (`window_mode`).
+
 ## [Unreleased] — News feeds, game numbers and finals auto-close (2026-12-11)
 
 Requested by Spectra on 2026-12-10 (approved mockups `endzone-news/2026-12-10/final`).

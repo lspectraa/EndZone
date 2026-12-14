@@ -883,3 +883,83 @@ describe('Tile provider window (E10)', () => {
     expect(screen.getByText('Opens in the desktop app.')).toBeInTheDocument();
   });
 });
+
+describe('Tile from a keyboard or controller (ez-002)', () => {
+  const props = {
+    caption: null,
+    dwell: null,
+    captionDelayed: false,
+    useMpvForTuners: false,
+    onPin: noop,
+    onFeature: noop,
+    onToggleMute: noop,
+    onRemove: noop,
+    onKeep: noop,
+    onBack: noop,
+    onNotBreak: noop,
+    onOpenProvider: noop,
+    onFocusTile: noop,
+  };
+
+  it('opens the tile menu with the ContextMenu key, focuses its first item, and gives focus back on Esc', () => {
+    const onPin = vi.fn();
+    render(<Tile {...props} tile={tile(0, 'g1')} game={game('g1')} onPin={onPin} />);
+    const t = screen.getByRole('button', { name: /^Tile 1:/ });
+    t.focus();
+    fireEvent.keyDown(t, { key: 'ContextMenu' });
+    const menu = screen.getByRole('menu', { name: 'Tile 1 · Coldwater Tech at Ironwood State' });
+    expect(document.activeElement).toBe(menu.querySelector('[role="menuitem"]'));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(t);
+    expect(onPin).not.toHaveBeenCalled();
+  });
+
+  it('opens it with Shift+F10 too', () => {
+    render(<Tile {...props} tile={tile(0, 'g1')} game={game('g1')} />);
+    const t = screen.getByRole('button', { name: /^Tile 1:/ });
+    fireEvent.keyDown(t, { key: 'F10', shiftKey: true });
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+  });
+
+  it('stops an app-decoded stream while suspended and reconnects it on a new epoch', () => {
+    made.length = 0;
+    const t = tile(0, 'g1', {
+      source: {
+        label: 'HLS stream URL · stream.example.org',
+        typeLabel: 'HLS stream URL',
+        detail: 'stream.example.org',
+        kind: { kind: 'stream_url', url: 'https://stream.example.org/live/index.m3u8', headers: [] },
+      },
+    });
+    const { rerender } = render(<Tile {...props} tile={t} game={game('g1')} epoch={0} />);
+    expect(made).toHaveLength(1);
+    rerender(<Tile {...props} tile={t} game={game('g1')} epoch={0} suspended />);
+    expect(made[0]!.destroyed).toBe(true);
+    expect(made).toHaveLength(1);
+    rerender(<Tile {...props} tile={t} game={game('g1')} epoch={0} />);
+    expect(made).toHaveLength(2);
+    rerender(<Tile {...props} tile={t} game={game('g1')} epoch={1} />);
+    expect(made[1]!.destroyed).toBe(true);
+    expect(made).toHaveLength(3);
+  });
+
+  it('leaves a provider window alone when suspended', () => {
+    made.length = 0;
+    const t = tile(0, 'g1', {
+      source: {
+        label: 'Provider window',
+        typeLabel: 'Provider window',
+        detail: 'provider.example.org',
+        kind: { kind: 'provider_window', external_url: 'https://provider.example.org/watch' },
+      },
+    });
+    const { rerender } = render(<Tile {...props} tile={t} game={game('g1')} />);
+    const before = made.length;
+    rerender(<Tile {...props} tile={t} game={game('g1')} suspended epoch={3} />);
+    expect(made.length).toBe(before);
+    expect(made.every((m) => !m.destroyed)).toBe(true);
+  });
+});

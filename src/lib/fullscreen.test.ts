@@ -154,11 +154,13 @@ function fake(opts?: {
   kind?: Fake['kind'];
   fail?: boolean;
   stuck?: boolean;
+  /** The window is already fullscreen before the hook mounts. */
+  already?: boolean;
   /** Frame reported once fullscreen has been turned off. Defaults to the saved window. */
   afterExit?: WindowFrame;
 }): Fake {
   const saved = frame();
-  let on = false;
+  let on = opts?.already ?? false;
   let left = false;
   const calls: string[] = [];
   const listeners = new Set<(next: boolean) => void>();
@@ -204,12 +206,12 @@ describe('useMultiviewFullscreen', () => {
       expect(await result.current.toggle()).toBe(true);
     });
     expect(result.current.active).toBe(true);
-    expect(d.calls).toEqual(['read', 'on']);
+    expect(d.calls).toEqual(['read', 'read', 'on']);
     await act(async () => {
       expect(await result.current.toggle()).toBe(true);
     });
     expect(result.current.active).toBe(false);
-    expect(d.calls).toEqual(['read', 'on', 'off', 'read', 'geometry']);
+    expect(d.calls).toEqual(['read', 'read', 'on', 'off', 'read', 'geometry']);
   });
 
   it('ignores a second F while enter is still saving the window', async () => {
@@ -334,7 +336,7 @@ describe('useMultiviewFullscreen', () => {
     await act(async () => {
       expect(await phoneHook.result.current.toggle()).toBe(false);
     });
-    expect(phone.calls).toEqual([]);
+    expect(phone.calls).toEqual(['read']);
 
     const onError = vi.fn();
     const refused = fake({ fail: true });
@@ -378,6 +380,33 @@ describe('useMultiviewFullscreen', () => {
     expect(result.current.active).toBe(true);
     act(() => d.emit(false));
     expect(result.current.active).toBe(false);
+  });
+
+  it('adopts a window that is already fullscreen when the multiview opens', async () => {
+    const d = fake({ already: true });
+    const { result } = renderHook(() =>
+      useMultiviewFullscreen({ screen: 'multiview', driver: d, pollMs: 0 }),
+    );
+    await waitFor(() => expect(result.current.active).toBe(true));
+    // Read the state. Do not ask the shell to enter or leave.
+    expect(d.calls).toEqual(['read']);
+  });
+
+  it('leaves an already-fullscreen window alone until the multiview is showing', async () => {
+    const d = fake({ already: true });
+    const { result, rerender } = renderHook(
+      ({ screen }: { screen: 'multiview' | 'other' }) =>
+        useMultiviewFullscreen({ screen, driver: d, pollMs: 0 }),
+      { initialProps: { screen: 'other' } },
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.active).toBe(false);
+    expect(d.calls).toEqual([]);
+    rerender({ screen: 'multiview' });
+    await waitFor(() => expect(result.current.active).toBe(true));
+    expect(d.calls).toEqual(['read']);
   });
 
   it('stays fullscreen when the window never actually leaves it', async () => {

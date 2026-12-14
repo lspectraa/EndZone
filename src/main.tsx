@@ -9,6 +9,7 @@ import './styles/floodlight.css';
 import './styles/multiview.css';
 import './styles/settings.css';
 import './styles/news.css';
+import './styles/controller.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root');

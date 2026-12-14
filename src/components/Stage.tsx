@@ -13,6 +13,7 @@ import {
   type Rect,
 } from '../lib/slots';
 import { planSpareRects } from '../lib/stageFill';
+import { capLayout, tileSuspended } from '../lib/tvMode';
 import { HeadlineFiller } from './news/HeadlineFiller';
 import { NoGamesOn } from './NoGamesOn';
 import { useNoGamesCause } from '../lib/useNoGamesCause';
@@ -45,6 +46,14 @@ interface Props extends TileActions {
   autoStyle?: AutoStyle;
   /** Tiles that size Auto, after the layout wait (`snap.autoOn`). */
   autoOn?: number[];
+  /** TV mode's live-tile cap: the layout never holds more (null: no cap). */
+  maxTiles?: number | null;
+  /** TV mode: off-screen tiles, and every tile but the one you hear while the app is hidden, stop. */
+  tv?: boolean;
+  /** The app is not on screen (`document.visibilitychange`). */
+  pageHidden?: boolean;
+  /** Goes up when streams should reconnect (after a suspend; `usePlaybackLife`). */
+  epoch?: number;
   now?: number;
   audioTile?: number | null;
   masterVolume?: number;
@@ -113,7 +122,10 @@ export function Stage(p: Props) {
   const watched = p.tiles.filter((t) => t.source).length;
   const useAuto = p.layoutAuto ?? p.layout == null;
   const board = useAuto ? autoBoard(p.tiles, p.featured, order.current, p.autoStyle, p.autoOn) : null;
-  const layout: NamedLayout = board?.layout ?? p.layout ?? autoLayout(watched, p.autoStyle);
+  const layout: NamedLayout = capLayout(
+    board?.layout ?? p.layout ?? autoLayout(watched, p.autoStyle),
+    p.maxTiles ?? null,
+  );
   const info = layoutInfo(layout);
   const prevFeatured = lastFeatured.current;
   let next = board?.order ?? arrangeOrder(order.current, indices, p.featured, prevFeatured, layout);
@@ -205,6 +217,13 @@ export function Stage(p: Props) {
     useMpvForTuners: p.useMpvForTuners,
     breakCheckMs: p.breakCheckMs,
     offscreen: slot < 0,
+    suspended: tileSuspended({
+      tv: p.tv === true,
+      offscreen: slot < 0,
+      pageHidden: p.pageHidden === true,
+      audible: t.audible,
+    }),
+    epoch: p.epoch ?? 0,
     isMain: slot === 0 && !info.equal,
     now: p.now,
     audioTile: p.audioTile ?? null,

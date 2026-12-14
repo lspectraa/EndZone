@@ -1,0 +1,65 @@
+# EndZone as a Flatpak, the Steam Deck package (ez-002). docs/STEAM_DECK.md has the steps.
+#
+# Built from the native Linux .deb (`npm run tauri build -- --bundles deb`), the way Tauri's
+# Flatpak guide does it: https://v2.tauri.app/distribute/flatpak/
+# Copy the .deb next to this file as `endzone.deb` (git-ignored) before running flatpak-builder.
+# Nothing in this repo's CI builds it.
+#
+# The Flatpak ID differs from the Tauri identifier (`app.endzone.desktop`) on purpose: a Flatpak ID
+# ending in `.desktop` would need a desktop file named `app.endzone.desktop.desktop`.
+id: app.endzone.EndZone
+# The GNOME runtime ships WebKitGTK (webkit2gtk-4.1, which Tauri 2 uses) and GStreamer.
+# GNOME 49 is built on Freedesktop SDK 25.08, where H.264/AAC come from the codecs-extra
+# extension (to be tested on a Deck: docs/STEAM_DECK.md, device checklist).
+runtime: org.gnome.Platform
+runtime-version: '49'
+sdk: org.gnome.Sdk
+command: endzone
+finish-args:
+  # Tauri's documented set
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --share=ipc
+  # EndZone: scores, news and streams
+  - --share=network
+  # EndZone: sound
+  - --socket=pulseaudio
+  # EndZone: controllers for the Gamepad API (/dev/input only; the Deck's HID backend may need
+  # --device=all instead, untested)
+  - --device=input
+modules:
+  - name: endzone
+    buildsystem: simple
+    sources:
+      - type: file
+        path: endzone.deb
+        only-arches:
+          - x86_64
+      - type: file
+        path: app.endzone.EndZone.metainfo.xml
+    build-commands:
+      - ar -x endzone.deb
+      - tar -xf data.tar.*
+      # The deb holds one program (EndZone has no sidecars); install it under a fixed name.
+      - install -Dm755 "$(ls usr/bin/* | head -n 1)" /app/bin/endzone
+      # Desktop file and icons renamed to the Flatpak ID, as Flatpak requires.
+      - install -Dm644 "$(ls usr/share/applications/*.desktop | head -n 1)" /app/share/applications/app.endzone.EndZone.desktop
+      - >-
+        sed -i
+        -e 's/^Exec=.*/Exec=endzone/'
+        -e 's/^Icon=.*/Icon=app.endzone.EndZone/'
+        -e '/^Categories=/d'
+        -e '/^\[Desktop Entry\]/a Categories=AudioVideo;Video;'
+        /app/share/applications/app.endzone.EndZone.desktop
+      - >-
+        for dir in usr/share/icons/hicolor/*/apps; do
+        [ -d "$dir" ] || continue;
+        size="$(basename "$(dirname "$dir")")";
+        for png in "$dir"/*.png; do
+        [ -f "$png" ] || continue;
+        install -Dm644 "$png" "/app/share/icons/hicolor/$size/apps/app.endzone.EndZone.png";
+        break;
+        done;
+        done
+      - install -Dm644 app.endzone.EndZone.metainfo.xml /app/share/metainfo/app.endzone.EndZone.metainfo.xml

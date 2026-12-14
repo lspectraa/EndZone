@@ -6,6 +6,7 @@ import type {
   Command,
   CommandResult,
   DetectedKind,
+  DisplayMode,
   EntryChange,
   FeedCheck,
   FeedStatusView,
@@ -29,6 +30,7 @@ import { BridgeError, type Bridge } from './types';
 const NOT_HERE: Record<string, string> = {
   open_provider_window: 'Provider windows open in the desktop app.',
   save_state_now: 'Desktop updates are only in the desktop app.',
+  get_display_mode: 'TV mode is in the desktop app.',
   window_mode: 'Fullscreen isn’t available here',
   mobile_media: 'Phone features are only in the Android app.',
 };
@@ -209,5 +211,8 @@ export class TauriBridge implements Bridge {
   }
   openProviderWindow(tile: number, url: string): Promise<void> {
     return call('open_provider_window', { tile, url });
+  }
+  displayMode(): Promise<DisplayMode> {
+    return call('get_display_mode');
   }
 }
