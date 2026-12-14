@@ -306,7 +306,7 @@ export function Dock(p: DockProps) {
       <button
         type="button"
         className="dhandle"
-        aria-expanded={!p.collapsed}
+        aria-expanded={p.fullscreen ? p.up : !p.collapsed}
         aria-controls="dock"
         aria-keyshortcuts={KEY.collapse}
         onClick={() => p.onCollapse(true)}
@@ -458,12 +458,12 @@ export function Dock(p: DockProps) {
             type="button"
             className="db"
             aria-pressed={p.fullscreen}
-            aria-label="Fullscreen"
+            aria-label={p.fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
             aria-keyshortcuts={KEY.fullscreen}
             onClick={p.onFullscreen}
           >
             <FullscreenIcon />
-            <Tip text="Fullscreen" />
+            <Tip text={p.fullscreen ? 'Exit fullscreen' : 'Fullscreen'} />
           </button>
         </div>
         {p.menu === 'quality' && (

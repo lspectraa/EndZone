@@ -455,6 +455,14 @@ describe('Control bar', () => {
     fireEvent.click(within(strip).getByRole('button', { name: /Controls/ }));
     expect(p.onCollapse).toHaveBeenCalledWith(false);
   });
+
+  it('reports the collapse handle closed while the fullscreen bar is hidden', () => {
+    const hidden = render(<Dock {...dockProps({ fullscreen: true, up: false, collapsed: true })} />);
+    expect(hidden.container.querySelector('.dhandle')).toHaveAttribute('aria-expanded', 'false');
+    hidden.unmount();
+    const shown = render(<Dock {...dockProps({ fullscreen: true, up: true, collapsed: true })} />);
+    expect(shown.container.querySelector('.dhandle')).toHaveAttribute('aria-expanded', 'true');
+  });
 });
 
 describe('useDockState', () => {
@@ -536,6 +544,57 @@ describe('useDockState', () => {
     expect(result.current.up).toBe(false);
     bar.remove();
     outside.remove();
+  });
+
+  it('stays collapsed when it is not an overlay', () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useDockState());
+    act(() => result.current.setCollapsed(true));
+    act(() => window.dispatchEvent(new Event('pointermove')));
+    expect(result.current.up).toBe(false);
+    expect(result.current.collapsed).toBe(true);
+    expect(localStorage.getItem('endzone.dock')).toBe('collapsed');
+  });
+
+  it('overlay mode ignores pointer and key movement and still toggles without saving a collapsed choice', () => {
+    vi.useFakeTimers();
+    localStorage.setItem('endzone.dock', 'collapsed');
+    const { result } = renderHook(() => useDockState({ overlay: true }));
+    expect(result.current.collapsed).toBe(true);
+    expect(result.current.up).toBe(true);
+    act(() => result.current.quiet());
+    expect(result.current.up).toBe(false);
+    act(() => window.dispatchEvent(new PointerEvent('pointermove', { clientY: 4 })));
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' })));
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: '1' })));
+    expect(result.current.up).toBe(false);
+    expect(localStorage.getItem('endzone.dock')).toBe('collapsed');
+    act(() => result.current.toggleOverlay());
+    expect(result.current.up).toBe(true);
+    act(() => window.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+    expect(result.current.up).toBe(false);
+    act(() => result.current.toggleOverlay());
+    expect(result.current.up).toBe(true);
+    act(() => vi.advanceTimersByTime(DOCK_IDLE_MS));
+    expect(result.current.up).toBe(false);
+    act(() => result.current.toggleOverlay());
+    expect(result.current.up).toBe(true);
+    act(() => result.current.toggleOverlay());
+    expect(result.current.up).toBe(false);
+    expect(result.current.collapsed).toBe(true);
+  });
+
+  it('does not bring a hidden fullscreen bar back when a menu opens', () => {
+    vi.useFakeTimers();
+    const { result, rerender } = renderHook(
+      ({ menuOpen }: { menuOpen: boolean }) => useDockState({ overlay: true, menuOpen }),
+      { initialProps: { menuOpen: false } },
+    );
+    act(() => result.current.quiet());
+    expect(result.current.up).toBe(false);
+    rerender({ menuOpen: true });
+    expect(result.current.up).toBe(false);
+    expect(result.current.collapsed).toBe(false);
   });
 
   it('remembers the collapsed choice', () => {

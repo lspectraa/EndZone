@@ -93,6 +93,26 @@ kbd {
     'ticker'
     'stage';
 }
+/* Multiview fullscreen: the grid is the window. Chrome stays mounted so exit puts it back. */
+.app[data-fullscreen='1'] {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: 'stage';
+}
+.app[data-fullscreen='1'] > .top,
+.app[data-fullscreen='1'] > .ticker,
+.app[data-fullscreen='1'] > .rail,
+.app[data-fullscreen='1'] > .skip {
+  display: none;
+}
+.app[data-fullscreen='1'] > .stagew {
+  width: 100%;
+  height: 100%;
+}
+.app[data-fullscreen='1'] .update-banner {
+  top: 12px;
+}
 
 /* ---------- top bar ---------- */
 .top {

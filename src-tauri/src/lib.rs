@@ -4,6 +4,7 @@
 #[cfg(target_os = "android")]
 mod android_ca;
 mod android_update;
+mod fullscreen_win;
 mod imgcache;
 mod logos;
 mod meter;
@@ -23,6 +24,7 @@ use endzone_core::sources::detect;
 use endzone_core::sources::entries::{ChannelView, EntryKind, FoundStream};
 use endzone_core::sources::lineup::{self, Channel};
 use endzone_core::sources::url::parse_http_url;
+use fullscreen_win::window_mode;
 use runtime::Runtime;
 use serde::Serialize;
 use settings::{SecretKind, SettingsView, Store};
@@ -1904,6 +1906,7 @@ pub fn run() {
                     }
                 }
             }
+            fullscreen_win::watch(window, event);
         })
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
@@ -1944,6 +1947,7 @@ pub fn run() {
             open_external,
             open_provider_window,
             save_state_now,
+            window_mode,
             mobile_media,
             android_check_app_update,
             android_download_app_update,
