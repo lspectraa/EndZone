@@ -30,8 +30,8 @@ The section is on the desktop app only.
 - **TV mode:** Auto (on when Game Mode is detected), On, or Off.
 - **Text size:** Auto, Standard 100 %, Large 110 % or Larger 120 %. The size is the webview's zoom
   (the shell's `set_zoom`), so text, targets and spacing all grow together. Auto is Large in TV mode
-  and Standard otherwise. At 110 % the 13 px body text is about 14.3 px and the smallest 10 px
-  labels are 11 px. At 120 % they are 15.6 px and 12 px. Valve's floor is 9 px and its
+  and Standard otherwise. At 110 % the 14 px body text is 15.4 px and the smallest 11 px
+  labels are 12.1 px. At 120 % they are 16.8 px and 13.2 px. Valve's floor is 9 px and its
   recommendation is 12 px at 1280×800.
 - **Tiles that play in TV mode:** 1, 4 (default), 6 or 8. See below.
 
@@ -42,11 +42,15 @@ The section is on the desktop app only.
   it.
 - `--fullscreen` on the command line starts fullscreen whatever the mode. Use it as a Steam launch
   option if Game Mode isn't detected, or on a TV-connected desktop.
-- Y (or F) toggles fullscreen through the shell (`set_fullscreen`). In TV mode, B / Esc never leaves
+- Y and F toggle multiview fullscreen. The page calls `window_mode`: the shell reads the frame,
+  enters or leaves OS fullscreen, and restores the previous frame. Chrome hides and the games fill
+  the screen. In TV mode, Y does not leave fullscreen.
+- B / Esc leaves that fullscreen before unpinning, except in TV mode, where the window stays
   fullscreen.
-- Whether `set_fullscreen(true)` works under gamescope for a Tauri window is **[Unverified]**. If it
-  doesn't, gamescope's own force-fullscreen toggle is the last resort (gamescope issue 1081). It has
-  broken other apps, so it is not a default.
+- Whether a Tauri window's fullscreen works under gamescope is **[Unverified]**. Startup
+  (`display::fullscreen_at_start`) and `window_mode` both ask the window to go fullscreen. If that
+  doesn't fill the screen, gamescope's own force-fullscreen toggle is the last resort (gamescope
+  issue 1081). It has broken other apps, so it is not a default.
 
 ## Multiview on the Deck
 
@@ -184,8 +188,8 @@ in TV mode. Whether the keyboard opens by itself on focus is **[Unverified]**.
 - [ ] The Flatpak starts in Game Mode without a white window; if it shows one, check
   `WEBKIT_DISABLE_COMPOSITING_MODE=1` and its effect on playback with 2–4 streams.
 - [ ] Game Mode is detected inside the Flatpak (Settings › Controller & TV lists the variables).
-- [ ] `set_fullscreen(true)` fills the screen under gamescope at startup; `--fullscreen` works as a
-  launch option.
+- [ ] Fullscreen fills the screen under gamescope at startup, and Y / F do the same through
+  multiview fullscreen; `--fullscreen` works as a launch option.
 - [ ] `navigator.getGamepads()` sees the Deck with the Gamepad template, and with Steam Input off
   (`--device=input` enough, or `--device=all` needed).
 - [ ] With a keyboard layout, the D-pad, A and B move, select and go back. A press never acts twice.

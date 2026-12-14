@@ -1,15 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop",
-  "description": "Desktop-only grants for the main window: the provider window (a second webview window for a service's own page; mobile has no second window), the app updater plus relaunch after an update (updater:default, process:default, as in Texture Manager 2), save_state_now, which the updater calls before an install or relaunch exits the app, and the Steam Deck / TV mode pair (ez-002): get_display_mode (Game Mode detection from three environment variables, the --fullscreen flag, the window's fullscreen state) and set_fullscreen (the main window only, a bool argument). Android has its own APK updater commands in mobile.json.",
-  "description": "Desktop-only grants for the main window: the provider window (a second webview window for a service's own page; mobile has no second window), window_mode (multiview OS fullscreen: read the frame, enter or leave fullscreen, restore the previous frame), the app updater plus relaunch after an update (updater:default, process:default, as in Texture Manager 2), and save_state_now, which the updater calls before an install or relaunch exits the app. Android has its own APK updater commands in mobile.json. This is not a general window API.",
+  "description": "Desktop-only grants for the main window: the provider window (a second webview window for a service's own page; mobile has no second window), get_display_mode (Game Mode detection from three environment variables, the --fullscreen flag, the window's fullscreen state), window_mode (multiview OS fullscreen: read the frame, enter or leave fullscreen, restore the previous frame), the app updater plus relaunch after an update (updater:default, process:default, as in Texture Manager 2), and save_state_now, which the updater calls before an install or relaunch exits the app. Android has its own APK updater commands in mobile.json. This is not a general window API.",
   "platforms": ["linux", "macOS", "windows"],
   "windows": ["main"],
   "permissions": [
     "allow-open-provider-window",
     "allow-save-state-now",
     "allow-get-display-mode",
-    "allow-set-fullscreen",
     "allow-window-mode",
     "updater:default",
     "process:default"

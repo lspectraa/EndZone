@@ -99,8 +99,6 @@ export interface Bridge {
   openProviderWindow(tile: number, url: string): Promise<void>;
   /** Game Mode detection and the window's fullscreen state (desktop shell; ez-002). */
   displayMode?(): Promise<DisplayMode>;
-  /** Fullscreen the app window, or leave it. Resolves to the state asked for. */
-  setFullscreen?(on: boolean): Promise<boolean>;
 }
 
 export const DEFAULT_SETTINGS: Settings = {

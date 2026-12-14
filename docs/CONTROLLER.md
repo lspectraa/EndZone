@@ -28,7 +28,7 @@ change the volume and nothing else moves.
 | A | ✕ | 1 | Enter | Select. On a tile: pin it. On a text field: start typing |
 | B | ○ | 2 | Esc | Back: close the top menu, dialog or panel, then step back (below) |
 | X | □ | 3 | V | Give the sound to the focused tile; again clears it. While the director is on it picks the sound, and X says so |
-| Y | △ | 4 | F | Fullscreen on/off (stays on in TV mode) |
+| Y | △ | 4 | F | Multiview fullscreen on/off. Y does not turn it off in TV mode |
 | LB / RB | L1 / R1 | — | — | Previous / next page (Live · Multiview · News). In Settings: previous / next section |
 | LT / RT | L2 / R2 | — | ↑ / ↓ (desktop only) | Volume down / up |
 | View | Create | — | ContextMenu key or Shift+F10 (on a tile) | On a tile: its menu. On Multiview: the layout menu. Elsewhere: the side panel |
@@ -86,8 +86,8 @@ thing registers a layer with a priority, and back closes only the top one:
 
 1. A tile menu, crop menu, swap picker, dock menu or the shortcuts sheet
 2. A view inside Settings (a source's channels, a settings page), then Settings itself
-3. Window fullscreen (desktop only; in TV mode the window stays fullscreen, because under gamescope
-   a window that leaves fullscreen renders small)
+3. Multiview fullscreen (desktop only). B / Esc leaves it before unpinning. In TV mode the window
+   stays fullscreen, because under gamescope a window that leaves fullscreen renders small
 4. A pinned tile (unpin)
 5. The Live game sheet
 6. Feeds → News

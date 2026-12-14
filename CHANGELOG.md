@@ -24,7 +24,7 @@ Backlog item ez-002, assigned by Spectra.
 - **Fixed:** the side rail scrolls instead of clipping at 1280×800.
 - **Packaging:** a Flatpak manifest (`packaging/flatpak/`), not built in CI.
 - **Docs:** [CONTROLLER.md](docs/CONTROLLER.md), [STEAM_DECK.md](docs/STEAM_DECK.md); SECURITY.md lists
-  `get_display_mode` and `set_fullscreen`.
+  `get_display_mode`. Y and F use multiview fullscreen (`window_mode`).
 
 ## [Unreleased] — News feeds, game numbers and finals auto-close (2026-12-11)
 

@@ -193,7 +193,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   (Settings → Timing). Each request runs on its own short-lived thread. Then it ticks the engine and emits a `snapshot` event.
   Errors become rate-limited toasts with the key scrubbed. Bodies are capped at 8 MB, and
   requests time out after 12 s.
-- **Commands** mirror `src/bridge/types.ts` and the phone bridge (44, the `COMMANDS` list in
+- **Commands** mirror `src/bridge/types.ts` and the phone bridge (46, the `COMMANDS` list in
   `build.rs`):
   - `get_snapshot`, `engine_command` (a tagged enum; includes the phone's slot commands)
   - `get_settings`, `save_settings`, `set_secret`, `retry_data`
@@ -208,7 +208,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - `open_external`, `open_provider_window` (desktop only)
   - `save_state_now` (desktop only; the updater saves the learned state before an install or
     relaunch exits the app)
-  - `get_display_mode`, `set_fullscreen` (desktop only; Steam Deck / TV mode, ez-002: Game Mode
+  - `get_display_mode` (desktop only; Steam Deck / TV mode, ez-002: Game Mode
     detection, the `--fullscreen` flag, the main window's fullscreen; see docs/STEAM_DECK.md)
   - `window_mode` (desktop only; multiview OS fullscreen: read the frame, enter or leave
     fullscreen, restore the previous frame. Not a general window API)
@@ -224,10 +224,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **ACL.** `build.rs` declares the commands above, so Tauri's ACL covers them. Three
   capabilities, all for `main` only: `default.json` (every platform) grants the shared commands
   plus event listen/unlisten; `desktop.json` adds `open_provider_window`, `save_state_now`,
-  `get_display_mode`, `set_fullscreen` and the desktop
-  updater's `updater:default` and `process:default` on Linux, macOS and Windows; `mobile.json`
-  `window_mode` (multiview OS fullscreen) and the desktop updater's `updater:default` and
-  `process:default` on Linux, macOS and Windows; `mobile.json`
+  `get_display_mode`, `window_mode` (multiview OS fullscreen) and the desktop updater's
+  `updater:default` and `process:default` on Linux, macOS and Windows; `mobile.json`
   adds `mobile_media` and the five Android update commands on Android. Nothing else is granted.
 - **CSP**:
   - scripts and styles: self only

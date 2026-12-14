@@ -40,7 +40,7 @@ modules:
         path: app.endzone.EndZone.metainfo.xml
     build-commands:
       - ar -x endzone.deb
-      - tar -xf data.tar.gz
+      - tar -xf data.tar.*
       # The deb holds one program (EndZone has no sidecars); install it under a fixed name.
       - install -Dm755 "$(ls usr/bin/* | head -n 1)" /app/bin/endzone
       # Desktop file and icons renamed to the Flatpak ID, as Flatpak requires.
@@ -54,7 +54,12 @@ modules:
         /app/share/applications/app.endzone.EndZone.desktop
       - >-
         for dir in usr/share/icons/hicolor/*/apps; do
+        [ -d "$dir" ] || continue;
         size="$(basename "$(dirname "$dir")")";
-        install -Dm644 "$(ls "$dir"/*.png | head -n 1)" "/app/share/icons/hicolor/$size/apps/app.endzone.EndZone.png";
+        for png in "$dir"/*.png; do
+        [ -f "$png" ] || continue;
+        install -Dm644 "$png" "/app/share/icons/hicolor/$size/apps/app.endzone.EndZone.png";
+        break;
+        done;
         done
       - install -Dm644 app.endzone.EndZone.metainfo.xml /app/share/metainfo/app.endzone.EndZone.metainfo.xml

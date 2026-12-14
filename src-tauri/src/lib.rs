@@ -339,25 +339,6 @@ fn main_fullscreen(_app: &AppHandle) -> bool {
     false
 }
 
-/// Fullscreen the main window, or leave fullscreen (Y on a controller, F on the keyboard).
-/// Returns the state asked for once the window took the request.
-#[cfg(desktop)]
-#[tauri::command]
-fn set_fullscreen(app: AppHandle, on: bool) -> Result<bool, String> {
-    let w = app
-        .get_webview_window("main")
-        .ok_or_else(|| "The main window is gone".to_string())?;
-    w.set_fullscreen(on)
-        .map_err(|_| "Fullscreen isn’t available here".to_string())?;
-    Ok(on)
-}
-
-#[cfg(not(desktop))]
-#[tauri::command]
-fn set_fullscreen(_app: AppHandle, _on: bool) -> Result<bool, String> {
-    Err("Fullscreen is in the desktop app.".into())
-}
-
 #[tauri::command]
 fn set_secret(
     state: State<'_, AppState>,
@@ -2051,7 +2032,6 @@ pub fn run() {
             open_provider_window,
             save_state_now,
             get_display_mode,
-            set_fullscreen,
             window_mode,
             mobile_media,
             android_check_app_update,

@@ -30,7 +30,6 @@ import { BridgeError, type Bridge } from './types';
 const NOT_HERE: Record<string, string> = {
   open_provider_window: 'Provider windows open in the desktop app.',
   save_state_now: 'Desktop updates are only in the desktop app.',
-  set_fullscreen: 'Fullscreen is in the desktop app.',
   get_display_mode: 'TV mode is in the desktop app.',
   window_mode: 'Fullscreen isn’t available here',
   mobile_media: 'Phone features are only in the Android app.',
@@ -215,8 +214,5 @@ export class TauriBridge implements Bridge {
   }
   displayMode(): Promise<DisplayMode> {
     return call('get_display_mode');
-  }
-  setFullscreen(on: boolean): Promise<boolean> {
-    return call('set_fullscreen', { on });
   }
 }

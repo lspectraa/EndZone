@@ -1,10 +1,8 @@
 //! Declares the app's own IPC commands so Tauri's ACL covers them: a command is callable only
 //! from a window whose capability grants its `allow-<command>` permission
 //! (see `capabilities/`: `default.json` grants the shared ones, `desktop.json` the provider
-//! window, the display mode and fullscreen, and `mobile.json` the phone bridge and the Android APK updater, all to the main window
-//! only).
-//! window, `window_mode` (multiview OS fullscreen) and `mobile.json` the phone bridge and the
-//! Android APK updater, all to the main window only).
+//! window, `get_display_mode`, `window_mode` (multiview OS fullscreen) and `mobile.json` the
+//! phone bridge and the Android APK updater, all to the main window only).
 //! Keep this list, `generate_handler!` in `src/lib.rs` and the capability in sync; the
 //! `security` tests in `src/lib.rs` fail when they drift.
 
@@ -48,7 +46,6 @@ const COMMANDS: &[&str] = &[
     "open_provider_window",
     "save_state_now",
     "get_display_mode",
-    "set_fullscreen",
     "window_mode",
     "mobile_media",
     "android_check_app_update",
