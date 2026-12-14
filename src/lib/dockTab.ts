@@ -71,12 +71,19 @@ function coarsePointer(): boolean {
 }
 
 /**
- * Show and hide the collapsed tab. `away` is true when the tab should sit off
- * the edge. `reveal` moves focus onto it (H, the collapse handle); focus then
- * holds it open.
+ * Show and hide the collapsed tab. `away` is true when the tab should sit tucked
+ * on the bottom edge. Its border box stays inside the stage: Tab does not scroll,
+ * and a later spatial nav can use that rect. `reveal` moves focus onto it (H, the
+ * collapse handle); focus then holds it open. `dismiss` drops that hold.
+ *
+ * Listeners attach only while `enabled` (the multiview page). Entering fullscreen
+ * (`data-fullscreen="1"` on `.app`) releases a focus hold so the tab does not stay
+ * up over the picture.
  */
 export function useDockTab(
-  { barUp, hideMs = TAB_HIDE_MS }: { barUp: boolean; hideMs?: number } = { barUp: false },
+  { barUp, hideMs = TAB_HIDE_MS, enabled = true }: { barUp: boolean; hideMs?: number; enabled?: boolean } = {
+    barUp: false,
+  },
 ) {
   const stripRef = useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(false);
@@ -84,10 +91,13 @@ export function useDockTab(
   const signals = useRef<TabSignals>({ barUp, coarse: false, near: false, held: false });
   const timer = useRef<number | null>(null);
   const wantFocus = useRef(false);
+  const lastY = useRef<number | null>(null);
   const hideRef = useRef(hideMs);
   hideRef.current = hideMs;
   const barRef = useRef(barUp);
   barRef.current = barUp;
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
 
   const clearTimer = () => {
     if (timer.current != null) window.clearTimeout(timer.current);
@@ -111,6 +121,7 @@ export function useDockTab(
     if (decision.action === 'hide-after' && timer.current == null) {
       timer.current = window.setTimeout(() => {
         timer.current = null;
+        if (!enabledRef.current) return;
         const still = tabDecision(true, signals.current, hideRef.current);
         if (still.action === 'hide-after' || still.action === 'hide-now') {
           visibleRef.current = false;
@@ -135,22 +146,72 @@ export function useDockTab(
     focusTab();
   }, [focusTab]);
 
+  const dismiss = useCallback(() => {
+    const strip = stripRef.current;
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !strip?.contains(active)) return false;
+    active.blur();
+    apply({ ...signals.current, barUp: barRef.current, held: false });
+    return true;
+  }, [apply]);
+
   useEffect(() => {
     if (!barUp && wantFocus.current) focusTab();
   }, [barUp, focusTab]);
 
   useEffect(() => {
+    if (!enabled) {
+      clearTimer();
+      lastY.current = null;
+      wantFocus.current = false;
+      signals.current = { ...signals.current, near: false, held: false };
+      if (visibleRef.current) {
+        visibleRef.current = false;
+        setVisible(false);
+      }
+      return;
+    }
+
+    let alive = true;
     const readHeld = () => {
       const el = document.activeElement;
       return el != null && !!stripRef.current?.contains(el);
     };
+    const nearNow = () =>
+      signals.current.coarse ? false : pointerNearTab(lastY.current, window.innerHeight);
     const sync = (patch: Partial<TabSignals>) => {
       apply({ ...signals.current, barUp: barRef.current, ...patch, held: readHeld() });
     };
-    sync({ coarse: coarsePointer() });
+
+    // Fullscreen is a mode change, not a flicker. A focus hold must not keep the tab
+    // painted over the picture; the pointer band is measured again for the new height.
+    const onFullscreen = () => {
+      if (!alive) return;
+      const app = document.querySelector('.app');
+      if (app?.getAttribute('data-fullscreen') !== '1') {
+        sync({ near: nearNow() });
+        return;
+      }
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && stripRef.current?.contains(active)) active.blur();
+      const near = nearNow();
+      const next: TabSignals = { ...signals.current, barUp: barRef.current, near, held: false };
+      if (!next.coarse && !near) {
+        signals.current = next;
+        clearTimer();
+        visibleRef.current = false;
+        setVisible(false);
+        return;
+      }
+      apply(next);
+    };
+
+    sync({ coarse: coarsePointer(), near: nearNow() });
+    onFullscreen();
 
     const onPointer = (e: PointerEvent) => {
       if (signals.current.coarse) return;
+      lastY.current = e.clientY;
       apply({
         ...signals.current,
         barUp: barRef.current,
@@ -159,11 +220,23 @@ export function useDockTab(
       });
     };
     const onLeave = (e: PointerEvent) => {
+      // Leaving one element for another still bubbles. Only a real exit clears the band.
       if (e.relatedTarget != null) return;
+      lastY.current = null;
       apply({ ...signals.current, barUp: barRef.current, near: false, held: readHeld() });
+    };
+    const onResize = () => {
+      if (signals.current.coarse) return;
+      apply({
+        ...signals.current,
+        barUp: barRef.current,
+        near: pointerNearTab(lastY.current, window.innerHeight),
+        held: readHeld(),
+      });
     };
     const onFocus = () => {
       queueMicrotask(() => {
+        if (!alive) return;
         apply({ ...signals.current, barUp: barRef.current, held: readHeld() });
       });
     };
@@ -177,30 +250,39 @@ export function useDockTab(
         coarseMedia = null;
       }
     }
+    const app = document.querySelector('.app');
+    const fullscreenWatch = new MutationObserver(onFullscreen);
+    if (app) fullscreenWatch.observe(app, { attributes: true, attributeFilter: ['data-fullscreen'] });
     window.addEventListener('pointermove', onPointer);
     window.addEventListener('pointerdown', onPointer);
     window.addEventListener('pointerout', onLeave);
+    window.addEventListener('resize', onResize);
     document.addEventListener('focusin', onFocus);
     document.addEventListener('focusout', onFocus);
     return () => {
+      alive = false;
       clearTimer();
+      fullscreenWatch.disconnect();
       coarseMedia?.removeEventListener?.('change', onCoarse);
       window.removeEventListener('pointermove', onPointer);
       window.removeEventListener('pointerdown', onPointer);
       window.removeEventListener('pointerout', onLeave);
+      window.removeEventListener('resize', onResize);
       document.removeEventListener('focusin', onFocus);
       document.removeEventListener('focusout', onFocus);
     };
-  }, [apply]);
+  }, [apply, enabled]);
 
   useEffect(() => {
+    if (!enabledRef.current) return;
     apply({ ...signals.current, barUp });
   }, [apply, barUp]);
 
   return {
-    /** The tab is the control on screen and is tucked off the bottom edge. */
+    /** The tab is the control on screen and is tucked on the bottom edge. */
     away: !barUp && !visible,
     stripRef,
     reveal,
+    dismiss,
   };
 }

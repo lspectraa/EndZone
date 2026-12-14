@@ -157,6 +157,38 @@ describe('Multiview keys', () => {
     expect(controls).toHaveFocus();
   });
 
+  it('Esc tucks a focused Controls tab and returns focus to the grid', async () => {
+    const { user } = await setup();
+    await user.keyboard('h');
+    const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
+    const controls = within(strip).getByRole('button', { name: /Controls/ });
+    expect(controls).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(controls).not.toHaveFocus();
+    const grid = screen.getByRole('main', { name: 'Multiview grid' });
+    expect(grid.contains(document.activeElement) || document.activeElement === grid).toBe(true);
+    await waitFor(() => expect(strip).toHaveAttribute('data-away', '1'));
+  });
+
+  it('collapsing from the handle closes an open menu and focuses Controls', async () => {
+    const { user } = await setup();
+    await user.keyboard('q');
+    expect(screen.getByRole('dialog', { name: 'Quality' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Collapse' }));
+    expect(screen.queryByRole('dialog', { name: 'Quality' })).toBeNull();
+    const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
+    expect(within(strip).getByRole('button', { name: /Controls/ })).toHaveFocus();
+    expect(strip).not.toHaveAttribute('data-away');
+  });
+
+  it('the Controls tab opens the bar', async () => {
+    const { user } = await setup();
+    await user.keyboard('h');
+    await user.click(screen.getByRole('button', { name: /Controls/ }));
+    expect(screen.getByRole('region', { name: 'Player controls' })).toHaveAttribute('data-up', 'true');
+    expect(localStorage.getItem('endzone.dock')).toBe('expanded');
+  });
+
   it('? opens the shortcuts sheet and Esc closes it', async () => {
     const { user } = await setup();
     await user.keyboard('?');

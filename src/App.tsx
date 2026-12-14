@@ -437,8 +437,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     },
     [setMaster],
   );
-  const tab = useDockTab({ barUp: dock.up });
+  const tab = useDockTab({ barUp: dock.up, enabled: screen === 'watch' });
   const revealTab = tab.reveal;
+  const dismissTab = tab.dismiss;
   const setCollapsed = useCallback(
     (c: boolean) => {
       dock.setCollapsed(c);
@@ -449,6 +450,18 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     },
     [dock, revealTab],
   );
+  // Esc order: a feed editor, then a swap or menu, then fullscreen (when that mode
+  // exists), then a focused Controls tab, then unpin. Fullscreen has to win over the
+  // tab so one Esc leaves the screen instead of only tucking the tab. This page has
+  // no fullscreen session; the tuck is the slot that exit will sit in front of.
+  const dismissFocusedTab = useCallback(() => {
+    if (!dismissTab()) return false;
+    const idx = focusedTile() ?? snapRef.current?.featured ?? null;
+    const tile =
+      idx != null ? document.querySelector<HTMLElement>(`[data-tile="${idx}"]:not([inert])`) : null;
+    (tile ?? document.querySelector<HTMLElement>('#stage'))?.focus({ preventScroll: true });
+    return true;
+  }, [dismissTab, focusedTile]);
   /** Hear this tile while the director is off. It also lifts the master mute. */
   const giveAudio = useCallback(
     (tile: number) => {
@@ -538,7 +551,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   // Keyboard map (NOTES "Keyboard map"): 1–8 focus, Enter pin (on the tile), Z make main, W swap,
   // G next layout, Esc closes a menu then unpins · M mute all, ↑/↓ volume, V hear this tile
   // (only while the director is off; otherwise the audio follows the director) ·
-  // H controls, / . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, ?.
+  // H controls, Esc tucks a focused Controls tab (fullscreen exit, when that mode exists,
+  // runs first), / . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, ?.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (panel || sheet || liveSheet || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -561,6 +575,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         }
         if (swap) setSwap(null);
         else if (menu) setMenu(null);
+        else if (dismissFocusedTab()) e.preventDefault();
         else if (snap?.pinned != null) void send({ type: 'unpin' });
         return;
       }
@@ -630,6 +645,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     setLayout,
     layout,
     setCollapsed,
+    dismissFocusedTab,
     dock.collapsed,
     openMenu,
     toggleFullscreen,
