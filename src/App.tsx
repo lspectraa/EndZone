@@ -707,7 +707,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   });
 
   // Keyboard map (NOTES "Keyboard map"): 1–8 focus, Enter pin (on the tile), Z make main, W swap,
-  // G next layout, Esc closes a menu then unpins · M mute all, ↑/↓ volume, V hear this tile
+  // G next layout, Esc goes back (backStack: menus, unpin, pages) · M mute all, ↑/↓ volume, V hear this tile
   // (only while the director is off; otherwise the audio follows the director) ·
   // H controls, / . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, ?.
   useEffect(() => {

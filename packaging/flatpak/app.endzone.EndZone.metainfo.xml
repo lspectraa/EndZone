@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata for the EndZone Flatpak (ez-002, docs/STEAM_DECK.md). Enough for a
+     sideloaded bundle; a Flathub submission would also need releases, screenshots and a developer. -->
+<component type="desktop-application">
+  <id>app.endzone.EndZone</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>EndZone</name>
+  <summary>Ad-free multiview for college football</summary>
+  <description>
+    <p>
+      EndZone plays several games at once and a director cuts to the big moments, moves the sound
+      to the game that matters and says why. It ships with no streams: you add your own sources.
+    </p>
+    <p>
+      Works with a keyboard, a mouse, a gamepad or a Steam Deck. In Steam Game Mode it starts
+      fullscreen with larger text and a button legend.
+    </p>
+  </description>
+  <launchable type="desktop-id">app.endzone.EndZone.desktop</launchable>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+  </categories>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>gamepad</control>
+    <control>touch</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">1280</display_length>
+  </requires>
+  <content_rating type="oars-1.1" />
+</component>
