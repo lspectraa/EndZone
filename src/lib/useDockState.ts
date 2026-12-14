@@ -2,6 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 /** Idle time before the expanded control bar drops to the tab. */
 export const DOCK_IDLE_MS = 2600;
+
+/**
+ * H on an auto-hidden bar opens it. The bar is not the user's collapsed choice, so
+ * the first press must not collapse it. An open bar collapses; a collapsed bar expands.
+ */
+export function controlBarFromH(collapsed: boolean, up: boolean): 'open' | 'collapse' | 'expand' {
+  if (!collapsed && !up) return 'open';
+  return collapsed ? 'expand' : 'collapse';
+}
 const KEY = 'endzone.dock';
 
 function loadCollapsed(): boolean {

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { App } from './App';
+import { DOCK_IDLE_MS } from './lib/useDockState';
 import { DEFAULT_SETTINGS } from './bridge';
 import { liveBrk, mockBridge, snapshot, tile } from './test/fixtures';
 import type { Settings, UiSnapshot } from './types';
@@ -115,6 +116,27 @@ describe('Multiview keys', () => {
     expect(localStorage.getItem('endzone.layout')).toBeNull();
     expect(screen.getByRole('main', { name: 'Multiview grid' })).toHaveAttribute('data-layout', 'main3');
     expect(screen.getByRole('button', { name: /Layout: Auto/ })).toBeInTheDocument();
+  });
+
+  it('H opens an auto-hidden control bar on the first press', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    localStorage.removeItem('endzone.dock');
+    render(<App bridge={mockBridge(snapshot(), DEFAULT_SETTINGS)} />);
+    await screen.findByRole('slider', { name: 'Volume, all streams' });
+    const bar = screen.getByRole('region', { name: 'Player controls' });
+    expect(bar).toHaveAttribute('data-up', 'true');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DOCK_IDLE_MS);
+    });
+    expect(bar.className).toContain('hide');
+    expect(localStorage.getItem('endzone.dock')).not.toBe('collapsed');
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }));
+    });
+    expect(bar).toHaveAttribute('data-up', 'true');
+    expect(bar.className).not.toContain('hide');
+    expect(localStorage.getItem('endzone.dock')).not.toBe('collapsed');
+    vi.useRealTimers();
   });
 
   it('H collapses the control bar to the strip and back', async () => {

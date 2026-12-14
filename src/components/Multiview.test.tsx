@@ -1,7 +1,7 @@
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { Player } from '../players';
-import { DOCK_IDLE_MS, useDockState } from '../lib/useDockState';
+import { DOCK_IDLE_MS, controlBarFromH, useDockState } from '../lib/useDockState';
 import { tileSize } from '../lib/multiview';
 import { game, liveBrk, tile } from '../test/fixtures';
 import type { DockProps } from './Dock';
@@ -458,6 +458,12 @@ describe('Control bar', () => {
 });
 
 describe('useDockState', () => {
+  it('opens an auto-hidden bar on the first H and collapses an open one', () => {
+    expect(controlBarFromH(false, false)).toBe('open');
+    expect(controlBarFromH(false, true)).toBe('collapse');
+    expect(controlBarFromH(true, false)).toBe('expand');
+  });
+
   beforeEach(() => localStorage.removeItem('endzone.dock'));
   afterEach(() => vi.useRealTimers());
 

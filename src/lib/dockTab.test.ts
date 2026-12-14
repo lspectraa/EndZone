@@ -273,8 +273,7 @@ describe('control tab motion', () => {
     expect(away).toContain('opacity: 0;');
     expect(away).toContain('pointer-events: none;');
     expect(away).not.toContain('160%');
-    expect(css).toContain(".app[data-fullscreen='1'] .strip.strip");
-    expect(css).toMatch(/\.app\[data-fullscreen='1'\] \.strip\.strip \{\s*display: flex;/);
+    expect(css).not.toContain(".app[data-fullscreen='1'] .strip.strip");
     expect(css).toMatch(/\.rm \.strip[\s\S]*transition: none;/);
     const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
     expect(reduced).toContain('.strip,');

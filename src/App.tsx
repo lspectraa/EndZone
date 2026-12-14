@@ -28,7 +28,7 @@ import { useLinearChannels } from './lib/useLinearChannels';
 import { gameOff, matchup } from './lib/format';
 import { autoBoard, isNamedLayout, layoutInfo, nextLayout, type NamedLayout } from './lib/slots';
 import { useDockTab } from './lib/dockTab';
-import { useDockState } from './lib/useDockState';
+import { controlBarFromH, useDockState } from './lib/useDockState';
 import { favoriteKey, type FavoriteTeam } from './lib/favorites';
 import { breakNotice } from './lib/recommend';
 import type { Command, GameView, LinearChannel, Settings, UiSnapshot } from './types';
@@ -530,6 +530,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     setMenu(null);
     setSwap((cur) => (cur?.tile === tile && cur.liveOnly === liveOnly ? null : { tile, anchor, liveOnly }));
   }, []);
+  const dockUp = dock.up;
+  const dockCollapsed = dock.collapsed;
+  const openDock = dock.poke;
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
     else
@@ -597,8 +600,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         else void send({ type: k === 'b' ? 'its_back' : 'not_a_break', tile: ft });
       } else if (k === 'm') toggleMute();
       else if (k === 'g') setLayout(nextLayout(layout));
-      else if (k === 'h') setCollapsed(!dock.collapsed);
-      else if (k === '?') setSheet(true);
+      else if (k === 'h') {
+        const next = controlBarFromH(dockCollapsed, dockUp);
+        if (next === 'open') openDock();
+        else setCollapsed(next === 'collapse');
+      } else if (k === '?') setSheet(true);
       else if (k === 'q') openMenu(menu === 'quality' ? null : 'quality');
       else if (k === 'c') setCc((on) => !on);
       else if (k === 'p') setPopOut((on) => !on);
@@ -646,7 +652,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     layout,
     setCollapsed,
     dismissFocusedTab,
-    dock.collapsed,
+    dockCollapsed,
+    dockUp,
+    openDock,
     openMenu,
     toggleFullscreen,
     keepWatching,

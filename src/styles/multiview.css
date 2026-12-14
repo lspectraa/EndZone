@@ -1787,11 +1787,6 @@
   opacity: 0;
   pointer-events: none;
 }
-/* Beats a fullscreen rule that sets `.strip { display: none }`, so the tab stays
-   in the tab order when that mode is on. Harmless while the attribute is absent. */
-.app[data-fullscreen='1'] .strip.strip {
-  display: flex;
-}
 .strip .sx {
   position: relative;
   display: flex;
