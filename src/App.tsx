@@ -27,6 +27,7 @@ import { showsOnHome } from './lib/boards';
 import { useLinearChannels } from './lib/useLinearChannels';
 import { gameOff, matchup } from './lib/format';
 import { autoBoard, isNamedLayout, layoutInfo, nextLayout, type NamedLayout } from './lib/slots';
+import { useDockTab } from './lib/dockTab';
 import { useDockState } from './lib/useDockState';
 import { favoriteKey, type FavoriteTeam } from './lib/favorites';
 import { breakNotice } from './lib/recommend';
@@ -436,12 +437,17 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     },
     [setMaster],
   );
+  const tab = useDockTab({ barUp: dock.up });
+  const revealTab = tab.reveal;
   const setCollapsed = useCallback(
     (c: boolean) => {
       dock.setCollapsed(c);
-      if (c) setMenu(null);
+      if (c) {
+        setMenu(null);
+        revealTab();
+      }
     },
-    [dock],
+    [dock, revealTab],
   );
   /** Hear this tile while the director is off. It also lifts the master mute. */
   const giveAudio = useCallback(
@@ -645,6 +651,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
 
   const dockProps = {
     up: dock.up,
+    away: tab.away,
+    stripRef: tab.stripRef,
     collapsed: dock.collapsed,
     onCollapse: setCollapsed,
     dockRef: dock.dockRef,

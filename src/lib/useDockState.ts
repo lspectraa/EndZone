@@ -30,6 +30,8 @@ export interface DockState {
  * Control bar state: `collapsed` is the user's persisted choice; while expanded the bar
  * auto-hides to a tab after 2.6 s idle, never while a menu is open or the bar is hovered or
  * focused. A press anywhere else hides it at once; the press itself does not count as activity.
+ * Moving the pointer or pressing a key does not open the bar. The collapsed tab has its own
+ * edge reveal, including when a fullscreen overlay shows this same bar.
  * `autoHide: false` pins it (captures, tests).
  */
 export function useDockState({
@@ -41,8 +43,6 @@ export function useDockState({
   const [idle, setIdle] = useState(false);
   const dockRef = useRef<HTMLDivElement | null>(null);
   const timer = useRef<number | null>(null);
-  /** A press outside the bar hides it; moves from that same press must not bring it back. */
-  const suppressMove = useRef(false);
   const live = useRef({ autoHide, menuOpen, collapsed, idle, idleMs });
   live.current = { autoHide, menuOpen, collapsed, idle, idleMs };
 
@@ -88,58 +88,19 @@ export function useDockState({
 
   useEffect(() => {
     poke();
-    const onMove = () => {
-      if (suppressMove.current) return;
-      poke();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== 'h') poke();
-    };
-    let press = 0;
-    let release = 0;
     const onDown = (e: PointerEvent) => {
-      press += 1;
       const bar = dockRef.current;
-      if (bar && e.target instanceof Node && bar.contains(e.target)) {
-        suppressMove.current = false;
-        return;
-      }
+      if (bar && e.target instanceof Node && bar.contains(e.target)) return;
       const s = live.current;
       if (!s.autoHide || s.collapsed || s.menuOpen || s.idle) return;
-      suppressMove.current = true;
       s.idle = true;
       clear();
       setIdle(true);
     };
-    const onUp = () => {
-      const n = press;
-      // The press's own movement must not count as the activity that brings the bar back.
-      window.clearTimeout(release);
-      release = window.setTimeout(() => {
-        if (press === n) suppressMove.current = false;
-      }, 0);
-    };
-    // A press that ends outside the window, or a touch scroll that cancels it, sends no
-    // pointerup here: without this the bar would stay down until the next click or key.
-    const onLost = () => {
-      window.clearTimeout(release);
-      suppressMove.current = false;
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', onDown);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-    window.addEventListener('blur', onLost);
     return () => {
       clear();
-      window.clearTimeout(release);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('keydown', onKey);
       window.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      window.removeEventListener('blur', onLost);
     };
   }, [poke, autoHide]);
 

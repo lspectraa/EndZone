@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { App } from './App';
@@ -122,9 +122,39 @@ describe('Multiview keys', () => {
     await user.keyboard('h');
     const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
     expect(strip).toHaveAttribute('data-up', 'true');
+    expect(strip).not.toHaveAttribute('data-away');
     expect(localStorage.getItem('endzone.dock')).toBe('collapsed');
     await user.keyboard('h');
     expect(screen.getByRole('region', { name: 'Player controls' })).toHaveAttribute('data-up', 'true');
+  });
+
+  it('tucks the control tab away from the pointer and brings it back for focus', async () => {
+    const { user } = await setup();
+    await user.keyboard('h');
+    const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
+    const controls = within(strip).getByRole('button', { name: /Controls/ });
+    expect(controls).toHaveFocus();
+    expect(strip).not.toHaveAttribute('data-away');
+
+    act(() => controls.blur());
+    await waitFor(() => expect(strip).toHaveAttribute('data-away', '1'));
+
+    const height = window.innerHeight || 800;
+    if (!window.innerHeight)
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
+    act(() => {
+      window.dispatchEvent(new PointerEvent('pointermove', { clientY: height - 12 }));
+    });
+    await waitFor(() => expect(strip).not.toHaveAttribute('data-away'));
+
+    act(() => {
+      window.dispatchEvent(new PointerEvent('pointermove', { clientY: 8 }));
+    });
+    await waitFor(() => expect(strip).toHaveAttribute('data-away', '1'));
+
+    act(() => controls.focus());
+    await waitFor(() => expect(strip).not.toHaveAttribute('data-away'));
+    expect(controls).toHaveFocus();
   });
 
   it('? opens the shortcuts sheet and Esc closes it', async () => {

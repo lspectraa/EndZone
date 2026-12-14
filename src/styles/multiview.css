@@ -1774,10 +1774,16 @@
     transform 0.4s var(--snap),
     opacity 0.3s;
 }
-.strip.hide {
+.strip.hide,
+.strip.away {
   transform: translate(-50%, 160%);
   opacity: 0;
   pointer-events: none;
+}
+/* Beats a fullscreen rule that sets `.strip { display: none }`, so the tab can
+   still slide in from the edge when that mode is on. Harmless while it is off. */
+.app[data-fullscreen='1'] .strip.strip {
+  display: flex;
 }
 .strip .sx {
   position: relative;
