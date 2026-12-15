@@ -1250,7 +1250,7 @@
 }
 .set-screen .src-ico.k-addon,
 .set-screen .src-ico.k-tuner {
-  color: var(--focus);
+  color: var(--info);
 }
 .set-screen .src-ico.k-stream_link {
   color: var(--ok);
@@ -1334,7 +1334,7 @@
 }
 .set-screen .src-status.st-needs_setup b,
 .set-screen .src-status.st-checking b {
-  color: var(--focus);
+  color: var(--info);
 }
 .set-screen .src-status.st-paused b,
 .set-screen .src-status.st-unchecked b {
@@ -1616,7 +1616,7 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  color: var(--focus);
+  color: var(--info);
   font-size: 13px;
   font-weight: 600;
 }

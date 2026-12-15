@@ -29,6 +29,12 @@ Settings › Sources v2 (ADR-014) replaced `add_stream_url`, `read_channel_strea
 `import_m3u` and `add_channel` with twelve source-entry commands. The Dec 6 audit (E7) added
 `save_state_now`, which the desktop updater calls before an install or relaunch exits the app.
 Steam Deck / controller support (ez-002, 2026-12-13) added the desktop-only `get_display_mode`.
+Native controller reading (2026-12-14) added no command: a desktop-only shell thread reads
+controllers with gilrs (Windows.Gaming.Input on Windows, evdev under `/dev/input` on Linux, IOKit
+on macOS) and emits one event, `pads`, to the `main` window only: each connected pad's name and
+USB ids, and its buttons and axes in the standard layout (`endzone-core/src/gamepad.rs`). Nothing
+is logged or stored, and nothing leaves the machine. The UI ignores it while the window isn't
+focused.
 Multiview fullscreen added `window_mode` (desktop only): read the frame, enter or leave OS
 fullscreen, and restore the previous frame. It is not a general window API.
 The UI calls every one of them (a test checks this against `src/bridge/tauri.ts`
@@ -50,7 +56,7 @@ and `src/bridge/mobileNative.ts`, and another checks that this page names each o
 - **Favorites:** `team_catalog` (league teams, including ones with no game on this date; logos are local cache URLs only)
 - **Outside the app:** `open_external`, `open_provider_window` (desktop only)
 - **Desktop updates:** `save_state_now` (desktop only; no arguments, saves the learned state)
-- **Display (Steam Deck / TV mode):** `get_display_mode` (desktop only)
+- **Display (Steam Deck Game Mode):** `get_display_mode` (desktop only)
 - **Multiview fullscreen:** `window_mode` (desktop only; frame, fullscreen, restore)
 - **Phone:** `mobile_media` (Android only)
 - **Android updates:** `android_check_app_update`, `android_download_app_update`,

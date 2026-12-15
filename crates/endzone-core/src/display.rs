@@ -1,75 +1,17 @@
-//! Display mode for the desktop shell: Steam Deck / TV ("10-foot") mode, the `--fullscreen`
-//! launch flag, the text size (webview zoom) and the Deck's live-tile cap (ez-002).
+//! Display facts for the desktop shell (ez-002): SteamOS Game Mode detection and the
+//! `--fullscreen` launch flag. There is no separate TV mode: the app looks and reads input the
+//! same way everywhere, and Game Mode only decides what gamescope needs (a fullscreen window).
 //!
 //! Pure functions only. The shell reads three environment variables and the command line and
 //! passes them in; nothing here touches the process environment, the clock or a window.
 
-use serde::{Deserialize, Serialize};
-
-/// The user's TV-mode switch (Settings › Controller & TV). `Auto` follows Game Mode detection.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TvMode {
-    #[default]
-    Auto,
-    On,
-    Off,
-}
-
-/// Settings › Controller & TV › Text size. Applied as the webview's zoom, so text and the
-/// controls around it grow together and every layout measurement stays in CSS pixels.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TextSize {
-    /// Standard on a desktop, Large in TV mode.
-    #[default]
-    Auto,
-    Standard,
-    Large,
-    Larger,
-}
-
-/// Webview zoom for each text size. 110 % keeps a 1280x800 screen at 1164x727 CSS pixels and
-/// 120 % at 1067x667, the narrowest width the layout is checked at (`npm run screenshots`).
-pub const ZOOM_STANDARD: f64 = 1.0;
-pub const ZOOM_LARGE: f64 = 1.1;
-pub const ZOOM_LARGER: f64 = 1.2;
-
-/// The zoom a text size means. `Auto` is Large in TV mode (body text 14 px → 15.4 px, the
-/// smallest 11 px labels → 12.1 px, Valve's recommended minimum at 1280x800) and Standard
-/// otherwise.
-pub fn zoom(text: TextSize, tv: bool) -> f64 {
-    match text {
-        TextSize::Auto if tv => ZOOM_LARGE,
-        TextSize::Auto | TextSize::Standard => ZOOM_STANDARD,
-        TextSize::Large => ZOOM_LARGE,
-        TextSize::Larger => ZOOM_LARGER,
-    }
-}
-
-/// Live tiles in TV mode: the largest multiview layout that may play. The layouts hold 1, 4, 6
-/// or 8 tiles, so those are the only caps.
-pub const TV_TILE_CAPS: [u8; 4] = [1, 4, 6, 8];
-/// Default cap: four. At 1280x800 the 2 × 2 grid gives each game about 640x400, which is all a
-/// 7-inch screen can show of a stream (smaller tiles are unreadable at arm's length), and four
-/// decoders is the most we are willing to ask of the Deck's APU and battery before the per-stream
-/// cost has been measured on a real Deck (the research found no published limit).
-pub const TV_TILE_CAP_DEFAULT: u8 = 4;
-
-/// The cap a stored value means: the largest allowed cap not above it (at least one).
-pub fn tile_cap(stored: u8) -> u8 {
-    TV_TILE_CAPS
-        .iter()
-        .copied()
-        .rfind(|&c| c <= stored)
-        .unwrap_or(TV_TILE_CAPS[0])
-}
+use serde::Serialize;
 
 /// Why the shell thinks it runs in SteamOS Game Mode (or Steam's gamepad UI).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameModeInfo {
-    /// Game Mode or Steam's gamepad UI: TV mode turns on when the switch is Auto.
+    /// Game Mode or Steam's gamepad UI: the window starts fullscreen and stays fullscreen.
     pub detected: bool,
     /// The variables that matched, for Settings ("XDG_CURRENT_DESKTOP=gamescope").
     pub signals: Vec<String>,
@@ -89,7 +31,7 @@ fn is_one(v: Option<String>) -> bool {
 /// - `XDG_CURRENT_DESKTOP` lists `gamescope` (a colon-separated list, any case): the SteamOS
 ///   Game Mode session. Heroic uses this alone.
 /// - `SteamGamepadUI=1`: Steam's gamepad UI launched the app (Game Mode, or Big Picture on a TV).
-/// - `SteamOS=1` is reported but does not switch TV mode on by itself: Steam also sets it for
+/// - `SteamOS=1` is reported but is not Game Mode by itself: Steam also sets it for
 ///   apps it starts from Desktop Mode, where the window manager is an ordinary desktop.
 ///
 /// Files such as `/etc/os-release` are not read: the Flatpak sandbox hides them.
@@ -115,20 +57,11 @@ pub fn detect_game_mode(env: impl Fn(&str) -> Option<String>) -> GameModeInfo {
     }
 }
 
-/// Whether TV mode is on: the switch, or Game Mode when the switch is Auto.
-pub fn tv_active(mode: TvMode, detected: bool) -> bool {
-    match mode {
-        TvMode::On => true,
-        TvMode::Off => false,
-        TvMode::Auto => detected,
-    }
-}
-
 /// Flags read from the command line.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LaunchFlags {
-    /// `--fullscreen`: start fullscreen whatever the mode (the Steam launch-option fallback for
-    /// when Game Mode isn't detected).
+    /// `--fullscreen`: start fullscreen (the Steam launch-option fallback for when Game Mode
+    /// isn't detected, or a TV-connected desktop).
     pub fullscreen: bool,
 }
 
@@ -155,10 +88,10 @@ where
     flags
 }
 
-/// Fullscreen the main window at startup: asked for on the command line, or TV mode is on
+/// Fullscreen the main window at startup: asked for on the command line, or Game Mode
 /// (gamescope has no window shell, so a window that doesn't fullscreen itself stays small).
-pub fn fullscreen_at_start(flags: LaunchFlags, tv: bool) -> bool {
-    flags.fullscreen || tv
+pub fn fullscreen_at_start(flags: LaunchFlags, game_mode: bool) -> bool {
+    flags.fullscreen || game_mode
 }
 
 /// What `get_display_mode` returns to the UI.
@@ -258,14 +191,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_switch_overrides_detection() {
-        assert!(tv_active(TvMode::Auto, true));
-        assert!(!tv_active(TvMode::Auto, false));
-        assert!(tv_active(TvMode::On, false));
-        assert!(!tv_active(TvMode::Off, true));
-    }
-
     #[cfg(unix)]
     #[test]
     fn a_non_utf8_argument_is_skipped() {
@@ -291,7 +216,7 @@ mod tests {
     }
 
     #[test]
-    fn startup_fullscreen_follows_the_flag_or_tv_mode() {
+    fn startup_fullscreen_follows_the_flag_or_game_mode() {
         let on = LaunchFlags { fullscreen: true };
         let off = LaunchFlags::default();
         assert!(fullscreen_at_start(on, false));
@@ -301,35 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn text_size_is_a_zoom_and_auto_is_large_in_tv_mode() {
-        assert_eq!(zoom(TextSize::Auto, false), 1.0);
-        assert_eq!(zoom(TextSize::Auto, true), 1.1);
-        assert_eq!(zoom(TextSize::Standard, true), 1.0);
-        assert_eq!(zoom(TextSize::Large, false), 1.1);
-        assert_eq!(zoom(TextSize::Larger, false), 1.2);
-        // The narrowest layout the screenshots check: 1280 / 1.2 ≥ 1060 CSS px.
-        let narrowest = 1280.0 / zoom(TextSize::Larger, false);
-        assert!(narrowest >= 1060.0, "{narrowest}");
-    }
-
-    #[test]
-    fn tile_caps_snap_down_to_a_layout_size() {
-        assert_eq!(tile_cap(TV_TILE_CAP_DEFAULT), 4);
-        assert_eq!(tile_cap(0), 1);
-        assert_eq!(tile_cap(1), 1);
-        assert_eq!(tile_cap(3), 1);
-        assert_eq!(tile_cap(5), 4);
-        assert_eq!(tile_cap(6), 6);
-        assert_eq!(tile_cap(7), 6);
-        assert_eq!(tile_cap(8), 8);
-        assert_eq!(tile_cap(200), 8);
-    }
-
-    #[test]
-    fn modes_serialize_as_the_ui_strings() {
-        assert_eq!(serde_json::to_value(TvMode::Auto).unwrap(), "auto");
-        assert_eq!(serde_json::to_value(TvMode::Off).unwrap(), "off");
-        assert_eq!(serde_json::to_value(TextSize::Larger).unwrap(), "larger");
+    fn the_display_mode_serializes_for_the_ui() {
         let d = DisplayMode {
             game_mode: detect_game_mode(env_of(&[("SteamGamepadUI", "1")])),
             launch_fullscreen: true,

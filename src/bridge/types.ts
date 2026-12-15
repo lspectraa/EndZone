@@ -22,6 +22,7 @@ import type {
   TestVerdict,
   UiSnapshot,
 } from '../types';
+import type { PadSnapshot } from '../lib/input/gamepad';
 
 /** Everything the UI needs from the shell. Tauri implements it for real; the browser fallback
  * plays an engine-exported demo timeline so `npm run dev` and tests work without Rust. */
@@ -99,6 +100,11 @@ export interface Bridge {
   openProviderWindow(tile: number, url: string): Promise<void>;
   /** Game Mode detection and the window's fullscreen state (desktop shell; ez-002). */
   displayMode?(): Promise<DisplayMode>;
+  /**
+   * Controllers the desktop shell reads natively, in the standard layout (the `pads` event).
+   * The webview's Gamepad API can miss a pad; the controller input merges both.
+   */
+  onPads?(cb: (pads: PadSnapshot[]) => void): () => void;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -155,9 +161,6 @@ export const DEFAULT_SETTINGS: Settings = {
   bigMomentHoldMs: 15_000,
   defaultStreamDelayMs: 0,
   autoLayoutSettleMs: 8_000,
-  tvMode: 'auto',
-  textSize: 'auto',
-  tvTileCap: 4,
 };
 
 export class BridgeError extends Error {}

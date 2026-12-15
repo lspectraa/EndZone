@@ -33,7 +33,8 @@ describe('App shell', () => {
     expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Highlights/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Skip to games' })).toHaveAttribute('href', '#stage');
+    // No skip link: the controller and the arrows move focus straight into the page.
+    expect(screen.queryByRole('link', { name: 'Skip to games' })).not.toBeInTheDocument();
   });
 
   it('hides the director panel so the grid uses the full width', async () => {

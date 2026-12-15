@@ -4,6 +4,8 @@ import { fieldSpot } from '../../lib/hero';
 import { kickoffLabel } from '../../lib/format';
 import { SelectMark } from '../Hero';
 import { TeamLogo } from '../TeamLogo';
+import { useItemMenu } from '../useItemMenu';
+import { gameMenu } from './menus';
 import {
   Score,
   Star,
@@ -53,6 +55,7 @@ export function GameCard({
   const tone = over ? ' is-final' : paused ? ' is-paused' : upcoming ? ' is-soon' : '';
   const when = upcoming ? kickoffLabel(game.startsAt) : null;
   const spot = game.status === 'in_progress' ? fieldSpot(game) : null;
+  const menuProps = useItemMenu();
   const row = (side: 'away' | 'home') => {
     const t = side === 'away' ? game.away : game.home;
     const n = side === 'away' ? game.awayScore : game.homeScore;
@@ -74,7 +77,25 @@ export function GameCard({
     );
   };
   return (
-    <li className={`gc home-card${tone}${selected ? ' is-picked' : ''}`} style={teamVars(game)}>
+    <li
+      className={`gc home-card${tone}${selected ? ' is-picked' : ''}`}
+      style={teamVars(game)}
+      {...menuProps(() =>
+        gameMenu({
+          game,
+          live: !over && !upcoming,
+          watching: tile != null,
+          pending,
+          selected,
+          favorites,
+          onPlay,
+          onGoWatch,
+          onToggleSelect,
+          onToggleTeam,
+          onOpen,
+        }),
+      )}
+    >
       <div className="st">
         <span className={statusClass(game.status)}>{statusWord(game.status)}</span>
         {tile ? <span className="tag ghost sm">Tile {tile.index + 1}</span> : null}

@@ -138,7 +138,8 @@ System dependencies:
 
 - **macOS:** Xcode Command Line Tools (`xcode-select --install`). EndZone uses WKWebView,
   which ships with the OS. Scorebug text is read with the Vision framework.
-- **Linux:** webkit2gtk-4.1, libsoup3 and gtk3. Scorebug text uses the built-in reader.
+- **Linux:** webkit2gtk-4.1, libsoup3, gtk3 and libudev (`libudev-dev` to build; the shell reads
+  controllers with it). Scorebug text uses the built-in reader.
 - **Windows:** WebView2, included with Windows 11. Scorebug text is read with
   `Windows.Media.Ocr`.
 - **Android:** Android SDK, NDK r27c and JDK 17 on the build machine
@@ -229,18 +230,19 @@ Desktop updater signatures use `TAURI_SIGNING_PRIVATE_KEY`. The Android keystore
 
 ## Keyboard
 
-`1`–`8` focus a tile · `Enter`/`Space` pin or unpin · `Esc` unpin / close · `B` it's back ·
+Arrows move focus · `1`–`8` focus a tile · `Enter`/`Space` pin or unpin · `Esc` back · `−`/`+` volume · `B` it's back ·
 `N` not a break · `D` director on/off · `A` audio follows · `S` Settings › Sources
 
-A gamepad or a Steam Deck drives every screen too (D-pad moves, A selects, B goes back):
-[docs/CONTROLLER.md](docs/CONTROLLER.md). Steam Deck setup and TV mode: [docs/STEAM_DECK.md](docs/STEAM_DECK.md).
+A gamepad or a Steam Deck drives every screen too, with nothing to switch on (D-pad or left stick
+moves, A selects, B goes back, LB/RB switch pages, Menu opens Settings, View the side panel):
+[docs/CONTROLLER.md](docs/CONTROLLER.md). Steam Deck setup: [docs/STEAM_DECK.md](docs/STEAM_DECK.md).
 
 ## Docs
 
 - [Architecture](docs/ARCHITECTURE.md) and [ADRs](docs/adr/) (the director: ADR-010, amended by ADR-011)
 - [Android](docs/android.md) (ADR-012)
 - [Releasing and the auto updater](docs/RELEASING.md) (ADR-013)
-- [Controller and keyboard navigation](docs/CONTROLLER.md) and [Steam Deck / TV mode](docs/STEAM_DECK.md) (ez-002)
+- [Controller and keyboard navigation](docs/CONTROLLER.md) and [Steam Deck](docs/STEAM_DECK.md) (ez-002)
 - [Open questions](docs/OPEN_QUESTIONS.md) (Q1 answered: Control Room)
 - [Sample replay report](docs/replay/sample-report.md)
 - [Changelog](CHANGELOG.md) and [manual PR checklist](PR_NOTES.md)

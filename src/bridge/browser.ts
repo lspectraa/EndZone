@@ -232,7 +232,7 @@ export interface PreviewParams {
   favs: boolean;
   /** `feeds=failing`: the second feed that is on reports a failure (attention line, Fix it band). */
   feedFailing: boolean;
-  /** `tv=1`: pretend SteamOS Game Mode was detected (TV mode on Auto turns on; ez-002). */
+  /** `tv=1`: pretend SteamOS Game Mode was detected (ez-002). */
   tv: boolean;
 }
 

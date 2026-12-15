@@ -348,7 +348,7 @@
 
 .nc-x {
   font: 700 10.5px var(--f-num);
-  color: var(--focus);
+  color: var(--info);
 }
 
 .nc-open {

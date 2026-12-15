@@ -1,19 +1,19 @@
 import { useEffect, useState } from 'react';
-import { STALE_HIDDEN_MS, sleptBetween } from './tvMode';
+import { STALE_HIDDEN_MS, sleptBetween } from './deck';
 
 /** How often the sleep check looks at the wall clock. */
 const TICK_MS = 5_000;
 
 /**
- * Page visibility and stream reconnects for TV mode (ez-002).
+ * Page visibility and stream reconnects on a Steam Deck in Game Mode (ez-002).
  *
  * - `pageHidden`: the app isn't on screen (`document.visibilitychange`), so the stage can stop
- *   the tiles nobody sees (`tvMode.tileSuspended`).
+ *   the tiles nobody sees (`deck.tileSuspended`).
  * - `epoch` goes up when streams should be reconnected: after the machine slept (a wall-clock
  *   jump, as when a Steam Deck suspends), after a long time hidden, or when the network comes
  *   back. Tiles rebuild their player on a new epoch, which lands them on the live edge.
  *
- * With `enabled` off (TV mode off) the epoch never moves, so the desktop behaves as before.
+ * With `enabled` off (not in Game Mode) the epoch never moves, so the desktop behaves as before.
  */
 export function usePlaybackLife(enabled: boolean): { pageHidden: boolean; epoch: number } {
   const [pageHidden, setPageHidden] = useState(

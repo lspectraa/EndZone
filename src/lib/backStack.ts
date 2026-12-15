@@ -12,7 +12,7 @@ export const BACK = {
   settingsSection: 80,
   settingsPage: 75,
   settings: 70,
-  /** Desktop: leave the app window's fullscreen (not in TV mode, where it stays fullscreen). */
+  /** Desktop: leave the app window's fullscreen (not in Game Mode, where it stays fullscreen). */
   fullscreen: 55,
   /** Desktop: Esc on a focused Controls tab tucks it (#19). */
   dockTab: 52,

@@ -1,5 +1,8 @@
 import type { GameView } from '../../types';
+import type { FavoriteTeam } from '../../lib/favorites';
 import { SelectMark } from '../Hero';
+import { useItemMenu } from '../useItemMenu';
+import { gameMenu } from './menus';
 import { TeamLogo } from '../TeamLogo';
 import type { OpenTile } from './bits';
 import { Score, WatchButton, matchName, teamVars } from './bits';
@@ -19,6 +22,9 @@ export function WorthStrip({
   onPlay,
   onToggle,
   onGoWatch,
+  favorites = [],
+  onToggleTeam,
+  onOpen,
 }: {
   picks: readonly WorthPick[];
   selected: Set<string>;
@@ -27,7 +33,12 @@ export function WorthStrip({
   onPlay: (game: GameView) => void;
   onToggle: (game: GameView) => void;
   onGoWatch: () => void;
+  /** For the cards' menus (right-click, the ContextMenu key, hold A). */
+  favorites?: readonly FavoriteTeam[];
+  onToggleTeam?: (team: FavoriteTeam) => void;
+  onOpen?: (game: GameView) => void;
 }) {
+  const menuProps = useItemMenu();
   return (
     <ul className="recs">
       {picks.map((pick) => {
@@ -35,7 +46,26 @@ export function WorthStrip({
         const held = !!g.scorePending;
         const lead = (mine: number, theirs: number) => (!held && mine < theirs ? ' trail' : '');
         return (
-          <li key={g.id} className={`rec${selected.has(g.id) ? ' is-picked' : ''}`} style={teamVars(g)}>
+          <li
+            key={g.id}
+            className={`rec${selected.has(g.id) ? ' is-picked' : ''}`}
+            style={teamVars(g)}
+            {...menuProps(() =>
+              gameMenu({
+                game: g,
+                live: true,
+                watching: tiles.some((t) => t.gameId === g.id),
+                pending: pendingId === g.id,
+                selected: selected.has(g.id),
+                favorites,
+                onPlay,
+                onGoWatch,
+                onToggleSelect: onToggle,
+                onToggleTeam,
+                onOpen,
+              }),
+            )}
+          >
             <span className="why">
               {pick.reason ? <span className="tag amber">{pick.reason}</span> : null}
             </span>

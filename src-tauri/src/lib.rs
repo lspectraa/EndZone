@@ -5,6 +5,7 @@
 mod android_ca;
 mod android_update;
 mod fullscreen_win;
+mod gamepad;
 mod imgcache;
 mod logos;
 mod meter;
@@ -253,18 +254,13 @@ fn get_settings(state: State<'_, AppState>) -> SettingsView {
 
 #[tauri::command]
 fn save_settings(
-    app: AppHandle,
     state: State<'_, AppState>,
-    display: State<'_, DisplayState>,
     patch: serde_json::Value,
 ) -> Result<SettingsView, String> {
-    let view = state.lock().save_settings(now_ms(), &patch)?;
-    // Text size and the TV switch take effect at once (the webview zoom).
-    apply_zoom(&app, display.zoom(&view.prefs));
-    Ok(view)
+    state.lock().save_settings(now_ms(), &patch)
 }
 
-// ---- display: Steam Deck / TV mode (ez-002) ----
+// ---- display: Steam Deck Game Mode (ez-002) ----
 
 /// Game Mode detection and the launch flags, read once at startup. Only `XDG_CURRENT_DESKTOP`,
 /// `SteamOS` and `SteamGamepadUI` are read, and none of them is logged.
@@ -280,44 +276,23 @@ impl DisplayState {
             flags: display::parse_launch_args(std::env::args_os().skip(1)),
         }
     }
-
-    fn tv(&self, prefs: &endzone_core::session::Prefs) -> bool {
-        display::tv_active(prefs.tv_mode, self.game_mode.detected)
-    }
-
-    fn zoom(&self, prefs: &endzone_core::session::Prefs) -> f64 {
-        display::zoom(prefs.text_size, self.tv(prefs))
-    }
 }
-
-/// The text size is the main webview's zoom (desktop only; the phone UI has its own type).
-#[cfg(desktop)]
-fn apply_zoom(app: &AppHandle, zoom: f64) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.set_zoom(zoom);
-    }
-}
-
-#[cfg(not(desktop))]
-fn apply_zoom(_app: &AppHandle, _zoom: f64) {}
 
 /// Startup in Game Mode (or with `--fullscreen`): gamescope has no window shell, so the window
-/// fullscreens itself; then the text size.
+/// fullscreens itself.
 #[cfg(desktop)]
-fn apply_display_at_start(app: &AppHandle, display: &DisplayState, state: &AppState) {
-    let prefs = state.lock().settings().prefs;
-    if display::fullscreen_at_start(display.flags, display.tv(&prefs)) {
+fn apply_display_at_start(app: &AppHandle, display: &DisplayState) {
+    if display::fullscreen_at_start(display.flags, display.game_mode.detected) {
         if let Some(w) = app.get_webview_window("main") {
             let _ = w.set_fullscreen(true);
         }
     }
-    apply_zoom(app, display.zoom(&prefs));
 }
 
 #[cfg(not(desktop))]
-fn apply_display_at_start(_app: &AppHandle, _display: &DisplayState, _state: &AppState) {}
+fn apply_display_at_start(_app: &AppHandle, _display: &DisplayState) {}
 
-/// Game Mode detection, the launch flag and the window's fullscreen state, for TV mode.
+/// Game Mode detection, the launch flag and the window's fullscreen state.
 #[tauri::command]
 fn get_display_mode(app: AppHandle, display: State<'_, DisplayState>) -> DisplayMode {
     DisplayMode {
@@ -1975,8 +1950,10 @@ pub fn run() {
                     state.lock().set_news_images(cache);
                 }
             }
-            apply_display_at_start(app.handle(), &display, &state);
+            apply_display_at_start(app.handle(), &display);
             app.manage(display);
+            // Controllers, read natively: the webview's Gamepad API can't be relied on.
+            gamepad::spawn(app.handle().clone());
             app.manage(state.clone());
             spawn_loop(app.handle().clone(), state);
             smoke_exit(app.handle());

@@ -11,7 +11,6 @@ use crate::director::config::{
     AutoLayoutConfig, BigMomentConfig, FavoriteTeamRef, LatencyConfig, WatermarkConfig,
 };
 use crate::director::{DirectorConfig, FeaturedBreakPolicy, PinMode};
-use crate::display::{self, TextSize, TvMode};
 use crate::engine::{Engine, EngineConfig, TileSource};
 use crate::health::{DataHealth, FetchFailure};
 use crate::http::HttpRequest;
@@ -226,52 +225,10 @@ pub struct Prefs {
         deserialize_with = "ms_or::<_, { AutoLayoutConfig::SETTLE.default }>"
     )]
     pub auto_layout_settle_ms: u64,
-    // Controller & TV (ez-002). Unknown values fall back to the default instead of dropping
-    // the rest of the prefs.
-    /// TV mode: `auto` follows SteamOS Game Mode detection (`display::detect_game_mode`).
-    #[serde(deserialize_with = "or_default")]
-    pub tv_mode: TvMode,
-    /// Text size, applied as the webview zoom (`display::zoom`).
-    #[serde(deserialize_with = "or_default")]
-    pub text_size: TextSize,
-    /// Most tiles that play at once in TV mode (`display::TV_TILE_CAPS`).
-    #[serde(
-        default = "default_tv_tile_cap",
-        deserialize_with = "tile_cap_or_default"
-    )]
-    pub tv_tile_cap: u8,
 }
 
 fn default_auto_layout_settle() -> u64 {
     AutoLayoutConfig::SETTLE.default
-}
-
-fn default_tv_tile_cap() -> u8 {
-    display::TV_TILE_CAP_DEFAULT
-}
-
-/// A stored enum: any value it can't read is the default, so one bad value can't drop the rest
-/// of the prefs.
-fn or_default<'de, D, T>(d: D) -> Result<T, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: serde::de::DeserializeOwned + Default,
-{
-    let v = serde_json::Value::deserialize(d)?;
-    Ok(serde_json::from_value(v).unwrap_or_default())
-}
-
-/// A stored tile cap: any number (`sanitize` snaps it to a layout size); anything else is the
-/// default.
-fn tile_cap_or_default<'de, D>(d: D) -> Result<u8, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let v = serde_json::Value::deserialize(d)?;
-    Ok(match v.as_f64() {
-        Some(x) if x.is_finite() => x.clamp(0.0, 255.0).round() as u8,
-        _ => display::TV_TILE_CAP_DEFAULT,
-    })
 }
 
 /// A stored confidence: any JSON number (`sanitize` clamps it); anything else falls back to the
@@ -333,9 +290,6 @@ impl Default for Prefs {
             big_moment_hold_ms: BigMomentConfig::HOLD.default,
             default_stream_delay_ms: LatencyConfig::DEFAULT_DELAY.default,
             auto_layout_settle_ms: AutoLayoutConfig::SETTLE.default,
-            tv_mode: TvMode::Auto,
-            text_size: TextSize::Auto,
-            tv_tile_cap: display::TV_TILE_CAP_DEFAULT,
         }
     }
 }
@@ -500,7 +454,6 @@ impl Prefs {
         self.default_stream_delay_ms =
             LatencyConfig::DEFAULT_DELAY.clamp(self.default_stream_delay_ms);
         self.auto_layout_settle_ms = AutoLayoutConfig::SETTLE.clamp(self.auto_layout_settle_ms);
-        self.tv_tile_cap = display::tile_cap(self.tv_tile_cap);
         self.news_feeds = normalize_feeds(std::mem::take(&mut self.news_feeds));
         self.saved_addons
             .retain(|a| sources::url::validate_manifest_url(a.url.trim()).is_ok());
@@ -1493,52 +1446,18 @@ mod tests {
     }
 
     #[test]
-    fn controller_and_tv_prefs_default_patch_and_survive_bad_values() {
-        use crate::display::{TextSize, TvMode};
-        let d = Prefs::default();
-        let v = serde_json::to_value(&d).unwrap();
-        assert_eq!(v["tvMode"], "auto");
-        assert_eq!(v["textSize"], "auto");
-        assert_eq!(v["tvTileCap"], 4);
-        // Missing keys (a settings file from before ez-002) are the defaults.
-        let old: Prefs = serde_json::from_value(serde_json::json!({"masterVolume": 40})).unwrap();
-        assert_eq!(
-            (
-                old.tv_mode,
-                old.text_size,
-                old.tv_tile_cap,
-                old.master_volume
-            ),
-            (TvMode::Auto, TextSize::Auto, 4, 40)
-        );
-        // A value this version can't read falls back without dropping the other prefs.
-        let odd: Prefs = serde_json::from_value(serde_json::json!({
-            "tvMode": "sometimes", "textSize": 3, "tvTileCap": "many", "masterVolume": 55
+    fn settings_from_the_old_tv_mode_still_load() {
+        // ez-002 stored a TV switch, a text size and a tile cap. They are gone; a settings file
+        // that still has them loads, and the other prefs survive.
+        let old: Prefs = serde_json::from_value(serde_json::json!({
+            "tvMode": "on", "textSize": "larger", "tvTileCap": 4, "masterVolume": 40
         }))
         .unwrap();
-        assert_eq!(
-            (
-                odd.tv_mode,
-                odd.text_size,
-                odd.tv_tile_cap,
-                odd.master_volume
-            ),
-            (TvMode::Auto, TextSize::Auto, 4, 55)
-        );
-        // The UI's patch: the switch, the size, and a cap that snaps down to a layout size.
-        let p = d
-            .patched(&serde_json::json!({"tvMode": "on", "textSize": "larger", "tvTileCap": 5}))
-            .unwrap();
-        assert_eq!(
-            (p.tv_mode, p.text_size, p.tv_tile_cap),
-            (TvMode::On, TextSize::Larger, 4)
-        );
-        let p = d
-            .patched(&serde_json::json!({"tvMode": "off", "tvTileCap": 99}))
-            .unwrap();
-        assert_eq!((p.tv_mode, p.tv_tile_cap), (TvMode::Off, 8));
-        let p = d.patched(&serde_json::json!({"tvTileCap": -3})).unwrap();
-        assert_eq!(p.tv_tile_cap, 1);
+        assert_eq!(old.master_volume, 40);
+        let v = serde_json::to_value(&old).unwrap();
+        for k in ["tvMode", "textSize", "tvTileCap"] {
+            assert!(v.get(k).is_none(), "{k}");
+        }
     }
 
     #[test]

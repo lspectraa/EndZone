@@ -26,6 +26,8 @@
   --acc-ring: rgba(255, 65, 54, 0.25);
   --on-acc: #1a0200;
   --focus: #4cc2ff;
+  /* informational accent (checking, add-on icons); not a focus ring */
+  --info: #4cc2ff;
   --ok: #4ade80;
   /* break states */
   --likely: #ffb020;
@@ -153,7 +155,11 @@
   --acc: #ff5247;
   --acc-ring: rgba(255, 82, 71, 0.25);
   --on-acc: #1a0200;
-  --focus: #7cc8ff;
+  /* the focus ring: floodlight white, warm like the paper and amber around it. It reads on the
+     dark plates and, with the dark gap the rings keep, next to amber and paper too */
+  --focus: #fff1cc;
+  /* informational accent (checking, add-on icons); not a focus ring */
+  --info: #7cc8ff;
   --ok: #5fe08f;
   /* break states */
   --likely: #ffb547;

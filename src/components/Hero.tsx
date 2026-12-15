@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import type { GameView } from '../types';
 import { sportLabel, wpPercents } from '../lib/format';
 import type { HeroPick } from '../lib/hero';
+import type { FavoriteTeam } from '../lib/favorites';
 import { gameReason } from '../lib/recommend';
 import { themeFor } from '../lib/sportTheme';
 import { safeLogoSrc } from '../lib/teamLogo';
@@ -9,6 +10,8 @@ import { SituationBar } from './SituationBar';
 import { SportIcon } from './SportIcon';
 import { SportMotif } from './SportMotif';
 import { TeamLogo } from './TeamLogo';
+import { useItemMenu } from './useItemMenu';
+import { gameMenu } from './live/menus';
 
 /**
  * Show a "Just scored" chip in the hero after a score lands on screen (the mockup's concept chip).
@@ -25,6 +28,11 @@ interface Props {
   onPlay: (game: GameView) => void;
   onWatch: () => void;
   onToggleSelect?: (game: GameView) => void;
+  /** For the card's menu (right-click, the ContextMenu key, hold A): the teams' stars. */
+  favorites?: readonly FavoriteTeam[];
+  onToggleTeam?: (team: FavoriteTeam) => void;
+  /** The card's menu: the game sheet. */
+  onOpen?: (game: GameView) => void;
 }
 
 /** Checkbox a home surface uses to add a game to the multiview batch. */
@@ -39,6 +47,7 @@ export function SelectMark({
 }) {
   return (
     <label className="sel">
+      {/* A, Enter and Space all tick it (useControllerInput); the card's menu has it too. */}
       <input type="checkbox" checked={selected} aria-label={`Select ${title}`} onChange={onToggle} />
       {/* Both words stay in the layout so the control is always as wide as "Selected". */}
       <span className="sel-word" aria-hidden="true">
@@ -106,8 +115,12 @@ export function Hero({
   onPlay,
   onWatch,
   onToggleSelect,
+  favorites = [],
+  onToggleTeam,
+  onOpen,
 }: Props) {
   const { game: g, tile, program } = pick;
+  const menuProps = useItemMenu();
   const flash = useScoreFlash(g);
   const name = `${g.away.name} at ${g.home.name}`;
   const paused = pausedWord(g.status);
@@ -139,7 +152,27 @@ export function Hero({
   const callout = hide ? paused || '' : g.situationLabel.trim() || paused || g.clockLabel;
   const headingId = `hero-${g.id}`;
   return (
-    <article className={`feat sp-${theme}`} aria-labelledby={headingId} style={style} data-game={g.id}>
+    <article
+      className={`feat sp-${theme}`}
+      aria-labelledby={headingId}
+      style={style}
+      data-game={g.id}
+      {...menuProps(() =>
+        gameMenu({
+          game: g,
+          live: true,
+          watching: tile != null,
+          pending,
+          selected,
+          favorites,
+          onPlay,
+          onGoWatch: onWatch,
+          onToggleSelect,
+          onToggleTeam,
+          onOpen,
+        }),
+      )}
+    >
       <div className="pa" aria-hidden="true" />
       <div className="ph" aria-hidden="true" />
       <SportMotif theme={theme} />

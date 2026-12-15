@@ -44,11 +44,11 @@ describe('Multiview keys', () => {
     expect(within(bar).getByRole('button', { name: 'Mute all' })).toBeInTheDocument();
   });
 
-  it('↑ and ↓ step the master volume by 5 and save it', async () => {
+  it('− and + step the master volume by 5 and save it (the arrows move focus)', async () => {
     const { bridge, user } = await setup(snapshot(), { ...DEFAULT_SETTINGS, masterVolume: 60 });
     const slider = screen.getByRole('slider', { name: 'Volume, all streams' });
     expect(slider).toHaveAttribute('aria-valuenow', '60');
-    await user.keyboard('{ArrowUp}{ArrowUp}{ArrowDown}');
+    await user.keyboard('++-');
     expect(slider).toHaveAttribute('aria-valuenow', '65');
     await waitFor(() =>
       expect(bridge.saveSettings).toHaveBeenCalledWith({ masterVolume: 65, masterMuted: false }),

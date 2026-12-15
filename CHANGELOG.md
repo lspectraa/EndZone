@@ -2,6 +2,64 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Controller follow-up: one mode, native pads (2026-12-14)
+
+Requested by Spectra after a first test with a controller on Windows.
+
+- **One mode.** TV mode is gone, with its switch, the text size (webview zoom) and the tile cap
+  (Settings › Controller & TV is removed). A controller works on the normal desktop app with nothing
+  to turn on. The arrow keys always move focus, so Steam layouts that send keys work too; the
+  volume keys are now **−** and **+** (or **=**). Old settings files with `tvMode`, `textSize` or
+  `tvTileCap` still load. Steam Game Mode still starts fullscreen and keeps the window fullscreen,
+  and still pauses tiles nobody sees.
+- **Controllers read natively.** The shell reads every controller with gilrs and sends the UI
+  standard-layout snapshots (the `pads` event; `endzone-core/src/gamepad.rs`), merged with the
+  webview's Gamepad API. LB/RB, the left stick, View and Menu now work when the webview doesn't see
+  the pad (WebView2 with the Steam overlay, WebKitGTK). Linux builds need `libudev-dev` (added to CI).
+- **Buttons.** LB/RB switch Live · Multiview · News from any page (an open menu closes). Menu opens
+  and closes Settings. View opens the side panel everywhere, and a focused multiview tile's menu.
+  X mutes and unmutes every stream (it used to give the focused tile the sound, which its menu
+  still does). Y goes fullscreen from any page: from Live or News the Multiview opens first (F
+  still works on the Multiview only).
+- **Buttons by place.** X is the left face button and Y the top one on every controller. Nintendo
+  pads (`057e`) get their own legend letters (B A Y X, L R, ZL ZR, + −) instead of numbers.
+- **Sliders take A first.** A controller moves past a slider (the volume, the Settings meters, the
+  delay knob) until A starts adjusting it; A or B stops. The keyboard's arrows change it at once,
+  as before. A on a Settings meter no longer sets it to its minimum.
+- **Ticker.** The score ticker takes no focus at all (D-pad, click or Tab). Only with reduced
+  motion, when it wraps into a box that scrolls, can Tab reach it, so a keyboard can scroll it.
+- **Picks bar on the triggers.** With games selected on the Live page, LT presses "Add to
+  multiview" and RT "Clear"; the D-pad no longer stops on the bar. The buttons show LT / RT while
+  a controller is the input, and so does the legend (`data-pad-trigger`).
+- **The focus ring follows the shape**, for the keyboard and the controller alike (a Steam layout
+  that sends keys showed the old box). Skewed buttons get a parallelogram ring; the page and
+  Settings tabs, the control bar's handle and menu rows a contour of their shape; switches, mini
+  tiles, preset cards and Settings' tile buttons a ring inside their cut edge; sliders a ring round
+  their rail. A focused tile button no longer clips its own ring, and a focused preset card keeps
+  its "✓ ON" badge.
+- **Card menus.** Hold A (or right-click, or the ContextMenu key / Shift+F10) on a Live game or
+  channel card for its menu: watch, select for the multiview, favorite each team, pin a channel,
+  details. A controller no longer stops on the pins and stars; the menu has them. The Select boxes
+  stay stops, and A or Enter ticks them (Enter didn't).
+  Holding A on a multiview tile opens its menu too. Menus move with the D-pad (the tile menu
+  didn't).
+- **Channel grid.** The arrows go to the channel cards, not to the whole grid.
+- **Legend.** It also shows when Steam sends the controller's D-pad, A and B as keys, while a
+  controller is connected (or on a Deck).
+- **Menus' colours.** Menus opened over the page (a tile's, a card's) take the floodlight theme,
+  focus ring included, instead of the old blue.
+- **Scrolling.** Moving focus up or down scrolls the control clear of the Live page's sticky
+  filters, and goes all the way to the top (or bottom) when nothing focusable lies further, so the
+  page heading shows again. Up from the rows under the stuck filters no longer jumps into them
+  (skipping the rows scrolled behind), reaching the top bar or ticker brings the page and rail back
+  to their tops by any path, and Up from the top bar no longer dives into the rail's scrolled-away
+  rows.
+- **Focus ring.** A warm floodlight white (`--focus`) instead of the blue; informational text that
+  used the blue now reads `--info`.
+- **Removed:** the "Skip to games" link.
+- **Fixed:** a clippy 1.95 `collapsible_match` finding in the news parser, without changing what a
+  second `<guid>` does.
+
 ## [Unreleased] — Controller and Steam Deck support (2026-12-14)
 
 Backlog item ez-002, assigned by Spectra.

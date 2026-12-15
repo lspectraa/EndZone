@@ -13,7 +13,7 @@ import {
   type Rect,
 } from '../lib/slots';
 import { planSpareRects } from '../lib/stageFill';
-import { capLayout, tileSuspended } from '../lib/tvMode';
+import { tileSuspended } from '../lib/deck';
 import { HeadlineFiller } from './news/HeadlineFiller';
 import { NoGamesOn } from './NoGamesOn';
 import { useNoGamesCause } from '../lib/useNoGamesCause';
@@ -46,10 +46,8 @@ interface Props extends TileActions {
   autoStyle?: AutoStyle;
   /** Tiles that size Auto, after the layout wait (`snap.autoOn`). */
   autoOn?: number[];
-  /** TV mode's live-tile cap: the layout never holds more (null: no cap). */
-  maxTiles?: number | null;
-  /** TV mode: off-screen tiles, and every tile but the one you hear while the app is hidden, stop. */
-  tv?: boolean;
+  /** Steam Deck Game Mode: off-screen tiles, and every tile but the one you hear while the app is hidden, stop. */
+  deck?: boolean;
   /** The app is not on screen (`document.visibilitychange`). */
   pageHidden?: boolean;
   /** Goes up when streams should reconnect (after a suspend; `usePlaybackLife`). */
@@ -122,10 +120,7 @@ export function Stage(p: Props) {
   const watched = p.tiles.filter((t) => t.source).length;
   const useAuto = p.layoutAuto ?? p.layout == null;
   const board = useAuto ? autoBoard(p.tiles, p.featured, order.current, p.autoStyle, p.autoOn) : null;
-  const layout: NamedLayout = capLayout(
-    board?.layout ?? p.layout ?? autoLayout(watched, p.autoStyle),
-    p.maxTiles ?? null,
-  );
+  const layout: NamedLayout = board?.layout ?? p.layout ?? autoLayout(watched, p.autoStyle);
   const info = layoutInfo(layout);
   const prevFeatured = lastFeatured.current;
   let next = board?.order ?? arrangeOrder(order.current, indices, p.featured, prevFeatured, layout);
@@ -218,7 +213,7 @@ export function Stage(p: Props) {
     breakCheckMs: p.breakCheckMs,
     offscreen: slot < 0,
     suspended: tileSuspended({
-      tv: p.tv === true,
+      deck: p.deck === true,
       offscreen: slot < 0,
       pageHidden: p.pageHidden === true,
       audible: t.audible,

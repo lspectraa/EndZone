@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 import type { GameView, LinearChannel } from '../../types';
 import { boardFor, showsOnBoard } from '../../lib/boards';
 import { favoriteKey, type FavoriteTeam } from '../../lib/favorites';
+import { padSkip } from '../../lib/input/focusNav';
 
 export interface OpenTile {
   index: number;
@@ -100,6 +101,7 @@ export function Star({
     <button
       type="button"
       className="hm-star"
+      {...padSkip}
       aria-pressed={on}
       aria-label={`${on ? 'Unfavorite' : 'Favorite'} ${team.name}`}
       onClick={() => onToggle?.({ id: team.id, name: team.name, abbr: team.abbr, sport: sportId })}

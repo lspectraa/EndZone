@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { FEED_SPORT_CHOICES } from '../../lib/feedSports';
 import { sportLabel } from '../../lib/format';
 import { feedStatusLine } from '../../lib/newsFormat';
+import { isPadEvent } from '../../lib/input/focusNav';
 import type { FeedStatusView, NewsFeedPref } from '../../types';
 
 interface Props {
@@ -111,6 +112,8 @@ export function FeedRow({
           }}
           onKeyDown={(e) => {
             if (e.altKey) return; // the row's Alt+↑/↓ handles it
+            // A controller's D-pad moves on; its "…" menu has Move up / Move down.
+            if (isPadEvent(e.nativeEvent)) return;
             if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
               e.preventDefault();
               onMove(e.key === 'ArrowUp' ? -1 : 1);

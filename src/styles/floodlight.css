@@ -169,8 +169,8 @@
 .tag.concept {
   background: transparent;
   clip-path: none;
-  border: 1.5px dashed var(--focus);
-  color: var(--focus);
+  border: 1.5px dashed var(--info);
+  color: var(--info);
 }
 .tag.sm {
   height: 19px;

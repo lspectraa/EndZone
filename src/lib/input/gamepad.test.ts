@@ -32,7 +32,7 @@ describe('default button map', () => {
   it('matches docs/CONTROLLER.md', () => {
     expect(DEFAULT_BUTTON_MAP[BTN.A]).toBe('activate');
     expect(DEFAULT_BUTTON_MAP[BTN.B]).toBe('back');
-    expect(DEFAULT_BUTTON_MAP[BTN.X]).toBe('audio');
+    expect(DEFAULT_BUTTON_MAP[BTN.X]).toBe('mute');
     expect(DEFAULT_BUTTON_MAP[BTN.Y]).toBe('fullscreen');
     expect(DEFAULT_BUTTON_MAP[BTN.LB]).toBe('prevTab');
     expect(DEFAULT_BUTTON_MAP[BTN.RB]).toBe('nextTab');
@@ -103,7 +103,7 @@ describe('heldActions', () => {
 
   it('uses only the face buttons and the left stick on a non-standard pad', () => {
     const odd = pad([0, 1, 2, 3, 4, 5, 8, 9, 12], { mapping: '' });
-    expect([...heldActions([odd])].sort()).toEqual(['activate', 'audio', 'back', 'fullscreen']);
+    expect([...heldActions([odd])].sort()).toEqual(['activate', 'back', 'fullscreen', 'mute']);
     expect([...heldActions([pad([], { mapping: '', axes: [1, 0] })])]).toEqual(['right']);
   });
 });

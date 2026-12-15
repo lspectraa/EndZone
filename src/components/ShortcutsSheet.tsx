@@ -7,19 +7,21 @@ const GROUPS: [string, Row[]][] = [
   [
     'Tiles',
     [
+      [['←', '↑', '↓', '→'], 'Move focus (also the D-pad and left stick)', true],
       [['1', '–', '8'], 'Focus a tile'],
       [['Enter'], 'Pin the focused tile'],
       [['Z'], 'Make the focused tile main', true],
       [['W'], 'Swap the game on the focused tile', true],
       [['G'], 'Next layout (1 → 8 tiles)', true],
-      [['Esc'], 'Unpin · close a menu'],
+      [['Esc'], 'Back: close a menu, unpin, the page before'],
+      [['Menu', 'Shift+F10'], 'A card’s or tile’s menu (also a right-click, or hold A)', true],
     ],
   ],
   [
     'Audio',
     [
       [['M'], 'Mute / unmute all streams', true],
-      [['↑', '↓'], 'Volume ±5, all streams', true],
+      [['−', '+'], 'Volume ±5, all streams', true],
       [['V'], 'Hear the focused tile, when the director is off', true],
     ],
   ],

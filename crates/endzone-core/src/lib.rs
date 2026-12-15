@@ -11,6 +11,7 @@ pub mod detail;
 pub mod director;
 pub mod display;
 pub mod engine;
+pub mod gamepad;
 pub mod health;
 pub mod http;
 pub mod media;

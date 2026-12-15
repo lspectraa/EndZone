@@ -24,13 +24,14 @@ import type {
   TestVerdict,
   UiSnapshot,
 } from '../types';
+import type { PadSnapshot } from '../lib/input/gamepad';
 import { BridgeError, type Bridge } from './types';
 
 /** What to say when this platform's capability doesn't grant a command (desktop-only, phone-only). */
 const NOT_HERE: Record<string, string> = {
   open_provider_window: 'Provider windows open in the desktop app.',
   save_state_now: 'Desktop updates are only in the desktop app.',
-  get_display_mode: 'TV mode is in the desktop app.',
+  get_display_mode: 'Game Mode detection is in the desktop app.',
   window_mode: 'Fullscreen isn’t available here',
   mobile_media: 'Phone features are only in the Android app.',
 };
@@ -214,5 +215,21 @@ export class TauriBridge implements Bridge {
   }
   displayMode(): Promise<DisplayMode> {
     return call('get_display_mode');
+  }
+  /** Native controllers (desktop shell). The phone never sends the event. */
+  onPads(cb: (pads: PadSnapshot[]) => void): () => void {
+    let unlisten: (() => void) | null = null;
+    let closed = false;
+    void listen<PadSnapshot[]>('pads', (e) => cb(Array.isArray(e.payload) ? e.payload : [])).then(
+      (u) => {
+        if (closed) u();
+        else unlisten = u;
+      },
+      () => undefined,
+    );
+    return () => {
+      closed = true;
+      unlisten?.();
+    };
   }
 }

@@ -343,6 +343,27 @@ describe('Home', () => {
     expect(sent.map((g) => g.id)).toEqual(['g1', 'g2']);
   });
 
+  it('gives the picks bar to the triggers (LT adds, RT clears), never to the D-pad', async () => {
+    const user = userEvent.setup();
+    render(<Home games={[game('g1')]} onPlay={noop} onWatch={noop} triggers={{ add: 'LT', clear: 'RT' }} />);
+    await user.click(screen.getAllByRole('checkbox', { name: /^Select / })[0]!);
+    const bar = screen.getByRole('region', { name: 'Selected games' });
+    expect(bar).toHaveAttribute('data-pad-skip');
+    const add = within(bar).getByRole('button', { name: 'Add to multiview' });
+    expect(add).toHaveAttribute('data-pad-trigger', 'volumeDown');
+    expect(add).toHaveTextContent('LTAdd to multiview');
+    const clear = within(bar).getByRole('button', { name: 'Clear' });
+    expect(clear).toHaveAttribute('data-pad-trigger', 'volumeUp');
+    expect(clear).toHaveTextContent('RTClear');
+  });
+
+  it('shows no trigger glyphs on the picks bar without a controller', async () => {
+    const user = userEvent.setup();
+    render(<Home games={[game('g1')]} onPlay={noop} onWatch={noop} />);
+    await user.click(screen.getAllByRole('checkbox', { name: /^Select / })[0]!);
+    expect(screen.getByRole('button', { name: 'Add to multiview' })).toHaveTextContent(/^Add to multiview$/);
+  });
+
   it('lists games that are on ahead of upcoming ones', () => {
     render(
       <Home

@@ -208,7 +208,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - `open_external`, `open_provider_window` (desktop only)
   - `save_state_now` (desktop only; the updater saves the learned state before an install or
     relaunch exits the app)
-  - `get_display_mode` (desktop only; Steam Deck / TV mode, ez-002: Game Mode
+  - `get_display_mode` (desktop only; Steam Deck, ez-002: Game Mode
     detection, the `--fullscreen` flag, the main window's fullscreen; see docs/STEAM_DECK.md)
   - `window_mode` (desktop only; multiview OS fullscreen: read the frame, enter or leave
     fullscreen, restore the previous frame. Not a general window API)
@@ -216,6 +216,11 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - `android_check_app_update`, `android_download_app_update`, `android_install_app_update`,
     `android_can_install_packages`, `android_open_install_permission_settings` (Android only;
     the in-app APK updater, see Updates below)
+- **Controllers** (desktop only, `src-tauri/src/gamepad.rs`): a thread reads every controller
+  with gilrs and emits the `pads` event, standard-layout snapshots built by
+  `endzone-core/src/gamepad.rs` (`PadHub`: button and axis mapping, Y flipped to up-negative, hat
+  D-pads and trigger axes, a tap inside one batch sent pressed then released). The UI merges them
+  with the webview's Gamepad API (`src/lib/input`, docs/CONTROLLER.md).
 - **Settings store.** `settings.json` lives in the OS app-config dir. It is written atomically,
   is owner-only on Unix, and keys are returned to the UI only as hints ("set (…7f2a)").
 - **Provider windows** are separate webview windows that load the service's own page. The

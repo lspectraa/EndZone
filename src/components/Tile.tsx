@@ -87,7 +87,7 @@ interface Props extends TileActions {
   /** Off-screen (past the layout's count): kept warm, hidden and muted. */
   offscreen?: boolean;
   /**
-   * TV mode: stop this tile's stream (off-screen, or the app is hidden and this isn't the tile
+   * Game Mode: stop this tile's stream (off-screen, or the app is hidden and this isn't the tile
    * you hear). Only streams decoded in the app stop; provider windows and mpv are left alone.
    */
   suspended?: boolean;
@@ -255,7 +255,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     return () => window.clearTimeout(id);
   }, [keptFinal]);
 
-  // Streams the app decodes itself can be stopped and reconnected (TV mode, ez-002).
+  // Streams the app decodes itself can be stopped and reconnected (Steam Deck Game Mode, ez-002).
   const decoded =
     (t.source?.kind.kind === 'stream_url' || t.source?.kind.kind === 'tuner') &&
     !(t.source.kind.kind === 'tuner' && p.useMpvForTuners);

@@ -31,6 +31,9 @@ libc = "0.2"
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.4"
+# Controllers read natively (gamepad.rs): the webview's Gamepad API can't be relied on. Linux
+# builds need libudev headers (libudev-dev); in a Flatpak gilrs watches /dev/input instead.
+gilrs = { version = "0.11.2", default-features = false, features = ["wgi"] }
 
 # Android: rustls' platform verifier needs JNI setup the shell doesn't do and panics without it.
 # The HTTP clients trust an explicit root set instead: the webpki roots plus the device's CA store

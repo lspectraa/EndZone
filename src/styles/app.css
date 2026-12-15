@@ -61,18 +61,6 @@ kbd {
   white-space: nowrap;
   border: 0;
 }
-.skip {
-  position: absolute;
-  left: -999px;
-  top: 4px;
-  z-index: 100;
-  background: var(--acc);
-  color: var(--on-acc);
-  padding: 6px 10px;
-}
-.skip:focus {
-  left: 8px;
-}
 
 /* ---------- app grid (Control Room) ---------- */
 .app {
@@ -102,8 +90,7 @@ kbd {
 }
 .app[data-fullscreen='1'] > .top,
 .app[data-fullscreen='1'] > .ticker,
-.app[data-fullscreen='1'] > .rail,
-.app[data-fullscreen='1'] > .skip {
+.app[data-fullscreen='1'] > .rail {
   display: none;
 }
 .app[data-fullscreen='1'] > .stagew {

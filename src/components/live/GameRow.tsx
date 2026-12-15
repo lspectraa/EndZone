@@ -2,6 +2,8 @@ import type { GameView } from '../../types';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { SelectMark } from '../Hero';
 import { TeamLogo } from '../TeamLogo';
+import { useItemMenu } from '../useItemMenu';
+import { gameMenu } from './menus';
 import {
   Score,
   Star,
@@ -44,8 +46,28 @@ export function GameRow({
   const over = game.status === 'final' || game.status === 'postponed';
   const upcoming = game.status === 'scheduled';
   const sportId = sportIdOf(game);
+  const menuProps = useItemMenu();
   return (
-    <div role="row" className="grow" style={teamVars(game)}>
+    <div
+      role="row"
+      className="grow"
+      style={teamVars(game)}
+      {...menuProps(() =>
+        gameMenu({
+          game,
+          live: !over && !upcoming,
+          watching: tile != null,
+          pending,
+          selected,
+          favorites,
+          onPlay,
+          onGoWatch,
+          onToggleSelect,
+          onToggleTeam,
+          onOpen,
+        }),
+      )}
+    >
       <button type="button" aria-label={`Open ${title}`} onClick={() => onOpen(game)}>
         <TeamLogo team={game.away} size={22} />
         <span>{game.away.abbr}</span>

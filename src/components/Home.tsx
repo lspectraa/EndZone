@@ -17,6 +17,7 @@ import { recommendGames } from '../lib/recommend';
 import { visibleTabs } from '../lib/sportTabs';
 import { HeadlineRows } from './news/HeadlineRows';
 import { Hero } from './Hero';
+import { ItemMenuHost } from './ItemMenu';
 import { StatsPanel } from './live/StatsPanel';
 import { StoryCard } from './live/StoryCard';
 import { TeamLogo } from './TeamLogo';
@@ -30,6 +31,7 @@ import { Section } from './live/Section';
 import { WorthStrip } from './live/WorthStrip';
 import { YourTeams } from './live/YourTeams';
 import { channelKey, matchName, type OpenTile } from './live/bits';
+import { PAD_TRIGGER, padSkip } from '../lib/input/focusNav';
 
 export type { OpenTile };
 
@@ -60,6 +62,7 @@ export function Home({
   onAllNews,
   bridge = null,
   detailRev = 0,
+  triggers = null,
 }: {
   games: GameView[];
   /** Tiles that already have a stream. */
@@ -92,6 +95,11 @@ export function Home({
   onAllNews?: () => void;
   bridge?: Bridge | null;
   detailRev?: number;
+  /**
+   * While a controller is the input: the glyphs of the triggers that press the picks bar's
+   * buttons (LT adds, RT clears; `data-pad-trigger`), shown on them.
+   */
+  triggers?: { add: string; clear: string } | null;
 }) {
   useEffect(() => {
     onTitlePlayed?.();
@@ -257,6 +265,9 @@ export function Home({
             onPlay={play1}
             onToggle={toggle}
             onGoWatch={onWatch}
+            favorites={favorites}
+            onToggleTeam={onToggleTeam}
+            onOpen={setSheet}
           />
         </Section>
       ),
@@ -321,7 +332,8 @@ export function Home({
     ),
   };
 
-  return (
+  // The cards' menus (right-click, the ContextMenu key, hold A) open over the page.
+  const page = (
     <main id="stage" ref={mainRef} className="home fl-home" aria-label="Scoreboard">
       <LiveHead
         live={summary.live}
@@ -351,6 +363,9 @@ export function Home({
               onPlay={play1}
               onWatch={onWatch}
               onToggleSelect={toggle}
+              favorites={favorites}
+              onToggleTeam={onToggleTeam}
+              onOpen={setSheet}
             />
           </div>
           <div className="st-lead-col">
@@ -393,7 +408,8 @@ export function Home({
       {hero ? <StatsPanel game={hero.game} bridge={bridge} detailRev={detailRev} headlines={news} /> : null}
       {LIVE_SECTION_ORDER.map((id) => sections[id])}
       {chosen.length > 0 && (
-        <div className="tray home-pick" role="region" aria-label="Selected games">
+        // A controller presses it with the triggers, never with the D-pad (`padSkip`).
+        <div className="tray home-pick" role="region" aria-label="Selected games" {...padSkip}>
           <p>{chosen.length} selected</p>
           <ul>
             {chosen.map((g) => (
@@ -410,10 +426,28 @@ export function Home({
             className="fbtn sm pri"
             disabled={pendingId != null}
             onClick={() => onPlay(chosen)}
+            {...{ [PAD_TRIGGER]: 'volumeDown' }}
+            data-pad-label="Add to multiview"
           >
+            {triggers && (
+              <kbd className="pad-trig" aria-hidden="true">
+                {triggers.add}
+              </kbd>
+            )}
             Add to multiview
           </button>
-          <button type="button" className="fbtn sm" onClick={() => setPicked([])}>
+          <button
+            type="button"
+            className="fbtn sm"
+            onClick={() => setPicked([])}
+            {...{ [PAD_TRIGGER]: 'volumeUp' }}
+            data-pad-label="Clear"
+          >
+            {triggers && (
+              <kbd className="pad-trig" aria-hidden="true">
+                {triggers.clear}
+              </kbd>
+            )}
             Clear
           </button>
         </div>
@@ -444,4 +478,5 @@ export function Home({
       ) : null}
     </main>
   );
+  return <ItemMenuHost>{page}</ItemMenuHost>;
 }

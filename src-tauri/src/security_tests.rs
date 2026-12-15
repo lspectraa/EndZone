@@ -401,7 +401,7 @@ fn platform_only_commands_stay_on_their_platform() {
     let shared = grants(&default);
     assert!(!shared.contains("allow-open-provider-window"));
     assert!(!shared.contains("allow-mobile-media"));
-    // Steam Deck / TV mode and multiview fullscreen stay on the desktop.
+    // Steam Deck Game Mode detection and multiview fullscreen stay on the desktop.
     assert!(!shared.contains("allow-window-mode"));
     assert!(!shared.contains("allow-get-display-mode"));
     assert!(!grants(&mobile).contains("allow-window-mode"));

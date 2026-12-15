@@ -10,7 +10,9 @@ import {
   moveFocus,
   navScope,
   ownsArrow,
+  reveal,
   sendKey,
+  visibleBand,
 } from './focusNav';
 
 /** jsdom lays nothing out: give an element a box. */
@@ -116,6 +118,51 @@ describe('moveFocus', () => {
     expect(moveFocus('right')).toBe($('#t2'));
   });
 
+  it('goes to the cards in a focusable list, not to the list (the Live channel grid)', () => {
+    html(`
+      <button id="above">Pinned only</button>
+      <ul id="grid" tabindex="0"><li><button id="w1">Watch</button></li><li><button id="w2">Watch</button></li></ul>`);
+    place($('#above'), 0, 0);
+    place($('#grid'), 0, 60, 800, 300);
+    place($('#w1'), 10, 300);
+    place($('#w2'), 300, 300);
+    expect(candidates(document, $('#above'))).toEqual([$('#w1'), $('#w2')]);
+    $('#above').focus();
+    expect(moveFocus('down')).toBe($('#w1'));
+    // Tabbed onto the list itself: an arrow goes in.
+    $('#grid').focus();
+    expect(moveFocus('right')).toBe($('#w1'));
+  });
+
+  it('leaves out what a card menu has while a controller is the input', () => {
+    html(
+      '<button id="w">Watch</button><button id="pin" data-pad-skip>Pin</button><button id="n">Next</button>',
+    );
+    place($('#w'), 0, 0);
+    place($('#pin'), 120, 0);
+    place($('#n'), 240, 0);
+    $('#w').focus();
+    expect(candidates(document, $('#w'), { pad: true })).toEqual([$('#n')]);
+    expect(moveFocus('right', $('#w'), { pad: true })).toBe($('#n'));
+    // The keyboard (and the pointer) still reach it.
+    expect(moveFocus('left')).toBe($('#pin'));
+  });
+
+  it('moves through a menu with the arrows, and stays in it', () => {
+    html(`
+      <button id="page">page</button>
+      <div role="menu" id="m"><button role="menuitem" id="i1">Watch</button><button role="menuitem" id="i2">Pin</button></div>`);
+    place($('#page'), 0, 0);
+    place($('#i1'), 300, 100, 200, 40);
+    place($('#i2'), 300, 140, 200, 40);
+    $('#i1').focus();
+    // A menu here is a list of buttons: the arrows aren't kept for it.
+    expect(ownsArrow($('#i1'), 'down')).toBe(false);
+    expect(moveFocus('down')).toBe($('#i2'));
+    expect(moveFocus('up')).toBe($('#i1'));
+    expect(moveFocus('left')).toBeNull();
+  });
+
   it('stays inside the open menu or dialog', () => {
     html(`
       <button id="page">page</button>
@@ -139,6 +186,166 @@ describe('moveFocus', () => {
     $('#page').focus();
     expect(navScope($('#page'))).toBe($('#m2'));
     expect(moveFocus('down')).toBe($('#m2b'));
+  });
+});
+
+/**
+ * A scroller as jsdom can't lay it out: a 400 px viewport at top 100 over 2000 px of content.
+ * Children placed with `at(el, contentTop)` move with `scrollTop`; a sticky bar stays put.
+ */
+function scroller(markup: string) {
+  const root = html(`<main id="sc" style="overflow-y: auto">${markup}</main>`);
+  const sc = $('#sc');
+  Object.defineProperty(sc, 'scrollHeight', { configurable: true, value: 2000 });
+  Object.defineProperty(sc, 'clientHeight', { configurable: true, value: 400 });
+  place(sc, 0, 100, 800, 400);
+  const at = (el: HTMLElement, contentTop: number, h = 40) => {
+    el.getBoundingClientRect = () => {
+      const top = 100 + contentTop - sc.scrollTop;
+      return { left: 0, top, right: 100, bottom: top + h, width: 100, height: h, x: 0, y: top } as DOMRect;
+    };
+  };
+  return { root, sc, at };
+}
+
+describe('reveal (scrolling the control that takes focus into view)', () => {
+  it('scrolls a control out from under a stuck sticky bar', () => {
+    const { sc, at } = scroller(
+      '<div id="bar" style="position: sticky"><button id="chip">All</button></div><button id="row">Row</button>',
+    );
+    place($('#bar'), 0, 100, 800, 80); // stuck to the top edge, 80 px tall
+    place($('#chip'), 10, 110, 60, 40);
+    sc.scrollTop = 500;
+    at($('#row'), 540); // 40 px below the viewport top: behind the bar
+    expect(visibleBand(sc, $('#row'))).toEqual({ top: 180, bottom: 500 });
+    reveal($('#row'), 'up', [$('#chip'), $('#row')]);
+    // Clear of the bar with a little room: 540 - (80 + 12).
+    expect(sc.scrollTop).toBe(448);
+    expect($('#row').getBoundingClientRect().top).toBeGreaterThanOrEqual(180);
+  });
+
+  it('leaves the bar itself alone when it holds the focus', () => {
+    const { sc, at } = scroller(
+      '<div id="bar" style="position: sticky"><button id="chip">All</button></div><button id="row">Row</button>',
+    );
+    place($('#bar'), 0, 100, 800, 80);
+    place($('#chip'), 10, 110, 60, 40);
+    at($('#row'), 900);
+    sc.scrollTop = 500;
+    expect(visibleBand(sc, $('#chip'))).toEqual({ top: 100, bottom: 500 });
+  });
+
+  it('goes to the very top when nothing focusable lies further up', () => {
+    const { sc, at } = scroller(
+      '<h1>Live</h1><button id="first">First</button><button id="next">Next</button>',
+    );
+    at($('#first'), 300);
+    at($('#next'), 400);
+    sc.scrollTop = 250;
+    reveal($('#first'), 'up', [$('#first'), $('#next')]);
+    expect(sc.scrollTop).toBe(0);
+  });
+
+  it('goes to the very bottom when nothing focusable lies further down', () => {
+    const { sc, at } = scroller('<button id="a">A</button><button id="last">Last</button><p>notes</p>');
+    at($('#a'), 1500);
+    at($('#last'), 1600);
+    sc.scrollTop = 1300;
+    reveal($('#last'), 'down', [$('#a'), $('#last')]);
+    expect(sc.scrollTop).toBe(2000);
+  });
+
+  it('keeps the scroll when there is more to focus that way and the control shows', () => {
+    const { sc, at } = scroller(
+      '<button id="a">A</button><button id="b">B</button><button id="c">C</button>',
+    );
+    at($('#a'), 200);
+    at($('#b'), 300);
+    at($('#c'), 400);
+    sc.scrollTop = 150;
+    reveal($('#b'), 'up', [$('#a'), $('#b'), $('#c')]);
+    expect(sc.scrollTop).toBe(150);
+  });
+
+  it('moveFocus reveals what it focuses', () => {
+    const { sc, at } = scroller('<button id="first">First</button><button id="second">Second</button>');
+    at($('#first'), 300);
+    at($('#second'), 400);
+    sc.scrollTop = 280;
+    $('#second').focus();
+    expect(moveFocus('up')).toBe($('#first'));
+    expect(sc.scrollTop).toBe(0);
+  });
+});
+
+/** A page column and a side rail that scroll on their own, under a fixed top bar. */
+function page() {
+  html(
+    '<header><button id="tab">Live</button></header>' +
+      '<main id="page" style="overflow-y: auto"><button id="deep">Deep</button></main>' +
+      '<aside id="rail" style="overflow-y: auto"><button id="hidden">Show 1</button><button id="show">Show 5</button></aside>',
+  );
+  for (const id of ['#page', '#rail']) {
+    Object.defineProperty($(id), 'scrollHeight', { configurable: true, value: 2000 });
+    Object.defineProperty($(id), 'clientHeight', { configurable: true, value: 400 });
+  }
+  place($('#tab'), 0, 10, 100, 30);
+  place($('#page'), 0, 100, 600, 400);
+  place($('#rail'), 620, 100, 200, 400);
+  place($('#deep'), 0, 300);
+}
+
+describe('scrolling as focus goes up to the top (Live page)', () => {
+  it('goes through the content behind a stuck sticky bar before entering the bar', () => {
+    const { sc, at } = scroller(
+      '<div id="bar" style="position: sticky"><button id="chip">All</button></div>' +
+        '<button id="top">Top</button><button id="above">Above</button><button id="below">Below</button>',
+    );
+    place($('#bar'), 0, 100, 800, 80); // stuck: 100–180
+    place($('#chip'), 10, 110, 60, 40); // 110–150: 50 px above #below
+    sc.scrollTop = 500;
+    at($('#top'), 300); // -100: scrolled away above
+    at($('#above'), 505); // 105–145: behind the bar, 55 px above #below
+    at($('#below'), 600); // 200: just under the bar
+    $('#below').focus();
+    // The chip is nearer, but the row behind the bar comes first.
+    expect(moveFocus('up')).toBe($('#above'));
+    expect($('#above').getBoundingClientRect().top).toBeGreaterThanOrEqual(180);
+    expect(moveFocus('up')).toBe($('#top'));
+    // No content left above: now the bar, and the page goes all the way up.
+    expect(moveFocus('up')).toBe($('#chip'));
+    expect(sc.scrollTop).toBe(0);
+  });
+
+  it('brings the page column back to its top when focus goes up into the fixed top bar', () => {
+    page();
+    $('#page').scrollTop = 700;
+    place($('#show'), 620, 120, 100, 40); // the rail's first row (#hidden stays unlaid: not shown)
+    $('#show').focus();
+    expect(moveFocus('up')).toBe($('#tab'));
+    // Focus came up the rail, not the page, and the page still went back to its top.
+    expect($('#page').scrollTop).toBe(0);
+  });
+
+  it('does not dive from the top bar into rows another scroller has scrolled away', () => {
+    page();
+    $('#rail').scrollTop = 300;
+    place($('#hidden'), 620, -200, 100, 40); // above the rail's box, so "above" the top bar
+    place($('#show'), 620, 120, 100, 40);
+    $('#tab').focus();
+    expect(candidates(document, $('#tab'))).not.toContain($('#hidden'));
+    expect(moveFocus('up')).toBeNull();
+    expect(document.activeElement).toBe($('#tab'));
+  });
+
+  it('still reaches rows scrolled away inside the scroller that holds focus', () => {
+    page();
+    $('#rail').scrollTop = 300;
+    place($('#hidden'), 620, -200, 100, 40);
+    place($('#show'), 620, 120, 100, 40);
+    $('#show').focus();
+    expect(candidates(document, $('#show'))).toContain($('#hidden'));
+    expect(moveFocus('up')).toBe($('#hidden'));
   });
 });
 

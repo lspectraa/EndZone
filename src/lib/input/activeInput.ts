@@ -5,50 +5,64 @@
  */
 import type { PadAction } from './gamepad';
 
-export type PadFamily = 'xbox' | 'playstation' | 'generic';
+export type PadFamily = 'xbox' | 'playstation' | 'nintendo' | 'generic';
 export type ActiveInput = 'keyboard' | 'pointer' | 'pad';
 
 export interface InputState {
   active: ActiveInput;
   /** The last controller seen (glyphs). A Steam Deck uses the Xbox letters A/B/X/Y. */
   family: PadFamily;
+  /**
+   * A controller is connected (the webview or the shell sees one), or this is a Steam Deck in
+   * Game Mode, whose controls are always there.
+   */
+  padConnected: boolean;
 }
 
-export const INITIAL_INPUT: InputState = { active: 'pointer', family: 'xbox' };
+export const INITIAL_INPUT: InputState = { active: 'pointer', family: 'xbox', padConnected: false };
 
 /**
- * Family from `Gamepad.id`. Browsers put the USB vendor id in it (`054c` Sony, `045e`
- * Microsoft, `28de` Valve) and usually the product name.
+ * Family from `Gamepad.id`. Browsers (and the shell) put the USB vendor id in it (`054c` Sony,
+ * `057e` Nintendo, `045e` Microsoft, `28de` Valve) and usually the product name.
  */
 export function padFamily(id: string): PadFamily {
   const s = id.toLowerCase();
   if (/054c|playstation|dualshock|dualsense|sony|\bps[345]\b/.test(s)) return 'playstation';
+  if (/057e|nintendo|switch|joy-?con/.test(s)) return 'nintendo';
   if (/045e|28de|xbox|xinput|microsoft|valve|steam|deck/.test(s)) return 'xbox';
   return 'generic';
 }
 
-/** Keys a Steam Deck sends from its controls under Steam's keyboard-style layouts. */
+/** Keys a Steam layout sends for the D-pad, A and B (keyboard-style layouts, Desktop controls). */
 const PAD_LIKE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Escape']);
 
 export type InputEvent =
-  { kind: 'pad'; family: PadFamily } | { kind: 'pointer' } | { kind: 'key'; key: string };
+  | { kind: 'pad'; family: PadFamily }
+  | { kind: 'pointer' }
+  | { kind: 'key'; key: string }
+  | { kind: 'connected'; connected: boolean };
 
 /**
- * The next state. In TV mode the arrows, Enter and Esc are what the Deck's D-pad, A and B send,
- * so they keep (or bring) controller glyphs; any other key means a real keyboard.
+ * The next state. The arrows, Enter and Esc are what a Steam layout sends for its D-pad, A and
+ * B: while a controller is connected (or on a Deck) they make it the input, so its hints show
+ * even when only the keys reach the app. Any other key, or those keys with no controller left,
+ * means a real keyboard.
  */
-export function nextInput(state: InputState, ev: InputEvent, tv: boolean): InputState {
+export function nextInput(state: InputState, ev: InputEvent): InputState {
   switch (ev.kind) {
     case 'pad':
       return state.active === 'pad' && state.family === ev.family
         ? state
-        : { active: 'pad', family: ev.family };
+        : { ...state, active: 'pad', family: ev.family };
     case 'pointer':
       return state.active === 'pointer' ? state : { ...state, active: 'pointer' };
+    case 'connected':
+      return state.padConnected === ev.connected ? state : { ...state, padConnected: ev.connected };
     case 'key': {
       if (['Shift', 'Control', 'Alt', 'Meta'].includes(ev.key)) return state;
-      const active: ActiveInput = tv && PAD_LIKE_KEYS.has(ev.key) ? 'pad' : 'keyboard';
-      return state.active === active ? state : { ...state, active };
+      if (PAD_LIKE_KEYS.has(ev.key) && state.padConnected)
+        return state.active === 'pad' ? state : { ...state, active: 'pad' };
+      return state.active === 'keyboard' ? state : { ...state, active: 'keyboard' };
     }
   }
 }
@@ -60,12 +74,16 @@ type GlyphTable = Record<HintAction, string>;
 
 const MOVE = 'D-pad';
 
-/** Short labels on the glyph chips, per controller family. */
+/**
+ * Short labels on the glyph chips, per controller family. Buttons go by position (`gamepad.ts`),
+ * so each family names the button in that place: the left face button is X on Xbox, □ on
+ * PlayStation and Y on Nintendo.
+ */
 export const PAD_GLYPHS: Record<PadFamily, GlyphTable> = {
   xbox: {
     activate: 'A',
     back: 'B',
-    audio: 'X',
+    mute: 'X',
     fullscreen: 'Y',
     prevTab: 'LB',
     nextTab: 'RB',
@@ -82,7 +100,7 @@ export const PAD_GLYPHS: Record<PadFamily, GlyphTable> = {
   playstation: {
     activate: '✕',
     back: '○',
-    audio: '□',
+    mute: '□',
     fullscreen: '△',
     prevTab: 'L1',
     nextTab: 'R1',
@@ -96,10 +114,27 @@ export const PAD_GLYPHS: Record<PadFamily, GlyphTable> = {
     left: MOVE,
     right: MOVE,
   },
+  nintendo: {
+    activate: 'B',
+    back: 'A',
+    mute: 'Y',
+    fullscreen: 'X',
+    prevTab: 'L',
+    nextTab: 'R',
+    volumeDown: 'ZL',
+    volumeUp: 'ZR',
+    menu: '+',
+    view: '−',
+    move: MOVE,
+    up: MOVE,
+    down: MOVE,
+    left: MOVE,
+    right: MOVE,
+  },
   generic: {
     activate: '1',
     back: '2',
-    audio: '3',
+    mute: '3',
     fullscreen: '4',
     prevTab: 'L1',
     nextTab: 'R1',
@@ -121,15 +156,23 @@ export const PAD_GLYPH_NAMES: Record<PadFamily, Partial<GlyphTable>> = {
   playstation: {
     activate: 'Cross',
     back: 'Circle',
-    audio: 'Square',
+    mute: 'Square',
     fullscreen: 'Triangle',
     menu: 'Options button',
     view: 'Create button',
   },
+  nintendo: {
+    activate: 'B button',
+    back: 'A button',
+    mute: 'Y button',
+    fullscreen: 'X button',
+    menu: 'Plus button',
+    view: 'Minus button',
+  },
   generic: {
     activate: 'Button 1',
     back: 'Button 2',
-    audio: 'Button 3',
+    mute: 'Button 3',
     fullscreen: 'Button 4',
     menu: 'Start button',
     view: 'Select button',
@@ -143,13 +186,12 @@ export const PAD_GLYPH_NAMES: Record<PadFamily, Partial<GlyphTable>> = {
 export const KEY_GLYPHS: Record<HintAction, string | null> = {
   activate: 'Enter',
   back: 'Esc',
-  audio: 'V',
+  mute: 'M',
   fullscreen: 'F',
   prevTab: null,
   nextTab: null,
-  // In TV mode the arrows move focus; the volume is on the control bar.
-  volumeDown: null,
-  volumeUp: null,
+  volumeDown: '−',
+  volumeUp: '+',
   menu: null,
   view: null,
   move: 'Arrows',

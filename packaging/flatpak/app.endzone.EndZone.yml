@@ -25,8 +25,9 @@ finish-args:
   - --share=network
   # EndZone: sound
   - --socket=pulseaudio
-  # EndZone: controllers for the Gamepad API (/dev/input only; the Deck's HID backend may need
-  # --device=all instead, untested)
+  # EndZone: controllers, read by the shell (gilrs, evdev; it watches /dev/input itself inside a
+  # Flatpak) and by WebKitGTK's Gamepad API. /dev/input only; the Deck's HID backend may need
+  # --device=all instead, untested
   - --device=input
 modules:
   - name: endzone

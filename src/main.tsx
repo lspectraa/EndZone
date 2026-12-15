@@ -17,6 +17,9 @@ if (isMobileUi()) {
   // The phone UI (Android app, or `?mobile=1`) is its own tree, loaded on demand.
   void import('./mobile/mount').then((m) => m.mountMobile(root));
 } else {
+  // On <html> as well as `.app`: menus portalled to <body> (a tile's menu, a Live card's menu)
+  // take the theme's colours and its focus ring too.
+  document.documentElement.dataset.theme = 'floodlight';
   createRoot(root).render(
     <StrictMode>
       <App />

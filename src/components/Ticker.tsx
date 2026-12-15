@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { GameView } from '../types';
 import { inningMark, wpPercents } from '../lib/format';
 import { safeLogoSrc } from '../lib/teamLogo';
+import { padSkip } from '../lib/input/focusNav';
 
 export function WinProbBar({ g }: { g: GameView }) {
   const wp = wpPercents(g);
@@ -87,7 +88,16 @@ function Item({ g, on }: { g: GameView; on: boolean }) {
 }
 
 /** Score ticker. The row sits still when every game fits; it cycles only when they overflow. */
-export function Ticker({ games, featuredGame }: { games: GameView[]; featuredGame: string | null }) {
+export function Ticker({
+  games,
+  featuredGame,
+  reducedMotion = false,
+}: {
+  games: GameView[];
+  featuredGame: string | null;
+  /** Reduced motion: an overflowing row wraps into a box that scrolls instead of cycling. */
+  reducedMotion?: boolean;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const run = useRef<HTMLDivElement>(null);
   const [fits, setFits] = useState(false);
@@ -110,8 +120,11 @@ export function Ticker({ games, featuredGame }: { games: GameView[]; featuredGam
       className={`ticker${fits ? ' fits' : ''}`}
       role="region"
       aria-label="Live scores"
-      // Focusable so the row can be scrolled from the keyboard when it wraps (reduced motion).
-      tabIndex={0}
+      // Nothing in it can be picked, so it takes no focus: not from a controller, a click or
+      // Tab. The pointer pauses it; reduced motion stops it. One exception: with reduced motion
+      // an overflowing row becomes a scroll box, which a keyboard can only scroll with focus.
+      tabIndex={reducedMotion && !fits ? 0 : undefined}
+      {...padSkip}
       ref={host}
     >
       <div className="track" style={{ ['--ticker-dur' as string]: `${Math.max(30, games.length * 9)}s` }}>

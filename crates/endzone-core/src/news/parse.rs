@@ -385,6 +385,13 @@ fn begin(cap: &mut Cap, buf: &mut String, next: Cap) {
     buf.clear();
 }
 
+/// Keep the first value: set `slot` only while it is still empty.
+fn fill_empty(slot: &mut String, text: String) {
+    if slot.is_empty() {
+        *slot = text;
+    }
+}
+
 fn flush(
     local: &str,
     cap: Cap,
@@ -404,11 +411,8 @@ fn flush(
     };
     match cap {
         Cap::Title if it.title.is_empty() => it.title = text,
-        Cap::Link if local == "guid" || local == "id" => {
-            if it.guid.is_empty() {
-                it.guid = text;
-            }
-        }
+        // A guid / id never falls through to the link arm, even when a second one comes along.
+        Cap::Link if local == "guid" || local == "id" => fill_empty(&mut it.guid, text),
         Cap::Link if it.link.is_empty() => it.link = text,
         Cap::Desc if it.description_html.is_empty() => it.description_html = text,
         // Atom: `published`, else `updated`, whichever comes first in the entry.

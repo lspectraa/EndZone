@@ -41,7 +41,7 @@ function failureText(_e: unknown): string {
 /**
  * Multiview fullscreen. Entering reads the window, then asks the shell to go fullscreen.
  * Leaving asks the shell to stop, then puts the saved frame back when the window manager
- * did not. A window already fullscreen when the multiview opens (Game Mode, TV mode, or
+ * did not. A window already fullscreen when the multiview opens (Game Mode, or
  * `--fullscreen` at startup) is adopted by reading the frame; the startup event is easy to
  * miss because it fires before the page listens. A later change the app did not start follows
  * along.

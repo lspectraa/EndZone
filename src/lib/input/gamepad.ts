@@ -2,13 +2,19 @@
  * Gamepad API → app actions (ez-002). Pure: the hook in `useControllerInput.ts` polls
  * `navigator.getGamepads()` once per animation frame and passes plain snapshots here.
  *
- * Keyboard comes first (a Steam Deck in Game Mode usually sends arrow keys, Enter and Esc); this
- * is the extra path for when the webview does see a controller. Every pad's buttons are merged,
- * so a controller that shows up twice (Steam's virtual pad next to the real one) acts once.
+ * Pads come from the webview's Gamepad API and from the desktop shell, which reads controllers
+ * natively (`endzone-core/src/gamepad.rs`) in the same standard layout. Every pad's buttons are
+ * merged, so a controller that shows up twice (seen by both, or Steam's virtual pad next to the
+ * real one) acts once. The left stick moves like the D-pad.
  * Actions fire on the press edge; held directions and volume repeat after a delay.
  */
 
-/** Button indices of the W3C "standard" mapping (Xbox names). */
+/**
+ * Button indices of the W3C "standard" mapping (Xbox names). The slots go by position, not by
+ * the letter printed on the button: 0 is the bottom face button (Xbox A, PlayStation Cross,
+ * Nintendo B), 1 the right one, 2 the left one, 3 the top one. So X (left) and Y (top) are the
+ * same place on every controller.
+ */
 export const BTN = {
   A: 0,
   B: 1,
@@ -35,7 +41,7 @@ export type PadAction =
   | Direction
   | 'activate'
   | 'back'
-  | 'audio'
+  | 'mute'
   | 'fullscreen'
   | 'prevTab'
   | 'nextTab'
@@ -48,7 +54,7 @@ export type PadAction =
 export const DEFAULT_BUTTON_MAP: Readonly<Record<number, PadAction>> = {
   [BTN.A]: 'activate',
   [BTN.B]: 'back',
-  [BTN.X]: 'audio',
+  [BTN.X]: 'mute',
   [BTN.Y]: 'fullscreen',
   [BTN.LB]: 'prevTab',
   [BTN.RB]: 'nextTab',
@@ -69,7 +75,7 @@ export const DEFAULT_BUTTON_MAP: Readonly<Record<number, PadAction>> = {
 const GENERIC_BUTTON_MAP: Readonly<Record<number, PadAction>> = {
   0: 'activate',
   1: 'back',
-  2: 'audio',
+  2: 'mute',
   3: 'fullscreen',
 };
 
@@ -185,6 +191,16 @@ export class PadReader {
     }
     for (const action of [...this.held.keys()]) if (!cur.has(action)) this.held.delete(action);
     return out;
+  }
+
+  /** Something is held, so a frame may owe a repeat. */
+  holding(): boolean {
+    return this.held.size > 0;
+  }
+
+  /** `action` is held right now (as of the last `step`). */
+  isHeld(action: PadAction): boolean {
+    return this.held.has(action);
   }
 
   /** Forget what was held (the window lost focus; a press on return counts as new). */
