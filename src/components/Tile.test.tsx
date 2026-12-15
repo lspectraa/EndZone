@@ -1,7 +1,9 @@
+import type { ComponentProps } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, vi } from 'vitest';
 import type { Player } from '../players';
+import type { TileView } from '../types';
 import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
 
 // A fake player that lets the test fire a playback error.
@@ -540,7 +542,11 @@ describe('Tile stream errors', () => {
 });
 
 describe('Tile commercial check', () => {
-  const stream = (breakCheckMs?: number) => {
+  const stream = (
+    breakCheckMs?: number,
+    over: Partial<TileView> = {},
+    extra: Partial<ComponentProps<typeof Tile>> = {},
+  ) => {
     const onFrame = vi.fn();
     const t = tile(0, 'g1', {
       source: {
@@ -549,9 +555,11 @@ describe('Tile commercial check', () => {
         detail: 'stream.example.org',
         kind: { kind: 'stream_url', url: 'https://stream.example.org/live/index.m3u8', headers: [] },
       },
+      ...over,
     });
     const view = render(
       <Tile
+        {...extra}
         tile={t}
         game={game('g1')}
         caption={null}
@@ -609,6 +617,17 @@ describe('Tile commercial check', () => {
       slow.onFrame.mockClear();
       act(() => vi.advanceTimersByTime(5_000));
       expect(slow.onFrame).toHaveBeenCalledTimes(10);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not sample a linear channel, which the engine never reads (ez-006 PERF-5)', () => {
+    vi.useFakeTimers();
+    try {
+      const { onFrame } = stream(undefined, { linear: true });
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(onFrame).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

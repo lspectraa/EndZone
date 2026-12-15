@@ -329,9 +329,11 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
 
   const st = t.brk.state;
   // Sample the whole time a decoded stream is up. A commercial has to be visible before any
-  // data feed has called a stoppage, and with no feed at all.
+  // data feed has called a stoppage, and with no feed at all. A linear channel is never read
+  // (`Engine::frame_due`), so it is not captured either.
   const kindName = t.source?.kind.kind;
-  const sample = t.detection === 'data_and_scorebug' && (kindName === 'stream_url' || kindName === 'tuner');
+  const sample =
+    t.detection === 'data_and_scorebug' && !t.linear && (kindName === 'stream_url' || kindName === 'tuner');
   const checkMs = timingMs(COMMERCIAL_CHECK_METER, p.breakCheckMs);
   useEffect(() => {
     const pl = player.current;
