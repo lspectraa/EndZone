@@ -49,7 +49,7 @@ const GROUPS: [string, Row[]][] = [
       [['Q'], 'Quality', true],
       [['C'], 'Closed captions', true],
       [['P'], 'Pop out the audio tile', true],
-      [['F'], 'Fullscreen', true],
+      [['F'], 'Game fullscreen (hides the chrome)', true],
       [['J'], 'News', true],
       [['?'], 'This sheet', true],
     ],

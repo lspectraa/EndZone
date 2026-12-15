@@ -1,7 +1,9 @@
 /**
- * Talks to the window. The desktop app uses one shell command (`window_mode`) so the webview
- * never gets the general window API. A plain browser (dev, tests) uses the document Fullscreen
- * API, which restores the window itself. Android is a no-op; the phone UI hides its own chrome.
+ * Talks to the window for app fullscreen. The desktop app uses one shell command (`window_mode`)
+ * so the webview never gets the general window API. A plain browser (dev, tests) uses the
+ * document Fullscreen API, which restores the window itself. Android is a no-op.
+ * Game fullscreen does not call `setFullscreen` or `applyFix`. It only reads the frame and
+ * listens for a later change the app did not ask for.
  */
 import { listen } from '@tauri-apps/api/event';
 import { inTauri } from '../bridge';

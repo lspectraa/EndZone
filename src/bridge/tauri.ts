@@ -64,8 +64,9 @@ export function saveStateNow(): Promise<void> {
 }
 
 /**
- * OS fullscreen for the multiview (desktop only). Reads the frame, enters or leaves fullscreen,
- * or puts a saved frame back. Not a general window API.
+ * App fullscreen for the main window (desktop only). Reads the frame, enters or leaves OS
+ * fullscreen, or puts a saved frame back. Game fullscreen does not call enter or leave.
+ * Not a general window API.
  */
 export function windowMode(args: Record<string, unknown>): Promise<unknown> {
   return call('window_mode', args);

@@ -48,7 +48,7 @@ export interface DockState {
  * Moving the pointer or pressing a key does not open the bar. The collapsed tab has its own
  * edge reveal, including when a fullscreen overlay shows this same bar.
  * `autoHide: false` pins it (captures, tests).
- * `overlay` is multiview fullscreen: the bar can show even when the user had collapsed it,
+ * `overlay` is game fullscreen: the bar can show even when the user had collapsed it,
  * and idle hides it completely. The collapsed preference is left untouched.
  */
 export function useDockState({

@@ -330,13 +330,13 @@ describe('Multiview fullscreen', () => {
     dropCss = null;
   });
 
-  it('stays windowed when this display cannot go fullscreen', async () => {
+  it('hides the chrome without the document Fullscreen API', async () => {
     const { user } = await setup();
     await user.keyboard('f');
-    expect(await screen.findByText(FULLSCREEN_UNAVAILABLE)).toBeInTheDocument();
-    expect(document.querySelector('.app')).not.toHaveAttribute('data-fullscreen');
-    expect(document.querySelector('.top')).toBeVisible();
-    expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeVisible();
+    await waitFor(() => expect(document.querySelector('.app')).toHaveAttribute('data-fullscreen', '1'));
+    expect(document.querySelector('.app')).not.toHaveAttribute('data-app-fullscreen');
+    expect(document.querySelector('.top')).not.toBeVisible();
+    expect(document.querySelector('.rail')).not.toBeVisible();
   });
 
   it('fills the window with the grid and puts the chrome back on Esc', async () => {
@@ -348,7 +348,7 @@ describe('Multiview fullscreen', () => {
     expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeVisible();
 
     await enterFullscreen(user);
-    expect(fs.request).toHaveBeenCalledOnce();
+    expect(fs.request).not.toHaveBeenCalled();
     expect(document.querySelector('.top')).not.toBeVisible();
     expect(document.querySelector('.ticker')).not.toBeVisible();
     expect(document.querySelector('.rail')).not.toBeVisible();
@@ -368,7 +368,8 @@ describe('Multiview fullscreen', () => {
 
     await user.keyboard('{Escape}');
     await waitFor(() => expect(document.querySelector('.app')).not.toHaveAttribute('data-fullscreen'));
-    expect(fs.exit).toHaveBeenCalled();
+    expect(fs.request).not.toHaveBeenCalled();
+    expect(fs.exit).not.toHaveBeenCalled();
     expect(document.querySelector('.top')).toBeVisible();
     expect(screen.getByRole('region', { name: 'Live scores' })).toBeVisible();
     expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeVisible();
@@ -413,7 +414,8 @@ describe('Multiview fullscreen', () => {
     await user.keyboard('j');
     await screen.findByRole('heading', { level: 1, name: 'News' });
     await waitFor(() => expect(document.querySelector('.app')).not.toHaveAttribute('data-fullscreen'));
-    await waitFor(() => expect(fs!.exit).toHaveBeenCalled());
+    expect(fs!.request).not.toHaveBeenCalled();
+    expect(fs!.exit).not.toHaveBeenCalled();
     expect(document.querySelector('.top')).toBeVisible();
   });
 
