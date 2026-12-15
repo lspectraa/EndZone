@@ -261,18 +261,51 @@ function captureBands(video: HTMLVideoElement): NonNullable<CapturedFrame['ocr']
 }
 
 function grayOf(ctx: CanvasRenderingContext2D, w: number, h: number): string {
-  const data = ctx.getImageData(0, 0, w, h).data;
-  const bytes = new Uint8Array(w * h);
-  for (let i = 0; i < bytes.length; i++) {
+  return base64Bytes(grayBytes(ctx.getImageData(0, 0, w, h).data, w * h));
+}
+
+/** BT.601 luma of `n` RGBA pixels, one byte each. */
+export function grayBytes(rgba: ArrayLike<number>, n: number): Uint8Array {
+  const bytes = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
     const o = i * 4;
-    const r = data[o] ?? 0;
-    const g = data[o + 1] ?? 0;
-    const b = data[o + 2] ?? 0;
+    const r = rgba[o] ?? 0;
+    const g = rgba[o + 1] ?? 0;
+    const b = rgba[o + 2] ?? 0;
     bytes[i] = (r * 299 + g * 587 + b * 114) / 1000;
   }
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    bin += String.fromCharCode(...bytes.subarray(i, Math.min(i + 0x8000, bytes.length)));
+  return bytes;
+}
+
+const B64 = Uint8Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', (c) =>
+  c.charCodeAt(0),
+);
+const ascii = new TextDecoder();
+
+/**
+ * Standard padded base64, the same text `btoa` gives for these bytes. Written through a table
+ * into a byte buffer: spreading samples into `String.fromCharCode` cost 4 ms per motion sample
+ * and 26 ms per OCR band on the webview's main thread (ez-006 PERF-1).
+ */
+export function base64Bytes(bytes: Uint8Array): string {
+  const n = bytes.length;
+  const out = new Uint8Array(Math.ceil(n / 3) * 4);
+  let o = 0;
+  let i = 0;
+  for (; i + 2 < n; i += 3) {
+    const v = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!;
+    out[o++] = B64[v >> 18]!;
+    out[o++] = B64[(v >> 12) & 63]!;
+    out[o++] = B64[(v >> 6) & 63]!;
+    out[o++] = B64[v & 63]!;
   }
-  return btoa(bin);
+  const rest = n - i;
+  if (rest > 0) {
+    const v = (bytes[i]! << 16) | (rest === 2 ? bytes[i + 1]! << 8 : 0);
+    out[o++] = B64[v >> 18]!;
+    out[o++] = B64[(v >> 12) & 63]!;
+    out[o++] = rest === 2 ? B64[(v >> 6) & 63]! : 61;
+    out[o] = 61;
+  }
+  return ascii.decode(out);
 }

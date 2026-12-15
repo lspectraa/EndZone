@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { levelCapIndex } from './hlsPlayer';
+import { base64Bytes, grayBytes, levelCapIndex } from './hlsPlayer';
 
 describe('levelCapIndex', () => {
   it('caps at the lowest rendition when none fit under the chosen height', () => {
@@ -12,5 +12,59 @@ describe('levelCapIndex', () => {
 
   it('keeps the tallest level that still fits', () => {
     expect(levelCapIndex([{ height: 480 }, { height: 720 }, { height: 1080 }], 720)).toBe(1);
+  });
+});
+
+/** The encoder `grayOf` used before ez-006 PERF-1: spread into fromCharCode, then btoa. */
+function spreadBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, Math.min(i + 0x8000, bytes.length)));
+  }
+  return btoa(bin);
+}
+
+function noise(n: number, seed: number): Uint8Array {
+  const out = new Uint8Array(n);
+  let s = seed >>> 0 || 1;
+  for (let i = 0; i < n; i++) {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    out[i] = s & 255;
+  }
+  return out;
+}
+
+describe('base64Bytes', () => {
+  it('writes the same text as the old spread + btoa encoder for every length mod 3', () => {
+    for (let n = 0; n <= 64; n++) {
+      const b = noise(n, n + 7);
+      expect(base64Bytes(b)).toBe(spreadBase64(b));
+    }
+  });
+
+  it('matches across the old 32 K chunk edge and at sample sizes', () => {
+    for (const n of [0x8000 - 1, 0x8000, 0x8000 + 1, 0x8000 + 2, 416 * 234, 1280 * 468 + 1]) {
+      const b = noise(n, n);
+      expect(base64Bytes(b)).toBe(spreadBase64(b));
+    }
+  });
+
+  it('covers every byte value and both padding forms', () => {
+    const all = Uint8Array.from({ length: 256 }, (_, i) => i);
+    expect(base64Bytes(all)).toBe(spreadBase64(all));
+    expect(base64Bytes(Uint8Array.of(255))).toBe('/w==');
+    expect(base64Bytes(Uint8Array.of(255, 254))).toBe('//4=');
+    expect(base64Bytes(new Uint8Array(0))).toBe('');
+  });
+});
+
+describe('grayBytes', () => {
+  it('is BT.601 luma, truncated, one byte per RGBA pixel', () => {
+    const rgba = [
+      255, 255, 255, 255, 0, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 10, 20, 30, 0,
+    ];
+    expect(Array.from(grayBytes(rgba, 6))).toEqual([255, 0, 76, 149, 29, 18]);
   });
 });
