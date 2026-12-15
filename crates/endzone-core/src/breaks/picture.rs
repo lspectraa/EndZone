@@ -1001,47 +1001,72 @@ pub(crate) fn encode_gray(bytes: &[u8]) -> String {
     out
 }
 
-fn decode_b64(s: &str) -> Option<Vec<u8>> {
-    fn val(c: u8) -> Option<u8> {
-        match c {
-            b'A'..=b'Z' => Some(c - b'A'),
-            b'a'..=b'z' => Some(c - b'a' + 26),
-            b'0'..=b'9' => Some(c - b'0' + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
+/// Sextet value of each base64 byte; 0xFF for `=` and anything else outside the alphabet.
+const B64_VAL: [u8; 256] = {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut t = [0xFF_u8; 256];
+    let mut i = 0;
+    while i < 64 {
+        t[alphabet[i] as usize] = i as u8;
+        i += 1;
     }
+    t
+};
+
+fn decode_b64(s: &str) -> Option<Vec<u8>> {
     let bytes = s.as_bytes();
     if !bytes.len().is_multiple_of(4) {
         return None;
     }
     let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-    for chunk in bytes.chunks(4) {
-        let pad = chunk.iter().rev().take_while(|c| **c == b'=').count();
-        if pad > 2 {
-            return None;
+    let (chunks, _) = bytes.as_chunks::<4>();
+    for chunk in chunks {
+        // Four alphabet characters, from a table (ez-006 PERF-6). A chunk with `=` or any
+        // other byte takes the per-character rules below, so what is accepted is unchanged.
+        let v = chunk.map(|c| B64_VAL[usize::from(c)]);
+        if (v[0] | v[1] | v[2] | v[3]) & 0xC0 == 0 {
+            let n = (u32::from(v[0]) << 18)
+                | (u32::from(v[1]) << 12)
+                | (u32::from(v[2]) << 6)
+                | u32::from(v[3]);
+            out.extend_from_slice(&[(n >> 16) as u8, (n >> 8) as u8, n as u8]);
+            continue;
         }
-        let mut n = 0u32;
-        for (i, c) in chunk.iter().enumerate() {
-            if *c == b'=' {
-                if i < 2 {
-                    return None;
-                }
-                continue;
-            }
-            n = (n << 6) | u32::from(val(*c)?);
-        }
-        n <<= 6 * pad as u32;
-        out.push((n >> 16) as u8);
-        if pad < 2 {
-            out.push((n >> 8) as u8);
-        }
-        if pad == 0 {
-            out.push(n as u8);
-        }
+        decode_b64_chunk(chunk, &mut out)?;
     }
     Some(out)
+}
+
+/// One chunk that has padding or a byte outside the alphabet, read the way every chunk was
+/// read before PERF-6.
+fn decode_b64_chunk(chunk: &[u8], out: &mut Vec<u8>) -> Option<()> {
+    let pad = chunk.iter().rev().take_while(|c| **c == b'=').count();
+    if pad > 2 {
+        return None;
+    }
+    let mut n = 0u32;
+    for (i, c) in chunk.iter().enumerate() {
+        if *c == b'=' {
+            if i < 2 {
+                return None;
+            }
+            continue;
+        }
+        let v = B64_VAL[usize::from(*c)];
+        if v == 0xFF {
+            return None;
+        }
+        n = (n << 6) | u32::from(v);
+    }
+    n <<= 6 * pad as u32;
+    out.push((n >> 16) as u8);
+    if pad < 2 {
+        out.push((n >> 8) as u8);
+    }
+    if pad == 0 {
+        out.push(n as u8);
+    }
+    Some(())
 }
 
 fn dist(a: Glyph, b: Glyph) -> u32 {
@@ -3298,6 +3323,90 @@ mod tests {
         assert_eq!(frame.pixels, bytes);
         assert!(decode_gray(&s, 641, 10).is_none());
         assert!(decode_gray("!!!!", 2, 2).is_none());
+    }
+
+    /// `decode_b64` before ez-006 PERF-6, kept to check the table decoder against.
+    fn decode_b64_before(s: &str) -> Option<Vec<u8>> {
+        fn val(c: u8) -> Option<u8> {
+            match c {
+                b'A'..=b'Z' => Some(c - b'A'),
+                b'a'..=b'z' => Some(c - b'a' + 26),
+                b'0'..=b'9' => Some(c - b'0' + 52),
+                b'+' => Some(62),
+                b'/' => Some(63),
+                _ => None,
+            }
+        }
+        let bytes = s.as_bytes();
+        if !bytes.len().is_multiple_of(4) {
+            return None;
+        }
+        let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+        for chunk in bytes.chunks(4) {
+            let pad = chunk.iter().rev().take_while(|c| **c == b'=').count();
+            if pad > 2 {
+                return None;
+            }
+            let mut n = 0u32;
+            for (i, c) in chunk.iter().enumerate() {
+                if *c == b'=' {
+                    if i < 2 {
+                        return None;
+                    }
+                    continue;
+                }
+                n = (n << 6) | u32::from(val(*c)?);
+            }
+            n <<= 6 * pad as u32;
+            out.push((n >> 16) as u8);
+            if pad < 2 {
+                out.push((n >> 8) as u8);
+            }
+            if pad == 0 {
+                out.push(n as u8);
+            }
+        }
+        Some(out)
+    }
+
+    #[test]
+    fn the_table_decoder_accepts_and_decodes_exactly_what_the_old_one_did() {
+        let mut s = 0x9e37_79b9_u32;
+        let mut next = move || {
+            s ^= s << 13;
+            s ^= s >> 17;
+            s ^= s << 5;
+            s
+        };
+        // Every frame the webview can send: real base64 of every length mod 3.
+        for n in (0..70).chain([416 * 234, 640 * 400]) {
+            let bytes: Vec<u8> = (0..n).map(|_| next() as u8).collect();
+            let text = encode_gray(&bytes);
+            assert_eq!(decode_b64(&text), Some(bytes.clone()), "len {n}");
+            assert_eq!(decode_b64(&text), decode_b64_before(&text), "len {n}");
+        }
+        // Malformed text: padding anywhere, bytes outside the alphabet, odd lengths.
+        let pool = b"AZaz09+/====-_ .\n\xff";
+        for round in 0..20_000 {
+            let len = (next() % 17) as usize;
+            let mut text: Vec<u8> = (0..len)
+                .map(|_| pool[next() as usize % pool.len()])
+                .collect();
+            if round % 3 == 0 {
+                // Mostly valid with one odd byte, so the fast and slow paths mix.
+                let ok = encode_gray(&[next() as u8, next() as u8, next() as u8, 7, 9, 200]);
+                text = ok.into_bytes();
+                let at = next() as usize % text.len();
+                text[at] = pool[next() as usize % pool.len()];
+            }
+            let text = String::from_utf8_lossy(&text).into_owned();
+            assert_eq!(decode_b64(&text), decode_b64_before(&text), "{text:?}");
+        }
+        for text in [
+            "", "AB==", "AB=C", "A===", "====", "ABC=DEFG", "AB==AB==", "QUJD", "QU==",
+        ] {
+            assert_eq!(decode_b64(text), decode_b64_before(text), "{text:?}");
+        }
     }
 
     #[test]

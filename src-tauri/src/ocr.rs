@@ -226,25 +226,44 @@ fn scale_up(gray: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize, f32) {
     (out, nw, nh, 2.0)
 }
 
+/// Sextet value of each base64 byte; 0xFF for `=` and anything else outside the alphabet.
+#[cfg(any(windows, target_os = "macos", target_os = "android", test))]
+const B64_VAL: [u8; 256] = {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut t = [0xFF_u8; 256];
+    let mut i = 0;
+    while i < 64 {
+        t[alphabet[i] as usize] = i as u8;
+        i += 1;
+    }
+    t
+};
+
 #[cfg(any(windows, target_os = "macos", target_os = "android", test))]
 fn decode_b64(s: &str) -> Option<Vec<u8>> {
-    fn val(c: u8) -> Option<u8> {
-        match c {
-            b'A'..=b'Z' => Some(c - b'A'),
-            b'a'..=b'z' => Some(c - b'a' + 26),
-            b'0'..=b'9' => Some(c - b'0' + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
-    }
+    let val = |c: u8| {
+        let v = B64_VAL[usize::from(c)];
+        (v != 0xFF).then_some(v)
+    };
     let bytes = s.as_bytes();
     if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
         return None;
     }
     let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-    for chunk in bytes.chunks(4) {
-        let (a, b, c, d) = (chunk[0], chunk[1], chunk[2], chunk[3]);
+    let (chunks, _) = bytes.as_chunks::<4>();
+    for chunk in chunks {
+        let [a, b, c, d] = *chunk;
+        // Four alphabet characters, from the table (ez-006 PERF-6). A chunk with `=` or any
+        // other byte takes the per-character rules below, so what is accepted is unchanged.
+        let v = chunk.map(|c| B64_VAL[usize::from(c)]);
+        if (v[0] | v[1] | v[2] | v[3]) & 0xC0 == 0 {
+            out.extend_from_slice(&[
+                (v[0] << 2) | (v[1] >> 4),
+                (v[1] << 4) | (v[2] >> 2),
+                (v[2] << 6) | v[3],
+            ]);
+            continue;
+        }
         let (Some(a), Some(b)) = (val(a), val(b)) else {
             return None;
         };
@@ -586,6 +605,78 @@ mod tests {
         assert_eq!(encode_b64(b"Man"), "TWFu");
         assert_eq!(encode_b64(b"Ma"), "TWE=");
         assert_eq!(encode_b64(b"M"), "TQ==");
+    }
+
+    /// `decode_b64` before ez-006 PERF-6, kept to check the table decoder against.
+    fn decode_b64_before(s: &str) -> Option<Vec<u8>> {
+        fn val(c: u8) -> Option<u8> {
+            match c {
+                b'A'..=b'Z' => Some(c - b'A'),
+                b'a'..=b'z' => Some(c - b'a' + 26),
+                b'0'..=b'9' => Some(c - b'0' + 52),
+                b'+' => Some(62),
+                b'/' => Some(63),
+                _ => None,
+            }
+        }
+        let bytes = s.as_bytes();
+        if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
+            return None;
+        }
+        let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+        for chunk in bytes.chunks(4) {
+            let (a, b, c, d) = (chunk[0], chunk[1], chunk[2], chunk[3]);
+            let (Some(a), Some(b)) = (val(a), val(b)) else {
+                return None;
+            };
+            out.push((a << 2) | (b >> 4));
+            if c != b'=' {
+                let c = val(c)?;
+                out.push((b << 4) | (c >> 2));
+                if d != b'=' {
+                    let d = val(d)?;
+                    out.push((c << 6) | d);
+                }
+            }
+        }
+        Some(out)
+    }
+
+    #[test]
+    fn the_table_decoder_accepts_and_decodes_exactly_what_the_old_one_did() {
+        let mut s = 0x2545_f491_u32;
+        let mut next = move || {
+            s ^= s << 13;
+            s ^= s >> 17;
+            s ^= s << 5;
+            s
+        };
+        for n in (0..70).chain([1280 * 468]) {
+            let bytes: Vec<u8> = (0..n).map(|_| next() as u8).collect();
+            let text = encode_b64(&bytes);
+            assert_eq!(decode_b64(&text), decode_b64_before(&text), "len {n}");
+        }
+        let pool = b"AZaz09+/====-_ .\n";
+        for round in 0..20_000 {
+            let len = (next() % 17) as usize;
+            let mut text: Vec<u8> = (0..len)
+                .map(|_| pool[next() as usize % pool.len()])
+                .collect();
+            if round % 3 == 0 {
+                let mut ok =
+                    encode_b64(&[next() as u8, next() as u8, next() as u8, 7, 9, 200]).into_bytes();
+                let at = next() as usize % ok.len();
+                ok[at] = pool[next() as usize % pool.len()];
+                text = ok;
+            }
+            let text = String::from_utf8(text).unwrap();
+            assert_eq!(decode_b64(&text), decode_b64_before(&text), "{text:?}");
+        }
+        for text in [
+            "", "AB==", "AB=C", "A===", "====", "ABC=DEFG", "AB==AB==", "QUJD",
+        ] {
+            assert_eq!(decode_b64(text), decode_b64_before(text), "{text:?}");
+        }
     }
 
     #[test]
