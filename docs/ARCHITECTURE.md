@@ -210,8 +210,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     relaunch exits the app)
   - `get_display_mode` (desktop only; Steam Deck, ez-002: Game Mode
     detection, the `--fullscreen` flag, the main window's fullscreen; see docs/STEAM_DECK.md)
-  - `window_mode` (desktop only; multiview OS fullscreen: read the frame, enter or leave
-    fullscreen, restore the previous frame. Not a general window API)
+  - `window_mode` (desktop only; app fullscreen: read the frame, enter or leave OS
+    fullscreen, restore the previous frame. Game fullscreen does not call enter or leave.
+    Not a general window API)
   - `mobile_media` (Android only)
   - `android_check_app_update`, `android_download_app_update`, `android_install_app_update`,
     `android_can_install_packages`, `android_open_install_permission_settings` (Android only;
@@ -229,7 +230,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **ACL.** `build.rs` declares the commands above, so Tauri's ACL covers them. Three
   capabilities, all for `main` only: `default.json` (every platform) grants the shared commands
   plus event listen/unlisten; `desktop.json` adds `open_provider_window`, `save_state_now`,
-  `get_display_mode`, `window_mode` (multiview OS fullscreen) and the desktop updater's
+  `get_display_mode`, `window_mode` (app fullscreen) and the desktop updater's
   `updater:default` and `process:default` on Linux, macOS and Windows; `mobile.json`
   adds `mobile_media` and the five Android update commands on Android. Nothing else is granted.
 - **CSP**:
@@ -278,6 +279,13 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - Control bar (`Dock.tsx`): score sync, one master volume (client gain on every player,
     `masterVolume`/`masterMuted` in settings), audio-follow, layout, director and view
     controls; it collapses to a strip (`useDockState`). No play/pause, Go live or LIVE.
+  - Fullscreen is two modes (`src/lib/useFullscreen.ts`). **App fullscreen** is the OS window
+    (Game Mode and `--fullscreen` at startup, then the frame from `window_mode`). It hides the
+    window frame; the app chrome stays. **Game fullscreen** (Y, F on the Multiview, the Dock
+    button) is in-app layout: `data-fullscreen` hides the top bar, ticker, rail and dock so the
+    grid fills the window. It never enters or leaves the OS window, and it does not adopt a
+    window that is already fullscreen. A windowed grid fills that window. See
+    [STEAM_DECK.md](STEAM_DECK.md) and [CONTROLLER.md](CONTROLLER.md).
   - Breaks: a lower-third band over the visible stream (`TileOverlays.tsx`); the picture is
     never dimmed. The "collapse to a bar" presentation was removed on 2026-11-18.
   - Finals: a final card (Keep watching / Swap in a live game / Remove tile); nothing closes

@@ -81,7 +81,8 @@ kbd {
     'ticker'
     'stage';
 }
-/* Multiview fullscreen: the grid is the window. Chrome stays mounted so exit puts it back. */
+/* Game fullscreen: the grid fills the window. Chrome stays mounted so exit puts it back.
+   This does not change the OS window (app fullscreen). */
 .app[data-fullscreen='1'] {
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);

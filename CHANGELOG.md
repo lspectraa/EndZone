@@ -19,8 +19,9 @@ Requested by Spectra after a first test with a controller on Windows.
 - **Buttons.** LB/RB switch Live · Multiview · News from any page (an open menu closes). Menu opens
   and closes Settings. View opens the side panel everywhere, and a focused multiview tile's menu.
   X mutes and unmutes every stream (it used to give the focused tile the sound, which its menu
-  still does). Y goes fullscreen from any page: from Live or News the Multiview opens first (F
-  still works on the Multiview only).
+  still does). Y toggles game fullscreen from any page: the multiview hides the app chrome and
+  fills the window, and the OS window stays as it is. From Live or News the Multiview opens first
+  (F still works on the Multiview only). In Steam Game Mode the window stays fullscreen.
 - **Buttons by place.** X is the left face button and Y the top one on every controller. Nintendo
   pads (`057e`) get their own legend letters (B A Y X, L R, ZL ZR, + −) instead of numbers.
 - **Sliders take A first.** A controller moves past a slider (the volume, the Settings meters, the

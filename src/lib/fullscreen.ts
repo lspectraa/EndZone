@@ -1,10 +1,18 @@
 /**
- * Multiview fullscreen state. The window shell and the React tree only carry out what these
- * functions decide: when the grid may take the screen, which window frame to put back, and how
- * the control bar looks when the session ends.
+ * Two fullscreen modes, kept apart.
  *
- * The phone UI does not use this. Landscape playback there is already immersive (system bars
- * hidden, games full-bleed, controls as an overlay). `shellFor` keeps this control off on Android.
+ * App fullscreen is the OS window (desktop) or the document Fullscreen API (a plain browser).
+ * It hides the window frame. The app's own top bar, rail and dock stay. Game Mode and
+ * `--fullscreen` turn it on at startup; the page reads that frame and follows later window
+ * events. The restore helpers below are how a caller would put a frame back after asking the
+ * shell to leave app fullscreen. Game fullscreen never asks.
+ *
+ * Game fullscreen is the multiview layout: the grid fills the window and the app chrome hides.
+ * Entering or leaving it, including by leaving the page, does not enter or leave app fullscreen.
+ * A windowed grid fills that window. It does not borrow the display.
+ *
+ * The phone UI does not use game fullscreen. Landscape playback there is already immersive
+ * (system bars hidden, games full-bleed, controls as an overlay).
  */
 
 import { NAMED_LAYOUTS, autoLayout, layoutGeometry, layoutInfo, type NamedLayout } from './slots';
@@ -53,13 +61,6 @@ export interface WindowRestore {
   height: number;
 }
 
-export interface FullscreenModel {
-  active: boolean;
-  restore: WindowRestore | null;
-}
-
-export const FULLSCREEN_OFF: FullscreenModel = { active: false, restore: null };
-
 export type RestoreFix =
   | { type: 'none' }
   | { type: 'maximize' }
@@ -88,7 +89,10 @@ export function toggleCommand(active: boolean, screen: FullscreenScreen): Fullsc
   return 'noop';
 }
 
-/** Desktop uses the OS fullscreen API. A browser uses the document API. Android does neither. */
+/**
+ * What an explicit app-fullscreen command would ask the shell to do. Game fullscreen does not
+ * use this path: it never enters or leaves the OS window. Android takes neither.
+ */
 export function shellFor(kind: ShellKind, command: FullscreenCommand): ShellPath {
   if (command === 'noop') return 'none';
   switch (kind) {
@@ -105,7 +109,12 @@ export function shellFor(kind: ShellKind, command: FullscreenCommand): ShellPath
   }
 }
 
-/** The grid is edge-to-edge only while fullscreen is up on the multiview screen. */
+/** Game fullscreen is a desktop and browser layout. The phone keeps its own chrome. */
+export function gameFullscreenSupported(kind: ShellKind): boolean {
+  return kind !== 'android';
+}
+
+/** The grid fills the window only while game fullscreen is up on the multiview screen. */
 export function multiviewFillsWindow(active: boolean, screen: FullscreenScreen): boolean {
   return active && screen === 'multiview';
 }

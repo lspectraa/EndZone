@@ -198,7 +198,8 @@ describe('App with a controller (ez-002): one mode, nothing to switch on', () =>
       await user.click(within(nav()).getByRole('button', { name: 'Live' }));
       press(BTN.Y);
       await waitFor(() => expect(app()).toHaveAttribute('data-fullscreen', '1'));
-      expect(request).toHaveBeenCalledTimes(1);
+      expect(request).not.toHaveBeenCalled();
+      expect(app()).not.toHaveAttribute('data-app-fullscreen');
     } finally {
       root.requestFullscreen = before;
       Reflect.deleteProperty(document, 'fullscreenElement');

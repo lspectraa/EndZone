@@ -42,7 +42,7 @@ reports the same press, only the first one counts. The other is dropped inside a
 | Hold A (½ s) | Hold ✕ | Hold B | Hold 1 | ContextMenu key, Shift+F10, right-click | On a Live game or channel card, or a multiview tile: its menu (below) |
 | B | ○ | A | 2 | Esc | Back: stop adjusting a slider, close the top menu, dialog or panel, then step back (below) |
 | X | □ | Y | 3 | M | Mute or unmute every stream. One tile's sound is in its menu (View) |
-| Y | △ | X | 4 | F (on the Multiview) | Fullscreen: the multiview fills the screen. From Live or News, Y opens the Multiview first (F does nothing there). Again turns it off, except in Steam Game Mode, where the window stays fullscreen |
+| Y | △ | X | 4 | F (on the Multiview) | Game fullscreen: hides the app chrome so the multiview fills the window. It does not change app fullscreen (the OS window). From Live or News, Y opens the Multiview first (F does nothing there). Again turns it off. In Steam Game Mode the window stays fullscreen |
 | LB / RB | L1 / R1 | L / R | — | — | Previous / next page (Live · Multiview · News), from any page; an open menu closes. In Settings: previous / next section. Another dialog stays until B closes it |
 | LT / RT | L2 / R2 | ZL / ZR | — | − / + (or =) | Volume down / up. While games are selected on the Live page: LT adds them to the multiview, RT clears them (the picks bar) |
 | View | Create | − | — | ContextMenu key or Shift+F10 (on a tile) | The side panel, on every page. On a focused multiview tile: that tile's menu |
@@ -182,8 +182,9 @@ thing registers a layer with a priority, and back closes only the top one:
 
 1. A tile menu, crop menu, swap picker, dock menu or the shortcuts sheet
 2. A view inside Settings (a source's channels, a settings page), then Settings itself
-3. Multiview fullscreen (desktop only). B / Esc leaves it before unpinning. In Steam Game Mode the
-   window stays fullscreen, because under gamescope a window that leaves fullscreen renders small
+3. Game fullscreen (desktop only): the multiview layout that hides the app chrome. B / Esc leaves
+   it before unpinning and does not change app fullscreen. In Steam Game Mode the window stays
+   fullscreen, because under gamescope a window that leaves fullscreen renders small
 4. A pinned tile (unpin)
 5. The Live game sheet
 6. Feeds → News

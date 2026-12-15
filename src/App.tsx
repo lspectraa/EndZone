@@ -30,7 +30,7 @@ import { autoBoard, isNamedLayout, layoutInfo, nextLayout, type NamedLayout } fr
 import { useDockTab } from './lib/dockTab';
 import { dockAfterExit } from './lib/fullscreen';
 import { controlBarFromH, useDockState } from './lib/useDockState';
-import { useMultiviewFullscreen } from './lib/useFullscreen';
+import { useFullscreenModes } from './lib/useFullscreen';
 import { favoriteKey, type FavoriteTeam } from './lib/favorites';
 import { breakNotice } from './lib/recommend';
 import { BACK, useBackLayer } from './lib/backStack';
@@ -147,11 +147,12 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       live = false;
     };
   }, [bridge]);
-  /** SteamOS Game Mode: the window stays fullscreen, and hidden tiles pause to save the battery. */
+  /** SteamOS Game Mode: the window stays app-fullscreen, and hidden tiles pause to save the battery. */
   const deck = display?.gameMode.detected ?? false;
-  // The shell fullscreens the window itself at startup in Game Mode or with --fullscreen
-  // (apply_display_at_start). The multiview reads that state when it opens; later changes
-  // arrive as window-fullscreen events.
+  // App fullscreen is the OS window. The shell turns it on at startup in Game Mode or with
+  // --fullscreen (apply_display_at_start). The page reads that frame when it mounts; later
+  // changes arrive as window-fullscreen events. Game fullscreen (Y, F, the Dock) is the
+  // multiview layout and does not change the window.
   const life = usePlaybackLife(deck);
   // Back through the screens you came from (B / Esc on a page with nothing open).
   const trail = useRef<AppScreen[]>([]);
@@ -192,30 +193,33 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       previewParams(location.search).freeze,
     [injected],
   );
-  const fsToast = useRef<(text: string) => void>(() => undefined);
-  const fs = useMultiviewFullscreen({
+  const {
+    appFullscreen,
+    gameFullscreen: gameLayout,
+    toggleGame,
+    escapeGame,
+  } = useFullscreenModes({
     screen: screen === 'watch' ? 'multiview' : 'other',
-    onError: (message) => fsToast.current(message),
   });
-  const gridFullscreen = fs.active && screen === 'watch';
+  const gameFullscreen = gameLayout && screen === 'watch';
   const dock = useDockState({
     autoHide: !frozen,
     menuOpen: menu != null || sheet || swap != null,
-    overlay: gridFullscreen,
+    overlay: gameFullscreen,
   });
   const dockMemory = useRef<{ collapsed: boolean; up: boolean } | null>(null);
   const dockLive = useRef(dock);
   dockLive.current = dock;
-  const wasGridFs = useRef(false);
+  const wasGameFs = useRef(false);
   /** Focus from before fullscreen, put back on the way out. */
   const focusBeforeFs = useRef<HTMLElement | null>(null);
   const restoreFocus = useRef(false);
   useEffect(() => {
     const d = dockLive.current;
-    if (gridFullscreen && !wasGridFs.current) {
+    if (gameFullscreen && !wasGameFs.current) {
       dockMemory.current = { collapsed: d.collapsed, up: d.up };
       d.quiet();
-    } else if (!gridFullscreen && wasGridFs.current) {
+    } else if (!gameFullscreen && wasGameFs.current) {
       const mem = dockMemory.current;
       dockMemory.current = null;
       if (mem) {
@@ -225,10 +229,10 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       }
       restoreFocus.current = true;
     }
-    wasGridFs.current = gridFullscreen;
-  }, [gridFullscreen]);
+    wasGameFs.current = gameFullscreen;
+  }, [gameFullscreen]);
   useEffect(() => {
-    if (gridFullscreen || !restoreFocus.current) return;
+    if (gameFullscreen || !restoreFocus.current) return;
     restoreFocus.current = false;
     const back = focusBeforeFs.current;
     focusBeforeFs.current = null;
@@ -239,7 +243,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       back.closest('[inert]') == null;
     if (usable) back.focus({ preventScroll: true });
     else document.querySelector<HTMLElement>('#stage')?.focus({ preventScroll: true });
-  }, [gridFullscreen, dock.up]);
+  }, [gameFullscreen, dock.up]);
   const toastSeq = useRef(0);
   const rm = usePrefersReducedMotion();
   // LIVE rolls in on the first Home render of the session only.
@@ -356,7 +360,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     const id = `local-${toastSeq.current}`;
     setLocalToasts((t) => [{ id, text }, ...t].slice(0, 5));
   }, []);
-  fsToast.current = toast;
   useEffect(() => {
     void bridge
       .getSettings()
@@ -571,7 +574,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   }, [tab.stripRef]);
   const setCollapsed = useCallback(
     (c: boolean) => {
-      if (gridFullscreen) {
+      if (gameFullscreen) {
         if (c) {
           parkDockFocus();
           dock.quiet();
@@ -585,7 +588,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         revealTab();
       }
     },
-    [dock, gridFullscreen, revealTab, parkDockFocus],
+    [dock, gameFullscreen, revealTab, parkDockFocus],
   );
   // Esc order: a feed editor, then a swap or menu, then fullscreen, then a focused
   // Controls tab, then unpin. Fullscreen wins over the tab so one Esc leaves the
@@ -669,12 +672,12 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const openMenu = useCallback(
     (m: DockMenu) => {
       if (m && !dock.up) {
-        if (gridFullscreen) dock.poke();
+        if (gameFullscreen) dock.poke();
         else dock.setCollapsed(false);
       }
       setMenu(m);
     },
-    [dock, gridFullscreen],
+    [dock, gameFullscreen],
   );
 
   const syncIndex = selected ?? snap?.featured ?? null;
@@ -684,9 +687,10 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   useBackLayer(swap != null, () => setSwap(null), BACK.overlay);
   useBackLayer(menu != null, () => setMenu(null), BACK.overlay);
   useBackLayer(sheet, () => setSheet(false), BACK.overlay);
-  // #18's multiview fullscreen: B / Esc leaves it before unpinning (not in Game Mode, where the
-  // window stays fullscreen because under gamescope a window that leaves it renders small).
-  useBackLayer(fs.active && !deck, () => void fs.escape(), BACK.fullscreen);
+  // Game fullscreen: B / Esc leaves the layout before unpinning. It does not change app
+  // fullscreen. In Game Mode the window stays fullscreen, because under gamescope a window
+  // that leaves it renders small.
+  useBackLayer(gameFullscreen, () => void escapeGame(), BACK.fullscreen);
   // #19: Esc on a focused Controls tab tucks it and puts focus back on the grid. Active only
   // while focus is inside that tab, so B / Esc elsewhere keeps its usual order.
   useBackLayer(screen === 'watch' && tabFocused, dismissFocusedTab, BACK.dockTab);
@@ -735,7 +739,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         if (panel) return;
         const tile = document.activeElement?.closest<HTMLElement>('[data-tile]');
         if (screen === 'watch' && tile) sendKey('ContextMenu', tile);
-        else if (screen === 'watch' && fs.active) toast('The side panel shows outside fullscreen');
+        else if (screen === 'watch' && gameLayout) toast('The side panel shows outside fullscreen');
         else setRailOpen((on) => !on);
         return;
       }
@@ -758,32 +762,29 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     deck,
   });
 
-  const toggleFs = fs.toggle;
-  const escapeFs = fs.escape;
-  const fsActive = fs.active;
   const toggleOverlay = dock.toggleOverlay;
   const dockUp = dock.up;
   const dockCollapsed = dock.collapsed;
   const openDock = dock.poke;
   const rememberFullscreenFocus = useCallback(() => {
-    if (fs.active) return;
+    if (gameLayout) return;
     const active = document.activeElement;
     focusBeforeFs.current =
       active instanceof HTMLElement && active !== document.body && active !== document.documentElement
         ? active
         : null;
-  }, [fs.active]);
-  /** Y from another page: the Multiview opens, then goes fullscreen. */
+  }, [gameLayout]);
+  /** Y from another page: the Multiview opens, then goes game-fullscreen. */
   const fsOnArrival = useRef(false);
   /**
-   * Y: #18's multiview fullscreen (chrome hidden, games fill the screen), as F on the Multiview.
-   * Only the Multiview may go fullscreen, so from Live or News Y opens it first (F stays put).
+   * Y: game fullscreen (app chrome hidden, the grid fills the window), the same as F on the
+   * Multiview. It does not change app fullscreen. Only the Multiview may enter, so from Live
+   * or News Y opens it first (F stays put).
    */
   const goFullscreen = useCallback(() => {
-    if (deck && fsActive) return; // Game Mode stays fullscreen
     if (screen === 'watch') {
       rememberFullscreenFocus();
-      void toggleFs();
+      void toggleGame();
       return;
     }
     // A dialog over the page stays (B closes it).
@@ -792,12 +793,12 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     setMenu(null);
     setSwap(null);
     setScreen('watch');
-  }, [deck, fsActive, screen, rememberFullscreenFocus, toggleFs]);
+  }, [screen, rememberFullscreenFocus, toggleGame]);
   useEffect(() => {
     if (screen !== 'watch' || !fsOnArrival.current) return;
     fsOnArrival.current = false;
-    void toggleFs();
-  }, [screen, toggleFs]);
+    void toggleGame();
+  }, [screen, toggleGame]);
   // Keyboard map (NOTES "Keyboard map"): arrows move focus (useControllerInput), 1–8 focus a tile,
   // Enter pin (on the tile), Z make main, W swap,
   // G next layout, Esc goes back (backStack: menus, unpin, pages) · M mute all, − / + volume, V hear this tile
@@ -841,7 +842,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       } else if (k === 'm') toggleMute();
       else if (k === 'g') setLayout(nextLayout(layout));
       else if (k === 'h') {
-        if (gridFullscreen) {
+        if (gameFullscreen) {
           if (dockUp) parkDockFocus();
           toggleOverlay();
         } else {
@@ -855,7 +856,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       else if (k === 'p') setPopOut((on) => !on);
       else if (k === 'f') {
         rememberFullscreenFocus();
-        void toggleFs();
+        void toggleGame();
       } else if (k === 'k') {
         if (tv?.brk.state === 'final' && !tv.kept) void keepWatching(tv.index);
         else toast('No final card on this tile');
@@ -904,10 +905,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     parkDockFocus,
     rememberFullscreenFocus,
     openMenu,
-    toggleFs,
-    escapeFs,
-    fsActive,
-    gridFullscreen,
+    toggleGame,
+    gameFullscreen,
     keepWatching,
     makeMain,
     giveAudio,
@@ -964,10 +963,10 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     onCaptions: () => setCc((on) => !on),
     popOut,
     onPopOut: () => setPopOut((on) => !on),
-    fullscreen: gridFullscreen,
+    fullscreen: gameFullscreen,
     onFullscreen: () => {
       rememberFullscreenFocus();
-      void fs.toggle();
+      void toggleGame();
     },
     onShortcuts: () => setSheet(true),
   };
@@ -991,7 +990,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         input.active === 'pad' ? ' nav-pad' : ''
       }${hintsOn ? ' hints-on' : ''}`}
       data-theme="floodlight"
-      data-fullscreen={gridFullscreen ? '1' : undefined}
+      data-fullscreen={gameFullscreen ? '1' : undefined}
+      data-app-fullscreen={appFullscreen ? '1' : undefined}
     >
       <TopBar
         mode={snap?.mode ?? 'demo'}

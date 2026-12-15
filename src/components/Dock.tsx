@@ -67,6 +67,7 @@ export interface DockProps {
   onCaptions: () => void;
   popOut: boolean;
   onPopOut: () => void;
+  /** Game fullscreen: the multiview fills the window. Not the OS window. */
   fullscreen: boolean;
   onFullscreen: () => void;
   onShortcuts: () => void;

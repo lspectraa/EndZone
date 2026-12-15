@@ -1,9 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
-  FULLSCREEN_UNAVAILABLE,
   dockAfterExit,
   exitStep,
+  gameFullscreenSupported,
   layoutsFitDisplay,
   multiviewFillsWindow,
   normalizeFrame,
@@ -14,7 +14,7 @@ import {
   type WindowFrame,
 } from './fullscreen';
 import type { FullscreenDriver } from './fullscreenShell';
-import { useMultiviewFullscreen } from './useFullscreen';
+import { useFullscreenModes } from './useFullscreen';
 
 const frame = (over: Partial<WindowFrame> = {}): WindowFrame => ({
   fullscreen: false,
@@ -32,6 +32,12 @@ describe('fullscreen decisions', () => {
     expect(toggleCommand(false, 'other')).toBe('noop');
     expect(toggleCommand(true, 'multiview')).toBe('exit');
     expect(toggleCommand(true, 'other')).toBe('exit');
+  });
+
+  it('keeps game fullscreen off the phone', () => {
+    expect(gameFullscreenSupported('desktop')).toBe(true);
+    expect(gameFullscreenSupported('browser')).toBe(true);
+    expect(gameFullscreenSupported('android')).toBe(false);
   });
 
   it('uses OS fullscreen on the desktop, the document API in a browser, and nothing on Android', () => {
@@ -148,42 +154,30 @@ describe('fullscreen decisions', () => {
 interface Fake extends FullscreenDriver {
   calls: string[];
   emit: (on: boolean) => void;
+  /** OS fullscreen. Only `setFullscreen` and `emit` change it. */
+  appOn: boolean;
 }
 
-function fake(opts?: {
-  kind?: Fake['kind'];
-  fail?: boolean;
-  stuck?: boolean;
-  /** The window is already fullscreen before the hook mounts. */
-  already?: boolean;
-  /** Frame reported once fullscreen has been turned off. Defaults to the saved window. */
-  afterExit?: WindowFrame;
-}): Fake {
-  const saved = frame();
+function fake(opts?: { kind?: Fake['kind']; already?: boolean }): Fake {
   let on = opts?.already ?? false;
-  let left = false;
   const calls: string[] = [];
   const listeners = new Set<(next: boolean) => void>();
-  const current = (): WindowFrame => {
-    if (opts?.stuck) return frame({ fullscreen: true, x: 0, y: 0, width: 1920, height: 1080 });
-    if (on) return frame({ fullscreen: true, x: 0, y: 0, width: 1920, height: 1080 });
-    if (left && opts?.afterExit) return opts.afterExit;
-    return saved;
-  };
   return {
     kind: opts?.kind ?? 'desktop',
     calls,
+    get appOn() {
+      return on;
+    },
     emit(next) {
+      on = next;
       listeners.forEach((fn) => fn(next));
     },
     async readFrame() {
       calls.push('read');
-      return current();
+      return frame(on ? { fullscreen: true, x: 0, y: 0, width: 1920, height: 1080 } : {});
     },
     async setFullscreen(next) {
       calls.push(next ? 'on' : 'off');
-      if (opts?.fail) throw new Error('no');
-      if (!next) left = true;
       on = next;
     },
     async applyFix(fix) {
@@ -196,232 +190,129 @@ function fake(opts?: {
   };
 }
 
-describe('useMultiviewFullscreen', () => {
-  it('enters from the multiview and puts a drifted window back on exit', async () => {
-    const d = fake({ afterExit: frame({ x: 0, y: 0, width: 800, height: 600 }) });
-    const { result } = renderHook(() =>
-      useMultiviewFullscreen({ screen: 'multiview', driver: d, pollMs: 0 }),
-    );
-    await act(async () => {
-      expect(await result.current.toggle()).toBe(true);
-    });
-    expect(result.current.active).toBe(true);
-    expect(d.calls).toEqual(['read', 'read', 'on']);
-    await act(async () => {
-      expect(await result.current.toggle()).toBe(true);
-    });
-    expect(result.current.active).toBe(false);
-    expect(d.calls).toEqual(['read', 'read', 'on', 'off', 'read', 'geometry']);
+function windowWrites(d: Fake): string[] {
+  return d.calls.filter((c) => c === 'on' || c === 'off' || c === 'geometry' || c === 'maximize');
+}
+
+describe('useFullscreenModes', () => {
+  it('reads an app-fullscreen window and does not adopt it as game fullscreen', async () => {
+    const d = fake({ already: true });
+    const { result } = renderHook(() => useFullscreenModes({ screen: 'multiview', driver: d }));
+    await waitFor(() => expect(result.current.appFullscreen).toBe(true));
+    expect(result.current.gameFullscreen).toBe(false);
+    expect(d.calls).toEqual(['read']);
+    expect(d.appOn).toBe(true);
   });
 
-  it('ignores a second F while enter is still saving the window', async () => {
-    const d = fake({ afterExit: frame({ x: 0, y: 0, width: 800, height: 600 }) });
-    let release: () => void = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const setFullscreen = d.setFullscreen.bind(d);
-    d.setFullscreen = async (next) => {
-      await setFullscreen(next);
-      if (next) await gate;
-    };
-    const { result } = renderHook(() =>
-      useMultiviewFullscreen({ screen: 'multiview', driver: d, pollMs: 0 }),
+  it('keeps the window app-fullscreen through game fullscreen, leaving the page, and unmount', async () => {
+    const d = fake({ already: true });
+    const { result, rerender, unmount } = renderHook(
+      ({ screen }: { screen: 'multiview' | 'other' }) => useFullscreenModes({ screen, driver: d }),
+      { initialProps: { screen: 'multiview' as 'multiview' | 'other' } },
     );
-    await act(async () => {
-      const entered = result.current.toggle();
-      await Promise.resolve();
-      expect(await result.current.toggle()).toBe(false);
-      expect(result.current.escape()).toBe(false);
-      release();
-      expect(await entered).toBe(true);
-    });
-    expect(result.current.active).toBe(true);
-    await act(async () => {
-      expect(await result.current.toggle()).toBe(true);
-    });
-    expect(result.current.active).toBe(false);
-    expect(d.calls).toContain('geometry');
-  });
+    await waitFor(() => expect(result.current.appFullscreen).toBe(true));
 
-  it('leaves the window when the page changes while enter is still in flight', async () => {
-    const d = fake();
-    let release: () => void = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const readFrame = d.readFrame.bind(d);
-    d.readFrame = async () => {
-      await gate;
-      return readFrame();
-    };
-    const { result, rerender } = renderHook(
-      ({ screen }: { screen: 'multiview' | 'other' }) =>
-        useMultiviewFullscreen({ screen, driver: d, pollMs: 0 }),
-      { initialProps: { screen: 'multiview' } },
-    );
     await act(async () => {
-      const entered = result.current.toggle();
-      await Promise.resolve();
-      rerender({ screen: 'other' });
-      release();
-      await entered;
+      expect(await result.current.toggleGame()).toBe(true);
     });
-    expect(result.current.active).toBe(false);
-    const lastOn = d.calls.lastIndexOf('on');
-    const lastOff = d.calls.lastIndexOf('off');
-    expect(lastOff).toBeGreaterThan(lastOn);
-  });
+    expect(result.current.gameFullscreen).toBe(true);
+    await act(async () => {
+      expect(await result.current.toggleGame()).toBe(true);
+    });
+    expect(result.current.gameFullscreen).toBe(false);
+    expect(result.current.appFullscreen).toBe(true);
 
-  it('leaves the window when the hook unmounts during enter', async () => {
-    const d = fake();
-    let release: () => void = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const setFullscreen = d.setFullscreen.bind(d);
-    d.setFullscreen = async (next) => {
-      if (next) await gate;
-      await setFullscreen(next);
-    };
-    const { result, unmount } = renderHook(() =>
-      useMultiviewFullscreen({ screen: 'multiview', driver: d, pollMs: 0 }),
-    );
     await act(async () => {
-      const entered = result.current.toggle();
-      await Promise.resolve();
-      unmount();
-      release();
-      await entered;
-    });
-    const lastOn = d.calls.lastIndexOf('on');
-    const lastOff = d.calls.lastIndexOf('off');
-    expect(lastOff).toBeGreaterThan(lastOn);
-  });
-
-  it('maximizes again when that was the window before fullscreen', async () => {
-    const d = fake();
-    d.readFrame = async () => {
-      d.calls.push('read');
-      return d.calls.includes('off')
-        ? frame({ maximized: false, width: 1920, height: 1080 })
-        : frame({ maximized: true });
-    };
-    const { result } = renderHook(() =>
-      useMultiviewFullscreen({ screen: 'multiview', driver: d, pollMs: 0 }),
-    );
-    await act(async () => {
-      await result.current.toggle();
-    });
-    await act(async () => {
-      await result.current.toggle();
-    });
-    expect(d.calls).toContain('maximize');
-    expect(result.current.active).toBe(false);
-  });
-
-  it('does nothing from another screen, on Android, or when fullscreen is refused', async () => {
-    const home = fake();
-    const homeHook = renderHook(() => useMultiviewFullscreen({ screen: 'other', driver: home, pollMs: 0 }));
-    await act(async () => {
-      expect(await homeHook.result.current.toggle()).toBe(false);
-    });
-    expect(home.calls).toEqual([]);
-    expect(homeHook.result.current.escape()).toBe(false);
-
-    const phone = fake({ kind: 'android' });
-    const phoneHook = renderHook(() =>
-      useMultiviewFullscreen({ screen: 'multiview', driver: phone, pollMs: 0 }),
-    );
-    await act(async () => {
-      expect(await phoneHook.result.current.toggle()).toBe(false);
-    });
-    expect(phone.calls).toEqual(['read']);
-
-    const onError = vi.fn();
-    const refused = fake({ fail: true });
-    const refusedHook = renderHook(() =>
-      useMultiviewFullscreen({ screen: 'multiview', driver: refused, pollMs: 0, onError }),
-    );
-    await act(async () => {
-      expect(await refusedHook.result.current.toggle()).toBe(false);
-    });
-    expect(refusedHook.result.current.active).toBe(false);
-    expect(onError).toHaveBeenCalledWith(FULLSCREEN_UNAVAILABLE);
-  });
-
-  it('Esc exits, leaving the multiview exits, and an outside fullscreen change follows', async () => {
-    const d = fake();
-    const { result, rerender } = renderHook(
-      ({ screen }: { screen: 'multiview' | 'other' }) =>
-        useMultiviewFullscreen({ screen, driver: d, pollMs: 0 }),
-      { initialProps: { screen: 'multiview' } },
-    );
-    await act(async () => {
-      await result.current.toggle();
+      expect(await result.current.toggleGame()).toBe(true);
     });
     let escaping = false;
     act(() => {
-      escaping = result.current.escape();
+      escaping = result.current.escapeGame();
     });
     expect(escaping).toBe(true);
-    await waitFor(() => expect(result.current.active).toBe(false));
+    expect(result.current.gameFullscreen).toBe(false);
 
     await act(async () => {
-      await result.current.toggle();
+      await result.current.toggleGame();
     });
     rerender({ screen: 'other' });
-    await waitFor(() => expect(result.current.active).toBe(false));
+    await waitFor(() => expect(result.current.gameFullscreen).toBe(false));
+    unmount();
 
-    act(() => d.emit(true));
-    expect(result.current.active).toBe(false);
-    rerender({ screen: 'multiview' });
-    act(() => d.emit(true));
-    expect(result.current.active).toBe(true);
-    act(() => d.emit(false));
-    expect(result.current.active).toBe(false);
+    expect(windowWrites(d)).toEqual([]);
+    expect(d.appOn).toBe(true);
   });
 
-  it('adopts a window that is already fullscreen when the multiview opens', async () => {
-    const d = fake({ already: true });
-    const { result } = renderHook(() =>
-      useMultiviewFullscreen({ screen: 'multiview', driver: d, pollMs: 0 }),
-    );
-    await waitFor(() => expect(result.current.active).toBe(true));
-    // Read the state. Do not ask the shell to enter or leave.
-    expect(d.calls).toEqual(['read']);
-  });
-
-  it('leaves an already-fullscreen window alone until the multiview is showing', async () => {
-    const d = fake({ already: true });
-    const { result, rerender } = renderHook(
-      ({ screen }: { screen: 'multiview' | 'other' }) =>
-        useMultiviewFullscreen({ screen, driver: d, pollMs: 0 }),
-      { initialProps: { screen: 'other' } },
-    );
+  it('stays windowed when game fullscreen turns on and off', async () => {
+    const d = fake();
+    const { result, unmount } = renderHook(() => useFullscreenModes({ screen: 'multiview', driver: d }));
+    await waitFor(() => expect(d.calls).toContain('read'));
     await act(async () => {
       await Promise.resolve();
     });
-    expect(result.current.active).toBe(false);
-    expect(d.calls).toEqual([]);
-    rerender({ screen: 'multiview' });
-    await waitFor(() => expect(result.current.active).toBe(true));
-    expect(d.calls).toEqual(['read']);
+    expect(result.current.appFullscreen).toBe(false);
+
+    await act(async () => {
+      expect(await result.current.toggleGame()).toBe(true);
+    });
+    expect(result.current.gameFullscreen).toBe(true);
+    await act(async () => {
+      expect(await result.current.toggleGame()).toBe(true);
+    });
+    expect(result.current.gameFullscreen).toBe(false);
+    expect(result.current.appFullscreen).toBe(false);
+    unmount();
+
+    expect(windowWrites(d)).toEqual([]);
+    expect(d.appOn).toBe(false);
   });
 
-  it('stays fullscreen when the window never actually leaves it', async () => {
-    const d = fake({ stuck: true });
-    const { result } = renderHook(() =>
-      useMultiviewFullscreen({ screen: 'multiview', driver: d, pollMs: 0 }),
+  it('does not enter from another screen or on Android, and still reads the window', async () => {
+    const home = fake({ already: true });
+    const homeHook = renderHook(() => useFullscreenModes({ screen: 'other', driver: home }));
+    await waitFor(() => expect(homeHook.result.current.appFullscreen).toBe(true));
+    await act(async () => {
+      expect(await homeHook.result.current.toggleGame()).toBe(false);
+    });
+    expect(homeHook.result.current.gameFullscreen).toBe(false);
+    expect(homeHook.result.current.escapeGame()).toBe(false);
+    expect(windowWrites(home)).toEqual([]);
+
+    const phone = fake({ kind: 'android', already: true });
+    const phoneHook = renderHook(() => useFullscreenModes({ screen: 'multiview', driver: phone }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      expect(await phoneHook.result.current.toggleGame()).toBe(false);
+    });
+    expect(phoneHook.result.current.gameFullscreen).toBe(false);
+    expect(phoneHook.result.current.escapeGame()).toBe(false);
+    expect(windowWrites(phone)).toEqual([]);
+    expect(phone.calls).toEqual(['read']);
+  });
+
+  it('follows an outside window change as app fullscreen and leaves the layout alone', async () => {
+    const d = fake();
+    const { result, rerender } = renderHook(
+      ({ screen }: { screen: 'multiview' | 'other' }) => useFullscreenModes({ screen, driver: d }),
+      { initialProps: { screen: 'other' as 'multiview' | 'other' } },
     );
+    await waitFor(() => expect(d.calls).toContain('read'));
+    act(() => d.emit(true));
+    expect(result.current.appFullscreen).toBe(true);
+    expect(result.current.gameFullscreen).toBe(false);
+
+    rerender({ screen: 'multiview' });
+    expect(result.current.gameFullscreen).toBe(false);
     await act(async () => {
-      await result.current.toggle();
+      await result.current.toggleGame();
     });
-    expect(result.current.active).toBe(true);
-    await act(async () => {
-      expect(await result.current.toggle()).toBe(false);
-    });
-    expect(result.current.active).toBe(true);
-    expect(d.calls.filter((c) => c === 'geometry' || c === 'maximize')).toEqual([]);
+    expect(result.current.gameFullscreen).toBe(true);
+    act(() => d.emit(false));
+    expect(result.current.appFullscreen).toBe(false);
+    expect(result.current.gameFullscreen).toBe(true);
+    expect(windowWrites(d)).toEqual([]);
+    expect(d.appOn).toBe(false);
   });
 });

@@ -35,8 +35,10 @@ on macOS) and emits one event, `pads`, to the `main` window only: each connected
 USB ids, and its buttons and axes in the standard layout (`endzone-core/src/gamepad.rs`). Nothing
 is logged or stored, and nothing leaves the machine. The UI ignores it while the window isn't
 focused.
-Multiview fullscreen added `window_mode` (desktop only): read the frame, enter or leave OS
-fullscreen, and restore the previous frame. It is not a general window API.
+App fullscreen added `window_mode` (desktop only): read the frame, enter or leave OS
+fullscreen, and restore the previous frame. The multiview's game fullscreen is in-app layout
+and does not enter or leave the OS window; it only reads the frame so a window that started
+fullscreen is known. It is not a general window API.
 The UI calls every one of them (a test checks this against `src/bridge/tauri.ts`
 and `src/bridge/mobileNative.ts`, and another checks that this page names each one):
 
@@ -57,7 +59,7 @@ and `src/bridge/mobileNative.ts`, and another checks that this page names each o
 - **Outside the app:** `open_external`, `open_provider_window` (desktop only)
 - **Desktop updates:** `save_state_now` (desktop only; no arguments, saves the learned state)
 - **Display (Steam Deck Game Mode):** `get_display_mode` (desktop only)
-- **Multiview fullscreen:** `window_mode` (desktop only; frame, fullscreen, restore)
+- **App fullscreen:** `window_mode` (desktop only; frame, fullscreen, restore)
 - **Phone:** `mobile_media` (Android only)
 - **Android updates:** `android_check_app_update`, `android_download_app_update`,
   `android_install_app_update`, `android_can_install_packages`,
@@ -70,7 +72,7 @@ How the surface is controlled:
 - **The capabilities** apply to the `main` window only. `default.json` (every platform) grants
   the shared commands plus `core:event:allow-listen` and `core:event:allow-unlisten`;
   `desktop.json` adds `open_provider_window`, `save_state_now`, `get_display_mode`,
-  `window_mode` (multiview OS fullscreen only, not the general window API) and the desktop
+  `window_mode` (app fullscreen only, not the general window API) and the desktop
   updater's `updater:default` and `process:default` (check, download and install an update, then
   relaunch; 2026-12-06,
   ADR-013) on Linux, macOS and Windows; `mobile.json` adds `mobile_media` (2026-12-04, ADR-012)
@@ -133,7 +135,7 @@ Input checks on the commands:
 | `open_external` | http(s) only, strict URL rules |
 | `open_provider_window` | strict URL rules, tile < 8. The window navigates only to http(s) and has no IPC. Not built on Android (the mobile stub is never granted) |
 | `get_display_mode` | desktop only; no arguments. Returns whether SteamOS Game Mode was detected (from `XDG_CURRENT_DESKTOP`, `SteamOS` and `SteamGamepadUI` only, read once at startup; no other variable is read and none is logged), which of those matched, whether `--fullscreen` was passed and whether the main window is fullscreen |
-| `window_mode` | desktop only. Reads the main window's frame, enters or leaves its OS fullscreen, or restores a saved frame (maximized, or a positive width and height). No other window and no general window API. The mobile stub refuses and is never granted |
+| `window_mode` | desktop only. Reads the main window's frame, enters or leaves its OS fullscreen, or restores a saved frame (maximized, or a positive width and height). Game fullscreen does not call enter or leave. No other window and no general window API. The mobile stub refuses and is never granted |
 | `find_another_stream` | tile index only. The replacement comes from the shell's catalog search, never a URL from the UI. Refuses demo mode, a tile with no stream, and a linear channel |
 | `engine_command` | a tagged enum; unknown types fail to deserialize. Slot commands are bounded by the core's slot layer |
 | `android_check_app_update` | Android only; no arguments. GETs `android-latest.json` from the published GitHub release with the bundled public roots only (redirects re-checked: https, this repository's `github.com/…/releases/` path or GitHub's release-asset hosts only); the core parses it and offers only a newer version whose APK URL is exactly this repository's release asset for that version and whose SHA-256 is 64 hex characters (`endzone-core/src/update.rs`). The URL and hash are kept in the shell; the webview gets the version and notes only |

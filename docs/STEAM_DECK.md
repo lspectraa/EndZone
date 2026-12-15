@@ -26,20 +26,33 @@ The frontend asks for the result with the `get_display_mode` command (desktop on
 
 ## Startup and fullscreen
 
-- In Game Mode the main window goes fullscreen at startup (`display::fullscreen_at_start`). gamescope
-  gives windows no frame, so an app that doesn't fullscreen itself renders small with no way to fix
-  it.
-- `--fullscreen` on the command line starts fullscreen anywhere. Use it as a Steam launch
-  option if Game Mode isn't detected, or on a TV-connected desktop.
-- Y and F toggle multiview fullscreen. The page calls `window_mode`: the shell reads the frame,
-  enters or leaves OS fullscreen, and restores the previous frame. Chrome hides and the games fill
-  the screen. In Game Mode, Y does not leave fullscreen.
-- B / Esc leaves that fullscreen before unpinning, except in Game Mode, where the window stays
-  fullscreen.
+App fullscreen and game fullscreen are different.
+
+- **App fullscreen** is the OS window. It hides the window frame (the title bar and other OS
+  chrome). The app's own top bar, rail and dock stay. In Game Mode the main window goes fullscreen
+  at startup (`display::fullscreen_at_start`). gamescope gives windows no frame, so an app that
+  doesn't fullscreen itself renders small with no way to fix it. `--fullscreen` on the command
+  line does the same anywhere: a Steam launch option when Game Mode isn't detected, or a
+  TV-connected desktop. The page reads that state from `window_mode` (`op: frame`) when it mounts,
+  because the startup event can fire before the page is listening, and follows later changes on
+  `window-fullscreen`. There is no separate in-app toggle for it (F is game fullscreen). Y, F, B,
+  Esc, the Dock's Fullscreen button, leaving the Multiview and unmounting never turn it off. In
+  Game Mode it stays on.
+- **Game fullscreen** is the multiview layout (Y, F on the Multiview, the Dock's Fullscreen
+  button). It hides the app chrome and the grid fills the window. It does not enter or leave OS
+  fullscreen, and it does not treat a window that is already fullscreen as its own session.
+  Turning it off, or leaving the Multiview, puts the chrome back and leaves the window as it was.
+  In Game Mode the window is already app-fullscreen, so the grid fills the screen. A windowed
+  window stays windowed; the grid fills that window rather than borrowing OS fullscreen. That is
+  the whole policy: game fullscreen never writes app fullscreen, so a Game Mode or `--fullscreen`
+  window cannot be cleared by the multiview controls.
+- B / Esc leaves game fullscreen before unpinning. The OS window is unchanged, including in Game
+  Mode.
 - Whether a Tauri window's fullscreen works under gamescope is **[Unverified]**. Startup
-  (`display::fullscreen_at_start`) and `window_mode` both ask the window to go fullscreen. If that
-  doesn't fill the screen, gamescope's own force-fullscreen toggle is the last resort (gamescope
-  issue 1081). It has broken other apps, so it is not a default.
+  (`display::fullscreen_at_start`) asks the window to go fullscreen. `window_mode` can too, but the
+  multiview layout does not call it to enter or leave. If startup fullscreen doesn't fill the
+  screen, gamescope's own force-fullscreen toggle is the last resort (gamescope issue 1081). It
+  has broken other apps, so it is not a default.
 
 ## Multiview on the Deck
 
@@ -146,7 +159,8 @@ Either kind of layout works:
   or not WebKitGTK's Gamepad API sees it. That the shell's reader sees Steam's virtual pad inside
   the Flatpak is **[Unverified]** on a Deck.
 - **Keyboard layouts.** A layout that sends keys works as well, since the arrows always move focus:
-  D-pad and left stick → arrow keys, A → Enter, B → Escape, X → M (mute all), Y → F (fullscreen),
+  D-pad and left stick → arrow keys, A → Enter, B → Escape, X → M (mute all), Y → F (game fullscreen:
+  hides the app chrome; the OS window stays as it is),
   LT / RT → − / + (volume), View → Shift+F10 (tile menu). Pages and Settings are then reached with
   the D-pad: the screen tabs and the gear.
 
@@ -173,8 +187,8 @@ in Game Mode. Whether the keyboard opens by itself on focus is **[Unverified]**.
 - [ ] The Flatpak starts in Game Mode without a white window; if it shows one, check
   `WEBKIT_DISABLE_COMPOSITING_MODE=1` and its effect on playback with 2–4 streams.
 - [ ] Game Mode is detected inside the Flatpak (the window starts fullscreen without `--fullscreen`).
-- [ ] Fullscreen fills the screen under gamescope at startup, and Y / F do the same through
-  multiview fullscreen; `--fullscreen` works as a launch option.
+- [ ] App fullscreen fills the screen under gamescope at startup. Y / F hide the app chrome
+  (game fullscreen) and do not leave that window fullscreen. `--fullscreen` works as a launch option.
 - [ ] The shell's reader sees the Deck with the Gamepad template (LB / RB switch pages, Menu opens
   Settings, the left stick moves), and with Steam Input off (`--device=input` enough, or
   `--device=all` needed). Whether `navigator.getGamepads()` sees it too no longer matters.
@@ -183,7 +197,8 @@ in Game Mode. Whether the keyboard opens by itself on focus is **[Unverified]**.
   its menu (pin, favorite, select). The D-pad never stops on a pin, star or the score ticker; A
   ticks a Select box.
 - [ ] The D-pad moves past the volume slider until A; then left / right change it and A or B stops
-  (the ring turns amber). X mutes everything, and Y from Live opens the Multiview fullscreen.
+  (the ring turns amber). X mutes everything, and Y from Live opens the Multiview in game
+  fullscreen (the window stays fullscreen in Game Mode).
 - [ ] With a game selected on Live, LT adds it to the multiview and RT clears the picks; the D-pad
   never lands on the picks bar or the score ticker. The ring follows each button's slant with both
   layouts (the keyboard layout too), in the menus and in Settings.
