@@ -255,7 +255,12 @@ fn decode_b64(s: &str) -> Option<Vec<u8>> {
         let [a, b, c, d] = *chunk;
         // Four alphabet characters, from the table (ez-006 PERF-6). A chunk with `=` or any
         // other byte takes the per-character rules below, so what is accepted is unchanged.
-        let v = chunk.map(|c| B64_VAL[usize::from(c)]);
+        let v = [
+            B64_VAL[usize::from(a)],
+            B64_VAL[usize::from(b)],
+            B64_VAL[usize::from(c)],
+            B64_VAL[usize::from(d)],
+        ];
         if (v[0] | v[1] | v[2] | v[3]) & 0xC0 == 0 {
             out.extend_from_slice(&[
                 (v[0] << 2) | (v[1] >> 4),

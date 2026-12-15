@@ -1023,7 +1023,12 @@ fn decode_b64(s: &str) -> Option<Vec<u8>> {
     for chunk in chunks {
         // Four alphabet characters, from a table (ez-006 PERF-6). A chunk with `=` or any
         // other byte takes the per-character rules below, so what is accepted is unchanged.
-        let v = chunk.map(|c| B64_VAL[usize::from(c)]);
+        let v = [
+            B64_VAL[usize::from(chunk[0])],
+            B64_VAL[usize::from(chunk[1])],
+            B64_VAL[usize::from(chunk[2])],
+            B64_VAL[usize::from(chunk[3])],
+        ];
         if (v[0] | v[1] | v[2] | v[3]) & 0xC0 == 0 {
             let n = (u32::from(v[0]) << 18)
                 | (u32::from(v[1]) << 12)
