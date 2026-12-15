@@ -203,8 +203,7 @@ export class HlsPlayer implements Player {
     const h = Math.max(9, Math.round(v.videoHeight * scale));
     if (w > 640 || h > 400) return null;
     if (!this.grab) this.grab = document.createElement('canvas');
-    this.grab.width = w;
-    this.grab.height = h;
+    fitCanvas(this.grab, w, h);
     const ctx = this.grab.getContext('2d', { willReadFrequently: true });
     if (!ctx) return null;
     try {
@@ -244,8 +243,7 @@ function captureBands(video: HTMLVideoElement): NonNullable<CapturedFrame['ocr']
   const h = topH + botH;
   if (w > OCR_MAX_W || h > 800) return null;
   if (!bandCanvas) bandCanvas = document.createElement('canvas');
-  bandCanvas.width = w;
-  bandCanvas.height = h;
+  fitCanvas(bandCanvas, w, h);
   const ctx = bandCanvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   ctx.drawImage(video, 0, 0, srcW, srcH * TOP_FRAC, 0, 0, w, topH);
@@ -258,6 +256,16 @@ function captureBands(video: HTMLVideoElement): NonNullable<CapturedFrame['ocr']
     bottom_frac: BOTTOM_FRAC,
     gray: grayOf(ctx, w, h),
   };
+}
+
+/**
+ * Size a capture canvas. Setting `width` or `height` reallocates and clears the backing store
+ * even to the same value, so it is only done when the sample size changes (ez-006 PERF-7). The
+ * draws that follow always cover the whole canvas with an opaque video frame.
+ */
+export function fitCanvas(canvas: { width: number; height: number }, w: number, h: number): void {
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
 }
 
 function grayOf(ctx: CanvasRenderingContext2D, w: number, h: number): string {

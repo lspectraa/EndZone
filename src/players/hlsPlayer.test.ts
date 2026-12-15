@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { base64Bytes, grayBytes, levelCapIndex } from './hlsPlayer';
+import { base64Bytes, fitCanvas, grayBytes, levelCapIndex } from './hlsPlayer';
 
 describe('levelCapIndex', () => {
   it('caps at the lowest rendition when none fit under the chosen height', () => {
@@ -66,5 +66,35 @@ describe('grayBytes', () => {
       255, 255, 255, 255, 0, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 10, 20, 30, 0,
     ];
     expect(Array.from(grayBytes(rgba, 6))).toEqual([255, 0, 76, 149, 29, 18]);
+  });
+});
+
+describe('fitCanvas', () => {
+  it('resizes a capture canvas only when the sample size changes', () => {
+    let writes = 0;
+    let w = 300;
+    let h = 150;
+    const canvas = {
+      get width() {
+        return w;
+      },
+      set width(v: number) {
+        writes++;
+        w = v;
+      },
+      get height() {
+        return h;
+      },
+      set height(v: number) {
+        writes++;
+        h = v;
+      },
+    };
+    fitCanvas(canvas, 416, 234);
+    expect([canvas.width, canvas.height, writes]).toEqual([416, 234, 2]);
+    for (let i = 0; i < 10; i++) fitCanvas(canvas, 416, 234);
+    expect(writes).toBe(2);
+    fitCanvas(canvas, 416, 180);
+    expect([canvas.width, canvas.height, writes]).toEqual([416, 180, 3]);
   });
 });
