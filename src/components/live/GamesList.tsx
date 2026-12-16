@@ -235,6 +235,7 @@ export function GamesList({
                     game={game}
                     col={i}
                     look={looks[i]}
+                    now={now}
                     tile={tiles.find((t) => t.gameId === game.id)}
                     selected={selected.has(game.id)}
                     pending={pendingId === game.id}

@@ -35,7 +35,12 @@ export function GameThumb({ paint }: { paint: ThumbPaint }) {
         <polygon points={`0,0 ${top},0 ${bottom},${h} 0,${h}`} fill={awayFill} />
         <polygon points={`${top},0 ${w},0 ${w},${h} ${bottom},${h}`} fill={homeFill} />
         {away.rim ? (
-          <polygon points={`0,0 ${top},0 ${bottom},${h} 0,${h}`} fill="none" stroke={away.edge} strokeWidth="2" />
+          <polygon
+            points={`0,0 ${top},0 ${bottom},${h} 0,${h}`}
+            fill="none"
+            stroke={away.edge}
+            strokeWidth="2"
+          />
         ) : null}
         {home.rim ? (
           <polygon
@@ -46,7 +51,10 @@ export function GameThumb({ paint }: { paint: ThumbPaint }) {
           />
         ) : null}
         {texture && paint.texture ? (
-          <g opacity={paint.texture.opacity} transform={paint.texture.flip ? `translate(${w} 0) scale(-1 1)` : undefined}>
+          <g
+            opacity={paint.texture.opacity}
+            transform={paint.texture.flip ? `translate(${w} 0) scale(-1 1)` : undefined}
+          >
             <image href={texture} width={w} height={h} preserveAspectRatio="none" />
           </g>
         ) : null}
@@ -78,12 +86,15 @@ export function GameThumb({ paint }: { paint: ThumbPaint }) {
           points={`${top - edge},0 ${top - 1},0 ${bottom - 1},${h} ${bottom - edge},${h}`}
           fill={away.edge}
         />
-        <polygon points={`${top + 1},0 ${top + edge},0 ${bottom + edge},${h} ${bottom + 1},${h}`} fill={home.edge} />
+        <polygon
+          points={`${top + 1},0 ${top + edge},0 ${bottom + edge},${h} ${bottom + 1},${h}`}
+          fill={home.edge}
+        />
         <rect width={w} height={h} fill={`url(#${uid}sh)`} />
       </svg>
       <Mark side={away} x={((w * look.seam) / 2 / w) * 100} y={40} box={w} height={h} />
       {home.mark ? (
-        <Mark side={home} x={(((w * look.seam + w) / 2) / w) * 100} y={40} box={w} height={h} />
+        <Mark side={home} x={((w * look.seam + w) / 2 / w) * 100} y={40} box={w} height={h} />
       ) : null}
     </div>
   );
@@ -147,9 +158,9 @@ function Mark({
         top: `${y}%`,
         width: `${(size / box) * 100}%`,
         height: `${(size / height) * 100}%`,
+        // No ink: the letters sit on the dark disc, where white always reads (colors.ts DISC_CORE).
         ['--disc' as string]: side.disc,
         ['--edge' as string]: side.edge,
-        ['--ink' as string]: side.ink,
       }}
     >
       {show ? (

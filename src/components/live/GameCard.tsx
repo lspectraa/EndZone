@@ -10,15 +10,7 @@ import { useItemMenu } from '../useItemMenu';
 import { MenuButton } from '../MenuButton';
 import { MarqueeArt } from './MarqueeArt';
 import { gameMenu } from './menus';
-import {
-  Star,
-  WatchButton,
-  matchName,
-  sportIdOf,
-  starred,
-  teamVars,
-  type OpenTile,
-} from './bits';
+import { Star, WatchButton, matchName, sportIdOf, starred, teamVars, type OpenTile } from './bits';
 
 /** One TV card. Enter on the card watches a game still to be played and opens a final. */
 export function GameCard({
@@ -30,6 +22,7 @@ export function GameCard({
   col,
   look,
   art = DESK_ART,
+  now,
   onPlay,
   onToggleSelect,
   onGoWatch,
@@ -46,6 +39,8 @@ export function GameCard({
   /** Look after the row rule. Omitted: the game's base look. */
   look?: number;
   art?: { w: number; h: number };
+  /** The page clock ("Tonight", the start time). Omitted: the wall clock. */
+  now?: number;
   onPlay: (game: GameView) => void;
   onToggleSelect: (game: GameView) => void;
   onGoWatch: () => void;
@@ -58,7 +53,7 @@ export function GameCard({
   const sportId = sportIdOf(game);
   const title = matchName(game);
   const tone = over ? ' is-final' : paused ? ' is-paused' : upcoming ? ' is-soon' : '';
-  const line = cardLine(game);
+  const line = cardLine(game, now);
   const paint = paintGame(game, art.w, art.h, look);
   const menuProps = useItemMenu();
   const build = () =>
@@ -105,7 +100,7 @@ export function GameCard({
       onKeyDown={onKeyDown}
     >
       <div className="mq-hit" onClick={act}>
-        <MarqueeArt game={game} look={look} width={art.w} height={art.h} />
+        <MarqueeArt game={game} paint={paint} now={now} />
       </div>
       <div className="mq-info">
         <div className="mq-title">
@@ -138,9 +133,17 @@ export function GameCard({
           </span>
           <span className="mq-hover" {...padSkip}>
             {!over ? (
-              <WatchButton game={game} watching={tile != null} pending={pending} onPlay={onPlay} onGoWatch={onGoWatch} />
+              <WatchButton
+                game={game}
+                watching={tile != null}
+                pending={pending}
+                onPlay={onPlay}
+                onGoWatch={onGoWatch}
+              />
             ) : null}
-            {!over ? <SelectMark title={title} selected={selected} onToggle={() => onToggleSelect(game)} /> : null}
+            {!over ? (
+              <SelectMark title={title} selected={selected} onToggle={() => onToggleSelect(game)} />
+            ) : null}
             <MenuButton title={title} build={build} />
           </span>
         </div>

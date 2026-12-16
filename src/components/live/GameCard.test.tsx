@@ -1,16 +1,18 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { kickoffLabel } from '../../lib/format';
 import { game } from '../../test/fixtures';
 import { ItemMenuHost } from '../ItemMenu';
 import { GameCard } from './GameCard';
 
-function card(g = game('g1'), col = 0) {
+function card(g = game('g1'), col = 0, now?: number) {
   return render(
     <ItemMenuHost>
       <ul>
         <GameCard
           game={g}
           col={col}
+          now={now}
           tile={undefined}
           selected={false}
           pending={false}
@@ -36,12 +38,13 @@ describe('GameCard', () => {
     expect(screen.getByText('20')).toBeInTheDocument();
     expect(screen.getByText('from your sources')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open Coldwater Tech at Ironwood State' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Watch Coldwater Tech at Ironwood State' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Watch Coldwater Tech at Ironwood State' }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Favorite Coldwater Tech' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Options for Coldwater Tech at Ironwood State' })).toHaveAttribute(
-      'aria-haspopup',
-      'menu',
-    );
+    expect(
+      screen.getByRole('button', { name: 'Options for Coldwater Tech at Ironwood State' }),
+    ).toHaveAttribute('aria-haspopup', 'menu');
     expect(screen.queryByText('87')).toBeNull();
   });
 
@@ -71,5 +74,20 @@ describe('GameCard', () => {
     expect(screen.getByText('24')).not.toHaveClass('lose');
     expect(screen.getByText('Final · highlights in News')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Watch/ })).toBeNull();
+  });
+
+  it('reads Tonight and the start time from the page clock', () => {
+    const now = new Date(2026, 11, 12, 12, 0).getTime();
+    const startsAt = new Date(2026, 11, 12, 19, 30).getTime();
+    const later = game('soon', { status: 'scheduled', startsAt, awayScore: 0, homeScore: 0 });
+    const { unmount, container } = card(later, 0, now);
+    expect(within(container).getAllByText('Tonight').length).toBeGreaterThan(0);
+    expect(within(container).getAllByText(kickoffLabel(startsAt, now)).length).toBeGreaterThan(0);
+    unmount();
+    // Two days earlier on the page clock: a weekday, not Tonight, whatever the wall clock says.
+    const before = new Date(2026, 11, 10, 12, 0).getTime();
+    const again = card(later, 0, before);
+    expect(within(again.container).queryByText('Tonight')).toBeNull();
+    expect(within(again.container).getAllByText(kickoffLabel(startsAt, before)).length).toBeGreaterThan(0);
   });
 });

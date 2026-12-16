@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { clearThumbMemo, memoThumb, thumbCacheKey } from './cache';
+import { THUMB_MEMO_MAX, clearThumbMemo, memoThumb, thumbCacheKey, thumbMemoSize } from './cache';
 import { paintThumb } from './paint';
 
 const base = {
@@ -36,6 +36,19 @@ describe('thumbnail cache', () => {
     const fresh = memoThumb('k', () => ({ n: 3 }));
     expect(fresh).not.toBe(first);
     expect(fresh.n).toBe(3);
+  });
+
+  it('stays bounded and lets the least recently used thumbnail go first', () => {
+    const kept = memoThumb('keep', () => ({ n: 0 }));
+    const dropped = memoThumb('drop', () => ({ n: 0 }));
+    for (let i = 0; i < THUMB_MEMO_MAX + 50; i++) {
+      memoThumb(`k${i}`, () => ({ n: i }));
+      // Used on every pass, like a card that stays on screen.
+      memoThumb('keep', () => ({ n: -1 }));
+    }
+    expect(thumbMemoSize()).toBe(THUMB_MEMO_MAX);
+    expect(memoThumb('keep', () => ({ n: -1 }))).toBe(kept);
+    expect(memoThumb('drop', () => ({ n: -1 }))).not.toBe(dropped);
   });
 
   it('misses the memo when a colour or a logo changes', () => {

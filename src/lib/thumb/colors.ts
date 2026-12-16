@@ -13,6 +13,8 @@ export const EDGE_CLOSE = 60;
 
 const NEAR_BLACK = 0.018;
 const NEAR_WHITE = 0.75;
+/** The mark's halo (floodlight.css `.mk`): this much black over the disc where the letters sit. */
+export const DISC_CORE = 0.42;
 
 export interface ThumbSideIn {
   id?: string;
@@ -33,8 +35,13 @@ export interface ResolvedSide {
   abbr: string;
   field: string;
   edge: string;
+  /**
+   * Ink for the field: white when white reaches 4.5:1 on it, else #0b0b0c. A too-close edge
+   * stripe shifts toward it. The mark itself sits on `disc`, where white always reads (see
+   * `DISC_CORE`), so the monogram is white whatever the field.
+   */
   ink: string;
-  /** Dark disc behind a monogram. */
+  /** Dark disc behind a mark (logo or monogram): the field 45% toward black. */
   disc: string;
   logo: string | null;
   tbd: boolean;
@@ -141,8 +148,7 @@ function prepare(side: ThumbSideIn | null | undefined): Work {
   const slate = given == null;
   const field = given ?? SLATE;
   const alt = normalizeHex(side.alternateColor);
-  const edge =
-    alt ?? (luminance(field) < 0.2 ? mix(field, '#ffffff', 0.45) : mix(field, '#000000', 0.45));
+  const edge = alt ?? (luminance(field) < 0.2 ? mix(field, '#ffffff', 0.45) : mix(field, '#000000', 0.45));
   return blank({
     abbr: letters(side.abbr),
     field,
@@ -155,6 +161,17 @@ function prepare(side: ThumbSideIn | null | undefined): Work {
 
 function usableAlt(alt: string | null, otherField: string): alt is string {
   return alt != null && colorDistance(alt, otherField) >= CLASH && luminance(alt) < NEAR_WHITE;
+}
+
+/**
+ * Clash step 1 or 2: the side takes its alternate as the field, its primary becomes the edge. A
+ * side whose colour was missing is then a coloured field, not the slate: no dashed ring.
+ */
+function swapToAlt(side: Work, alt: string): void {
+  side.edge = side.field;
+  side.field = alt;
+  side.swapped = true;
+  side.slate = false;
 }
 
 function finish(side: Work): void {
@@ -187,15 +204,9 @@ export function resolvePair(
   const home = prepare(homeIn);
   if (!away.tbd && !home.tbd && colorDistance(away.field, home.field) < CLASH) {
     if (usableAlt(away.alt, home.field)) {
-      const primary = away.field;
-      away.field = away.alt;
-      away.edge = primary;
-      away.swapped = true;
+      swapToAlt(away, away.alt);
     } else if (usableAlt(home.alt, away.field)) {
-      const primary = home.field;
-      home.field = home.alt;
-      home.edge = primary;
-      home.swapped = true;
+      swapToAlt(home, home.alt);
     } else {
       away.field =
         luminance(away.field) < 0.18 ? mix(away.field, '#ffffff', 0.32) : mix(away.field, '#000000', 0.4);
@@ -222,11 +233,10 @@ const SPORT_ACCENT: Readonly<Record<string, string>> = {
  * two halves, and only that team gets a mark. No team: the sport accent in two shades and
  * the league monogram.
  */
-export function resolveNews(input: {
-  sport: string;
-  league?: string;
-  team?: ThumbSideIn | null;
-}): { away: ResolvedSide; home: ResolvedSide } {
+export function resolveNews(input: { sport: string; league?: string; team?: ThumbSideIn | null }): {
+  away: ResolvedSide;
+  home: ResolvedSide;
+} {
   if (input.team && !input.team.tbd) {
     const away = prepare(input.team);
     const home = blank({

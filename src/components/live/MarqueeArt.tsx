@@ -1,31 +1,35 @@
 import type { GameView } from '../../types';
 import { kickoffLabel } from '../../lib/format';
 import { dayPill, finalExtra, leagueTag, startWord } from '../../lib/thumb/copy';
-import { paintGame } from '../../lib/thumb/paint';
+import { paintGame, type ThumbPaint } from '../../lib/thumb/paint';
 import { statusClass, statusWord } from './bits';
 import { GameThumb } from './GameThumb';
+
+type MarqueeArtProps = {
+  game: GameView;
+  chrome?: boolean;
+  /** The page clock (the day pill, the start time). Omitted: the wall clock. */
+  now?: number;
+} & (
+  | {
+      /** Painted by the caller (the TV card keeps it for its `data-look`). */
+      paint: ThumbPaint;
+    }
+  | {
+      /** Row-adjusted look. Omitted: the game's own base look (the billboard). */
+      look?: number;
+      width: number;
+      height: number;
+    }
+);
 
 /**
  * The picture plus the chrome that stays full colour (league, status, clock, scores).
  * `chrome` is off on the billboard, where the scores are set in type beside the art.
  */
-export function MarqueeArt({
-  game,
-  look,
-  width,
-  height,
-  chrome = true,
-  now = Date.now(),
-}: {
-  game: GameView;
-  /** Row-adjusted look. Omitted: the game's own base look (the billboard). */
-  look?: number;
-  width: number;
-  height: number;
-  chrome?: boolean;
-  now?: number;
-}) {
-  const paint = paintGame(game, width, height, look);
+export function MarqueeArt(props: MarqueeArtProps) {
+  const { game, chrome = true, now = Date.now() } = props;
+  const paint = 'paint' in props ? props.paint : paintGame(game, props.width, props.height, props.look);
   const upcoming = game.status === 'scheduled';
   const over = game.status === 'final';
   const hide = !!game.scorePending || upcoming;

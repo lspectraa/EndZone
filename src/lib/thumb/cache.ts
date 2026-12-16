@@ -36,13 +36,34 @@ export function thumbCacheKey(input: ThumbKeyInput): string {
   ].join(':');
 }
 
-/** Return the memoised value for `key`, building it once per session. */
+/**
+ * At most this many thumbnails are remembered. A long session meets many games, states, looks
+ * and sizes; the least recently used goes first. A page of cards needs far fewer, and a miss
+ * only rebuilds the (cheap) paint.
+ */
+export const THUMB_MEMO_MAX = 1000;
+
+/** Return the memoised value for `key`, building it once while it stays in the memo. */
 export function memoThumb<T>(key: string, build: () => T): T {
   const hit = memo.get(key);
-  if (hit !== undefined) return hit as T;
+  if (hit !== undefined) {
+    // Map order is the use order: the most recent goes last.
+    memo.delete(key);
+    memo.set(key, hit);
+    return hit as T;
+  }
   const value = build();
   memo.set(key, value);
+  for (const oldest of memo.keys()) {
+    if (memo.size <= THUMB_MEMO_MAX) break;
+    memo.delete(oldest);
+  }
   return value;
+}
+
+/** How many thumbnails the memo holds (tests). */
+export function thumbMemoSize(): number {
+  return memo.size;
 }
 
 /** Tests reset the session memo. */

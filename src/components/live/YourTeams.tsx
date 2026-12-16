@@ -14,6 +14,7 @@ export function YourTeams({
   tiles,
   pendingId,
   selected,
+  now,
   onPlay,
   onGoWatch,
   onToggleSelect,
@@ -25,6 +26,8 @@ export function YourTeams({
   tiles: readonly OpenTile[];
   pendingId: string | null;
   selected: Set<string>;
+  /** The page clock ("Tonight", the start time). */
+  now?: number;
   onPlay: (game: GameView) => void;
   onGoWatch: () => void;
   onToggleSelect: (game: GameView) => void;
@@ -57,6 +60,7 @@ export function YourTeams({
               game={game}
               col={i}
               look={looks[i]}
+              now={now}
               tile={tiles.find((t) => t.gameId === game.id)}
               selected={selected.has(game.id)}
               pending={pendingId === game.id}
@@ -74,9 +78,7 @@ export function YourTeams({
         <p key={favoriteKey(team.sport, team.id)} className="fav-idle">
           <TeamLogo team={{ abbr: team.abbr, color: 'var(--surf-3)' }} size={28} />
           <span>{team.name}</span>
-          <small>
-            {team.abbr} · no game today
-          </small>
+          <small>{team.abbr} · no game today</small>
         </p>
       ))}
     </>

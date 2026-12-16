@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  SLATE,
-  colorDistance,
-  contrast,
-  mix,
-  resolvePair,
-} from './colors';
+import { DISC_CORE, SLATE, colorDistance, contrast, mix, resolvePair } from './colors';
 
 const away = (over: Record<string, unknown> = {}) => ({ abbr: 'AWY', color: '#003366', ...over });
 const home = (over: Record<string, unknown> = {}) => ({ abbr: 'HME', color: '#8c1515', ...over });
@@ -81,5 +75,42 @@ describe('thumbnail colours', () => {
     const pale = resolvePair(away({ color: '#ffffff' }), home());
     expect(contrast(pale.away.field, '#ffffff')).toBeLessThan(4.5);
     expect(pale.away.ink).toBe('#0b0b0c');
+  });
+
+  it('drops the slate look once a side with no colour takes its alternate for a clash', () => {
+    // Both halves start as the slate: the away side's alternate separates them.
+    const pair = resolvePair(
+      away({ color: '#ff00ff', colorMissing: true, alternateColor: '#c60c30' }),
+      home({ color: '#ff00ff', colorMissing: true }),
+    );
+    expect(pair.away.swapped).toBe(true);
+    expect(pair.away.field).toBe('#c60c30');
+    expect(pair.away.slate).toBe(false);
+    expect(pair.home.field).toBe(SLATE);
+    expect(pair.home.slate).toBe(true);
+    // The home side swaps the same way when the away side has no alternate.
+    const other = resolvePair(
+      away({ color: SLATE }),
+      home({ color: '#ff00ff', colorMissing: true, alternateColor: '#c60c30' }),
+    );
+    expect(other.home.swapped).toBe(true);
+    expect(other.home.slate).toBe(false);
+  });
+
+  it('keeps a white monogram at 4.5:1 on the dark disc, whatever the field', () => {
+    for (const color of [
+      '#ffffff',
+      '#ffff00',
+      '#00ff00',
+      '#ffd700',
+      '#a5acaf',
+      '#4cc2ff',
+      '#000000',
+      '#2a2d33',
+    ]) {
+      const side = resolvePair(away({ color }), home()).away;
+      const core = mix(side.disc, '#000000', DISC_CORE);
+      expect(contrast(core, '#ffffff')).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
