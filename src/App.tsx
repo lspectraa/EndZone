@@ -88,6 +88,23 @@ function savePref(key: string, v: string | null) {
 const isQuality = (v: string): v is Quality => ['auto', '1080', '720', '480'].includes(v);
 const short = (g: GameView | undefined, i: number) => (g ? `${g.away.abbr}–${g.home.abbr}` : `Tile ${i + 1}`);
 
+/**
+ * The dock's Fullscreen button once that bar can take focus again.
+ * Game fullscreen hides the bar (`inert` and `.hide`), so the node that was
+ * clicked is still in the document but not a focus target until the bar returns.
+ */
+function dockFullscreenButton(): HTMLElement | null {
+  const dock = document.getElementById('dock');
+  if (!(dock instanceof HTMLElement) || dock.classList.contains('hide') || dock.hasAttribute('inert')) {
+    return null;
+  }
+  const btn = dock.querySelector<HTMLElement>(
+    'button[aria-label="Fullscreen"], button[aria-label="Exit fullscreen"]',
+  );
+  if (!(btn instanceof HTMLElement) || !btn.isConnected || btn.closest('[inert]') != null) return null;
+  return btn;
+}
+
 export function App({ bridge: injected }: { bridge?: Bridge }) {
   const bridge = useMemo(() => injected ?? createBridge(), [injected]);
   const [snap, setSnap] = useState<UiSnapshot | null>(null);
@@ -225,6 +242,13 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   /** Focus from before fullscreen, put back on the way out. */
   const focusBeforeFs = useRef<HTMLElement | null>(null);
   const restoreFocus = useRef(false);
+  /**
+   * Entered from the dock Fullscreen button. The exit puts focus back on that
+   * button once the bar is visible. F and Y clear this and keep whatever had focus.
+   */
+  const returnToFsButton = useRef(false);
+  /** The exit render still has the hidden bar; the next one shows it. */
+  const fsButtonWait = useRef(false);
   useEffect(() => {
     const d = dockLive.current;
     if (gameFullscreen && !wasGameFs.current) {
@@ -244,6 +268,33 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   }, [gameFullscreen]);
   useEffect(() => {
     if (gameFullscreen || !restoreFocus.current) return;
+    if (returnToFsButton.current) {
+      const place = (btn: HTMLElement | null) => {
+        returnToFsButton.current = false;
+        fsButtonWait.current = false;
+        restoreFocus.current = false;
+        focusBeforeFs.current = null;
+        if (btn) btn.focus({ preventScroll: true });
+        else document.querySelector<HTMLElement>('#stage')?.focus({ preventScroll: true });
+      };
+      const btn = dockFullscreenButton();
+      if (btn) {
+        place(btn);
+        return;
+      }
+      // poke()/settle() above commits the bar on the next render. One wait, then
+      // the grid if the button is still hidden or gone.
+      if (!fsButtonWait.current && screen === 'watch') {
+        fsButtonWait.current = true;
+        const timer = window.setTimeout(() => {
+          if (!restoreFocus.current || !returnToFsButton.current) return;
+          place(dockFullscreenButton());
+        }, 0);
+        return () => window.clearTimeout(timer);
+      }
+      place(null);
+      return;
+    }
     restoreFocus.current = false;
     const back = focusBeforeFs.current;
     focusBeforeFs.current = null;
@@ -254,7 +305,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       back.closest('[inert]') == null;
     if (usable) back.focus({ preventScroll: true });
     else document.querySelector<HTMLElement>('#stage')?.focus({ preventScroll: true });
-  }, [gameFullscreen, dock.up]);
+  }, [gameFullscreen, dock.up, screen]);
   const toastSeq = useRef(0);
   const rm = usePrefersReducedMotion();
   // LIVE rolls in on the first Home render of the session only.
@@ -840,6 +891,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const openDock = dock.poke;
   const rememberFullscreenFocus = useCallback(() => {
     if (gameLayout) return;
+    returnToFsButton.current = false;
+    fsButtonWait.current = false;
     const active = document.activeElement;
     focusBeforeFs.current =
       active instanceof HTMLElement && active !== document.body && active !== document.documentElement
@@ -869,6 +922,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   useEffect(() => {
     if (screen !== 'watch' || !fsOnArrival.current) return;
     fsOnArrival.current = false;
+    returnToFsButton.current = false;
+    fsButtonWait.current = false;
     void toggleGame();
   }, [screen, toggleGame]);
   // Keyboard map (NOTES "Keyboard map"): arrows move focus (useControllerInput), 1–8 focus a tile,
@@ -1044,7 +1099,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     onPopOut: () => setPopOut((on) => !on),
     fullscreen: gameFullscreen,
     onFullscreen: () => {
-      rememberFullscreenFocus();
+      if (!gameLayout) {
+        returnToFsButton.current = true;
+        fsButtonWait.current = false;
+        focusBeforeFs.current = null;
+      }
       void toggleGame();
     },
     onShortcuts: () => setSheet(true),
