@@ -2944,6 +2944,8 @@ impl Runtime {
                 aliases: Vec::new(),
                 logo: None,
                 conference: None,
+                alternate_color: None,
+                color_missing: true,
             })
             .collect()
     }
@@ -4037,6 +4039,8 @@ mod tests {
                 aliases: Vec::new(),
                 logo: None,
                 conference: None,
+                alternate_color: None,
+                color_missing: false,
             },
             away: Team {
                 id: "cwt".into(),
@@ -4048,6 +4052,8 @@ mod tests {
                 aliases: Vec::new(),
                 logo: None,
                 conference: None,
+                alternate_color: None,
+                color_missing: false,
             },
             home_score: 0,
             away_score: 0,
@@ -4097,6 +4103,8 @@ mod tests {
                 aliases: Vec::new(),
                 logo: None,
                 conference: None,
+                alternate_color: None,
+                color_missing: false,
             },
             away: Team {
                 id: "cwt".into(),
@@ -4108,6 +4116,8 @@ mod tests {
                 aliases: Vec::new(),
                 logo: None,
                 conference: None,
+                alternate_color: None,
+                color_missing: false,
             },
             home_score: 0,
             away_score: 0,
@@ -4185,6 +4195,8 @@ mod tests {
                 aliases: Vec::new(),
                 logo: None,
                 conference: None,
+                alternate_color: None,
+                color_missing: false,
             },
             away: Team {
                 id: "cwt".into(),
@@ -4196,6 +4208,8 @@ mod tests {
                 aliases: Vec::new(),
                 logo: None,
                 conference: None,
+                alternate_color: None,
+                color_missing: false,
             },
             home_score: 17,
             away_score: 21,

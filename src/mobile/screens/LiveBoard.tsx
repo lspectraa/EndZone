@@ -1,16 +1,20 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { TeamLogo } from '../../components/TeamLogo';
 import { channelAbbr, matchName, sportIdOf, starred } from '../../components/live/bits';
+import { MarqueeArt } from '../../components/live/MarqueeArt';
 import type { ChannelRow } from '../../components/live/ChannelGrid';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { favoriteKey } from '../../lib/favorites';
 import { kickoffLabel } from '../../lib/format';
 import { capGroup, groupBy, groupControlLabel, type GroupMode } from '../../lib/groupGames';
 import { GAME_LIST_CAP, SPORT_TAB_LABELS } from '../../lib/liveConfig';
-import { statusOf, type LiveFilters } from '../../lib/liveFilters';
+import type { LiveFilters } from '../../lib/liveFilters';
 import type { Density } from '../../lib/livePrefs';
 import type { Recommended } from '../../lib/recommend';
-import type { SportTab } from '../../lib/sportTabs';
+import { rowLooks } from '../../lib/thumb/looks';
+import { PHONE_ART } from '../../lib/thumb/sizes';
+import { useRowScroll } from '../../lib/useRowScroll';
+import type { LeagueTab, SportTab } from '../../lib/sportTabs';
 import type { GameView, LinearChannel, TileView, UiSnapshot } from '../../types';
 import { Icon } from '../parts';
 import { selectable, statusLine, unplayable, UNPLAYABLE_TEXT } from '../lib/view';
@@ -390,7 +394,35 @@ function gameForTeam(team: FavoriteTeam, games: readonly GameView[]): GameView |
   });
 }
 
+/**
+ * A sideways row of TV cards. Touch replaces controller focus on the phone (no focus navigation
+ * runs there), so the row and its cards carry no `data-focus-*` stops.
+ */
+function PhoneCardRow({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLUListElement>(null);
+  useRowScroll(ref);
+  return (
+    <ul ref={ref} className="m-gcards m-row">
+      {children}
+    </ul>
+  );
+}
+
 export function PhoneYourTeams({ games, c }: { games: readonly GameView[]; c: LiveCtx }) {
+  const cards: GameView[] = [];
+  const idle: FavoriteTeam[] = [];
+  const seen = new Set<string>();
+  for (const team of c.favorites) {
+    const g = gameForTeam(team, games);
+    if (!g) {
+      idle.push(team);
+      continue;
+    }
+    if (seen.has(g.id)) continue;
+    seen.add(g.id);
+    cards.push(g);
+  }
+  const looks = rowLooks(cards.map((g) => g.id));
   return (
     <section className="m-lsec" id="m-sec-teams" aria-labelledby="m-teams-h">
       <h2 id="m-teams-h" className="m-cardh">
@@ -398,38 +430,28 @@ export function PhoneYourTeams({ games, c }: { games: readonly GameView[]; c: Li
       </h2>
       {c.favorites.length === 0 ? (
         <p className="m-empty">Star a team on a game card to follow it here.</p>
-      ) : (
+      ) : null}
+      {cards.length > 0 ? (
+        <PhoneCardRow>
+          {cards.map((g, i) => (
+            <PhoneGameCard key={g.id} g={g} c={c} col={i} look={looks[i] ?? 0} />
+          ))}
+        </PhoneCardRow>
+      ) : null}
+      {idle.length > 0 ? (
         <ul className="m-favs">
-          {c.favorites.map((team) => {
-            const g = gameForTeam(team, games);
-            const mine = g ? (g.away.id === team.id ? g.away : g.home) : null;
-            return (
-              <li key={favoriteKey(team.sport, team.id)}>
-                <TeamLogo team={mine ?? { abbr: team.abbr, color: 'var(--surf-3)' }} size={32} />
-                <span className="t">
-                  <b>{team.name}</b>
-                  <small>
-                    {g
-                      ? g.status === 'scheduled'
-                        ? `${g.away.abbr} at ${g.home.abbr} · starts ${kickoffLabel(g.startsAt, c.snap.now)}`
-                        : g.scorePending
-                          ? `${g.away.abbr} at ${g.home.abbr}`
-                          : `${g.status === 'final' ? 'Final' : g.clockLabel} · ${g.away.abbr} ${g.awayScore}–${g.homeScore} ${g.home.abbr}`
-                      : `${team.abbr} · no game today`}
-                  </small>
-                </span>
-                {g && statusOf(g) === 'live' ? (
-                  <GameAction g={g} c={c} />
-                ) : (
-                  <span className="m-favoff">
-                    {g ? (g.status === 'scheduled' ? 'Later' : 'Final') : 'Not on'}
-                  </span>
-                )}
-              </li>
-            );
-          })}
+          {idle.map((team) => (
+            <li key={favoriteKey(team.sport, team.id)}>
+              <TeamLogo team={{ abbr: team.abbr, color: 'var(--surf-3)' }} size={32} />
+              <span className="t">
+                <b>{team.name}</b>
+                <small>{team.abbr} · no game today</small>
+              </span>
+              <span className="m-favoff">Not on</span>
+            </li>
+          ))}
         </ul>
-      )}
+      ) : null}
     </section>
   );
 }
@@ -450,6 +472,7 @@ export function PhoneAllGames({
   sport,
   expanded,
   filtered,
+  offSeason = [],
   c,
   onView,
   onExpand,
@@ -461,6 +484,8 @@ export function PhoneAllGames({
   sport: SportTab;
   expanded: ReadonlySet<string>;
   filtered: boolean;
+  /** Followed leagues with no games today, as a plain strip in League mode. */
+  offSeason?: readonly LeagueTab[];
   c: LiveCtx;
   onView: (next: PhoneGamesView) => void;
   onExpand: (key: string) => void;
@@ -473,6 +498,7 @@ export function PhoneAllGames({
     sport,
     favorites: c.favorites,
     now: c.snap.now,
+    offSeason,
   });
   const cap = view.density === 'rows' ? GAME_LIST_CAP.phoneRows : GAME_LIST_CAP.phoneCards;
   const modes: { id: GroupMode; label: string }[] = [
@@ -544,24 +570,40 @@ export function PhoneAllGames({
           </p>
         ))}
       {groups.map((grp) => {
+        if (grp.off) {
+          return (
+            <section key={grp.key} className="m-gsec m-off" aria-label={`${grp.title}: off-season`}>
+              <p className="offsz">
+                <b className="lg-slab">{grp.title}</b>
+                <span>{[grp.sub, 'off-season', 'no games today'].filter(Boolean).join(' · ')}</span>
+              </p>
+            </section>
+          );
+        }
         const open = expanded.has(grp.key);
         const { shown, rest } = GAME_LIST_CAP.enabled
           ? capGroup(grp.games, cap, open)
           : { shown: grp.games, rest: 0 };
+        const looks = rowLooks(shown.map((g) => g.id));
+        const cards = view.density === 'cards';
         return (
           <section key={grp.key} className="m-gsec" aria-label={grp.title}>
             <h3 className="m-gsec-h">
               {grp.title} <small>{grp.games.length}</small>
             </h3>
-            <ul className={view.density === 'cards' ? 'm-gcards' : undefined}>
-              {shown.map((g) =>
-                view.density === 'cards' ? (
-                  <PhoneGameCard key={g.id} g={g} c={c} />
-                ) : (
+            {cards ? (
+              <PhoneCardRow>
+                {shown.map((g, i) => (
+                  <PhoneGameCard key={g.id} g={g} c={c} col={i} look={looks[i] ?? 0} />
+                ))}
+              </PhoneCardRow>
+            ) : (
+              <ul>
+                {shown.map((g) => (
                   <PhoneGameRow key={g.id} g={g} c={c} />
-                ),
-              )}
-            </ul>
+                ))}
+              </ul>
+            )}
             {rest > 0 && (
               <button type="button" className="m-btn sm ghost m-gmore" onClick={() => onExpand(grp.key)}>
                 Show {rest} more · {grp.title}
@@ -612,42 +654,38 @@ function PhoneGameRow({ g, c }: { g: GameView; c: LiveCtx }) {
   );
 }
 
-function PhoneGameCard({ g, c }: { g: GameView; c: LiveCtx }) {
+function PhoneGameCard({ g, c, col, look }: { g: GameView; c: LiveCtx; col: number; look: number }) {
   const tile = tileOf(c.snap, g);
   const on = tile ? c.shown.includes(tile.index) : false;
-  const hide = g.status === 'scheduled' || !!g.scorePending;
-  const style = { ['--ca' as string]: g.away.color, ['--ch' as string]: g.home.color } as CSSProperties;
-  const line = (tm: GameView['home'], s: number, o: number) => (
-    <div className={`m-gcard-tm${!hide && s < o ? ' trail' : ''}`}>
-      <TeamLogo team={tm} size={28} />
-      <b>
-        {tm.rank ? <sup>{tm.rank}</sup> : null}
-        {tm.name}
-      </b>
-      <s>{hide ? '' : s}</s>
-      <StarBtn team={tm} g={g} c={c} />
-    </div>
-  );
   return (
-    <li className={`m-gcard${on ? ' on' : ''}${c.selected.has(g.id) ? ' picked' : ''}`} style={style}>
-      <div className="m-gcard-h">
-        <SelectBox g={g} c={c} />
-        <span className="st">
-          {g.status === 'scheduled' ? kickoffLabel(g.startsAt) : statusLine(g, tile, c.snap.now)}
+    <li
+      className={`m-tv${on ? ' on' : ''}${c.selected.has(g.id) ? ' picked' : ''}`}
+      data-col={col}
+      data-look={look}
+    >
+      <MarqueeArt game={g} look={look} width={PHONE_ART.w} height={PHONE_ART.h} now={c.snap.now} />
+      <p className="m-tv-names">
+        <span>
+          {g.away.rank ? <sup>{g.away.rank}</sup> : null}
+          <span>{g.away.name}</span>
         </span>
-        {g.redZone && <span className="m-tag">Red zone</span>}
-        <button type="button" className="m-btn xs ghost" onClick={() => c.a.onDetails(g)}>
+        <span>
+          {g.home.rank ? <sup>{g.home.rank}</sup> : null}
+          <span>{g.home.name}</span>
+        </span>
+      </p>
+      <div className="m-tv-f">
+        <SelectBox g={g} c={c} />
+        <StarBtn team={g.away} g={g} c={c} />
+        <StarBtn team={g.home} g={g} c={c} />
+        <button
+          type="button"
+          className="m-btn xs ghost"
+          aria-label={`Details for ${g.away.abbr}–${g.home.abbr}`}
+          onClick={() => c.a.onDetails(g)}
+        >
           Details
-          <span className="sr-only">
-            {' '}
-            for {g.away.abbr}–{g.home.abbr}
-          </span>
         </button>
-      </div>
-      {line(g.away, g.awayScore, g.homeScore)}
-      {line(g.home, g.homeScore, g.awayScore)}
-      <div className="m-gcard-f">
-        <span>{g.scorePending || g.status !== 'in_progress' ? '' : g.situationLabel}</span>
         <GameAction g={g} c={c} />
       </div>
     </li>

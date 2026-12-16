@@ -270,17 +270,14 @@ fn team_from(t: &SbTeam) -> Team {
         t.id.as_ref()
             .map(id_string)
             .unwrap_or_else(|| t.name.clone());
+    let given = t.color.clone().filter(|c| c.starts_with('#'));
     Team {
         abbr: t
             .abbreviation
             .clone()
             .filter(|a| !a.is_empty())
             .unwrap_or_else(|| derive_abbr(&t.name)),
-        color: t
-            .color
-            .clone()
-            .filter(|c| c.starts_with('#'))
-            .unwrap_or_else(|| placeholder_color(&id)),
+        color: given.clone().unwrap_or_else(|| placeholder_color(&id)),
         name: t.name.clone(),
         rank: t.ranking.filter(|r| (1..=25).contains(r)),
         short_name: String::new(),
@@ -288,6 +285,8 @@ fn team_from(t: &SbTeam) -> Team {
         logo: cfbd_logo(t),
         id,
         conference: t.conference.clone().filter(|c| !c.is_empty()),
+        alternate_color: None,
+        color_missing: given.is_none(),
     }
 }
 

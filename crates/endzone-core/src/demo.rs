@@ -28,6 +28,8 @@ fn team(abbr: &str, name: &str, color: &str, rank: Option<u8>) -> Team {
         aliases: Vec::new(),
         logo: None,
         conference: None,
+        alternate_color: None,
+        color_missing: false,
     }
 }
 

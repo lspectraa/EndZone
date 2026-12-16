@@ -1043,6 +1043,9 @@ struct EspnTeam {
     name: String,
     #[serde(default)]
     color: Option<String>,
+    /// Second colour. The thumbnail uses it as the edge stripe and to separate a clash.
+    #[serde(default)]
+    alternate_color: Option<String>,
     #[serde(default)]
     logo: Option<String>,
     /// Dark-background logo. The scoreboard sends this string; `logos[]` is often absent there
@@ -1348,13 +1351,20 @@ fn parse_team_list(sport: Sport, body: &str) -> Result<Vec<CatalogTeam>, DataErr
     Ok(teams)
 }
 
+/// ESPN sends a 6-digit hex, sometimes with a leading `#`.
+fn feed_hex(raw: Option<&str>) -> Option<String> {
+    let text = raw?.trim().trim_start_matches('#');
+    if text.len() == 6 && text.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        Some(format!("#{}", text.to_ascii_lowercase()))
+    } else {
+        None
+    }
+}
+
 fn team_of(c: &Competitor) -> Team {
-    let color = c
-        .team
-        .color
-        .as_deref()
-        .filter(|c| c.len() == 6 && c.chars().all(|ch| ch.is_ascii_hexdigit()))
-        .map(|c| format!("#{}", c.to_ascii_lowercase()))
+    let parsed = feed_hex(c.team.color.as_deref());
+    let color = parsed
+        .clone()
         .unwrap_or_else(|| placeholder_color(&c.team.id));
     let full = c.team.display_name.trim();
     let nick = {
@@ -1391,6 +1401,8 @@ fn team_of(c: &Competitor) -> Team {
         logo: c.team.best_logo(),
         // The site feed's conference is a numeric group id, not a name.
         conference: None,
+        alternate_color: feed_hex(c.team.alternate_color.as_deref()),
+        color_missing: parsed.is_none(),
     }
 }
 
@@ -2037,6 +2049,34 @@ mod tests {
         assert_eq!(kind(r#"{"type":3.0}"#), Some(SeasonType::Postseason));
         assert_eq!(kind(r#"{"type":999}"#), None);
         assert_eq!(kind(r#"{"type":null}"#), None);
+    }
+
+    #[test]
+    fn alternate_color_is_kept_and_a_missing_color_is_flagged() {
+        let a = EspnAdapter::new(true);
+        let body = r#"{"events":[{"id":"1","competitions":[{"status":{"type":{"state":"in"}},"competitors":[
+            {"homeAway":"home","score":"7","team":{"id":"10","abbreviation":"KC","displayName":"Kansas City","color":"002244","alternateColor":"A5ACAF"}},
+            {"homeAway":"away","score":"3","team":{"id":"20","abbreviation":"DEN","displayName":"Denver","alternateColor":"FB4F14"}}
+        ]}]}]}"#;
+        let games = a.parse_scoreboard(body).expect("scoreboard");
+        let home = &games[0].home;
+        assert_eq!(home.color, "#002244");
+        assert_eq!(home.alternate_color.as_deref(), Some("#a5acaf"));
+        assert!(!home.color_missing);
+        let away = &games[0].away;
+        assert!(away.color_missing);
+        assert_ne!(away.color, "#2a2d33");
+        assert!(away.color.starts_with('#') && away.color.len() == 7);
+        assert_eq!(away.alternate_color.as_deref(), Some("#fb4f14"));
+        let saved = serde_json::to_string(home).unwrap();
+        assert!(!saved.contains("colorMissing"));
+        assert!(saved.contains("alternateColor"));
+        let old: crate::model::Team = serde_json::from_str(
+            r##"{"id":"1","abbr":"CWT","name":"Coldwater","color":"#112233","rank":null}"##,
+        )
+        .unwrap();
+        assert!(!old.color_missing);
+        assert!(old.alternate_color.is_none());
     }
 
     #[test]

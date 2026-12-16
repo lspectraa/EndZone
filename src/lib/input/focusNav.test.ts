@@ -476,3 +476,146 @@ describe('controller keys', () => {
     expect(activate(null)).toBe('none');
   });
 });
+
+describe('marquee rows', () => {
+  function rows() {
+    html(`
+      <button id="above">Above</button>
+      <ul data-focus-row="cards" id="r1">
+        <li id="a" tabindex="0" data-focus-card data-col="0">A<button>in</button></li>
+        <li id="b" tabindex="0" data-focus-card data-col="1">B</li>
+        <li id="c" tabindex="0" data-focus-card data-col="2">C</li>
+      </ul>
+      <section data-focus-row="strip" id="strip" tabindex="0">Off</section>
+      <ul data-focus-row="cards" id="r2">
+        <li id="d" tabindex="0" data-focus-card data-col="0">D</li>
+        <li id="e" tabindex="0" data-focus-card data-col="1">E</li>
+      </ul>
+    `);
+    place($('#above'), 0, 0, 80, 30);
+    place($('#r1'), 0, 40, 360, 50);
+    place($('#a'), 0, 40);
+    place($('#b'), 120, 40);
+    place($('#c'), 240, 40);
+    place($('#strip'), 0, 100, 360, 30);
+    place($('#r2'), 0, 140, 240, 50);
+    place($('#d'), 0, 140);
+    place($('#e'), 120, 140);
+  }
+
+  it('moves inside a row, stays at the ends, and clamps onto a shorter row', () => {
+    rows();
+    $('#a').focus();
+    expect(moveFocus('left')).toBeNull();
+    expect(document.activeElement).toBe($('#a'));
+    expect(moveFocus('right')).toBe($('#b'));
+    $('#c').focus();
+    expect(moveFocus('right')).toBeNull();
+    expect(moveFocus('down')).toBe($('#strip'));
+    expect(moveFocus('left')).toBeNull();
+    expect(moveFocus('right')).toBeNull();
+    expect(moveFocus('down')).toBe($('#d'));
+  });
+
+  it('clamps a long row onto the same column of a shorter row', () => {
+    html(`
+      <ul data-focus-row="cards" id="r1">
+        <li id="a" tabindex="0" data-focus-card>A</li>
+        <li id="b" tabindex="0" data-focus-card>B</li>
+        <li id="c" tabindex="0" data-focus-card>C</li>
+      </ul>
+      <ul data-focus-row="cards" id="r2">
+        <li id="d" tabindex="0" data-focus-card>D</li>
+        <li id="e" tabindex="0" data-focus-card>E</li>
+      </ul>
+    `);
+    place($('#r1'), 0, 0, 360, 40);
+    place($('#a'), 0, 0);
+    place($('#b'), 120, 0);
+    place($('#c'), 240, 0);
+    place($('#r2'), 0, 60, 240, 40);
+    place($('#d'), 0, 60);
+    place($('#e'), 120, 60);
+    $('#c').focus();
+    expect(moveFocus('down')).toBe($('#e'));
+    $('#e').focus();
+    expect(moveFocus('up')).toBe($('#b'));
+  });
+
+  it('leaves the top row for whatever sits above it', () => {
+    rows();
+    $('#a').focus();
+    expect(moveFocus('up')).toBe($('#above'));
+  });
+
+  /** One bottom row whose cards hold their own controls under the card's centre (TV card). */
+  function bottomRow(after = '') {
+    html(`
+      <button id="above">Above</button>
+      <ul data-focus-row="cards" id="row">
+        <li id="a" tabindex="0" data-focus-card>
+          <div class="art">A</div>
+          <button id="a-open">Open A</button>
+          <button id="a-star" data-pad-skip>Star A</button>
+        </li>
+        <li id="b" tabindex="0" data-focus-card><button id="b-open">Open B</button></li>
+      </ul>
+      ${after}
+    `);
+    place($('#above'), 0, 0, 80, 30);
+    place($('#row'), 0, 40, 560, 210);
+    place($('#a'), 0, 40, 258, 200);
+    place($('#a-open'), 0, 200, 200, 20);
+    place($('#a-star'), 210, 200, 22, 22);
+    place($('#b'), 276, 40, 258, 200);
+    place($('#b-open'), 276, 200, 200, 20);
+  }
+
+  it('never moves from a card into its own controls (down from the bottom row)', () => {
+    bottomRow();
+    $('#a').focus();
+    for (const pad of [false, true]) {
+      expect(moveFocus('down', document.activeElement, { pad })).toBeNull();
+      expect(document.activeElement).toBe($('#a'));
+    }
+    expect(candidates(document, $('#a'))).not.toContain($('#a-open'));
+    expect(candidates(document, $('#a'))).not.toContain($('#a-star'));
+    // Another card's controls stay out too: that card is one stop.
+    expect(candidates(document, $('#a'))).not.toContain($('#b-open'));
+  });
+
+  it('goes on from the bottom row to what lies under it, past the card own controls', () => {
+    bottomRow('<button id="more">Show more</button>');
+    place($('#more'), 0, 260, 120, 30);
+    $('#a').focus();
+    expect(moveFocus('down')).toBe($('#more'));
+  });
+
+  it('still moves between the controls of the card that holds focus', () => {
+    bottomRow();
+    $('#a-open').focus();
+    expect(candidates(document, $('#a-open'))).toContain($('#a-star'));
+    // Left and right stay the row's: from a card's control they go to the next card.
+    expect(moveFocus('right')).toBe($('#b'));
+  });
+
+  it('ignores a row marker on something that cannot take focus', () => {
+    html(`
+      <ul data-focus-row="cards" id="r1">
+        <li id="a" tabindex="0" data-focus-card>A</li>
+      </ul>
+      <ul data-focus-row="cards" id="r2">
+        <li id="p" data-focus-card><button id="p-btn">P</button></li>
+      </ul>
+    `);
+    place($('#r1'), 0, 0, 200, 40);
+    place($('#a'), 0, 0);
+    place($('#r2'), 0, 60, 200, 40);
+    place($('#p'), 0, 60);
+    place($('#p-btn'), 0, 60, 60, 30);
+    $('#a').focus();
+    // The marked li can't take focus: no move is claimed onto it, and focus stays put.
+    expect(moveFocus('down')).toBeNull();
+    expect(document.activeElement).toBe($('#a'));
+  });
+});

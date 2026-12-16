@@ -60,7 +60,7 @@ describe('Home', () => {
         onWatch={noop}
       />,
     );
-    expect(screen.getByText('Final score')).toBeInTheDocument();
+    expect(screen.getByText('Final · highlights in News')).toBeInTheDocument();
     expect(screen.getByText('17')).toBeInTheDocument();
     expect(screen.getByText('24')).toBeInTheDocument();
     // Feed logos arrive as local cache URLs and are shown by default; a remote URL never is.
@@ -203,10 +203,9 @@ describe('Home', () => {
         onWatch={noop}
       />,
     );
-    expect(screen.getByRole('button', { name: 'Unfavorite Lakeshire' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    const lakes = screen.getAllByRole('button', { name: 'Unfavorite Lakeshire' });
+    expect(lakes.length).toBeGreaterThan(0);
+    for (const star of lakes) expect(star).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Favorite Harbor Point' })).toHaveAttribute(
       'aria-pressed',
       'false',
@@ -399,7 +398,7 @@ describe('Home', () => {
     expect(
       screen.getAllByRole('checkbox', { name: 'Select Ember Ridge at Lakeshire' }).length,
     ).toBeGreaterThan(0);
-    expect(screen.queryByRole('checkbox', { name: /Coldwater Tech/ })).toBeNull();
+    expect(screen.getAllByRole('checkbox', { name: /Coldwater Tech/ }).length).toBeGreaterThan(0);
   });
 
   it('lists a favorited team and the game they are in', async () => {
@@ -415,7 +414,7 @@ describe('Home', () => {
     );
     const yours = screen.getByRole('region', { name: 'Your teams' });
     expect(within(yours).getByText(/Coldwater Tech/)).toBeInTheDocument();
-    await user.click(within(yours).getByRole('button', { name: 'Watch CWT at IWS' }));
+    await user.click(within(yours).getByRole('button', { name: 'Watch Coldwater Tech at Ironwood State' }));
     expect(onPlay).toHaveBeenCalledWith([expect.objectContaining({ id: 'g1' })]);
   });
 
@@ -446,7 +445,7 @@ describe('Home', () => {
     const games = screen.getByRole('region', { name: 'All games' });
     expect(within(games).getByText('Game 1')).toBeInTheDocument();
     expect(within(games).getByText(/Game 2/)).toBeInTheDocument();
-    expect(within(games).getByText(kickoffLabel(second))).toBeInTheDocument();
+    expect(within(games).getAllByText(kickoffLabel(second)).length).toBeGreaterThan(0);
     expect(within(games).getAllByRole('listitem')).toHaveLength(2);
     await user.click(within(games).getAllByRole('button', { name: 'Favorite Ember Ridge' })[0]!);
     expect(onToggle).toHaveBeenCalledWith({ id: 'eru', name: 'Ember Ridge', abbr: 'ERU', sport: 'baseball' });
@@ -460,7 +459,12 @@ describe('Home', () => {
   });
 
   it('lists an upcoming game with its start in local time', () => {
-    const startsAt = Date.now() + 3 * 60 * 60 * 1000;
+    // Stay on this local day. Three hours ahead is tomorrow when the runner is near midnight,
+    // and the pill would say the weekday instead of Tonight.
+    const now = Date.now();
+    const end = new Date(now);
+    end.setHours(23, 59, 0, 0);
+    const startsAt = end.getTime() > now ? Math.min(now + 3 * 60 * 60 * 1000, end.getTime()) : now;
     render(
       <Home
         games={[
@@ -480,19 +484,20 @@ describe('Home', () => {
     );
     const when = kickoffLabel(startsAt);
     const cards = screen.getAllByRole('listitem').filter((el) => el.classList.contains('home-card'));
-    expect(cards).toHaveLength(1);
+    // The starred row and the league row each show the game.
+    expect(cards).toHaveLength(2);
     const card = cards[0]!;
     expect(card).toHaveClass('home-card', 'is-soon');
-    expect(within(card).getByText('Upcoming')).toBeInTheDocument();
+    expect(within(card).getAllByText('Tonight').length).toBeGreaterThan(0);
+    expect(within(card).getByText('Kickoff')).toBeInTheDocument();
     expect(within(card).getByText('Coldwater Tech')).toBeInTheDocument();
     expect(within(card).getByText('Ironwood State')).toBeInTheDocument();
-    expect(within(card).getByText(when)).toBeInTheDocument();
-    expect(within(card).getByText(`Starts ${when}`)).toBeInTheDocument();
+    expect(within(card).getAllByText(when).length).toBeGreaterThan(0);
     expect(screen.getByText(/None live/)).toHaveTextContent('1 upcoming');
-    expect(screen.queryByRole('button', { name: /Watch Coldwater Tech/ })).toBeNull();
+    expect(within(card).getByRole('button', { name: /Watch Coldwater Tech/ })).toBeInTheDocument();
     const yours = screen.getByRole('region', { name: 'Your teams' });
-    expect(within(yours).getByText(`Starts ${when}`)).toBeInTheDocument();
-    expect(within(yours).queryByRole('button', { name: /Watch/ })).toBeNull();
+    expect(within(yours).getAllByText(when).length).toBeGreaterThan(0);
+    expect(within(yours).getByRole('button', { name: /Watch Coldwater Tech/ })).toBeInTheDocument();
   });
 
   it('shows delayed games as paused and postponed games without an open button', () => {

@@ -29,7 +29,7 @@
  *   scroller that holds focus the hidden ones still count, so moving on scrolls the list.
  */
 import type { Direction } from './gamepad';
-import { axisOf, itemsAxis, nearestInDirection, type Box } from './spatial';
+import { axisOf, itemsAxis, nearestInDirection, rowStep, type Box, type FocusRow } from './spatial';
 
 export const FOCUSABLE = [
   'a[href]',
@@ -44,6 +44,10 @@ export const FOCUSABLE = [
 
 const SCOPE = '[role="menu"], [role="dialog"], [aria-modal="true"], [data-nav-scope]';
 const TILE = '[data-tile]';
+/** A marquee card is one stop, the same way a multiview tile is. */
+const CARD = '[data-focus-card]';
+const STOP = `${TILE}, ${CARD}`;
+const FOCUS_ROW = '[data-focus-row]';
 
 export const DIRECTION_KEYS: Readonly<Record<string, Direction>> = {
   ArrowUp: 'up',
@@ -208,13 +212,17 @@ export function padTriggers(
  * candidates gives way to them (a scrolling list made focusable for the keyboard).
  */
 export function candidates(scope: ParentNode, active: Element | null, opts: NavOptions = {}): HTMLElement[] {
-  const activeTile = active?.closest(TILE) ?? null;
+  const activeStop = active?.closest(STOP) ?? null;
+  // Focus on a marquee card itself: its own controls are not a direction. Tab, the pointer and
+  // the card's menu reach them; an arrow from the card goes to another stop or nowhere.
+  const ownCard = active?.matches(CARD) ? active : null;
   const clips = new Map<Element, boolean>();
   const list = [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => {
     if (el === active || el.contains(active)) return false;
+    if (ownCard?.contains(el)) return false;
     if (opts.pad && el.closest(`[${PAD_SKIP}]`)) return false;
-    const tile = el.closest(TILE);
-    if (tile && tile !== el && tile !== activeTile) return false;
+    const stop = el.closest(STOP);
+    if (stop && stop !== el && stop !== activeStop) return false;
     return shown(el) && !clippedAway(el, active, clips);
   });
   const set = new Set<Element>(list);
@@ -327,6 +335,35 @@ export function reveal(el: HTMLElement, dir?: Direction, others: readonly HTMLEl
 }
 
 /**
+ * Where a marquee row sends this arrow. `stay` means the row has no neighbour that way
+ * (the ends do not wrap). `leave` means the arrow should use ordinary spatial navigation.
+ */
+function marqueeTarget(scope: ParentNode, from: Element, dir: Direction): HTMLElement | 'stay' | 'leave' {
+  const rowEl = from.closest(FOCUS_ROW);
+  if (!(rowEl instanceof HTMLElement)) return 'leave';
+  const rows = [...scope.querySelectorAll<HTMLElement>(FOCUS_ROW)].filter((el) => shown(el));
+  const row = rows.indexOf(rowEl);
+  if (row < 0) return 'leave';
+  const model: FocusRow[] = rows.map((el) => ({
+    kind: el.getAttribute('data-focus-row') === 'strip' ? 'strip' : 'cards',
+    length: el.querySelectorAll(CARD).length,
+  }));
+  const cards = [...rowEl.querySelectorAll<HTMLElement>(CARD)];
+  const active = from.closest(CARD);
+  const col = active instanceof HTMLElement ? Math.max(0, cards.indexOf(active)) : 0;
+  const step = rowStep(model, row, col, dir);
+  if (step.kind !== 'move') return step.kind;
+  const dest = rows[step.row];
+  if (!dest) return 'leave';
+  const target =
+    dest.getAttribute('data-focus-row') === 'strip'
+      ? dest
+      : dest.querySelectorAll<HTMLElement>(CARD)[step.col];
+  // A marker on something that can't take focus is no stop: plain spatial navigation decides.
+  return target?.matches(FOCUSABLE) ? target : 'leave';
+}
+
+/**
  * Move focus one step. Returns the element focused, or null when nothing lies that way (the
  * caller then lets the key do its default, e.g. scroll). With nothing focused, the first
  * candidate (top-left) takes focus.
@@ -339,12 +376,23 @@ export function moveFocus(
   const from = active && active !== document.body && active.isConnected ? active : null;
   const scope = navScope(from);
   const list = candidates(scope, from, opts);
+  if (!list.length && !from?.closest(FOCUS_ROW)) return null;
+  // A marquee row owns left/right, and up/down until the row set ends.
+  if (from) {
+    const rowMove = marqueeTarget(scope, from, dir);
+    if (rowMove === 'stay') return null;
+    if (rowMove instanceof HTMLElement) {
+      rowMove.focus({ preventScroll: true });
+      reveal(rowMove, dir, list);
+      return rowMove;
+    }
+  }
   if (!list.length) return null;
   const topLeft = (els: readonly HTMLElement[]) =>
     els.map((el) => ({ el, b: boxOf(el) })).sort((a, b) => a.b.top - b.b.top || a.b.left - b.b.left)[0]?.el;
   // Focus on a box that holds stops (the keyboard tabbed onto the channel grid): go in. A tile
-  // is a stop of its own: from it, the arrows go to the next tile.
-  const inside = from && !from.matches(TILE) ? list.filter((el) => from.contains(el)) : [];
+  // or a marquee card is a stop of its own: from it, the arrows go to the next stop.
+  const inside = from && !from.matches(STOP) ? list.filter((el) => from.contains(el)) : [];
   let target: HTMLElement | undefined;
   if (!from) target = topLeft(list);
   else if (inside.length) target = topLeft(inside);

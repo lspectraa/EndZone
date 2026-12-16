@@ -4,7 +4,9 @@ import { GAME_LIST_CAP } from '../../lib/liveConfig';
 import { capGroup, groupBy, groupControlLabel, type GameGroup, type GroupMode } from '../../lib/groupGames';
 import { statusOf } from '../../lib/liveFilters';
 import type { LeagueTab, SportTab } from '../../lib/sportTabs';
+import { rowLooks } from '../../lib/thumb/looks';
 import type { OpenTile } from './bits';
+import { CardRow } from './CardRow';
 import { GameCard } from './GameCard';
 import { GameRow } from './GameRow';
 
@@ -26,7 +28,12 @@ function leagueLine(g: GameGroup): string {
 /** A followed league with no games today: one small strip, no cards (Blitz ez-009). */
 function OffSeason({ g }: { g: GameGroup }) {
   return (
-    <section className="home-league is-off" aria-label={`${g.title}: off-season`}>
+    <section
+      className="home-league is-off"
+      aria-label={`${g.title}: off-season`}
+      data-focus-row="strip"
+      tabIndex={0}
+    >
       <p className="offsz">
         <b className="lg-slab">{g.title}</b>
         <span>{[g.sub, 'off-season', 'no games today'].filter(Boolean).join(' · ')}</span>
@@ -217,14 +224,18 @@ export function GamesList({
             ? capGroup(g.games, cap, open)
             : { shown: g.games, rest: 0 };
           const hid = `grp-${g.key.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
+          const looks = rowLooks(shown.map((game) => game.id));
           return (
             <section key={g.key} className="home-league" aria-labelledby={hid}>
               <GroupHead g={g} id={hid} />
-              <ul className="grid home-grid">
-                {shown.map((game) => (
+              <CardRow>
+                {shown.map((game, i) => (
                   <GameCard
                     key={game.id}
                     game={game}
+                    col={i}
+                    look={looks[i]}
+                    now={now}
                     tile={tiles.find((t) => t.gameId === game.id)}
                     selected={selected.has(game.id)}
                     pending={pendingId === game.id}
@@ -236,7 +247,7 @@ export function GamesList({
                     onOpen={onOpen}
                   />
                 ))}
-              </ul>
+              </CardRow>
               {rest > 0 ? (
                 <button type="button" className="fbtn sm gmore" onClick={() => onToggleExpand(g.key)}>
                   Show {rest} more · {g.title}
