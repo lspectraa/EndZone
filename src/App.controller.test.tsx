@@ -172,6 +172,40 @@ describe('App with a controller (ez-002): one mode, nothing to switch on', () =>
     expect(app().classList.contains('rail-off')).toBe(!railOn);
   });
 
+  it('R3 pins and unpins the focused tile; A selects it (makes it main); Enter still pins', async () => {
+    const { bridge, user } = await setup(null);
+    await user.click(within(nav()).getByRole('button', { name: 'Multiview' }));
+    const sent = () => vi.mocked(bridge.command).mock.calls.map((c) => c[0]);
+    const tile = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-tile="1"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    act(() => tile.focus());
+    press(BTN.R3);
+    await waitFor(() => expect(sent()).toContainEqual({ type: 'toggle_pin', tile: 1 }));
+    vi.mocked(bridge.command).mockClear();
+    // A: a short press acts on release on a tile (a hold opens its menu).
+    press(BTN.A);
+    await waitFor(() => expect(sent()).toContainEqual({ type: 'feature', tile: 1 }));
+    expect(sent()).not.toContainEqual({ type: 'toggle_pin', tile: 1 });
+    vi.mocked(bridge.command).mockClear();
+    // With no controller connected, Enter is the keyboard's: it pins. (While one is connected,
+    // Enter counts as its A, as a Steam layout sends it.)
+    act(() => sendPads?.([]));
+    // Past the echo window, so the key isn't taken for the pad's A (dedupe.ts).
+    await act(() => new Promise((r) => setTimeout(r, 150)));
+    act(() => tile.focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(sent()).toContainEqual({ type: 'toggle_pin', tile: 1 }));
+  });
+
+  it('R3 on a Live card without a pin says where pinning works', async () => {
+    await setup(null);
+    press(BTN.R3);
+    expect(await screen.findByText('Focus a multiview tile to pin it')).toBeInTheDocument();
+  });
+
   it('X mutes every stream; Y goes fullscreen, from the Live page too', async () => {
     // The document Fullscreen API, so the browser shell can enter.
     let full: Element | null = null;

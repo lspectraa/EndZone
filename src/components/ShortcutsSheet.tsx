@@ -9,12 +9,25 @@ const GROUPS: [string, Row[]][] = [
     [
       [['←', '↑', '↓', '→'], 'Move focus (also the D-pad and left stick)', true],
       [['1', '–', '8'], 'Focus a tile'],
-      [['Enter'], 'Pin the focused tile'],
+      [['Enter'], 'Pin / unpin the focused tile (R3 on a controller)'],
       [['Z'], 'Make the focused tile main', true],
       [['W'], 'Swap the game on the focused tile', true],
       [['G'], 'Next layout (1 → 8 tiles)', true],
       [['Esc'], 'Back: close a menu, unpin, the page before'],
-      [['Menu', 'Shift+F10'], 'A card’s or tile’s menu (also a right-click, or hold A)', true],
+      [['Menu', 'Shift+F10'], 'A card’s or tile’s menu (also a right-click, the ⋮ button, or hold A)', true],
+    ],
+  ],
+  [
+    'Controller',
+    [
+      [['A'], 'Select. On a tile: select it and make it main', true],
+      [['R3'], 'Pin / unpin the focused tile', true],
+      [['X'], 'Mute all', true],
+      [['Y'], 'Game fullscreen', true],
+      [['Hold A'], 'Options: a card’s or tile’s menu', true],
+      [['B'], 'Back', true],
+      [['LB', 'RB'], 'Previous / next page', true],
+      [['Menu'], 'Settings, everywhere (setup too)', true],
     ],
   ],
   [

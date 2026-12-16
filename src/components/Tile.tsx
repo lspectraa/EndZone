@@ -18,6 +18,7 @@ import { STREAM_ERRORS } from '../players/hlsPlayer';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
 import { onAndroidShell } from '../bridge/mobileNative';
 import { BACK, useBackLayer } from '../lib/backStack';
+import { isPadEvent } from '../lib/input/focusNav';
 import {
   CheckIcon,
   CloseIcon,
@@ -447,7 +448,10 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         if (e.target !== e.currentTarget) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          p.onPin(t.index);
+          // A controller's A selects the tile and makes it main, like a click (R3 pins it).
+          // The keyboard's Enter and Space pin it, as before.
+          if (e.key === 'Enter' && isPadEvent(e.nativeEvent)) p.onFeature(t.index);
+          else p.onPin(t.index);
         } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
           // The tile's menu from the keyboard (and a controller's View button): every tile action.
           e.preventDefault();

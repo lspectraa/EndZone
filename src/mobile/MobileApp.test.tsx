@@ -166,23 +166,25 @@ describe('MobileApp', () => {
     expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
   });
 
-  it('shows the director score on the bench, the grid rows and the queue', async () => {
+  it('shows the director’s reason, never a score, on the bench, the grid rows and the queue', async () => {
     const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const bench = document.querySelector('.m-binfo');
-    expect(bench?.textContent ?? '').toMatch(/\d+\.\d/);
-    expect(document.querySelector('.m-sbar')).not.toBeNull();
+    expect(bench?.textContent ?? '').not.toMatch(/\d+\.\d/);
+    expect(document.querySelector('.m-sbar')).toBeNull();
+    expect(document.querySelector('.m-why')).not.toBeNull();
     await user.click(screen.getByRole('button', { name: 'Controls' }));
     await user.click(screen.getByRole('radio', { name: 'Two by two' }));
     const grows = document.querySelector('.m-grows');
-    expect(grows?.textContent ?? '').toMatch(/· \d+\.\d/);
+    expect(grows?.textContent ?? '').not.toMatch(/· \d+\.\d/);
     const t1 = screen.getByRole('button', { name: /^Tile 1:/ });
     t1.focus();
     await user.keyboard('{Enter}{Enter}');
     await screen.findByRole('main', { name: 'Player' });
-    expect(document.querySelector('.m-queue-n')).not.toBeNull();
-    expect(document.querySelector('.m-sbar')).not.toBeNull();
-    expect(screen.getByText(/feature score now|off-screen games need/)).toBeInTheDocument();
+    expect(document.querySelector('.m-queue-n')).toBeNull();
+    expect(document.querySelector('.m-sbar')).toBeNull();
+    expect(screen.getByText(/next up, in order/)).toBeInTheDocument();
+    expect(document.querySelector('.m-queue')?.textContent ?? '').not.toMatch(/\d+\.\d/);
   });
 
   it('lists all games on Live (no Games tab)', async () => {
@@ -500,14 +502,14 @@ describe('MobileApp', () => {
     expect(shown.textContent).not.toContain('–');
   });
 
-  it('shows the director score in the phone game sheet only, never on Live rows or the stage', async () => {
+  it('shows the director’s reason in the phone game sheet, and never a score', async () => {
     const { user, nav } = await setup();
     expect(screen.queryByText('Director score')).toBeNull();
     await user.click(screen.getByRole('button', { name: /Details for BBB–HOM/ }));
     const sheet = screen.getByRole('dialog', { name: 'Away 1 at Home 1' });
-    const block = within(sheet).getByRole('region', { name: 'Director score' });
-    expect(block.querySelector('.dscore-v b')).toHaveTextContent(/^70$/);
-    expect(within(block).getByRole('list', { name: 'Main factors' })).toHaveTextContent('Situation70');
+    const block = within(sheet).getByRole('region', { name: 'Director' });
+    expect(block.querySelector('.dscore-v b')).not.toHaveTextContent(/70/);
+    expect(block).not.toHaveTextContent(/\d+\.\d/);
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Away 1 at Home 1' })).toBeNull();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));

@@ -18,27 +18,28 @@ const row = (gameId: string, score: number, over = {}): TileScore => ({
   breakdown: breakdown(score, over),
 });
 
-describe('director score for the game sheet', () => {
-  it('reads the score and only the factors that moved it', () => {
+describe('the director in the game sheet', () => {
+  it('gives its place in the order, the reason and what moves it, with no score', () => {
     const v = directorScoreFor(
-      [row('g', 87.4, { situation: 72, sportWeight: 1.15, userTeam: 4, swing: 0.02 })],
+      [
+        { ...row('a', 99), tile: 1 },
+        row('g', 87.4, { situation: 72, sportWeight: 1.15, userTeam: 4, swing: 0.02 }),
+      ],
       game('g'),
     );
     expect(v).toEqual({
-      kind: 'score',
-      score: 87,
-      reason: 'Close & late',
-      factors: [
-        { label: 'Situation', value: '72' },
-        { label: 'Sport weight', value: '×1.15' },
-        { label: 'Your team', value: '+4' },
-      ],
+      kind: 'reason',
+      place: 2,
+      of: 2,
+      reason: expect.stringMatching(/^Close & late/),
+      raises: ['Sport weight', 'Your team'],
+      lowers: [],
     });
-    expect(scoreFactors(breakdown(30, { content: 0.6, imminent: 2.5 }))).toEqual([
-      { label: 'Situation', value: '30' },
-      { label: 'Picture', value: '×0.60' },
-      { label: 'Score may be next', value: '+2.5' },
-    ]);
+    expect(JSON.stringify(v)).not.toMatch(/87|72/);
+    expect(scoreFactors(breakdown(30, { content: 0.6, imminent: 2.5 }))).toEqual({
+      raises: ['Score may be next'],
+      lowers: ['Highlight or replay'],
+    });
   });
 
   it('hides it while the stream is behind, and says when there is none', () => {

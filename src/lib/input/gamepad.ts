@@ -42,6 +42,7 @@ export type PadAction =
   | 'activate'
   | 'back'
   | 'mute'
+  | 'pin'
   | 'fullscreen'
   | 'prevTab'
   | 'nextTab'
@@ -50,7 +51,11 @@ export type PadAction =
   | 'volumeDown'
   | 'volumeUp';
 
-/** The default button map (docs/CONTROLLER.md). Index → action; unlisted buttons do nothing. */
+/**
+ * The default button map (docs/CONTROLLER.md). Index → action; unlisted buttons do nothing.
+ * R3 (the right-stick click) pins or unpins the focused tile (Blitz, 2026-12-15). L3, the right
+ * stick's axes, Guide / Steam, QAM and the back grips stay unbound.
+ */
 export const DEFAULT_BUTTON_MAP: Readonly<Record<number, PadAction>> = {
   [BTN.A]: 'activate',
   [BTN.B]: 'back',
@@ -62,6 +67,7 @@ export const DEFAULT_BUTTON_MAP: Readonly<Record<number, PadAction>> = {
   [BTN.RT]: 'volumeUp',
   [BTN.VIEW]: 'view',
   [BTN.MENU]: 'menu',
+  [BTN.R3]: 'pin',
   [BTN.UP]: 'up',
   [BTN.DOWN]: 'down',
   [BTN.LEFT]: 'left',

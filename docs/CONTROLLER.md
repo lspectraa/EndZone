@@ -38,16 +38,17 @@ reports the same press, only the first one counts. The other is dropped inside a
 | Xbox / Deck | PlayStation | Nintendo | Generic pad | Keyboard | Action |
 |---|---|---|---|---|---|
 | D-pad, left stick | D-pad, left stick | D-pad, left stick | left stick | Arrow keys | Move focus (the stick moves just like the D-pad) |
-| A | ✕ | B | 1 | Enter | Select. On a tile: pin it. On a checkbox: tick it. On a slider: start or stop adjusting it (below). On a text field: start typing |
+| A | ✕ | B | 1 | Enter | Select. On a multiview tile: select it and make it main (the same as a click; the keyboard's Enter pins it). On a checkbox: tick it. On a slider: start or stop adjusting it (below). On a text field: start typing |
 | Hold A (½ s) | Hold ✕ | Hold B | Hold 1 | ContextMenu key, Shift+F10, right-click | On a Live game or channel card, or a multiview tile: its menu (below) |
 | B | ○ | A | 2 | Esc | Back: stop adjusting a slider, close the top menu, dialog or panel, then step back (below) |
+| R3 (right-stick click) | R3 | right-stick click | — | Enter (on a tile) | Pin or unpin the focused multiview tile. On a Live channel card: its pin. Elsewhere a toast says where it works |
 | X | □ | Y | 3 | M | Mute or unmute every stream. One tile's sound is in its menu (View) |
 | Y | △ | X | 4 | F (on the Multiview) | Game fullscreen: hides the app chrome so the multiview fills the window. It does not change app fullscreen (the OS window). From Live or News, Y opens the Multiview first (F does nothing there). Again turns it off. In Steam Game Mode the window stays fullscreen |
 | LB / RB | L1 / R1 | L / R | — | — | Previous / next page (Live · Multiview · News), from any page; an open menu closes. In Settings: previous / next section. Another dialog stays until B closes it |
 | LT / RT | L2 / R2 | ZL / ZR | — | − / + (or =) | Volume down / up. While games are selected on the Live page: LT adds them to the multiview, RT clears them (the picks bar) |
 | View | Create | − | — | ContextMenu key or Shift+F10 (on a tile) | The side panel, on every page. On a focused multiview tile: that tile's menu |
-| Menu | Options | + | — | — | Open / close Settings |
-| L3, R3, right stick | L3, R3, right stick | stick clicks, right stick | — | — | Not used |
+| Menu | Options | + | — | — | Open / close Settings, from every page and during setup |
+| L3, right stick | L3, right stick | left-stick click, right stick | — | — | Not used |
 | Guide / Steam, QAM (…) | PS | Home, Capture | — | — | **Never bound.** Steam keeps them for itself; the app doesn't read them |
 
 **Buttons go by place, not by the letter printed on them.** The standard layout numbers the face
@@ -127,7 +128,8 @@ Presses are ignored while another window (or Steam's overlay) has focus.
   arrows go to the cards and buttons inside. An arrow pressed on the box itself (after Tab) goes to
   its top-left control.
 - **A multiview tile is one stop.** The buttons inside other tiles are skipped. A tile's actions are
-  A (pin) and its menu (View, or the ContextMenu key). The menu holds pin, mute, not a
+  A (select it and make it main), R3 (pin / unpin) and its menu (hold A, View, or the ContextMenu
+  key). The menu holds pin, mute, not a
   break, it's back, keep watching, swap in a live game, find another stream, remove and Sources.
   Closing it returns focus to the tile. The tile's own buttons (picture crop, the break band's "Not a
   break") are reached from the tile only when no other tile lies that way.
@@ -209,15 +211,33 @@ the device checklist in [STEAM_DECK.md](STEAM_DECK.md).
 
 ## Button legend
 
+The approved legend (Blitz, 2026-12-15) is: **A select · R3 Pin/unpin · X Mute all · Y Game
+fullscreen · Hold A Options · B back · LB/RB pages · Menu Settings**
+(`src/lib/input/legend.ts`).
+
 A bar along the bottom (`src/components/ControllerHints.tsx`) shows while a controller is the active
 input, with its glyphs. A button press makes the controller the input. So do the arrows, Enter and
 Esc (what a Steam layout sends for its D-pad, A and B) while a controller is connected, or always
 on a Steam Deck in Game Mode, so the bar shows even when Steam turns the controller into keys. Any
-other key, or a click or tap, hides the bar. View's label follows focus: "Tile menu" on a
-multiview tile, "Side panel" elsewhere. On a card with a menu the bar adds "Hold A: Options". On a
-slider A says "Adjust"; while adjusting, the bar shows only "Change" (D-pad) and "Done" (A, B). On
-the Multiview X says "Mute" or "Unmute". Each chip has a spoken name, so a screen reader says
-"Circle", not "○".
+other key, or a click or tap, hides the bar. What it shows:
+
+- **Live, Multiview, News:** Move · A Select · R3 Pin / unpin · X Mute all (Unmute all while muted) ·
+  Y Game fullscreen · Hold A · Options · B Back · LB RB Pages, then LT RT Volume on the Multiview
+  or View Side panel elsewhere, and Menu Settings.
+- **The layout menu or another menu:** Move · A Choose layout (Choose) · B Close menu · LB RB Pages ·
+  Menu Settings.
+- **The Live picks bar** (games selected): Move · A Select (Tick on a box) · LT Add to multiview ·
+  RT Clear · B Back · LB RB Pages.
+- **Settings:** Move · A Select · B Close settings · LB RB Sections · Menu Close settings.
+- **Setup:** Move · A Select · B Skip setup (step 1) or Back a step · LB RB Previous / next step ·
+  Menu Settings.
+- **A slider:** A says "Adjust"; while adjusting, the bar shows only "Change" (D-pad) and "Done" (A, B).
+
+Each chip has a spoken name, so a screen reader says "Circle", not "○", and "Right stick click" for R3.
+Setup's controller step (step 8) lists the same buttons with a live test.
+
+While a controller is connected, a keyboard's Enter counts as its A (that is what a Steam layout
+sends), so on a tile it selects. With no controller connected, Enter pins the focused tile.
 
 If the bar never shows with a controller in hand, the app sees neither the controller nor a
 connected pad: Steam's Desktop layout turns it into keys, and Windows.Gaming.Input (or evdev) doesn't

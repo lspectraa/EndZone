@@ -41,11 +41,18 @@ describe('default button map', () => {
     expect(DEFAULT_BUTTON_MAP[BTN.VIEW]).toBe('view');
     expect(DEFAULT_BUTTON_MAP[BTN.MENU]).toBe('menu');
     expect([12, 13, 14, 15].map((i) => DEFAULT_BUTTON_MAP[i])).toEqual(['up', 'down', 'left', 'right']);
+    // R3, the right-stick click (standard button 11), pins or unpins the focused tile.
+    expect(DEFAULT_BUTTON_MAP[BTN.R3]).toBe('pin');
+    expect(BTN.R3).toBe(11);
+    expect([...heldActions([pad([BTN.R3])])]).toEqual(['pin']);
   });
 
   it('never binds the guide / Steam button (Steam keeps it, and the QAM button, for itself)', () => {
     expect(DEFAULT_BUTTON_MAP[BTN.HOME]).toBeUndefined();
     expect(heldActions([pad([BTN.HOME])]).size).toBe(0);
+    // L3 stays unbound; only R3 of the stick clicks has a job.
+    expect(DEFAULT_BUTTON_MAP[BTN.L3]).toBeUndefined();
+    expect(heldActions([pad([BTN.L3])]).size).toBe(0);
     // Back grips and anything past the standard 17 buttons do nothing either.
     const extra = pad();
     extra.buttons = [...extra.buttons, { pressed: true, value: 1 }, { pressed: true, value: 1 }];

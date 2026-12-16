@@ -4,7 +4,7 @@ import type { PictureMode } from '../lib/picture';
 import type { GameView, SlotGuard, TileScore, TileView, UiSnapshot } from '../types';
 import { MobileTile, type TileHandlers, type TileRole } from './MobileTile';
 import { Icon, Meter, type IconName } from './parts';
-import { gameFor, isCommercial, meterPct, scoreLine, statusLine, tileName } from './lib/view';
+import { gameFor, isCommercial, reasonFor, scoreLine, statusLine, tileName } from './lib/view';
 
 export type Tab = 'home' | 'multiview' | 'news';
 
@@ -110,7 +110,6 @@ export interface RowActions {
 export function BenchInfo({
   t,
   snap,
-  score,
   position,
   guard,
   listening,
@@ -118,7 +117,6 @@ export function BenchInfo({
 }: {
   t: TileView;
   snap: UiSnapshot;
-  score: number;
   position: number;
   guard: SlotGuard | null;
   listening: boolean;
@@ -144,8 +142,7 @@ export function BenchInfo({
           </span>
         ) : (
           <span className="m-scoreline">
-            <ScoreBar score={score} />
-            <b>{score.toFixed(1)}</b>
+            <span className="m-why">{reasonFor(snap, t.index)}</span>
             {listening && <span className="m-tag am">Audio</span>}
             {guard && GUARD_TEXT[guard] && <span className="m-tag ghost">{GUARD_TEXT[guard]}</span>}
           </span>
@@ -167,13 +164,11 @@ export function BenchInfo({
 export function GridRows({
   order,
   snap,
-  scores,
   listening,
   a,
 }: {
   order: number[];
   snap: UiSnapshot;
-  scores: Map<number, number>;
   listening: number | null;
   a: RowActions;
 }) {
@@ -191,7 +186,7 @@ export function GridRows({
               <b className="m-mu">{g ? scoreLine(g) : tileName(t, g)}</b>
               <span className="m-st">
                 {statusLine(g, t, snap.now)}
-                {t.brk.state !== 'final' && <> · {(scores.get(i) ?? 0).toFixed(1)}</>}
+                {t.brk.state !== 'final' && reasonFor(snap, i) ? <> · {reasonFor(snap, i)}</> : null}
               </span>
             </span>
             <button
@@ -218,29 +213,19 @@ export function GridRows({
   );
 }
 
-export function ScoreBar({ score }: { score: number }) {
-  return (
-    <span className="m-sbar" aria-hidden="true">
-      <i style={{ width: `${meterPct(score)}%` }} />
-    </span>
-  );
-}
-
-/** Director's queue: games in director order, with the score the director is using. */
+/** Director's queue: games in director order, each with its reason in words. */
 export function DirectorQueue({
   snap,
   rows,
   shown,
   slotScores,
-  cutLine = null,
   onPick,
 }: {
   snap: UiSnapshot;
   rows: TileScore[];
   shown: number[];
+  /** The core slot layer's values: only the order is used. */
   slotScores: Map<number, number>;
-  /** Score an off-screen game needs to come on (core slot insight), or null. */
-  cutLine?: number | null;
   onPick: (tile: number) => void;
 }) {
   const list = rows
@@ -250,11 +235,7 @@ export function DirectorQueue({
     <section className="m-queue" aria-labelledby="m-queue-h">
       <div className="m-queue-h">
         <h2 id="m-queue-h">Director’s queue</h2>
-        <small>
-          {cutLine != null
-            ? `off-screen games need ${cutLine.toFixed(1)}`
-            : 'feature score now · tap to switch'}
-        </small>
+        <small>next up, in order · tap to switch</small>
       </div>
       {list.length === 0 && <p className="m-empty">No other live game right now.</p>}
       <ul>
@@ -262,7 +243,6 @@ export function DirectorQueue({
           const t = snap.tiles.find((x) => x.index === r.tile);
           const g = gameFor(snap, t);
           const on = shown.includes(r.tile);
-          const s = slotScores.get(r.tile) ?? r.score;
           return (
             <li key={r.tile}>
               <button type="button" onClick={() => onPick(r.tile)}>
@@ -279,8 +259,7 @@ export function DirectorQueue({
                     {on ? '' : ' · off screen'}
                   </span>
                 </span>
-                <ScoreBar score={s} />
-                <b className="m-queue-n">{s.toFixed(1)}</b>
+                <span className="m-queue-why">{reasonFor(snap, r.tile)}</span>
               </button>
             </li>
           );

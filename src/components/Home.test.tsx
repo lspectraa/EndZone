@@ -967,7 +967,7 @@ describe('Home', () => {
     }
   });
 
-  it('shows the director score in the game sheet only', async () => {
+  it('shows the director’s reason in the game sheet, and no director score anywhere', async () => {
     const user = userEvent.setup();
     const g = game('g', { status: 'in_progress' });
     const scores = [
@@ -987,18 +987,19 @@ describe('Home', () => {
       },
     ];
     render(<Home games={[g]} scores={scores} onPlay={noop} onWatch={noop} />);
-    expect(screen.queryByText('Director score')).toBeNull();
     expect(screen.queryByText('87')).toBeNull();
+    expect(screen.queryByText('87.4')).toBeNull();
     await user.click(
       within(screen.getByRole('group', { name: 'Density' })).getByRole('button', { name: 'Rows' }),
     );
     await user.click(screen.getAllByRole('button', { name: 'Open Coldwater Tech at Ironwood State' })[0]!);
     const sheet = screen.getByRole('dialog', { name: 'Coldwater Tech at Ironwood State' });
-    const block = within(sheet).getByRole('region', { name: 'Director score' });
-    expect(within(block).getByText('87')).toBeInTheDocument();
-    const factors = within(block).getByRole('list', { name: 'Main factors' });
-    expect(factors).toHaveTextContent('Situation72');
-    expect(factors).toHaveTextContent('Sport weight×1.15');
-    expect(factors).toHaveTextContent('Your team+4');
+    const block = within(sheet).getByRole('region', { name: 'Director' });
+    expect(block).toHaveTextContent('First');
+    expect(block).toHaveTextContent(/Close & late/);
+    const factors = within(block).getByRole('list', { name: 'What moves it' });
+    expect(factors).toHaveTextContent('Sport weightraises it');
+    expect(factors).toHaveTextContent('Your teamraises it');
+    expect(sheet).not.toHaveTextContent(/87|72|×1\.15|\+4/);
   });
 });

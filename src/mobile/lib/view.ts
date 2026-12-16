@@ -1,4 +1,5 @@
 import { matchup, mmss } from '../../lib/format';
+import { directorLine } from '../../lib/reasons';
 import { statusOf } from '../../lib/liveFilters';
 import { webPlayable } from '../../players';
 import type { GameView, Promotion, TileView, UiSnapshot } from '../../types';
@@ -28,9 +29,6 @@ export function unplayable(t: TileView): Unplayable | null {
 }
 
 export const playableHere = (t: TileView): boolean => unplayable(t) === null;
-
-/** Score meter fill, 0–100 (scores can pass 100 with playoff multipliers). */
-export const meterPct = (score: number): number => Math.max(0, Math.min(100, Math.round(score)));
 
 export const UNPLAYABLE_TEXT: Record<Unplayable, string> = {
   no_source: 'No stream yet',
@@ -141,3 +139,12 @@ export function selectable(
 /** "Pictures on mobile data" (plan S5, docs/android.md), shown in Manage feeds and Settings › Phone. */
 export const METERED_SUB =
   'When off, no new feed pictures download on mobile data. Saved ones still show, and Wi-Fi always loads them.';
+
+/** Why the director has this tile where it is, in words (no director score is shown). */
+export function reasonFor(snap: UiSnapshot, tile: number): string {
+  const row = snap.scores.find((r) => r.tile === tile);
+  if (!row) return '';
+  const t = snap.tiles.find((x) => x.index === tile);
+  const g = t ? gameFor(snap, t) : undefined;
+  return directorLine(row, g?.status === 'in_progress' ? g.clockLabel : null);
+}

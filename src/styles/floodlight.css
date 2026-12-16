@@ -1858,7 +1858,8 @@
   margin: 0 0 8px;
 }
 .dscore-v b {
-  font: 800 34px/1 var(--f-num);
+  font: 800 18px/1.1 var(--f-disp);
+  text-transform: uppercase;
   color: var(--amber);
 }
 .dscore-v span {
@@ -1880,8 +1881,11 @@
   font: 600 13px var(--f-ui);
 }
 .dscore li b {
-  color: var(--ink);
-  font-family: var(--f-num);
+  color: var(--mut);
+  font-weight: 600;
+}
+.dscore li.up b {
+  color: var(--amber);
 }
 .dscore-n {
   margin: 0;

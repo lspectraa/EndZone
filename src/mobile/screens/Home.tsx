@@ -340,7 +340,6 @@ export function Home({
             rows={snap.scores}
             shown={shown}
             slotScores={slotScores}
-            cutLine={snap.slots?.cutLine ?? null}
             onPick={(tile) => onQueuePick?.(tile)}
           />
         </div>

@@ -1344,7 +1344,6 @@ export function MobileApp({
                   key={`b${i}`}
                   t={t}
                   snap={snap}
-                  score={slotScores.get(i) ?? 0}
                   position={k + 1}
                   guard={guardOf(slots, i)}
                   listening={listening === i}
@@ -1353,7 +1352,7 @@ export function MobileApp({
               ) : null;
             })}
           {view === 'mv' && layout === 'grid' && (
-            <GridRows order={order} snap={snap} scores={slotScores} listening={listening} a={rowActions} />
+            <GridRows order={order} snap={snap} listening={listening} a={rowActions} />
           )}
         </Wall>
         {view === 'mv' && shown.length === 0 && (
@@ -1389,7 +1388,6 @@ export function MobileApp({
               rows={snap.scores}
               shown={shown}
               slotScores={slotScores}
-              cutLine={slots?.cutLine ?? null}
               onPick={(tile) => void send({ type: 'feature', tile })}
             />
           </div>

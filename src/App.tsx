@@ -35,7 +35,7 @@ import { favoriteKey, type FavoriteTeam } from './lib/favorites';
 import { breakNotice } from './lib/recommend';
 import { BACK, useBackLayer } from './lib/backStack';
 import { useControllerInput } from './lib/input/useControllerInput';
-import { cycleTabs, navScope, sendKey } from './lib/input/focusNav';
+import { PAD_PIN, cycleTabs, navScope, sendKey } from './lib/input/focusNav';
 import type { PadAction } from './lib/input/gamepad';
 import { glyphFor } from './lib/input/activeInput';
 import { ControllerHints } from './components/ControllerHints';
@@ -713,6 +713,21 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       case 'fullscreen':
         goFullscreen();
         return;
+      case 'pin': {
+        // R3: pin or unpin the focused multiview tile. On a Live channel card it presses the
+        // card's own pin. Enter is the keyboard's pin, a tile's menu has it too.
+        if (panel || document.querySelector('[aria-modal="true"]')) return;
+        const el = document.activeElement;
+        const tile = el?.closest<HTMLElement>('[data-tile]');
+        if (screen === 'watch' && tile) {
+          void send({ type: 'toggle_pin', tile: Number(tile.dataset.tile) });
+          return;
+        }
+        const own = el?.closest('[data-item-menu]')?.querySelector<HTMLElement>(`[${PAD_PIN}]`);
+        if (own) own.click();
+        else toast('Focus a multiview tile to pin it');
+        return;
+      }
       case 'prevTab':
       case 'nextTab': {
         const step = a === 'nextTab' ? 1 : -1;
@@ -1204,9 +1219,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           now={snap?.now ?? 0}
           scores={snap?.scores ?? []}
           featured={snap?.featured ?? null}
-          stickiness={settings.directorStickiness}
-          margin={settings.directorMargin}
-          highlightDiscount={settings.highlightDiscount}
           lookahead={settings.directorLookahead}
           news={snap?.news ?? []}
           tiles={snap?.tiles ?? []}
