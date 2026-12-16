@@ -8,6 +8,10 @@
 //!
 //! On Android a failed or slow read (3 s) falls back to the core reader instead of skipping
 //! the frame, and five failures in a row switch the system read off for a minute.
+//!
+//! A Windows PC with no OCR language installed has no text engine. Its frames go to the core
+//! reader too, and the engine is not looked for again for a minute (a language may be added
+//! while the app runs).
 
 use endzone_core::breaks::picture::ScreenWord;
 use endzone_core::engine::OcrSample;
@@ -25,9 +29,27 @@ pub(crate) enum Outcome {
         allow(dead_code)
     )]
     Failed,
-    /// This build has no system text engine (or, on Android, it is resting after failures).
-    #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+    /// This build or PC has no system text engine (Windows: no OCR language installed), or,
+    /// on Android, it is resting after failures. The core's built-in reader takes the frame.
     Unavailable,
+}
+
+/// Why the system engine did not read a band.
+#[cfg(any(windows, target_os = "macos", target_os = "android", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BandError {
+    /// There is no engine to read with (Windows: no OCR language installed).
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    NoEngine,
+    /// The engine was there and the read failed.
+    Failed,
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "android", test))]
+impl From<()> for BandError {
+    fn from((): ()) -> Self {
+        Self::Failed
+    }
 }
 
 pub(crate) fn recognize(sample: &OcrSample) -> Outcome {
@@ -109,9 +131,9 @@ fn place_word(
     })
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "android"))]
+#[cfg(any(windows, target_os = "macos", target_os = "android", test))]
 const MAX_W: usize = 1280;
-#[cfg(any(windows, target_os = "macos", target_os = "android"))]
+#[cfg(any(windows, target_os = "macos", target_os = "android", test))]
 const MAX_H: usize = 800;
 
 #[cfg(any(windows, target_os = "macos", target_os = "android", test))]
@@ -126,6 +148,24 @@ struct RawWord {
 
 #[cfg(any(windows, target_os = "macos", target_os = "android"))]
 fn recognize_sample(sample: &OcrSample) -> Outcome {
+    recognize_with(sample, platform::read_band)
+}
+
+/// What a failed band read means for the frame. With no engine the core reads the frame
+/// itself; a failed read skips it.
+#[cfg(any(windows, target_os = "macos", target_os = "android", test))]
+fn outcome_of(err: BandError) -> Outcome {
+    match err {
+        BandError::NoEngine => Outcome::Unavailable,
+        BandError::Failed => Outcome::Failed,
+    }
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "android", test))]
+fn recognize_with<E: Into<BandError>>(
+    sample: &OcrSample,
+    mut read_band: impl FnMut(&[u8], usize, usize) -> Result<Vec<RawWord>, E>,
+) -> Outcome {
     let w = usize::from(sample.width);
     let h = usize::from(sample.height);
     let top = usize::from(sample.top);
@@ -140,7 +180,7 @@ fn recognize_sample(sample: &OcrSample) -> Outcome {
     }
     let mut words = Vec::new();
     if top >= 8 {
-        match platform::read_band(&bytes[..top * w], w, top) {
+        match read_band(&bytes[..top * w], w, top) {
             Ok(found) => map_into(
                 &mut words,
                 &found,
@@ -150,12 +190,12 @@ fn recognize_sample(sample: &OcrSample) -> Outcome {
                 sample.bottom_frac,
                 true,
             ),
-            Err(()) => return Outcome::Failed,
+            Err(e) => return outcome_of(e.into()),
         }
     }
     let bot = h - top;
     if bot >= 8 {
-        match platform::read_band(&bytes[top * w..], w, bot) {
+        match read_band(&bytes[top * w..], w, bot) {
             Ok(found) => map_into(
                 &mut words,
                 &found,
@@ -165,13 +205,13 @@ fn recognize_sample(sample: &OcrSample) -> Outcome {
                 sample.bottom_frac,
                 false,
             ),
-            Err(()) => return Outcome::Failed,
+            Err(e) => return outcome_of(e.into()),
         }
     }
     Outcome::Words(words)
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "android"))]
+#[cfg(any(windows, target_os = "macos", target_os = "android", test))]
 fn map_into(
     out: &mut Vec<ScreenWord>,
     found: &[RawWord],
@@ -381,8 +421,39 @@ impl Breaker {
     }
 }
 
+/// When to look for a missing system text engine again (Windows: no OCR language installed).
+/// Shared by every reading thread, so a PC with no engine does not try on every band.
+#[cfg(any(windows, test))]
+struct EngineRest {
+    retry_at: std::sync::atomic::AtomicU64,
+}
+
+#[cfg(any(windows, test))]
+impl EngineRest {
+    const OFF_MS: u64 = 60_000;
+
+    const fn new() -> Self {
+        Self {
+            retry_at: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    /// Whether to try creating the engine now.
+    fn allow(&self, now_ms: u64) -> bool {
+        now_ms >= self.retry_at.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Creating the engine failed at `now_ms`.
+    fn missing(&self, now_ms: u64) {
+        self.retry_at.store(
+            now_ms.saturating_add(Self::OFF_MS),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+}
+
 /// Monotonic milliseconds for the breaker (shell side; the core keeps its injected clock).
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", windows))]
 fn mono_ms() -> u64 {
     use std::sync::OnceLock;
     use std::time::Instant;
@@ -421,7 +492,7 @@ mod platform {
 
 #[cfg(windows)]
 mod platform {
-    use super::RawWord;
+    use super::{BandError, RawWord};
     use std::cell::RefCell;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
@@ -430,28 +501,48 @@ mod platform {
 
     pub(super) static ENGINE_CREATES: AtomicUsize = AtomicUsize::new(0);
 
+    /// Set when no engine could be made (no OCR language installed), for every thread.
+    static NO_ENGINE: super::EngineRest = super::EngineRest::new();
+
     thread_local! {
         static ENGINE: RefCell<Option<OcrEngine>> = const { RefCell::new(None) };
     }
 
     fn with_engine<T>(
         f: impl FnOnce(&OcrEngine) -> windows::core::Result<T>,
-    ) -> windows::core::Result<T> {
+    ) -> Result<T, BandError> {
         ENGINE.with(|slot| {
             let mut slot = slot.borrow_mut();
             if slot.is_none() {
-                *slot = Some(OcrEngine::TryCreateFromUserProfileLanguages()?);
-                ENGINE_CREATES.fetch_add(1, Ordering::SeqCst);
+                let now = super::mono_ms();
+                if !NO_ENGINE.allow(now) {
+                    return Err(BandError::NoEngine);
+                }
+                match OcrEngine::TryCreateFromUserProfileLanguages() {
+                    Ok(engine) => {
+                        *slot = Some(engine);
+                        ENGINE_CREATES.fetch_add(1, Ordering::SeqCst);
+                    }
+                    Err(_) => {
+                        NO_ENGINE.missing(now);
+                        return Err(BandError::NoEngine);
+                    }
+                }
             }
-            f(slot.as_ref().expect("engine"))
+            f(slot.as_ref().expect("engine")).map_err(|_| BandError::Failed)
         })
     }
 
-    pub(super) fn read_band(gray: &[u8], w: usize, h: usize) -> Result<Vec<RawWord>, ()> {
-        read_band_win(gray, w, h).map_err(|_| ())
+    pub(super) fn read_band(gray: &[u8], w: usize, h: usize) -> Result<Vec<RawWord>, BandError> {
+        with_engine(|engine| read_band_win(engine, gray, w, h))
     }
 
-    fn read_band_win(gray: &[u8], w: usize, h: usize) -> windows::core::Result<Vec<RawWord>> {
+    fn read_band_win(
+        engine: &OcrEngine,
+        gray: &[u8],
+        w: usize,
+        h: usize,
+    ) -> windows::core::Result<Vec<RawWord>> {
         let (pixels, w, h, scale) = super::scale_up(gray, w, h);
         let bgra = gray_bgra(&pixels);
         let buffer = CryptographicBuffer::CreateFromByteArray(&bgra)?;
@@ -461,27 +552,25 @@ mod platform {
             w as i32,
             h as i32,
         )?;
-        with_engine(|engine| {
-            let result = engine.RecognizeAsync(&bitmap)?.get()?;
-            let mut words = Vec::new();
-            for line in result.Lines()? {
-                for word in line.Words()? {
-                    let text = word.Text()?.to_string();
-                    if text.trim().is_empty() {
-                        continue;
-                    }
-                    let r = word.BoundingRect()?;
-                    words.push(RawWord {
-                        text,
-                        x: r.X / scale,
-                        y: r.Y / scale,
-                        w: r.Width / scale,
-                        h: r.Height / scale,
-                    });
+        let result = engine.RecognizeAsync(&bitmap)?.get()?;
+        let mut words = Vec::new();
+        for line in result.Lines()? {
+            for word in line.Words()? {
+                let text = word.Text()?.to_string();
+                if text.trim().is_empty() {
+                    continue;
                 }
+                let r = word.BoundingRect()?;
+                words.push(RawWord {
+                    text,
+                    x: r.X / scale,
+                    y: r.Y / scale,
+                    w: r.Width / scale,
+                    h: r.Height / scale,
+                });
             }
-            Ok(words)
-        })
+        }
+        Ok(words)
     }
 
     fn gray_bgra(gray: &[u8]) -> Vec<u8> {
@@ -595,7 +684,10 @@ mod platform {
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_b64, encode_b64, parse_words, place_word, Breaker};
+    use super::{
+        decode_b64, encode_b64, parse_words, place_word, recognize_with, BandError, Breaker,
+        EngineRest, Outcome, RawWord,
+    };
 
     #[test]
     fn base64_round_trips_for_the_android_plugin() {
@@ -720,6 +812,74 @@ mod tests {
         assert!(!b.allow(2_000));
         assert!(!b.allow(61_999));
         assert!(b.allow(62_000));
+    }
+
+    fn two_band_sample() -> endzone_core::engine::OcrSample {
+        endzone_core::engine::OcrSample {
+            width: 16,
+            height: 20,
+            top: 10,
+            top_frac: 0.35,
+            bottom_frac: 0.30,
+            gray: encode_b64(&[0u8; 16 * 20]),
+        }
+    }
+
+    /// ez-006 PERF-15: a Windows PC with no OCR language used to skip every sampled frame.
+    #[test]
+    fn with_no_text_engine_the_core_reads_the_frame_and_a_failed_read_skips_it() {
+        let sample = two_band_sample();
+        let mut calls = 0;
+        let out = recognize_with(&sample, |_: &[u8], _, _| {
+            calls += 1;
+            Err::<Vec<RawWord>, _>(BandError::NoEngine)
+        });
+        assert!(matches!(out, Outcome::Unavailable));
+        assert_eq!(
+            calls, 1,
+            "no engine for the top band means none for the bottom"
+        );
+
+        let mut bands = 0;
+        let out = recognize_with(&sample, |_: &[u8], _, _| {
+            bands += 1;
+            if bands == 1 {
+                Ok(Vec::new())
+            } else {
+                Err(BandError::Failed)
+            }
+        });
+        assert!(matches!(out, Outcome::Failed), "the bottom band failed");
+        assert_eq!(bands, 2);
+        // Android and macOS readers report a failed read as `()`.
+        let out = recognize_with(&sample, |_: &[u8], _, _| Err::<Vec<RawWord>, ()>(()));
+        assert!(matches!(out, Outcome::Failed));
+
+        let out = recognize_with(&sample, |_: &[u8], w, h| {
+            Ok::<_, BandError>(vec![RawWord {
+                text: "8:52".into(),
+                x: 0.0,
+                y: 0.0,
+                w: w as f32 / 4.0,
+                h: h as f32 / 2.0,
+            }])
+        });
+        let Outcome::Words(words) = out else {
+            panic!("a read band gives words");
+        };
+        assert_eq!(words.len(), 2);
+        assert!(words.iter().all(|w| w.text == "8:52"));
+        assert!(words[0].y < 0.35 && words[1].y > 0.65);
+    }
+
+    #[test]
+    fn a_pc_with_no_text_engine_looks_for_one_again_after_a_minute() {
+        let rest = EngineRest::new();
+        assert!(rest.allow(0));
+        rest.missing(1_000);
+        assert!(!rest.allow(1_000));
+        assert!(!rest.allow(60_999));
+        assert!(rest.allow(61_000));
     }
 
     #[test]

@@ -142,7 +142,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   since not every webview reports a minimized window). The first sample after a gap of six
   intervals (at least 10 s) restarts the scorebug counts, the picture watch's frame-in-a-row
   counts and the watermark smoothing, so a call after the window comes back is made on fresh samples; the
-  break state and what was learned about the stream stay (ez-006). Countdowns use pod
+  break state and what was learned about the stream stay (ez-006). A Windows PC with no OCR
+  language installed has no system text engine; its frames go to the built-in reader (it looks
+  for the engine again after a minute) instead of being skipped. Countdowns use pod
   lengths: 2:00, 2:30 after a score or at the 2:00 mark, 2:45 at a quarter end, 18:00 at
   halftime. They show "Back any moment" instead of going negative. User overrides (B "It's
   back", N "Not a break") are recorded as labelled examples.

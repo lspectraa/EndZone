@@ -2154,6 +2154,34 @@ mod frame_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// ez-006 PERF-15: no system text engine (a Windows PC with no OCR language) leaves the
+    /// frame to the core's own reader. Only a failed read skips it.
+    #[test]
+    fn a_frame_with_no_text_engine_goes_to_the_core_reader() {
+        let frame = || Command::ObserveFrame {
+            tile: 0,
+            width: 2,
+            height: 2,
+            gray: String::new(),
+            read: None,
+            ocr: None,
+        };
+        let mut cmd = frame();
+        assert!(!super::finish_frame(
+            &mut cmd,
+            crate::ocr::Outcome::Unavailable
+        ));
+        assert!(matches!(cmd, Command::ObserveFrame { read: None, .. }));
+        let mut cmd = frame();
+        assert!(super::finish_frame(&mut cmd, crate::ocr::Outcome::Failed));
+        let mut cmd = frame();
+        assert!(!super::finish_frame(
+            &mut cmd,
+            crate::ocr::Outcome::Words(Vec::new())
+        ));
+        assert!(matches!(cmd, Command::ObserveFrame { read: Some(_), .. }));
+    }
+
     /// ez-006 PERF-4: a picture sample sends a snapshot only when its tick changed a decision.
     #[test]
     fn an_early_or_quiet_frame_sends_no_snapshot() {
