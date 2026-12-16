@@ -459,7 +459,12 @@ describe('Home', () => {
   });
 
   it('lists an upcoming game with its start in local time', () => {
-    const startsAt = Date.now() + 3 * 60 * 60 * 1000;
+    // Stay on this local day. Three hours ahead is tomorrow when the runner is near midnight,
+    // and the pill would say the weekday instead of Tonight.
+    const now = Date.now();
+    const end = new Date(now);
+    end.setHours(23, 59, 0, 0);
+    const startsAt = end.getTime() > now ? Math.min(now + 3 * 60 * 60 * 1000, end.getTime()) : now;
     render(
       <Home
         games={[
