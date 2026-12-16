@@ -51,6 +51,40 @@ describe('useAutoHide', () => {
     expect(result.current.up).toBe(false);
   });
 
+  it('with startHidden, opening the screen leaves the controls hidden until a tap (D6)', () => {
+    const { result, rerender } = renderHook(
+      (p: { on: boolean }) => useAutoHide({ enabled: p.on, holdOpen: false, startHidden: true }),
+      { initialProps: { on: false } },
+    );
+    expect(result.current.up).toBe(true);
+    rerender({ on: true });
+    expect(result.current.up).toBe(false);
+    act(() => vi.advanceTimersByTime(AUTO_HIDE_MS * 2));
+    expect(result.current.up).toBe(false);
+    let swallowed = false;
+    act(() => {
+      swallowed = result.current.touch();
+    });
+    expect(swallowed).toBe(true);
+    expect(result.current.up).toBe(true);
+    act(() => vi.advanceTimersByTime(AUTO_HIDE_MS));
+    expect(result.current.up).toBe(false);
+  });
+
+  it('with startHidden, a sheet closing restarts the countdown instead of hiding at once', () => {
+    const { result, rerender } = renderHook(
+      (p: { hold: boolean }) => useAutoHide({ enabled: true, holdOpen: p.hold, startHidden: true }),
+      { initialProps: { hold: false } },
+    );
+    expect(result.current.up).toBe(false);
+    act(() => void result.current.touch());
+    rerender({ hold: true });
+    rerender({ hold: false });
+    expect(result.current.up).toBe(true);
+    act(() => vi.advanceTimersByTime(AUTO_HIDE_MS));
+    expect(result.current.up).toBe(false);
+  });
+
   it('never hides when disabled, and taps pass through', () => {
     const { result } = renderHook(() => useAutoHide({ enabled: false, holdOpen: false }));
     act(() => vi.advanceTimersByTime(AUTO_HIDE_MS * 2));

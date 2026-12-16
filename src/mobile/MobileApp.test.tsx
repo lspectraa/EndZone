@@ -293,6 +293,7 @@ describe('MobileApp', () => {
     const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const dock = document.querySelector('.m-dock');
+    await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
     expect(dock).not.toHaveAttribute('data-hidden');
     await user.click(screen.getByRole('slider', { name: 'EndZone volume, all streams' }));
     expect(dock).not.toHaveAttribute('data-hidden');
@@ -300,12 +301,12 @@ describe('MobileApp', () => {
     expect(dock).toHaveAttribute('data-hidden', '1');
   });
 
-  it('a tap on hidden controls only brings them back (Dec 9 audit E12)', async () => {
+  it('the multiview opens with its controls hidden; a tap only brings them back (D6, E12)', async () => {
     const { user, nav, bridge } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const dock = document.querySelector('.m-dock');
-    await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
     expect(dock).toHaveAttribute('data-hidden', '1');
+    expect(document.querySelector('.m-nav')).toHaveAttribute('data-hidden', '1');
     await user.click(screen.getByRole('button', { name: /^Tile 2:/ }));
     expect(dock).not.toHaveAttribute('data-hidden');
     expect(commands(bridge).filter((c) => c.type === 'feature')).toEqual([]);
@@ -824,6 +825,15 @@ describe('MobileApp tile menu (desktop TileMenu parity)', () => {
     expect(cc).toHaveAttribute('aria-checked', 'false');
     await user.click(cc);
     expect(cc).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('Controls shows the tiles against the phone’s 4-tile cap', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    await user.click(screen.getByRole('button', { name: 'Controls' }));
+    const sheet = screen.getByRole('dialog', { name: 'Controls' });
+    expect(sheet).toHaveTextContent(/[1-4] of 4 tiles · Auto follows rotation/);
+    expect(document.querySelectorAll('.m-tile:not(.r-hidden)').length).toBeLessThanOrEqual(4);
   });
 });
 

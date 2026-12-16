@@ -11,12 +11,21 @@ import { CaptionsIcon, ChevronIcon, FullscreenIcon, MuteIcon, PopOutIcon, Speake
 
 export type DockMenu = 'layout' | 'quality' | null;
 
-/** Which tile is heard, shown on the collapsed strip. */
+/** Which tile is heard: the dock's Hear chip and the collapsed tab's status. */
 export interface AudioReadout {
   /** "T3", or "none". */
   tile: string;
   /** The audio tile's game is off, so R2 holds it muted. */
   autoMuted: boolean;
+  /** The heard tile's game, such as "CFB · TEX–LSU". Absent when no tile has sound. */
+  game?: string;
+}
+
+/** The Hear chip's words: which tile has the sound, and why it may be quiet. */
+function hearLine(a: AudioReadout, muted: boolean): { verb: string; tile: string | null; game: string } {
+  if (a.tile === 'none') return { verb: 'No tile has sound', tile: null, game: '' };
+  const verb = muted ? 'Muted' : a.autoMuted ? 'Held muted' : 'Hearing';
+  return { verb, tile: a.tile, game: a.game ?? '' };
 }
 
 export interface DockProps {
@@ -51,6 +60,10 @@ export interface DockProps {
   onVolume: (v: number) => void;
   onMute: () => void;
   audio: AudioReadout;
+  /** Tiles on the grid that show a game, for the collapsed tab's status. */
+  tiles: number;
+  /** The Back glyph on the active input (B, ○, Esc), for the layout menu's header. */
+  back: { text: string; name: string };
   layout: NamedLayout;
   /** No saved pick: the layout follows how many games have a stream. */
   layoutAuto: boolean;
@@ -112,14 +125,31 @@ export function LayoutMenu({
   layout,
   auto,
   onPick,
+  onClose,
+  back,
 }: {
   layout: NamedLayout;
   auto: boolean;
   onPick: (id: NamedLayout | 'auto') => void;
+  /** Closes the menu; B or Esc do the same. */
+  onClose?: () => void;
+  back?: { text: string; name: string };
 }) {
   return (
     <div className="pop lmenu" role="dialog" aria-label="Layouts" id="lmenu">
-      <KickerLine label="Layout" stat="up to 8 tiles · all 16:9" decorative />
+      <div className="lhead">
+        <KickerLine label="Layout" stat="up to 8 tiles · all 16:9" decorative />
+        {onClose ? (
+          <button type="button" className="lback" data-pad-skip="" onClick={onClose}>
+            {back ? (
+              <span className="kcap" aria-hidden="true">
+                {back.text}
+              </span>
+            ) : null}
+            Back
+          </button>
+        ) : null}
+      </div>
       <div role="radiogroup" aria-label="Layout" className="lrows" onKeyDown={onRadioKeys}>
         <div className="lrow">
           <span className="ln" aria-hidden="true">
@@ -294,6 +324,7 @@ const fmtSync = (ms: number) => {
 export function Dock(p: DockProps) {
   const info = layoutInfo(p.layout);
   const q = QUALITIES.find((x) => x.id === p.quality) ?? QUALITIES[0]!;
+  const hear = hearLine(p.audio, p.muted);
   return (
     <div
       ref={p.dockRef}
@@ -315,6 +346,19 @@ export function Dock(p: DockProps) {
         <ChevronIcon />
         Collapse
       </button>
+      <p className={`hear${hear.tile ? '' : ' none'}${hear.verb === 'Hearing' ? '' : ' quiet'}`}>
+        <span className="hear-n" aria-hidden="true">
+          ♪
+        </span>
+        {hear.verb}
+        {hear.tile ? (
+          <>
+            {' '}
+            <b>{hear.tile}</b>
+          </>
+        ) : null}
+        {hear.game ? <span className="hear-g"> · {hear.game}</span> : null}
+      </p>
       <div className="grp">
         <span className="gl">
           Score sync {p.sync ? `T${p.sync.tile}` : '—'}
@@ -399,7 +443,15 @@ export function Dock(p: DockProps) {
           </span>
           <Tip text="Layouts" />
         </button>
-        {p.menu === 'layout' && <LayoutMenu layout={p.layout} auto={p.layoutAuto} onPick={p.onLayout} />}
+        {p.menu === 'layout' && (
+          <LayoutMenu
+            layout={p.layout}
+            auto={p.layoutAuto}
+            onPick={p.onLayout}
+            onClose={() => p.onMenu(null)}
+            back={p.back}
+          />
+        )}
       </div>
       <div className="grp">
         <span className="gl">Director</span>
@@ -477,6 +529,8 @@ export function Dock(p: DockProps) {
 
 /** A small tab at the bottom. The full bar is the only place the controls live. */
 export function DockStrip(p: DockProps) {
+  const tilesLabel = p.tiles === 1 ? '1 tile' : `${p.tiles} tiles`;
+  const heard = p.audio.tile === 'none' ? '' : `, ${p.muted ? 'muted' : 'sound on'} ${p.audio.tile}`;
   return (
     <div
       ref={p.stripRef}
@@ -493,10 +547,15 @@ export function DockStrip(p: DockProps) {
         aria-expanded={!p.collapsed}
         aria-controls="dock"
         aria-keyshortcuts={KEY.collapse}
+        aria-label={`Controls, ${tilesLabel}${heard}`}
         onClick={() => p.onCollapse(false)}
       >
         <ChevronIcon up />
         Controls
+        <span className="sx-st" aria-hidden="true">
+          {tilesLabel}
+          {p.audio.tile !== 'none' ? ` · ♪ ${p.audio.tile}` : null}
+        </span>
       </button>
     </div>
   );

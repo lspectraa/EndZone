@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import type { Player } from '../players';
 import { DOCK_IDLE_MS, controlBarFromH, useDockState } from '../lib/useDockState';
 import { tileSize } from '../lib/multiview';
+import { LAYOUT_GROUPS, layoutInfo } from '../lib/slots';
 import { game, liveBrk, tile } from '../test/fixtures';
 import type { DockProps } from './Dock';
 
@@ -323,7 +324,9 @@ describe('Control bar', () => {
     muted: false,
     onVolume: vi.fn(),
     onMute: vi.fn(),
-    audio: { tile: 'T1', autoMuted: false },
+    audio: { tile: 'T1', autoMuted: false, game: 'CFB · TEX–LSU' },
+    tiles: 4,
+    back: { text: 'B', name: 'B' },
     layout: 'main3',
     layoutAuto: false,
     onLayout: vi.fn(),
@@ -454,6 +457,54 @@ describe('Control bar', () => {
     expect(bar).toHaveTextContent('+83.6s');
     fireEvent.click(within(strip).getByRole('button', { name: /Controls/ }));
     expect(p.onCollapse).toHaveBeenCalledWith(false);
+  });
+
+  it('shows which tile is heard on the bar and the tiles and sound on the hidden tab', () => {
+    const p = dockProps({ up: false, collapsed: true });
+    const { rerender } = render(
+      <>
+        <Dock {...p} up />
+        <DockStrip {...p} />
+      </>,
+    );
+    const bar = screen.getByRole('region', { name: 'Player controls' });
+    expect(bar.querySelector('.hear')).toHaveTextContent('♪Hearing T1 · CFB · TEX–LSU');
+    const tab = within(screen.getByRole('region', { name: 'Player controls, collapsed' })).getByRole(
+      'button',
+      { name: /Controls/ },
+    );
+    expect(tab).toHaveTextContent('Controls4 tiles · ♪ T1');
+    expect(tab).toHaveAccessibleName('Controls, 4 tiles, sound on T1');
+    rerender(
+      <>
+        <Dock {...p} up audio={{ tile: 'none', autoMuted: false }} />
+        <DockStrip {...p} tiles={1} audio={{ tile: 'none', autoMuted: false }} />
+      </>,
+    );
+    expect(bar.querySelector('.hear')).toHaveTextContent('No tile has sound');
+    expect(tab).toHaveAccessibleName('Controls, 1 tile');
+    rerender(<Dock {...p} up muted />);
+    expect(bar.querySelector('.hear')).toHaveTextContent('♪Muted T1 · CFB · TEX–LSU');
+    rerender(<Dock {...p} up audio={{ tile: 'T2', autoMuted: true, game: 'Hockey · COL–VGK' }} />);
+    expect(bar.querySelector('.hear')).toHaveTextContent('♪Held muted T2 · Hockey · COL–VGK');
+  });
+
+  it('puts a Back button with the input’s glyph in the layout menu header (D3)', () => {
+    const p = dockProps({ menu: 'layout', back: { text: '○', name: 'Circle' } });
+    render(<Dock {...p} />);
+    const menu = screen.getByRole('dialog', { name: 'Layouts' });
+    const back = within(menu).getByRole('button', { name: 'Back' });
+    expect(back).toHaveTextContent('○Back');
+    fireEvent.click(back);
+    expect(p.onMenu).toHaveBeenCalledWith(null);
+  });
+
+  it('offers layouts up to 8 tiles and no more (desktop and Steam Deck cap)', () => {
+    render(<Dock {...dockProps({ menu: 'layout' })} />);
+    const counts = LAYOUT_GROUPS.flatMap(([, ids]) => ids.map((id) => layoutInfo(id).tiles));
+    expect(Math.max(...counts)).toBe(8);
+    expect(LAYOUT_GROUPS.map(([n]) => n)).toEqual([1, 4, 6, 8]);
+    expect(screen.getByRole('dialog', { name: 'Layouts' })).toHaveTextContent('up to 8 tiles');
   });
 
   it('reports the collapse handle closed while the fullscreen bar is hidden', () => {

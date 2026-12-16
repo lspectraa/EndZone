@@ -7,6 +7,11 @@ interface Options {
   enabled: boolean;
   /** A sheet, menu or popup is open: don't hide. */
   holdOpen: boolean;
+  /**
+   * Coming in (enabled turns on) leaves the controls hidden until the first tap, instead of
+   * showing them for one timeout (the multiview, Blitz D6).
+   */
+  startHidden?: boolean;
   delayMs?: number;
 }
 
@@ -23,11 +28,20 @@ export interface AutoHide {
   hide: () => boolean;
 }
 
-/** Multiview controls (nav, dock, layout toggle) slide away ~4 s after the last touch. */
-export function useAutoHide({ enabled, holdOpen, delayMs = AUTO_HIDE_MS }: Options): AutoHide {
-  const [up, setUp] = useState(true);
-  const upRef = useRef(true);
+/**
+ * Multiview controls (nav, dock, layout toggle) slide away ~4 s after the last touch. With
+ * `startHidden` they are already away when the screen opens and the first tap brings them up.
+ */
+export function useAutoHide({
+  enabled,
+  holdOpen,
+  startHidden = false,
+  delayMs = AUTO_HIDE_MS,
+}: Options): AutoHide {
+  const [up, setUp] = useState(!(enabled && startHidden));
+  const upRef = useRef(!(enabled && startHidden));
   const timer = useRef<number | null>(null);
+  const wasEnabled = useRef(enabled);
   const live = enabled && !holdOpen;
 
   const clear = () => {
@@ -47,6 +61,12 @@ export function useAutoHide({ enabled, holdOpen, delayMs = AUTO_HIDE_MS }: Optio
     }, delayMs);
   }, [live, delayMs]);
 
+  // Coming in with startHidden: the controls wait for a tap. Render-time, so they never flash up.
+  if (enabled !== wasEnabled.current) {
+    wasEnabled.current = enabled;
+    if (enabled && startHidden && !holdOpen && upRef.current) set(false);
+  }
+
   // Disabled or held open: show, and restart the countdown when that ends.
   useEffect(() => {
     if (!live) {
@@ -54,7 +74,7 @@ export function useAutoHide({ enabled, holdOpen, delayMs = AUTO_HIDE_MS }: Optio
       set(true);
       return;
     }
-    arm();
+    if (upRef.current) arm();
     return clear;
   }, [live, arm]);
 

@@ -517,13 +517,19 @@ export function MobileApp({
       page == null &&
       (view === 'player' || (view === 'mv' && tab === 'multiview')),
     holdOpen: overlay != null,
+    // The multiview opens with its controls away; a tap brings them up (Blitz D6).
+    startHidden: view === 'mv' && tab === 'multiview',
   });
   const chromeUp = preview.chrome === 'hidden' ? false : autoHide.up;
   const { hide: hideChrome, poke: showChrome } = autoHide;
   const { available: nativeReady, setImmersive } = native;
+  // Landscape watching hides the controls; turning back to portrait shows them. Only on that
+  // change, so coming into the multiview keeps its controls away until a tap (Blitz D6).
+  const wasLandscapeWatch = useRef(landscapeWatch);
   useEffect(() => {
     if (landscapeWatch) hideChrome();
-    else showChrome();
+    else if (wasLandscapeWatch.current) showChrome();
+    wasLandscapeWatch.current = landscapeWatch;
   }, [landscapeWatch, hideChrome, showChrome]);
   useEffect(() => {
     if (!nativeReady || !landscapeWatch) return;

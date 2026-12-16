@@ -26,6 +26,7 @@ import type { CapturedFrame } from './players';
 import { showsOnHome } from './lib/boards';
 import { useLinearChannels } from './lib/useLinearChannels';
 import { gameOff, matchup } from './lib/format';
+import { sportTabLabel, tabFor } from './lib/sportTabs';
 import { autoBoard, isNamedLayout, layoutInfo, nextLayout, type NamedLayout } from './lib/slots';
 import { useDockTab } from './lib/dockTab';
 import { dockAfterExit } from './lib/fullscreen';
@@ -935,7 +936,12 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     const at = snap?.tiles.find((x) => x.index === a);
     if (a == null || !at) return { tile: 'none', autoMuted: false };
     const held = at.brk.state === 'final' && at.kept;
-    return { tile: `T${a + 1}`, autoMuted: gameOff(at.brk.state) && !held };
+    const g = at.gameId ? snap?.games.find((x) => x.id === at.gameId) : undefined;
+    return {
+      tile: `T${a + 1}`,
+      autoMuted: gameOff(at.brk.state) && !held,
+      game: g ? `${sportTabLabel(tabFor(g))} · ${matchup(g)}` : undefined,
+    };
   })();
 
   const dockProps = {
@@ -964,6 +970,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       setMaster({ masterVolume: v, ...(settings.masterMuted && v > 0 ? { masterMuted: false } : {}) }),
     onMute: toggleMute,
     audio,
+    tiles: snap?.tiles.filter((x) => x.gameId != null).length ?? 0,
+    back: glyphFor(input, 'back') ?? { text: 'Esc', name: 'Escape' },
     layout,
     layoutAuto,
     onLayout: setLayout,
