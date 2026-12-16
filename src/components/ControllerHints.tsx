@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { glyphFor, type HintAction, type InputState } from '../lib/input/activeInput';
+import { glyphFor, type InputState } from '../lib/input/activeInput';
 import { isTextEntry, padTriggers } from '../lib/input/focusNav';
+import { legendHints, type FocusKind, type Trigger } from '../lib/input/legend';
 import type { AppScreen } from './TopBar';
 
 interface Props {
@@ -13,22 +14,25 @@ interface Props {
   adjusting?: boolean;
   /** Every stream is muted (X's label says what it will do). */
   muted?: boolean;
+  /** First-run setup is open on this step (1–9), or null. B skips on step 1, steps back after. */
+  setupStep?: number | null;
 }
-
-type FocusKind = 'typing' | 'slider' | 'tile' | 'card' | 'other';
 
 function focusKind(): FocusKind {
   const el = document.activeElement;
   if (isTextEntry(el)) return 'typing';
   if (el?.closest('[role="slider"], input[type="range"]')) return 'slider';
+  if (el?.closest('#lmenu')) return 'layout';
+  if (el?.closest('[role="menu"], .pop[role="dialog"]')) return 'menu';
   if (el?.closest('[data-tile]')) return 'tile';
+  if (el instanceof HTMLInputElement && el.type === 'checkbox') return 'check';
   if (el?.closest('[data-item-menu]')) return 'card';
   return 'other';
 }
 
 /**
- * What has focus: a text field (the hint offers the Steam keyboard), a slider (A adjusts it), a
- * tile (View opens its menu), a Live card with a menu (hold A).
+ * What has focus: a text field (the hint offers the Steam keyboard), a slider (A adjusts it), the
+ * layout menu or another menu (A chooses, B closes), a tile, a Live card with a menu.
  */
 function useFocusKind(): FocusKind {
   const [kind, setKind] = useState<FocusKind>(focusKind);
@@ -43,10 +47,6 @@ function useFocusKind(): FocusKind {
   }, []);
   return kind;
 }
-
-type Hint = { actions: HintAction[]; label: string; hold?: boolean };
-
-type Trigger = { action: HintAction; label: string };
 
 const sameTriggers = (a: Trigger[], b: Trigger[]) =>
   a.length === b.length && a.every((t, i) => t.action === b[i]?.action && t.label === b[i]?.label);
@@ -76,11 +76,6 @@ function useTriggers(): Trigger[] {
   return list;
 }
 
-/**
- * The button legend along the bottom (ez-002), shown while a controller is the active input.
- * Controller glyphs (Xbox / PlayStation / generic) when a pad is active, keyboard keys otherwise;
- * a hint with no key on the active input is left out.
- */
 export function ControllerHints({
   input,
   deck,
@@ -88,40 +83,23 @@ export function ControllerHints({
   settingsOpen,
   adjusting = false,
   muted = false,
+  setupStep = null,
 }: Props) {
   const focus = useFocusKind();
   const triggers = useTriggers();
-  // A trigger that presses a control (LT: Add to multiview) is named for it, not its usual job.
-  const taken = new Set<HintAction>(triggers.map((t) => t.action));
   const typing = focus === 'typing';
-  const watch = screen === 'watch' && !settingsOpen;
-  const onTile = watch && focus === 'tile';
   const pad = input.active === 'pad';
-  // Holding A opens the menu of a Live card or a tile (a keyboard has the ContextMenu key).
-  const holdMenu = pad && (focus === 'card' || onTile);
-  // A controller adjusts a slider after A; the keyboard's arrows change it at once.
-  const slider = pad && focus === 'slider';
-  const select = typing ? 'Type' : slider ? 'Adjust' : onTile ? 'Select · pin' : 'Select';
-  const hints: Hint[] = adjusting
-    ? [
-        { actions: ['move'], label: 'Change' },
-        { actions: ['activate', 'back'], label: 'Done' },
-      ]
-    : [
-        { actions: ['move'], label: 'Move' },
-        { actions: ['activate'], label: select },
-        ...(holdMenu ? [{ actions: ['activate'], label: 'Options', hold: true } as Hint] : []),
-        { actions: ['back'], label: 'Back' },
-        ...triggers.map((t): Hint => ({ actions: [t.action], label: t.label })),
-        ...(watch ? [{ actions: ['mute'], label: muted ? 'Unmute' : 'Mute' } as Hint] : []),
-        { actions: ['fullscreen'], label: 'Fullscreen' },
-        { actions: ['prevTab', 'nextTab'], label: settingsOpen ? 'Sections' : 'Pages' },
-        ...(watch && !taken.has('volumeDown') && !taken.has('volumeUp')
-          ? [{ actions: ['volumeDown', 'volumeUp'], label: 'Volume' } as Hint]
-          : []),
-        ...(settingsOpen ? [] : [{ actions: ['view'], label: onTile ? 'Tile menu' : 'Side panel' } as Hint]),
-        { actions: ['menu'], label: settingsOpen ? 'Close settings' : 'Settings' },
-      ];
+  const hints = legendHints({
+    screen,
+    // A keyboard's arrows change a slider at once: no "Adjust" step.
+    focus: !pad && focus === 'slider' ? 'other' : focus,
+    settingsOpen,
+    setupStep,
+    adjusting,
+    muted,
+    triggers,
+    holdGlyph: pad ? (glyphFor(input, 'activate')?.text ?? null) : null,
+  });
   const kind = pad ? input.family : 'key';
   return (
     <div className={`ctl-hints k-${kind}`} role="note" aria-label="Controls">
@@ -130,7 +108,6 @@ export function ControllerHints({
         if (glyphs.some((g) => g == null)) return null;
         return (
           <span className="ch" key={`${h.actions.join('+')}${h.hold ? ' hold' : ''}`}>
-            {h.hold && <span className="cl">Hold</span>}
             {glyphs.map((g, i) => (
               <kbd key={i} className="gl" aria-label={g!.name}>
                 {g!.text}

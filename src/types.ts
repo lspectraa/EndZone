@@ -119,6 +119,8 @@ export interface GameView {
   detail?: SportDetail | null;
   /** Up to a handful of team stat rows: label, away, home. Absent when the feed has none. */
   teamStats?: [string, string, string][];
+  /** The league's short name the feed sent with the board (ESPN). Absent when it sent none. */
+  league?: string | null;
 }
 
 /** Optional situation numbers. Each field is shown only when the feed sent it. */
@@ -759,6 +761,11 @@ export interface Settings {
   defaultStreamDelayMs: number;
   /** How long Auto must want a new shape before the grid changes (0–60000). */
   autoLayoutSettleMs: number;
+  /**
+   * First-run setup was finished or skipped (Blitz ez-007). False only on a fresh install (no
+   * settings file yet); setup then opens by itself once. Settings › Run setup again leaves it.
+   */
+  setupDone: boolean;
 }
 
 /** What the desktop shell knows about the display (`get_display_mode`, ez-002). */

@@ -167,6 +167,8 @@ export const DEFAULT_SETTINGS: Settings = {
   bigMomentHoldMs: 15_000,
   defaultStreamDelayMs: 0,
   autoLayoutSettleMs: 8_000,
+  // The browser preview and the tests start set up; `?setup=1` shows the first run.
+  setupDone: true,
 };
 
 export class BridgeError extends Error {}

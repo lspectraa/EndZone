@@ -203,6 +203,7 @@ pub fn load_dir(dir: &Path, max_tiles: usize) -> Result<Fixture, ImportError> {
             season_type: None,
             soccer: None,
             team_stats: Vec::new(),
+            league: None,
         };
         games.push(game.clone());
         let mut t_prev: Option<Millis> = None;

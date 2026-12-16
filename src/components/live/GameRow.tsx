@@ -3,6 +3,7 @@ import type { FavoriteTeam } from '../../lib/favorites';
 import { SelectMark } from '../Hero';
 import { TeamLogo } from '../TeamLogo';
 import { useItemMenu } from '../useItemMenu';
+import { MenuButton } from '../MenuButton';
 import { gameMenu } from './menus';
 import {
   Score,
@@ -47,27 +48,22 @@ export function GameRow({
   const upcoming = game.status === 'scheduled';
   const sportId = sportIdOf(game);
   const menuProps = useItemMenu();
+  const build = () =>
+    gameMenu({
+      game,
+      live: !over && !upcoming,
+      watching: tile != null,
+      pending,
+      selected,
+      favorites,
+      onPlay,
+      onGoWatch,
+      onToggleSelect,
+      onToggleTeam,
+      onOpen,
+    });
   return (
-    <div
-      role="row"
-      className="grow"
-      style={teamVars(game)}
-      {...menuProps(() =>
-        gameMenu({
-          game,
-          live: !over && !upcoming,
-          watching: tile != null,
-          pending,
-          selected,
-          favorites,
-          onPlay,
-          onGoWatch,
-          onToggleSelect,
-          onToggleTeam,
-          onOpen,
-        }),
-      )}
-    >
+    <div role="row" className="grow" style={teamVars(game)} {...menuProps(build)}>
       <button type="button" aria-label={`Open ${title}`} onClick={() => onOpen(game)}>
         <TeamLogo team={game.away} size={22} />
         <span>{game.away.abbr}</span>
@@ -106,6 +102,7 @@ export function GameRow({
       ) : (
         <span />
       )}
+      <MenuButton title={title} build={build} />
     </div>
   );
 }

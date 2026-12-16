@@ -234,6 +234,8 @@ export interface PreviewParams {
   feedFailing: boolean;
   /** `tv=1`: pretend SteamOS Game Mode was detected (ez-002). */
   tv: boolean;
+  /** `setup=1`: a first run, so setup opens by itself (Blitz ez-007). */
+  setup: boolean;
 }
 
 /**
@@ -288,6 +290,7 @@ export function previewParams(search: string): PreviewParams {
     favs: q.get('favs') === 'demo',
     feedFailing: q.get('feeds') === 'failing',
     tv: q.get('tv') === '1',
+    setup: q.get('setup') === '1',
   };
 }
 
@@ -748,6 +751,8 @@ export class BrowserBridge implements Bridge {
     kept: new Set(),
   };
   private preview: PreviewParams;
+  /** `setup=1` shows the first run once per page load. */
+  private setupSeen = false;
   private slots: SlotOverrides;
   /** Tiles whose game is final, and whether each held the audio when it went final. */
   private wentFinal = new Map<number, boolean>();
@@ -968,6 +973,11 @@ export class BrowserBridge implements Bridge {
     }
     if (this.preview.channels && base.savedAddons.length === 0) {
       base = { ...base, savedAddons: [{ name: 'Demo lineup', url: 'https://example.invalid/demo-addon' }] };
+    }
+    if (this.preview.setup && !this.setupSeen) {
+      // One first run per page load; finishing or skipping it saves `setupDone` as usual.
+      this.setupSeen = true;
+      base = { ...base, setupDone: false };
     }
     if (this.preview.favs && base.favoriteTeams.length === 0) {
       await this.load();

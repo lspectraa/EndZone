@@ -466,19 +466,6 @@
   text-transform: none;
   color: var(--mut);
 }
-[data-theme='floodlight'] .dl-bar {
-  height: 9px;
-  border-radius: 0;
-  background: var(--surf-3);
-  transform: skewX(-20deg);
-}
-[data-theme='floodlight'] .dl-bar i {
-  border-radius: 0;
-  background: linear-gradient(90deg, var(--amber-deep), var(--amber));
-}
-[data-theme='floodlight'] .dl.on .dl-bar i {
-  background: linear-gradient(90deg, var(--tally-on-paper), var(--tally));
-}
 [data-theme='floodlight'] .dl.on {
   color: var(--tally-ink);
 }
@@ -1858,7 +1845,8 @@
   margin: 0 0 8px;
 }
 .dscore-v b {
-  font: 800 34px/1 var(--f-num);
+  font: 800 18px/1.1 var(--f-disp);
+  text-transform: uppercase;
   color: var(--amber);
 }
 .dscore-v span {
@@ -1880,8 +1868,11 @@
   font: 600 13px var(--f-ui);
 }
 .dscore li b {
-  color: var(--ink);
-  font-family: var(--f-num);
+  color: var(--mut);
+  font-weight: 600;
+}
+.dscore li.up b {
+  color: var(--amber);
 }
 .dscore-n {
   margin: 0;
@@ -2194,4 +2185,112 @@
   font: 700 10.5px var(--f-num);
   letter-spacing: 0.16em;
   text-transform: uppercase;
+}
+
+/* ----- Home by league (Blitz, ez-009): league chips, sections, off-season strips ----- */
+.fbar .lchip small {
+  margin-left: 6px;
+  font: 700 11px var(--f-num);
+  opacity: 0.8;
+}
+.fbar .lchip .ldot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  vertical-align: 1px;
+  border-radius: 50%;
+  background: var(--tally);
+}
+.fbar .lchip.off {
+  display: inline-flex;
+  align-items: baseline;
+  padding: 8px 14px;
+  font: 800 15px/1.2 var(--f-ui);
+  letter-spacing: 0.03em;
+  color: var(--mut);
+  border: 1px dashed var(--line-2);
+}
+.glist .lg-h {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.lg-slab {
+  position: relative;
+  display: inline-block;
+  padding: 4px 18px 3px 14px;
+  font: 900 18px/1.1 var(--f-disp);
+  text-transform: uppercase;
+  color: var(--amber-ink);
+  isolation: isolate;
+}
+.lg-slab::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--amber);
+  transform: skewX(-14deg);
+}
+.glist .lg-h > span {
+  font: 700 12px var(--f-num);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.offsz {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 6px 0 14px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-2);
+  color: var(--mut);
+  font: 600 12px var(--f-ui);
+}
+.offsz .lg-slab {
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.offsz .lg-slab::before {
+  background: var(--surf-3);
+}
+/* Its own line under Watch, so a narrow card keeps the situation, Select and Watch on one row. */
+.gc .line:has(.hm-src) {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.gc .hm-src {
+  flex-basis: 100%;
+  order: 10;
+  font: 600 11px var(--f-num);
+  color: var(--mut);
+  text-align: right;
+  white-space: nowrap;
+}
+.kebab {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-right: -6px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--mut);
+  font: 800 16px/1 var(--f-ui);
+}
+.kebab:hover,
+.kebab:focus-visible {
+  color: var(--amber);
+}
+.grow {
+  grid-template-columns: 1fr auto auto auto;
+}
+.fl-home .tray .hp-note {
+  max-width: 34ch;
+  font: 600 12px/1.3 var(--f-ui);
+  text-transform: none;
 }

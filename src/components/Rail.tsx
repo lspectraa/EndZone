@@ -1,18 +1,14 @@
 import { matchup } from '../lib/format';
-import { formula, reasonFamily } from '../lib/reasons';
+import { directorLine, reasonFamily } from '../lib/reasons';
+import { gameLeagueName } from '../lib/sportTabs';
 import type { BreakState, GameStatus, GameView, NewsCard, Sport, TileScore, TileView } from '../types';
 import { HeadlineRows } from './news/HeadlineRows';
 
 interface Props {
   now: number;
-  /** Every tile's FeatureScore, best first (the snapshot's `scores`). */
+  /** Every tile's director row, best first (the snapshot's `scores`). Only the order is shown. */
   scores: TileScore[];
   featured: number | null;
-  /** Hysteresis: a challenger needs stickiness + margin more than the featured game. */
-  stickiness?: number;
-  margin?: number;
-  /** Score multiplier for a highlight or replay. */
-  highlightDiscount?: number;
   lookahead?: boolean;
   news: NewsCard[];
   tiles: TileView[];
@@ -75,22 +71,9 @@ function paused(label: string): boolean {
   return label !== 'Live';
 }
 
-function fmt(n: number): string {
-  return String(Number(n.toFixed(2)));
-}
-
-/** FeatureScore as the panel shows it: one decimal, matching the snapshot's 0.1 rounding. */
-function scoreLabel(n: number): string {
-  return n.toFixed(1);
-}
-
-/** Markers after the reason: what kind of picture, and why the score is what it is. */
-function markers(r: TileScore): string[] {
-  const m: string[] = [];
-  if (r.content === 'highlight_or_replay') m.push('Highlight');
-  if (r.anticipation) m.push('Coming up');
-  if (r.garbage) m.push('Garbage time');
-  return m;
+/** "CFB · TEX–LSU": the sport's short label, then the matchup. */
+function rowTitle(game: GameView | undefined, fallback: string): string {
+  return game ? `${gameLeagueName(game)} · ${matchup(game)}` : fallback;
 }
 
 /** Right rail: open tiles, the director list, and headlines that open a summary. */
@@ -98,9 +81,6 @@ export function Rail({
   now,
   scores,
   featured,
-  stickiness = 10,
-  margin = 12,
-  highlightDiscount = 0.55,
   lookahead = true,
   news,
   tiles,
@@ -113,8 +93,6 @@ export function Rail({
     .filter((t) => t.source)
     .slice()
     .sort((a, b) => a.index - b.index);
-  // Scores are unbounded (playoff and sport multipliers), so bars scale to the top score.
-  const top = Math.max(100, ...scores.map((r) => r.score));
   return (
     <aside className="rail" aria-label="Director and news">
       <section className="rail-streams" aria-labelledby="streams-h">
@@ -133,7 +111,7 @@ export function Rail({
                 <li key={t.index} className={`rtile${paused(status) ? ' is-paused' : ''}`}>
                   <div className="rtile-top">
                     <span className="rtile-name">
-                      <span className="rtile-n">{t.index + 1}</span> {title}
+                      <span className="rtile-n">{t.index + 1}</span> {rowTitle(game, title)}
                     </span>
                     <span className="rtile-status">{status}</span>
                   </div>
@@ -164,59 +142,35 @@ export function Rail({
       </section>
       <section aria-labelledby="dir-h">
         <h2 id="dir-h">
-          <b>Director</b> <span>feature score now</span>
+          <b>Director</b> <span>next up, in order</span>
         </h2>
+        {/* Order and reason only: no director score is shown anywhere (Blitz, 2026-12-15). */}
         <ol className="dl-list">
           {scores.map((r, i) => {
-            const excludedLabel = r.breakState === 'live' ? 'Off' : 'Break';
-            const tags = r.excluded ? [] : markers(r);
-            const label = scoreLabel(r.score);
-            const name = r.excluded
-              ? `${r.matchup}: feature score ${label}, excluded, ${excludedLabel}`
-              : `${r.matchup}: feature score ${label}, ${r.reasonText}${
-                  tags.length ? ', ' + tags.join(', ').toLowerCase() : ''
-                }${r.tile === featured ? ', featured' : ''}`;
+            const game = games.find((g) => g.id === r.gameId);
+            const clock = game?.status === 'in_progress' ? game.clockLabel : null;
+            const why = directorLine(r, clock);
+            const title = rowTitle(game, r.matchup);
             return (
               <li
                 key={r.tile}
                 className={`dl r-${reasonFamily(r.reason)}${r.tile === featured ? ' on' : ''}${
                   r.excluded ? ' ex' : ''
                 }`}
-                title={formula(r.breakdown, r.content)}
-                aria-label={name}
+                aria-label={`${i + 1}. ${title}: ${why}${r.tile === featured ? ', featured' : ''}`}
               >
                 <span className="dl-rank">{i + 1}</span>
                 <span className="dl-body">
-                  <span className="dl-n">{r.matchup}</span>
-                  <span className="dl-bar" aria-hidden="true">
-                    <i style={{ width: `${(100 * Math.max(0, r.score)) / top}%` }} />
-                  </span>
-                  <span className="dl-why">
-                    {r.excluded ? (
-                      excludedLabel
-                    ) : (
-                      <>
-                        {r.reasonText}
-                        {tags.map((t) => (
-                          <span key={t} className="dl-tag">
-                            {t}
-                          </span>
-                        ))}
-                      </>
-                    )}
-                  </span>
+                  <span className="dl-n">{title}</span>
+                  <span className="dl-why">{why}</span>
                 </span>
-                <span className="dl-v">{label}</span>
               </li>
             );
           })}
         </ol>
-        <p
-          className="rules"
-          title={`Stickiness ${fmt(stickiness)} + margin ${fmt(margin)}. Hover a row for its score.`}
-        >
-          A cut needs +{fmt(stickiness + margin)} · highlights ×{fmt(highlightDiscount)}
-          {lookahead ? ' · looks ahead' : ''} · breaks never featured
+        <p className="rules">
+          Ranked by what is happening now{lookahead ? ' · looks ahead of delayed streams' : ''} · breaks never
+          featured
         </p>
       </section>
       <section className="news-sec" aria-labelledby="news-h">

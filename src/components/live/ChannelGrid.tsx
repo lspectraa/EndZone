@@ -5,7 +5,7 @@ import { channelStatus, familyOf, nowNext, type ChannelStatus } from '../../lib/
 import { DetailsIcon, PinIcon, PinOutlineIcon, PlayIcon, UnpinIcon } from '../icons';
 import { useItemMenu, type MenuItem } from '../useItemMenu';
 import { TeamLogo } from '../TeamLogo';
-import { padSkip } from '../../lib/input/focusNav';
+import { PAD_PIN, padSkip } from '../../lib/input/focusNav';
 import { channelAbbr, channelKey, matchName } from './bits';
 
 export interface ChannelRow {
@@ -170,6 +170,7 @@ export function ChannelGrid({
                     type="button"
                     className="fbtn sm pin icon"
                     {...padSkip}
+                    {...{ [PAD_PIN]: '' }}
                     aria-pressed={held}
                     aria-label={`${held ? 'Unpin' : 'Pin'} ${ch.name}`}
                     onClick={() => pin(row.key)}

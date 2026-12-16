@@ -18,7 +18,7 @@ import {
   withStatus,
   type LiveFilters,
 } from '../../lib/liveFilters';
-import { loadLiveView, loadPinned, saveLiveView, savePinned } from '../../lib/livePrefs';
+import { loadLiveView, loadPinned, PHONE_VIEW_DEFAULTS, saveLiveView, savePinned } from '../../lib/livePrefs';
 import { recommendGames } from '../../lib/recommend';
 import { visibleTabs } from '../../lib/sportTabs';
 import { themeFor } from '../../lib/sportTheme';
@@ -113,7 +113,7 @@ export function Home({
   );
   const ds = snap.dataStatus;
   // ---- filters and the slate (shared rules with the desktop Live page: lib/liveFilters) ----
-  const [view, setView] = useState(() => loadLiveView('rows'));
+  const [view, setView] = useState(() => loadLiveView('rows', PHONE_VIEW_DEFAULTS));
   const [pinned, setPinned] = useState(loadPinned);
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
@@ -340,7 +340,6 @@ export function Home({
             rows={snap.scores}
             shown={shown}
             slotScores={slotScores}
-            cutLine={snap.slots?.cutLine ?? null}
             onPick={(tile) => onQueuePick?.(tile)}
           />
         </div>

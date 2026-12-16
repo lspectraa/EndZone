@@ -274,6 +274,19 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   bar, logo slots, big scores) beside a stat-only story, then On the multiview, a sideways
   channel grid, Worth a look, Your teams and all games. One filter bar drives the hero, the
   channels and the games. The director's order is not shown as a score.
+- **Home by league (Blitz ez-009).** Group by League (desktop default) puts ★ Your teams first, then
+  one section per league in `LEAGUE_ORDER` (`src/lib/sportTabs.ts`). A league's name is the one
+  its feed sent (`GameView.league`, from the ESPN scoreboard's league abbreviation), else
+  `LEAGUE_FALLBACK_NAMES` (`src/lib/liveConfig.ts`). Followed leagues (`followedTabs`: the
+  college board, favorite sports and extra scoreboards) with no games today show an "off" chip and
+  a collapsed strip.
+- **First-run setup (Blitz ez-007).** `src/components/Setup.tsx` and `src/lib/setup.ts`: nine
+  steps over the app (back layer `BACK.setup`, under Settings so Menu can open Settings over it).
+  It reuses the Settings controls (score source, ESPN personal-use switch, favorite teams, the
+  sources add box, the add-feed form). App opens it when `shouldAutoRunSetup` (`setupDone` false
+  and no sources); finishing or skipping saves `setupDone` (core `Prefs::setup_done`: false in
+  `Prefs::default()`, true for a stored file without the key). Picking a sport only sets
+  `favoriteSports`; the ESPN adapter finds that board's path on its own (`BOARDS`, discovery).
 - **Settings.** A full-screen control room: up to ten sections in a vertical tablist (02 Sources, the source
   manager below; 09 Timing: commercial check, scoreboard and play-by-play polls, big-moment hold, default stream delay;
   Director also has the watermark confidence), each control wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches,

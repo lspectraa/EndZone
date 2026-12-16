@@ -166,23 +166,25 @@ describe('MobileApp', () => {
     expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
   });
 
-  it('shows the director score on the bench, the grid rows and the queue', async () => {
+  it('shows the director’s reason, never a score, on the bench, the grid rows and the queue', async () => {
     const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const bench = document.querySelector('.m-binfo');
-    expect(bench?.textContent ?? '').toMatch(/\d+\.\d/);
-    expect(document.querySelector('.m-sbar')).not.toBeNull();
+    expect(bench?.textContent ?? '').not.toMatch(/\d+\.\d/);
+    expect(document.querySelector('.m-sbar')).toBeNull();
+    expect(document.querySelector('.m-why')).not.toBeNull();
     await user.click(screen.getByRole('button', { name: 'Controls' }));
     await user.click(screen.getByRole('radio', { name: 'Two by two' }));
     const grows = document.querySelector('.m-grows');
-    expect(grows?.textContent ?? '').toMatch(/· \d+\.\d/);
+    expect(grows?.textContent ?? '').not.toMatch(/· \d+\.\d/);
     const t1 = screen.getByRole('button', { name: /^Tile 1:/ });
     t1.focus();
     await user.keyboard('{Enter}{Enter}');
     await screen.findByRole('main', { name: 'Player' });
-    expect(document.querySelector('.m-queue-n')).not.toBeNull();
-    expect(document.querySelector('.m-sbar')).not.toBeNull();
-    expect(screen.getByText(/feature score now|off-screen games need/)).toBeInTheDocument();
+    expect(document.querySelector('.m-queue-n')).toBeNull();
+    expect(document.querySelector('.m-sbar')).toBeNull();
+    expect(screen.getByText(/next up, in order/)).toBeInTheDocument();
+    expect(document.querySelector('.m-queue')?.textContent ?? '').not.toMatch(/\d+\.\d/);
   });
 
   it('lists all games on Live (no Games tab)', async () => {
@@ -291,6 +293,7 @@ describe('MobileApp', () => {
     const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const dock = document.querySelector('.m-dock');
+    await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
     expect(dock).not.toHaveAttribute('data-hidden');
     await user.click(screen.getByRole('slider', { name: 'EndZone volume, all streams' }));
     expect(dock).not.toHaveAttribute('data-hidden');
@@ -298,12 +301,12 @@ describe('MobileApp', () => {
     expect(dock).toHaveAttribute('data-hidden', '1');
   });
 
-  it('a tap on hidden controls only brings them back (Dec 9 audit E12)', async () => {
+  it('the multiview opens with its controls hidden; a tap only brings them back (D6, E12)', async () => {
     const { user, nav, bridge } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     const dock = document.querySelector('.m-dock');
-    await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
     expect(dock).toHaveAttribute('data-hidden', '1');
+    expect(document.querySelector('.m-nav')).toHaveAttribute('data-hidden', '1');
     await user.click(screen.getByRole('button', { name: /^Tile 2:/ }));
     expect(dock).not.toHaveAttribute('data-hidden');
     expect(commands(bridge).filter((c) => c.type === 'feature')).toEqual([]);
@@ -500,14 +503,14 @@ describe('MobileApp', () => {
     expect(shown.textContent).not.toContain('–');
   });
 
-  it('shows the director score in the phone game sheet only, never on Live rows or the stage', async () => {
+  it('shows the director’s reason in the phone game sheet, and never a score', async () => {
     const { user, nav } = await setup();
     expect(screen.queryByText('Director score')).toBeNull();
     await user.click(screen.getByRole('button', { name: /Details for BBB–HOM/ }));
     const sheet = screen.getByRole('dialog', { name: 'Away 1 at Home 1' });
-    const block = within(sheet).getByRole('region', { name: 'Director score' });
-    expect(block.querySelector('.dscore-v b')).toHaveTextContent(/^70$/);
-    expect(within(block).getByRole('list', { name: 'Main factors' })).toHaveTextContent('Situation70');
+    const block = within(sheet).getByRole('region', { name: 'Director' });
+    expect(block.querySelector('.dscore-v b')).not.toHaveTextContent(/70/);
+    expect(block).not.toHaveTextContent(/\d+\.\d/);
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Away 1 at Home 1' })).toBeNull();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
@@ -822,6 +825,15 @@ describe('MobileApp tile menu (desktop TileMenu parity)', () => {
     expect(cc).toHaveAttribute('aria-checked', 'false');
     await user.click(cc);
     expect(cc).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('Controls shows the tiles against the phone’s 4-tile cap', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    await user.click(screen.getByRole('button', { name: 'Controls' }));
+    const sheet = screen.getByRole('dialog', { name: 'Controls' });
+    expect(sheet).toHaveTextContent(/[1-4] of 4 tiles · Auto follows rotation/);
+    expect(document.querySelectorAll('.m-tile:not(.r-hidden)').length).toBeLessThanOrEqual(4);
   });
 });
 

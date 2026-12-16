@@ -63,7 +63,7 @@ reads these and ignores the rest.
 | `team.logo`, `team.logoDark` | Both https URLs on the scoreboard. `logos[]` was absent there. | `logoDark` first, then a `logos[]` entry with rel `dark`, then `logo`. A summary header's `logos[]` (rel `full`/`dark`) is not what this parser reads. |
 | `team.id`, abbreviation, display name, color | Present | Team identity and the monogram fallback colors. |
 | `team.conferenceId` | A number as a string (`"23"`). Not a name. | Not used. Conference chips stay empty for these US boards. Names live on a groups request the app does not make. |
-| `leagues[0].abbreviation` | Present on every board. | Soccer only: both teams' conference becomes that abbreviation ("Premier League", "MLS", "Ligue 1", "English FA Cup", "Eredivisie"), so the conference chip can filter a typed soccer board. |
+| `leagues[0].abbreviation` | Present on every board. | Every board: the game's `league`, the name on Home's league chips and sections (a name in code is only the fallback when a feed sends none). Soccer also: both teams' conference becomes that abbreviation ("Premier League", "MLS", "Ligue 1", "English FA Cup", "Eredivisie"), so the conference chip can filter a typed soccer board. |
 | `broadcasts[].names` | e.g. `["CBS"]`, `["SEC Network"]` | Broadcast labels. `geoBroadcasts` is a parallel list and is not read. |
 | `situation` | See each sport. | Down, distance, yards to go, red zone, possession team id, and `lastPlay.probability.homeWinPercentage` (0–1) when those keys exist. |
 | `competitions[].odds` | Often present: provider name, `details`, `spread`, `overUnder`, moneylines. Sometimes `[null]`. | Not parsed. There is no odds field on the game or in the UI. |

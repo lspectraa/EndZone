@@ -476,6 +476,7 @@ export function PhoneAllGames({
   });
   const cap = view.density === 'rows' ? GAME_LIST_CAP.phoneRows : GAME_LIST_CAP.phoneCards;
   const modes: { id: GroupMode; label: string }[] = [
+    { id: 'league', label: 'League' },
     { id: 'status', label: 'Status' },
     { id: 'conf', label: groupControlLabel(games) },
     { id: 'time', label: 'Start time' },

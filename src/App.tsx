@@ -7,6 +7,8 @@ import type { Quality } from './lib/multiview';
 import { Home } from './components/Home';
 import { Rail } from './components/Rail';
 import { SettingsPanel } from './components/SettingsPanel';
+import { Setup, type PadPress } from './components/Setup';
+import { clampStep, shouldAutoRunSetup } from './lib/setup';
 import type { SectionId } from './components/settings/parts';
 import { ShortcutsSheet } from './components/ShortcutsSheet';
 import { Stage, type SwapRequest } from './components/Stage';
@@ -26,6 +28,7 @@ import type { CapturedFrame } from './players';
 import { showsOnHome } from './lib/boards';
 import { useLinearChannels } from './lib/useLinearChannels';
 import { gameOff, matchup } from './lib/format';
+import { followedTabs, gameLeagueName } from './lib/sportTabs';
 import { autoBoard, isNamedLayout, layoutInfo, nextLayout, type NamedLayout } from './lib/slots';
 import { useDockTab } from './lib/dockTab';
 import { dockAfterExit } from './lib/fullscreen';
@@ -35,7 +38,7 @@ import { favoriteKey, type FavoriteTeam } from './lib/favorites';
 import { breakNotice } from './lib/recommend';
 import { BACK, useBackLayer } from './lib/backStack';
 import { useControllerInput } from './lib/input/useControllerInput';
-import { cycleTabs, navScope, sendKey } from './lib/input/focusNav';
+import { PAD_PIN, cycleTabs, navScope, sendKey } from './lib/input/focusNav';
 import type { PadAction } from './lib/input/gamepad';
 import { glyphFor } from './lib/input/activeInput';
 import { ControllerHints } from './components/ControllerHints';
@@ -91,6 +94,10 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [sourceCount, setSourceCount] = useState(0);
   const [panel, setPanel] = useState<'settings' | null>(null);
+  // First-run setup (ez-007): the open step (1–9), or null. It opens by itself on a first run.
+  const [setupStep, setSetupStep] = useState<number | null>(null);
+  const [padPress, setPadPress] = useState<PadPress | null>(null);
+  const setupChecked = useRef(false);
   // Settings opens on Data from the gear, and on Sources from the Sources button, `S` or a tile.
   const [settingsTab, setSettingsTab] = useState<SectionId>('data');
   const [screen, setScreen] = useState<AppScreen>(() => {
@@ -374,6 +381,39 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       })
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
   }, [bridge, toast]);
+  // Leaving step 8 drops its try-box readout, so arriving (RB from step 7 included) shows Waiting.
+  const setupStepWas = useRef(setupStep);
+  useEffect(() => {
+    if (setupStepWas.current === 8 && setupStep !== 8) setPadPress(null);
+    setupStepWas.current = setupStep;
+  }, [setupStep]);
+  // A first run (no settings saved, no sources): setup opens by itself, once.
+  useEffect(() => {
+    if (!settingsReady || setupChecked.current) return;
+    setupChecked.current = true;
+    if (settingsRef.current.setupDone) return;
+    void bridge
+      .listSources()
+      .then((st) => {
+        if (shouldAutoRunSetup(settingsRef.current, st.sources.length)) setSetupStep(1);
+      })
+      .catch(() => setSetupStep(1));
+  }, [bridge, settingsReady]);
+  /** Finishing or skipping setup saves it, so it does not open again on the next launch. */
+  const endSetup = useCallback(
+    (patch: Partial<Settings> = {}) => {
+      setSetupStep(null);
+      setPadPress(null);
+      void bridge
+        .saveSettings({ ...patch, setupDone: true })
+        .then((saved) => {
+          settingsRef.current = saved;
+          setSettings(saved);
+        })
+        .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
+    },
+    [bridge, toast],
+  );
 
   const send = useCallback(
     async (cmd: Command) => {
@@ -709,6 +749,19 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       0,
     );
   const onPadAction = (a: PadAction) => {
+    if (setupStep != null) {
+      // Setup is open: LB / RB move between steps (or Settings' sections when Menu opened it
+      // over setup); Menu still opens Settings. The rest wait until setup is done.
+      // Step 8's try box records a press only while that step is already showing and Settings
+      // is not over it. RB into the step, LB / RB under Settings, and Menu must not stick.
+      const onTryStep = setupStep === 8 && !panel && a !== 'prevTab' && a !== 'nextTab' && a !== 'menu';
+      if (onTryStep) setPadPress({ action: a, at: performance.now() });
+      if (a !== 'menu' && a !== 'prevTab' && a !== 'nextTab') return;
+      if (!panel && a !== 'menu') {
+        setSetupStep((n) => (n == null ? n : clampStep(n + (a === 'nextTab' ? 1 : -1))));
+        return;
+      }
+    }
     switch (a) {
       case 'mute':
         // Same as M: every stream. One tile's sound is in its menu (View).
@@ -717,6 +770,21 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       case 'fullscreen':
         goFullscreen();
         return;
+      case 'pin': {
+        // R3: pin or unpin the focused multiview tile. On a Live channel card it presses the
+        // card's own pin. Enter is the keyboard's pin, a tile's menu has it too.
+        if (panel || document.querySelector('[aria-modal="true"]')) return;
+        const el = document.activeElement;
+        const tile = el?.closest<HTMLElement>('[data-tile]');
+        if (screen === 'watch' && tile) {
+          void send({ type: 'toggle_pin', tile: Number(tile.dataset.tile) });
+          return;
+        }
+        const own = el?.closest('[data-item-menu]')?.querySelector<HTMLElement>(`[${PAD_PIN}]`);
+        if (own) own.click();
+        else toast('Focus a multiview tile to pin it');
+        return;
+      }
       case 'prevTab':
       case 'nextTab': {
         const step = a === 'nextTab' ? 1 : -1;
@@ -924,7 +992,12 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     const at = snap?.tiles.find((x) => x.index === a);
     if (a == null || !at) return { tile: 'none', autoMuted: false };
     const held = at.brk.state === 'final' && at.kept;
-    return { tile: `T${a + 1}`, autoMuted: gameOff(at.brk.state) && !held };
+    const g = at.gameId ? snap?.games.find((x) => x.id === at.gameId) : undefined;
+    return {
+      tile: `T${a + 1}`,
+      autoMuted: gameOff(at.brk.state) && !held,
+      game: g ? `${gameLeagueName(g)} · ${matchup(g)}` : undefined,
+    };
   })();
 
   const dockProps = {
@@ -953,6 +1026,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       setMaster({ masterVolume: v, ...(settings.masterMuted && v > 0 ? { masterMuted: false } : {}) }),
     onMute: toggleMute,
     audio,
+    tiles: snap?.tiles.filter((x) => x.gameId != null).length ?? 0,
+    back: glyphFor(input, 'back') ?? { text: 'Esc', name: 'Escape' },
     layout,
     layoutAuto,
     onLayout: setLayout,
@@ -1102,6 +1177,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
                 }
               : null
           }
+          followed={followedTabs(settings.favoriteSports, settings.espnSportPaths)}
           bridge={bridge}
           detailRev={snap.detailRev ?? 0}
           onOpenNews={setSummaryId}
@@ -1210,9 +1286,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           now={snap?.now ?? 0}
           scores={snap?.scores ?? []}
           featured={snap?.featured ?? null}
-          stickiness={settings.directorStickiness}
-          margin={settings.directorMargin}
-          highlightDiscount={settings.highlightDiscount}
           lookahead={settings.directorLookahead}
           news={snap?.news ?? []}
           tiles={snap?.tiles ?? []}
@@ -1231,6 +1304,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           deck={deck}
           screen={screen}
           settingsOpen={panel != null}
+          setupStep={setupStep}
           adjusting={adjusting}
           muted={settings.masterMuted}
         />
@@ -1263,6 +1337,36 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           }}
         />
       )}
+      {setupStep != null && (
+        <Setup
+          bridge={bridge}
+          settings={settings}
+          games={games}
+          step={setupStep}
+          input={input}
+          display={display}
+          layout={layoutPref}
+          directorOn={snap?.directorOn ?? true}
+          sources={sourceCount}
+          lastPress={padPress}
+          onStep={(n) => setSetupStep(clampStep(n))}
+          onChange={(s) => {
+            settingsRef.current = s;
+            setSettings(s);
+          }}
+          onLayout={(id) => {
+            setLayoutPref(id);
+            savePref('endzone.layout', id);
+          }}
+          onDirector={(on) => void send({ type: 'set_director', on })}
+          onSources={setSourceCount}
+          onSkip={(demo) => endSetup(demo ? { dataAdapter: 'demo' } : {})}
+          onFinish={(to) => {
+            endSetup();
+            setScreen(to);
+          }}
+        />
+      )}
       {panel === 'settings' && (
         <SettingsPanel
           bridge={bridge}
@@ -1283,6 +1387,13 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onNudgeDelay={(tile, delta) => void send({ type: 'nudge_delay', tile, delta_ms: delta })}
           onFollowPicture={(tile, follow) => void send({ type: 'set_delay_follow', tile, on: follow })}
           appUpdate={appUpdate}
+          onRunSetup={() => {
+            // Run setup again: from step 1, with every current choice kept. A press from a
+            // previous step 8 must not still be sitting in the try box.
+            setPadPress(null);
+            setPanel(null);
+            setSetupStep(1);
+          }}
         />
       )}
       {sheet && <ShortcutsSheet onClose={() => setSheet(false)} />}

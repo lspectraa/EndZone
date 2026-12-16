@@ -506,7 +506,7 @@ const CARDS: [EntryKind, string, string][] = [
   ['tuner', 'Antenna tuner', 'Its address on your network, like 192.168.1.20.'],
 ];
 
-function AddBox({
+export function AddBox({
   bridge,
   empty,
   onSaved,

@@ -225,6 +225,11 @@ pub struct Prefs {
         deserialize_with = "ms_or::<_, { AutoLayoutConfig::SETTLE.default }>"
     )]
     pub auto_layout_settle_ms: u64,
+    /// First-run setup was finished or skipped (Blitz ez-007). A fresh install has no settings
+    /// file, so it starts false and setup opens by itself once. A settings file saved before
+    /// setup existed has no key: that user is already set up, so a missing key reads as true.
+    #[serde(default = "default_true")]
+    pub setup_done: bool,
 }
 
 fn default_auto_layout_settle() -> u64 {
@@ -290,6 +295,7 @@ impl Default for Prefs {
             big_moment_hold_ms: BigMomentConfig::HOLD.default,
             default_stream_delay_ms: LatencyConfig::DEFAULT_DELAY.default,
             auto_layout_settle_ms: AutoLayoutConfig::SETTLE.default,
+            setup_done: false,
         }
     }
 }
@@ -1870,6 +1876,28 @@ mod tests {
         .engine_config()
         .director;
         assert_eq!(c, fresh, "the retired keys drive nothing");
+    }
+
+    #[test]
+    fn setup_runs_once_on_a_fresh_install_and_never_for_an_existing_file() {
+        // No settings file: the shell starts from the defaults, so setup opens.
+        assert!(!Prefs::default().setup_done);
+        // A file saved before setup existed has no key: that user is already set up.
+        let old: Prefs = serde_json::from_str(r#"{"masterVolume": 40}"#).unwrap();
+        assert!(old.setup_done);
+        // Finishing or skipping setup saves it, and a saved false stays false until then.
+        let done = Prefs::default()
+            .patched(&serde_json::json!({ "setupDone": true }))
+            .unwrap();
+        assert!(done.setup_done);
+        let json = serde_json::to_value(&done).unwrap();
+        assert_eq!(json["setupDone"], serde_json::json!(true));
+        let fresh = serde_json::to_string(&Prefs::default()).unwrap();
+        let reloaded: Prefs = serde_json::from_str(&fresh).unwrap();
+        assert!(!reloaded.setup_done, "a fresh file keeps setup pending");
+        // Running setup again from Settings changes nothing else.
+        let again = done.patched(&serde_json::json!({})).unwrap();
+        assert_eq!(again, done);
     }
 
     #[test]

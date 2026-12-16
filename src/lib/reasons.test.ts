@@ -1,5 +1,4 @@
-import { breakdown } from '../test/fixtures';
-import { contentTag, formula, reasonFamily } from './reasons';
+import { contentTag, directorLine, reasonFamily, reasonLabel } from './reasons';
 
 describe('reasons', () => {
   it('puts every reason in a family', () => {
@@ -18,20 +17,28 @@ describe('reasons', () => {
     expect(contentTag('unknown')).toBeNull();
   });
 
-  it('writes the FeatureScore formula and leaves out factors that do nothing', () => {
-    expect(formula(breakdown(85), 'live_gameplay')).toBe('Situation 85 = 85');
-    expect(
-      formula(
-        breakdown(208.7, {
-          situation: 85,
-          sportWeight: 1.3,
-          playoff: 2.2,
-          content: 0.55,
-          userTeam: 35,
-          anticipation: 40,
-        }),
-        'highlight_or_replay',
-      ),
-    ).toBe('Situation 85 × sport 1.3 × playoff 2.2 × highlight 0.55 + team 35 + coming up 40 = 208.7');
+  it('labels every reason in plain words, as the core does', () => {
+    expect(reasonLabel('red_zone')).toBe('Red zone');
+    expect(reasonLabel('upset')).toBe('Upset alert');
+    expect(reasonLabel('close_late')).toBe('Close & late');
+    expect(reasonLabel('pinned')).toBe('Pinned by you');
+  });
+
+  it('writes a director row as its reason and the feed clock, never a score', () => {
+    const base = {
+      reason: 'red_zone' as const,
+      content: 'live_gameplay' as const,
+      anticipation: false,
+      garbage: false,
+      excluded: false,
+      breakState: 'live',
+    };
+    expect(directorLine(base, 'Q4 4:12')).toBe('Red zone, Q4 4:12');
+    expect(directorLine({ ...base, reason: 'upset' })).toBe('Upset alert');
+    expect(directorLine({ ...base, content: 'highlight_or_replay', anticipation: true })).toBe(
+      'Red zone · highlight · coming up',
+    );
+    expect(directorLine({ ...base, excluded: true, breakState: 'break' })).toBe('In a break');
+    expect(directorLine({ ...base, excluded: true })).toBe('Not featured now');
   });
 });

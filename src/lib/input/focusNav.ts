@@ -169,6 +169,9 @@ export const PAD_SKIP = 'data-pad-skip';
 /** Spread on such a control. */
 export const padSkip = { [PAD_SKIP]: '' } as const;
 
+/** A card's own pin, which R3 presses while focus is on that card (a Live channel card). */
+export const PAD_PIN = 'data-pad-pin';
+
 /**
  * A control a controller button presses while it shows, in place of that button's usual action:
  * `data-pad-trigger="volumeDown"` (LT) on the Live page's "Add to multiview". `data-pad-label`

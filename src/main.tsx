@@ -8,6 +8,7 @@ import './styles/app.css';
 import './styles/floodlight.css';
 import './styles/multiview.css';
 import './styles/settings.css';
+import './styles/setup.css';
 import './styles/news.css';
 import './styles/controller.css';
 

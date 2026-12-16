@@ -5,7 +5,7 @@ import { PICTURE_MODES, pictureHint, pictureLabel, type PictureMode } from '../l
 import type { GameView, Settings, TileView, UiSnapshot } from '../types';
 import { Icon, Meter, Segmented, Sheet, Switch, type IconName } from './parts';
 import type { NativeView } from './lib/useNativeMedia';
-import type { LayoutChoice } from './lib/tileSlots';
+import { MAX_MOBILE_TILES, type LayoutChoice } from './lib/tileSlots';
 import { gameFor, playableHere, scoreLine, statusLine, tileName } from './lib/view';
 
 /** Control deck: EndZone volume (over the phone's media volume), audio, score sync, director, layout, view. */
@@ -163,7 +163,12 @@ export function ControlsSheet({
       <div className="m-card">
         <div className="m-card-h">
           <b>Layout</b>
-          <small>Auto follows rotation and how many games are on</small>
+          <small>
+            {snap.slots
+              ? `${snap.slots.order.length} of ${MAX_MOBILE_TILES} tiles · `
+              : `Up to ${MAX_MOBILE_TILES} tiles · `}
+            Auto follows rotation and how many games are on
+          </small>
         </div>
         <Segmented
           label="Layout"
