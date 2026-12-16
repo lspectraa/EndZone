@@ -2387,6 +2387,13 @@
 .home-row > .gc.marquee {
   scroll-snap-align: start;
 }
+/* A mouse drag (useRowScroll) moves the row freely; it snaps again on release. */
+.home-row.is-dragging,
+.m-row.is-dragging {
+  cursor: grabbing;
+  scroll-snap-type: none;
+  user-select: none;
+}
 .gc.marquee {
   display: flex;
   flex: none;
