@@ -474,10 +474,15 @@ fn agents_md_news_rule_is_current() {
 #[test]
 fn no_logo_image_files_ship_with_the_app() {
     let root = repo_root();
-    let allowed = [root.join("public/favicon.png")];
+    let favicon = root.join("public/favicon.png");
+    // ez-011: the marquee kit is procedural sport line art (white SVG), not a team logo or a photo.
+    let thumbs = root.join("src/assets/thumbs");
     let extra: Vec<String> = bundled_images(&root)
         .into_iter()
-        .filter(|p| !allowed.contains(p))
+        .filter(|p| p != &favicon)
+        .filter(|p| {
+            !(p.starts_with(&thumbs) && p.extension().and_then(|e| e.to_str()) == Some("svg"))
+        })
         .map(|p| p.display().to_string())
         .collect();
     assert!(
