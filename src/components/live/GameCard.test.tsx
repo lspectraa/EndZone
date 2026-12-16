@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { kickoffLabel } from '../../lib/format';
 import { game } from '../../test/fixtures';
@@ -74,6 +74,42 @@ describe('GameCard', () => {
     expect(screen.getByText('24')).not.toHaveClass('lose');
     expect(screen.getByText('Final · highlights in News')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Watch/ })).toBeNull();
+  });
+
+  it('keeps Watch, select and ⋮ in the hover row, apart from the title and stars', () => {
+    const { container } = card();
+    const hover = container.querySelector<HTMLElement>('.mq-hover')!;
+    // floodlight.css does not render this row until the card is hovered or holds focus, which
+    // takes these three out of the tab order and the accessibility tree (styles/marquee.test.ts).
+    expect(within(hover).getByRole('button', { name: /^Watch / })).toBeInTheDocument();
+    expect(within(hover).getByRole('checkbox', { name: /^Select / })).toBeInTheDocument();
+    expect(within(hover).getByRole('button', { name: /^Options for / })).toBeInTheDocument();
+    expect(hover.querySelector('.mq-open, .hm-star')).toBeNull();
+    expect(hover).toHaveAttribute('data-pad-skip');
+  });
+
+  it('gives focus back to ⋮ through its card when a keyboard-opened menu closes', () => {
+    const { container } = card();
+    const li = container.querySelector<HTMLElement>('li[data-focus-card]')!;
+    const kebab = screen.getByRole('button', { name: /^Options for / });
+    kebab.focus();
+    fireEvent.click(kebab, { detail: 0 });
+    expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
+    // While the menu has focus the card's hover row is hidden, so ⋮ refuses focus once.
+    const real = HTMLElement.prototype.focus;
+    let refused = false;
+    kebab.focus = function (this: HTMLElement, opts?: FocusOptions) {
+      if (!refused) {
+        refused = true;
+        return;
+      }
+      real.call(this, opts);
+    };
+    const cardFocus = vi.spyOn(li, 'focus');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(cardFocus).toHaveBeenCalled();
+    expect(document.activeElement).toBe(kebab);
   });
 
   it('reads Tonight and the start time from the page clock', () => {

@@ -3685,7 +3685,7 @@ li.m-mini {
   height: auto;
   padding: 0;
   overflow: hidden;
-  background: #0d0f12;
+  background: var(--surf);
   clip-path: none;
 }
 .m-hero.billboard .bb-copy {
@@ -3707,7 +3707,7 @@ li.m-mini {
   gap: 16px;
   margin: 0;
   font: 800 42px/0.9 var(--f-disp);
-  color: #fff;
+  color: var(--ink);
 }
 .m-hero.billboard .bb-names {
   display: flex;
@@ -3732,6 +3732,8 @@ li.m-mini {
   overflow-x: auto;
   list-style: none;
   scroll-snap-type: x mandatory;
+  /* A snapped card lines up with the page gutter, not the screen edge. */
+  scroll-padding-inline: var(--m-pad);
 }
 .m-tv {
   flex: none;

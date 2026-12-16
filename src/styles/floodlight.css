@@ -2325,9 +2325,14 @@
   min-height: 214px;
   clip-path: polygon(8% 0, 100% 0, 100% 100%, 0 100%);
 }
-.feat.billboard .bb-art .thumb-art {
+/* The art fills the banner however tall the copy beside it grows (and on the phone, its box):
+   `.mq-frame` has no height of its own, so the art can't take a percentage of it. */
+.billboard .bb-art > .mq-frame {
+  position: absolute;
+  inset: 0;
+}
+.billboard .bb-art .thumb-art {
   height: 100%;
-  min-height: 214px;
 }
 .feat.billboard .bb-where,
 .feat.billboard .bb-names {
@@ -2374,15 +2379,18 @@
 .feat.billboard .hd {
   flex-wrap: wrap;
 }
+/* overflow-x clips at the padding box on both axes, so the padding holds the focus ring (4px +
+   4px offset) plus the hover lift (5px) or the controller's 1.03 scale on every side. The side
+   margins give that room back, so the first card still lines up with the heading. */
 .home-row {
   display: flex;
   gap: 18px;
-  margin: 0;
-  padding: 8px 4px 18px;
+  margin: 0 -10px;
+  padding: 14px 14px 18px;
   overflow-x: auto;
   list-style: none;
   scroll-snap-type: x mandatory;
-  scroll-padding-inline: 8px;
+  scroll-padding-inline: 14px;
 }
 .home-row > .gc.marquee {
   scroll-snap-align: start;
@@ -2408,6 +2416,14 @@
 .gc.marquee::before {
   display: none;
 }
+/* The state shows on the art (T2): no paused stripe box and no faded final card, so the text
+   under the art keeps its contrast. */
+.gc.marquee.is-paused:not(.is-picked) {
+  background: transparent;
+}
+.gc.marquee.is-final {
+  opacity: 1;
+}
 .gc.marquee:hover,
 .gc.marquee:focus-within {
   transform: translateY(-5px);
@@ -2417,6 +2433,19 @@
 .gc.marquee.is-picked:focus-within {
   background: transparent;
   color: var(--ink);
+}
+/* A picked TV card stays on the dark page: none of the paper card's ink. */
+.gc.marquee.is-picked .sel {
+  color: var(--mut);
+}
+.gc.marquee.is-picked .sel:hover,
+.gc.marquee.is-picked .sel:focus-within,
+.gc.marquee.is-picked .hm-star[aria-pressed='true'] {
+  color: var(--amber);
+}
+.gc.marquee.is-picked .sel:hover input,
+.gc.marquee.is-picked .sel:focus-within input {
+  border-color: var(--amber);
 }
 html.ez-pad .gc.marquee:focus {
   transform: scale(1.03);
@@ -2472,9 +2501,7 @@ html.ez-pad .gc.marquee:focus {
   place-items: center;
   border-radius: 50%;
   transform: translate(-50%, -50%);
-  background:
-    radial-gradient(circle, rgba(0, 0, 0, 0.42) 45%, rgba(0, 0, 0, 0) 70%),
-    var(--disc, #15171b);
+  background: radial-gradient(circle, rgba(0, 0, 0, 0.42) 45%, rgba(0, 0, 0, 0) 70%), var(--disc, #15171b);
   box-shadow: inset 0 0 0 2px var(--edge, #5b606b);
   color: #fff;
   font: 800 14px/1 var(--f-disp);
@@ -2487,9 +2514,7 @@ html.ez-pad .gc.marquee:focus {
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
 }
 .mk.is-dashed {
-  background:
-    radial-gradient(circle, rgba(0, 0, 0, 0.2) 45%, rgba(0, 0, 0, 0) 70%),
-    #15171b;
+  background: radial-gradient(circle, rgba(0, 0, 0, 0.2) 45%, rgba(0, 0, 0, 0) 70%), #15171b;
   box-shadow: none;
   border: 2px dashed var(--edge, #5b606b);
 }
@@ -2544,12 +2569,16 @@ html.ez-pad .gc.marquee:focus {
   border-radius: 50%;
   background: #1a0200;
 }
-.mq-pill.is-final {
+/* The `.gc` forms outrank the old card's `.gc .hm-status.is-final` (muted ink), which would put
+   grey on the paper pill, and its picked-card amber on the dark one. The phone card is no `.gc`. */
+.mq-pill.is-final,
+.gc .mq-pill.hm-status.is-final {
   background: var(--paper, #f3efe6);
-  color: #0b0b0c;
+  color: var(--on-paper, #0b0b0c);
 }
 .mq-pill.is-soon,
-.mq-pill.is-paused {
+.mq-pill.is-paused,
+.gc .mq-pill.hm-status.is-paused {
   color: var(--amber, #ffb547);
   border: 1px solid rgba(255, 181, 71, 0.5);
 }
@@ -2628,9 +2657,11 @@ html.ez-pad .gc.marquee:focus {
   color: var(--mut);
   font-weight: 600;
 }
+/* 24px: the WCAG 2.2 minimum target size (2.5.8). */
 .gc.marquee .hm-star {
-  width: 22px;
-  height: 22px;
+  flex: none;
+  width: 24px;
+  height: 24px;
 }
 .mq-sub {
   position: relative;
@@ -2643,19 +2674,23 @@ html.ez-pad .gc.marquee:focus {
   color: var(--tally, #ff5247);
   font-weight: 800;
 }
+/* Watch · select · ⋮ replace the sub line on hover or focus (T2). Hidden, they are not rendered,
+   so they are out of the tab order and the accessibility tree (`display`, not `opacity`; the
+   select word sets its own `visibility`, so that can't hide it). Focus on the card shows them, so
+   Tab reaches them from there. The row's bottom padding holds the 30px controls, which sit
+   centred on the shorter sub line. */
 .mq-hover {
   position: absolute;
-  inset: 0;
-  display: flex;
+  inset: 50% 0 auto;
+  display: none;
   gap: 6px;
   align-items: center;
-  opacity: 0;
-  pointer-events: none;
+  min-height: 32px;
+  transform: translateY(-50%);
 }
 .gc.marquee:hover .mq-hover,
 .gc.marquee:focus-within .mq-hover {
-  opacity: 1;
-  pointer-events: auto;
+  display: flex;
 }
 .gc.marquee:hover .mq-rest,
 .gc.marquee:hover .mq-reason,
