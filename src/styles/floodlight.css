@@ -2256,9 +2256,17 @@
 .offsz .lg-slab::before {
   background: var(--surf-3);
 }
+/* Its own line under Watch, so a narrow card keeps the situation, Select and Watch on one row. */
+.gc .line:has(.hm-src) {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
 .gc .hm-src {
+  flex-basis: 100%;
+  order: 10;
   font: 600 11px var(--f-num);
   color: var(--mut);
+  text-align: right;
   white-space: nowrap;
 }
 .kebab {

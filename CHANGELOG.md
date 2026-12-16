@@ -2,6 +2,35 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Blitz redesign: control panel, onboarding, Home by league (2026-12-15)
+
+Spectra approved the "A · Blitz" design on 2026-12-15 (backlog ez-001, ez-007, ez-009).
+
+- **Controller.** R3 (right-stick click) pins and unpins the focused multiview tile. A on a tile
+  now selects it and makes it main, like a click; it used to pin it. The keyboard's Enter still
+  pins when no controller is connected. X mute all, Y game fullscreen, hold A options, B back,
+  LB/RB pages and Menu Settings are unchanged. The hint bar, the Shortcuts sheet and
+  `docs/CONTROLLER.md` use the approved legend.
+- **No numbers from the director.** The side panel's Director list, the game sheet and the phone
+  show each game's place in line and its reason ("Close & late, Q4 4:05", "Upset alert"), not a
+  score, bar or formula.
+- **Control panel (ez-001).** The dock shows what you hear ("♪ Hearing T1 ·" with the league and game), the
+  tucked dock tab shows "4 tiles · ♪ T1", and the layout menu has a Back chip. Up to 8 tiles on
+  desktop and Steam Deck, 4 on Android. The phone's multiview opens with its controls tucked away
+  until a tap.
+- **Home by league (ez-009).** Group by League is first and the desktop default, with ★ Your teams
+  on top. League chips carry game and live counts; a followed league with no games today keeps
+  an "off" chip and a collapsed "off-season · no games today" strip. League names come from the
+  ESPN scoreboard (`leagues[0].abbreviation`, now `Game.league`); NFL, NBA, MLB, NHL, CFB, CBB and
+  Soccer are only the fallback (Spectra's approved override of the generic-names rule). Cards and
+  rows get a ⋮ options button, and live cards say "from your sources", never a network name.
+- **First-run setup (ez-007).** Nine steps (Welcome, Score data, Sports, Teams, Streams, Layout +
+  director, News, Controller, All set) open by itself on a first run. Steps 02–08 can be skipped,
+  and Skip setup is on every step. Picking a sport favorites it, and its scoreboard is found on
+  its own; typing a path stays an optional advanced field in Settings › Data. Six sports are
+  tagged Limited. Settings gets Run setup again. A new `setupDone` setting (false only on a fresh
+  install; older settings files load as done) keeps it from opening twice.
+
 ## [Unreleased] — Controller follow-up: one mode, native pads (2026-12-14)
 
 Requested by Spectra after a first test with a controller on Windows.

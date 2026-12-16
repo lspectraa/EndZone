@@ -75,6 +75,16 @@ const OPEN_DIRECTOR = `(async () => {
   await wait(300);
   return Boolean(tab && meter);
 })()`;
+// First-run setup: wait for it to open, then press Next until step `n`.
+const SETUP_STEP = (n) => `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 20 && !document.querySelector('.su-screen'); i++) await wait(100);
+  for (let i = 1; i < ${n}; i++) {
+    [...document.querySelectorAll('.su-foot button')].at(-1)?.click();
+    await wait(250);
+  }
+  return Boolean(document.querySelector('.su-screen'));
+})()`;
 // Settings › Sources (ADR-014). `sources=demo` seeds placeholder entries (one failing, one
 // paused); without it the list is empty. Each setup opens Settings from the top-bar Sources
 // button (the shortcut under test) and then drives the section like a user would.
@@ -309,6 +319,26 @@ const SHOTS = MOCKUP
         sizes: ['1440x900'],
         regions: { final: '.ov.fin' },
       },
+      // First-run setup (Blitz ez-007): `setup=1` makes the preview a first run. Each shot walks
+      // Next to its step, so a step that clips or overflows at Steam Deck size fails the audit.
+      ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
+        name: `setup-step-${n}`,
+        query: '?frame=47&freeze=1&screen=live&setup=1',
+        sizes: n === 1 ? ['1440x900', '1280x800'] : ['1280x800'],
+        regions: { setup: '.su-screen', step: '.su-main', foot: '.su-foot' },
+        setup: SETUP_STEP(n),
+      })),
+      {
+        name: 'home-by-league',
+        query: '?frame=47&freeze=1&screen=live&slate=multi',
+        sizes: ['1280x800'],
+        regions: { chips: '.lchips', league: '.glist .lg-h' },
+        setup: `(async () => {
+          document.querySelector('.glist')?.scrollIntoView({ block: 'start' });
+          await new Promise((r) => setTimeout(r, 300));
+          return Boolean(document.querySelector('.lchips'));
+        })()`,
+      },
       {
         name: 'no-games-on',
         query: '?frame=47&freeze=1&nogames=1',
@@ -474,7 +504,9 @@ function auditInPage(regionSelectors) {
     if (cs.display === 'none' || cs.visibility === 'hidden') continue;
     if (el.clientWidth < 2 || el.clientHeight < 2) continue;
     // Strips that scroll or crawl by design (the score crawl, the clip row, settings).
-    if (el.closest('.ticker, .cliprow, .sr-only, .hov, .set-screen, .dock, .strip')) continue;
+    if (el.closest('.ticker, .cliprow, .sr-only, .hov, .dock, .strip')) continue;
+    // Settings scrolls by design; first-run setup (also a .set-screen) is audited.
+    if (el.closest('.set-screen:not(.su-screen)')) continue;
     if (!el.textContent.trim()) continue;
     const clipsX = ['hidden', 'clip'].includes(cs.overflowX) && el.scrollWidth > el.clientWidth + 1;
     const clipsY = ['hidden', 'clip'].includes(cs.overflowY) && el.scrollHeight > el.clientHeight + 2;

@@ -44,7 +44,7 @@ reports the same press, only the first one counts. The other is dropped inside a
 | R3 (right-stick click) | R3 | right-stick click | — | Enter (on a tile) | Pin or unpin the focused multiview tile. On a Live channel card: its pin. Elsewhere a toast says where it works |
 | X | □ | Y | 3 | M | Mute or unmute every stream. One tile's sound is in its menu (View) |
 | Y | △ | X | 4 | F (on the Multiview) | Game fullscreen: hides the app chrome so the multiview fills the window. It does not change app fullscreen (the OS window). From Live or News, Y opens the Multiview first (F does nothing there). Again turns it off. In Steam Game Mode the window stays fullscreen |
-| LB / RB | L1 / R1 | L / R | — | — | Previous / next page (Live · Multiview · News), from any page; an open menu closes. In Settings: previous / next section. Another dialog stays until B closes it |
+| LB / RB | L1 / R1 | L / R | — | — | Previous / next page (Live · Multiview · News), from any page; an open menu closes. In Settings: previous / next section. In first-run setup: previous / next step. Another dialog stays until B closes it |
 | LT / RT | L2 / R2 | ZL / ZR | — | − / + (or =) | Volume down / up. While games are selected on the Live page: LT adds them to the multiview, RT clears them (the picks bar) |
 | View | Create | − | — | ContextMenu key or Shift+F10 (on a tile) | The side panel, on every page. On a focused multiview tile: that tile's menu |
 | Menu | Options | + | — | — | Open / close Settings, from every page and during setup |
@@ -235,6 +235,22 @@ other key, or a click or tap, hides the bar. What it shows:
 
 Each chip has a spoken name, so a screen reader says "Circle", not "○", and "Right stick click" for R3.
 Setup's controller step (step 8) lists the same buttons with a live test.
+
+## First-run setup
+
+Setup (`src/components/Setup.tsx`, Blitz ez-007) opens by itself on a first run: no settings file
+yet and no sources. Settings › Run setup again (under the section list, and the First-run setup row
+in 01 Data) opens it from step 1 with every choice kept.
+
+- **B / Esc:** on step 1, Skip setup; after that, one step back. The on-screen Skip setup (top right)
+  is on every step. Skipping or finishing saves `setupDone`, so setup does not open again.
+- **LB / RB:** previous / next step. Steps 02–08 can be skipped with Next.
+- **Menu:** opens Settings over setup; B closes Settings first, then setup goes on.
+- **X, Y, R3, LT / RT, View** do nothing while setup is open (no mute, fullscreen or pin behind it).
+  Step 8's "Try it" box shows each button pressed. A and B pressed while the box has focus light up
+  there instead of moving on or going back; the D-pad still moves focus away.
+- **Focus order:** the step's content top to bottom, then Back, then Next. The step list is not a
+  focus stop.
 
 While a controller is connected, a keyboard's Enter counts as its A (that is what a Steam layout
 sends), so on a tile it selects. With no controller connected, Enter pins the focused tile.

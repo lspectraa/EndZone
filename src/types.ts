@@ -750,6 +750,11 @@ export interface Settings {
   defaultStreamDelayMs: number;
   /** How long Auto must want a new shape before the grid changes (0–60000). */
   autoLayoutSettleMs: number;
+  /**
+   * First-run setup was finished or skipped (Blitz ez-007). False only on a fresh install (no
+   * settings file yet); setup then opens by itself once. Settings › Run setup again leaves it.
+   */
+  setupDone: boolean;
 }
 
 /** What the desktop shell knows about the display (`get_display_mode`, ez-002). */

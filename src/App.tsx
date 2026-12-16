@@ -7,6 +7,8 @@ import type { Quality } from './lib/multiview';
 import { Home } from './components/Home';
 import { Rail } from './components/Rail';
 import { SettingsPanel } from './components/SettingsPanel';
+import { Setup, type PadPress } from './components/Setup';
+import { clampStep, shouldAutoRunSetup } from './lib/setup';
 import type { SectionId } from './components/settings/parts';
 import { ShortcutsSheet } from './components/ShortcutsSheet';
 import { Stage, type SwapRequest } from './components/Stage';
@@ -92,6 +94,10 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [sourceCount, setSourceCount] = useState(0);
   const [panel, setPanel] = useState<'settings' | null>(null);
+  // First-run setup (ez-007): the open step (1–9), or null. It opens by itself on a first run.
+  const [setupStep, setSetupStep] = useState<number | null>(null);
+  const [padPress, setPadPress] = useState<PadPress | null>(null);
+  const setupChecked = useRef(false);
   // Settings opens on Data from the gear, and on Sources from the Sources button, `S` or a tile.
   const [settingsTab, setSettingsTab] = useState<SectionId>('data');
   const [screen, setScreen] = useState<AppScreen>(() => {
@@ -371,6 +377,33 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       })
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
   }, [bridge, toast]);
+  // A first run (no settings saved, no sources): setup opens by itself, once.
+  useEffect(() => {
+    if (!settingsReady || setupChecked.current) return;
+    setupChecked.current = true;
+    if (settingsRef.current.setupDone) return;
+    void bridge
+      .listSources()
+      .then((st) => {
+        if (shouldAutoRunSetup(settingsRef.current, st.sources.length)) setSetupStep(1);
+      })
+      .catch(() => setSetupStep(1));
+  }, [bridge, settingsReady]);
+  /** Finishing or skipping setup saves it, so it does not open again on the next launch. */
+  const endSetup = useCallback(
+    (patch: Partial<Settings> = {}) => {
+      setSetupStep(null);
+      setPadPress(null);
+      void bridge
+        .saveSettings({ ...patch, setupDone: true })
+        .then((saved) => {
+          settingsRef.current = saved;
+          setSettings(saved);
+        })
+        .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
+    },
+    [bridge, toast],
+  );
 
   const send = useCallback(
     async (cmd: Command) => {
@@ -706,6 +739,17 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       0,
     );
   const onPadAction = (a: PadAction) => {
+    if (setupStep != null) {
+      // Setup is open: step 8's live test shows every button. LB / RB move between steps (or
+      // Settings' sections when Menu opened it over setup); Menu still opens Settings. The rest
+      // wait until setup is done.
+      setPadPress({ action: a, at: performance.now() });
+      if (a !== 'menu' && a !== 'prevTab' && a !== 'nextTab') return;
+      if (!panel && a !== 'menu') {
+        setSetupStep((n) => (n == null ? n : clampStep(n + (a === 'nextTab' ? 1 : -1))));
+        return;
+      }
+    }
     switch (a) {
       case 'mute':
         // Same as M: every stream. One tile's sound is in its menu (View).
@@ -1246,6 +1290,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           deck={deck}
           screen={screen}
           settingsOpen={panel != null}
+          setupStep={setupStep}
           adjusting={adjusting}
           muted={settings.masterMuted}
         />
@@ -1278,6 +1323,36 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           }}
         />
       )}
+      {setupStep != null && (
+        <Setup
+          bridge={bridge}
+          settings={settings}
+          games={games}
+          step={setupStep}
+          input={input}
+          display={display}
+          layout={layoutPref}
+          directorOn={snap?.directorOn ?? true}
+          sources={sourceCount}
+          lastPress={padPress}
+          onStep={(n) => setSetupStep(clampStep(n))}
+          onChange={(s) => {
+            settingsRef.current = s;
+            setSettings(s);
+          }}
+          onLayout={(id) => {
+            setLayoutPref(id);
+            savePref('endzone.layout', id);
+          }}
+          onDirector={(on) => void send({ type: 'set_director', on })}
+          onSources={setSourceCount}
+          onSkip={(demo) => endSetup(demo ? { dataAdapter: 'demo' } : {})}
+          onFinish={(to) => {
+            endSetup();
+            setScreen(to);
+          }}
+        />
+      )}
       {panel === 'settings' && (
         <SettingsPanel
           bridge={bridge}
@@ -1298,6 +1373,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onNudgeDelay={(tile, delta) => void send({ type: 'nudge_delay', tile, delta_ms: delta })}
           onFollowPicture={(tile, follow) => void send({ type: 'set_delay_follow', tile, on: follow })}
           appUpdate={appUpdate}
+          onRunSetup={() => {
+            // Run setup again: from step 1, with every current choice kept.
+            setPanel(null);
+            setSetupStep(1);
+          }}
         />
       )}
       {sheet && <ShortcutsSheet onClose={() => setSheet(false)} />}

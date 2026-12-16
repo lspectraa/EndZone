@@ -66,6 +66,8 @@ interface Props {
   onFollowPicture?: (tile: number, follow: boolean) => void;
   /** Update check state (`useAppUpdate`); Settings › Updates shows when it is given. */
   appUpdate?: AppUpdateState;
+  /** Run first-run setup again (Blitz ez-007). Current choices are kept. */
+  onRunSetup?: () => void;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -119,7 +121,11 @@ function ExtraBoards({ saved, onSave }: { saved: EspnSportPath[]; onSave: (rows:
   const edit = (i: number, patch: Partial<EspnSportPath>) =>
     rows.map((r, k) => (k === i ? { ...r, ...patch } : r));
   return (
-    <Box span title="Extra scoreboards" aside="college football is built in · written as “sport/league”">
+    <Box
+      span
+      title="Extra scoreboards · advanced"
+      aside="optional · college football is built in · written as “sport/league”"
+    >
       {rows.length > 0 && (
         <ul className="list board-list">
           {rows.map((r, i) => {
@@ -189,15 +195,15 @@ function ExtraBoards({ saved, onSave }: { saved: EspnSportPath[]; onSave: (rows:
         <span aria-hidden="true">+ </span>Add scoreboard
       </button>
       <p className="hint">
-        Favorited sports are polled on their own. EndZone ships none of these paths; type one only for a board
-        that list does not cover.
+        Optional. A sport you favorite (here or in setup) finds its own scoreboard. EndZone ships none of
+        these paths; type one only for a board that list does not cover.
       </p>
     </Box>
   );
 }
 
 /** Team buttons grouped by sport; each shows the team's logo (or its monogram). */
-function FavoriteTeams({
+export function FavoriteTeams({
   games,
   roster,
   saved,
@@ -453,6 +459,7 @@ export function SettingsPanel({
   onNudgeDelay,
   onFollowPicture,
   appUpdate,
+  onRunSetup,
 }: Props) {
   const sections = SECTIONS.filter(([id]) => id !== 'upd' || (appUpdate != null && updatesShown()));
   const total = sections.length;
@@ -650,6 +657,20 @@ export function SettingsPanel({
             saved={s.espnSportPaths ?? []}
             onSave={(rows) => void save({ espnSportPaths: rows })}
           />
+          {onRunSetup && (
+            <Box span title="First-run setup">
+              <div className="inrow setup-row">
+                <p className="hint">
+                  Setup opened by itself the first time you started EndZone. Run it again to change scores,
+                  sports, teams, streams, layout, news and controller in 9 short steps. Your current choices
+                  are kept.
+                </p>
+                <button type="button" className="fbtn sm pri" onClick={onRunSetup}>
+                  Run setup again
+                </button>
+              </div>
+            </Box>
+          )}
         </div>
       </>
     ),
@@ -742,10 +763,10 @@ export function SettingsPanel({
           <Box title="Auto layout wait" aside="before the grid changes shape · 0–60 s">
             <TimingMeter spec={AUTO_LAYOUT_SETTLE_METER} stored={s.autoLayoutSettleMs} onSave={save} />
             <p className="hint">
-              Auto waits this long before the grid changes shape. A game in a commercial does not
-              size the grid; it fills a spare slot ahead of headlines. A game that comes back joins
-              at once. Switching games changes the layout with the audio. Adding or removing a
-              stream still changes the layout at once.
+              Auto waits this long before the grid changes shape. A game in a commercial does not size the
+              grid; it fills a spare slot ahead of headlines. A game that comes back joins at once. Switching
+              games changes the layout with the audio. Adding or removing a stream still changes the layout at
+              once.
             </p>
           </Box>
           <Box title="Stickiness" aside="bonus the featured game keeps · 0–20">
@@ -1099,6 +1120,12 @@ export function SettingsPanel({
             </button>
           ))}
         </div>
+        {onRunSetup && (
+          <button type="button" className="fbtn sm set-rerun" onClick={onRunSetup}>
+            <RefreshIcon />
+            Run setup again
+          </button>
+        )}
       </div>
       <div className="set-stage">
         <div
