@@ -213,9 +213,13 @@ export function padTriggers(
  */
 export function candidates(scope: ParentNode, active: Element | null, opts: NavOptions = {}): HTMLElement[] {
   const activeStop = active?.closest(STOP) ?? null;
+  // Focus on a marquee card itself: its own controls are not a direction. Tab, the pointer and
+  // the card's menu reach them; an arrow from the card goes to another stop or nowhere.
+  const ownCard = active?.matches(CARD) ? active : null;
   const clips = new Map<Element, boolean>();
   const list = [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => {
     if (el === active || el.contains(active)) return false;
+    if (ownCard?.contains(el)) return false;
     if (opts.pad && el.closest(`[${PAD_SKIP}]`)) return false;
     const stop = el.closest(STOP);
     if (stop && stop !== el && stop !== activeStop) return false;
@@ -351,9 +355,12 @@ function marqueeTarget(scope: ParentNode, from: Element, dir: Direction): HTMLEl
   if (step.kind !== 'move') return step.kind;
   const dest = rows[step.row];
   if (!dest) return 'leave';
-  if (dest.getAttribute('data-focus-row') === 'strip') return dest;
-  const destCards = [...dest.querySelectorAll<HTMLElement>(CARD)];
-  return destCards[step.col] ?? 'leave';
+  const target =
+    dest.getAttribute('data-focus-row') === 'strip'
+      ? dest
+      : dest.querySelectorAll<HTMLElement>(CARD)[step.col];
+  // A marker on something that can't take focus is no stop: plain spatial navigation decides.
+  return target?.matches(FOCUSABLE) ? target : 'leave';
 }
 
 /**

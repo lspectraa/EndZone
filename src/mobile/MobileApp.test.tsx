@@ -862,6 +862,18 @@ describe('MobileApp Live page (desktop Live parity)', () => {
     await user.click(within(games).getByRole('button', { name: 'Rows' }));
   }
 
+  it('opens on sideways rows of TV cards that carry no controller focus stops', async () => {
+    await setup(withSpare());
+    const games = screen.getByRole('region', { name: /All games/ });
+    const row = games.querySelector('ul.m-gcards.m-row');
+    expect(row).not.toBeNull();
+    const cards = [...(row?.querySelectorAll<HTMLElement>('li.m-tv') ?? [])];
+    expect(cards.length).toBeGreaterThan(0);
+    // Touch replaces controller focus on the phone: no focus-row markers on unfocusable boxes.
+    expect(document.querySelector('[data-focus-row], [data-focus-card]')).toBeNull();
+    expect(cards.map((c) => c.dataset.col)).toEqual(cards.map((_, i) => String(i)));
+  });
+
   it('the filter bar narrows All games, and Clear filters brings them back', async () => {
     const { user } = await setup(withSpare());
     await useRows(user);

@@ -394,11 +394,15 @@ function gameForTeam(team: FavoriteTeam, games: readonly GameView[]): GameView |
   });
 }
 
+/**
+ * A sideways row of TV cards. Touch replaces controller focus on the phone (no focus navigation
+ * runs there), so the row and its cards carry no `data-focus-*` stops.
+ */
 function PhoneCardRow({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLUListElement>(null);
   useRowScroll(ref);
   return (
-    <ul ref={ref} className="m-gcards m-row" data-focus-row="cards">
+    <ul ref={ref} className="m-gcards m-row">
       {children}
     </ul>
   );
@@ -424,7 +428,9 @@ export function PhoneYourTeams({ games, c }: { games: readonly GameView[]; c: Li
       <h2 id="m-teams-h" className="m-cardh">
         Your teams <small>starred</small>
       </h2>
-      {c.favorites.length === 0 ? <p className="m-empty">Star a team on a game card to follow it here.</p> : null}
+      {c.favorites.length === 0 ? (
+        <p className="m-empty">Star a team on a game card to follow it here.</p>
+      ) : null}
       {cards.length > 0 ? (
         <PhoneCardRow>
           {cards.map((g, i) => (
@@ -439,9 +445,7 @@ export function PhoneYourTeams({ games, c }: { games: readonly GameView[]; c: Li
               <TeamLogo team={{ abbr: team.abbr, color: 'var(--surf-3)' }} size={32} />
               <span className="t">
                 <b>{team.name}</b>
-                <small>
-                  {team.abbr} · no game today
-                </small>
+                <small>{team.abbr} · no game today</small>
               </span>
               <span className="m-favoff">Not on</span>
             </li>
@@ -568,13 +572,7 @@ export function PhoneAllGames({
       {groups.map((grp) => {
         if (grp.off) {
           return (
-            <section
-              key={grp.key}
-              className="m-gsec m-off"
-              aria-label={`${grp.title}: off-season`}
-              data-focus-row="strip"
-              tabIndex={0}
-            >
+            <section key={grp.key} className="m-gsec m-off" aria-label={`${grp.title}: off-season`}>
               <p className="offsz">
                 <b className="lg-slab">{grp.title}</b>
                 <span>{[grp.sub, 'off-season', 'no games today'].filter(Boolean).join(' · ')}</span>
@@ -662,7 +660,6 @@ function PhoneGameCard({ g, c, col, look }: { g: GameView; c: LiveCtx; col: numb
   return (
     <li
       className={`m-tv${on ? ' on' : ''}${c.selected.has(g.id) ? ' picked' : ''}`}
-      data-focus-card=""
       data-col={col}
       data-look={look}
     >

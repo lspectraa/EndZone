@@ -76,11 +76,6 @@ function usable(b: Box): boolean {
   );
 }
 
-/**
- * The index of the best candidate in the direction, or -1. Candidates wholly beyond `from`'s
- * edge come first; only when there are none does a candidate whose centre is merely past
- * `from`'s centre count (overlapping boxes, a control inside a large card).
- */
 export type RowKind = 'cards' | 'strip';
 
 export interface FocusRow {
@@ -88,10 +83,7 @@ export interface FocusRow {
   length: number;
 }
 
-export type RowStep =
-  | { kind: 'move'; row: number; col: number }
-  | { kind: 'stay' }
-  | { kind: 'leave' };
+export type RowStep = { kind: 'move'; row: number; col: number } | { kind: 'stay' } | { kind: 'leave' };
 
 /**
  * Arrow movement inside marquee rows. Left and right stay in the row and do not wrap.
@@ -114,6 +106,11 @@ export function rowStep(rows: readonly FocusRow[], row: number, col: number, dir
   return { kind: 'move', row: destIndex, col: Math.min(Math.max(col, 0), Math.max(dest.length - 1, 0)) };
 }
 
+/**
+ * The index of the best candidate in the direction, or -1. Candidates wholly beyond `from`'s
+ * edge come first; only when there are none does a candidate whose centre is merely past
+ * `from`'s centre count (overlapping boxes, a control inside a large card).
+ */
 export function nearestInDirection(from: Box, candidates: readonly Box[], dir: Direction): number {
   const pick = (ok: (c: Box) => boolean) => {
     let best = -1;
