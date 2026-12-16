@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { levelCapIndex } from './hlsPlayer';
+import { describe, expect, it, vi } from 'vitest';
+import { base64Bytes, fitCanvas, grayBytes, HlsPlayer, levelCapIndex } from './hlsPlayer';
 
 describe('levelCapIndex', () => {
   it('caps at the lowest rendition when none fit under the chosen height', () => {
@@ -12,5 +12,127 @@ describe('levelCapIndex', () => {
 
   it('keeps the tallest level that still fits', () => {
     expect(levelCapIndex([{ height: 480 }, { height: 720 }, { height: 1080 }], 720)).toBe(1);
+  });
+});
+
+/** The encoder `grayOf` used before ez-006 PERF-1: spread into fromCharCode, then btoa. */
+function spreadBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, Math.min(i + 0x8000, bytes.length)));
+  }
+  return btoa(bin);
+}
+
+function noise(n: number, seed: number): Uint8Array {
+  const out = new Uint8Array(n);
+  let s = seed >>> 0 || 1;
+  for (let i = 0; i < n; i++) {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    out[i] = s & 255;
+  }
+  return out;
+}
+
+describe('base64Bytes', () => {
+  it('writes the same text as the old spread + btoa encoder for every length mod 3', () => {
+    for (let n = 0; n <= 64; n++) {
+      const b = noise(n, n + 7);
+      expect(base64Bytes(b)).toBe(spreadBase64(b));
+    }
+  });
+
+  it('matches across the old 32 K chunk edge and at sample sizes', () => {
+    for (const n of [0x8000 - 1, 0x8000, 0x8000 + 1, 0x8000 + 2, 416 * 234, 1280 * 468 + 1]) {
+      const b = noise(n, n);
+      expect(base64Bytes(b)).toBe(spreadBase64(b));
+    }
+  });
+
+  it('covers every byte value and both padding forms', () => {
+    const all = Uint8Array.from({ length: 256 }, (_, i) => i);
+    expect(base64Bytes(all)).toBe(spreadBase64(all));
+    expect(base64Bytes(Uint8Array.of(255))).toBe('/w==');
+    expect(base64Bytes(Uint8Array.of(255, 254))).toBe('//4=');
+    expect(base64Bytes(new Uint8Array(0))).toBe('');
+  });
+});
+
+describe('grayBytes', () => {
+  it('is BT.601 luma, truncated, one byte per RGBA pixel', () => {
+    const rgba = [
+      255, 255, 255, 255, 0, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 10, 20, 30, 0,
+    ];
+    expect(Array.from(grayBytes(rgba, 6))).toEqual([255, 0, 76, 149, 29, 18]);
+  });
+});
+
+describe('fitCanvas', () => {
+  it('resizes a capture canvas only when the sample size changes', () => {
+    let writes = 0;
+    let w = 300;
+    let h = 150;
+    const canvas = {
+      get width() {
+        return w;
+      },
+      set width(v: number) {
+        writes++;
+        w = v;
+      },
+      get height() {
+        return h;
+      },
+      set height(v: number) {
+        writes++;
+        h = v;
+      },
+    };
+    fitCanvas(canvas, 416, 234);
+    expect([canvas.width, canvas.height, writes]).toEqual([416, 234, 2]);
+    for (let i = 0; i < 10; i++) fitCanvas(canvas, 416, 234);
+    expect(writes).toBe(2);
+    fitCanvas(canvas, 416, 180);
+    expect([canvas.width, canvas.height, writes]).toEqual([416, 180, 3]);
+  });
+});
+
+describe('captureFrame bands (ez-006 PERF-3)', () => {
+  it('skips the OCR bands when asked, and still sends the motion sample', () => {
+    const ctx = {
+      drawImage: vi.fn(),
+      getImageData: vi.fn((_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4),
+      })),
+    };
+    const spy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(() => ctx as unknown as CanvasRenderingContext2D);
+    try {
+      const player = new HlsPlayer('https://stream.example.org/live.m3u8');
+      const video = (player as unknown as { video: HTMLVideoElement }).video;
+      Object.defineProperty(video, 'readyState', { value: 4 });
+      Object.defineProperty(video, 'videoWidth', { value: 1280 });
+      Object.defineProperty(video, 'videoHeight', { value: 720 });
+
+      const lean = player.captureFrame({ bands: false });
+      expect(lean).toMatchObject({ width: 416, height: 234 });
+      expect(lean?.ocr).toBeUndefined();
+      expect(ctx.drawImage).toHaveBeenCalledTimes(1);
+      expect(ctx.getImageData).toHaveBeenCalledTimes(1);
+
+      ctx.drawImage.mockClear();
+      ctx.getImageData.mockClear();
+      const full = player.captureFrame();
+      expect(full?.gray).toBe(lean?.gray);
+      expect(full?.ocr).toMatchObject({ width: 1280, top_frac: 0.35, bottom_frac: 0.3 });
+      // One motion draw plus the top and bottom band draws, and a read of each canvas.
+      expect(ctx.drawImage).toHaveBeenCalledTimes(3);
+      expect(ctx.getImageData).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

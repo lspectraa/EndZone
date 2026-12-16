@@ -1,12 +1,16 @@
+import type { ComponentProps } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, vi } from 'vitest';
 import type { Player } from '../players';
+import type { TileView } from '../types';
 import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
 
 // A fake player that lets the test fire a playback error.
 const made: { onErr: ((m: string) => void) | null; destroyed: boolean }[] = [];
 let captured: (() => { width: number; height: number; gray: string } | null) | null = null;
+/** What each picture sample asked for (ez-006 PERF-3: `bands`). */
+const captureOpts: ({ bands?: boolean } | undefined)[] = [];
 vi.mock('../players', async (orig) => {
   const real = await orig<typeof import('../players')>();
   return {
@@ -37,7 +41,12 @@ vi.mock('../players', async (orig) => {
         onError: (cb) => (rec.onErr = cb),
         destroy: () => (rec.destroyed = true),
         captureFrame:
-          backend === 'hls' ? () => captured?.() ?? { width: 2, height: 2, gray: 'AAAA' } : undefined,
+          backend === 'hls'
+            ? (o) => {
+                captureOpts.push(o);
+                return captured?.() ?? { width: 2, height: 2, gray: 'AAAA' };
+              }
+            : undefined,
       };
     },
   };
@@ -540,7 +549,11 @@ describe('Tile stream errors', () => {
 });
 
 describe('Tile commercial check', () => {
-  const stream = (breakCheckMs?: number) => {
+  const stream = (
+    breakCheckMs?: number,
+    over: Partial<TileView> = {},
+    extra: Partial<ComponentProps<typeof Tile>> = {},
+  ) => {
     const onFrame = vi.fn();
     const t = tile(0, 'g1', {
       source: {
@@ -549,29 +562,30 @@ describe('Tile commercial check', () => {
         detail: 'stream.example.org',
         kind: { kind: 'stream_url', url: 'https://stream.example.org/live/index.m3u8', headers: [] },
       },
+      ...over,
     });
-    const view = render(
-      <Tile
-        tile={t}
-        game={game('g1')}
-        caption={null}
-        dwell={null}
-        captionDelayed={false}
-        useMpvForTuners={false}
-        breakCheckMs={breakCheckMs}
-        onFrame={onFrame}
-        onPin={noop}
-        onFeature={noop}
-        onToggleMute={noop}
-        onRemove={noop}
-        onKeep={noop}
-        onBack={noop}
-        onNotBreak={noop}
-        onOpenProvider={noop}
-        onFocusTile={noop}
-      />,
-    );
-    return { onFrame, view, t };
+    const props: ComponentProps<typeof Tile> = {
+      ...extra,
+      tile: t,
+      game: game('g1'),
+      caption: null,
+      dwell: null,
+      captionDelayed: false,
+      useMpvForTuners: false,
+      breakCheckMs,
+      onFrame,
+      onPin: noop,
+      onFeature: noop,
+      onToggleMute: noop,
+      onRemove: noop,
+      onKeep: noop,
+      onBack: noop,
+      onNotBreak: noop,
+      onOpenProvider: noop,
+      onFocusTile: noop,
+    };
+    const view = render(<Tile {...props} />);
+    return { onFrame, view, t, props };
   };
 
   it('samples the picture on the Settings interval and follows a change', () => {
@@ -609,6 +623,76 @@ describe('Tile commercial check', () => {
       slow.onFrame.mockClear();
       act(() => vi.advanceTimersByTime(5_000));
       expect(slow.onFrame).toHaveBeenCalledTimes(10);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('samples at the rate the engine gives the tile, the lower-scoring half at half rate (ez-006)', () => {
+    vi.useFakeTimers();
+    try {
+      const { onFrame, view, props, t } = stream(1_000, { sampleMs: 2_000 });
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(onFrame).toHaveBeenCalledTimes(5);
+      // Ranked back into the upper half: the full rate again.
+      view.rerender(<Tile {...props} tile={{ ...t, sampleMs: 1_000 }} />);
+      onFrame.mockClear();
+      act(() => vi.advanceTimersByTime(4_000));
+      expect(onFrame).toHaveBeenCalledTimes(4);
+      // An old snapshot with no interval uses the Settings value.
+      view.rerender(<Tile {...props} tile={{ ...t, sampleMs: 0 }} breakCheckMs={500} />);
+      onFrame.mockClear();
+      act(() => vi.advanceTimersByTime(2_000));
+      expect(onFrame).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pauses while the app is hidden or minimized and picks up when it is back (ez-006)', () => {
+    vi.useFakeTimers();
+    try {
+      const { onFrame, view, props } = stream(undefined, {}, { away: true });
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(onFrame).not.toHaveBeenCalled();
+      view.rerender(<Tile {...props} away={false} />);
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(onFrame).toHaveBeenCalledTimes(3);
+      view.rerender(<Tile {...props} away />);
+      onFrame.mockClear();
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(onFrame).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('skips the OCR bands where no system text engine reads them (ez-006 PERF-3)', () => {
+    vi.useFakeTimers();
+    try {
+      captureOpts.length = 0;
+      const { onFrame, view, props } = stream(undefined, {}, { systemText: false });
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(onFrame).toHaveBeenCalledTimes(3);
+      expect(captureOpts).toEqual([{ bands: false }, { bands: false }, { bands: false }]);
+      // Windows, macOS and Android read them; settings not loaded yet captures them as before.
+      for (const systemText of [true, undefined]) {
+        view.rerender(<Tile {...props} systemText={systemText} />);
+        captureOpts.length = 0;
+        act(() => vi.advanceTimersByTime(2_000));
+        expect(captureOpts).toEqual([{ bands: true }, { bands: true }]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not sample a linear channel, which the engine never reads (ez-006 PERF-5)', () => {
+    vi.useFakeTimers();
+    try {
+      const { onFrame } = stream(undefined, { linear: true });
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(onFrame).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

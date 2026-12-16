@@ -456,12 +456,7 @@ fn ink_masks(crop: &GrayFrame) -> Vec<Vec<bool>> {
     let mut y0 = 0usize;
     while y0 < h {
         let y1 = (y0 + strip).min(h);
-        let mut samples = Vec::with_capacity((y1 - y0) * w);
-        for y in y0..y1 {
-            samples.extend_from_slice(&crop.pixels[y * w..(y + 1) * w]);
-        }
-        samples.sort_unstable();
-        let median = samples[samples.len() / 2];
+        let median = strip_median(&crop.pixels[y0 * w..y1 * w]);
         for y in y0..y1 {
             for x in 0..w {
                 let p = crop.pixels[y * w + x];
@@ -493,10 +488,34 @@ fn ink_masks(crop: &GrayFrame) -> Vec<Vec<bool>> {
     out
 }
 
+/// The value at index `len / 2` of the strip once sorted (the median `ink_masks` has always
+/// used), counted in a 256-bin histogram instead of sorting a copy. The sort was most of the
+/// built-in reader's time per frame (ez-006 PERF-2). Same value, so the same masks.
+fn strip_median(rows: &[u8]) -> u8 {
+    let mut hist = [0u32; 256];
+    for &p in rows {
+        hist[usize::from(p)] += 1;
+    }
+    let rank = rows.len() / 2;
+    let mut below = 0usize;
+    for (v, &c) in hist.iter().enumerate() {
+        below += c as usize;
+        if below > rank {
+            return v as u8;
+        }
+    }
+    u8::MAX
+}
+
 fn blobs_in(crop: &GrayFrame) -> Vec<Blob> {
+    blobs_of(crop, &ink_masks(crop))
+}
+
+/// Character blobs from masks `ink_masks` already made for this crop.
+fn blobs_of(crop: &GrayFrame, masks: &[Vec<bool>]) -> Vec<Blob> {
     let mut out = Vec::new();
-    for mask in ink_masks(crop) {
-        for blob in blobs_from_mask(crop, &mask) {
+    for mask in masks {
+        for blob in blobs_from_mask(crop, mask) {
             let overlaps = out.iter().any(|kept: &Blob| {
                 rects_overlap(
                     kept.x, kept.y, kept.w, kept.h, blob.x, blob.y, blob.w, blob.h,
@@ -627,8 +646,11 @@ pub(crate) struct Token {
 
 /// Characters in `crop`, left to right. Learned clock digits count as numbers.
 pub(crate) fn tokens(crop: &GrayFrame, learned: &[Option<Glyph>; 10]) -> Vec<Token> {
+    // One pass over the crop: the colon finder reuses these masks and blobs.
+    let masks = ink_masks(crop);
+    let blobs = blobs_of(crop, &masks);
     let mut out = Vec::new();
-    for blob in blobs_in(crop) {
+    for blob in &blobs {
         let Some(kind) = classify(blob.bits, learned) else {
             continue;
         };
@@ -646,7 +668,7 @@ pub(crate) fn tokens(crop: &GrayFrame, learned: &[Option<Glyph>; 10]) -> Vec<Tok
     }
     // A colon is two small dots, too small to be a character. The clock keeps it,
     // so a time is read as `11:04` and two scores with no colon stay scores.
-    out.extend(colons_in(crop));
+    out.extend(colons_in(crop, &masks, &blobs));
     out.sort_by_key(|t| (t.x, t.y));
     out
 }
@@ -658,12 +680,12 @@ struct Speck {
     h: usize,
 }
 
-/// Colons in `crop`: a stacked pair of dots that is not part of a character.
-fn colons_in(crop: &GrayFrame) -> Vec<Token> {
-    let chars = blobs_in(crop);
+/// Colons in `crop`: a stacked pair of dots that is not part of a character. `masks` and
+/// `chars` are the crop's `ink_masks` and the blobs read from them.
+fn colons_in(crop: &GrayFrame, masks: &[Vec<bool>], chars: &[Blob]) -> Vec<Token> {
     let mut dots = Vec::new();
-    for mask in ink_masks(crop) {
-        dots.extend(specks(crop, &mask));
+    for mask in masks {
+        dots.extend(specks(crop, mask));
     }
     dots.sort_by_key(|d| (d.x, d.y));
     let mut used = vec![false; dots.len()];
@@ -852,6 +874,134 @@ pub(crate) fn read_crop(crop: &GrayFrame, learned: &[Option<Glyph>; 10]) -> Crop
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The strip median before ez-006 PERF-2: sort a copy of the strip, take index len / 2.
+    fn sorted_median(rows: &[u8]) -> u8 {
+        let mut s = rows.to_vec();
+        s.sort_unstable();
+        s[s.len() / 2]
+    }
+
+    fn noise(w: usize, h: usize, seed: u32, lo: u8, span: u32) -> GrayFrame {
+        let mut s = seed | 1;
+        let mut f = GrayFrame::filled(w, h, 0);
+        for p in &mut f.pixels {
+            s ^= s << 13;
+            s ^= s >> 17;
+            s ^= s << 5;
+            *p = lo.saturating_add((s % span) as u8);
+        }
+        f
+    }
+
+    #[test]
+    fn the_histogram_median_is_the_sorted_median() {
+        let mut seed = 7u32;
+        for len in (1..=40).chain([255, 256, 257, 16 * 416, 16 * 1280]) {
+            for (lo, span) in [(0u8, 256u32), (100, 3), (0, 1), (250, 6)] {
+                seed = seed.wrapping_mul(747_796_405).wrapping_add(1);
+                let f = noise(len, 1, seed, lo, span);
+                assert_eq!(
+                    strip_median(&f.pixels),
+                    sorted_median(&f.pixels),
+                    "len {len}"
+                );
+            }
+        }
+    }
+
+    /// `tokens` as it was before ez-006 PERF-2: masks by sorting, and the colon finder making
+    /// its own masks and blobs again.
+    fn tokens_before(crop: &GrayFrame, learned: &[Option<Glyph>; 10]) -> Vec<Token> {
+        let masks = |crop: &GrayFrame| {
+            let (w, h) = (crop.width, crop.height);
+            let n = crop.pixels.len();
+            let mut bright = vec![false; n];
+            let mut dark = vec![false; n];
+            let strip = 16.min(h).max(1);
+            let step = (strip / 2).max(1);
+            let mut y0 = 0usize;
+            while y0 < h {
+                let y1 = (y0 + strip).min(h);
+                let median = sorted_median(&crop.pixels[y0 * w..y1 * w]);
+                for i in y0 * w..y1 * w {
+                    let p = crop.pixels[i];
+                    bright[i] |= p >= 170 && u16::from(p) >= u16::from(median) + 40;
+                    dark[i] |= p <= 70 && u16::from(median) >= u16::from(p) + 40;
+                }
+                if y1 == h {
+                    break;
+                }
+                y0 += step;
+            }
+            let usable = |m: &[bool]| {
+                let c = m.iter().filter(|b| **b).count();
+                c >= 6 && c * 5 < n * 2
+            };
+            [bright, dark]
+                .into_iter()
+                .filter(|m| usable(m))
+                .collect::<Vec<_>>()
+        };
+        let mut out: Vec<Token> = blobs_of(crop, &masks(crop))
+            .iter()
+            .filter_map(|b| {
+                let ch = match classify(b.bits, learned)? {
+                    Kind::Digit(d) => char::from(b'0' + d),
+                    Kind::Letter(c) => c,
+                };
+                Some(Token {
+                    ch,
+                    x: b.x,
+                    y: b.y,
+                    w: b.w,
+                    h: b.h,
+                })
+            })
+            .collect();
+        let again = masks(crop);
+        out.extend(colons_in(crop, &again, &blobs_of(crop, &masks(crop))));
+        out.sort_by_key(|t| (t.x, t.y));
+        out
+    }
+
+    #[test]
+    fn tokens_read_the_same_as_before_the_single_pass() {
+        let mut crops = Vec::new();
+        for (i, text) in ["CWT 9  LKS 6", "1ST 12:04", "ER 7", "Q4 0:59", "REPLAY"]
+            .iter()
+            .enumerate()
+        {
+            for (bg, ink) in [(20u8, 230u8), (210, 30), (120, 250)] {
+                let mut f = GrayFrame::filled(96 + 8 * i, 18 + i * 3, bg);
+                paint_face(&mut f, 2, 2, text, Face::Broadcast);
+                if ink < bg {
+                    for p in &mut f.pixels {
+                        *p = if *p != bg { ink } else { bg };
+                    }
+                }
+                crops.push(f.clone());
+                paint(&mut f, 3, 3 + i, text);
+                crops.push(f);
+            }
+        }
+        for seed in 1..40u32 {
+            crops.push(noise(
+                20 + seed as usize * 7,
+                5 + seed as usize % 31,
+                seed,
+                0,
+                256,
+            ));
+        }
+        let mut read = 0;
+        for crop in &crops {
+            let now = tokens(crop, &[None; 10]);
+            assert_eq!(now, tokens_before(crop, &[None; 10]));
+            read += now.len();
+        }
+        assert!(read > 50, "the crops have characters to read ({read})");
+    }
 
     #[test]
     fn every_shape_reads_as_its_own_kind() {

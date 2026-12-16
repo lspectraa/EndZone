@@ -12,6 +12,7 @@ use crate::data::slate::{Slate, SlateEvent};
 use crate::data::PlaysUpdate;
 use crate::director::auto_layout::{AutoLayout, AutoStyle};
 use crate::director::caption::{clock, Caption};
+use crate::director::sampling::SampleRates;
 use crate::director::slots::{SlotAction, SlotLayer, SlotsView};
 pub use crate::director::ToastKind;
 use crate::director::{
@@ -192,6 +193,12 @@ pub struct TileView {
     /// The full countdown, so the bar is `remaining / close_total_ms`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub close_total_ms: Option<u64>,
+    /// How often the UI should sample this tile's picture: the commercial check, or twice that
+    /// for a decoded tile in the lower-scoring half (`director::sampling`, ez-006). 0 when the
+    /// engine does not read this tile's frames (not decoded, linear). Old snapshots: 0, and the
+    /// UI uses the Settings interval.
+    #[serde(default)]
+    pub sample_ms: u64,
 }
 
 impl TileView {
@@ -300,6 +307,82 @@ pub struct UiSnapshot {
     /// Old snapshots default to empty, and the UI then sizes from the live tiles.
     #[serde(default)]
     pub auto_on: Vec<u8>,
+}
+
+impl UiSnapshot {
+    /// Whether `next` changes something the viewer acts on (ez-006 PERF-4): a tile's break state,
+    /// mute, halftime band or back flash, who is featured, pinned or heard, a kept or closing
+    /// final, the director switch, the caption, a toast, the phone's screens, the Auto layout,
+    /// the tile set or a source. The shell emits a snapshot after a picture sample only when this
+    /// is true; the polling loop still emits every pass (at most 1 s), so clock text, countdowns,
+    /// scores on the rail and the dwell meter follow at that cadence instead of per sample.
+    pub fn decisions_differ(&self, next: &UiSnapshot) -> bool {
+        fn tile_same(a: &TileView, b: &TileView) -> bool {
+            a.index == b.index
+                && a.game_id == b.game_id
+                && (a.featured, a.audible, a.pinned, a.kept, a.had_audio)
+                    == (b.featured, b.audible, b.pinned, b.kept, b.had_audio)
+                && (a.brk.state, a.brk.muted, a.brk.halftime, a.brk.mode)
+                    == (b.brk.state, b.brk.muted, b.brk.halftime, b.brk.mode)
+                && a.brk.back_flash == b.brk.back_flash
+                && (a.detection, a.breaks_off, a.linear, a.delay_locked)
+                    == (b.detection, b.breaks_off, b.linear, b.delay_locked)
+                && (a.closes_at, a.red_zone, a.scoring_position, a.sample_ms)
+                    == (b.closes_at, b.red_zone, b.scoring_position, b.sample_ms)
+                && a.source == b.source
+        }
+        fn game_same(a: &GameView, b: &GameView) -> bool {
+            a.id == b.id
+                && a.break_state == b.break_state
+                && a.return_confirmed == b.return_confirmed
+        }
+        fn slots_same(a: Option<&SlotsView>, b: Option<&SlotsView>) -> bool {
+            match (a, b) {
+                (None, None) => true,
+                (Some(a), Some(b)) => {
+                    a.capacity == b.capacity
+                        && a.order == b.order
+                        && a.pins == b.pins
+                        && a.last == b.last
+                }
+                _ => false,
+            }
+        }
+        let tiles_same = self.tiles.len() == next.tiles.len()
+            && self
+                .tiles
+                .iter()
+                .zip(&next.tiles)
+                .all(|(a, b)| tile_same(a, b));
+        let games_same = self.games.len() == next.games.len()
+            && self
+                .games
+                .iter()
+                .zip(&next.games)
+                .all(|(a, b)| game_same(a, b));
+        let toasts_same = self.toasts.len() == next.toasts.len()
+            && self
+                .toasts
+                .iter()
+                .zip(&next.toasts)
+                .all(|(a, b)| a.id == b.id);
+        !(tiles_same
+            && games_same
+            && toasts_same
+            && self.mode == next.mode
+            && self.featured == next.featured
+            && self.pinned == next.pinned
+            && self.director_on == next.director_on
+            && self.audio_follow == next.audio_follow
+            && self.audio_tile == next.audio_tile
+            && self.caption == next.caption
+            && self.news_rev == next.news_rev
+            && self.detail_rev == next.detail_rev
+            && self.data_status == next.data_status
+            && slots_same(self.slots.as_ref(), next.slots.as_ref())
+            && self.auto_style == next.auto_style
+            && self.auto_on == next.auto_on)
+    }
 }
 
 /// Top and bottom bands of a decoded frame, for the system text engine.
@@ -432,6 +515,8 @@ pub struct Engine {
     slots: SlotLayer,
     /// The desktop's Auto layout shape, with its settle time.
     auto_layout: AutoLayout,
+    /// Which decoded tiles sample at the reduced rate, by director score (ez-006).
+    sample_rates: SampleRates,
 }
 
 /// Field position label from the scoreboard's view ("IWS 4", "GBU 38", "50").
@@ -643,6 +728,7 @@ impl Engine {
             last_frame: BTreeMap::new(),
             slots: SlotLayer::default(),
             auto_layout: AutoLayout::default(),
+            sample_rates: SampleRates::default(),
         }
     }
 
@@ -665,10 +751,42 @@ impl Engine {
         if self.tiles.iter().any(|t| t.index == tile && t.linear) {
             return false;
         }
-        let every = self.detector.cfg.check_interval_ms;
+        let every = self.sample_interval_ms(tile);
         self.last_frame
             .get(&tile)
             .is_none_or(|at| now.saturating_sub(*at) >= every - every / 4)
+    }
+
+    /// This tile's picture sampling interval: the commercial check, or `slow_factor` times it
+    /// in the lower-scoring half of the decoded tiles ([`crate::director::sampling`]).
+    pub fn sample_interval_ms(&self, tile: u8) -> u64 {
+        self.sample_rates.interval_ms(
+            tile,
+            self.detector.cfg.check_interval_ms,
+            &self.director.cfg.sampling,
+        )
+    }
+
+    /// How long a tile's samples can stop before the next one counts as coming back after a
+    /// gap ([`crate::breaks::PICTURE_GAP_INTERVALS`]).
+    fn picture_gap_ms(&self, tile: u8) -> Millis {
+        crate::breaks::PICTURE_GAP_INTERVALS
+            .saturating_mul(self.sample_interval_ms(tile))
+            .max(crate::breaks::PICTURE_GAP_MIN_MS)
+    }
+
+    /// The first picture sample after a gap (the window was hidden or minimized, the machine
+    /// slept, the stream stalled): the detector's scorebug counts, the picture watch's counts of
+    /// frames in a row and the watermark smoothing start over, so the next decision is made on fresh
+    /// frames. The break state and what was learned about the stream stay (ez-006).
+    fn restart_picture(&mut self, tile: u8) {
+        self.detector.restart_picture(tile);
+        if let Some(w) = self.pictures.get_mut(&tile) {
+            w.restart_after_gap();
+        }
+        if let Some(m) = self.marks.get_mut(&tile) {
+            m.restart();
+        }
     }
 
     /// Note which tiles just went final and whether each held the audio at that moment.
@@ -951,7 +1069,8 @@ impl Engine {
     }
 
     /// The tile's watermark state at `now`. It goes back to Unknown when no frame arrived for
-    /// `WatermarkConfig::stale_ms`, or three commercial-check intervals if that is longer.
+    /// `WatermarkConfig::stale_ms`, or three of the tile's sample intervals if that is longer
+    /// (a tile sampled at half rate gets three of its own intervals, ez-006).
     pub fn watermark(&self, tile: u8, now: Millis) -> WatermarkSignal {
         let stale = self
             .director
@@ -959,7 +1078,7 @@ impl Engine {
             .content
             .watermark
             .stale_ms
-            .max(self.detector.cfg.check_interval_ms.saturating_mul(3));
+            .max(self.sample_interval_ms(tile).saturating_mul(3));
         self.marks
             .get(&tile)
             .map(|m| m.signal(now, stale))
@@ -1344,6 +1463,13 @@ impl Engine {
                 ocr: _,
             } => {
                 if self.frame_due(tile, now) {
+                    if self
+                        .last_frame
+                        .get(&tile)
+                        .is_some_and(|at| now.saturating_sub(*at) >= self.picture_gap_ms(tile))
+                    {
+                        self.restart_picture(tile);
+                    }
                     self.last_frame.insert(tile, now);
                     if !self.observe_frame(now, tile, width, height, &gray, read.as_deref()) {
                         res.ok = false;
@@ -1845,6 +1971,7 @@ impl Engine {
                     had_audio,
                     closes_at,
                     close_total_ms: closes_at.map(|_| self.director.cfg.finals.auto_close_ms),
+                    sample_ms: 0,
                     screen_clock: self.pictures.get(&t.index).and_then(|w| {
                         let sport = t
                             .game_id
@@ -1931,8 +2058,50 @@ impl Engine {
         let auto = self.auto_layout.tick(&snap, &self.director.cfg);
         snap.auto_style = auto.style;
         snap.auto_on = auto.on;
+        self.rank_sampling(&mut snap);
         self.last = Some(out);
         snap
+    }
+
+    /// Rank the tiles whose picture the engine reads by FeatureScore and give each its sampling
+    /// interval ([`crate::director::sampling`], ez-006). On the phone only the tiles on its
+    /// screens decode, so only they are ranked. The featured, pinned and heard tiles always
+    /// sample at the full rate.
+    fn rank_sampling(&mut self, snap: &mut UiSnapshot) {
+        let on_phone = snap.slots.as_ref().map(|s| s.order.clone());
+        let read: Vec<u8> = self
+            .tiles
+            .iter()
+            .filter(|t| !t.linear && decoded_broadcast(self.mode, &self.sources, t))
+            .filter(|t| {
+                on_phone
+                    .as_ref()
+                    .is_none_or(|order| order.contains(&t.index))
+            })
+            .map(|t| t.index)
+            .collect();
+        let scores: Vec<(u8, f32)> = snap
+            .scores
+            .iter()
+            .filter(|s| read.contains(&s.tile))
+            .map(|s| (s.tile, s.score))
+            .collect();
+        let full: BTreeSet<u8> = snap
+            .tiles
+            .iter()
+            .filter(|t| t.featured || t.pinned || t.audible)
+            .map(|t| t.index)
+            .chain(snap.featured)
+            .chain(snap.pinned)
+            .chain(snap.audio_tile)
+            .collect();
+        self.sample_rates
+            .tick(&scores, &full, &self.director.cfg.sampling);
+        for t in &mut snap.tiles {
+            let every = self.sample_interval_ms(t.index);
+            self.detector.set_sample_interval(t.index, every);
+            t.sample_ms = if read.contains(&t.index) { every } else { 0 };
+        }
     }
 
     pub fn last_output(&self) -> Option<&DirectorOutput> {
@@ -2298,6 +2467,140 @@ mod tests {
         );
     }
 
+    /// ez-006 PERF-4: the shell sends a snapshot after a picture sample only when the sample's
+    /// tick changed something the viewer acts on. Text that ticks on its own does not count.
+    #[test]
+    fn only_a_decision_makes_a_frame_snapshot_worth_sending() {
+        let mut e = engine();
+        assert!(
+            e.command(
+                0,
+                Command::SetSlots {
+                    capacity: 2,
+                    unplayable: vec![],
+                }
+            )
+            .ok
+        );
+        let base = e.tick(0);
+        assert!(base.slots.is_some());
+        assert!(!base.decisions_differ(&base.clone()));
+        assert!(
+            !base.decisions_differ(&e.tick(1_000)),
+            "a second passing is not a decision"
+        );
+
+        let mut text = base.clone();
+        text.now += 5_000;
+        text.dwell = None;
+        text.scores.reverse();
+        text.games[0].clock_label = "Q4 4:55".into();
+        text.games[0].home_score += 7;
+        let t = &mut text.tiles[1];
+        t.brk.since += 1;
+        t.brk.confidence = 0.4;
+        t.brk.evidence = "scorebug gone 3/8".into();
+        t.brk.chip = "LIKELY".into();
+        t.brk.countdown = Some("1:30".into());
+        t.brk.countdown_ms = Some(90_000);
+        t.screen_clock = Some("Q2 9:59".into());
+        t.delay_ms = 4_000;
+        t.picture = PictureStatus::Reading;
+        if let Some(s) = text.slots.as_mut() {
+            s.candidates.clear();
+            s.cut_line = Some(3.0);
+        }
+        assert!(!base.decisions_differ(&text), "display text only");
+
+        type Flip = fn(&mut UiSnapshot);
+        let flips: [(&str, Flip); 18] = [
+            ("break state", |s| s.tiles[1].brk.state = BreakState::Break),
+            ("mute", |s| s.tiles[1].brk.muted = true),
+            ("halftime band", |s| s.tiles[1].brk.halftime = true),
+            ("back flash", |s| {
+                s.tiles[1].brk.back_flash = Some("It's back".into())
+            }),
+            ("tile audible", |s| s.tiles[1].audible = true),
+            ("tile featured", |s| s.tiles[1].featured = true),
+            ("featured", |s| s.featured = Some(1)),
+            ("audio tile", |s| s.audio_tile = Some(1)),
+            ("pinned", |s| s.pinned = Some(1)),
+            ("director", |s| s.director_on = !s.director_on),
+            ("caption", |s| s.caption = None),
+            ("toast", |s| {
+                s.toasts.push(ToastView {
+                    id: 99,
+                    kind: ToastKind::Info,
+                    text: "Switched".into(),
+                    at: 0,
+                })
+            }),
+            ("tile set", |s| {
+                s.tiles.pop();
+            }),
+            ("closing final", |s| s.tiles[1].closes_at = Some(300_000)),
+            ("game break state", |s| {
+                s.games[1].break_state = BreakState::Break
+            }),
+            ("phone screens", |s| {
+                if let Some(v) = s.slots.as_mut() {
+                    v.order.push(7);
+                }
+            }),
+            ("auto layout", |s| s.auto_on = vec![1]),
+            ("source", |s| s.tiles[1].source = None),
+        ];
+        for (what, flip) in flips {
+            let mut next = base.clone();
+            if what == "source" {
+                // A source going away is a decision; give the tile one first.
+                next.tiles[1].source = Some(TileSource {
+                    id: "s1".into(),
+                    label: "HLS".into(),
+                    type_label: "HLS stream URL".into(),
+                    detail: "stream.example.org".into(),
+                    kind: SourceKind::StreamUrl {
+                        url: "https://stream.example.org/a.m3u8".into(),
+                        headers: vec![],
+                    },
+                });
+                let with = next.clone();
+                flip(&mut next);
+                assert!(with.decisions_differ(&next), "{what}");
+                continue;
+            }
+            flip(&mut next);
+            assert!(base.decisions_differ(&next), "{what}");
+        }
+    }
+
+    /// The same rule on real frames: a steady game sends nothing per sample; the sample that
+    /// calls the commercial does.
+    #[test]
+    fn steady_frames_change_no_decision_and_the_break_call_does() {
+        let mut e = engine();
+        let (mut now, _) = run_the_clock(&mut e);
+        let mut last = e.tick(now);
+        let mut changed = Vec::new();
+        for i in 0..10 {
+            now += 1_000;
+            let s = send_words(&mut e, now, &["SAVE", "25%", "TODAY"]);
+            if last.decisions_differ(&s) {
+                changed.push((i, s.tiles[1].brk.state));
+            }
+            last = s;
+        }
+        assert_eq!(last.tiles[1].brk.state, BreakState::Break);
+        assert!(
+            changed.iter().any(|(_, st)| *st == BreakState::Break),
+            "the break call is sent: {changed:?}"
+        );
+        assert!(
+            changed.len() <= 3,
+            "most commercial samples change nothing the viewer acts on: {changed:?}"
+        );
+    }
+
     #[test]
     fn picture_samples_follow_the_commercial_check_interval() {
         let mut e = engine();
@@ -2620,6 +2923,10 @@ mod tests {
     /// One system-text read on a still plate (desktop OCR or ML Kit on the phone; both arrive as
     /// `ScreenWord`s) for tile 1 at `now`.
     fn send_words(e: &mut Engine, now: Millis, texts: &[&str]) -> UiSnapshot {
+        send_words_to(e, 1, now, texts)
+    }
+
+    fn send_words_to(e: &mut Engine, tile: u8, now: Millis, texts: &[&str]) -> UiSnapshot {
         use crate::breaks::picture::{encode_gray, ScreenWord};
         use crate::breaks::scorebug::GrayFrame;
         let frame = GrayFrame::filled(192, 108, 40);
@@ -2637,7 +2944,7 @@ mod tests {
         e.command(
             now,
             Command::ObserveFrame {
-                tile: 1,
+                tile,
                 width: frame.width as u16,
                 height: frame.height as u16,
                 gray: encode_gray(&frame.pixels),
@@ -2686,6 +2993,291 @@ mod tests {
                 .state;
         }
         assert_eq!(state, BreakState::Live);
+    }
+
+    /// Four decoded tiles with games that score apart, for the sampling split (ez-006).
+    fn four_decoded() -> Engine {
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        let mut games = Vec::new();
+        let mut tiles = Vec::new();
+        let mut sources = BTreeMap::new();
+        for (i, (period, clock, home, away)) in [
+            (4u8, 120u32, 21u16, 20u16),
+            (2, 600, 7, 7),
+            (3, 400, 35, 3),
+            (1, 800, 0, 0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = format!("g{i}");
+            let mut g = game(&id);
+            g.period = period;
+            g.clock_secs = clock;
+            g.home_score = home;
+            g.away_score = away;
+            g.win_prob = Some(WinProb::new(0.5));
+            games.push(g);
+            let index = i as u8;
+            tiles.push(tile(index, &id));
+            sources.insert(
+                index,
+                TileSource {
+                    id: format!("s{i}"),
+                    label: "HLS stream URL".into(),
+                    type_label: "HLS stream URL".into(),
+                    detail: "stream.example.org".into(),
+                    kind: SourceKind::StreamUrl {
+                        url: format!("https://stream.example.org/{i}.m3u8"),
+                        headers: vec![],
+                    },
+                },
+            );
+        }
+        e.set_tiles(tiles, sources);
+        e.ingest_scoreboard(0, games);
+        e
+    }
+
+    /// ez-006 (Spectra): the decoded tiles are ranked by director score each tick; the lower
+    /// half samples at half rate, the upper half and the featured and heard tiles at the full
+    /// rate, and the engine's own frame gate follows each tile's interval.
+    #[test]
+    fn the_lower_scoring_half_of_the_decoded_tiles_samples_at_half_rate() {
+        let mut e = four_decoded();
+        let s = e.tick(1_000);
+        let score = |t: u8| s.scores.iter().find(|r| r.tile == t).map(|r| r.score);
+        let slow: Vec<u8> = s
+            .tiles
+            .iter()
+            .filter(|t| t.sample_ms == 2_000)
+            .map(|t| t.index)
+            .collect();
+        let full: Vec<u8> = s
+            .tiles
+            .iter()
+            .filter(|t| t.sample_ms == 1_000)
+            .map(|t| t.index)
+            .collect();
+        assert_eq!((slow.len(), full.len()), (2, 2), "{:?}", s.tiles);
+        let featured = s.featured.expect("a featured tile");
+        assert!(full.contains(&featured));
+        for f in &full {
+            for w in &slow {
+                assert!(score(*f) >= score(*w), "{f} ranks over {w}: {:?}", s.scores);
+            }
+        }
+        // The frame gate: a slowed tile is due after 1.5 s (2 s less the quarter of slack).
+        let (w, f) = (
+            slow[0],
+            *full.iter().find(|t| **t != featured).unwrap_or(&featured),
+        );
+        send_words_to(&mut e, w, 2_000, &["2ND", "9:59", "CWT", "0", "IWS", "0"]);
+        send_words_to(&mut e, f, 2_000, &["2ND", "9:59", "CWT", "0", "IWS", "0"]);
+        assert!(!e.frame_due(w, 3_000) && e.frame_due(w, 3_500));
+        assert!(e.frame_due(f, 2_750));
+        // Turned off, every tile is back on the commercial check.
+        let mut cfg = EngineConfig::default();
+        cfg.director.sampling.enabled = false;
+        e.apply_config(&cfg);
+        assert!(e.tick(4_000).tiles.iter().all(|t| t.sample_ms == 1_000));
+    }
+
+    /// A slowed tile's watermark state stays known for three of its own intervals, so one
+    /// skipped sample (the last read still in flight) does not blank it (ez-006).
+    #[test]
+    fn a_half_rate_tile_keeps_its_watermark_for_three_of_its_own_intervals() {
+        let mut e = four_decoded();
+        let s = e.tick(1_000);
+        let w = s
+            .tiles
+            .iter()
+            .find(|t| t.sample_ms == 2_000)
+            .map(|t| t.index)
+            .expect("a slowed tile");
+        let mut now = 1_000;
+        for _ in 0..4 {
+            now += 2_000;
+            send_words_to(&mut e, w, now, &["REPLAY"]);
+        }
+        assert_eq!(e.sample_interval_ms(w), 2_000, "still in the lower half");
+        let known = e.watermark(w, now).state;
+        assert_eq!(known, Watermark::Replay);
+        // 5.5 s is over three check intervals and the 5 s floor, but under three of its own.
+        assert_eq!(e.watermark(w, now + 5_500).state, known);
+        assert_eq!(e.watermark(w, now + 6_001).state, Watermark::Unknown);
+    }
+
+    /// What the split costs (Spectra: ≈ 8 s → ≈ 16 s): the webview offers a frame every second,
+    /// the engine takes what each tile's interval allows, and a commercial starts on one tile.
+    /// Returns the time to the break call, the time from the game coming back to the tile being
+    /// live again, and the tile's interval during the break.
+    #[test]
+    fn a_commercial_on_a_slowed_tile_is_called_in_about_twice_the_time() {
+        fn lag(slowed: bool) -> (Millis, Millis, u64) {
+            let mut e = four_decoded();
+            let s = e.tick(1_000);
+            let tile = s
+                .tiles
+                .iter()
+                .find(|t| {
+                    let want = if slowed { 2_000 } else { 1_000 };
+                    t.sample_ms == want && !t.featured && !t.audible
+                })
+                .or_else(|| s.tiles.iter().find(|t| t.sample_ms == 1_000))
+                .map(|t| t.index)
+                .expect("a tile");
+            let mut now = 1_000;
+            let mut clock = 600u32;
+            let game_words = |c: u32| format!("{}:{:02}", c / 60, c % 60);
+            for _ in 0..30 {
+                now += 1_000;
+                clock -= 1;
+                let shown = game_words(clock);
+                for t in 0..4u8 {
+                    if e.frame_due(t, now) {
+                        send_words_to(&mut e, t, now, &["2ND", &shown, "CWT", "0", "IWS", "0"]);
+                    }
+                }
+            }
+            assert_eq!(e.detector.state(tile), BreakState::Live);
+            let stopped = game_words(clock);
+            let start = now;
+            let mut call = None;
+            for _ in 0..40 {
+                now += 1_000;
+                clock -= 1;
+                let shown = game_words(clock);
+                for t in 0..4u8 {
+                    if !e.frame_due(t, now) {
+                        continue;
+                    }
+                    if t == tile {
+                        send_words_to(&mut e, t, now, &["SAVE", "25%", "TODAY"]);
+                    } else {
+                        send_words_to(&mut e, t, now, &["2ND", &shown, "CWT", "0", "IWS", "0"]);
+                    }
+                }
+                if e.detector.state(tile) == BreakState::Break {
+                    call = Some(now - start);
+                    break;
+                }
+            }
+            let call = call.unwrap_or_else(|| panic!("no break call on tile {tile}"));
+            // Thirty seconds more of the commercial, then the game is back on the stopped clock.
+            for _ in 0..30 {
+                now += 1_000;
+                if e.frame_due(tile, now) {
+                    send_words_to(&mut e, tile, now, &["SAVE", "25%", "TODAY"]);
+                }
+            }
+            let during = e.sample_interval_ms(tile);
+            let back = now;
+            for _ in 0..20 {
+                now += 1_000;
+                if e.frame_due(tile, now) {
+                    send_words_to(
+                        &mut e,
+                        tile,
+                        now,
+                        &["2ND", &stopped, "CWT", "0", "IWS", "0"],
+                    );
+                }
+                if e.detector.state(tile) == BreakState::Live {
+                    return (call, now - back, during);
+                }
+            }
+            panic!("tile {tile} never came back");
+        }
+        let (full, full_back, full_during) = lag(false);
+        let (slow, slow_back, slow_during) = lag(true);
+        println!(
+            "commercial call: full rate {full} ms, half rate {slow} ms; return: {full_back} ms \
+             (sampled every {full_during} ms in the break), {slow_back} ms (every {slow_during} ms)"
+        );
+        assert!((7_000..=9_000).contains(&full), "full rate: {full} ms");
+        assert!((14_000..=17_000).contains(&slow), "half rate: {slow} ms");
+        assert!(full_back <= 2 * full_during && slow_back <= 2 * slow_during);
+    }
+
+    /// ez-006 (Spectra): sampling pauses while the window is hidden or minimized. Coming back,
+    /// misses counted before the gap do not combine with the first fresh ones: a commercial
+    /// needs the full count of fresh samples.
+    #[test]
+    fn samples_after_a_hidden_window_need_a_fresh_count_to_call_a_break() {
+        let mut e = engine();
+        let (mut now, _) = run_the_clock(&mut e);
+        let missing = usize::from(e.detector.cfg.bug_missing_live);
+        for _ in 0..missing - 3 {
+            now += 1_000;
+            let s = send_words(&mut e, now, &["SAVE", "25%", "TODAY"]);
+            assert_eq!(s.tiles[1].brk.state, BreakState::Live);
+        }
+        // Hidden for ten minutes, then shown again.
+        now += 600_000;
+        for n in 0..missing - 1 {
+            let s = send_words(&mut e, now, &["SAVE", "25%", "TODAY"]);
+            assert_eq!(
+                s.tiles[1].brk.state,
+                BreakState::Live,
+                "fresh miss {} of {missing} after the gap",
+                n + 1
+            );
+            now += 1_000;
+        }
+        let s = send_words(&mut e, now, &["SAVE", "25%", "TODAY"]);
+        assert_eq!(
+            s.tiles[1].brk.state,
+            BreakState::Break,
+            "the full fresh count"
+        );
+    }
+
+    /// The same for a return: one sample of the game before the window was hidden and one after
+    /// it are not the two in a row that end a commercial.
+    #[test]
+    fn a_return_after_a_hidden_window_needs_fresh_samples_too() {
+        let mut e = engine();
+        let (mut now, clock) = run_the_clock(&mut e);
+        for _ in 0..10 {
+            now += 1_000;
+            send_words(&mut e, now, &["SAVE", "25%", "TODAY"]);
+        }
+        assert_eq!(e.detector.state(1), BreakState::Break);
+        let stopped = format!("{}:{:02}", clock / 60, clock % 60);
+        let game = ["2ND", stopped.as_str(), "CWT", "0", "IWS", "0"];
+        now += 1_000;
+        assert_eq!(
+            send_words(&mut e, now, &game).tiles[1].brk.state,
+            BreakState::Break
+        );
+        now += 300_000;
+        assert_eq!(
+            send_words(&mut e, now, &game).tiles[1].brk.state,
+            BreakState::Break,
+            "one sample before the gap and one after are not two in a row"
+        );
+        now += 1_000;
+        assert_eq!(
+            send_words(&mut e, now, &game).tiles[1].brk.state,
+            BreakState::Live
+        );
+    }
+
+    /// A sample or two skipped while a text read is busy is not a gap: the count carries on.
+    #[test]
+    fn a_short_skip_in_the_samples_keeps_the_count() {
+        let mut e = engine();
+        let (mut now, _) = run_the_clock(&mut e);
+        let missing = e.detector.cfg.bug_missing_live;
+        let mut state = BreakState::Live;
+        for n in 0..missing {
+            now += if n == 4 { 4_000 } else { 1_000 };
+            state = send_words(&mut e, now, &["SAVE", "25%", "TODAY"]).tiles[1]
+                .brk
+                .state;
+        }
+        assert_eq!(state, BreakState::Break);
     }
 
     /// A promo time ("SAT 7:30") never ticks, so it is not the game clock: the tile goes to

@@ -64,6 +64,9 @@ pub struct SettingsView {
     pub prefs: Prefs,
     pub cfbd_key_hint: String,
     pub youtube_key_hint: String,
+    /// This build has a system text engine that reads the picture's top and bottom bands
+    /// (`ocr::SYSTEM_TEXT`). Where it does not, the webview does not capture them (ez-006).
+    pub system_text: bool,
 }
 
 /// Each section is parsed on its own, so one bad section cannot drop the keys or the sources.
@@ -140,6 +143,7 @@ impl Stored {
             prefs: self.prefs.clone(),
             cfbd_key_hint: hint(&self.secrets.cfbd_key),
             youtube_key_hint: hint(&self.secrets.youtube_key),
+            system_text: crate::ocr::SYSTEM_TEXT,
         }
     }
 
@@ -290,6 +294,8 @@ mod tests {
         let v = serde_json::to_value(s.view()).unwrap();
         assert_eq!(v["dataAdapter"], "demo");
         assert_eq!(v["cfbdKeyHint"], "not set");
+        // ez-006 PERF-3: the webview reads this to skip the OCR bands where nothing reads them.
+        assert_eq!(v["systemText"], crate::ocr::SYSTEM_TEXT);
     }
 
     #[test]

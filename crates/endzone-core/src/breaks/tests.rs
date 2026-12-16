@@ -188,6 +188,38 @@ fn a_return_check_is_not_owed_forever_when_the_frames_stop() {
 }
 
 #[test]
+fn a_half_rate_tile_waits_three_of_its_own_intervals_for_its_return_check() {
+    // ez-006: the engine samples the lower-scoring half at twice the interval. One skipped
+    // sample there must not waive the check.
+    let (mut d, g) = returned_owing_a_check();
+    let every = d.cfg.check_interval_ms;
+    d.set_sample_interval(T, 2 * every);
+    tick(&mut d, &g, 3_000 + RETURN_CHECK_WAIT_INTERVALS * every);
+    assert!(
+        !d.return_confirmed(T),
+        "three full-rate intervals is 1.5 of its own"
+    );
+    tick(
+        &mut d,
+        &g,
+        3_000 + RETURN_CHECK_WAIT_INTERVALS * 2 * every - 1,
+    );
+    assert!(!d.return_confirmed(T));
+    tick(&mut d, &g, 3_000 + RETURN_CHECK_WAIT_INTERVALS * 2 * every);
+    assert!(
+        d.return_confirmed(T),
+        "no sample for three of its intervals"
+    );
+
+    // Back at the full rate, the wait is three check intervals again.
+    let (mut d, g) = returned_owing_a_check();
+    d.set_sample_interval(T, 2 * every);
+    d.set_sample_interval(T, every);
+    tick(&mut d, &g, 3_000 + RETURN_CHECK_WAIT_INTERVALS * every);
+    assert!(d.return_confirmed(T));
+}
+
+#[test]
 fn a_return_check_still_waits_while_samples_keep_missing() {
     let (mut d, g) = returned_owing_a_check();
     for at in (4_000..=9_000).step_by(1_000) {

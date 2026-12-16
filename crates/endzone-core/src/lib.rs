@@ -24,5 +24,8 @@ pub mod sim;
 pub mod sources;
 pub mod update;
 
+#[cfg(test)]
+mod perf_tests;
+
 /// Crate version, surfaced in the UI "about" line.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

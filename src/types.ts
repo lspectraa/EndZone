@@ -333,6 +333,11 @@ export interface TileView {
   closesAt?: number | null;
   /** The full countdown, so the bar is remaining / closeTotalMs. */
   closeTotalMs?: number | null;
+  /**
+   * How often to sample this tile's picture, from the engine: the commercial check, or twice
+   * that in the lower-scoring half of the decoded tiles (ez-006). 0 or absent: use Settings.
+   */
+  sampleMs?: number;
 }
 
 export type PictureStatus = 'off' | 'learning' | 'reading' | 'held';
@@ -720,6 +725,12 @@ export interface Settings {
   /** Video-platform playlist ids for the clip strip (user-supplied; none bundled). */
   clipPlaylists: string[];
   youtubeKeyHint: string;
+  /**
+   * Read-only, from the shell: a system text engine reads the picture's top and bottom bands
+   * (Windows, macOS, Android). When false, picture samples skip capturing them (ez-006).
+   * Missing (browser preview) captures them as before.
+   */
+  systemText?: boolean;
   useMpvForTuners: boolean;
   /** Add-on manifests the user saved. Empty until they save one. */
   savedAddons: { name: string; url: string }[];

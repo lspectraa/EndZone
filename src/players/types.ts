@@ -24,7 +24,8 @@ export interface Player {
    * One downscaled grayscale frame, or null when the picture isn't readable
    * (not ready, or the canvas is tainted). Provider windows never implement this.
    */
-  captureFrame?(): CapturedFrame | null;
+  /** `bands: false` skips the larger OCR bands where no system text engine reads them. */
+  captureFrame?(opts?: { bands?: boolean }): CapturedFrame | null;
   /** Called once when playback fails for good, with a short message that never includes the URL. */
   onError?(cb: (message: string) => void): void;
   destroy(): void;

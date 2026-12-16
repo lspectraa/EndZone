@@ -375,6 +375,7 @@ mod tests {
                     screen_clock: None,
                     closes_at: None,
                     close_total_ms: None,
+                    sample_ms: 0,
                 }
             })
             .collect();
