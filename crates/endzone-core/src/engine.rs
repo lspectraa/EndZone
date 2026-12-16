@@ -744,6 +744,28 @@ impl Engine {
             .is_none_or(|at| now.saturating_sub(*at) >= every - every / 4)
     }
 
+    /// How long a tile's samples can stop before the next one counts as coming back after a
+    /// gap ([`crate::breaks::PICTURE_GAP_INTERVALS`]).
+    fn picture_gap_ms(&self, _tile: u8) -> Millis {
+        crate::breaks::PICTURE_GAP_INTERVALS
+            .saturating_mul(self.detector.cfg.check_interval_ms)
+            .max(crate::breaks::PICTURE_GAP_MIN_MS)
+    }
+
+    /// The first picture sample after a gap (the window was hidden or minimized, the machine
+    /// slept, the stream stalled): the detector's scorebug counts, the picture watch's counts of
+    /// frames in a row and the watermark smoothing start over, so the next decision is made on fresh
+    /// frames. The break state and what was learned about the stream stay (ez-006).
+    fn restart_picture(&mut self, tile: u8) {
+        self.detector.restart_picture(tile);
+        if let Some(w) = self.pictures.get_mut(&tile) {
+            w.restart_after_gap();
+        }
+        if let Some(m) = self.marks.get_mut(&tile) {
+            m.restart();
+        }
+    }
+
     /// Note which tiles just went final and whether each held the audio at that moment.
     /// Runs before the director, so `audio_tile` is still the one from before this tick.
     /// An unkept final gets a deadline of now + [`FinalsConfig::auto_close_ms`]. Keeping,
@@ -1417,6 +1439,13 @@ impl Engine {
                 ocr: _,
             } => {
                 if self.frame_due(tile, now) {
+                    if self
+                        .last_frame
+                        .get(&tile)
+                        .is_some_and(|at| now.saturating_sub(*at) >= self.picture_gap_ms(tile))
+                    {
+                        self.restart_picture(tile);
+                    }
                     self.last_frame.insert(tile, now);
                     if !self.observe_frame(now, tile, width, height, &gray, read.as_deref()) {
                         res.ok = false;
@@ -2892,6 +2921,86 @@ mod tests {
                 .state;
         }
         assert_eq!(state, BreakState::Live);
+    }
+
+    /// ez-006 (Spectra): sampling pauses while the window is hidden or minimized. Coming back,
+    /// misses counted before the gap do not combine with the first fresh ones: a commercial
+    /// needs the full count of fresh samples.
+    #[test]
+    fn samples_after_a_hidden_window_need_a_fresh_count_to_call_a_break() {
+        let mut e = engine();
+        let (mut now, _) = run_the_clock(&mut e);
+        let missing = usize::from(e.detector.cfg.bug_missing_live);
+        for _ in 0..missing - 3 {
+            now += 1_000;
+            let s = send_words(&mut e, now, &["SAVE", "25%", "TODAY"]);
+            assert_eq!(s.tiles[1].brk.state, BreakState::Live);
+        }
+        // Hidden for ten minutes, then shown again.
+        now += 600_000;
+        for n in 0..missing - 1 {
+            let s = send_words(&mut e, now, &["SAVE", "25%", "TODAY"]);
+            assert_eq!(
+                s.tiles[1].brk.state,
+                BreakState::Live,
+                "fresh miss {} of {missing} after the gap",
+                n + 1
+            );
+            now += 1_000;
+        }
+        let s = send_words(&mut e, now, &["SAVE", "25%", "TODAY"]);
+        assert_eq!(
+            s.tiles[1].brk.state,
+            BreakState::Break,
+            "the full fresh count"
+        );
+    }
+
+    /// The same for a return: one sample of the game before the window was hidden and one after
+    /// it are not the two in a row that end a commercial.
+    #[test]
+    fn a_return_after_a_hidden_window_needs_fresh_samples_too() {
+        let mut e = engine();
+        let (mut now, clock) = run_the_clock(&mut e);
+        for _ in 0..10 {
+            now += 1_000;
+            send_words(&mut e, now, &["SAVE", "25%", "TODAY"]);
+        }
+        assert_eq!(e.detector.state(1), BreakState::Break);
+        let stopped = format!("{}:{:02}", clock / 60, clock % 60);
+        let game = ["2ND", stopped.as_str(), "CWT", "0", "IWS", "0"];
+        now += 1_000;
+        assert_eq!(
+            send_words(&mut e, now, &game).tiles[1].brk.state,
+            BreakState::Break
+        );
+        now += 300_000;
+        assert_eq!(
+            send_words(&mut e, now, &game).tiles[1].brk.state,
+            BreakState::Break,
+            "one sample before the gap and one after are not two in a row"
+        );
+        now += 1_000;
+        assert_eq!(
+            send_words(&mut e, now, &game).tiles[1].brk.state,
+            BreakState::Live
+        );
+    }
+
+    /// A sample or two skipped while a text read is busy is not a gap: the count carries on.
+    #[test]
+    fn a_short_skip_in_the_samples_keeps_the_count() {
+        let mut e = engine();
+        let (mut now, _) = run_the_clock(&mut e);
+        let missing = e.detector.cfg.bug_missing_live;
+        let mut state = BreakState::Live;
+        for n in 0..missing {
+            now += if n == 4 { 4_000 } else { 1_000 };
+            state = send_words(&mut e, now, &["SAVE", "25%", "TODAY"]).tiles[1]
+                .brk
+                .state;
+        }
+        assert_eq!(state, BreakState::Break);
     }
 
     /// A promo time ("SAT 7:30") never ticks, so it is not the game clock: the tile goes to

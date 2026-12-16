@@ -557,29 +557,28 @@ describe('Tile commercial check', () => {
       },
       ...over,
     });
-    const view = render(
-      <Tile
-        {...extra}
-        tile={t}
-        game={game('g1')}
-        caption={null}
-        dwell={null}
-        captionDelayed={false}
-        useMpvForTuners={false}
-        breakCheckMs={breakCheckMs}
-        onFrame={onFrame}
-        onPin={noop}
-        onFeature={noop}
-        onToggleMute={noop}
-        onRemove={noop}
-        onKeep={noop}
-        onBack={noop}
-        onNotBreak={noop}
-        onOpenProvider={noop}
-        onFocusTile={noop}
-      />,
-    );
-    return { onFrame, view, t };
+    const props: ComponentProps<typeof Tile> = {
+      ...extra,
+      tile: t,
+      game: game('g1'),
+      caption: null,
+      dwell: null,
+      captionDelayed: false,
+      useMpvForTuners: false,
+      breakCheckMs,
+      onFrame,
+      onPin: noop,
+      onFeature: noop,
+      onToggleMute: noop,
+      onRemove: noop,
+      onKeep: noop,
+      onBack: noop,
+      onNotBreak: noop,
+      onOpenProvider: noop,
+      onFocusTile: noop,
+    };
+    const view = render(<Tile {...props} />);
+    return { onFrame, view, t, props };
   };
 
   it('samples the picture on the Settings interval and follows a change', () => {
@@ -617,6 +616,24 @@ describe('Tile commercial check', () => {
       slow.onFrame.mockClear();
       act(() => vi.advanceTimersByTime(5_000));
       expect(slow.onFrame).toHaveBeenCalledTimes(10);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pauses while the app is hidden or minimized and picks up when it is back (ez-006)', () => {
+    vi.useFakeTimers();
+    try {
+      const { onFrame, view, props } = stream(undefined, {}, { away: true });
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(onFrame).not.toHaveBeenCalled();
+      view.rerender(<Tile {...props} away={false} />);
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(onFrame).toHaveBeenCalledTimes(3);
+      view.rerender(<Tile {...props} away />);
+      onFrame.mockClear();
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(onFrame).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

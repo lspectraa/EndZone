@@ -93,6 +93,11 @@ interface Props extends TileActions {
   suspended?: boolean;
   /** A new value reconnects the stream (after a suspend or a long time hidden). */
   epoch?: number;
+  /**
+   * The app is hidden or its window minimized: no picture samples until it is shown again. The
+   * engine restarts its scorebug counts on the first sample after the gap (ez-006).
+   */
+  away?: boolean;
   /** Slot 0 of a 1 + N layout: the large main tile. */
   isMain?: boolean;
   /** Engine clock, for time in break. */
@@ -333,7 +338,10 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   // (`Engine::frame_due`), so it is not captured either.
   const kindName = t.source?.kind.kind;
   const sample =
-    t.detection === 'data_and_scorebug' && !t.linear && (kindName === 'stream_url' || kindName === 'tuner');
+    p.away !== true &&
+    t.detection === 'data_and_scorebug' &&
+    !t.linear &&
+    (kindName === 'stream_url' || kindName === 'tuner');
   const checkMs = timingMs(COMMERCIAL_CHECK_METER, p.breakCheckMs);
   useEffect(() => {
     const pl = player.current;

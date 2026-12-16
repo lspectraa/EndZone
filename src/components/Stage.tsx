@@ -50,6 +50,8 @@ interface Props extends TileActions {
   deck?: boolean;
   /** The app is not on screen (`document.visibilitychange`). */
   pageHidden?: boolean;
+  /** Hidden or minimized: picture samples pause on every tile (ez-006). */
+  away?: boolean;
   /** Goes up when streams should reconnect (after a suspend; `usePlaybackLife`). */
   epoch?: number;
   now?: number;
@@ -219,6 +221,7 @@ export function Stage(p: Props) {
       audible: t.audible,
     }),
     epoch: p.epoch ?? 0,
+    away: p.away === true,
     isMain: slot === 0 && !info.equal,
     now: p.now,
     audioTile: p.audioTile ?? null,

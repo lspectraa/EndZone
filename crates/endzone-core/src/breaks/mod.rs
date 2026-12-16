@@ -471,6 +471,14 @@ const FLASH_MS: Millis = 2_500;
 /// pass with no picture sample: the frames stopped, so no check is coming (Nov 28 audit, E3).
 const RETURN_CHECK_WAIT_INTERVALS: u64 = 3;
 
+/// A picture sample this many sampling intervals after the tile's last one (and at least
+/// [`PICTURE_GAP_MIN_MS`]) comes after a gap: the window was hidden or minimized, the machine
+/// slept, or the player stalled. The scorebug counts start over on it (ez-006). A sample or two
+/// skipped while a text read is busy is well inside this.
+pub const PICTURE_GAP_INTERVALS: u64 = 6;
+/// See [`PICTURE_GAP_INTERVALS`].
+pub const PICTURE_GAP_MIN_MS: u64 = 10_000;
+
 #[derive(Debug, Clone, Default)]
 pub struct BreakDetector {
     pub cfg: BreakConfig,
@@ -987,6 +995,19 @@ impl BreakDetector {
                     }
                 }
             }
+        }
+    }
+
+    /// The picture samples stopped for a while and are coming back (ez-006): the scorebug
+    /// counts start over, so a break call needs `bug_missing_*` fresh misses and a return needs
+    /// `bug_back` fresh samples, not counts left from before the gap. The state stays: a tile in
+    /// a commercial stays in it until the picture shows the game again.
+    pub fn restart_picture(&mut self, tile: u8) {
+        if let Some(f) = self.tiles.get_mut(&tile) {
+            f.bug_missing = 0;
+            f.bug_present = 0;
+            f.highlight_back = 0;
+            f.on_highlight = false;
         }
     }
 

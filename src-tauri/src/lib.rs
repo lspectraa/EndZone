@@ -14,6 +14,7 @@ mod net;
 mod ocr;
 mod runtime;
 mod settings;
+mod window_away;
 
 use endzone_core::display::{self, DisplayMode, GameModeInfo, LaunchFlags};
 use endzone_core::engine::{Command, CommandResult, UiSnapshot};
@@ -1987,6 +1988,7 @@ pub fn run() {
                 }
             }
             fullscreen_win::watch(window, event);
+            window_away::watch(window, event);
         })
         .invoke_handler(tauri::generate_handler![
             get_snapshot,

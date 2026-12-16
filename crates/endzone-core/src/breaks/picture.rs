@@ -242,6 +242,19 @@ impl PictureWatch {
         }
     }
 
+    /// This is the first sample after the samples stopped for a while: the window was hidden
+    /// or minimized, the machine slept, or the player stalled (ez-006). Every count of frames
+    /// "in a row" starts over, so what the next frames show is judged on its own. What was
+    /// learned about the stream stays: the scorebug box, the clock font, the network mark and
+    /// the delay. So does the previous frame: an older frame of the same stream still shows
+    /// where the clock moved, so the first sample back can read it.
+    pub fn restart_after_gap(&mut self) {
+        self.quiet = 0;
+        self.same_clock = 0;
+        self.clock_hold = None;
+        self.pending_marks.clear();
+    }
+
     /// The user asked to follow the picture again, so the next samples may move the delay.
     pub fn follow_again(&mut self) {
         self.pending_delay = None;

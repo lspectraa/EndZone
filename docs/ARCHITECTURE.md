@@ -129,7 +129,12 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   weak one (prior below 0.75), so replays don't mute. A REPLAY, HIGHLIGHT or LIVE tag on screen
   (ADR-011) keeps a missing scorebug from counting at all. The picture is sampled every
   commercial-check interval (Settings → Timing, 0.25–5 s, `BreakConfig::check_interval_ms`);
-  a frame that arrives early is dropped. Countdowns use pod
+  a frame that arrives early is dropped. Sampling pauses while the app is hidden or its window
+  is minimized (the page's `visibilitychange`, and the desktop shell's `window-away` event,
+  since not every webview reports a minimized window). The first sample after a gap of six
+  intervals (at least 10 s) restarts the scorebug counts, the picture watch's frame-in-a-row
+  counts and the watermark smoothing, so a call after the window comes back is made on fresh samples; the
+  break state and what was learned about the stream stay (ez-006). Countdowns use pod
   lengths: 2:00, 2:30 after a score or at the 2:00 mark, 2:45 at a quarter end, 18:00 at
   halftime. They show "Back any moment" instead of going negative. User overrides (B "It's
   back", N "Not a break") are recorded as labelled examples.
