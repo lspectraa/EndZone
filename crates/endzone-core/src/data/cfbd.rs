@@ -510,6 +510,7 @@ impl DataAdapter for CfbdAdapter {
                     season_type: None,
                     soccer: None,
                     team_stats: Vec::new(),
+                    league: None,
                 }
             })
             .collect())

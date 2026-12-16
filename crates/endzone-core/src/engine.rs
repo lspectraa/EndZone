@@ -104,6 +104,9 @@ pub struct GameView {
     /// score is pending (the numbers give the game away).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub team_stats: Vec<(String, String, String)>,
+    /// The league's short name from the feed, for Home's league chips. Absent when it sent none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub league: Option<String>,
 }
 
 /// Optional situation numbers on a [`GameView`]. Each field is present only when the feed sent
@@ -1787,6 +1790,7 @@ impl Engine {
                             .map(|s| (s.label.clone(), s.away.clone(), s.home.clone()))
                             .collect()
                     },
+                    league: g.league.clone(),
                 }
             })
             .collect();
@@ -4419,7 +4423,13 @@ mod tests {
             cb1.team_stats[0],
             ("Field goal %".into(), "41.9".into(), "45.5".into())
         );
+        assert_eq!(
+            cb1.league.as_deref(),
+            Some("College Hoops"),
+            "the board's league name reaches the view for Home's league chips"
+        );
         let s2 = view(&snap, "s2");
+        assert_eq!(s2.league.as_deref(), Some("Harbor League"));
         assert_eq!(s2.clock_label, "90+3'");
         let d = s2.detail.unwrap();
         assert_eq!(d.added, Some(3));

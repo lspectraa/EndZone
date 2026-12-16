@@ -120,6 +120,9 @@ export const LAYOUT_GROUPS: readonly (readonly [number, readonly NamedLayout[]])
   [8, ['main7', 'grid8']],
 ];
 
+/** The most tiles a desktop or Steam Deck multiview shows (core `sources::MAX_TILES`). */
+export const MAX_DESKTOP_TILES = Math.max(...NAMED_LAYOUTS.map((l) => l.tiles));
+
 export function isNamedLayout(v: unknown): v is NamedLayout {
   return typeof v === 'string' && NAMED_LAYOUTS.some((l) => l.id === v);
 }

@@ -66,3 +66,24 @@ export function useItemMenu(): (build: () => MenuSpec | null) => ItemMenuProps {
     };
   };
 }
+
+/**
+ * The ⋮ button's click handler for the same menu (mouse users, Blitz ez-009). Opens under the
+ * button; from the keyboard (a click with no pointer) the first item takes focus. Undefined
+ * outside an `ItemMenuHost`.
+ */
+export function useMenuButton(): (
+  build: () => MenuSpec | null,
+) => ((e: MouseEvent<HTMLElement>) => void) | undefined {
+  const open = useContext(OpenContext);
+  return (build) => {
+    if (!open) return undefined;
+    return (e) => {
+      const s = build();
+      if (!s || !s.items.length) return;
+      e.stopPropagation();
+      const r = e.currentTarget.getBoundingClientRect();
+      open({ ...s, x: r.left, y: r.bottom + 4, keyboard: e.detail === 0 });
+    };
+  };
+}

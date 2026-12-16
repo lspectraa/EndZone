@@ -4,7 +4,15 @@ import type { EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '.
 import type { FavoriteTeam } from '../lib/favorites';
 import { liveSummary, pickHero } from '../lib/hero';
 import { LIVE_SECTION_ORDER, WORTH_A_LOOK_MAX, type LiveSectionId } from '../lib/liveConfig';
-import { confChips, heroPool, slate, statusCounts, withStatus, type LiveFilters } from '../lib/liveFilters';
+import {
+  confChips,
+  heroPool,
+  slate,
+  statusCounts,
+  statusOf,
+  withStatus,
+  type LiveFilters,
+} from '../lib/liveFilters';
 import {
   loadCollapsed,
   loadLiveView,
@@ -14,7 +22,7 @@ import {
   savePinned,
 } from '../lib/livePrefs';
 import { recommendGames } from '../lib/recommend';
-import { visibleTabs } from '../lib/sportTabs';
+import { leagueChips, offSeasonTabs, visibleTabs, type SportTab } from '../lib/sportTabs';
 import { HeadlineRows } from './news/HeadlineRows';
 import { Hero } from './Hero';
 import { ItemMenuHost } from './ItemMenu';
@@ -32,6 +40,8 @@ import { WorthStrip } from './live/WorthStrip';
 import { YourTeams } from './live/YourTeams';
 import { channelKey, matchName, type OpenTile } from './live/bits';
 import { PAD_TRIGGER, padSkip } from '../lib/input/focusNav';
+import { MAX_DESKTOP_TILES } from '../lib/slots';
+import { MAX_MOBILE_TILES } from '../mobile/lib/tileSlots';
 
 export type { OpenTile };
 
@@ -63,6 +73,7 @@ export function Home({
   bridge = null,
   detailRev = 0,
   triggers = null,
+  followed = [],
 }: {
   games: GameView[];
   /** Tiles that already have a stream. */
@@ -100,6 +111,11 @@ export function Home({
    * buttons (LT adds, RT clears; `data-pad-trigger`), shown on them.
    */
   triggers?: { add: string; clear: string } | null;
+  /**
+   * Leagues the user follows (`followedTabs`): one with no games today shows as an off-season
+   * strip and an "off" chip instead of disappearing.
+   */
+  followed?: readonly SportTab[];
 }) {
   useEffect(() => {
     onTitlePlayed?.();
@@ -150,6 +166,8 @@ export function Home({
   }, [channels.length, games.length]);
 
   const tabs = visibleTabs(games, now);
+  const chips = leagueChips(games, now, followed, (g) => statusOf(g) === 'live');
+  const offSeason = offSeasonTabs(games, now, followed);
   const sport = tabs.includes(filters.sport) ? filters.sport : 'all';
   const active: LiveFilters = { ...filters, sport };
   const base = slate(games, active, favorites, now);
@@ -326,6 +344,7 @@ export function Home({
           onToggleTeam={onToggleTeam}
           onOpen={setSheet}
           filtered={active.sport !== 'all' || active.status !== 'all' || active.conf !== 'all'}
+          offSeason={active.sport === 'all' && active.conf === 'all' ? offSeason : []}
           onClear={() => writeView({ ...view, sport: 'all', status: 'all', conf: 'all' })}
         />
       </Section>
@@ -346,7 +365,7 @@ export function Home({
       <FilterBar
         barRef={barRef}
         stuck={barStuck}
-        tabs={tabs}
+        chips={chips}
         filters={active}
         counts={counts}
         conferences={confChips(sportBoard, sport)}
@@ -411,6 +430,10 @@ export function Home({
         // A controller presses it with the triggers, never with the D-pad (`padSkip`).
         <div className="tray home-pick" role="region" aria-label="Selected games" {...padSkip}>
           <p>{chosen.length} selected</p>
+          <p className="hp-note">
+            Selected games go to the multiview as tiles. Your multiview holds up to {MAX_DESKTOP_TILES}{' '}
+            (Android: {MAX_MOBILE_TILES}).
+          </p>
           <ul>
             {chosen.map((g) => (
               <li key={g.id}>

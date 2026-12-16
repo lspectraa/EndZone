@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { game } from '../test/fixtures';
-import { sportTabLabel, tabFor, visibleTabs } from './sportTabs';
+import {
+  followedTabs,
+  gameLeagueName,
+  leagueChips,
+  leagueName,
+  offSeasonTabs,
+  sportTabLabel,
+  tabFor,
+  visibleTabs,
+} from './sportTabs';
 
 const NOW = Date.parse('2026-12-06T18:00:00Z');
 
@@ -35,5 +44,49 @@ describe('sport tabs', () => {
     expect(tabFor(games[3]!)).toBe('soccer');
     expect(visibleTabs([game('fb'), game('pbb', { sport: 'basketball' })], NOW)).not.toContain('cbb');
     expect(visibleTabs([game('fb')], NOW)).not.toContain('soccer');
+  });
+
+  it('names a league from its feed, falling back to the real league name', () => {
+    const pro = game('p', { sport: 'pro_football', league: 'GPL' });
+    expect(leagueName('pfb', [pro])).toBe('GPL');
+    expect(gameLeagueName(pro)).toBe('GPL');
+    // No feed name (CFBD, the demo) or no games today: the fallback.
+    expect(leagueName('pfb', [])).toBe('NFL');
+    expect(leagueName('baseball', [])).toBe('MLB');
+    expect(leagueName('hockey', [])).toBe('NHL');
+    expect(leagueName('pbb', [])).toBe('NBA');
+    expect(gameLeagueName(game('c'))).toBe('CFB');
+    expect(gameLeagueName(game('h', { sport: 'college_basketball', league: '  ' }))).toBe('CBB');
+    // Two different names in one league tab: neither wins.
+    const other = game('q', { sport: 'pro_football', league: 'XYZ' });
+    expect(leagueName('pfb', [pro, other])).toBe('NFL');
+  });
+
+  it('follows the college board, favorite sports and extra scoreboards', () => {
+    expect(followedTabs([], [])).toEqual(['cfb']);
+    expect(followedTabs(['baseball', 'womens_soccer', 'hockey'], [{ sport: 'pro_basketball' }])).toEqual([
+      'pbb',
+      'baseball',
+      'hockey',
+      'cfb',
+    ]);
+  });
+
+  it('gives followed leagues with no games today an "off" chip', () => {
+    const games = [
+      game('fb'),
+      game('ice', { sport: 'hockey', status: 'scheduled', clockLabel: 'PRE' }),
+      game('pro', { sport: 'pro_football', status: 'final' }),
+    ];
+    const live = (g: (typeof games)[number]) => g.status === 'in_progress';
+    const chips = leagueChips(games, NOW, ['baseball', 'cfb'], live);
+    expect(chips.map((c) => [c.label, c.count, c.live, c.off])).toEqual([
+      ['All', 3, 1, false],
+      ['NFL', 1, 0, false],
+      ['MLB', 0, 0, true],
+      ['NHL', 1, 0, false],
+      ['CFB', 1, 1, false],
+    ]);
+    expect(offSeasonTabs(games, NOW, ['baseball', 'cfb', 'soccer'])).toEqual(['baseball', 'soccer']);
   });
 });

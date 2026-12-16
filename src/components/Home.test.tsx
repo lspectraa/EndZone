@@ -153,8 +153,8 @@ describe('Home', () => {
       />,
     );
     const sport = screen.getByRole('group', { name: 'Sport' });
-    expect(within(sport).getByRole('button', { name: 'CFB' })).toHaveAttribute('aria-pressed', 'false');
-    await user.click(within(sport).getByRole('button', { name: 'Hockey' }));
+    expect(within(sport).getByRole('button', { name: /^CFB, / })).toHaveAttribute('aria-pressed', 'false');
+    await user.click(within(sport).getByRole('button', { name: 'NHL, 1 game, 1 live' }));
     const games = screen.getByRole('region', { name: 'All games' });
     expect(within(games).getByText('Ember Ridge')).toBeInTheDocument();
     expect(within(games).queryByText('Granite Bluff')).toBeNull();
@@ -336,7 +336,12 @@ describe('Home', () => {
     const picks = screen.getByRole('region', { name: 'Worth a look' });
     await user.click(within(hero).getByRole('checkbox', { name: 'Select Coldwater Tech at Ironwood State' }));
     await user.click(within(picks).getByRole('checkbox', { name: 'Select Granite Bluff at Marrow Valley' }));
-    expect(screen.getByRole('region', { name: 'Selected games' })).toHaveTextContent('2 selected');
+    const bar = screen.getByRole('region', { name: 'Selected games' });
+    expect(bar).toHaveTextContent('2 selected');
+    // The picks bar says where they go and the tile caps (8 on desktop, 4 on Android).
+    expect(bar).toHaveTextContent(
+      'Selected games go to the multiview as tiles. Your multiview holds up to 8 (Android: 4).',
+    );
     await user.click(screen.getByRole('button', { name: 'Add to multiview' }));
     expect(onPlay).toHaveBeenCalledTimes(1);
     const sent = onPlay.mock.calls[0]?.[0] as { id: string }[];
@@ -365,6 +370,7 @@ describe('Home', () => {
   });
 
   it('lists games that are on ahead of upcoming ones', () => {
+    localStorage.setItem('endzone.live.view', JSON.stringify({ group: 'status' }));
     render(
       <Home
         games={[
@@ -434,7 +440,7 @@ describe('Home', () => {
       />,
     );
     await user.click(
-      within(screen.getByRole('group', { name: 'Sport' })).getByRole('button', { name: 'Baseball' }),
+      within(screen.getByRole('group', { name: 'Sport' })).getByRole('button', { name: /^MLB, / }),
     );
     expect(screen.queryByText('Coldwater Tech')).toBeNull();
     const games = screen.getByRole('region', { name: 'All games' });
@@ -449,7 +455,7 @@ describe('Home', () => {
   it('hides the Baseball tab when no baseball game is on today', () => {
     render(<Home games={[game('c')]} onPlay={noop} onWatch={noop} />);
     expect(
-      within(screen.getByRole('group', { name: 'Sport' })).queryByRole('button', { name: 'Baseball' }),
+      within(screen.getByRole('group', { name: 'Sport' })).queryByRole('button', { name: /^Baseball/ }),
     ).toBeNull();
   });
 
@@ -762,7 +768,7 @@ describe('Home', () => {
     );
     render(<Home games={games} onPlay={noop} onWatch={noop} />);
     expect(document.querySelectorAll('.home-card')).toHaveLength(GAME_LIST_CAP.desktopCards);
-    const more = screen.getByRole('button', { name: /Show 2 more · Live now/ });
+    const more = screen.getByRole('button', { name: /Show 2 more · CFB/ });
     expect(more).toHaveClass('fbtn', 'gmore');
     await user.click(more);
     expect(screen.getByRole('button', { name: 'Show fewer' })).toBeInTheDocument();
@@ -1001,5 +1007,58 @@ describe('Home', () => {
     expect(factors).toHaveTextContent('Sport weightraises it');
     expect(factors).toHaveTextContent('Your teamraises it');
     expect(sheet).not.toHaveTextContent(/87|72|×1\.15|\+4/);
+  });
+
+  describe('grouped by league (Blitz ez-009)', () => {
+    const pro = game('p1', {
+      status: 'in_progress',
+      sport: 'pro_football',
+      league: 'GPL',
+      away: { id: 'g', abbr: 'GBU', name: 'Granite Bluff', color: '#123456', rank: null },
+      home: { id: 'm', abbr: 'MVU', name: 'Marrow Valley', color: '#654321', rank: null },
+    });
+
+    it('opens on league sections, the feed naming each league, sport name underneath', () => {
+      render(<Home games={[game('g1', { status: 'in_progress' }), pro]} onPlay={noop} onWatch={noop} />);
+      const games = screen.getByRole('region', { name: 'All games' });
+      const heads = within(games).getAllByRole('heading', { level: 3 });
+      expect(heads.map((h) => h.textContent)).toEqual([
+        'GPL Pro football · 1 game · 1 live',
+        'CFB College football · 1 game · 1 live',
+      ]);
+      expect(screen.getByRole('button', { name: 'League' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('shows a followed league with no games today as an "off" chip and a collapsed strip', () => {
+      render(
+        <Home
+          games={[game('g1', { status: 'in_progress' })]}
+          followed={['baseball', 'cfb']}
+          onPlay={noop}
+          onWatch={noop}
+        />,
+      );
+      const chip = within(screen.getByRole('group', { name: 'Sport' })).getByRole('note', {
+        name: 'MLB: off-season',
+      });
+      expect(chip).toHaveTextContent('MLB off');
+      const strip = screen.getByRole('region', { name: 'MLB: off-season' });
+      expect(strip).toHaveTextContent('MLB' + 'Baseball · off-season · no games today');
+      expect(within(strip).queryAllByRole('listitem')).toHaveLength(0);
+      // A league nobody follows and nobody plays stays out.
+      expect(screen.queryByRole('note', { name: 'NHL: off-season' })).toBeNull();
+    });
+
+    it('labels Watch "from your sources" and opens a card menu from its ⋮ button', async () => {
+      const user = userEvent.setup();
+      render(<Home games={[game('g1', { status: 'in_progress' }), pro]} onPlay={noop} onWatch={noop} />);
+      const games = screen.getByRole('region', { name: 'All games' });
+      expect(within(games).getAllByText('from your sources').length).toBeGreaterThan(0);
+      expect(screen.queryByText('CBS')).toBeNull();
+      const kebab = within(games).getAllByRole('button', { name: /^Options for / })[0]!;
+      expect(kebab).toHaveAttribute('aria-haspopup', 'menu');
+      await user.click(kebab);
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+    });
   });
 });

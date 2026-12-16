@@ -41,6 +41,34 @@ export const SPORT_TAB_LABELS = {
   baseball: 'Baseball',
 } as const;
 
+/**
+ * League names on Home's league chips and sections, and in the dock and Director lines, when the
+ * feed sends none (CFBD, the demo slate, a league with no games today). The feed's own short name
+ * (`GameView.league`, from the ESPN scoreboard) wins. Real names here are Spectra's approved
+ * override of the generic-names rule for the Blitz league chips (2026-12-15).
+ */
+export const LEAGUE_FALLBACK_NAMES = {
+  cfb: 'CFB',
+  pfb: 'NFL',
+  cbb: 'CBB',
+  pbb: 'NBA',
+  hockey: 'NHL',
+  soccer: 'Soccer',
+  baseball: 'MLB',
+} as const;
+
+/** The long generic name under a league name on Home (Blitz ez-009). */
+export const SPORT_TAB_NAMES = {
+  all: 'All sports',
+  cfb: 'College football',
+  pfb: 'Pro football',
+  cbb: 'College basketball',
+  pbb: 'Pro basketball',
+  hockey: 'Hockey',
+  soccer: 'Soccer',
+  baseball: 'Baseball',
+} as const;
+
 export const WORTH_A_LOOK_MAX = 3;
 
 /** (h) Offer "Add at kickoff" next to "Remind me". */

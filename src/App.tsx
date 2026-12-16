@@ -26,7 +26,7 @@ import type { CapturedFrame } from './players';
 import { showsOnHome } from './lib/boards';
 import { useLinearChannels } from './lib/useLinearChannels';
 import { gameOff, matchup } from './lib/format';
-import { sportTabLabel, tabFor } from './lib/sportTabs';
+import { followedTabs, gameLeagueName } from './lib/sportTabs';
 import { autoBoard, isNamedLayout, layoutInfo, nextLayout, type NamedLayout } from './lib/slots';
 import { useDockTab } from './lib/dockTab';
 import { dockAfterExit } from './lib/fullscreen';
@@ -940,7 +940,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     return {
       tile: `T${a + 1}`,
       autoMuted: gameOff(at.brk.state) && !held,
-      game: g ? `${sportTabLabel(tabFor(g))} · ${matchup(g)}` : undefined,
+      game: g ? `${gameLeagueName(g)} · ${matchup(g)}` : undefined,
     };
   })();
 
@@ -1121,6 +1121,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
                 }
               : null
           }
+          followed={followedTabs(settings.favoriteSports, settings.espnSportPaths)}
           bridge={bridge}
           detailRev={snap.detailRev ?? 0}
           onOpenNews={setSummaryId}

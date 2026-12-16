@@ -119,6 +119,8 @@ export interface GameView {
   detail?: SportDetail | null;
   /** Up to a handful of team stat rows: label, away, home. Absent when the feed has none. */
   teamStats?: [string, string, string][];
+  /** The league's short name the feed sent with the board (ESPN). Absent when it sent none. */
+  league?: string | null;
 }
 
 /** Optional situation numbers. Each field is shown only when the feed sent it. */

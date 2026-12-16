@@ -1568,11 +1568,14 @@ impl DataAdapter for EspnAdapter {
     fn parse_scoreboard_for(&self, body: &str, sport: Sport) -> Result<Vec<Game>, DataError> {
         let sb: Scoreboard =
             serde_json::from_str(body).map_err(DataError::json("ESPN scoreboard"))?;
-        // Soccer boards are one league each; its name is the teams' group on the Live page.
-        let league = (sport == Sport::Soccer)
-            .then(|| sb.leagues.first().map(|l| l.label().to_string()))
-            .flatten()
+        // Every board is one league. Its short name labels the league on Home; on a soccer
+        // board it is also the teams' group on the Live page.
+        let board_league = sb
+            .leagues
+            .first()
+            .map(|l| l.label().to_string())
             .filter(|l| !l.is_empty() && l.len() <= 60);
+        let league = board_league.clone().filter(|_| sport == Sport::Soccer);
         let mut games = Vec::new();
         // (game index, event start, note headline) for baseball doubleheaders.
         let mut dh: Vec<(usize, Option<String>, Option<String>)> = Vec::new();
@@ -1746,6 +1749,7 @@ impl DataAdapter for EspnAdapter {
                 season_type,
                 soccer,
                 team_stats: stats,
+                league: board_league.clone(),
             });
         }
         number_doubleheaders(&mut games, &dh);
@@ -2978,6 +2982,37 @@ mod tests {
             d.doubleheader_game, None,
             "a series note on one game is not a doubleheader"
         );
+    }
+
+    #[test]
+    fn each_board_names_its_league_from_the_feed() {
+        // Home labels a league with the short name the board itself sends, not a name in code.
+        for (body, sport, want) in [
+            (REC_CFB, Sport::CollegeFootball, "NCAAF"),
+            (REC_NFL, Sport::ProFootball, "NFL"),
+            (REC_NBA, Sport::Basketball, "NBA"),
+            (REC_NHL, Sport::Hockey, "NHL"),
+            (REC_MLB, Sport::Baseball, "MLB"),
+            (REC_SOCCER_1H, Sport::Soccer, "MLS"),
+        ] {
+            let games = board(body, sport);
+            assert!(!games.is_empty());
+            assert!(
+                games.iter().all(|g| g.league.as_deref() == Some(want)),
+                "{sport:?} board"
+            );
+        }
+        // Only soccer uses it as the teams' group.
+        let nfl = board(REC_NFL, Sport::ProFootball);
+        assert!(nfl.iter().all(|g| g.home.conference.is_none()));
+        // A board without a league block leaves it unset.
+        let bare = r#"{"events":[{"id":"1","date":"2026-12-12T18:00Z","competitions":[{"competitors":[
+            {"homeAway":"home","score":"0","team":{"id":"1","abbreviation":"LKS","displayName":"Lakeshire"}},
+            {"homeAway":"away","score":"0","team":{"id":"2","abbreviation":"ERU","displayName":"Ember Ridge"}}
+        ]}]}]}"#;
+        assert!(board(bare, Sport::Hockey)
+            .iter()
+            .all(|g| g.league.is_none()));
     }
 
     #[test]

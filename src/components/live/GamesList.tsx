@@ -1,8 +1,9 @@
 import type { GameView } from '../../types';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { GAME_LIST_CAP } from '../../lib/liveConfig';
-import { capGroup, groupBy, groupControlLabel, type GroupMode } from '../../lib/groupGames';
-import type { SportTab } from '../../lib/sportTabs';
+import { capGroup, groupBy, groupControlLabel, type GameGroup, type GroupMode } from '../../lib/groupGames';
+import { statusOf } from '../../lib/liveFilters';
+import type { LeagueTab, SportTab } from '../../lib/sportTabs';
 import type { OpenTile } from './bits';
 import { GameCard } from './GameCard';
 import { GameRow } from './GameRow';
@@ -11,6 +12,42 @@ export interface GamesView {
   group: GroupMode;
   density: 'cards' | 'rows';
   mineFirst: boolean;
+}
+
+/** A league group's heading line: "Pro football · 4 games · 2 live". */
+function leagueLine(g: GameGroup): string {
+  const n = g.games.length;
+  const live = g.games.filter((x) => statusOf(x) === 'live').length;
+  return [g.sub, `${n} ${n === 1 ? 'game' : 'games'}`, live ? `${live} live` : null]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** A followed league with no games today: one small strip, no cards (Blitz ez-009). */
+function OffSeason({ g }: { g: GameGroup }) {
+  return (
+    <section className="home-league is-off" aria-label={`${g.title}: off-season`}>
+      <p className="offsz">
+        <b className="lg-slab">{g.title}</b>
+        <span>{[g.sub, 'off-season', 'no games today'].filter(Boolean).join(' · ')}</span>
+      </p>
+    </section>
+  );
+}
+
+function GroupHead({ g, id }: { g: GameGroup; id?: string }) {
+  if (g.key.startsWith('league-')) {
+    return (
+      <h3 id={id} className="lg-h">
+        <b className="lg-slab">{g.title}</b> <span>{leagueLine(g)}</span>
+      </h3>
+    );
+  }
+  return (
+    <h3 id={id}>
+      {g.title} <span>{g.games.length}</span>
+    </h3>
+  );
 }
 
 /** Grouped games, cards or rows, with a per-group cap. */
@@ -34,6 +71,7 @@ export function GamesList({
   onOpen,
   onClear,
   filtered,
+  offSeason = [],
 }: {
   games: readonly GameView[];
   view: GamesView;
@@ -53,14 +91,20 @@ export function GamesList({
   onOpen: (game: GameView) => void;
   onClear: () => void;
   filtered: boolean;
+  /** Followed leagues with no games today: collapsed strips in League mode. */
+  offSeason?: readonly LeagueTab[];
 }) {
-  const control = groupControlLabel(games);
-  const groups = groupBy(games, view.group, { mineFirst: view.mineFirst, sport, favorites, now });
+  // League is the first level (Blitz ez-009). Conference grouping stays when games carry one;
+  // without conferences it would only repeat League.
+  const conferences = groupControlLabel(games) === 'Conference';
+  const group: GroupMode = view.group === 'conf' && !conferences ? 'league' : view.group;
+  const groups = groupBy(games, group, { mineFirst: view.mineFirst, sport, favorites, now, offSeason });
   const cap = view.density === 'rows' ? GAME_LIST_CAP.desktopRows : GAME_LIST_CAP.desktopCards;
   const modes: { id: GroupMode; label: string }[] = [
+    { id: 'league', label: 'League' },
     { id: 'status', label: 'Status' },
-    { id: 'conf', label: control },
     { id: 'time', label: 'Start time' },
+    ...(conferences ? [{ id: 'conf' as const, label: 'Conference' }] : []),
   ];
   return (
     <div className="glist">
@@ -70,7 +114,7 @@ export function GamesList({
             <button
               key={m.id}
               type="button"
-              aria-pressed={view.group === m.id}
+              aria-pressed={group === m.id}
               onClick={() => onView({ ...view, group: m.id })}
             >
               {m.label}
@@ -117,15 +161,25 @@ export function GamesList({
       ) : view.density === 'rows' ? (
         <div role="table" aria-label="Games">
           {groups.map((g) => {
+            if (g.off) {
+              return (
+                <div key={g.key} role="rowgroup" aria-label={`${g.title}: off-season`} className="is-off">
+                  <div role="row" className="offsz">
+                    <span role="cell">
+                      <b className="lg-slab">{g.title}</b>{' '}
+                      <span>{[g.sub, 'off-season', 'no games today'].filter(Boolean).join(' · ')}</span>
+                    </span>
+                  </div>
+                </div>
+              );
+            }
             const open = expanded.has(g.key);
             const { shown, rest } = GAME_LIST_CAP.enabled
               ? capGroup(g.games, cap, open)
               : { shown: g.games, rest: 0 };
             return (
               <div key={g.key} role="rowgroup">
-                <h3>
-                  {g.title} <span>{g.games.length}</span>
-                </h3>
+                <GroupHead g={g} />
                 {shown.map((game) => (
                   <GameRow
                     key={game.id}
@@ -157,6 +211,7 @@ export function GamesList({
         </div>
       ) : (
         groups.map((g) => {
+          if (g.off) return <OffSeason key={g.key} g={g} />;
           const open = expanded.has(g.key);
           const { shown, rest } = GAME_LIST_CAP.enabled
             ? capGroup(g.games, cap, open)
@@ -164,9 +219,7 @@ export function GamesList({
           const hid = `grp-${g.key.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
           return (
             <section key={g.key} className="home-league" aria-labelledby={hid}>
-              <h3 id={hid}>
-                {g.title} <span>{g.games.length}</span>
-              </h3>
+              <GroupHead g={g} id={hid} />
               <ul className="grid home-grid">
                 {shown.map((game) => (
                   <GameCard

@@ -2902,6 +2902,7 @@ impl Runtime {
                 season_type: None,
                 soccer: None,
                 team_stats: Vec::new(),
+                league: None,
             })
             .collect()
     }
@@ -4041,6 +4042,7 @@ mod tests {
             season_type: None,
             soccer: None,
             team_stats: Vec::new(),
+            league: None,
         };
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![game]);
@@ -4100,6 +4102,7 @@ mod tests {
             season_type: None,
             soccer: None,
             team_stats: Vec::new(),
+            league: None,
         };
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![game]);
@@ -4187,6 +4190,7 @@ mod tests {
             season_type: None,
             soccer: None,
             team_stats: Vec::new(),
+            league: None,
         }
     }
 

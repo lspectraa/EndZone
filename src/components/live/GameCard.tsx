@@ -5,6 +5,7 @@ import { kickoffLabel } from '../../lib/format';
 import { SelectMark } from '../Hero';
 import { TeamLogo } from '../TeamLogo';
 import { useItemMenu } from '../useItemMenu';
+import { MenuButton } from '../MenuButton';
 import { gameMenu } from './menus';
 import {
   Score,
@@ -56,6 +57,20 @@ export function GameCard({
   const when = upcoming ? kickoffLabel(game.startsAt) : null;
   const spot = game.status === 'in_progress' ? fieldSpot(game) : null;
   const menuProps = useItemMenu();
+  const build = () =>
+    gameMenu({
+      game,
+      live: !over && !upcoming,
+      watching: tile != null,
+      pending,
+      selected,
+      favorites,
+      onPlay,
+      onGoWatch,
+      onToggleSelect,
+      onToggleTeam,
+      onOpen,
+    });
   const row = (side: 'away' | 'home') => {
     const t = side === 'away' ? game.away : game.home;
     const n = side === 'away' ? game.awayScore : game.homeScore;
@@ -80,21 +95,7 @@ export function GameCard({
     <li
       className={`gc home-card${tone}${selected ? ' is-picked' : ''}`}
       style={teamVars(game)}
-      {...menuProps(() =>
-        gameMenu({
-          game,
-          live: !over && !upcoming,
-          watching: tile != null,
-          pending,
-          selected,
-          favorites,
-          onPlay,
-          onGoWatch,
-          onToggleSelect,
-          onToggleTeam,
-          onOpen,
-        }),
-      )}
+      {...menuProps(build)}
     >
       <div className="st">
         <span className={statusClass(game.status)}>{statusWord(game.status)}</span>
@@ -111,6 +112,7 @@ export function GameCard({
         <button type="button" className="live-open" aria-label={`Open ${title}`} onClick={() => onOpen(game)}>
           Details
         </button>
+        <MenuButton title={title} build={build} />
       </div>
       {row('away')}
       {row('home')}
@@ -133,6 +135,8 @@ export function GameCard({
         )}
         {!over && game.status !== 'scheduled' ? (
           <>
+            {/* Streams come from what the user added; never a network name (Blitz). */}
+            <span className="hm-src">from your sources</span>
             <SelectMark title={title} selected={selected} onToggle={() => onToggleSelect(game)} />
             <WatchButton
               game={game}

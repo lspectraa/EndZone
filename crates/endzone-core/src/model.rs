@@ -667,6 +667,10 @@ pub struct Game {
     /// when the feed has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub team_stats: Vec<TeamStat>,
+    /// The league's short name as the feed sends it with the board (the scoreboard's league
+    /// abbreviation). Home's league chips show it. None when the feed has none (CFBD, the demo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub league: Option<String>,
 }
 
 impl Game {
@@ -1023,6 +1027,7 @@ pub(crate) mod test_support {
             season_type: None,
             soccer: None,
             team_stats: Vec::new(),
+            league: None,
         }
     }
 

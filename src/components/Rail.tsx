@@ -1,6 +1,6 @@
 import { matchup } from '../lib/format';
 import { directorLine, reasonFamily } from '../lib/reasons';
-import { sportTabLabel, tabFor } from '../lib/sportTabs';
+import { gameLeagueName } from '../lib/sportTabs';
 import type { BreakState, GameStatus, GameView, NewsCard, Sport, TileScore, TileView } from '../types';
 import { HeadlineRows } from './news/HeadlineRows';
 
@@ -73,7 +73,7 @@ function paused(label: string): boolean {
 
 /** "CFB · TEX–LSU": the sport's short label, then the matchup. */
 function rowTitle(game: GameView | undefined, fallback: string): string {
-  return game ? `${sportTabLabel(tabFor(game))} · ${matchup(game)}` : fallback;
+  return game ? `${gameLeagueName(game)} · ${matchup(game)}` : fallback;
 }
 
 /** Right rail: open tiles, the director list, and headlines that open a summary. */

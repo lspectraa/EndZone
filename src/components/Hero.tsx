@@ -126,7 +126,6 @@ export function Hero({
   const paused = pausedWord(g.status);
   const hide = !!g.scorePending;
   const theme = themeFor(g.sport);
-  const channel = g.broadcasts?.[0];
   const wp = hide ? null : wpPercents(g);
   const zone = hide ? null : g.redZone ? 'Red zone' : g.scoringPosition ? 'Scoring position' : null;
   const reason = gameReason(g)
@@ -185,7 +184,8 @@ export function Hero({
           <SportIcon sport={sportLabel(g.sport)} />
           {sportLabel(g.sport)}
         </span>
-        {channel ? <span className="tag">{channel}</span> : null}
+        {/* Where the stream comes from: the user's own sources, never a network name (Blitz). */}
+        <span className="tag">From your sources</span>
         {zone ? <span className="tag">▲ {zone}</span> : null}
         {reason ? <span className="tag amber">{reason}</span> : null}
         {paused ? <span className="tag paper">{paused}</span> : null}
