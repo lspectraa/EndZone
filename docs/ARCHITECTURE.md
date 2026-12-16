@@ -129,7 +129,15 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   weak one (prior below 0.75), so replays don't mute. A REPLAY, HIGHLIGHT or LIVE tag on screen
   (ADR-011) keeps a missing scorebug from counting at all. The picture is sampled every
   commercial-check interval (Settings → Timing, 0.25–5 s, `BreakConfig::check_interval_ms`);
-  a frame that arrives early is dropped. Sampling pauses while the app is hidden or its window
+  a frame that arrives early is dropped. Each tick the decoded tiles are ranked by
+  FeatureScore (`director::sampling`): the upper half (rounded up) samples at that interval, the
+  lower half at twice it (`DirectorConfig::sampling`, a 5-point hysteresis so a game near the
+  cut does not flip). The featured, pinned and heard tiles always sample at the full rate. The
+  interval rides on each tile as `sampleMs`, and the engine's frame gate uses the same value. A
+  commercial call needs the same count of misses, so on the lower half it takes about twice as
+  long (measured 8 s → 15 s at the 1 s default). A game in a commercial scores low, so unless it
+  is featured or heard it usually samples at the reduced rate until it is back, and its return is
+  seen in about 4 s instead of 2 s. Sampling pauses while the app is hidden or its window
   is minimized (the page's `visibilitychange`, and the desktop shell's `window-away` event,
   since not every webview reports a minimized window). The first sample after a gap of six
   intervals (at least 10 s) restarts the scorebug counts, the picture watch's frame-in-a-row

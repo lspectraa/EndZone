@@ -34,6 +34,7 @@ pub mod config;
 pub mod content;
 pub mod inputs;
 pub mod moments;
+pub mod sampling;
 pub mod score;
 pub mod situations;
 pub mod slots;

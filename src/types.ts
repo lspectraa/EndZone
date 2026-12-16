@@ -331,6 +331,11 @@ export interface TileView {
   closesAt?: number | null;
   /** The full countdown, so the bar is remaining / closeTotalMs. */
   closeTotalMs?: number | null;
+  /**
+   * How often to sample this tile's picture, from the engine: the commercial check, or twice
+   * that in the lower-scoring half of the decoded tiles (ez-006). 0 or absent: use Settings.
+   */
+  sampleMs?: number;
 }
 
 export type PictureStatus = 'off' | 'learning' | 'reading' | 'held';

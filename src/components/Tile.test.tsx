@@ -621,6 +621,27 @@ describe('Tile commercial check', () => {
     }
   });
 
+  it('samples at the rate the engine gives the tile, the lower-scoring half at half rate (ez-006)', () => {
+    vi.useFakeTimers();
+    try {
+      const { onFrame, view, props, t } = stream(1_000, { sampleMs: 2_000 });
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(onFrame).toHaveBeenCalledTimes(5);
+      // Ranked back into the upper half: the full rate again.
+      view.rerender(<Tile {...props} tile={{ ...t, sampleMs: 1_000 }} />);
+      onFrame.mockClear();
+      act(() => vi.advanceTimersByTime(4_000));
+      expect(onFrame).toHaveBeenCalledTimes(4);
+      // An old snapshot with no interval uses the Settings value.
+      view.rerender(<Tile {...props} tile={{ ...t, sampleMs: 0 }} breakCheckMs={500} />);
+      onFrame.mockClear();
+      act(() => vi.advanceTimersByTime(2_000));
+      expect(onFrame).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('pauses while the app is hidden or minimized and picks up when it is back (ez-006)', () => {
     vi.useFakeTimers();
     try {

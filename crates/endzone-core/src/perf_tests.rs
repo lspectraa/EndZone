@@ -473,3 +473,89 @@ fn perf_frame_emits() {
         );
     }
 }
+
+/// Samples per second with the director-score split (ez-006, Spectra's decision): the seed-11
+/// slate's tiles get decoded stream sources, the webview offers a frame per tile every second,
+/// and the engine takes what each tile's interval allows (what the webview captures once it
+/// follows `sampleMs`). "core ms/s" is the frame path for the accepted samples.
+#[test]
+#[ignore = "timing harness; run in release with --ignored --nocapture"]
+fn perf_ranked_sampling() {
+    use crate::engine::TileSource;
+    use crate::model::SourceKind;
+    use std::collections::BTreeMap;
+    println!(
+        "{:>5} | {:>12} {:>12} | {:>12} {:>12} | {:>16}",
+        "tiles", "offered /s", "taken /s", "core ms/s", "split off", "slow tiles (end)"
+    );
+    for tiles in [1usize, 2, 4, 6, 8] {
+        let mut row = Vec::new();
+        let mut slow_end = 0;
+        for split in [true, false] {
+            let (mut e, mut now) = slate_engine(tiles, 0);
+            let mut cfg = EngineConfig::default();
+            cfg.director.sampling.enabled = split;
+            e.apply_config(&cfg);
+            let sources: BTreeMap<u8, TileSource> = e
+                .tiles
+                .iter()
+                .map(|t| {
+                    (
+                        t.index,
+                        TileSource {
+                            id: format!("s{}", t.index),
+                            label: "HLS stream URL".into(),
+                            type_label: "HLS stream URL".into(),
+                            detail: "stream.example.org".into(),
+                            kind: SourceKind::StreamUrl {
+                                url: format!("https://stream.example.org/{}.m3u8", t.index),
+                                headers: vec![],
+                            },
+                        },
+                    )
+                })
+                .collect();
+            let all = e.tiles.clone();
+            e.set_tiles(all, sources);
+            let decoded: Vec<u8> = e.tiles.iter().map(|t| t.index).collect();
+            let mut snap = e.tick(now);
+            let (mut offered, mut taken) = (0u32, 0u32);
+            let mut core = Duration::ZERO;
+            let secs = 300u32;
+            for i in 0..secs {
+                now += 1_000;
+                snap = e.tick(now);
+                for (k, tile) in decoded.iter().enumerate() {
+                    offered += 1;
+                    let at = now + 1 + k as u64;
+                    if !e.frame_due(*tile, at) {
+                        continue;
+                    }
+                    taken += 1;
+                    let (f, _) = script_frame((i + k as u32 * 37) % 300);
+                    let cmd = observe(*tile, &f, None);
+                    let started = Instant::now();
+                    e.command(at, cmd);
+                    black_box(e.tick(at));
+                    core += started.elapsed();
+                }
+            }
+            if split {
+                slow_end = snap.tiles.iter().filter(|t| t.sample_ms > 1_000).count();
+            }
+            let s = f64::from(secs);
+            row.push((
+                f64::from(offered) / s,
+                f64::from(taken) / s,
+                core.as_secs_f64() * 1e3 / s,
+            ));
+        }
+        println!(
+            "{:>5} | {:>12.2} {:>12.2} | {:>12.2} {:>12.2} | {:>16}",
+            tiles, row[0].0, row[0].1, row[0].2, row[1].2, slow_end
+        );
+    }
+    println!(
+        "split off = the same run with DirectorConfig::sampling turned off (every sample taken)"
+    );
+}

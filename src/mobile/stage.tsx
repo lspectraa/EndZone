@@ -38,7 +38,7 @@ export function Wall({
     now: number;
     masterVolume: number;
     masterMuted: boolean;
-    sampleMs: (role: TileRole) => number | null;
+    sampleMs: (role: TileRole, tile: TileView) => number | null;
     maxHeight: number | null;
     directorOn: boolean;
     captions: boolean;
@@ -62,7 +62,7 @@ export function Wall({
           now={common.now}
           masterVolume={common.masterVolume}
           masterMuted={common.masterMuted}
-          sampleMs={common.sampleMs(w.role)}
+          sampleMs={common.sampleMs(w.role, w.tile)}
           maxHeight={common.maxHeight}
           pinned={w.pinned}
           promoted={w.promoted}

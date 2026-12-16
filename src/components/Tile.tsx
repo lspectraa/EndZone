@@ -342,7 +342,9 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     t.detection === 'data_and_scorebug' &&
     !t.linear &&
     (kindName === 'stream_url' || kindName === 'tuner');
-  const checkMs = timingMs(COMMERCIAL_CHECK_METER, p.breakCheckMs);
+  // The engine's interval for this tile (the lower-scoring half samples at half rate), else
+  // the Settings value.
+  const checkMs = t.sampleMs || timingMs(COMMERCIAL_CHECK_METER, p.breakCheckMs);
   useEffect(() => {
     const pl = player.current;
     if (!sample || pl?.backend !== 'hls' || !pl.captureFrame) return;
