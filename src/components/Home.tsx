@@ -306,8 +306,12 @@ export function Home({
           games={games}
           tiles={playing}
           pendingId={pendingId}
+          selected={selected}
           onPlay={play1}
           onGoWatch={onWatch}
+          onToggleSelect={toggle}
+          onToggleTeam={onToggleTeam}
+          onOpen={setSheet}
         />
       </Section>
     ),

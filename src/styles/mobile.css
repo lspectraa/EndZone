@@ -3677,6 +3677,89 @@ li.m-mini {
   grid-column: 2;
   grid-row: 6 / span 3;
 }
+
+/* Phone marquee: stacked billboard, then a sideways row with the next card peeking. */
+.m-hero.billboard {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  background: #0d0f12;
+  clip-path: none;
+}
+.m-hero.billboard .bb-copy {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px 10px;
+}
+.m-hero.billboard .bb-match {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 0;
+  font: 800 22px/1 var(--f-disp);
+  font-style: italic;
+  text-transform: uppercase;
+}
+.m-hero.billboard .bb-score {
+  display: flex;
+  gap: 16px;
+  margin: 0;
+  font: 800 42px/0.9 var(--f-disp);
+  color: #fff;
+}
+.m-hero.billboard .bb-names {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  color: var(--ink-2);
+  font: 700 12px var(--f-ui);
+}
+.m-hero.billboard .bb-art {
+  position: relative;
+  height: 200px;
+}
+.m-hero.billboard .thumb-art {
+  height: 100%;
+  clip-path: none;
+}
+.m-gcards.m-row {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 0 var(--m-pad) 12px;
+  overflow-x: auto;
+  list-style: none;
+  scroll-snap-type: x mandatory;
+}
+.m-tv {
+  flex: none;
+  width: 240px;
+  scroll-snap-align: start;
+}
+.m-tv .thumb-art {
+  height: 135px;
+}
+.m-tv-names {
+  display: flex;
+  gap: 8px;
+  margin: 6px 0 0;
+  font: 800 12px/1.3 var(--f-ui);
+}
+.m-tv-names > span {
+  min-width: 0;
+}
+.m-tv-f {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  min-height: 44px;
+}
+.m-off .offsz {
+  margin: 0 var(--m-pad) 12px;
+}
 .m-app[data-rail='1'] .m-news-filters {
   display: flex;
   gap: 8px;

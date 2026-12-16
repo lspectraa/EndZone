@@ -3,8 +3,8 @@ import type { Bridge } from '../../bridge';
 import { channelRows } from '../../components/live/ChannelGrid';
 import { HeadlineRows } from '../../components/news/HeadlineRows';
 import { SituationBar } from '../../components/SituationBar';
-import { SportMotif } from '../../components/SportMotif';
 import { TeamLogo } from '../../components/TeamLogo';
+import { MarqueeArt } from '../../components/live/MarqueeArt';
 import { BACK, useBackLayer } from '../../lib/backStack';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { liveSummary } from '../../lib/hero';
@@ -20,8 +20,9 @@ import {
 } from '../../lib/liveFilters';
 import { loadLiveView, loadPinned, PHONE_VIEW_DEFAULTS, saveLiveView, savePinned } from '../../lib/livePrefs';
 import { recommendGames } from '../../lib/recommend';
-import { visibleTabs } from '../../lib/sportTabs';
+import { followedTabs, offSeasonTabs, visibleTabs } from '../../lib/sportTabs';
 import { themeFor } from '../../lib/sportTheme';
+import { PHONE_BOARD } from '../../lib/thumb/sizes';
 import { StoryRotator } from '../StoryRotator';
 import type { GameView, LinearChannel, Settings, UiSnapshot } from '../../types';
 import { PhoneGameSheet } from '../GameSheet';
@@ -113,7 +114,7 @@ export function Home({
   );
   const ds = snap.dataStatus;
   // ---- filters and the slate (shared rules with the desktop Live page: lib/liveFilters) ----
-  const [view, setView] = useState(() => loadLiveView('rows', PHONE_VIEW_DEFAULTS));
+  const [view, setView] = useState(() => loadLiveView('cards', PHONE_VIEW_DEFAULTS));
   const [pinned, setPinned] = useState(loadPinned);
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
@@ -134,6 +135,11 @@ export function Home({
   const narrowed = active.sport !== 'all' || active.conf !== 'all';
   const rows = channelRows(channels, base, active.status, narrowed, pinned, pinnedOnly);
   const filtered = active.sport !== 'all' || active.status !== 'all' || active.conf !== 'all';
+  const offSeason = offSeasonTabs(
+    snap.games,
+    now,
+    followedTabs(settings.favoriteSports, settings.espnSportPaths),
+  );
   const writeView = (next: typeof view) => {
     setView(next);
     saveLiveView(next);
@@ -370,6 +376,7 @@ export function Home({
         sport={sport}
         expanded={expanded}
         filtered={filtered}
+        offSeason={filtered ? [] : offSeason}
         c={ctx}
         onView={(next) => writeView({ ...view, ...next, sport })}
         onExpand={(key) =>
@@ -445,45 +452,45 @@ function HeroCard({ g, snap }: { g: GameView; snap: UiSnapshot }) {
   const theme = themeFor(g.sport);
   const style = { ['--ca' as string]: g.away.color, ['--ch' as string]: g.home.color } as CSSProperties;
   return (
-    <article className={`m-hero sp-${theme}`} style={style} aria-label={`Featured: ${matchup(g)}`}>
-      <SportMotif theme={theme} />
-      <div className="m-hero-tags">
-        {g.redZone && <span className="m-tag">Red zone</span>}
-        {cap && <span className="m-tag paper">{cap.reasonLabel}</span>}
-        <span className="m-hero-clk">{statusLine(g, t, snap.now)}</span>
+    <article className={`m-hero billboard sp-${theme}`} style={style} aria-label={`Featured: ${matchup(g)}`}>
+      <div className="bb-copy">
+        <p className="bb-match" aria-hidden="true">
+          <b>{g.away.abbr}</b>
+          <span>at</span>
+          <b>{g.home.abbr}</b>
+        </p>
+        <div className="bb-score">
+          <b>{hide ? '–' : g.awayScore}</b>
+          <b>{hide ? '–' : g.homeScore}</b>
+        </div>
+        <p className="bb-names">
+          <span>{g.away.name}</span>
+          <span>{g.home.name}</span>
+        </p>
+        <div className="m-hero-tags">
+          {g.redZone && <span className="m-tag">Red zone</span>}
+          {cap && <span className="m-tag paper">{cap.reasonLabel}</span>}
+          <span className="m-hero-clk">{statusLine(g, t, snap.now)}</span>
+        </div>
+        <SituationBar game={g} mob />
+        {cap && <p className="m-hero-cap">{cap.headline}</p>}
+        {wp && (
+          <div className="m-wp" aria-label={`Win probability ${g.away.abbr} ${wp.away}%, ${g.home.abbr} ${wp.home}%`}>
+            <span>
+              {g.away.abbr} {wp.away}%
+            </span>
+            <i>
+              <b style={{ width: `${wp.away}%` }} />
+            </i>
+            <span>
+              {wp.home}% {g.home.abbr}
+            </span>
+          </div>
+        )}
       </div>
-      <div className="m-hero-teams">
-        <div className="side">
-          <TeamLogo team={g.away} size={46} sticker />
-          <b>{g.away.name}</b>
-          {g.away.shortName ? <small>{g.away.shortName}</small> : null}
-          <span className="big">{hide ? '–' : g.awayScore}</span>
-        </div>
-        <div className="side r">
-          <TeamLogo team={g.home} size={46} sticker />
-          <b>{g.home.name}</b>
-          {g.home.shortName ? <small>{g.home.shortName}</small> : null}
-          <span className="big">{hide ? '–' : g.homeScore}</span>
-        </div>
+      <div className="bb-art">
+        <MarqueeArt game={g} width={PHONE_BOARD.w} height={PHONE_BOARD.h} chrome={false} />
       </div>
-      <SituationBar game={g} mob />
-      {cap && <p className="m-hero-cap">{cap.headline}</p>}
-      {wp && (
-        <div
-          className="m-wp"
-          aria-label={`Win probability ${g.away.abbr} ${wp.away}%, ${g.home.abbr} ${wp.home}%`}
-        >
-          <span>
-            {g.away.abbr} {wp.away}%
-          </span>
-          <i>
-            <b style={{ width: `${wp.away}%` }} />
-          </i>
-          <span>
-            {wp.home}% {g.home.abbr}
-          </span>
-        </div>
-      )}
     </article>
   );
 }

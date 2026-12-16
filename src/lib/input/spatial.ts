@@ -81,6 +81,39 @@ function usable(b: Box): boolean {
  * edge come first; only when there are none does a candidate whose centre is merely past
  * `from`'s centre count (overlapping boxes, a control inside a large card).
  */
+export type RowKind = 'cards' | 'strip';
+
+export interface FocusRow {
+  kind: RowKind;
+  length: number;
+}
+
+export type RowStep =
+  | { kind: 'move'; row: number; col: number }
+  | { kind: 'stay' }
+  | { kind: 'leave' };
+
+/**
+ * Arrow movement inside marquee rows. Left and right stay in the row and do not wrap.
+ * Up and down keep the column, clamped to the destination row. A strip is one stop.
+ * Leaving the row set is the caller's spatial navigation.
+ */
+export function rowStep(rows: readonly FocusRow[], row: number, col: number, dir: Direction): RowStep {
+  const here = rows[row];
+  if (!here) return { kind: 'leave' };
+  if (dir === 'left' || dir === 'right') {
+    if (here.kind === 'strip') return { kind: 'stay' };
+    const next = col + (dir === 'right' ? 1 : -1);
+    if (next < 0 || next >= here.length) return { kind: 'stay' };
+    return { kind: 'move', row, col: next };
+  }
+  const destIndex = row + (dir === 'down' ? 1 : -1);
+  const dest = rows[destIndex];
+  if (!dest) return { kind: 'leave' };
+  if (dest.kind === 'strip') return { kind: 'move', row: destIndex, col: 0 };
+  return { kind: 'move', row: destIndex, col: Math.min(Math.max(col, 0), Math.max(dest.length - 1, 0)) };
+}
+
 export function nearestInDirection(from: Box, candidates: readonly Box[], dir: Direction): number {
   const pick = (ok: (c: Box) => boolean) => {
     let best = -1;

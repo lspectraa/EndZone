@@ -476,3 +476,75 @@ describe('controller keys', () => {
     expect(activate(null)).toBe('none');
   });
 });
+
+describe('marquee rows', () => {
+  function rows() {
+    html(`
+      <button id="above">Above</button>
+      <ul data-focus-row="cards" id="r1">
+        <li id="a" tabindex="0" data-focus-card data-col="0">A<button>in</button></li>
+        <li id="b" tabindex="0" data-focus-card data-col="1">B</li>
+        <li id="c" tabindex="0" data-focus-card data-col="2">C</li>
+      </ul>
+      <section data-focus-row="strip" id="strip" tabindex="0">Off</section>
+      <ul data-focus-row="cards" id="r2">
+        <li id="d" tabindex="0" data-focus-card data-col="0">D</li>
+        <li id="e" tabindex="0" data-focus-card data-col="1">E</li>
+      </ul>
+    `);
+    place($('#above'), 0, 0, 80, 30);
+    place($('#r1'), 0, 40, 360, 50);
+    place($('#a'), 0, 40);
+    place($('#b'), 120, 40);
+    place($('#c'), 240, 40);
+    place($('#strip'), 0, 100, 360, 30);
+    place($('#r2'), 0, 140, 240, 50);
+    place($('#d'), 0, 140);
+    place($('#e'), 120, 140);
+  }
+
+  it('moves inside a row, stays at the ends, and clamps onto a shorter row', () => {
+    rows();
+    $('#a').focus();
+    expect(moveFocus('left')).toBeNull();
+    expect(document.activeElement).toBe($('#a'));
+    expect(moveFocus('right')).toBe($('#b'));
+    $('#c').focus();
+    expect(moveFocus('right')).toBeNull();
+    expect(moveFocus('down')).toBe($('#strip'));
+    expect(moveFocus('left')).toBeNull();
+    expect(moveFocus('right')).toBeNull();
+    expect(moveFocus('down')).toBe($('#d'));
+  });
+
+  it('clamps a long row onto the same column of a shorter row', () => {
+    html(`
+      <ul data-focus-row="cards" id="r1">
+        <li id="a" tabindex="0" data-focus-card>A</li>
+        <li id="b" tabindex="0" data-focus-card>B</li>
+        <li id="c" tabindex="0" data-focus-card>C</li>
+      </ul>
+      <ul data-focus-row="cards" id="r2">
+        <li id="d" tabindex="0" data-focus-card>D</li>
+        <li id="e" tabindex="0" data-focus-card>E</li>
+      </ul>
+    `);
+    place($('#r1'), 0, 0, 360, 40);
+    place($('#a'), 0, 0);
+    place($('#b'), 120, 0);
+    place($('#c'), 240, 0);
+    place($('#r2'), 0, 60, 240, 40);
+    place($('#d'), 0, 60);
+    place($('#e'), 120, 60);
+    $('#c').focus();
+    expect(moveFocus('down')).toBe($('#e'));
+    $('#e').focus();
+    expect(moveFocus('up')).toBe($('#b'));
+  });
+
+  it('leaves the top row for whatever sits above it', () => {
+    rows();
+    $('#a').focus();
+    expect(moveFocus('up')).toBe($('#above'));
+  });
+});

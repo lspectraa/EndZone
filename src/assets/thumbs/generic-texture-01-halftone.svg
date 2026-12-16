@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180"><!-- ez-011 asset kit: generic-texture-01-halftone --><g><pattern id="p" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(20)"><circle cx="4.5" cy="4.5" r="1.8" fill="#fff"/></pattern><rect width="320" height="180" fill="url(#p)"/></g></svg>

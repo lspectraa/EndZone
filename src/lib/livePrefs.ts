@@ -69,7 +69,7 @@ export const DESKTOP_VIEW_DEFAULTS = { group: 'league', mineFirst: true } as con
 export const PHONE_VIEW_DEFAULTS = { group: 'status', mineFirst: false } as const;
 
 /**
- * `density`: the default before the user picks one (the desktop shows cards, the phone rows).
+ * `density`: the default before the user picks one. Desktop and phone both start on cards.
  * `defaults`: the grouping and Your-teams-first before the user picks one. A saved pick wins.
  */
 export function loadLiveView(

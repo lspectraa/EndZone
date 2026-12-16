@@ -56,6 +56,17 @@ pub struct Team {
     /// Conference or division name from the feed, when it has one. ESPN only sends an id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conference: Option<String>,
+    /// ESPN `alternateColor`, `#rrggbb`. Absent when the feed has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternate_color: Option<String>,
+    /// The feed sent no usable colour. `color` still holds a placeholder so older callers keep working.
+    /// Thumbnail fields use the neutral slate whenever this is set.
+    #[serde(default, skip_serializing_if = "skip_color_missing")]
+    pub color_missing: bool,
+}
+
+fn skip_color_missing(v: &bool) -> bool {
+    !*v
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1002,6 +1013,8 @@ pub(crate) mod test_support {
             aliases: Vec::new(),
             logo: None,
             conference: None,
+            alternate_color: None,
+            color_missing: false,
         }
     }
 

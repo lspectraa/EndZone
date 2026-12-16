@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { axisOf, itemsAxis, navScore, nearestInDirection, type Box } from './spatial';
+import { axisOf, itemsAxis, navScore, nearestInDirection, rowStep, type Box } from './spatial';
 
 const box = (left: number, top: number, w = 100, h = 50): Box => ({
   left,
@@ -76,6 +76,29 @@ describe('navScore', () => {
     const from = box(0, 0);
     // 200 px along, level vs 50 px along, 80 px below the row.
     expect(navScore(from, box(300, 0), 'right')).toBeLessThan(navScore(from, box(150, 130), 'right'));
+  });
+});
+
+describe('rowStep', () => {
+  const rows = [
+    { kind: 'cards' as const, length: 3 },
+    { kind: 'strip' as const, length: 0 },
+    { kind: 'cards' as const, length: 2 },
+  ];
+
+  it('stays at the ends of a row and does not wrap', () => {
+    expect(rowStep(rows, 0, 0, 'left')).toEqual({ kind: 'stay' });
+    expect(rowStep(rows, 0, 2, 'right')).toEqual({ kind: 'stay' });
+    expect(rowStep(rows, 0, 1, 'right')).toEqual({ kind: 'move', row: 0, col: 2 });
+  });
+
+  it('clamps the column onto the row above or below, and a strip is one stop', () => {
+    expect(rowStep(rows, 0, 2, 'down')).toEqual({ kind: 'move', row: 1, col: 0 });
+    expect(rowStep(rows, 1, 0, 'down')).toEqual({ kind: 'move', row: 2, col: 0 });
+    expect(rowStep(rows, 2, 1, 'up')).toEqual({ kind: 'move', row: 1, col: 0 });
+    expect(rowStep(rows, 0, 0, 'up')).toEqual({ kind: 'leave' });
+    expect(rowStep(rows, 1, 0, 'left')).toEqual({ kind: 'stay' });
+    expect(rowStep(rows, 1, 0, 'right')).toEqual({ kind: 'stay' });
   });
 });
 
