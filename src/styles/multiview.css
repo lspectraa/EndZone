@@ -1300,7 +1300,9 @@
 .dhandle:focus-visible {
   color: var(--amber);
 }
-/* Hear chip: which tile has the sound. A readout, not a control (View or a tile's menu moves it). */
+/* Hear chip: which tile has the sound. A readout, not a control (View or a tile's menu moves it).
+   It shares the top edge with the centered collapse handle. 44% of a dock around
+   900–1024px wide reaches that handle, so the chip stops short of it. */
 .hear {
   position: absolute;
   right: 28px;
@@ -1308,7 +1310,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  max-width: 44%;
+  max-width: min(44%, calc(50% - 7.5rem));
   height: 26px;
   margin: 0;
   padding: 0 12px;

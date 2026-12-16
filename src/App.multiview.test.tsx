@@ -196,6 +196,57 @@ describe('Multiview keys', () => {
     await waitFor(() => expect(strip).toHaveAttribute('data-away', '1'));
   });
 
+  it('Tab from a grid tile reaches the tucked Controls tab and focusing it reveals the tab', async () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'styles/multiview.css'), 'utf8');
+    const awayRule = css.slice(css.indexOf('.strip.away {'), css.indexOf('.strip .sx'));
+    const style = document.createElement('style');
+    style.textContent = awayRule;
+    document.head.append(style);
+    try {
+      const { user } = await setup();
+      await user.keyboard('h');
+      const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
+      const controls = within(strip).getByRole('button', { name: /Controls/ });
+      act(() => controls.blur());
+      await waitFor(() => expect(strip).toHaveAttribute('data-away', '1'));
+      expect(strip).not.toHaveAttribute('inert');
+      expect(controls).not.toHaveAttribute('tabindex', '-1');
+      expect(getComputedStyle(strip).opacity).toBe('0');
+      expect(getComputedStyle(strip).pointerEvents).toBe('none');
+
+      await user.keyboard('1');
+      expect(document.activeElement).toHaveAttribute('data-tile', '0');
+      let hops = 0;
+      while (document.activeElement !== controls && hops < 80) {
+        await user.tab();
+        hops += 1;
+      }
+      expect(hops).toBeGreaterThan(0);
+      expect(controls).toHaveFocus();
+      await waitFor(() => expect(strip).not.toHaveAttribute('data-away'));
+    } finally {
+      style.remove();
+    }
+  });
+
+  it('Esc on the Controls tab tucks it before unpinning a pinned tile', async () => {
+    const snap = snapshot({
+      pinned: 0,
+      tiles: snapshot().tiles.map((t) => (t.index === 0 ? { ...t, pinned: true } : t)),
+    });
+    const { bridge, user } = await setup(snap);
+    await user.keyboard('h');
+    const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
+    const controls = within(strip).getByRole('button', { name: /Controls/ });
+    expect(controls).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(controls).not.toHaveFocus();
+    expect(commands(bridge)).not.toContainEqual({ type: 'unpin' });
+    await waitFor(() => expect(strip).toHaveAttribute('data-away', '1'));
+    await user.keyboard('{Escape}');
+    expect(commands(bridge)).toContainEqual({ type: 'unpin' });
+  });
+
   it('collapsing from the handle closes an open menu and focuses Controls', async () => {
     const { user } = await setup();
     await user.keyboard('q');
@@ -473,6 +524,32 @@ describe('Multiview fullscreen', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(document.querySelector('.app')).not.toHaveAttribute('data-fullscreen'));
     await waitFor(() => expect(tile).toHaveFocus());
+  });
+
+  it('returns focus to the Fullscreen button when Esc leaves fullscreen entered from that button', async () => {
+    fs = installFullscreen();
+    const { user } = await setup();
+    const enter = screen.getByRole('button', { name: 'Fullscreen' });
+    await user.click(enter);
+    await waitFor(() => expect(document.querySelector('.app')).toHaveAttribute('data-fullscreen', '1'));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.querySelector('.app')).not.toHaveAttribute('data-fullscreen'));
+    await waitFor(() => expect(enter).toHaveFocus());
+    expect(enter).toHaveAttribute('aria-label', 'Fullscreen');
+    expect(screen.getByRole('main', { name: 'Multiview grid' })).not.toHaveFocus();
+  });
+
+  it('puts focus on the grid when Esc leaves fullscreen entered with F from the Fullscreen button', async () => {
+    fs = installFullscreen();
+    const { user } = await setup();
+    const enter = screen.getByRole('button', { name: 'Fullscreen' });
+    enter.focus();
+    await user.keyboard('f');
+    await waitFor(() => expect(document.querySelector('.app')).toHaveAttribute('data-fullscreen', '1'));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.querySelector('.app')).not.toHaveAttribute('data-fullscreen'));
+    await waitFor(() => expect(screen.getByRole('main', { name: 'Multiview grid' })).toHaveFocus());
+    expect(enter).not.toHaveFocus();
   });
 
   it('keeps focus on Controls when fullscreen starts there', async () => {

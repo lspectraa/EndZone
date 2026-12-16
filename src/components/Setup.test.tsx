@@ -120,6 +120,20 @@ describe('Setup (Blitz ez-007)', () => {
     expect(props.onChange).toHaveBeenCalled();
   });
 
+  it('Cancel on the news step clears the checked feed and returns to the address', async () => {
+    const { bridge, user } = renderStep(7);
+    const address = screen.getByRole('textbox', { name: 'Feed address' });
+    await user.type(address, 'https://example.org/rss');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(address).toHaveValue('');
+    await waitFor(() => expect(address).toHaveFocus());
+    expect(screen.getByText('Add feed cleared')).toBeInTheDocument();
+    expect(bridge.saveSettings).not.toHaveBeenCalled();
+  });
+
   it('offers Auto and the seven layouts with the 8 / 4 tile caps, and the director choices', async () => {
     const { props, user } = renderStep(6);
     const group = screen.getByRole('group', { name: 'Starting layout' });

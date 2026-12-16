@@ -704,6 +704,7 @@ function TeamsStep(p: Props & { onError: (e: string | null) => void }) {
 function NewsStep(p: Props & { save: (patch: Partial<Settings>) => Promise<void> }) {
   const feeds = p.settings.newsFeeds;
   const [notice, setNotice] = useState('');
+  const addRef = useRef<HTMLDivElement>(null);
   const toggle = (feed: NewsFeedPref, on: boolean) =>
     void p.save({ newsFeeds: feeds.map((f) => (f === feed ? { ...f, enabled: on } : f)) });
   return (
@@ -727,11 +728,14 @@ function NewsStep(p: Props & { save: (patch: Partial<Settings>) => Promise<void>
       <p className="sr-only" aria-live="polite">
         {notice}
       </p>
-      <div className="su-addfeed">
+      <div className="su-addfeed" ref={addRef}>
         <AddFeed
           now={Date.now()}
           check={(url) => p.bridge.checkFeed(url)}
-          onCancel={() => undefined}
+          onCancel={() => {
+            setNotice('Add feed cleared');
+            addRef.current?.querySelector<HTMLElement>('input[type="url"]')?.focus();
+          }}
           existing={(url) => feedAtAddress(feeds, url)}
           onSave={(feed) => {
             const twin = feedAtAddress(feeds, feed.url);
