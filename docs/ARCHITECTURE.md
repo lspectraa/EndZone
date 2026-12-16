@@ -137,7 +137,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   commercial call needs the same count of misses, so on the lower half it takes about twice as
   long (measured 8 s → 15 s at the 1 s default). A game in a commercial scores low, so unless it
   is featured or heard it usually samples at the reduced rate until it is back, and its return is
-  seen in about 4 s instead of 2 s. Sampling pauses while the app is hidden or its window
+  seen in about 4 s instead of 2 s. Bounds counted in sample intervals use the tile's own
+  interval: its watermark state goes stale after three of them, and a return's owed picture
+  check is waived after three with no sample. Sampling pauses while the app is hidden or its window
   is minimized (the page's `visibilitychange`, and the desktop shell's `window-away` event,
   since not every webview reports a minimized window). The first sample after a gap of six
   intervals (at least 10 s) restarts the scorebug counts, the picture watch's frame-in-a-row

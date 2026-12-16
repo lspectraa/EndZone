@@ -27,6 +27,8 @@ webview's pixel code under Node, on one Linux machine.
   twice it, with a 5-point hysteresis (`DirectorConfig::sampling`). At 8 tiles that is 6.5
   samples a second instead of 8. The trade: a commercial on a lower-half game is called in about
   15 s instead of 8 s, and the return of a game in a commercial is seen in about 4 s instead of 2 s.
+  A slowed tile's watermark state and a return's owed picture check wait three of its own
+  intervals, so one skipped sample does not clear them.
 - **Windows with no OCR language.** A PC with no Windows OCR language installed skipped every
   picture sample. It now reads them with the built-in reader, and looks for the engine again once
   a minute.

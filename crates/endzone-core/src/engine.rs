@@ -1066,7 +1066,8 @@ impl Engine {
     }
 
     /// The tile's watermark state at `now`. It goes back to Unknown when no frame arrived for
-    /// `WatermarkConfig::stale_ms`, or three commercial-check intervals if that is longer.
+    /// `WatermarkConfig::stale_ms`, or three of the tile's sample intervals if that is longer
+    /// (a tile sampled at half rate gets three of its own intervals, ez-006).
     pub fn watermark(&self, tile: u8, now: Millis) -> WatermarkSignal {
         let stale = self
             .director
@@ -1074,7 +1075,7 @@ impl Engine {
             .content
             .watermark
             .stale_ms
-            .max(self.detector.cfg.check_interval_ms.saturating_mul(3));
+            .max(self.sample_interval_ms(tile).saturating_mul(3));
         self.marks
             .get(&tile)
             .map(|m| m.signal(now, stale))
@@ -2093,11 +2094,9 @@ impl Engine {
         self.sample_rates
             .tick(&scores, &full, &self.director.cfg.sampling);
         for t in &mut snap.tiles {
-            t.sample_ms = if read.contains(&t.index) {
-                self.sample_interval_ms(t.index)
-            } else {
-                0
-            };
+            let every = self.sample_interval_ms(t.index);
+            self.detector.set_sample_interval(t.index, every);
+            t.sample_ms = if read.contains(&t.index) { every } else { 0 };
         }
     }
 
@@ -3078,6 +3077,31 @@ mod tests {
         cfg.director.sampling.enabled = false;
         e.apply_config(&cfg);
         assert!(e.tick(4_000).tiles.iter().all(|t| t.sample_ms == 1_000));
+    }
+
+    /// A slowed tile's watermark state stays known for three of its own intervals, so one
+    /// skipped sample (the last read still in flight) does not blank it (ez-006).
+    #[test]
+    fn a_half_rate_tile_keeps_its_watermark_for_three_of_its_own_intervals() {
+        let mut e = four_decoded();
+        let s = e.tick(1_000);
+        let w = s
+            .tiles
+            .iter()
+            .find(|t| t.sample_ms == 2_000)
+            .map(|t| t.index)
+            .expect("a slowed tile");
+        let mut now = 1_000;
+        for _ in 0..4 {
+            now += 2_000;
+            send_words_to(&mut e, w, now, &["REPLAY"]);
+        }
+        assert_eq!(e.sample_interval_ms(w), 2_000, "still in the lower half");
+        let known = e.watermark(w, now).state;
+        assert_eq!(known, Watermark::Replay);
+        // 5.5 s is over three check intervals and the 5 s floor, but under three of its own.
+        assert_eq!(e.watermark(w, now + 5_500).state, known);
+        assert_eq!(e.watermark(w, now + 6_001).state, Watermark::Unknown);
     }
 
     /// What the split costs (Spectra: ≈ 8 s → ≈ 16 s): the webview offers a frame every second,
