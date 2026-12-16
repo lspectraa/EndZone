@@ -299,6 +299,82 @@ pub struct UiSnapshot {
     pub auto_on: Vec<u8>,
 }
 
+impl UiSnapshot {
+    /// Whether `next` changes something the viewer acts on (ez-006 PERF-4): a tile's break state,
+    /// mute, halftime band or back flash, who is featured, pinned or heard, a kept or closing
+    /// final, the director switch, the caption, a toast, the phone's screens, the Auto layout,
+    /// the tile set or a source. The shell emits a snapshot after a picture sample only when this
+    /// is true; the polling loop still emits every pass (at most 1 s), so clock text, countdowns,
+    /// scores on the rail and the dwell meter follow at that cadence instead of per sample.
+    pub fn decisions_differ(&self, next: &UiSnapshot) -> bool {
+        fn tile_same(a: &TileView, b: &TileView) -> bool {
+            a.index == b.index
+                && a.game_id == b.game_id
+                && (a.featured, a.audible, a.pinned, a.kept, a.had_audio)
+                    == (b.featured, b.audible, b.pinned, b.kept, b.had_audio)
+                && (a.brk.state, a.brk.muted, a.brk.halftime, a.brk.mode)
+                    == (b.brk.state, b.brk.muted, b.brk.halftime, b.brk.mode)
+                && a.brk.back_flash == b.brk.back_flash
+                && (a.detection, a.breaks_off, a.linear, a.delay_locked)
+                    == (b.detection, b.breaks_off, b.linear, b.delay_locked)
+                && (a.closes_at, a.red_zone, a.scoring_position)
+                    == (b.closes_at, b.red_zone, b.scoring_position)
+                && a.source == b.source
+        }
+        fn game_same(a: &GameView, b: &GameView) -> bool {
+            a.id == b.id
+                && a.break_state == b.break_state
+                && a.return_confirmed == b.return_confirmed
+        }
+        fn slots_same(a: Option<&SlotsView>, b: Option<&SlotsView>) -> bool {
+            match (a, b) {
+                (None, None) => true,
+                (Some(a), Some(b)) => {
+                    a.capacity == b.capacity
+                        && a.order == b.order
+                        && a.pins == b.pins
+                        && a.last == b.last
+                }
+                _ => false,
+            }
+        }
+        let tiles_same = self.tiles.len() == next.tiles.len()
+            && self
+                .tiles
+                .iter()
+                .zip(&next.tiles)
+                .all(|(a, b)| tile_same(a, b));
+        let games_same = self.games.len() == next.games.len()
+            && self
+                .games
+                .iter()
+                .zip(&next.games)
+                .all(|(a, b)| game_same(a, b));
+        let toasts_same = self.toasts.len() == next.toasts.len()
+            && self
+                .toasts
+                .iter()
+                .zip(&next.toasts)
+                .all(|(a, b)| a.id == b.id);
+        !(tiles_same
+            && games_same
+            && toasts_same
+            && self.mode == next.mode
+            && self.featured == next.featured
+            && self.pinned == next.pinned
+            && self.director_on == next.director_on
+            && self.audio_follow == next.audio_follow
+            && self.audio_tile == next.audio_tile
+            && self.caption == next.caption
+            && self.news_rev == next.news_rev
+            && self.detail_rev == next.detail_rev
+            && self.data_status == next.data_status
+            && slots_same(self.slots.as_ref(), next.slots.as_ref())
+            && self.auto_style == next.auto_style
+            && self.auto_on == next.auto_on)
+    }
+}
+
 /// Top and bottom bands of a decoded frame, for the system text engine.
 /// The shell reads `gray` and does not leave it with the engine.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -2291,6 +2367,140 @@ mod tests {
         assert!(
             !e.command(2_500, Command::SetCommercials { tile: 0, on: true })
                 .ok
+        );
+    }
+
+    /// ez-006 PERF-4: the shell sends a snapshot after a picture sample only when the sample's
+    /// tick changed something the viewer acts on. Text that ticks on its own does not count.
+    #[test]
+    fn only_a_decision_makes_a_frame_snapshot_worth_sending() {
+        let mut e = engine();
+        assert!(
+            e.command(
+                0,
+                Command::SetSlots {
+                    capacity: 2,
+                    unplayable: vec![],
+                }
+            )
+            .ok
+        );
+        let base = e.tick(0);
+        assert!(base.slots.is_some());
+        assert!(!base.decisions_differ(&base.clone()));
+        assert!(
+            !base.decisions_differ(&e.tick(1_000)),
+            "a second passing is not a decision"
+        );
+
+        let mut text = base.clone();
+        text.now += 5_000;
+        text.dwell = None;
+        text.scores.reverse();
+        text.games[0].clock_label = "Q4 4:55".into();
+        text.games[0].home_score += 7;
+        let t = &mut text.tiles[1];
+        t.brk.since += 1;
+        t.brk.confidence = 0.4;
+        t.brk.evidence = "scorebug gone 3/8".into();
+        t.brk.chip = "LIKELY".into();
+        t.brk.countdown = Some("1:30".into());
+        t.brk.countdown_ms = Some(90_000);
+        t.screen_clock = Some("Q2 9:59".into());
+        t.delay_ms = 4_000;
+        t.picture = PictureStatus::Reading;
+        if let Some(s) = text.slots.as_mut() {
+            s.candidates.clear();
+            s.cut_line = Some(3.0);
+        }
+        assert!(!base.decisions_differ(&text), "display text only");
+
+        type Flip = fn(&mut UiSnapshot);
+        let flips: [(&str, Flip); 18] = [
+            ("break state", |s| s.tiles[1].brk.state = BreakState::Break),
+            ("mute", |s| s.tiles[1].brk.muted = true),
+            ("halftime band", |s| s.tiles[1].brk.halftime = true),
+            ("back flash", |s| {
+                s.tiles[1].brk.back_flash = Some("It's back".into())
+            }),
+            ("tile audible", |s| s.tiles[1].audible = true),
+            ("tile featured", |s| s.tiles[1].featured = true),
+            ("featured", |s| s.featured = Some(1)),
+            ("audio tile", |s| s.audio_tile = Some(1)),
+            ("pinned", |s| s.pinned = Some(1)),
+            ("director", |s| s.director_on = !s.director_on),
+            ("caption", |s| s.caption = None),
+            ("toast", |s| {
+                s.toasts.push(ToastView {
+                    id: 99,
+                    kind: ToastKind::Info,
+                    text: "Switched".into(),
+                    at: 0,
+                })
+            }),
+            ("tile set", |s| {
+                s.tiles.pop();
+            }),
+            ("closing final", |s| s.tiles[1].closes_at = Some(300_000)),
+            ("game break state", |s| {
+                s.games[1].break_state = BreakState::Break
+            }),
+            ("phone screens", |s| {
+                if let Some(v) = s.slots.as_mut() {
+                    v.order.push(7);
+                }
+            }),
+            ("auto layout", |s| s.auto_on = vec![1]),
+            ("source", |s| s.tiles[1].source = None),
+        ];
+        for (what, flip) in flips {
+            let mut next = base.clone();
+            if what == "source" {
+                // A source going away is a decision; give the tile one first.
+                next.tiles[1].source = Some(TileSource {
+                    id: "s1".into(),
+                    label: "HLS".into(),
+                    type_label: "HLS stream URL".into(),
+                    detail: "stream.example.org".into(),
+                    kind: SourceKind::StreamUrl {
+                        url: "https://stream.example.org/a.m3u8".into(),
+                        headers: vec![],
+                    },
+                });
+                let with = next.clone();
+                flip(&mut next);
+                assert!(with.decisions_differ(&next), "{what}");
+                continue;
+            }
+            flip(&mut next);
+            assert!(base.decisions_differ(&next), "{what}");
+        }
+    }
+
+    /// The same rule on real frames: a steady game sends nothing per sample; the sample that
+    /// calls the commercial does.
+    #[test]
+    fn steady_frames_change_no_decision_and_the_break_call_does() {
+        let mut e = engine();
+        let (mut now, _) = run_the_clock(&mut e);
+        let mut last = e.tick(now);
+        let mut changed = Vec::new();
+        for i in 0..10 {
+            now += 1_000;
+            let s = send_words(&mut e, now, &["SAVE", "25%", "TODAY"]);
+            if last.decisions_differ(&s) {
+                changed.push((i, s.tiles[1].brk.state));
+            }
+            last = s;
+        }
+        assert_eq!(last.tiles[1].brk.state, BreakState::Break);
+        assert!(
+            changed.iter().any(|(_, st)| *st == BreakState::Break),
+            "the break call is sent: {changed:?}"
+        );
+        assert!(
+            changed.len() <= 3,
+            "most commercial samples change nothing the viewer acts on: {changed:?}"
         );
     }
 

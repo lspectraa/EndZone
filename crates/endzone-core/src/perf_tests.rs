@@ -423,3 +423,53 @@ fn perf_snapshot_size() {
         }
     }
 }
+
+/// Snapshots the desktop shell sends per second on the frame path (ez-006 PERF-4). Each decoded
+/// tile samples once a second through the 300-frame game / commercial / game script, each at
+/// its own phase, so break calls and returns happen. "every sample" is the shell before PERF-4
+/// (one emit per frame command plus the polling loop's); "decisions" sends a frame's snapshot
+/// only when `UiSnapshot::decisions_differ` from the tick before.
+#[test]
+#[ignore = "timing harness; run in release with --ignored --nocapture"]
+fn perf_frame_emits() {
+    println!(
+        "{:>5} | {:>18} {:>18} | {:>12}",
+        "tiles", "every sample /s", "decisions /s", "frame ticks"
+    );
+    for tiles in [1usize, 2, 4, 6, 8] {
+        let (mut e, mut now) = slate_engine(tiles, 0);
+        let decoded: Vec<u8> = e
+            .tiles
+            .iter()
+            .filter(|t| t.detection == crate::model::DetectionMode::DataAndScorebug)
+            .map(|t| t.index)
+            .collect();
+        let mut last: UiSnapshot;
+        let secs = 300u32;
+        let (mut frames, mut decided) = (0u32, 0u32);
+        for i in 0..secs {
+            now += 1_000;
+            // The polling loop's tick, always sent.
+            last = e.tick(now);
+            for (k, tile) in decoded.iter().enumerate() {
+                let (f, _) = script_frame((i + k as u32 * 37) % 300);
+                let at = now + 1 + k as u64;
+                e.command(at, observe(*tile, &f, None));
+                let snap = e.tick(at);
+                frames += 1;
+                if last.decisions_differ(&snap) {
+                    decided += 1;
+                }
+                last = snap;
+            }
+        }
+        let s = f64::from(secs);
+        println!(
+            "{:>5} | {:>18.2} {:>18.2} | {:>12}",
+            decoded.len(),
+            1.0 + f64::from(frames) / s,
+            1.0 + f64::from(decided) / s,
+            frames
+        );
+    }
+}

@@ -161,6 +161,7 @@ async fn engine_command(
             });
         }
     }
+    let frame = matches!(cmd, Command::ObserveFrame { .. });
     let prepared = prepare_command(&state, cmd).await;
     let cmd = match prepared {
         Prepared::Ready(cmd) => cmd,
@@ -174,9 +175,11 @@ async fn engine_command(
         Prepared::Unreadable => {
             let mut rt = state.lock();
             rt.tick(now_ms());
-            let snap = rt.snapshot(now_ms());
+            let snap = frame_snapshot(&mut rt, None);
             drop(rt);
-            let _ = app.emit("snapshot", snap);
+            if let Some(snap) = snap {
+                let _ = app.emit("snapshot", snap);
+            }
             return Ok(CommandResult {
                 ok: true,
                 message: None,
@@ -185,11 +188,27 @@ async fn engine_command(
         }
     };
     let mut rt = state.lock();
+    let ticks = rt.tick_count();
     let res = rt.command(now_ms(), cmd);
-    let snap = rt.snapshot(now_ms());
+    let snap = if frame {
+        frame_snapshot(&mut rt, Some(ticks))
+    } else {
+        Some(rt.snapshot(now_ms()))
+    };
     drop(rt);
-    let _ = app.emit("snapshot", snap);
+    if let Some(snap) = snap {
+        let _ = app.emit("snapshot", snap);
+    }
     Ok(res)
+}
+
+/// The snapshot to send after a picture sample, if any (ez-006 PERF-4). A sample that came
+/// early (no tick since `ticks_before`) sends nothing, and neither does one whose tick changed
+/// nothing the viewer acts on: the polling loop sends the next snapshot within one pass (at
+/// most 1 s). A break call, a mute, a cut or a toast from the sample goes out at once.
+fn frame_snapshot(rt: &mut Runtime, ticks_before: Option<u64>) -> Option<UiSnapshot> {
+    let ticked = ticks_before.is_none_or(|n| rt.tick_count() != n);
+    (ticked && rt.last_tick_decided()).then(|| rt.snapshot(now_ms()))
 }
 
 enum Prepared {
@@ -2129,6 +2148,34 @@ mod frame_tests {
         assert!(
             elapsed < Duration::from_millis(150),
             "a non-frame command waited {elapsed:?} on recognition"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ez-006 PERF-4: a picture sample sends a snapshot only when its tick changed a decision.
+    #[test]
+    fn an_early_or_quiet_frame_sends_no_snapshot() {
+        let dir = std::env::temp_dir().join(format!("endzone-emit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut rt = Runtime::new(Store::new(&dir), 0);
+        rt.tick(0);
+        assert!(
+            super::frame_snapshot(&mut rt, None).is_some(),
+            "the first tick has nothing to compare with, so it is sent"
+        );
+        for _ in 0..3 {
+            rt.tick(0);
+        }
+        let before = rt.tick_count();
+        assert!(
+            super::frame_snapshot(&mut rt, Some(before)).is_none(),
+            "an early frame did not tick"
+        );
+        rt.tick(0);
+        assert!(!rt.last_tick_decided());
+        assert!(
+            super::frame_snapshot(&mut rt, Some(before)).is_none(),
+            "a tick that changed nothing the viewer acts on"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

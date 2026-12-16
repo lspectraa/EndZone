@@ -191,6 +191,10 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     frame sampler from the players yet.
 - **Loop.** A background thread asks the runtime for due jobs every `min(commercial check, 1 s)`
   (Settings → Timing). Each request runs on its own short-lived thread. Then it ticks the engine and emits a `snapshot` event.
+  A picture sample (`observe_frame`) ticks the engine too, but its snapshot is emitted only
+  when the tick changed something the viewer acts on (`UiSnapshot::decisions_differ`: a break
+  call, a mute, a cut, a toast, the phone's screens); an early or quiet sample emits nothing,
+  and the loop's next pass carries the clock text (ez-006).
   Errors become rate-limited toasts with the key scrubbed. Bodies are capped at 8 MB, and
   requests time out after 12 s.
 - **Commands** mirror `src/bridge/types.ts` and the phone bridge (46, the `COMMANDS` list in
