@@ -52,6 +52,11 @@ impl From<()> for BandError {
     }
 }
 
+/// This build has a system text engine, so the webview's OCR bands are read. Elsewhere
+/// `recognize` is always `Unavailable` and the bands are not captured (ez-006 PERF-3). Keep it
+/// in step with the `cfg`s in `recognize`.
+pub(crate) const SYSTEM_TEXT: bool = cfg!(any(windows, target_os = "macos", target_os = "android"));
+
 pub(crate) fn recognize(sample: &OcrSample) -> Outcome {
     #[cfg(any(windows, target_os = "macos"))]
     {
@@ -870,6 +875,19 @@ mod tests {
         assert_eq!(words.len(), 2);
         assert!(words.iter().all(|w| w.text == "8:52"));
         assert!(words[0].y < 0.35 && words[1].y > 0.65);
+    }
+
+    /// ez-006 PERF-3: the webview captures the bands only when `SYSTEM_TEXT` says a system
+    /// engine reads them. A build that never reads them must say so, and the desktop and
+    /// phone builds that do must not.
+    #[test]
+    fn the_band_flag_matches_what_this_build_reads() {
+        let out = super::recognize(&two_band_sample());
+        if !super::SYSTEM_TEXT {
+            assert!(matches!(out, Outcome::Unavailable));
+        }
+        let reads_bands = cfg!(any(windows, target_os = "macos", target_os = "android"));
+        assert_eq!(super::SYSTEM_TEXT, reads_bands);
     }
 
     #[test]

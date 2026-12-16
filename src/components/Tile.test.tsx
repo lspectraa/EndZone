@@ -9,6 +9,8 @@ import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
 // A fake player that lets the test fire a playback error.
 const made: { onErr: ((m: string) => void) | null; destroyed: boolean }[] = [];
 let captured: (() => { width: number; height: number; gray: string } | null) | null = null;
+/** What each picture sample asked for (ez-006 PERF-3: `bands`). */
+const captureOpts: ({ bands?: boolean } | undefined)[] = [];
 vi.mock('../players', async (orig) => {
   const real = await orig<typeof import('../players')>();
   return {
@@ -39,7 +41,12 @@ vi.mock('../players', async (orig) => {
         onError: (cb) => (rec.onErr = cb),
         destroy: () => (rec.destroyed = true),
         captureFrame:
-          backend === 'hls' ? () => captured?.() ?? { width: 2, height: 2, gray: 'AAAA' } : undefined,
+          backend === 'hls'
+            ? (o) => {
+                captureOpts.push(o);
+                return captured?.() ?? { width: 2, height: 2, gray: 'AAAA' };
+              }
+            : undefined,
       };
     },
   };
@@ -655,6 +662,26 @@ describe('Tile commercial check', () => {
       onFrame.mockClear();
       act(() => vi.advanceTimersByTime(5_000));
       expect(onFrame).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('skips the OCR bands where no system text engine reads them (ez-006 PERF-3)', () => {
+    vi.useFakeTimers();
+    try {
+      captureOpts.length = 0;
+      const { onFrame, view, props } = stream(undefined, {}, { systemText: false });
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(onFrame).toHaveBeenCalledTimes(3);
+      expect(captureOpts).toEqual([{ bands: false }, { bands: false }, { bands: false }]);
+      // Windows, macOS and Android read them; settings not loaded yet captures them as before.
+      for (const systemText of [true, undefined]) {
+        view.rerender(<Tile {...props} systemText={systemText} />);
+        captureOpts.length = 0;
+        act(() => vi.advanceTimersByTime(2_000));
+        expect(captureOpts).toEqual([{ bands: true }, { bands: true }]);
+      }
     } finally {
       vi.useRealTimers();
     }

@@ -195,7 +195,7 @@ export class HlsPlayer implements Player {
       void doc.exitPictureInPicture?.().catch(() => undefined);
   }
 
-  captureFrame(): CapturedFrame | null {
+  captureFrame(opts?: { bands?: boolean }): CapturedFrame | null {
     const v = this.video;
     if (this.destroyed || v.readyState < 2 || v.videoWidth < 2 || v.videoHeight < 2) return null;
     const scale = Math.min(416 / v.videoWidth, 234 / v.videoHeight, 1);
@@ -209,7 +209,8 @@ export class HlsPlayer implements Player {
     try {
       ctx.drawImage(v, 0, 0, w, h);
       const motion = grayOf(ctx, w, h);
-      const ocr = captureBands(v);
+      // No system text engine (Linux): the shell would drop the bands unread (ez-006 PERF-3).
+      const ocr = opts?.bands === false ? null : captureBands(v);
       return { width: w, height: h, gray: motion, ...(ocr ? { ocr } : {}) };
     } catch {
       return null;

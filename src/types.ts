@@ -723,6 +723,12 @@ export interface Settings {
   /** Video-platform playlist ids for the clip strip (user-supplied; none bundled). */
   clipPlaylists: string[];
   youtubeKeyHint: string;
+  /**
+   * Read-only, from the shell: a system text engine reads the picture's top and bottom bands
+   * (Windows, macOS, Android). When false, picture samples skip capturing them (ez-006).
+   * Missing (browser preview) captures them as before.
+   */
+  systemText?: boolean;
   useMpvForTuners: boolean;
   /** Add-on manifests the user saved. Empty until they save one. */
   savedAddons: { name: string; url: string }[];

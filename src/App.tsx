@@ -1122,6 +1122,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           deck={deck}
           pageHidden={life.pageHidden}
           away={away}
+          systemText={settings.systemText}
           epoch={life.epoch}
           autoStyle={snap.autoStyle}
           autoOn={snap.autoOn}

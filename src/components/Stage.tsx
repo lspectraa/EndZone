@@ -52,6 +52,8 @@ interface Props extends TileActions {
   pageHidden?: boolean;
   /** Hidden or minimized: picture samples pause on every tile (ez-006). */
   away?: boolean;
+  /** A system text engine reads the OCR bands (Settings `systemText`, ez-006). */
+  systemText?: boolean;
   /** Goes up when streams should reconnect (after a suspend; `usePlaybackLife`). */
   epoch?: number;
   now?: number;
@@ -222,6 +224,7 @@ export function Stage(p: Props) {
     }),
     epoch: p.epoch ?? 0,
     away: p.away === true,
+    systemText: p.systemText,
     isMain: slot === 0 && !info.equal,
     now: p.now,
     audioTile: p.audioTile ?? null,

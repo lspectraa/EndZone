@@ -144,7 +144,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   counts and the watermark smoothing, so a call after the window comes back is made on fresh samples; the
   break state and what was learned about the stream stay (ez-006). A Windows PC with no OCR
   language installed has no system text engine; its frames go to the built-in reader (it looks
-  for the engine again after a minute) instead of being skipped. Countdowns use pod
+  for the engine again after a minute) instead of being skipped. A build with no system text
+  engine at all (Linux, the Steam Deck) says so in the settings view (`systemText: false`), and
+  its samples skip the large OCR bands nothing would read. Countdowns use pod
   lengths: 2:00, 2:30 after a score or at the 2:00 mark, 2:45 at a quarter end, 18:00 at
   halftime. They show "Back any moment" instead of going negative. User overrides (B "It's
   back", N "Not a break") are recorded as labelled examples.

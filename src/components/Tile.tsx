@@ -98,6 +98,8 @@ interface Props extends TileActions {
    * engine restarts its scorebug counts on the first sample after the gap (ez-006).
    */
   away?: boolean;
+  /** False when no system text engine reads the OCR bands (Settings `systemText`, ez-006). */
+  systemText?: boolean;
   /** Slot 0 of a 1 + N layout: the large main tile. */
   isMain?: boolean;
   /** Engine clock, for time in break. */
@@ -345,13 +347,14 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
   // The engine's interval for this tile (the lower-scoring half samples at half rate), else
   // the Settings value.
   const checkMs = t.sampleMs || timingMs(COMMERCIAL_CHECK_METER, p.breakCheckMs);
+  const bands = p.systemText !== false;
   useEffect(() => {
     const pl = player.current;
     if (!sample || pl?.backend !== 'hls' || !pl.captureFrame) return;
     let busy = false;
     const timer = window.setInterval(() => {
       if (busy) return;
-      const frame = pl.captureFrame?.();
+      const frame = pl.captureFrame?.({ bands });
       if (!frame) return;
       const sent = onFrame.current?.(t.index, frame);
       if (sent != null && typeof (sent as Promise<unknown>).then === 'function') {
@@ -362,7 +365,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
       }
     }, checkMs);
     return () => window.clearInterval(timer);
-  }, [sample, key, t.index, attempt, checkMs, stopped, life]);
+  }, [sample, key, t.index, attempt, checkMs, bands, stopped, life]);
 
   const masterMuted = p.masterMuted ?? false;
   const volume = (p.masterVolume ?? 100) / 100;

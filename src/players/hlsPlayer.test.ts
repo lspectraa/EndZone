@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { base64Bytes, fitCanvas, grayBytes, levelCapIndex } from './hlsPlayer';
+import { describe, expect, it, vi } from 'vitest';
+import { base64Bytes, fitCanvas, grayBytes, HlsPlayer, levelCapIndex } from './hlsPlayer';
 
 describe('levelCapIndex', () => {
   it('caps at the lowest rendition when none fit under the chosen height', () => {
@@ -96,5 +96,43 @@ describe('fitCanvas', () => {
     expect(writes).toBe(2);
     fitCanvas(canvas, 416, 180);
     expect([canvas.width, canvas.height, writes]).toEqual([416, 180, 3]);
+  });
+});
+
+describe('captureFrame bands (ez-006 PERF-3)', () => {
+  it('skips the OCR bands when asked, and still sends the motion sample', () => {
+    const ctx = {
+      drawImage: vi.fn(),
+      getImageData: vi.fn((_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4),
+      })),
+    };
+    const spy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(() => ctx as unknown as CanvasRenderingContext2D);
+    try {
+      const player = new HlsPlayer('https://stream.example.org/live.m3u8');
+      const video = (player as unknown as { video: HTMLVideoElement }).video;
+      Object.defineProperty(video, 'readyState', { value: 4 });
+      Object.defineProperty(video, 'videoWidth', { value: 1280 });
+      Object.defineProperty(video, 'videoHeight', { value: 720 });
+
+      const lean = player.captureFrame({ bands: false });
+      expect(lean).toMatchObject({ width: 416, height: 234 });
+      expect(lean?.ocr).toBeUndefined();
+      expect(ctx.drawImage).toHaveBeenCalledTimes(1);
+      expect(ctx.getImageData).toHaveBeenCalledTimes(1);
+
+      ctx.drawImage.mockClear();
+      ctx.getImageData.mockClear();
+      const full = player.captureFrame();
+      expect(full?.gray).toBe(lean?.gray);
+      expect(full?.ocr).toMatchObject({ width: 1280, top_frac: 0.35, bottom_frac: 0.3 });
+      // One motion draw plus the top and bottom band draws, and a read of each canvas.
+      expect(ctx.drawImage).toHaveBeenCalledTimes(3);
+      expect(ctx.getImageData).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
