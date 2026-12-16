@@ -2,6 +2,35 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Cheaper picture samples and break detection (ez-006, 2026-12-15)
+
+A performance audit of the scorebug reading and commercial-break detection, requested by
+Spectra. Numbers are from this repo's timing harness (`perf_tests.rs`, release build) and the
+webview's pixel code under Node, on one Linux machine.
+
+- **Same answers, less work per sample.** The webview's base64 encoder and the core's decoder use
+  lookup tables (webview gray + base64: motion sample 4.8 → 0.9 ms, bands 33.9 → 5.3 ms; core
+  decode 0.29 → 0.06 ms). The built-in reader finds each strip's median with a histogram and
+  reads the text once instead of three times (one sample through the core: about 7 → 2 ms). The
+  capture canvases keep their size between samples. Replay and the reader's outputs are identical.
+- **Fewer snapshots.** A picture sample sends a UI snapshot only when it changed a decision (a
+  break call, the featured game, the sound, a caption…), so a window of decoded tiles gets about
+  one snapshot a second instead of one per sample plus the loop's.
+- **Nothing sampled that nothing reads.** Linear channels are no longer sampled (the engine never
+  read them). A build with no system text engine (Linux, the Steam Deck) skips the large OCR
+  bands (per sample 4.6 → 0.6 ms of JS and 907 → 127 KB over IPC).
+- **Paused while away.** Sampling stops while the app is hidden or its window minimized (the
+  shell's new `window-away` event as well as `visibilitychange`). The first sample after a gap
+  restarts the scorebug counts, so a break call after coming back is made on fresh samples.
+- **Ranked sampling.** Each tick the decoded tiles are ranked by FeatureScore. The upper half and
+  the featured, pinned and heard tiles sample at the commercial-check interval, the lower half at
+  twice it, with a 5-point hysteresis (`DirectorConfig::sampling`). At 8 tiles that is 6.5
+  samples a second instead of 8. The trade: a commercial on a lower-half game is called in about
+  15 s instead of 8 s, and the return of a game in a commercial is seen in about 4 s instead of 2 s.
+- **Windows with no OCR language.** A PC with no Windows OCR language installed skipped every
+  picture sample. It now reads them with the built-in reader, and looks for the engine again once
+  a minute.
+
 ## [Unreleased] — Controller follow-up: one mode, native pads (2026-12-14)
 
 Requested by Spectra after a first test with a controller on Windows.
