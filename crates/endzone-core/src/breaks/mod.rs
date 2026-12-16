@@ -467,9 +467,18 @@ impl Fsm {
 
 const FLASH_MS: Millis = 2_500;
 
-/// A return still owed its picture check counts as confirmed once this many check intervals
-/// pass with no picture sample: the frames stopped, so no check is coming (Nov 28 audit, E3).
+/// A return still owed its picture check counts as confirmed once this many of the tile's
+/// sample intervals pass with no picture sample: the frames stopped, so no check is coming
+/// (Nov 28 audit, E3).
 const RETURN_CHECK_WAIT_INTERVALS: u64 = 3;
+
+/// A picture sample this many sampling intervals after the tile's last one (and at least
+/// [`PICTURE_GAP_MIN_MS`]) comes after a gap: the window was hidden or minimized, the machine
+/// slept, or the player stalled. The scorebug counts start over on it (ez-006). A sample or two
+/// skipped while a text read is busy is well inside this.
+pub const PICTURE_GAP_INTERVALS: u64 = 6;
+/// See [`PICTURE_GAP_INTERVALS`].
+pub const PICTURE_GAP_MIN_MS: u64 = 10_000;
 
 #[derive(Debug, Clone, Default)]
 pub struct BreakDetector {
@@ -479,6 +488,9 @@ pub struct BreakDetector {
     /// linear channel ([`BreakDetector::set_commercials_off`]). Kept apart from the per-game
     /// record, so a rebind to another game does not turn detection back on.
     commercials_off: BTreeSet<u8>,
+    /// Tiles sampled less often than `check_interval_ms` (ranked sampling, `director::sampling`)
+    /// and their interval ([`BreakDetector::set_sample_interval`]).
+    sample_ms: BTreeMap<u8, Millis>,
     transitions: Vec<Transition>,
     labels: Vec<LabelledExample>,
 }
@@ -990,6 +1002,39 @@ impl BreakDetector {
         }
     }
 
+    /// How often the tile's picture is sampled now (the engine's ranked sampling). Time bounds
+    /// counted in sample intervals (the return check's wait) use the tile's own interval, so a
+    /// tile sampled at half rate is not given half the samples' slack (ez-006).
+    pub fn set_sample_interval(&mut self, tile: u8, every_ms: Millis) {
+        if every_ms > self.cfg.check_interval_ms {
+            self.sample_ms.insert(tile, every_ms);
+        } else {
+            self.sample_ms.remove(&tile);
+        }
+    }
+
+    /// The tile's picture sample interval: never shorter than `check_interval_ms`.
+    fn sample_interval(&self, tile: u8) -> Millis {
+        self.sample_ms
+            .get(&tile)
+            .copied()
+            .unwrap_or(0)
+            .max(self.cfg.check_interval_ms)
+    }
+
+    /// The picture samples stopped for a while and are coming back (ez-006): the scorebug
+    /// counts start over, so a break call needs `bug_missing_*` fresh misses and a return needs
+    /// `bug_back` fresh samples, not counts left from before the gap. The state stays: a tile in
+    /// a commercial stays in it until the picture shows the game again.
+    pub fn restart_picture(&mut self, tile: u8) {
+        if let Some(f) = self.tiles.get_mut(&tile) {
+            f.bug_missing = 0;
+            f.bug_present = 0;
+            f.highlight_back = 0;
+            f.on_highlight = false;
+        }
+    }
+
     /// Scorebug sample (decoded tiles only; ignored for data-only tiles by the caller).
     pub fn on_bug_sample(&mut self, tile: u8, at: Millis, present: bool) {
         if self.in_grace(tile, at) || self.commercials_off.contains(&tile) {
@@ -1398,6 +1443,7 @@ impl BreakDetector {
         mode: DetectionMode,
     ) -> TileBreakView {
         let cfg = self.cfg.clone();
+        let every = self.sample_interval(tile);
         let due_status = self.tiles.get(&tile).and_then(|f| {
             let when = f.pending_status_at?;
             let st = f.pending_status?;
@@ -1482,7 +1528,7 @@ impl BreakDetector {
         // director's picks and Home's recommendations until its next commercial.
         if f.return_checks_owed > 0 {
             let last = f.last_sample_at.unwrap_or(0).max(f.since);
-            let wait = RETURN_CHECK_WAIT_INTERVALS.saturating_mul(cfg.check_interval_ms);
+            let wait = RETURN_CHECK_WAIT_INTERVALS.saturating_mul(every);
             if mode != DetectionMode::DataAndScorebug || now >= last.saturating_add(wait) {
                 f.return_checks_owed = 0;
             }

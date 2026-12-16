@@ -217,6 +217,22 @@ export class TauriBridge implements Bridge {
   displayMode(): Promise<DisplayMode> {
     return call('get_display_mode');
   }
+  /** Minimized or hidden desktop window (the shell's `window-away` event; ez-006). */
+  onWindowAway(cb: (away: boolean) => void): () => void {
+    let unlisten: (() => void) | null = null;
+    let closed = false;
+    void listen<boolean>('window-away', (e) => cb(e.payload === true)).then(
+      (u) => {
+        if (closed) u();
+        else unlisten = u;
+      },
+      () => undefined,
+    );
+    return () => {
+      closed = true;
+      unlisten?.();
+    };
+  }
   /** Native controllers (desktop shell). The phone never sends the event. */
   onPads(cb: (pads: PadSnapshot[]) => void): () => void {
     let unlisten: (() => void) | null = null;

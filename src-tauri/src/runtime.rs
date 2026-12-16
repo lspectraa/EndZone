@@ -162,6 +162,10 @@ pub struct Runtime {
     pub stored: Stored,
     mode: Mode,
     last: Option<UiSnapshot>,
+    /// Ticks run so far, so the shell can tell whether a command ticked (ez-006 PERF-4).
+    ticks: u64,
+    /// The last tick changed something the viewer acts on ([`UiSnapshot::decisions_differ`]).
+    decided: bool,
     /// Stream lists read this session, keyed by manifest URL, content type, and channel id,
     /// with the time each was read. Used for `addon::STREAM_LIST_TTL_MS`, then read again.
     /// Not written to the settings file.
@@ -300,6 +304,8 @@ impl Runtime {
                 started: Instant::now(),
             },
             last: None,
+            ticks: 0,
+            decided: true,
             stream_cache: BTreeMap::new(),
             channel_list: None,
             next_clips: 0,
@@ -1382,8 +1388,24 @@ impl Runtime {
             // the next ingest: Android can end the process without a clean exit (E13).
             self.save_news_debounced(now);
         }
+        self.ticks = self.ticks.wrapping_add(1);
+        self.decided = self
+            .last
+            .as_ref()
+            .is_none_or(|old| old.decisions_differ(&snap));
         self.last = Some(snap.clone());
         snap
+    }
+
+    /// Ticks run so far. A command that leaves it unchanged did not tick (an early frame).
+    pub fn tick_count(&self) -> u64 {
+        self.ticks
+    }
+
+    /// Whether the last tick changed a decision the viewer acts on, so a picture sample's
+    /// snapshot is worth sending (ez-006 PERF-4). True after a reset or a mode change.
+    pub fn last_tick_decided(&self) -> bool {
+        self.decided
     }
 
     /// Serve feed team logos from the local cache from now on.

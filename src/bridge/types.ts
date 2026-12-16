@@ -105,6 +105,12 @@ export interface Bridge {
    * The webview's Gamepad API can miss a pad; the controller input merges both.
    */
   onPads?(cb: (pads: PadSnapshot[]) => void): () => void;
+  /**
+   * The desktop window was minimized or hidden (true) or shown again (false), the `window-away`
+   * event. Not every webview fires `visibilitychange` for a minimized window; picture samples
+   * pause on either (ez-006).
+   */
+  onWindowAway?(cb: (away: boolean) => void): () => void;
 }
 
 export const DEFAULT_SETTINGS: Settings = {

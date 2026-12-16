@@ -154,6 +154,10 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   // changes arrive as window-fullscreen events. Game fullscreen (Y, F, the Dock) is the
   // multiview layout and does not change the window.
   const life = usePlaybackLife(deck);
+  // Picture samples pause while the app is hidden or its window is minimized (ez-006).
+  const [windowAway, setWindowAway] = useState(false);
+  useEffect(() => bridge.onWindowAway?.(setWindowAway), [bridge]);
+  const away = life.pageHidden || windowAway;
   // Back through the screens you came from (B / Esc on a page with nothing open).
   const trail = useRef<AppScreen[]>([]);
   const [trailLen, setTrailLen] = useState(0);
@@ -1117,6 +1121,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           layoutAuto={layoutAuto}
           deck={deck}
           pageHidden={life.pageHidden}
+          away={away}
+          systemText={settings.systemText}
           epoch={life.epoch}
           autoStyle={snap.autoStyle}
           autoOn={snap.autoOn}

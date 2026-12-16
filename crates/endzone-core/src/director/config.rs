@@ -986,6 +986,33 @@ impl Default for AutoLayoutConfig {
     }
 }
 
+/// Picture sampling by director score (ez-006, Spectra 2026-12-13; `sampling.rs`). Each tick
+/// the decoded tiles are ranked by FeatureScore: the upper half (rounded up) samples at the
+/// commercial-check interval, the lower half at `slow_factor` times it. The featured, pinned
+/// and heard tiles always sample at the full rate. A commercial call needs the same number of
+/// missing samples either way, so on the lower half it takes about twice as long (≈ 8 s → ≈ 16 s
+/// at the default 1 s check), and so does a return.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SamplingConfig {
+    pub enabled: bool,
+    /// The lower half's interval is this many commercial-check intervals. 1 turns the split off.
+    pub slow_factor: u8,
+    /// FeatureScore points a tile keeps for its current half, so a game near the cut line does
+    /// not flip back and forth: a challenger has to beat it by more than this.
+    pub margin: f32,
+}
+
+impl Default for SamplingConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            slow_factor: 2,
+            margin: 5.0,
+        }
+    }
+}
+
 /// How long a final stays on its tile before the shell takes it down (ADR-016).
 /// The engine stores the deadline. It does not remove the tile. `src/lib/finals.ts`
 /// `FINAL_AUTO_CLOSE_MS` is the same 300_000.
@@ -1083,6 +1110,9 @@ pub struct DirectorConfig {
     /// When a final leaves the grid on its own (ADR-016).
     #[serde(default)]
     pub finals: FinalsConfig,
+    /// Which decoded tiles sample the picture at the reduced rate (`sampling.rs`, ez-006).
+    #[serde(default)]
+    pub sampling: SamplingConfig,
 }
 
 impl Default for DirectorConfig {
@@ -1117,6 +1147,7 @@ impl Default for DirectorConfig {
             slots: SlotConfig::default(),
             auto_layout: AutoLayoutConfig::default(),
             finals: FinalsConfig::default(),
+            sampling: SamplingConfig::default(),
         }
     }
 }

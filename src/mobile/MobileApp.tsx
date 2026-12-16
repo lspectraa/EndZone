@@ -1021,12 +1021,15 @@ export function MobileApp({
     ];
   });
   const checkMs = timingMs(COMMERCIAL_CHECK_METER, settings.breakCheckMs);
-  const sampleMs = (role: TileRole) =>
+  // The slower of the screen's own rate and the engine's for the tile (its lower-scoring half
+  // samples at half rate; ez-006). A faster frame would only be dropped by the engine.
+  const sampleMs = (role: TileRole, t: TileView) =>
     docHidden
       ? null
-      : role === 'main' || role === 'pip'
-        ? checkMs
-        : Math.max(checkMs, role === 'hidden' ? 3000 : 2000);
+      : Math.max(
+          t.sampleMs ?? 0,
+          role === 'main' || role === 'pip' ? checkMs : Math.max(checkMs, role === 'hidden' ? 3000 : 2000),
+        );
   const slotScores = scoresOf(slots);
   const rowActions: RowActions = {
     onMenu: (tile) => setOverlay({ kind: 'slab', tile }),

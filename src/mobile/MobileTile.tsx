@@ -150,7 +150,10 @@ export function MobileTile(p: Props) {
   // Commercial check and scorebug: sample decoded frames while the app is in front.
   const kind = t.source?.kind.kind;
   const sample =
-    p.sampleMs != null && t.detection === 'data_and_scorebug' && (kind === 'stream_url' || kind === 'tuner');
+    p.sampleMs != null &&
+    t.detection === 'data_and_scorebug' &&
+    !t.linear &&
+    (kind === 'stream_url' || kind === 'tuner');
   useEffect(() => {
     const pl = player.current;
     if (!sample || p.sampleMs == null || pl?.backend !== 'hls' || !pl.captureFrame) return;
