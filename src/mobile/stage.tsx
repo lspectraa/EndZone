@@ -224,7 +224,7 @@ export function DirectorQueue({
   snap: UiSnapshot;
   rows: TileScore[];
   shown: number[];
-  /** The core slot layer's values: only the order is used. */
+  /** Slot scores from the core. The queue is ordered by them, highest first. */
   slotScores: Map<number, number>;
   onPick: (tile: number) => void;
 }) {

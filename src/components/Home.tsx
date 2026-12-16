@@ -185,6 +185,8 @@ export function Home({
     .filter((b): b is string => !!b)
     .join(' · ');
   const narrowed = active.sport !== 'all' || active.conf !== 'all';
+  // Off-season strips are the unfiltered league list. Live / Final hide them too.
+  const gamesFiltered = narrowed || active.status !== 'all';
   const rows = channelRows(channels, base, active.status, narrowed, pinned, pinnedOnly);
   const selected = new Set(picked);
   const chosen = games.filter((g) => selected.has(g.id));
@@ -343,8 +345,8 @@ export function Home({
           onGoWatch={onWatch}
           onToggleTeam={onToggleTeam}
           onOpen={setSheet}
-          filtered={active.sport !== 'all' || active.status !== 'all' || active.conf !== 'all'}
-          offSeason={active.sport === 'all' && active.conf === 'all' ? offSeason : []}
+          filtered={gamesFiltered}
+          offSeason={gamesFiltered ? [] : offSeason}
           onClear={() => writeView({ ...view, sport: 'all', status: 'all', conf: 'all' })}
         />
       </Section>

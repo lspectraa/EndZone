@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 export const AUTO_HIDE_MS = 4_000;
 
@@ -8,8 +8,8 @@ interface Options {
   /** A sheet, menu or popup is open: don't hide. */
   holdOpen: boolean;
   /**
-   * Coming in (enabled turns on) leaves the controls hidden until the first tap, instead of
-   * showing them for one timeout (the multiview, Blitz D6).
+   * Hidden until the first tap when `enabled` turns on, and again when this turns on while the
+   * hook is already enabled (the single-tile player back to multiview). Blitz D6.
    */
   startHidden?: boolean;
   delayMs?: number;
@@ -30,7 +30,9 @@ export interface AutoHide {
 
 /**
  * Multiview controls (nav, dock, layout toggle) slide away ~4 s after the last touch. With
- * `startHidden` they are already away when the screen opens and the first tap brings them up.
+ * `startHidden` they are already away when the screen opens, and again when `startHidden` turns
+ * on while the hook stays enabled (the single-tile player back to multiview). The first tap
+ * brings them up.
  */
 export function useAutoHide({
   enabled,
@@ -39,10 +41,22 @@ export function useAutoHide({
   delayMs = AUTO_HIDE_MS,
 }: Options): AutoHide {
   const [up, setUp] = useState(!(enabled && startHidden));
-  const upRef = useRef(!(enabled && startHidden));
+  const upRef = useRef(up);
   const timer = useRef<number | null>(null);
-  const wasEnabled = useRef(enabled);
   const live = enabled && !holdOpen;
+  // Previous enabled / startHidden. State, not a ref written during render: a discarded
+  // StrictMode render must not skip the hide. `upRef` is copied on commit, below.
+  const [seen, setSeen] = useState({ enabled, startHidden });
+  if (enabled !== seen.enabled || startHidden !== seen.startHidden) {
+    setSeen({ enabled, startHidden });
+    // First open of the multiview, or back from the single-tile player (enabled stays on).
+    const enteredHidden = enabled && startHidden && !holdOpen && up && (!seen.enabled || !seen.startHidden);
+    if (enteredHidden) setUp(false);
+  }
+
+  useLayoutEffect(() => {
+    upRef.current = up;
+  }, [up]);
 
   const clear = () => {
     if (timer.current != null) window.clearTimeout(timer.current);
@@ -60,12 +74,6 @@ export function useAutoHide({
       set(false);
     }, delayMs);
   }, [live, delayMs]);
-
-  // Coming in with startHidden: the controls wait for a tap. Render-time, so they never flash up.
-  if (enabled !== wasEnabled.current) {
-    wasEnabled.current = enabled;
-    if (enabled && startHidden && !holdOpen && upRef.current) set(false);
-  }
 
   // Disabled or held open: show, and restart the countdown when that ends.
   useEffect(() => {

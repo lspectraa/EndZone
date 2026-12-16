@@ -1049,6 +1049,26 @@ describe('Home', () => {
       expect(screen.queryByRole('note', { name: 'NHL: off-season' })).toBeNull();
     });
 
+    it('hides off-season strips when the status filter is not All', async () => {
+      const user = userEvent.setup();
+      render(
+        <Home
+          games={[game('g1', { status: 'in_progress' })]}
+          followed={['baseball', 'cfb']}
+          onPlay={noop}
+          onWatch={noop}
+        />,
+      );
+      const status = screen.getByRole('group', { name: 'Status' });
+      expect(screen.getByRole('region', { name: 'MLB: off-season' })).toBeInTheDocument();
+      await user.click(within(status).getByRole('button', { name: 'Live 1' }));
+      expect(screen.queryByRole('region', { name: 'MLB: off-season' })).toBeNull();
+      await user.click(within(status).getByRole('button', { name: 'All 1' }));
+      expect(screen.getByRole('region', { name: 'MLB: off-season' })).toBeInTheDocument();
+      await user.click(within(status).getByRole('button', { name: 'Final 0' }));
+      expect(screen.queryByRole('region', { name: 'MLB: off-season' })).toBeNull();
+    });
+
     it('labels Watch "from your sources" and opens a card menu from its ⋮ button', async () => {
       const user = userEvent.setup();
       render(<Home games={[game('g1', { status: 'in_progress' }), pro]} onPlay={noop} onWatch={noop} />);

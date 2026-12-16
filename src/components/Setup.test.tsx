@@ -1,18 +1,23 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../bridge';
 import { INITIAL_INPUT, type InputState } from '../lib/input/activeInput';
 import { sendKey } from '../lib/input/focusNav';
-import { mockBridge, snapshot } from '../test/fixtures';
-import type { Settings } from '../types';
+import { game, mockBridge, snapshot } from '../test/fixtures';
+import type { GameView, Settings } from '../types';
 import { Setup, type PadPress } from './Setup';
 
 const pad: InputState = { active: 'pad', family: 'xbox', padConnected: true };
 
 function renderStep(
   step: number,
-  over: { settings?: Partial<Settings>; input?: InputState; lastPress?: PadPress | null } = {},
+  over: {
+    settings?: Partial<Settings>;
+    input?: InputState;
+    lastPress?: PadPress | null;
+    games?: GameView[];
+  } = {},
 ) {
   const settings = { ...DEFAULT_SETTINGS, ...over.settings };
   const bridge = mockBridge(snapshot(), settings);
@@ -29,7 +34,7 @@ function renderStep(
     <Setup
       bridge={bridge}
       settings={settings}
-      games={[]}
+      games={over.games ?? []}
       step={step}
       input={over.input ?? INITIAL_INPUT}
       display={null}
@@ -103,6 +108,8 @@ describe('Setup (Blitz ez-007)', () => {
       'College softball, limited',
       "Women's soccer, limited",
     ]);
+    expect(screen.getByRole('button', { name: 'Soccer' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Soccer, Soccer' })).toBeNull();
     expect(screen.getByText(/the scoreboard doesn’t fully cover this sport yet/)).toBeInTheDocument();
     expect(
       screen.getByText('Choosing a sport adds its scoreboard for you, so there is nothing to type.'),
@@ -154,6 +161,80 @@ describe('Setup (Blitz ez-007)', () => {
     });
     expect(ev!.defaultPrevented).toBe(true);
     expect(screen.getByText('A pressed')).toBeInTheDocument();
+  });
+
+  it('keeps every sport toggle that lands before saveSettings resolves', async () => {
+    const { bridge, props, user } = renderStep(3, {
+      settings: { dataAdapter: 'espn', espnPersonalUseAck: true },
+    });
+    const calls: Partial<Settings>[] = [];
+    const pending: Array<() => void> = [];
+    vi.mocked(bridge.saveSettings).mockImplementation((patch) => {
+      calls.push(patch);
+      return new Promise((resolve) => {
+        pending.push(() =>
+          resolve({ ...DEFAULT_SETTINGS, dataAdapter: 'espn', espnPersonalUseAck: true, ...patch }),
+        );
+      });
+    });
+    const pro = screen.getByRole('button', { name: 'Pro football, NFL' });
+    await user.click(pro);
+    await user.click(pro);
+    await user.click(screen.getByRole('button', { name: 'Hockey, NHL' }));
+    expect(pro).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Hockey, NHL' })).toHaveAttribute('aria-pressed', 'true');
+    for (let i = 0; i < 6 && pending.length; i++) {
+      const batch = pending.splice(0, pending.length);
+      for (const resolve of batch) resolve();
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+    expect(calls.at(-1)?.favoriteSports).toEqual(['hockey']);
+    await waitFor(() => expect(props.onChange).toHaveBeenCalled());
+    const applied = props.onChange.mock.calls.map((c) => c[0].favoriteSports as string[]);
+    expect(applied.at(-1)).toEqual(['hockey']);
+    expect(applied).not.toContainEqual(['pro_football']);
+  });
+
+  it('keeps every team star that lands before saveSettings resolves', async () => {
+    const { bridge, props, user } = renderStep(4, { games: [game('g1')] });
+    const calls: Partial<Settings>[] = [];
+    const pending: Array<() => void> = [];
+    vi.mocked(bridge.saveSettings).mockImplementation((patch) => {
+      calls.push(patch);
+      return new Promise((resolve) => {
+        pending.push(() => resolve({ ...DEFAULT_SETTINGS, ...patch }));
+      });
+    });
+    await user.click(screen.getByRole('button', { name: 'CWT, Coldwater Tech' }));
+    await user.click(screen.getByRole('button', { name: 'IWS, Ironwood State' }));
+    for (let i = 0; i < 6 && pending.length; i++) {
+      const batch = pending.splice(0, pending.length);
+      for (const resolve of batch) resolve();
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+    const ids = (calls.at(-1)?.favoriteTeams ?? []).map((t) => t.id);
+    expect(ids).toEqual(['cwt', 'iws']);
+    await waitFor(() => expect(props.onChange).toHaveBeenCalled());
+    const applied = props.onChange.mock.calls.map((c) =>
+      ((c[0] as Settings).favoriteTeams ?? []).map((team) => team.id),
+    );
+    expect(applied.at(-1)).toEqual(['cwt', 'iws']);
+    expect(applied).not.toContainEqual(['iws']);
+  });
+
+  it('reverts a sport toggle when that save fails', async () => {
+    const { bridge, user } = renderStep(3, {
+      settings: { dataAdapter: 'espn', espnPersonalUseAck: true },
+    });
+    vi.mocked(bridge.saveSettings).mockRejectedValueOnce(new Error('nope'));
+    const pro = screen.getByRole('button', { name: 'Pro football, NFL' });
+    await user.click(pro);
+    expect(await screen.findByRole('alert')).toHaveTextContent('nope');
+    expect(pro).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('sums up and opens Live or the Multiview', async () => {

@@ -381,6 +381,12 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       })
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
   }, [bridge, toast]);
+  // Leaving step 8 drops its try-box readout, so arriving (RB from step 7 included) shows Waiting.
+  const setupStepWas = useRef(setupStep);
+  useEffect(() => {
+    if (setupStepWas.current === 8 && setupStep !== 8) setPadPress(null);
+    setupStepWas.current = setupStep;
+  }, [setupStep]);
   // A first run (no settings saved, no sources): setup opens by itself, once.
   useEffect(() => {
     if (!settingsReady || setupChecked.current) return;
@@ -744,10 +750,12 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     );
   const onPadAction = (a: PadAction) => {
     if (setupStep != null) {
-      // Setup is open: step 8's live test shows every button. LB / RB move between steps (or
-      // Settings' sections when Menu opened it over setup); Menu still opens Settings. The rest
-      // wait until setup is done.
-      setPadPress({ action: a, at: performance.now() });
+      // Setup is open: LB / RB move between steps (or Settings' sections when Menu opened it
+      // over setup); Menu still opens Settings. The rest wait until setup is done.
+      // Step 8's try box records a press only while that step is already showing and Settings
+      // is not over it. RB into the step, LB / RB under Settings, and Menu must not stick.
+      const onTryStep = setupStep === 8 && !panel && a !== 'prevTab' && a !== 'nextTab' && a !== 'menu';
+      if (onTryStep) setPadPress({ action: a, at: performance.now() });
       if (a !== 'menu' && a !== 'prevTab' && a !== 'nextTab') return;
       if (!panel && a !== 'menu') {
         setSetupStep((n) => (n == null ? n : clampStep(n + (a === 'nextTab' ? 1 : -1))));
@@ -1380,7 +1388,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onFollowPicture={(tile, follow) => void send({ type: 'set_delay_follow', tile, on: follow })}
           appUpdate={appUpdate}
           onRunSetup={() => {
-            // Run setup again: from step 1, with every current choice kept.
+            // Run setup again: from step 1, with every current choice kept. A press from a
+            // previous step 8 must not still be sitting in the try box.
+            setPadPress(null);
             setPanel(null);
             setSetupStep(1);
           }}

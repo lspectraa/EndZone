@@ -1,4 +1,13 @@
-import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import type { Bridge } from '../bridge';
 import type { DisplayMode, GameView, NewsFeedPref, RosterTeam, Settings } from '../types';
 import { BACK } from '../lib/backStack';
@@ -31,7 +40,7 @@ import { FavoriteTeams } from './SettingsPanel';
 import { BigSwitch } from './settings/controls';
 import { AddBox, AUTHORIZED } from './settings/SourcesSection';
 
-/** The last controller button pressed while setup is open (step 8's live test). */
+/** The last controller button pressed on setup step 8 (its live test). */
 export interface PadPress {
   action: HintAction;
   at: number;
@@ -49,19 +58,80 @@ interface Props {
   layout: NamedLayout | null;
   directorOn: boolean;
   sources: number;
-  /** A button App handled while setup was open (X, Y, R3, the triggers, View, LB / RB, Menu). */
+  /** A button pressed on step 8 with Settings closed (X, Y, R3, the triggers, View). */
   lastPress: PadPress | null;
   onStep: (step: number) => void;
   onChange: (s: Settings) => void;
   onLayout: (id: NamedLayout | null) => void;
   onDirector: (on: boolean) => void;
   onSources: (count: number) => void;
-  /** Skip setup, or start with the demo slate: setup is done, nothing else changes. */
+  /** Skip setup (`false`), or start with the demo slate (`true` also sets the demo score source). */
   onSkip: (demo: boolean) => void;
   onFinish: (to: 'home' | 'watch') => void;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * A list Setup edits while `saveSettings` is still in flight. Rapid clicks compute the next
+ * value from this draft, and a resolved save is applied only when it is still the latest click.
+ */
+function useLatestDraft<T>(incoming: T) {
+  const [value, setValue] = useState(incoming);
+  const draft = useRef(incoming);
+  const landed = useRef(incoming);
+  const token = useRef(0);
+  const applied = useRef(0);
+  const chain = useRef(Promise.resolve());
+
+  useLayoutEffect(() => {
+    if (token.current !== applied.current || draft.current === incoming) return;
+    draft.current = incoming;
+    landed.current = incoming;
+    setValue(incoming);
+  }, [incoming]);
+
+  const push = useCallback(
+    (
+      next: T,
+      save: (latest: T) => Promise<{ saved: Settings; confirmed: T }>,
+      onSaved: (saved: Settings) => void,
+      onError: (e: unknown) => void,
+    ) => {
+      draft.current = next;
+      setValue(next);
+      const mine = ++token.current;
+      const job = chain.current
+        .catch(() => undefined)
+        .then(async () => {
+          if (mine !== token.current) return;
+          const snapshot = draft.current;
+          try {
+            const result = await save(snapshot);
+            landed.current = result.confirmed;
+            if (mine !== token.current) return;
+            applied.current = mine;
+            draft.current = result.confirmed;
+            setValue(result.confirmed);
+            onSaved(result.saved);
+          } catch (e) {
+            if (mine !== token.current) return;
+            applied.current = mine;
+            draft.current = landed.current;
+            setValue(landed.current);
+            onError(e);
+          }
+        });
+      chain.current = job.then(
+        () => undefined,
+        () => undefined,
+      );
+    },
+    [],
+  );
+
+  return { value, draft, push };
+}
 
 /** A button's glyph for the active input, in a key cap. Nothing when that input has no key. */
 function Cap({ input, action }: { input: InputState; action: HintAction }) {
@@ -181,6 +251,7 @@ export function Setup(p: Props) {
   const meta = SETUP_STEPS[step - 1] ?? SETUP_STEPS[0]!;
   const [plan, setPlan] = useState<'setup' | 'demo'>('setup');
   const [err, setErr] = useState<string | null>(null);
+  const sports = useLatestDraft(s.favoriteSports);
   useEffect(() => setErr(null), [step]);
 
   const save = async (patch: Partial<Settings>) => {
@@ -273,7 +344,7 @@ export function Setup(p: Props) {
               </span>
               <div className="su-chips">
                 {g.sports.map((sport) => {
-                  const on = s.favoriteSports.includes(sport.id);
+                  const on = sports.value.includes(sport.id);
                   const limited = LIMITED_SPORTS.has(sport.id);
                   const tag = sportTag(sport.id);
                   const shownTag = tag && tag.toLowerCase() !== sport.label.toLowerCase() ? tag : null;
@@ -281,14 +352,22 @@ export function Setup(p: Props) {
                     <Choice
                       key={sport.id}
                       on={on}
-                      label={`${sport.label}${tag ? `, ${tag}` : ''}${limited ? ', limited' : ''}`}
-                      onClick={() =>
-                        void save({
-                          favoriteSports: on
-                            ? s.favoriteSports.filter((id) => id !== sport.id)
-                            : [...s.favoriteSports, sport.id],
-                        })
-                      }
+                      label={`${sport.label}${shownTag ? `, ${shownTag}` : ''}${limited ? ', limited' : ''}`}
+                      onClick={() => {
+                        const cur = sports.draft.current;
+                        const next = cur.includes(sport.id)
+                          ? cur.filter((id) => id !== sport.id)
+                          : [...cur, sport.id];
+                        sports.push(
+                          next,
+                          async (latest) => {
+                            const saved = await p.bridge.saveSettings({ favoriteSports: latest });
+                            return { saved, confirmed: saved.favoriteSports };
+                          },
+                          p.onChange,
+                          (e) => setErr(errText(e)),
+                        );
+                      }}
                     >
                       <b>{sport.label}</b>
                       {shownTag && <small className="su-tag">{shownTag}</small>}
@@ -308,7 +387,7 @@ export function Setup(p: Props) {
         </p>
         <div className="su-preview" aria-label="Your Live page will show">
           <span aria-hidden="true">Your Live page will show</span>
-          {livePreview(s.favoriteSports).map((x) => (
+          {livePreview(sports.value).map((x) => (
             <b key={x}>{x}</b>
           ))}
         </div>
@@ -558,6 +637,7 @@ function CfbdKey({
 function TeamsStep(p: Props & { onError: (e: string | null) => void }) {
   const [roster, setRoster] = useState<RosterTeam[]>([]);
   const { bridge } = p;
+  const teams = useLatestDraft(p.settings.favoriteTeams);
   useEffect(() => {
     let live = true;
     const load = () =>
@@ -572,7 +652,7 @@ function TeamsStep(p: Props & { onError: (e: string | null) => void }) {
       window.clearInterval(id);
     };
   }, [bridge]);
-  const saved = p.settings.favoriteTeams;
+  const saved = teams.value;
   return (
     <>
       <div className="su-teams">
@@ -580,18 +660,26 @@ function TeamsStep(p: Props & { onError: (e: string | null) => void }) {
           games={p.games}
           roster={roster}
           saved={saved}
-          onToggle={(team, on) => {
-            if (!on && saved.length >= 40) {
+          onToggle={(team) => {
+            const cur = teams.draft.current;
+            const key = favoriteKey(team.sport, team.id);
+            const has = cur.some((t) => favoriteKey(t.sport, t.id) === key);
+            if (!has && cur.length >= 40) {
               p.onError('You can star up to 40 teams');
               return;
             }
-            const favoriteTeams = on
-              ? saved.filter((t) => favoriteKey(t.sport, t.id) !== favoriteKey(team.sport, team.id))
-              : [...saved, team];
-            void bridge
-              .saveSettings({ favoriteTeams })
-              .then(p.onChange)
-              .catch((e: unknown) => p.onError(errText(e)));
+            const favoriteTeams = has
+              ? cur.filter((t) => favoriteKey(t.sport, t.id) !== key)
+              : [...cur, team];
+            teams.push(
+              favoriteTeams,
+              async (latest) => {
+                const savedTeams = await bridge.saveSettings({ favoriteTeams: latest });
+                return { saved: savedTeams, confirmed: savedTeams.favoriteTeams };
+              },
+              p.onChange,
+              (e) => p.onError(errText(e)),
+            );
           }}
         />
       </div>

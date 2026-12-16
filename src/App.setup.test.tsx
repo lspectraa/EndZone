@@ -142,4 +142,44 @@ describe('First-run setup in the app (Blitz ez-007)', () => {
     press(BTN.B);
     expect(await screen.findByRole('dialog', { name: 'Welcome to EndZone' })).toBeInTheDocument();
   });
+
+  it('step 8 starts on Waiting: RB into it, LB/RB under Settings, and Run setup again do not stick', async () => {
+    const { user } = await start({ setupDone: false });
+    await screen.findByRole('dialog', { name: 'Welcome to EndZone' });
+    for (let i = 0; i < 7; i++) press(BTN.RB);
+    const step8 = () => screen.getByRole('dialog', { name: 'Your controller is ready' });
+    expect(await screen.findByRole('dialog', { name: 'Your controller is ready' })).toBeInTheDocument();
+    expect(within(step8()).getByText('Waiting')).toBeInTheDocument();
+    expect(within(step8()).queryByText(/pressed/)).toBeNull();
+
+    press(BTN.MENU);
+    const settings = await screen.findByRole('dialog', { name: /Settings/ });
+    press(BTN.RB);
+    press(BTN.LB);
+    await waitFor(() => expect(settings.contains(document.activeElement)).toBe(true));
+    press(BTN.B);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Settings/ })).toBeNull());
+    expect(step8()).toBeInTheDocument();
+    expect(within(step8()).getByText('Waiting')).toBeInTheDocument();
+    expect(within(step8()).queryByText(/pressed/)).toBeNull();
+
+    press(BTN.X);
+    expect(within(step8()).getByText('X pressed')).toBeInTheDocument();
+    press(BTN.RB);
+    expect(await screen.findByRole('dialog', { name: /all set/i })).toBeInTheDocument();
+    press(BTN.LB);
+    expect(await screen.findByRole('dialog', { name: 'Your controller is ready' })).toBeInTheDocument();
+    expect(within(step8()).getByText('Waiting')).toBeInTheDocument();
+
+    press(BTN.X);
+    expect(within(step8()).getByText('X pressed')).toBeInTheDocument();
+    press(BTN.MENU);
+    const again = await screen.findByRole('dialog', { name: /Settings/ });
+    await user.click(within(again).getAllByRole('button', { name: 'Run setup again' })[0]!);
+    expect(await screen.findByRole('dialog', { name: 'Welcome to EndZone' })).toBeInTheDocument();
+    for (let i = 0; i < 7; i++) press(BTN.RB);
+    expect(await screen.findByRole('dialog', { name: 'Your controller is ready' })).toBeInTheDocument();
+    expect(within(step8()).getByText('Waiting')).toBeInTheDocument();
+    expect(within(step8()).queryByText(/pressed/)).toBeNull();
+  });
 });
