@@ -78,7 +78,7 @@ pub fn spot_to_yards_to_goal(spot: &str, offense_abbr: Option<&str>) -> Option<u
     }
 }
 
-/// Map a feed's play-type label to [`PlayType`]. Works for the common CFBD and ESPN labels.
+/// Map a feed's play-type label to [`PlayType`]. Works for ESPN's play-type labels.
 pub fn classify_play_type(label: &str) -> PlayType {
     let l = label.to_ascii_lowercase();
     let has = |s: &str| l.contains(s);
