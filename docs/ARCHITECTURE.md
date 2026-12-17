@@ -22,7 +22,7 @@ I/O. A React 19 UI renders snapshots and sends commands. Design records are in [
 └───────────────▲──────────────────────────────────────────┬────────────────────┘
        HttpRequest descriptors / parsed models        bodies (String)
 ┌───────────────┴────────── crates/endzone-core (pure Rust) ▼───────────────────┐
-│  data/      CFBD (default) · ESPN (opt-in) adapters, slate, polling budget    │
+│  data/      ESPN adapter (opt-in, every sport), slate, polling budget         │
 │  breaks/    hybrid break FSM + scorebug matcher (NCC, black/silence)          │
 │  director/  situations → FeatureScore → filter/rank/hysteresis → captions     │
 │  engine.rs  one tick: data → breaks → director → UiSnapshot                   │
@@ -41,10 +41,10 @@ I/O. A React 19 UI renders snapshots and sends commands. Design records are in [
 reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 
 - **Adapters** (`data::DataAdapter`) build `HttpRequest` descriptors and parse response bodies.
-  Sensitive headers (the CFBD key, the video-platform key) are a `Secret` with a redacted `Debug`
+  Sensitive values (the video-platform key, stream headers) are a `Secret` with a redacted `Debug`
   and `Display`, so they can't leak through logs or panics.
-- **Polling budget** (`data::budget::PollPlanner`): one scoreboard call every 15 s covers every
-  game. Play-by-play and win probability are fetched only for high-leverage games (featured, red
+- **Polling budget** (`data::budget::PollPlanner`): one scoreboard call per board every 15 s
+  covers its games. Play-by-play and win probability are fetched only for high-leverage games (featured, red
   zone, close and late, just scored in the last 2 min, or a director FeatureScore ≥ 50), capped
   at 3 games. Intervals stretch when the monthly budget runs low. Both intervals are Settings →
   Timing values (5–120 s, `BudgetConfig::SCOREBOARD_INTERVAL` / `PLAYS_INTERVAL`), applied to
@@ -202,7 +202,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 `src-tauri` wires the core to the OS.
 
 - **Mode.** The app runs **demo** until the user adds a stream or configures a data adapter
-  (CFBD plus their key, or ESPN plus the acknowledgement). Demo is the deterministic simulator
+  (ESPN plus the acknowledgement). Demo is the deterministic simulator
   (seed 7, a 30-minute loop, 7 fictional games). Live mode has three cases:
   - Live data with no streams shows 4 data-only tiles.
   - Streams with no data show the tiles plus a toast that points to Settings.
@@ -453,7 +453,7 @@ Football's plays fetch already downloads the ESPN summary, and that same body fi
 stats panel is open: `game_detail` renews a 150 s lease, polled every 60 s on the desktop, 120 s
 on the phone over Wi-Fi, and 180 s on mobile data while the panel is in the foreground. A final
 is fetched once. Soccer and baseball are not leased. The snapshot carries `detail_rev` only.
-CFBD, and ESPN before the personal-use notice is acknowledged, return no detail and make no
+The demo, and ESPN before the personal-use notice is acknowledged, return no detail and make no
 request.
 
 ## Where behavior is checked
@@ -467,7 +467,7 @@ repo-wide name denylist) were removed on 2026-11-28. Agents must not re-add them
 | Empty sources list, authorized-use notice | `SourceList` starts empty (`SHIPS_EMPTY`). Settings › Sources shows `AUTHORIZED_NOTICE` ("Only add sources you're authorized to use.") |
 | Add-on playback | `sources::addon::parse_streams` accepts a plain `url`, `ytId`, or `externalUrl` even when the same result also has a peer-to-peer, usenet, or archive field. The plain URL is what playback uses. A result with nothing the player can open is skipped. `url.rs` still accepts only http(s) |
 | Never play/bypass DRM | Provider windows only (`externalUrl`), data-only detection, no frame capture; DRM tuner channels are refused (`SourceList::add_channel`) |
-| CFBD default, key local, never logged | `Secret` redaction, sensitive headers, scrubbed error toasts, `settings.json` 0600 outside the repo; `.env*` and settings files git-ignored |
+| ESPN-only data; user keys local, never logged | `Secret` redaction, sensitive headers, scrubbed error toasts, `settings.json` 0600 outside the repo; `.env*` and settings files git-ignored |
 | ESPN opt-in, personal use only | `Prefs::patched` rejects enabling it without the acknowledgement; the label and notice say "personal use only" |
 | News shows what feeds provide, never bodies; clips embed or link out | `news/` keeps headline, plain-text teaser, picture (through `ezimg:`), date, author and categories; the parser skips `content:encoded` and Atom `content`; articles open through `open_news` with the stored URL. Clips: embed ids only; one autoplaying embed, ≥ 200×200 |
 | No live network in tests | Tests parse files in `crates/endzone-core/fixtures/`; shell tests use temp dirs and fixture bodies |
@@ -489,7 +489,8 @@ repo-wide name denylist) were removed on 2026-11-28. Agents must not re-add them
   network mark, a commercial) and checks the reader's confidence and hysteresis;
   `replay/watermark.rs` runs the harness with the reader simulated.
 - Replay: `cargo run -p endzone-core --bin replay` scores the director and break detector on a
-  synthetic Saturday, or on a CFBD-format slate you download yourself. It exits non-zero if the
+  synthetic Saturday, or on a CollegeFootballData-format slate you download yourself (an offline
+  file import; the app's live data is ESPN). It exits non-zero if the
   featured tile was ever shown during a muted break. A sample report is in
   [`replay/sample-report.md`](replay/sample-report.md).
 - Security: `docs/SECURITY.md` lists the IPC surface, CSP and input rules.

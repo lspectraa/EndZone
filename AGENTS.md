@@ -29,8 +29,9 @@ These user-facing acknowledgments stay:
   loads them only from that cache. The monogram is the fallback when a logo is missing.
 - Protected services stay provider-window tiles (`externalUrl`, remote-control mode) with
   data-only break detection. No frame capture from them.
-- CollegeFootballData (CFBD) is the default adapter. The user supplies their own API key,
-  stored locally, never committed, never logged (use `Secret`/redaction helpers).
+- The ESPN site API is the only live data adapter (ez-008, 2026-12-16: the CollegeFootballData
+  adapter was removed). It needs no key. Keys the user supplies (the video API key) are stored
+  locally, never committed, never logged (use `Secret`/redaction helpers).
 - Clips are YouTube IFrame embeds plus link-out only (min 200×200, at most one autoplaying
   player). No bundled clip channel or playlist lists in runtime data.
 - News (owner decision 2026-12-10, ADR-015): show what a feed provides (headline, the

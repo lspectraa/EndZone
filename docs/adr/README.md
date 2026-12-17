@@ -6,7 +6,7 @@
 | [002](ADR-002-core-shell-split.md) | Pure Rust core crate, thin Tauri shell | Accepted, amended 2026-12-10 (quick-xml) |
 | [003](ADR-003-no-sources-stance.md) | Ship no sources; source restrictions removed 2026-11-28; built-in news feeds are not sources (2026-12-10) | Accepted, amended |
 | [004](ADR-004-player-abstraction.md) | Player abstraction: hls.js first, mpv as subprocess backend, provider windows, no DRM | Accepted |
-| [005](ADR-005-data-adapters.md) | CFBD default adapter, ESPN opt-in, polling budget | Accepted |
+| [005](ADR-005-data-adapters.md) | CFBD default adapter, ESPN opt-in, polling budget; CFBD removed 2026-12-16 (ESPN only) | Accepted, amended 2026-12-16 |
 | [006](ADR-006-director.md) | Deterministic, explainable director | Superseded by 010 |
 | [007](ADR-007-break-detector.md) | Hybrid break detector (data prior + scorebug confirmation) | Accepted, finals part amended by 016 |
 | [008](ADR-008-theming.md) | Design tokens; Control Room is the default theme | Accepted |

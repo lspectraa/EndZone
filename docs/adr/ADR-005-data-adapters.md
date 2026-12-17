@@ -1,6 +1,6 @@
 # ADR-005: Data adapters — CFBD default, ESPN opt-in, polling budget
 
-**Status:** Accepted · 2026-11-14
+**Status:** Accepted · 2026-11-14 · amended 2026-12-16 (CFBD removed, see the last addendum)
 
 ## Context
 CollegeFootballData (CFBD) has a documented API with live scoreboard, live plays (paid tier),
@@ -35,3 +35,21 @@ pitcher id, hits/errors (numbers or strings), delays, postponements and doublehe
 Doubleheader game numbers come from a "Game N" note when there is one, and otherwise from start
 time. Source auto-matching prefers the game a title names ("game 2") and, after that, the live
 game over the scheduled one.
+
+## Addendum (2026-12-16): ESPN only (ez-008)
+
+The app grew past college football: the ESPN site API covers every sport EndZone supports, finds
+boards for the user's favorite sports itself, and needs no key. The CFBD adapter is removed, and
+the sections above that make it the default are history.
+
+- **One live adapter.** `AdapterKind` has only `Espn`, still opt-in, off by default and labelled
+  "personal use only". The app runs the demo until its notice is acknowledged.
+- **Old settings.** A stored `"dataAdapter": "cfbd"` loads as the demo. A stored `cfbdKey` is
+  ignored and leaves the settings file on the next save. `set_secret` takes only the video key.
+- **Feed health.** Each scoreboard round's first board is the one whose server errors mark the
+  feed, so favorites without college football still report outages, and "No games today" counts
+  every board. A 401/403 backs off and retries; there is no key to replace.
+- **Kept on purpose.** The polling budget (it protects ESPN too), the pregame model and the Upset
+  reason (no live source fills `Game.pregame` now; ESPN odds could), and the replay harness's
+  offline CFBD-format importer (`--cfbd-dir`; there is no ESPN-shaped importer yet). These are
+  open questions in `docs/OPEN_QUESTIONS.md`.

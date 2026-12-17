@@ -10,7 +10,7 @@ harness. Writing a separate scripted demo (like the mockups) would drift from re
 `endzone_core::engine::Engine` consumes a stream of data updates (scoreboard snapshots and plays)
 on an injected clock and produces a `UiSnapshot` each tick (games, tiles, break states, featured,
 caption, director score list, toasts). Three drivers feed it:
-- **Live:** the shell's polling loop (CFBD or ESPN adapter).
+- **Live:** the shell's polling loop (the ESPN adapter; a CFBD adapter too until 2026-12-16).
 - **Demo:** a synthetic fictional slate (`demo::slate`) replayed on a simulated clock.
 - **Replay:** the `replay` binary feeds a recorded slate (synthetic, or CFBD-shaped JSON the user
   keeps locally) and scores the decisions.
