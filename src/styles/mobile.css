@@ -3476,6 +3476,21 @@ li.m-mini {
 .m-app:not([data-landscape='1']) .m-hfill.ctl.stacked.narrow {
   height: 120px;
 }
+/* Reduced motion turns autorotation off. A stacked cell is only one row tall, so keep the 50 px
+   Next set footer (44 + 6) and later headlines in that cell stay reachable. The side-by-side
+   portrait height already has room for that footer on one row. */
+.m-app:not([data-landscape='1']) .m-hfill.stacked.rm {
+  height: 208px; /* 158 + 50 */
+}
+.m-app:not([data-landscape='1']) .m-hfill.stacked.narrow.rm {
+  height: 192px; /* 142 + 50 */
+}
+.m-app:not([data-landscape='1']) .m-hfill.ctl.stacked.rm {
+  height: 186px; /* 136 + 50 */
+}
+.m-app:not([data-landscape='1']) .m-hfill.ctl.stacked.narrow.rm {
+  height: 170px; /* 120 + 50 */
+}
 .m-hfill header {
   display: flex;
   align-items: flex-start;
@@ -3564,8 +3579,8 @@ li.m-mini {
 }
 /* Cells too narrow for the thumbnail beside a readable headline (under 273 px: the 2x2 and 1+3
    walls) stack it over the source line and a two-line headline; under 150 px there is no source
-   line and the thumbnail shrinks to the cell. */
-.m-hfill.stacked button {
+   line and the thumbnail shrinks to the cell. The story button only, so Next set keeps its 44 px. */
+.m-hfill.stacked li > button {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto;
   row-gap: 4px;
@@ -3582,7 +3597,7 @@ li.m-mini {
   -webkit-line-clamp: 2;
   padding-inline: 4px;
 }
-/* Reduced motion: no rotation; a 44 px Next set button (the portrait heights fit one row with it). */
+/* Reduced motion: no rotation; a 44 px Next set button (44 px, plus the 6 px gap above it). */
 .m-hfill .m-hfill-next {
   display: flex;
   align-items: center;

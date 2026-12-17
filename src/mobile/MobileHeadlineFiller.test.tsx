@@ -1,7 +1,44 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NewsCard } from '../types';
 import { MobileHeadlineFiller, ROTATE_MS } from './MobileHeadlineFiller';
+
+// jsdom applies no stylesheets. The portrait cell height is what the phone stylesheet assigns,
+// so a reduced-motion render uses the same box the wall gives that cell.
+const phoneCss = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '../styles/mobile.css'),
+  'utf8',
+).replace(/\/\*[\s\S]*?\*\//g, '');
+
+/** Winning `height` for a portrait filler with exactly these classes (source order breaks ties). */
+function portraitFillerHeight(classes: readonly string[]): number {
+  const have = new Set(classes);
+  let height = 0;
+  let best = -1;
+  for (const match of phoneCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const declared = /(?:^|;)\s*height:\s*(\d+(?:\.\d+)?)px/.exec(match[2] ?? '');
+    if (!declared) continue;
+    const px = Number(declared[1]);
+    for (const raw of (match[1] ?? '').split(',')) {
+      const sel = raw.replace(/\s+/g, ' ').trim();
+      if (!sel.includes(".m-app:not([data-landscape='1'])") || !sel.includes('.m-hfill')) continue;
+      const subject = sel.split(' ').pop() ?? '';
+      const required = [...subject.matchAll(/\.([A-Za-z0-9_-]+)/g)]
+        .map((part) => part[1])
+        .filter((name): name is string => Boolean(name));
+      if (!required.includes('m-hfill') || required.some((name) => !have.has(name))) continue;
+      if (required.length >= best) {
+        best = required.length;
+        height = px;
+      }
+    }
+  }
+  if (best < 0) throw new Error(`no portrait filler height for ${classes.join(' ')}`);
+  return height;
+}
 
 function card(id: string, headline: string): NewsCard {
   return {
@@ -154,5 +191,38 @@ describe('MobileHeadlineFiller', () => {
       expect(screen.queryByText('First story')).toBeNull();
       expect(screen.getByRole('region', { name: /Headlines, 2 to 2 of 4/ })).toBeInTheDocument();
     });
+  });
+
+  it('keeps the Next set button out of the stacked story-row rule', () => {
+    const rowRule = [...phoneCss.matchAll(/\.m-hfill\.stacked[^{]*button[^{]*\{/g)].map((m) =>
+      (m[0] ?? '').replace(/\s+/g, ' ').trim(),
+    );
+    expect(rowRule).toEqual(['.m-hfill.stacked li > button {']);
+  });
+
+  it('stacked portrait cells under reduced motion keep Next set and a row (widths 120–272)', () => {
+    for (let width = 120; width <= 272; width++) {
+      for (const controls of [false, true]) {
+        const classNames = ['m-hfill', 'stacked', 'rm'];
+        if (width < 150) classNames.push('narrow');
+        if (controls) classNames.push('ctl');
+        const height = portraitFillerHeight(classNames);
+        const label = `${width}px${controls ? ' with controls' : ''}`;
+        const { unmount } = render(
+          <MobileHeadlineFiller
+            cards={cards}
+            now={0}
+            onOpen={() => undefined}
+            width={width}
+            height={height}
+            controls={controls}
+            reducedMotion
+          />,
+        );
+        expect(screen.getAllByRole('listitem').length, label).toBeGreaterThanOrEqual(1);
+        expect(screen.queryByRole('button', { name: 'Next set ›' }), label).not.toBeNull();
+        unmount();
+      }
+    }
   });
 });
