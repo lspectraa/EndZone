@@ -9,7 +9,12 @@ const ORDER: readonly SportTab[] = ['cfb', 'pfb', 'cbb', 'pbb', 'hockey', 'socce
 
 /** Which chip a game belongs on. A new sport has to be added here (the `never` check). */
 export function tabFor(g: GameView): SportTab {
-  switch (g.sport) {
+  return tabForSport(g.sport);
+}
+
+/** The league chip for a sport. No sport counts as college football, as on the board. */
+export function tabForSport(sport: GameView['sport']): LeagueTab {
+  switch (sport) {
     case 'college_football':
     case undefined:
       return 'cfb';
@@ -26,7 +31,7 @@ export function tabFor(g: GameView): SportTab {
     case 'baseball':
       return 'baseball';
     default: {
-      const never: never = g.sport;
+      const never: never = sport;
       return never;
     }
   }

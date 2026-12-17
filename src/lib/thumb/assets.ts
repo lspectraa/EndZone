@@ -1,6 +1,8 @@
 /**
- * The ez-011 asset kit: 40 SVGs in `src/assets/thumbs`. White line art (sport colour only in
- * the hockey lines and the softball seams). Loaded as local URLs; nothing is fetched.
+ * The thumbnail asset kit in `src/assets/thumbs`: the 40 ez-011 SVGs plus the 24 ez-012 news
+ * category glyphs and motifs (`news-cat-NN-<key>-glyph|motif`). White line art (sport colour
+ * only in the hockey lines and the softball seams). Loaded as local URLs; nothing is fetched.
+ * No logos: team and league marks come from the data feeds at runtime.
  */
 
 const files = import.meta.glob('../../assets/thumbs/*.svg', {
