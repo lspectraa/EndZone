@@ -525,8 +525,7 @@ export interface Clip {
 }
 
 /** Data-feed problem or empty-state line (core `health::DataStatus`). Plain words, hosts only. */
-export type DataStatusKind =
-  'offline' | 'rate_limited' | 'bad_key' | 'adapter_error' | 'no_games' | 'no_adapter';
+export type DataStatusKind = 'offline' | 'rate_limited' | 'adapter_error' | 'no_games' | 'no_adapter';
 export type DataRecovery = 'retry_now' | 'open_settings';
 
 export interface DataStatus {

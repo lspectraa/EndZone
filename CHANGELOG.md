@@ -2,6 +2,27 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — ESPN odds, every board, no monthly cap (2026-12-17)
+
+- **Upset alert reads ESPN odds.** The spread and moneyline already on the scoreboard fill
+  `Game.pregame`. A missing, null or unreadable price leaves no favorite, so the alert stays
+  quiet. A pick'em and a favorite flag with no price do not fire it. Football and basketball
+  keep a point spread for the caption; a puck or run line does not.
+- **No favorite sports polls every supported board** (NCAA Football, NFL, NCAA Men's Basketball,
+  NBA, NHL, MLB, Premier League). Picked sports still poll only those. A typed path replaces
+  that sport's built-in board.
+- **No monthly call budget.** Scoreboard and play-by-play intervals stay, and so does the
+  high-leverage play cap. A 401, 403 or 429 still backs off and retries. The old `budget`
+  counter in `settings.json` is ignored and omitted on the next save.
+- **CFBD replay importer removed.** `--cfbd-dir` and its fixture directory are gone. The replay
+  harness still runs a synthetic slate or a fixture JSON.
+- **All-sports copy and real league names.** The product line no longer says college football
+  only. Tabs, favorites and fallbacks use the league's own name (NFL, NBA, MLB, NHL, WNBA,
+  Premier League, NCAA Football, NCAA Men's Basketball, and the rest). Sport-group headings
+  stay Football, Basketball, Hockey, Baseball, Softball and Soccer.
+- **`bad_key` is gone.** A refused ESPN request is a data error with Retry now. It uses the
+  same backoff as any other error. The stored `cfbd` adapter name still loads as the demo.
+
 ## [Unreleased] — ESPN-only data for every sport (ez-008, 2026-12-16)
 
 - **CollegeFootballData removed.** The ESPN site API (opt-in, personal use only) is the only live
@@ -13,11 +34,8 @@ All notable changes to EndZone. Dates are UTC.
   every board. A refused request (401/403) backs off and retries instead of waiting for a key.
 - **Copy for all sports.** The ESPN switch, setup notes and the streams-only status no longer say
   only college football has scores. Once sports are picked, setup's Live preview and Home's
-  followed leagues list only theirs, so a board that isn't polled no longer shows as a CFB
-  "off-season" strip. League labels (CFB and the others) are unchanged.
-- **Kept, open questions:** the Upset reason has no live pregame source now, the monthly call
-  budget stays, and the replay harness keeps its offline `--cfbd-dir` importer
-  (`docs/OPEN_QUESTIONS.md`, ADR-005 addendum).
+  followed leagues list only theirs, so a board that isn't polled no longer shows as an
+  off-season strip. League names and the three items below were closed in the section above.
 
 ## [Unreleased] — Blitz redesign: control panel, onboarding, Home by league (2026-12-15)
 

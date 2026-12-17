@@ -62,15 +62,24 @@ describe('first-run setup', () => {
   });
 
   it('previews the Live page: Your teams, then the picked leagues in Home order', () => {
-    expect(livePreview([])).toEqual(['★ Your teams', 'CFB']);
-    // Only the picked sports are polled, so college football isn't added to them.
+    expect(livePreview([])).toEqual([
+      '★ Your teams',
+      'NFL',
+      'NBA',
+      'MLB',
+      'NHL',
+      'NCAA Football',
+      "NCAA Men's Basketball",
+      'Premier League',
+    ]);
+    // Only the picked sports are polled, so the other boards aren't added to them.
     expect(livePreview(['soccer', 'hockey', 'pro_basketball', 'softball'])).toEqual([
       '★ Your teams',
       'NBA',
       'NHL',
-      'Soccer',
+      'Premier League',
     ]);
-    expect(livePreview(['hockey', 'college_football'])).toEqual(['★ Your teams', 'NHL', 'CFB']);
+    expect(livePreview(['hockey', 'college_football'])).toEqual(['★ Your teams', 'NHL', 'NCAA Football']);
     // A pick with no league on Home yet: no board for it, and no default board either.
     expect(livePreview(['softball'])).toEqual(['★ Your teams']);
   });
@@ -94,5 +103,6 @@ describe('first-run setup', () => {
     const auto = setupSummary({ settings: DEFAULT_SETTINGS, sources: 0, layout: null, directorOn: false });
     expect(auto.find((r) => r.key === 'layout')?.value).toBe('Auto · Director off');
     expect(auto.find((r) => r.key === 'streams')?.value).toBe('None yet');
+    expect(auto.find((r) => r.key === 'sports')?.value).toBe('All sports');
   });
 });

@@ -5,7 +5,7 @@ describe('boards', () => {
   it('puts baseball in its own section after the other sports', () => {
     expect(boardFor('baseball')).toEqual({
       sport: 'Baseball',
-      league: 'Pro',
+      league: 'MLB',
       favoriteId: 'baseball',
       order: 4,
     });
@@ -62,7 +62,7 @@ describe('boards', () => {
   it('puts college basketball before the pro game and soccer after hockey', () => {
     expect(boardFor('college_basketball')).toMatchObject({
       sport: 'Basketball',
-      league: 'College',
+      league: "NCAA Men's Basketball",
       favoriteId: 'college_basketball',
     });
     expect(boardFor('soccer')).toMatchObject({ sport: 'Soccer', favoriteId: 'soccer' });
@@ -74,6 +74,6 @@ describe('boards', () => {
       game('h1', { sport: 'hockey' }),
     ]);
     expect(sections.map((s) => s.sport)).toEqual(['Basketball', 'Hockey', 'Soccer', 'Baseball']);
-    expect(sections[0]!.leagues.map((l) => l.board.league)).toEqual(['College', 'Pro']);
+    expect(sections[0]!.leagues.map((l) => l.board.league)).toEqual(["NCAA Men's Basketball", 'NBA']);
   });
 });

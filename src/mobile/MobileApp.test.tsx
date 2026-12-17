@@ -1038,21 +1038,20 @@ describe('MobileApp Live page (desktop Live parity)', () => {
     expect(within(nav).getByRole('button', { name: /Multiview/ })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('the data banner offers Open settings next to Retry now', async () => {
+  it('a refused scoreboard retries from the banner', async () => {
     const ds = {
-      kind: 'bad_key' as const,
-      severity: 'error' as const,
-      title: 'Request refused',
-      message: 'The data feed refused the request.',
-      retryInMs: null,
+      kind: 'adapter_error' as const,
+      severity: 'warning' as const,
+      title: 'Data error',
+      message: 'site.example.org answered 403. EndZone will retry.',
+      retryInMs: 15_000,
       dataAgeMs: null,
-      actions: ['retry_now' as const, 'open_settings' as const],
+      actions: ['retry_now' as const],
     };
     const { user, bridge } = await setup({ ...five(T0, [100, 70, 50, 40, 10]), dataStatus: ds });
+    expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Retry now' }));
     expect(bridge.retryData).toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Open settings' }));
-    expect(await screen.findByRole('heading', { level: 3, name: 'Data' })).toBeInTheDocument();
   });
 
   it('Channels lists a saved add-on’s networks: pin one, watch one', async () => {
@@ -1208,7 +1207,7 @@ describe('MobileApp news, feeds and settings (desktop parity)', () => {
     const { user, nav } = await setup();
     await user.click(within(nav).getByRole('button', { name: /News/ }));
     await user.click(await screen.findByRole('radio', { name: 'YAHOO' }));
-    await user.click(screen.getByRole('tab', { name: 'CFB' }));
+    await user.click(screen.getByRole('tab', { name: 'NCAA Football' }));
     await user.click(screen.getByRole('button', { name: 'Feeds' }));
     expect(await screen.findByRole('heading', { name: 'Feeds' })).toBeInTheDocument();
     await user.click(
@@ -1218,7 +1217,7 @@ describe('MobileApp news, feeds and settings (desktop parity)', () => {
     await user.click(within(nav).getByRole('button', { name: /Live/ }));
     await user.click(within(nav).getByRole('button', { name: /News/ }));
     expect(screen.getByRole('radio', { name: 'YAHOO' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByRole('tab', { name: 'CFB' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'NCAA Football' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('Feed status opens over News; back closes it, Manage feeds goes to Feeds', async () => {

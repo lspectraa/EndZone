@@ -73,7 +73,7 @@ describe('AddFeed', () => {
     expect(screen.getByLabelText('First 3 stories').querySelectorAll('li')).toHaveLength(3);
     await user.clear(screen.getByRole('textbox', { name: 'Name it' }));
     await user.type(screen.getByRole('textbox', { name: 'Name it' }), 'My campus');
-    await user.click(screen.getByRole('radio', { name: 'CFB' }));
+    await user.click(screen.getByRole('radio', { name: 'NCAA Football' }));
     await user.type(screen.getByRole('textbox', { name: 'Team' }), 'Cedar');
     await user.click(screen.getByRole('button', { name: 'Add feed' }));
     expect(onSave).toHaveBeenCalledWith(
@@ -320,9 +320,12 @@ describe('FeedsPage', () => {
     // The visible "Sport" caption names the choices, like the Team label names its box.
     expect(within(form).getByText('Sport')).toBeVisible();
     expect(within(form).getByRole('radiogroup', { name: 'Sport' })).toBeInTheDocument();
-    expect(within(form).getByRole('radio', { name: 'CFB' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(form).getByRole('radio', { name: 'NCAA Football' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     expect(within(form).getByRole('textbox', { name: 'Team' })).toHaveValue('cedar');
-    await user.click(within(form).getByRole('radio', { name: 'Pro BB' }));
+    await user.click(within(form).getByRole('radio', { name: 'NBA' }));
     await user.clear(within(form).getByRole('textbox', { name: 'Team' }));
     await user.type(within(form).getByRole('textbox', { name: 'Team' }), 'texas');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
@@ -423,7 +426,7 @@ describe('FeedsPage', () => {
     );
     const row = document.getElementById('feed-row-espn-ncf') as HTMLElement;
     expect(await within(row).findByText('Working · checked 4 min ago · 38 stories')).toBeInTheDocument();
-    expect(within(row).getByText('Built in · College football')).toBeInTheDocument();
+    expect(within(row).getByText('Built in · NCAA Football')).toBeInTheDocument();
     expect(within(row).getByText('www.espn.com · text only')).toBeInTheDocument();
   });
 

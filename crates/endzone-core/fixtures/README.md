@@ -20,5 +20,3 @@ are stripped. What each field did is in `docs/ESPN_DATA.md`.
 - `addon/`, `tuner/`, `m3u/` — source fixtures using `example.org`/`example.com` hosts.
 - `replay/` — the synthetic Saturday slate used by the replay harness, and `baseline.json`, the
   24-seed eval baseline the regression gate compares against (see `docs/EVAL.md`).
-  `replay/cfbd-slate/` is a tiny CollegeFootballData-format slate for the harness's offline
-  `--cfbd-dir` importer; the app has no CFBD adapter (ez-008).

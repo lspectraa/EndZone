@@ -585,7 +585,7 @@ mod tests {
         // Text messages keep the pass 1 wording.
         assert_eq!(
             status_failure(h(), 401, None).to_string(),
-            "api.example.org refused the request (401); check your API key"
+            "api.example.org refused the request (401)"
         );
     }
 

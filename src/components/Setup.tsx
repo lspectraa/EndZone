@@ -325,7 +325,7 @@ export function Setup(p: Props) {
         </div>
         <p className="su-note">
           {s.dataAdapter === 'espn'
-            ? 'Pick your sports next and EndZone finds their scoreboards. Until you pick any, it shows college football.'
+            ? 'Pick your sports next and EndZone finds their scoreboards. Until you pick any, it follows every supported sport.'
             : 'The demo is a fictional slate with no key. Switch to real scores here or later in Settings › Data.'}
         </p>
       </>

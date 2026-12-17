@@ -86,12 +86,12 @@ const SECTIONS: [SectionId, string, string][] = [
 ];
 
 const BOARD_SPORTS: [ExtraBoardSport, string][] = [
-  ['pro_football', 'Pro football'],
-  ['hockey', 'Hockey'],
-  ['college_basketball', 'College basketball'],
-  ['pro_basketball', 'Pro basketball'],
-  ['soccer', 'Soccer'],
-  ['baseball', 'Baseball'],
+  ['pro_football', 'NFL'],
+  ['hockey', 'NHL'],
+  ['college_basketball', "NCAA Men's Basketball"],
+  ['pro_basketball', 'NBA'],
+  ['soccer', 'Premier League'],
+  ['baseball', 'MLB'],
 ];
 
 /**
@@ -124,7 +124,7 @@ function ExtraBoards({ saved, onSave }: { saved: EspnSportPath[]; onSave: (rows:
     <Box
       span
       title="Extra scoreboards · advanced"
-      aside="optional · college football is built in · written as “sport/league”"
+      aside="optional · replaces a built-in board · written as “sport/league”"
     >
       {rows.length > 0 && (
         <ul className="list board-list">
@@ -613,7 +613,7 @@ export function SettingsPanel({
             <div className="warn">
               <BigSwitch
                 label="ESPN site API adapter: personal use only"
-                description="It’s undocumented and the provider’s terms of use restrict automated access. Off by default. When it’s on, EndZone polls the scoreboards for the sports you favorite (college football until you pick any) and any scoreboards you add below."
+                description="It’s undocumented and the provider’s terms of use restrict automated access. Off by default. When it’s on, EndZone polls the scoreboards for the sports you favorite (every supported sport until you pick any) and any scoreboards you add below."
                 checked={s.espnPersonalUseAck}
                 onChange={(on) =>
                   void save({
@@ -977,10 +977,8 @@ export function SettingsPanel({
           </Box>
           <Box span>
             <p className="hint">
-              Faster polls see a score sooner, so a big moment can be cut to before the stream shows it. They
-              also spend your feed&rsquo;s monthly call budget faster; when it runs low, EndZone stretches the
-              intervals on its own.
-              {s.dataAdapter === 'espn' && ' The ESPN feed is asked twice as often as these times.'}
+              Faster polls see a score sooner, so a big moment can be cut to before the stream shows it.
+              EndZone asks on the intervals you set. A game on a tile still gets play-by-play twice as often.
             </p>
           </Box>
           <Box

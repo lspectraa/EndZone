@@ -1,6 +1,6 @@
 # AGENTS.md — EndZone project rules
 
-EndZone is a local, ad-free "whiparound" multiview desktop app for college football. The user adds
+EndZone is a local, ad-free "whiparound" multiview desktop app for the sports you follow. The user adds
 their own streams (the app ships with **none**). A deterministic director picks the featured game
 by its FeatureScore (ADR-010), cuts to big moments before the delayed stream shows them
 (ADR-011), enlarges it, moves audio to it and explains why ("Why we're here"). Games in a commercial break mute under a lower-third "back after break" band, with the
@@ -57,8 +57,9 @@ These user-facing acknowledgments stay:
 
 ## Architecture (short)
 
-- Multi-sport boards are intentional. The college board is the only built-in scoreboard.
-  Extra boards use paths the user types in settings (generic names only; no league slugs in code).
+- Multi-sport boards are intentional. Every supported sport has a built-in scoreboard. With no
+  favorite sports, EndZone polls all of them. A path typed in settings replaces that sport's
+  board. Typed paths stay relative (`sport/league`).
 - `crates/endzone-core` — pure Rust, no Tauri/webview/network deps. Models, data adapters
   (request descriptors + JSON parsing), polling budget, director (every tunable in
   `director/config.rs`; timing bounds next to their config as `MsBounds`), break detector,

@@ -111,8 +111,8 @@ export function sportTag(sportId: string): string | null {
 
 /**
  * "Your Live page will show": ★ Your teams, then each picked sport's league in Home's league
- * order. With no sport picked the ESPN adapter polls its college football board, so that one
- * shows; once sports are picked, only theirs are polled.
+ * order. With no sport picked the ESPN adapter polls every supported board; once sports are
+ * picked, only theirs are polled.
  */
 export function livePreview(favoriteSports: readonly string[]): string[] {
   const tabs = new Set<LeagueTab>();
@@ -120,8 +120,8 @@ export function livePreview(favoriteSports: readonly string[]): string[] {
     const tab = SPORT_LEAGUE[id];
     if (tab) tabs.add(tab);
   }
-  if (favoriteSports.length === 0) tabs.add('cfb');
-  return ['★ Your teams', ...LEAGUE_ORDER.filter((t) => tabs.has(t)).map((t) => LEAGUE_FALLBACK_NAMES[t])];
+  const shown = favoriteSports.length === 0 ? LEAGUE_ORDER : LEAGUE_ORDER.filter((t) => tabs.has(t));
+  return ['★ Your teams', ...shown.map((t) => LEAGUE_FALLBACK_NAMES[t])];
 }
 
 /** Every sport setup lists, in the favorites order (all of `FAVORITE_SPORTS`). */
@@ -151,7 +151,7 @@ export function setupSummary(o: {
     {
       key: 'sports',
       label: 'Sports',
-      value: s.favoriteSports.length ? `${s.favoriteSports.length} followed` : 'College football',
+      value: s.favoriteSports.length ? `${s.favoriteSports.length} followed` : 'All sports',
       later: 'Settings › Favorites',
     },
     {

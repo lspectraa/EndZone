@@ -338,8 +338,8 @@ describe('SettingsPanel', () => {
       ],
     });
     await user.click(tab('Favorites'));
-    expect(screen.getByRole('group', { name: /Football · College/ })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: /Football · Pro/ })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /Football · NCAA Football/ })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /Football · NFL/ })).toBeInTheDocument();
     const cwt = screen.getByRole('button', { name: 'CWT, Coldwater Tech' });
     expect(cwt).toHaveAttribute('aria-pressed', 'false');
     expect(cwt.querySelector('img')).toHaveAttribute('src', logo);
@@ -392,11 +392,8 @@ describe('SettingsPanel', () => {
   it('saves a favorite sport from the major-sport list', async () => {
     const { bridge, user } = open();
     await user.click(tab('Favorites'));
-    expect(screen.getByRole('button', { name: "Women's pro basketball" })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
-    await user.click(screen.getByRole('button', { name: 'College hockey' }));
+    expect(screen.getByRole('button', { name: 'WNBA' })).toHaveAttribute('aria-pressed', 'false');
+    await user.click(screen.getByRole('button', { name: 'NCAA Hockey' }));
     expect(bridge.saveSettings).toHaveBeenCalledWith({ favoriteSports: ['college_hockey'] });
   });
 

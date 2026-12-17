@@ -16,7 +16,7 @@ use endzone_core::model::{CatalogTeam, Game, GameStatus, Millis, Situation, Spor
 use endzone_core::news::schedule::{self, FeedState, SchedulePolicy};
 use endzone_core::news::store::{NewsPage, NewsQuery, NewsStore, RankCtx};
 use endzone_core::news::{self, FeedRun, FeedStatusView, ItemFeed, NewsCard};
-use endzone_core::session::{self, civil_date, slate_query_at, LivePoller, PollTarget};
+use endzone_core::session::{self, slate_query_at, LivePoller, PollTarget};
 use endzone_core::sources::addon::{self, AcceptedStream, StreamTriage};
 use endzone_core::sources::entries::FallbackStep;
 #[cfg(test)]
@@ -80,7 +80,6 @@ fn local_offset_secs() -> i64 {
 const MAX_NEWS_IN_FLIGHT: usize = 4;
 const CLIPS_EVERY_MS: u64 = 15 * 60_000;
 const ERROR_TOAST_EVERY_MS: u64 = 60_000;
-const BUDGET_SAVE_EVERY_MS: u64 = 60_000;
 
 enum Mode {
     Demo {
@@ -173,7 +172,6 @@ pub struct Runtime {
     channel_list: Option<(Vec<String>, Vec<CachedChannel>)>,
     next_clips: Millis,
     last_error_toast: Millis,
-    last_budget_save: Millis,
     /// Delay learned for a game whose stream was taken off the grid for a period break.
     return_delay: BTreeMap<String, (u64, bool)>,
     /// Games this process has seen in progress, at halftime, or in an intermission.
@@ -219,11 +217,6 @@ pub struct Runtime {
     /// The playlist or tuner lineup the shell read for the paste-box preview. Saving takes
     /// these channels, never a list from the webview.
     held: Option<Held>,
-}
-
-fn month_of(now: Millis) -> String {
-    let (y, m, _) = civil_date(now);
-    format!("{y:04}-{m:02}")
 }
 
 /// How Watch opens one game. `Search` has not touched a stream list yet.
@@ -309,7 +302,6 @@ impl Runtime {
             channel_list: None,
             next_clips: 0,
             last_error_toast: 0,
-            last_budget_save: now,
             return_delay: BTreeMap::new(),
             seen_live: BTreeSet::new(),
             failed_mirrors: BTreeMap::new(),
@@ -386,8 +378,7 @@ impl Runtime {
                         .with_favorites(&self.stored.prefs.favorite_sports),
                 ),
             };
-            let used = self.stored.used_this_month(&month_of(now));
-            let mut poller = LivePoller::new(adapter, local_slate_query(now), used);
+            let mut poller = LivePoller::new(adapter, local_slate_query(now));
             poller.set_poll_intervals(&self.stored.prefs.budget_config());
             Box::new(poller)
         });
@@ -1550,7 +1541,7 @@ impl Runtime {
                 Mode::Demo { driver, .. } => driver.engine_mut().apply_config(&cfg),
                 Mode::Live { engine, poller } => {
                     engine.apply_config(&cfg);
-                    // Poll intervals apply on the next pass; the month's call count is kept.
+                    // Poll intervals apply on the next pass.
                     if let Some(p) = poller {
                         p.set_poll_intervals(&budget);
                     }
@@ -2410,7 +2401,6 @@ impl Runtime {
         if matches!(job.kind, JobKind::Data(PollTarget::Scoreboard(_))) {
             self.remap_if_needed(now);
         }
-        self.note_budget(now);
     }
 
     /// "Retry now" on the data status line: poll on the next tick.
@@ -2442,21 +2432,6 @@ impl Runtime {
                 s
             }),
             None => Some(health::no_adapter_status()),
-        }
-    }
-
-    fn note_budget(&mut self, now: Millis) {
-        let Mode::Live {
-            poller: Some(p), ..
-        } = &self.mode
-        else {
-            return;
-        };
-        let used = p.used_this_month();
-        self.stored.note_budget(&month_of(now), used);
-        if now.saturating_sub(self.last_budget_save) >= BUDGET_SAVE_EVERY_MS {
-            self.last_budget_save = now;
-            let _ = self.store.save(&self.stored);
         }
     }
 
@@ -3333,8 +3308,8 @@ mod tests {
         );
         let snap = r.tick(NOW + 3_000);
         let st = snap.data_status.clone().expect("status line");
-        assert_eq!(st.kind, health::DataStatusKind::BadKey);
-        assert!(st.actions.contains(&health::Recovery::OpenSettings));
+        assert_eq!(st.kind, health::DataStatusKind::AdapterError);
+        assert_eq!(st.actions, vec![health::Recovery::RetryNow]);
         let json = serde_json::to_string(&snap).unwrap();
         assert!(!json.contains("yt-key-not-real"));
         assert!(snap.toasts.iter().all(|t| !t.text.starts_with("Data:")));

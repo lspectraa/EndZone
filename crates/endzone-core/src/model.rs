@@ -554,8 +554,8 @@ impl SeasonType {
     }
 }
 
-/// Pregame expectation for a game: the upset bonus reads it. No live feed fills it today (the
-/// ESPN adapter has no pregame call); the demo slate does.
+/// Pregame expectation for a game: the upset bonus reads it. The ESPN scoreboard's odds fill it
+/// when a usable price is present; the demo slate fills it too. A game with no odds has none.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pregame {

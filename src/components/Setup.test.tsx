@@ -101,21 +101,21 @@ describe('Setup (Blitz ez-007)', () => {
     });
     const limited = screen.getAllByRole('button', { name: /, limited$/ });
     expect(limited.map((b) => b.getAttribute('aria-label'))).toEqual([
-      "Women's college basketball, limited",
-      "Women's pro basketball, limited",
-      'College hockey, limited',
-      'College baseball, limited',
-      'College softball, limited',
-      "Women's soccer, limited",
+      "NCAA Women's Basketball, limited",
+      'WNBA, limited',
+      'NCAA Hockey, limited',
+      'NCAA Baseball, limited',
+      'NCAA Softball, limited',
+      'NWSL, limited',
     ]);
-    expect(screen.getByRole('button', { name: 'Soccer' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Soccer, Soccer' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Premier League' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Premier League, Premier League' })).toBeNull();
     expect(screen.getByText(/the scoreboard doesn’t fully cover this sport yet/)).toBeInTheDocument();
     expect(
       screen.getByText('Choosing a sport adds its scoreboard for you, so there is nothing to type.'),
     ).toBeInTheDocument();
     expect(within(dialog()).queryByRole('textbox')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Pro football, NFL' }));
+    await user.click(screen.getByRole('button', { name: 'NFL' }));
     expect(bridge.saveSettings).toHaveBeenCalledWith({ favoriteSports: ['pro_football'] });
     expect(props.onChange).toHaveBeenCalled();
   });
@@ -191,12 +191,12 @@ describe('Setup (Blitz ez-007)', () => {
         );
       });
     });
-    const pro = screen.getByRole('button', { name: 'Pro football, NFL' });
+    const pro = screen.getByRole('button', { name: 'NFL' });
     await user.click(pro);
     await user.click(pro);
-    await user.click(screen.getByRole('button', { name: 'Hockey, NHL' }));
+    await user.click(screen.getByRole('button', { name: 'NHL' }));
     expect(pro).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByRole('button', { name: 'Hockey, NHL' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'NHL' })).toHaveAttribute('aria-pressed', 'true');
     for (let i = 0; i < 6 && pending.length; i++) {
       const batch = pending.splice(0, pending.length);
       for (const resolve of batch) resolve();
@@ -245,7 +245,7 @@ describe('Setup (Blitz ez-007)', () => {
       settings: { dataAdapter: 'espn', espnPersonalUseAck: true },
     });
     vi.mocked(bridge.saveSettings).mockRejectedValueOnce(new Error('nope'));
-    const pro = screen.getByRole('button', { name: 'Pro football, NFL' });
+    const pro = screen.getByRole('button', { name: 'NFL' });
     await user.click(pro);
     expect(await screen.findByRole('alert')).toHaveTextContent('nope');
     expect(pro).toHaveAttribute('aria-pressed', 'false');

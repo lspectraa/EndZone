@@ -1,6 +1,6 @@
 //! Local settings store: one JSON file in the OS app-config dir.
 //!
-//! Holds preferences, the user's sources and the polling-budget counter, plus the user's own
+//! Holds preferences, the user's sources and the user's own
 //! video API key. Keys are only ever returned to the UI as hints ("set (…7f2a)"), never logged, and
 //! the file is created owner-read/write only on Unix. Nothing here is committed: the file lives
 //! outside the repo.
@@ -34,18 +34,9 @@ impl std::fmt::Debug for Secrets {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct Budget {
-    /// `YYYY-MM` the counter belongs to.
-    pub month: String,
-    pub used: u32,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
 pub struct Stored {
     pub prefs: Prefs,
     pub session: Session,
-    pub budget: Budget,
     secrets: Secrets,
 }
 
@@ -97,16 +88,6 @@ fn parse_lenient(value: &serde_json::Value) -> (Stored, bool) {
         },
         None => Session::default(),
     };
-    let budget = match take("budget") {
-        Some(v) => match serde_json::from_value(v) {
-            Ok(p) => p,
-            Err(_) => {
-                skipped = true;
-                Budget::default()
-            }
-        },
-        None => Budget::default(),
-    };
     let secrets = match take("secrets") {
         Some(v) => match serde_json::from_value(v) {
             Ok(p) => p,
@@ -121,7 +102,6 @@ fn parse_lenient(value: &serde_json::Value) -> (Stored, bool) {
         Stored {
             prefs,
             session,
-            budget,
             secrets,
         },
         skipped,
@@ -162,25 +142,6 @@ impl Stored {
         };
         *slot = (!v.is_empty()).then(|| v.to_string());
         Ok(())
-    }
-
-    /// Count calls against this month's budget (resets when the month changes).
-    pub fn note_budget(&mut self, month: &str, used: u32) {
-        if self.budget.month != month {
-            self.budget = Budget {
-                month: month.into(),
-                used: 0,
-            };
-        }
-        self.budget.used = used;
-    }
-
-    pub fn used_this_month(&self, month: &str) -> u32 {
-        if self.budget.month == month {
-            self.budget.used
-        } else {
-            0
-        }
     }
 }
 
@@ -410,13 +371,20 @@ mod tests {
     }
 
     #[test]
-    fn budget_resets_each_month() {
-        let mut s = Stored::default();
-        s.note_budget("2026-11", 40);
-        assert_eq!(s.used_this_month("2026-11"), 40);
-        assert_eq!(s.used_this_month("2026-12"), 0);
-        s.note_budget("2026-12", 3);
-        assert_eq!(s.budget.used, 3);
+    fn an_old_monthly_budget_is_ignored_and_omitted_on_save() {
+        let dir = tmp_dir("old-budget");
+        let store = Store::new(&dir);
+        let body = r#"{"prefs":{"masterVolume":40},"budget":{"month":"2026-11","used":40}}"#;
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(FILE_NAME), body).unwrap();
+        let (s, warning) = store.load_report();
+        assert!(warning.is_none(), "an old counter is not a damaged file");
+        assert_eq!(s.prefs.master_volume, 40);
+        store.save(&s).unwrap();
+        let file = fs::read_to_string(dir.join(FILE_NAME)).unwrap();
+        assert!(!file.contains("budget"), "{file}");
+        assert!(!file.contains("\"used\""), "{file}");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

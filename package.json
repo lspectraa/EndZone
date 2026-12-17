@@ -4,7 +4,7 @@
   "version": "0.2.0",
   "license": "GPL-3.0-only",
   "type": "module",
-  "description": "EndZone: a local, ad-free multiview for college football with a deterministic, explainable director. Ships with no sources.",
+  "description": "EndZone: a local, ad-free multiview for the sports you follow, with a deterministic, explainable director. Ships with no sources.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

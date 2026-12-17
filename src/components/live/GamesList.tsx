@@ -16,7 +16,7 @@ export interface GamesView {
   mineFirst: boolean;
 }
 
-/** A league group's heading line: "Pro football · 4 games · 2 live". */
+/** A league group's heading line: "NFL · 4 games · 2 live". */
 function leagueLine(g: GameGroup): string {
   const n = g.games.length;
   const live = g.games.filter((x) => statusOf(x) === 'live').length;
