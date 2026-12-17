@@ -43,9 +43,35 @@ describe('MobileHeadlineFiller', () => {
     expect(screen.queryByText('Third story')).not.toBeInTheDocument();
     expect(screen.queryByText(/ESPN/)).not.toBeInTheDocument();
     expect(screen.queryByText(/ago/)).not.toBeInTheDocument();
-    // A narrow cell stacks a smaller B2 thumbnail over the headline.
+    // A narrow cell stacks a smaller B2 thumbnail (the cell less its padding) over the headline.
     const thumbs = [...document.querySelectorAll<HTMLElement>('.nthumb')];
-    expect(thumbs.map((t) => t.dataset.w)).toEqual(['102', '102']);
+    expect(thumbs.map((t) => t.dataset.w)).toEqual(['98', '98']);
+    expect(screen.getByRole('region')).toHaveClass('stacked', 'narrow');
+  });
+
+  it('a 2x2 or 1+3 cell stacks the 128 px thumbnail over the source and headline', () => {
+    render(
+      <MobileHeadlineFiller
+        cards={cards}
+        now={3_600_000}
+        onOpen={() => undefined}
+        width={186}
+        height={400}
+      />,
+    );
+    const region = screen.getByRole('region');
+    expect(region).toHaveClass('stacked');
+    expect(region).not.toHaveClass('narrow');
+    const thumbs = [...document.querySelectorAll<HTMLElement>('.nthumb')];
+    expect(thumbs.length).toBeGreaterThan(0);
+    expect(thumbs.every((t) => t.dataset.w === '128')).toBe(true);
+    // The feed's name stays on every row.
+    expect(screen.getAllByText(/ESPN · /).length).toBe(thumbs.length);
+  });
+
+  it('a full-width cell keeps the thumbnail beside the headline', () => {
+    render(<MobileHeadlineFiller cards={cards} now={0} onOpen={() => undefined} width={360} height={400} />);
+    expect(screen.getByRole('region')).not.toHaveClass('stacked');
   });
 
   it('draws the 128 px B2 thumbnail on each row, never the feed picture', () => {

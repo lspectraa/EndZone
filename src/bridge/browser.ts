@@ -732,6 +732,29 @@ function withPlaceholderLogos(s: UiSnapshot): UiSnapshot {
   };
 }
 
+/**
+ * The board teams a demo headline names in full. The browser preview has no core matcher, so
+ * this stands in for the shell's `relevance::annotate` (the fictional names never collide, so
+ * every match counts as confident and the thumbnail shows that team).
+ */
+export function demoTeamsIn(headline: string, games: Pick<GameView, 'away' | 'home'>[]): string[] {
+  const ids = games
+    .flatMap((g) => [g.away, g.home])
+    .filter((t) => t.name.length > 0 && headline.includes(t.name))
+    .map((t) => t.id);
+  return [...new Set(ids)];
+}
+
+/** The recorded demo cards carry only a headline: fill the sport and the confident teams. */
+function withDemoNewsTeams(s: UiSnapshot): UiSnapshot {
+  const news = s.news.map((c) => {
+    if (c.teamsConfident) return c;
+    const teams = demoTeamsIn(c.headline, s.games);
+    return { ...c, sport: c.sport ?? 'college_football', teamsConfident: teams };
+  });
+  return { ...s, news };
+}
+
 /** Browser preview bridge: plays the engine-exported demo timeline (src/demo/timeline.json). */
 export class BrowserBridge implements Bridge {
   readonly kind = 'browser' as const;
@@ -809,9 +832,11 @@ export class BrowserBridge implements Bridge {
   private current(): UiSnapshot | null {
     const f = this.frames[this.i];
     if (!f) return null;
-    let s = applySlots(
-      this.annotateFinals(applyOverrides(withPreview(f, this.preview), this.o), f.audioTile),
-      this.slots,
+    let s = withDemoNewsTeams(
+      applySlots(
+        this.annotateFinals(applyOverrides(withPreview(f, this.preview), this.o), f.audioTile),
+        this.slots,
+      ),
     );
     // The phone refills slots up to four. These capture switches want the spare cells left empty.
     if (s.slots && (this.preview.fill || this.preview.nogames)) {
@@ -1142,6 +1167,11 @@ export class BrowserBridge implements Bridge {
    */
   private demoNews(): NewsItem[] {
     const cards = (this.frames[this.i]?.news ?? []) as Partial<NewsCard>[];
+    const games = this.frames[this.i]?.games ?? [];
+    const withTeams = (item: NewsItem): NewsItem => ({
+      ...item,
+      teamsConfident: item.teamsConfident ?? demoTeamsIn(item.headline, games),
+    });
     const fromFrame: NewsItem[] = cards.flatMap((c) =>
       c.id && c.headline && c.at != null
         ? [
@@ -1168,7 +1198,7 @@ export class BrowserBridge implements Bridge {
           ]
         : [],
     );
-    return [...DEMO_NEWS, ...fromFrame].sort(newestFirst);
+    return [...DEMO_NEWS, ...fromFrame].map(withTeams).sort(newestFirst);
   }
 
   async teamCatalog(): Promise<RosterTeam[]> {

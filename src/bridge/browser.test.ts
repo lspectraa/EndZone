@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { UiSnapshot } from '../types';
-import { audibleTile, BrowserBridge, previewParams } from './browser';
+import { audibleTile, BrowserBridge, demoTeamsIn, previewParams } from './browser';
 
 /** A frozen browser bridge on the demo timeline plus capture switches. Frame 47: tile 5
  * (index 4) is featured with the audio, tile 2 (index 1) is in a commercial. */
@@ -226,6 +226,33 @@ describe('browser driver', () => {
     expect(item?.categories.length).toBeGreaterThan(0);
     expect(item?.teaser ?? '').not.toMatch(/<[^>]+>/);
     expect(item?.headline ?? '').not.toMatch(/<[^>]+>/);
+  });
+
+  it('demo stories name their board teams so thumbnails show them (ez-012)', async () => {
+    const b = new BrowserBridge();
+    const page = await b.getNews();
+    const ember = page.items.find((i) => i.headline.startsWith('Ember Ridge'));
+    expect(ember?.teamsConfident).toEqual(['eru']);
+    const games = [
+      { away: { id: 'plc', name: 'Prairie Lantern' }, home: { id: 'tam', name: 'Tamarack' } },
+    ] as Parameters<typeof demoTeamsIn>[1];
+    expect(demoTeamsIn('Prairie Lantern clinches bowl eligibility with rout of Tamarack', games)).toEqual([
+      'plc',
+      'tam',
+    ]);
+    expect(demoTeamsIn('Coach-speak tracker', games)).toEqual([]);
+  });
+
+  it('recorded headline cards get the college sport and confident teams', async () => {
+    const { snap, stop } = await open('');
+    const news = snap().news;
+    expect(news.length).toBeGreaterThan(0);
+    for (const card of news) {
+      expect(card.sport).toBe('college_football');
+      expect(card.teamsConfident).toBeDefined();
+    }
+    expect(news.some((c) => (c.teamsConfident ?? []).length > 0)).toBe(true);
+    stop();
   });
 });
 

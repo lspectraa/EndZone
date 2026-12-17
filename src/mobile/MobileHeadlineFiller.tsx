@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { NewsThumb } from '../components/news/NewsThumb';
 import { ageFrom } from '../lib/newsFormat';
 import { listLooks } from '../lib/thumb/looks';
-import { fillerThumb } from '../lib/thumb/newsSizes';
+import { fillerStacked, fillerThumb } from '../lib/thumb/newsSizes';
 import { useRowFit, type RowSpec } from '../lib/useRowFit';
 import type { NewsCard } from '../types';
 
 /** Two lines of the 12 px headline under a stacked thumbnail, the gap above them and the padding. */
-const NARROW_TITLE = 36;
+const STACKED_TITLE = 36;
+/** The source and time line a stacked row keeps when the cell is 150 px or wider. */
+const STACKED_META = 16;
 
 interface Props {
   /** This cell's own stories (disjoint from the other cells). */
@@ -17,7 +19,10 @@ interface Props {
   total?: number;
   now: number;
   onOpen: (id: string) => void;
-  /** Measured cell width. Under 150 CSS px drops the source and the time. */
+  /**
+   * Measured cell width. Under 150 CSS px drops the source and the time; under 273 the
+   * thumbnail stacks over the headline (`FILLER_STACK_BELOW`).
+   */
   width?: number;
   /** Fallback height until the cell is measured. */
   height?: number;
@@ -38,17 +43,27 @@ function prefersReduced(): boolean {
   );
 }
 
-function specFor(narrow: boolean, controls: boolean, reduced: boolean, thumb: number): RowSpec {
+interface Fit {
+  /** Under 150 px: no source and time line, no count in the header. */
+  narrow: boolean;
+  /** Too narrow for the thumbnail beside the headline: the thumbnail sits on top. */
+  stacked: boolean;
+  thumb: number;
+}
+
+function specFor({ narrow, stacked, thumb }: Fit, controls: boolean, reduced: boolean): RowSpec {
   const thumbH = Math.ceil((thumb * 9) / 16);
+  // A row is the thumbnail plus 2 px padding and the borders; a stacked row adds the headline
+  // under it, and its source line when the cell keeps one.
+  const row = stacked ? thumbH + 4 + STACKED_TITLE + (narrow ? 0 : STACKED_META) : thumbH + 4;
   return {
     header: controls ? 0 : 22,
     // The 44 px Next set button and its gap, only when motion is reduced (as on the desktop).
     footer: reduced ? 50 : 0,
-    // A row is the thumbnail plus 2 px padding and the borders; a narrow row adds the headline.
-    row: narrow ? thumbH + 4 + NARROW_TITLE : thumbH + 4,
+    row,
     gap: 6,
     padY: 8,
-    max: controls ? 1 : narrow ? 2 : 3,
+    max: controls ? 1 : stacked ? 2 : 3,
   };
 }
 
@@ -81,8 +96,9 @@ export function MobileHeadlineFiller({
     return () => observer.disconnect();
   }, []);
   const narrow = measured < 150;
-  const thumb = fillerThumb(measured, narrow);
-  const fit = useRowFit(ref, specFor(narrow, controls, reduced, thumb), height);
+  const stacked = fillerStacked(measured);
+  const thumb = fillerThumb(measured, stacked);
+  const fit = useRowFit(ref, specFor({ narrow, stacked, thumb }, controls, reduced), height);
   const rows = fit.rows;
   const pages = rows > 0 ? Math.max(1, Math.ceil(cards.length / rows)) : 1;
   const [turn, setTurn] = useState(0);
@@ -101,7 +117,7 @@ export function MobileHeadlineFiller({
   return (
     <section
       ref={ref}
-      className={`m-hfill${narrow ? ' narrow' : ''}${controls ? ' ctl' : ''}${reduced ? ' rm' : ''}`}
+      className={`m-hfill${stacked ? ' stacked' : ''}${narrow ? ' narrow' : ''}${controls ? ' ctl' : ''}${reduced ? ' rm' : ''}`}
       data-filler="true"
       aria-label={
         shown.length > 0 ? `Headlines, ${start} to ${end} of ${total}, no sound` : 'Headlines, no sound'

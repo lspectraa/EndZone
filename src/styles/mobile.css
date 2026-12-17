@@ -1901,6 +1901,10 @@
 .m-cta .m-cta-full {
   flex: 1 0 100%;
 }
+/* Phone Home headlines (P2) line up with the sections around them. */
+.m-home > .hl-phone {
+  margin: 10px var(--m-pad) 4px;
+}
 .m-cardh {
   display: flex;
   align-items: baseline;
@@ -3449,19 +3453,27 @@ li.m-mini {
 }
 /* Portrait rows size to their content, so a filler sized by its own rows would shrink a row at a
    time. Give it room for two whole rows and the header (22 + 2 x 76 + 6 + 8: a row is the 128 px
-   B2 thumbnail, 72 px tall, plus 4). A narrow cell stacks its thumbnail over the headline, so it
-   has room for one such row (22 + 72 + 4 + 36 + 8). */
+   B2 thumbnail, 72 px tall, plus 4). A stacked cell puts the thumbnail over the source line and a
+   two-line headline, so it has room for one such row (22 + 72 + 4 + 16 + 36 + 8); a narrow one
+   drops the source line (22 + 72 + 4 + 36 + 8). */
 .m-app:not([data-landscape='1']) .m-hfill {
   height: 188px;
 }
-.m-app:not([data-landscape='1']) .m-hfill.narrow {
+.m-app:not([data-landscape='1']) .m-hfill.stacked {
+  height: 158px;
+}
+.m-app:not([data-landscape='1']) .m-hfill.stacked.narrow {
   height: 142px;
 }
-/* With the controls on screen the filler shows one row and no header (76 + 8; narrow 112 + 8). */
+/* With the controls on screen the filler shows one row and no header (76 + 8; stacked 128 + 8;
+   narrow 112 + 8). */
 .m-app:not([data-landscape='1']) .m-hfill.ctl {
   height: 84px;
 }
-.m-app:not([data-landscape='1']) .m-hfill.ctl.narrow {
+.m-app:not([data-landscape='1']) .m-hfill.ctl.stacked {
+  height: 136px;
+}
+.m-app:not([data-landscape='1']) .m-hfill.ctl.stacked.narrow {
   height: 120px;
 }
 .m-hfill header {
@@ -3550,18 +3562,23 @@ li.m-mini {
   overflow: hidden;
   font: 700 12px/1.2 var(--f-ui);
 }
-/* Narrow cells (under 150 px) stack a smaller thumbnail over a two-line headline. */
-.m-hfill.narrow button {
+/* Cells too narrow for the thumbnail beside a readable headline (under 273 px: the 2x2 and 1+3
+   walls) stack it over the source line and a two-line headline; under 150 px there is no source
+   line and the thumbnail shrinks to the cell. */
+.m-hfill.stacked button {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto;
+  grid-template-rows: auto;
   row-gap: 4px;
   height: auto;
   padding: 1px 1px 3px;
 }
-.m-hfill.narrow .m-hfill-t {
+.m-hfill.stacked .m-hfill-t {
   grid-row: 1;
 }
-.m-hfill.narrow strong {
+.m-hfill.stacked .m-hfill-m {
+  padding: 0 4px;
+}
+.m-hfill.stacked strong {
   -webkit-line-clamp: 2;
   padding-inline: 4px;
 }

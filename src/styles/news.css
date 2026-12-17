@@ -754,6 +754,11 @@
   gap: 12px;
 }
 
+/* Same breathing room under the grid as under the hero row it replaces. */
+.fl-home > .hl-grid {
+  margin-bottom: 20px;
+}
+
 .hl-row {
   display: flex;
   align-items: center;
