@@ -1,7 +1,7 @@
 //! Local settings store: one JSON file in the OS app-config dir.
 //!
 //! Holds preferences, the user's sources and the polling-budget counter, plus the user's own
-//! API keys. Keys are only ever returned to the UI as hints ("set (…7f2a)"), never logged, and
+//! video API key. Keys are only ever returned to the UI as hints ("set (…7f2a)"), never logged, and
 //! the file is created owner-read/write only on Unix. Nothing here is committed: the file lives
 //! outside the repo.
 
@@ -14,10 +14,11 @@ use std::path::{Path, PathBuf};
 
 pub const FILE_NAME: &str = "settings.json";
 
+/// A `cfbdKey` left by the retired CollegeFootballData adapter is ignored on load and is gone
+/// from the file after the next save.
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Secrets {
-    cfbd_key: Option<String>,
     youtube_key: Option<String>,
 }
 
@@ -26,7 +27,6 @@ impl std::fmt::Debug for Secrets {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let state = |v: &Option<String>| if v.is_some() { "<redacted>" } else { "None" };
         f.debug_struct("Secrets")
-            .field("cfbd_key", &state(&self.cfbd_key))
             .field("youtube_key", &state(&self.youtube_key))
             .finish()
     }
@@ -52,7 +52,6 @@ pub struct Stored {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SecretKind {
-    Cfbd,
     Youtube,
 }
 
@@ -62,7 +61,6 @@ pub enum SecretKind {
 pub struct SettingsView {
     #[serde(flatten)]
     pub prefs: Prefs,
-    pub cfbd_key_hint: String,
     pub youtube_key_hint: String,
     /// This build has a system text engine that reads the picture's top and bottom bands
     /// (`ocr::SYSTEM_TEXT`). Where it does not, the webview does not capture them (ez-006).
@@ -141,7 +139,6 @@ impl Stored {
     pub fn view(&self) -> SettingsView {
         SettingsView {
             prefs: self.prefs.clone(),
-            cfbd_key_hint: hint(&self.secrets.cfbd_key),
             youtube_key_hint: hint(&self.secrets.youtube_key),
             system_text: crate::ocr::SYSTEM_TEXT,
         }
@@ -149,7 +146,6 @@ impl Stored {
 
     pub fn secret(&self, kind: SecretKind) -> Secret {
         let v = match kind {
-            SecretKind::Cfbd => &self.secrets.cfbd_key,
             SecretKind::Youtube => &self.secrets.youtube_key,
         };
         Secret::new(v.clone().unwrap_or_default())
@@ -162,7 +158,6 @@ impl Stored {
             return Err("That doesn't look like an API key".into());
         }
         let slot = match kind {
-            SecretKind::Cfbd => &mut self.secrets.cfbd_key,
             SecretKind::Youtube => &mut self.secrets.youtube_key,
         };
         *slot = (!v.is_empty()).then(|| v.to_string());
@@ -293,7 +288,8 @@ mod tests {
         assert!(s.session.sources.is_empty());
         let v = serde_json::to_value(s.view()).unwrap();
         assert_eq!(v["dataAdapter"], "demo");
-        assert_eq!(v["cfbdKeyHint"], "not set");
+        assert_eq!(v["youtubeKeyHint"], "not set");
+        assert!(v.get("cfbdKeyHint").is_none());
         // ez-006 PERF-3: the webview reads this to skip the OCR bands where nothing reads them.
         assert_eq!(v["systemText"], crate::ocr::SYSTEM_TEXT);
     }
@@ -303,11 +299,14 @@ mod tests {
         let dir = tmp_dir("keys");
         let store = Store::new(&dir);
         let mut s = store.load();
-        s.set_secret(SecretKind::Cfbd, "  abcdefgh12345678  ")
+        s.set_secret(SecretKind::Youtube, "  abcdefgh12345678  ")
             .unwrap();
         store.save(&s).unwrap();
         let back = store.load();
-        assert_eq!(back.secret(SecretKind::Cfbd).expose(), "abcdefgh12345678");
+        assert_eq!(
+            back.secret(SecretKind::Youtube).expose(),
+            "abcdefgh12345678"
+        );
         let view = serde_json::to_string(&back.view()).unwrap();
         assert!(!view.contains("abcdefgh12345678"));
         assert!(view.contains("5678"));
@@ -321,21 +320,18 @@ mod tests {
             assert_eq!(mode & 0o077, 0, "settings file must be owner-only");
         }
         let mut cleared = back;
-        cleared.set_secret(SecretKind::Cfbd, " ").unwrap();
-        assert!(cleared.secret(SecretKind::Cfbd).is_empty());
-        assert!(cleared.set_secret(SecretKind::Cfbd, "a\nb").is_err());
+        cleared.set_secret(SecretKind::Youtube, " ").unwrap();
+        assert!(cleared.secret(SecretKind::Youtube).is_empty());
+        assert!(cleared.set_secret(SecretKind::Youtube, "a\nb").is_err());
         let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
     fn debug_output_never_contains_keys() {
         let mut s = Stored::default();
-        s.set_secret(SecretKind::Cfbd, "cfbdsecret0123456789")
-            .unwrap();
         s.set_secret(SecretKind::Youtube, "ytsecret0123456789")
             .unwrap();
         let dbg = format!("{s:?} {:?}", s.view());
-        assert!(!dbg.contains("cfbdsecret"), "{dbg}");
         assert!(!dbg.contains("ytsecret"), "{dbg}");
         assert!(dbg.contains("<redacted>"));
     }
@@ -380,6 +376,40 @@ mod tests {
     }
 
     #[test]
+    fn a_retired_cfbd_key_and_adapter_load_and_are_dropped_on_save() {
+        // CollegeFootballData was removed (ez-008). An old file still loads: the adapter falls
+        // back to the demo, the other key and prefs stay, and the old key leaves the file.
+        let dir = tmp_dir("retired-cfbd");
+        let store = Store::new(&dir);
+        let body = r#"{
+            "prefs": { "dataAdapter": "cfbd", "masterVolume": 40 },
+            "secrets": { "cfbdKey": "oldcfbdkey0123456789", "youtubeKey": "ytkey0123456789" }
+        }"#;
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(FILE_NAME), body).unwrap();
+        let (s, warning) = store.load_report();
+        assert!(warning.is_none(), "an old file is not a damaged one");
+        assert_eq!(s.prefs.master_volume, 40);
+        assert_eq!(s.prefs.live_adapter(), None);
+        assert_eq!(s.secret(SecretKind::Youtube).expose(), "ytkey0123456789");
+        let view = serde_json::to_value(s.view()).unwrap();
+        assert_eq!(view["dataAdapter"], "demo");
+        assert!(view.get("cfbdKeyHint").is_none());
+        assert!(!format!("{s:?}").contains("oldcfbdkey"));
+        store.save(&s).unwrap();
+        let file = fs::read_to_string(dir.join(FILE_NAME)).unwrap();
+        assert!(
+            !file.contains("oldcfbdkey") && !file.contains("cfbdKey"),
+            "{file}"
+        );
+        assert!(
+            file.contains("ytkey0123456789"),
+            "the video key stays local"
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn budget_resets_each_month() {
         let mut s = Stored::default();
         s.note_budget("2026-11", 40);
@@ -395,7 +425,7 @@ mod tests {
         let store = Store::new(&dir);
         let body = r#"{
             "prefs": { "favoriteTeams": [{ "id": "t1", "name": "Lakeshire", "abbr": "LKS" }] },
-            "secrets": { "cfbdKey": "abcdefgh12345678" },
+            "secrets": { "youtubeKey": "abcdefgh12345678" },
             "session": { "sources": { "sources": [{
                 "id": "src-1",
                 "label": "Ch 4",
@@ -406,7 +436,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join(FILE_NAME), body).unwrap();
         let s = store.load();
-        assert_eq!(s.secret(SecretKind::Cfbd).expose(), "abcdefgh12345678");
+        assert_eq!(s.secret(SecretKind::Youtube).expose(), "abcdefgh12345678");
         assert_eq!(s.session.sources.sources.len(), 1);
         assert_eq!(s.prefs.favorite_teams[0].sport, "");
         let _ = fs::remove_dir_all(dir);
@@ -420,7 +450,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join(FILE_NAME), original).unwrap();
         let (s, warning) = store.load_report();
-        assert!(s.secret(SecretKind::Cfbd).is_empty());
+        assert!(s.secret(SecretKind::Youtube).is_empty());
         assert!(warning.is_some());
         let bad = fs::read_dir(&dir)
             .unwrap()

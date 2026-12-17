@@ -325,7 +325,7 @@ export function mockBridge(snap: UiSnapshot = snapshot(), settings: Settings = D
     command: vi.fn(async () => ({ ok: true, message: null })),
     getSettings: vi.fn(async () => settings),
     saveSettings: vi.fn(async (p: Partial<Settings>) => ({ ...settings, ...p })),
-    setSecret: vi.fn(async () => ({ ...settings, cfbdKeyHint: 'set (…abcd)' })),
+    setSecret: vi.fn(async () => ({ ...settings, youtubeKeyHint: 'set (…abcd)' })),
     retryData: vi.fn(async () => undefined),
     listSources: vi.fn(async () => sources),
     readManifest: vi.fn(),

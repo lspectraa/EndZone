@@ -99,7 +99,7 @@ function TimelineBlock({ timeline }: { timeline: GameTimeline }) {
 
 /**
  * Box score, leaders and the scoring timeline from one ESPN summary, in the three columns of the
- * SC1 frame. Under CFBD (the default source) there is no summary and nothing shows.
+ * SC1 frame. In the demo, or before a summary arrives, there is none and nothing shows.
  */
 export function GameNumbers({
   detail,

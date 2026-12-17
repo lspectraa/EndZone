@@ -17,19 +17,23 @@ describe('SettingsPanel', () => {
   }
   const tab = (name: string) => screen.getByRole('tab', { name });
 
-  it('the college-only feeds point at the personal-use scoreboard for other sports (Dec7-E3)', () => {
-    const text =
-      /This feed is college football\. Pro football, hockey, basketball and baseball use the personal-use/;
+  it('the demo points at the personal-use scoreboard for real scores (Dec7-E3)', () => {
+    const text = /The demo is a fictional slate\. Real scores for every sport come from the personal-use/;
     const { unmount } = render(
       <SettingsPanel
-        bridge={mockBridge(snapshot(), { ...DEFAULT_SETTINGS, dataAdapter: 'cfbd' })}
-        settings={{ ...DEFAULT_SETTINGS, dataAdapter: 'cfbd' }}
+        bridge={mockBridge(snapshot(), DEFAULT_SETTINGS)}
+        settings={DEFAULT_SETTINGS}
         initialTab="data"
         onChange={vi.fn()}
         onClose={vi.fn()}
       />,
     );
     expect(screen.getByText(text)).toHaveClass('note-in');
+    // ESPN is the only live source (ez-008): no CollegeFootballData choice or key field.
+    const source = screen.getByRole('radiogroup', { name: 'Score data source' });
+    expect(within(source).getAllByRole('radio')).toHaveLength(2);
+    expect(screen.queryByRole('radio', { name: /CollegeFootballData/ })).toBeNull();
+    expect(screen.queryByLabelText(/CollegeFootballData/)).toBeNull();
     unmount();
     const espn = { ...DEFAULT_SETTINGS, dataAdapter: 'espn' as const, espnPersonalUseAck: true };
     render(
@@ -153,12 +157,12 @@ describe('SettingsPanel', () => {
   });
 
   it('sends the API key to the shell and clears the field (never displayed)', async () => {
-    const { bridge, user } = open();
-    const field = screen.getByLabelText(/CollegeFootballData API key/);
+    const { bridge, user } = open(DEFAULT_SETTINGS, { initialTab: 'news' });
+    const field = screen.getByLabelText(/Video API key/);
     expect(field).toHaveAttribute('type', 'password');
     await user.type(field, 'my-own-key-123456');
-    await user.click(screen.getAllByRole('button', { name: 'Save key' })[0]!);
-    await waitFor(() => expect(bridge.setSecret).toHaveBeenCalledWith('cfbd', 'my-own-key-123456'));
+    await user.click(screen.getByRole('button', { name: 'Save key' }));
+    await waitFor(() => expect(bridge.setSecret).toHaveBeenCalledWith('youtube', 'my-own-key-123456'));
     expect(field).toHaveValue('');
   });
 

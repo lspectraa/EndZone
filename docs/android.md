@@ -286,14 +286,14 @@ Added after the Dec 4 audit (also not run on a device yet):
 15. Director break grace: a tile whose game goes to a commercial or halftime keeps its screen
     (no promotion toast for it) for about 3 minutes; right after the break it gets about 30 s
     before a better game can take its place.
-16. Backups: with a CFBD key saved, `adb shell bmgr backupnow app.endzone.desktop` backs up
+16. Backups: with a video API key saved, `adb shell bmgr backupnow app.endzone.desktop` backs up
     nothing for EndZone (backups are off for the app), and a Smart Switch / device-to-device
     transfer to another phone does not bring the sources or the key along (the app starts empty).
 17. Your own CA: install a CA certificate on the phone (*Settings › Security and privacy › More
     security settings › Install from device storage › CA certificate*) and add an **https**
     add-on, playlist or tuner whose server uses a certificate from that CA. Reading the manifest,
     importing the playlist or reading the tuner works (those requests come from Rust, not the
-    WebView). The CFBD feed and team logos still load.
+    WebView). The ESPN feed and team logos still load.
 18. Release signing: without `keystore.properties`, `npm run android:build` stops with "No release
     keystore"; `npm run android:build:sideload` builds with a debug-key warning and the APK
     installs. With your keystore, `npm run android:build` works and `apksigner verify

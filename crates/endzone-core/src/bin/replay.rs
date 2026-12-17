@@ -3,7 +3,8 @@
 //! ```text
 //! cargo run -p endzone-core --bin replay -- [options]
 //!   --fixture PATH          replay a fixture JSON (default: built-in synthetic Saturday)
-//!   --cfbd-dir DIR          replay a CFBD-shaped slate kept locally (games.json, plays/, wp/)
+//!   --cfbd-dir DIR          replay a CFBD-shaped slate kept locally (games.json, plays/, wp/);
+//!                           an offline file import only, the app's live data is ESPN
 //!   --seed N                synthetic slate seed (default 11)
 //!   --sport football|baseball  synthetic slate (default football); with --sweep, the suite
 //!   --out DIR               write report.md + report.json (default: replay-out)

@@ -39,7 +39,7 @@ import {
   type LiveCtx,
 } from './LiveBoard';
 
-const ADAPTER: Record<Settings['dataAdapter'], string> = { demo: 'sample slate', cfbd: 'CFBD', espn: 'ESPN' };
+const ADAPTER: Record<Settings['dataAdapter'], string> = { demo: 'sample slate', espn: 'ESPN' };
 
 /** Live: ticker, the featured game, what's on the multiview, and every game. */
 export function Home({
@@ -475,7 +475,10 @@ function HeroCard({ g, snap }: { g: GameView; snap: UiSnapshot }) {
         <SituationBar game={g} mob />
         {cap && <p className="m-hero-cap">{cap.headline}</p>}
         {wp && (
-          <div className="m-wp" aria-label={`Win probability ${g.away.abbr} ${wp.away}%, ${g.home.abbr} ${wp.home}%`}>
+          <div
+            className="m-wp"
+            aria-label={`Win probability ${g.away.abbr} ${wp.away}%, ${g.home.abbr} ${wp.home}%`}
+          >
             <span>
               {g.away.abbr} {wp.away}%
             </span>

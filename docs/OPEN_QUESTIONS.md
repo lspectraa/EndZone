@@ -61,8 +61,11 @@ Each entry gives the default and where to change it.
 - **mpv for tuner / MPEG-TS streams.** The core builds the launch arguments and IPC messages
   (`sources::mpv`). The shell does not spawn mpv yet; those tiles show a "Needs mpv" note.
   Embedded libmpv is still deferred (ADR-004).
-- **CFBD field names.** The adapter follows the public API docs and parses tolerantly. Check it
-  against a real response with your own key.
+- **ESPN only (ez-008, 2026-12-16).** The CollegeFootballData adapter was removed. Left open:
+  no live feed fills the pregame win probability now, so the Upset reason only fires in the demo
+  (ESPN scoreboards carry odds that could feed it); the replay harness still imports
+  CollegeFootballData-format slates offline (`--cfbd-dir`) because there is no ESPN-shaped
+  importer; and the monthly call budget, sized for that adapter's paid tier, still caps ESPN.
 - **News in demo mode.** Since 2026-12-10 feeds (built-in and the user's) are polled in every
   mode, so demo mode shows real headlines; the fictional demo headlines show only until the
   first fetch succeeds. Clip playlists are still polled in live mode only.
@@ -97,7 +100,7 @@ four designer defaults (a)–(d). Each row is "Default chosen". The pull request
 | S16 | Tagging | The feed's sport, plus teams matched from aliases |
 | S17 | Restart during a countdown | The countdown is not restored. A final that was not kept is dropped |
 | S18 | Swap in a live game on the final card | In the tile menu. The card shows Keep watching and Close now |
-| S19 | CFBD box score | "The game in numbers" stays hidden. A later pull request |
+| S19 | CFBD box score | "The game in numbers" stays hidden. A later pull request. Moot since ez-008: the CFBD adapter is gone |
 | S20 | No-games extras | Parked-games line and the first-run sources line, when they apply |
 | S21 | Home section label | Nav and page say News. The lane, rail and fillers say Headlines |
 | S22 | Follow-ups | Resolve-time private-address check, a 5:00 setting, and reqwest gzip are separate pull requests |

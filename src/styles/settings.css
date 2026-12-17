@@ -511,11 +511,6 @@
   stroke: var(--paper);
   stroke-width: 4;
 }
-.set-screen .ico .amber-stroke {
-  fill: none;
-  stroke: var(--amber);
-  stroke-width: 5;
-}
 .set-screen .ico .tally-stroke {
   fill: none;
   stroke: var(--tally);

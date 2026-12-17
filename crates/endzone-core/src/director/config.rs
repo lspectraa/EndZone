@@ -556,7 +556,8 @@ pub struct FootballRules {
     pub pro_garbage_margin: i32,
     /// Pro football garbage: leader win probability of 95% or more. Suggested default.
     pub pro_garbage_wp: f32,
-    /// College garbage: margin over 38 in Q2, over 28 in Q3, over 22 in Q4. Convention (CFBD).
+    /// College garbage: margin over 38 in Q2, over 28 in Q3, over 22 in Q4. Common college
+    /// analytics convention.
     pub cfb_garbage_over_q2: i32,
     pub cfb_garbage_over_q3: i32,
     pub cfb_garbage_over_q4: i32,

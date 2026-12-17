@@ -123,7 +123,7 @@ Notes:
   called `app.endzone.desktop.desktop`, and Flathub's linter is reported to reject IDs ending in
   `.desktop` **[Unverified]**. Inside the sandbox, settings live in
   `~/.var/app/app.endzone.EndZone/config/app.endzone.desktop/`, so a Flatpak install doesn't share
-  settings (the CFBD key, sources) with a non-Flatpak build on the same machine.
+  settings (the video API key, sources) with a non-Flatpak build on the same machine.
 - H.264/AAC (HLS) playback needs the runtime's codecs. Freedesktop SDK 25.08 (under GNOME 49) moved
   them to the `codecs-extra` extension. Whether it installs and plays HLS in WebKitGTK without
   extra steps is **[Unverified]**: test it first.

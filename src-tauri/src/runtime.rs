@@ -5,7 +5,6 @@ use crate::imgcache::NewsImageCache;
 use crate::logos::LogoCache;
 use crate::net::FeedFetch;
 use crate::settings::{SecretKind, SettingsView, Store, Stored};
-use endzone_core::data::cfbd::CfbdAdapter;
 use endzone_core::data::espn::EspnAdapter;
 use endzone_core::data::{AdapterKind, DataAdapter};
 use endzone_core::demo::{self, DemoDriver, DEMO_SEED};
@@ -340,8 +339,7 @@ impl Runtime {
     }
 
     fn live_adapter(&self) -> Option<AdapterKind> {
-        let has_key = !self.stored.secret(SecretKind::Cfbd).is_empty();
-        self.stored.prefs.live_adapter(has_key)
+        self.stored.prefs.live_adapter()
     }
 
     /// Demo data unless the user has a data adapter configured or has added a stream.
@@ -382,9 +380,6 @@ impl Runtime {
         engine.set_slot_layer(slots);
         let poller = self.live_adapter().map(|kind| {
             let adapter: Box<dyn DataAdapter> = match kind {
-                AdapterKind::Cfbd => {
-                    Box::new(CfbdAdapter::new(self.stored.secret(SecretKind::Cfbd)))
-                }
                 AdapterKind::Espn => Box::new(
                     EspnAdapter::new(true)
                         .with_sport_paths(self.stored.prefs.espn_paths())
@@ -1573,19 +1568,11 @@ impl Runtime {
         Ok(self.stored.view())
     }
 
-    pub fn set_secret(
-        &mut self,
-        now: Millis,
-        kind: SecretKind,
-        value: &str,
-    ) -> Result<SettingsView, String> {
+    /// Store the video API key. The clip playlists refetch on the next tick.
+    pub fn set_secret(&mut self, kind: SecretKind, value: &str) -> Result<SettingsView, String> {
         self.stored.set_secret(kind, value)?;
         self.store.save(&self.stored)?;
-        if kind == SecretKind::Cfbd {
-            self.rebuild(now);
-        } else {
-            self.next_clips = 0;
-        }
+        self.next_clips = 0;
         Ok(self.stored.view())
     }
 
@@ -2240,8 +2227,8 @@ impl Runtime {
     }
 
     /// Cached summary, and a 150 s lease for basketball and hockey.
-    /// Football is already filled by the plays fetch. CFBD and an unacknowledged ESPN
-    /// adapter return nothing and schedule nothing.
+    /// Football is already filled by the plays fetch. Without a data adapter (the demo, or
+    /// ESPN before its notice is acknowledged) this returns nothing and schedules nothing.
     pub fn game_detail(
         &mut self,
         now: Millis,
@@ -2250,14 +2237,11 @@ impl Runtime {
         let (sport, cached) = {
             let Mode::Live {
                 engine,
-                poller: Some(poller),
+                poller: Some(_),
             } = &self.mode
             else {
                 return None;
             };
-            if poller.kind() != AdapterKind::Espn {
-                return None;
-            }
             let game = engine.slate.game(game_id)?;
             (game.sport, engine.detail(game_id).cloned())
         };
@@ -2324,9 +2308,6 @@ impl Runtime {
             else {
                 return None;
             };
-            if poller.kind() != AdapterKind::Espn {
-                return None;
-            }
             let sport = engine.slate.game(&game_id)?.sport;
             if matches!(sport, Sport::CollegeFootball | Sport::ProFootball) {
                 return None;
@@ -2414,7 +2395,6 @@ impl Runtime {
                     JobKind::Detail { .. } => "Game summary",
                 };
                 let msg = format!("{what}: {e}");
-                let msg = endzone_core::secret::scrub(&msg, &self.stored.secret(SecretKind::Cfbd));
                 let msg =
                     endzone_core::secret::scrub(&msg, &self.stored.secret(SecretKind::Youtube));
                 engine.info(now, msg);
@@ -2452,9 +2432,13 @@ impl Runtime {
             return None;
         };
         match poller {
+            // Hosts and status codes only, and the ESPN feed sends no key. The scrub stays as a
+            // second line of defence (docs/SECURITY.md).
             Some(p) => p.health.status(now).map(|mut s| {
-                s.message =
-                    endzone_core::secret::scrub(&s.message, &self.stored.secret(SecretKind::Cfbd));
+                s.message = endzone_core::secret::scrub(
+                    &s.message,
+                    &self.stored.secret(SecretKind::Youtube),
+                );
                 s
             }),
             None => Some(health::no_adapter_status()),
@@ -3069,6 +3053,16 @@ mod tests {
         (Runtime::new(Store::new(dir), NOW), dir.to_path_buf())
     }
 
+    /// The ESPN adapter with its notice acknowledged: the college board only.
+    fn espn_on(r: &mut Runtime) {
+        r.save_settings(
+            NOW,
+            &serde_json::json!({"dataAdapter": "espn", "espnPersonalUseAck": true}),
+        )
+        .unwrap();
+        assert!(!r.is_demo());
+    }
+
     /// Save an add-on stream and put it on a tile, as Watch does. Adding from Settings only
     /// saves, so the mirror tests use this to get a stream onto the grid.
     fn add_on_tile(
@@ -3091,10 +3085,7 @@ mod tests {
     #[test]
     fn a_job_from_a_replaced_adapter_is_ignored() {
         let (mut r, d) = rt("gen");
-        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
-            .unwrap();
-        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
-            .unwrap();
+        espn_on(&mut r);
         let old = r.due_jobs(NOW)[0].clone();
         r.rebuild(NOW + 1);
         let before = r.tick(NOW + 2).data_status.map(|s| s.kind);
@@ -3201,10 +3192,7 @@ mod tests {
     #[test]
     fn find_another_skips_urls_already_played_and_replaces_the_tile() {
         let (mut r, d) = rt("another");
-        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
-            .unwrap();
-        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
-            .unwrap();
+        espn_on(&mut r);
         let jobs = r.due_jobs(NOW);
         let sb = jobs
             .iter()
@@ -3216,7 +3204,7 @@ mod tests {
             })
             .unwrap()
             .clone();
-        let body = include_str!("../../crates/endzone-core/fixtures/cfbd/scoreboard.json");
+        let body = include_str!("../../crates/endzone-core/fixtures/espn/scoreboard.json");
         r.ingest(NOW, &sb, Ok(body.into()));
         r.tick(NOW + 1);
         r.stored.prefs.saved_addons.push(session::SavedAddon {
@@ -3246,12 +3234,12 @@ mod tests {
                 .iter_mut()
                 .find(|t| t.index == tile)
                 .unwrap();
-            t.game_id = Some("901".into());
+            t.game_id = Some("801".into());
             t.matched_by = Some("manual".into());
             t.linear = false;
         }
         let search = r.another_search(tile).unwrap();
-        assert_eq!(search.game.id, "901");
+        assert_eq!(search.game.id, "801");
         assert!(search.skip.iter().any(|u| u.ends_with("/wrong.m3u8")));
         let next = stream("https://stream.example.org/right.m3u8", "Right");
         r.replace_stream(NOW + 3, tile, &next, "Right", "USC at Lakeshire", &[], None)
@@ -3263,7 +3251,7 @@ mod tests {
             .iter()
             .find(|t| t.index == tile)
             .unwrap();
-        assert_eq!(playing.game_id.as_deref(), Some("901"));
+        assert_eq!(playing.game_id.as_deref(), Some("801"));
         let src = r
             .stored
             .session
@@ -3304,23 +3292,29 @@ mod tests {
     }
 
     #[test]
-    fn cfbd_key_and_adapter_start_live_polling_without_leaking_the_key() {
-        let (mut r, d) = rt("cfbd");
-        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
-            .unwrap();
-        assert!(r.is_demo(), "no key yet → still demo");
+    fn espn_adapter_starts_live_polling_and_keys_stay_out_of_messages() {
+        let (mut r, d) = rt("espn-live");
+        assert!(
+            r.save_settings(NOW, &serde_json::json!({"dataAdapter": "espn"}))
+                .is_err(),
+            "the personal-use notice comes first"
+        );
+        assert!(r.is_demo(), "no acknowledgement yet → still demo");
+        espn_on(&mut r);
+        // The video key is the only key left. Setting it doesn't rebuild the data feed.
+        let generation = r.data_generation;
         let v = r
-            .set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
+            .set_secret(SecretKind::Youtube, "yt-key-not-real-1234")
             .unwrap();
-        assert_eq!(v.cfbd_key_hint, "set (…1234)");
-        assert!(!r.is_demo());
+        assert_eq!(v.youtube_key_hint, "set (…1234)");
+        assert_eq!(r.data_generation, generation);
         let jobs = r.due_jobs(NOW);
         assert!(matches!(
             jobs[0].kind,
             JobKind::Data(PollTarget::Scoreboard(Sport::CollegeFootball))
         ));
-        assert!(!jobs[0].request.url.contains("cfbd-key-not-real"));
-        let body = include_str!("../../crates/endzone-core/fixtures/cfbd/scoreboard.json");
+        assert!(!jobs[0].request.url.contains("yt-key-not-real"));
+        let body = include_str!("../../crates/endzone-core/fixtures/espn/scoreboard.json");
         let sb = jobs[0].clone();
         r.ingest(NOW, &sb, Ok(body.into()));
         let snap = r.tick(NOW + 1_000);
@@ -3333,8 +3327,8 @@ mod tests {
             NOW + 2_000,
             &sb,
             Err(FetchFailure::Unauthorized {
-                host: "api.example.org".into(),
-                status: 401,
+                host: "site.example.org".into(),
+                status: 403,
             }),
         );
         let snap = r.tick(NOW + 3_000);
@@ -3342,17 +3336,16 @@ mod tests {
         assert_eq!(st.kind, health::DataStatusKind::BadKey);
         assert!(st.actions.contains(&health::Recovery::OpenSettings));
         let json = serde_json::to_string(&snap).unwrap();
-        assert!(!json.contains("cfbd-key-not-real"));
+        assert!(!json.contains("yt-key-not-real"));
         assert!(snap.toasts.iter().all(|t| !t.text.starts_with("Data:")));
-        assert!(
-            r.due_jobs(NOW + 600_000).is_empty(),
-            "refused key: no polling"
-        );
+        let data_due = |r: &mut Runtime, at: Millis| {
+            r.due_jobs(at)
+                .iter()
+                .any(|j| matches!(j.kind, JobKind::Data(_)))
+        };
+        assert!(!data_due(&mut r, NOW + 3_000), "a refusal backs off");
         r.retry_data().unwrap();
-        assert!(
-            !r.due_jobs(NOW + 600_000).is_empty(),
-            "retry now polls again"
-        );
+        assert!(data_due(&mut r, NOW + 600_000), "retry now polls again");
         // A non-feed-wide failure (one play-by-play page) still toasts, scrubbed.
         let plays = Job {
             kind: JobKind::Data(PollTarget::Plays("g1".into())),
@@ -3363,29 +3356,42 @@ mod tests {
             NOW + 700_000,
             &plays,
             Err(FetchFailure::Other {
-                host: "api.example.org".into(),
-                why: "bad cfbd-key-not-real-1234".into(),
+                host: "site.example.org".into(),
+                why: "bad yt-key-not-real-1234".into(),
             }),
         );
         let snap = r.tick(NOW + 700_001);
         assert!(snap
             .toasts
             .iter()
-            .all(|t| !t.text.contains("cfbd-key-not-real")));
+            .all(|t| !t.text.contains("yt-key-not-real")));
         assert!(snap.toasts.iter().any(|t| t.text.starts_with("Data:")));
         let file = std::fs::read_to_string(d.join(crate::settings::FILE_NAME)).unwrap();
-        assert!(file.contains("cfbd-key-not-real-1234"), "stored locally");
+        assert!(file.contains("yt-key-not-real-1234"), "stored locally");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_retired_cfbd_choice_runs_the_demo() {
+        // CollegeFootballData was removed (ez-008): picking it now means the demo.
+        let (mut r, d) = rt("retired-cfbd");
+        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
+            .unwrap();
+        assert!(r.is_demo());
+        assert_eq!(r.tick(NOW + 1).mode, EngineMode::Demo);
+        // The UI can no longer send a key for it: `set_secret` only takes the video key.
+        assert!(serde_json::from_value::<SecretKind>(serde_json::json!("cfbd")).is_err());
+        assert_eq!(
+            serde_json::from_value::<SecretKind>(serde_json::json!("youtube")).unwrap(),
+            SecretKind::Youtube
+        );
         let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
     fn timing_settings_apply_live_without_a_rebuild() {
         let (mut r, d) = rt("timing");
-        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
-            .unwrap();
-        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-5678")
-            .unwrap();
-        assert!(!r.is_demo());
+        espn_on(&mut r);
         assert_eq!(r.loop_interval_ms(), 1_000, "the old 1 s tick");
         let generation = r.data_generation;
         let first = r.due_jobs(NOW);
@@ -4354,10 +4360,7 @@ mod tests {
     #[test]
     fn a_stream_that_does_not_stay_is_not_saved() {
         let (mut r, d) = rt("rollback");
-        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
-            .unwrap();
-        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
-            .unwrap();
+        espn_on(&mut r);
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![football("g", GameStatus::InProgress)]);
         }
@@ -4393,10 +4396,7 @@ mod tests {
     #[test]
     fn a_game_that_is_already_final_is_not_restored_at_startup() {
         let (mut r, d) = rt("already-final");
-        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
-            .unwrap();
-        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
-            .unwrap();
+        espn_on(&mut r);
         let first = stream("https://stream.example.org/a.m3u8", "A");
         add_on_tile(
             &mut r,
@@ -5235,7 +5235,7 @@ mod tests {
     }
 
     #[test]
-    fn detail_never_fetched_without_espn_ack_or_on_cfbd() {
+    fn detail_never_fetched_without_an_acknowledged_espn_adapter() {
         let (mut r, d) = rt("detail-gate");
         assert!(r.game_detail(NOW, "bb").is_none());
         assert!(detail_jobs(&r.due_jobs(NOW)).is_empty());
@@ -5243,10 +5243,11 @@ mod tests {
             .save_settings(NOW, &serde_json::json!({"dataAdapter": "espn"}))
             .is_err());
         assert!(detail_jobs(&r.due_jobs(NOW)).is_empty());
-        r.save_settings(NOW, &serde_json::json!({"dataAdapter": "cfbd"}))
+        // Streams only: live, but no data adapter.
+        r.add_stream_url(NOW, "https://stream.example.org/a.m3u8", None)
             .unwrap();
-        r.set_secret(NOW, SecretKind::Cfbd, "cfbd-key-not-real-1234")
-            .unwrap();
+        r.assign_saved(NOW, "src-1").unwrap();
+        assert!(!r.is_demo());
         on_board(
             &mut r,
             vec![with_sport("bb", Sport::Basketball, GameStatus::InProgress)],

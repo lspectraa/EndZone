@@ -1042,8 +1042,8 @@ describe('MobileApp Live page (desktop Live parity)', () => {
     const ds = {
       kind: 'bad_key' as const,
       severity: 'error' as const,
-      title: 'Key refused',
-      message: 'The data feed refused the key.',
+      title: 'Request refused',
+      message: 'The data feed refused the request.',
       retryInMs: null,
       dataAgeMs: null,
       actions: ['retry_now' as const, 'open_settings' as const],

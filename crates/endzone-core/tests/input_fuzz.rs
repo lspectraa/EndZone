@@ -456,7 +456,7 @@ fn settings_patches_from_the_ui_are_clamped() {
         "newsFillTiles",
         "newsImagesOnMetered",
         "clipPlaylists",
-        "cfbdKeyHint",
+        "youtubeKeyHint",
         "unknownKey",
     ];
     for _ in 0..3_000 {
@@ -466,6 +466,7 @@ fn settings_patches_from_the_ui_are_clamped() {
             let v = match rng.next_u64() % 7 {
                 0 => json!(rng.next_u64() % 300),
                 1 => json!(-5),
+                // "cfbd" is the retired adapter; a stored one must still load.
                 2 => json!(pick(&mut rng, &["demo", "cfbd", "espn", "nope"])),
                 3 => json!(rng.chance(0.5)),
                 4 => json!((0..rng.next_u64() % 30)

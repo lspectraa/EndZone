@@ -1,5 +1,9 @@
 //! Load a real past slate the user downloaded from CollegeFootballData into a replay fixture.
 //!
+//! This is an offline file import for the replay harness only: no key, no network. The app has
+//! no CollegeFootballData adapter any more (ez-008); its live data comes from ESPN. There is no
+//! ESPN-shaped importer yet, so this one stays for evaluating the director on a real slate.
+//!
 //! Expected directory layout (kept locally by the user; never committed):
 //!
 //! ```text

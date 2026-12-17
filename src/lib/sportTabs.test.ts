@@ -50,7 +50,7 @@ describe('sport tabs', () => {
     const pro = game('p', { sport: 'pro_football', league: 'GPL' });
     expect(leagueName('pfb', [pro])).toBe('GPL');
     expect(gameLeagueName(pro)).toBe('GPL');
-    // No feed name (CFBD, the demo) or no games today: the fallback.
+    // No feed name (the demo) or no games today: the fallback.
     expect(leagueName('pfb', [])).toBe('NFL');
     expect(leagueName('baseball', [])).toBe('MLB');
     expect(leagueName('hockey', [])).toBe('NHL');
@@ -62,14 +62,17 @@ describe('sport tabs', () => {
     expect(leagueName('pfb', [pro, other])).toBe('NFL');
   });
 
-  it('follows the college board, favorite sports and extra scoreboards', () => {
+  it('follows favorite sports and extra scoreboards, and the college board until a sport is picked', () => {
     expect(followedTabs([], [])).toEqual(['cfb']);
+    expect(followedTabs([], [{ sport: 'hockey' }])).toEqual(['hockey', 'cfb']);
+    // Picked sports replace the default college board: no "off-season" CFB strip for a board
+    // that isn't polled.
     expect(followedTabs(['baseball', 'womens_soccer', 'hockey'], [{ sport: 'pro_basketball' }])).toEqual([
       'pbb',
       'baseball',
       'hockey',
-      'cfb',
     ]);
+    expect(followedTabs(['hockey', 'college_football'], [])).toEqual(['hockey', 'cfb']);
   });
 
   it('gives followed leagues with no games today an "off" chip', () => {

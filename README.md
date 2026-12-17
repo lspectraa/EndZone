@@ -63,25 +63,30 @@ ticker, captions, news and clips all run with no network.
 
 ## Data
 
-- **CollegeFootballData (default):** bring your own API key (Settings → Data). It is stored
-  locally and never logged. Live play-by-play needs a paid tier; the polling budget calls the
-  scoreboard once for all games and fetches plays only for high-leverage games.
 - **ESPN site API (opt-in, off by default, personal use only):** undocumented and subject to the
-  provider's terms of use.
+  provider's terms of use. It is the only live score source and needs no key. With no favorite
+  sports it polls the college football board; pick sports in Settings → Favorites and it finds
+  their boards. The polling budget calls each scoreboard once for all its games and fetches
+  plays only for high-leverage games.
+- **Demo:** a fictional slate, until you turn ESPN on.
+
+The CollegeFootballData adapter was removed (ez-008). A settings file that still picks it opens
+in the demo, and its old key is dropped from the file on the next save.
 
 ### Baseball (opt-in, scoreboard-only)
 
-The built-in board is still college football, and EndZone ships no baseball league path. To add
-a baseball board:
+With no favorite sports the ESPN adapter polls its college football board, and EndZone ships no
+baseball league path. To get a baseball board:
 
 1. Settings → Data: turn on the ESPN-style adapter. It is off by default and personal use only.
-2. Settings → Data → **Extra scoreboards**: add a row with sport **Baseball** and type the
-   scoreboard path for the competition you follow, written as `sport/league`. The path is
-   relative to the adapter's base URL, and only letters, digits, `/`, `-` and `_` are allowed.
-   The app adds `/scoreboard` and the date. The setting is stored as
+2. Favorite **Baseball** (in first-run setup or Settings → Favorites). The adapter finds the
+   board's path itself.
+3. Or, as an advanced option, Settings → Data → **Extra scoreboards**: add a row with sport
+   **Baseball** and type the scoreboard path for the competition you follow, written as
+   `sport/league`. The path is relative to the adapter's base URL, and only letters, digits, `/`,
+   `-` and `_` are allowed. The app adds `/scoreboard` and the date. The setting is stored as
    `espnSportPaths: [{ "sport": "baseball", "path": "…" }]`.
-3. Baseball games join the slate with the sport filter set to **Baseball**. You can mark the
-   sport as a favorite.
+4. Baseball games join the slate with the sport filter set to **Baseball**.
 
 Baseball reads the scoreboard only: inning and half, outs, count, runners, pitcher, hits and
 errors, delays and postponements, and doubleheader game numbers. The director scores walk-off
@@ -173,6 +178,9 @@ Replay / eval harness (scores the director and break detector against a recorded
 cargo run -p endzone-core --bin replay -- --out replay-out
 cargo run -p endzone-core --bin replay -- --cfbd-dir path/to/your/local/slate --out replay-out
 ```
+
+`--cfbd-dir` reads a CollegeFootballData-format slate you downloaded yourself. It is an offline
+file import for the harness only; the app's live data comes from ESPN.
 
 Headless smoke test of the desktop shell (Linux, needs Xvfb; ffmpeg for the optional frame grab):
 

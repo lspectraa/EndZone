@@ -39,7 +39,7 @@ function detail(
 }
 
 describe('GameNumbers', () => {
-  it('hidden when null (CFBD)', () => {
+  it('hidden when null (the demo, or no summary yet)', () => {
     const { container } = render(<GameNumbers detail={null} />);
     expect(container).toBeEmptyDOMElement();
   });

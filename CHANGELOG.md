@@ -2,6 +2,23 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — ESPN-only data for every sport (ez-008, 2026-12-16)
+
+- **CollegeFootballData removed.** The ESPN site API (opt-in, personal use only) is the only live
+  score source; it needs no key. Settings › Data and first-run setup offer Demo and ESPN. A
+  settings file that still picks CFBD opens in the demo, and its old key leaves the file on the
+  next save. The CFBD adapter, its fixtures and its key handling are gone.
+- **Every sport reports feed health.** With favorites that leave out college football, the first
+  board of each round now leads: its outages show on the status line, and "No games today" counts
+  every board. A refused request (401/403) backs off and retries instead of waiting for a key.
+- **Copy for all sports.** The ESPN switch, setup notes and the streams-only status no longer say
+  only college football has scores. Once sports are picked, setup's Live preview and Home's
+  followed leagues list only theirs, so a board that isn't polled no longer shows as a CFB
+  "off-season" strip. League labels (CFB and the others) are unchanged.
+- **Kept, open questions:** the Upset reason has no live pregame source now, the monthly call
+  budget stays, and the replay harness keeps its offline `--cfbd-dir` importer
+  (`docs/OPEN_QUESTIONS.md`, ADR-005 addendum).
+
 ## [Unreleased] — Blitz redesign: control panel, onboarding, Home by league (2026-12-15)
 
 Spectra approved the "A · Blitz" design on 2026-12-15 (backlog ez-001, ez-007, ez-009).

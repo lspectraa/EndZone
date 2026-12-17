@@ -14,16 +14,12 @@ pub fn annotate(item: &mut NewsItem, games: &[Game], favourites: &[Team], now: M
         if tagged.is_some_and(|s| s != game.sport) {
             continue;
         }
-        consider(&mut teams, &game.home, item, game.sport);
-        consider(&mut teams, &game.away, item, game.sport);
+        consider(&mut teams, &game.home, item, Some(game.sport));
+        consider(&mut teams, &game.away, item, Some(game.sport));
     }
+    // A favourite here has no sport, so only the mention counts.
     for team in favourites {
-        consider(
-            &mut teams,
-            team,
-            item,
-            tagged.unwrap_or(Sport::CollegeFootball),
-        );
+        consider(&mut teams, team, item, None);
     }
     teams.truncate(4);
     if item.sport.is_none() {
@@ -58,11 +54,11 @@ pub fn annotate(item: &mut NewsItem, games: &[Game], favourites: &[Team], now: M
     item.teams = teams;
 }
 
-fn consider(out: &mut Vec<String>, team: &Team, item: &NewsItem, sport: Sport) {
+fn consider(out: &mut Vec<String>, team: &Team, item: &NewsItem, sport: Option<Sport>) {
     if out.len() >= 4 || out.iter().any(|id| id == &team.id) {
         return;
     }
-    if item.sport.is_some_and(|s| s != sport) {
+    if item.sport.zip(sport).is_some_and(|(tag, s)| tag != s) {
         return;
     }
     if mentions(item, team) {
@@ -194,6 +190,19 @@ mod tests {
         annotate(&mut item, &[hoops, football.clone()], &[], 1_000);
         assert_eq!(item.sport, Some(Sport::CollegeFootball));
         assert_eq!(item.game_id.as_deref(), Some("fb"));
+    }
+
+    #[test]
+    fn a_favourite_with_no_game_matches_in_any_sport() {
+        // The starred team plays no game today; its sport is not college football.
+        let fav = team("RMC", "Red Mesa");
+        for tag in [None, Some(Sport::Hockey), Some(Sport::CollegeFootball)] {
+            let mut item = headline("Red Mesa signs a goalie");
+            item.sport = tag;
+            annotate(&mut item, &[], std::slice::from_ref(&fav), 1_000);
+            assert_eq!(item.teams, vec![fav.id.clone()], "{tag:?}");
+            assert_eq!(item.sport, tag, "a favourite doesn't tag the sport");
+        }
     }
 
     #[test]

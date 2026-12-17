@@ -847,8 +847,9 @@ impl BreakDetector {
         f.awaiting_try_since = None;
     }
 
-    /// Feed a slate event for the game bound to `tile`. College football is assumed when the
-    /// caller doesn't know the sport.
+    /// Test shorthand: feed a slate event as a college football game. Live code always passes
+    /// the game's sport through [`Self::on_event_for`].
+    #[cfg(test)]
     pub fn on_event(&mut self, tile: u8, ev: &SlateEvent, delay_ms: u64) {
         self.on_event_for(tile, ev, delay_ms, Sport::CollegeFootball);
     }
