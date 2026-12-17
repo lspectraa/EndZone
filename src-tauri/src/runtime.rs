@@ -2432,8 +2432,15 @@ impl Runtime {
             return None;
         };
         match poller {
-            // Hosts and status codes only; the ESPN feed sends no key.
-            Some(p) => p.health.status(now),
+            // Hosts and status codes only, and the ESPN feed sends no key. The scrub stays as a
+            // second line of defence (docs/SECURITY.md).
+            Some(p) => p.health.status(now).map(|mut s| {
+                s.message = endzone_core::secret::scrub(
+                    &s.message,
+                    &self.stored.secret(SecretKind::Youtube),
+                );
+                s
+            }),
             None => Some(health::no_adapter_status()),
         }
     }
