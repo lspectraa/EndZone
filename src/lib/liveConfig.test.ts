@@ -24,8 +24,8 @@ describe('live page flags', () => {
       phoneCards: 4,
       phoneRows: 6,
     });
-    expect(SPORT_TAB_LABELS.cfb).toBe('CFB');
-    expect(SPORT_TAB_LABELS.soccer).toBe('Soccer');
+    expect(SPORT_TAB_LABELS.cfb).toBe('NCAA Football');
+    expect(SPORT_TAB_LABELS.soccer).toBe('Premier League');
     expect(WORTH_A_LOOK_MAX).toBe(3);
     expect(WATCH_LATER_AUTO_ADD).toBe(true);
     expect(LOGO_TONE).toEqual({ light: 0.62, dark: 0.4 });

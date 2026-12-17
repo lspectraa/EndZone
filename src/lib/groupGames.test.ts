@@ -30,7 +30,7 @@ describe('groupBy', () => {
       favorites: [],
       now: NOW,
     });
-    expect(conf.map((g) => g.title)).toEqual(['Lakes', 'College']);
+    expect(conf.map((g) => g.title)).toEqual(['Lakes', 'NCAA Football']);
 
     const byTime = groupBy(list, 'time', { mineFirst: false, sport: 'all', favorites: [], now: NOW });
     expect(byTime.map((g) => g.title)).toEqual(['Already started', kickoffLabel(laterAt, NOW), 'Final']);
@@ -71,9 +71,9 @@ describe('groupBy', () => {
     // and hockey. College football is followed but every game is in Your teams: no strip for it.
     expect(groups.map((g) => [g.key, g.title, g.sub ?? null, g.games.length, g.off ?? false])).toEqual([
       ['mine', '★ Your teams', null, 2, false],
-      ['league-pfb', 'GPL', 'Pro football', 1, false],
-      ['off-baseball', 'MLB', 'Baseball', 0, true],
-      ['league-hockey', 'NHL', 'Hockey', 1, false],
+      ['league-pfb', 'GPL', 'NFL', 1, false],
+      ['off-baseball', 'MLB', null, 0, true],
+      ['league-hockey', 'NHL', null, 1, false],
     ]);
     const plain = groupBy(slate, 'league', {
       mineFirst: false,
@@ -83,10 +83,10 @@ describe('groupBy', () => {
       offSeason: ['baseball'],
     });
     expect(plain.map((g) => [g.title, g.sub ?? null, g.games.length])).toEqual([
-      ['GPL', 'Pro football', 1],
-      ['MLB', 'Baseball', 0],
-      ['NHL', 'Hockey', 1],
-      ['CFB', 'College football', 2],
+      ['GPL', 'NFL', 1],
+      ['MLB', null, 0],
+      ['NHL', null, 1],
+      ['NCAA Football', null, 2],
     ]);
   });
 

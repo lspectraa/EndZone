@@ -85,13 +85,13 @@ export function attribution(item: { builtin: boolean; source: string }): string 
 }
 
 const SPORT_GLYPH: Record<Sport, string> = {
-  college_football: 'CFB',
-  pro_football: 'FB',
-  hockey: 'HKY',
-  basketball: 'BB',
-  baseball: 'BSB',
-  college_basketball: 'CBB',
-  soccer: 'SOC',
+  college_football: 'NCAAF',
+  pro_football: 'NFL',
+  hockey: 'NHL',
+  basketball: 'NBA',
+  baseball: 'MLB',
+  college_basketball: 'NCAAB',
+  soccer: 'EPL',
 };
 
 export function sportGlyph(sport: Sport | null): string {

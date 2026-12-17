@@ -71,7 +71,7 @@ function paused(label: string): boolean {
   return label !== 'Live';
 }
 
-/** "CFB · TEX–LSU": the sport's short label, then the matchup. */
+/** "NCAA Football · TEX–LSU": the league name, then the matchup. */
 function rowTitle(game: GameView | undefined, fallback: string): string {
   return game ? `${gameLeagueName(game)} · ${matchup(game)}` : fallback;
 }

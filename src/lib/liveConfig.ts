@@ -29,16 +29,16 @@ export const GAME_LIST_CAP = {
   phoneRows: 6,
 } as const;
 
-/** (g) Sport tab labels: generic on purpose (AGENTS.md: no league slugs in code). */
+/** (g) Sport tab labels: the league each built-in board follows. */
 export const SPORT_TAB_LABELS = {
   all: 'All',
-  cfb: 'CFB',
-  pfb: 'Pro FB',
-  cbb: 'CBB',
-  pbb: 'Pro BB',
-  hockey: 'Hockey',
-  soccer: 'Soccer',
-  baseball: 'Baseball',
+  cfb: 'NCAA Football',
+  pfb: 'NFL',
+  cbb: "NCAA Men's Basketball",
+  pbb: 'NBA',
+  hockey: 'NHL',
+  soccer: 'Premier League',
+  baseball: 'MLB',
 } as const;
 
 /**
@@ -48,25 +48,25 @@ export const SPORT_TAB_LABELS = {
  * override of the generic-names rule for the Blitz league chips (2026-12-15).
  */
 export const LEAGUE_FALLBACK_NAMES = {
-  cfb: 'CFB',
+  cfb: 'NCAA Football',
   pfb: 'NFL',
-  cbb: 'CBB',
+  cbb: "NCAA Men's Basketball",
   pbb: 'NBA',
   hockey: 'NHL',
-  soccer: 'Soccer',
+  soccer: 'Premier League',
   baseball: 'MLB',
 } as const;
 
-/** The long generic name under a league name on Home (Blitz ez-009). */
+/** The league name under a feed nickname on Home. Hidden when it would repeat the title. */
 export const SPORT_TAB_NAMES = {
   all: 'All sports',
-  cfb: 'College football',
-  pfb: 'Pro football',
-  cbb: 'College basketball',
-  pbb: 'Pro basketball',
-  hockey: 'Hockey',
-  soccer: 'Soccer',
-  baseball: 'Baseball',
+  cfb: 'NCAA Football',
+  pfb: 'NFL',
+  cbb: "NCAA Men's Basketball",
+  pbb: 'NBA',
+  hockey: 'NHL',
+  soccer: 'Premier League',
+  baseball: 'MLB',
 } as const;
 
 export const WORTH_A_LOOK_MAX = 3;

@@ -29,15 +29,15 @@ const statuses = {
     dataAgeMs: null,
     actions: ['retry_now'],
   },
-  badKey: {
-    kind: 'bad_key',
-    severity: 'error',
-    title: 'Request refused',
+  refused: {
+    kind: 'adapter_error',
+    severity: 'warning',
+    title: 'Data error',
     message:
-      'api.example.org refused the request (403). Try again later or pick another data adapter in Settings.',
+      'api.example.org answered 403. Scores on screen are from the last good update. EndZone will retry.',
     retryInMs: 15_000,
     dataAgeMs: 20_000,
-    actions: ['open_settings', 'retry_now'],
+    actions: ['retry_now'],
   },
   adapterError: {
     kind: 'adapter_error',
@@ -101,10 +101,11 @@ describe('FeedStatus', () => {
     expect(box).toHaveAttribute('title', expect.stringContaining('Offline'));
   });
 
-  it('a refused request counts down to its retry (there is no key to replace)', () => {
-    render(<FeedStatus status={statuses.badKey} onRetry={vi.fn()} onSettings={vi.fn()} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('retrying in 0:15');
-    expect(screen.getByRole('alert')).toHaveTextContent('Last update just now');
+  it('a refused request counts down to its retry', () => {
+    render(<FeedStatus status={statuses.refused} onRetry={vi.fn()} onSettings={vi.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent('retrying in 0:15');
+    expect(screen.getByRole('status')).toHaveTextContent('Last update just now');
+    expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull();
   });
 
   it('ageWords', () => {
@@ -133,12 +134,17 @@ describe('FeedStatus in the app', () => {
   });
 
   it('Retry now asks the shell to poll; Open settings opens the settings panel', async () => {
-    const bridge = mockBridge(snapshot({ mode: 'live', dataStatus: statuses.badKey }));
     const user = userEvent.setup();
+    const retryBridge = mockBridge(snapshot({ mode: 'live', dataStatus: statuses.refused }));
+    const retry = render(<App bridge={retryBridge} />);
+    await waitFor(() => expect(retryBridge.getSettings).toHaveBeenCalled());
+    await user.click(screen.getByRole('button', { name: 'Retry now' }));
+    expect(retryBridge.retryData).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull();
+    retry.unmount();
+    const bridge = mockBridge(snapshot({ mode: 'live', dataStatus: statuses.noAdapter }));
     render(<App bridge={bridge} />);
     await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
-    await user.click(screen.getByRole('button', { name: 'Retry now' }));
-    expect(bridge.retryData).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: 'Open settings' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });

@@ -43,12 +43,12 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **Adapters** (`data::DataAdapter`) build `HttpRequest` descriptors and parse response bodies.
   Sensitive values (the video-platform key, stream headers) are a `Secret` with a redacted `Debug`
   and `Display`, so they can't leak through logs or panics.
-- **Polling budget** (`data::budget::PollPlanner`): one scoreboard call per board every 15 s
-  covers its games. Play-by-play and win probability are fetched only for high-leverage games (featured, red
+- **Polling cadence** (`data::budget::PollPlanner`): one scoreboard call per board on the user's
+  interval covers its games. Play-by-play and win probability are fetched only for high-leverage games (featured, red
   zone, close and late, just scored in the last 2 min, or a director FeatureScore ≥ 50), capped
-  at 3 games. Intervals stretch when the monthly budget runs low. Both intervals are Settings →
+  at 3 games. ESPN does not charge for calls, so the intervals do not stretch. Both intervals are Settings →
   Timing values (5–120 s, `BudgetConfig::SCOREBOARD_INTERVAL` / `PLAYS_INTERVAL`), applied to
-  the running poller.
+  the running poller. A 401, 403 or 429 still backs off and retries.
 - **Engine** (`engine::Engine`): ingest scoreboard, plays and win probability, then `tick(now)`.
   A tick runs the break detector per tile, then the director, and returns a `UiSnapshot`. That
   snapshot is the whole UI state: games, tiles, caption, dwell, the director's score list,
@@ -489,8 +489,7 @@ repo-wide name denylist) were removed on 2026-11-28. Agents must not re-add them
   network mark, a commercial) and checks the reader's confidence and hysteresis;
   `replay/watermark.rs` runs the harness with the reader simulated.
 - Replay: `cargo run -p endzone-core --bin replay` scores the director and break detector on a
-  synthetic Saturday, or on a CollegeFootballData-format slate you download yourself (an offline
-  file import; the app's live data is ESPN). It exits non-zero if the
+  synthetic Saturday, or on a fixture JSON you pass with `--fixture`. It exits non-zero if the
   featured tile was ever shown during a muted break. A sample report is in
   [`replay/sample-report.md`](replay/sample-report.md).
 - Security: `docs/SECURITY.md` lists the IPC surface, CSP and input rules.

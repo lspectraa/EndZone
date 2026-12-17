@@ -153,7 +153,10 @@ describe('Home', () => {
       />,
     );
     const sport = screen.getByRole('group', { name: 'Sport' });
-    expect(within(sport).getByRole('button', { name: /^CFB, / })).toHaveAttribute('aria-pressed', 'false');
+    expect(within(sport).getByRole('button', { name: /^NCAA Football, / })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
     await user.click(within(sport).getByRole('button', { name: 'NHL, 1 game, 1 live' }));
     const games = screen.getByRole('region', { name: 'All games' });
     expect(within(games).getByText('Ember Ridge')).toBeInTheDocument();
@@ -773,7 +776,7 @@ describe('Home', () => {
     );
     render(<Home games={games} onPlay={noop} onWatch={noop} />);
     expect(document.querySelectorAll('.home-card')).toHaveLength(GAME_LIST_CAP.desktopCards);
-    const more = screen.getByRole('button', { name: /Show 2 more · CFB/ });
+    const more = screen.getByRole('button', { name: /Show 2 more · NCAA Football/ });
     expect(more).toHaveClass('fbtn', 'gmore');
     await user.click(more);
     expect(screen.getByRole('button', { name: 'Show fewer' })).toBeInTheDocument();
@@ -1028,8 +1031,8 @@ describe('Home', () => {
       const games = screen.getByRole('region', { name: 'All games' });
       const heads = within(games).getAllByRole('heading', { level: 3 });
       expect(heads.map((h) => h.textContent)).toEqual([
-        'GPL Pro football · 1 game · 1 live',
-        'CFB College football · 1 game · 1 live',
+        'GPL NFL · 1 game · 1 live',
+        'NCAA Football 1 game · 1 live',
       ]);
       expect(screen.getByRole('button', { name: 'League' })).toHaveAttribute('aria-pressed', 'true');
     });
@@ -1048,7 +1051,7 @@ describe('Home', () => {
       });
       expect(chip).toHaveTextContent('MLB off');
       const strip = screen.getByRole('region', { name: 'MLB: off-season' });
-      expect(strip).toHaveTextContent('MLB' + 'Baseball · off-season · no games today');
+      expect(strip).toHaveTextContent('MLB' + 'off-season · no games today');
       expect(within(strip).queryAllByRole('listitem')).toHaveLength(0);
       // A league nobody follows and nobody plays stays out.
       expect(screen.queryByRole('note', { name: 'NHL: off-season' })).toBeNull();

@@ -75,10 +75,7 @@ impl fmt::Display for FetchFailure {
                 write!(f, "{host} is rate limiting (429); polling will slow down")
             }
             FetchFailure::Unauthorized { host, status } => {
-                write!(
-                    f,
-                    "{host} refused the request ({status}); check your API key"
-                )
+                write!(f, "{host} refused the request ({status})")
             }
             FetchFailure::Server { host, status } | FetchFailure::Http { host, status } => {
                 write!(f, "{host} answered {status}")
@@ -96,10 +93,8 @@ pub enum DataStatusKind {
     Offline,
     /// The data host asked us to slow down.
     RateLimited,
-    /// The data host refused the request (401/403). The wire name is from when a feed used an
-    /// API key; the UI still reads `bad_key`.
-    BadKey,
-    /// The host answered with an error or something the adapter couldn't read.
+    /// The host answered with an error, including a refused request (401/403), or something the
+    /// adapter couldn't read.
     AdapterError,
     /// The feed works but lists no games for today.
     NoGames,
@@ -227,7 +222,7 @@ impl DataHealth {
             FetchFailure::Timeout { .. } => (DataStatusKind::Offline, None, true),
             FetchFailure::RateLimited { .. } => (DataStatusKind::RateLimited, Some(429), false),
             FetchFailure::Unauthorized { status, .. } => {
-                (DataStatusKind::BadKey, Some(*status), false)
+                (DataStatusKind::AdapterError, Some(*status), false)
             }
             FetchFailure::Server { status, .. } | FetchFailure::Http { status, .. } => {
                 (DataStatusKind::AdapterError, Some(*status), false)
@@ -259,10 +254,10 @@ impl DataHealth {
         wait: Option<u64>,
     ) {
         // Requests sent in the same round fail together; only the first one escalates. A worse
-        // kind (a refusal, a rate limit) still replaces a milder one.
+        // kind (a rate limit) still replaces a milder one. A refused request is an adapter error
+        // and keeps the same backoff as any other error.
         let backing_off = now < self.retry_at;
         let rank = |k: DataStatusKind| match k {
-            DataStatusKind::BadKey => 3,
             DataStatusKind::RateLimited => 2,
             _ => 1,
         };
@@ -283,8 +278,6 @@ impl DataHealth {
             timed_out,
         });
         let delay = match kind {
-            // A keyless 403 is often a transient block, so it backs off and tries again.
-            DataStatusKind::BadKey => doubling(BACKOFF_FIRST_MS, BACKOFF_MAX_MS, self.rounds),
             DataStatusKind::RateLimited => wait
                 .unwrap_or_else(|| doubling(RATE_LIMIT_FIRST_MS, RATE_LIMIT_MAX_MS, self.rounds)),
             _ => doubling(BACKOFF_FIRST_MS, BACKOFF_MAX_MS, self.rounds),
@@ -339,15 +332,6 @@ impl DataHealth {
                 "Rate limited",
                 format!("{h} asked EndZone to slow down, so polling is paused. {shown}"),
                 vec![Recovery::RetryNow],
-            ),
-            DataStatusKind::BadKey => (
-                Severity::Error,
-                "Request refused",
-                format!(
-                    "{h} refused the request ({}). Try again later or pick another data adapter in Settings.",
-                    p.status.unwrap_or(403)
-                ),
-                vec![Recovery::OpenSettings, Recovery::RetryNow],
             ),
             _ => (
                 Severity::Warning,
@@ -500,20 +484,21 @@ mod tests {
             false,
         );
         let s = h.status(0).unwrap();
-        assert_eq!(s.kind, DataStatusKind::BadKey);
-        assert_eq!(s.severity, Severity::Error);
-        assert_eq!(s.title, "Request refused");
+        assert_eq!(s.kind, DataStatusKind::AdapterError);
+        assert_eq!(s.severity, Severity::Warning);
+        assert_eq!(s.title, "Data error");
         assert!(!s.message.contains("key"));
-        assert!(s.message.contains("(403)") && s.message.contains("Settings"));
-        assert_eq!(s.actions, vec![Recovery::OpenSettings, Recovery::RetryNow]);
+        assert!(s.message.contains("answered 403"));
+        assert!(s.message.contains("EndZone will retry"));
+        assert_eq!(s.actions, vec![Recovery::RetryNow]);
         assert!(!h.can_poll(0));
         assert!(
             h.can_poll(BACKOFF_FIRST_MS),
-            "a refusal retries; there is no key to replace"
+            "a refusal retries on the same backoff as any other error"
         );
         // A later offline blip from an in-flight request doesn't hide the refusal.
         h.record_failure(1_000, &off(), true);
-        assert_eq!(h.kind(), Some(DataStatusKind::BadKey));
+        assert_eq!(h.kind(), Some(DataStatusKind::AdapterError));
         h.retry_now();
         assert!(h.can_poll(2_000));
     }

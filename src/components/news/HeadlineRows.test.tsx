@@ -25,7 +25,15 @@ describe('HeadlineRows', () => {
   it('text-only items show the sport strip', () => {
     render(
       <HeadlineRows
-        cards={[card(), card({ id: 'n2', image: 'https://cdn.example.org/pic.jpg', sport: 'hockey', headline: 'A picture' })]}
+        cards={[
+          card(),
+          card({
+            id: 'n2',
+            image: 'https://cdn.example.org/pic.jpg',
+            sport: 'hockey',
+            headline: 'A picture',
+          }),
+        ]}
         count={2}
         variant="lane"
         now={0}
@@ -33,9 +41,9 @@ describe('HeadlineRows', () => {
         onAll={vi.fn()}
       />,
     );
-    expect(screen.getByText('CFB')).toBeInTheDocument();
+    expect(screen.getByText('NCAAF')).toBeInTheDocument();
     expect(document.querySelector('img')).toBeNull();
-    expect(screen.getByText('HKY')).toBeInTheDocument();
+    expect(screen.getByText('NHL')).toBeInTheDocument();
   });
 
   it('shows a cached picture and hides a remote one', () => {
@@ -50,6 +58,6 @@ describe('HeadlineRows', () => {
       />,
     );
     expect(document.querySelector('img')).toHaveAttribute('src', 'ezimg://localhost/abc');
-    expect(screen.queryByText('CFB')).toBeNull();
+    expect(screen.queryByText('NCAAF')).toBeNull();
   });
 });

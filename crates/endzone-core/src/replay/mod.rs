@@ -7,7 +7,6 @@
 
 #[cfg(test)]
 mod big_moments;
-pub mod cfbd;
 pub mod eval;
 #[cfg(test)]
 mod watermark;

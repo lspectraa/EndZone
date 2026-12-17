@@ -52,7 +52,7 @@ const DEMO_NEWS: NewsItem[] = [
     headline: 'Ember Ridge’s walk-on QB has three total TDs in his first start',
     teaser: 'The placeholder feed says he threw two and ran one. No article text is stored.',
     author: 'Placeholder desk',
-    categories: ['College football', 'Ember Ridge'],
+    categories: ['NCAA Football', 'Ember Ridge'],
     via: null,
     at: 1_700_000_000_000,
     atFromFeed: false,

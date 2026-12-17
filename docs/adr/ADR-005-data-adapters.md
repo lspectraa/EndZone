@@ -1,6 +1,6 @@
 # ADR-005: Data adapters — CFBD default, ESPN opt-in, polling budget
 
-**Status:** Accepted · 2026-11-14 · amended 2026-12-16 (CFBD removed, see the last addendum)
+**Status:** Accepted · 2026-11-14 · amended 2026-12-16 (CFBD removed) · amended 2026-12-17 (odds, every board, no monthly cap)
 
 ## Context
 CollegeFootballData (CFBD) has a documented API with live scoreboard, live plays (paid tier),
@@ -49,7 +49,20 @@ the sections above that make it the default are history.
 - **Feed health.** Each scoreboard round's first board is the one whose server errors mark the
   feed, so favorites without college football still report outages, and "No games today" counts
   every board. A 401/403 backs off and retries; there is no key to replace.
-- **Kept on purpose.** The polling budget (it protects ESPN too), the pregame model and the Upset
-  reason (no live source fills `Game.pregame` now; ESPN odds could), and the replay harness's
-  offline CFBD-format importer (`--cfbd-dir`; there is no ESPN-shaped importer yet). These are
-  open questions in `docs/OPEN_QUESTIONS.md`.
+- **Kept on purpose, then closed 2026-12-17.** See the next addendum.
+
+## Addendum (2026-12-17): odds, every board, no monthly cap
+
+Spectra's follow-up to ez-008.
+
+- **Pregame.** The odds already on an ESPN scoreboard fill `Game.pregame`. The Upset alert reads
+  that. A missing price leaves the field empty, so the alert does not fire.
+- **No favorites.** Every supported board is polled. A typed path replaces that sport's built-in
+  board. The paths are the ones recorded in `docs/ESPN_DATA.md`.
+- **No monthly budget.** The planner keeps the user's scoreboard and play-by-play intervals and
+  the high-leverage cap. It no longer counts calls or stretches intervals. 401, 403 and 429
+  still back off and retry. A refused request is an adapter error (`bad_key` is gone).
+- **Replay.** The offline CFBD-format importer (`--cfbd-dir`) is removed. Replay still runs a
+  synthetic slate or a fixture JSON.
+- **Old `cfbd` settings.** A stored adapter name of `cfbd` still loads as the demo, and a stored
+  `cfbdKey` is still dropped on the next save. There are no users to migrate further.

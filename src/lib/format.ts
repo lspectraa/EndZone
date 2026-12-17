@@ -3,20 +3,20 @@ import type { BaseballView, BreakState, GameView, Sport, TileView } from '../typ
 export function sportLabel(sport: Sport | undefined): string {
   switch (sport) {
     case 'hockey':
-      return 'Hockey';
+      return 'NHL';
     case 'basketball':
-      return 'Basketball';
+      return 'NBA';
     case 'college_basketball':
-      return 'College basketball';
+      return "NCAA Men's Basketball";
     case 'soccer':
-      return 'Soccer';
+      return 'Premier League';
     case 'pro_football':
-      return 'Pro football';
+      return 'NFL';
     case 'baseball':
-      return 'Baseball';
+      return 'MLB';
     case 'college_football':
     case undefined:
-      return 'College football';
+      return 'NCAA Football';
     default: {
       const never: never = sport;
       return never;

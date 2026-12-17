@@ -28,7 +28,7 @@ describe('StatsPanel', () => {
         })}
       />,
     );
-    expect(screen.getByText('2 stats · College basketball')).toBeInTheDocument();
+    expect(screen.getByText("2 stats · NCAA Men's Basketball")).toBeInTheDocument();
     const bars = [...container.querySelectorAll<HTMLElement>('.sx-b i')].map((i) => i.style.width);
     expect(bars).toEqual(['50%', '48%']);
     expect(screen.getByText('6/18')).toBeInTheDocument();

@@ -115,7 +115,7 @@ describe('First-run setup in the app (Blitz ez-007)', () => {
     // The Sports step shows what was already picked.
     await user.click(screen.getByRole('button', { name: /^Start( Enter)?$/ }));
     await user.click(screen.getByRole('button', { name: /^Next/ }));
-    expect(screen.getByRole('button', { name: 'Hockey, NHL' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'NHL' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('with a controller: LB / RB move between steps, Menu opens Settings over setup, B closes it first', async () => {

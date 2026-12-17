@@ -61,11 +61,12 @@ Each entry gives the default and where to change it.
 - **mpv for tuner / MPEG-TS streams.** The core builds the launch arguments and IPC messages
   (`sources::mpv`). The shell does not spawn mpv yet; those tiles show a "Needs mpv" note.
   Embedded libmpv is still deferred (ADR-004).
-- **ESPN only (ez-008, 2026-12-16).** The CollegeFootballData adapter was removed. Left open:
-  no live feed fills the pregame win probability now, so the Upset reason only fires in the demo
-  (ESPN scoreboards carry odds that could feed it); the replay harness still imports
-  CollegeFootballData-format slates offline (`--cfbd-dir`) because there is no ESPN-shaped
-  importer; and the monthly call budget, sized for that adapter's paid tier, still caps ESPN.
+- **ESPN only (ez-008, 2026-12-16; follow-up 2026-12-17).** The CollegeFootballData adapter was
+  removed. The three items left open then are closed: ESPN scoreboard odds fill the pregame
+  favorite for the Upset alert, the offline `--cfbd-dir` importer is gone, and there is no
+  monthly call budget. A 401, 403 or 429 still backs off and retries. With no favorite sports
+  every supported board is polled. League labels use the league's own name (the S8 row below
+  was the generic-label default; it is superseded).
 - **News in demo mode.** Since 2026-12-10 feeds (built-in and the user's) are polled in every
   mode, so demo mode shows real headlines; the fictional demo headlines show only until the
   first fetch succeeds. Clip playlists are still polled in live mode only.
@@ -89,7 +90,7 @@ four designer defaults (a)–(d). Each row is "Default chosen". The pull request
 | S5 | Pictures on mobile data | Off unless the user turns them on. Cached pictures still show |
 | S6 | Teaser length | Cards clamp with CSS. The summary shows the stored teaser (600 characters) |
 | S7 | Built-in set | Six feeds. ESPN baseball is built in and off |
-| S8 | Sport labels | Generic labels ("Pro BB", "Hockey"), no league names in the UI |
+| S8 | Sport labels | Generic labels ("Pro BB", "Hockey") shipped here. Superseded 2026-12-17: the UI uses the league's own name |
 | S9 | Phone 1+3 geometry | Keep the shipping side column. Narrow is by measured width |
 | S10 | Landscape Home filter bar | Hidden in landscape. It shows again in portrait |
 | S11 | Desktop hero height | 480 px |

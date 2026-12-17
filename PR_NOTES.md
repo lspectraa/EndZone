@@ -59,9 +59,10 @@ or your own authorised content only.
 - [ ] Settings → Data has Demo and ESPN site API only. Turn on the personal-use switch, then pick
       ESPN site API. Within about 15 s the ticker fills with the day's games. With no streams,
       4 data-only tiles are mapped to live games.
-- [ ] Favorite a sport other than college football only (say hockey). Its board is found and
-      polled, and college football games no longer appear. Unplug the network: the status line
-      says Offline for that board too.
+- [ ] With no favorite sports, every supported board is polled (NCAA Football, NFL, NCAA Men's
+      Basketball, NBA, NHL, MLB, Premier League).
+- [ ] Favorite one sport (say NHL). Only that board is polled, and the other leagues no longer
+      appear. Unplug the network: the status line says Offline for that board too.
 - [ ] On a day with live games, captions show the sport's reasons (red zone, close and late,
       swings), and the director never features a tile marked "In break".
 - [ ] A settings file from before ez-008 with `"dataAdapter": "cfbd"` and a `cfbdKey` opens in

@@ -10,9 +10,10 @@ The adapter is still opt-in and off by default, labelled personal use only.
 
 ## Boards
 
-The favorites list turns on one board per sport. College football's path is fixed. Every other
-path is the slug the scoreboard header returned for that league id. A path typed in Settings
-replaces the built-in one.
+The favorites list turns on one board per sport. With no favorites, every board below is polled.
+Each path is built in (the slug the scoreboard header returned for that league id). A path typed
+in Settings replaces that sport's built-in path. Learning a path is only for a board whose
+built-in path a test has turned off.
 
 | Sport | League id | Path the header returned | Query |
 |---|---|---|---|
@@ -66,7 +67,7 @@ reads these and ignores the rest.
 | `leagues[0].abbreviation` | Present on every board. | Every board: the game's `league`, the name on Home's league chips and sections (a name in code is only the fallback when a feed sends none). Soccer also: both teams' conference becomes that abbreviation ("Premier League", "MLS", "Ligue 1", "English FA Cup", "Eredivisie"), so the conference chip can filter a typed soccer board. |
 | `broadcasts[].names` | e.g. `["CBS"]`, `["SEC Network"]` | Broadcast labels. `geoBroadcasts` is a parallel list and is not read. |
 | `situation` | See each sport. | Down, distance, yards to go, red zone, possession team id, and `lastPlay.probability.homeWinPercentage` (0–1) when those keys exist. |
-| `competitions[].odds` | Often present: provider name, `details`, `spread`, `overUnder`, moneylines. Sometimes `[null]`. | Not parsed. There is no odds field on the game or in the UI. |
+| `competitions[].odds` | Often present: provider name, `details`, `spread`, `overUnder`, moneylines. Sometimes `[null]`. | The first usable row fills `Game.pregame` for the Upset alert. `spread` is the home point spread (negative = home favoured) and is kept for football and basketball captions. A moneyline (structured, or a `details` token with \|n\| ≥ 100) sets the win probability and is devigged when both sides have one. A null or unreadable row leaves no favorite. |
 | `season.type` | US sports: number 2 regular, 3 postseason. Soccer: a season id such as 14308, not 2 or 3. | 2 and 3 only. Soccer stays unset, so playoff stakes do not apply to a cup. |
 | `season.year` | 2026 for football, 2027 for the 2026-27 college basketball season. | Not used to build the request. |
 | `competitions[].details[]` | Soccer events (cards, goals). | Yellow and red flags, with the team id. Not read for other sports. |
@@ -159,7 +160,7 @@ The college week was 9 finals and 1 final in overtime (period 5). Pro football w
 (1:00, 4:05, 4:25, Sunday night, Monday night) and 1 final. `situation` was null on all of
 them, so down, distance, red zone and possession were not re-checked live. The parser still
 reads those keys; the synthetic scoreboard covers them. Broadcasts and odds were present on
-the scheduled pro games. Odds stay unused.
+the scheduled pro games. Odds fill the pregame favorite.
 
 ### Hockey
 

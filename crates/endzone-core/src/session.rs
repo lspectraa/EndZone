@@ -190,7 +190,8 @@ pub struct Prefs {
     pub favorite_sports: Vec<String>,
     /// Teams the user starred (SPEC §3.5 user-team bonus).
     pub favorite_teams: Vec<FavoriteTeam>,
-    /// Extra scoreboard paths. Empty means the college board only.
+    /// Extra scoreboard paths. Empty favorites poll every supported board; a typed path replaces
+    /// that sport's built-in board.
     pub espn_sport_paths: Vec<EspnSportPath>,
     /// Baseball: feature late no-hit and perfect-game bids ("No-hit watch").
     pub baseball_no_hit_watch: bool,
@@ -1123,13 +1124,13 @@ pub struct LivePoller {
 }
 
 impl LivePoller {
-    pub fn new(adapter: Box<dyn DataAdapter>, query: SlateQuery, used_this_month: u32) -> Self {
+    pub fn new(adapter: Box<dyn DataAdapter>, query: SlateQuery) -> Self {
         let health = DataHealth::new(match adapter.kind() {
             AdapterKind::Espn => "ESPN site API",
         });
         Self {
             adapter,
-            planner: PollPlanner::new(BudgetConfig::default(), used_this_month),
+            planner: PollPlanner::new(BudgetConfig::default()),
             query,
             pregame_due: true,
             last_scoreboard_games: 0,
@@ -1153,12 +1154,8 @@ impl LivePoller {
         self.adapter.detail_request_for(game_id, sport)
     }
 
-    pub fn used_this_month(&self) -> u32 {
-        self.planner.used_this_month()
-    }
-
     /// Change the scoreboard and play-by-play intervals now (Settings → Timing). The next
-    /// [`LivePoller::due`] plans with them; nothing is rebuilt and the month's count is kept.
+    /// [`LivePoller::due`] plans with them; nothing is rebuilt.
     pub fn set_poll_intervals(&mut self, budget: &BudgetConfig) {
         self.planner.cfg.scoreboard_interval_ms = budget.scoreboard_interval_ms;
         self.planner.cfg.plays_interval_ms = budget.plays_interval_ms;
@@ -1178,18 +1175,13 @@ impl LivePoller {
             return vec![];
         }
         let prios = engine.poll_priorities(now);
-        let live = prios.iter().filter(|p| p.live).count();
-        let hours_left = if live > 0 { 3.0 } else { 1.0 };
-        let boards = self.adapter.scoreboard_requests(&self.query).len() as u32;
-        self.planner.set_boards(boards);
         // ESPN summary calls for a game on a tile go out twice as often as the play-by-play
         // setting. Other games keep that setting.
         self.planner.set_watched_plays_rate(2);
-        let plan = self.planner.plan(now, &prios, hours_left);
+        let plan = self.planner.plan(now, &prios);
         let mut jobs = Vec::new();
         if plan.scoreboard {
             let reqs = self.adapter.scoreboard_requests(&self.query);
-            self.planner.charge((reqs.len() as u32).saturating_sub(1));
             self.lead_board = reqs.first().map(|(sport, _)| *sport);
             for (sport, request) in reqs {
                 jobs.push(PollJob {
@@ -2163,14 +2155,18 @@ mod tests {
 
     #[test]
     fn live_poller_backs_off_on_failures_and_reports_health() {
-        use crate::health::{DataStatusKind, FetchFailure, Recovery};
+        use crate::health::{DataStatusKind, FetchFailure};
         let fx = include_str!("../fixtures/espn/scoreboard.json");
         let host = "site.example.org";
         let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
-        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0), 0);
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
         let sb = PollTarget::Scoreboard(Sport::CollegeFootball);
         let first = p.due(1_000, &engine);
-        assert_eq!(first.len(), 2, "scoreboard plus the one-time team list");
+        assert_eq!(
+            first.len(),
+            14,
+            "every supported board and its one-time team list"
+        );
         assert!(first.iter().any(|j| j.target == sb));
         assert!(first
             .iter()
@@ -2213,8 +2209,8 @@ mod tests {
         let _ = p.ingest_response(&mut engine, 40_000, &sb, host, Err(&bad));
         assert!(p.due(41_000, &engine).is_empty());
         let st = p.health.status(40_000).unwrap();
-        assert_eq!(st.kind, DataStatusKind::BadKey);
-        assert!(st.actions.contains(&Recovery::OpenSettings));
+        assert_eq!(st.kind, DataStatusKind::AdapterError);
+        assert_eq!(st.actions, vec![crate::health::Recovery::RetryNow]);
         assert!(!p.due(10_000_000, &engine).is_empty());
         // An empty slate is an info line.
         p.ingest_response(&mut engine, 10_000_000, &sb, host, Ok("{\"events\":[]}"))
@@ -2238,7 +2234,7 @@ mod tests {
                 (Sport::Hockey, "ice/club".into()),
                 (Sport::Baseball, "diamond/pro".into()),
             ]);
-        let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0), 0);
+        let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0));
         let boards: Vec<Sport> = p
             .due(1_000, &engine)
             .into_iter()
@@ -2289,7 +2285,7 @@ mod tests {
     fn a_team_list_does_not_change_feed_health_and_keeps_off_day_teams() {
         use crate::health::FetchFailure;
         let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
-        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0), 0);
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
         let jobs = p.due(1_000, &engine);
         let teams = jobs
             .iter()
@@ -2303,7 +2299,7 @@ mod tests {
         assert_eq!(p.health.status(1_000), None);
         assert!(p.catalog().is_empty());
 
-        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0), 0);
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
         let jobs = p.due(1_000, &engine);
         let target = jobs
             .iter()
@@ -2336,14 +2332,14 @@ mod tests {
                 (Sport::Basketball, "court/pro".into()),
             ])),
             slate_query_for(1_794_679_200_000),
-            0,
         );
         let jobs = p.due(1_000, &engine);
         assert_eq!(
             jobs.iter()
                 .filter(|j| matches!(j.target, PollTarget::Scoreboard(_)))
                 .count(),
-            4
+            7,
+            "typed paths replace those boards; the rest stay on their built-in paths"
         );
         p.ingest(
             &mut engine,
@@ -2383,7 +2379,7 @@ mod tests {
     fn espn_play_by_play_for_a_watched_game_is_twice_as_often() {
         let fx = include_str!("../fixtures/espn/scoreboard.json");
         let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
-        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0), 0);
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
         let first = p.due(0, &engine);
         let sb = first
             .iter()
@@ -2414,14 +2410,20 @@ mod tests {
     fn live_poller_follows_the_budget_and_feeds_the_engine() {
         let fx = include_str!("../fixtures/espn/scoreboard.json");
         let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
-        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0), 0);
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
         let jobs = p.due(1_000, &engine);
-        assert_eq!(jobs.len(), 2, "scoreboard plus the one-time team list");
+        assert_eq!(
+            jobs.len(),
+            14,
+            "every supported board and its one-time team list"
+        );
         assert_eq!(
             jobs[0].target,
             PollTarget::Scoreboard(Sport::CollegeFootball)
         );
-        assert_eq!(jobs[1].target, PollTarget::Teams(Sport::CollegeFootball));
+        assert!(jobs
+            .iter()
+            .any(|j| j.target == PollTarget::Teams(Sport::CollegeFootball)));
         p.ingest(
             &mut engine,
             1_000,
@@ -2455,7 +2457,7 @@ mod tests {
         let fx = include_str!("../fixtures/espn/scoreboard.json");
         let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
         let adapter = EspnAdapter::new(true);
-        let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0), 120);
+        let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0));
         assert_eq!(p.poll_intervals(), (15_000, 15_000), "the old fixed values");
         let sb = |jobs: &[PollJob]| {
             jobs.iter()
@@ -2479,7 +2481,6 @@ mod tests {
         assert!(sb(&p.due(7_000, &engine)));
         assert!(!sb(&p.due(9_000, &engine)));
         assert!(sb(&p.due(12_000, &engine)));
-        assert!(p.used_this_month() > 120, "the month's count is kept");
     }
 
     #[test]
@@ -2625,7 +2626,7 @@ mod tests {
     fn unconfigured_adapter_makes_no_calls() {
         let engine = Engine::new(EngineMode::Live, EngineConfig::default());
         // ESPN before the personal-use notice is acknowledged.
-        let mut p = LivePoller::new(Box::new(EspnAdapter::new(false)), slate_query_for(0), 0);
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(false)), slate_query_for(0));
         assert!(p.due(0, &engine).is_empty());
     }
 

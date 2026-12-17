@@ -36,7 +36,7 @@ export function sportTabLabel(tab: SportTab): string {
   return SPORT_TAB_LABELS[tab];
 }
 
-/** The long generic name ("Pro football"); the same as the label when there is no shorter one. */
+/** The league name; the same string as the short label. */
 export function sportTabName(tab: SportTab): string {
   return SPORT_TAB_NAMES[tab];
 }
@@ -82,15 +82,15 @@ const FOLLOW_TAB: Readonly<Record<string, LeagueTab>> = {
 
 /**
  * Leagues the user follows: every favorite sport that has a league on Home and every extra
- * scoreboard they added. With no favorite sports the ESPN adapter polls its college board, so
- * that one counts too; once sports are picked only theirs are polled. A followed league with no
- * games today is off-season, not gone.
+ * scoreboard they added. With no favorite sports the ESPN adapter polls every supported board;
+ * once sports are picked only theirs are polled. A followed league with no games today is
+ * off-season, not gone.
  */
 export function followedTabs(
   favoriteSports: readonly string[],
   boards: readonly { sport: string }[],
 ): LeagueTab[] {
-  const have = new Set<LeagueTab>(favoriteSports.length === 0 ? ['cfb'] : []);
+  const have = new Set<LeagueTab>(favoriteSports.length === 0 ? LEAGUE_ORDER : []);
   for (const id of [...favoriteSports, ...boards.map((b) => b.sport)]) {
     const tab = FOLLOW_TAB[id];
     if (tab) have.add(tab);
@@ -126,7 +126,7 @@ export function gameLeagueName(g: GameView): string {
   return feedLeague(g) ?? LEAGUE_FALLBACK_NAMES[tab];
 }
 
-/** The generic sport name under a league name ("Pro football"); none when it would repeat it. */
+/** The league name under a feed nickname; none when it would repeat the title. */
 export function leagueSub(tab: LeagueTab, name: string): string | undefined {
   const sub = SPORT_TAB_NAMES[tab];
   return sub === name ? undefined : sub;

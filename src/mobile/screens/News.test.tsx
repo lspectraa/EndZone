@@ -179,7 +179,7 @@ describe('mobile News', () => {
     vi.mocked(none.getNews).mockResolvedValue(page([item({ sport: 'hockey', headline: 'Only hockey' })]));
     render(<News bridge={none} now={1_000} games={[]} onOpen={() => undefined} onFeeds={vi.fn()} />);
     await screen.findByText('Only hockey');
-    await user.click(screen.getByRole('tab', { name: 'CFB' }));
+    await user.click(screen.getByRole('tab', { name: 'NCAA Football' }));
     expect(screen.getByText(/No stories match/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(await screen.findByText('Only hockey')).toBeInTheDocument();
