@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { ageFrom, localImage, sportGlyph } from '../lib/newsFormat';
+import { NewsThumb } from '../components/news/NewsThumb';
+import { ageFrom } from '../lib/newsFormat';
+import { listLooks } from '../lib/thumb/looks';
+import { fillerThumb } from '../lib/thumb/newsSizes';
 import { useRowFit, type RowSpec } from '../lib/useRowFit';
 import type { NewsCard } from '../types';
+
+/** Two lines of the 12 px headline under a stacked thumbnail, the gap above them and the padding. */
+const NARROW_TITLE = 36;
 
 interface Props {
   /** This cell's own stories (disjoint from the other cells). */
@@ -32,12 +38,14 @@ function prefersReduced(): boolean {
   );
 }
 
-function specFor(narrow: boolean, controls: boolean, reduced: boolean): RowSpec {
+function specFor(narrow: boolean, controls: boolean, reduced: boolean, thumb: number): RowSpec {
+  const thumbH = Math.ceil((thumb * 9) / 16);
   return {
     header: controls ? 0 : 22,
     // The 44 px Next set button and its gap, only when motion is reduced (as on the desktop).
     footer: reduced ? 50 : 0,
-    row: narrow ? 44 : 64,
+    // A row is the thumbnail plus 2 px padding and the borders; a narrow row adds the headline.
+    row: narrow ? thumbH + 4 + NARROW_TITLE : thumbH + 4,
     gap: 6,
     padY: 8,
     max: controls ? 1 : narrow ? 2 : 3,
@@ -73,7 +81,8 @@ export function MobileHeadlineFiller({
     return () => observer.disconnect();
   }, []);
   const narrow = measured < 150;
-  const fit = useRowFit(ref, specFor(narrow, controls, reduced), height);
+  const thumb = fillerThumb(measured, narrow);
+  const fit = useRowFit(ref, specFor(narrow, controls, reduced, thumb), height);
   const rows = fit.rows;
   const pages = rows > 0 ? Math.max(1, Math.ceil(cards.length / rows)) : 1;
   const [turn, setTurn] = useState(0);
@@ -81,6 +90,7 @@ export function MobileHeadlineFiller({
   // The list or the room can shrink between snapshots; the page wraps instead of going blank.
   const page = turn % pages;
   const shown = rows > 0 ? cards.slice(page * rows, page * rows + rows) : [];
+  const looks = listLooks(shown.map((card) => card.id));
   useEffect(() => {
     if (reduced || held || rows < 1 || pages < 2) return;
     const id = window.setInterval(() => setTurn((n) => n + 1), ROTATE_MS);
@@ -116,8 +126,7 @@ export function MobileHeadlineFiller({
         </header>
       )}
       <ul>
-        {shown.map((card) => {
-          const image = localImage(card.image);
+        {shown.map((card, i) => {
           const age = ageFrom(now, card.at);
           return (
             <li key={card.id}>
@@ -126,13 +135,7 @@ export function MobileHeadlineFiller({
                 aria-label={`${card.source}, ${age}: ${card.headline}. Opens summary`}
                 onClick={() => onOpen(card.id)}
               >
-                {image ? (
-                  <img src={image} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
-                ) : (
-                  <span className="m-hfill-g" aria-hidden="true">
-                    {sportGlyph(card.sport)}
-                  </span>
-                )}
+                <NewsThumb story={card} width={thumb} look={looks[i]} className="m-hfill-t" />
                 {!narrow && (
                   <span className="m-hfill-m">
                     {card.source} · {age}

@@ -44,6 +44,7 @@ import { glyphFor } from './lib/input/activeInput';
 import { ControllerHints } from './components/ControllerHints';
 import { usePlaybackLife } from './lib/usePlaybackLife';
 import type { Command, DisplayMode, GameView, LinearChannel, Settings, UiSnapshot } from './types';
+import { publishNewsArt } from './lib/newsArtStore';
 
 function usePrefersReducedMotion(): boolean {
   const query =
@@ -502,6 +503,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
 
   const snapRef = useRef(snap);
   snapRef.current = snap;
+  // News thumbnails read team colours, logos and league marks from the snapshot (ez-012).
+  useEffect(() => publishNewsArt(snap), [snap]);
   const findingRef = useRef(false);
   const queued = useRef<GameView[][]>([]);
   const play = useCallback(

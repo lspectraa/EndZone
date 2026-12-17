@@ -46,9 +46,7 @@ describe('NewsSummary', () => {
   it('shows teaser, author, categories, never HTML', async () => {
     const bridge = mockBridge();
     vi.mocked(bridge.getNews).mockResolvedValue(page(view()));
-    render(
-      <NewsSummary id="n1" bridge={bridge} onClose={vi.fn()} onWatch={vi.fn()} openNews={vi.fn()} />,
-    );
+    render(<NewsSummary id="n1" bridge={bridge} onClose={vi.fn()} onWatch={vi.fn()} openNews={vi.fn()} />);
     expect(await screen.findByText(/A <b>teaser<\/b> with <script>alert\(1\)<\/script>/)).toBeInTheDocument();
     expect(screen.getByText('By Ada')).toBeInTheDocument();
     expect(screen.getByText('Rankings')).toBeInTheDocument();
@@ -61,6 +59,19 @@ describe('NewsSummary', () => {
     const foot = document.querySelector('.news-foot')?.textContent ?? '';
     expect(foot).toContain('Provided by ESPN.');
     expect(foot).toContain('Also in 1 other feed.');
+  });
+
+  it('heads the summary with the generated B2 art, not the feed picture', async () => {
+    const bridge = mockBridge();
+    vi.mocked(bridge.getNews).mockResolvedValue(
+      page(view({ headline: 'Coach fired after five seasons', image: 'ezimg://localhost/abc' })),
+    );
+    render(<NewsSummary id="n1" bridge={bridge} onClose={vi.fn()} onWatch={vi.fn()} openNews={vi.fn()} />);
+    await screen.findByText('By Ada');
+    const art = document.querySelector<HTMLElement>('.news-hero .nthumb');
+    expect(art?.querySelector('.nword')).toHaveTextContent('COACHING');
+    expect(art?.querySelector('.nsport')).toHaveTextContent('CFB');
+    expect(document.querySelector('img[src^="ezimg"]')).toBeNull();
   });
 
   it('Open article calls openNews(id)', async () => {

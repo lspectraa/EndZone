@@ -426,3 +426,21 @@ export function classifyHeadline(headline: string, sport: Sport | null): NewsCat
 export function namesFifa(headline: string): boolean {
   return /\bFIFA\b/i.test(headline ?? '');
 }
+
+/** Remembered categories, so a list redrawn every second does not run the patterns again. */
+const MEMO_MAX = 2000;
+const memo = new Map<string, NewsCategoryKey>();
+
+/** {@link classifyHeadline}, remembered per headline and sport. */
+export function categoryOf(headline: string, sport: Sport | null): NewsCategoryKey {
+  const key = `${sport ?? ''}|${headline}`;
+  const hit = memo.get(key);
+  if (hit) return hit;
+  const found = classifyHeadline(headline, sport);
+  memo.set(key, found);
+  if (memo.size > MEMO_MAX) {
+    const oldest = memo.keys().next().value;
+    if (oldest !== undefined) memo.delete(oldest);
+  }
+  return found;
+}

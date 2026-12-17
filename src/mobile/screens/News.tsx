@@ -2,11 +2,14 @@ import { useState } from 'react';
 import type { Bridge } from '../../bridge';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { sportLabel } from '../../lib/format';
-import { ageFrom, dayGroup, localImage, sportGlyph, type DayGroup } from '../../lib/newsFormat';
+import { ageFrom, dayGroup, type DayGroup } from '../../lib/newsFormat';
 import { SPORT_TAB_LABELS } from '../../lib/liveConfig';
 import type { SportTab } from '../../lib/sportTabs';
 import { usePagedNews } from '../../lib/useNews';
+import { listLooks } from '../../lib/thumb/looks';
+import { PHONE_CARD_THUMB } from '../../lib/thumb/newsSizes';
 import type { GameView, NewsFeedPref, NewsView, Sport } from '../../types';
+import { NewsThumb } from '../../components/news/NewsThumb';
 import { PageHead } from '../parts';
 
 const GROUPS: DayGroup[] = ['Today', 'Yesterday', 'Earlier'];
@@ -119,6 +122,10 @@ export function News({
     name,
     items: items.filter((item) => dayGroup(now, item.at) === name),
   })).filter((group) => group.items.length > 0);
+  // One list in reading order (ez-012 §8): no card shares a look with the card above it.
+  const order = groups.flatMap((group) => group.items);
+  const picked = listLooks(order.map((item) => item.id));
+  const looks = new Map(order.map((item, i) => [item.id, picked[i]]));
   const favs = favorites.slice(0, 4);
   const teams = [...new Set(all.flatMap((item) => item.teams))].slice(0, 40);
   if (team !== 'any' && !favs.some((t) => t.id === team) && !teams.includes(team)) teams.unshift(team);
@@ -259,6 +266,7 @@ export function News({
                     now={now}
                     game={games.find((g) => g.id === item.gameId)}
                     onOpen={onOpen}
+                    look={looks.get(item.id)}
                   />
                 </li>
               ))}
@@ -280,24 +288,19 @@ function PhoneCard({
   now,
   game,
   onOpen,
+  look,
 }: {
   item: NewsView;
   now: number;
   game?: GameView;
   onOpen: (id: string) => void;
+  look?: number;
 }) {
-  const image = localImage(item.image);
   const onNow = item.onTile != null || game?.status === 'in_progress';
   const extra = item.alsoIn.length;
   return (
     <button type="button" className="m-ncard" onClick={() => onOpen(item.id)}>
-      {image ? (
-        <img src={image} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
-      ) : (
-        <span className="m-ncard-g" aria-hidden="true">
-          {sportGlyph(item.sport)}
-        </span>
-      )}
+      <NewsThumb story={item} width={PHONE_CARD_THUMB} look={look} className="m-ncard-t" />
       <span className="m-ncard-b">
         <span className="m-ncard-m">
           {item.source} · {ageFrom(now, item.at)}

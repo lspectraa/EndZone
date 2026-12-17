@@ -57,6 +57,23 @@ const NEWS_TEXTURE_OPACITY: Readonly<Record<TextureName, number>> = {
   chevron: 0.18,
 };
 
+/**
+ * Paint of the drawn marks (the approved board values). These are art colours like the team
+ * fields, not theme colours, so they live with the painter.
+ */
+export const DRAWN_MARK = {
+  ring: '#0f1114',
+  ringLine: '#f3efe6',
+  ball: '#f6f3ec',
+  ballInk: '#15171b',
+  disc: '#15171b',
+  discLine: '#5b606b',
+  post: '#f3efe6',
+  chevron: '#ffb547',
+  rim: '#ffffff',
+  shade: '#000000',
+} as const;
+
 export interface NewsArtInput {
   id: string;
   headline: string;

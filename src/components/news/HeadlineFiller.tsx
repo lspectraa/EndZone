@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Rect } from '../../lib/slots';
 import { useRowFit, type RowSpec } from '../../lib/useRowFit';
+import { listLooks } from '../../lib/thumb/looks';
 import type { NewsCard } from '../../types';
+import { HEADLINE_THUMB } from '../../lib/thumb/newsSizes';
 import { HeadlineRow } from './HeadlineRows';
 
-// Matches news.css: a 24 px header and 6 px gaps, 56 px rows, 8 px padding plus 1 px borders.
-// The footer is only the 44 px Next set button when motion is reduced.
-const SPEC: RowSpec = { header: 30, footer: 0, row: 56, gap: 6, padY: 18, max: 24 };
+// Matches news.css: a 24 px header and 6 px gaps, 88 px rows (the 150 px B2 thumbnail is 84 px
+// tall, plus 2 px padding and 1 px borders), 8 px padding plus 1 px borders. The footer is only
+// the 44 px Next set button when motion is reduced.
+const SPEC: RowSpec = { header: 30, footer: 0, row: 88, gap: 6, padY: 18, max: 24 };
 const SPEC_REDUCED: RowSpec = { ...SPEC, footer: 50 };
 const ROTATE_MS = 20_000;
 
@@ -50,6 +53,7 @@ export function HeadlineFiller({
   // The list or the room can shrink between snapshots; the page wraps instead of going blank.
   const page = turn % pages;
   const shown = fillerWindow(cards, rows, stagger, page);
+  const looks = listLooks(shown.map((card) => card.id));
 
   useEffect(() => {
     if (reducedMotion || paused || rows < 1 || pages < 2) return;
@@ -57,8 +61,7 @@ export function HeadlineFiller({
     return () => window.clearInterval(id);
   }, [reducedMotion, paused, rows, pages]);
 
-  const origin =
-    cards.length === 0 ? 0 : ((Math.max(0, stagger) + page) * rows) % cards.length;
+  const origin = cards.length === 0 ? 0 : ((Math.max(0, stagger) + page) * rows) % cards.length;
   const wraps = shown.length > 0 && origin + shown.length > cards.length;
   const start = offset + origin + 1;
   const end = start + shown.length - 1;
@@ -108,18 +111,20 @@ export function HeadlineFiller({
             </header>
           )}
           <ul role="list">
-            {shown.map((card) => (
+            {shown.map((card, i) => (
               <li key={card.id}>
-                <HeadlineRow card={card} now={now} onOpen={onOpen} />
+                <HeadlineRow
+                  card={card}
+                  now={now}
+                  onOpen={onOpen}
+                  thumb={HEADLINE_THUMB.filler}
+                  look={looks[i]}
+                />
               </li>
             ))}
           </ul>
           {pages > 1 && fit.showFooter && reducedMotion && (
-            <button
-              type="button"
-              className="hl-fill-next"
-              onClick={() => setTurn((current) => current + 1)}
-            >
+            <button type="button" className="hl-fill-next" onClick={() => setTurn((current) => current + 1)}>
               Next set ›
             </button>
           )}

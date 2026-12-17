@@ -35,7 +35,7 @@ describe('MobileHeadlineFiller', () => {
         now={3_600_000}
         onOpen={() => undefined}
         width={120}
-        height={220}
+        height={240}
       />,
     );
     expect(screen.getByText('First story')).toBeInTheDocument();
@@ -43,6 +43,27 @@ describe('MobileHeadlineFiller', () => {
     expect(screen.queryByText('Third story')).not.toBeInTheDocument();
     expect(screen.queryByText(/ESPN/)).not.toBeInTheDocument();
     expect(screen.queryByText(/ago/)).not.toBeInTheDocument();
+    // A narrow cell stacks a smaller B2 thumbnail over the headline.
+    const thumbs = [...document.querySelectorAll<HTMLElement>('.nthumb')];
+    expect(thumbs.map((t) => t.dataset.w)).toEqual(['102', '102']);
+  });
+
+  it('draws the 128 px B2 thumbnail on each row, never the feed picture', () => {
+    render(
+      <MobileHeadlineFiller
+        cards={cards.map((c) => ({ ...c, image: 'ezimg://localhost/pic' }))}
+        now={0}
+        onOpen={() => undefined}
+        width={360}
+        height={400}
+      />,
+    );
+    const thumbs = [...document.querySelectorAll<HTMLElement>('.nthumb')];
+    expect(thumbs).toHaveLength(3);
+    expect(thumbs.every((t) => t.dataset.w === '128')).toBe(true);
+    expect(document.querySelector('img[src^="ezimg"]')).toBeNull();
+    expect(thumbs[0]?.querySelector('.nsport')).toHaveTextContent('CFB');
+    expect(thumbs[1]?.dataset.look).not.toBe(thumbs[0]?.dataset.look);
   });
 
   it('controls shown leaves one whole row', () => {
@@ -71,7 +92,7 @@ describe('MobileHeadlineFiller', () => {
           now={0}
           onOpen={() => undefined}
           width={120}
-          height={124}
+          height={240}
           reducedMotion={false}
         />,
       );
@@ -96,7 +117,7 @@ describe('MobileHeadlineFiller', () => {
           now={0}
           onOpen={() => undefined}
           width={120}
-          height={124}
+          height={240}
           reducedMotion
         />,
       );

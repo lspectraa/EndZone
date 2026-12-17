@@ -278,6 +278,40 @@ describe('NewsCard', () => {
     expect(screen.getByText('+2 sources')).toBeInTheDocument();
     expect(screen.getByText('Live · Tile 2')).toBeInTheDocument();
   });
+
+  it('shows the generated B2 thumbnail and the category, never the feed picture', () => {
+    render(
+      <NewsCard
+        now={0}
+        onOpen={vi.fn()}
+        item={story({
+          headline: 'Quarterback enters the transfer portal',
+          image: 'ezimg://localhost/abc',
+        })}
+      />,
+    );
+    const thumb = document.querySelector<HTMLElement>('.nc .nthumb');
+    expect(thumb?.dataset.w).toBe('232');
+    expect(thumb?.querySelector('.nword')).toHaveTextContent('PORTAL');
+    expect(thumb?.querySelector('.nsport')).toHaveTextContent('CFB');
+    expect(screen.getByText('Transfer portal + recruiting')).toBeInTheDocument();
+    expect(document.querySelector('img[src^="ezimg"]')).toBeNull();
+    expect(document.querySelector('.nc-strip')).toBeNull();
+  });
+});
+
+describe('News page looks', () => {
+  it('walks the whole list so no card shares a look with the card above it', async () => {
+    const now = new Date(2026, 11, 11, 15).getTime();
+    const items = Array.from({ length: 8 }, (_, i) =>
+      story({ id: `s${i}`, headline: `Story ${i}`, at: new Date(2026, 11, 11 - (i % 3), 9, i).getTime() }),
+    );
+    render(<Harness bridge={mockBridge()} now={now} items={items} />);
+    await screen.findByRole('heading', { name: 'Story 0' });
+    const looks = [...document.querySelectorAll<HTMLElement>('.nc .nthumb')].map((t) => t.dataset.look);
+    expect(looks).toHaveLength(8);
+    for (let i = 1; i < looks.length; i++) expect(looks[i]).not.toBe(looks[i - 1]);
+  });
 });
 
 describe('FeedAside', () => {
