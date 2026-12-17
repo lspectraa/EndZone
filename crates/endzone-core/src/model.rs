@@ -148,6 +148,25 @@ pub struct CatalogTeam {
     pub mascot: String,
 }
 
+/// The league mark a scoreboard sends for its league (ez-012). A news thumbnail with no
+/// confident team shows it at the sport level. Learned at runtime; nothing ships with the app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeagueMark {
+    pub sport: Sport,
+    /// The board's short league name ("NFL"), else its full name.
+    pub label: String,
+    /// The board's full league name. A soccer story uses the mark only when the headline and
+    /// this name both say FIFA.
+    pub name: String,
+    /// The mark for light backgrounds (https; the shell rewrites it to `ezlogo:`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
+    /// The mark drawn for dark backgrounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo_dark: Option<String>,
+}
+
 /// Seconds in one half of a soccer match.
 const SOCCER_HALF_SECS: u32 = 45 * 60;
 /// Seconds in one half of soccer extra time.

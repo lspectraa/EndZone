@@ -1114,9 +1114,15 @@ pub struct LivePoller {
     last_scoreboard_games: usize,
     /// Latest game count from each sport's scoreboard. An empty one doesn't hide the others.
     scoreboard_counts: BTreeMap<Sport, usize>,
+    /// When each sport's board was last read for its league mark (ez-012 news thumbnails).
+    league_mark_checked: BTreeMap<Sport, Millis>,
     /// Feed health: backoff and the status line (backlog item 6).
     pub health: DataHealth,
 }
+
+/// How often a scoreboard is read again for its league mark. The board's league can change when
+/// the user types another path; the mark rarely does otherwise.
+const LEAGUE_MARK_RECHECK_MS: Millis = 30 * 60_000;
 
 impl LivePoller {
     pub fn new(adapter: Box<dyn DataAdapter>, query: SlateQuery, used_this_month: u32) -> Self {
@@ -1135,6 +1141,7 @@ impl LivePoller {
             pregame_due: true,
             last_scoreboard_games: 0,
             scoreboard_counts: BTreeMap::new(),
+            league_mark_checked: BTreeMap::new(),
             health,
         }
     }
@@ -1146,6 +1153,11 @@ impl LivePoller {
     /// Teams from the league lists, including ones with no game on this date.
     pub fn catalog(&self) -> Vec<crate::model::CatalogTeam> {
         self.adapter.catalog()
+    }
+
+    /// How many teams the league lists hold so far (no copy).
+    pub fn catalog_len(&self) -> usize {
+        self.adapter.catalog_len()
     }
 
     /// ESPN summary for a non-football board. Football already gets this body with plays.
@@ -1330,6 +1342,16 @@ impl LivePoller {
                 }
                 engine.ingest_scoreboard(now, games);
                 self.scoreboard_counts.insert(*sport, n);
+                let due = self
+                    .league_mark_checked
+                    .get(sport)
+                    .is_none_or(|at| now.saturating_sub(*at) >= LEAGUE_MARK_RECHECK_MS);
+                if due {
+                    self.league_mark_checked.insert(*sport, now);
+                    if let Some(mark) = self.adapter.parse_league_mark(body, *sport) {
+                        engine.learn_league_mark(mark);
+                    }
+                }
                 self.last_scoreboard_games = self.scoreboard_counts.values().sum();
             }
             PollTarget::Pregame => {
@@ -2322,6 +2344,57 @@ mod tests {
             .adapter
             .plays_request_for("p1", Sport::ProFootball)
             .is_some());
+    }
+
+    #[test]
+    fn a_scoreboards_league_mark_reaches_the_snapshot() {
+        use crate::data::espn::EspnAdapter;
+        let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut p = LivePoller::new(
+            Box::new(EspnAdapter::new(true).with_sport_paths([(Sport::Hockey, "ice/club".into())])),
+            slate_query_for(0),
+            0,
+        );
+        let board = |file: &str| {
+            format!(
+                r#"{{"leagues":[{{"abbreviation":"ICL","name":"Ice Club League","logos":[{{"href":"https://cdn.example.org/{file}.png","rel":["default"]}}]}}],"events":[]}}"#
+            )
+        };
+        let hockey = PollTarget::Scoreboard(Sport::Hockey);
+        p.ingest(&mut engine, 1_000, &hockey, &board("one"))
+            .unwrap();
+        let snap = engine.tick(1_000);
+        assert_eq!(snap.league_marks.len(), 1);
+        assert_eq!(snap.league_marks[0].sport, Sport::Hockey);
+        assert_eq!(snap.league_marks[0].label, "ICL");
+        assert_eq!(
+            snap.league_marks[0].logo.as_deref(),
+            Some("https://cdn.example.org/one.png")
+        );
+
+        // The next boards are not read again for the mark until the recheck time.
+        p.ingest(&mut engine, 16_000, &hockey, &board("two"))
+            .unwrap();
+        assert_eq!(
+            engine.tick(16_000).league_marks[0].logo.as_deref(),
+            Some("https://cdn.example.org/one.png")
+        );
+        let later = 1_000 + LEAGUE_MARK_RECHECK_MS;
+        p.ingest(&mut engine, later, &hockey, &board("two"))
+            .unwrap();
+        assert_eq!(
+            engine.tick(later).league_marks[0].logo.as_deref(),
+            Some("https://cdn.example.org/two.png")
+        );
+        // A board with no mark keeps the one already learned.
+        p.ingest(
+            &mut engine,
+            later * 2,
+            &hockey,
+            r#"{"leagues":[{"abbreviation":"ICL"}],"events":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(engine.tick(later * 2).league_marks.len(), 1);
     }
 
     #[test]

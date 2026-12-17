@@ -20,8 +20,8 @@ use crate::director::{
 };
 use crate::media::Clip;
 use crate::model::{
-    BaseballState, BreakState, DetectionMode, Game, GameId, GameStatus, Millis, Side, SourceKind,
-    Sport, Team, Tile, WinProbPoint,
+    BaseballState, BreakState, DetectionMode, Game, GameId, GameStatus, LeagueMark, Millis, Side,
+    SourceKind, Sport, Team, Tile, WinProbPoint,
 };
 use crate::news::NewsCard;
 use serde::{Deserialize, Serialize};
@@ -307,6 +307,14 @@ pub struct UiSnapshot {
     /// Old snapshots default to empty, and the UI then sizes from the live tiles.
     #[serde(default)]
     pub auto_on: Vec<u8>,
+    /// The league mark each scoreboard sent (ez-012): sport-level news thumbnails show it when a
+    /// story names no confident team. Empty until a board with a mark arrives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub league_marks: Vec<LeagueMark>,
+    /// Starred teams from the league lists (set by the shell): a news thumbnail about a team
+    /// with no game on the board takes its colour and logo from here. Empty in demo mode.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub news_teams: Vec<crate::model::CatalogTeam>,
 }
 
 impl UiSnapshot {
@@ -517,6 +525,8 @@ pub struct Engine {
     auto_layout: AutoLayout,
     /// Which decoded tiles sample at the reduced rate, by director score (ez-006).
     sample_rates: SampleRates,
+    /// The league mark each sport's scoreboard sent, for sport-level news thumbnails (ez-012).
+    league_marks: BTreeMap<Sport, LeagueMark>,
 }
 
 /// Field position label from the scoreboard's view ("IWS 4", "GBU 38", "50").
@@ -729,6 +739,7 @@ impl Engine {
             slots: SlotLayer::default(),
             auto_layout: AutoLayout::default(),
             sample_rates: SampleRates::default(),
+            league_marks: BTreeMap::new(),
         }
     }
 
@@ -862,6 +873,11 @@ impl Engine {
             .retain(|idx, _| tiles.iter().any(|t| t.index == *idx));
         self.tiles = tiles;
         self.sources = sources;
+    }
+
+    /// Keep the league mark a sport's scoreboard sent (ez-012). A newer one replaces it.
+    pub fn learn_league_mark(&mut self, mark: LeagueMark) {
+        self.league_marks.insert(mark.sport, mark);
     }
 
     pub fn ingest_scoreboard(&mut self, now: Millis, games: Vec<Game>) {
@@ -2049,6 +2065,8 @@ impl Engine {
             slots: None,
             auto_style: AutoStyle::default(),
             auto_on: Vec::new(),
+            league_marks: self.league_marks.values().cloned().collect(),
+            news_teams: Vec::new(),
         };
         let mut snap = snap;
         snap.slots = self.slots.tick(&snap, &self.director.cfg);

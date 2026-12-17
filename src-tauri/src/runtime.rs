@@ -214,6 +214,9 @@ pub struct Runtime {
     detail_on_phone: bool,
     /// Last board signature relevance was computed against.
     news_board: String,
+    /// Starred teams found in the league lists, for news thumbnail logos (ez-012). Rebuilt with
+    /// the board signature.
+    news_teams: Vec<CatalogTeam>,
     /// Source entries removed in the last ten seconds, so Undo can put them back.
     /// Kept in memory only: closing the app makes a removal final.
     pending_removals: Vec<endzone_core::sources::entries::RemovedEntry>,
@@ -329,6 +332,7 @@ impl Runtime {
             detail_lease: None,
             detail_on_phone: cfg!(target_os = "android"),
             news_board: String::new(),
+            news_teams: Vec::new(),
             data_generation: 0,
             notice,
             pending_removals: Vec::new(),
@@ -1374,10 +1378,21 @@ impl Runtime {
                 },
             );
         }
+        snap.news_teams = self.news_teams.clone();
         if let Some(cache) = &self.logos {
             // The webview only ever gets local `ezlogo:` URLs; downloads run off this thread.
             cache.rewrite(&mut snap.games, now);
+            cache.rewrite_marks(&mut snap.league_marks, now);
+            cache.rewrite_news_teams(&mut snap.news_teams, now);
             cache.pump();
+        } else {
+            for m in &mut snap.league_marks {
+                m.logo = None;
+                m.logo_dark = None;
+            }
+            for t in &mut snap.news_teams {
+                t.logo = None;
+            }
         }
         self.apply_news(now, &mut snap);
         if let Some(cache) = &self.news_images {
@@ -2509,6 +2524,24 @@ fn final_closed_line(engine: &Engine, due: &[u8]) -> Option<String> {
     })
 }
 
+/// The league-list entry for each starred team (same id, and the same sport when the star has
+/// one). News thumbnails take its colour and logo when the team has no game on the board.
+fn starred_in(
+    catalog: &[CatalogTeam],
+    favourites: &[endzone_core::session::FavoriteTeam],
+) -> Vec<CatalogTeam> {
+    favourites
+        .iter()
+        .filter_map(|f| {
+            let sport = endzone_core::session::sport_for_favorite(&f.sport);
+            catalog
+                .iter()
+                .find(|t| t.id == f.id && sport.is_none_or(|s| s == t.sport))
+                .cloned()
+        })
+        .collect()
+}
+
 fn read_news_store(path: &std::path::Path) -> NewsStore {
     match std::fs::read_to_string(path) {
         Ok(text) => NewsStore::from_json(&text),
@@ -2809,7 +2842,7 @@ impl Runtime {
     }
 
     fn note_board(&mut self, now: Millis) {
-        let sig = self
+        let mut sig = self
             .last
             .as_ref()
             .map(|s| {
@@ -2819,13 +2852,27 @@ impl Runtime {
                     .collect::<String>()
             })
             .unwrap_or_default();
+        // The confidence rule reads the league lists and the starred teams too (ez-012): a list
+        // that arrives or a new star re-reads the stored stories.
+        let lists = match &self.mode {
+            Mode::Live {
+                poller: Some(p), ..
+            } => p.catalog_len(),
+            _ => 0,
+        };
+        sig.push_str(&format!("|{lists}"));
+        for f in &self.stored.prefs.favorite_teams {
+            sig.push_str(&format!("|{}:{}", f.sport, f.id));
+        }
         if sig == self.news_board {
             return;
         }
         self.news_board = sig;
         let games = self.board_games();
         let favs = self.favourite_teams();
-        let directory = self.team_directory();
+        let catalog = self.catalog_teams();
+        self.news_teams = starred_in(&catalog, &self.stored.prefs.favorite_teams);
+        let directory = news::relevance::TeamDirectory::from_catalog(&catalog);
         let matcher = news::relevance::Matcher::new(&games, &favs, &directory);
         for item in &mut self.news_store.items {
             matcher.annotate(item, now);
@@ -2936,12 +2983,14 @@ impl Runtime {
     /// The league lists the data feed has sent, for the news confidence rule (longer names,
     /// shared mascots). Empty in demo mode and until a list arrives.
     fn team_directory(&self) -> news::relevance::TeamDirectory {
+        news::relevance::TeamDirectory::from_catalog(&self.catalog_teams())
+    }
+
+    /// The live feed's league lists (remote logo URLs). Empty in demo mode.
+    fn catalog_teams(&self) -> Vec<CatalogTeam> {
         match &self.mode {
-            Mode::Demo { .. } => news::relevance::TeamDirectory::new(),
-            Mode::Live { poller, .. } => poller
-                .as_ref()
-                .map(|p| news::relevance::TeamDirectory::from_catalog(&p.catalog()))
-                .unwrap_or_default(),
+            Mode::Demo { .. } => Vec::new(),
+            Mode::Live { poller, .. } => poller.as_ref().map(|p| p.catalog()).unwrap_or_default(),
         }
     }
 
@@ -5354,5 +5403,45 @@ mod tests {
         assert!(!r.meter_refresh_due(5_000 + 59_000));
         assert!(r.meter_refresh_due(5_000 + 60_000));
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn starred_teams_are_found_in_the_league_lists_by_sport() {
+        use endzone_core::session::FavoriteTeam;
+        let entry = |id: &str, sport: Sport| CatalogTeam {
+            id: id.into(),
+            name: format!("Team {id}"),
+            abbr: "TM".into(),
+            sport,
+            color: "#123456".into(),
+            logo: Some(format!("https://cdn.example.org/{id}.png")),
+            location: String::new(),
+            mascot: String::new(),
+        };
+        let catalog = vec![
+            entry("7", Sport::Hockey),
+            entry("7", Sport::CollegeFootball),
+            entry("8", Sport::Baseball),
+        ];
+        let fav = |id: &str, sport: &str| FavoriteTeam {
+            id: id.into(),
+            name: String::new(),
+            abbr: String::new(),
+            sport: sport.into(),
+        };
+        let found = starred_in(
+            &catalog,
+            &[
+                fav("7", "college_football"),
+                fav("8", ""),
+                fav("9", "hockey"),
+            ],
+        );
+        assert_eq!(found.len(), 2, "a star not in the lists is skipped");
+        assert_eq!(
+            (found[0].id.as_str(), found[0].sport),
+            ("7", Sport::CollegeFootball)
+        );
+        assert_eq!(found[1].id, "8", "a star with no sport matches by id");
     }
 }

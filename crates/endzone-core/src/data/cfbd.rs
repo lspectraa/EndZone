@@ -679,6 +679,10 @@ impl DataAdapter for CfbdAdapter {
         self.roster.teams.clone()
     }
 
+    fn catalog_len(&self) -> usize {
+        self.roster.teams.len()
+    }
+
     fn pregame_request(&self, q: &SlateQuery) -> Option<HttpRequest> {
         let mut path = format!("/metrics/wp/pregame?year={}", q.year);
         if let Some(w) = q.week {

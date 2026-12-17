@@ -541,9 +541,43 @@ struct EspnLeague {
     abbreviation: String,
     #[serde(default)]
     name: String,
+    /// League mark variants (`rel` tags such as `"default"` and `"dark"`). News thumbnails show
+    /// it at the sport level (ez-012).
+    #[serde(default, deserialize_with = "skip_bad")]
+    logos: Vec<EspnLogo>,
+}
+
+/// Only the `leagues[]` of a scoreboard, for the league mark. The events are skipped unread.
+#[derive(Debug, Deserialize)]
+struct LeaguesOnly {
+    #[serde(default, deserialize_with = "skip_bad")]
+    leagues: Vec<EspnLeague>,
 }
 
 impl EspnLeague {
+    /// The mark for a light background and the one for a dark background (https only). A list
+    /// with only one variant fills the other.
+    fn marks(&self) -> (Option<String>, Option<String>) {
+        let https = crate::data::parse::https_logo;
+        let tagged = |tag: &str| {
+            self.logos
+                .iter()
+                .find(|l| l.rel.iter().any(|r| r.eq_ignore_ascii_case(tag)))
+                .and_then(|l| https(Some(&l.href)))
+        };
+        let dark = tagged("dark");
+        let light = tagged("default")
+            .or_else(|| {
+                self.logos
+                    .iter()
+                    .filter(|l| !l.rel.iter().any(|r| r.eq_ignore_ascii_case("dark")))
+                    .find_map(|l| https(Some(&l.href)))
+            })
+            .or_else(|| dark.clone());
+        let dark = dark.or_else(|| light.clone());
+        (light, dark)
+    }
+
     /// The short name, else the full one. Empty when the feed has neither.
     fn label(&self) -> &str {
         let short = self.abbreviation.trim();
@@ -2026,6 +2060,25 @@ impl DataAdapter for EspnAdapter {
         });
         teams
     }
+
+    fn catalog_len(&self) -> usize {
+        self.roster.values().map(Vec::len).sum()
+    }
+
+    fn parse_league_mark(&self, body: &str, sport: Sport) -> Option<crate::model::LeagueMark> {
+        let board: LeaguesOnly = serde_json::from_str(body).ok()?;
+        let league = board.leagues.first()?;
+        let (logo, logo_dark) = league.marks();
+        logo.as_ref()?;
+        let clip = |s: &str| s.chars().take(60).collect::<String>();
+        Some(crate::model::LeagueMark {
+            sport,
+            label: clip(league.label()),
+            name: clip(league.name.trim()),
+            logo,
+            logo_dark,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -3169,5 +3222,66 @@ mod tests {
             .take_roster(600_000)
             .iter()
             .any(|(sport, _)| *sport == Sport::CollegeFootball));
+    }
+
+    #[test]
+    fn a_scoreboard_league_mark_is_learned_with_both_variants() {
+        let a = EspnAdapter::new(true);
+        let body = r#"{"leagues":[{"abbreviation":"GPL","name":"Gridiron Pro League","logos":[
+            {"href":"https://cdn.example.org/leagues/500/gpl.png","rel":["full","default"]},
+            {"href":"https://cdn.example.org/leagues/500-dark/gpl.png","rel":["full","dark"]}]}],
+            "events":[]}"#;
+        let mark = a
+            .parse_league_mark(body, Sport::ProFootball)
+            .expect("a mark");
+        assert_eq!(mark.sport, Sport::ProFootball);
+        assert_eq!(mark.label, "GPL");
+        assert_eq!(mark.name, "Gridiron Pro League");
+        assert_eq!(
+            mark.logo.as_deref(),
+            Some("https://cdn.example.org/leagues/500/gpl.png")
+        );
+        assert_eq!(
+            mark.logo_dark.as_deref(),
+            Some("https://cdn.example.org/leagues/500-dark/gpl.png")
+        );
+    }
+
+    #[test]
+    fn a_league_mark_needs_an_https_logo() {
+        let a = EspnAdapter::new(true);
+        let one = r#"{"leagues":[{"name":"Ice Club","logos":[{"href":"https://cdn.example.org/ice.png","rel":["full"]}]}]}"#;
+        let mark = a.parse_league_mark(one, Sport::Hockey).expect("a mark");
+        assert_eq!(mark.label, "Ice Club", "no short name: the full one");
+        assert_eq!(mark.logo, mark.logo_dark, "one variant fills both");
+        for body in [
+            r#"{"leagues":[{"abbreviation":"X","logos":[{"href":"http://cdn.example.org/x.png"}]}]}"#,
+            r#"{"leagues":[{"abbreviation":"X","logos":[]}]}"#,
+            r#"{"leagues":[{"abbreviation":"X"}]}"#,
+            r#"{"leagues":[]}"#,
+            r#"{"events":[]}"#,
+            "not json",
+        ] {
+            assert!(a.parse_league_mark(body, Sport::Hockey).is_none(), "{body}");
+        }
+    }
+
+    #[test]
+    fn the_scoreboard_still_parses_with_league_marks() {
+        let a = EspnAdapter::new(true);
+        let mut v: serde_json::Value = serde_json::from_str(SCOREBOARD).unwrap();
+        v["leagues"] = serde_json::json!([{
+            "abbreviation": "GPL",
+            "logos": [{"href": "https://cdn.example.org/l.png", "rel": ["default"]}, {"bad": 1}]
+        }]);
+        let with_marks = v.to_string();
+        let plain = a.parse_scoreboard(SCOREBOARD).unwrap();
+        let marked = a.parse_scoreboard(&with_marks).unwrap();
+        assert_eq!(plain.len(), marked.len());
+        assert!(!marked.is_empty());
+        let mark = a
+            .parse_league_mark(&with_marks, Sport::CollegeFootball)
+            .unwrap();
+        assert_eq!(mark.logo.as_deref(), Some("https://cdn.example.org/l.png"));
     }
 }

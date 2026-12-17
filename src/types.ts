@@ -431,6 +431,8 @@ export interface NewsCard {
   image: string | null;
   sport: Sport | null;
   teams: string[];
+  /** The teams the confidence rule kept (ez-012): only these show a logo on the thumbnail. */
+  teamsConfident?: string[];
   gameId: string | null;
   yourTeam: boolean;
   onTile: number | null;
@@ -455,6 +457,8 @@ export interface NewsItem {
   image: string | null;
   sport: Sport | null;
   teams: string[];
+  /** The teams the confidence rule kept (ez-012): only these show a logo on the thumbnail. */
+  teamsConfident?: string[];
   gameId: string | null;
   alsoIn: string[];
 }
@@ -575,6 +579,22 @@ export interface UiSnapshot {
    * from the live tiles. An empty list is a settled "nobody is on".
    */
   autoOn?: number[];
+  /**
+   * League marks the scoreboards sent (ez-012), as local `ezlogo:` URLs once cached. A news
+   * thumbnail with no confident team shows its sport's mark. Absent until a board sends one.
+   */
+  leagueMarks?: LeagueMark[];
+  /** Starred teams from the league lists, for news thumbnails of teams with no game on the board. */
+  newsTeams?: RosterTeam[];
+}
+
+/** A scoreboard's league mark (ez-012). Logos are local cache URLs, or null until cached. */
+export interface LeagueMark {
+  sport: Sport;
+  label: string;
+  name: string;
+  logo?: string | null;
+  logoDark?: string | null;
 }
 
 /** Auto's shape: a main tile plus the rest, or equal tiles. */

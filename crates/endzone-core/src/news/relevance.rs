@@ -810,7 +810,7 @@ mod tests {
             "Volunteers",
             "Tennessee",
         );
-        let games = board(Sport::CollegeFootball, &[tennessee.clone()]);
+        let games = board(Sport::CollegeFootball, std::slice::from_ref(&tennessee));
         let mut item = story(
             Sport::CollegeFootball,
             "Middle Tennessee hires a new defensive coordinator",
