@@ -38,7 +38,7 @@ import { Dialog } from './Dialog';
 import { AddFeed } from './news/AddFeed';
 import { FavoriteTeams } from './SettingsPanel';
 import { BigSwitch } from './settings/controls';
-import { AddBox, AUTHORIZED } from './settings/SourcesSection';
+import { AddBox } from './settings/SourcesSection';
 
 /** The last controller button pressed on setup step 8 (its live test). */
 export interface PadPress {
@@ -408,10 +408,11 @@ export function Setup(p: Props) {
             onSaved={(st) => p.onSources(st.sources.length)}
           />
         </div>
-        <p className="su-note">
-          {p.sources ? `${p.sources} ${p.sources === 1 ? 'stream' : 'streams'} so far. ` : ''}
-          <b>{AUTHORIZED}</b>
-        </p>
+        {p.sources ? (
+          <p className="su-note">
+            {p.sources} {p.sources === 1 ? 'stream' : 'streams'} so far.
+          </p>
+        ) : null}
       </>
     ),
     layout: () => (

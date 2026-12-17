@@ -288,7 +288,8 @@ export function Home({
           </button>
         </div>
       )}
-      <section className="m-onmv" aria-labelledby="m-onmv-h">
+      {shown.length > 0 && (
+        <section className="m-onmv" aria-labelledby="m-onmv-h">
         <h2 id="m-onmv-h" className="m-cardh">
           On the multiview <small>{shown.length} playing</small>
         </h2>
@@ -336,9 +337,9 @@ export function Home({
               </li>
             );
           })}
-          {shown.length === 0 && <li className="m-empty">Nothing playing yet. Pick a game below.</li>}
         </ul>
-      </section>
+        </section>
+      )}
       {snap.scores.length > 0 && (
         <div className="m-lqueue">
           <DirectorQueue
@@ -350,24 +351,6 @@ export function Home({
           />
         </div>
       )}
-      <PhoneChannels
-        channels={channels}
-        rows={rows}
-        pinned={pinned}
-        pinnedOnly={pinnedOnly}
-        pendingId={pendingId}
-        onPin={(key) =>
-          setPinned((cur) => {
-            const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
-            savePinned(next);
-            return next;
-          })
-        }
-        onPinnedOnly={setPinnedOnly}
-        onWatch={(ch) => onWatchChannel?.(ch)}
-        onDetails={(g) => setSheet(g.id)}
-        onSources={onSources}
-      />
       <PhoneWorth picks={picks} c={ctx} />
       <PhoneYourTeams games={snap.games} c={ctx} />
       <PhoneAllGames
@@ -407,6 +390,24 @@ export function Home({
             </div>
           )
         }
+      />
+      <PhoneChannels
+        channels={channels}
+        rows={rows}
+        pinned={pinned}
+        pinnedOnly={pinnedOnly}
+        pendingId={pendingId}
+        onPin={(key) =>
+          setPinned((cur) => {
+            const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
+            savePinned(next);
+            return next;
+          })
+        }
+        onPinnedOnly={setPinnedOnly}
+        onWatch={(ch) => onWatchChannel?.(ch)}
+        onDetails={(g) => setSheet(g.id)}
+        onSources={onSources}
       />
       {chosen.length > 0 && (
         <div className="m-tray pick" role="region" aria-label="Selected games">
@@ -461,6 +462,7 @@ function HeroCard({ g, snap }: { g: GameView; snap: UiSnapshot }) {
         </p>
         <div className="bb-score">
           <b>{hide ? '–' : g.awayScore}</b>
+          <span className="bb-dash">–</span>
           <b>{hide ? '–' : g.homeScore}</b>
         </div>
         <p className="bb-names">

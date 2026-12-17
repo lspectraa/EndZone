@@ -82,6 +82,11 @@ describe('marquee card stylesheet', () => {
     expect(parseFloat(star.height ?? '0')).toBeGreaterThanOrEqual(24);
   });
 
+  it('gives the art a size container so a team mark can scale with the banner', () => {
+    // cqw / cqh on the mark are the banner box, not the window.
+    expect(rule(desk, '.thumb-art')['container-type']).toBe('size');
+  });
+
   it('stretches the billboard art over its whole box', () => {
     const frame = rule(desk, '.billboard .bb-art > .mq-frame');
     expect(frame.position).toBe('absolute');

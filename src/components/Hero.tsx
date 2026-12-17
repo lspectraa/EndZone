@@ -32,6 +32,8 @@ interface Props {
   onToggleTeam?: (team: FavoriteTeam) => void;
   /** The card's menu: the game sheet. */
   onOpen?: (game: GameView) => void;
+  /** Stadium and city, from the game summary. */
+  venue?: string | null;
 }
 
 /** Checkbox a home surface uses to add a game to the multiview batch. */
@@ -117,6 +119,7 @@ export function Hero({
   favorites = [],
   onToggleTeam,
   onOpen,
+  venue = null,
 }: Props) {
   const { game: g, tile, program } = pick;
   const menuProps = useItemMenu();
@@ -183,19 +186,19 @@ export function Hero({
         </p>
         <div className="bb-score">
           {score('away')}
+          <span className="bb-dash">–</span>
           {score('home')}
         </div>
         <p className="bb-names">
           <span>{g.away.name}</span>
           <span>{g.home.name}</span>
         </p>
+        {venue ? <p className="bb-venue">{venue}</p> : null}
         <div className="hd">
           <span className="spk">
             <SportIcon sport={sportLabel(g.sport)} />
             {sportLabel(g.sport)}
           </span>
-          {/* Where the stream comes from: the user's own sources, never a network name (Blitz). */}
-          <span className="tag">From your sources</span>
           {zone ? <span className="tag">▲ {zone}</span> : null}
           {reason ? <span className="tag amber">{reason}</span> : null}
           {paused ? <span className="tag paper">{paused}</span> : null}

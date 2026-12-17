@@ -20,7 +20,6 @@ describe('format helpers', () => {
       new Intl.DateTimeFormat(undefined, {
         hour: 'numeric',
         minute: '2-digit',
-        timeZoneName: 'short',
       }).format(new Date(ms));
     const dayOf = (ms: number) =>
       new Intl.DateTimeFormat(undefined, {

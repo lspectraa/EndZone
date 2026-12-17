@@ -55,7 +55,6 @@ export function NoGamesOn({ variant, parked, firstRun, onHome, cause }: Props) {
         <button ref={home} type="button" className="fbtn pri" onClick={onHome}>
           Go to Home
         </button>
-        <p className="nogames-n">Stories only fill spare tiles next to games, so none are shown here.</p>
         {firstRun && (
           <p className="nogames-n">
             {variant === 'desktop'

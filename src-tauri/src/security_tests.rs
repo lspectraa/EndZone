@@ -711,15 +711,6 @@ fn the_provider_window_doc_stays_in_one_piece() {
 }
 
 #[test]
-fn the_sources_panel_shows_the_cores_drm_notice() {
-    // Dec 8 audit E9: the panel retyped the sentence instead of sharing it.
-    let panel = include_str!("../../src/components/settings/SourcesSection.tsx");
-    let quoted = format!("'{}'", endzone_core::sources::DRM_NOTICE);
-    assert!(panel.contains(&quoted), "DRM_NOTICE differs from the core");
-    assert!(panel.contains("{DRM_NOTICE}"));
-}
-
-#[test]
 fn the_picture_download_doc_states_the_proxy_rule() {
     // 2026-12-12 audit E1: the doc said "public addresses only" with no word on proxies.
     let security = include_str!("../../docs/SECURITY.md");

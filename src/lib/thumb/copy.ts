@@ -25,26 +25,6 @@ export function dayPill(startsAt: number | null | undefined, now = Date.now()): 
   return new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(new Date(startsAt));
 }
 
-/** Football and soccer say kickoff. Every other sport says tip / start. */
-export function startWord(sport: Sport | undefined): string {
-  switch (sport) {
-    case 'college_football':
-    case 'pro_football':
-    case 'soccer':
-    case undefined:
-      return 'Kickoff';
-    case 'basketball':
-    case 'college_basketball':
-    case 'baseball':
-    case 'hockey':
-      return 'Tip / start';
-    default: {
-      const never: never = sport;
-      return never;
-    }
-  }
-}
-
 function regulation(sport: Sport | undefined): number {
   switch (sport) {
     case 'hockey':
@@ -101,5 +81,5 @@ export function cardLine(game: GameView, now = Date.now()): CardLine {
   const paused = pausedLine(game.status);
   if (paused) return { reason: '', rest: paused };
   const reason = gameReason(game);
-  return { reason, rest: 'from your sources' };
+  return { reason, rest: '' };
 }

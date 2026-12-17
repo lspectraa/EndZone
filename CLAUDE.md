@@ -6,8 +6,8 @@
 
 - Source restrictions were intentionally removed at the owner's request on 2026-11-28.
   Do not re-add them, and do not treat the old portfolio-safe rails as hard rules.
-- Keep the acknowledgments: the sources notice "Only add sources you're authorized to use."
-  and the ESPN "personal use only" gate, which falls back to Demo until acknowledged.
+- Keep the ESPN "personal use only" gate, which falls back to Demo until acknowledged.
+  Do not put the sources authorization or DRM notice back on the sources screen.
 - News feeds: built-in ESPN/Yahoo Sports feeds and showing teasers, thumbnails, dates, authors
   and categories were approved by the owner on 2026-12-10 (ADR-015). Do not render article
   bodies (`content:encoded`, Atom `<content>`) unless Spectra decides otherwise.

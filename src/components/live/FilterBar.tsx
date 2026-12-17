@@ -3,10 +3,10 @@ import type { LiveFilters } from '../../lib/liveFilters';
 import type { LeagueChip } from '../../lib/sportTabs';
 
 const JUMPS: { id: string; label: string }[] = [
-  { id: 'sec-channels', label: 'Channels' },
   { id: 'sec-worth', label: 'Worth a look' },
   { id: 'sec-teams', label: 'Your teams' },
   { id: 'sec-games', label: 'All games' },
+  { id: 'sec-channels', label: 'Channels' },
 ];
 
 function chipLabel(id: string): string {

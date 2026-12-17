@@ -20,7 +20,43 @@ function paint(over: Partial<ThumbRequest> = {}) {
   });
 }
 
+/** Square side of a team mark: the paint frame's width share, capped by the banner height. */
+function markExtent(box: number, height: number, logo: boolean, y = 40): string {
+  const r = Math.min(height * 0.21, box * 0.12);
+  const size = logo ? r * 2.25 : r * 2;
+  const span = Math.round((size / box) * 100 * 1000) / 1000;
+  const cap = 2 * Math.min(y, 100 - y) - 8;
+  return `min(${span}cqw, ${cap}cqh)`;
+}
+
 describe('GameThumb', () => {
+  it('grows a team mark evenly when the banner is wider than its paint frame', () => {
+    const width = 749;
+    const height = 214;
+    const { container } = render(
+      <GameThumb
+        paint={paint({
+          width,
+          height,
+          away: { id: 'a', abbr: 'VAN', color: '#003366', logo: LOGO },
+        })}
+      />,
+    );
+    const logo = container.querySelector('[data-team="VAN"]') as HTMLElement;
+    const mono = container.querySelector('[data-team="IWS"]') as HTMLElement;
+    // One length for both axes. A wider window then grows the disc evenly
+    // instead of stretching it; the height term only keeps it on the banner.
+    expect(logo.style.width).toBe(markExtent(width, height, true));
+    expect(logo.style.height).toBe(logo.style.width);
+    // The width share is a percentage of the banner. Missing the ×100
+    // collapses the disc to a fraction of a pixel.
+    expect(Number(logo.style.width.match(/min\(([\d.]+)cqw/)?.[1])).toBeGreaterThan(5);
+    expect(mono.style.width).toBe(markExtent(width, height, false));
+    expect(mono.style.height).toBe(mono.style.width);
+    // The rink and the colour fields still stretch to the box.
+    expect(container.querySelector('svg.tsvg')).toHaveAttribute('preserveAspectRatio', 'none');
+  });
+
   it('draws the art for a look and a monogram when there is no logo', () => {
     const { container } = render(<GameThumb paint={paint()} />);
     expect(container.querySelector('svg.tsvg')).toBeTruthy();

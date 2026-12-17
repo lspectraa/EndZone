@@ -144,6 +144,11 @@ function Mark({
 }) {
   const r = Math.min(height * 0.21, box * 0.12);
   const size = side.logo ? r * 2.25 : r * 2;
+  // Both axes share one length: the disc grows with the banner's width and
+  // stays round, stopping before it leaves the art.
+  const span = Math.round((size / box) * 100 * 1000) / 1000;
+  const cap = 2 * Math.min(y, 100 - y) - 8;
+  const extent = `min(${span}cqw, ${cap}cqh)`;
   const url = safeLogoSrc(side.tbd ? null : side.logo);
   const [broken, setBroken] = useState<string | null>(null);
   const show = url != null && broken !== url && !side.tbd;
@@ -156,8 +161,8 @@ function Mark({
       style={{
         left: `${x}%`,
         top: `${y}%`,
-        width: `${(size / box) * 100}%`,
-        height: `${(size / height) * 100}%`,
+        width: extent,
+        height: extent,
         // No ink: the letters sit on the dark disc, where white always reads (colors.ts DISC_CORE).
         ['--disc' as string]: side.disc,
         ['--edge' as string]: side.edge,

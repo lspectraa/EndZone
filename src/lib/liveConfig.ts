@@ -1,14 +1,14 @@
 /** Live page product calls (open with Spectra). Mockup defaults. Flip here only. */
 export type LiveSectionId = 'multiview' | 'channels' | 'worth' | 'teams' | 'missed' | 'games';
 
-/** Order under the hero. (a) Worth a look above Your teams = mockup. Swap entries to flip. (f) section order. */
+/** Order under the hero. Channels sit last. Swap entries to flip. */
 export const LIVE_SECTION_ORDER: readonly LiveSectionId[] = [
   'multiview',
-  'channels',
   'worth',
   'teams',
   'missed',
   'games',
+  'channels',
 ];
 
 /** (b) What you missed starts collapsed. A saved toggle still wins. */

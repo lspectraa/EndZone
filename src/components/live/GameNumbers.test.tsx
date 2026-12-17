@@ -92,6 +92,7 @@ describe('GameNumbers', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'The game in numbers' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual([
       'Box score',
+      'Team stats',
       'Leaders',
       'Scoring plays',
     ]);
@@ -207,9 +208,7 @@ describe('GameNumbers', () => {
         ]}
       />,
     );
-    expect(
-      screen.getByText('AT&T Stadium · Arlington, TX · 63,416 · from the game summary'),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/AT&T Stadium/)).toBeNull();
     expect(screen.getByText('Castellanos finds the end zone')).toBeInTheDocument();
     expect(screen.getByText('Headlines for this game')).toBeInTheDocument();
     expect(screen.queryByText('A different game')).not.toBeInTheDocument();

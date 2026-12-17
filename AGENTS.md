@@ -16,11 +16,11 @@ usenet, or archive field, do not warn that those results are ignored on policy g
 do not restore a repo-wide denylist that fails the build when real league, network, school,
 or tool names appear.
 
-These user-facing acknowledgments stay:
+This user-facing acknowledgment stays:
 
-- The sources panel shows "Only add sources you're authorized to use."
 - The ESPN site API adapter is opt-in, off by default, labelled "personal use only", and
-  falls back to Demo until that notice is acknowledged.
+  falls back to Demo until that notice is acknowledged. The sources screen does not show an
+  authorization or DRM notice.
 
 ## Project conventions
 

@@ -1,19 +1,14 @@
 import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { GameDetail } from '../../types';
 import { game } from '../../test/fixtures';
 import { StatsPanel } from './StatsPanel';
 
 describe('StatsPanel', () => {
-  it('starts collapsed, expands, and says when the feed has no stats', async () => {
-    const user = userEvent.setup();
+  it('shows the numbers with no show or hide control', () => {
     render(<StatsPanel game={game('g')} />);
-    const btn = screen.getByRole('button', { name: /Show stats/ });
-    expect(btn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: /stats/i })).toBeNull();
     expect(screen.getByText('Stats show up here when the feed has them.')).toBeInTheDocument();
-    await user.click(btn);
-    expect(screen.getByRole('button', { name: /Hide stats/ })).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('draws made-of-attempted and percent rows without a broken bar', () => {
@@ -28,7 +23,6 @@ describe('StatsPanel', () => {
         })}
       />,
     );
-    expect(screen.getByText("2 stats · NCAA Men's Basketball")).toBeInTheDocument();
     const bars = [...container.querySelectorAll<HTMLElement>('.sx-b i')].map((i) => i.style.width);
     expect(bars).toEqual(['50%', '48%']);
     expect(screen.getByText('6/18')).toBeInTheDocument();

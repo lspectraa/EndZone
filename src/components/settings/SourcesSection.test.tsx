@@ -4,7 +4,7 @@ import { vi } from 'vitest';
 import { mockBridge } from '../../test/fixtures';
 import type { SourceEntry, SourcePreview, SourcesState } from '../../types';
 import { checkedAgo } from '../../lib/sourcesText';
-import { DRM_NOTICE, SourcesSection } from './SourcesSection';
+import { SourcesSection } from './SourcesSection';
 
 const NOW = 1_800_000_000_000;
 
@@ -84,9 +84,8 @@ describe('Settings › Sources', () => {
     );
     // One quiet banner for the failing source.
     expect(screen.getByText('Saturday feed isn’t working.')).toBeInTheDocument();
-    expect(screen.getByText('Only add sources you’re authorized to use.')).toBeInTheDocument();
-    // The DRM sentence is the shared constant, not retyped (Dec 8 audit E9).
-    expect(document.querySelector('.auth')?.textContent).toContain(DRM_NOTICE);
+    expect(screen.queryByText(/Only add sources/)).toBeNull();
+    expect(screen.queryByText(/never bypasses DRM/)).toBeNull();
     expect(screen.getByText(/Add only saves\. Nothing starts playing\./)).toBeInTheDocument();
     // No delay table here; the footer points to Stream delay.
     expect(screen.queryByRole('table')).toBeNull();

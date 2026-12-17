@@ -1054,7 +1054,6 @@ export function SettingsPanel({
         </button>
         <KickerLine label="Control room" decorative />
         <Heading id="set-title" lines="Settings" tone="amber" narrow run={40} animate={enter} />
-        <p className="sub">Stored locally on this computer. Keys are never shown again or logged.</p>
         <div
           className="set-menu"
           role="tablist"
@@ -1089,12 +1088,6 @@ export function SettingsPanel({
             </button>
           ))}
         </div>
-        {onRunSetup && (
-          <button type="button" className="fbtn sm set-rerun" onClick={onRunSetup}>
-            <RefreshIcon />
-            Run setup again
-          </button>
-        )}
       </div>
       <div className="set-stage">
         <div

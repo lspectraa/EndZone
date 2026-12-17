@@ -3704,7 +3704,8 @@ li.m-mini {
 }
 .m-hero.billboard .bb-score {
   display: flex;
-  gap: 16px;
+  gap: 8px;
+  align-items: center;
   margin: 0;
   font: 800 42px/0.9 var(--f-disp);
   color: var(--ink);
