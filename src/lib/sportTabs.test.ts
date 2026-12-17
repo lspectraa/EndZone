@@ -50,7 +50,7 @@ describe('sport tabs', () => {
     const pro = game('p', { sport: 'pro_football', league: 'GPL' });
     expect(leagueName('pfb', [pro])).toBe('GPL');
     expect(gameLeagueName(pro)).toBe('GPL');
-    // No feed name (CFBD, the demo) or no games today: the fallback.
+    // No feed name (the demo) or no games today: the fallback.
     expect(leagueName('pfb', [])).toBe('NFL');
     expect(leagueName('baseball', [])).toBe('MLB');
     expect(leagueName('hockey', [])).toBe('NHL');

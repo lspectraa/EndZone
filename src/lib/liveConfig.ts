@@ -43,7 +43,7 @@ export const SPORT_TAB_LABELS = {
 
 /**
  * League names on Home's league chips and sections, and in the dock and Director lines, when the
- * feed sends none (CFBD, the demo slate, a league with no games today). The feed's own short name
+ * feed sends none (the demo slate, a league with no games today). The feed's own short name
  * (`GameView.league`, from the ESPN scoreboard) wins. Real names here are Spectra's approved
  * override of the generic-names rule for the Blitz league chips (2026-12-15).
  */

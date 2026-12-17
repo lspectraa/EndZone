@@ -63,13 +63,16 @@ describe('first-run setup', () => {
 
   it('previews the Live page: Your teams, then the picked leagues in Home order', () => {
     expect(livePreview([])).toEqual(['★ Your teams', 'CFB']);
+    // Only the picked sports are polled, so college football isn't added to them.
     expect(livePreview(['soccer', 'hockey', 'pro_basketball', 'softball'])).toEqual([
       '★ Your teams',
       'NBA',
       'NHL',
-      'CFB',
       'Soccer',
     ]);
+    expect(livePreview(['hockey', 'college_football'])).toEqual(['★ Your teams', 'NHL', 'CFB']);
+    // A pick with no league on Home yet: no board for it, and no default board either.
+    expect(livePreview(['softball'])).toEqual(['★ Your teams']);
   });
 
   it('sums up the choices on the last step', () => {

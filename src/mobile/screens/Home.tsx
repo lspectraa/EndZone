@@ -38,7 +38,7 @@ import {
   type LiveCtx,
 } from './LiveBoard';
 
-const ADAPTER: Record<Settings['dataAdapter'], string> = { demo: 'sample slate', cfbd: 'CFBD', espn: 'ESPN' };
+const ADAPTER: Record<Settings['dataAdapter'], string> = { demo: 'sample slate', espn: 'ESPN' };
 
 /** Live: ticker, the featured game, what's on the multiview, and every game. */
 export function Home({

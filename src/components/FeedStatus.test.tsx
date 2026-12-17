@@ -32,10 +32,10 @@ const statuses = {
   badKey: {
     kind: 'bad_key',
     severity: 'error',
-    title: 'API key refused',
+    title: 'Request refused',
     message:
-      'api.example.org refused your CollegeFootballData API key (401). Check or replace it in Settings.',
-    retryInMs: null,
+      'api.example.org refused the request (403). Try again later or pick another data adapter in Settings.',
+    retryInMs: 15_000,
     dataAgeMs: 20_000,
     actions: ['open_settings', 'retry_now'],
   },
@@ -54,7 +54,7 @@ const statuses = {
     severity: 'info',
     title: 'No games today',
     message:
-      "CollegeFootballData lists no games on today's slate. EndZone keeps checking; your streams still play.",
+      "ESPN site API lists no games on today's slate. EndZone keeps checking; your streams still play.",
     retryInMs: null,
     dataAgeMs: 5_000,
     actions: [],
@@ -64,7 +64,7 @@ const statuses = {
     severity: 'info',
     title: 'Streams only',
     message:
-      'No data adapter is set up, so there are no scores and the director is idle. Add your CollegeFootballData key in Settings.',
+      'No data adapter is set up, so there are no scores and the director is idle. Turn on the ESPN site API in Settings › Data.',
     retryInMs: null,
     dataAgeMs: null,
     actions: ['open_settings'],
@@ -101,9 +101,9 @@ describe('FeedStatus', () => {
     expect(box).toHaveAttribute('title', expect.stringContaining('Offline'));
   });
 
-  it('a refused key waits for the user (no countdown)', () => {
+  it('a refused request counts down to its retry (there is no key to replace)', () => {
     render(<FeedStatus status={statuses.badKey} onRetry={vi.fn()} onSettings={vi.fn()} />);
-    expect(screen.getByRole('alert')).not.toHaveTextContent('retrying');
+    expect(screen.getByRole('alert')).toHaveTextContent('retrying in 0:15');
     expect(screen.getByRole('alert')).toHaveTextContent('Last update just now');
   });
 
