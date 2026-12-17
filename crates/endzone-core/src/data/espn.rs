@@ -1041,6 +1041,9 @@ struct EspnTeam {
     /// Nickname ("Ridge") when `display_name` is the full name.
     #[serde(default)]
     name: String,
+    /// Place name ("Ember"). News matching reads it as a longer name.
+    #[serde(default)]
+    location: String,
     #[serde(default)]
     color: Option<String>,
     /// Second colour. The thumbnail uses it as the edge stripe and to separate a clash.
@@ -1343,6 +1346,8 @@ fn parse_team_list(sport: Sport, body: &str) -> Result<Vec<CatalogTeam>, DataErr
                     sport,
                     color: team_color(team.color.as_deref(), id),
                     logo: team.best_logo(),
+                    location: team.location.trim().to_string(),
+                    mascot: team.name.trim().to_string(),
                 });
             }
         }
@@ -1361,15 +1366,20 @@ fn feed_hex(raw: Option<&str>) -> Option<String> {
     }
 }
 
-fn team_of(c: &Competitor) -> Team {
-    let parsed = feed_hex(c.team.color.as_deref());
-    let color = parsed
-        .clone()
-        .unwrap_or_else(|| placeholder_color(&c.team.id));
-    let full = c.team.display_name.trim();
+/// The nickname and the other names of a feed team, from its display name ("Ember Ridge
+/// Rams"), short display name ("Ember Ridge"), team name ("Rams") and abbreviation. The
+/// nickname is the short name when it has four letters or more, else the team name; the short
+/// name is kept as another name when it is none of the others.
+pub(crate) fn feed_names(
+    display: &str,
+    short: &str,
+    name: &str,
+    abbr: &str,
+) -> (String, Vec<String>) {
+    let full = display.trim();
+    let short = short.trim();
+    let name = name.trim();
     let nick = {
-        let short = c.team.short_display_name.trim();
-        let name = c.team.name.trim();
         let pick = if short.len() >= 4 { short } else { name };
         if pick.len() >= 4 && !pick.eq_ignore_ascii_case(full) {
             pick.to_string()
@@ -1378,14 +1388,27 @@ fn team_of(c: &Competitor) -> Team {
         }
     };
     let mut aliases = Vec::new();
-    let short = c.team.short_display_name.trim();
     if short.len() >= 2
         && !short.eq_ignore_ascii_case(full)
-        && !short.eq_ignore_ascii_case(&c.team.abbreviation)
+        && !short.eq_ignore_ascii_case(abbr)
         && !short.eq_ignore_ascii_case(&nick)
     {
         aliases.push(short.to_string());
     }
+    (nick, aliases)
+}
+
+fn team_of(c: &Competitor) -> Team {
+    let parsed = feed_hex(c.team.color.as_deref());
+    let color = parsed
+        .clone()
+        .unwrap_or_else(|| placeholder_color(&c.team.id));
+    let (nick, aliases) = feed_names(
+        &c.team.display_name,
+        &c.team.short_display_name,
+        &c.team.name,
+        &c.team.abbreviation,
+    );
     Team {
         id: c.team.id.clone(),
         abbr: c.team.abbreviation.clone(),
@@ -1403,6 +1426,8 @@ fn team_of(c: &Competitor) -> Team {
         conference: None,
         alternate_color: feed_hex(c.team.alternate_color.as_deref()),
         color_missing: parsed.is_none(),
+        location: c.team.location.trim().to_string(),
+        mascot: c.team.name.trim().to_string(),
     }
 }
 

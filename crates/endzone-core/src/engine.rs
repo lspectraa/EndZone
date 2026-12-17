@@ -5234,6 +5234,7 @@ mod tests {
             image: None,
             sport: None,
             teams: vec![],
+            teams_confident: vec![],
             game_id: None,
             your_team: false,
             on_tile: None,

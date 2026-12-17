@@ -1,80 +1,343 @@
 //! Which teams and which game a headline is about. The feed's sport tag wins
 //! when a school name shows up in two sports.
+//!
+//! Every matched team lands in `item.teams` (chips, filters, the game link). The team
+//! confidence rule (ez-012) then marks which of those matches are safe to draw as a logo:
+//! `item.teams_confident`, a subset of `item.teams` in the same order. A match is confident
+//! when at least one occurrence of one of its matched names is not inside a longer team
+//! name, is not a nickname two or more teams share, and is not a common-word abbreviation.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::NewsItem;
-use crate::model::{Game, GameStatus, Millis, Sport, Team};
+use crate::model::{CatalogTeam, Game, GameStatus, Millis, Sport, Team};
 use crate::sources::matching::{cased_words, words};
 
 const HOUR_MS: u64 = 60 * 60 * 1000;
 
-pub fn annotate(item: &mut NewsItem, games: &[Game], favourites: &[Team], now: Millis) {
-    let tagged = item.sport;
-    let mut teams = Vec::new();
-    for game in games {
-        if tagged.is_some_and(|s| s != game.sport) {
-            continue;
-        }
-        consider(&mut teams, &game.home, item, game.sport);
-        consider(&mut teams, &game.away, item, game.sport);
-    }
-    for team in favourites {
-        consider(
-            &mut teams,
-            team,
-            item,
-            tagged.unwrap_or(Sport::CollegeFootball),
-        );
-    }
-    teams.truncate(4);
-    if item.sport.is_none() {
-        let sports: Vec<Sport> = teams
-            .iter()
-            .filter_map(|id| {
-                games.iter().find_map(|g| {
-                    if g.home.id == *id || g.away.id == *id {
-                        Some(g.sport)
-                    } else {
-                        None
-                    }
-                })
-            })
-            .collect();
-        let agreed = !sports.is_empty() && sports.windows(2).all(|w| w[0] == w[1]);
-        if agreed {
-            item.sport = sports.first().copied();
-        }
-    }
-    item.game_id = games.iter().find_map(|g| {
-        if tagged.is_some_and(|s| s != g.sport) || !in_window(g, now) {
-            return None;
-        }
-        let hit = teams.iter().any(|id| id == &g.home.id || id == &g.away.id);
-        if hit {
-            Some(g.id.clone())
-        } else {
-            None
-        }
-    });
-    item.teams = teams;
+/// Most teams one story keeps.
+const MAX_TEAMS: usize = 4;
+
+/// Abbreviations that are also ordinary words or acronyms ("MORE" is Morehead State, "USA" is
+/// South Alabama). A match through one of these alone is not confident.
+pub const COMMON_ABBRS: &[&str] = &[
+    "MORE", "USA", "ALL", "TOP", "NEW", "WHO", "CAN", "SUN", "MON", "ONE", "TWO", "WIN", "OUT",
+    "ACE", "BIG", "RED", "DAY", "FAN", "NOW", "CUP", "MAN", "CITY", "REAL", "BEST", "NEXT", "STAR",
+];
+
+/// One team of a sport's full list, as the confidence rule reads it: its names as lower-case
+/// word runs and its mascot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct KnownTeam {
+    id: String,
+    sport: Sport,
+    /// Display name, abbreviation, nickname, other names and the location, each split into words.
+    names: Vec<Vec<String>>,
+    /// The mascot ("tigers"), as words joined by one space. Empty when not known.
+    mascot: String,
 }
 
-fn consider(out: &mut Vec<String>, team: &Team, item: &NewsItem, sport: Sport) {
-    if out.len() >= 4 || out.iter().any(|id| id == &team.id) {
+impl KnownTeam {
+    fn new<'a>(
+        id: &str,
+        sport: Sport,
+        names: impl IntoIterator<Item = &'a str>,
+        mascot: &str,
+    ) -> Self {
+        let mut seen = BTreeSet::new();
+        let names = names
+            .into_iter()
+            .map(lower_words)
+            .filter(|w| !w.is_empty() && seen.insert(w.clone()))
+            .collect();
+        Self {
+            id: id.to_string(),
+            sport,
+            names,
+            mascot: lower_words(mascot).join(" "),
+        }
+    }
+
+    /// A board team. The feed's location and mascot when it sent them, else read from the
+    /// display name and nickname.
+    fn from_team(team: &Team, sport: Sport) -> Self {
+        let (derived_location, derived_mascot) = split_display_name(team);
+        let location = if team.location.trim().is_empty() {
+            derived_location
+        } else {
+            team.location.trim().to_string()
+        };
+        let mascot = if team.mascot.trim().is_empty() {
+            derived_mascot
+        } else {
+            team.mascot.trim().to_string()
+        };
+        let all = aliases(team);
+        let names = all
+            .iter()
+            .map(String::as_str)
+            .chain(std::iter::once(location.as_str()));
+        Self::new(&team.id, sport, names, &mascot)
+    }
+}
+
+/// The sport's full team lists (the data feed's league lists, when the shell has them). The
+/// confidence rule reads longer names and shared nicknames from here as well as from the
+/// teams on the board. Empty is fine: the board's teams are then the whole list.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TeamDirectory {
+    teams: Vec<KnownTeam>,
+}
+
+impl TeamDirectory {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Every team of the league lists. A team's location and mascot count as names.
+    pub fn from_catalog(teams: &[CatalogTeam]) -> Self {
+        let mut dir = Self::new();
+        for t in teams {
+            dir.add(
+                &t.id,
+                t.sport,
+                [t.name.as_str(), t.abbr.as_str(), t.location.as_str()],
+                &t.mascot,
+            );
+        }
+        dir
+    }
+
+    /// Add one team: every name it goes by, and its mascot ("" when unknown).
+    pub fn add<'a>(
+        &mut self,
+        id: &str,
+        sport: Sport,
+        names: impl IntoIterator<Item = &'a str>,
+        mascot: &str,
+    ) {
+        self.teams.push(KnownTeam::new(id, sport, names, mascot));
+    }
+
+    pub fn len(&self) -> usize {
+        self.teams.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.teams.is_empty()
+    }
+}
+
+/// Mark which teams a story is about, which of them are confident, and the game it links to.
+pub fn annotate(item: &mut NewsItem, games: &[Game], favourites: &[Team], now: Millis) {
+    Matcher::new(games, favourites, &TeamDirectory::new()).annotate(item, now);
+}
+
+/// [`annotate`] with the sport's full team lists for the confidence rule.
+pub fn annotate_with(
+    item: &mut NewsItem,
+    games: &[Game],
+    favourites: &[Team],
+    directory: &TeamDirectory,
+    now: Millis,
+) {
+    Matcher::new(games, favourites, directory).annotate(item, now);
+}
+
+/// The board and the lists, read once for a batch of stories.
+pub struct Matcher<'a> {
+    games: &'a [Game],
+    favourites: &'a [Team],
+    /// Teams per sport the confidence rule compares against: the directory and the board.
+    universe: BTreeMap<Sport, Vec<KnownTeam>>,
+    /// Favourites count in every sport: a favourite takes the story's sport.
+    favs: Vec<KnownTeam>,
+    /// Mascot → how many different teams of the sport (or favourites) have it.
+    mascots: BTreeMap<Sport, BTreeMap<String, usize>>,
+}
+
+impl<'a> Matcher<'a> {
+    pub fn new(games: &'a [Game], favourites: &'a [Team], directory: &TeamDirectory) -> Self {
+        let mut universe: BTreeMap<Sport, Vec<KnownTeam>> = BTreeMap::new();
+        for t in &directory.teams {
+            universe.entry(t.sport).or_default().push(t.clone());
+        }
+        for g in games {
+            let list = universe.entry(g.sport).or_default();
+            list.push(KnownTeam::from_team(&g.home, g.sport));
+            list.push(KnownTeam::from_team(&g.away, g.sport));
+        }
+        let favs: Vec<KnownTeam> = favourites
+            .iter()
+            .map(|f| KnownTeam::from_team(f, Sport::default()))
+            .collect();
+        let mascots = universe
+            .iter()
+            .map(|(sport, list)| {
+                let mut ids: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
+                for t in list.iter().chain(&favs).filter(|t| !t.mascot.is_empty()) {
+                    ids.entry(t.mascot.clone())
+                        .or_default()
+                        .insert(t.id.as_str());
+                }
+                let counts = ids.into_iter().map(|(m, set)| (m, set.len())).collect();
+                (*sport, counts)
+            })
+            .collect();
+        Self {
+            games,
+            favourites,
+            universe,
+            favs,
+            mascots,
+        }
+    }
+
+    pub fn annotate(&self, item: &mut NewsItem, now: Millis) {
+        let tagged = item.sport;
+        let mut found: Vec<Found<'_>> = Vec::new();
+        for game in self.games {
+            if tagged.is_some_and(|s| s != game.sport) {
+                continue;
+            }
+            consider(&mut found, &game.home, item, game.sport);
+            consider(&mut found, &game.away, item, game.sport);
+        }
+        for team in self.favourites {
+            consider(
+                &mut found,
+                team,
+                item,
+                tagged.unwrap_or(Sport::CollegeFootball),
+            );
+        }
+        found.truncate(MAX_TEAMS);
+        let fields = [
+            lower_words(&item.headline),
+            lower_words(item.teaser.as_deref().unwrap_or("")),
+        ];
+        let confident: Vec<String> = found
+            .iter()
+            .filter(|f| self.is_confident(&fields, f))
+            .map(|f| f.team.id.clone())
+            .collect();
+        let teams: Vec<String> = found.iter().map(|f| f.team.id.clone()).collect();
+        if item.sport.is_none() {
+            // Only a confident match may name the story's sport.
+            let sports: Vec<Sport> = confident
+                .iter()
+                .filter_map(|id| {
+                    self.games.iter().find_map(|g| {
+                        if g.home.id == *id || g.away.id == *id {
+                            Some(g.sport)
+                        } else {
+                            None
+                        }
+                    })
+                })
+                .collect();
+            let agreed = !sports.is_empty() && sports.windows(2).all(|w| w[0] == w[1]);
+            if agreed {
+                item.sport = sports.first().copied();
+            }
+        }
+        item.game_id = self.games.iter().find_map(|g| {
+            if tagged.is_some_and(|s| s != g.sport) || !in_window(g, now) {
+                return None;
+            }
+            let hit = teams.iter().any(|id| id == &g.home.id || id == &g.away.id);
+            if hit {
+                Some(g.id.clone())
+            } else {
+                None
+            }
+        });
+        item.teams = teams;
+        item.teams_confident = confident;
+    }
+
+    /// The confidence rule for one matched team (spec ez-012 §5).
+    fn is_confident(&self, fields: &[Vec<String>], found: &Found<'_>) -> bool {
+        let empty = Vec::new();
+        let board = self.universe.get(&found.sport).unwrap_or(&empty);
+        let mascots = self.mascots.get(&found.sport);
+        for alias in &found.hits {
+            let parts = lower_words(alias);
+            if parts.is_empty() {
+                continue;
+            }
+            // A common word that is also the team's abbreviation.
+            if *alias == found.team.abbr
+                && COMMON_ABBRS
+                    .iter()
+                    .any(|w| w.eq_ignore_ascii_case(alias.trim()))
+            {
+                continue;
+            }
+            // A nickname two or more teams of the sport share ("Tigers").
+            let key = parts.join(" ");
+            if mascots
+                .and_then(|m| m.get(&key))
+                .is_some_and(|count| *count > 1)
+            {
+                continue;
+            }
+            let mut seen = false;
+            for field in fields {
+                for start in occurrences(field, &parts) {
+                    seen = true;
+                    let inside = board
+                        .iter()
+                        .chain(&self.favs)
+                        .filter(|o| o.id != found.team.id)
+                        .any(|o| {
+                            o.names
+                                .iter()
+                                .any(|name| covers(field, name, start, parts.len()))
+                        });
+                    if !inside {
+                        return true;
+                    }
+                }
+            }
+            // Only the feed's category words named it: kept.
+            if !seen {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// A team that matched, the sport it matched in, and every name that matched.
+struct Found<'t> {
+    team: &'t Team,
+    sport: Sport,
+    hits: Vec<String>,
+}
+
+fn consider<'t>(out: &mut Vec<Found<'t>>, team: &'t Team, item: &NewsItem, sport: Sport) {
+    if out.len() >= MAX_TEAMS || out.iter().any(|f| f.team.id == team.id) {
         return;
     }
     if item.sport.is_some_and(|s| s != sport) {
         return;
     }
-    if mentions(item, team) {
-        out.push(team.id.clone());
+    let hits = matched_names(item, team);
+    if !hits.is_empty() {
+        out.push(Found { team, sport, hits });
     }
 }
 
-fn mentions(item: &NewsItem, team: &Team) -> bool {
+/// The team's names that the headline, the teaser or the feed's category words carry. A
+/// one-word name of three letters or fewer must appear exactly, in the same case, in the
+/// text (any case in the category words).
+fn matched_names(item: &NewsItem, team: &Team) -> Vec<String> {
     let text = format!("{} {}", item.headline, item.teaser.as_deref().unwrap_or(""));
     let raw = cased_words(&text);
     let lower = words(&text);
     let cats: Vec<String> = item.categories.iter().flat_map(|c| words(c)).collect();
+    let mut hits = Vec::new();
     for alias in aliases(team) {
         let parts = cased_words(&alias);
         if parts.is_empty() {
@@ -85,16 +348,16 @@ fn mentions(item: &NewsItem, team: &Team) -> bool {
             let exact = raw.iter().any(|w| w == abbr);
             let in_cat = cats.iter().any(|w| w.eq_ignore_ascii_case(abbr));
             if exact || in_cat {
-                return true;
+                hits.push(alias);
             }
             continue;
         }
         let phrase: Vec<String> = parts.iter().map(|w| w.to_ascii_lowercase()).collect();
         if contains_phrase(&lower, &phrase) || contains_phrase(&cats, &phrase) {
-            return true;
+            hits.push(alias);
         }
     }
-    false
+    hits
 }
 
 fn aliases(team: &Team) -> Vec<String> {
@@ -104,6 +367,59 @@ fn aliases(team: &Team) -> Vec<String> {
     }
     out.extend(team.aliases.iter().cloned());
     out
+}
+
+/// The team's location and mascot, read from its display name and nickname: "Clemson Tigers"
+/// with "Clemson" is Clemson / Tigers, "Arizona Cardinals" with "Cardinals" is Arizona /
+/// Cardinals. Empty when the nickname does not start or end the display name.
+fn split_display_name(team: &Team) -> (String, String) {
+    let full = team.name.trim();
+    let nick = team.short_name.trim();
+    if nick.is_empty() || nick.len() >= full.len() {
+        return (String::new(), String::new());
+    }
+    let lower_full = full.to_ascii_lowercase();
+    let lower_nick = nick.to_ascii_lowercase();
+    if let Some(rest) = lower_full.strip_suffix(&lower_nick) {
+        if rest.ends_with(' ') {
+            return (full[..rest.len()].trim().to_string(), nick.to_string());
+        }
+    }
+    if let Some(rest) = lower_full.strip_prefix(&lower_nick) {
+        if rest.starts_with(' ') {
+            return (nick.to_string(), full[nick.len()..].trim().to_string());
+        }
+    }
+    (String::new(), String::new())
+}
+
+/// Alphanumeric runs, lower-case (the text split the confidence rule uses for occurrences).
+fn lower_words(s: &str) -> Vec<String> {
+    cased_words(s)
+        .into_iter()
+        .map(|w| w.to_ascii_lowercase())
+        .collect()
+}
+
+/// Word positions where `phrase` starts in `field`.
+fn occurrences(field: &[String], phrase: &[String]) -> Vec<usize> {
+    if phrase.is_empty() || phrase.len() > field.len() {
+        return Vec::new();
+    }
+    field
+        .windows(phrase.len())
+        .enumerate()
+        .filter_map(|(i, w)| (w == phrase).then_some(i))
+        .collect()
+}
+
+/// A longer `name` occurs in `field` around the `len` words at `start`.
+fn covers(field: &[String], name: &[String], start: usize, len: usize) -> bool {
+    if name.len() <= len {
+        return false;
+    }
+    let first = (start + len).saturating_sub(name.len());
+    (first..=start).any(|j| field.get(j..j + name.len()) == Some(name))
 }
 
 fn contains_phrase(words: &[String], phrase: &[String]) -> bool {
@@ -150,6 +466,7 @@ mod tests {
             image: None,
             sport: None,
             teams: Vec::new(),
+            teams_confident: Vec::new(),
             game_id: None,
             also_in: Vec::new(),
             guid: None,
@@ -235,5 +552,731 @@ mod tests {
         let mut stale = headline("Coldwater Tech rolls");
         annotate(&mut stale, &[old_final], &[], now);
         assert!(stale.game_id.is_none());
+    }
+
+    // ---- ez-012 §5: the team confidence rule ----
+    //
+    // The stories below are from the 2026-12-16 feed sample (headline, teaser and category
+    // words as the feeds sent them; idx is the sample position). Teams are built the way the
+    // ESPN adapter builds a board team. Only the names matter here: no logos, no colours.
+
+    use crate::data::espn::feed_names;
+
+    /// A board team as `data/espn.rs` `team_of` builds it.
+    fn espn(id: &str, abbr: &str, display: &str, short: &str, name: &str, location: &str) -> Team {
+        let (nick, aliases) = feed_names(display, short, name, abbr);
+        Team {
+            id: id.into(),
+            abbr: abbr.into(),
+            name: display.into(),
+            color: "#888888".into(),
+            rank: None,
+            short_name: nick,
+            aliases,
+            logo: None,
+            conference: None,
+            alternate_color: None,
+            color_missing: false,
+            location: location.into(),
+            mascot: name.into(),
+        }
+    }
+
+    fn board(sport: Sport, teams: &[Team]) -> Vec<Game> {
+        teams
+            .chunks(2)
+            .enumerate()
+            .map(|(i, pair)| {
+                let mut g = game(&format!("{sport:?}-{i}"));
+                g.sport = sport;
+                g.home = pair[0].clone();
+                g.away = pair
+                    .get(1)
+                    .cloned()
+                    .unwrap_or_else(|| team("ZZZ", "Nowhere"));
+                g
+            })
+            .collect()
+    }
+
+    fn story(sport: Sport, title: &str, teaser: &str, cats: &[&str]) -> NewsItem {
+        let mut item = headline(title);
+        item.sport = Some(sport);
+        if !teaser.is_empty() {
+            item.teaser = Some(teaser.into());
+        }
+        item.categories = cats.iter().map(|c| c.to_string()).collect();
+        item
+    }
+
+    fn run(item: &mut NewsItem, games: &[Game], dir: &TeamDirectory) {
+        annotate_with(item, games, &[], dir, 1_000);
+    }
+
+    fn ids(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn has(list: &[String], id: &str) -> bool {
+        list.iter().any(|t| t == id)
+    }
+
+    fn utah() -> Team {
+        espn("254", "UTAH", "Utah Utes", "Utah", "Utes", "Utah")
+    }
+    fn ohio() -> Team {
+        espn("195", "OHIO", "Ohio Bobcats", "Ohio", "Bobcats", "Ohio")
+    }
+    fn clemson() -> Team {
+        espn(
+            "228",
+            "CLEM",
+            "Clemson Tigers",
+            "Clemson",
+            "Tigers",
+            "Clemson",
+        )
+    }
+    fn lsu() -> Team {
+        espn("99", "LSU", "LSU Tigers", "LSU", "Tigers", "LSU")
+    }
+
+    /// The league list for the sport (the directory). Ohio State is not on the board here.
+    fn college_list() -> TeamDirectory {
+        let mut dir = TeamDirectory::new();
+        for (id, abbr, display, location, mascot) in [
+            (
+                "194",
+                "OSU",
+                "Ohio State Buckeyes",
+                "Ohio State",
+                "Buckeyes",
+            ),
+            (
+                "2393",
+                "MTSU",
+                "Middle Tennessee Blue Raiders",
+                "Middle Tennessee",
+                "Blue Raiders",
+            ),
+            ("66", "ISU", "Iowa State Cyclones", "Iowa State", "Cyclones"),
+            ("328", "USU", "Utah State Aggies", "Utah State", "Aggies"),
+            (
+                "59",
+                "GT",
+                "Georgia Tech Yellow Jackets",
+                "Georgia Tech",
+                "Yellow Jackets",
+            ),
+            ("2", "AUB", "Auburn Tigers", "Auburn", "Tigers"),
+        ] {
+            dir.add(
+                id,
+                Sport::CollegeFootball,
+                [display, abbr, location],
+                mascot,
+            );
+        }
+        dir
+    }
+
+    #[test]
+    fn idx30_utah_is_confident_and_ohio_inside_ohio_state_is_dropped() {
+        let games = board(Sport::CollegeFootball, &[utah(), ohio()]);
+        let mut item = story(
+            Sport::CollegeFootball,
+            "Heisman Trophy runner-up Devon Dampier signs deal to return to Utah for 2027 season",
+            "Utah quarterback Devon Dampier has signed a deal to return to the program in 2027, On3’s Pete Nakos and Hayes Fawcett. Dampier was named the Davey O’Brien Award winner this season, and was the runner-up (behind Ohio State‘s Jeremiah Smith) for the Heisman Trophy. He was also tabbed a Second Team All-American, along with earning […]",
+            &["On3", "On3 Football", "Devon Dampier (23 - Pinnacle)", "Utah Utes Network"],
+        );
+        run(&mut item, &games, &college_list());
+        assert_eq!(item.teams, ids(&["254", "195"]), "both still match");
+        assert_eq!(item.teams_confident, ids(&["254"]));
+    }
+
+    #[test]
+    fn idx32_a_shared_nickname_is_dropped() {
+        let games = board(Sport::CollegeFootball, &[clemson(), lsu()]);
+        let mut item = story(
+            Sport::CollegeFootball,
+            "Clemson makes decision on Tigers’ new offensive line coach",
+            "Following the departure of Matt Luke, Clemson has found their new offensive line coach.",
+            &["sports", "college"],
+        );
+        run(&mut item, &games, &TeamDirectory::new());
+        assert_eq!(item.teams, ids(&["228", "99"]));
+        assert_eq!(
+            item.teams_confident,
+            ids(&["228"]),
+            "Tigers is two teams' mascot"
+        );
+    }
+
+    /// Known miss (spec §5): Lane Kiffin's new team is only named by its mascot, which other
+    /// schools share, so LSU is dropped. The rule costs this one correct match.
+    #[test]
+    fn idx34_cost_case_drops_lsu_named_only_by_tigers() {
+        let liberty = espn(
+            "2335",
+            "LIB",
+            "Liberty Flames",
+            "Liberty",
+            "Flames",
+            "Liberty",
+        );
+        let ole_miss = espn(
+            "145",
+            "MISS",
+            "Ole Miss Rebels",
+            "Ole Miss",
+            "Rebels",
+            "Ole Miss",
+        );
+        let games = board(
+            Sport::CollegeFootball,
+            &[liberty, ole_miss, lsu(), clemson()],
+        );
+        let mut item = story(
+            Sport::CollegeFootball,
+            "Lane Kiffin isn’t done poaching Ole Miss coaches before 2027 season",
+            "The Tigers try to replace Charlie Weis Jr. before Liberty Bowl.",
+            &["ncaa football"],
+        );
+        run(&mut item, &games, &TeamDirectory::new());
+        assert_eq!(item.teams, ids(&["2335", "145", "99"]));
+        assert_eq!(item.teams_confident, ids(&["2335", "145"]));
+    }
+
+    #[test]
+    fn idx35_texas_inside_texas_tech_is_dropped_and_kentucky_survives() {
+        let texas = espn(
+            "251",
+            "TEX",
+            "Texas Longhorns",
+            "Texas",
+            "Longhorns",
+            "Texas",
+        );
+        let miami = espn(
+            "2390",
+            "MIA",
+            "Miami Hurricanes",
+            "Miami",
+            "Hurricanes",
+            "Miami",
+        );
+        let tech = espn(
+            "2641",
+            "TTU",
+            "Texas Tech Red Raiders",
+            "Texas Tech",
+            "Red Raiders",
+            "Texas Tech",
+        );
+        let kentucky = espn(
+            "96",
+            "UK",
+            "Kentucky Wildcats",
+            "Kentucky",
+            "Wildcats",
+            "Kentucky",
+        );
+        let games = board(Sport::CollegeFootball, &[texas, miami, tech, kentucky]);
+        let mut item = story(
+            Sport::CollegeFootball,
+            "College Football Playoff reportedly could make Texas Tech forfeit if Thomas Castellanos plays",
+            "Texas Tech’s College Football Playoff first round game against Miami is only three days away, and the Red Raiders don’t know if starting quarterback Thomas Castellanos will be eligible. On Tuesday, a Kentucky court overturned a previous injunction that cleared Castellanos to play as a fifth-year senior. As a result, Castellanos is immediately ineligible to…",
+            &["Articles", "College Football", "Featured", "Yahoo", "College Football Playoff", "ESPN", "Heather Dinich", "Texas Tech Red Raiders"],
+        );
+        run(&mut item, &games, &TeamDirectory::new());
+        assert_eq!(item.teams, ids(&["251", "2390", "2641", "96"]));
+        assert!(
+            !has(&item.teams_confident, "251"),
+            "Texas only inside Texas Tech"
+        );
+        assert!(has(&item.teams_confident, "2641"));
+        assert!(has(&item.teams_confident, "2390"));
+        // Known limit: "a Kentucky court" is not the school.
+        assert!(has(&item.teams_confident, "96"));
+    }
+
+    #[test]
+    fn a_location_counts_as_a_longer_name() {
+        let tennessee = espn(
+            "2633",
+            "TENN",
+            "Tennessee Volunteers",
+            "Tennessee",
+            "Volunteers",
+            "Tennessee",
+        );
+        let games = board(Sport::CollegeFootball, &[tennessee.clone()]);
+        let mut item = story(
+            Sport::CollegeFootball,
+            "Middle Tennessee hires a new defensive coordinator",
+            "",
+            &[],
+        );
+        // From the league list: MTSU's short name is "MTSU", so only its location says it.
+        run(&mut item, &games, &college_list());
+        assert_eq!(item.teams, ids(&["2633"]));
+        assert!(item.teams_confident.is_empty());
+
+        // The same with Middle Tennessee on the board instead of the list.
+        let mtsu = espn(
+            "2393",
+            "MTSU",
+            "Middle Tennessee Blue Raiders",
+            "MTSU",
+            "Blue Raiders",
+            "Middle Tennessee",
+        );
+        let games = board(Sport::CollegeFootball, &[tennessee, mtsu]);
+        let mut item = story(
+            Sport::CollegeFootball,
+            "Middle Tennessee hires a new defensive coordinator",
+            "",
+            &[],
+        );
+        run(&mut item, &games, &TeamDirectory::new());
+        assert_eq!(item.teams, ids(&["2633"]));
+        assert!(item.teams_confident.is_empty());
+    }
+
+    #[test]
+    fn a_school_inside_a_longer_school_name_is_dropped() {
+        let iowa = espn("2294", "IOWA", "Iowa Hawkeyes", "Iowa", "Hawkeyes", "Iowa");
+        let georgia = espn(
+            "61",
+            "UGA",
+            "Georgia Bulldogs",
+            "Georgia",
+            "Bulldogs",
+            "Georgia",
+        );
+        let games = board(Sport::CollegeFootball, &[iowa, utah(), georgia]);
+        for (title, id) in [
+            ("Iowa State lands a transfer quarterback", "2294"),
+            ("Utah State names its new head coach", "254"),
+            ("Georgia Tech extends its offensive coordinator", "61"),
+        ] {
+            let mut item = story(Sport::CollegeFootball, title, "", &[]);
+            run(&mut item, &games, &college_list());
+            assert_eq!(item.teams, ids(&[id]), "{title}");
+            assert!(item.teams_confident.is_empty(), "{title}");
+        }
+        // Named on their own, they stay.
+        let mut item = story(
+            Sport::CollegeFootball,
+            "Iowa beats Georgia in a bowl",
+            "",
+            &[],
+        );
+        run(&mut item, &games, &college_list());
+        assert_eq!(item.teams_confident, ids(&["2294", "61"]));
+    }
+
+    #[test]
+    fn a_common_word_abbreviation_is_dropped() {
+        let morehead = espn(
+            "2413",
+            "MORE",
+            "Morehead State Eagles",
+            "Morehead St",
+            "Eagles",
+            "Morehead State",
+        );
+        let south_alabama = espn(
+            "6",
+            "USA",
+            "South Alabama Jaguars",
+            "South Alabama",
+            "Jaguars",
+            "South Alabama",
+        );
+        let games = board(Sport::CollegeBasketball, &[morehead, south_alabama]);
+        let mut item = story(
+            Sport::CollegeBasketball,
+            "Team USA calls up more college players for the qualifiers",
+            "",
+            &[],
+        );
+        run(&mut item, &games, &TeamDirectory::new());
+        assert_eq!(item.teams, ids(&["2413", "6"]));
+        assert!(item.teams_confident.is_empty());
+
+        let mut item = story(
+            Sport::CollegeBasketball,
+            "Morehead State Eagles edge South Alabama",
+            "",
+            &[],
+        );
+        run(&mut item, &games, &TeamDirectory::new());
+        assert_eq!(item.teams_confident, ids(&["2413", "6"]));
+    }
+
+    #[test]
+    fn a_nickname_alone_is_dropped_unless_a_unique_name_also_matched() {
+        let games = board(Sport::CollegeFootball, &[lsu()]);
+        // Auburn is in the league list, so "Tigers" is shared.
+        let mut item = story(
+            Sport::CollegeFootball,
+            "Tigers rally late to win at home",
+            "",
+            &[],
+        );
+        run(&mut item, &games, &college_list());
+        assert_eq!(item.teams, ids(&["99"]));
+        assert!(item.teams_confident.is_empty());
+
+        let mut item = story(
+            Sport::CollegeFootball,
+            "LSU Tigers rally late to win at home",
+            "",
+            &[],
+        );
+        run(&mut item, &games, &college_list());
+        assert_eq!(item.teams_confident, ids(&["99"]));
+
+        // Without the list there is no second "Tigers" on this board: kept.
+        let mut item = story(
+            Sport::CollegeFootball,
+            "Tigers rally late to win at home",
+            "",
+            &[],
+        );
+        run(&mut item, &games, &TeamDirectory::new());
+        assert_eq!(item.teams_confident, ids(&["99"]));
+    }
+
+    #[test]
+    fn a_match_through_category_words_only_is_kept() {
+        let games = board(Sport::CollegeFootball, &[utah()]);
+        let mut item = story(
+            Sport::CollegeFootball,
+            "Five things we learned this week",
+            "",
+            &["Utah Utes Network"],
+        );
+        run(&mut item, &games, &college_list());
+        assert_eq!(item.teams_confident, ids(&["254"]));
+    }
+
+    /// Tier case: every match dropped, so the thumbnail falls back to the sport-level art.
+    #[test]
+    fn all_matches_dropped_leaves_no_confident_team() {
+        let games = board(Sport::CollegeFootball, &[ohio(), lsu()]);
+        let mut item = story(
+            Sport::CollegeFootball,
+            "Ohio State and the Tigers headline the bowl slate",
+            "",
+            &[],
+        );
+        run(&mut item, &games, &college_list());
+        assert_eq!(item.teams, ids(&["195", "99"]));
+        assert!(item.teams_confident.is_empty());
+    }
+
+    /// Known false logos the rule lets through (spec §5). A later fix should change these
+    /// expectations on purpose.
+    #[test]
+    fn known_survivors_stay_confident() {
+        // idx 50: a former commitment.
+        let nd = espn(
+            "87",
+            "ND",
+            "Notre Dame Fighting Irish",
+            "Notre Dame",
+            "Fighting Irish",
+            "Notre Dame",
+        );
+        let games = board(Sport::CollegeFootball, &[clemson(), nd]);
+        let mut item = story(
+            Sport::CollegeFootball,
+            "Notre Dame QB No Longer With Team Before CFP",
+            "The Notre Dame Fighting Irish will have one fewer quarterback available when they take the field for the College Football Playoff.Sophomore quarterback Blake Hebert is no longer listed on Notre Dame’s official football roster. A former four-star recruit who flipped his commitment from Clemson to Notre Dame in 2024, Hebert spent two seasons in South […] The post Notre Dame QB No Longer With Team Before CFP appeared first on HEAVY.",
+            &["Heavy on Notre Dame"],
+        );
+        run(&mut item, &games, &TeamDirectory::new());
+        assert!(has(&item.teams_confident, "228"), "idx 50 CLEM");
+
+        // idx 136: a past mention.
+        let patriots = espn(
+            "17",
+            "NE",
+            "New England Patriots",
+            "Patriots",
+            "Patriots",
+            "New England",
+        );
+        let games = board(Sport::ProFootball, &[patriots]);
+        let mut item = story(
+            Sport::ProFootball,
+            "Jerry Jones on Bill Belichick: \"He's a great football mind\"",
+            "The apparent media-driven effort to force Bill Belichick into the NFL coaching carousel (despite the fact that he's gotten only one interview in three hiring cycles since being fired by the Patriots) has compelled the NFL's most talkative (by far) owner to address the current college coach with a record of 10-14 in two seasons.",
+            &[],
+        );
+        run(&mut item, &games, &TeamDirectory::new());
+        assert_eq!(item.teams_confident, ids(&["17"]), "idx 136 NE");
+
+        // idx 159: feed category tags. UCF ("Knights") is dropped: Bellarmine shares it.
+        let rutgers = espn(
+            "164",
+            "RUTG",
+            "Rutgers Scarlet Knights",
+            "Rutgers",
+            "Scarlet Knights",
+            "Rutgers",
+        );
+        let penn_state = espn(
+            "213",
+            "PSU",
+            "Penn State Nittany Lions",
+            "Penn State",
+            "Nittany Lions",
+            "Penn State",
+        );
+        let ucf = espn("2116", "UCF", "UCF Knights", "UCF", "Knights", "UCF");
+        let bellarmine = espn(
+            "91",
+            "BELL",
+            "Bellarmine Knights",
+            "Bellarmine",
+            "Knights",
+            "Bellarmine",
+        );
+        let games = board(
+            Sport::CollegeBasketball,
+            &[rutgers, penn_state, ucf, ohio(), bellarmine],
+        );
+        let mut item = story(
+            Sport::CollegeBasketball,
+            "ESPN updates BPI rankings for each Big Ten basketball team after Week 6",
+            "Following Week 6 of the college basketball season, ESPN has updated its BPI Rankings. Sitting at 10-1 on the season coming off a dominant 115-63 win over Penn State, Illinois remains the highest-ranked team in the Big Ten Conference. The Illini also slot in at No. 1 in the overallBFPI, which puts them as the […]",
+            &["On3", "On3 Basketball", "Ohio State Buckeyes Network", "Maryland Terrapins Network", "Washington Huskies Network", "Oregon Ducks Network", "USC Trojans Network", "Michigan Wolverines Network", "Penn State Nittany Lions Network", "Nebraska Cornhuskers Network", "Purdue Boilermakers Network", "Michigan State Spartans Network", "Iowa Hawkeyes Network", "Indiana Hoosiers Network", "Illinois Fighting Illini Network", "Minnesota Golden Gophers Network", "Northwestern Wildcats Network", "Rutgers Scarlet Knights Network", "UCLA Bruins Network", "Wisconsin Badgers Network"],
+        );
+        run(&mut item, &games, &TeamDirectory::new());
+        assert_eq!(item.teams, ids(&["164", "213", "2116", "195"]));
+        assert_eq!(
+            item.teams_confident,
+            ids(&["164", "213", "195"]),
+            "idx 159 RUTG, OHIO"
+        );
+
+        // idx 327 and 363: a former club, a lifelong fan.
+        let barcelona = espn(
+            "83",
+            "BAR",
+            "Barcelona",
+            "Barcelona",
+            "Barcelona",
+            "Barcelona",
+        );
+        let arsenal = espn("359", "ARS", "Arsenal", "Arsenal", "Arsenal", "Arsenal");
+        let liverpool = espn(
+            "364",
+            "LIV",
+            "Liverpool",
+            "Liverpool",
+            "Liverpool",
+            "Liverpool",
+        );
+        let games = board(Sport::Soccer, &[barcelona, arsenal, liverpool]);
+        let mut item = story(
+            Sport::Soccer,
+            "Flick: Jesus' biggest problem at Barcelona is Raphinha",
+            "Hansi Flick said Gabriel Jesus' biggest problem is Raphinha after the former Arsenal striker took his goal tally for the season to nine with a brace in Barcelona's 3-0 Copa del Rey win over third tier Real Zaragoza on Tuesday.",
+            &[],
+        );
+        run(&mut item, &games, &TeamDirectory::new());
+        assert_eq!(item.teams_confident, ids(&["83", "359"]), "idx 327 ARS");
+        let mut item = story(
+            Sport::Soccer,
+            "Batty 'would love to get one over' on Everton",
+            "Fleetwood Town left-back Jake Batty wants to get one over Everton, given he is a lifelong Liverpool fan.",
+            &["Sports"],
+        );
+        run(&mut item, &games, &TeamDirectory::new());
+        assert_eq!(item.teams_confident, ids(&["364"]), "idx 363 LIV");
+
+        // idx 392: a host nation listed in the teaser.
+        let argentina = espn(
+            "202",
+            "ARG",
+            "Argentina",
+            "Argentina",
+            "Argentina",
+            "Argentina",
+        );
+        let games = board(Sport::Soccer, &[argentina]);
+        let mut item = story(
+            Sport::Soccer,
+            "Fifa confirms all six 2030 World Cup host nations will qualify automatically",
+            "Argentina, Paraguay and Uruguay are among the host nations who will receive automatic qualification for the tournament - despite only hosting one game as part of centenary celebrations",
+            &["football"],
+        );
+        run(&mut item, &games, &TeamDirectory::new());
+        assert_eq!(item.teams_confident, ids(&["202"]), "idx 392 ARG");
+
+        // idx 425 and 441: a different club's mascot, a photo credit.
+        let giants = espn(
+            "26",
+            "SF",
+            "San Francisco Giants",
+            "Giants",
+            "Giants",
+            "San Francisco",
+        );
+        let dodgers = espn(
+            "19",
+            "LAD",
+            "Los Angeles Dodgers",
+            "Dodgers",
+            "Dodgers",
+            "Los Angeles",
+        );
+        let pirates = espn(
+            "23",
+            "PIT",
+            "Pittsburgh Pirates",
+            "Pirates",
+            "Pirates",
+            "Pittsburgh",
+        );
+        let royals = espn(
+            "7",
+            "KC",
+            "Kansas City Royals",
+            "Royals",
+            "Royals",
+            "Kansas City",
+        );
+        let games = board(Sport::Baseball, &[giants, dodgers, pirates, royals]);
+        let mut item = story(
+            Sport::Baseball,
+            "Japanese pitching phenom makes final decision on Dodgers future amid MLB lockout",
+            "The Dodgers’ fears have been realized, as baseball’s lockout has cost them the No. 1 high school pitcher in Japan. Shoki Oda has decided to join the Tokyo-based Yomiuri Giants,...",
+            &["MLB"],
+        );
+        run(&mut item, &games, &TeamDirectory::new());
+        assert_eq!(item.teams_confident, ids(&["26", "19"]), "idx 425 SF");
+        let mut item = story(
+            Sport::Baseball,
+            "Royals bring back Cam Devanney, add pitchers in minor league signings",
+            "KANSAS CITY, MO - JULY 08: Kansas City Royals Cam Devanney (17) before an MLB game between the Pittsburgh Pirates and Kansas City Royals on July 8, 2025 at Kauffman Stadium in Kansas City, MO. (Photo by Scott Winters/Icon Sportswire via Getty Images) | Icon Sportswire via Getty Images Just because there is a lockout, that doesn’t mean the Royals can’t have a reunion.",
+            &[],
+        );
+        run(&mut item, &games, &TeamDirectory::new());
+        assert_eq!(item.teams_confident, ids(&["23", "7"]), "idx 441 PIT");
+    }
+
+    #[test]
+    fn only_a_confident_team_names_an_untagged_story_sport() {
+        let morehead = espn(
+            "2413",
+            "MORE",
+            "Morehead State Eagles",
+            "Morehead St",
+            "Eagles",
+            "Morehead State",
+        );
+        let patriots = espn(
+            "17",
+            "NE",
+            "New England Patriots",
+            "Patriots",
+            "Patriots",
+            "New England",
+        );
+        let mut games = board(Sport::CollegeBasketball, &[morehead]);
+        games.extend(board(Sport::ProFootball, &[patriots]));
+        let mut item = headline("Patriots add more depth at receiver");
+        annotate_with(&mut item, &games, &[], &TeamDirectory::new(), 1_000);
+        assert_eq!(item.teams, ids(&["2413", "17"]));
+        assert_eq!(item.teams_confident, ids(&["17"]));
+        assert_eq!(item.sport, Some(Sport::ProFootball));
+    }
+
+    #[test]
+    fn location_and_mascot_come_from_the_names_when_the_feed_has_none() {
+        let mut clem = clemson();
+        clem.location.clear();
+        clem.mascot.clear();
+        assert_eq!(
+            split_display_name(&clem),
+            ("Clemson".to_string(), "Tigers".to_string())
+        );
+        let mut cards = espn(
+            "22",
+            "ARI",
+            "Arizona Cardinals",
+            "Cardinals",
+            "Cardinals",
+            "",
+        );
+        cards.mascot.clear();
+        assert_eq!(
+            split_display_name(&cards),
+            ("Arizona".to_string(), "Cardinals".to_string())
+        );
+        let mut lsu = lsu();
+        lsu.mascot.clear();
+        let known = KnownTeam::from_team(&lsu, Sport::CollegeFootball);
+        assert_eq!(known.mascot, "tigers");
+    }
+
+    #[test]
+    fn the_rule_never_changes_the_matched_teams() {
+        let games = board(Sport::CollegeFootball, &[clemson(), lsu(), utah(), ohio()]);
+        let cases = [
+            "Clemson makes decision on Tigers’ new offensive line coach",
+            "Ohio State and the Tigers headline the bowl slate",
+            "Utah and Ohio meet again",
+        ];
+        for title in cases {
+            let mut plain = story(Sport::CollegeFootball, title, "", &[]);
+            annotate(&mut plain, &games, &[], 1_000);
+            let mut listed = story(Sport::CollegeFootball, title, "", &[]);
+            run(&mut listed, &games, &college_list());
+            assert_eq!(plain.teams, listed.teams, "{title}");
+            assert_eq!(plain.game_id, listed.game_id, "{title}");
+            assert!(listed
+                .teams_confident
+                .iter()
+                .all(|t| listed.teams.contains(t)));
+        }
+    }
+
+    #[test]
+    fn a_directory_comes_from_the_league_lists() {
+        let teams = vec![CatalogTeam {
+            id: "2393".into(),
+            name: "Middle Tennessee Blue Raiders".into(),
+            abbr: "MTSU".into(),
+            sport: Sport::CollegeFootball,
+            color: "#0066cc".into(),
+            logo: None,
+            location: "Middle Tennessee".into(),
+            mascot: "Blue Raiders".into(),
+        }];
+        let dir = TeamDirectory::from_catalog(&teams);
+        assert_eq!(dir.len(), 1);
+        let tennessee = espn(
+            "2633",
+            "TENN",
+            "Tennessee Volunteers",
+            "Tennessee",
+            "Volunteers",
+            "Tennessee",
+        );
+        let games = board(Sport::CollegeFootball, &[tennessee]);
+        let mut item = story(
+            Sport::CollegeFootball,
+            "Middle Tennessee wins the bowl",
+            "",
+            &[],
+        );
+        run(&mut item, &games, &dir);
+        assert!(item.teams_confident.is_empty());
     }
 }

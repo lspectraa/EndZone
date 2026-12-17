@@ -33,6 +33,8 @@ pub const DEFAULT_BASE_URL: &str = "https://api.collegefootballdata.com";
 struct RosterEntry {
     abbr: Option<String>,
     aliases: Vec<String>,
+    /// "Tigers". News matching counts shared mascots.
+    mascot: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -287,6 +289,9 @@ fn team_from(t: &SbTeam) -> Team {
         conference: t.conference.clone().filter(|c| !c.is_empty()),
         alternate_color: None,
         color_missing: given.is_none(),
+        // The school is the name; `/teams` adds the mascot (`apply_roster`).
+        location: String::new(),
+        mascot: String::new(),
     }
 }
 
@@ -303,6 +308,9 @@ fn apply_roster(team: &mut Team, roster: &Roster) {
         if team.abbr.is_empty() || team.abbr.eq_ignore_ascii_case(&derived) {
             team.abbr = abbr.to_string();
         }
+    }
+    if team.mascot.is_empty() {
+        team.mascot = entry.mascot.clone();
     }
     team.aliases = entry
         .aliases
@@ -340,7 +348,11 @@ fn roster_from(body: &str) -> Result<Roster, DataError> {
                     && !a.eq_ignore_ascii_case(mascot.trim())
             })
             .collect();
-        let entry = RosterEntry { abbr, aliases };
+        let entry = RosterEntry {
+            abbr,
+            aliases,
+            mascot: mascot.trim().to_string(),
+        };
         if let Some(id) = row.id.as_ref() {
             let key = id_string(id);
             if !key.is_empty() {
@@ -358,6 +370,8 @@ fn roster_from(body: &str) -> Result<Roster, DataError> {
                         sport: Sport::CollegeFootball,
                         color: team_color(row.color.as_deref(), school),
                         logo: catalog_logo(&row.logos),
+                        location: school.to_string(),
+                        mascot: entry.mascot.clone(),
                     });
                 }
             }

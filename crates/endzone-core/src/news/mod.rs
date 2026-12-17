@@ -48,6 +48,11 @@ pub struct NewsItem {
     pub image: Option<String>,
     pub sport: Option<Sport>,
     pub teams: Vec<String>,
+    /// The part of `teams` the confidence rule kept (`relevance`, ez-012), in the same order.
+    /// Only these draw a team logo on the generated thumbnail. Empty on older saves until the
+    /// next annotate.
+    #[serde(default)]
+    pub teams_confident: Vec<String>,
     pub game_id: Option<String>,
     pub also_in: Vec<String>,
     /// Publisher guid, when the feed had one. Dedup uses it inside one feed.
@@ -72,6 +77,9 @@ pub struct NewsCard {
     pub image: Option<String>,
     pub sport: Option<Sport>,
     pub teams: Vec<String>,
+    /// Confident teams (see [`NewsItem::teams_confident`]).
+    #[serde(default)]
+    pub teams_confident: Vec<String>,
     pub game_id: Option<String>,
     pub your_team: bool,
     pub on_tile: Option<u8>,
@@ -123,6 +131,7 @@ impl NewsCard {
             image,
             sport: item.sport,
             teams: item.teams.clone(),
+            teams_confident: item.teams_confident.clone(),
             game_id: item.game_id.clone(),
             your_team,
             on_tile,
@@ -203,6 +212,7 @@ pub fn item_from_raw(raw: &Parsed, feed: &ItemFeed<'_>, now: Millis) -> Option<N
         image,
         sport: feed.sport,
         teams: Vec::new(),
+        teams_confident: Vec::new(),
         game_id: None,
         also_in: Vec::new(),
         guid: {

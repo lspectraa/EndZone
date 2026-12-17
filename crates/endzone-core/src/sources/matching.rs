@@ -582,6 +582,8 @@ fn alias_stand_in(alias: &str) -> Team {
         conference: None,
         alternate_color: None,
         color_missing: true,
+        location: String::new(),
+        mascot: String::new(),
     }
 }
 

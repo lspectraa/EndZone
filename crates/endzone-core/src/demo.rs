@@ -30,6 +30,8 @@ fn team(abbr: &str, name: &str, color: &str, rank: Option<u8>) -> Team {
         conference: None,
         alternate_color: None,
         color_missing: false,
+        location: String::new(),
+        mascot: String::new(),
     }
 }
 
@@ -44,6 +46,8 @@ pub fn catalog() -> Vec<CatalogTeam> {
             sport: Sport::CollegeFootball,
             color: "#8d3b2f".into(),
             logo: None,
+            location: String::new(),
+            mascot: String::new(),
         },
         CatalogTeam {
             id: "nln".into(),
@@ -52,6 +56,8 @@ pub fn catalog() -> Vec<CatalogTeam> {
             sport: Sport::Hockey,
             color: "#2f5f8d".into(),
             logo: None,
+            location: String::new(),
+            mascot: String::new(),
         },
     ]
 }
@@ -307,6 +313,7 @@ fn fictional_card(id: &str, headline: &str, at: Millis) -> NewsCard {
         image: None,
         sport: None,
         teams: Vec::new(),
+        teams_confident: Vec::new(),
         game_id: None,
         your_team: false,
         on_tile: None,

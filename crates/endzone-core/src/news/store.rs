@@ -445,6 +445,7 @@ mod tests {
             image: None,
             sport: Some(Sport::CollegeFootball),
             teams: vec!["cwt".into()],
+            teams_confident: Vec::new(),
             game_id: None,
             also_in: Vec::new(),
             guid: None,

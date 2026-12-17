@@ -128,6 +128,8 @@ fn team(name: &str, id: Option<&serde_json::Value>) -> Team {
         conference: None,
         alternate_color: None,
         color_missing: true,
+        location: String::new(),
+        mascot: String::new(),
     }
 }
 

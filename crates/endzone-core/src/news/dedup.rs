@@ -155,6 +155,7 @@ mod tests {
             image: None,
             sport: None,
             teams: Vec::new(),
+            teams_confident: Vec::new(),
             game_id: None,
             also_in: Vec::new(),
             guid: None,

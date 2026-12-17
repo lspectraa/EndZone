@@ -2608,10 +2608,12 @@ impl Runtime {
                     };
                     let games = self.board_games();
                     let favs = self.favourite_teams();
+                    let directory = self.team_directory();
+                    let matcher = news::relevance::Matcher::new(&games, &favs, &directory);
                     let mut items = Vec::new();
                     for raw_item in &raw.items {
                         if let Some(mut item) = news::item_from_raw(raw_item, &spec, now) {
-                            news::relevance::annotate(&mut item, &games, &favs, now);
+                            matcher.annotate(&mut item, now);
                             items.push(item);
                         }
                     }
@@ -2823,8 +2825,10 @@ impl Runtime {
         self.news_board = sig;
         let games = self.board_games();
         let favs = self.favourite_teams();
+        let directory = self.team_directory();
+        let matcher = news::relevance::Matcher::new(&games, &favs, &directory);
         for item in &mut self.news_store.items {
-            news::relevance::annotate(item, &games, &favs, now);
+            matcher.annotate(item, now);
         }
     }
 
@@ -2929,6 +2933,18 @@ impl Runtime {
             .collect()
     }
 
+    /// The league lists the data feed has sent, for the news confidence rule (longer names,
+    /// shared mascots). Empty in demo mode and until a list arrives.
+    fn team_directory(&self) -> news::relevance::TeamDirectory {
+        match &self.mode {
+            Mode::Demo { .. } => news::relevance::TeamDirectory::new(),
+            Mode::Live { poller, .. } => poller
+                .as_ref()
+                .map(|p| news::relevance::TeamDirectory::from_catalog(&p.catalog()))
+                .unwrap_or_default(),
+        }
+    }
+
     fn favourite_teams(&self) -> Vec<Team> {
         self.stored
             .prefs
@@ -2946,6 +2962,8 @@ impl Runtime {
                 conference: None,
                 alternate_color: None,
                 color_missing: true,
+                location: String::new(),
+                mascot: String::new(),
             })
             .collect()
     }
@@ -4041,6 +4059,8 @@ mod tests {
                 conference: None,
                 alternate_color: None,
                 color_missing: false,
+                location: String::new(),
+                mascot: String::new(),
             },
             away: Team {
                 id: "cwt".into(),
@@ -4054,6 +4074,8 @@ mod tests {
                 conference: None,
                 alternate_color: None,
                 color_missing: false,
+                location: String::new(),
+                mascot: String::new(),
             },
             home_score: 0,
             away_score: 0,
@@ -4105,6 +4127,8 @@ mod tests {
                 conference: None,
                 alternate_color: None,
                 color_missing: false,
+                location: String::new(),
+                mascot: String::new(),
             },
             away: Team {
                 id: "cwt".into(),
@@ -4118,6 +4142,8 @@ mod tests {
                 conference: None,
                 alternate_color: None,
                 color_missing: false,
+                location: String::new(),
+                mascot: String::new(),
             },
             home_score: 0,
             away_score: 0,
@@ -4197,6 +4223,8 @@ mod tests {
                 conference: None,
                 alternate_color: None,
                 color_missing: false,
+                location: String::new(),
+                mascot: String::new(),
             },
             away: Team {
                 id: "cwt".into(),
@@ -4210,6 +4238,8 @@ mod tests {
                 conference: None,
                 alternate_color: None,
                 color_missing: false,
+                location: String::new(),
+                mascot: String::new(),
             },
             home_score: 17,
             away_score: 21,

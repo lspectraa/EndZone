@@ -328,6 +328,8 @@ mod tests {
             conference: None,
             alternate_color: None,
             color_missing: false,
+            location: String::new(),
+            mascot: String::new(),
         };
         let mut home = team(Some(URL));
         let mut away = team(Some("http://cdn.example.org/x.png"));
