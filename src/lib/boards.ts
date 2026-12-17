@@ -25,20 +25,25 @@ export interface SportSection {
 export function boardFor(sport: Sport | undefined): Board {
   switch (sport) {
     case 'pro_football':
-      return { sport: 'Football', league: 'Pro', favoriteId: 'pro_football', order: 1 };
+      return { sport: 'Football', league: 'NFL', favoriteId: 'pro_football', order: 1 };
     case 'college_basketball':
-      return { sport: 'Basketball', league: 'College', favoriteId: 'college_basketball', order: 1.5 };
+      return {
+        sport: 'Basketball',
+        league: "NCAA Men's Basketball",
+        favoriteId: 'college_basketball',
+        order: 1.5,
+      };
     case 'basketball':
-      return { sport: 'Basketball', league: 'Pro', favoriteId: 'pro_basketball', order: 2 };
+      return { sport: 'Basketball', league: 'NBA', favoriteId: 'pro_basketball', order: 2 };
     case 'hockey':
-      return { sport: 'Hockey', league: 'Pro', favoriteId: 'hockey', order: 3 };
+      return { sport: 'Hockey', league: 'NHL', favoriteId: 'hockey', order: 3 };
     case 'soccer':
-      return { sport: 'Soccer', league: 'Pro', favoriteId: 'soccer', order: 3.5 };
+      return { sport: 'Soccer', league: 'Premier League', favoriteId: 'soccer', order: 3.5 };
     case 'baseball':
-      return { sport: 'Baseball', league: 'Pro', favoriteId: 'baseball', order: 4 };
+      return { sport: 'Baseball', league: 'MLB', favoriteId: 'baseball', order: 4 };
     case 'college_football':
     case undefined:
-      return { sport: 'Football', league: 'College', favoriteId: 'college_football', order: 0 };
+      return { sport: 'Football', league: 'NCAA Football', favoriteId: 'college_football', order: 0 };
     default: {
       const never: never = sport;
       return never;

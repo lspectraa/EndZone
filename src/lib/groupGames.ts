@@ -11,7 +11,7 @@ export interface GameGroup {
   key: string;
   title: string;
   games: GameView[];
-  /** League groups: the generic sport name ("Pro football"), when it differs from the title. */
+  /** League groups: the league name, when the title is a different nickname from the feed. */
   sub?: string;
   /** League groups: a followed league with no games today (shown as a collapsed strip). */
   off?: boolean;

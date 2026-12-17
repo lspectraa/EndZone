@@ -88,7 +88,7 @@ describe('MobileHeadlineFiller', () => {
     expect(thumbs).toHaveLength(3);
     expect(thumbs.every((t) => t.dataset.w === '128')).toBe(true);
     expect(document.querySelector('img[src^="ezimg"]')).toBeNull();
-    expect(thumbs[0]?.querySelector('.nsport')).toHaveTextContent('CFB');
+    expect(thumbs[0]?.querySelector('.nsport')).toHaveTextContent('NCAAF');
     expect(thumbs[1]?.dataset.look).not.toBe(thumbs[0]?.dataset.look);
   });
 

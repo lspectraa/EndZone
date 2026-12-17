@@ -9,12 +9,12 @@ function share(row: StatRow): number {
   return Math.round(shown * 100);
 }
 
-function venueText(detail: GameDetail): string | null {
-  const venue = detail.venue;
+/** Stadium and city, for the top-pick banner. */
+export function stadiumPlace(detail: GameDetail | null): string | null {
+  const venue = detail?.venue;
   if (!venue) return null;
-  const place = [venue.name, venue.place].filter((part) => part.length > 0).join(' · ');
-  const attend = venue.attendance != null ? ` · ${venue.attendance.toLocaleString('en-US')}` : '';
-  return `${place}${attend} · from the game summary`;
+  const parts = [venue.name, venue.place].filter((part) => part.length > 0);
+  return parts.length > 0 ? parts.join(' · ') : null;
 }
 
 /** The third column's title, as on the SC1 / SN1 / SH1 frames. */
@@ -99,7 +99,7 @@ function TimelineBlock({ timeline }: { timeline: GameTimeline }) {
 
 /**
  * Box score, leaders and the scoring timeline from one ESPN summary, in the three columns of the
- * SC1 frame. Under CFBD (the default source) there is no summary and nothing shows.
+ * SC1 frame. In the demo, or before a summary arrives, there is none and nothing shows.
  */
 export function GameNumbers({
   detail,
@@ -111,13 +111,11 @@ export function GameNumbers({
   if (!detail) return null;
   const [away, home] = detail.linescore;
   const story = headlines.find((card) => card.gameId === detail.gameId);
-  const venue = venueText(detail);
   const third = timelineTitle(detail.timeline);
   return (
     <div className="gn">
       <header className="gn-h">
         <h3>The game in numbers</h3>
-        {venue ? <p className="gn-venue">{venue}</p> : null}
       </header>
       <div className="gn-cols">
         <section className="gn-col">
@@ -147,7 +145,10 @@ export function GameNumbers({
               ))}
             </tbody>
           </table>
-          {detail.teamStats.length > 0 && (
+        </section>
+        {detail.teamStats.length > 0 && (
+          <section className="gn-col gn-bars">
+            <h4>Team stats</h4>
             <ul className="gn-stats">
               {detail.teamStats.map((row) => (
                 <li key={row.key}>
@@ -160,8 +161,8 @@ export function GameNumbers({
                 </li>
               ))}
             </ul>
-          )}
-        </section>
+          </section>
+        )}
         {detail.leaders.length > 0 && (
           <section className="gn-col">
             <h4>Leaders</h4>

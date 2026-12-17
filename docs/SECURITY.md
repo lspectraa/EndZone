@@ -275,11 +275,13 @@ They check invariants, not just "no panic":
 
 ## API keys and logs
 
-- **Storage.** Keys (CFBD, video API) live only in `settings.json` in the OS app-config dir.
+- **Storage.** Keys (the video API key; the ESPN data feed needs none) live only in
+  `settings.json` in the OS app-config dir.
   The file is written atomically and is `0600` on Unix. It is outside the repo, and `.env*` is
   git-ignored.
-- **Requests.** Keys are sent as headers (`Authorization: Bearer`, `X-Goog-Api-Key`), never in
-  URLs. reqwest marks them sensitive.
+- **Requests.** Keys are sent as headers (`X-Goog-Api-Key`), never in URLs. reqwest marks them
+  sensitive. A `cfbdKey` left by the removed CollegeFootballData adapter (ez-008) is ignored on
+  load and dropped from the file on the next save.
 - **Debug output.** `Secret` and the settings `Secrets` struct have redacted `Debug`, and
   `Secret` also has a redacted `Display`. A test formats the whole settings struct with `{:?}`
   and checks for the keys.
@@ -405,5 +407,5 @@ key scrubber again before it goes into the snapshot. Parse errors aren't echoed,
 error can quote the response body. Player errors in the UI use fixed messages and never show
 the stream URL, since stream URLs can carry access tokens. Tests: `health::tests::messages_hold_hosts_only`,
 `session::tests::live_poller_backs_off_on_failures_and_reports_health`,
-`runtime::tests::cfbd_key_and_adapter_start_live_polling_without_leaking_the_key`,
+`runtime::tests::espn_adapter_starts_live_polling_and_keys_stay_out_of_messages`,
 `src/components/FeedStatus.test.tsx` and `src/components/Tile.test.tsx`.

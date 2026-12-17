@@ -139,10 +139,10 @@ function StarBtn({ team, g, c }: { team: GameView['home']; g: GameView; c: LiveC
 // ---------------------------------------------------------------------------------------------
 
 const JUMPS: { id: string; label: string }[] = [
-  { id: 'm-sec-channels', label: 'Channels' },
   { id: 'm-sec-worth', label: 'Worth a look' },
   { id: 'm-sec-teams', label: 'Your teams' },
   { id: 'm-sec-games', label: 'All games' },
+  { id: 'm-sec-channels', label: 'Channels' },
 ];
 
 function confLabel(id: string): string {

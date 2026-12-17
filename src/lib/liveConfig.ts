@@ -1,14 +1,14 @@
 /** Live page product calls (open with Spectra). Mockup defaults. Flip here only. */
 export type LiveSectionId = 'multiview' | 'channels' | 'worth' | 'teams' | 'missed' | 'games';
 
-/** Order under the hero. (a) Worth a look above Your teams = mockup. Swap entries to flip. (f) section order. */
+/** Order under the hero. Channels sit last. Swap entries to flip. */
 export const LIVE_SECTION_ORDER: readonly LiveSectionId[] = [
   'multiview',
-  'channels',
   'worth',
   'teams',
   'missed',
   'games',
+  'channels',
 ];
 
 /** (b) What you missed starts collapsed. A saved toggle still wins. */
@@ -29,44 +29,44 @@ export const GAME_LIST_CAP = {
   phoneRows: 6,
 } as const;
 
-/** (g) Sport tab labels: generic on purpose (AGENTS.md: no league slugs in code). */
+/** (g) Sport tab labels: the league each built-in board follows. */
 export const SPORT_TAB_LABELS = {
   all: 'All',
-  cfb: 'CFB',
-  pfb: 'Pro FB',
-  cbb: 'CBB',
-  pbb: 'Pro BB',
-  hockey: 'Hockey',
-  soccer: 'Soccer',
-  baseball: 'Baseball',
+  cfb: 'NCAA Football',
+  pfb: 'NFL',
+  cbb: "NCAA Men's Basketball",
+  pbb: 'NBA',
+  hockey: 'NHL',
+  soccer: 'Premier League',
+  baseball: 'MLB',
 } as const;
 
 /**
  * League names on Home's league chips and sections, and in the dock and Director lines, when the
- * feed sends none (CFBD, the demo slate, a league with no games today). The feed's own short name
+ * feed sends none (the demo slate, a league with no games today). The feed's own short name
  * (`GameView.league`, from the ESPN scoreboard) wins. Real names here are Spectra's approved
  * override of the generic-names rule for the Blitz league chips (2026-12-15).
  */
 export const LEAGUE_FALLBACK_NAMES = {
-  cfb: 'CFB',
+  cfb: 'NCAA Football',
   pfb: 'NFL',
-  cbb: 'CBB',
+  cbb: "NCAA Men's Basketball",
   pbb: 'NBA',
   hockey: 'NHL',
-  soccer: 'Soccer',
+  soccer: 'Premier League',
   baseball: 'MLB',
 } as const;
 
-/** The long generic name under a league name on Home (Blitz ez-009). */
+/** The league name under a feed nickname on Home. Hidden when it would repeat the title. */
 export const SPORT_TAB_NAMES = {
   all: 'All sports',
-  cfb: 'College football',
-  pfb: 'Pro football',
-  cbb: 'College basketball',
-  pbb: 'Pro basketball',
-  hockey: 'Hockey',
-  soccer: 'Soccer',
-  baseball: 'Baseball',
+  cfb: 'NCAA Football',
+  pfb: 'NFL',
+  cbb: "NCAA Men's Basketball",
+  pbb: 'NBA',
+  hockey: 'NHL',
+  soccer: 'Premier League',
+  baseball: 'MLB',
 } as const;
 
 export const WORTH_A_LOOK_MAX = 3;

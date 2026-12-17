@@ -154,6 +154,8 @@ pub struct Matcher<'a> {
     favs: Vec<KnownTeam>,
     /// Mascot → how many different teams of the sport (or favourites) have it.
     mascots: BTreeMap<Sport, BTreeMap<String, usize>>,
+    /// The same count over every sport, for a favourite in an untagged story.
+    mascots_any: BTreeMap<String, usize>,
 }
 
 impl<'a> Matcher<'a> {
@@ -173,23 +175,16 @@ impl<'a> Matcher<'a> {
             .collect();
         let mascots = universe
             .iter()
-            .map(|(sport, list)| {
-                let mut ids: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
-                for t in list.iter().chain(&favs).filter(|t| !t.mascot.is_empty()) {
-                    ids.entry(t.mascot.clone())
-                        .or_default()
-                        .insert(t.id.as_str());
-                }
-                let counts = ids.into_iter().map(|(m, set)| (m, set.len())).collect();
-                (*sport, counts)
-            })
+            .map(|(sport, list)| (*sport, mascot_counts(list.iter().chain(&favs))))
             .collect();
+        let mascots_any = mascot_counts(universe.values().flatten().chain(&favs));
         Self {
             games,
             favourites,
             universe,
             favs,
             mascots,
+            mascots_any,
         }
     }
 
@@ -200,16 +195,12 @@ impl<'a> Matcher<'a> {
             if tagged.is_some_and(|s| s != game.sport) {
                 continue;
             }
-            consider(&mut found, &game.home, item, game.sport);
-            consider(&mut found, &game.away, item, game.sport);
+            consider(&mut found, &game.home, item, Some(game.sport));
+            consider(&mut found, &game.away, item, Some(game.sport));
         }
+        // A favourite here has no sport, so only the mention counts.
         for team in self.favourites {
-            consider(
-                &mut found,
-                team,
-                item,
-                tagged.unwrap_or(Sport::CollegeFootball),
-            );
+            consider(&mut found, team, item, None);
         }
         found.truncate(MAX_TEAMS);
         let fields = [
@@ -218,7 +209,7 @@ impl<'a> Matcher<'a> {
         ];
         let confident: Vec<String> = found
             .iter()
-            .filter(|f| self.is_confident(&fields, f))
+            .filter(|f| self.is_confident(&fields, f, tagged))
             .map(|f| f.team.id.clone())
             .collect();
         let teams: Vec<String> = found.iter().map(|f| f.team.id.clone()).collect();
@@ -257,10 +248,26 @@ impl<'a> Matcher<'a> {
     }
 
     /// The confidence rule for one matched team (spec ez-012 §5).
-    fn is_confident(&self, fields: &[Vec<String>], found: &Found<'_>) -> bool {
+    /// A favourite (no sport of its own) is judged in the story's sport, or against every
+    /// sport when the story has no tag.
+    fn is_confident(
+        &self,
+        fields: &[Vec<String>],
+        found: &Found<'_>,
+        tagged: Option<Sport>,
+    ) -> bool {
         let empty = Vec::new();
-        let board = self.universe.get(&found.sport).unwrap_or(&empty);
-        let mascots = self.mascots.get(&found.sport);
+        let (board, mascots): (Vec<&KnownTeam>, Option<&BTreeMap<String, usize>>) =
+            match found.sport.or(tagged) {
+                Some(sport) => (
+                    self.universe.get(&sport).unwrap_or(&empty).iter().collect(),
+                    self.mascots.get(&sport),
+                ),
+                None => (
+                    self.universe.values().flatten().collect(),
+                    Some(&self.mascots_any),
+                ),
+            };
         for alias in &found.hits {
             let parts = lower_words(alias);
             if parts.is_empty() {
@@ -288,6 +295,7 @@ impl<'a> Matcher<'a> {
                     seen = true;
                     let inside = board
                         .iter()
+                        .copied()
                         .chain(&self.favs)
                         .filter(|o| o.id != found.team.id)
                         .any(|o| {
@@ -309,18 +317,30 @@ impl<'a> Matcher<'a> {
     }
 }
 
-/// A team that matched, the sport it matched in, and every name that matched.
+/// Mascot → how many different teams in `teams` have it.
+fn mascot_counts<'k>(teams: impl Iterator<Item = &'k KnownTeam>) -> BTreeMap<String, usize> {
+    let mut ids: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
+    for t in teams.filter(|t| !t.mascot.is_empty()) {
+        ids.entry(t.mascot.clone())
+            .or_default()
+            .insert(t.id.as_str());
+    }
+    ids.into_iter().map(|(m, set)| (m, set.len())).collect()
+}
+
+/// A team that matched, the sport it matched in (none for a favourite), and every name that
+/// matched.
 struct Found<'t> {
     team: &'t Team,
-    sport: Sport,
+    sport: Option<Sport>,
     hits: Vec<String>,
 }
 
-fn consider<'t>(out: &mut Vec<Found<'t>>, team: &'t Team, item: &NewsItem, sport: Sport) {
+fn consider<'t>(out: &mut Vec<Found<'t>>, team: &'t Team, item: &NewsItem, sport: Option<Sport>) {
     if out.len() >= MAX_TEAMS || out.iter().any(|f| f.team.id == team.id) {
         return;
     }
-    if item.sport.is_some_and(|s| s != sport) {
+    if item.sport.zip(sport).is_some_and(|(tag, s)| tag != s) {
         return;
     }
     let hits = matched_names(item, team);
@@ -511,6 +531,20 @@ mod tests {
         annotate(&mut item, &[hoops, football.clone()], &[], 1_000);
         assert_eq!(item.sport, Some(Sport::CollegeFootball));
         assert_eq!(item.game_id.as_deref(), Some("fb"));
+    }
+
+    #[test]
+    fn a_favourite_with_no_game_matches_in_any_sport() {
+        // The starred team plays no game today; its sport is not college football.
+        let fav = team("RMC", "Red Mesa");
+        for tag in [None, Some(Sport::Hockey), Some(Sport::CollegeFootball)] {
+            let mut item = headline("Red Mesa signs a goalie");
+            item.sport = tag;
+            annotate(&mut item, &[], std::slice::from_ref(&fav), 1_000);
+            assert_eq!(item.teams, vec![fav.id.clone()], "{tag:?}");
+            assert_eq!(item.teams_confident, vec![fav.id.clone()], "{tag:?}");
+            assert_eq!(item.sport, tag, "a favourite doesn't tag the sport");
+        }
     }
 
     #[test]
@@ -710,6 +744,25 @@ mod tests {
             ids(&["228"]),
             "Tigers is two teams' mascot"
         );
+    }
+
+    #[test]
+    fn an_untagged_favourite_is_judged_against_every_sport() {
+        // A favourite has no sport; in an untagged story every board's mascots count.
+        let fav = lsu();
+        let harbor = espn("h7", "HTG", "Harbor Tigers", "Harbor", "Tigers", "Harbor");
+        let games = board(Sport::Hockey, &[harbor]);
+        let favs = std::slice::from_ref(&fav);
+        let mut item = headline("Tigers name a new coach");
+        annotate_with(&mut item, &games, favs, &TeamDirectory::new(), 1_000);
+        assert!(has(&item.teams, "99"));
+        assert!(
+            !has(&item.teams_confident, "99"),
+            "Tigers is also a hockey mascot"
+        );
+        let mut named = headline("LSU names a new coach");
+        annotate_with(&mut named, &games, favs, &TeamDirectory::new(), 1_000);
+        assert_eq!(named.teams_confident, ids(&["99"]));
     }
 
     /// Known miss (spec §5): Lane Kiffin's new team is only named by its mascot, which other

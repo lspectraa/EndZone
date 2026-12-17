@@ -14,7 +14,7 @@
  * 140px at most 2 logos, and a rankings card with 3+ teams drops to the sport tier.
  */
 import type { LeagueMark, Sport } from '../../types';
-import { LEAGUE_FALLBACK_NAMES } from '../liveConfig';
+import { sportGlyph } from '../newsFormat';
 import {
   categoryGlyph,
   categoryMotif,
@@ -23,7 +23,6 @@ import {
   type NewsCategory,
   type NewsCategoryKey,
 } from '../newsCategory';
-import { tabForSport } from '../sportTabs';
 import { MOTIFS, NEWS_MOTIFS, TEXTURES } from './assets';
 import { memoThumb, thumbCacheKey } from './cache';
 import {
@@ -149,10 +148,9 @@ export interface NewsArtPaint {
   teamsShown: number;
 }
 
-/** The tag in the top left: the league name the app already uses (upper case), or NEWS. */
+/** The tag in the top left: the short league name the news strip uses (NCAAF, NFL), or NEWS. */
 export function newsSportTag(sport: Sport | null): string {
-  if (sport == null) return 'NEWS';
-  return LEAGUE_FALLBACK_NAMES[tabForSport(sport)].toUpperCase();
+  return sportGlyph(sport);
 }
 
 /** The big word's font size at a rendered width. */

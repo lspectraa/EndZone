@@ -164,14 +164,14 @@ describe('B2 small sizes', () => {
 });
 
 describe('B2 overlays and memo', () => {
-  it('tags the sport with the league names the app already uses', () => {
+  it('tags the sport with the short league names the news strip uses', () => {
     expect(newsSportTag('pro_football')).toBe('NFL');
-    expect(newsSportTag('college_football')).toBe('CFB');
+    expect(newsSportTag('college_football')).toBe('NCAAF');
     expect(newsSportTag('basketball')).toBe('NBA');
-    expect(newsSportTag('college_basketball')).toBe('CBB');
+    expect(newsSportTag('college_basketball')).toBe('NCAAB');
     expect(newsSportTag('hockey')).toBe('NHL');
     expect(newsSportTag('baseball')).toBe('MLB');
-    expect(newsSportTag('soccer')).toBe('SOCCER');
+    expect(newsSportTag('soccer')).toBe('EPL');
     expect(newsSportTag(null)).toBe('NEWS');
   });
 

@@ -21,6 +21,8 @@ interface Props {
   onAll: () => void;
   /** Six compact cards under the empty-hero note. */
   layout?: 'list' | 'grid';
+  /** False when the page draws its own section header. */
+  header?: boolean;
 }
 
 /** One headline button: the B2 thumbnail, SOURCE · age, and the headline. */
@@ -66,33 +68,43 @@ export function HeadlineRow({
 }
 
 /** Shared headline rows for the Home story lane, the Rail, and the phone. */
-export function HeadlineRows({ cards, count, variant, now, onOpen, onAll, layout = 'list' }: Props) {
+export function HeadlineRows({
+  cards,
+  count,
+  variant,
+  now,
+  onOpen,
+  onAll,
+  layout = 'list',
+  header = true,
+}: Props) {
   const shown = cards.slice(0, Math.max(0, count));
   if (shown.length === 0) return null;
-  const header = variant !== 'rail';
+  const showHeader = header && variant !== 'rail';
   const thumb = headlineThumb(variant, layout);
   const looks = listLooks(
     shown.map((card) => card.id),
     layout === 'grid' ? HEADLINE_GRID_COLS : 1,
   );
+  const list = (
+    <ul className="hl-list" role="list">
+      {shown.map((card, i) => (
+        <li key={card.id}>
+          <HeadlineRow card={card} now={now} onOpen={onOpen} thumb={thumb} look={looks[i]} />
+        </li>
+      ))}
+    </ul>
+  );
+  if (!showHeader) return <div className={`hl hl-${variant}`}>{list}</div>;
   return (
     <section className={`hl hl-${variant}${layout === 'grid' ? ' hl-grid' : ''}`} aria-label="Headlines">
-      {header && (
-        <div className="hl-h">
-          <span className="hl-k">Headlines</span>
-          <span className="hl-new">New</span>
-          <button type="button" className="hl-all" onClick={onAll}>
-            All news <span aria-hidden="true">›</span>
-          </button>
-        </div>
-      )}
-      <ul className="hl-list" role="list">
-        {shown.map((card, i) => (
-          <li key={card.id}>
-            <HeadlineRow card={card} now={now} onOpen={onOpen} thumb={thumb} look={looks[i]} />
-          </li>
-        ))}
-      </ul>
+      <div className="hl-h">
+        <span className="hl-k">Headlines</span>
+        <button type="button" className="hl-all" onClick={onAll}>
+          All news <span aria-hidden="true">›</span>
+        </button>
+      </div>
+      {list}
     </section>
   );
 }

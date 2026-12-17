@@ -50,7 +50,7 @@ describe('HeadlineRows', () => {
     expect(document.querySelector('img[src^="ezimg"]')).toBeNull();
     const [first, second] = thumbs();
     expect(first?.dataset.w).toBe('128');
-    expect(first?.querySelector('.nsport')).toHaveTextContent('CFB');
+    expect(first?.querySelector('.nsport')).toHaveTextContent('NCAAF');
     expect(first?.querySelector('.nword')).toHaveTextContent('NEWS');
     expect(second?.querySelector('.nsport')).toHaveTextContent('NHL');
     expect(second?.querySelector('.nword')).toHaveTextContent('RECAP');

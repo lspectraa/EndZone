@@ -30,7 +30,7 @@ describe('Rail director list', () => {
     expect(list).toBeTruthy();
     const rows = within(list as HTMLElement).getAllByRole('listitem');
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toHaveAccessibleName('1. CFB · CWT–IWS: Two-minute drill, Q4 2:11, featured');
+    expect(rows[0]).toHaveAccessibleName('1. NCAA Football · CWT–IWS: Two-minute drill, Q4 2:11, featured');
     expect(rows[0]).toHaveClass('on', 'r-late');
     expect(rows[1]).toHaveTextContent('Upset alert, Q3 8:15');
     expect(container.querySelector('.dl-bar')).toBeNull();
@@ -59,7 +59,7 @@ describe('Rail director list', () => {
     show({ scores, featured: 1 });
     const hl = screen.getByRole('listitem', { name: /ERU–LKS/ });
     expect(hl).toHaveAccessibleName(
-      '1. CFB · ERU–LKS: Upset alert, Q3 8:15 · highlight · coming up, featured',
+      '1. NCAA Football · ERU–LKS: Upset alert, Q3 8:15 · highlight · coming up, featured',
     );
     const gt = screen.getByRole('listitem', { name: /Best available/ });
     expect(gt).toHaveTextContent('garbage time');
@@ -69,7 +69,7 @@ describe('Rail director list', () => {
   it('says a tile in break is in a break, with no score', () => {
     show();
     const row = screen.getByRole('listitem', { name: /SAM–HPU/ });
-    expect(row).toHaveAccessibleName('3. CFB · SAM–HPU: In a break');
+    expect(row).toHaveAccessibleName('3. NCAA Football · SAM–HPU: In a break');
     expect(row).toHaveClass('ex');
     expect(row).not.toHaveTextContent('12.0');
   });

@@ -3,20 +3,20 @@ import type { BaseballView, BreakState, GameView, Sport, TileView } from '../typ
 export function sportLabel(sport: Sport | undefined): string {
   switch (sport) {
     case 'hockey':
-      return 'Hockey';
+      return 'NHL';
     case 'basketball':
-      return 'Basketball';
+      return 'NBA';
     case 'college_basketball':
-      return 'College basketball';
+      return "NCAA Men's Basketball";
     case 'soccer':
-      return 'Soccer';
+      return 'Premier League';
     case 'pro_football':
-      return 'Pro football';
+      return 'NFL';
     case 'baseball':
-      return 'Baseball';
+      return 'MLB';
     case 'college_football':
     case undefined:
-      return 'College football';
+      return 'NCAA Football';
     default: {
       const never: never = sport;
       return never;
@@ -42,7 +42,6 @@ export function ageWords(ms: number): string {
 const START_TIME: Intl.DateTimeFormatOptions = {
   hour: 'numeric',
   minute: '2-digit',
-  timeZoneName: 'short',
 };
 
 function sameLocalDay(ms: number, now: number): boolean {
@@ -52,8 +51,8 @@ function sameLocalDay(ms: number, now: number): boolean {
 }
 
 /**
- * Kickoff or first pitch in the viewer's timezone. Today is just the time ("7:05 PM MST").
- * Another day leads with the date. Missing times stay "Time TBD".
+ * Kickoff or first pitch in the viewer's local time, without a timezone abbreviation.
+ * Today is just the time ("7:05 PM"). Another day leads with the date. Missing times stay "Time TBD".
  */
 export function kickoffLabel(startsAt: number | null | undefined, now = Date.now()): string {
   if (startsAt == null) return 'Time TBD';

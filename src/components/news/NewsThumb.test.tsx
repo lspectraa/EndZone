@@ -69,7 +69,7 @@ describe('NewsThumb', () => {
     const t = thumb();
     expect(t?.dataset.tier).toBe('sport');
     expect(t?.querySelector('[data-team="SOCCER-generic"]')).not.toBeNull();
-    expect(t?.querySelector('.nsport')).toHaveTextContent('SOCCER');
+    expect(t?.querySelector('.nsport')).toHaveTextContent('EPL');
     expect(t?.classList.contains('is-small')).toBe(true);
   });
 

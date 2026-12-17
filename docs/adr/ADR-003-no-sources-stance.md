@@ -39,8 +39,8 @@ The original text above is kept as the record of the first decision. From this a
 
 - **Team names and team logos that the data adapters deliver are allowed and shown by default.**
   There is no opt-in toggle and no portfolio-safe gating. The ESPN-style adapter fills `logo`
-  from the scoreboard's team logo fields (the dark-background variant when one is listed); the
-  CFBD adapter fills it when the responses it already fetches carry one.
+  from the scoreboard's team logo fields (the dark-background variant when one is listed). The
+  CFBD adapter filled it from its own responses until it was removed (2026-12-16, ADR-005).
 - **The webview never loads logos from remote hosts.** The Tauri shell downloads each logo once
   into the app's local cache dir (https only, size cap, image sniffing, bounded concurrency,
   limited redirects, no cookies, re-fetch after a week) and the UI loads it through the local

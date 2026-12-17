@@ -70,7 +70,7 @@ describe('NewsSummary', () => {
     await screen.findByText('By Ada');
     const art = document.querySelector<HTMLElement>('.news-hero .nthumb');
     expect(art?.querySelector('.nword')).toHaveTextContent('COACHING');
-    expect(art?.querySelector('.nsport')).toHaveTextContent('CFB');
+    expect(art?.querySelector('.nsport')).toHaveTextContent('NCAAF');
     expect(document.querySelector('img[src^="ezimg"]')).toBeNull();
   });
 

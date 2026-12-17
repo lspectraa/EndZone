@@ -61,8 +61,12 @@ Each entry gives the default and where to change it.
 - **mpv for tuner / MPEG-TS streams.** The core builds the launch arguments and IPC messages
   (`sources::mpv`). The shell does not spawn mpv yet; those tiles show a "Needs mpv" note.
   Embedded libmpv is still deferred (ADR-004).
-- **CFBD field names.** The adapter follows the public API docs and parses tolerantly. Check it
-  against a real response with your own key.
+- **ESPN only (ez-008, 2026-12-16; follow-up 2026-12-17).** The CollegeFootballData adapter was
+  removed. The three items left open then are closed: ESPN scoreboard odds fill the pregame
+  favorite for the Upset alert, the offline `--cfbd-dir` importer is gone, and there is no
+  monthly call budget. A 401, 403 or 429 still backs off and retries. With no favorite sports
+  every supported board is polled. League labels use the league's own name (the S8 row below
+  was the generic-label default; it is superseded).
 - **News in demo mode.** Since 2026-12-10 feeds (built-in and the user's) are polled in every
   mode, so demo mode shows real headlines; the fictional demo headlines show only until the
   first fetch succeeds. Clip playlists are still polled in live mode only.
@@ -86,7 +90,7 @@ four designer defaults (a)–(d). Each row is "Default chosen". The pull request
 | S5 | Pictures on mobile data | Off unless the user turns them on. Cached pictures still show |
 | S6 | Teaser length | Cards clamp with CSS. The summary shows the stored teaser (600 characters) |
 | S7 | Built-in set | Six feeds. ESPN baseball is built in and off |
-| S8 | Sport labels | Generic labels ("Pro BB", "Hockey"), no league names in the UI |
+| S8 | Sport labels | Generic labels ("Pro BB", "Hockey") shipped here. Superseded 2026-12-17: the UI uses the league's own name |
 | S9 | Phone 1+3 geometry | Keep the shipping side column. Narrow is by measured width |
 | S10 | Landscape Home filter bar | Hidden in landscape. It shows again in portrait |
 | S11 | Desktop hero height | 480 px |
@@ -97,7 +101,7 @@ four designer defaults (a)–(d). Each row is "Default chosen". The pull request
 | S16 | Tagging | The feed's sport, plus teams matched from aliases |
 | S17 | Restart during a countdown | The countdown is not restored. A final that was not kept is dropped |
 | S18 | Swap in a live game on the final card | In the tile menu. The card shows Keep watching and Close now |
-| S19 | CFBD box score | "The game in numbers" stays hidden. A later pull request |
+| S19 | CFBD box score | "The game in numbers" stays hidden. A later pull request. Moot since ez-008: the CFBD adapter is gone |
 | S20 | No-games extras | Parked-games line and the first-run sources line, when they apply |
 | S21 | Home section label | Nav and page say News. The lane, rail and fillers say Headlines |
 | S22 | Follow-ups | Resolve-time private-address check, a 5:00 setting, and reqwest gzip are separate pull requests |

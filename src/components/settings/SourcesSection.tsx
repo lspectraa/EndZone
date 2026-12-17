@@ -28,10 +28,6 @@ import { Box, SectionHead } from './parts';
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const ADD_ONLY_SAVES = 'Add only saves. Nothing starts playing.';
-export const AUTHORIZED = 'Only add sources you’re authorized to use.';
-/** The core's `sources::DRM_NOTICE`, word for word (a shell test compares them). */
-export const DRM_NOTICE =
-  'EndZone never bypasses DRM; protected services open in their own window and the director only focuses, mutes and resizes them.';
 
 const KIND_TITLE: Record<DetectedKind, string> = {
   m3u_text: 'It’s a playlist',
@@ -326,9 +322,6 @@ export function SourcesSection({ bridge, total, games = [], onOpenDelay, onSumma
               'Settings → Stream delay'
             )}
             . To watch a game, go to Live. This section only manages sources.
-          </p>
-          <p className="auth">
-            <b>{AUTHORIZED}</b> {DRM_NOTICE}
           </p>
         </div>
       </div>

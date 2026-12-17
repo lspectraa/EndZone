@@ -34,7 +34,7 @@ export interface Bridge {
   getSettings(): Promise<Settings>;
   saveSettings(patch: Partial<Settings>): Promise<Settings>;
   /** Store a secret (API key) in the local settings file. The UI never reads it back. */
-  setSecret(kind: 'cfbd' | 'youtube', value: string): Promise<Settings>;
+  setSecret(kind: 'youtube', value: string): Promise<Settings>;
   /** "Retry now" on the data status line: poll the data adapter on the next tick. */
   retryData(): Promise<void>;
   listSources(): Promise<SourcesState>;
@@ -94,7 +94,7 @@ export interface Bridge {
   checkFeed(url: string): Promise<FeedCheck>;
   refreshNews(feedId?: string): Promise<void>;
   openNews(id: string): Promise<void>;
-  /** Cached summary for the open stats panel. Null on CFBD and until ESPN is acknowledged. */
+  /** Cached summary for the open stats panel. Null in the demo and until ESPN is acknowledged. */
   gameDetail(gameId: string): Promise<GameDetail | null>;
   openExternal(url: string): Promise<void>;
   openProviderWindow(tile: number, url: string): Promise<void>;
@@ -115,7 +115,6 @@ export interface Bridge {
 
 export const DEFAULT_SETTINGS: Settings = {
   dataAdapter: 'demo',
-  cfbdKeyHint: 'not set',
   espnPersonalUseAck: false,
   directorMargin: 12,
   directorStickiness: 10,

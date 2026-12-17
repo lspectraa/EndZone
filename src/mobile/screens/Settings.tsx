@@ -46,7 +46,7 @@ export function SettingsList({
   onOpen: (p: SettingsPage) => void;
 }) {
   const summary: Partial<Record<SettingsPage, string>> = {
-    data: { demo: 'Demo', cfbd: 'CFBD', espn: 'ESPN' }[settings.dataAdapter],
+    data: { demo: 'Demo', espn: 'ESPN' }[settings.dataAdapter],
     fav: `${settings.favoriteSports.length} sports · ${settings.favoriteTeams.length} teams`,
     director: `Switch margin ${settings.directorMargin}`,
     bb: settings.baseballNoHitWatch ? 'No-hit on' : '—',

@@ -104,9 +104,9 @@ describe('First-run setup in the app (Blitz ez-007)', () => {
     const { bridge, user } = await start({ setupDone: true, favoriteSports: ['hockey'] });
     await user.click(document.getElementById('open-settings')!);
     const settings = await screen.findByRole('dialog', { name: /Settings/ });
-    // Both entries: under the section list and the First-run setup row in 01 Data.
+    // The sidebar button is gone. First-run setup still lives in 01 Data.
     const reruns = within(settings).getAllByRole('button', { name: 'Run setup again' });
-    expect(reruns).toHaveLength(2);
+    expect(reruns).toHaveLength(1);
     expect(within(settings).getByText('First-run setup')).toBeInTheDocument();
     await user.click(reruns[0]!);
     expect(await screen.findByRole('dialog', { name: 'Welcome to EndZone' })).toBeInTheDocument();
@@ -115,7 +115,7 @@ describe('First-run setup in the app (Blitz ez-007)', () => {
     // The Sports step shows what was already picked.
     await user.click(screen.getByRole('button', { name: /^Start( Enter)?$/ }));
     await user.click(screen.getByRole('button', { name: /^Next/ }));
-    expect(screen.getByRole('button', { name: 'Hockey, NHL' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'NHL' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('with a controller: LB / RB move between steps, Menu opens Settings over setup, B closes it first', async () => {

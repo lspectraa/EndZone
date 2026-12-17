@@ -673,11 +673,6 @@
   outline-offset: 3px;
 }
 
-/* Settings › Run setup again, under the section list (frames S1 / S2). */
-.set-side .set-rerun {
-  align-self: flex-start;
-  margin: 18px 28px 0 0;
-}
 .set-screen .setup-row {
   align-items: center;
   justify-content: space-between;

@@ -17,23 +17,23 @@ export interface FavoriteSport {
 }
 
 /**
- * Major US sports the user can prefer. Labels stay generic on purpose.
- * The live scoreboard does not cover every row yet; the ids match the core allow-list.
+ * Leagues the user can prefer. Group headings stay the sport. The live scoreboard covers the
+ * rows with a built-in board; the ids match the core allow-list.
  */
 export const FAVORITE_SPORTS: FavoriteSport[] = [
-  { id: 'college_football', label: 'College football', group: 'Football' },
-  { id: 'pro_football', label: 'Pro football', group: 'Football' },
-  { id: 'college_basketball', label: 'College basketball', group: 'Basketball' },
-  { id: 'womens_college_basketball', label: "Women's college basketball", group: 'Basketball' },
-  { id: 'pro_basketball', label: 'Pro basketball', group: 'Basketball' },
-  { id: 'womens_pro_basketball', label: "Women's pro basketball", group: 'Basketball' },
-  { id: 'hockey', label: 'Hockey', group: 'Hockey' },
-  { id: 'college_hockey', label: 'College hockey', group: 'Hockey' },
-  { id: 'baseball', label: 'Baseball', group: 'Baseball' },
-  { id: 'college_baseball', label: 'College baseball', group: 'Baseball' },
-  { id: 'softball', label: 'College softball', group: 'Softball' },
-  { id: 'soccer', label: 'Soccer', group: 'Soccer' },
-  { id: 'womens_soccer', label: "Women's soccer", group: 'Soccer' },
+  { id: 'college_football', label: 'NCAA Football', group: 'Football' },
+  { id: 'pro_football', label: 'NFL', group: 'Football' },
+  { id: 'college_basketball', label: "NCAA Men's Basketball", group: 'Basketball' },
+  { id: 'womens_college_basketball', label: "NCAA Women's Basketball", group: 'Basketball' },
+  { id: 'pro_basketball', label: 'NBA', group: 'Basketball' },
+  { id: 'womens_pro_basketball', label: 'WNBA', group: 'Basketball' },
+  { id: 'hockey', label: 'NHL', group: 'Hockey' },
+  { id: 'college_hockey', label: 'NCAA Hockey', group: 'Hockey' },
+  { id: 'baseball', label: 'MLB', group: 'Baseball' },
+  { id: 'college_baseball', label: 'NCAA Baseball', group: 'Baseball' },
+  { id: 'softball', label: 'NCAA Softball', group: 'Softball' },
+  { id: 'soccer', label: 'Premier League', group: 'Soccer' },
+  { id: 'womens_soccer', label: 'NWSL', group: 'Soccer' },
 ];
 
 export function favoriteKey(sport: string, id: string): string {

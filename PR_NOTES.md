@@ -54,18 +54,21 @@ or your own authorised content only.
       own page. Clicking it again focuses the same window.
 - [ ] In that window's dev tools, IPC calls to EndZone's commands are rejected (the capability
       covers the `main` window only).
-## CFBD key and live data
+## Live data (ESPN only)
 
-- [ ] Settings → Data → paste your own CFBD key → Save key. The field clears and the hint shows
+- [ ] Settings → Data has Demo and ESPN site API only. Turn on the personal-use switch, then pick
+      ESPN site API. Within about 15 s the ticker fills with the day's games. With no streams,
+      4 data-only tiles are mapped to live games.
+- [ ] With no favorite sports, every supported board is polled (NCAA Football, NFL, NCAA Men's
+      Basketball, NBA, NHL, MLB, Premier League).
+- [ ] Favorite one sport (say NHL). Only that board is polled, and the other leagues no longer
+      appear. Unplug the network: the status line says Offline for that board too.
+- [ ] On a day with live games, captions show the sport's reasons (red zone, close and late,
+      swings), and the director never features a tile marked "In break".
+- [ ] A settings file from before ez-008 with `"dataAdapter": "cfbd"` and a `cfbdKey` opens in
+      the demo. After any save, `cfbdKey` is gone from `settings.json`.
+- [ ] The video API key (Settings › News & clips) saves, the field clears, and the hint shows
       `set (…last4)`. The key never appears in the UI, toasts or terminal output.
-- [ ] Set Score data source to CFBD. Within about 15 s the ticker fills with the day's games.
-      With no streams, 4 data-only tiles are mapped to live games.
-- [ ] On a Saturday with live games, captions show red-zone, close-and-late and swing reasons,
-      and the director never features a tile marked "In break".
-- [ ] Spot-check the parsed fields (period, clock, possession, yard line) against the
-      provider's own scoreboard. The field mapping hasn't been checked against a live response
-      yet.
-- [ ] A wrong key produces a single "check your API key" toast per minute, with no key text.
 
 ## News and clips
 

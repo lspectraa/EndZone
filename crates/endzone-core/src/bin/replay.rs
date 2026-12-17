@@ -3,7 +3,6 @@
 //! ```text
 //! cargo run -p endzone-core --bin replay -- [options]
 //!   --fixture PATH          replay a fixture JSON (default: built-in synthetic Saturday)
-//!   --cfbd-dir DIR          replay a CFBD-shaped slate kept locally (games.json, plays/, wp/)
 //!   --seed N                synthetic slate seed (default 11)
 //!   --sport football|baseball  synthetic slate (default football); with --sweep, the suite
 //!   --out DIR               write report.md + report.json (default: replay-out)
@@ -26,7 +25,6 @@ use std::process::ExitCode;
 
 struct Args {
     fixture: Option<PathBuf>,
-    cfbd_dir: Option<PathBuf>,
     seed: u64,
     out: PathBuf,
     export_fixture: Option<PathBuf>,
@@ -45,13 +43,12 @@ struct Args {
 }
 
 fn usage() -> &'static str {
-    "usage: replay [--fixture PATH | --cfbd-dir DIR] [--seed N] [--sport football|baseball] [--out DIR]\n              [--export-fixture PATH [--games N --minutes M]] [--export-timeline PATH --seconds N --every-ms N]\n              [--margin N] [--stickiness N] [--director-config PATH]\n              [--sweep N [--write-baseline PATH | --check-baseline PATH]]"
+    "usage: replay [--fixture PATH] [--seed N] [--sport football|baseball] [--out DIR]\n              [--export-fixture PATH [--games N --minutes M]] [--export-timeline PATH --seconds N --every-ms N]\n              [--margin N] [--stickiness N] [--director-config PATH]\n              [--sweep N [--write-baseline PATH | --check-baseline PATH]]"
 }
 
 fn parse() -> Result<Args, String> {
     let mut a = Args {
         fixture: None,
-        cfbd_dir: None,
         seed: 11,
         out: PathBuf::from("replay-out"),
         export_fixture: None,
@@ -73,7 +70,6 @@ fn parse() -> Result<Args, String> {
         let mut val = || it.next().ok_or_else(|| format!("{flag} needs a value"));
         match flag.as_str() {
             "--fixture" => a.fixture = Some(val()?.into()),
-            "--cfbd-dir" => a.cfbd_dir = Some(val()?.into()),
             "--seed" => a.seed = val()?.parse().map_err(|_| "bad --seed")?,
             "--out" => a.out = val()?.into(),
             "--export-fixture" => a.export_fixture = Some(val()?.into()),
@@ -148,9 +144,7 @@ fn run() -> Result<(), String> {
     if args.write_baseline.is_some() || args.check_baseline.is_some() {
         return Err("--write-baseline/--check-baseline need --sweep N".into());
     }
-    let fx = if let Some(dir) = &args.cfbd_dir {
-        replay::cfbd::load_dir(dir, 8).map_err(|e| e.to_string())?
-    } else if let Some(p) = &args.fixture {
+    let fx = if let Some(p) = &args.fixture {
         let body = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
         serde_json::from_str(&body).map_err(|e| format!("{}: {e}", p.display()))?
     } else {

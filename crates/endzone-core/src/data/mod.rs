@@ -4,7 +4,6 @@
 //! parse recorded/synthetic fixtures with fictional names — never live endpoints.
 
 pub mod budget;
-pub mod cfbd;
 pub mod espn;
 pub mod parse;
 pub mod slate;
@@ -37,16 +36,13 @@ impl DataError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AdapterKind {
-    /// CollegeFootballData — default; user-supplied API key.
-    Cfbd,
-    /// ESPN site API — opt-in, off by default, personal use only.
+    /// ESPN site API — the only live feed. Opt-in, off by default, personal use only.
     Espn,
 }
 
 impl AdapterKind {
     pub fn label(self) -> &'static str {
         match self {
-            AdapterKind::Cfbd => "CollegeFootballData (your API key)",
             AdapterKind::Espn => "ESPN site API (personal use only)",
         }
     }
@@ -77,17 +73,15 @@ pub struct PlaysUpdate {
 pub trait DataAdapter: Send + Sync {
     fn kind(&self) -> AdapterKind;
 
-    /// Whether the adapter can run (e.g. CFBD needs an API key).
+    /// Whether the adapter can run (e.g. ESPN needs the personal-use notice acknowledged).
     fn is_configured(&self) -> bool;
 
-    /// One call that covers every game on the slate for a single sport.
+    /// One call that covers every game on the adapter's built-in board.
     fn scoreboard_request(&self, q: &SlateQuery) -> HttpRequest;
 
-    /// Every scoreboard to poll. College football is one call; a multi-sport feed returns one
-    /// call per sport, each tagged so the games can be scored on that sport's clock.
-    fn scoreboard_requests(&self, q: &SlateQuery) -> Vec<(Sport, HttpRequest)> {
-        vec![(Sport::CollegeFootball, self.scoreboard_request(q))]
-    }
+    /// Every scoreboard to poll: one call per sport, each tagged so the games can be scored
+    /// on that sport's clock.
+    fn scoreboard_requests(&self, q: &SlateQuery) -> Vec<(Sport, HttpRequest)>;
 
     fn parse_scoreboard(&self, body: &str) -> Result<Vec<Game>, DataError>;
 

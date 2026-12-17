@@ -1681,7 +1681,7 @@
   scroll-margin-top: var(--fbar-h, 96px);
 }
 .live-sec {
-  margin: 0 0 22px;
+  margin: 0 0 48px;
 }
 .live-sec-h {
   display: flex;
@@ -1937,7 +1937,7 @@
   grid-template-columns: minmax(0, 1.5fr) minmax(240px, 0.7fr);
   gap: 16px;
   align-items: stretch;
-  margin-bottom: 14px;
+  margin-bottom: 40px;
 }
 .st-h {
   margin: 8px 0;
@@ -1977,30 +1977,6 @@
   width: 18%;
   background: rgba(180, 40, 40, 0.45);
 }
-.stx-b {
-  display: flex;
-  justify-content: space-between;
-  width: 100%;
-  background: none;
-  border: 0;
-  color: inherit;
-  padding: 8px 0;
-  font: 700 14px var(--f-ui);
-}
-.stx-w {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 0.2s ease;
-}
-.stx.open .stx-w {
-  grid-template-rows: 1fr;
-}
-.stx-in {
-  overflow: hidden;
-}
-.rm .stx-w {
-  transition: none;
-}
 .sx-b {
   display: block;
   height: 4px;
@@ -2036,9 +2012,12 @@
 }
 .gn-cols {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 18px 28px;
   align-items: start;
+}
+.gn-bars .gn-stats {
+  margin-top: 0;
 }
 .gn-col {
   min-width: 0;
@@ -2289,15 +2268,60 @@
 .grow {
   grid-template-columns: 1fr auto auto auto;
 }
-.fl-home .tray .hp-note {
-  max-width: 34ch;
-  font: 600 12px/1.3 var(--f-ui);
-  text-transform: none;
-}
-
 /* ----- A · Marquee (ez-011). TV cards in a horizontal row, billboard hero. ----- */
+/* Banner across the row, stats directly under it at the same width. */
 .fl-home .st-top:has(.billboard) {
   grid-template-columns: 1fr;
+}
+.hero-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+  background: #0d0f12;
+}
+.hero-card > .feat.billboard,
+.hero-card > .stx {
+  width: 100%;
+  align-self: stretch;
+}
+.hero-card > .feat.billboard {
+  background: transparent;
+}
+.hero-card > .stx {
+  margin: 0;
+  border-top: 1px solid var(--line);
+  padding: 8px 18px 6px 22px;
+}
+.hero-card .gn {
+  margin: 0;
+  padding: 0;
+  border-top: 0;
+}
+.hero-card .gn-h {
+  margin-bottom: 6px;
+}
+.hero-card .gn h4 {
+  margin-bottom: 4px;
+  font-size: 14px;
+}
+.hero-card .gn th,
+.hero-card .gn td {
+  padding: 2px 4px;
+}
+.hero-card .gn-cols {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px 18px;
+}
+.hero-card .gn-stats li,
+.hero-card .gn-lead li,
+.hero-card .gn-tl li {
+  padding: 2px 0;
+}
+.hero-card .gn-story {
+  margin-top: 8px;
+  padding-top: 8px;
 }
 .feat.billboard {
   display: flex;
@@ -2344,6 +2368,11 @@
   display: flex;
   gap: 16px;
 }
+.feat.billboard .bb-venue {
+  margin: 0;
+  color: var(--ink-2);
+  font: 600 12px/1.3 var(--f-ui);
+}
 .feat.billboard .bb-match {
   display: flex;
   gap: 10px;
@@ -2361,8 +2390,12 @@
 }
 .feat.billboard .bb-score {
   display: flex;
-  gap: 22px;
-  align-items: baseline;
+  gap: 10px;
+  align-items: center;
+}
+.feat.billboard .bb-dash {
+  font: 900 64px/0.85 var(--f-disp);
+  color: var(--ink);
 }
 .feat.billboard .score,
 .feat.billboard .hd {
@@ -2463,6 +2496,9 @@ html.ez-pad .gc.marquee:focus {
   overflow: hidden;
   background: #0b0c0f;
   clip-path: polygon(0 0, 100% 0, 100% 88%, 95% 100%, 0 100%);
+  /* The team mark sizes with cqw/cqh of this box, so a wide banner cannot
+     stretch the disc. The painted rink still fills the box on its own. */
+  container-type: size;
 }
 .feat.billboard .thumb-art,
 .m-hero .thumb-art {
@@ -2611,24 +2647,19 @@ html.ez-pad .gc.marquee:focus {
 .mq-sc.lose {
   color: #bdb9b0;
 }
-.mq-kick {
+.mq-when {
   position: absolute;
+  right: 8px;
   bottom: 12px;
-  left: 50%;
-  display: grid;
-  justify-items: center;
-  padding: 4px 10px;
-  background: rgba(8, 9, 12, 0.78);
+  left: 8px;
   color: #fff;
-  transform: translateX(-50%);
-}
-.mq-kick small {
-  font: 700 9px/1 var(--f-ui);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-.mq-kick b {
   font: 800 14px/1.2 var(--f-num);
+  text-align: center;
+  text-shadow:
+    -1px -1px 0 #000,
+    1px -1px 0 #000,
+    -1px 1px 0 #000,
+    1px 1px 0 #000;
 }
 .mq-info {
   display: grid;
@@ -2665,7 +2696,9 @@ html.ez-pad .gc.marquee:focus {
 }
 .mq-sub {
   position: relative;
-  min-height: 1.4em;
+  /* Tall enough for the 30px hover controls, so they sit under the team names
+     instead of covering them. */
+  min-height: 34px;
   color: var(--ink-2);
   font: 600 12px/1.35 var(--f-ui);
 }
@@ -2677,16 +2710,16 @@ html.ez-pad .gc.marquee:focus {
 /* Watch · select · ⋮ replace the sub line on hover or focus (T2). Hidden, they are not rendered,
    so they are out of the tab order and the accessibility tree (`display`, not `opacity`; the
    select word sets its own `visibility`, so that can't hide it). Focus on the card shows them, so
-   Tab reaches them from there. The row's bottom padding holds the 30px controls, which sit
-   centred on the shorter sub line. */
+   Tab reaches them from there. They fill this row, under the names, with an even gap. */
 .mq-hover {
   position: absolute;
-  inset: 50% 0 auto;
+  inset: 0;
   display: none;
-  gap: 6px;
+  gap: 10px;
   align-items: center;
-  min-height: 32px;
-  transform: translateY(-50%);
+}
+.mq-hover .sel {
+  margin-left: 0;
 }
 .gc.marquee:hover .mq-hover,
 .gc.marquee:focus-within .mq-hover {

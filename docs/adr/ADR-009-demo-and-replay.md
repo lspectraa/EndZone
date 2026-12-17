@@ -10,10 +10,10 @@ harness. Writing a separate scripted demo (like the mockups) would drift from re
 `endzone_core::engine::Engine` consumes a stream of data updates (scoreboard snapshots and plays)
 on an injected clock and produces a `UiSnapshot` each tick (games, tiles, break states, featured,
 caption, director score list, toasts). Three drivers feed it:
-- **Live:** the shell's polling loop (CFBD or ESPN adapter).
+- **Live:** the shell's polling loop (the ESPN adapter; a CFBD adapter too until 2026-12-16).
 - **Demo:** a synthetic fictional slate (`demo::slate`) replayed on a simulated clock.
-- **Replay:** the `replay` binary feeds a recorded slate (synthetic, or CFBD-shaped JSON the user
-  keeps locally) and scores the decisions.
+- **Replay:** the `replay` binary feeds a recorded slate (the built-in synthetic one, or a fixture
+  JSON) and scores the decisions. The offline CollegeFootballData importer was removed 2026-12-17.
 
 In a plain browser (Vite dev, tests) the UI uses a small TypeScript demo driver that plays a
 timeline exported from the same engine (`src/demo/timeline.json`).

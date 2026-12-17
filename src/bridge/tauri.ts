@@ -99,7 +99,7 @@ export class TauriBridge implements Bridge {
   saveSettings(patch: Partial<Settings>): Promise<Settings> {
     return call('save_settings', { patch });
   }
-  setSecret(kind: 'cfbd' | 'youtube', value: string): Promise<Settings> {
+  setSecret(kind: 'youtube', value: string): Promise<Settings> {
     return call('set_secret', { kind, value });
   }
   retryData(): Promise<void> {

@@ -340,7 +340,7 @@ fn set_secret(
     kind: SecretKind,
     value: String,
 ) -> Result<SettingsView, String> {
-    state.lock().set_secret(now_ms(), kind, &value)
+    state.lock().set_secret(kind, &value)
 }
 
 /// "Retry now" on the data status line.
@@ -1681,7 +1681,7 @@ fn refresh_news(state: State<'_, AppState>, feed_id: Option<String>) -> Result<(
 }
 
 /// Cached ESPN summary for the open stats panel. Renews a 150 s lease for basketball
-/// and hockey. Football is already filled by the plays fetch. CFBD and an
+/// and hockey. Football is already filled by the plays fetch. The demo and an
 /// unacknowledged ESPN adapter return nothing.
 #[tauri::command]
 fn game_detail(

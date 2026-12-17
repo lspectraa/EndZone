@@ -816,11 +816,10 @@ fn media_timeout(t: &mut GameTrack, prev: &Game, g: &Game, clock_ran: bool) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::cfbd::CfbdAdapter;
+    use crate::data::espn::EspnAdapter;
     use crate::data::DataAdapter;
     use crate::model::test_support::game;
     use crate::model::GameStatus;
-    use crate::secret::Secret;
 
     #[test]
     fn scoreboard_diffs_produce_events() {
@@ -1086,35 +1085,33 @@ mod tests {
 
     #[test]
     fn plays_dedupe_and_track_scores() {
-        let a = CfbdAdapter::new(Secret::new("k"));
+        let a = EspnAdapter::new(true);
         let sb = a
-            .parse_scoreboard(include_str!("../../fixtures/cfbd/scoreboard.json"))
+            .parse_scoreboard(include_str!("../../fixtures/espn/scoreboard.json"))
             .unwrap();
         let mut s = Slate::new();
         s.apply_scoreboard(0, sb);
-        let body = include_str!("../../fixtures/cfbd/live_plays.json");
+        let board_situation = s.game("801").unwrap().situation.clone();
+        let body = include_str!("../../fixtures/espn/summary.json");
         let now = crate::data::parse::parse_iso8601_ms("2026-11-14T23:50:00Z").unwrap();
-        let ev = s.apply_plays(now, "901", a.parse_plays("901", body).unwrap());
-        assert_eq!(ev.len(), 6);
+        let ev = s.apply_plays(now, "801", a.parse_plays("801", body).unwrap());
+        assert_eq!(ev.len(), 4);
         // Second identical poll yields nothing new.
         assert!(s
-            .apply_plays(now, "901", a.parse_plays("901", body).unwrap())
+            .apply_plays(now, "801", a.parse_plays("801", body).unwrap())
             .is_empty());
-        let ls = s.last_score("901").unwrap();
+        let ls = s.last_score("801").unwrap();
         assert_eq!(ls.side, Side::Away);
         assert_eq!(ls.play_type, Some(PlayType::Touchdown));
 
-        let wp = a
-            .parse_win_prob("901", include_str!("../../fixtures/cfbd/wp.json"))
-            .unwrap();
-        s.apply_win_probs("901", &wp);
-        assert_eq!(s.wp_history("901").len(), 4);
-        let (before, after) = s.last_score("901").unwrap().wp.unwrap();
+        // The summary carries the win probability, so the plays poll already filled it.
+        assert_eq!(s.wp_history("801").len(), 3);
+        let (before, after) = s.last_score("801").unwrap().wp.unwrap();
         // Away (CWT) WP: 1 - 0.35 = 0.65 → 1 - 0.12 = 0.88
         assert!((before - 0.65).abs() < 1e-5 && (after - 0.88).abs() < 1e-5);
-        assert!((s.game("901").unwrap().win_prob.unwrap().home - 0.12).abs() < 1e-6);
-        // The play feed's situation replaced the scoreboard's.
-        assert_eq!(s.game("901").unwrap().situation.yards_to_goal, Some(75));
+        assert!((s.game("801").unwrap().win_prob.unwrap().home - 0.12).abs() < 1e-6);
+        // The summary has no situation, so the scoreboard's stays.
+        assert_eq!(s.game("801").unwrap().situation, board_situation);
     }
 
     #[test]

@@ -22,6 +22,13 @@ function hero(awayLogo?: string) {
 }
 
 describe('Hero logos', () => {
+  it('puts a dash between the two scores', () => {
+    const { container } = hero();
+    const row = container.querySelector('.bb-score');
+    expect(row?.querySelector('.bb-dash')?.textContent).toBe('–');
+    expect(row?.textContent?.replace(/\s+/g, '')).toBe('17–20');
+  });
+
   it('shows the team logo on the billboard art and a monogram when there is none', () => {
     const { container } = hero(LOGO);
     const art = screen.getByRole('article');
@@ -29,6 +36,21 @@ describe('Hero logos', () => {
     expect(art.querySelector('[data-team="CWT"]')).toHaveAttribute('data-mark', 'logo');
     expect(art.querySelector('[data-team="IWS"]')).toHaveAttribute('data-mark', 'monogram');
     expect(container.querySelector('.ghost')).toBeNull();
+    expect(screen.queryByText('From your sources')).toBeNull();
+  });
+
+  it('shows the stadium and city on the banner', () => {
+    const g = game('g1', { status: 'in_progress' });
+    render(
+      <Hero
+        pick={{ game: g, tile: null, program: false }}
+        pending={false}
+        onPlay={vi.fn()}
+        onWatch={vi.fn()}
+        venue="Toyota Center · Houston, TX"
+      />,
+    );
+    expect(screen.getByText('Toyota Center · Houston, TX')).toBeInTheDocument();
   });
 
   it('themes the hero by sport', () => {

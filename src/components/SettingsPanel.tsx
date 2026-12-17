@@ -86,12 +86,12 @@ const SECTIONS: [SectionId, string, string][] = [
 ];
 
 const BOARD_SPORTS: [ExtraBoardSport, string][] = [
-  ['pro_football', 'Pro football'],
-  ['hockey', 'Hockey'],
-  ['college_basketball', 'College basketball'],
-  ['pro_basketball', 'Pro basketball'],
-  ['soccer', 'Soccer'],
-  ['baseball', 'Baseball'],
+  ['pro_football', 'NFL'],
+  ['hockey', 'NHL'],
+  ['college_basketball', "NCAA Men's Basketball"],
+  ['pro_basketball', 'NBA'],
+  ['soccer', 'Premier League'],
+  ['baseball', 'MLB'],
 ];
 
 /**
@@ -124,7 +124,7 @@ function ExtraBoards({ saved, onSave }: { saved: EspnSportPath[]; onSave: (rows:
     <Box
       span
       title="Extra scoreboards · advanced"
-      aside="optional · college football is built in · written as “sport/league”"
+      aside="optional · replaces a built-in board · written as “sport/league”"
     >
       {rows.length > 0 && (
         <ul className="list board-list">
@@ -466,7 +466,6 @@ export function SettingsPanel({
   /** The optional sections take the next number after the ones shown. */
   const numberOf = (id: SectionId) => String(sections.findIndex(([s]) => s === id) + 1).padStart(2, '0');
   const [tab, setTab] = useState<SectionId>(initialTab);
-  const [cfbdKey, setCfbdKey] = useState('');
   const [ytKey, setYtKey] = useState('');
   const [playlist, setPlaylist] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -522,7 +521,7 @@ export function SettingsPanel({
       setErr(errText(e));
     }
   };
-  const saveSecret = async (kind: 'cfbd' | 'youtube', value: string, clear: () => void) => {
+  const saveSecret = async (kind: 'youtube', value: string, clear: () => void) => {
     setErr(null);
     try {
       onChange(await bridge.setSecret(kind, value));
@@ -554,7 +553,7 @@ export function SettingsPanel({
 
   const delayTile = tiles.find((t) => t.source && t.featured) ?? tiles.find((t) => t.source);
   const summary: Record<SectionId, string> = {
-    data: { demo: 'Demo', cfbd: 'CFBD', espn: 'ESPN' }[s.dataAdapter],
+    data: { demo: 'Demo', espn: 'ESPN' }[s.dataAdapter],
     src: srcSummary,
     fav: `${s.favoriteSports.length} sports · ${s.favoriteTeams.length} teams`,
     dir: `+${sticky + margin} to cut`,
@@ -588,11 +587,10 @@ export function SettingsPanel({
               value={s.dataAdapter}
               options={[
                 { value: 'demo', title: 'Demo', sub: 'fictional slate, no key', icon: <IconDemo /> },
-                { value: 'cfbd', title: 'CollegeFootballData', sub: 'your own key', icon: <IconKey /> },
                 {
                   value: 'espn',
                   title: 'ESPN site API',
-                  sub: 'personal use · college built in',
+                  sub: 'personal use · all sports',
                   icon: <IconBars />,
                 },
               ]}
@@ -606,43 +604,16 @@ export function SettingsPanel({
             />
             {s.dataAdapter !== 'espn' && (
               <p className="note-in">
-                This feed is college football. Pro football, hockey, basketball and baseball use the
-                personal-use scoreboard below.
+                The demo is a fictional slate. Real scores for every sport come from the personal-use adapter
+                below.
               </p>
             )}
-          </Box>
-          <Box title="CollegeFootballData key" aside={s.cfbdKeyHint}>
-            <label className="sr-only" htmlFor="set-cfbd">
-              CollegeFootballData API key
-            </label>
-            <div className="inrow">
-              <input
-                className="inp"
-                id="set-cfbd"
-                type="password"
-                autoComplete="off"
-                value={cfbdKey}
-                onChange={(e) => setCfbdKey(e.target.value)}
-                placeholder="Paste your own key"
-              />
-              <button
-                type="button"
-                className="fbtn sm pri"
-                disabled={!cfbdKey.trim()}
-                onClick={() => void saveSecret('cfbd', cfbdKey, () => setCfbdKey(''))}
-              >
-                Save key
-              </button>
-            </div>
-            <p className="hint">
-              Live play-by-play needs a paid CFBD tier; the scoreboard is polled once for all games.
-            </p>
           </Box>
           <Box title="Personal-use adapter">
             <div className="warn">
               <BigSwitch
                 label="ESPN site API adapter: personal use only"
-                description="It’s undocumented and the provider’s terms of use restrict automated access. Off by default. When it’s on, the college football scoreboard is built in; pro football, hockey, basketball and baseball use scoreboards you add below."
+                description="It’s undocumented and the provider’s terms of use restrict automated access. Off by default. When it’s on, EndZone polls the scoreboards for the sports you favorite (every supported sport until you pick any) and any scoreboards you add below."
                 checked={s.espnPersonalUseAck}
                 onChange={(on) =>
                   void save({
@@ -1006,10 +977,8 @@ export function SettingsPanel({
           </Box>
           <Box span>
             <p className="hint">
-              Faster polls see a score sooner, so a big moment can be cut to before the stream shows it. They
-              also spend your feed&rsquo;s monthly call budget faster; when it runs low, EndZone stretches the
-              intervals on its own.
-              {s.dataAdapter === 'espn' && ' The ESPN feed is asked twice as often as these times.'}
+              Faster polls see a score sooner, so a big moment can be cut to before the stream shows it.
+              EndZone asks on the intervals you set. A game on a tile still gets play-by-play twice as often.
             </p>
           </Box>
           <Box
@@ -1085,7 +1054,6 @@ export function SettingsPanel({
         </button>
         <KickerLine label="Control room" decorative />
         <Heading id="set-title" lines="Settings" tone="amber" narrow run={40} animate={enter} />
-        <p className="sub">Stored locally on this computer. Keys are never shown again or logged.</p>
         <div
           className="set-menu"
           role="tablist"
@@ -1120,12 +1088,6 @@ export function SettingsPanel({
             </button>
           ))}
         </div>
-        {onRunSetup && (
-          <button type="button" className="fbtn sm set-rerun" onClick={onRunSetup}>
-            <RefreshIcon />
-            Run setup again
-          </button>
-        )}
       </div>
       <div className="set-stage">
         <div
@@ -1157,14 +1119,6 @@ function IconDemo() {
       <rect className="mut" x="18" y="16" width="24" height="34" />
       <rect className="mut" x="48" y="26" width="24" height="24" />
       <rect className="mut" x="78" y="8" width="24" height="42" />
-    </svg>
-  );
-}
-function IconKey() {
-  return (
-    <svg viewBox="0 0 120 60" className="amber-stroke">
-      <circle cx="40" cy="30" r="14" />
-      <path d="M52 30h50v10M90 30v8" />
     </svg>
   );
 }

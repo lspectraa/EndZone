@@ -102,8 +102,8 @@ impl GameStatus {
     }
 }
 
-/// Which sport a game belongs to. College football is the default so older fixtures and the
-/// college-football feed stay unchanged.
+/// Which sport a game belongs to. College football is the serde default only so older fixtures
+/// and saved games that have no `sport` field still load; every live board tags its sport.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
 )]
@@ -557,7 +557,7 @@ impl WinProb {
     }
 }
 
-/// One per-play win-probability point (e.g. CFBD `/metrics/wp`).
+/// One per-play win-probability point (e.g. ESPN summary `winprobability`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WinProbPoint {
@@ -567,8 +567,8 @@ pub struct WinProbPoint {
     pub home: f32,
 }
 
-/// Regular season or postseason, when a feed says (CFBD pregame rows carry `seasonType`; ESPN
-/// scoreboards carry `season.type`). Drives the director's playoff multiplier.
+/// Regular season or postseason, when a feed says (ESPN scoreboards carry `season.type`).
+/// Drives the director's playoff multiplier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SeasonType {
@@ -587,7 +587,8 @@ impl SeasonType {
     }
 }
 
-/// Pregame expectation for a game (CFBD `/metrics/wp/pregame`).
+/// Pregame expectation for a game: the upset bonus reads it. The ESPN scoreboard's odds fill it
+/// when a usable price is present; the demo slate fills it too. A game with no odds has none.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pregame {
@@ -712,7 +713,7 @@ pub struct Game {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub team_stats: Vec<TeamStat>,
     /// The league's short name as the feed sends it with the board (the scoreboard's league
-    /// abbreviation). Home's league chips show it. None when the feed has none (CFBD, the demo).
+    /// abbreviation). Home's league chips show it. None when the feed has none (the demo).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub league: Option<String>,
 }

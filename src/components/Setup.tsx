@@ -38,7 +38,7 @@ import { Dialog } from './Dialog';
 import { AddFeed } from './news/AddFeed';
 import { FavoriteTeams } from './SettingsPanel';
 import { BigSwitch } from './settings/controls';
-import { AddBox, AUTHORIZED } from './settings/SourcesSection';
+import { AddBox } from './settings/SourcesSection';
 
 /** The last controller button pressed on setup step 8 (its live test). */
 export interface PadPress {
@@ -300,8 +300,7 @@ export function Setup(p: Props) {
           value={s.dataAdapter}
           options={[
             { value: 'demo', title: 'Demo', sub: 'fictional slate, no key' },
-            { value: 'cfbd', title: 'CollegeFootballData', sub: 'college football · your own key' },
-            { value: 'espn', title: 'ESPN site API', sub: 'personal use · college built in' },
+            { value: 'espn', title: 'ESPN site API', sub: 'personal use · all sports' },
           ]}
           onChange={(v) => {
             if (v === 'espn' && !s.espnPersonalUseAck) {
@@ -324,13 +323,10 @@ export function Setup(p: Props) {
             }
           />
         </div>
-        {s.dataAdapter === 'cfbd' && <CfbdKey bridge={p.bridge} hint={s.cfbdKeyHint} onSaved={p.onChange} />}
         <p className="su-note">
           {s.dataAdapter === 'espn'
-            ? 'College football is built in. Pro football, basketball, hockey, baseball and soccer use extra scoreboards. Pick your sports next and EndZone sets those up for you.'
-            : s.dataAdapter === 'cfbd'
-              ? 'CollegeFootballData covers college football with your own key. Other sports need the ESPN site API.'
-              : 'The demo is a fictional slate with no key. Switch to real scores here or later in Settings › Data.'}
+            ? 'Pick your sports next and EndZone finds their scoreboards. Until you pick any, it follows every supported sport.'
+            : 'The demo is a fictional slate with no key. Switch to real scores here or later in Settings › Data.'}
         </p>
       </>
     ),
@@ -394,7 +390,7 @@ export function Setup(p: Props) {
         <p className="su-note">
           {s.dataAdapter === 'espn'
             ? 'Choosing a sport adds its scoreboard for you, so there is nothing to type.'
-            : 'Choosing a sport adds its scoreboard for you once the ESPN site API is on (step 2). Until then only college football has scores.'}
+            : 'Choosing a sport adds its scoreboard for you once the ESPN site API is on (step 2). Until then the demo slate plays.'}
         </p>
       </>
     ),
@@ -412,10 +408,11 @@ export function Setup(p: Props) {
             onSaved={(st) => p.onSources(st.sources.length)}
           />
         </div>
-        <p className="su-note">
-          {p.sources ? `${p.sources} ${p.sources === 1 ? 'stream' : 'streams'} so far. ` : ''}
-          <b>{AUTHORIZED}</b>
-        </p>
+        {p.sources ? (
+          <p className="su-note">
+            {p.sources} {p.sources === 1 ? 'stream' : 'streams'} so far.
+          </p>
+        ) : null}
       </>
     ),
     layout: () => (
@@ -579,58 +576,6 @@ export function Setup(p: Props) {
         </button>
       </footer>
     </Dialog>
-  );
-}
-
-function CfbdKey({
-  bridge,
-  hint,
-  onSaved,
-}: {
-  bridge: Bridge;
-  hint: string;
-  onSaved: (s: Settings) => void;
-}) {
-  const [key, setKey] = useState('');
-  const [err, setErr] = useState<string | null>(null);
-  return (
-    <div className="su-box">
-      <label htmlFor="su-cfbd">
-        <b>CollegeFootballData key</b> <small>{hint}</small>
-      </label>
-      <div className="su-inrow">
-        <input
-          id="su-cfbd"
-          className="su-inp"
-          type="password"
-          autoComplete="off"
-          placeholder="Paste your own key"
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
-        />
-        <button
-          type="button"
-          className="su-btn sm pri"
-          disabled={!key.trim()}
-          onClick={() =>
-            void bridge
-              .setSecret('cfbd', key)
-              .then((s) => {
-                setKey('');
-                onSaved(s);
-              })
-              .catch((e: unknown) => setErr(errText(e)))
-          }
-        >
-          Save key
-        </button>
-      </div>
-      {err && (
-        <p className="set-err" role="alert">
-          {err}
-        </p>
-      )}
-    </div>
   );
 }
 

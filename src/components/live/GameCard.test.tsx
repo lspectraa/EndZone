@@ -36,7 +36,7 @@ describe('GameCard', () => {
     expect(screen.getByText('Live')).toBeInTheDocument();
     expect(screen.getByText('17')).toBeInTheDocument();
     expect(screen.getByText('20')).toBeInTheDocument();
-    expect(screen.getByText('from your sources')).toBeInTheDocument();
+    expect(screen.queryByText('from your sources')).toBeNull();
     expect(screen.getByRole('button', { name: 'Open Coldwater Tech at Ironwood State' })).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Watch Coldwater Tech at Ironwood State' }),
@@ -48,28 +48,34 @@ describe('GameCard', () => {
     expect(screen.queryByText('87')).toBeNull();
   });
 
-  it('says kickoff for football and tip for basketball, and never Upcoming', () => {
-    const { unmount } = card(
-      game('later', { status: 'scheduled', startsAt: Date.now() + 3_600_000, awayScore: 0, homeScore: 0 }),
+  it('shows a future game as its start time, without score dashes or a kickoff overlay', () => {
+    const startsAt = Date.now() + 3_600_000;
+    const { container, unmount } = card(
+      game('later', { status: 'scheduled', startsAt, awayScore: 0, homeScore: 0 }),
     );
-    expect(screen.getByText('Kickoff')).toBeInTheDocument();
+    expect(container.querySelector('.mq-sc')).toBeNull();
+    expect(container.querySelector('.mq-kick')).toBeNull();
+    expect(screen.queryByText('Kickoff')).toBeNull();
     expect(screen.queryByText('Upcoming')).toBeNull();
+    expect(screen.getAllByText(kickoffLabel(startsAt)).length).toBeGreaterThan(0);
     unmount();
-    card(
+    const again = card(
       game('bb', {
         sport: 'basketball',
         status: 'scheduled',
-        startsAt: Date.now() + 3_600_000,
+        startsAt,
         awayScore: 0,
         homeScore: 0,
       }),
     );
-    expect(screen.getByText('Tip / start')).toBeInTheDocument();
+    expect(again.container.querySelector('.mq-kick')).toBeNull();
+    expect(screen.queryByText('Tip / start')).toBeNull();
   });
 
   it('dims the loser of a final and points at News', () => {
     card(game('fin', { status: 'final', awayScore: 10, homeScore: 24, clockLabel: 'FINAL' }));
-    expect(screen.getByText('Final')).toBeInTheDocument();
+    expect(screen.getAllByText('Final')).toHaveLength(1);
+    expect(screen.queryByText('FINAL')).toBeNull();
     expect(screen.getByText('10')).toHaveClass('lose');
     expect(screen.getByText('24')).not.toHaveClass('lose');
     expect(screen.getByText('Final · highlights in News')).toBeInTheDocument();

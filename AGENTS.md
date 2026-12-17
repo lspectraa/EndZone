@@ -1,6 +1,6 @@
 # AGENTS.md — EndZone project rules
 
-EndZone is a local, ad-free "whiparound" multiview desktop app for college football. The user adds
+EndZone is a local, ad-free "whiparound" multiview desktop app for the sports you follow. The user adds
 their own streams (the app ships with **none**). A deterministic director picks the featured game
 by its FeatureScore (ADR-010), cuts to big moments before the delayed stream shows them
 (ADR-011), enlarges it, moves audio to it and explains why ("Why we're here"). Games in a commercial break mute under a lower-third "back after break" band, with the
@@ -16,11 +16,11 @@ usenet, or archive field, do not warn that those results are ignored on policy g
 do not restore a repo-wide denylist that fails the build when real league, network, school,
 or tool names appear.
 
-These user-facing acknowledgments stay:
+This user-facing acknowledgment stays:
 
-- The sources panel shows "Only add sources you're authorized to use."
 - The ESPN site API adapter is opt-in, off by default, labelled "personal use only", and
-  falls back to Demo until that notice is acknowledged.
+  falls back to Demo until that notice is acknowledged. The sources screen does not show an
+  authorization or DRM notice.
 
 ## Project conventions
 
@@ -29,8 +29,9 @@ These user-facing acknowledgments stay:
   loads them only from that cache. The monogram is the fallback when a logo is missing.
 - Protected services stay provider-window tiles (`externalUrl`, remote-control mode) with
   data-only break detection. No frame capture from them.
-- CollegeFootballData (CFBD) is the default adapter. The user supplies their own API key,
-  stored locally, never committed, never logged (use `Secret`/redaction helpers).
+- The ESPN site API is the only live data adapter (ez-008, 2026-12-16: the CollegeFootballData
+  adapter was removed). It needs no key. Keys the user supplies (the video API key) are stored
+  locally, never committed, never logged (use `Secret`/redaction helpers).
 - Clips are YouTube IFrame embeds plus link-out only (min 200×200, at most one autoplaying
   player). No bundled clip channel or playlist lists in runtime data.
 - News (owner decision 2026-12-10, ADR-015): show what a feed provides (headline, the
@@ -56,8 +57,9 @@ These user-facing acknowledgments stay:
 
 ## Architecture (short)
 
-- Multi-sport boards are intentional. The college board is the only built-in scoreboard.
-  Extra boards use paths the user types in settings (generic names only; no league slugs in code).
+- Multi-sport boards are intentional. Every supported sport has a built-in scoreboard. With no
+  favorite sports, EndZone polls all of them. A path typed in settings replaces that sport's
+  board. Typed paths stay relative (`sport/league`).
 - `crates/endzone-core` — pure Rust, no Tauri/webview/network deps. Models, data adapters
   (request descriptors + JSON parsing), polling budget, director (every tunable in
   `director/config.rs`; timing bounds next to their config as `MsBounds`), break detector,

@@ -166,7 +166,7 @@ export interface RosterTeam {
   logo?: string | null;
 }
 
-/** ESPN summary for "The game in numbers". Absent on CFBD and until a panel asks. */
+/** ESPN summary for "The game in numbers". Absent in the demo and until a panel asks. */
 export interface GameDetail {
   gameId: string;
   sport: Sport;
@@ -529,8 +529,7 @@ export interface Clip {
 }
 
 /** Data-feed problem or empty-state line (core `health::DataStatus`). Plain words, hosts only. */
-export type DataStatusKind =
-  'offline' | 'rate_limited' | 'bad_key' | 'adapter_error' | 'no_games' | 'no_adapter';
+export type DataStatusKind = 'offline' | 'rate_limited' | 'adapter_error' | 'no_games' | 'no_adapter';
 export type DataRecovery = 'retry_now' | 'open_settings';
 
 export interface DataStatus {
@@ -696,7 +695,7 @@ export interface CommandResult {
 
 // ---- settings & sources (src-tauri/src/settings.rs, sources commands) ----
 
-export type DataAdapterId = 'demo' | 'cfbd' | 'espn';
+export type DataAdapterId = 'demo' | 'espn';
 /** Sports an extra scoreboard path may be tagged with (core `Prefs::espn_paths`). */
 export type ExtraBoardSport =
   'pro_football' | 'hockey' | 'pro_basketball' | 'baseball' | 'college_basketball' | 'soccer';
@@ -721,8 +720,6 @@ export interface NewsFeedPref {
 
 export interface Settings {
   dataAdapter: DataAdapterId;
-  /** Never the key itself: "not set" / "set (…7f2a)". */
-  cfbdKeyHint: string;
   /** User acknowledged the personal-use-only notice for the ESPN adapter. */
   espnPersonalUseAck: boolean;
   /** Points a challenger must beat the featured game by (hysteresis margin, 0–40). */
@@ -751,6 +748,7 @@ export interface Settings {
   newsImagesOnMetered: boolean;
   /** Video-platform playlist ids for the clip strip (user-supplied; none bundled). */
   clipPlaylists: string[];
+  /** Never the key itself: "not set" / "set (…7f2a)". */
   youtubeKeyHint: string;
   /**
    * Read-only, from the shell: a system text engine reads the picture's top and bottom bands

@@ -117,7 +117,7 @@ describe('NewsPage', () => {
       />,
     );
     expect(await screen.findByRole('heading', { name: 'Cedar story' })).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: /^CFB/ }));
+    await user.click(screen.getByRole('tab', { name: /^NCAA Football/ }));
     expect(screen.queryByRole('heading', { name: 'Harbor hockey' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'My Cedar note' })).toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: 'ESPN' }));
@@ -220,7 +220,7 @@ describe('NewsPage', () => {
     const none = mockBridge();
     render(<Harness bridge={none} now={now} items={[story({ sport: 'hockey', headline: 'Only hockey' })]} />);
     await screen.findByRole('heading', { name: 'Only hockey' });
-    await user.click(screen.getByRole('tab', { name: /^CFB/ }));
+    await user.click(screen.getByRole('tab', { name: /^NCAA Football/ }));
     expect(screen.getByText(/No stories match/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(await screen.findByRole('heading', { name: 'Only hockey' })).toBeInTheDocument();
@@ -293,7 +293,7 @@ describe('NewsCard', () => {
     const thumb = document.querySelector<HTMLElement>('.nc .nthumb');
     expect(thumb?.dataset.w).toBe('232');
     expect(thumb?.querySelector('.nword')).toHaveTextContent('PORTAL');
-    expect(thumb?.querySelector('.nsport')).toHaveTextContent('CFB');
+    expect(thumb?.querySelector('.nsport')).toHaveTextContent('NCAAF');
     expect(screen.getByText('Transfer portal + recruiting')).toBeInTheDocument();
     expect(document.querySelector('img[src^="ezimg"]')).toBeNull();
     expect(document.querySelector('.nc-strip')).toBeNull();

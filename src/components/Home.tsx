@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Bridge } from '../bridge/types';
 import type { EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '../types';
 import type { FavoriteTeam } from '../lib/favorites';
@@ -23,11 +23,12 @@ import {
 } from '../lib/livePrefs';
 import { recommendGames } from '../lib/recommend';
 import { leagueChips, offSeasonTabs, visibleTabs, type SportTab } from '../lib/sportTabs';
+import { useGameDetail } from '../lib/useGameDetail';
 import { HeadlineRows } from './news/HeadlineRows';
 import { Hero } from './Hero';
 import { ItemMenuHost } from './ItemMenu';
+import { stadiumPlace } from './live/GameNumbers';
 import { StatsPanel } from './live/StatsPanel';
-import { StoryCard } from './live/StoryCard';
 import { TeamLogo } from './TeamLogo';
 import { ChannelGrid, channelRows } from './live/ChannelGrid';
 import { FilterBar } from './live/FilterBar';
@@ -40,8 +41,6 @@ import { WorthStrip } from './live/WorthStrip';
 import { YourTeams } from './live/YourTeams';
 import { channelKey, matchName, type OpenTile } from './live/bits';
 import { PAD_TRIGGER, padSkip } from '../lib/input/focusNav';
-import { MAX_DESKTOP_TILES } from '../lib/slots';
-import { MAX_MOBILE_TILES } from '../mobile/lib/tileSlots';
 
 export type { OpenTile };
 
@@ -178,6 +177,7 @@ export function Home({
   const liveGames = withStatus(pool, 'live');
   const top = recommendGames(liveGames, new Set(), 1).map((r) => r.game);
   const hero = pickHero(liveGames, playing, top);
+  const detail = useGameDetail(bridge, hero?.game.id ?? null, detailRev);
   const picks = recommendGames(liveGames, new Set(hero ? [hero.game.id] : []), WORTH_A_LOOK_MAX);
   const summary = liveSummary(base);
   const soon = base.filter((g) => g.status === 'scheduled').length;
@@ -217,18 +217,19 @@ export function Home({
 
   const sportBoard = slate(games, { ...active, conf: 'all', status: 'all' }, favorites, now);
   const sections: Record<LiveSectionId, ReactNode> = {
-    multiview: (
-      <Section
-        key="multiview"
-        id="sec-multiview"
-        headingId="home-mv-t"
-        title="On the multiview"
-        collapsed={isCollapsed('multiview')}
-        onToggle={() => toggleSection('multiview')}
-      >
-        <OnMultiview games={games} playing={playing} onWatch={onWatch} />
-      </Section>
-    ),
+    multiview:
+      playing.length === 0 ? null : (
+        <Section
+          key="multiview"
+          id="sec-multiview"
+          headingId="home-mv-t"
+          title="On the multiview"
+          collapsed={isCollapsed('multiview')}
+          onToggle={() => toggleSection('multiview')}
+        >
+          <OnMultiview games={games} playing={playing} onWatch={onWatch} />
+        </Section>
+      ),
     channels: (
       <Section
         key="channels"
@@ -382,33 +383,21 @@ export function Home({
       {hero ? (
         <div className="st-top">
           <div className="feat-wrap rise d1">
-            <Hero
-              pick={hero}
-              pending={pendingId === hero.game.id}
-              selected={selected.has(hero.game.id)}
-              onPlay={play1}
-              onWatch={onWatch}
-              onToggleSelect={toggle}
-              favorites={favorites}
-              onToggleTeam={onToggleTeam}
-              onOpen={setSheet}
-            />
-          </div>
-          <div className="st-lead-col">
-            <StoryCard game={hero.game} />
-            {newsOnLive && (
-              <HeadlineRows
-                cards={news}
-                count={3}
-                variant="lane"
-                now={newsAt ?? now}
-                onOpen={(id) => onOpenNews?.(id)}
-                onAll={() => onAllNews?.()}
+            <div className="hero-card">
+              <Hero
+                pick={hero}
+                pending={pendingId === hero.game.id}
+                selected={selected.has(hero.game.id)}
+                onPlay={play1}
+                onWatch={onWatch}
+                onToggleSelect={toggle}
+                favorites={favorites}
+                onToggleTeam={onToggleTeam}
+                onOpen={setSheet}
+                venue={stadiumPlace(detail)}
               />
-            )}
-            <button type="button" className="fbtn sm" onClick={() => setSheet(hero.game)}>
-              Catch me up
-            </button>
+              <StatsPanel game={hero.game} detail={detail} headlines={news} />
+            </div>
           </div>
         </div>
       ) : (
@@ -431,16 +420,41 @@ export function Home({
           )}
         </>
       )}
-      {hero ? <StatsPanel game={hero.game} bridge={bridge} detailRev={detailRev} headlines={news} /> : null}
-      {LIVE_SECTION_ORDER.map((id) => sections[id])}
+      {LIVE_SECTION_ORDER.map((id) =>
+        id === 'worth' ? (
+          <Fragment key="worth">
+            {sections.worth}
+            {hero && newsOnLive && (
+              <section className="live-sec" aria-labelledby="home-hl-t">
+                <div className="live-sec-h">
+                  <h2 id="home-hl-t">Headlines</h2>
+                  <button type="button" className="hl-all" onClick={() => onAllNews?.()}>
+                    All news <span aria-hidden="true">›</span>
+                  </button>
+                </div>
+                <HeadlineRows
+                  cards={news}
+                  count={3}
+                  variant="lane"
+                  now={newsAt ?? now}
+                  header={false}
+                  onOpen={(id) => onOpenNews?.(id)}
+                  onAll={() => onAllNews?.()}
+                />
+                <button type="button" className="fbtn sm" onClick={() => setSheet(hero.game)}>
+                  Catch me up
+                </button>
+              </section>
+            )}
+          </Fragment>
+        ) : (
+          sections[id]
+        ),
+      )}
       {chosen.length > 0 && (
         // A controller presses it with the triggers, never with the D-pad (`padSkip`).
         <div className="tray home-pick" role="region" aria-label="Selected games" {...padSkip}>
           <p>{chosen.length} selected</p>
-          <p className="hp-note">
-            Selected games go to the multiview as tiles. Your multiview holds up to {MAX_DESKTOP_TILES}{' '}
-            (Android: {MAX_MOBILE_TILES}).
-          </p>
           <ul>
             {chosen.map((g) => (
               <li key={g.id}>

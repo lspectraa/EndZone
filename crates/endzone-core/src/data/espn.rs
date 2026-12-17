@@ -24,7 +24,8 @@
 //! `displayClock` is "67'" or "45'+2'"), its cards come from `competitions[].details[]` and its
 //! league name from the top-level `leagues[]`. College and pro basketball and soccer boards also
 //! carry per-team `statistics[]`; a short list of them becomes the game's team stats. Team marks
-//! prefer `team.logoDark` (the scoreboard's dark-background logo). What each board actually
+//! prefer `team.logoDark` (the scoreboard's dark-background logo). The scoreboard's `odds`
+//! become the game's pregame favorite, which the Upset alert reads. What each board actually
 //! sends, and what this parser leaves unused, is written up in `docs/ESPN_DATA.md`.
 
 use super::parse::{
@@ -52,10 +53,13 @@ pub struct EspnAdapter {
     base_url: String,
     /// Must be explicitly enabled by the user.
     enabled: bool,
-    /// Extra scoreboards the user typed. The college board is the only built-in path.
+    /// Extra scoreboards the user typed. A typed path replaces that sport's built-in board.
     sport_paths: Vec<(Sport, String)>,
-    /// Favorite-sport ids. Empty keeps the college board only.
+    /// Favorite-sport ids. Empty polls every supported board.
     favorites: Vec<String>,
+    /// Tests set this so a built-in path does not hide path learning.
+    #[cfg(test)]
+    skip_fixed: bool,
     /// League number → relative scoreboard path, learned from the provider.
     learned: BTreeMap<u32, String>,
     discover: Discover,
@@ -71,6 +75,8 @@ impl EspnAdapter {
             enabled,
             sport_paths: Vec::new(),
             favorites: Vec::new(),
+            #[cfg(test)]
+            skip_fixed: false,
             learned: BTreeMap::new(),
             discover: Discover::default(),
             roster: BTreeMap::new(),
@@ -78,7 +84,7 @@ impl EspnAdapter {
         }
     }
 
-    /// Sports the user turned on. Unknown ids are ignored. Empty leaves the college board only.
+    /// Sports the user turned on. Unknown ids are ignored. Empty polls every supported board.
     pub fn with_favorites(mut self, ids: impl IntoIterator<Item = impl AsRef<str>>) -> Self {
         self.favorites = ids
             .into_iter()
@@ -121,14 +127,33 @@ impl EspnAdapter {
         )
     }
 
+    /// Ignore built-in paths so a test can learn a fictional slug.
+    #[cfg(test)]
+    fn discovering(mut self) -> Self {
+        self.skip_fixed = true;
+        self
+    }
+
     /// Typed path, then a built-in path, then one learned from the provider.
     fn path_for(&self, spec: &BoardSpec) -> Option<String> {
         if let Some((_, path)) = self.sport_paths.iter().find(|(s, _)| *s == spec.sport) {
             return Some(path.clone());
         }
-        spec.fixed
-            .map(str::to_string)
-            .or_else(|| self.learned.get(&spec.league_id).cloned())
+        #[cfg(test)]
+        let skip_fixed = self.skip_fixed;
+        #[cfg(not(test))]
+        let skip_fixed = false;
+        let fixed = if skip_fixed {
+            None
+        } else {
+            spec.fixed.map(str::to_string)
+        };
+        fixed.or_else(|| self.learned.get(&spec.league_id).cloned())
+    }
+
+    /// No favorites means every supported board. A favorite list polls only those.
+    fn wanted(&self, spec: &BoardSpec) -> bool {
+        self.favorites.is_empty() || self.favorites.iter().any(|f| f == spec.favorite)
     }
 
     fn path_for_sport(&self, sport: Sport) -> Option<String> {
@@ -143,20 +168,17 @@ impl EspnAdapter {
             .map(|(_, path)| path.clone())
     }
 
-    /// College is always listed. A typed path or a favorite whose path is already known is too.
+    /// Every wanted board that already has a path, then any typed path that is not one of those.
     fn roster_sports(&self) -> Vec<Sport> {
-        let mut sports = vec![Sport::CollegeFootball];
+        let mut sports = Vec::new();
+        for spec in BOARDS {
+            if self.wanted(spec) && self.path_for(spec).is_some() {
+                sports.push(spec.sport);
+            }
+        }
         for (sport, _) in &self.sport_paths {
             if !sports.contains(sport) {
                 sports.push(*sport);
-            }
-        }
-        for spec in BOARDS {
-            if self.favorites.iter().any(|f| f == spec.favorite)
-                && self.path_for(spec).is_some()
-                && !sports.contains(&spec.sport)
-            {
-                sports.push(spec.sport);
             }
         }
         sports
@@ -177,14 +199,9 @@ impl EspnAdapter {
     }
 
     fn unresolved(&self) -> Vec<&'static BoardSpec> {
-        if self.favorites.is_empty() {
-            return Vec::new();
-        }
         BOARDS
             .iter()
-            .filter(|b| {
-                self.favorites.iter().any(|f| f == b.favorite) && self.path_for(b).is_none()
-            })
+            .filter(|b| self.wanted(b) && self.path_for(b).is_none())
             .collect()
     }
 
@@ -354,6 +371,14 @@ impl EspnAdapter {
 }
 
 const COLLEGE_PATH: &str = "football/college-football";
+const PRO_FOOTBALL_PATH: &str = "football/nfl";
+const PRO_BASKETBALL_PATH: &str = "basketball/nba";
+const COLLEGE_BASKETBALL_PATH: &str = "basketball/mens-college-basketball";
+const HOCKEY_PATH: &str = "hockey/nhl";
+const BASEBALL_PATH: &str = "baseball/mlb";
+/// The built-in soccer board is one league. The dot is part of that path and is not typed by
+/// the user, so it does not go through [`sanitize_sport_path`].
+const SOCCER_PATH: &str = "soccer/eng.1";
 /// Division group for the college scoreboard. Without it an undated board is a short featured
 /// list instead of the full top-division list for that week.
 const COLLEGE_DIVISION_GROUP: &str = "80";
@@ -366,7 +391,8 @@ const HEADER_URL: &str = "https://site.web.api.espn.com/apis/v2/scoreboard/heade
 const CATALOG_HOST: &str = "sports.core.api.espn.com";
 
 /// A scoreboard the favorites list can turn on. The league number is the provider's id.
-/// The path is either built in or learned from a response, so a league name is not written here.
+/// Each board has a built-in path. A path the user types replaces it. Learning still covers a
+/// board whose built-in path a test has turned off.
 struct BoardSpec {
     favorite: &'static str,
     sport: Sport,
@@ -389,35 +415,35 @@ const BOARDS: &[BoardSpec] = &[
         sport: Sport::ProFootball,
         league_id: 28,
         group: "football",
-        fixed: None,
+        fixed: Some(PRO_FOOTBALL_PATH),
     },
     BoardSpec {
         favorite: "pro_basketball",
         sport: Sport::Basketball,
         league_id: 46,
         group: "basketball",
-        fixed: None,
+        fixed: Some(PRO_BASKETBALL_PATH),
     },
     BoardSpec {
         favorite: "college_basketball",
         sport: Sport::CollegeBasketball,
         league_id: 41,
         group: "basketball",
-        fixed: None,
+        fixed: Some(COLLEGE_BASKETBALL_PATH),
     },
     BoardSpec {
         favorite: "hockey",
         sport: Sport::Hockey,
         league_id: 90,
         group: "hockey",
-        fixed: None,
+        fixed: Some(HOCKEY_PATH),
     },
     BoardSpec {
         favorite: "baseball",
         sport: Sport::Baseball,
         league_id: 10,
         group: "baseball",
-        fixed: None,
+        fixed: Some(BASEBALL_PATH),
     },
     // Soccer has many leagues and this table holds one per sport: the provider's club league
     // that plays through the US winter. A path the user types for soccer replaces it.
@@ -426,7 +452,7 @@ const BOARDS: &[BoardSpec] = &[
         sport: Sport::Soccer,
         league_id: 700,
         group: "soccer",
-        fixed: None,
+        fixed: Some(SOCCER_PATH),
     },
 ];
 
@@ -641,6 +667,31 @@ struct Competition {
     /// Soccer: goals and cards so far, each with the team it went to.
     #[serde(default, deserialize_with = "skip_bad")]
     details: Vec<EspnDetail>,
+    /// Pregame prices. A null entry is dropped; a missing list is no odds.
+    #[serde(default, deserialize_with = "skip_bad")]
+    odds: Vec<EspnOdds>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EspnOdds {
+    #[serde(default)]
+    details: Option<String>,
+    #[serde(default, deserialize_with = "lenient_f64_opt")]
+    spread: Option<f64>,
+    #[serde(default)]
+    home_team_odds: Option<EspnSideOdds>,
+    #[serde(default)]
+    away_team_odds: Option<EspnSideOdds>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EspnSideOdds {
+    #[serde(default, deserialize_with = "lenient_f64_opt")]
+    money_line: Option<f64>,
+    #[serde(default)]
+    favorite: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -977,6 +1028,16 @@ where
         .into_iter()
         .filter_map(|v| serde_json::from_value(v).ok())
         .collect())
+}
+
+/// A price the feed may send as a number or a numeric string. Anything else is unknown.
+fn lenient_f64_opt<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(match v {
+        Some(serde_json::Value::Number(n)) => n.as_f64().filter(|f| f.is_finite()),
+        Some(serde_json::Value::String(s)) => s.trim().parse().ok().filter(|f: &f64| f.is_finite()),
+        _ => None,
+    })
 }
 
 /// A score the feed may send as a string or a number.
@@ -1554,6 +1615,140 @@ fn number_doubleheaders(games: &mut [Game], rows: &[(usize, Option<String>, Opti
     }
 }
 
+fn logistic(x: f32) -> f32 {
+    1.0 / (1.0 + (-x).exp())
+}
+
+/// Home win probability from the home point spread (negative = home favoured).
+/// Football matches [`crate::sim::pregame_wp`]. Basketball needs a larger number to be a
+/// real underdog. A 1.5 puck or run line is not one.
+fn spread_to_home_wp(sport: Sport, home_spread: f32) -> f32 {
+    let (k, scale) = match sport {
+        Sport::Basketball | Sport::CollegeBasketball => (1.0, 10.0),
+        Sport::Hockey | Sport::Baseball | Sport::Soccer => (1.0, 8.0),
+        Sport::CollegeFootball | Sport::ProFootball => (1.6, 15.0),
+    };
+    logistic(k * (-home_spread) / scale).clamp(0.02, 0.98)
+}
+
+/// American odds to an implied probability. `|n| < 100` is a point spread, not a price.
+fn american_implied(odds: f64) -> Option<f32> {
+    if !odds.is_finite() || odds.abs() < 100.0 || odds.abs() > 100_000.0 {
+        return None;
+    }
+    let p = if odds < 0.0 {
+        (-odds) / (-odds + 100.0)
+    } else {
+        100.0 / (odds + 100.0)
+    };
+    (p > 0.01 && p < 0.99).then_some(p as f32)
+}
+
+fn devig(home: f32, away: f32) -> f32 {
+    let sum = home + away;
+    if sum <= 0.0 {
+        return 0.5;
+    }
+    (home / sum).clamp(0.02, 0.98)
+}
+
+fn same_team(abbr: &str, name: &str) -> bool {
+    !abbr.is_empty() && abbr.eq_ignore_ascii_case(name.trim())
+}
+
+/// "DET -6.5" or "PIT -135": the team token and the number after it.
+fn details_price(details: &str) -> Option<(String, f64)> {
+    let (team, num) = details.trim().rsplit_once(char::is_whitespace)?;
+    let team = team.trim();
+    if team.is_empty() || team.len() > 12 {
+        return None;
+    }
+    let n: f64 = num.trim().parse().ok()?;
+    n.is_finite().then_some((team.to_string(), n))
+}
+
+fn point_spread_sport(sport: Sport) -> bool {
+    matches!(
+        sport,
+        Sport::CollegeFootball | Sport::ProFootball | Sport::Basketball | Sport::CollegeBasketball
+    )
+}
+
+/// Pregame from the first odds row that has a usable price. Missing, null and unreadable
+/// rows leave the game with no favorite, so the Upset alert stays quiet.
+fn pregame_from_odds(
+    game_id: &str,
+    sport: Sport,
+    home_abbr: &str,
+    away_abbr: &str,
+    odds: &[EspnOdds],
+) -> Option<Pregame> {
+    odds.iter()
+        .find_map(|row| one_odds(game_id, sport, home_abbr, away_abbr, row))
+}
+
+fn one_odds(
+    game_id: &str,
+    sport: Sport,
+    home_abbr: &str,
+    away_abbr: &str,
+    row: &EspnOdds,
+) -> Option<Pregame> {
+    let side = |s: &Option<EspnSideOdds>| {
+        s.as_ref()
+            .and_then(|o| o.money_line)
+            .and_then(american_implied)
+    };
+    let mut home_wp = match (side(&row.home_team_odds), side(&row.away_team_odds)) {
+        (Some(h), Some(a)) => Some(devig(h, a)),
+        (Some(h), None) => Some(h.clamp(0.02, 0.98)),
+        (None, Some(a)) => Some((1.0 - a).clamp(0.02, 0.98)),
+        (None, None) => None,
+    };
+    let mut home_spread = row
+        .spread
+        .filter(|s| s.is_finite() && s.abs() < 80.0)
+        .map(|s| s as f32);
+    if let Some((team, n)) = row.details.as_deref().and_then(details_price) {
+        if n.abs() >= 100.0 && home_wp.is_none() {
+            if let Some(p) = american_implied(n) {
+                if same_team(home_abbr, &team) {
+                    home_wp = Some(p.clamp(0.02, 0.98));
+                } else if same_team(away_abbr, &team) {
+                    home_wp = Some((1.0 - p).clamp(0.02, 0.98));
+                }
+            }
+        } else if n.abs() < 100.0 && home_spread.is_none() {
+            // A negative number means that team is favoured.
+            if same_team(home_abbr, &team) {
+                home_spread = Some(n as f32);
+            } else if same_team(away_abbr, &team) {
+                home_spread = Some(-(n as f32));
+            }
+        }
+    }
+    let caption_spread = home_spread.filter(|_| point_spread_sport(sport));
+    let home_wp = if let Some(wp) = home_wp {
+        wp
+    } else if let Some(spread) = home_spread {
+        spread_to_home_wp(sport, spread)
+    } else {
+        let home_fav = row.home_team_odds.as_ref().and_then(|s| s.favorite);
+        let away_fav = row.away_team_odds.as_ref().and_then(|s| s.favorite);
+        match (home_fav, away_fav) {
+            (Some(true), _) => 0.62,
+            (_, Some(true)) => 0.38,
+            _ => return None,
+        }
+    };
+    Some(Pregame {
+        game_id: game_id.to_string(),
+        home_wp,
+        spread: caption_spread,
+        season_type: None,
+    })
+}
+
 /// Football is a week, not a calendar day. `dates=YYYYMMDD` on a weekday inside that week
 /// returns no events. Other sports are a day and still pass `dates` when we have one.
 /// College football and college basketball name their division group; without that the board
@@ -1597,23 +1792,10 @@ impl DataAdapter for EspnAdapter {
     }
 
     fn scoreboard_requests(&self, q: &SlateQuery) -> Vec<(Sport, HttpRequest)> {
-        if self.favorites.is_empty() {
-            let mut out = vec![(
-                Sport::CollegeFootball,
-                self.board_request(Sport::CollegeFootball, COLLEGE_PATH, q),
-            )];
-            for (sport, path) in &self.sport_paths {
-                if *sport == Sport::CollegeFootball {
-                    continue;
-                }
-                out.push((*sport, self.board_request(*sport, path, q)));
-            }
-            return out;
-        }
         let mut out = Vec::new();
         let mut seen = BTreeSet::new();
         for spec in BOARDS {
-            if !self.favorites.iter().any(|f| f == spec.favorite) {
+            if !self.wanted(spec) {
                 continue;
             }
             let Some(path) = self.path_for(spec) else {
@@ -1623,11 +1805,11 @@ impl DataAdapter for EspnAdapter {
                 out.push((spec.sport, self.board_request(spec.sport, &path, q)));
             }
         }
+        // A typed path for a sport that is not already on the list still goes out.
         for (sport, path) in &self.sport_paths {
-            if *sport == Sport::CollegeFootball || !seen.insert(*sport) {
-                continue;
+            if seen.insert(*sport) {
+                out.push((*sport, self.board_request(*sport, path, q)));
             }
-            out.push((*sport, self.board_request(*sport, path, q)));
         }
         out
     }
@@ -1787,6 +1969,7 @@ impl DataAdapter for EspnAdapter {
                         .map(WinProb::new);
                 }
             }
+            let pregame = pregame_from_odds(&ev.id, sport, &home.abbr, &away.abbr, &comp.odds);
             games.push(Game {
                 id: ev.id,
                 sport,
@@ -1807,7 +1990,7 @@ impl DataAdapter for EspnAdapter {
                 clock_secs,
                 situation,
                 win_prob,
-                pregame: None,
+                pregame,
                 broadcasts: comp
                     .broadcasts
                     .iter()
@@ -2157,6 +2340,133 @@ mod tests {
         assert!(old.alternate_color.is_none());
     }
 
+    fn odds_game(body: &str, sport: Sport) -> Game {
+        EspnAdapter::new(true)
+            .parse_scoreboard_for(body, sport)
+            .expect("scoreboard")
+            .into_iter()
+            .next()
+            .expect("one game")
+    }
+
+    #[test]
+    fn scoreboard_odds_are_the_pregame_favorite_for_the_upset_alert() {
+        let cfg = crate::director::DirectorConfig::default();
+        let dog = odds_game(
+            r#"{"events":[{"id":"u1","competitions":[{"status":{"period":4,"displayClock":"8:00","type":{"state":"in","name":"STATUS_IN_PROGRESS"}},"competitors":[
+                {"homeAway":"home","score":"17","team":{"id":"1","abbreviation":"DOG","displayName":"Dogs"}},
+                {"homeAway":"away","score":"10","team":{"id":"2","abbreviation":"FAV","displayName":"Favorites"}}
+            ],"odds":[{"details":"FAV -14","spread":14.0}]}]}]}"#,
+            Sport::ProFootball,
+        );
+        let line = dog.pregame.as_ref().unwrap();
+        assert_eq!(line.spread, Some(14.0));
+        assert!(line.home_wp < 0.35, "{}", line.home_wp);
+        assert!(crate::director::situations::upset_in_progress(
+            &dog, None, &cfg
+        ));
+
+        assert!(odds_game(
+            r#"{"events":[{"id":"m1","competitions":[{"competitors":[
+                {"homeAway":"home","score":"0","team":{"id":"1","abbreviation":"H","displayName":"Home"}},
+                {"homeAway":"away","score":"0","team":{"id":"2","abbreviation":"A","displayName":"Away"}}
+            ]}]}]}"#,
+            Sport::ProFootball,
+        )
+        .pregame
+        .is_none());
+        assert!(odds_game(
+            r#"{"events":[{"id":"n1","competitions":[{"competitors":[
+                {"homeAway":"home","score":"0","team":{"id":"1","abbreviation":"H","displayName":"Home"}},
+                {"homeAway":"away","score":"0","team":{"id":"2","abbreviation":"A","displayName":"Away"}}
+            ],"odds":[null]}]}]}"#,
+            Sport::Hockey,
+        )
+        .pregame
+        .is_none());
+
+        let ml = odds_game(
+            r#"{"events":[{"id":"ml","competitions":[{"competitors":[
+                {"homeAway":"home","score":"0","team":{"id":"1","abbreviation":"HOM","displayName":"Home"}},
+                {"homeAway":"away","score":"0","team":{"id":"2","abbreviation":"AWY","displayName":"Away"}}
+            ],"odds":[{"details":"HOM -250","spread":-7.5}]}]}]}"#,
+            Sport::ProFootball,
+        );
+        let priced = ml.pregame.as_ref().unwrap();
+        assert!(
+            (priced.home_wp - 250.0 / 350.0).abs() < 0.02,
+            "{}",
+            priced.home_wp
+        );
+        assert_eq!(priced.spread, Some(-7.5));
+        assert_eq!(
+            crate::director::inputs::underdog(&ml).map(|u| u.0),
+            Some(Side::Away)
+        );
+
+        let pick = odds_game(
+            r#"{"events":[{"id":"pk","competitions":[{"competitors":[
+                {"homeAway":"home","score":"0","team":{"id":"1","abbreviation":"H","displayName":"Home"}},
+                {"homeAway":"away","score":"0","team":{"id":"2","abbreviation":"A","displayName":"Away"}}
+            ],"odds":[{"spread":0}]}]}]}"#,
+            Sport::CollegeFootball,
+        );
+        assert!((pick.pregame.as_ref().unwrap().home_wp - 0.5).abs() < 1e-4);
+        assert!(crate::director::inputs::underdog(&pick).is_none());
+
+        let fav = odds_game(
+            r#"{"events":[{"id":"fo","competitions":[{"status":{"period":4,"displayClock":"2:00","type":{"state":"in"}},"competitors":[
+                {"homeAway":"home","score":"90","team":{"id":"1","abbreviation":"H","displayName":"Home"}},
+                {"homeAway":"away","score":"100","team":{"id":"2","abbreviation":"A","displayName":"Away"}}
+            ],"odds":[{"homeTeamOdds":{"favorite":true},"awayTeamOdds":{"favorite":false}}]}]}]}"#,
+            Sport::Basketball,
+        );
+        assert!((fav.pregame.as_ref().unwrap().home_wp - 0.62).abs() < 1e-4);
+        assert!(
+            !crate::director::situations::upset_in_progress(&fav, None, &cfg),
+            "a favorite flag with no price is not a big enough dog"
+        );
+
+        let cbb = odds_game(
+            r#"{"events":[{"id":"cbb","competitions":[{"competitors":[
+                {"homeAway":"home","score":"0","team":{"id":"1","abbreviation":"H","displayName":"Home"}},
+                {"homeAway":"away","score":"0","team":{"id":"2","abbreviation":"A","displayName":"Away"}}
+            ],"odds":[{"spread":6.5}]}]}]}"#,
+            Sport::CollegeBasketball,
+        );
+        let cbb_wp = cbb.pregame.as_ref().unwrap().home_wp;
+        assert!(
+            cbb_wp < 0.35,
+            "a 6.5-point basketball dog qualifies: {cbb_wp}"
+        );
+        let mild = odds_game(
+            r#"{"events":[{"id":"mild","competitions":[{"competitors":[
+                {"homeAway":"home","score":"0","team":{"id":"1","abbreviation":"H","displayName":"Home"}},
+                {"homeAway":"away","score":"0","team":{"id":"2","abbreviation":"A","displayName":"Away"}}
+            ],"odds":[{"spread":5.5}]}]}]}"#,
+            Sport::CollegeBasketball,
+        );
+        assert!(mild.pregame.as_ref().unwrap().home_wp > 0.35);
+
+        let puck = odds_game(
+            r#"{"events":[{"id":"hk","competitions":[{"competitors":[
+                {"homeAway":"home","score":"0","team":{"id":"1","abbreviation":"PIT","displayName":"Pittsburgh"}},
+                {"homeAway":"away","score":"0","team":{"id":"2","abbreviation":"SJ","displayName":"San Jose"}}
+            ],"odds":[{"details":"PIT -135","spread":-1.5}]}]}]}"#,
+            Sport::Hockey,
+        );
+        let puck_line = puck.pregame.as_ref().unwrap();
+        assert!(
+            puck_line.spread.is_none(),
+            "a puck line is not a point spread"
+        );
+        assert!(
+            puck_line.home_wp > 0.55 && puck_line.home_wp < 0.65,
+            "{}",
+            puck_line.home_wp
+        );
+    }
+
     #[test]
     fn extra_scoreboards_use_the_paths_the_user_supplied() {
         let bare = EspnAdapter::new(true);
@@ -2166,12 +2476,31 @@ mod tests {
             date: Some("20261115".into()),
         };
         let only = bare.scoreboard_requests(&q);
-        assert_eq!(only.len(), 1);
+        assert_eq!(only.len(), 7, "no favorites polls every supported board");
         assert!(only[0]
             .1
             .url
             .ends_with("/football/college-football/scoreboard?groups=80&limit=300"));
         assert!(!only[0].1.url.contains("dates="));
+        let built_in: Vec<&str> = only.iter().map(|(_, r)| r.url.as_str()).collect();
+        assert!(built_in
+            .iter()
+            .any(|u| u.contains("/football/nfl/scoreboard")));
+        assert!(built_in
+            .iter()
+            .any(|u| u.contains("/basketball/nba/scoreboard?dates=20261115")));
+        assert!(built_in.iter().any(|u| {
+            u.contains("/basketball/mens-college-basketball/scoreboard?groups=50&dates=20261115")
+        }));
+        assert!(built_in
+            .iter()
+            .any(|u| u.contains("/hockey/nhl/scoreboard?dates=20261115")));
+        assert!(built_in
+            .iter()
+            .any(|u| u.contains("/baseball/mlb/scoreboard?dates=20261115")));
+        assert!(built_in
+            .iter()
+            .any(|u| u.contains("/soccer/eng.1/scoreboard?dates=20261115")));
         let a = EspnAdapter::new(true).with_sport_paths([
             (Sport::ProFootball, "gridiron/pro".into()),
             (Sport::Hockey, "ice/club".into()),
@@ -2184,7 +2513,11 @@ mod tests {
             .into_iter()
             .map(|(_, r)| r.url)
             .collect();
-        assert_eq!(urls.len(), 4);
+        assert_eq!(
+            urls.len(),
+            7,
+            "a typed path replaces that board, it does not add one"
+        );
         assert!(urls
             .iter()
             .any(|u| u.contains("/gridiron/pro/scoreboard?limit=300") && !u.contains("dates=")));
@@ -2200,9 +2533,10 @@ mod tests {
         assert!(a.plays_request_for("h1", Sport::Hockey).is_none());
         let pf = a.plays_request_for("p1", Sport::ProFootball).unwrap();
         assert!(pf.url.contains("/gridiron/pro/summary?event=p1"));
-        assert!(EspnAdapter::new(true)
+        let built_in = EspnAdapter::new(true)
             .plays_request_for("p1", Sport::ProFootball)
-            .is_none());
+            .unwrap();
+        assert!(built_in.url.contains("/football/nfl/summary?event=p1"));
     }
 
     #[test]
@@ -2425,12 +2759,20 @@ mod tests {
             date: Some("20260704".into()),
         };
         let reqs = a.scoreboard_requests(&q);
-        assert_eq!(reqs.len(), 2);
-        assert_eq!(reqs[1].0, Sport::Baseball);
-        assert!(reqs[1]
+        assert_eq!(
+            reqs.len(),
+            7,
+            "the typed baseball path replaces the built-in board"
+        );
+        let baseball = reqs
+            .iter()
+            .find(|(sport, _)| *sport == Sport::Baseball)
+            .expect("baseball board");
+        assert!(baseball
             .1
             .url
             .ends_with("/diamond/pro/scoreboard?dates=20260704&limit=300"));
+        assert!(reqs.iter().all(|(_, r)| !r.url.contains("/baseball/mlb/")));
         assert!(a.plays_request_for("b1", Sport::Baseball).is_none());
     }
 
@@ -2717,8 +3059,11 @@ mod tests {
 
     #[test]
     fn favorited_sports_learn_a_scoreboard_path_without_a_typed_one() {
-        let mut a =
-            EspnAdapter::new(true).with_favorites(["pro_football", "hockey", "womens_soccer"]);
+        let mut a = EspnAdapter::new(true).discovering().with_favorites([
+            "pro_football",
+            "hockey",
+            "womens_soccer",
+        ]);
         let q = SlateQuery {
             year: 2026,
             week: None,
@@ -2762,7 +3107,9 @@ mod tests {
 
     #[test]
     fn soccer_and_college_basketball_learn_their_boards_from_the_headers() {
-        let mut a = EspnAdapter::new(true).with_favorites(["soccer", "college_basketball"]);
+        let mut a = EspnAdapter::new(true)
+            .discovering()
+            .with_favorites(["soccer", "college_basketball"]);
         let jobs = a.take_discovery(0);
         assert_eq!(jobs.len(), 2, "the shared header and the soccer header");
         let shared = jobs
@@ -2828,7 +3175,9 @@ mod tests {
 
     #[test]
     fn a_missing_header_league_is_read_from_the_catalog() {
-        let mut a = EspnAdapter::new(true).with_favorites(["baseball"]);
+        let mut a = EspnAdapter::new(true)
+            .discovering()
+            .with_favorites(["baseball"]);
         let jobs = a.take_discovery(0);
         assert_eq!(jobs.len(), 1);
         assert!(jobs[0].url.contains("sport=baseball"));
@@ -2895,7 +3244,8 @@ mod tests {
             .unwrap();
         assert_eq!(req.kind, CallKind::Detail);
         assert!(req.url.contains("/basketball/pro/summary?event=401909452"));
-        assert!(a.detail_request_for("x", Sport::Baseball).is_none());
+        let mlb = a.detail_request_for("x", Sport::Baseball).unwrap();
+        assert!(mlb.url.contains("/baseball/mlb/summary?event=x"));
     }
 
     const REC_CBB: &str = include_str!("../../fixtures/espn/recorded/college-basketball.json");
@@ -3045,6 +3395,7 @@ mod tests {
         );
         assert_eq!(crate::engine::clock_label(off), "PPD");
         assert!(off.team_stats.is_empty());
+        assert!(off.pregame.is_none(), "a null odds entry is not a line");
     }
 
     #[test]
@@ -3067,9 +3418,27 @@ mod tests {
         assert_eq!(pre.status, GameStatus::Scheduled);
         assert_eq!(pre.broadcasts[0].name, "CBS");
         assert!(pre.home.logo.as_deref().unwrap().contains("/500-dark/"));
+        let odds = pre
+            .pregame
+            .as_ref()
+            .expect("the recorded line is the pregame");
+        assert_eq!(odds.spread, Some(6.5));
+        assert!(
+            odds.home_wp < 0.5,
+            "home is the dog on a positive home spread: {}",
+            odds.home_wp
+        );
+        assert_eq!(
+            crate::director::inputs::underdog(pre).map(|u| u.0),
+            Some(Side::Home)
+        );
         assert_eq!(gid(&nfl, "401873096").status, GameStatus::Final);
 
         let nba = board(REC_NBA, Sport::Basketball);
+        let hou = gid(&nba, "401937096");
+        let hou_line = hou.pregame.as_ref().expect("recorded NBA line");
+        assert_eq!(hou_line.spread, Some(-9.5));
+        assert!(hou_line.home_wp > 0.5, "{}", hou_line.home_wp);
         let done = gid(&nba, "401909452");
         assert_eq!(done.status, GameStatus::Final);
         let got = rows(done);
