@@ -97,6 +97,16 @@
   --news-final: #14181e;
   --news-countdown: #f4f7fb;
   --news-countdown-bar: #ffb020;
+  /* news thumbnails (ez-012 B2): big word, its plate, sport tag and glyph-chip ink */
+  --nt-word: #f6f2e9;
+  --nt-word-shadow: rgba(0, 0, 0, 0.55);
+  --nt-plate-1: rgba(6, 7, 9, 0.86);
+  --nt-plate-2: rgba(6, 7, 9, 0.62);
+  --nt-tag-bg: #0b0c0f;
+  --nt-tag-ink: #f3efe6;
+  --nt-tag-line: #ffb547;
+  --nt-glyph-ink: #0b0b0c;
+  --nt-halo: rgba(0, 0, 0, 0.42);
 }
 
 /*
@@ -241,4 +251,14 @@
   --news-final: #16130e;
   --news-countdown: #f3efe6;
   --news-countdown-bar: #ffb020;
+  /* news thumbnails (ez-012 B2), the approved board values */
+  --nt-word: #f6f2e9;
+  --nt-word-shadow: rgba(0, 0, 0, 0.55);
+  --nt-plate-1: rgba(6, 7, 9, 0.86);
+  --nt-plate-2: rgba(6, 7, 9, 0.62);
+  --nt-tag-bg: #0b0c0f;
+  --nt-tag-ink: var(--paper);
+  --nt-tag-line: var(--amber);
+  --nt-glyph-ink: #0b0b0c;
+  --nt-halo: rgba(0, 0, 0, 0.42);
 }

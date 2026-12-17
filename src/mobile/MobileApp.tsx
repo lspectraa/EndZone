@@ -74,6 +74,7 @@ import {
   type Tab,
   type WallTile,
 } from './stage';
+import { publishNewsArt } from '../lib/newsArtStore';
 
 type Overlay =
   /** `tile`: the tile menu's Score sync opened it for that tile. */
@@ -238,6 +239,8 @@ export function MobileApp({
   brokenRef.current = broken;
   const snapRef = useRef(snap);
   snapRef.current = snap;
+  // News thumbnails read team colours, logos and league marks from the snapshot (ez-012).
+  useEffect(() => publishNewsArt(snap), [snap]);
 
   // ---- data ----
   useEffect(() => bridge.subscribe(setSnap), [bridge]);

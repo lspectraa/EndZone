@@ -63,6 +63,14 @@ pub struct Team {
     /// Thumbnail fields use the neutral slate whenever this is set.
     #[serde(default, skip_serializing_if = "skip_color_missing")]
     pub color_missing: bool,
+    /// The feed's location ("Middle Tennessee"). Empty when it sent none. News matching reads it
+    /// as a longer name (ez-012); it stays off the UI snapshot.
+    #[serde(default, skip_serializing)]
+    pub location: String,
+    /// The feed's mascot ("Blue Raiders"). Empty when it sent none. News matching counts shared
+    /// mascots (ez-012); it stays off the UI snapshot.
+    #[serde(default, skip_serializing)]
+    pub mascot: String,
 }
 
 fn skip_color_missing(v: &bool) -> bool {
@@ -132,6 +140,31 @@ pub struct CatalogTeam {
     pub color: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo: Option<String>,
+    /// The list's location ("Middle Tennessee"). Empty when it sent none. News matching only.
+    #[serde(default, skip_serializing)]
+    pub location: String,
+    /// The list's mascot ("Blue Raiders"). Empty when it sent none. News matching only.
+    #[serde(default, skip_serializing)]
+    pub mascot: String,
+}
+
+/// The league mark a scoreboard sends for its league (ez-012). A news thumbnail with no
+/// confident team shows it at the sport level. Learned at runtime; nothing ships with the app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeagueMark {
+    pub sport: Sport,
+    /// The board's short league name ("NFL"), else its full name.
+    pub label: String,
+    /// The board's full league name. A soccer story uses the mark only when the headline and
+    /// this name both say FIFA.
+    pub name: String,
+    /// The mark for light backgrounds (https; the shell rewrites it to `ezlogo:`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
+    /// The mark drawn for dark backgrounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo_dark: Option<String>,
 }
 
 /// Seconds in one half of a soccer match.
@@ -1016,6 +1049,8 @@ pub(crate) mod test_support {
             conference: None,
             alternate_color: None,
             color_missing: false,
+            location: String::new(),
+            mascot: String::new(),
         }
     }
 

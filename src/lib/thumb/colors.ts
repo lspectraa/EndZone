@@ -270,3 +270,43 @@ export function resolveNews(input: { sport: string; league?: string; team?: Thum
   home.mark = false;
   return { away: publish(away), home: publish(home) };
 }
+
+/** One team's side on its own (ez-012 news bands): the same lift, tone and ink rules. */
+export function resolveSide(input: ThumbSideIn | null | undefined): ResolvedSide {
+  const side = prepare(input);
+  finish(side);
+  return publish(side);
+}
+
+/**
+ * Sport-level news art (ez-012 B2, no confident team): the sport accent in two shades, the
+ * accent and a darker accent as the edge stripes.
+ */
+export function resolveSportNews(sport: string): { away: ResolvedSide; home: ResolvedSide } {
+  const accent = SPORT_ACCENT[sport] ?? SPORT_ACCENT.generic ?? '#ffb547';
+  const away = blank({ abbr: '', field: mix(accent, '#000000', 0.45), edge: accent, logo: null });
+  const home = blank({
+    abbr: '',
+    field: mix(accent, '#000000', 0.7),
+    edge: mix(accent, '#000000', 0.25),
+    mark: false,
+    logo: null,
+  });
+  finish(away);
+  finish(home);
+  home.mark = false;
+  return { away: publish(away), home: publish(home) };
+}
+
+/** Generic news art (ez-012 B2, no team and no league mark): the neutral slate in two shades. */
+export function resolveGenericNews(): { away: ResolvedSide; home: ResolvedSide } {
+  const away = blank({ abbr: 'EZ', field: SLATE, edge: '#5b606b', slate: true, logo: null });
+  const home = blank({
+    abbr: '',
+    field: mix(SLATE, '#000000', 0.3),
+    edge: '#454a55',
+    mark: false,
+    logo: null,
+  });
+  return { away: publish(away), home: publish(home) };
+}

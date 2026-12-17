@@ -24,8 +24,9 @@ function card(n: number): NewsCard {
   };
 }
 
-// Room for a header, three rows and the reduced-motion Next set button (30 + 3 x 56 + 12 + 50 + 18).
-const rect: Rect = { x: 10, y: 20, w: 320, h: 280 };
+// Room for a header, three rows and the reduced-motion Next set button (30 + 3 x 88 + 12 + 50 + 18,
+// rounded up). A row holds the 150 px B2 thumbnail (ez-012).
+const rect: Rect = { x: 10, y: 20, w: 320, h: 380 };
 
 describe('HeadlineFiller', () => {
   afterEach(() => {
@@ -89,7 +90,7 @@ describe('HeadlineFiller', () => {
 
   it('keeps room for the Next set button when motion is reduced', () => {
     const cards = Array.from({ length: 12 }, (_, i) => card(i));
-    const short = { ...rect, h: 260 };
+    const short = { ...rect, h: 340 };
     const { unmount } = render(
       <HeadlineFiller
         rect={short}
@@ -201,7 +202,7 @@ describe('HeadlineFiller', () => {
 
   it('fills a tall panel with stories and has no rotation note', () => {
     const cards = Array.from({ length: 12 }, (_, i) => card(i));
-    const tall = { ...rect, h: 700 };
+    const tall = { ...rect, h: 1000 };
     render(
       <HeadlineFiller
         rect={tall}
@@ -221,5 +222,27 @@ describe('HeadlineFiller', () => {
     expect(next[0]).toBe('Story 10');
     expect(next).toHaveLength(10);
     expect(new Set(next).size).toBe(10);
+  });
+
+  it('draws each row with the 150 px B2 thumbnail and keeps neighbours on different looks', () => {
+    const cards = Array.from({ length: 12 }, (_, i) => card(i));
+    render(
+      <HeadlineFiller
+        rect={rect}
+        cards={cards}
+        offset={0}
+        total={12}
+        now={0}
+        reducedMotion={false}
+        onOpen={() => undefined}
+      />,
+    );
+    const thumbs = [...document.querySelectorAll<HTMLElement>('.hl-fill .nthumb')];
+    expect(thumbs).toHaveLength(3);
+    expect(thumbs.every((t) => t.dataset.w === '150')).toBe(true);
+    expect(document.querySelector('.hl-fill img[src^="ezimg"]')).toBeNull();
+    const looks = thumbs.map((t) => t.dataset.look);
+    expect(looks[1]).not.toBe(looks[0]);
+    expect(looks[2]).not.toBe(looks[1]);
   });
 });

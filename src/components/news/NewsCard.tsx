@@ -1,12 +1,17 @@
 import { kickoffLabel, sportLabel } from '../../lib/format';
-import { ageFrom, localImage, sportGlyph } from '../../lib/newsFormat';
+import { categoryOf, newsCategory } from '../../lib/newsCategory';
+import { ageFrom } from '../../lib/newsFormat';
+import { NEWS_CARD_THUMB } from '../../lib/thumb/newsSizes';
 import type { GameView, NewsView } from '../../types';
+import { NewsThumb } from './NewsThumb';
 
 interface Props {
   item: NewsView;
   now: number;
   game?: GameView;
   onOpen: (id: string) => void;
+  /** List-adjusted look (`listLooks`), so neighbours differ. */
+  look?: number;
 }
 
 function gameChip(item: NewsView, game: GameView | undefined, now: number): string | null {
@@ -30,32 +35,25 @@ function gameChip(item: NewsView, game: GameView | undefined, now: number): stri
   }
 }
 
-/** One story on the News page. Text only; the picture is a local cache URL. */
-export function NewsCard({ item, now, game, onOpen }: Props) {
-  const image = localImage(item.image);
+/**
+ * One story on the News page. Text only, beside the generated B2 thumbnail (ez-012): the feed
+ * picture is not shown on this surface.
+ */
+export function NewsCard({ item, now, game, onOpen, look }: Props) {
   const age = ageFrom(now, item.at);
   const chip = gameChip(item, game, now);
   const extra = item.alsoIn.length;
+  const category = newsCategory(categoryOf(item.headline, item.sport));
   return (
-    <article className={`nc${image ? ' nc-wide' : ' nc-text'}`}>
-      {image ? (
-        <img
-          className="nc-img"
-          src={image}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-        />
-      ) : (
-        <span className="nc-strip" aria-hidden="true">
-          {sportGlyph(item.sport)}
-        </span>
-      )}
+    <article className="nc nc-wide" data-cat={category.key}>
+      <NewsThumb story={item} width={NEWS_CARD_THUMB} look={look} className="nc-thumb" />
       <div className="nc-body">
         <p className="nc-meta">
           <b className="nc-pub">{item.source}</b>
           <span>{age}</span>
+          <span className="nc-cat" style={{ ['--cc' as string]: category.color }}>
+            {category.name}
+          </span>
           {item.author && <span>By {item.author}</span>}
           {item.yourTeam && <span className="nc-tag">Your team</span>}
         </p>

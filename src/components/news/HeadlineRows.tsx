@@ -1,7 +1,15 @@
-import { ageFrom, localImage, sportGlyph } from '../../lib/newsFormat';
+import { ageFrom } from '../../lib/newsFormat';
+import { listLooks } from '../../lib/thumb/looks';
+import {
+  HEADLINE_GRID_COLS,
+  HEADLINE_THUMB,
+  headlineThumb,
+  type HeadlineVariant,
+} from '../../lib/thumb/newsSizes';
 import type { NewsCard } from '../../types';
+import { NewsThumb } from './NewsThumb';
 
-export type HeadlineVariant = 'lane' | 'rail' | 'phone';
+export type { HeadlineVariant };
 
 interface Props {
   cards: NewsCard[];
@@ -17,21 +25,26 @@ interface Props {
   header?: boolean;
 }
 
-/** One headline button: thumbnail or sport strip, SOURCE · age, and the headline. */
+/** One headline button: the B2 thumbnail, SOURCE · age, and the headline. */
 export function HeadlineRow({
   card,
   now,
   onOpen,
   meta = true,
+  thumb = HEADLINE_THUMB.lane,
+  look,
 }: {
   card: NewsCard;
   now: number;
   onOpen: (id: string) => void;
   /** False drops the visible source and time (narrow phone cells); the name keeps them. */
   meta?: boolean;
+  /** Rendered thumbnail width in px; the small-size rules follow it. */
+  thumb?: number;
+  /** List-adjusted look (`listLooks`). */
+  look?: number;
 }) {
   const age = ageFrom(now, card.at);
-  const image = localImage(card.image);
   const yours = card.yourTeam ? ' · Your team' : '';
   return (
     <button
@@ -40,20 +53,7 @@ export function HeadlineRow({
       aria-label={`${card.source}, ${age}${yours}: ${card.headline}. Opens summary`}
       onClick={() => onOpen(card.id)}
     >
-      {image ? (
-        <img
-          className="hl-thumb"
-          src={image}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-        />
-      ) : (
-        <span className="hl-strip" aria-hidden="true">
-          {sportGlyph(card.sport)}
-        </span>
-      )}
+      <NewsThumb story={card} width={thumb} look={look} className="hl-nthumb" />
       <span className="hl-copy">
         {meta && (
           <span className="hl-meta">
@@ -81,11 +81,16 @@ export function HeadlineRows({
   const shown = cards.slice(0, Math.max(0, count));
   if (shown.length === 0) return null;
   const showHeader = header && variant !== 'rail';
+  const thumb = headlineThumb(variant, layout);
+  const looks = listLooks(
+    shown.map((card) => card.id),
+    layout === 'grid' ? HEADLINE_GRID_COLS : 1,
+  );
   const list = (
     <ul className="hl-list" role="list">
-      {shown.map((card) => (
+      {shown.map((card, i) => (
         <li key={card.id}>
-          <HeadlineRow card={card} now={now} onOpen={onOpen} />
+          <HeadlineRow card={card} now={now} onOpen={onOpen} thumb={thumb} look={looks[i]} />
         </li>
       ))}
     </ul>

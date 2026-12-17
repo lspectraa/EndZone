@@ -315,3 +315,11 @@ html.ez-pad .ticker:focus {
   margin-left: auto;
   color: var(--amber);
 }
+
+/* News story card (ez-012 N1): focus sits on its Summary button, and the clipped card shows where
+   it is with an inside ring (an outline would be cut by the card's clip-path). */
+.nc:has(:focus-visible),
+html.ez-pad .nc:focus-within {
+  border-color: var(--focus);
+  box-shadow: inset 0 0 0 var(--ring-w) var(--focus);
+}

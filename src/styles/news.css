@@ -219,7 +219,143 @@
   margin-top: 8px;
 }
 
-/* Story card (N1): picture or sport strip on the left, then meta, headline, teaser, footer. */
+/*
+ * B2 news thumbnail (ez-012, NewsThumb.tsx): Marquee art, then the dark plate, the big italic
+ * category word with its tick, the glyph chip top right and the sport tag top left. The width
+ * comes from the surface (--nt-w); --nk is width / 320 and scales the overlays.
+ */
+.nthumb {
+  position: relative;
+  flex: none;
+  width: var(--nt-w, 232px);
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--nt-tag-bg);
+}
+
+.nthumb .tsvg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.nthumb .nmk b {
+  font-size: calc(9px + 6px * var(--nk, 1));
+}
+
+/* A real logo sits on a soft halo, no disc (the approved frames); a monogram keeps the disc. */
+.nthumb .nmk.is-logo {
+  background: none;
+  box-shadow: none;
+}
+
+.nthumb .nmk.is-logo::before {
+  content: '';
+  position: absolute;
+  inset: -12%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--nt-halo) 45%, transparent 100%);
+}
+
+.nthumb .nmk.is-logo img {
+  width: 100%;
+  height: 100%;
+}
+
+.nthumb .nplate {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 3;
+  height: 52%;
+  background: linear-gradient(to top, var(--nt-plate-1), var(--nt-plate-2) 55%, transparent);
+  pointer-events: none;
+}
+
+.nthumb.lgS .nplate {
+  height: 58%;
+}
+
+.nthumb .nword {
+  position: absolute;
+  right: calc(6px * var(--nk, 1) + 2px);
+  bottom: calc(5px * var(--nk, 1) + 1px);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 0.18em;
+  max-width: calc(100% - 4px);
+  font-family: var(--f-head);
+  font-style: italic;
+  font-weight: 800;
+  line-height: 0.9;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: var(--nt-word);
+  text-shadow: 0 2px 0 var(--nt-word-shadow);
+}
+
+.nthumb .ntick {
+  display: block;
+  flex: none;
+  width: 0.2em;
+  height: 0.78em;
+  background: var(--cc);
+  transform: skewX(-14deg);
+}
+
+.nthumb .nglyph {
+  position: absolute;
+  top: calc(6px * var(--nk, 1) + 1px);
+  right: calc(6px * var(--nk, 1) + 2px);
+  z-index: 4;
+  display: flex;
+  padding: calc(3px * var(--nk, 1) + 1px);
+  background: var(--cc);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%);
+}
+
+/* The white line-art glyph as a mask, filled with the near-black chip ink. */
+.nthumb .nglyph i {
+  display: block;
+  background: var(--nt-glyph-ink);
+  -webkit-mask: var(--glyph) center / contain no-repeat;
+  mask: var(--glyph) center / contain no-repeat;
+}
+
+.nthumb .nsport {
+  position: absolute;
+  top: calc(7px * var(--nk, 1) + 1px);
+  left: 0;
+  z-index: 4;
+  padding: calc(3px * var(--nk, 1) + 1px) calc(6px * var(--nk, 1) + 2px) calc(3px * var(--nk, 1) + 1px)
+    calc(5px * var(--nk, 1) + 2px);
+  border-left: 3px solid var(--nt-tag-line);
+  background: var(--nt-tag-bg);
+  color: var(--nt-tag-ink);
+  font: 800 calc(9.5px + 4px * var(--nk, 1)) / 1 var(--f-num);
+  letter-spacing: 0.08em;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+}
+
+.nthumb.lgS .nsport {
+  top: 2px;
+  padding: 2px 5px 2px 3px;
+  border-left-width: 2px;
+  font-size: 8.5px;
+}
+
+.nthumb.lgS .nglyph {
+  top: 2px;
+  right: 2px;
+  padding: 2px;
+}
+
+/* Story card (N1): the B2 thumbnail on the left, then meta, headline, teaser, footer. */
 .nc-list {
   list-style: none;
   margin: 0;
@@ -241,23 +377,20 @@
   border-color: var(--amber-deep);
 }
 
-.nc-img,
-.nc-strip {
-  flex: none;
-  width: 176px;
-  min-height: 118px;
-  object-fit: cover;
-  background: var(--news-chip);
-  color: var(--news-chip-ink);
+.nc-thumb {
+  align-self: flex-start;
 }
 
-.nc-strip {
-  width: 78px;
-  display: grid;
-  place-items: end start;
-  padding: 10px;
-  font: 700 11px var(--f-num);
-  letter-spacing: 0.08em;
+.nc:hover .nthumb .tsvg {
+  filter: brightness(1.1);
+}
+
+.nc-cat {
+  padding: 1px 6px;
+  border: 1px solid var(--cc, var(--line-2));
+  color: var(--ink-2);
+  font: 600 10.5px var(--f-num);
+  letter-spacing: 0.02em;
 }
 
 .nc-body {
@@ -308,7 +441,7 @@
   text-transform: uppercase;
 }
 
-.nc-meta > span:not(.nc-tag)::before {
+.nc-meta > span:not(.nc-tag):not(.nc-cat)::before {
   content: '·';
   margin-right: 8px;
   color: var(--mut-2);
@@ -514,21 +647,13 @@
   letter-spacing: 0.02em;
 }
 
-.news-hero,
-.news-glyph {
+/* The summary's hero is the story's B2 thumbnail at the dialog's width (ez-012). */
+.news-hero {
   width: 100%;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
-  background: linear-gradient(160deg, var(--news-chip), var(--news-surface));
 }
 
-.news-glyph {
-  display: grid;
-  place-items: center;
-  font-family: var(--f-num);
-  font-size: 28px;
-  letter-spacing: 0.14em;
-  color: var(--news-chip-ink);
+.news-hero .nthumb {
+  width: 100%;
 }
 
 .news-chips {
@@ -622,10 +747,16 @@
   gap: 4px;
 }
 
+/* Home with no hero (H2): three columns of compact cards; HEADLINE_GRID_COLS in HeadlineRows. */
 .hl-grid .hl-list {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* Same breathing room under the grid as under the hero row it replaces. */
+.fl-home > .hl-grid {
+  margin-bottom: 20px;
 }
 
 .hl-row {
@@ -642,22 +773,34 @@
   cursor: pointer;
 }
 
-.hl-thumb,
-.hl-strip {
-  width: 84px;
-  height: 46px;
-  flex: none;
-  object-fit: cover;
-  background: var(--news-chip);
-  color: var(--news-chip-ink);
+/* The B2 thumbnail sits flush left in a framed row; the copy hangs from the top (H1, H2, R1). */
+.hl-lane .hl-row,
+.hl-rail .hl-row,
+.hl-phone .hl-row,
+.hl-grid .hl-row {
+  align-items: flex-start;
+  gap: 10px;
+  padding: 0;
+  background: var(--surf);
+  border: 1px solid var(--line);
 }
 
-.hl-strip {
-  display: grid;
-  place-items: center;
-  font-family: var(--f-num);
-  font-size: 12px;
-  letter-spacing: 0.08em;
+.hl-lane .hl-copy,
+.hl-rail .hl-copy,
+.hl-phone .hl-copy,
+.hl-grid .hl-copy {
+  padding: 6px 8px 6px 0;
+}
+
+.hl-row:hover .nthumb .tsvg {
+  filter: brightness(1.1);
+}
+
+.hl-lane .hl-row:hover,
+.hl-rail .hl-row:hover,
+.hl-phone .hl-row:hover,
+.hl-grid .hl-row:hover {
+  border-color: var(--amber-deep, var(--line));
 }
 
 .hl-copy {
@@ -681,16 +824,8 @@
   line-height: 1.2;
 }
 
-.hl-rail .hl-thumb,
-.hl-rail .hl-strip {
-  width: 64px;
-  height: 36px;
-}
-
-.hl-phone .hl-thumb,
-.hl-phone .hl-strip {
-  width: var(--hl-row-thumb-w, 60px);
-  height: var(--hl-row-thumb-h, 40px);
+.hl-rail .hl-title {
+  font-size: 13px;
 }
 
 /* Home hero (HB1): the story, three headlines and CATCH ME UP share one panel. */
@@ -1370,24 +1505,24 @@
   min-height: 0;
 }
 
+/* 88 px rows: the 150 px B2 thumbnail (84 px tall) plus 2 px padding and the borders (SPEC.row). */
 .hl-fill .hl-row {
-  min-height: 56px;
-  height: 56px;
+  align-items: flex-start;
+  min-height: 88px;
+  height: 88px;
   gap: 12px;
-  padding: 4px 10px 4px 4px;
+  padding: 1px 10px 1px 1px;
   background: var(--news-chip);
   border: 1px solid var(--line);
   overflow: hidden;
 }
 
-.hl-fill .hl-row:hover {
-  border-color: var(--amber-deep, var(--line));
+.hl-fill .hl-copy {
+  padding-top: 6px;
 }
 
-.hl-fill .hl-thumb,
-.hl-fill .hl-strip {
-  width: 84px;
-  height: 46px;
+.hl-fill .hl-row:hover {
+  border-color: var(--amber-deep, var(--line));
 }
 
 .hl-fill .hl-meta {

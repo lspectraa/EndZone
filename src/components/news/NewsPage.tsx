@@ -1,6 +1,7 @@
 import type { Bridge } from '../../bridge';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { ageFrom, dayGroup, type DayGroup } from '../../lib/newsFormat';
+import { listLooks } from '../../lib/thumb/looks';
 import { useFeedStatuses, usePagedNews } from '../../lib/useNews';
 import type { GameView, NewsFeedPref, NewsView, Sport } from '../../types';
 import type { SportTab } from '../../lib/sportTabs';
@@ -96,6 +97,10 @@ export function NewsPage({
     name,
     items: visible.filter((item) => dayGroup(now, item.at) === name),
   })).filter((group) => group.items.length > 0);
+  // One list in reading order (ez-012 §8): no card shares a look with the card above it.
+  const order = grouped.flatMap((group) => group.items);
+  const picked = listLooks(order.map((item) => item.id));
+  const looks = new Map(order.map((item, i) => [item.id, picked[i]]));
 
   let empty: string | null = null;
   if (feeds.length > 0 && feedsOn === 0) empty = 'All feeds are off. Turn one on in Manage feeds.';
@@ -190,6 +195,7 @@ export function NewsPage({
                       now={now}
                       game={games.find((g) => g.id === item.gameId)}
                       onOpen={onOpen}
+                      look={looks.get(item.id)}
                     />
                   </li>
                 ))}

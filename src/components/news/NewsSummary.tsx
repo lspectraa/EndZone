@@ -1,9 +1,11 @@
 import type { Bridge } from '../../bridge';
 import { sportLabel } from '../../lib/format';
-import { attribution, localImage, sportGlyph } from '../../lib/newsFormat';
+import { attribution } from '../../lib/newsFormat';
 import { useNewsItem } from '../../lib/useNews';
 import { Dialog } from '../Dialog';
 import { BACK } from '../../lib/backStack';
+import { SUMMARY_THUMB } from '../../lib/thumb/newsSizes';
+import { FillNewsThumb } from './NewsThumb';
 
 interface Props {
   id: string;
@@ -26,20 +28,7 @@ export function NewsSummary({ id, bridge, onClose, onWatch, openNews, embedded =
         <p role="status">Loading story</p>
       ) : (
         <>
-          {localImage(item.image) ? (
-            <img
-              className="news-hero"
-              src={localImage(item.image) ?? undefined}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              referrerPolicy="no-referrer"
-            />
-          ) : (
-            <div className="news-glyph" aria-hidden="true">
-              {sportGlyph(item.sport)}
-            </div>
-          )}
+          <FillNewsThumb story={item} width={SUMMARY_THUMB} className="news-hero" />
           <div className="news-chips">
             {item.yourTeam && <span className="news-chip">YOUR TEAM</span>}
             {item.onTile != null && <span className="news-chip">ON NOW</span>}

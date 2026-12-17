@@ -420,6 +420,8 @@ mod tests {
             slots: None,
             auto_style: AutoStyle::default(),
             auto_on: Vec::new(),
+            league_marks: Vec::new(),
+            news_teams: Vec::new(),
         }
     }
 

@@ -1901,6 +1901,10 @@
 .m-cta .m-cta-full {
   flex: 1 0 100%;
 }
+/* Phone Home headlines (P2) line up with the sections around them. */
+.m-home > .hl-phone {
+  margin: 10px var(--m-pad) 4px;
+}
 .m-cardh {
   display: flex;
   align-items: baseline;
@@ -3303,11 +3307,13 @@ li.m-mini {
   flex-direction: column;
   gap: 8px;
 }
+/* Phone News card (P1): the 140 px B2 thumbnail flush left, the copy beside it (ez-012). */
 .m-ncard {
   display: grid;
-  grid-template-columns: 105px minmax(0, 1fr);
+  grid-template-columns: 140px minmax(0, 1fr);
+  align-items: start;
   width: 100%;
-  min-height: 104px;
+  min-height: 80px;
   overflow: hidden;
   text-align: left;
   border: 1px solid var(--line);
@@ -3315,29 +3321,12 @@ li.m-mini {
   color: inherit;
   padding: 0;
 }
-.m-ncard img,
-.m-ncard-g {
-  width: 105px;
-  height: 100%;
-  min-height: 104px;
-  object-fit: cover;
-  background: var(--news-chip);
-  color: var(--news-chip-ink);
-  display: grid;
-  place-items: end start;
-  padding: 8px;
-  font: 700 10px var(--f-num);
-  letter-spacing: 0.08em;
-}
-.m-ncard img {
-  padding: 0;
-}
 .m-ncard-b {
   display: flex;
   flex-direction: column;
   gap: 5px;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 7px 10px 8px;
 }
 .m-ncard-chips {
   display: flex;
@@ -3463,19 +3452,29 @@ li.m-mini {
   grid-column: 1;
 }
 /* Portrait rows size to their content, so a filler sized by its own rows would shrink a row at a
-   time. Give it room for two whole rows and the header (22 + 2 x 64 + 6 + 8; narrow 2 x 44). */
+   time. Give it room for two whole rows and the header (22 + 2 x 76 + 6 + 8: a row is the 128 px
+   B2 thumbnail, 72 px tall, plus 4). A stacked cell puts the thumbnail over the source line and a
+   two-line headline, so it has room for one such row (22 + 72 + 4 + 16 + 36 + 8); a narrow one
+   drops the source line (22 + 72 + 4 + 36 + 8). */
 .m-app:not([data-landscape='1']) .m-hfill {
-  height: 164px;
+  height: 188px;
 }
-.m-app:not([data-landscape='1']) .m-hfill.narrow {
-  height: 124px;
+.m-app:not([data-landscape='1']) .m-hfill.stacked {
+  height: 158px;
 }
-/* With the controls on screen the filler shows one row and no header (64 + 8; narrow 44 + 8). */
+.m-app:not([data-landscape='1']) .m-hfill.stacked.narrow {
+  height: 142px;
+}
+/* With the controls on screen the filler shows one row and no header (76 + 8; stacked 128 + 8;
+   narrow 112 + 8). */
 .m-app:not([data-landscape='1']) .m-hfill.ctl {
-  height: 72px;
+  height: 84px;
 }
-.m-app:not([data-landscape='1']) .m-hfill.ctl.narrow {
-  height: 52px;
+.m-app:not([data-landscape='1']) .m-hfill.ctl.stacked {
+  height: 136px;
+}
+.m-app:not([data-landscape='1']) .m-hfill.ctl.stacked.narrow {
+  height: 120px;
 }
 .m-hfill header {
   display: flex;
@@ -3523,35 +3522,28 @@ li.m-mini {
   gap: 6px;
   min-height: 0;
 }
+/* A row (P3): the B2 thumbnail flush left over two rows of copy (ez-012). */
 .m-hfill button {
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   column-gap: 8px;
+  row-gap: 2px;
   align-items: start;
   width: 100%;
-  height: 64px;
+  height: 76px;
   overflow: hidden;
   text-align: left;
   border: 1px solid var(--line);
   background: var(--news-chip);
   color: var(--ink);
-  padding: 4px 6px 4px 4px;
+  padding: 1px 6px 1px 1px;
 }
-.m-hfill .m-hfill-g,
-.m-hfill img {
+.m-hfill .m-hfill-t {
   grid-row: 1 / span 2;
-  width: 56px;
-  height: 40px;
-  object-fit: cover;
-  background: var(--news-surface);
-  color: var(--news-chip-ink);
 }
-.m-hfill .m-hfill-g {
-  display: grid;
-  place-items: center;
-  font: 700 10px var(--f-num);
-  letter-spacing: 0.08em;
+.m-hfill .m-hfill-m {
+  padding-top: 5px;
 }
 .m-hfill-m {
   min-width: 0;
@@ -3570,20 +3562,25 @@ li.m-mini {
   overflow: hidden;
   font: 700 12px/1.2 var(--f-ui);
 }
-.m-hfill.narrow button {
-  grid-template-columns: 32px minmax(0, 1fr);
-  grid-template-rows: 1fr;
-  height: 44px;
+/* Cells too narrow for the thumbnail beside a readable headline (under 273 px: the 2x2 and 1+3
+   walls) stack it over the source line and a two-line headline; under 150 px there is no source
+   line and the thumbnail shrinks to the cell. */
+.m-hfill.stacked button {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto;
+  row-gap: 4px;
+  height: auto;
+  padding: 1px 1px 3px;
 }
-.m-hfill.narrow .m-hfill-g,
-.m-hfill.narrow img {
+.m-hfill.stacked .m-hfill-t {
   grid-row: 1;
-  width: 32px;
-  height: 32px;
-  font-size: 8px;
 }
-.m-hfill.narrow strong {
+.m-hfill.stacked .m-hfill-m {
+  padding: 0 4px;
+}
+.m-hfill.stacked strong {
   -webkit-line-clamp: 2;
+  padding-inline: 4px;
 }
 /* Reduced motion: no rotation; a 44 px Next set button (the portrait heights fit one row with it). */
 .m-hfill .m-hfill-next {

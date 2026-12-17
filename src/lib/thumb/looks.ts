@@ -74,6 +74,29 @@ export function rowLooks(ids: readonly string[]): number[] {
   return out;
 }
 
+/**
+ * Final look for each id of a list or grid in reading order (ez-012 §8). `cols` is how many
+ * cards sit in a row (1 for a vertical list). A card whose look equals the final look of the
+ * previous card in its row, or of the card above it, takes the next look (wrapping L6 → L1)
+ * until it differs from both. A look can change when the order changes.
+ */
+export function listLooks(ids: readonly string[], cols = 1): number[] {
+  const step = Math.max(1, Math.floor(cols));
+  const out: number[] = [];
+  ids.forEach((id, i) => {
+    const avoid = new Set<number>();
+    const left = i % step > 0 ? out[i - 1] : undefined;
+    // A one-column list has no left neighbour: the card above is the previous card.
+    const above = i >= step ? out[i - step] : undefined;
+    if (left !== undefined) avoid.add(left);
+    if (above !== undefined) avoid.add(above);
+    let look = baseLook(id);
+    while (avoid.has(look)) look = (look + 1) % LOOKS.length;
+    out.push(look);
+  });
+  return out;
+}
+
 /** News motif, 0–2, from the item id. */
 export function newsMotifIndex(id: string): number {
   return fnv1a(id) % 3;

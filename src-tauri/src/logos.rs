@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use endzone_core::engine::GameView;
-use endzone_core::model::{CatalogTeam, Team};
+use endzone_core::model::{CatalogTeam, LeagueMark, Team};
 
 use crate::imgcache::{self, ImageCache};
 
@@ -99,6 +99,23 @@ impl LogoCache {
     }
 
     fn rewrite_teams<'a>(&self, teams: impl IntoIterator<Item = &'a mut Team>, now: u64) {
+        for t in teams {
+            t.logo = t.logo.as_deref().and_then(|u| self.resolve(u, now));
+        }
+    }
+
+    /// Swap the league marks (ez-012 sport-level news thumbnails) for their cached local URLs.
+    /// A mark not cached yet is queued and shown as the drawn fallback meanwhile.
+    pub fn rewrite_marks(&self, marks: &mut [LeagueMark], now: u64) {
+        for m in marks {
+            m.logo = m.logo.as_deref().and_then(|u| self.resolve(u, now));
+            m.logo_dark = m.logo_dark.as_deref().and_then(|u| self.resolve(u, now));
+        }
+    }
+
+    /// Local URLs for the starred teams a news thumbnail can show. Unlike a full league list
+    /// these are few, so missing logos are queued.
+    pub fn rewrite_news_teams(&self, teams: &mut [CatalogTeam], now: u64) {
         for t in teams {
             t.logo = t.logo.as_deref().and_then(|u| self.resolve(u, now));
         }
@@ -328,6 +345,8 @@ mod tests {
             conference: None,
             alternate_color: None,
             color_missing: false,
+            location: String::new(),
+            mascot: String::new(),
         };
         let mut home = team(Some(URL));
         let mut away = team(Some("http://cdn.example.org/x.png"));
@@ -338,6 +357,48 @@ mod tests {
         home.logo = Some(URL.into());
         cache.rewrite_teams([&mut home], 2);
         assert_eq!(home.logo.as_deref(), Some(local_url(&key(URL)).as_str()));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn league_marks_and_starred_teams_get_local_urls_only() {
+        use endzone_core::model::Sport;
+        let dir = tmp("marks");
+        let cache = LogoCache::new(dir.clone(), Fake::png());
+        let mark = || LeagueMark {
+            sport: Sport::Hockey,
+            label: "ICL".into(),
+            name: "Ice Club League".into(),
+            logo: Some(URL.into()),
+            logo_dark: Some("http://cdn.example.org/dark.png".into()),
+        };
+        let starred = || CatalogTeam {
+            id: "9".into(),
+            name: "Lakeshire".into(),
+            abbr: "LKS".into(),
+            sport: Sport::Hockey,
+            color: "#123456".into(),
+            logo: Some(URL.into()),
+            location: String::new(),
+            mascot: String::new(),
+        };
+        let mut marks = vec![mark()];
+        let mut teams = vec![starred()];
+        cache.rewrite_marks(&mut marks, 0);
+        cache.rewrite_news_teams(&mut teams, 0);
+        assert_eq!(marks[0].logo, None, "not cached yet");
+        assert_eq!(marks[0].logo_dark, None, "never a remote or http URL");
+        assert_eq!(teams[0].logo, None);
+        assert!(cache.queued_len() >= 1, "a starred team's logo is queued");
+        cache.process_one(1);
+        let mut marks = vec![mark()];
+        let mut teams = vec![starred()];
+        cache.rewrite_marks(&mut marks, 2);
+        cache.rewrite_news_teams(&mut teams, 2);
+        let local = local_url(&key(URL));
+        assert_eq!(marks[0].logo.as_deref(), Some(local.as_str()));
+        assert_eq!(marks[0].logo_dark, None);
+        assert_eq!(teams[0].logo.as_deref(), Some(local.as_str()));
         let _ = fs::remove_dir_all(dir);
     }
 

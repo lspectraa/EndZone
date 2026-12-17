@@ -76,6 +76,33 @@ describe('mobile News', () => {
     expect(onFeeds).toHaveBeenCalled();
   });
 
+  it('cards carry the 140 px B2 thumbnail, never the feed picture', async () => {
+    const bridge = mockBridge();
+    bridge.getNews = async () => ({
+      items: [
+        item({ image: 'ezimg://localhost/abc', headline: 'Star suspended two games' }),
+        item({ id: 'n2', headline: 'Rangers top Devils 4-2', sport: 'hockey', at: 900 }),
+        item({ id: 'n3', headline: 'Another story', at: 800 }),
+      ],
+      rev: 1,
+      counts: { stories: 3, feedsOn: 1, forYourTeams: 0 },
+      updatedAt: 1_000,
+      failing: 0,
+      stale: false,
+    });
+    render(
+      <News bridge={bridge} now={61_000} games={[]} onOpen={() => undefined} onFeeds={() => undefined} />,
+    );
+    await screen.findByText('Star suspended two games');
+    const thumbs = [...document.querySelectorAll<HTMLElement>('.m-ncard .nthumb')];
+    expect(thumbs.map((t) => t.dataset.w)).toEqual(['140', '140', '140']);
+    expect(thumbs[0]?.querySelector('.nword')).toHaveTextContent('DISCIPLINE');
+    expect(thumbs[1]?.querySelector('.nsport')).toHaveTextContent('NHL');
+    expect(thumbs[1]?.dataset.look).not.toBe(thumbs[0]?.dataset.look);
+    expect(thumbs[2]?.dataset.look).not.toBe(thumbs[1]?.dataset.look);
+    expect(document.querySelector('img[src^="ezimg"]')).toBeNull();
+  });
+
   it('counts, the attention link, Feed status and the team filter', async () => {
     const user = userEvent.setup();
     const bridge = mockBridge();

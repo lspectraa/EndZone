@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseLook, fnv1a, rowLooks } from './looks';
+import { baseLook, fnv1a, listLooks, rowLooks } from './looks';
 
 function idFor(look: number): string {
   for (let n = 0; n < 20_000; n++) {
@@ -37,5 +37,33 @@ describe('thumbnail looks', () => {
     expect(baseLook(id)).toBe(4);
     expect(rowLooks([idFor(4), id])[1]).toBe(5);
     expect(baseLook(id)).toBe(4);
+  });
+
+  it('walks a list in reading order: no card shares a look with the card before it', () => {
+    const ids = [idFor(2), idFor(2), idFor(2), idFor(3)];
+    const looks = listLooks(ids);
+    expect(looks).toEqual([2, 3, 2, 3]);
+    for (let i = 1; i < looks.length; i++) expect(looks[i]).not.toBe(looks[i - 1]);
+  });
+
+  it('checks the card on the left and the card above in a grid', () => {
+    // Row 1: L1 L2 L1; row 2 starts under L1, then sits under L2 next to the bumped card.
+    const ids = [idFor(0), idFor(1), idFor(0), idFor(0), idFor(1), idFor(5)];
+    const looks = listLooks(ids, 3);
+    expect(looks.slice(0, 3)).toEqual([0, 1, 0]);
+    expect(looks[3]).toBe(1);
+    expect(looks[4]).toBe(2);
+    expect(looks[5]).toBe(5);
+    for (let i = 0; i < looks.length; i++) {
+      if (i % 3 > 0) expect(looks[i]).not.toBe(looks[i - 1]);
+      if (i >= 3) expect(looks[i]).not.toBe(looks[i - 3]);
+    }
+  });
+
+  it('wraps from the last look to the first and keeps one order on the same looks', () => {
+    const ids = [idFor(5), idFor(5), 'kilo', 'lima', 'mike'];
+    expect(listLooks(ids)[1]).toBe(0);
+    expect(listLooks(ids, 2)).toEqual(listLooks(ids, 2));
+    expect(listLooks([])).toEqual([]);
   });
 });

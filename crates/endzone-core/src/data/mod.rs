@@ -169,4 +169,17 @@ pub trait DataAdapter: Send + Sync {
     fn catalog(&self) -> Vec<CatalogTeam> {
         Vec::new()
     }
+
+    /// How many teams [`Self::catalog`] holds, without copying them. It only grows as lists
+    /// arrive, so the shell can tell when to read the lists again.
+    fn catalog_len(&self) -> usize {
+        self.catalog().len()
+    }
+
+    /// The league mark a scoreboard for `sport` carries, for sport-level news thumbnails
+    /// (ez-012). None when the feed sends no mark. The default sends none.
+    fn parse_league_mark(&self, body: &str, sport: Sport) -> Option<crate::model::LeagueMark> {
+        let _ = (body, sport);
+        None
+    }
 }
