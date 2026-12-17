@@ -277,9 +277,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **Home by league (Blitz ez-009).** Group by League (desktop default) puts ★ Your teams first, then
   one section per league in `LEAGUE_ORDER` (`src/lib/sportTabs.ts`). A league's name is the one
   its feed sent (`GameView.league`, from the ESPN scoreboard's league abbreviation), else
-  `LEAGUE_FALLBACK_NAMES` (`src/lib/liveConfig.ts`). Followed leagues (`followedTabs`: the
-  college board, favorite sports and extra scoreboards) with no games today show an "off" chip and
-  a collapsed strip.
+  `LEAGUE_FALLBACK_NAMES` (`src/lib/liveConfig.ts`). Followed leagues (`followedTabs`: favorite
+  sports and extra scoreboards, plus the college board while no sport is picked, as that is what
+  the ESPN adapter polls) with no games today show an "off" chip and a collapsed strip.
 - **First-run setup (Blitz ez-007).** `src/components/Setup.tsx` and `src/lib/setup.ts`: nine
   steps over the app (back layer `BACK.setup`, under Settings so Menu can open Settings over it).
   It reuses the Settings controls (score source, ESPN personal-use switch, favorite teams, the

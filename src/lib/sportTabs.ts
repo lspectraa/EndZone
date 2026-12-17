@@ -81,15 +81,16 @@ const FOLLOW_TAB: Readonly<Record<string, LeagueTab>> = {
 };
 
 /**
- * Leagues the user follows: the built-in college board, every extra scoreboard they added and
- * every favorite sport that has a league on Home. A followed league with no games today is
- * off-season, not gone.
+ * Leagues the user follows: every favorite sport that has a league on Home and every extra
+ * scoreboard they added. With no favorite sports the ESPN adapter polls its college board, so
+ * that one counts too; once sports are picked only theirs are polled. A followed league with no
+ * games today is off-season, not gone.
  */
 export function followedTabs(
   favoriteSports: readonly string[],
   boards: readonly { sport: string }[],
 ): LeagueTab[] {
-  const have = new Set<LeagueTab>(['cfb']);
+  const have = new Set<LeagueTab>(favoriteSports.length === 0 ? ['cfb'] : []);
   for (const id of [...favoriteSports, ...boards.map((b) => b.sport)]) {
     const tab = FOLLOW_TAB[id];
     if (tab) have.add(tab);

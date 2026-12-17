@@ -62,14 +62,17 @@ describe('sport tabs', () => {
     expect(leagueName('pfb', [pro, other])).toBe('NFL');
   });
 
-  it('follows the college board, favorite sports and extra scoreboards', () => {
+  it('follows favorite sports and extra scoreboards, and the college board until a sport is picked', () => {
     expect(followedTabs([], [])).toEqual(['cfb']);
+    expect(followedTabs([], [{ sport: 'hockey' }])).toEqual(['hockey', 'cfb']);
+    // Picked sports replace the default college board: no "off-season" CFB strip for a board
+    // that isn't polled.
     expect(followedTabs(['baseball', 'womens_soccer', 'hockey'], [{ sport: 'pro_basketball' }])).toEqual([
       'pbb',
       'baseball',
       'hockey',
-      'cfb',
     ]);
+    expect(followedTabs(['hockey', 'college_football'], [])).toEqual(['hockey', 'cfb']);
   });
 
   it('gives followed leagues with no games today an "off" chip', () => {

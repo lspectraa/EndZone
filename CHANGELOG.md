@@ -12,8 +12,9 @@ All notable changes to EndZone. Dates are UTC.
   board of each round now leads: its outages show on the status line, and "No games today" counts
   every board. A refused request (401/403) backs off and retries instead of waiting for a key.
 - **Copy for all sports.** The ESPN switch, setup notes and the streams-only status no longer say
-  only college football has scores; setup's Live preview shows only the picked sports' leagues.
-  League labels (CFB and the others) are unchanged.
+  only college football has scores. Once sports are picked, setup's Live preview and Home's
+  followed leagues list only theirs, so a board that isn't polled no longer shows as a CFB
+  "off-season" strip. League labels (CFB and the others) are unchanged.
 - **Kept, open questions:** the Upset reason has no live pregame source now, the monthly call
   budget stays, and the replay harness keeps its offline `--cfbd-dir` importer
   (`docs/OPEN_QUESTIONS.md`, ADR-005 addendum).
