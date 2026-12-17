@@ -20,6 +20,19 @@ export function ItemMenuHost({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * Focus `back` again. A TV card's ⋮ only shows while focus is in its card, so once the menu took
+ * focus it can't take it back: its card does, which shows the ⋮ again, and then the ⋮ does.
+ */
+function returnFocus(back: HTMLElement): void {
+  back.focus();
+  if (document.activeElement === back) return;
+  const card = back.parentElement?.closest<HTMLElement>('[data-focus-card]');
+  if (!card) return;
+  card.focus();
+  back.focus();
+}
+
 function ItemMenu({ title, items, x, y, keyboard, onClose }: OpenMenu & { onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useBackLayer(true, onClose, BACK.overlay);
@@ -31,7 +44,7 @@ function ItemMenu({ title, items, x, y, keyboard, onClose }: OpenMenu & { onClos
     ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     return () => {
       const now = document.activeElement;
-      if (back?.isConnected && (now == null || now === document.body)) back.focus();
+      if (back?.isConnected && (now == null || now === document.body)) returnFocus(back);
     };
   }, [keyboard]);
   useEffect(() => {

@@ -580,6 +580,8 @@ fn alias_stand_in(alias: &str) -> Team {
         aliases: Vec::new(),
         logo: None,
         conference: None,
+        alternate_color: None,
+        color_missing: true,
     }
 }
 

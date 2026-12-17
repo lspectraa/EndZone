@@ -5,12 +5,11 @@ import type { HeroPick } from '../lib/hero';
 import type { FavoriteTeam } from '../lib/favorites';
 import { gameReason } from '../lib/recommend';
 import { themeFor } from '../lib/sportTheme';
-import { safeLogoSrc } from '../lib/teamLogo';
+import { BOARD_ART } from '../lib/thumb/sizes';
 import { SituationBar } from './SituationBar';
 import { SportIcon } from './SportIcon';
-import { SportMotif } from './SportMotif';
-import { TeamLogo } from './TeamLogo';
 import { useItemMenu } from './useItemMenu';
+import { MarqueeArt } from './live/MarqueeArt';
 import { gameMenu } from './live/menus';
 
 /**
@@ -152,7 +151,7 @@ export function Hero({
   const headingId = `hero-${g.id}`;
   return (
     <article
-      className={`feat sp-${theme}`}
+      className={`feat billboard sp-${theme}`}
       aria-labelledby={headingId}
       style={style}
       data-game={g.id}
@@ -172,75 +171,58 @@ export function Hero({
         }),
       )}
     >
-      <div className="pa" aria-hidden="true" />
-      <div className="ph" aria-hidden="true" />
-      <SportMotif theme={theme} />
-      <Ghost side="a" src={g.away.logo} />
-      <Ghost side="h" src={g.home.logo} />
-      <div className="shade" aria-hidden="true" />
-      <div className="slash" aria-hidden="true" />
-      <div className="hd">
-        <span className="spk">
-          <SportIcon sport={sportLabel(g.sport)} />
-          {sportLabel(g.sport)}
-        </span>
-        {/* Where the stream comes from: the user's own sources, never a network name (Blitz). */}
-        <span className="tag">From your sources</span>
-        {zone ? <span className="tag">▲ {zone}</span> : null}
-        {reason ? <span className="tag amber">{reason}</span> : null}
-        {paused ? <span className="tag paper">{paused}</span> : null}
-        {JUST_SCORED_CHIP && flash.justScored && !hide ? (
-          <span className="tag concept">Just scored</span>
-        ) : null}
-        <span className="clk">{g.clockLabel}</span>
-      </div>
-      {(['away', 'home'] as const).map((side) => {
-        const t = side === 'away' ? g.away : g.home;
-        const nick = t.shortName && t.shortName !== t.name ? t.shortName : null;
-        return (
-          <div key={side} className={`team ${side === 'away' ? 'a' : 'h'}`}>
-            <TeamLogo team={t} size={104} sticker />
-            <div className="nm">
-              <b>
-                {t.rank ? <sup>{t.rank}</sup> : null}
-                {t.name}
-              </b>
-              {nick ? <small>{nick}</small> : null}
-            </div>
-          </div>
-        );
-      })}
-      {score('away')}
-      {score('home')}
-      <div className="callout">
-        <div className="box">{callout}</div>
-        <small>{where}</small>
-      </div>
-      <div className="bot">
-        <div>
-          <h2 className="sr-only" id={headingId}>
-            {program ? 'On program' : 'Top pick'}: {name}
-          </h2>
-          <SituationBar game={g} />
-          {wp ? (
-            <div
-              className="fwp"
-              role="img"
-              aria-label={`Win probability ${g.away.abbr} ${wp.away}%, ${g.home.abbr} ${wp.home}%`}
-            >
-              <span aria-hidden="true">
-                {g.away.abbr} <b>{wp.away}%</b>
-              </span>
-              <span className="bar" aria-hidden="true">
-                <i style={{ width: `${wp.away}%`, background: g.away.color }} />
-                <i style={{ width: `${wp.home}%`, background: g.home.color }} />
-              </span>
-              <span aria-hidden="true">
-                <b>{wp.home}%</b> {g.home.abbr}
-              </span>
-            </div>
-          ) : null}
+      <div className="bb-copy">
+        <h2 className="sr-only" id={headingId}>
+          {program ? 'On program' : 'Top pick'}: {name}
+        </h2>
+        <p className="bb-where">{where}</p>
+        <p className="bb-match" aria-hidden="true">
+          <b>{g.away.abbr}</b>
+          <span>at</span>
+          <b>{g.home.abbr}</b>
+        </p>
+        <div className="bb-score">
+          {score('away')}
+          {score('home')}
         </div>
+        <p className="bb-names">
+          <span>{g.away.name}</span>
+          <span>{g.home.name}</span>
+        </p>
+        <div className="hd">
+          <span className="spk">
+            <SportIcon sport={sportLabel(g.sport)} />
+            {sportLabel(g.sport)}
+          </span>
+          {/* Where the stream comes from: the user's own sources, never a network name (Blitz). */}
+          <span className="tag">From your sources</span>
+          {zone ? <span className="tag">▲ {zone}</span> : null}
+          {reason ? <span className="tag amber">{reason}</span> : null}
+          {paused ? <span className="tag paper">{paused}</span> : null}
+          {JUST_SCORED_CHIP && flash.justScored && !hide ? (
+            <span className="tag concept">Just scored</span>
+          ) : null}
+          <span className="clk">{callout}</span>
+        </div>
+        <SituationBar game={g} />
+        {wp ? (
+          <div
+            className="fwp"
+            role="img"
+            aria-label={`Win probability ${g.away.abbr} ${wp.away}%, ${g.home.abbr} ${wp.home}%`}
+          >
+            <span aria-hidden="true">
+              {g.away.abbr} <b>{wp.away}%</b>
+            </span>
+            <span className="bar" aria-hidden="true">
+              <i style={{ width: `${wp.away}%`, background: g.away.color }} />
+              <i style={{ width: `${wp.home}%`, background: g.home.color }} />
+            </span>
+            <span aria-hidden="true">
+              <b>{wp.home}%</b> {g.home.abbr}
+            </span>
+          </div>
+        ) : null}
         <div className="act">
           {onToggleSelect ? (
             <SelectMark title={name} selected={selected} onToggle={() => onToggleSelect(g)} />
@@ -263,18 +245,9 @@ export function Hero({
           )}
         </div>
       </div>
+      <div className="bb-art">
+        <MarqueeArt game={g} width={BOARD_ART.w} height={BOARD_ART.h} chrome={false} />
+      </div>
     </article>
-  );
-}
-
-/** Big faded copy of a team's logo behind its half of the hero; nothing when there is no logo. */
-function Ghost({ side, src }: { side: 'a' | 'h'; src?: string | null }) {
-  const url = safeLogoSrc(src);
-  const [broken, setBroken] = useState<string | null>(null);
-  if (!url || broken === url) return null;
-  return (
-    <div className={`ghost ${side}`} aria-hidden="true">
-      <img src={url} alt="" decoding="async" onError={() => setBroken(url)} />
-    </div>
   );
 }

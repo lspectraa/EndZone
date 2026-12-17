@@ -856,8 +856,27 @@ describe('MobileApp Live page (desktop Live parity)', () => {
     return { ...s, games: [...s.games, spare], ...over };
   }
 
+  /** The phone opens on TV cards. These cases need every game, which Rows still lists. */
+  async function useRows(user: { click: (el: HTMLElement) => Promise<void> }) {
+    const games = screen.getByRole('region', { name: /All games/ });
+    await user.click(within(games).getByRole('button', { name: 'Rows' }));
+  }
+
+  it('opens on sideways rows of TV cards that carry no controller focus stops', async () => {
+    await setup(withSpare());
+    const games = screen.getByRole('region', { name: /All games/ });
+    const row = games.querySelector('ul.m-gcards.m-row');
+    expect(row).not.toBeNull();
+    const cards = [...(row?.querySelectorAll<HTMLElement>('li.m-tv') ?? [])];
+    expect(cards.length).toBeGreaterThan(0);
+    // Touch replaces controller focus on the phone: no focus-row markers on unfocusable boxes.
+    expect(document.querySelector('[data-focus-row], [data-focus-card]')).toBeNull();
+    expect(cards.map((c) => c.dataset.col)).toEqual(cards.map((_, i) => String(i)));
+  });
+
   it('the filter bar narrows All games, and Clear filters brings them back', async () => {
     const { user } = await setup(withSpare());
+    await useRows(user);
     const bar = screen.getByRole('region', { name: 'Filters for this page' });
     expect(within(bar).getByRole('button', { name: 'Live 6' })).toBeInTheDocument();
     await user.click(within(bar).getByRole('button', { name: 'Top 25' }));
@@ -870,6 +889,7 @@ describe('MobileApp Live page (desktop Live parity)', () => {
 
   it('selects games and adds them together: a stream goes on screen, a streamless game gets one found', async () => {
     const { user, bridge } = await setup(withSpare());
+    await useRows(user);
     const games = screen.getByRole('region', { name: /All games/ });
     // On-screen games can't be selected; tile 5 (EEE) and the new game can.
     expect(within(games).queryByRole('checkbox', { name: /Away 0/ })).toBeNull();
@@ -891,6 +911,7 @@ describe('MobileApp Live page (desktop Live parity)', () => {
     s.tiles = s.tiles.map((t) => ({ ...t, featured: t.index === 1 }));
     const spare = withSpare().games.at(-1)!;
     const { user, bridge } = await setup({ ...s, games: [...s.games, spare] });
+    await useRows(user);
     const games = screen.getByRole('region', { name: /All games/ });
     await user.click(within(games).getByRole('button', { name: /Show 1 more/ }));
     await user.click(within(games).getByRole('checkbox', { name: /Away 4/ }));
@@ -930,6 +951,7 @@ describe('MobileApp Live page (desktop Live parity)', () => {
 
   it('a found stream goes on screen for its own game only, and lapses after 10 s (2026-12-12 E4)', async () => {
     const { user, bridge, push } = await setup(withSpare());
+    await useRows(user);
     vi.mocked(bridge.watchGame).mockResolvedValue(5);
     await user.click(findNew());
     await waitFor(() => expect(bridge.watchGame).toHaveBeenCalledWith('g9'));
@@ -943,6 +965,7 @@ describe('MobileApp Live page (desktop Live parity)', () => {
 
   it('a found stream goes on screen when it comes up, and is dropped with a message when it cannot play here', async () => {
     const { user, bridge, push } = await setup(withSpare());
+    await useRows(user);
     vi.mocked(bridge.watchGame).mockResolvedValue(5);
     await user.click(findNew());
     await waitFor(() => expect(bridge.watchGame).toHaveBeenCalledWith('g9'));
@@ -950,6 +973,7 @@ describe('MobileApp Live page (desktop Live parity)', () => {
     await waitFor(() => expect(pendingSent(bridge)).toEqual([{ type: 'add_slot', tile: 5 }]));
     cleanupAll();
     const again = await setup(withSpare());
+    await useRows(again.user);
     vi.mocked(again.bridge.watchGame).mockResolvedValue(5);
     await again.user.click(findNew());
     await waitFor(() => expect(again.bridge.watchGame).toHaveBeenCalledWith('g9'));

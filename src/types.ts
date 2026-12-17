@@ -81,6 +81,13 @@ export interface Team {
   logo?: string | null;
   /** Conference or division from the feed. Absent when the feed has none. */
   conference?: string | null;
+  /** ESPN `alternateColor`. The thumbnail uses it as the edge stripe, and to separate a clash. */
+  alternateColor?: string | null;
+  /**
+   * The feed sent no usable colour. `color` may still be a placeholder for older callers.
+   * Thumbnail fields use the neutral slate whenever this is set.
+   */
+  colorMissing?: boolean;
 }
 
 export interface GameView {
