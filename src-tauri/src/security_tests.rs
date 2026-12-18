@@ -390,6 +390,24 @@ fn every_command_is_declared_and_granted_to_the_main_window_only() {
     // The desktop updater and relaunch (desktop.json only).
     expected.insert("updater:default".into());
     expected.insert("process:default".into());
+    // Custom title bar (ez-016). Windows caption buttons, plus drag on Windows and macOS.
+    let windows_bar: Value =
+        serde_json::from_str(include_str!("../capabilities/titlebar-windows.json")).unwrap();
+    let macos_bar: Value =
+        serde_json::from_str(include_str!("../capabilities/titlebar-macos.json")).unwrap();
+    granted.extend(grants(&windows_bar));
+    granted.extend(grants(&macos_bar));
+    for p in [
+        "core:window:allow-minimize",
+        "core:window:allow-toggle-maximize",
+        "core:window:allow-close",
+        "core:window:allow-start-dragging",
+        "core:window:allow-internal-toggle-maximize",
+        "core:window:allow-is-maximized",
+        "core:window:allow-is-focused",
+    ] {
+        expected.insert(p.into());
+    }
     assert_eq!(granted, expected);
 }
 
@@ -443,17 +461,47 @@ fn platform_only_commands_stay_on_their_platform() {
         assert!(!shared.contains(g), "{g} is Android-only");
         assert!(!grants(&desktop).contains(g), "{g} is Android-only");
     }
+    // The custom title bar is not the general window API, and Linux was not given it.
+    let windows_bar: Value =
+        serde_json::from_str(include_str!("../capabilities/titlebar-windows.json")).unwrap();
+    let macos_bar: Value =
+        serde_json::from_str(include_str!("../capabilities/titlebar-macos.json")).unwrap();
+    assert_eq!(windows_bar["platforms"], serde_json::json!(["windows"]));
+    assert_eq!(macos_bar["platforms"], serde_json::json!(["macOS"]));
+    assert_eq!(windows_bar["windows"], serde_json::json!(["main"]));
+    assert_eq!(macos_bar["windows"], serde_json::json!(["main"]));
+    let win_perms = grants(&windows_bar);
+    let mac_perms = grants(&macos_bar);
+    assert!(mac_perms.is_subset(&win_perms));
+    assert!(!mac_perms.contains("core:window:allow-close"));
+    assert!(!mac_perms.contains("core:window:allow-minimize"));
+    for g in shared
+        .iter()
+        .chain(grants(&desktop).iter())
+        .chain(grants(&mobile).iter())
+    {
+        assert!(!g.starts_with("core:window:"), "{g} is title-bar only");
+    }
 }
 
 #[test]
-fn only_the_three_capability_files_exist() {
+fn only_the_capability_files_we_ship_exist() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
     files.sort();
-    assert_eq!(files, ["default.json", "desktop.json", "mobile.json"]);
+    assert_eq!(
+        files,
+        [
+            "default.json",
+            "desktop.json",
+            "mobile.json",
+            "titlebar-macos.json",
+            "titlebar-windows.json"
+        ]
+    );
 }
 
 #[test]
@@ -538,6 +586,76 @@ fn json_merge_follows_rfc_7396() {
         a,
         serde_json::json!({ "a": 1, "b": { "d": 3, "e": 4 }, "f": [1] })
     );
+}
+
+/// Platform files replace the `windows` array (RFC 7396), so each one repeats the base window
+/// and may only add chrome. Linux has no file: its frame was not decided.
+fn chrome_overlay(name: &str) -> Value {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
+    serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
+}
+
+fn assert_only_window_chrome(patch: &Value, extra: &[&str]) {
+    let top = patch.as_object().expect("object");
+    let top_keys: Vec<&str> = top.keys().map(String::as_str).collect();
+    assert_eq!(top_keys, ["app"]);
+    let app = top["app"].as_object().unwrap();
+    let app_keys: Vec<&str> = app.keys().map(String::as_str).collect();
+    assert_eq!(app_keys, ["windows"]);
+    let mut merged = conf();
+    let base_window = merged["app"]["windows"][0].clone();
+    merge(&mut merged, patch);
+    assert_eq!(merged["plugins"], conf()["plugins"], "updater stays put");
+    assert_eq!(merged["bundle"], conf()["bundle"]);
+    let window = &merged["app"]["windows"][0];
+    let got = window.as_object().unwrap();
+    let base = base_window.as_object().unwrap();
+    for (k, v) in base {
+        assert_eq!(&got[k], v, "{k}");
+    }
+    for k in got.keys() {
+        if !base.contains_key(k) {
+            assert!(extra.contains(&k.as_str()), "unexpected window key {k}");
+        }
+    }
+}
+
+#[test]
+fn titlebar_platform_config_only_changes_window_chrome() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    assert!(
+        !dir.join("tauri.linux.conf.json").exists(),
+        "Linux window chrome was not decided"
+    );
+    let windows = chrome_overlay("tauri.windows.conf.json");
+    let macos = chrome_overlay("tauri.macos.conf.json");
+    assert_only_window_chrome(&windows, &["decorations"]);
+    assert_only_window_chrome(
+        &macos,
+        &["titleBarStyle", "hiddenTitle", "trafficLightPosition"],
+    );
+    let mut win = conf();
+    merge(&mut win, &windows);
+    assert_eq!(
+        win["app"]["windows"][0]["decorations"].as_bool(),
+        Some(false)
+    );
+    let mut mac = conf();
+    merge(&mut mac, &macos);
+    let w = &mac["app"]["windows"][0];
+    assert!(
+        w.get("decorations").is_none(),
+        "macOS keeps its decorations"
+    );
+    assert_eq!(w["titleBarStyle"].as_str(), Some("Overlay"));
+    assert_eq!(w["hiddenTitle"].as_bool(), Some(true));
+    // tao sets the title-bar container to buttonHeight + y and leaves the button's own
+    // origin.y. On macOS 26 the visual centre is about y - 2, so 28.5 centres a light
+    // in the 53px bar. x is the close button's left edge.
+    assert_eq!(w["trafficLightPosition"]["x"].as_f64(), Some(16.0));
+    assert_eq!(w["trafficLightPosition"]["y"].as_f64(), Some(28.5));
+    // Android still inherits the decorated base window.
+    assert_eq!(android_merged()["app"]["windows"], conf()["app"]["windows"]);
 }
 
 #[test]
@@ -648,7 +766,13 @@ fn security_and_architecture_docs_match_the_commands() {
         security.contains(&count),
         "docs/SECURITY.md should say {count}"
     );
-    for file in ["default.json", "desktop.json", "mobile.json"] {
+    for file in [
+        "default.json",
+        "desktop.json",
+        "mobile.json",
+        "titlebar-macos.json",
+        "titlebar-windows.json",
+    ] {
         assert!(security.contains(&format!("`{file}`")), "{file}");
         assert!(architecture.contains(&format!("`{file}`")), "{file}");
     }

@@ -250,12 +250,15 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **Provider windows** are separate webview windows that load the service's own page. The
   capability file grants IPC to the `main` window only, so remote pages can't call commands. No
   frames are captured from them.
-- **ACL.** `build.rs` declares the commands above, so Tauri's ACL covers them. Three
+- **ACL.** `build.rs` declares the commands above, so Tauri's ACL covers them. Five
   capabilities, all for `main` only: `default.json` (every platform) grants the shared commands
   plus event listen/unlisten; `desktop.json` adds `open_provider_window`, `save_state_now`,
   `get_display_mode`, `window_mode` (app fullscreen) and the desktop updater's
   `updater:default` and `process:default` on Linux, macOS and Windows; `mobile.json`
-  adds `mobile_media` and the five Android update commands on Android. Nothing else is granted.
+  adds `mobile_media` and the five Android update commands on Android;
+  `titlebar-windows.json` and `titlebar-macos.json` grant only the caption-button and
+  drag commands the custom title bar uses (Windows buttons, macOS drag). Linux is not
+  granted them. Nothing else is granted.
 - **CSP**:
   - scripts and styles: self only
   - images: self, `data:`, `blob:` and the local `ezlogo:` and `ezimg:` caches only (no remote hosts)

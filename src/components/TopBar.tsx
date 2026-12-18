@@ -1,6 +1,8 @@
 import { KEY } from '../lib/keyShortcuts';
+import type { TitlebarPlatform } from '../lib/titlebar';
 import type { EngineMode } from '../types';
 import { GearIcon, PlugIcon } from './icons';
+import { WindowControls } from './WindowControls';
 
 export type AppScreen = 'home' | 'watch' | 'news' | 'feeds';
 
@@ -15,11 +17,28 @@ interface Props {
   screen: AppScreen;
   railOpen: boolean;
   onToggleRail: () => void;
+  /** Windows and macOS only. Linux, Android and the browser keep today's chrome. */
+  titlebar?: TitlebarPlatform;
+  maximized?: boolean;
+  windowFocused?: boolean;
+  onMinimize?: () => void;
+  onToggleMaximize?: () => void;
+  onClose?: () => void;
 }
 
 export function TopBar(p: Props) {
+  const titlebar = p.titlebar ?? 'other';
+  // "deep" lets clicks on the logo and the empty bar drag, and Tauri's script
+  // already ignores buttons (the tabs, Panel, Sources, the gear, the caption
+  // buttons). Double-click maximize is that same script; this bar does not
+  // add a second toggle.
+  const drag = titlebar === 'windows' || titlebar === 'macos';
   return (
-    <header className="top">
+    <header
+      className="top"
+      data-tauri-drag-region={drag ? 'deep' : undefined}
+      data-focused={titlebar === 'windows' ? (p.windowFocused === false ? '0' : '1') : undefined}
+    >
       <div className="brand">
         <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
           <path
@@ -82,6 +101,18 @@ export function TopBar(p: Props) {
           <GearIcon />
         </button>
       </div>
+      {titlebar === 'windows' && (
+        <WindowControls
+          maximized={p.maximized ?? false}
+          onMinimize={p.onMinimize ?? noop}
+          onToggleMaximize={p.onToggleMaximize ?? noop}
+          onClose={p.onClose ?? noop}
+        />
+      )}
     </header>
   );
+}
+
+function noop() {
+  return undefined;
 }

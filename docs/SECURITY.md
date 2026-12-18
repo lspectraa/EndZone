@@ -10,7 +10,7 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 | Boundary | Trusted? | Where it's enforced |
 |---|---|---|
-| Webview → shell (IPC commands) | **No.** Treat it as possibly compromised (an XSS in the UI, a hostile embed) | `src-tauri/src/lib.rs` commands; `capabilities/{default,desktop,mobile}.json`; `build.rs` ACL |
+| Webview → shell (IPC commands) | **No.** Treat it as possibly compromised (an XSS in the UI, a hostile embed) | `src-tauri/src/lib.rs` commands; `capabilities/{default,desktop,mobile,titlebar-windows,titlebar-macos}.json`; `build.rs` ACL |
 | Add-on manifests, catalogs, stream lists | No | `endzone-core/src/sources/addon.rs` |
 | Tuner `discover.json` / `lineup.json`, M3U playlists | No | `endzone-core/src/sources/lineup.rs` |
 | URLs the user types | Validated, not trusted | `endzone-core/src/sources/url.rs` |
@@ -76,7 +76,11 @@ How the surface is controlled:
   updater's `updater:default` and `process:default` (check, download and install an update, then
   relaunch; 2026-12-06,
   ADR-013) on Linux, macOS and Windows; `mobile.json` adds `mobile_media` (2026-12-04, ADR-012)
-  and the five Android update commands on Android only. None grants `core:default` (window, app,
+  and the five Android update commands on Android only. `titlebar-windows.json` grants the
+  custom title bar's minimize, toggle-maximize, close, drag, double-click maximize, and the
+  maximized and focused queries, on Windows only. `titlebar-macos.json` grants drag and that
+  double-click zoom, on macOS only, so the overlay title bar can move the window. Linux keeps
+  the native frame and is not granted these. None grants `core:default` (window, app,
   path, menu or tray APIs), any other plugin permission or `remote` origins. The Android media,
   OCR and APK-update plugins (Kotlin) are reached from Rust only; their plugin commands are not
   granted.

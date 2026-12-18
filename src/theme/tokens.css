@@ -71,6 +71,21 @@
   --gap: 6px;
   --rail-w: 300px;
   --top-h: 48px;
+  /* Custom title bar (ez-016, B · One bar). Locked colours; the bar itself stays 53px
+     only where Windows or macOS draws it (src/styles/titlebar.css). */
+  --titlebar-h: 53px;
+  --titlebar-ctl: 46px;
+  --titlebar-glyph: #d9d5cc;
+  --titlebar-glyph-hot: #ffffff;
+  --titlebar-glyph-inactive: #7d7d78;
+  --titlebar-hover: rgba(255, 255, 255, 0.09);
+  --titlebar-pressed: rgba(255, 255, 255, 0.16);
+  --titlebar-close-hover: #c4362e;
+  --titlebar-close-pressed: #9c2a24;
+  --titlebar-divider: rgba(255, 255, 255, 0.16);
+  --titlebar-focus: #fff1cc;
+  /* macOS: first light at x=16, three 12px lights 8px apart, then the bar's own 18px inset. */
+  --titlebar-mac-pad: 86px;
   --ticker-h: 54px;
   --clips-h: 116px;
   --note-h: 26px;
