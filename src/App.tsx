@@ -20,6 +20,7 @@ import { FeedsPage } from './components/news/FeedsPage';
 import { NewsPage } from './components/news/NewsPage';
 import { NewsSummary } from './components/news/NewsSummary';
 import { TopBar, type AppScreen } from './components/TopBar';
+import { useTitlebarPlatform, useWindowChrome } from './lib/titlebar';
 import { Wipe } from './components/Wipe';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { useAppUpdate } from './updater/useAppUpdate';
@@ -144,6 +145,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [settingsReady, setSettingsReady] = useState(false);
   // One silent update check 1500 ms after settings load; Settings › Updates checks on demand.
   const appUpdate = useAppUpdate({ ready: settingsReady });
+  const titlebar = useTitlebarPlatform();
+  const chrome = useWindowChrome(titlebar);
   const [localToasts, setLocalToasts] = useState<ToastItem[]>([]);
   const focused = useRef<number | null>(null);
   // ---- multiview v3: layout, master volume, control bar, menus ----
@@ -1148,6 +1151,12 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         screen={screen}
         railOpen={railOpen}
         onToggleRail={() => setRailOpen((on) => !on)}
+        titlebar={titlebar}
+        maximized={chrome.maximized}
+        windowFocused={chrome.focused}
+        onMinimize={chrome.minimize}
+        onToggleMaximize={chrome.toggleMaximize}
+        onClose={chrome.close}
       />
       <Ticker
         games={games.filter((g) => showsOnHome(g))}

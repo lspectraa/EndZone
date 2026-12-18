@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { blockNativeContextMenu } from './lib/blockContextMenu';
+import { applyTitlebarDataset } from './lib/titlebar';
 import { isMobileUi } from './mobile/boot';
 import './styles/fonts.css';
 import './theme/tokens.css';
@@ -12,6 +13,7 @@ import './styles/settings.css';
 import './styles/setup.css';
 import './styles/news.css';
 import './styles/controller.css';
+import './styles/titlebar.css';
 
 blockNativeContextMenu();
 
@@ -24,6 +26,7 @@ if (isMobileUi()) {
   // On <html> as well as `.app`: menus portalled to <body> (a tile's menu, a Live card's menu)
   // take the theme's colours and its focus ring too.
   document.documentElement.dataset.theme = 'floodlight';
+  applyTitlebarDataset();
   createRoot(root).render(
     <StrictMode>
       <App />

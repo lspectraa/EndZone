@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "titlebar-macos",
+  "description": "macOS overlay title bar (ez-016). Native traffic lights stay. Drag and the drag region's double-click zoom only. macOS only. Not the general window API.",
+  "platforms": ["macOS"],
+  "windows": ["main"],
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}
