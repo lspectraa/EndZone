@@ -38,6 +38,36 @@
   pointer-events: none;
 }
 
+/* This screen covers the window title bar. On Windows and macOS that bar is
+   the only drag region, and the macOS traffic lights sit in its top-left.
+   The strip is that bar (same height as the real one), so Back to live starts
+   below the lights and the empty strip moves the window. */
+.set-screen:not(.su-screen):has(> .set-titlebar) {
+  grid-template-rows: var(--titlebar-h) minmax(0, 1fr);
+}
+.set-titlebar {
+  grid-column: 1 / -1;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  height: var(--titlebar-h);
+  background: var(--chrome);
+  user-select: none;
+}
+.set-titlebar::after {
+  content: '';
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--amber);
+  pointer-events: none;
+}
+
 /* ---------- side rail ---------- */
 .set-side {
   position: relative;

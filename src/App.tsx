@@ -1462,6 +1462,12 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onNudgeDelay={(tile, delta) => void send({ type: 'nudge_delay', tile, delta_ms: delta })}
           onFollowPicture={(tile, follow) => void send({ type: 'set_delay_follow', tile, on: follow })}
           appUpdate={appUpdate}
+          titlebar={titlebar}
+          maximized={chrome.maximized}
+          windowFocused={chrome.focused}
+          onMinimize={chrome.minimize}
+          onToggleMaximize={chrome.toggleMaximize}
+          onWindowClose={chrome.close}
           onRunSetup={() => {
             // Run setup again: from step 1, with every current choice kept. A press from a
             // previous step 8 must not still be sitting in the try box.

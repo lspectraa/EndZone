@@ -102,12 +102,12 @@ html[data-titlebar='macos'] [data-theme='floodlight'] .top {
   color: var(--titlebar-glyph-hot);
 }
 
-.top[data-focused='0'] .win-ctl {
+:is(.top, .set-titlebar)[data-focused='0'] .win-ctl {
   color: var(--titlebar-glyph-inactive);
 }
 
-.top[data-focused='0'] .win-ctl:hover,
-.top[data-focused='0'] .win-ctl:active {
+:is(.top, .set-titlebar)[data-focused='0'] .win-ctl:hover,
+:is(.top, .set-titlebar)[data-focused='0'] .win-ctl:active {
   color: var(--titlebar-glyph-hot);
 }
 

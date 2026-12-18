@@ -1,4 +1,7 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../bridge';
@@ -64,6 +67,55 @@ describe('SettingsPanel', () => {
       'aria-keyshortcuts',
       'Escape',
     );
+  });
+
+  it('keeps a drag titlebar above the back button on macOS and Windows', () => {
+    open(DEFAULT_SETTINGS, { titlebar: 'macos' });
+    const mac = screen.getByRole('dialog', { name: 'Settings' });
+    const macBar = mac.querySelector('.set-titlebar');
+    expect(macBar).toHaveAttribute('data-tauri-drag-region', 'deep');
+    expect(macBar).toHaveAttribute('aria-hidden', 'true');
+    const back = within(mac).getByRole('button', { name: /close settings/ });
+    expect(macBar?.contains(back)).toBe(false);
+    expect(macBar?.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(mac).queryByRole('button', { name: 'Minimize' })).toBeNull();
+    expect(within(mac).queryByRole('button', { name: 'Close' })).toBeNull();
+    cleanup();
+
+    const onMinimize = vi.fn();
+    const onToggleMaximize = vi.fn();
+    const onWindowClose = vi.fn();
+    open(DEFAULT_SETTINGS, {
+      titlebar: 'windows',
+      windowFocused: false,
+      onMinimize,
+      onToggleMaximize,
+      onWindowClose,
+    });
+    const win = screen.getByRole('dialog', { name: 'Settings' });
+    const winBar = win.querySelector('.set-titlebar');
+    expect(winBar).toHaveAttribute('data-tauri-drag-region', 'deep');
+    expect(winBar).toHaveAttribute('data-focused', '0');
+    expect(winBar).not.toHaveAttribute('aria-hidden');
+    const winBack = within(win).getByRole('button', { name: /close settings/ });
+    expect(winBar?.contains(winBack)).toBe(false);
+    fireEvent.click(within(win).getByRole('button', { name: 'Minimize' }));
+    fireEvent.click(within(win).getByRole('button', { name: 'Maximize' }));
+    fireEvent.click(within(win).getByRole('button', { name: 'Close' }));
+    expect(onMinimize).toHaveBeenCalledOnce();
+    expect(onToggleMaximize).toHaveBeenCalledOnce();
+    expect(onWindowClose).toHaveBeenCalledOnce();
+
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../styles/settings.css'), 'utf8');
+    expect(css).toContain('.set-screen:not(.su-screen):has(> .set-titlebar)');
+    expect(css).toContain('grid-template-rows: var(--titlebar-h) minmax(0, 1fr)');
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'SettingsPanel.tsx'), 'utf8');
+    expect(src).not.toMatch(/onDoubleClick|dblclick|internal_toggle_maximize/);
+  });
+
+  it('leaves the settings screen without a titlebar on Linux and in the browser', () => {
+    open();
+    expect(screen.getByRole('dialog', { name: 'Settings' }).querySelector('.set-titlebar')).toBeNull();
   });
 
   it('is a full-screen dialog with nine sections in a vertical tablist, Sources second', () => {

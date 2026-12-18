@@ -47,6 +47,8 @@ import { isAndroidPlatform, isSimulateUpdateEnabled, updatesShown } from '../upd
 import { UPDATE_TEXT } from '../updater/text';
 import type { AppUpdateState } from '../updater/useAppUpdate';
 import { KEY } from '../lib/keyShortcuts';
+import type { TitlebarPlatform } from '../lib/titlebar';
+import { WindowControls } from './WindowControls';
 
 interface Props {
   bridge: Bridge;
@@ -68,6 +70,16 @@ interface Props {
   appUpdate?: AppUpdateState;
   /** Run first-run setup again (Blitz ez-007). Current choices are kept. */
   onRunSetup?: () => void;
+  /**
+   * Windows and macOS cover the real top bar with this screen, so they pass the
+   * same chrome the top bar uses. Linux, Android and the browser leave it off.
+   */
+  titlebar?: TitlebarPlatform;
+  maximized?: boolean;
+  windowFocused?: boolean;
+  onMinimize?: () => void;
+  onToggleMaximize?: () => void;
+  onWindowClose?: () => void;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -460,7 +472,17 @@ export function SettingsPanel({
   onFollowPicture,
   appUpdate,
   onRunSetup,
+  titlebar = 'other',
+  maximized = false,
+  windowFocused = true,
+  onMinimize,
+  onToggleMaximize,
+  onWindowClose,
 }: Props) {
+  // Settings covers the window title bar. This strip is the drag region, and it
+  // keeps the sidebar below the macOS traffic lights. Double-click zoom is
+  // Tauri's drag-region script; don't add a second toggle.
+  const windowDrag = titlebar === 'windows' || titlebar === 'macos';
   const sections = SECTIONS.filter(([id]) => id !== 'upd' || (appUpdate != null && updatesShown()));
   const total = sections.length;
   /** The optional sections take the next number after the ones shown. */
@@ -1046,6 +1068,23 @@ export function SettingsPanel({
       initialFocus='[role="tab"][aria-selected="true"]'
       backLayer={BACK.settings}
     >
+      {windowDrag && (
+        <div
+          className="set-titlebar"
+          data-tauri-drag-region="deep"
+          data-focused={titlebar === 'windows' ? (windowFocused === false ? '0' : '1') : undefined}
+          aria-hidden={titlebar === 'macos' ? true : undefined}
+        >
+          {titlebar === 'windows' && (
+            <WindowControls
+              maximized={maximized}
+              onMinimize={onMinimize ?? noop}
+              onToggleMaximize={onToggleMaximize ?? noop}
+              onClose={onWindowClose ?? noop}
+            />
+          )}
+        </div>
+      )}
       <div className="set-side">
         <button type="button" className="fbtn sm back" aria-keyshortcuts={KEY.close} onClick={onClose}>
           <span aria-hidden="true">← </span>
@@ -1108,6 +1147,10 @@ export function SettingsPanel({
       </div>
     </Dialog>
   );
+}
+
+function noop() {
+  return undefined;
 }
 
 /* ---------- picture-card art (decoration; colours from settings.css) ---------- */

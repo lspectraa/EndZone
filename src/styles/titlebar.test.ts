@@ -41,5 +41,6 @@ describe('title bar chrome', () => {
     expect(css).not.toContain("html[data-titlebar='linux']");
     expect(css).toContain('padding-right: 0;');
     expect(css).toContain('padding-left: var(--titlebar-mac-pad);');
+    expect(css).toContain(":is(.top, .set-titlebar)[data-focused='0']");
   });
 });
