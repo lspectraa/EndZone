@@ -4582,9 +4582,12 @@ mod tests {
         assert_ne!(held.tiles[0].brk.state, BreakState::Final);
         let fin = e.tick(51_000 + 30_000);
         assert_eq!(fin.tiles[0].brk.state, BreakState::Final);
+        // ItsBack does not hold the final, and the detector still reports it muted.
+        // The featured game stays heard through a final. A commercial would not.
+        assert_eq!(fin.featured, Some(0));
         assert!(
-            !fin.tiles[0].kept && fin.tiles[0].brk.muted && !fin.tiles[0].audible,
-            "marking a break over does not keep the final or bring its sound back"
+            !fin.tiles[0].kept && fin.tiles[0].brk.muted && fin.tiles[0].audible,
+            "marking a break over does not keep the final; the featured game stays heard"
         );
     }
 
