@@ -2,6 +2,15 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Mac updater manifest (2026-12-17)
+
+- **Mac update check.** Release builds now bundle the `.app` as well as the DMG, which is what
+  produces the signed `EndZone.app.tar.gz` the updater installs. The publish job checks that archive
+  the way Texture Manager 2 checks the app in the DMG: `codesign --verify --deep --strict` and a
+  `Signature=` line, plus the minisign `.sig` beside the archive. v0.2.0's published `latest.json`
+  lists only Windows, so that release still cannot update a Mac. The publish workflow fails if the
+  next draft's manifest is missing a desktop platform.
+
 ## [Unreleased] — ESPN odds, every board, no monthly cap (2026-12-17)
 
 - **Upset alert reads ESPN odds.** The spread and moneyline already on the scoreboard fill

@@ -296,8 +296,11 @@ fn publish_workflow_matches_tm2() {
         "cancel-in-progress: false",
         "fail-fast: false",
         "args: \"--bundles msi -- --locked\"",
-        "args: \"--target aarch64-apple-darwin --bundles dmg -- --locked\"",
-        "args: \"--target x86_64-apple-darwin --bundles dmg -- --locked\"",
+        "args: \"--target aarch64-apple-darwin --bundles app,dmg -- --locked\"",
+        "args: \"--target x86_64-apple-darwin --bundles app,dmg -- --locked\"",
+        "check-updater-manifest:",
+        "darwin-aarch64-app",
+        "darwin-x86_64-app",
         "npx tauri android build --apk --target aarch64 --ci -- --locked",
         "run: npm run sync:version",
         "echo \"APPLE_SIGNING_IDENTITY=-\" >> \"$GITHUB_ENV\"",
@@ -323,6 +326,9 @@ fn publish_workflow_matches_tm2() {
         // EndZone is a Cargo workspace: bundles and the cache live in the root target/.
         "workspaces: \". -> target\"",
         "find target -type f -name '*.dmg' -path '*bundle/dmg*' -print0",
+        "find target -type f -name '*.app.tar.gz' -path '*bundle/macos*' -print0",
+        "Updater archive has no signature:",
+        "Updater archive contains no .app:",
         // EndZone's Gradle needs all 4 keystore keys, or an explicit debug-signing opt-in.
         "echo \"storePassword=$ANDROID_KEYSTORE_PASSWORD\"",
         "echo \"keyPassword=$ANDROID_KEYSTORE_PASSWORD\"",
@@ -335,6 +341,10 @@ fn publish_workflow_matches_tm2() {
     // The release body appears twice (desktop releaseBody and the Android NOTES).
     assert_eq!(publish.matches("EndZone builds — Windows MSI").count(), 2);
     // The key has no password: never pass a password variable (TM2's comment explains why).
+    // A dmg-only macOS bundle never emits the updater archive, so latest.json
+    // has no darwin key and a Mac check fails. The comment may still name that
+    // flag; the matrix args must not use it.
+    assert!(!publish.contains("--bundles dmg -- --locked"));
     assert!(!publish.contains("TAURI_SIGNING_PRIVATE_KEY_PASSWORD:"));
     assert!(!publish.contains("find src-tauri/target"));
     assert!(!publish.contains("\"./src-tauri -> target\""));
