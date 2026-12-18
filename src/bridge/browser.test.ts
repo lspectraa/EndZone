@@ -162,6 +162,32 @@ describe('browser bridge audio rules (mirror of engine.rs)', () => {
     expect(audibleTile(brk('final', true), 2, true)).toBe(true);
     expect(audibleTile(brk('final', true), 2, false, true)).toBe(true);
     expect(audibleTile(brk('final', true), 1, true)).toBe(false);
+    // `main` widens when the audio tile may stay heard. It does not hear a second tile.
+    expect(audibleTile(brk('live', false), 0, false, true)).toBe(false);
+    expect(audibleTile(brk('delay', true), 0, false, true)).toBe(false);
+    expect(audibleTile(brk('final', true), 0, false, true)).toBe(false);
+  });
+
+  it('with the director off, a pin does not add a second audible tile and mute can silence it', async () => {
+    const { b, snap, stop } = await open('');
+    await b.command({ type: 'set_director', on: false });
+    await b.command({ type: 'set_audio_tile', tile: 0 });
+    const pinned = await b.command({ type: 'toggle_pin', tile: 2 });
+    expect(pinned.ok).toBe(true);
+    expect(snap().directorOn).toBe(false);
+    expect(snap().pinned).toBe(2);
+    expect(snap().featured).toBe(2);
+    expect(snap().audioTile).toBe(0);
+    expect(snap().tiles.filter((t) => t.audible).map((t) => t.index)).toEqual([0]);
+    await b.command({ type: 'clear_audio' });
+    expect(snap().audioTile).toBeNull();
+    expect(snap().tiles.some((t) => t.audible)).toBe(false);
+
+    await b.command({ type: 'set_audio_tile', tile: 2 });
+    expect(snap().tiles.filter((t) => t.audible).map((t) => t.index)).toEqual([2]);
+    await b.command({ type: 'clear_audio' });
+    expect(snap().tiles.some((t) => t.audible)).toBe(false);
+    stop();
   });
 });
 

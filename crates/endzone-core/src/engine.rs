@@ -1942,11 +1942,14 @@ impl Engine {
             .iter()
             .map(|t| {
                 let brk = views.get(&t.index).cloned().expect("view per tile");
-                // R1: one tile is heard. The main game (featured by the director, or held by a
-                // pin) stays on through a delay or a final. A commercial, a halftime or an
-                // intermission still mutes it. Any other tile stays quiet while its game is
-                // off. R11: a kept final is heard when it holds the audio. The detector still
-                // reports a break as muted. Mute all is applied by the player, not here.
+                // R1: one tile is heard, and it is the audio tile. The main game (featured
+                // while the director is on, or held by a pin) stays heard through a delay or
+                // a final only when that tile holds the audio. A pin does not grant sound of
+                // its own, so with the director off Mute can silence the one tile that is
+                // heard. A commercial, a halftime or an intermission still mutes it. Any
+                // other tile stays quiet while its game is off. R11: a kept final is heard
+                // when it holds the audio. The detector still reports a break as muted. Mute
+                // all is applied by the player, not here.
                 let kept = brk.state == BreakState::Final && self.close_hold.contains(&t.index);
                 let closes_at = if kept {
                     None
@@ -1960,7 +1963,7 @@ impl Engine {
                 let main = out.featured == Some(t.index)
                     && (self.director.cfg.enabled || out.pinned == Some(t.index))
                     && !quiet;
-                let audible = main || (self.audio_tile == Some(t.index) && (!brk.muted || kept));
+                let audible = self.audio_tile == Some(t.index) && (!brk.muted || kept || main);
                 let had_audio = brk.state == BreakState::Final
                     && self.went_final.get(&t.index).copied().unwrap_or(false);
                 TileView {
@@ -4865,6 +4868,104 @@ mod tests {
         let s = e.tick(4_000);
         assert_eq!(s.featured, Some(1));
         assert_eq!(s.audio_tile, Some(0));
+    }
+
+    /// With the director off, a pin changes the picture only. The audio tile stays the
+    /// one tile that is heard, and Mute (clear audio) can silence it.
+    #[test]
+    fn director_off_pin_does_not_add_a_second_audible_tile() {
+        let mut e = engine();
+        e.tick(0);
+        assert!(e.command(1_000, Command::SetDirector { on: false }).ok);
+        assert!(e.command(1_000, Command::SetAudioTile { tile: 0 }).ok);
+        assert!(e.command(2_000, Command::TogglePin { tile: 1 }).ok);
+        let s = e.tick(2_000);
+        assert!(!s.director_on);
+        assert_eq!(s.pinned, Some(1));
+        assert_eq!(s.featured, Some(1));
+        assert_eq!(s.audio_tile, Some(0));
+        assert_eq!(s.tiles.iter().filter(|t| t.audible).count(), 1);
+        assert!(
+            s.tiles[0].audible && !s.tiles[1].audible,
+            "a pin does not play sound of its own while the director is off"
+        );
+        assert!(e.command(3_000, Command::ClearAudio).ok);
+        let s = e.tick(3_000);
+        assert!(s.audio_tile.is_none());
+        assert!(
+            s.tiles.iter().all(|t| !t.audible),
+            "mute silences the one tile that was heard"
+        );
+    }
+
+    #[test]
+    fn director_off_mute_silences_a_pinned_tile() {
+        let mut e = engine();
+        e.tick(0);
+        assert!(e.command(1_000, Command::SetDirector { on: false }).ok);
+        assert!(e.command(1_000, Command::SetAudioTile { tile: 1 }).ok);
+        assert!(e.command(2_000, Command::TogglePin { tile: 1 }).ok);
+        let s = e.tick(2_000);
+        assert_eq!(
+            (s.pinned, s.featured, s.audio_tile),
+            (Some(1), Some(1), Some(1))
+        );
+        assert!(s.tiles[1].audible && !s.tiles[0].audible);
+        assert!(e.command(3_000, Command::ClearAudio).ok);
+        let s = e.tick(3_000);
+        assert!(s.audio_tile.is_none());
+        assert!(
+            s.tiles.iter().all(|t| !t.audible),
+            "mute silences the pinned tile when it holds the audio"
+        );
+    }
+
+    /// A pin holds the picture through a final. The sound stays only while that tile holds
+    /// the audio, and Mute can take it away.
+    #[test]
+    fn a_pinned_final_stays_heard_only_while_it_holds_the_audio() {
+        let mut e = engine();
+        e.tick(0);
+        assert!(e.command(500, Command::TogglePin { tile: 0 }).ok);
+        let s = e.tick(500);
+        assert_eq!(s.audio_tile, Some(0));
+        assert!(e.command(1_000, Command::SetDirector { on: false }).ok);
+        let s = into_final(&mut e, "a", 1_000);
+        assert!(!s.director_on);
+        assert_eq!(
+            (s.pinned, s.featured, s.audio_tile),
+            (Some(0), Some(0), Some(0))
+        );
+        assert_eq!(s.tiles[0].brk.state, BreakState::Final);
+        assert!(s.tiles[0].brk.muted && !s.tiles[0].kept && s.tiles[0].audible);
+        assert!(!s.tiles[1].audible, "still one tile");
+        assert!(e.command(40_000, Command::ClearAudio).ok);
+        let s = e.tick(40_000);
+        assert!(
+            s.tiles.iter().all(|t| !t.audible),
+            "mute silences a pinned final"
+        );
+    }
+
+    /// With nothing else on, the director stays on a weather delay and the game stays heard.
+    #[test]
+    fn the_featured_game_stays_heard_through_a_delay() {
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        let mut a = game("a");
+        e.set_tiles(vec![tile(0, "a")], BTreeMap::new());
+        e.ingest_scoreboard(0, vec![a.clone()]);
+        let s = e.tick(0);
+        assert!(s.director_on && s.tiles[0].audible);
+        a.status = GameStatus::Delayed;
+        e.ingest_scoreboard(1_000, vec![a]);
+        let s = e.tick(1_000);
+        assert_eq!(s.tiles[0].brk.state, BreakState::Delay);
+        assert_eq!(s.featured, Some(0));
+        assert_eq!(s.audio_tile, Some(0));
+        assert!(
+            s.tiles[0].brk.muted && s.tiles[0].audible,
+            "the featured game stays heard through a delay"
+        );
     }
 
     #[test]
