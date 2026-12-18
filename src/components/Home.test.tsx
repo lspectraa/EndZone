@@ -105,9 +105,7 @@ describe('Home', () => {
         onAllNews={vi.fn()}
       />,
     );
-    expect(
-      screen.getByText('Nothing is in play right now. Games on the scoreboard show up here when they start.'),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing is in play right now/)).toBeNull();
     const grid = screen.getByRole('region', { name: 'Headlines' });
     expect(grid).toHaveClass('hl-grid');
     expect(within(grid).getAllByRole('button', { name: /Opens summary/ })).toHaveLength(6);
@@ -650,10 +648,7 @@ describe('Home', () => {
           onWatchChannel={onWatchChannel}
         />,
       );
-      // Dec 7 audit, E3: the empty hero says why, and points at the channels below.
-      expect(
-        screen.getByText('Nothing is in play right now. A channel from an add-on you saved is below.'),
-      ).toHaveClass('empty-note');
+      expect(screen.queryByText(/Nothing is in play right now/)).toBeNull();
       expect(screen.getByRole('button', { name: 'Watch Harbor Network' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Watch Granite Bluff TV' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Watch Marrow Feed' })).toBeInTheDocument();
@@ -694,11 +689,7 @@ describe('Home', () => {
       expect(
         within(section).getByText('Save an add-on in Settings › Sources. Its channels are listed here.'),
       ).toHaveClass('card-note');
-      expect(
-        screen.getByText(
-          'Nothing is in play right now. Games on the scoreboard show up here when they start.',
-        ),
-      ).toBeInTheDocument();
+      expect(screen.queryByText(/Nothing is in play right now/)).toBeNull();
     });
 
     it('first run: every empty section says what to do (Dec7-E3)', () => {
@@ -1069,44 +1060,17 @@ describe('Home', () => {
       expect(screen.getByRole('button', { name: 'League' })).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it('shows a followed league with no games today as an "off" chip and a collapsed strip', () => {
+    it('keeps off-season leagues off the home chips and game list', () => {
       render(
         <Home
           games={[game('g1', { status: 'in_progress' })]}
-          followed={['baseball', 'cfb']}
           onPlay={noop}
           onWatch={noop}
         />,
       );
-      const chip = within(screen.getByRole('group', { name: 'Sport' })).getByRole('note', {
-        name: 'MLB: off-season',
-      });
-      expect(chip).toHaveTextContent('MLB off');
-      const strip = screen.getByRole('region', { name: 'MLB: off-season' });
-      expect(strip).toHaveTextContent('MLB' + 'off-season · no games today');
-      expect(within(strip).queryAllByRole('listitem')).toHaveLength(0);
-      // A league nobody follows and nobody plays stays out.
-      expect(screen.queryByRole('note', { name: 'NHL: off-season' })).toBeNull();
-    });
-
-    it('hides off-season strips when the status filter is not All', async () => {
-      const user = userEvent.setup();
-      render(
-        <Home
-          games={[game('g1', { status: 'in_progress' })]}
-          followed={['baseball', 'cfb']}
-          onPlay={noop}
-          onWatch={noop}
-        />,
-      );
-      const status = screen.getByRole('group', { name: 'Status' });
-      expect(screen.getByRole('region', { name: 'MLB: off-season' })).toBeInTheDocument();
-      await user.click(within(status).getByRole('button', { name: 'Live 1' }));
+      expect(screen.queryByRole('note', { name: 'MLB: off-season' })).toBeNull();
       expect(screen.queryByRole('region', { name: 'MLB: off-season' })).toBeNull();
-      await user.click(within(status).getByRole('button', { name: 'All 1' }));
-      expect(screen.getByRole('region', { name: 'MLB: off-season' })).toBeInTheDocument();
-      await user.click(within(status).getByRole('button', { name: 'Final 0' }));
-      expect(screen.queryByRole('region', { name: 'MLB: off-season' })).toBeNull();
+      expect(screen.queryByText(/off-season/)).toBeNull();
     });
 
     it('opens a card menu from its ⋮ button', async () => {

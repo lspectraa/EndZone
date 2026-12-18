@@ -5,7 +5,6 @@ import {
   gameLeagueName,
   leagueChips,
   leagueName,
-  offSeasonTabs,
   sportTabLabel,
   tabFor,
   visibleTabs,
@@ -85,21 +84,19 @@ describe('sport tabs', () => {
     expect(followedTabs(['hockey', 'college_football'], [])).toEqual(['hockey', 'cfb']);
   });
 
-  it('gives followed leagues with no games today an "off" chip', () => {
+  it('lists only leagues with games today on the chips', () => {
     const games = [
       game('fb'),
       game('ice', { sport: 'hockey', status: 'scheduled', clockLabel: 'PRE' }),
       game('pro', { sport: 'pro_football', status: 'final' }),
     ];
     const live = (g: (typeof games)[number]) => g.status === 'in_progress';
-    const chips = leagueChips(games, NOW, ['baseball', 'cfb'], live);
+    const chips = leagueChips(games, NOW, live);
     expect(chips.map((c) => [c.label, c.count, c.live, c.off])).toEqual([
       ['All', 3, 1, false],
       ['NFL', 1, 0, false],
-      ['MLB', 0, 0, true],
       ['NHL', 1, 0, false],
       ['NCAA Football', 1, 1, false],
     ]);
-    expect(offSeasonTabs(games, NOW, ['baseball', 'cfb', 'soccer'])).toEqual(['baseball', 'soccer']);
   });
 });

@@ -34,7 +34,7 @@ export function FilterBar({
 }: {
   barRef: Ref<HTMLElement>;
   stuck: boolean;
-  /** All, then the leagues with games today and the followed ones without (off-season). */
+  /** All, then the leagues with games today. */
   chips: readonly LeagueChip[];
   filters: LiveFilters;
   counts: { all: number; live: number; later: number; final: number };

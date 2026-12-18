@@ -4,7 +4,6 @@ import { channelAbbr, matchName, sportIdOf, starred } from '../../components/liv
 import { MarqueeArt } from '../../components/live/MarqueeArt';
 import type { ChannelRow } from '../../components/live/ChannelGrid';
 import type { FavoriteTeam } from '../../lib/favorites';
-import { favoriteKey } from '../../lib/favorites';
 import { kickoffLabel } from '../../lib/format';
 import { capGroup, groupBy, groupControlLabel, type GroupMode } from '../../lib/groupGames';
 import { GAME_LIST_CAP, SPORT_TAB_LABELS } from '../../lib/liveConfig';
@@ -410,15 +409,10 @@ function PhoneCardRow({ children }: { children: ReactNode }) {
 
 export function PhoneYourTeams({ games, c }: { games: readonly GameView[]; c: LiveCtx }) {
   const cards: GameView[] = [];
-  const idle: FavoriteTeam[] = [];
   const seen = new Set<string>();
   for (const team of c.favorites) {
     const g = gameForTeam(team, games);
-    if (!g) {
-      idle.push(team);
-      continue;
-    }
-    if (seen.has(g.id)) continue;
+    if (!g || seen.has(g.id)) continue;
     seen.add(g.id);
     cards.push(g);
   }
@@ -437,20 +431,6 @@ export function PhoneYourTeams({ games, c }: { games: readonly GameView[]; c: Li
             <PhoneGameCard key={g.id} g={g} c={c} col={i} look={looks[i] ?? 0} />
           ))}
         </PhoneCardRow>
-      ) : null}
-      {idle.length > 0 ? (
-        <ul className="m-favs">
-          {idle.map((team) => (
-            <li key={favoriteKey(team.sport, team.id)}>
-              <TeamLogo team={{ abbr: team.abbr, color: 'var(--surf-3)' }} size={32} />
-              <span className="t">
-                <b>{team.name}</b>
-                <small>{team.abbr} · no game today</small>
-              </span>
-              <span className="m-favoff">Not on</span>
-            </li>
-          ))}
-        </ul>
       ) : null}
     </section>
   );

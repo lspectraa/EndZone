@@ -29,7 +29,7 @@ import type { CapturedFrame } from './players';
 import { showsOnHome } from './lib/boards';
 import { useLinearChannels } from './lib/useLinearChannels';
 import { gameOff, matchup } from './lib/format';
-import { followedTabs, gameLeagueName } from './lib/sportTabs';
+import { gameLeagueName } from './lib/sportTabs';
 import { autoBoard, isNamedLayout, layoutInfo, nextLayout, type NamedLayout } from './lib/slots';
 import { useDockTab } from './lib/dockTab';
 import { useConnectQuiet } from './lib/connectQuiet';
@@ -1251,7 +1251,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
                 }
               : null
           }
-          followed={followedTabs(settings.favoriteSports, settings.espnSportPaths)}
           bridge={bridge}
           detailRev={snap.detailRev ?? 0}
           onOpenNews={setSummaryId}

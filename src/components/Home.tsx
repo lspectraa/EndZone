@@ -22,7 +22,7 @@ import {
   savePinned,
 } from '../lib/livePrefs';
 import { recommendGames } from '../lib/recommend';
-import { leagueChips, offSeasonTabs, visibleTabs, type SportTab } from '../lib/sportTabs';
+import { leagueChips, visibleTabs } from '../lib/sportTabs';
 import { useGameDetail } from '../lib/useGameDetail';
 import { HeadlineRows } from './news/HeadlineRows';
 import { Hero } from './Hero';
@@ -72,7 +72,6 @@ export function Home({
   bridge = null,
   detailRev = 0,
   triggers = null,
-  followed = [],
 }: {
   games: GameView[];
   /** Tiles that already have a stream. */
@@ -110,11 +109,6 @@ export function Home({
    * buttons (LT adds, RT clears; `data-pad-trigger`), shown on them.
    */
   triggers?: { add: string; clear: string } | null;
-  /**
-   * Leagues the user follows (`followedTabs`): one with no games today shows as an off-season
-   * strip and an "off" chip instead of disappearing.
-   */
-  followed?: readonly SportTab[];
 }) {
   useEffect(() => {
     onTitlePlayed?.();
@@ -165,8 +159,7 @@ export function Home({
   }, [channels.length, games.length]);
 
   const tabs = visibleTabs(games, now);
-  const chips = leagueChips(games, now, followed, (g) => statusOf(g) === 'live');
-  const offSeason = offSeasonTabs(games, now, followed);
+  const chips = leagueChips(games, now, (g) => statusOf(g) === 'live');
   const sport = tabs.includes(filters.sport) ? filters.sport : 'all';
   const active: LiveFilters = { ...filters, sport };
   const base = slate(games, active, favorites, now);
@@ -352,7 +345,6 @@ export function Home({
           onToggleTeam={onToggleTeam}
           onOpen={setSheet}
           filtered={gamesFiltered}
-          offSeason={gamesFiltered ? [] : offSeason}
           onClear={() => writeView({ ...view, sport: 'all', status: 'all', conf: 'all' })}
         />
       </Section>
@@ -401,24 +393,17 @@ export function Home({
           </div>
         </div>
       ) : (
-        <>
-          <p className="empty-note">
-            {channels.length > 0
-              ? 'Nothing is in play right now. A channel from an add-on you saved is below.'
-              : 'Nothing is in play right now. Games on the scoreboard show up here when they start.'}
-          </p>
-          {newsOnLive && (
-            <HeadlineRows
-              cards={news}
-              count={6}
-              variant="lane"
-              layout="grid"
-              now={newsAt ?? now}
-              onOpen={(id) => onOpenNews?.(id)}
-              onAll={() => onAllNews?.()}
-            />
-          )}
-        </>
+        newsOnLive && (
+          <HeadlineRows
+            cards={news}
+            count={6}
+            variant="lane"
+            layout="grid"
+            now={newsAt ?? now}
+            onOpen={(id) => onOpenNews?.(id)}
+            onAll={() => onAllNews?.()}
+          />
+        )
       )}
       {LIVE_SECTION_ORDER.map((id) =>
         id === 'worth' ? (

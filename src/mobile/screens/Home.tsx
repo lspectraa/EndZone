@@ -20,7 +20,7 @@ import {
 } from '../../lib/liveFilters';
 import { loadLiveView, loadPinned, PHONE_VIEW_DEFAULTS, saveLiveView, savePinned } from '../../lib/livePrefs';
 import { recommendGames } from '../../lib/recommend';
-import { followedTabs, offSeasonTabs, visibleTabs } from '../../lib/sportTabs';
+import { visibleTabs } from '../../lib/sportTabs';
 import { themeFor } from '../../lib/sportTheme';
 import { PHONE_BOARD } from '../../lib/thumb/sizes';
 import { StoryRotator } from '../StoryRotator';
@@ -138,11 +138,6 @@ export function Home({
   const narrowed = active.sport !== 'all' || active.conf !== 'all';
   const rows = channelRows(channels, base, active.status, narrowed, pinned, pinnedOnly);
   const filtered = active.sport !== 'all' || active.status !== 'all' || active.conf !== 'all';
-  const offSeason = offSeasonTabs(
-    snap.games,
-    now,
-    followedTabs(settings.favoriteSports, settings.espnSportPaths),
-  );
   const writeView = (next: typeof view) => {
     setView(next);
     saveLiveView(next);
@@ -362,7 +357,6 @@ export function Home({
         sport={sport}
         expanded={expanded}
         filtered={filtered}
-        offSeason={filtered ? [] : offSeason}
         c={ctx}
         onView={(next) => writeView({ ...view, ...next, sport })}
         onExpand={(key) =>

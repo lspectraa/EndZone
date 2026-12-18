@@ -145,18 +145,17 @@ export interface LeagueChip {
   count: number;
   /** Games in play. */
   live: number;
-  /** Followed, but no games today: the chip reads "off" and the league shows as a strip. */
+  /** Always false: Home omits off-season leagues. */
   off: boolean;
 }
 
 /**
- * Home's league chips: All, then each league in `LEAGUE_ORDER` with a game today, and each
- * followed league without one (off-season). Leagues nobody follows and nobody plays stay out.
+ * Home's league chips: All, then each league in `LEAGUE_ORDER` with a game today.
+ * Off-season leagues (followed or not) stay off the home screen.
  */
 export function leagueChips(
   games: readonly GameView[],
   now: number,
-  followed: readonly SportTab[],
   isLive: (g: GameView) => boolean,
 ): LeagueChip[] {
   const today = games.filter((g) => showsOnBoard(g, now));
@@ -171,20 +170,9 @@ export function leagueChips(
   ];
   for (const tab of LEAGUE_ORDER) {
     const mine = today.filter((g) => tabFor(g) === tab);
+    if (!mine.length) continue;
     const label = leagueName(tab, mine);
-    if (mine.length)
-      chips.push({ tab, label, count: mine.length, live: mine.filter(isLive).length, off: false });
-    else if (followed.includes(tab)) chips.push({ tab, label, count: 0, live: 0, off: true });
+    chips.push({ tab, label, count: mine.length, live: mine.filter(isLive).length, off: false });
   }
   return chips;
-}
-
-/** Followed leagues with no games on today's board. */
-export function offSeasonTabs(
-  games: readonly GameView[],
-  now: number,
-  followed: readonly SportTab[],
-): LeagueTab[] {
-  const have = new Set(games.filter((g) => showsOnBoard(g, now)).map(tabFor));
-  return LEAGUE_ORDER.filter((t) => followed.includes(t) && !have.has(t));
 }
