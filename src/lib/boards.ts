@@ -106,8 +106,22 @@ function stillAhead(game: GameView, now: number): boolean {
   return sameLocalDay(game.startsAt, now);
 }
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** College and pro football. A snapshot with no sport is college football. */
+function isFootball(sport: GameView['sport']): boolean {
+  return sport == null || sport === 'college_football' || sport === 'pro_football';
+}
+
+/** A football kickoff more than seven days from now stays off the home board. */
+function footballWithinWeek(game: GameView, now: number): boolean {
+  if (!isFootball(game.sport) || game.startsAt == null) return true;
+  return game.startsAt - now <= WEEK_MS;
+}
+
 /** Home page: games that are on, finals from this slate, and upcoming games. Postponements and
- * scheduled games from an earlier day stay off. The ticker uses `showsOnHome` and skips these. */
+ * scheduled games from an earlier day stay off. A football game more than seven days away stays
+ * off too. The ticker uses `showsOnHome` and skips these. */
 export function showsOnBoard(game: GameView, now = Date.now()): boolean {
   switch (game.status) {
     case 'in_progress':
@@ -117,7 +131,7 @@ export function showsOnBoard(game: GameView, now = Date.now()): boolean {
     case 'final':
       return onThisSlate(game, now);
     case 'scheduled':
-      return stillAhead(game, now);
+      return stillAhead(game, now) && footballWithinWeek(game, now);
     case 'postponed':
       return false;
     default: {

@@ -1301,52 +1301,6 @@
 .dhandle:focus-visible {
   color: var(--amber);
 }
-/* Hear chip: which tile has the sound. A readout, not a control (View or a tile's menu moves it).
-   It shares the top edge with the centered collapse handle. 44% of a dock around
-   900–1024px wide reaches that handle, so the chip stops short of it. */
-.hear {
-  position: absolute;
-  right: 28px;
-  top: -30px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  max-width: min(44%, calc(50% - 7.5rem));
-  height: 26px;
-  margin: 0;
-  padding: 0 12px;
-  font: 600 12px var(--f-ui);
-  color: var(--ink);
-  white-space: nowrap;
-  isolation: isolate;
-  pointer-events: none;
-}
-.hear::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--handle-bg);
-  border: 1.5px solid var(--line-2);
-  transform: skewX(-12deg);
-}
-.hear b {
-  font: 800 12px var(--f-num);
-  color: var(--amber);
-}
-.hear-n {
-  color: var(--amber);
-}
-.hear-g {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.hear.quiet .hear-n,
-.hear.quiet b,
-.hear.none {
-  color: var(--ink-2);
-}
 .grp {
   position: relative;
   display: flex;

@@ -55,6 +55,20 @@ describe('boards', () => {
     const nextWeek = new Date(2026, 10, 21, 19, 0, 0).getTime();
     expect(showsOnBoard(game('next', { status: 'scheduled', startsAt: nextWeek }), now)).toBe(true);
     expect(showsOnBoard(game('old-soon', { status: 'scheduled', startsAt: saturday }), now)).toBe(false);
+    const weekOut = now + 7 * 24 * 60 * 60 * 1000;
+    const pastWeek = weekOut + 60_000;
+    expect(
+      showsOnBoard(game('fb-week', { sport: 'college_football', status: 'scheduled', startsAt: weekOut }), now),
+    ).toBe(true);
+    expect(
+      showsOnBoard(game('fb-far', { sport: 'pro_football', status: 'scheduled', startsAt: pastWeek }), now),
+    ).toBe(false);
+    expect(
+      showsOnBoard(game('nba-far', { sport: 'basketball', status: 'scheduled', startsAt: pastWeek }), now),
+    ).toBe(true);
+    expect(showsOnBoard(game('fb-nodate', { sport: 'college_football', status: 'scheduled' }), now)).toBe(
+      true,
+    );
     expect(showsOnHome(game('nodate'), now)).toBe(true);
     expect(showsOnHome(game('late', { startsAt: late }), afterMidnight)).toBe(true);
   });

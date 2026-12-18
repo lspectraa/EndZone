@@ -449,9 +449,12 @@ impl PictureWatch {
                     let already = self
                         .clock
                         .is_some_and(|old| rects_overlap(old.x, old.y, old.w, old.h, clock));
+                    // The broadcast font is not the built-in one. A system read of a time
+                    // on this cluster (a scorebug hung in the top middle) is the number.
+                    let ocr_hit = read.is_some_and(|words| ocr_marks_clock(words, frame, clock));
                     // Players and the crowd move along the edge too. A cluster with no
                     // number is not the game clock, so it cannot become the scorebug.
-                    if edge && (clock_has_number || already) {
+                    if edge && (clock_has_number || already || ocr_hit) {
                         let fresh = capture_marks(prev, frame, clock, region);
                         let moved = self
                             .clock
@@ -1391,7 +1394,10 @@ fn read_scorebug(
                 },
                 line,
             };
-            if row_best.as_ref().is_none_or(|(s, _)| score > *s) {
+            let better = row_best
+                .as_ref()
+                .is_none_or(|(s, prev)| prefer_scorebug(&found.line, score, &prev.line, *s));
+            if better {
                 row_best = Some((score, found));
             }
         }
@@ -1408,11 +1414,43 @@ fn read_scorebug(
         if found.line.overtime.is_some() && found.line.clock.is_none() {
             found.hit.digits = found.hit.digits.max(1);
         }
-        if best.as_ref().is_none_or(|(s, _)| score > *s) {
+        let better = best
+            .as_ref()
+            .is_none_or(|(s, prev)| prefer_scorebug(&found.line, score, &prev.line, *s));
+        if better {
             best = Some((score, found));
         }
     }
     best.map(|(_, found)| found)
+}
+
+/// A row of shift times (the on-ice line under a hockey picture) is not the scorebug.
+/// The scorebug carries the period. Three or more clocks and no period is the ticker.
+fn shift_ticker(line: &LineRead) -> bool {
+    line.clocks >= 3 && line.period.is_none() && line.overtime.is_none() && !line.halftime
+}
+
+/// The game scorebug beats a ticker of penalty clocks even when that ticker has more digits.
+fn prefer_scorebug(next: &LineRead, next_score: i32, prev: &LineRead, prev_score: i32) -> bool {
+    match (shift_ticker(next), shift_ticker(prev)) {
+        (true, false) => false,
+        (false, true) => true,
+        _ => next_score > prev_score,
+    }
+}
+
+/// An OCR word sitting on a changing cluster. The broadcast font need not match the built-in digits.
+fn ocr_marks_clock(words: &[ScreenWord], frame: &GrayFrame, clock: PxBox) -> bool {
+    words.iter().any(|w| {
+        let Some(at) = word_px(w, frame.width, frame.height) else {
+            return false;
+        };
+        if !rects_overlap(at.x, at.y, at.w, at.h, clock) {
+            return false;
+        }
+        let text = canonical_word(&w.text);
+        is_clock_token(&text) || text.chars().any(|c| c.is_ascii_digit())
+    })
 }
 
 fn line_rank(line: &LineRead, digits: u16, letters: u16) -> i32 {
@@ -1555,7 +1593,7 @@ fn find_scorebug_text(
     // At least 24 px, never wider than the frame (a frame narrower than 24 px is read whole).
     let win_w = (frame.width * 2 / 5).max(24).min(frame.width.max(1));
     let step = (win_w / 2).max(8);
-    let mut best: Option<(i32, usize, TextHit)> = None;
+    let mut best: Option<(i32, usize, TextHit, LineRead)> = None;
     for (y, bh) in bands {
         if bh < 5 || y >= frame.height {
             continue;
@@ -1580,11 +1618,16 @@ fn find_scorebug_text(
                         score += 30;
                     }
                     let area = hit.at.w.saturating_mul(hit.at.h);
-                    let better = best
-                        .as_ref()
-                        .is_none_or(|(s, a, _)| score > *s || (score == *s && area < *a));
+                    let better = match &best {
+                        None => true,
+                        Some((s, a, _, prev)) => match (shift_ticker(&line), shift_ticker(prev)) {
+                            (true, false) => false,
+                            (false, true) => true,
+                            _ => score > *s || (score == *s && area < *a),
+                        },
+                    };
                     if better {
-                        best = Some((score, area, hit));
+                        best = Some((score, area, hit, line));
                     }
                 }
             }
@@ -1594,7 +1637,7 @@ fn find_scorebug_text(
             x += step;
         }
     }
-    best.map(|(_, _, hit)| hit)
+    best.map(|(_, _, hit, _)| hit)
 }
 
 /// The scorebug around a clock: the clock, plus a pad so the scores beside it are inside.
@@ -1983,11 +2026,15 @@ fn capture_corners(prev: &GrayFrame, curr: &GrayFrame) -> Vec<Mark> {
     }
     let cw = (w * 3 / 10).max(8);
     let ch = (h * 36 / 100).max(6);
+    // The middle of the top band. A hockey scorebug hangs there, between the corners.
+    let mid_w = (w * 2 / 5).max(8).min(w);
+    let mid_x = (w / 2).saturating_sub(mid_w / 2);
     let windows = [
         (0usize, 0usize, cw, ch),
         (w.saturating_sub(cw), 0, cw, ch),
         (0, h.saturating_sub(ch), cw, ch.min(h)),
         (w.saturating_sub(cw), h.saturating_sub(ch), cw, ch.min(h)),
+        (mid_x, 0, mid_w.min(w - mid_x), ch),
     ];
     corner_components(prev, curr, &windows, |_, y| in_bar(y, h), 3, 15.0)
 }
@@ -2399,6 +2446,8 @@ pub(crate) fn pack(ink: &[bool], w: usize, h: usize) -> Glyph {
 #[derive(Clone, Copy, Default)]
 struct LineRead {
     clock: Option<u32>,
+    /// Clock tokens on the line, including a shift ticker's penalty times.
+    clocks: u8,
     period: Option<u8>,
     overtime: Option<u8>,
     halftime: bool,
@@ -2453,6 +2502,11 @@ fn scorebug_line(
 /// A clock beats a line without one. Otherwise the line with more of the
 /// scorebug (overtime, score, period) wins, and a tie keeps the later window.
 fn better_line(next: &LineRead, best: &LineRead) -> bool {
+    match (shift_ticker(next), shift_ticker(best)) {
+        (true, false) => return false,
+        (false, true) => return true,
+        _ => {}
+    }
     let rank = |line: &LineRead| {
         let mut n = 0;
         if line.overtime.is_some() {
@@ -2588,8 +2642,10 @@ fn line_from_words(words: &[String], feed: Option<u32>) -> LineRead {
         }
         i += 1;
     }
+    let clocks = words.iter().filter(|w| is_clock_token(w)).count() as u8;
     LineRead {
         clock: game_clock(&words, feed),
+        clocks,
         period,
         overtime,
         halftime,
@@ -3301,7 +3357,7 @@ pub(crate) mod synth {
         frame
     }
 
-    fn fill_border(
+    pub(super) fn fill_border(
         frame: &mut GrayFrame,
         x: usize,
         y: usize,
@@ -3936,6 +3992,70 @@ mod tests {
         assert_eq!(second.bug_present, Some(true));
         assert_eq!(second.clock_secs, Some(12 * 60 + 4));
         assert_eq!(second.period, Some(3));
+    }
+
+    fn at(text: &str, x: f32, y: f32) -> ScreenWord {
+        ScreenWord {
+            text: text.into(),
+            x,
+            y,
+            w: 0.06,
+            h: 0.05,
+        }
+    }
+
+    #[test]
+    fn a_top_middle_scorebug_beats_the_on_ice_penalty_clocks() {
+        // Hockey: the scorebug hangs in the top middle. The bottom line is shift times.
+        let words = vec![
+            at("1", 0.34, 0.04),
+            at("3RD", 0.42, 0.04),
+            at("4:26", 0.50, 0.04),
+            at("4", 0.60, 0.04),
+            at("HINTZ", 0.08, 0.90),
+            at("1:26", 0.16, 0.90),
+            at("HEISKANEN", 0.24, 0.90),
+            at("1:22", 0.34, 0.90),
+            at("ROBERTSON", 0.42, 0.90),
+            at("1:12", 0.54, 0.90),
+            at("1:23", 0.70, 0.90),
+        ];
+        let frame = GrayFrame::filled(192, 108, 40);
+        let mut watch = PictureWatch::default();
+        let mut up = watch.push_read(&frame, Some(&words), None);
+        for _ in 0..12 {
+            up = watch.push_read(&frame, Some(&words), None);
+        }
+        assert_eq!(up.clock_secs, Some(4 * 60 + 26));
+        assert_eq!(up.period, Some(3));
+        assert_eq!(up.bug_present, Some(true));
+        let saved = up.bug_box.expect("the top scorebug is the box");
+        assert!(
+            saved.y < 0.3 && saved.x > 0.2 && saved.x < 0.7,
+            "the box stays on the top-middle bug, not the bottom line: {saved:?}"
+        );
+    }
+
+    #[test]
+    fn a_painted_clock_in_the_top_middle_is_the_scorebug() {
+        let mut watch = PictureWatch::default();
+        let mut last = None;
+        for step in 0..8u32 {
+            let secs = 4 * 60 + 26 - step;
+            let mut frame = GrayFrame::filled(192, 108, 70);
+            for y in 36..96 {
+                for x in 8..184 {
+                    frame.pixels[y * 192 + x] = ((x + y + step as usize) % 40) as u8 + 30;
+                }
+            }
+            synth::fill_border(&mut frame, 68, 2, 56, 24, 16, 220);
+            let text = format!("{:02}:{:02}", secs / 60, secs % 60);
+            crate::breaks::text::paint(&mut frame, 76, 8, &text);
+            last = Some(watch.push(&frame));
+        }
+        let up = last.expect("frames");
+        assert_eq!(up.bug_present, Some(true));
+        assert_eq!(up.clock_secs, Some(4 * 60 + 26 - 7));
     }
 
     fn line(texts: &[&str]) -> Vec<ScreenWord> {

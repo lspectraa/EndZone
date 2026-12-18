@@ -102,7 +102,7 @@ describe('card menus on the Live page (right-click, the ContextMenu key, hold A)
     }
   });
 
-  it('keeps the browser menu where a card has no menu of its own', () => {
+  it('does not open a menu on a card that has none', () => {
     render(<Home games={[game('g1')]} onPlay={noop} onWatch={noop} />);
     const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
     screen.getByRole('main', { name: 'Scoreboard' }).dispatchEvent(ev);

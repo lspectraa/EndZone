@@ -449,7 +449,7 @@ describe('Control bar', () => {
     expect(p.onCollapse).toHaveBeenCalledWith(false);
   });
 
-  it('shows which tile is heard on the bar and the tiles and sound on the hidden tab', () => {
+  it('shows the tiles and sound on the hidden tab', () => {
     const p = dockProps({ up: false, collapsed: true });
     const { rerender } = render(
       <>
@@ -458,7 +458,7 @@ describe('Control bar', () => {
       </>,
     );
     const bar = screen.getByRole('region', { name: 'Player controls' });
-    expect(bar.querySelector('.hear')).toHaveTextContent('♪Hearing T1 · CFB · TEX–LSU');
+    expect(bar.querySelector('.hear')).toBeNull();
     const tab = within(screen.getByRole('region', { name: 'Player controls, collapsed' })).getByRole(
       'button',
       { name: /Controls/ },
@@ -471,12 +471,8 @@ describe('Control bar', () => {
         <DockStrip {...p} tiles={1} audio={{ tile: 'none', autoMuted: false }} />
       </>,
     );
-    expect(bar.querySelector('.hear')).toHaveTextContent('No tile has sound');
+    expect(bar.querySelector('.hear')).toBeNull();
     expect(tab).toHaveAccessibleName('Controls, 1 tile');
-    rerender(<Dock {...p} up muted />);
-    expect(bar.querySelector('.hear')).toHaveTextContent('♪Muted T1 · CFB · TEX–LSU');
-    rerender(<Dock {...p} up audio={{ tile: 'T2', autoMuted: true, game: 'Hockey · COL–VGK' }} />);
-    expect(bar.querySelector('.hear')).toHaveTextContent('♪Held muted T2 · Hockey · COL–VGK');
   });
 
   it('puts a Back button with the input’s glyph in the layout menu header (D3)', () => {

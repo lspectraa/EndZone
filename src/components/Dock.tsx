@@ -11,7 +11,7 @@ import { CaptionsIcon, ChevronIcon, FullscreenIcon, MuteIcon, PopOutIcon, Speake
 
 export type DockMenu = 'layout' | 'quality' | null;
 
-/** Which tile is heard: the dock's Hear chip and the collapsed tab's status. */
+/** Which tile is heard, for the collapsed tab's status. */
 export interface AudioReadout {
   /** "T3", or "none". */
   tile: string;
@@ -19,13 +19,6 @@ export interface AudioReadout {
   autoMuted: boolean;
   /** The heard tile's game, such as "CFB · TEX–LSU". Absent when no tile has sound. */
   game?: string;
-}
-
-/** The Hear chip's words: which tile has the sound, and why it may be quiet. */
-function hearLine(a: AudioReadout, muted: boolean): { verb: string; tile: string | null; game: string } {
-  if (a.tile === 'none') return { verb: 'No tile has sound', tile: null, game: '' };
-  const verb = muted ? 'Muted' : a.autoMuted ? 'Held muted' : 'Hearing';
-  return { verb, tile: a.tile, game: a.game ?? '' };
 }
 
 export interface DockProps {
@@ -324,7 +317,6 @@ const fmtSync = (ms: number) => {
 export function Dock(p: DockProps) {
   const info = layoutInfo(p.layout);
   const q = QUALITIES.find((x) => x.id === p.quality) ?? QUALITIES[0]!;
-  const hear = hearLine(p.audio, p.muted);
   return (
     <div
       ref={p.dockRef}
@@ -346,19 +338,6 @@ export function Dock(p: DockProps) {
         <ChevronIcon />
         Collapse
       </button>
-      <p className={`hear${hear.tile ? '' : ' none'}${hear.verb === 'Hearing' ? '' : ' quiet'}`}>
-        <span className="hear-n" aria-hidden="true">
-          ♪
-        </span>
-        {hear.verb}
-        {hear.tile ? (
-          <>
-            {' '}
-            <b>{hear.tile}</b>
-          </>
-        ) : null}
-        {hear.game ? <span className="hear-g"> · {hear.game}</span> : null}
-      </p>
       <div className="grp">
         <span className="gl">
           Score sync {p.sync ? `T${p.sync.tile}` : '—'}

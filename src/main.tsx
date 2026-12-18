@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { blockNativeContextMenu } from './lib/blockContextMenu';
 import { isMobileUi } from './mobile/boot';
 import './styles/fonts.css';
 import './theme/tokens.css';
@@ -11,6 +12,8 @@ import './styles/settings.css';
 import './styles/setup.css';
 import './styles/news.css';
 import './styles/controller.css';
+
+blockNativeContextMenu();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root');
