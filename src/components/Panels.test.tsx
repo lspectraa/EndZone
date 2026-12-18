@@ -77,7 +77,9 @@ describe('SettingsPanel', () => {
     expect(macBar).toHaveAttribute('aria-hidden', 'true');
     const back = within(mac).getByRole('button', { name: /close settings/ });
     expect(macBar?.contains(back)).toBe(false);
-    expect(macBar?.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(macBar).not.toBeNull();
+    if (macBar == null) return;
+    expect(macBar.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(mac).queryByRole('button', { name: 'Minimize' })).toBeNull();
     expect(within(mac).queryByRole('button', { name: 'Close' })).toBeNull();
     cleanup();
