@@ -1,7 +1,8 @@
 //! App fullscreen for the main window. One command, desktop only: read the frame, enter or leave
 //! OS fullscreen, or put a saved frame back. The webview does not get the general window API.
-//! Game fullscreen (the multiview layout) does not enter or leave; it only reads the frame so a
-//! window that started fullscreen is known. Android is not granted this command.
+//! Game fullscreen (the multiview layout) uses the same command: it enters with the layout and
+//! leaves only a window this session fullscreened. A window that started fullscreen is left
+//! alone. Android is not granted this command.
 
 use serde::Serialize;
 #[cfg(desktop)]

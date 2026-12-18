@@ -135,29 +135,18 @@ describe('CardRow drag', () => {
 });
 
 describe('CardRow wheel', () => {
-  it('turns a vertical wheel into a sideways scroll while the row can move', () => {
+  it('leaves a vertical wheel to the page', () => {
     const { el } = row();
     scrollRange(el, 1000, 500);
-    expect(fireEvent.wheel(el, { deltaY: 100 })).toBe(false);
-    expect(el.scrollLeft).toBe(100);
-  });
-
-  it('lets the wheel scroll the page at either end of the row', () => {
-    const { el } = row();
-    scrollRange(el, 1000, 500);
-    expect(fireEvent.wheel(el, { deltaY: -100 })).toBe(true);
+    expect(fireEvent.wheel(el, { deltaY: 100 })).toBe(true);
     expect(el.scrollLeft).toBe(0);
-    el.scrollLeft = 500;
-    expect(fireEvent.wheel(el, { deltaY: 100 })).toBe(true);
-    expect(el.scrollLeft).toBe(500);
-    expect(fireEvent.wheel(el, { deltaY: -100 })).toBe(false);
-    expect(el.scrollLeft).toBe(400);
+    el.scrollLeft = 200;
+    expect(fireEvent.wheel(el, { deltaY: -80 })).toBe(true);
+    expect(el.scrollLeft).toBe(200);
   });
 
-  it('leaves the wheel alone when the row has nothing to scroll or the wheel is sideways', () => {
+  it('leaves a sideways wheel to the browser', () => {
     const { el } = row();
-    scrollRange(el, 500, 500);
-    expect(fireEvent.wheel(el, { deltaY: 100 })).toBe(true);
     scrollRange(el, 1000, 500);
     expect(fireEvent.wheel(el, { deltaX: 80, deltaY: 10 })).toBe(true);
     expect(el.scrollLeft).toBe(0);

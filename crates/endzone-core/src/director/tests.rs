@@ -1112,6 +1112,36 @@ fn pin_pauses_director_and_turns_suggestions_into_toasts() {
 }
 
 #[test]
+fn a_pinned_commercial_halftime_or_intermission_yields_the_feature_then_comes_back() {
+    let s = slate_of(vec![close_late("a"), close_late("b")]);
+    let mut cands = vec![cand(0, "a"), cand(1, "b")];
+    let mut d = Director::new(DirectorConfig::default());
+    d.tick(0, &s, &cands);
+    d.toggle_pin(0, 1_000, &s, &cands).unwrap();
+    assert_eq!(d.tick(1_000, &s, &cands).featured, Some(0));
+
+    cands[0].break_state = BreakState::Break;
+    let out = d.tick(2_000, &s, &cands);
+    assert_eq!(out.pinned, Some(0), "the pin is kept");
+    assert_eq!(out.featured, Some(1), "a commercial yields the feature");
+
+    cands[0].break_state = BreakState::Halftime;
+    assert_eq!(d.tick(3_000, &s, &cands).featured, Some(1));
+
+    cands[0].break_state = BreakState::Intermission;
+    assert_eq!(d.tick(4_000, &s, &cands).featured, Some(1));
+
+    cands[0].break_state = BreakState::Live;
+    let back = d.tick(5_000, &s, &cands);
+    assert_eq!(back.pinned, Some(0));
+    assert_eq!(
+        back.featured,
+        Some(0),
+        "play returning takes the feature back"
+    );
+}
+
+#[test]
 fn cannot_pin_a_tile_in_break() {
     let s = slate_of(vec![blowout("a"), close_late("b")]);
     let mut cands = vec![cand(0, "a"), cand(1, "b")];

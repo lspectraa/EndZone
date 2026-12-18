@@ -8,6 +8,7 @@ import { useNoGamesCause } from '../lib/useNoGamesCause';
 import { Dialog } from '../components/Dialog';
 import { SettingsPanel } from '../components/SettingsPanel';
 import type { SectionId } from '../components/settings/parts';
+import { useConnectQuiet } from '../lib/connectQuiet';
 import { matchup } from '../lib/format';
 import { loadPicture, pictureKey, pictureLabel, savePicture, type PictureMode } from '../lib/picture';
 import type { Quality } from '../lib/multiview';
@@ -194,6 +195,7 @@ export function MobileApp({
   );
 
   const [snap, setSnap] = useState<UiSnapshot | null>(null);
+  const connectQuiet = useConnectQuiet();
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -1453,7 +1455,11 @@ export function MobileApp({
                 setPage('sources');
               }}
               onSettings={() => setSettingsOpen(true)}
-              onRetry={() => void bridge.retryData().catch(() => undefined)}
+              onRetry={() => {
+                if (snap?.dataStatus?.kind === 'offline') connectQuiet.dismiss();
+                void bridge.retryData().catch(() => undefined);
+              }}
+              suppressNotice={!!snap?.dataStatus && connectQuiet.hidden(snap.dataStatus.kind)}
               onTile={(tile) => openPlayer(tile)}
               onAdd={(tile) =>
                 void send({ type: 'add_slot', tile }).then((ok) => ok && toast(`Tile ${tile + 1} on screen`))

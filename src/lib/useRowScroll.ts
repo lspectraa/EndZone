@@ -7,11 +7,10 @@ export const DRAG_SLOP = 6;
 const OWN_PRESS = 'button, a, input, select, textarea, label';
 
 /**
- * A horizontal card row: the wheel scrolls it sideways, and a mouse drag does too.
- * Touch is left to the browser, so a phone swipe stays native.
+ * A horizontal card row a mouse can drag. Touch and the wheel stay with the browser, so a
+ * phone swipe stays native, a sideways gesture or the row's scrollbar moves the cards, and a
+ * vertical wheel scrolls the page.
  *
- * - The wheel scrolls the row only while the row can still move that way; at either end it
- *   goes on to the page, so the page never gets stuck under the pointer.
  * - A press becomes a drag once it has travelled `DRAG_SLOP` sideways. The click the browser
  *   sends on that release is swallowed, so dragging a card's art never watches or opens it.
  * - The window listeners a press adds go on release, on `pointercancel` and on unmount.
@@ -22,19 +21,6 @@ export function useRowScroll(ref: RefObject<HTMLElement | null>): void {
     if (!el) return;
     let endPress: (() => void) | null = null;
     let dropGuard: (() => void) | null = null;
-
-    const onWheel = (e: WheelEvent) => {
-      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-      const max = el.scrollWidth - el.clientWidth;
-      if (max <= 1) return;
-      const at = el.scrollLeft;
-      // At the end the wheel is heading for: the page scrolls instead.
-      if (e.deltaY > 0 ? at >= max - 1 : at <= 1) return;
-      e.preventDefault();
-      // scrollBy carries the direction, so a snapping row moves on instead of snapping back.
-      if (typeof el.scrollBy === 'function') el.scrollBy({ left: e.deltaY });
-      else el.scrollLeft = Math.max(0, Math.min(max, at + e.deltaY));
-    };
 
     /** Swallow the one click that ends a drag. It comes in the same task as the release. */
     const guardClick = () => {
@@ -100,11 +86,9 @@ export function useRowScroll(ref: RefObject<HTMLElement | null>): void {
       if (!target?.closest('a[href]')) e.preventDefault();
     };
 
-    el.addEventListener('wheel', onWheel, { passive: false });
     el.addEventListener('pointerdown', onPointerDown);
     el.addEventListener('dragstart', onDragStart);
     return () => {
-      el.removeEventListener('wheel', onWheel);
       el.removeEventListener('pointerdown', onPointerDown);
       el.removeEventListener('dragstart', onDragStart);
       endPress?.();

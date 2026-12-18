@@ -107,14 +107,20 @@ interface Overrides {
 }
 
 /**
- * R1 + R2 (engine.rs audible check): only the audio tile is heard, and not while its game is
- * off. R11: a final the user kept watching is the one exception.
+ * The main game (featured by the director, or held by a pin) stays heard through a delay or a
+ * final. A commercial, a halftime or an intermission still mutes it. Any other tile is heard
+ * only while it holds the audio and its game is on. R11: a final the user kept watching is
+ * heard when it holds the audio.
  */
 export function audibleTile(
   t: Pick<TileView, 'index' | 'brk'>,
   audioTile: number | null,
   kept: boolean,
+  main = false,
 ): boolean {
+  const quiet =
+    t.brk.state === 'break' || t.brk.state === 'halftime' || t.brk.state === 'intermission';
+  if (main && !quiet) return true;
   const keptFinal = t.brk.state === 'final' && kept;
   return t.index === audioTile && (!t.brk.muted || keptFinal);
 }
@@ -152,7 +158,12 @@ function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
         breaksOff,
         featured: t.index === featured,
         pinned: t.index === o.pinned,
-        audible: audibleTile({ index: t.index, brk }, audioTile, kept),
+        audible: audibleTile(
+          { index: t.index, brk },
+          audioTile,
+          kept,
+          t.index === featured && (o.directorOn || o.pinned === t.index),
+        ),
         kept,
       };
     })

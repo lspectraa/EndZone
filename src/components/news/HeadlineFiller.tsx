@@ -107,7 +107,6 @@ export function HeadlineFiller({
                   </>
                 )}
               </span>
-              <span className="news-nosound">No sound</span>
             </header>
           )}
           <ul role="list">

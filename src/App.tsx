@@ -31,6 +31,7 @@ import { gameOff, matchup } from './lib/format';
 import { followedTabs, gameLeagueName } from './lib/sportTabs';
 import { autoBoard, isNamedLayout, layoutInfo, nextLayout, type NamedLayout } from './lib/slots';
 import { useDockTab } from './lib/dockTab';
+import { useConnectQuiet } from './lib/connectQuiet';
 import { dockAfterExit } from './lib/fullscreen';
 import { controlBarFromH, useDockState } from './lib/useDockState';
 import { useFullscreenModes } from './lib/useFullscreen';
@@ -177,7 +178,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   // App fullscreen is the OS window. The shell turns it on at startup in Game Mode or with
   // --fullscreen (apply_display_at_start). The page reads that frame when it mounts; later
   // changes arrive as window-fullscreen events. Game fullscreen (Y, F, the Dock) is the
-  // multiview layout and does not change the window.
+  // multiview layout and fullscreens the window with it. Leaving it restores a window this
+  // session fullscreened, and leaves a Game Mode or `--fullscreen` window fullscreen.
   const life = usePlaybackLife(deck);
   // Picture samples pause while the app is hidden or its window is minimized (ez-006).
   const [windowAway, setWindowAway] = useState(false);
@@ -308,6 +310,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     else document.querySelector<HTMLElement>('#stage')?.focus({ preventScroll: true });
   }, [gameFullscreen, dock.up, screen]);
   const toastSeq = useRef(0);
+  const connectQuiet = useConnectQuiet();
   const rm = usePrefersReducedMotion();
   // LIVE rolls in on the first Home render of the session only.
   const [titlePlayed, setTitlePlayed] = useState(false);
@@ -785,9 +788,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   useBackLayer(swap != null, () => setSwap(null), BACK.overlay);
   useBackLayer(menu != null, () => setMenu(null), BACK.overlay);
   useBackLayer(sheet, () => setSheet(false), BACK.overlay);
-  // Game fullscreen: B / Esc leaves the layout before unpinning. It does not change app
-  // fullscreen. In Game Mode the window stays fullscreen, because under gamescope a window
-  // that leaves it renders small.
+  // Game fullscreen: B / Esc leaves the layout before unpinning, and leaves the OS window
+  // when this session fullscreened it. In Game Mode the window stays fullscreen, because under
+  // gamescope a window that leaves it renders small.
   useBackLayer(gameFullscreen, () => void escapeGame(), BACK.fullscreen);
   // #19: Esc on a focused Controls tab tucks it and puts focus back on the grid. Active only
   // while focus is inside that tab, so B / Esc elsewhere keeps its usual order.
@@ -905,9 +908,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   /** Y from another page: the Multiview opens, then goes game-fullscreen. */
   const fsOnArrival = useRef(false);
   /**
-   * Y: game fullscreen (app chrome hidden, the grid fills the window), the same as F on the
-   * Multiview. It does not change app fullscreen. Only the Multiview may enter, so from Live
-   * or News Y opens it first (F stays put).
+   * Y: game fullscreen (app chrome hidden, the grid fills the window) and the app window,
+   * the same as F on the Multiview. Only the Multiview may enter, so from Live or News Y
+   * opens it first (F stays put). A window that was already fullscreen stays that way on exit.
    */
   const goFullscreen = useCallback(() => {
     if (screen === 'watch') {
@@ -1372,12 +1375,13 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         />
       )}
       <Toasts items={toasts} ready={snap != null} />
-      {snap?.dataStatus && (
+      {snap?.dataStatus && !connectQuiet.hidden(snap.dataStatus.kind) && (
         <FeedStatus
           status={snap.dataStatus}
-          onRetry={() =>
-            void bridge.retryData().catch((e) => toast(e instanceof Error ? e.message : String(e)))
-          }
+          onRetry={() => {
+            if (snap.dataStatus?.kind === 'offline') connectQuiet.dismiss();
+            void bridge.retryData().catch((e) => toast(e instanceof Error ? e.message : String(e)));
+          }}
           onSettings={openSettings}
         />
       )}

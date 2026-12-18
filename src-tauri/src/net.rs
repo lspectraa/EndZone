@@ -174,10 +174,7 @@ pub fn fetch_classified(req: &HttpRequest) -> Result<String, FetchFailure> {
     let mut body = String::new();
     resp.take(MAX_BODY)
         .read_to_string(&mut body)
-        .map_err(|_| FetchFailure::Other {
-            host,
-            why: "sent an unreadable response".into(),
-        })?;
+        .map_err(|e| body_read_failure(host, &e))?;
     Ok(body)
 }
 
@@ -356,6 +353,24 @@ fn status_failure(host: String, status: u16, retry_after: Option<&str>) -> Fetch
         },
         500..=599 => FetchFailure::Server { host, status },
         _ => FetchFailure::Http { host, status },
+    }
+}
+
+/// A body that never finished arriving is a connection problem. Calling it unreadable makes a
+/// dropped scoreboard look like the feed sent a document EndZone could not parse.
+fn body_read_failure(host: String, e: &std::io::Error) -> FetchFailure {
+    match e.kind() {
+        std::io::ErrorKind::TimedOut => FetchFailure::Timeout { host },
+        std::io::ErrorKind::Interrupted
+        | std::io::ErrorKind::UnexpectedEof
+        | std::io::ErrorKind::ConnectionReset
+        | std::io::ErrorKind::ConnectionAborted
+        | std::io::ErrorKind::BrokenPipe
+        | std::io::ErrorKind::NotConnected => FetchFailure::Offline { host },
+        _ => FetchFailure::Other {
+            host,
+            why: "sent an unreadable response".into(),
+        },
     }
 }
 

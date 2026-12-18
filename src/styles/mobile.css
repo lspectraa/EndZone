@@ -3743,6 +3743,7 @@ li.m-mini {
   margin: 0;
   padding: 0 var(--m-pad) 12px;
   overflow-x: auto;
+  overflow-y: hidden;
   list-style: none;
   scroll-snap-type: x mandatory;
   /* A snapped card lines up with the page gutter, not the screen edge. */

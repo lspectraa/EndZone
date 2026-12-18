@@ -93,18 +93,19 @@ export function gameOff(state: BreakState): boolean {
   }
 }
 
-function stateWords(state: BreakState, halftime: boolean): string {
+function stateWords(state: BreakState, halftime: boolean, heard: boolean): string {
+  const muted = heard ? '' : ', muted';
   switch (state) {
     case 'break':
-      return halftime ? 'at halftime, muted' : 'in commercial break, muted';
+      return halftime ? `at halftime${muted}` : `in commercial break${muted}`;
     case 'halftime':
-      return 'at halftime, muted';
+      return `at halftime${muted}`;
     case 'intermission':
-      return 'in an intermission, muted';
+      return `in an intermission${muted}`;
     case 'delay':
-      return 'in a weather delay, muted';
+      return `in a weather delay${muted}`;
     case 'final':
-      return 'final, muted';
+      return `final${muted}`;
     case 'likely_break':
       return 'likely going to break';
     case 'live':
@@ -203,7 +204,7 @@ export function tileAriaLabel(t: TileView, g: GameView | undefined): string {
       ? 'final'
       : g.status === 'postponed'
         ? 'postponed'
-        : stateWords(t.brk.state, t.brk.halftime);
+        : stateWords(t.brk.state, t.brk.halftime, t.audible);
   const parts = [n + ': ' + who, state];
   // Keep watching: the final stays up and streams the postgame (R11 gives it sound if it's heard).
   if (t.brk.state === 'final' && t.kept) parts.push('still streaming');

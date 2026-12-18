@@ -149,6 +149,17 @@ describe('FeedStatus in the app', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
+  it('Retry now on a connection failure dismisses it', async () => {
+    const user = userEvent.setup();
+    const bridge = mockBridge(snapshot({ mode: 'live', dataStatus: statuses.offline }));
+    render(<App bridge={bridge} />);
+    await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
+    expect(document.querySelector('.feed-status')).toHaveTextContent("Can't reach");
+    await user.click(screen.getByRole('button', { name: 'Retry now' }));
+    expect(bridge.retryData).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('.feed-status')).toBeNull();
+  });
+
   it('a failed retry becomes a toast', async () => {
     const bridge = mockBridge(snapshot({ mode: 'live', dataStatus: statuses.offline }));
     vi.mocked(bridge.retryData).mockRejectedValueOnce(new Error('No data adapter to retry'));

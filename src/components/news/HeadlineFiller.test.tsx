@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { planSpareRects } from '../../lib/stageFill';
@@ -29,6 +32,19 @@ function card(n: number): NewsCard {
 const rect: Rect = { x: 10, y: 20, w: 320, h: 380 };
 
 describe('HeadlineFiller', () => {
+  it('moves with the same timing as a video tile', () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const news = readFileSync(join(here, '../../styles/news.css'), 'utf8');
+    const multi = readFileSync(join(here, '../../styles/multiview.css'), 'utf8');
+    const tile = multi.slice(multi.indexOf('.tile {'), multi.indexOf('.tile.offscreen'));
+    const fill = news.slice(news.indexOf('.hl-fill {'), news.indexOf('.hl-fill header'));
+    for (const line of ['left 0.55s var(--snap)', 'top 0.55s var(--snap)', 'width 0.55s var(--snap)', 'height 0.55s var(--snap)']) {
+      expect(tile).toContain(line);
+      expect(fill).toContain(line);
+    }
+    expect(news).toContain('.rm .hl-fill');
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -85,7 +101,8 @@ describe('HeadlineFiller', () => {
     );
     expect(document.querySelector('video, audio, [aria-keyshortcuts], input[type="range"]')).toBeNull();
     expect(screen.queryByRole('button', { name: /mute|volume/i })).toBeNull();
-    expect(screen.getByText('No sound')).toBeInTheDocument();
+    expect(screen.queryByText('No sound')).toBeNull();
+    expect(screen.getByRole('region', { name: /no sound/i })).toBeInTheDocument();
   });
 
   it('keeps room for the Next set button when motion is reduced', () => {

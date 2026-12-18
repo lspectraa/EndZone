@@ -6,7 +6,7 @@ import { HeadlineRows } from './news/HeadlineRows';
 
 interface Props {
   now: number;
-  /** Every tile's director row, best first (the snapshot's `scores`). Only the order is shown. */
+  /** Every tile's director row, best first (the snapshot's `scores`), including the score. */
   scores: TileScore[];
   featured: number | null;
   lookahead?: boolean;
@@ -76,6 +76,11 @@ function rowTitle(game: GameView | undefined, fallback: string): string {
   return game ? `${gameLeagueName(game)} · ${matchup(game)}` : fallback;
 }
 
+/** FeatureScore as the panel shows it: one decimal, matching the snapshot's 0.1 rounding. */
+function scoreLabel(n: number): string {
+  return n.toFixed(1);
+}
+
 /** Right rail: open tiles, the director list, and headlines that open a summary. */
 export function Rail({
   now,
@@ -93,6 +98,8 @@ export function Rail({
     .filter((t) => t.source)
     .slice()
     .sort((a, b) => a.index - b.index);
+  // Scores are unbounded (playoff and sport multipliers), so bars scale to the top score.
+  const top = Math.max(100, ...scores.map((r) => r.score));
   return (
     <aside className="rail" aria-label="Director and news">
       <section className="rail-streams" aria-labelledby="streams-h">
@@ -144,26 +151,33 @@ export function Rail({
         <h2 id="dir-h">
           <b>Director</b> <span>next up, in order</span>
         </h2>
-        {/* Order and reason only: no director score is shown anywhere (Blitz, 2026-12-15). */}
+        {/* Director scores stay in this panel. Do not remove them again. */}
         <ol className="dl-list">
           {scores.map((r, i) => {
             const game = games.find((g) => g.id === r.gameId);
             const clock = game?.status === 'in_progress' ? game.clockLabel : null;
             const why = directorLine(r, clock);
             const title = rowTitle(game, r.matchup);
+            const label = scoreLabel(r.score);
             return (
               <li
                 key={r.tile}
                 className={`dl r-${reasonFamily(r.reason)}${r.tile === featured ? ' on' : ''}${
                   r.excluded ? ' ex' : ''
                 }`}
-                aria-label={`${i + 1}. ${title}: ${why}${r.tile === featured ? ', featured' : ''}`}
+                aria-label={`${i + 1}. ${title}: ${why}, score ${label}${
+                  r.tile === featured ? ', featured' : ''
+                }`}
               >
                 <span className="dl-rank">{i + 1}</span>
                 <span className="dl-body">
                   <span className="dl-n">{title}</span>
+                  <span className="dl-bar" aria-hidden="true">
+                    <i style={{ width: `${(100 * Math.max(0, r.score)) / top}%` }} />
+                  </span>
                   <span className="dl-why">{why}</span>
                 </span>
+                <span className="dl-v">{label}</span>
               </li>
             );
           })}

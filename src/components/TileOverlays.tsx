@@ -14,18 +14,14 @@ interface LowerThirdProps {
   game: GameView | undefined;
   now: number;
   size: TileSize;
-  /** This tile holds the audio, so R2 is what mutes it. */
-  isAudioTile: boolean;
-  /** The audio tile, when another tile is being heard. */
-  heardTile: number | null;
+  /** Mark the game live again. The sound and countdown chips stay off this band. */
   onBack: () => void;
 }
 
 /**
  * A commercial, halftime, intermission or weather delay, drawn as a lower-third over the live
  * picture: a gradient scrim on the bottom ≈45% and nothing over the rest. One band holds the
- * title, the held score and time in break; small chips underneath hold the clock and audio
- * state, what's next, and It's back. Compact tiles get one line: BREAK, timer, It's back.
+ * title, the held score, time in break, and It's back. No sound or countdown chips.
  */
 export function BreakLowerThird(p: LowerThirdProps) {
   const kind = breakKind(p.tile);
@@ -34,27 +30,13 @@ export function BreakLowerThird(p: LowerThirdProps) {
   const g = p.game;
   const secs = secondsInBreak(p.tile, p.now);
   const on = meterSegments(kind, secs);
-  const audio = p.isAudioTile
-    ? 'auto-muted · sound back on its own'
-    : `muted${p.heardTile != null ? ` · audio on T${p.heardTile + 1}` : ''}`;
-  const clock =
-    kind === 'halftime' || kind === 'delay' || kind === 'intermission'
-      ? (p.tile.brk.countdown ?? (kind === 'delay' ? 'Back when play resumes' : 'Back soon'))
-      : (g?.clockLabel ?? 'Clock unknown');
-  const next =
-    kind === 'commercial'
-      ? (p.tile.brk.countdown ??
-        (g?.situationLabel && !g.scorePending ? `Up next: ${g.situationLabel}` : null))
-      : kind === 'delay'
-        ? 'Resumes when the feed says play is back'
-        : null;
   const compact = p.size.compact;
   return (
     <div
       className={`ov bk${compact ? ' cmp' : ''}${p.size.short ? ' short' : ''}`}
       role="status"
       aria-label={`Tile ${p.tile.index + 1} ${k.long.toLowerCase()}`}
-      title={p.tile.brk.evidence ? `Muted · ${p.tile.brk.evidence}` : undefined}
+      title={p.tile.brk.evidence || undefined}
       data-kind={kind}
     >
       <div className="l3scrim" aria-hidden="true" />
@@ -92,25 +74,10 @@ export function BreakLowerThird(p: LowerThirdProps) {
               </span>
             )}
           </div>
-          {compact && (
-            <button type="button" className="fbtn pri sm" onClick={p.onBack}>
-              It’s back
-            </button>
-          )}
+          <button type="button" className="fbtn pri sm" aria-keyshortcuts={KEY.back} onClick={p.onBack}>
+            It’s back
+          </button>
         </div>
-        {!compact && (
-          <div className="meta">
-            <span className="mk">
-              {clock} · {audio}
-            </span>
-            {next && !p.size.mid && <span className="nxt">{next}</span>}
-            <span className="acts">
-              <button type="button" className="fbtn pri sm" aria-keyshortcuts={KEY.back} onClick={p.onBack}>
-                It’s back
-              </button>
-            </span>
-          </div>
-        )}
       </div>
     </div>
   );

@@ -1450,6 +1450,21 @@
   color: var(--ink);
   border: 1px dashed var(--line-2, var(--line));
   isolation: isolate;
+  /* Same move as a video tile (.tile in multiview.css): left, top, width and height ease together. */
+  transition:
+    left 0.55s var(--snap),
+    top 0.55s var(--snap),
+    width 0.55s var(--snap),
+    height 0.55s var(--snap),
+    opacity 0.3s;
+}
+.rm .hl-fill {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hl-fill {
+    transition: none;
+  }
 }
 
 .hl-fill header {
@@ -1484,15 +1499,6 @@
   font-weight: 600;
   letter-spacing: 0.02em;
   text-transform: none;
-}
-
-.hl-fill .news-nosound {
-  margin-left: auto;
-  flex: none;
-  padding: 4px 7px;
-  font: 700 9.5px var(--f-num);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 
 .hl-fill ul {

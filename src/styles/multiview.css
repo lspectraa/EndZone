@@ -117,9 +117,10 @@
 .tile.is-final:not(.kept) video {
   filter: saturate(0.8) brightness(0.78);
 }
-.tile.is-break canvas,
-.tile.is-break video,
-.tile.is-break iframe {
+/* A pinned game stays at full picture through a commercial. Other breaks dim slightly. */
+.tile.is-break:not(.is-pinned) canvas,
+.tile.is-break:not(.is-pinned) video,
+.tile.is-break:not(.is-pinned) iframe {
   filter: brightness(0.82);
 }
 .tile.is-error canvas,

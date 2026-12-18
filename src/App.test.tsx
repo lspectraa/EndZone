@@ -97,9 +97,10 @@ describe('App shell', () => {
     const band = within(brk).getByRole('status', { name: 'Tile 3 commercial break' });
     expect(band).toHaveAttribute('title', expect.stringMatching(/94% sure · scorebug gone 3\/3/));
     expect(within(band).getByText('Commercial break')).toBeInTheDocument();
+    expect(within(band).queryByText(/sound back on its own/i)).toBeNull();
     expect(brk).not.toHaveClass('dimmed');
     expect(brk.querySelector('.brk, .shade.on')).toBeNull();
-    await user.click(within(brk).getByRole('button', { name: /It’s back/ }));
+    await user.click(within(band).getByRole('button', { name: 'It’s back' }));
     expect(bridge.command).toHaveBeenCalledWith({ type: 'its_back', tile: 2 });
 
     const likely = screen.getByRole('button', { name: /^Tile 4:/ });

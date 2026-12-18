@@ -31,6 +31,18 @@ impl DataError {
     pub(crate) fn json(what: &'static str) -> impl FnOnce(serde_json::Error) -> DataError {
         move |source| DataError::Json { what, source }
     }
+
+    /// The body stopped early or was not JSON. A field with the wrong type is a real parse error.
+    pub(crate) fn incomplete_json(&self) -> bool {
+        let DataError::Json { source, .. } = self else {
+            return false;
+        };
+        source.is_eof()
+            || matches!(
+                source.classify(),
+                serde_json::error::Category::Eof | serde_json::error::Category::Syntax
+            )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

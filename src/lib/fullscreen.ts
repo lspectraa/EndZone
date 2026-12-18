@@ -1,15 +1,16 @@
 /**
- * Two fullscreen modes, kept apart.
+ * Two fullscreen modes, linked.
  *
  * App fullscreen is the OS window (desktop) or the document Fullscreen API (a plain browser).
  * It hides the window frame. The app's own top bar, rail and dock stay. Game Mode and
  * `--fullscreen` turn it on at startup; the page reads that frame and follows later window
- * events. The restore helpers below are how a caller would put a frame back after asking the
- * shell to leave app fullscreen. Game fullscreen never asks.
+ * events. The restore helpers below put a frame back after this session asked the shell to
+ * leave app fullscreen.
  *
  * Game fullscreen is the multiview layout: the grid fills the window and the app chrome hides.
- * Entering or leaving it, including by leaving the page, does not enter or leave app fullscreen.
- * A windowed grid fills that window. It does not borrow the display.
+ * Entering it also fullscreens the app window. Leaving it, including by leaving the page,
+ * restores that window only when this session was the one that fullscreened it. A window that
+ * was already fullscreen (Game Mode, `--fullscreen`) stays fullscreen.
  *
  * The phone UI does not use game fullscreen. Landscape playback there is already immersive
  * (system bars hidden, games full-bleed, controls as an overlay).
@@ -90,8 +91,8 @@ export function toggleCommand(active: boolean, screen: FullscreenScreen): Fullsc
 }
 
 /**
- * What an explicit app-fullscreen command would ask the shell to do. Game fullscreen does not
- * use this path: it never enters or leaves the OS window. Android takes neither.
+ * What an app-fullscreen command asks the shell to do. Game fullscreen uses this path when it
+ * enters or leaves the window. Android takes neither.
  */
 export function shellFor(kind: ShellKind, command: FullscreenCommand): ShellPath {
   if (command === 'noop') return 'none';
@@ -112,6 +113,21 @@ export function shellFor(kind: ShellKind, command: FullscreenCommand): ShellPath
 /** Game fullscreen is a desktop and browser layout. The phone keeps its own chrome. */
 export function gameFullscreenSupported(kind: ShellKind): boolean {
   return kind !== 'android';
+}
+
+/**
+ * Game fullscreen and the app window move together.
+ * Entering the multiview layout fullscreens a window that is not already fullscreen.
+ * Leaving it restores the window only when this session took it (`owned`).
+ */
+export function linkedFullscreen(
+  gameOn: boolean,
+  windowOn: boolean,
+  owned: boolean,
+): 'enter' | 'exit' | 'keep' {
+  if (gameOn && !windowOn) return 'enter';
+  if (!gameOn && owned) return 'exit';
+  return 'keep';
 }
 
 /** The grid fills the window only while game fullscreen is up on the multiview screen. */

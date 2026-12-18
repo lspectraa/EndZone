@@ -26,7 +26,7 @@ The frontend asks for the result with the `get_display_mode` command (desktop on
 
 ## Startup and fullscreen
 
-App fullscreen and game fullscreen are different.
+App fullscreen and game fullscreen are linked.
 
 - **App fullscreen** is the OS window. It hides the window frame (the title bar and other OS
   chrome). The app's own top bar, rail and dock stay. In Game Mode the main window goes fullscreen
@@ -35,22 +35,18 @@ App fullscreen and game fullscreen are different.
   line does the same anywhere: a Steam launch option when Game Mode isn't detected, or a
   TV-connected desktop. The page reads that state from `window_mode` (`op: frame`) when it mounts,
   because the startup event can fire before the page is listening, and follows later changes on
-  `window-fullscreen`. There is no separate in-app toggle for it (F is game fullscreen). Y, F, B,
-  Esc, the Dock's Fullscreen button, leaving the Multiview and unmounting never turn it off. In
-  Game Mode it stays on.
+  `window-fullscreen`. In Game Mode it stays on.
 - **Game fullscreen** is the multiview layout (Y, F on the Multiview, the Dock's Fullscreen
-  button). It hides the app chrome and the grid fills the window. It does not enter or leave OS
-  fullscreen, and it does not treat a window that is already fullscreen as its own session.
-  Turning it off, or leaving the Multiview, puts the chrome back and leaves the window as it was.
-  In Game Mode the window is already app-fullscreen, so the grid fills the screen. A windowed
-  window stays windowed; the grid fills that window rather than borrowing OS fullscreen. That is
-  the whole policy: game fullscreen never writes app fullscreen, so a Game Mode or `--fullscreen`
-  window cannot be cleared by the multiview controls.
-- B / Esc leaves game fullscreen before unpinning. The OS window is unchanged, including in Game
-  Mode.
+  button). It hides the app chrome and the grid fills the window, and it fullscreens the app
+  window with it. It does not treat a window that is already fullscreen as its own session.
+  Turning it off, or leaving the Multiview, puts the chrome back and restores a window this
+  session fullscreened. In Game Mode the window is already app-fullscreen, so the grid fills the
+  screen and the controls do not leave that window. That is the whole policy: a Game Mode or
+  `--fullscreen` window cannot be cleared by the multiview controls.
+- B / Esc leaves game fullscreen before unpinning. The OS window stays fullscreen in Game Mode.
 - Whether a Tauri window's fullscreen works under gamescope is **[Unverified]**. Startup
-  (`display::fullscreen_at_start`) asks the window to go fullscreen. `window_mode` can too, but the
-  multiview layout does not call it to enter or leave. If startup fullscreen doesn't fill the
+  (`display::fullscreen_at_start`) asks the window to go fullscreen, and so does the multiview
+  layout when the window is not already fullscreen. If startup fullscreen doesn't fill the
   screen, gamescope's own force-fullscreen toggle is the last resort (gamescope issue 1081). It
   has broken other apps, so it is not a default.
 
@@ -188,7 +184,8 @@ in Game Mode. Whether the keyboard opens by itself on focus is **[Unverified]**.
   `WEBKIT_DISABLE_COMPOSITING_MODE=1` and its effect on playback with 2–4 streams.
 - [ ] Game Mode is detected inside the Flatpak (the window starts fullscreen without `--fullscreen`).
 - [ ] App fullscreen fills the screen under gamescope at startup. Y / F hide the app chrome
-  (game fullscreen) and do not leave that window fullscreen. `--fullscreen` works as a launch option.
+  (game fullscreen) and do not leave that window fullscreen. On a windowed desktop they fullscreen
+  the window too. `--fullscreen` works as a launch option.
 - [ ] The shell's reader sees the Deck with the Gamepad template (LB / RB switch pages, Menu opens
   Settings, the left stick moves), and with Steam Input off (`--device=input` enough, or
   `--device=all` needed). Whether `navigator.getGamepads()` sees it too no longer matters.

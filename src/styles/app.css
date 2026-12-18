@@ -972,18 +972,57 @@ sup {
 }
 .dl {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
+  grid-template-columns: 18px minmax(0, 1fr) auto;
   gap: 2px 8px;
-  align-items: baseline;
+  align-items: start;
   padding: 6px 0;
   border-bottom: 1px solid var(--line);
 }
 .dl-rank {
   font: 700 12px var(--f-num);
   color: var(--mut);
+  padding-top: 1px;
 }
 .dl-body {
   min-width: 0;
+}
+/* Director score in the side panel. Do not remove it again. */
+.dl-bar {
+  display: block;
+  height: 5px;
+  margin: 3px 0 2px;
+  background: var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.dl-bar i {
+  display: block;
+  height: 100%;
+  background: var(--mut);
+  transition: width 0.6s;
+}
+.dl.on .dl-bar i {
+  background: var(--acc);
+}
+.dl-v {
+  text-align: right;
+  font: 700 12px var(--f-num);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  min-width: 3.4em;
+  padding-top: 1px;
+}
+.dl.on .dl-v {
+  color: var(--acc);
+}
+.dl.ex .dl-v {
+  color: var(--mut);
+  font-weight: 500;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dl-bar i {
+    transition: none;
+  }
 }
 .dl-n {
   display: block;

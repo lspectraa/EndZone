@@ -1018,12 +1018,18 @@ fn inning_half(kind: &StatusType) -> InningHalf {
 }
 
 /// Parse a list and drop elements that don't match. One bad game or play is skipped.
+/// `null` is an empty list: a board with `"events": null` is no games, not an unreadable body.
 fn skip_bad<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: serde::de::DeserializeOwned,
 {
-    let raw = Vec::<serde_json::Value>::deserialize(d)?;
+    let v = serde_json::Value::deserialize(d)?;
+    let raw = match v {
+        serde_json::Value::Null => return Ok(Vec::new()),
+        serde_json::Value::Array(raw) => raw,
+        _ => return Err(serde::de::Error::custom("expected a list")),
+    };
     Ok(raw
         .into_iter()
         .filter_map(|v| serde_json::from_value(v).ok())
@@ -2287,6 +2293,14 @@ mod tests {
         assert!(r.headers.iter().all(|h| !h.is_sensitive()));
         assert!(a.win_prob_request("1").is_none());
         assert!(PERSONAL_USE_NOTICE.contains("Personal use only"));
+    }
+
+    #[test]
+    fn a_null_events_list_is_an_empty_board() {
+        let games = EspnAdapter::new(true)
+            .parse_scoreboard(r#"{"events":null,"leagues":null}"#)
+            .expect("null lists are no games");
+        assert!(games.is_empty());
     }
 
     #[test]

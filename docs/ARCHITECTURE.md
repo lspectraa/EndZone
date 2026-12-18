@@ -234,8 +234,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - `get_display_mode` (desktop only; Steam Deck, ez-002: Game Mode
     detection, the `--fullscreen` flag, the main window's fullscreen; see docs/STEAM_DECK.md)
   - `window_mode` (desktop only; app fullscreen: read the frame, enter or leave OS
-    fullscreen, restore the previous frame. Game fullscreen does not call enter or leave.
-    Not a general window API)
+    fullscreen, restore the previous frame. Game fullscreen enters with the layout and
+    leaves only a window this session fullscreened. Not a general window API)
   - `mobile_media` (Android only)
   - `android_check_app_update`, `android_download_app_update`, `android_install_app_update`,
     `android_can_install_packages`, `android_open_install_permission_settings` (Android only;

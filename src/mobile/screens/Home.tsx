@@ -53,6 +53,7 @@ export function Home({
   onSources,
   onSettings,
   onRetry,
+  suppressNotice = false,
   onTile,
   onAdd,
   onFind,
@@ -81,6 +82,8 @@ export function Home({
   onSources: () => void;
   onSettings: () => void;
   onRetry: () => void;
+  /** The can't-connect notice is dismissed; other notices still show. */
+  suppressNotice?: boolean;
   onTile: (tile: number) => void;
   onAdd: (tile: number) => void;
   onFind: (g: GameView) => void;
@@ -112,7 +115,7 @@ export function Home({
   const live = snap.games.filter(
     (g) => g.status !== 'scheduled' && g.status !== 'final' && g.status !== 'postponed',
   );
-  const ds = snap.dataStatus;
+  const ds = suppressNotice ? null : snap.dataStatus;
   // ---- filters and the slate (shared rules with the desktop Live page: lib/liveFilters) ----
   const [view, setView] = useState(() => loadLiveView('cards', PHONE_VIEW_DEFAULTS));
   const [pinned, setPinned] = useState(loadPinned);

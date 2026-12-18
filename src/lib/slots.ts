@@ -151,6 +151,7 @@ export interface AutoTile {
   index: number;
   source: unknown;
   kept?: boolean;
+  pinned?: boolean;
   brk: { state: BreakState; halftime: boolean };
   /** Commercial detection is off for this stream (the tile menu's toggle). */
   breaksOff?: boolean;
@@ -160,13 +161,20 @@ export interface AutoTile {
 
 /**
  * Whether Auto puts this stream on the grid.
- * `on` is play, or a final (the picture stays so it can be kept). A commercial does not count
- * toward the layout. Halftime, intermission, and a weather delay stay off the grid. A stream with
- * commercial detection off, or a linear channel, is never in a commercial (core
+ * `on` is play or a final (the picture stays so it can be kept). A commercial fills a spare
+ * slot and does not size the layout, including a pinned game in a commercial, halftime or
+ * intermission. An unpinned halftime, intermission, or weather delay stays off the grid. A
+ * stream with commercial detection off, or a linear channel, is never in a commercial (core
  * `TileView::layout_state`); the engine already sends it live.
  */
 export function autoPresence(t: AutoTile): 'on' | 'commercial' | 'away' | 'empty' {
   if (t.source == null) return 'empty';
+  if (
+    t.pinned &&
+    (t.brk.state === 'break' || t.brk.state === 'halftime' || t.brk.state === 'intermission')
+  ) {
+    return 'commercial';
+  }
   switch (t.brk.state) {
     case 'live':
     case 'likely_break':
@@ -189,8 +197,10 @@ export function autoPresence(t: AutoTile): 'on' | 'commercial' | 'away' | 'empty
 /**
  * Auto's grid: sized by games actually on, in the shape the core picked (`style`, see
  * `autoLayout`). Commercials do not raise the count; they fill a spare slot of that layout when
- * one is left. Intermissions, halftimes, and delays stay off the grid (the panel still lists
- * them). A final stays up. One game on is Focus until another is on. When every game is in a
+ * one is left. A pinned commercial, halftime or intermission takes a spare slot and does not
+ * raise the count. Any other intermission, halftime, or delay stays off (the panel still lists
+ * it). A final stays up.
+ * One game on is Focus until another is on. When every game is in a
  * commercial, the layout follows those.
  *
  * `settledOn`, when the snapshot has one, is the core's waited set (`autoOn`). A tile in that
@@ -235,19 +245,45 @@ export function autoBoard(
   const layout = autoLayout(count, style);
   const spare = Math.max(0, layoutInfo(layout).tiles - (on.length > 0 ? on.length : 0));
   const sparePool = commercial.filter((i) => !on.includes(i));
+  const pinIds = new Set(tiles.filter((t) => t.pinned).map((t) => t.index));
+  // A pinned commercial or intermission takes a spare ahead of any other commercial, and never
+  // raises the layout count.
+  const prefer = (pool: number[]) => [
+    ...prev.filter((i) => pool.includes(i)),
+    ...pool.filter((i) => !prev.includes(i)),
+  ];
   const commercialShown =
     on.length > 0
-      ? [...prev.filter((i) => sparePool.includes(i)), ...sparePool.filter((i) => !prev.includes(i))].slice(
-          0,
-          spare,
-        )
+      ? [
+          ...prefer(sparePool.filter((i) => pinIds.has(i))),
+          ...prefer(sparePool.filter((i) => !pinIds.has(i))),
+        ].slice(0, spare)
       : sparePool;
   const pool = on.length > 0 ? [...on, ...commercialShown] : commercialShown;
   const main =
     featured != null && (on.length > 0 ? on.includes(featured) : pool.includes(featured))
       ? featured
       : (on[0] ?? pool[0] ?? null);
-  return { layout, order: arrangeOrder(prev, pool, main, null, layout) };
+  const pins = tiles.filter((t) => t.pinned && pool.includes(t.index)).map((t) => t.index);
+  return { layout, order: showPins(arrangeOrder(prev, pool, main, null, layout), pins, layout) };
+}
+
+/** A pinned tile stays on screen when the layout is full. Slot 0 is left to the featured game. */
+function showPins(order: readonly number[], pins: readonly number[], layout: NamedLayout): number[] {
+  const cap = layoutInfo(layout).tiles;
+  const next = [...order];
+  for (const pin of pins) {
+    const at = next.indexOf(pin);
+    if (at < 0 || at < cap) continue;
+    let swapAt = cap - 1;
+    while (swapAt > 0 && pins.includes(next[swapAt]!)) swapAt -= 1;
+    if (swapAt > 0 && swapAt < at) {
+      const hold = next[swapAt]!;
+      next[swapAt] = pin;
+      next[at] = hold;
+    }
+  }
+  return next;
 }
 
 /** `G`: the next layout, 1 → 8 tiles, then back to Focus. */

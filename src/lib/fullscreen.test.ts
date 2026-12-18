@@ -5,6 +5,7 @@ import {
   exitStep,
   gameFullscreenSupported,
   layoutsFitDisplay,
+  linkedFullscreen,
   multiviewFillsWindow,
   normalizeFrame,
   restoreFix,
@@ -32,6 +33,15 @@ describe('fullscreen decisions', () => {
     expect(toggleCommand(false, 'other')).toBe('noop');
     expect(toggleCommand(true, 'multiview')).toBe('exit');
     expect(toggleCommand(true, 'other')).toBe('exit');
+  });
+
+  it('fullscreens a windowed app with the multiview and restores only a window this session took', () => {
+    expect(linkedFullscreen(true, false, false)).toBe('enter');
+    expect(linkedFullscreen(true, true, false)).toBe('keep');
+    expect(linkedFullscreen(true, true, true)).toBe('keep');
+    expect(linkedFullscreen(false, true, true)).toBe('exit');
+    expect(linkedFullscreen(false, true, false)).toBe('keep');
+    expect(linkedFullscreen(false, false, false)).toBe('keep');
   });
 
   it('keeps game fullscreen off the phone', () => {
@@ -243,7 +253,7 @@ describe('useFullscreenModes', () => {
     expect(d.appOn).toBe(true);
   });
 
-  it('stays windowed when game fullscreen turns on and off', async () => {
+  it('fullscreens the window with the multiview and restores it on exit', async () => {
     const d = fake();
     const { result, unmount } = renderHook(() => useFullscreenModes({ screen: 'multiview', driver: d }));
     await waitFor(() => expect(d.calls).toContain('read'));
@@ -256,15 +266,17 @@ describe('useFullscreenModes', () => {
       expect(await result.current.toggleGame()).toBe(true);
     });
     expect(result.current.gameFullscreen).toBe(true);
+    expect(result.current.appFullscreen).toBe(true);
+    expect(d.appOn).toBe(true);
     await act(async () => {
       expect(await result.current.toggleGame()).toBe(true);
     });
     expect(result.current.gameFullscreen).toBe(false);
     expect(result.current.appFullscreen).toBe(false);
+    expect(d.appOn).toBe(false);
     unmount();
 
-    expect(windowWrites(d)).toEqual([]);
-    expect(d.appOn).toBe(false);
+    expect(windowWrites(d)).toEqual(['on', 'off']);
   });
 
   it('does not enter from another screen or on Android, and still reads the window', async () => {
@@ -309,6 +321,7 @@ describe('useFullscreenModes', () => {
       await result.current.toggleGame();
     });
     expect(result.current.gameFullscreen).toBe(true);
+    expect(result.current.appFullscreen).toBe(true);
     act(() => d.emit(false));
     expect(result.current.appFullscreen).toBe(false);
     expect(result.current.gameFullscreen).toBe(true);

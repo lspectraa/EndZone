@@ -2412,15 +2412,17 @@
 .feat.billboard .hd {
   flex-wrap: wrap;
 }
-/* overflow-x clips at the padding box on both axes, so the padding holds the focus ring (4px +
-   4px offset) plus the hover lift (5px) or the controller's 1.03 scale on every side. The side
-   margins give that room back, so the first card still lines up with the heading. */
+/* The row clips at the padding box (overflow-y stays hidden, so a vertical wheel stays on the
+   page). The padding holds the focus ring (4px + 4px offset) plus the hover lift (5px) or the
+   controller's 1.03 scale on every side. The side margins give that room back, so the first
+   card still lines up with the heading. */
 .home-row {
   display: flex;
   gap: 18px;
   margin: 0 -10px;
   padding: 14px 14px 18px;
   overflow-x: auto;
+  overflow-y: hidden;
   list-style: none;
   scroll-snap-type: x mandatory;
   scroll-padding-inline: 14px;

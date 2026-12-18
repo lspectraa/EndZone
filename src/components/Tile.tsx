@@ -384,7 +384,8 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
     pl.setPictureInPicture?.(!!p.popOut && t.audible);
     // The demo picture shows a sample commercial during a commercial only; the stream stays
     // visible under the lower-third.
-    if (pl instanceof DemoFieldPlayer) pl.update(g ?? null, st === 'break' && !t.brk.halftime);
+    // A pinned game keeps its picture through a commercial. The lower-third still says it's off.
+    if (pl instanceof DemoFieldPlayer) pl.update(g ?? null, st === 'break' && !t.brk.halftime && !t.pinned);
   });
 
   const off = gameOff(st);
@@ -558,8 +559,6 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
           game={g}
           now={p.now ?? t.brk.since}
           size={size}
-          isAudioTile={isAudioTile}
-          heardTile={p.audioTile != null && p.audioTile !== t.index ? p.audioTile : null}
           onBack={() => p.onBack(t.index)}
         />
       )}

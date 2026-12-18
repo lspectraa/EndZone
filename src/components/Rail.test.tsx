@@ -24,20 +24,22 @@ function show(over: Partial<Parameters<typeof Rail>[0]> = {}) {
 }
 
 describe('Rail director list', () => {
-  it('lists tiles in director order with their reasons, and no director score', () => {
+  it('lists tiles in director order with their reasons and scores', () => {
     const { container } = show();
     const list = screen.getByRole('heading', { name: /Director/ }).parentElement?.querySelector('ol');
     expect(list).toBeTruthy();
     const rows = within(list as HTMLElement).getAllByRole('listitem');
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toHaveAccessibleName('1. NCAA Football · CWT–IWS: Two-minute drill, Q4 2:11, featured');
+    expect(rows[0]).toHaveAccessibleName(
+      '1. NCAA Football · CWT–IWS: Two-minute drill, Q4 2:11, score 112.5, featured',
+    );
     expect(rows[0]).toHaveClass('on', 'r-late');
     expect(rows[1]).toHaveTextContent('Upset alert, Q3 8:15');
-    expect(container.querySelector('.dl-bar')).toBeNull();
-    expect(container.querySelector('.dl-v')).toBeNull();
+    expect(container.querySelectorAll('.dl-bar')).toHaveLength(3);
+    expect(container.querySelectorAll('.dl-v').item(0)).toHaveTextContent('112.5');
+    expect(container.querySelectorAll('.dl-v').item(1)).toHaveTextContent('70.0');
+    expect(container.querySelectorAll('.dl-v').item(2)).toHaveTextContent('12.0');
     expect(rows[0]).not.toHaveAttribute('title');
-    // No feature score in the text: 112.5, 70.0 and 12.0 are the fixture's scores.
-    expect(list).not.toHaveTextContent(/112\.5|70\.0|12\.0/);
     expect(screen.getByText('next up, in order')).toBeInTheDocument();
   });
 
@@ -59,19 +61,19 @@ describe('Rail director list', () => {
     show({ scores, featured: 1 });
     const hl = screen.getByRole('listitem', { name: /ERU–LKS/ });
     expect(hl).toHaveAccessibleName(
-      '1. NCAA Football · ERU–LKS: Upset alert, Q3 8:15 · highlight · coming up, featured',
+      '1. NCAA Football · ERU–LKS: Upset alert, Q3 8:15 · highlight · coming up, score 70.0, featured',
     );
     const gt = screen.getByRole('listitem', { name: /Best available/ });
     expect(gt).toHaveTextContent('garbage time');
-    expect(gt).not.toHaveTextContent('4.0');
+    expect(gt).toHaveTextContent('4.0');
   });
 
-  it('says a tile in break is in a break, with no score', () => {
+  it('says a tile in break is in a break, and still shows its score', () => {
     show();
     const row = screen.getByRole('listitem', { name: /SAM–HPU/ });
-    expect(row).toHaveAccessibleName('3. NCAA Football · SAM–HPU: In a break');
+    expect(row).toHaveAccessibleName('3. NCAA Football · SAM–HPU: In a break, score 12.0');
     expect(row).toHaveClass('ex');
-    expect(row).not.toHaveTextContent('12.0');
+    expect(row).toHaveTextContent('12.0');
   });
 
   it('says how the order works without the cut numbers', () => {

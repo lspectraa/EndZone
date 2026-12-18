@@ -56,42 +56,33 @@ const breakTile = (over = {}) =>
 
 describe('Break lower-third', () => {
   const show = (size = big) => {
-    const onBack = vi.fn();
     render(
       <BreakLowerThird
         tile={breakTile()}
         game={game('g3', { awayScore: 10, homeScore: 14 })}
         now={65_000}
         size={size}
-        isAudioTile={false}
-        heardTile={0}
-        onBack={onBack}
+        onBack={noop}
       />,
     );
-    return { onBack };
   };
 
-  it('is a lower-third band with the held score, timer, meter and evidence', () => {
+  it('is a lower-third band with the held score, timer and meter', () => {
     show();
     const band = screen.getByRole('status', { name: /Tile 3/ });
     expect(band).toHaveClass('ov', 'bk');
     expect(band.querySelector('.l3scrim')).not.toBeNull();
-    expect(band).toHaveAttribute('title', 'Muted · 94% sure · scorebug gone 3/3');
+    expect(band).toHaveAttribute('title', '94% sure · scorebug gone 3/3');
     expect(screen.getByRole('img', { name: 'Score held, CWT 10, IWS 14' })).toBeInTheDocument();
     expect(screen.getByText('1:05')).toBeInTheDocument();
     expect(band.querySelectorAll('.seg i')).toHaveLength(10);
-    expect(screen.getByText(/muted · audio on T1/)).toBeInTheDocument();
+    expect(band.querySelector('.meta')).toBeNull();
+    expect(screen.queryByText(/sound back on its own/i)).toBeNull();
+    expect(screen.queryByText(/Back in/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'It’s back' })).toBeInTheDocument();
   });
 
-  it('offers It’s back and no Listen button', () => {
-    const { onBack } = show();
-    expect(screen.getByRole('button', { name: /It’s back/ })).toHaveAttribute('aria-keyshortcuts', KEY.back);
-    fireEvent.click(screen.getByRole('button', { name: /It’s back/ }));
-    expect(onBack).toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: /Listen to/ })).toBeNull();
-  });
-
-  it('shrinks to one line on a compact tile: title, timer, It’s back', () => {
+  it('shrinks to the title and timer on a compact tile', () => {
     show(small);
     const band = screen.getByRole('status', { name: /Tile 3/ });
     expect(band).toHaveClass('cmp');
@@ -99,7 +90,6 @@ describe('Break lower-third', () => {
     expect(band.querySelector('.meta')).toBeNull();
     expect(band.querySelector('.seg')).toBeNull();
     expect(within(band).getByRole('button', { name: 'It’s back' })).toBeInTheDocument();
-    expect(within(band).queryByRole('button', { name: /Listen/ })).toBeNull();
   });
 });
 

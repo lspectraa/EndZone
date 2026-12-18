@@ -1305,7 +1305,18 @@ impl LivePoller {
                 }
                 Err(e) => {
                     if primary {
-                        self.health.record_parse_failure(now, host);
+                        // A cut-off body is a dropped download, not a document the adapter rejected.
+                        if e.incomplete_json() {
+                            self.health.record_failure(
+                                now,
+                                &FetchFailure::Offline {
+                                    host: host.to_string(),
+                                },
+                                true,
+                            );
+                        } else {
+                            self.health.record_parse_failure(now, host);
+                        }
                     }
                     // The parse error can quote the body; keep it out of messages.
                     let _ = e;

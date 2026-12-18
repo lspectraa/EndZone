@@ -399,7 +399,8 @@ describe('Multiview fullscreen', () => {
     expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeVisible();
 
     await enterFullscreen(user);
-    expect(fs.request).not.toHaveBeenCalled();
+    await waitFor(() => expect(fs!.request).toHaveBeenCalled());
+    expect(document.querySelector('.app')).toHaveAttribute('data-app-fullscreen', '1');
     expect(document.querySelector('.top')).not.toBeVisible();
     expect(document.querySelector('.ticker')).not.toBeVisible();
     expect(document.querySelector('.rail')).not.toBeVisible();
@@ -419,8 +420,8 @@ describe('Multiview fullscreen', () => {
 
     await user.keyboard('{Escape}');
     await waitFor(() => expect(document.querySelector('.app')).not.toHaveAttribute('data-fullscreen'));
-    expect(fs.request).not.toHaveBeenCalled();
-    expect(fs.exit).not.toHaveBeenCalled();
+    await waitFor(() => expect(fs!.exit).toHaveBeenCalled());
+    expect(document.querySelector('.app')).not.toHaveAttribute('data-app-fullscreen');
     expect(document.querySelector('.top')).toBeVisible();
     expect(screen.getByRole('region', { name: 'Live scores' })).toBeVisible();
     expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeVisible();
@@ -465,8 +466,8 @@ describe('Multiview fullscreen', () => {
     await user.keyboard('j');
     await screen.findByRole('heading', { level: 1, name: 'News' });
     await waitFor(() => expect(document.querySelector('.app')).not.toHaveAttribute('data-fullscreen'));
-    expect(fs!.request).not.toHaveBeenCalled();
-    expect(fs!.exit).not.toHaveBeenCalled();
+    expect(fs!.request).toHaveBeenCalled();
+    await waitFor(() => expect(fs!.exit).toHaveBeenCalled());
     expect(document.querySelector('.top')).toBeVisible();
   });
 

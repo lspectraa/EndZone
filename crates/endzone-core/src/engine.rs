@@ -1942,16 +1942,25 @@ impl Engine {
             .iter()
             .map(|t| {
                 let brk = views.get(&t.index).cloned().expect("view per tile");
-                // R1 + R2: only the audio tile is heard, and not while its game is off.
-                // R11: a final the user chose to keep watching is the one exception. The
-                // detector still reports it muted, so its own state stays honest.
+                // R1: one tile is heard. The main game (featured by the director, or held by a
+                // pin) stays on through a delay or a final. A commercial, a halftime or an
+                // intermission still mutes it. Any other tile stays quiet while its game is
+                // off. R11: a kept final is heard when it holds the audio. The detector still
+                // reports a break as muted. Mute all is applied by the player, not here.
                 let kept = brk.state == BreakState::Final && self.close_hold.contains(&t.index);
                 let closes_at = if kept {
                     None
                 } else {
                     self.final_deadline.get(&t.index).copied()
                 };
-                let audible = self.audio_tile == Some(t.index) && (!brk.muted || kept);
+                let quiet = matches!(
+                    brk.state,
+                    BreakState::Break | BreakState::Halftime | BreakState::Intermission
+                );
+                let main = out.featured == Some(t.index)
+                    && (self.director.cfg.enabled || out.pinned == Some(t.index))
+                    && !quiet;
+                let audible = main || (self.audio_tile == Some(t.index) && (!brk.muted || kept));
                 let had_audio = brk.state == BreakState::Final
                     && self.went_final.get(&t.index).copied().unwrap_or(false);
                 TileView {
@@ -4767,6 +4776,74 @@ mod tests {
             },
         );
         assert!(!e.tick(21 * 60 * 1000).tiles[0].kept);
+    }
+
+    #[test]
+    fn a_pinned_game_in_a_commercial_lets_another_game_be_heard() {
+        let mut e = engine();
+        e.tick(0);
+        assert!(e.command(500, Command::TogglePin { tile: 0 }).ok);
+        let s = into_break(&mut e, 0, "a", 1_000);
+        assert_eq!(s.tiles[0].brk.state, BreakState::Break);
+        assert!(s.tiles[0].brk.muted);
+        assert_eq!(s.pinned, Some(0));
+        assert_eq!(s.featured, Some(1));
+        assert_eq!(s.audio_tile, Some(1));
+        assert!(s.tiles[1].audible && !s.tiles[0].audible);
+        assert!(e.command(52_000, Command::ItsBack { tile: 0 }).ok);
+        let s = e.tick(52_000);
+        assert_eq!(s.tiles[0].brk.state, BreakState::Live);
+        assert_eq!(s.pinned, Some(0));
+        assert_eq!(s.featured, Some(0));
+        assert_eq!(s.audio_tile, Some(0));
+        assert!(s.tiles[0].audible);
+    }
+
+    /// With nothing else on, the director stays on this game. A commercial, a halftime or an
+    /// intermission still mutes it.
+    #[test]
+    fn the_main_game_stays_quiet_through_a_commercial_and_an_intermission() {
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        let mut a = game("a");
+        a.period = 2;
+        e.set_tiles(vec![tile(0, "a")], BTreeMap::new());
+        e.ingest_scoreboard(0, vec![a]);
+        let s = e.tick(0);
+        assert_eq!(s.featured, Some(0));
+        assert!(s.tiles[0].audible);
+
+        e.detector.mark_picture_off(0, 1_000, None);
+        let s = e.tick(2_000);
+        assert_eq!(s.tiles[0].brk.state, BreakState::Break);
+        assert_eq!(s.featured, Some(0));
+        assert!(s.tiles[0].brk.muted && !s.tiles[0].audible);
+
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        let mut a = game("a");
+        a.period = 2;
+        e.set_tiles(vec![tile(0, "a")], BTreeMap::new());
+        e.ingest_scoreboard(0, vec![a]);
+        e.tick(0);
+        e.detector
+            .mark_picture_off(0, 1_000, Some(GameStatus::Halftime));
+        let s = e.tick(2_000);
+        assert_eq!(s.tiles[0].brk.state, BreakState::Halftime);
+        assert_eq!(s.featured, Some(0));
+        assert!(s.tiles[0].brk.muted && !s.tiles[0].audible);
+
+        let mut e = Engine::new(EngineMode::Replay, EngineConfig::default());
+        let mut h = game("h");
+        h.sport = Sport::Hockey;
+        h.period = 1;
+        e.set_tiles(vec![tile(0, "h")], BTreeMap::new());
+        e.ingest_scoreboard(0, vec![h.clone()]);
+        e.tick(0);
+        h.period = 2;
+        e.ingest_scoreboard(1_000, vec![h]);
+        let s = e.tick(32_000);
+        assert_eq!(s.tiles[0].brk.state, BreakState::Intermission);
+        assert_eq!(s.featured, Some(0));
+        assert!(s.tiles[0].brk.muted && !s.tiles[0].audible);
     }
 
     #[test]

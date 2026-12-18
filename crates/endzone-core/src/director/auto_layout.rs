@@ -151,8 +151,9 @@ fn board_of(snap: &UiSnapshot) -> Vec<u8> {
 }
 
 /// Tiles that size Auto's grid. The same rule as the UI's `autoPresence` === `on`: live, likely
-/// break, and final. A commercial, halftime, intermission, or delay does not. A stream with
-/// commercial detection off, or a linear channel, is already live via [`crate::engine::TileView::layout_state`].
+/// break, and final. A commercial, halftime, intermission, or delay does not, even when the
+/// tile is pinned (a pin fills a spare slot in the UI). A stream with commercial detection off,
+/// or a linear channel, is already live via [`crate::engine::TileView::layout_state`].
 fn sizing_on(snap: &UiSnapshot) -> Vec<u8> {
     let mut tiles: Vec<u8> = snap
         .tiles
@@ -450,6 +451,27 @@ mod tests {
         let mut no_source = s.clone();
         no_source.tiles[0].source = None;
         assert_eq!(in_play(&no_source).len(), 2);
+    }
+
+    #[test]
+    fn a_pinned_commercial_halftime_or_intermission_does_not_size_the_grid() {
+        let mut s = snap(
+            0,
+            &[
+                (0, BreakState::Break, Some(10.0)),
+                (1, BreakState::Live, Some(40.0)),
+                (2, BreakState::Halftime, Some(10.0)),
+                (3, BreakState::Intermission, Some(10.0)),
+                (4, BreakState::Delay, Some(10.0)),
+            ],
+        );
+        s.tiles[0].pinned = true;
+        s.tiles[2].pinned = true;
+        s.tiles[3].pinned = true;
+        s.tiles[4].pinned = true;
+        let pick = AutoLayout::default().tick(&s, &cfg(12.0, 0));
+        assert_eq!(pick.on, vec![1]);
+        assert_eq!(pick.style, AutoStyle::MainPlus);
     }
 
     /// The engine never sends a commercial for a stream with commercial detection off or a

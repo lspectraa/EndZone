@@ -10,8 +10,9 @@ import type { DisplayMode } from './types';
 
 /**
  * App fullscreen is the OS window (the document Fullscreen API in these tests).
- * Game fullscreen is the multiview layout (`data-fullscreen`). The layout must never
- * enter or leave the window.
+ * Game fullscreen is the multiview layout (`data-fullscreen`). Entering it fullscreens
+ * the window. Leaving it restores a window this session took, and leaves one that was
+ * already fullscreen.
  */
 const deck: DisplayMode = {
   gameMode: { detected: true, signals: ['XDG_CURRENT_DESKTOP=gamescope'] },
@@ -136,7 +137,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('app fullscreen and game fullscreen stay apart', () => {
+describe('app fullscreen follows game fullscreen', () => {
   it('keeps an app-fullscreen window fullscreen through Y, F and the Dock', async () => {
     fs = installDocumentFullscreen(true);
     const { user } = await setup();
@@ -162,20 +163,25 @@ describe('app fullscreen and game fullscreen stay apart', () => {
     expectWindow(true);
   });
 
-  it('stays windowed when game fullscreen turns on and off', async () => {
+  it('fullscreens the app window with the multiview and restores it on exit', async () => {
     fs = installDocumentFullscreen(false);
     const { user } = await setup();
     await act(async () => {
       await Promise.resolve();
     });
-    expectWindow(false);
+    expect(app()).not.toHaveAttribute('data-app-fullscreen');
+    expect(fs!.request).not.toHaveBeenCalled();
 
     for (const how of ['y', 'f', 'dock'] as const) {
       await enterWith(user, how);
-      expect(app()).toHaveAttribute('data-fullscreen', '1');
-      expectWindow(false);
+      await waitFor(() => expect(app()).toHaveAttribute('data-app-fullscreen', '1'));
+      expect(fs!.on).toBe(true);
       await exitWith(user, how);
-      expectWindow(false);
+      await waitFor(() => expect(fs!.exit).toHaveBeenCalled());
+      expect(app()).not.toHaveAttribute('data-app-fullscreen');
+      expect(fs!.on).toBe(false);
+      fs!.request.mockClear();
+      fs!.exit.mockClear();
     }
   });
 

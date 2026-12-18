@@ -145,13 +145,22 @@ describe('browser bridge audio rules (mirror of engine.rs)', () => {
   });
 
   it('audibleTile matches the engine check', () => {
-    const brk = (state: 'live' | 'break' | 'final', muted: boolean) =>
-      ({ index: 2, brk: { state, muted } }) as Parameters<typeof audibleTile>[0];
+    const brk = (
+      state: 'live' | 'break' | 'halftime' | 'intermission' | 'delay' | 'final',
+      muted: boolean,
+      halftime = false,
+    ) => ({ index: 2, brk: { state, muted, halftime } }) as Parameters<typeof audibleTile>[0];
     expect(audibleTile(brk('live', false), 2, false)).toBe(true);
     expect(audibleTile(brk('live', false), 1, false)).toBe(false);
     expect(audibleTile(brk('break', true), 2, true)).toBe(false);
+    expect(audibleTile(brk('break', true), 2, false, true)).toBe(false);
+    expect(audibleTile(brk('intermission', true), 2, false, true)).toBe(false);
+    expect(audibleTile(brk('halftime', true), 2, false, true)).toBe(false);
+    expect(audibleTile(brk('break', true, true), 2, false, true)).toBe(false);
+    expect(audibleTile(brk('delay', true), 2, false, true)).toBe(true);
     expect(audibleTile(brk('final', true), 2, false)).toBe(false);
     expect(audibleTile(brk('final', true), 2, true)).toBe(true);
+    expect(audibleTile(brk('final', true), 2, false, true)).toBe(true);
     expect(audibleTile(brk('final', true), 1, true)).toBe(false);
   });
 });

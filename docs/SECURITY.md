@@ -36,9 +36,9 @@ USB ids, and its buttons and axes in the standard layout (`endzone-core/src/game
 is logged or stored, and nothing leaves the machine. The UI ignores it while the window isn't
 focused.
 App fullscreen added `window_mode` (desktop only): read the frame, enter or leave OS
-fullscreen, and restore the previous frame. The multiview's game fullscreen is in-app layout
-and does not enter or leave the OS window; it only reads the frame so a window that started
-fullscreen is known. It is not a general window API.
+fullscreen, and restore the previous frame. The multiview's game fullscreen uses that same
+command when it enters, and when it leaves a window this session fullscreened. A window that
+started fullscreen is left alone. It is not a general window API.
 The UI calls every one of them (a test checks this against `src/bridge/tauri.ts`
 and `src/bridge/mobileNative.ts`, and another checks that this page names each one):
 

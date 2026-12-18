@@ -168,6 +168,23 @@ describe('named layouts', () => {
     expect(back.order).toEqual([1]);
 
     expect(autoBoard([away(0, 'intermission'), away(1, 'halftime')], 0).order).toEqual([]);
+
+    const pin = <T extends { pinned?: boolean }>(t: T) => ({ ...t, pinned: true });
+    expect(autoPresence(pin(ad(0)))).toBe('commercial');
+    expect(autoPresence(pin(away(0, 'halftime')))).toBe('commercial');
+    expect(autoPresence(pin(away(0, 'intermission')))).toBe('commercial');
+    expect(autoPresence(pin(away(0, 'delay')))).toBe('away');
+    // One live game stays Focus. The pinned intermission does not open a bigger layout.
+    const heldPin = autoBoard([pin(away(0, 'intermission')), on(1)], 1);
+    expect(heldPin.layout).toBe('focus');
+    expect(heldPin.order).toEqual([1]);
+    // Two live games stay 1 + 3, and the pin fills a spare slot.
+    const withSpare = autoBoard([pin(away(0, 'intermission')), on(1), on(2)], 1);
+    expect(withSpare.layout).toBe('main3');
+    expect(withSpare.order).toEqual(expect.arrayContaining([0, 1, 2]));
+    const full = autoBoard([on(0), on(1), on(2), on(3), pin(ad(4))], 0, [], 'grid');
+    expect(full.layout).toBe('quad');
+    expect(full.order).not.toContain(4);
   });
 
   it('never counts a stream with commercial detection off, or a linear channel, as a commercial', () => {

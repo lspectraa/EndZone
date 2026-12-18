@@ -1038,6 +1038,24 @@ describe('MobileApp Live page (desktop Live parity)', () => {
     expect(within(nav).getByRole('button', { name: /Multiview/ })).toHaveAttribute('aria-current', 'page');
   });
 
+  it('Retry now dismisses a connection failure', async () => {
+    const ds = {
+      kind: 'offline' as const,
+      severity: 'warning' as const,
+      title: 'Offline',
+      message: "Can't reach site.api.espn.com. No scores yet. Check your connection.",
+      retryInMs: 25_000,
+      dataAgeMs: null,
+      actions: ['retry_now' as const],
+    };
+    const { user, bridge } = await setup({ ...five(T0, [100, 70, 50, 40, 10]), dataStatus: ds });
+    expect(screen.getByText('Offline')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry now' }));
+    expect(bridge.retryData).toHaveBeenCalled();
+    expect(screen.queryByText('Offline')).toBeNull();
+    expect(screen.queryByText(/Can't reach/)).toBeNull();
+  });
+
   it('a refused scoreboard retries from the banner', async () => {
     const ds = {
       kind: 'adapter_error' as const,

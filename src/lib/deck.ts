@@ -2,7 +2,8 @@
  * Steam Deck playback life (ez-002): when a tile's stream is paused or reconnected in SteamOS
  * Game Mode. There is no separate TV mode; Game Mode is a fact the shell reports
  * (`get_display_mode`). It fullscreens the OS window at startup (app fullscreen) and pauses
- * tiles nobody sees. Game fullscreen, the multiview layout, does not change that window. Pure.
+ * tiles nobody sees. Game fullscreen fullscreens a windowed app with it, and leaves a window
+ * that Game Mode already fullscreened alone. Pure.
  */
 
 /**

@@ -14,7 +14,7 @@ export const BACK = {
   settings: 70,
   /** First-run setup (Blitz ez-007): under Settings, which Menu can open over it. */
   setup: 65,
-  /** Desktop: leave game fullscreen (the multiview layout). Does not change app fullscreen. */
+  /** Desktop: leave game fullscreen, and the app window when this session fullscreened it. */
   fullscreen: 55,
   /** Desktop: Esc on a focused Controls tab tucks it (#19). */
   dockTab: 52,

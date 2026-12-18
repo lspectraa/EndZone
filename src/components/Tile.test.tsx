@@ -796,7 +796,7 @@ describe('Tile baseball bug', () => {
       baseballGame('b1', { status: 'delayed', clockLabel: 'DELAY', situationLabel: '' }),
     );
     expect(screen.getByText('Weather delay')).toBeInTheDocument();
-    expect(screen.getByText(/Back when play resumes/)).toBeInTheDocument();
+    expect(screen.queryByText(/Back when play resumes/)).toBeNull();
     expect(screen.getByRole('button', { name: /^Tile 1:/ }).getAttribute('aria-label')).toContain(
       'in a weather delay, muted',
     );
