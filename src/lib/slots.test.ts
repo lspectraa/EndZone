@@ -14,6 +14,7 @@ import {
   NAMED_LAYOUTS,
   nextLayout,
   swapInOrder,
+  type AutoTile,
   type NamedLayout,
   type Rect,
 } from './slots';
@@ -169,7 +170,7 @@ describe('named layouts', () => {
 
     expect(autoBoard([away(0, 'intermission'), away(1, 'halftime')], 0).order).toEqual([]);
 
-    const pin = <T extends { pinned?: boolean }>(t: T) => ({ ...t, pinned: true });
+    const pin = (t: AutoTile): AutoTile => ({ ...t, pinned: true });
     expect(autoPresence(pin(ad(0)))).toBe('commercial');
     expect(autoPresence(pin(away(0, 'halftime')))).toBe('commercial');
     expect(autoPresence(pin(away(0, 'intermission')))).toBe('commercial');
