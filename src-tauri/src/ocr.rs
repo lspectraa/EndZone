@@ -287,12 +287,16 @@ fn nearest_twice(gray: &[u8], w: usize, h: usize) -> Option<(Vec<u8>, usize, usi
     if w == 0 || h == 0 || gray.len() != w.saturating_mul(h) {
         return None;
     }
-    let nw = w.checked_mul(2)?;
-    let nh = h.checked_mul(2)?;
+    let factor = OCR_RETRY_SCALE as usize;
+    if factor < 2 || factor as f32 != OCR_RETRY_SCALE {
+        return None;
+    }
+    let nw = w.checked_mul(factor)?;
+    let nh = h.checked_mul(factor)?;
     let mut out = vec![0u8; nw.checked_mul(nh)?];
     for y in 0..nh {
         for x in 0..nw {
-            out[y * nw + x] = gray[(y / 2) * w + (x / 2)];
+            out[y * nw + x] = gray[(y / factor) * w + (x / factor)];
         }
     }
     Some((out, nw, nh))
@@ -771,7 +775,7 @@ mod platform {
 mod tests {
     use super::{
         decode_b64, encode_b64, looks_like_clock, nearest_twice, parse_words, place_word,
-        recognize_with, BandError, Breaker, EngineRest, Outcome, RawWord,
+        recognize_with, BandError, Breaker, EngineRest, Outcome, RawWord, OCR_RETRY_SCALE,
     };
 
     #[test]
@@ -791,6 +795,7 @@ mod tests {
     #[test]
     fn nearest_twice_repeats_each_pixel() {
         let gray = [1u8, 2, 3, 4];
+        assert_eq!(OCR_RETRY_SCALE, 2.0);
         let (out, w, h) = nearest_twice(&gray, 2, 2).expect("scaled");
         assert_eq!((w, h), (4, 4));
         assert_eq!(out, vec![1, 1, 2, 2, 1, 1, 2, 2, 3, 3, 4, 4, 3, 3, 4, 4]);
