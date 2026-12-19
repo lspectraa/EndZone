@@ -12,6 +12,11 @@
 //! A Windows PC with no OCR language installed has no text engine. Its frames go to the core
 //! reader too, and the engine is not looked for again for a minute (a language may be added
 //! while the app runs).
+//!
+//! Under a minute the scorebug writes `:51`. Windows OCR often misses that clock on the
+//! bottom band at its captured size, while the play clock beside it (`40`) is read. When the
+//! first read has no clock, the band is read again at twice the size, nearest neighbour, and
+//! only a clock word from that read is kept. A bare number is not a clock.
 
 use endzone_core::breaks::picture::ScreenWord;
 use endzone_core::engine::OcrSample;
@@ -269,6 +274,54 @@ fn scale_up(gray: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize, f32) {
         }
     }
     (out, nw, nh, 2.0)
+}
+
+/// Second Windows read of a band that came back with no clock. Nearest neighbour, so the
+/// doubled strokes stay the same pixels the first read saw.
+/// ADR-007: the game clock decides. See docs/adr/ADR-007-break-detector.md
+#[cfg(any(windows, test))]
+const OCR_RETRY_SCALE: f32 = 2.0;
+
+#[cfg(any(windows, test))]
+fn nearest_twice(gray: &[u8], w: usize, h: usize) -> Option<(Vec<u8>, usize, usize)> {
+    if w == 0 || h == 0 || gray.len() != w.saturating_mul(h) {
+        return None;
+    }
+    let nw = w.checked_mul(2)?;
+    let nh = h.checked_mul(2)?;
+    let mut out = vec![0u8; nw.checked_mul(nh)?];
+    for y in 0..nh {
+        for x in 0..nw {
+            out[y * nw + x] = gray[(y / 2) * w + (x / 2)];
+        }
+    }
+    Some((out, nw, nh))
+}
+
+/// A clock word: `:51`, `.51`, `0:51`, `12:34`, `8.52`. Bare seconds are a play clock or a
+/// score until a colon is there, so `40` does not count.
+#[cfg(any(windows, test))]
+fn looks_like_clock(text: &str) -> bool {
+    let t = text.trim();
+    if let Some(rest) = t.strip_prefix(':').or_else(|| t.strip_prefix('.')) {
+        return short_clock_secs(rest);
+    }
+    let Some((mins, rest)) = t.split_once(':').or_else(|| t.split_once('.')) else {
+        return false;
+    };
+    if mins.is_empty() || mins.len() > 3 || !mins.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    short_clock_secs(rest)
+}
+
+#[cfg(any(windows, test))]
+fn short_clock_secs(rest: &str) -> bool {
+    let secs = match rest.split_once('.') {
+        Some((secs, frac)) if frac.len() == 1 && frac.chars().all(|c| c.is_ascii_digit()) => secs,
+        _ => rest,
+    };
+    (1..=2).contains(&secs.len()) && secs.chars().all(|c| c.is_ascii_digit())
 }
 
 /// Sextet value of each base64 byte; 0xFF for `=` and anything else outside the alphabet.
@@ -548,8 +601,35 @@ mod platform {
         w: usize,
         h: usize,
     ) -> windows::core::Result<Vec<RawWord>> {
-        let (pixels, w, h, scale) = super::scale_up(gray, w, h);
-        let bgra = gray_bgra(&pixels);
+        let (pixels, sw, sh, scale) = super::scale_up(gray, w, h);
+        let mut words = recognize_pixels(engine, &pixels, sw, sh, scale)?;
+        // The captured bottom band often drops `:51` and still reads the play clock.
+        // A second read at twice the size finds that clock. Bare numbers stay out.
+        // ADR-007: the game clock decides. See docs/adr/ADR-007-break-detector.md
+        if scale == 1.0 && !words.iter().any(|word| super::looks_like_clock(&word.text)) {
+            if let Some((big, bw, bh)) = super::nearest_twice(gray, w, h) {
+                if let Ok(again) = recognize_pixels(engine, &big, bw, bh, super::OCR_RETRY_SCALE) {
+                    for word in again {
+                        if super::looks_like_clock(&word.text)
+                            && !words.iter().any(|seen| seen.text == word.text)
+                        {
+                            words.push(word);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(words)
+    }
+
+    fn recognize_pixels(
+        engine: &OcrEngine,
+        gray: &[u8],
+        w: usize,
+        h: usize,
+        scale: f32,
+    ) -> windows::core::Result<Vec<RawWord>> {
+        let bgra = gray_bgra(gray);
         let buffer = CryptographicBuffer::CreateFromByteArray(&bgra)?;
         let bitmap = SoftwareBitmap::CreateCopyFromBuffer(
             &buffer,
@@ -690,9 +770,31 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::{
-        decode_b64, encode_b64, parse_words, place_word, recognize_with, BandError, Breaker,
-        EngineRest, Outcome, RawWord,
+        decode_b64, encode_b64, looks_like_clock, nearest_twice, parse_words, place_word,
+        recognize_with, BandError, Breaker, EngineRest, Outcome, RawWord,
     };
+
+    #[test]
+    fn a_clock_word_needs_a_colon_and_a_bare_play_clock_does_not_count() {
+        assert!(looks_like_clock(":51"));
+        assert!(looks_like_clock(".51"));
+        assert!(looks_like_clock("0:51"));
+        assert!(looks_like_clock("12:34"));
+        assert!(looks_like_clock("8.52"));
+        assert!(looks_like_clock("4:06.1"));
+        assert!(!looks_like_clock("40"));
+        assert!(!looks_like_clock("51"));
+        assert!(!looks_like_clock("2ND"));
+        assert!(!looks_like_clock("11-2"));
+    }
+
+    #[test]
+    fn nearest_twice_repeats_each_pixel() {
+        let gray = [1u8, 2, 3, 4];
+        let (out, w, h) = nearest_twice(&gray, 2, 2).expect("scaled");
+        assert_eq!((w, h), (4, 4));
+        assert_eq!(out, vec![1, 1, 2, 2, 1, 1, 2, 2, 3, 3, 4, 4, 3, 3, 4, 4]);
+    }
 
     #[test]
     fn base64_round_trips_for_the_android_plugin() {

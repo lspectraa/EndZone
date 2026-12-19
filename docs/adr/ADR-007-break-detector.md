@@ -152,3 +152,21 @@ Commercial detection is explicit per sport.
 A final is still a break state. It leaves the grid on its own after 5:00 unless the user keeps
 watching (ADR-016). The detector does not start that countdown; the engine does, from the
 injected clock.
+
+## Update (2026-12-18): a clock under a minute
+
+Under a minute the scorebug writes `:51`, with no leading zero. Windows OCR often misses that
+clock on the bottom band at its captured size, and the play clock beside it (`40`) is the
+number that comes back. When the first read has no clock, the shell reads the band again at
+twice the size and keeps only a clock word from that read (`looks_like_clock` in
+`src-tauri/src/ocr.rs`). A bare `40` is not kept.
+
+The text engine may also drop the leading colon and return `51`. The picture watch puts the
+colon back only when the frame shows one packed against those digits
+(`restore_subminute_clock` in `breaks/picture.rs`). A nearby number joins the clock only when
+it is packed against the colon the same way. `.51` is the same clock with the colon read as a
+dot. Bare seconds with no packed colon stay a number, so the play clock does not become the
+game clock.
+
+Code anchors: `src-tauri/src/ocr.rs` (`looks_like_clock`),
+`crates/endzone-core/src/breaks/picture.rs` (`restore_subminute_clock`, `clock_from_tokens`).

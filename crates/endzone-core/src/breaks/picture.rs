@@ -12,7 +12,11 @@
 //!    clock does not erase the bug. A glass scorebug is different: the panel is translucent,
 //!    so the picture shows through and the plate moves, while the bright clock strokes stay
 //!    in place. Those held strokes count as the scorebug too. When the shell supplies a read from the system text
-//!    engine, that read is the number, the clock, and the score. Two times in one read
+//!    engine, that read is the number, the clock, and the score. Under a minute the
+//!    bug often writes `:51` with no leading zero, and the text engine may drop that
+//!    colon and return `51`. The colon is put back only when the picture shows one
+//!    packed against those digits. A nearby number, such as the play clock, stays out
+//!    unless it is packed against the colon the same way. Two times in one read
 //!    (the game clock and a shot or play clock) keep the time nearer the feed. The
 //!    built-in reader runs only for a frame that arrived with no read. Once the box is
 //!    known it is saved on the tile, and later samples read only that area of the stream.
@@ -1396,7 +1400,10 @@ fn read_scorebug(
         let mut texts_in_row = Vec::new();
         let mut row_best: Option<(i32, ReadFound)> = None;
         for group in groups {
-            let texts: Vec<String> = group.iter().map(|(_, w)| w.text.clone()).collect();
+            let texts: Vec<String> = group
+                .iter()
+                .map(|(at, w)| restore_subminute_clock(frame, *at, &w.text))
+                .collect();
             // The feed breaks a game-clock / play-clock tie inside this group only.
             // A time from another group (a ticker, a different bug) cannot replace it.
             let line = parse_read_words(&texts, feed);
@@ -2386,6 +2393,185 @@ fn segment_marks(crop: &GrayFrame) -> Vec<InkSlot> {
     glyphs
 }
 
+/// Put the leading colon back on a sub-minute clock the text engine returned as bare seconds.
+/// The play clock beside it is also bare seconds, and it has no colon packed against it.
+/// ADR-007: the game clock decides. See docs/adr/ADR-007-break-detector.md
+fn restore_subminute_clock(frame: &GrayFrame, at: PxBox, text: &str) -> String {
+    let canon = canonical_word(text);
+    if is_clock_token(&canon) {
+        return text.to_string();
+    }
+    if short_seconds(&canon).is_some() && packed_colon_before(frame, at) {
+        format!(":{canon}")
+    } else {
+        text.to_string()
+    }
+}
+
+/// How far a stroke must sit from the plate before it counts as ink.
+const COLON_CONTRAST: u8 = 36;
+/// A colon is at most this many pixels wide. A digit, including "1", is wider.
+const COLON_MAX_W: usize = 2;
+/// Smallest gap that still counts as packed against the seconds.
+const COLON_TIGHT_MIN: usize = 3;
+
+/// A colon is two stacked dots, narrower than a digit, packed against the seconds.
+/// Windows OCR often drops that leading colon on `:51`, and the play clock beside it
+/// has no colon of its own. Downscaled colon dots are dim, so ink is measured against
+/// the plate rather than a fixed bright floor.
+fn packed_colon_before(frame: &GrayFrame, at: PxBox) -> bool {
+    if at.w == 0 || at.h < 4 || frame.width == 0 || frame.height == 0 {
+        return false;
+    }
+    let plate = plate_level(frame, at);
+    let dark = plate >= 128;
+    let x1 = (at.x + at.w).min(frame.width);
+    let y0 = at.y.saturating_sub(1);
+    let y1 = (at.y + at.h + 1).min(frame.height);
+    if x1 <= at.x || y1 <= y0 + 3 {
+        return false;
+    }
+    // A colon is a thin mark. A "1" is wider than that, and it is not a colon.
+    let max_colon_w = COLON_MAX_W;
+    let tight = (at.h / 2).max(COLON_TIGHT_MIN);
+    let cols = ink_columns(
+        frame,
+        at.x.saturating_sub(tight + max_colon_w),
+        x1,
+        y0,
+        y1,
+        plate,
+        dark,
+    );
+    let Some(digit_left) = digit_left(&cols, at.x) else {
+        return false;
+    };
+    let digit_span = cols
+        .iter()
+        .find(|(x, _)| *x == digit_left)
+        .map(|(_, rows)| row_span(rows))
+        .unwrap_or(at.h);
+    let mut i = 0;
+    while i < cols.len() {
+        if cols[i].0 >= digit_left {
+            break;
+        }
+        let start = cols[i].0;
+        let mut end = start;
+        let mut rows = cols[i].1.clone();
+        let mut j = i + 1;
+        while j < cols.len()
+            && cols[j].0 <= end + 1
+            && cols[j].0 < digit_left
+            && cols[j].0 - start < max_colon_w
+        {
+            end = cols[j].0;
+            rows.extend(cols[j].1.iter().copied());
+            j += 1;
+        }
+        let width = end - start + 1;
+        let gap = digit_left.saturating_sub(end + 1);
+        if width <= max_colon_w && gap <= tight && is_colon(&rows, digit_span) {
+            return true;
+        }
+        i = j.max(i + 1);
+    }
+    false
+}
+
+fn stroke(p: u8, plate: u8, dark: bool) -> bool {
+    if dark {
+        plate.saturating_sub(p) >= COLON_CONTRAST
+    } else {
+        p.saturating_sub(plate) >= COLON_CONTRAST
+    }
+}
+
+fn plate_level(frame: &GrayFrame, at: PxBox) -> u8 {
+    let mut vals = Vec::new();
+    let x1 = (at.x + at.w).min(frame.width);
+    let y1 = (at.y + at.h).min(frame.height);
+    for y in at.y..y1 {
+        for x in at.x..x1 {
+            vals.push(frame.get(x, y));
+        }
+    }
+    if vals.is_empty() {
+        return 0;
+    }
+    vals.sort_unstable();
+    // A tight digit box is mostly stroke. The plate is the darker quartile.
+    vals[vals.len() / 4]
+}
+
+fn ink_columns(
+    frame: &GrayFrame,
+    x0: usize,
+    x1: usize,
+    y0: usize,
+    y1: usize,
+    plate: u8,
+    dark: bool,
+) -> Vec<(usize, Vec<usize>)> {
+    let mut cols = Vec::new();
+    let x1 = x1.min(frame.width);
+    let y1 = y1.min(frame.height);
+    for x in x0.min(frame.width)..x1 {
+        let rows: Vec<usize> = (y0..y1)
+            .filter(|&y| stroke(frame.get(x, y), plate, dark))
+            .collect();
+        if !rows.is_empty() {
+            cols.push((x, rows));
+        }
+    }
+    cols
+}
+
+/// Left edge of the seconds inside the OCR box.
+fn digit_left(cols: &[(usize, Vec<usize>)], box_x: usize) -> Option<usize> {
+    cols.iter().map(|c| c.0).find(|&x| x >= box_x)
+}
+
+fn row_span(rows: &[usize]) -> usize {
+    match (rows.iter().min(), rows.iter().max()) {
+        (Some(a), Some(b)) => b - a + 1,
+        _ => 0,
+    }
+}
+
+/// Two dots with a gap, or a short bar the downscale smeared those dots into.
+/// A digit is taller than that bar.
+fn is_colon(rows: &[usize], digit_span: usize) -> bool {
+    if stacked_dots(rows) {
+        return true;
+    }
+    let span = row_span(rows);
+    rows.len() >= 2 && span >= 3 && span < digit_span
+}
+
+fn stacked_dots(rows: &[usize]) -> bool {
+    if rows.len() < 2 {
+        return false;
+    }
+    let mut ys = rows.to_vec();
+    ys.sort_unstable();
+    ys.dedup();
+    let mut clusters = 1usize;
+    let mut run = 1usize;
+    let mut tallest = 1usize;
+    for pair in ys.windows(2) {
+        if pair[1] == pair[0] + 1 {
+            run += 1;
+            tallest = tallest.max(run);
+        } else if pair[1] > pair[0] + 1 {
+            clusters += 1;
+            run = 1;
+        }
+    }
+    // Two short dots with a gap. A digit stroke with a hole is taller than a dot.
+    clusters == 2 && tallest <= 2 && ys[ys.len() - 1] >= ys[0] + 3
+}
+
 /// Digits that sit against a colon. No colon means the crop is not a clock.
 fn segment_clock(crop: &GrayFrame) -> Option<Vec<Glyph>> {
     let marks = segment_marks(crop);
@@ -2631,7 +2817,70 @@ fn parse_row(toks: &[text::Token], feed: Option<u32>) -> LineRead {
     if !cur.is_empty() {
         words.push(cur);
     }
-    line_from_words(&words, feed)
+    let mut line = line_from_words(&words, feed);
+    // The colon, not a glued neighbour, decides the clock. `:51` then `40` stays `:51`
+    // even when a small gap made the row reader pack them into one word.
+    if let Some(secs) = clock_from_tokens(toks, feed) {
+        line.clock = Some(secs);
+        line.clocks = line.clocks.max(1);
+    }
+    line
+}
+
+/// Clock from a colon and the digits packed against it. A number with a wider gap
+/// is the play clock or a score, and it does not join.
+/// ADR-007: the game clock decides. See docs/adr/ADR-007-break-detector.md
+fn clock_from_tokens(toks: &[text::Token], feed: Option<u32>) -> Option<u32> {
+    let mut ordered = toks.to_vec();
+    ordered.sort_by_key(|t| t.x);
+    let mut times = Vec::new();
+    for (i, tok) in ordered.iter().enumerate() {
+        if tok.ch != ':' {
+            continue;
+        }
+        let mut mins = String::new();
+        let mut k = i;
+        while k > 0 && mins.len() < 3 {
+            let prev = &ordered[k - 1];
+            if !prev.ch.is_ascii_digit() || !tokens_packed(prev, &ordered[k]) {
+                break;
+            }
+            mins.insert(0, prev.ch);
+            k -= 1;
+        }
+        let mut secs = String::new();
+        let mut n = i + 1;
+        while n < ordered.len() && secs.len() < 2 {
+            let next = &ordered[n];
+            let prev = &ordered[n - 1];
+            if !next.ch.is_ascii_digit() || !tokens_packed(prev, next) {
+                break;
+            }
+            secs.push(next.ch);
+            n += 1;
+        }
+        if secs.is_empty() {
+            continue;
+        }
+        let text = if mins.is_empty() {
+            format!(":{secs}")
+        } else {
+            format!("{mins}:{secs}")
+        };
+        if let Some(secs) = clock_marked(&text).or_else(|| clock_tenths(&text)) {
+            times.push(secs);
+        } else if feed.is_some_and(|f| f > COUNT_DOWN_MAX_SECS) {
+            if let Some(secs) = clock_marked_long(&text) {
+                times.push(secs);
+            }
+        }
+    }
+    choose_clock(&times, feed)
+}
+
+fn tokens_packed(left: &text::Token, right: &text::Token) -> bool {
+    let gap = right.x.saturating_sub(left.x.saturating_add(left.w));
+    gap <= left.w.max(right.w).max(2)
 }
 
 /// Words from the system text engine. A colon may arrive as its own word or as a dot.
@@ -2701,6 +2950,13 @@ fn canonical_word(w: &str) -> String {
         } else {
             ".".into()
         };
+    }
+    // ".51" is ":51" with the leading colon read as a dot. Trimming the dot would
+    // leave bare seconds, and those are not a clock.
+    if let Some(rest) = upper.strip_prefix('.') {
+        if short_seconds(rest).is_some() {
+            return format!(":{rest}");
+        }
     }
     let trimmed = upper
         .trim_matches(|c: char| matches!(c, '.' | ',' | '!' | '?' | '"' | '\'' | '|' | '·'))
@@ -3039,12 +3295,12 @@ fn is_teamish(w: &str) -> bool {
 
 /// The game clock in one scorebug read.
 ///
-/// A clock has a colon (`11:04`, `:25`, `:25.4`). Two scores sitting next to each
-/// other (`10` then `38`) are not `10:38`, and a run of digits with no colon
-/// (`1104`, `1038`) is not one either. A power-play clock and a score read next
-/// to shots on goal do not count. When that leaves two times — the game clock
-/// and a shot or play clock — the one nearer `feed` is kept. With no feed, the
-/// last time stands.
+/// A clock has a colon (`11:04`, `:25`, `:25.4`). Under a minute the bug may omit
+/// the leading zero (`:51`). Two scores sitting next to each other (`10` then `38`)
+/// are not `10:38`, and a run of digits with no colon (`1104`, `1038`) is not one
+/// either. A power-play clock and a score read next to shots on goal do not count.
+/// When that leaves two times — the game clock and a shot or play clock — the one
+/// nearer `feed` is kept. With no feed, the last time stands.
 ///
 /// A soccer clock counts up past 20:00 ("67:12"). A time that long is only taken when the
 /// feed's own clock is past 20:59 too, so a count-down sport never reads one.
@@ -3147,9 +3403,9 @@ fn clock_pair(mins: &str, secs: &str) -> Option<u32> {
     (s < 60 && m <= 20).then_some(m * 60 + s)
 }
 
-/// A clock under a minute, written `:25.4`, `:25`, or `25.4`.
+/// A clock under a minute, written `:25.4`, `:25`, `.25`, or `25.4`.
 fn clock_tenths(w: &str) -> Option<u32> {
-    if let Some(body) = w.strip_prefix(':') {
+    if let Some(body) = w.strip_prefix(':').or_else(|| w.strip_prefix('.')) {
         let secs = body.split_once('.').map(|(s, _)| s).unwrap_or(body);
         return short_seconds(secs);
     }
@@ -5001,5 +5257,72 @@ mod tests {
             (delay as i64 - 40_000).abs() <= 5_000,
             "delay {delay} not within 5s of 40s"
         );
+    }
+
+    fn clock_word(
+        text: &str,
+        x: usize,
+        y: usize,
+        w: usize,
+        h: usize,
+        fw: usize,
+        fh: usize,
+    ) -> ScreenWord {
+        ScreenWord {
+            text: text.into(),
+            x: x as f32 / fw as f32,
+            y: y as f32 / fh as f32,
+            w: w as f32 / fw as f32,
+            h: h as f32 / fh as f32,
+        }
+    }
+
+    #[test]
+    fn a_subminute_clock_keeps_its_colon_and_ignores_a_loose_neighbour() {
+        // The bug writes `:51`, not `0:51`. The text engine may drop the colon.
+        let shown = read_line(&mut PictureWatch::default(), &["2ND", ":51", "40"]);
+        assert_eq!(shown.clock_secs, Some(51));
+        let dotted = read_line(&mut PictureWatch::default(), &["2ND", ".51", "40"]);
+        assert_eq!(dotted.clock_secs, Some(51));
+        let split = read_line(&mut PictureWatch::default(), &["2ND", ":", "51", "40"]);
+        assert_eq!(split.clock_secs, Some(51));
+
+        // Bare seconds with no colon in the picture are not a clock. The play clock
+        // beside them is the same kind of number.
+        let bare = read_line(&mut PictureWatch::default(), &["2ND", "51", "40"]);
+        assert!(bare.clock_secs.is_none());
+
+        let mut frame = GrayFrame::filled(220, 108, 30);
+        crate::breaks::text::paint(&mut frame, 8, 90, ":51 40");
+        let toks = crate::breaks::text::tokens(&frame, &[None; 10]);
+        let five = toks.iter().find(|t| t.ch == '5').expect("seconds");
+        let four = toks.iter().find(|t| t.ch == '4').expect("play clock");
+        let words = [
+            clock_word("2ND", 8, 90, 18, 8, 220, 108),
+            clock_word("51", five.x, five.y, 12, five.h.max(7), 220, 108),
+            clock_word("40", four.x, four.y, 12, four.h.max(7), 220, 108),
+        ];
+        let up = PictureWatch::default().push_read(&frame, Some(&words), None);
+        assert_eq!(up.clock_secs, Some(51));
+
+        // The play clock has no colon packed against it, so those digits stay a number.
+        let only_play = [clock_word(
+            "40",
+            four.x,
+            four.y,
+            12,
+            four.h.max(7),
+            220,
+            108,
+        )];
+        let play = PictureWatch::default().push_read(&frame, Some(&only_play), None);
+        assert!(play.clock_secs.is_none());
+
+        // Built-in tokens: the play clock is close, and it still does not join `:51`.
+        let line = parse_tokens(&toks, None);
+        assert_eq!(line.clock, Some(51));
+        let mut watch = PictureWatch::default();
+        let _ = watch.push(&frame);
+        assert_eq!(watch.push(&frame).clock_secs, Some(51));
     }
 }
