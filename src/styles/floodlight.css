@@ -1955,27 +1955,90 @@
   margin: 8px 0;
   color: var(--ink);
 }
-.sb-yard {
-  position: relative;
-  flex: 1;
-  min-width: 140px;
-  height: 28px;
-  background: #1c3d22;
+/* Football uses the sideline field (ez-018) instead of a one-line strip. */
+.sbar.sb-football:not(.idle) {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
 }
-.sb-yard .ball {
-  position: absolute;
-  top: 4px;
-  width: 10px;
-  height: 16px;
-  background: var(--amber);
+.field-ind {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
 }
-.sb-yard .rz {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 0;
-  width: 18%;
-  background: rgba(180, 40, 40, 0.45);
+.field-ind .band {
+  fill: var(--field-band);
+}
+.field-ind .rz {
+  fill: var(--field-rz);
+}
+.field-ind .yl {
+  stroke: var(--field-line);
+}
+.field-ind .yl5 {
+  stroke: var(--field-five);
+}
+.field-ind .hash {
+  stroke: var(--field-hash);
+}
+.field-ind .goal,
+.field-ind .lace {
+  stroke: var(--monogram-ink);
+}
+.field-ind .num {
+  fill: var(--field-num);
+  font-family: var(--f-disp);
+  font-weight: 700;
+}
+.field-ind .ez-name,
+.field-ind .t-dd,
+.field-ind .t-rz,
+.field-ind .t-poss {
+  font-family: var(--f-disp);
+  font-weight: 800;
+}
+.field-ind .ez-name,
+.field-ind .t-rz {
+  fill: var(--monogram-ink);
+}
+.field-ind .t-dd,
+.field-ind .t-poss,
+.field-ind .plate-arrow {
+  fill: var(--on-paper);
+}
+.field-ind .t-at,
+.field-ind .t-clk {
+  font-family: var(--f-num);
+  font-weight: 700;
+}
+.field-ind .t-at {
+  fill: var(--paper);
+}
+.field-ind .t-clk {
+  fill: var(--amber-2);
+}
+.field-ind .plate-paper {
+  fill: var(--paper);
+}
+.field-ind .plate-ink {
+  fill: var(--field-plate);
+}
+.field-ind .plate-rz {
+  fill: var(--tally);
+}
+.field-ind .los {
+  stroke: var(--field-los);
+}
+.field-ind .ltg {
+  stroke: var(--field-ltg);
+}
+.field-ind .outline {
+  stroke: var(--field-outline);
+}
+.field-ind .ball {
+  fill: var(--amber);
+  stroke: var(--amber-ink);
 }
 .sx-b {
   display: block;

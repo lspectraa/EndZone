@@ -3,15 +3,154 @@ import { describe, expect, it } from 'vitest';
 import { game } from '../test/fixtures';
 import { SituationBar } from './SituationBar';
 
+const eru = { id: 'eru', abbr: 'ERU', name: 'Ember Ridge', color: '#e05a7a', rank: 6 as number | null };
+const lks = { id: 'lks', abbr: 'LKS', name: 'Lakeshire', color: '#5aa0e0', rank: null };
+
+function lineX(el: Element | null, attr: 'x1' | 'x2') {
+  return Number(el?.getAttribute(attr));
+}
+
 describe('SituationBar', () => {
-  it('draws the football strip, the ball and the red zone', () => {
+  it('draws the sideline field, the ball on the line of scrimmage, and the red zone', () => {
     const { container } = render(<SituationBar game={game('g')} />);
-    expect(screen.getByText('1st & Goal')).toBeInTheDocument();
-    expect(screen.getByText(/CWT ball/)).toBeInTheDocument();
-    const ball = container.querySelector('.ball');
+    expect(screen.getByText('1ST & GOAL')).toBeInTheDocument();
+    expect(screen.getByText('CWT BALL')).toBeInTheDocument();
+    expect(screen.getByText('RED ZONE')).toBeInTheDocument();
+    const ball = container.querySelector('[data-ball]');
+    const los = container.querySelector('[data-los]');
     expect(ball).toHaveAttribute('data-spot', '96');
-    expect(ball).toHaveStyle({ left: '88.64%' });
-    expect(container.querySelector('[data-rz="1"]')).toBeTruthy();
+    expect(Number(ball?.getAttribute('cx'))).toBeCloseTo((lineX(los, 'x1') + lineX(los, 'x2')) / 2, 1);
+    expect(container.querySelector('[data-rz]')).toHaveAttribute('data-from', '80');
+    expect(container.querySelector('[data-rz]')).toHaveAttribute('data-to', '100');
+    expect(container.querySelector('[data-arrow]')).toHaveAttribute('data-dir', '1');
+  });
+
+  it('puts the line to gain on the goal line for goal-to-go, on the side being attacked', () => {
+    const away = game('g', {
+      away: eru,
+      home: lks,
+      situationLabel: '1st & Goal · LKS 6',
+      possession: 'away',
+      redZone: true,
+    });
+    const { container, rerender } = render(<SituationBar game={away} />);
+    const goal = container.querySelector('[data-goal="100"]');
+    const ltg = container.querySelector('[data-ltg]');
+    expect(ltg).toHaveAttribute('data-ltg', '100');
+    expect(lineX(ltg, 'x1')).toBeCloseTo(lineX(goal, 'x1'), 1);
+    expect(lineX(ltg, 'x2')).toBeCloseTo(lineX(goal, 'x2'), 1);
+    expect(container.querySelector('[data-arrow]')).toHaveAttribute('data-dir', '1');
+    expect(container.querySelector('[data-rz]')).toHaveAttribute('data-from', '80');
+
+    rerender(
+      <SituationBar
+        game={game('g', {
+          away: eru,
+          home: lks,
+          situationLabel: '1st & Goal · ERU 6',
+          possession: 'home',
+          redZone: true,
+        })}
+      />,
+    );
+    const near = container.querySelector('[data-goal="0"]');
+    const back = container.querySelector('[data-ltg]');
+    expect(back).toHaveAttribute('data-ltg', '0');
+    expect(lineX(back, 'x1')).toBeCloseTo(lineX(near, 'x1'), 1);
+    expect(container.querySelector('[data-arrow]')).toHaveAttribute('data-dir', '-1');
+    expect(container.querySelector('[data-rz]')).toHaveAttribute('data-from', '0');
+    expect(container.querySelector('[data-rz]')).toHaveAttribute('data-to', '20');
+    expect(screen.getByText('LKS BALL')).toBeInTheDocument();
+  });
+
+  it('steps a numbered distance toward the goal the offence is driving to', () => {
+    const { container } = render(
+      <SituationBar
+        game={game('g', {
+          away: eru,
+          home: lks,
+          situationLabel: '4th & 2 · ERU 21',
+          possession: 'home',
+          redZone: false,
+          clockLabel: 'Q3 7:01',
+        })}
+      />,
+    );
+    expect(container.querySelector('[data-los]')).toHaveAttribute('data-spot', '21');
+    expect(container.querySelector('[data-ltg]')).toHaveAttribute('data-ltg', '19');
+    expect(container.querySelector('[data-arrow]')).toHaveAttribute('data-dir', '-1');
+    expect(screen.getByText('4TH & 2')).toBeInTheDocument();
+    expect(screen.getByText('AT ERU 21')).toBeInTheDocument();
+    expect(screen.getByText('Q3 7:01')).toBeInTheDocument();
+    expect(screen.queryByText('RED ZONE')).toBeNull();
+    const arrow = container.querySelector('[data-arrow] line');
+    expect(lineX(arrow, 'x2')).toBeLessThan(lineX(arrow, 'x1'));
+  });
+
+  it('points the other way when the away team has the ball', () => {
+    const { container } = render(
+      <SituationBar
+        game={game('g', {
+          away: eru,
+          home: lks,
+          situationLabel: '2nd & 7 · LKS 38',
+          possession: 'away',
+          redZone: false,
+        })}
+      />,
+    );
+    expect(container.querySelector('[data-los]')).toHaveAttribute('data-spot', '62');
+    expect(container.querySelector('[data-ltg]')).toHaveAttribute('data-ltg', '69');
+    const arrow = container.querySelector('[data-arrow] line');
+    expect(lineX(arrow, 'x2')).toBeGreaterThan(lineX(arrow, 'x1'));
+    expect(screen.getByText('ERU BALL')).toBeInTheDocument();
+  });
+
+  it('keeps the clock plate on desktop and leaves it off the phone', () => {
+    const g = game('g', {
+      away: eru,
+      home: lks,
+      situationLabel: '4th & 2 · ERU 21',
+      possession: 'home',
+      clockLabel: 'Q3 7:01',
+      redZone: false,
+    });
+    const { container, rerender } = render(<SituationBar game={g} />);
+    expect(container.querySelector('[data-clock]')).toHaveTextContent('Q3 7:01');
+    rerender(<SituationBar game={g} mob />);
+    expect(container.querySelector('[data-clock]')).toBeNull();
+    expect(screen.getByText('4TH & 2')).toBeInTheDocument();
+  });
+
+  it('does not draw a line of scrimmage when there is no live down', () => {
+    const { container, rerender } = render(
+      <SituationBar
+        game={game('g', {
+          away: eru,
+          home: lks,
+          situationLabel: 'Kickoff · ERU 35',
+          possession: 'away',
+          redZone: false,
+        })}
+      />,
+    );
+    expect(container.querySelector('.field-ind')).toBeNull();
+    expect(container.querySelector('[data-los]')).toBeNull();
+    expect(screen.getByText('Kickoff · ERU 35')).toBeInTheDocument();
+    rerender(
+      <SituationBar
+        game={game('g', { situationLabel: 'Punt · LKS 42', possession: 'home', redZone: false })}
+      />,
+    );
+    expect(container.querySelector('.field-ind')).toBeNull();
+    expect(screen.getByText('Punt · LKS 42')).toBeInTheDocument();
+    rerender(
+      <SituationBar
+        game={game('g', { situationLabel: 'Try (PAT) · JFS 3', possession: 'home', redZone: false })}
+      />,
+    );
+    expect(container.querySelector('[data-los]')).toBeNull();
+    expect(screen.getByText('Try (PAT) · JFS 3')).toBeInTheDocument();
   });
 
   it('goes idle in a break or at halftime', () => {
