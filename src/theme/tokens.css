@@ -226,6 +226,19 @@
   --soft-shadow: rgba(0, 0, 0, 0.6);
   --field-green: #123a22;
   --field-ball: #e2b07a;
+  /* ez-018 B · sideline camera field. Locked colours from the round 2 drawing. */
+  --field-los: #3d8bff;
+  --field-ltg: #ffd23a;
+  --field-turf-far: #1d5229;
+  --field-turf-near: #2f7a40;
+  --field-band: rgba(255, 255, 255, 0.05);
+  --field-line: rgba(255, 255, 255, 0.6);
+  --field-five: rgba(255, 255, 255, 0.25);
+  --field-hash: rgba(255, 255, 255, 0.4);
+  --field-outline: rgba(255, 255, 255, 0.45);
+  --field-num: rgba(255, 255, 255, 0.85);
+  --field-plate: rgba(5, 6, 8, 0.9);
+  --field-rz: rgba(255, 82, 71, 0.32);
   --monogram-ink: #fff;
   /* type */
   --f-ui: 'EZ Geist', 'Geist', 'Inter', system-ui, sans-serif;
