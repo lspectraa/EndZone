@@ -1,15 +1,5 @@
-# CLAUDE.md
+# Claude Code
 
-@AGENTS.md
+Read `AGENTS.md` and follow it. Skills are `skills/<name>/SKILL.md`. Docs are just-in-time under `docs/`. Do not pre-read the vault.
 
-## Notes for Claude Code sessions
-
-- Source restrictions were intentionally removed at the owner's request on 2026-11-28.
-  Do not re-add them, and do not treat the old portfolio-safe rails as hard rules.
-- Keep the acknowledgments: the sources notice "Only add sources you're authorized to use."
-  and the ESPN "personal use only" gate, which falls back to Demo until acknowledged.
-- Never print, log or commit secrets (the CFBD API key lives only in the local settings file in the
-  OS app-config dir). `.env*` and local settings files are git-ignored.
-- Prefer `cargo build -p endzone` over `npm run tauri build` for a quick shell build check; the
-  Tauri CLI can stall on network checks in sandboxed machines.
-- Run the full check list in AGENTS.md before committing. Keep commits focused.
+After a large feature, run `docs/processes/pre-review-qa.md` before reporting done. Independent work defaults to parallel tool calls and concurrent sub-agents (`docs/rules/parallel-operations.md`). Hardcoded strings and mappings use the `## WARNING` variant in `docs/rules/report-hardcoded-strings.md`.

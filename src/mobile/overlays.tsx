@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { TeamLogo } from '../components/TeamLogo';
 import { QUALITIES, type Quality } from '../lib/multiview';
+import { PICTURE_MODES, pictureHint, pictureLabel, type PictureMode } from '../lib/picture';
 import type { GameView, Settings, TileView, UiSnapshot } from '../types';
 import { Icon, Meter, Segmented, Sheet, Switch, type IconName } from './parts';
 import type { NativeView } from './lib/useNativeMedia';
-import type { LayoutChoice } from './lib/tileSlots';
+import { MAX_MOBILE_TILES, type LayoutChoice } from './lib/tileSlots';
 import { gameFor, playableHere, scoreLine, statusLine, tileName } from './lib/view';
 
 /** Control deck: EndZone volume (over the phone's media volume), audio, score sync, director, layout, view. */
@@ -12,6 +13,8 @@ export function ControlsSheet({
   snap,
   settings,
   listening,
+  syncTile = null,
+  captions,
   layout,
   quality,
   native,
@@ -23,10 +26,14 @@ export function ControlsSheet({
   onFollow,
   onLayout,
   onQuality,
+  onCaptions,
 }: {
   snap: UiSnapshot;
   settings: Settings;
   listening: number | null;
+  /** Score sync for this tile (the tile menu's Score sync); else the listening tile. */
+  syncTile?: number | null;
+  captions: boolean;
   layout: LayoutChoice;
   quality: Quality;
   native: NativeView;
@@ -38,10 +45,51 @@ export function ControlsSheet({
   onFollow: (tile: number, on: boolean) => void;
   onLayout: (l: LayoutChoice) => void;
   onQuality: (q: Quality) => void;
+  onCaptions: (on: boolean) => void;
 }) {
   const lt = snap.tiles.find((t) => t.index === listening);
   const lg = gameFor(snap, lt);
-  const name = lt ? tileName(lt, lg) : 'nothing';
+  // After Mute (`clear_audio`) the listening tile is silent but not auto-muted: nothing is heard.
+  const name = lt && (lt.audible || lt.brk.muted) ? tileName(lt, lg) : 'nothing';
+  const st = snap.tiles.find((t) => t.index === (syncTile ?? listening ?? snap.featured));
+  const sync = st ? (
+    <div className="m-card" data-card="sync">
+      <div className="m-card-h">
+        <b>Score sync · T{st.index + 1}</b>
+        <small>{st.delayLocked ? 'set by you' : 'auto'}</small>
+      </div>
+      <div className="m-sync">
+        <button
+          type="button"
+          className="m-ib"
+          aria-label={`Scores half a second earlier, tile ${st.index + 1}`}
+          onClick={() => onNudge(st.index, -500)}
+        >
+          <Icon name="minus" />
+        </button>
+        <span className="m-plate wide">
+          {st.delayMs >= 0 ? '+' : ''}
+          {(st.delayMs / 1000).toFixed(1)}s
+        </span>
+        <button
+          type="button"
+          className="m-ib"
+          aria-label={`Scores half a second later, tile ${st.index + 1}`}
+          onClick={() => onNudge(st.index, 500)}
+        >
+          <Icon name="plus" />
+        </button>
+        <button
+          type="button"
+          className="m-btn xs"
+          onClick={() => onFollow(st.index, true)}
+          disabled={!st.delayLocked}
+        >
+          Auto
+        </button>
+      </div>
+    </div>
+  ) : null;
   const sys =
     native.systemVolume != null && native.systemMax
       ? Math.round((native.systemVolume / native.systemMax) * 100)
@@ -50,9 +98,10 @@ export function ControlsSheet({
     <Sheet
       id="m-ctl"
       title="Controls"
-      kicker={lt ? `Audio · T${lt.index + 1} ${name}` : 'Control room'}
+      kicker={lt ? `Audio · T${lt.index + 1} ${tileName(lt, lg)}` : 'Control room'}
       onClose={onClose}
     >
+      {syncTile != null && sync}
       <div className="m-card">
         <div className="m-card-h">
           <b>EndZone volume</b>
@@ -103,49 +152,23 @@ export function ControlsSheet({
             snap.directorOn ? 'Cutting · audio follows the program' : 'Off · tap a tile’s speaker to listen'
           }
         />
+        <Switch
+          checked={captions}
+          onChange={onCaptions}
+          label="Captions"
+          sub="Closed captions on the game you hear, when its stream has them"
+        />
       </div>
-      {lt && (
-        <div className="m-card">
-          <div className="m-card-h">
-            <b>Score sync · T{lt.index + 1}</b>
-            <small>{lt.delayLocked ? 'set by you' : 'auto'}</small>
-          </div>
-          <div className="m-sync">
-            <button
-              type="button"
-              className="m-ib"
-              aria-label="Scores half a second earlier"
-              onClick={() => onNudge(lt.index, -500)}
-            >
-              <Icon name="minus" />
-            </button>
-            <span className="m-plate wide">
-              {lt.delayMs >= 0 ? '+' : ''}
-              {(lt.delayMs / 1000).toFixed(1)}s
-            </span>
-            <button
-              type="button"
-              className="m-ib"
-              aria-label="Scores half a second later"
-              onClick={() => onNudge(lt.index, 500)}
-            >
-              <Icon name="plus" />
-            </button>
-            <button
-              type="button"
-              className="m-btn xs"
-              onClick={() => onFollow(lt.index, true)}
-              disabled={!lt.delayLocked}
-            >
-              Auto
-            </button>
-          </div>
-        </div>
-      )}
+      {syncTile == null && sync}
       <div className="m-card">
         <div className="m-card-h">
           <b>Layout</b>
-          <small>Auto follows rotation and how many games are on</small>
+          <small>
+            {snap.slots
+              ? `${snap.slots.order.length} of ${MAX_MOBILE_TILES} tiles · `
+              : `Up to ${MAX_MOBILE_TILES} tiles · `}
+            Auto follows rotation and how many games are on
+          </small>
         </div>
         <Segmented
           label="Layout"
@@ -191,6 +214,9 @@ export interface SlabItem {
   icon: IconName;
   run: () => void;
   disabled?: boolean;
+  /** Starts the leave group (Remove, Sources), as the desktop menu's rule does. */
+  sep?: boolean;
+  danger?: boolean;
 }
 
 /** Long-press menu: Persona-style slabs, keyboard navigable. */
@@ -216,6 +242,7 @@ export function SlabMenu({
   return (
     <div
       className="m-slab"
+      data-dense={items.length > 8 ? '1' : undefined}
       role="dialog"
       aria-modal="true"
       aria-labelledby="m-slab-t"
@@ -245,11 +272,12 @@ export function SlabMenu({
         </h2>
         <ol>
           {items.map((it, i) => (
-            <li key={it.id} style={{ ['--i' as string]: i }}>
+            <li key={it.id} style={{ ['--i' as string]: i }} className={it.sep ? 'sep' : undefined}>
               <button
                 ref={i === 0 ? first : undefined}
                 type="button"
-                className="m-slab-i"
+                className={`m-slab-i${it.danger ? ' danger' : ''}`}
+                data-item={it.id}
                 disabled={it.disabled}
                 onClick={() => {
                   it.run();
@@ -277,26 +305,43 @@ export function SlabMenu({
   );
 }
 
-/** Swap game: what can take this screen (streams off screen, then games to find a stream for). */
+/**
+ * Swap game: what can take this screen. Another tile on screen trades places with it (as the
+ * desktop's "Trade"), then streams off screen, then games to find a stream for. Footer: Sources,
+ * Remove tile.
+ */
 export function SwapSheet({
   snap,
   tile,
   shown,
   liveOnly,
-  spoilerFree,
+  required,
   onPick,
+  onTrade,
   onFind,
+  onSources,
+  onRemove,
   onClose,
 }: {
   snap: UiSnapshot;
   tile: number | null;
   shown: number[];
   liveOnly: boolean;
-  spoilerFree: boolean;
+  /** The tile holds the audio or is the program: a pick hands that role to the new game. */
+  required: boolean;
   onPick: (incoming: number) => void;
+  onTrade: (other: number) => void;
   onFind: (g: GameView) => void;
+  onSources: () => void;
+  onRemove: (() => void) | null;
   onClose: () => void;
 }) {
+  const trade =
+    tile == null
+      ? []
+      : snap.tiles.filter(
+          (t) => t.index !== tile && shown.includes(t.index) && (!liveOnly || t.brk.state !== 'final'),
+        );
   const off = snap.tiles.filter(
     (t) => playableHere(t) && !shown.includes(t.index) && (!liveOnly || t.brk.state !== 'final'),
   );
@@ -305,55 +350,136 @@ export function SwapSheet({
       !snap.tiles.some((t) => t.gameId === g.id && t.source) &&
       (g.status === 'in_progress' || g.status === 'halftime' || (!liveOnly && g.status === 'scheduled')),
   );
+  const row = (t: TileView, tag: string, run: () => void) => {
+    const g = gameFor(snap, t);
+    return (
+      <li key={t.index}>
+        <button type="button" onClick={run}>
+          {g && (
+            <span className="lgs" aria-hidden="true">
+              <TeamLogo team={g.away} size={22} />
+              <TeamLogo team={g.home} size={22} />
+            </span>
+          )}
+          <span className="t">
+            <b>{g ? scoreLine(g) : tileName(t, g)}</b>
+            <small>
+              {statusLine(g, t, snap.now)} · tile {t.index + 1}
+            </small>
+          </span>
+          <span className="m-tag ghost">{tag}</span>
+        </button>
+      </li>
+    );
+  };
   return (
     <Sheet
       id="m-swap"
-      title={tile == null ? 'Add a game' : `Swap tile ${tile + 1}`}
+      title={tile == null ? 'Add a game' : liveOnly ? 'Swap in a live game' : `Swap tile ${tile + 1}`}
       kicker="Pick a game"
       onClose={onClose}
     >
-      {off.length === 0 && streamless.length === 0 && <p className="m-empty">No other game to put on.</p>}
+      {trade.length + off.length + streamless.length === 0 && (
+        <p className="m-empty">No other game to put on.</p>
+      )}
+      {trade.length > 0 && (
+        <>
+          <h3 className="m-picks-h">On screen · trade places</h3>
+          <ul className="m-picks" aria-label="Trade places with a tile on screen">
+            {trade.map((t) => row(t, 'Trade', () => onTrade(t.index)))}
+          </ul>
+        </>
+      )}
       {off.length > 0 && (
-        <ul className="m-picks" aria-label="Streams off screen">
-          {off.map((t) => {
-            const g = gameFor(snap, t);
-            return (
-              <li key={t.index}>
-                <button type="button" onClick={() => onPick(t.index)}>
-                  {g && (
-                    <span className="lgs" aria-hidden="true">
-                      <TeamLogo team={g.away} size={22} />
-                      <TeamLogo team={g.home} size={22} />
-                    </span>
-                  )}
+        <>
+          <h3 className="m-picks-h">Off screen</h3>
+          {required && tile != null && (
+            <p className="m-hint">
+              Tile {tile + 1} has the audio or is the program. The game you pick takes that over.
+            </p>
+          )}
+          <ul className="m-picks" aria-label="Streams off screen">
+            {off.map((t) => row(t, 'Live', () => onPick(t.index)))}
+          </ul>
+        </>
+      )}
+      {streamless.length > 0 && (
+        <>
+          <h3 className="m-picks-h">No stream yet</h3>
+          <ul className="m-picks" aria-label="Find a stream">
+            {streamless.map((g) => (
+              <li key={g.id}>
+                <button type="button" onClick={() => onFind(g)}>
+                  <span className="lgs" aria-hidden="true">
+                    <TeamLogo team={g.away} size={22} />
+                    <TeamLogo team={g.home} size={22} />
+                  </span>
                   <span>
-                    <b>{g ? scoreLine(g, spoilerFree) : tileName(t, g)}</b>
-                    <small>{statusLine(g, t, snap.now)}</small>
+                    <b>{scoreLine(g)}</b>
+                    <small>Find a stream</small>
                   </span>
                 </button>
               </li>
-            );
-          })}
-        </ul>
+            ))}
+          </ul>
+        </>
       )}
-      {streamless.length > 0 && (
-        <ul className="m-picks" aria-label="Find a stream">
-          {streamless.map((g) => (
-            <li key={g.id}>
-              <button type="button" onClick={() => onFind(g)}>
-                <span className="lgs" aria-hidden="true">
-                  <TeamLogo team={g.away} size={22} />
-                  <TeamLogo team={g.home} size={22} />
-                </span>
-                <span>
-                  <b>{scoreLine(g, spoilerFree)}</b>
-                  <small>Find a stream</small>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <div className="m-row2 m-swap-foot">
+        <button type="button" className="m-btn sm" onClick={onSources}>
+          <Icon name="plug" />
+          Sources
+        </button>
+        {onRemove && (
+          <button type="button" className="m-btn sm ghost" onClick={onRemove}>
+            <Icon name="remove" />
+            Remove tile
+          </button>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+/** Picture: how this tile scales its stream (shared with the desktop's Picture menu). */
+export function PictureSheet({
+  tile,
+  game,
+  mode,
+  onPick,
+  onClose,
+}: {
+  tile: TileView;
+  game: GameView | undefined;
+  mode: PictureMode;
+  onPick: (mode: PictureMode) => void;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet
+      id="m-pic"
+      title="Picture"
+      kicker={`Tile ${tile.index + 1} · ${tileName(tile, game)}`}
+      onClose={onClose}
+    >
+      <div className="m-picks m-radio" role="radiogroup" aria-label={`Picture, tile ${tile.index + 1}`}>
+        {PICTURE_MODES.map((m) => (
+          <button
+            key={m}
+            type="button"
+            role="radio"
+            aria-checked={m === mode}
+            className={m === mode ? 'on' : undefined}
+            onClick={() => onPick(m)}
+          >
+            <span className="t">
+              <b>{pictureLabel(m)}</b>
+              <small>{pictureHint(m)}</small>
+            </span>
+            {m === mode && <Icon name="check" />}
+          </button>
+        ))}
+      </div>
+      <p className="m-hint">Remembered for this stream, and used for the next one you open.</p>
     </Sheet>
   );
 }

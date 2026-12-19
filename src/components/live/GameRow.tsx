@@ -2,7 +2,20 @@ import type { GameView } from '../../types';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { SelectMark } from '../Hero';
 import { TeamLogo } from '../TeamLogo';
-import { Score, Star, WatchButton, matchName, sportIdOf, starred, statusWord, teamVars, type OpenTile } from './bits';
+import { useItemMenu } from '../useItemMenu';
+import { MenuButton } from '../MenuButton';
+import { gameMenu } from './menus';
+import {
+  Score,
+  Star,
+  WatchButton,
+  matchName,
+  sportIdOf,
+  starred,
+  statusWord,
+  teamVars,
+  type OpenTile,
+} from './bits';
 
 /** A compact game line inside the rows table. */
 export function GameRow({
@@ -11,7 +24,7 @@ export function GameRow({
   selected,
   pending,
   favorites,
-  spoilerFree,
+
   onPlay,
   onToggleSelect,
   onGoWatch,
@@ -23,7 +36,6 @@ export function GameRow({
   selected: boolean;
   pending: boolean;
   favorites: FavoriteTeam[];
-  spoilerFree: boolean;
   onPlay: (game: GameView) => void;
   onToggleSelect: (game: GameView) => void;
   onGoWatch: () => void;
@@ -31,34 +43,66 @@ export function GameRow({
   onOpen: (game: GameView) => void;
 }) {
   const title = matchName(game);
-  const hide = spoilerFree || !!game.scorePending;
+  const hide = !!game.scorePending;
   const over = game.status === 'final' || game.status === 'postponed';
   const upcoming = game.status === 'scheduled';
   const sportId = sportIdOf(game);
+  const menuProps = useItemMenu();
+  const build = () =>
+    gameMenu({
+      game,
+      live: !over && !upcoming,
+      watching: tile != null,
+      pending,
+      selected,
+      favorites,
+      onPlay,
+      onGoWatch,
+      onToggleSelect,
+      onToggleTeam,
+      onOpen,
+    });
   return (
-    <div role="row" className="grow" style={teamVars(game)}>
+    <div role="row" className="grow" style={teamVars(game)} {...menuProps(build)}>
       <button type="button" aria-label={`Open ${title}`} onClick={() => onOpen(game)}>
         <TeamLogo team={game.away} size={22} />
         <span>{game.away.abbr}</span>
-        <Score n={game.awayScore} spoilerFree={hide} />
+        <Score n={game.awayScore} pending={hide} />
         <span aria-hidden="true">–</span>
-        <Score n={game.homeScore} spoilerFree={hide} />
+        <Score n={game.homeScore} pending={hide} />
         <span>{game.home.abbr}</span>
         <TeamLogo team={game.home} size={22} />
         <small>{statusWord(game.status)}</small>
       </button>
       <span>
-        <Star team={game.away} sportId={sportId} on={starred(favorites, sportId, game.away.id)} onToggle={onToggleTeam} />
-        <Star team={game.home} sportId={sportId} on={starred(favorites, sportId, game.home.id)} onToggle={onToggleTeam} />
+        <Star
+          team={game.away}
+          sportId={sportId}
+          on={starred(favorites, sportId, game.away.id)}
+          onToggle={onToggleTeam}
+        />
+        <Star
+          team={game.home}
+          sportId={sportId}
+          on={starred(favorites, sportId, game.home.id)}
+          onToggle={onToggleTeam}
+        />
       </span>
       {!over && !upcoming ? (
         <span className="grow-act">
           <SelectMark title={title} selected={selected} onToggle={() => onToggleSelect(game)} />
-          <WatchButton game={game} watching={tile != null} pending={pending} onPlay={onPlay} onGoWatch={onGoWatch} />
+          <WatchButton
+            game={game}
+            watching={tile != null}
+            pending={pending}
+            onPlay={onPlay}
+            onGoWatch={onGoWatch}
+          />
         </span>
       ) : (
         <span />
       )}
+      <MenuButton title={title} build={build} />
     </div>
   );
 }

@@ -117,9 +117,10 @@
 .tile.is-final:not(.kept) video {
   filter: saturate(0.8) brightness(0.78);
 }
-.tile.is-break canvas,
-.tile.is-break video,
-.tile.is-break iframe {
+/* A pinned game stays at full picture through a commercial. Other breaks dim slightly. */
+.tile.is-break:not(.is-pinned) canvas,
+.tile.is-break:not(.is-pinned) video,
+.tile.is-break:not(.is-pinned) iframe {
   filter: brightness(0.82);
 }
 .tile.is-error canvas,
@@ -1336,6 +1337,26 @@
   border-right: 6px solid var(--amber);
   border-left: 0;
 }
+.dsrc {
+  display: inline-flex;
+  gap: 6px;
+  max-width: 26ch;
+  min-width: 0;
+  overflow: hidden;
+  margin-left: 8px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.dsrc span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsrc span + span::before {
+  content: '· ';
+}
 .grp .rowc {
   display: flex;
   align-items: center;
@@ -1744,41 +1765,26 @@
 .strip {
   position: absolute;
   left: 50%;
-  bottom: 8px;
+  bottom: 0;
   z-index: 15;
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 46px;
-  padding: 0 10px 0 6px;
-  isolation: isolate;
   white-space: nowrap;
   transform: translateX(-50%);
   transition:
     transform 0.4s var(--snap),
     opacity 0.3s;
 }
-.strip::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(180deg, var(--dock-1), var(--dock-2));
-  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
-  box-shadow: inset 0 0 0 1.5px var(--line-2);
-}
-.strip::after {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  left: 10px;
-  right: 0;
-  top: 0;
-  height: 2px;
-  background: linear-gradient(90deg, var(--amber), transparent 70%);
-}
+/* The expanded bar replaces the tab, so this one can leave the viewport. */
 .strip.hide {
   transform: translate(-50%, 160%);
+  opacity: 0;
+  pointer-events: none;
+}
+/* Tucked, not removed. The border box stays on the bottom edge (no downward
+   translate) so Tab does not scroll the page and a spatial nav can use the rect.
+   Opacity hides it; pointer events pass through to the tile until it is revealed. */
+.strip.away {
   opacity: 0;
   pointer-events: none;
 }
@@ -1807,6 +1813,14 @@
 .strip .sx svg {
   width: 14px;
   height: 14px;
+}
+/* The hidden tab's status: tiles on the grid and the heard tile. */
+.strip .sx-st {
+  margin-left: 6px;
+  padding-left: 8px;
+  border-left: 1.5px solid currentColor;
+  font: 700 10.5px var(--f-num);
+  letter-spacing: 0.08em;
 }
 .strip .sx:hover::before,
 .strip .sx:focus-visible::before {
@@ -1980,6 +1994,38 @@
 }
 .lmenu .kick {
   margin-bottom: 8px;
+}
+.lhead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.lback {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 6px;
+  font: 700 12px var(--f-ui);
+  color: var(--ink-2);
+}
+.lback .kcap {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1.5px solid var(--ink-3);
+  border-radius: 999px;
+  background: var(--surf-2);
+  color: var(--ink);
+  font: 700 11px var(--f-num);
+}
+.lback:hover,
+.lback:focus-visible {
+  color: var(--amber);
 }
 .lrows {
   display: flex;

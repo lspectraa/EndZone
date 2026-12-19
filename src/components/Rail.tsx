@@ -1,21 +1,29 @@
 import { matchup } from '../lib/format';
-import { reasonFamily } from '../lib/reasons';
-import type { BreakState, GameStatus, GameView, NewsItem, Sport, TileScore, TileView } from '../types';
+import { directorLine, reasonFamily } from '../lib/reasons';
+import { gameLeagueName } from '../lib/sportTabs';
+import type { BreakState, GameStatus, GameView, NewsCard, Sport, TileScore, TileView } from '../types';
+import { HeadlineRows } from './news/HeadlineRows';
 
 interface Props {
   now: number;
-  /** Every tile in director order, best first (the snapshot's `scores`). The number is never shown. */
+  /** Every tile's director row, best first (the snapshot's `scores`), including the score. */
   scores: TileScore[];
   featured: number | null;
-  news: NewsItem[];
+  lookahead?: boolean;
+  news: NewsCard[];
   tiles: TileView[];
   games: GameView[];
   onShow: (tile: number) => void;
   onRemove: (tile: number) => void;
-  onOpen: (url: string) => void;
+  onOpen: (id: string) => void;
 }
 
-function statusLabel(state: BreakState, gameStatus: GameStatus | undefined, halftime: boolean, sport?: Sport): string {
+function statusLabel(
+  state: BreakState,
+  gameStatus: GameStatus | undefined,
+  halftime: boolean,
+  sport?: Sport,
+): string {
   switch (gameStatus) {
     case 'halftime':
       return 'Halftime';
@@ -63,26 +71,35 @@ function paused(label: string): boolean {
   return label !== 'Live';
 }
 
-/** Markers after the reason: what kind of picture, and why the score is what it is. */
-function markers(r: TileScore): string[] {
-  const m: string[] = [];
-  if (r.content === 'highlight_or_replay') m.push('Highlight');
-  if (r.anticipation) m.push('Coming up');
-  if (r.garbage) m.push('Garbage time');
-  return m;
+/** "NCAA Football · TEX–LSU": the league name, then the matchup. */
+function rowTitle(game: GameView | undefined, fallback: string): string {
+  return game ? `${gameLeagueName(game)} · ${matchup(game)}` : fallback;
 }
 
-function ago(ms: number): string {
-  const m = Math.max(0, Math.round(ms / 60000));
-  return m < 1 ? 'now' : m < 60 ? `${m}m` : `${Math.round(m / 60)}h`;
+/** FeatureScore as the panel shows it: one decimal, matching the snapshot's 0.1 rounding. */
+function scoreLabel(n: number): string {
+  return n.toFixed(1);
 }
 
-/** Right rail: open tiles, the director list, and news headlines (link-out only). */
-export function Rail({ now, scores, featured, news, tiles, games, onShow, onRemove, onOpen }: Props) {
+/** Right rail: open tiles, the director list, and headlines that open a summary. */
+export function Rail({
+  now,
+  scores,
+  featured,
+  lookahead = true,
+  news,
+  tiles,
+  games,
+  onShow,
+  onRemove,
+  onOpen,
+}: Props) {
   const open = tiles
     .filter((t) => t.source)
     .slice()
     .sort((a, b) => a.index - b.index);
+  // Scores are unbounded (playoff and sport multipliers), so bars scale to the top score.
+  const top = Math.max(100, ...scores.map((r) => r.score));
   return (
     <aside className="rail" aria-label="Director and news">
       <section className="rail-streams" aria-labelledby="streams-h">
@@ -101,7 +118,7 @@ export function Rail({ now, scores, featured, news, tiles, games, onShow, onRemo
                 <li key={t.index} className={`rtile${paused(status) ? ' is-paused' : ''}`}>
                   <div className="rtile-top">
                     <span className="rtile-name">
-                      <span className="rtile-n">{t.index + 1}</span> {title}
+                      <span className="rtile-n">{t.index + 1}</span> {rowTitle(game, title)}
                     </span>
                     <span className="rtile-status">{status}</span>
                   </div>
@@ -132,77 +149,59 @@ export function Rail({ now, scores, featured, news, tiles, games, onShow, onRemo
       </section>
       <section aria-labelledby="dir-h">
         <h2 id="dir-h">
-          <b>Director</b> <span>order now</span>
+          <b>Director</b> <span>next up, in order</span>
         </h2>
-        <p className="rules">Ranked by what is happening · no score shown</p>
+        {/* Director scores stay in this panel. Do not remove them again. */}
         <ol className="dl-list">
           {scores.map((r, i) => {
-            const excludedLabel = r.breakState === 'live' ? 'Off' : 'Break';
-            const tags = r.excluded ? [] : markers(r);
-            const name = r.excluded
-              ? `${r.matchup}: excluded, ${excludedLabel}`
-              : `${r.matchup}: ${r.reasonText}${
-                  tags.length ? ', ' + tags.join(', ').toLowerCase() : ''
-                }${r.tile === featured ? ', featured' : ''}`;
+            const game = games.find((g) => g.id === r.gameId);
+            const clock = game?.status === 'in_progress' ? game.clockLabel : null;
+            const why = directorLine(r, clock);
+            const title = rowTitle(game, r.matchup);
+            const label = scoreLabel(r.score);
             return (
               <li
                 key={r.tile}
                 className={`dl r-${reasonFamily(r.reason)}${r.tile === featured ? ' on' : ''}${
                   r.excluded ? ' ex' : ''
                 }`}
-                aria-label={name}
+                aria-label={`${i + 1}. ${title}: ${why}, score ${label}${
+                  r.tile === featured ? ', featured' : ''
+                }`}
               >
                 <span className="dl-rank">{i + 1}</span>
                 <span className="dl-body">
-                  <span className="dl-n">{r.matchup}</span>
-                  <span className="dl-why">
-                    {r.excluded ? (
-                      excludedLabel
-                    ) : (
-                      <>
-                        {r.reasonText}
-                        {tags.map((t) => (
-                          <span key={t} className="dl-tag">
-                            {t}
-                          </span>
-                        ))}
-                      </>
-                    )}
+                  <span className="dl-n">{title}</span>
+                  <span className="dl-bar" aria-hidden="true">
+                    <i style={{ width: `${(100 * Math.max(0, r.score)) / top}%` }} />
                   </span>
+                  <span className="dl-why">{why}</span>
                 </span>
+                <span className="dl-v">{label}</span>
               </li>
             );
           })}
         </ol>
+        <p className="rules">
+          Ranked by what is happening now{lookahead ? ' · looks ahead of delayed streams' : ''} · breaks never
+          featured
+        </p>
       </section>
       <section className="news-sec" aria-labelledby="news-h">
         <h2 id="news-h">
-          <b>News</b> <span>headlines link out</span>
+          <b>News</b> <span>headlines</span>
         </h2>
         {news.length === 0 ? (
           <p className="rules">Add RSS feeds in Settings to see headlines here.</p>
         ) : (
-          <ol className="news">
-            {news.map((n) => (
-              <li key={n.id}>
-                {n.url ? (
-                  <button className="nolink" onClick={() => onOpen(n.url as string)}>
-                    <span className="nh">{n.headline}</span>
-                    <span className="nt">
-                      {ago(now - n.at)} · {n.source}
-                    </span>
-                  </button>
-                ) : (
-                  <div className="nolink">
-                    <span className="nh">{n.headline}</span>
-                    <span className="nt">
-                      {ago(now - n.at)} · {n.source}
-                    </span>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ol>
+          <HeadlineRows
+            cards={news}
+            count={12}
+            variant="rail"
+            now={now}
+            onOpen={onOpen}
+            onAll={() => undefined}
+          />
         )}
       </section>
     </aside>

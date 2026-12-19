@@ -4,13 +4,13 @@
 //! parse recorded/synthetic fixtures with fictional names — never live endpoints.
 
 pub mod budget;
-pub mod cfbd;
 pub mod espn;
 pub mod parse;
 pub mod slate;
 
+use crate::detail::GameDetail;
 use crate::http::HttpRequest;
-use crate::model::{Game, Pregame, Situation, Sport, WinProbPoint};
+use crate::model::{CatalogTeam, Game, Pregame, Situation, Sport, WinProbPoint};
 use serde::{Deserialize, Serialize};
 
 pub use crate::model::Play;
@@ -31,21 +31,30 @@ impl DataError {
     pub(crate) fn json(what: &'static str) -> impl FnOnce(serde_json::Error) -> DataError {
         move |source| DataError::Json { what, source }
     }
+
+    /// The body stopped early or was not JSON. A field with the wrong type is a real parse error.
+    pub(crate) fn incomplete_json(&self) -> bool {
+        let DataError::Json { source, .. } = self else {
+            return false;
+        };
+        source.is_eof()
+            || matches!(
+                source.classify(),
+                serde_json::error::Category::Eof | serde_json::error::Category::Syntax
+            )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AdapterKind {
-    /// CollegeFootballData — default; user-supplied API key.
-    Cfbd,
-    /// ESPN site API — opt-in, off by default, personal use only.
+    /// ESPN site API — the only live feed. Opt-in, off by default, personal use only.
     Espn,
 }
 
 impl AdapterKind {
     pub fn label(self) -> &'static str {
         match self {
-            AdapterKind::Cfbd => "CollegeFootballData (your API key)",
             AdapterKind::Espn => "ESPN site API (personal use only)",
         }
     }
@@ -68,23 +77,23 @@ pub struct PlaysUpdate {
     pub win_probs: Vec<WinProbPoint>,
     /// Current situation if the play feed carries it (fresher than the scoreboard).
     pub situation: Option<Situation>,
+    /// Richer summary stats. The director does not read this.
+    pub detail: Option<GameDetail>,
 }
 
 /// A source of live game data.
 pub trait DataAdapter: Send + Sync {
     fn kind(&self) -> AdapterKind;
 
-    /// Whether the adapter can run (e.g. CFBD needs an API key).
+    /// Whether the adapter can run (e.g. ESPN needs the personal-use notice acknowledged).
     fn is_configured(&self) -> bool;
 
-    /// One call that covers every game on the slate for a single sport.
+    /// One call that covers every game on the adapter's built-in board.
     fn scoreboard_request(&self, q: &SlateQuery) -> HttpRequest;
 
-    /// Every scoreboard to poll. College football is one call; a multi-sport feed returns one
-    /// call per sport, each tagged so the games can be scored on that sport's clock.
-    fn scoreboard_requests(&self, q: &SlateQuery) -> Vec<(Sport, HttpRequest)> {
-        vec![(Sport::CollegeFootball, self.scoreboard_request(q))]
-    }
+    /// Every scoreboard to poll: one call per sport, each tagged so the games can be scored
+    /// on that sport's clock.
+    fn scoreboard_requests(&self, q: &SlateQuery) -> Vec<(Sport, HttpRequest)>;
 
     fn parse_scoreboard(&self, body: &str) -> Result<Vec<Game>, DataError>;
 
@@ -103,7 +112,26 @@ pub trait DataAdapter: Send + Sync {
         let _ = sport;
         self.plays_request(game_id)
     }
+
+    /// Summary stats for a game that is not already covered by play-by-play.
+    /// Football reuses [`Self::plays_request_for`]. The default is no extra call.
+    fn detail_request_for(&self, game_id: &str, sport: Sport) -> Option<HttpRequest> {
+        let _ = (game_id, sport);
+        None
+    }
+
     fn parse_plays(&self, game_id: &str, body: &str) -> Result<PlaysUpdate, DataError>;
+
+    /// [`Self::parse_plays`] for a game whose sport the caller already knows.
+    fn parse_plays_for(
+        &self,
+        game_id: &str,
+        sport: Sport,
+        body: &str,
+    ) -> Result<PlaysUpdate, DataError> {
+        let _ = sport;
+        self.parse_plays(game_id, body)
+    }
 
     /// Per-play win probability, when it is a separate call.
     fn win_prob_request(&self, game_id: &str) -> Option<HttpRequest>;
@@ -129,5 +157,41 @@ pub trait DataAdapter: Send + Sync {
     /// One discovery request failed. The next poll can try a later step.
     fn discovery_failed(&mut self, now: crate::model::Millis) {
         let _ = now;
+    }
+
+    /// League team lists, once per sport. These are not the day's games: a team with no
+    /// game on this date is still in the list so it can be starred.
+    fn take_roster(&mut self, now: crate::model::Millis) -> Vec<(Sport, crate::http::HttpRequest)> {
+        let _ = now;
+        Vec::new()
+    }
+
+    /// Read one team-list response. True when the list was stored.
+    fn learn_roster(&mut self, sport: Sport, body: &str) -> bool {
+        let _ = (sport, body);
+        false
+    }
+
+    /// One team-list request failed. The next poll can try again later.
+    fn roster_failed(&mut self, sport: Sport, now: crate::model::Millis) {
+        let _ = (sport, now);
+    }
+
+    /// Every team learned from the league lists.
+    fn catalog(&self) -> Vec<CatalogTeam> {
+        Vec::new()
+    }
+
+    /// How many teams [`Self::catalog`] holds, without copying them. It only grows as lists
+    /// arrive, so the shell can tell when to read the lists again.
+    fn catalog_len(&self) -> usize {
+        self.catalog().len()
+    }
+
+    /// The league mark a scoreboard for `sport` carries, for sport-level news thumbnails
+    /// (ez-012). None when the feed sends no mark. The default sends none.
+    fn parse_league_mark(&self, body: &str, sport: Sport) -> Option<crate::model::LeagueMark> {
+        let _ = (body, sport);
+        None
     }
 }

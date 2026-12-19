@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 import type { GameView, LinearChannel } from '../../types';
 import { boardFor, showsOnBoard } from '../../lib/boards';
 import { favoriteKey, type FavoriteTeam } from '../../lib/favorites';
+import { padSkip } from '../../lib/input/focusNav';
 
 export interface OpenTile {
   index: number;
@@ -69,13 +70,17 @@ export function statusWord(status: GameView['status']): string {
   }
 }
 
-/** A score, or a dash when spoiler-free is on. The number never reaches the page then. */
-export function Score({ n, spoilerFree, className }: { n: number; spoilerFree: boolean; className?: string }) {
-  return (
-    <span className={className} data-spoiler="score">
-      {spoilerFree ? '–' : n}
-    </span>
-  );
+/** A score, or a dash when the stream has not shown the number yet. */
+export function Score({
+  n,
+  pending = false,
+  className,
+}: {
+  n: number;
+  pending?: boolean;
+  className?: string;
+}) {
+  return <span className={className}>{pending ? '–' : n}</span>;
 }
 
 export const teamVars = (game: GameView) =>
@@ -96,6 +101,7 @@ export function Star({
     <button
       type="button"
       className="hm-star"
+      {...padSkip}
       aria-pressed={on}
       aria-label={`${on ? 'Unfavorite' : 'Favorite'} ${team.name}`}
       onClick={() => onToggle?.({ id: team.id, name: team.name, abbr: team.abbr, sport: sportId })}
@@ -180,7 +186,12 @@ export function channelAbbr(name: string): string {
       .slice(0, 4)
       .toUpperCase();
   }
-  return (words[0] ?? '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || '?';
+  return (
+    (words[0] ?? '?')
+      .replace(/[^A-Za-z0-9]/g, '')
+      .slice(0, 4)
+      .toUpperCase() || '?'
+  );
 }
 
 export function sportIdOf(game: GameView): string {

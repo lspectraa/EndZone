@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { mockBridge } from '../../test/fixtures';
@@ -84,7 +84,8 @@ describe('Settings › Sources', () => {
     );
     // One quiet banner for the failing source.
     expect(screen.getByText('Saturday feed isn’t working.')).toBeInTheDocument();
-    expect(screen.getByText('Only add sources you’re authorized to use.')).toBeInTheDocument();
+    expect(screen.queryByText(/Only add sources/)).toBeNull();
+    expect(screen.queryByText(/never bypasses DRM/)).toBeNull();
     expect(screen.getByText(/Add only saves\. Nothing starts playing\./)).toBeInTheDocument();
     // No delay table here; the footer points to Stream delay.
     expect(screen.queryByRole('table')).toBeNull();
@@ -127,6 +128,30 @@ describe('Settings › Sources', () => {
     expect(bridge.undoRemoveSource).toHaveBeenCalledWith('ent-2');
     await waitFor(() => expect(screen.queryByText(/Removed/)).toBeNull());
     expect(screen.getByText('Saturday feed', { selector: 'b' })).toBeInTheDocument();
+  });
+
+  it('stops the Undo countdown once the window has passed (Dec 8 audit E10)', async () => {
+    vi.useFakeTimers();
+    try {
+      let clock = NOW;
+      const bridge = mockBridge();
+      vi.mocked(bridge.listSources).mockResolvedValue(
+        state([LIST.entries![0]!], {
+          pending: [{ entryId: 'ent-2', name: 'Saturday feed', channels: 1, expiresAt: NOW + 10_000 }],
+        }),
+      );
+      render(<SourcesSection bridge={bridge} total={9} now={() => clock} />);
+      await vi.waitFor(() => expect(screen.getByText(/Removed/)).toBeInTheDocument());
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      clock = NOW + 11_000;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(screen.queryByText(/Removed/)).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('pastes playlist text and shows a preview before anything is saved', async () => {

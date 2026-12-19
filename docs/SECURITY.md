@@ -10,7 +10,7 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 | Boundary | Trusted? | Where it's enforced |
 |---|---|---|
-| Webview → shell (IPC commands) | **No.** Treat it as possibly compromised (an XSS in the UI, a hostile embed) | `src-tauri/src/lib.rs` commands; `capabilities/{default,desktop,mobile}.json`; `build.rs` ACL |
+| Webview → shell (IPC commands) | **No.** Treat it as possibly compromised (an XSS in the UI, a hostile embed) | `src-tauri/src/lib.rs` commands; `capabilities/{default,desktop,mobile,titlebar-windows,titlebar-macos}.json`; `build.rs` ACL |
 | Add-on manifests, catalogs, stream lists | No | `endzone-core/src/sources/addon.rs` |
 | Tuner `discover.json` / `lineup.json`, M3U playlists | No | `endzone-core/src/sources/lineup.rs` |
 | URLs the user types | Validated, not trusted | `endzone-core/src/sources/url.rs` |
@@ -21,20 +21,31 @@ responses from add-ons, tuners and playlists, which are untrusted input.
 
 ## IPC surface
 
-The shell exposes **37 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
+The shell exposes **46 commands** (the `COMMANDS` list in `src-tauri/build.rs`). Pass 1 had 17;
 pass 2 added `retry_data`, which takes no arguments and only clears the data-feed backoff; the
 mirror, game and linear-channel commands came with the source work; the Android app added
 `mobile_media`; the auto updater (2026-12-06, ADR-013) added the five Android update commands.
 Settings › Sources v2 (ADR-014) replaced `add_stream_url`, `read_channel_streams`, `read_tuner`,
 `import_m3u` and `add_channel` with twelve source-entry commands. The Dec 6 audit (E7) added
 `save_state_now`, which the desktop updater calls before an install or relaunch exits the app.
+Steam Deck / controller support (ez-002, 2026-12-13) added the desktop-only `get_display_mode`.
+Native controller reading (2026-12-14) added no command: a desktop-only shell thread reads
+controllers with gilrs (Windows.Gaming.Input on Windows, evdev under `/dev/input` on Linux, IOKit
+on macOS) and emits one event, `pads`, to the `main` window only: each connected pad's name and
+USB ids, and its buttons and axes in the standard layout (`endzone-core/src/gamepad.rs`). Nothing
+is logged or stored, and nothing leaves the machine. The UI ignores it while the window isn't
+focused.
+App fullscreen added `window_mode` (desktop only): read the frame, enter or leave OS
+fullscreen, and restore the previous frame. The multiview's game fullscreen uses that same
+command when it enters, and when it leaves a window this session fullscreened. A window that
+started fullscreen is left alone. It is not a general window API.
 The UI calls every one of them (a test checks this against `src/bridge/tauri.ts`
 and `src/bridge/mobileNative.ts`, and another checks that this page names each one):
 
 - **Engine:** `get_snapshot`, `engine_command`. Engine commands are a validated tagged enum
   (`Command` in `endzone-core/src/engine.rs`). Besides the director controls it carries the
-  phone's tile commands, `set_slots`, `keep_slot`, `pin_slot`, `swap_slot`, `add_slot` and
-  `remove_slot`; they only touch the core's slot layer, which bounds them (at most 4 screens,
+  phone's tile commands, `set_slots`, `keep_slot`, `pin_slot`, `swap_slot`, `trade_slots`,
+  `add_slot` and `remove_slot`; they only touch the core's slot layer, which bounds them (at most 4 screens,
   pins that fit) and refuses anything else with a fixed message (`SlotRefusal`).
 - **Settings:** `get_settings`, `save_settings`, `set_secret`
 - **Data feed:** `retry_data`
@@ -44,8 +55,11 @@ and `src/bridge/mobileNative.ts`, and another checks that this page names each o
   `undo_remove_source`, `list_channels`, `check_source`, `refresh_source`, `find_streams`,
   `test_stream`, `pin_stream`, `addon_details`
 - **Games and channels:** `watch_game`, `list_linear_channels`, `watch_channel`
+- **Favorites:** `team_catalog` (league teams, including ones with no game on this date; logos are local cache URLs only)
 - **Outside the app:** `open_external`, `open_provider_window` (desktop only)
 - **Desktop updates:** `save_state_now` (desktop only; no arguments, saves the learned state)
+- **Display (Steam Deck Game Mode):** `get_display_mode` (desktop only)
+- **App fullscreen:** `window_mode` (desktop only; frame, fullscreen, restore)
 - **Phone:** `mobile_media` (Android only)
 - **Android updates:** `android_check_app_update`, `android_download_app_update`,
   `android_install_app_update`, `android_can_install_packages`,
@@ -57,10 +71,16 @@ How the surface is controlled:
   covers them. A command runs only if a capability grants `allow-<command>`.
 - **The capabilities** apply to the `main` window only. `default.json` (every platform) grants
   the shared commands plus `core:event:allow-listen` and `core:event:allow-unlisten`;
-  `desktop.json` adds `open_provider_window`, `save_state_now` and the desktop updater's `updater:default` and
-  `process:default` (check, download and install an update, then relaunch; 2026-12-06,
+  `desktop.json` adds `open_provider_window`, `save_state_now`, `get_display_mode`,
+  `window_mode` (app fullscreen only, not the general window API) and the desktop
+  updater's `updater:default` and `process:default` (check, download and install an update, then
+  relaunch; 2026-12-06,
   ADR-013) on Linux, macOS and Windows; `mobile.json` adds `mobile_media` (2026-12-04, ADR-012)
-  and the five Android update commands on Android only. None grants `core:default` (window, app,
+  and the five Android update commands on Android only. `titlebar-windows.json` grants the
+  custom title bar's minimize, toggle-maximize, close, drag, double-click maximize, and the
+  maximized and focused queries, on Windows only. `titlebar-macos.json` grants drag and that
+  double-click zoom, on macOS only, so the overlay title bar can move the window. Linux keeps
+  the native frame and is not granted these. None grants `core:default` (window, app,
   path, menu or tray APIs), any other plugin permission or `remote` origins. The Android media,
   OCR and APK-update plugins (Kotlin) are reached from Rust only; their plugin commands are not
   granted.
@@ -107,10 +127,19 @@ Input checks on the commands:
 | `save_source` | a playlist or tuner is saved only from the channels the shell itself read for the preview (matched by address), so the UI can't invent a URL, clear a channel's DRM flag or add headers. Pasted text is parsed again in the shell. Stream links pass the strict URL rules; headers go through `clean_headers` (Referer / User-Agent allowed, connection and credential headers refused). Adding only saves |
 | `edit_source`, `remove_source_entry`, `undo_remove_source`, `list_channels`, `pin_stream` | a tagged enum for edits; ids must exist; names are cleaned and capped; a new stream or add-on address passes the same URL rules. Undo works only within ten seconds (in memory) |
 | `check_source`, `refresh_source`, `test_stream`, `addon_details` | manual only. One bounded request per source through the normal client; a Test reads at most 64 KiB and never plays anything |
-| `save_settings` | known keys only; ranges clamped; feed URLs validated; ESPN needs the acknowledgement |
+| `save_settings` | known keys only; ranges clamped; feed URLs validated; built-in feed URLs come from the table, never from the patch; ESPN needs the acknowledgement |
 | `set_secret` | ≤ 256 characters, no control characters. It never returns the value; the UI only gets "set (…last 4)" |
+| `get_news` | query fields clamped (`limit ≤ 60`); returns plain text and local image URLs only |
+| `team_catalog` | no arguments; returns league teams already learned, with logos rewritten to the local cache |
+| `get_feeds` | no arguments |
+| `check_feed` | URL through `parse_http_url`; bounded probe (2 MiB, same redirect rules); nothing saved |
+| `refresh_news` | optional feed id must exist |
+| `open_news` | an id only; opens the **stored** http(s) URL; the webview never passes a URL |
+| `game_detail` | the game id must be on the board; ESPN acknowledgement and adapter checked; renews a 150 s lease |
 | `open_external` | http(s) only, strict URL rules |
 | `open_provider_window` | strict URL rules, tile < 8. The window navigates only to http(s) and has no IPC. Not built on Android (the mobile stub is never granted) |
+| `get_display_mode` | desktop only; no arguments. Returns whether SteamOS Game Mode was detected (from `XDG_CURRENT_DESKTOP`, `SteamOS` and `SteamGamepadUI` only, read once at startup; no other variable is read and none is logged), which of those matched, whether `--fullscreen` was passed and whether the main window is fullscreen |
+| `window_mode` | desktop only. Reads the main window's frame, enters or leaves its OS fullscreen, or restores a saved frame (maximized, or a positive width and height). Game fullscreen does not call enter or leave. No other window and no general window API. The mobile stub refuses and is never granted |
 | `find_another_stream` | tile index only. The replacement comes from the shell's catalog search, never a URL from the UI. Refuses demo mode, a tile with no stream, and a linear channel |
 | `engine_command` | a tagged enum; unknown types fail to deserialize. Slot commands are bounded by the core's slot layer |
 | `android_check_app_update` | Android only; no arguments. GETs `android-latest.json` from the published GitHub release with the bundled public roots only (redirects re-checked: https, this repository's `github.com/…/releases/` path or GitHub's release-asset hosts only); the core parses it and offers only a newer version whose APK URL is exactly this repository's release asset for that version and whose SHA-256 is 64 hex characters (`endzone-core/src/update.rs`). The URL and hash are kept in the shell; the webview gets the version and notes only |
@@ -125,7 +154,7 @@ Production (`app.security.csp`):
 
 ```text
 default-src 'self' ipc: http://ipc.localhost; script-src 'self'; style-src 'self';
-img-src 'self' data: blob: ezlogo: http://ezlogo.localhost; font-src 'self';
+img-src 'self' data: blob: ezlogo: http://ezlogo.localhost ezimg: http://ezimg.localhost; font-src 'self';
 media-src 'self' blob: data: http: https:;
 connect-src 'self' ipc: http://ipc.localhost http: https:; frame-src https://www.youtube-nocookie.com;
 worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -136,9 +165,10 @@ worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';
 - **Remote images are not allowed.** Team logos from the data feeds (on by default since the
   ADR-003 amendment of 2026-11-17) are downloaded by the shell, not the webview, and served from
   the local cache through the `ezlogo:` URI scheme (`http://ezlogo.localhost` is the same scheme
-  as Windows/Android webviews spell it). That scheme is the only `img-src` addition. Earlier
-  builds allowed `img-src https:` so feed logos could load straight from the feed's image host;
-  that allowance is gone.
+  as Windows/Android webviews spell it). News pictures follow the same rules through `ezimg:`
+  (1 MiB per file, 64 MiB total, https only, no SVG). Those two schemes are the only `img-src`
+  additions. Earlier builds allowed `img-src https:` so feed logos could load straight from the
+  feed's image host; that allowance is gone.
 - **Logo cache** (`src-tauri/src/logos.rs`): https only on every hop (at most 3 redirects, each
   re-checked by the core URL rules: no credentials, no local hosts), no cookies, 10 s timeout,
   512 KiB per file, the body must sniff as PNG/JPEG/GIF/WebP (no SVG is ever served, whatever
@@ -177,6 +207,12 @@ worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';
   under this CSP in the Xvfb smoke run.
 
 ## Untrusted input rules
+
+**Feeds (RSS/Atom).** A DOCTYPE is refused. Depth is at most 32. A document is refused past
+200 000 events, 2 MiB or 200 items. Text becomes plain text: tags stripped, entities decoded
+once, controls and bidi marks removed, length caps applied. Link and image URLs go through
+`parse_http_url`; images are https only. Tracking parameters are stripped. Nothing from a feed
+is rendered as HTML (the ESLint `dangerouslySetInnerHTML` rule).
 
 **URLs** (`parse_http_url`, used everywhere a URL enters):
 
@@ -243,11 +279,13 @@ They check invariants, not just "no panic":
 
 ## API keys and logs
 
-- **Storage.** Keys (CFBD, video API) live only in `settings.json` in the OS app-config dir.
+- **Storage.** Keys (the video API key; the ESPN data feed needs none) live only in
+  `settings.json` in the OS app-config dir.
   The file is written atomically and is `0600` on Unix. It is outside the repo, and `.env*` is
   git-ignored.
-- **Requests.** Keys are sent as headers (`Authorization: Bearer`, `X-Goog-Api-Key`), never in
-  URLs. reqwest marks them sensitive.
+- **Requests.** Keys are sent as headers (`X-Goog-Api-Key`), never in URLs. reqwest marks them
+  sensitive. A `cfbdKey` left by the removed CollegeFootballData adapter (ez-008) is ignored on
+  load and dropped from the file on the next save.
 - **Debug output.** `Secret` and the settings `Secrets` struct have redacted `Debug`, and
   `Secret` also has a redacted `Display`. A test formats the whole settings struct with `{:?}`
   and checks for the keys.
@@ -334,6 +372,35 @@ Mirrors Texture Manager 2 (`docs/RELEASING.md`).
   moderate advisories, all in dev-only tooling.
 - **Rust advisories.** `cargo audit` isn't installed in this environment, so Rust
   dependencies haven't been scanned. Run it before release.
+- A user-added feed whose public host name resolves to a private address is fetched; there is
+  no resolve-time check, as for every other user URL today.
+- **Picture downloads (logos and news pictures) connect to public addresses only** (through a
+  proxy, best effort: see the next item). A host name is checked when it resolves
+  (`imgcache::PublicDns`, Dec 10 E10). The HTTP client dials an IP literal without asking the
+  resolver, so `data::parse::https_logo` refuses a non-public literal itself
+  (`sources::url::ip_literal_is_public`, 2026-12-11 audit E1) on the first request and on
+  every redirect hop: private, loopback, link-local and cloud-metadata addresses, carrier NAT,
+  benchmarking, multicast and reserved space, IPv6 outside 2000::/3, Teredo, documentation, and
+  IPv4 inside IPv6 (mapped, compatible, NAT64, 6to4) checked as IPv4. Tests:
+  `imgcache::tests::the_client_dials_a_literal_address_without_asking_its_resolver`,
+  `a_non_public_literal_address_is_refused_before_any_connection`,
+  `literal_addresses_follow_the_public_rule_in_the_cache_and_on_redirects`,
+  `parse::tests::https_logo_refuses_non_public_ip_literals`.
+- **Through a proxy the host check is best effort (2026-12-12 audit E1).** The picture client
+  uses the proxies reqwest finds: `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY` from
+  the environment, and on macOS and Windows desktop builds also the OS proxy settings (reqwest's
+  `system-proxy` feature is on there through `tauri-plugin-updater`'s default features). Through
+  a proxy reqwest sends `CONNECT host:443` and the proxy looks the picture's host up, so
+  `PublicDns` sees only the proxy's own name. EndZone can't see an OS-set proxy, so every host is
+  looked up here first, proxy or not, on the first request and on every redirect hop
+  (`PublicDns::check_proxied`), and refused unless it has a public address; the proxy's name
+  gets no exception as a picture host. The proxy's own resolver is still authoritative: a name
+  that answers differently there (split DNS, rebinding between the two lookups) can still reach
+  an internal address through the proxy. Without a proxy the resolve-time check above holds.
+  Tests: `imgcache::tests::a_proxied_picture_host_is_still_checked_for_public_addresses` (a
+  loopback stand-in proxy never receives a `CONNECT` for a private host),
+  `a_proxied_redirect_hop_is_checked_for_public_addresses`,
+  `the_app_client_checks_hosts_first_even_with_no_proxy_in_the_environment`.
 
 ## Pass 2: data-feed errors
 
@@ -344,5 +411,5 @@ key scrubber again before it goes into the snapshot. Parse errors aren't echoed,
 error can quote the response body. Player errors in the UI use fixed messages and never show
 the stream URL, since stream URLs can carry access tokens. Tests: `health::tests::messages_hold_hosts_only`,
 `session::tests::live_poller_backs_off_on_failures_and_reports_health`,
-`runtime::tests::cfbd_key_and_adapter_start_live_polling_without_leaking_the_key`,
+`runtime::tests::espn_adapter_starts_live_polling_and_keys_stay_out_of_messages`,
 `src/components/FeedStatus.test.tsx` and `src/components/Tile.test.tsx`.

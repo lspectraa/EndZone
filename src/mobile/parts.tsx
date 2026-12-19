@@ -79,6 +79,30 @@ const ICONS = {
   plug: <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" {...S} />,
   phone: <path d="M7 2h10v20H7zM11 18h2" {...S} />,
   director: <path d="M3 6h13v12H3zM16 10l5-3v10l-5-3" {...S} />,
+  play: <path d="M7 4.5l12 7.5-12 7.5z" fill="currentColor" />,
+  crop: <path d="M7 2v15h15M2 7h15v15" {...S} />,
+  refresh: <path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" {...S} />,
+  ad: (
+    <>
+      <path d="M3 6h18v12H3z" {...S} />
+      <path d="M7.5 15l2-6 2 6M8.2 13h2.6M14 9v6h1.5a3 3 0 0 0 0-6z" {...S} strokeWidth={1.6} />
+    </>
+  ),
+  search: <path d="M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L21 21" {...S} />,
+  cc: (
+    <>
+      <path d="M3 5h18v14H3z" {...S} />
+      <path d="M10.5 10a2.5 2.5 0 1 0 0 4M17 10a2.5 2.5 0 1 0 0 4" {...S} strokeWidth={1.8} />
+    </>
+  ),
+  star: <path d="M12 3l2.7 5.9 6.3.6-4.8 4.3 1.4 6.3L12 16.9 6.4 20.1l1.4-6.3L3 9.5l6.3-.6z" {...S} />,
+  starOn: (
+    <path
+      d="M12 3l2.7 5.9 6.3.6-4.8 4.3 1.4 6.3L12 16.9 6.4 20.1l1.4-6.3L3 9.5l6.3-.6z"
+      fill="currentColor"
+    />
+  ),
+  next: <path d="M9 5l7 7-7 7" {...S} />,
 } as const;
 
 export type IconName = keyof typeof ICONS;

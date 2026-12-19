@@ -37,23 +37,10 @@ pub struct Caption {
     /// Short reason with the content type, as used in toasts.
     #[serde(default)]
     pub reason_text: String,
-    /// Same card without scores, margins or win probability, for spoiler-free mode. Baseball
-    /// captions carry one; older snapshots and football captions don't.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spoiler_safe: Option<SpoilerSafe>,
 }
 
 fn unknown_content() -> ContentType {
     ContentType::Unknown
-}
-
-/// Spoiler-free wording of a caption.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SpoilerSafe {
-    pub reason_label: String,
-    pub headline: String,
-    pub context: String,
 }
 
 /// Facts available to the caption builder: the state the stream shows.
@@ -232,14 +219,6 @@ fn innings_batted(g: &Game, b: &BaseballState, side: Side) -> u8 {
     g.period.saturating_sub(1) + u8::from(done_this_inning)
 }
 
-fn safe(label: &str, headline: String, context: &str) -> Option<SpoilerSafe> {
-    Some(SpoilerSafe {
-        reason_label: label.to_string(),
-        headline: truncate(&headline),
-        context: context.to_string(),
-    })
-}
-
 /// "CWT win prob 65%" from the feed, if the feed has it.
 fn wp_line(f: &CaptionFacts<'_>, side: Side) -> Option<String> {
     f.feed_wp.map(|home| {
@@ -311,12 +290,9 @@ fn upset_head(g: &Game, with_spread: bool) -> String {
 
 /// Build the deterministic caption for `reason`.
 pub fn build(reason: Reason, f: &CaptionFacts<'_>) -> Caption {
-    let (headline, mut context, spoiler_safe) = match f.game.diamond() {
+    let (headline, mut context) = match f.game.diamond() {
         Some(b) => build_baseball(reason, f, b),
-        None => {
-            let (h, c) = build_clocked(reason, f);
-            (h, c, None)
-        }
+        None => build_clocked(reason, f),
     };
     if f.coming_up {
         context = format!("Coming up on this stream: {}", reason.label());
@@ -330,7 +306,6 @@ pub fn build(reason: Reason, f: &CaptionFacts<'_>) -> Caption {
         context,
         content: f.content,
         reason_text,
-        spoiler_safe,
     }
 }
 
@@ -472,21 +447,10 @@ fn build_clocked(reason: Reason, f: &CaptionFacts<'_>) -> (String, String) {
 }
 
 /// Baseball captions: inning, outs, runners and count instead of down and distance.
-fn build_baseball(
-    reason: Reason,
-    f: &CaptionFacts<'_>,
-    b: &BaseballState,
-) -> (String, String, Option<SpoilerSafe>) {
+fn build_baseball(reason: Reason, f: &CaptionFacts<'_>, b: &BaseballState) -> (String, String) {
     let g = f.game;
     let inning = inning_words(g, b);
     let bat = b.half.batting();
-    let matchup = format!("{} at {}", g.away.abbr, g.home.abbr);
-    let count = (b.balls, b.strikes) != (0, 0);
-    let count_words = format!("{}-{} count", b.balls, b.strikes);
-    let mut safe_opt = vec![inning.clone()];
-    if count {
-        safe_opt.push(count_words.clone());
-    }
     let batting_line = |side: Side| {
         format!(
             "{} batting · {} · {}",
@@ -516,15 +480,10 @@ fn build_baseball(
             None
         }
     };
-    let quiet = |label: &str, ctx: &str| {
+    let quiet = |ctx: &str| {
         (
             fit(&score_line(g), std::slice::from_ref(&inning)),
             ctx.to_string(),
-            safe(
-                label,
-                format!("{matchup} · {inning}"),
-                "Director thinks this one is worth a look",
-            ),
         )
     };
     match (reason, bat) {
@@ -534,11 +493,6 @@ fn build_baseball(
                 &[margin_phrase(g, side), inning.clone()],
             ),
             walk_off(side),
-            safe(
-                reason.label(),
-                fit(&batting_line(side), &safe_opt),
-                "Every pitch matters from here",
-            ),
         ),
         (
             Reason::LateHighLeverage
@@ -557,22 +511,12 @@ fn build_baseball(
                     .or_else(|| wp_line(f, side))
                     .unwrap_or_else(|| "A run could score on the next pitch".to_string())
             };
-            let label = if reason == Reason::CloseLate {
-                Reason::CloseLate.label()
-            } else {
-                "Big spot"
-            };
             (
                 fit(
                     &batting_line(side),
                     &[margin_phrase(g, side), inning.clone()],
                 ),
                 ctx,
-                safe(
-                    label,
-                    fit(&batting_line(side), &safe_opt),
-                    "Every pitch matters from here",
-                ),
             )
         }
         (Reason::NoHitter, _) => {
@@ -594,34 +538,13 @@ fn build_baseball(
             } else {
                 format!("{} has no hits", g.team(x).abbr)
             };
-            let safe_head = match bat {
-                Some(side) => format!(
-                    "{} batting · {} · {inning}",
-                    g.team(side).abbr,
-                    outs_words(b.outs)
-                ),
-                None => format!("{matchup} · {inning}"),
-            };
-            (
-                fit(&format!("{field} {kind} through {n}"), &opt),
-                ctx,
-                safe(
-                    "Late innings",
-                    safe_head,
-                    "Director thinks this one is worth a look",
-                ),
-            )
+            (fit(&format!("{field} {kind} through {n}"), &opt), ctx)
         }
         (Reason::WpSwing, _) => (
             swing_head(f)
                 .map(|h| fit(&h, &[score_line(g), inning.clone()]))
                 .unwrap_or_else(|| fit(&score_line(g), std::slice::from_ref(&inning))),
             swing_words(f, "pitches"),
-            safe(
-                "Momentum swing",
-                format!("{matchup} · {inning}"),
-                "Something just changed in this game",
-            ),
         ),
         (Reason::Upset, _) => {
             let ctx = match g.pregame.as_ref().map(|p| p.home_wp) {
@@ -636,28 +559,15 @@ fn build_baseball(
                 }
                 None => inning.clone(),
             };
-            (
-                upset_head(g, false),
-                ctx,
-                safe(
-                    "Worth a look",
-                    format!("{matchup} · {inning}"),
-                    "Director thinks this one is worth a look",
-                ),
-            )
+            (upset_head(g, false), ctx)
         }
         (Reason::Pinned, _) => (
             fit(&score_line(g), &["you pinned this game".to_string()]),
             "Director paused for this tile · press Enter again or Esc to resume".to_string(),
-            safe(
-                Reason::Pinned.label(),
-                format!("{matchup} · you pinned this game"),
-                "Director paused for this tile · press Enter again or Esc to resume",
-            ),
         ),
-        (Reason::FavoriteTeam, _) => quiet("Your team", "Your team is playing"),
-        (Reason::Ranked, _) => quiet("Worth a look", "Ranked team in action"),
-        _ => quiet("Worth a look", "Best game on the board right now"),
+        (Reason::FavoriteTeam, _) => quiet("Your team is playing"),
+        (Reason::Ranked, _) => quiet("Ranked team in action"),
+        _ => quiet("Best game on the board right now"),
     }
 }
 
@@ -700,9 +610,8 @@ pub fn with_writer(
     facts: &CaptionFacts<'_>,
 ) -> Caption {
     match writer.and_then(|w| w.rephrase(&base, facts)) {
-        // A rephrase never touches the spoiler-free wording, the content type or the reason text.
+        // A rephrase never touches the content type or the reason text.
         Some(c) if accept_rephrase(&base, &c) => Caption {
-            spoiler_safe: base.spoiler_safe.clone(),
             content: base.content,
             reason_text: base.reason_text.clone(),
             ..c
@@ -907,7 +816,7 @@ mod tests {
     }
 
     #[test]
-    fn baseball_big_spot_caption_and_its_spoiler_free_twin() {
+    fn baseball_big_spot_caption() {
         let g = bot8();
         let e = SituationEval::default();
         let c = build(Reason::LateHighLeverage, &facts(&g, &e));
@@ -916,12 +825,6 @@ mod tests {
             "LKS batting · 1 out · runners on 2nd & 3rd · down 1 · Bot 8th"
         );
         assert_eq!(c.context, "The tying run is at the plate or on base");
-        let safe = c.spoiler_safe.as_ref().unwrap();
-        assert_eq!(safe.reason_label, "Big spot");
-        for text in [&safe.headline, &safe.context, &safe.reason_label] {
-            assert!(!text.contains("down") && !text.contains('%'), "{text}");
-            assert!(!text.contains('4') && !text.contains("3–"), "{text}");
-        }
     }
 
     #[test]
@@ -941,10 +844,6 @@ mod tests {
             "LKS batting · 2 outs · runner on 2nd · tied · Bot 9th"
         );
         assert_eq!(c.context, "Walk-off chance: the winning run is on base");
-        assert_eq!(
-            c.spoiler_safe.unwrap().context,
-            "Every pitch matters from here"
-        );
 
         let nh = baseball(|g, b| {
             g.period = 8;
@@ -961,8 +860,6 @@ mod tests {
             "ERU perfect game through 7 · LKS batting, 1 out · Bot 8th"
         );
         assert_eq!(c.context, "No LKS batter has reached base");
-        let safe = c.spoiler_safe.unwrap();
-        assert!(!safe.headline.contains("perfect") && !safe.headline.contains("hit"));
         assert_eq!(time_left(&nh), "Bot 8th");
     }
 
@@ -979,15 +876,6 @@ mod tests {
         let c = build(Reason::Upset, &facts(&g, &e));
         assert_eq!(c.headline, "Underdog Ember Ridge leads Lakeshire 4–3");
         assert_eq!(c.context, "ERU was 30% before first pitch · Bot 8th");
-    }
-
-    #[test]
-    fn football_captions_have_no_spoiler_free_twin() {
-        let g = rz();
-        let e = SituationEval::default();
-        assert!(build(Reason::RedZone, &facts(&g, &e))
-            .spoiler_safe
-            .is_none());
     }
 
     #[test]

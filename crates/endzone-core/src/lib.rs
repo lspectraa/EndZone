@@ -7,18 +7,25 @@
 pub mod breaks;
 pub mod data;
 pub mod demo;
+pub mod detail;
 pub mod director;
+pub mod display;
 pub mod engine;
+pub mod gamepad;
 pub mod health;
 pub mod http;
 pub mod media;
 pub mod model;
+pub mod news;
 pub mod replay;
 pub mod secret;
 pub mod session;
 pub mod sim;
 pub mod sources;
 pub mod update;
+
+#[cfg(test)]
+mod perf_tests;
 
 /// Crate version, surfaced in the UI "about" line.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

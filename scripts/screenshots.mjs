@@ -35,6 +35,7 @@ const OUT = resolve(opt('--out', 'docs/screenshots'));
 const MOCKUP = opt('--mockup', null);
 const DIST = resolve(opt('--dist', 'dist'));
 const COMPARE = opt('--compare', null);
+const ONLY = opt('--only', null);
 // `--set sources`: the Settings › Sources captures (ADR-014) at 1280x900, named 01-list.png etc.
 const SET = opt('--set', null);
 if (SET != null && SET !== 'sources') throw new Error(`unknown --set ${SET}`);
@@ -74,6 +75,16 @@ const OPEN_DIRECTOR = `(async () => {
   await wait(300);
   return Boolean(tab && meter);
 })()`;
+// First-run setup: wait for it to open, then press Next until step `n`.
+const SETUP_STEP = (n) => `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 20 && !document.querySelector('.su-screen'); i++) await wait(100);
+  for (let i = 1; i < ${n}; i++) {
+    [...document.querySelectorAll('.su-foot button')].at(-1)?.click();
+    await wait(250);
+  }
+  return Boolean(document.querySelector('.su-screen'));
+})()`;
 // Settings › Sources (ADR-014). `sources=demo` seeds placeholder entries (one failing, one
 // paused); without it the list is empty. Each setup opens Settings from the top-bar Sources
 // button (the shortcut under test) and then drives the section like a user would.
@@ -106,6 +117,23 @@ const M3U = [
   '#EXTINF:-1 group-title="Movies",Example Classics',
   'not a link',
 ].join('\\n');
+const FEED = (body) => `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const type = (el, text) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, text);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const input = document.querySelector('[aria-label="Feed address"]');
+  if (!input) return false;
+  ${body}
+})()`;
+// Adds the demo feed through the Add feed form (used before the duplicate and edit shots).
+const ADD_DEMO_FEED = `type(input, 'https://news.example.org/feed.xml');
+  await wait(50);
+  input.closest('form')?.querySelector('button[type="submit"]')?.click();
+  await wait(500);
+  [...document.querySelectorAll('.add-ok button')].find((b) => b.textContent === 'Add feed')?.click();
+  await wait(300);`;
 const SOURCE_SHOTS = [
   { name: '01-list', query: '?frame=16&freeze=1&sources=demo', setup: SRC('return Boolean(document.querySelector(".src-banner"));') },
   {
@@ -200,6 +228,139 @@ const SHOTS = MOCKUP
       { name: 'big-moment-cut', query: '?frame=16&freeze=1', sizes: ['1280x800'] },
       { name: 'settings-timing', query: '?frame=16&freeze=1&screen=live', sizes: ['1280x800'], setup: OPEN_TIMING },
       { name: 'settings-watermark', query: '?frame=16&freeze=1&screen=live', sizes: ['1280x800'], setup: OPEN_DIRECTOR },
+      {
+        name: 'news',
+        query: '?frame=47&freeze=1&screen=news',
+        sizes: ['1440x900'],
+        regions: { news: 'main.news-page header', filters: '.nf' },
+      },
+      {
+        name: 'feeds',
+        query: '?frame=47&freeze=1&screen=feeds',
+        sizes: ['1440x900'],
+        regions: { feeds: 'main.feeds-page header' },
+      },
+      {
+        name: 'feeds-add-preview',
+        query: '?frame=47&freeze=1&screen=feeds',
+        sizes: ['1440x900'],
+        regions: { preview: '.add-ok' },
+        setup: FEED(`type(input, 'https://news.example.org/feed.xml');
+          await wait(50);
+          input.closest('form')?.querySelector('button[type="submit"]')?.click();
+          await wait(500);
+          document.querySelector('.add-ok')?.scrollIntoView({ block: 'center' });
+          await wait(200);
+          return Boolean(document.querySelector('.add-ok'));`),
+      },
+      {
+        name: 'feeds-bad-link',
+        query: '?frame=47&freeze=1&screen=feeds',
+        sizes: ['1440x900'],
+        regions: { rejected: '.add-bad' },
+        setup: FEED(`type(input, 'https://news.example.org/page');
+          await wait(50);
+          input.closest('form')?.querySelector('button[type="submit"]')?.click();
+          await wait(500);
+          document.querySelector('.add-bad')?.scrollIntoView({ block: 'center' });
+          await wait(200);
+          return Boolean(document.querySelector('.add-bad'));`),
+      },
+      {
+        name: 'feeds-duplicate',
+        query: '?frame=47&freeze=1&screen=feeds',
+        sizes: ['1440x900'],
+        regions: { duplicate: '.add-dup' },
+        setup: FEED(`${ADD_DEMO_FEED}
+          type(input, 'https://news.example.org/feed.xml');
+          await wait(50);
+          input.closest('form')?.querySelector('button[type="submit"]')?.click();
+          await wait(300);
+          document.querySelector('.add-dup')?.scrollIntoView({ block: 'center' });
+          await wait(200);
+          return Boolean(document.querySelector('.add-dup'));`),
+      },
+      {
+        name: 'feeds-sport-and-team',
+        query: '?frame=47&freeze=1&screen=feeds',
+        sizes: ['1440x900'],
+        regions: { edit: '.feed-edit' },
+        setup: FEED(`${ADD_DEMO_FEED}
+          const menus = document.querySelectorAll('[aria-label^="Actions for"]');
+          menus[menus.length - 1]?.click();
+          await wait(100);
+          [...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === 'Sport and team')?.click();
+          await wait(200);
+          document.querySelector('.feed-edit')?.scrollIntoView({ block: 'center' });
+          await wait(200);
+          return Boolean(document.querySelector('.feed-edit'));`),
+      },
+      {
+        name: 'home-story-lane',
+        query: '?frame=47&freeze=1&screen=live',
+        sizes: ['1440x900'],
+        regions: { headlines: '.hl-lane' },
+        setup: `(async () => {
+          const lane = document.querySelector('.hl-lane');
+          lane?.scrollIntoView({ block: 'center' });
+          await new Promise((r) => setTimeout(r, 300));
+          return Boolean(lane);
+        })()`,
+      },
+      {
+        name: 'multiview-fillers',
+        query: '?frame=47&freeze=1&fill=2',
+        sizes: ['1440x900'],
+        regions: { filler: '[data-filler]' },
+      },
+      {
+        name: 'final-countdown',
+        query: '?frame=47&freeze=1&fill=2&final=countdown',
+        sizes: ['1440x900'],
+        regions: { final: '.ov.fin' },
+      },
+      // First-run setup (Blitz ez-007): `setup=1` makes the preview a first run. Each shot walks
+      // Next to its step, so a step that clips or overflows at Steam Deck size fails the audit.
+      ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
+        name: `setup-step-${n}`,
+        query: '?frame=47&freeze=1&screen=live&setup=1',
+        sizes: n === 1 ? ['1440x900', '1280x800'] : ['1280x800'],
+        regions: { setup: '.su-screen', step: '.su-main', foot: '.su-foot' },
+        setup: SETUP_STEP(n),
+      })),
+      {
+        name: 'home-by-league',
+        query: '?frame=47&freeze=1&screen=live&slate=multi',
+        sizes: ['1280x800'],
+        regions: { chips: '.lchips', league: '.glist .lg-h' },
+        setup: `(async () => {
+          document.querySelector('.glist')?.scrollIntoView({ block: 'start' });
+          await new Promise((r) => setTimeout(r, 300));
+          return Boolean(document.querySelector('.lchips'));
+        })()`,
+      },
+      {
+        name: 'no-games-on',
+        query: '?frame=47&freeze=1&nogames=1',
+        sizes: ['1440x900'],
+        regions: { empty: '.nogames' },
+      },
+      {
+        name: 'game-numbers',
+        query: '?frame=47&freeze=1&screen=live',
+        sizes: ['1440x900'],
+        regions: { numbers: '.gn' },
+        setup: `(async () => {
+          const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+          const btn = [...document.querySelectorAll('button')].find((b) => /Show stats/.test(b.textContent || ''));
+          btn?.scrollIntoView({ block: 'center' });
+          btn?.click();
+          await wait(600);
+          document.querySelector('.gn')?.scrollIntoView({ block: 'center' });
+          await wait(200);
+          return Boolean(document.querySelector('.gn'));
+        })()`,
+      },
     ];
 
 // Regions compared with the mockup (selectors exist in both the app and 01-control-room.html).
@@ -341,8 +502,11 @@ function auditInPage(regionSelectors) {
   for (const el of document.querySelectorAll('body *')) {
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden') continue;
-    // Strips that scroll or crawl by design (the score crawl, the clip row).
-    if (el.closest('.ticker, .cliprow')) continue;
+    if (el.clientWidth < 2 || el.clientHeight < 2) continue;
+    // Strips that scroll or crawl by design (the score crawl, the clip row, settings).
+    if (el.closest('.ticker, .cliprow, .sr-only, .hov, .dock, .strip')) continue;
+    // Settings scrolls by design; first-run setup (also a .set-screen) is audited.
+    if (el.closest('.set-screen:not(.su-screen)')) continue;
     if (!el.textContent.trim()) continue;
     const clipsX = ['hidden', 'clip'].includes(cs.overflowX) && el.scrollWidth > el.clientWidth + 1;
     const clipsY = ['hidden', 'clip'].includes(cs.overflowY) && el.scrollHeight > el.clientHeight + 2;
@@ -352,13 +516,18 @@ function auditInPage(regionSelectors) {
     if (mask && mask !== 'none') continue;
     // Clipping is fine when the text that overflows ends in an ellipsis or a line clamp.
     const clean = (n) => {
-      const c = getComputedStyle(n);
-      return c.textOverflow === 'ellipsis' || c.webkitLineClamp !== 'none';
+      const has = (node) => {
+        if (!node) return false;
+        const c = getComputedStyle(node);
+        return c.textOverflow === 'ellipsis' || c.webkitLineClamp !== 'none';
+      };
+      return has(n) || has(n.parentElement);
     };
     const r = el.getBoundingClientRect();
     const cut = [el, ...el.querySelectorAll('*')].filter((n) => {
       if (!n.textContent.trim() || getComputedStyle(n).display === 'none') return false;
       const b = n.getBoundingClientRect();
+      if (n.closest('.sr-only, .hov, .dock, .strip')) return false;
       const own = [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim());
       return own && (b.right > r.right + 1 || b.bottom > r.bottom + 2) && !clean(n) && n !== el;
     });
@@ -381,7 +550,12 @@ function auditInPage(regionSelectors) {
     }
   }
   const offscreen = Object.entries(regions)
-    .filter(([n, r]) => n !== 'ticker' && (r.x < -1 || r.y < -1 || r.x + r.w > vw + 1 || r.y + r.h > vh + 1))
+    .filter(([n, r]) => {
+      if (n === 'ticker') return false;
+      // A shot that scrolls to its subject leaves the top bar above the viewport.
+      if (scrollY > 1 && r.y < -1) return false;
+      return r.x < -1 || r.y < -1 || r.x + r.w > vw + 1 || r.y + r.h > vh + 1;
+    })
     .map(([n]) => n);
   // Type scale: computed font sizes of key text.
   const fs = (sel) => {
@@ -456,6 +630,7 @@ async function main() {
         mobile: false,
       });
       for (const shot of SHOTS) {
+        if (ONLY && !ONLY.split(',').includes(shot.name)) continue;
         if (shot.sizes && !shot.sizes.includes(`${w}x${h}`)) continue;
         const loaded = cdp.once('Page.loadEventFired');
         await s('Page.navigate', { url: base + shot.query });
@@ -469,8 +644,9 @@ async function main() {
           });
           if (ran.value !== true) throw new Error(`${shot.name}: setup did not find its target`);
         }
+        const regions = { ...REGIONS, ...(shot.regions ?? {}) };
         const { result } = await s('Runtime.evaluate', {
-          expression: `(${auditInPage.toString()})(${JSON.stringify(REGIONS)})`,
+          expression: `(${auditInPage.toString()})(${JSON.stringify(regions)})`,
           returnByValue: true,
         });
         const a = result.value;

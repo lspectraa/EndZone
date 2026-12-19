@@ -1,0 +1,131 @@
+/*
+ * ez-016 · B · One bar. The existing top bar is the window title bar.
+ * Windows: three straight caption buttons after the gear, 46×53, flush right.
+ * macOS: native traffic lights, logo shifted, no custom buttons.
+ * Linux and Android do not set html[data-titlebar], so none of this applies.
+ */
+
+html[data-titlebar='windows'] [data-theme='floodlight'],
+html[data-titlebar='macos'] [data-theme='floodlight'] {
+  --top-h: var(--titlebar-h);
+}
+
+html[data-titlebar='windows'] .top,
+html[data-titlebar='macos'] .top {
+  position: relative;
+  border-bottom: 0;
+  user-select: none;
+}
+
+/* The amber rule stays visible over the caption-button fill. */
+html[data-titlebar='windows'] .top::after,
+html[data-titlebar='macos'] .top::after {
+  content: '';
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--amber, var(--acc));
+  pointer-events: none;
+}
+
+html[data-titlebar='windows'] .top,
+html[data-titlebar='windows'] [data-theme='floodlight'] .top {
+  padding-right: 0;
+}
+
+html[data-titlebar='macos'] .top,
+html[data-titlebar='macos'] [data-theme='floodlight'] .top {
+  padding-left: var(--titlebar-mac-pad);
+}
+
+.win-chrome {
+  display: flex;
+  align-items: flex-start;
+  align-self: stretch;
+  flex: none;
+  height: var(--titlebar-h);
+}
+
+/* 1px divider, 9px left of the control group, 23px tall, 15px from the top. */
+.win-rule {
+  width: 1px;
+  height: 23px;
+  margin-top: 15px;
+  margin-right: 9px;
+  background: var(--titlebar-divider);
+  flex: none;
+}
+
+.win-ctl {
+  width: var(--titlebar-ctl);
+  height: var(--titlebar-h);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--titlebar-glyph);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  cursor: default;
+  position: relative;
+}
+
+.win-ctl svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+.win-ctl:hover {
+  background: var(--titlebar-hover);
+  color: var(--titlebar-glyph-hot);
+}
+
+.win-ctl:active {
+  background: var(--titlebar-pressed);
+  color: var(--titlebar-glyph-hot);
+}
+
+.win-close:hover {
+  background: var(--titlebar-close-hover);
+  color: var(--titlebar-glyph-hot);
+}
+
+.win-close:active {
+  background: var(--titlebar-close-pressed);
+  color: var(--titlebar-glyph-hot);
+}
+
+:is(.top, .set-titlebar)[data-focused='0'] .win-ctl {
+  color: var(--titlebar-glyph-inactive);
+}
+
+:is(.top, .set-titlebar)[data-focused='0'] .win-ctl:hover,
+:is(.top, .set-titlebar)[data-focused='0'] .win-ctl:active {
+  color: var(--titlebar-glyph-hot);
+}
+
+/* 2px ring, inset 4px top/bottom and 3px left/right. Overrides the theme outline. */
+html[data-titlebar='windows'] .win-ctl:is(:focus-visible, html.ez-pad :focus) {
+  outline: none;
+  outline-offset: 0;
+  box-shadow: none;
+  filter: none;
+}
+
+html[data-titlebar='windows'] .win-ctl:is(:focus-visible, html.ez-pad :focus)::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 3px;
+  right: 3px;
+  border: 2px solid var(--titlebar-focus);
+  pointer-events: none;
+}

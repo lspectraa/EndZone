@@ -244,8 +244,17 @@ fn tokenize(s: &str) -> TitleWords {
     tok.finish()
 }
 
-fn words(s: &str) -> Vec<String> {
+pub(crate) fn words(s: &str) -> Vec<String> {
     tokenize(s).words
+}
+
+/// Same split as [`words`], keeping the letters' case so a short abbreviation
+/// can be required to appear in uppercase.
+pub(crate) fn cased_words(s: &str) -> Vec<String> {
+    s.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(|w| w.to_string())
+        .collect()
 }
 
 /// Words that end a team name inside a title ("Ironwood State at Coldwater Tech").
@@ -571,6 +580,10 @@ fn alias_stand_in(alias: &str) -> Team {
         aliases: Vec::new(),
         logo: None,
         conference: None,
+        alternate_color: None,
+        color_missing: true,
+        location: String::new(),
+        mascot: String::new(),
     }
 }
 

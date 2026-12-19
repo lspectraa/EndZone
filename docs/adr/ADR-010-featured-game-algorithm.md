@@ -156,8 +156,8 @@ documented default; nothing falls back to the old scorer.
 - Settings expose the spec's knobs (switch margin, stickiness, highlight discount, lookahead,
   must-feature override). The retired prefs (`sensitivity`, `minDwellS`, `redZoneLock`) and the
   old `DirectorConfig` keys are unknown keys now and are ignored on load.
-- The rail keeps each tile's order and reason and does not show the FeatureScore. The number,
-  with the reason and the main factors, is in the game sheet only (2026-12-06).
+- The rail shows each tile's FeatureScore, with the reason, for development and testing. The
+  game sheet also shows the number, with the reason and the main factors.
 
 ## Update (2026-12-05): the desktop's Auto layout follows the scores
 
@@ -178,7 +178,11 @@ intermission and delay stay off) are unchanged.
   compare; the director's pick stays large). One game on is Focus either way.
 - **Two games** use the 4-tile layouts (1 + 3 or Quad) since Side by side was removed; spare
   slots take games in commercial or stay empty.
-- **Settle:** with the same games in play, a new shape shows after it has been wanted for
-  `AutoLayoutConfig::settle_ms` (5 s, bounds 0–60 s, not in Settings); a change in which games
-  are in play applies at once.
+- **Settle:** a new shape shows after it has been wanted for `AutoLayoutConfig::settle_ms`
+  (8 s by default, bounds 0–60 s, Settings → Director → Auto layout wait). The UI sizes the
+  named layout from games that are on. A game in a commercial does not size the grid; it fills
+  a spare slot of that layout, ahead of a headline filler. A game that comes back, including a
+  manual "It's back", joins on that tick so it stays in the multiview and a headline filler
+  yields its rectangle. A change of the featured game applies the layout on the same tick, so
+  the picture and the audio move together. Adding or removing a stream applies at once.
 - The phone has no Auto (1 + 3 / 2 × 2 is the user's pick), so this does not apply there.

@@ -1,0 +1,325 @@
+/*
+ * Controller input (ez-002; docs/CONTROLLER.md). There is one mode: while a controller is the
+ * active input the focus ring always shows and the button legend sits along the bottom. The
+ * page keeps its size (no zoom). Colours come from the theme tokens.
+ *
+ * html.ez-pad    a controller is the active input
+ * .app.hints-on  the legend is showing
+ */
+
+/* ---------- focus: real DOM focus, a thick ring that always shows ---------- */
+/* With a controller the ring also shows on the focus the D-pad moves (programmatic focus doesn't
+   always count as :focus-visible). The offsets of the existing rings (inside edge-hugging
+   controls) are kept. */
+html.ez-pad :focus,
+html.ez-pad :focus-visible {
+  outline-style: solid;
+  outline-width: 4px;
+  outline-color: var(--focus);
+}
+/* A tile draws its ring inside (the stage clips outside it); the dark band keeps it visible on
+   bright pictures. The PGM tally stays red, so the focused tile and the featured tile differ. */
+html.ez-pad .tile:focus::after {
+  border: 4px solid var(--focus);
+  box-shadow: inset 0 0 0 4px var(--bg);
+}
+/* ---------- the ring follows the control's shape ---------- */
+/* An outline is a box around the element. Most floodlight controls draw their shape on another
+   layer (a skewed ::before, a clip-path, a child), so the ring goes where the shape is. Every rule
+   here covers both rings: keyboard focus (:focus-visible) and the controller's (:focus under
+   html.ez-pad). A Steam layout that sends arrow keys counts as a keyboard, so the two must look
+   the same; the controller's is a little thicker. */
+:root {
+  --ring-w: 3px;
+}
+html.ez-pad {
+  --ring-w: 4px;
+}
+
+/* Skewed buttons: the parallelogram is the ::before, and an outline follows its transform. */
+:is(.fbtn, .db, .tb, .top .ib, .achip, .strip .sx, .sm-b, .set-screen .chips button):is(
+  :focus-visible,
+  html.ez-pad :focus
+) {
+  outline: none;
+  box-shadow: none;
+}
+:is(.fbtn, .db, .tb, .top .ib, .achip, .strip .sx, .sm-b, .set-screen .chips button):is(
+    :focus-visible,
+    html.ez-pad :focus
+  )::before {
+  outline: var(--ring-w) solid var(--focus);
+  outline-offset: 3px;
+}
+/* A tile's hover buttons clip themselves while they slide open; one with focus is open. */
+.tb:is(:focus-visible, html.ez-pad :focus) {
+  overflow: visible;
+}
+/* The gear clips itself (nothing outside its shape would show), so while it has the ring it
+   draws the same 12° parallelogram on its ::before instead, like the Panel button. */
+.top .gear:is(:focus-visible, html.ez-pad :focus) {
+  position: relative;
+  clip-path: none;
+  background: none;
+  border-color: transparent;
+  isolation: isolate;
+}
+.top .gear:is(:focus-visible, html.ez-pad :focus)::before {
+  content: '';
+  position: absolute;
+  inset: 0 3.6px;
+  z-index: -1;
+  background: var(--amber);
+  transform: skewX(-12deg);
+}
+
+/* Shapes cut with a clip-path on ::before (the page tabs, Settings' sections, the control bar's
+   handle, the rows of the tile, layout, quality and swap menus): an outline would be clipped too,
+   so a contour follows what is drawn instead, a dark gap and then the ring. drop-shadow paints
+   under the control, so only its edge shows. */
+:is(.nav button, .set-menu button, .dhandle, .lopt, .qopt, .swapm .sg, .tile-menu button):is(
+  :focus-visible,
+  html.ez-pad :focus
+) {
+  outline: none;
+  box-shadow: none;
+  filter: drop-shadow(2px 0 0 var(--bg)) drop-shadow(-2px 0 0 var(--bg)) drop-shadow(0 2px 0 var(--bg))
+    drop-shadow(0 -2px 0 var(--bg)) drop-shadow(var(--ring-w) 0 0 var(--focus))
+    drop-shadow(calc(-1 * var(--ring-w)) 0 0 var(--focus)) drop-shadow(0 var(--ring-w) 0 var(--focus))
+    drop-shadow(0 calc(-1 * var(--ring-w)) 0 var(--focus));
+}
+/* A page tab shows its shard while it has the ring, so the contour has a shape to follow. */
+.nav button:is(:focus-visible, html.ez-pad :focus)::before {
+  transform: scaleX(1) rotate(-2deg);
+}
+.nav button:not([aria-current='page']):is(:focus-visible, html.ez-pad :focus) {
+  color: var(--ink);
+}
+.nav button:not([aria-current='page']):is(:focus-visible, html.ez-pad :focus)::before {
+  background: var(--surf-3);
+}
+
+/* Controls that clip themselves (switches, mini tiles, preset cards, Settings' tile buttons): the
+   ring sits inside the edge, cut to the same shape (an even-odd polygon: the shape minus the shape
+   inset by --t). */
+:is(.dsw, .bigsw, .set-screen .src-sw, .mvt, .pc, .set-screen .tbtn):is(:focus-visible, html.ez-pad :focus) {
+  outline: none;
+  box-shadow: none;
+}
+/* The big switches: 64×30, slanted 8px. */
+:is(
+  .dsw:is(:focus-visible, html.ez-pad :focus) .bigsw,
+  .bigsw:is(:focus-visible, html.ez-pad :focus)
+)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--focus);
+  clip-path: polygon(
+    evenodd,
+    8px 0,
+    100% 0,
+    calc(100% - 8px) 100%,
+    0 100%,
+    8px 0,
+    10.3px 3px,
+    3.9px calc(100% - 3px),
+    calc(100% - 10.3px) calc(100% - 3px),
+    calc(100% - 3.9px) 3px,
+    10.3px 3px
+  );
+}
+/* A source's switch: 44×22, slanted 6px (its knob is the ::after). */
+.set-screen .src-sw:is(:focus-visible, html.ez-pad :focus)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--focus);
+  clip-path: polygon(
+    evenodd,
+    6px 0,
+    100% 0,
+    calc(100% - 6px) 100%,
+    0 100%,
+    6px 0,
+    8.3px 3px,
+    3.9px calc(100% - 3px),
+    calc(100% - 8.3px) calc(100% - 3px),
+    calc(100% - 3.9px) 3px,
+    8.3px 3px
+  );
+}
+/* Cut-corner boxes (--ring-cut, the cut): the ring is a ::before cut to the same shape, over a
+   dark band. A mini tile's picture covers its whole box, so its band is a ::after under the ring;
+   the ::after of a preset card and of a tile button is their "on" badge, so theirs is an inset
+   shadow. */
+.mvt {
+  --ring-cut: 12px;
+}
+.pc,
+.set-screen .tbtn {
+  --ring-cut: 18px;
+}
+:is(.mvt, .pc, .set-screen .tbtn):is(:focus-visible, html.ez-pad :focus)::before,
+.mvt:is(:focus-visible, html.ez-pad :focus)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  clip-path: polygon(
+    evenodd,
+    0 0,
+    100% 0,
+    100% calc(100% - var(--ring-cut)),
+    calc(100% - var(--ring-cut)) 100%,
+    0 100%,
+    0 0,
+    var(--t) var(--t),
+    var(--t) calc(100% - var(--t)),
+    calc(100% - var(--ring-cut) - var(--t) * 0.414) calc(100% - var(--t)),
+    calc(100% - var(--t)) calc(100% - var(--ring-cut) - var(--t) * 0.414),
+    calc(100% - var(--t)) var(--t),
+    var(--t) var(--t)
+  );
+}
+:is(.mvt, .pc, .set-screen .tbtn):is(:focus-visible, html.ez-pad :focus)::before {
+  --t: var(--ring-w);
+  z-index: 6;
+  background: var(--focus);
+}
+.mvt:is(:focus-visible, html.ez-pad :focus)::after {
+  --t: calc(var(--ring-w) + 3px);
+  background: var(--bg);
+}
+:is(.pc, .set-screen .tbtn):is(:focus-visible, html.ez-pad :focus) {
+  box-shadow: inset 0 0 0 calc(var(--ring-w) + 3px) var(--bg);
+}
+/* Text fields (some cut a corner too): their own border lights up, no box around them. */
+.inp:is(:focus-visible, html.ez-pad :focus) {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: inset 0 0 0 1.5px var(--focus);
+}
+
+/* Sliders: the ring goes round the slanted rail, not the box it sits in. */
+:is(.vtrk, .set-screen .meter):is(:focus-visible, html.ez-pad :focus) {
+  outline: none;
+}
+.vtrk:is(:focus-visible, html.ez-pad :focus) .vrail,
+.set-screen .meter:is(:focus-visible, html.ez-pad :focus) .trk {
+  outline: var(--ring-w) solid var(--focus);
+  outline-offset: 3px;
+}
+
+/* A slider the controller is adjusting (A starts it, A or B ends it): an amber ring, so moving
+   on and changing the value look different. The volume thumb lifts as it does in a drag. */
+html.ez-pad [data-pad-grab],
+html.ez-pad [data-pad-grab]:focus,
+html.ez-pad [data-pad-grab]:focus-visible,
+html.ez-pad .vtrk[data-pad-grab] .vrail,
+html.ez-pad .set-screen .meter[data-pad-grab] .trk {
+  outline-color: var(--amber, var(--acc));
+}
+html.ez-pad .vtrk[data-pad-grab] .thumb {
+  background: var(--amber-2, var(--paper));
+  transform: skewX(-16deg) scale(1.12);
+}
+
+/* The score ticker takes no part in navigation: no ring even if a click lands on it. */
+html.ez-pad .ticker:focus {
+  outline: none;
+}
+
+/* ---------- triggers ---------- */
+/* The trigger a controller presses a button with (the Live picks bar: LT adds, RT clears). */
+.tray .pad-trig {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 18px;
+  padding: 0 5px;
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+  color: inherit;
+  font: 800 10px var(--f-num);
+  letter-spacing: 0;
+}
+
+/* ---------- the button legend ---------- */
+.app {
+  --hints-h: 0px;
+}
+.app.hints-on {
+  --hints-h: 34px;
+  padding-bottom: var(--hints-h);
+}
+/* Full-height overlays stop above the legend, so it stays readable everywhere. */
+.app.hints-on .set-screen,
+.app.hints-on .panel,
+.app.hints-on .scrim,
+.app.hints-on .sheet {
+  bottom: var(--hints-h);
+}
+.ctl-hints {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: var(--hints-h);
+  padding: 0 16px;
+  overflow: hidden;
+  border-top: 1px solid var(--line-2);
+  background: var(--chrome);
+  color: var(--ink-2);
+  font: 600 14px var(--f-ui);
+  white-space: nowrap;
+}
+.ctl-hints .ch {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ctl-hints .cl {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ctl-hints .gl {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1.5px solid var(--ink-3);
+  border-radius: 999px;
+  background: var(--surf-2);
+  color: var(--ink);
+  font: 700 13px var(--f-num);
+  line-height: 1;
+}
+/* Keyboard keys are caps, not round buttons. */
+.ctl-hints.k-key .gl {
+  border-radius: 3px;
+}
+.ctl-hints .osk {
+  margin-left: auto;
+  color: var(--amber);
+}
+
+/* News story card (ez-012 N1): focus sits on its Summary button, and the clipped card shows where
+   it is with an inside ring (an outline would be cut by the card's clip-path). */
+.nc:has(:focus-visible),
+html.ez-pad .nc:focus-within {
+  border-color: var(--focus);
+  box-shadow: inset 0 0 0 var(--ring-w) var(--focus);
+}

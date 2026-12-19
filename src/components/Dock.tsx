@@ -11,22 +11,41 @@ import { CaptionsIcon, ChevronIcon, FullscreenIcon, MuteIcon, PopOutIcon, Speake
 
 export type DockMenu = 'layout' | 'quality' | null;
 
-/** Which tile is heard, shown on the collapsed strip. */
+/** Which tile is heard, for the collapsed tab's status. */
 export interface AudioReadout {
   /** "T3", or "none". */
   tile: string;
   /** The audio tile's game is off, so R2 holds it muted. */
   autoMuted: boolean;
+  /** The heard tile's game, such as "CFB · TEX–LSU". Absent when no tile has sound. */
+  game?: string;
 }
 
 export interface DockProps {
   /** The full bar is showing; otherwise the slim strip. */
   up: boolean;
+  /**
+   * The collapsed tab is off the bottom edge. It stays in the tab order so a keyboard
+   * or controller can focus it; focus brings it back.
+   */
+  away?: boolean;
+  stripRef?: React.RefObject<HTMLDivElement | null>;
   collapsed: boolean;
   onCollapse: (collapsed: boolean) => void;
   dockRef: React.RefObject<HTMLDivElement | null>;
-  /** Score sync target: tile number (1-based), delay and whether it follows the picture. */
-  sync: { tile: number; delayMs: number; auto: boolean } | null;
+  /**
+   * Score sync for the focused tile: tile number (1-based), delay, whether it follows the
+   * picture, and the stream line that used to sit on the picture.
+   */
+  sync: {
+    tile: number;
+    delayMs: number;
+    auto: boolean;
+    /** Source kind, such as "HLS stream URL". */
+    source?: string;
+    /** Stream title or matchup. */
+    detail?: string;
+  } | null;
   onNudge: (deltaMs: number) => void;
   onSyncAuto: (follow: boolean) => void;
   volume: number;
@@ -34,6 +53,10 @@ export interface DockProps {
   onVolume: (v: number) => void;
   onMute: () => void;
   audio: AudioReadout;
+  /** Tiles on the grid that show a game, for the collapsed tab's status. */
+  tiles: number;
+  /** The Back glyph on the active input (B, ○, Esc), for the layout menu's header. */
+  back: { text: string; name: string };
   layout: NamedLayout;
   /** No saved pick: the layout follows how many games have a stream. */
   layoutAuto: boolean;
@@ -50,6 +73,7 @@ export interface DockProps {
   onCaptions: () => void;
   popOut: boolean;
   onPopOut: () => void;
+  /** Game fullscreen: the multiview fills the window. Not the OS window. */
   fullscreen: boolean;
   onFullscreen: () => void;
   onShortcuts: () => void;
@@ -94,14 +118,31 @@ export function LayoutMenu({
   layout,
   auto,
   onPick,
+  onClose,
+  back,
 }: {
   layout: NamedLayout;
   auto: boolean;
   onPick: (id: NamedLayout | 'auto') => void;
+  /** Closes the menu; B or Esc do the same. */
+  onClose?: () => void;
+  back?: { text: string; name: string };
 }) {
   return (
     <div className="pop lmenu" role="dialog" aria-label="Layouts" id="lmenu">
-      <KickerLine label="Layout" stat="up to 8 tiles · all 16:9" decorative />
+      <div className="lhead">
+        <KickerLine label="Layout" stat="up to 8 tiles · all 16:9" decorative />
+        {onClose ? (
+          <button type="button" className="lback" data-pad-skip="" onClick={onClose}>
+            {back ? (
+              <span className="kcap" aria-hidden="true">
+                {back.text}
+              </span>
+            ) : null}
+            Back
+          </button>
+        ) : null}
+      </div>
       <div role="radiogroup" aria-label="Layout" className="lrows" onKeyDown={onRadioKeys}>
         <div className="lrow">
           <span className="ln" aria-hidden="true">
@@ -151,8 +192,8 @@ export function LayoutMenu({
         ))}
       </div>
       <p className="pnote">
-        Auto sizes the layout to the games on: a main tile when one game stands out by the switch
-        margin, equal tiles when they are close.
+        Auto sizes the layout to the games on: a main tile when one game stands out by the switch margin,
+        equal tiles when they are close.
       </p>
     </div>
   );
@@ -289,7 +330,7 @@ export function Dock(p: DockProps) {
       <button
         type="button"
         className="dhandle"
-        aria-expanded={!p.collapsed}
+        aria-expanded={p.fullscreen ? p.up : !p.collapsed}
         aria-controls="dock"
         aria-keyshortcuts={KEY.collapse}
         onClick={() => p.onCollapse(true)}
@@ -298,7 +339,15 @@ export function Dock(p: DockProps) {
         Collapse
       </button>
       <div className="grp">
-        <span className="gl">Score sync {p.sync ? `T${p.sync.tile}` : '—'}</span>
+        <span className="gl">
+          Score sync {p.sync ? `T${p.sync.tile}` : '—'}
+          {p.sync && (p.sync.source || p.sync.detail) ? (
+            <span className="dsrc">
+              {p.sync.source ? <span>{p.sync.source}</span> : null}
+              {p.sync.detail ? <span>{p.sync.detail}</span> : null}
+            </span>
+          ) : null}
+        </span>
         <div className="sync">
           <button
             type="button"
@@ -374,7 +423,13 @@ export function Dock(p: DockProps) {
           <Tip text="Layouts" />
         </button>
         {p.menu === 'layout' && (
-          <LayoutMenu layout={p.layout} auto={p.layoutAuto} onPick={p.onLayout} />
+          <LayoutMenu
+            layout={p.layout}
+            auto={p.layoutAuto}
+            onPick={p.onLayout}
+            onClose={() => p.onMenu(null)}
+            back={p.back}
+          />
         )}
       </div>
       <div className="grp">
@@ -435,12 +490,12 @@ export function Dock(p: DockProps) {
             type="button"
             className="db"
             aria-pressed={p.fullscreen}
-            aria-label="Fullscreen"
+            aria-label={p.fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
             aria-keyshortcuts={KEY.fullscreen}
             onClick={p.onFullscreen}
           >
             <FullscreenIcon />
-            <Tip text="Fullscreen" />
+            <Tip text={p.fullscreen ? 'Exit fullscreen' : 'Fullscreen'} />
           </button>
         </div>
         {p.menu === 'quality' && (
@@ -451,15 +506,19 @@ export function Dock(p: DockProps) {
   );
 }
 
-/** The slim strip: collapsed controls, and where the idle bar drops to. */
+/** A small tab at the bottom. The full bar is the only place the controls live. */
 export function DockStrip(p: DockProps) {
+  const tilesLabel = p.tiles === 1 ? '1 tile' : `${p.tiles} tiles`;
+  const heard = p.audio.tile === 'none' ? '' : `, ${p.muted ? 'muted' : 'sound on'} ${p.audio.tile}`;
   return (
     <div
-      className={`strip${p.up ? ' hide' : ''}${p.collapsed ? ' pinned' : ''}`}
+      ref={p.stripRef}
+      className={`strip${p.up ? ' hide' : ''}${!p.up && p.away ? ' away' : ''}${p.collapsed ? ' pinned' : ''}`}
       role="region"
       aria-label="Player controls, collapsed"
       inert={p.up}
-      data-up={!p.up}
+      data-up={!p.up && !p.away ? true : undefined}
+      data-away={!p.up && p.away ? '1' : undefined}
     >
       <button
         type="button"
@@ -467,47 +526,14 @@ export function DockStrip(p: DockProps) {
         aria-expanded={!p.collapsed}
         aria-controls="dock"
         aria-keyshortcuts={KEY.collapse}
+        aria-label={`Controls, ${tilesLabel}${heard}`}
         onClick={() => p.onCollapse(false)}
       >
         <ChevronIcon up />
         Controls
-      </button>
-      <button
-        type="button"
-        className="sm-b"
-        aria-pressed={p.muted}
-        aria-label={p.muted ? 'Unmute all' : 'Mute all'}
-        aria-keyshortcuts={KEY.mute}
-        onClick={p.onMute}
-      >
-        {p.muted ? <MuteIcon /> : <SpeakerIcon />}
-      </button>
-      <span className={`svol${p.muted ? ' mu' : ''}`}>
-        <span className="bar" aria-hidden="true">
-          <i style={{ width: `${p.volume}%` }} />
-        </span>
-        <b>{p.muted ? 'MUTE' : p.volume}</b>
-        <span className="sr-only"> percent volume</span>
-      </span>
-      <span className="sa">
-        <span className="k">Audio</span>
-        <b>{p.audio.tile}</b>
-        {p.audio.autoMuted ? <em className="amu">auto-muted</em> : null}
-      </span>
-      <span className="sl">
-        <LayoutGlyph id={p.layout} />
-        <b>{layoutInfo(p.layout).tiles}</b>
-        <span className="sr-only"> on screen, {layoutInfo(p.layout).label}</span>
-      </span>
-      <button
-        type="button"
-        className="sm-b"
-        aria-label="Shortcuts"
-        aria-keyshortcuts={KEY.shortcuts}
-        onClick={p.onShortcuts}
-      >
-        <span className="qmark" aria-hidden="true">
-          ?
+        <span className="sx-st" aria-hidden="true">
+          {tilesLabel}
+          {p.audio.tile !== 'none' ? ` · ♪ ${p.audio.tile}` : null}
         </span>
       </button>
     </div>

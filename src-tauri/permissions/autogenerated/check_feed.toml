@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-check-feed"
+description = "Enables the check_feed command without any pre-configured scope."
+commands.allow = ["check_feed"]
+
+[[permission]]
+identifier = "deny-check-feed"
+description = "Denies the check_feed command without any pre-configured scope."
+commands.deny = ["check_feed"]

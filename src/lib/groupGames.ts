@@ -3,14 +3,18 @@ import { boardFor } from './boards';
 import type { FavoriteTeam } from './favorites';
 import { kickoffLabel } from './format';
 import { isFavoriteGame, statusOf } from './liveFilters';
-import type { SportTab } from './sportTabs';
+import { LEAGUE_ORDER, leagueName, leagueSub, tabFor, type LeagueTab, type SportTab } from './sportTabs';
 
-export type GroupMode = 'status' | 'conf' | 'time';
+export type GroupMode = 'league' | 'status' | 'conf' | 'time';
 
 export interface GameGroup {
   key: string;
   title: string;
   games: GameView[];
+  /** League groups: the league name, when the title is a different nickname from the feed. */
+  sub?: string;
+  /** League groups: a followed league with no games today (shown as a collapsed strip). */
+  off?: boolean;
 }
 
 export interface GroupOpts {
@@ -18,6 +22,8 @@ export interface GroupOpts {
   sport: SportTab;
   favorites: readonly FavoriteTeam[];
   now?: number;
+  /** League mode: followed leagues with no games today, placed in league order as strips. */
+  offSeason?: readonly LeagueTab[];
 }
 
 function conferenceName(g: GameView): string | null {
@@ -49,6 +55,19 @@ export function groupBy(list: readonly GameView[], mode: GroupMode, opts: GroupO
   const rest = opts.mineFirst ? list.filter((g) => !isFavoriteGame(g, opts.favorites)) : [...list];
   const groups: GameGroup[] = [];
   if (mine.length) groups.push({ key: 'mine', title: '★ Your teams', games: mine });
+
+  if (mode === 'league') {
+    for (const tab of LEAGUE_ORDER) {
+      const games = rest.filter((g) => tabFor(g) === tab);
+      const title = leagueName(tab, games);
+      const sub = leagueSub(tab, title);
+      if (games.length) groups.push({ key: `league-${tab}`, title, sub, games });
+      else if (opts.offSeason?.includes(tab) && !mine.some((g) => tabFor(g) === tab)) {
+        groups.push({ key: `off-${tab}`, title, sub, games: [], off: true });
+      }
+    }
+    return groups;
+  }
 
   if (mode === 'status') {
     const order: { key: string; title: string; status: 'live' | 'later' | 'final' }[] = [
@@ -88,7 +107,11 @@ export function groupBy(list: readonly GameView[], mode: GroupMode, opts: GroupO
 }
 
 /** Show the first `cap` games unless the group is expanded. `rest` is how many "Show N more" covers. */
-export function capGroup(games: readonly GameView[], cap: number, expanded: boolean): { shown: GameView[]; rest: number } {
+export function capGroup(
+  games: readonly GameView[],
+  cap: number,
+  expanded: boolean,
+): { shown: GameView[]; rest: number } {
   if (expanded || games.length <= cap) return { shown: [...games], rest: 0 };
   return { shown: games.slice(0, cap), rest: games.length - cap };
 }

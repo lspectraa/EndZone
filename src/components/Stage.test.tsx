@@ -126,6 +126,186 @@ describe('Stage', () => {
     expect(screen.getAllByText('Empty slot · press S to add a source')).toHaveLength(1);
   });
 
+  it('spare rect after hidden tiles shows a filler', () => {
+    const s = snapshot();
+    const cards = Array.from({ length: 6 }, (_, i) => ({
+      id: `n${i}`,
+      source: 'ESPN',
+      builtin: true,
+      headline: `Story ${i}`,
+      at: 0,
+      image: null,
+      sport: 'college_football' as const,
+      teams: [],
+      gameId: null,
+      yourTeam: false,
+      onTile: null,
+      alsoIn: 0,
+    }));
+    const { liveBrk } = { liveBrk: s.tiles[0]!.brk };
+    const away = [2, 3, 4, 5].map((index) =>
+      tile(index, `g${index}`, { brk: { ...liveBrk, state: 'halftime' } }),
+    );
+    render(
+      <Stage
+        {...base}
+        tiles={[...s.tiles.slice(0, 2), ...away]}
+        games={s.games}
+        featured={0}
+        news={cards}
+        newsFill
+      />,
+    );
+    expect(document.querySelector('[data-filler]')).not.toBeNull();
+    expect(screen.getByText('Story 0')).toBeInTheDocument();
+    expect(document.querySelector('[data-tile="0"]')).not.toHaveAttribute('data-filler');
+  });
+
+  it('puts a commercial in a spare slot before a headline filler', () => {
+    const live = tile(0, 'g0');
+    const cards = Array.from({ length: 6 }, (_, i) => ({
+      id: `n${i}`,
+      source: 'ESPN',
+      builtin: true,
+      headline: `Story ${i}`,
+      at: 0,
+      image: null,
+      sport: 'college_football' as const,
+      teams: [],
+      gameId: null,
+      yourTeam: false,
+      onTile: null,
+      alsoIn: 0,
+    }));
+    render(
+      <Stage
+        {...base}
+        tiles={[
+          live,
+          tile(1, 'g1'),
+          tile(2, 'g2', { brk: { ...live.brk, state: 'break', muted: true } }),
+        ]}
+        games={[]}
+        featured={0}
+        layoutAuto
+        autoStyle="grid"
+        autoOn={[0, 1, 2]}
+        news={cards}
+        newsFill
+      />,
+    );
+    const stage = screen.getByRole('main', { name: 'Multiview grid' });
+    expect(stage).toHaveAttribute('data-layout', 'quad');
+    const commercial = document.querySelector('[data-tile="2"]');
+    const filler = document.querySelector('[data-filler]');
+    expect(commercial).not.toBeNull();
+    expect(commercial).not.toHaveClass('offscreen');
+    expect(filler).not.toBeNull();
+    expect(commercial!.compareDocumentPosition(filler!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('no games on shows message and Go to Home, no fillers', () => {
+    const onHome = vi.fn();
+    const cards = [
+      {
+        id: 'n',
+        source: 'ESPN',
+        builtin: true,
+        headline: 'Story',
+        at: 0,
+        image: null,
+        sport: 'college_football' as const,
+        teams: [],
+        gameId: null,
+        yourTeam: false,
+        onTile: null,
+        alsoIn: 0,
+      },
+    ];
+    render(
+      <Stage
+        {...base}
+        tiles={[]}
+        games={[]}
+        featured={null}
+        news={cards}
+        newsFill
+        board={{ kind: 'noGames', parked: 2, firstRun: false }}
+        onHome={onHome}
+      />,
+    );
+    expect(screen.getByRole('heading', { name: /No games on right now/ })).toBeInTheDocument();
+    expect(screen.getByText(/2 games are at halftime/)).toBeInTheDocument();
+    expect(document.querySelector('[data-filler]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Home' }));
+    expect(onHome).toHaveBeenCalled();
+  });
+
+  it('last final closing leads to no games on', () => {
+    vi.useFakeTimers();
+    try {
+      const s = snapshot();
+      const counting = [{ ...s.tiles[0]!, closesAt: 300_000, closeTotalMs: 300_000 }];
+      const props = { ...base, games: s.games, featured: null, onHome: () => undefined };
+      const { rerender } = render(
+        <Stage {...props} tiles={counting} board={{ kind: 'games', parked: 0, firstRun: true }} />,
+      );
+      rerender(<Stage {...props} tiles={[]} board={{ kind: 'noGames', parked: 0, firstRun: true }} />);
+      expect(screen.getByRole('button', { name: 'Go to Home' })).toHaveFocus();
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(screen.getByText('Final closed. No games on right now.')).toBeInTheDocument();
+      expect(screen.getByText(/No sources yet/)).toBeInTheDocument();
+      expect(document.querySelector('[data-filler]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('an empty multiview opened from the nav announces nothing and leaves focus alone', () => {
+    vi.useFakeTimers();
+    try {
+      const field = document.createElement('input');
+      document.body.append(field);
+      field.focus();
+      const { rerender } = render(
+        <Stage
+          {...base}
+          tiles={[]}
+          games={[]}
+          featured={null}
+          board={{ kind: 'noGames', parked: 0, firstRun: false }}
+          onHome={() => undefined}
+        />,
+      );
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(screen.queryByText(/Final closed/)).toBeNull();
+      expect(field).toHaveFocus();
+      // A game that drops out while a text field has focus: one line is read, focus stays put.
+      const s = snapshot();
+      const props = { ...base, games: s.games, featured: null, onHome: () => undefined };
+      rerender(
+        <Stage
+          {...props}
+          tiles={s.tiles.slice(0, 1)}
+          board={{ kind: 'games', parked: 0, firstRun: false }}
+        />,
+      );
+      rerender(<Stage {...props} tiles={[]} board={{ kind: 'noGames', parked: 0, firstRun: false }} />);
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(screen.getByText('No games on right now.')).toBeInTheDocument();
+      expect(field).toHaveFocus();
+      field.remove();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows empty slots when a layout has more slots than tiles', () => {
     const s = snapshot();
     render(<Stage {...base} tiles={s.tiles.slice(0, 3)} games={s.games} featured={0} layout="quad" />);
@@ -271,7 +451,15 @@ describe('Stage', () => {
     expect(stage).toHaveAttribute('data-layout', 'grid8');
     // A layout the user picked wins over the shape.
     rerender(
-      <Stage {...base} tiles={s.tiles} games={s.games} featured={2} autoStyle="grid" layout="main5" layoutAuto={false} />,
+      <Stage
+        {...base}
+        tiles={s.tiles}
+        games={s.games}
+        featured={2}
+        autoStyle="grid"
+        layout="main5"
+        layoutAuto={false}
+      />,
     );
     expect(stage).toHaveAttribute('data-layout', 'main5');
   });
@@ -279,9 +467,7 @@ describe('Stage', () => {
   it('hides an intermission in Auto and keeps it on a chosen layout', () => {
     const s = snapshot();
     const tiles = s.tiles.map((t) =>
-      t.index === 1
-        ? { ...t, brk: { ...t.brk, state: 'intermission' as const, muted: true } }
-        : t,
+      t.index === 1 ? { ...t, brk: { ...t.brk, state: 'intermission' as const, muted: true } } : t,
     );
     const { rerender } = render(<Stage {...base} tiles={tiles} games={s.games} featured={0} />);
     expect(tileEl(2)).toHaveClass('offscreen');

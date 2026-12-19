@@ -1,15 +1,34 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { EngineMode, GameView, LinearChannel, TileScore } from '../types';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import type { Bridge } from '../bridge/types';
+import type { EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '../types';
 import type { FavoriteTeam } from '../lib/favorites';
 import { liveSummary, pickHero } from '../lib/hero';
 import { LIVE_SECTION_ORDER, WORTH_A_LOOK_MAX, type LiveSectionId } from '../lib/liveConfig';
-import { confChips, heroPool, slate, statusCounts, withStatus, type LiveFilters } from '../lib/liveFilters';
-import { loadCollapsed, loadLiveView, loadPinned, saveCollapsed, saveLiveView, savePinned } from '../lib/livePrefs';
+import {
+  confChips,
+  heroPool,
+  slate,
+  statusCounts,
+  statusOf,
+  withStatus,
+  type LiveFilters,
+} from '../lib/liveFilters';
+import {
+  loadCollapsed,
+  loadLiveView,
+  loadPinned,
+  saveCollapsed,
+  saveLiveView,
+  savePinned,
+} from '../lib/livePrefs';
 import { recommendGames } from '../lib/recommend';
-import { visibleTabs } from '../lib/sportTabs';
+import { leagueChips, visibleTabs } from '../lib/sportTabs';
+import { useGameDetail } from '../lib/useGameDetail';
+import { HeadlineRows } from './news/HeadlineRows';
 import { Hero } from './Hero';
+import { ItemMenuHost } from './ItemMenu';
+import { stadiumPlace } from './live/GameNumbers';
 import { StatsPanel } from './live/StatsPanel';
-import { StoryCard } from './live/StoryCard';
 import { TeamLogo } from './TeamLogo';
 import { ChannelGrid, channelRows } from './live/ChannelGrid';
 import { FilterBar } from './live/FilterBar';
@@ -21,6 +40,7 @@ import { Section } from './live/Section';
 import { WorthStrip } from './live/WorthStrip';
 import { YourTeams } from './live/YourTeams';
 import { channelKey, matchName, type OpenTile } from './live/bits';
+import { PAD_TRIGGER, padSkip } from '../lib/input/focusNav';
 
 export type { OpenTile };
 
@@ -36,7 +56,6 @@ export function Home({
   favorites = [],
   pendingId = null,
   channels = [],
-  spoilerFree = false,
   animateTitle = false,
   onPlay,
   onWatch,
@@ -45,6 +64,14 @@ export function Home({
   onTitlePlayed,
   onSheetChange,
   scores = [],
+  news = [],
+  newsAt,
+  newsOnLive = true,
+  onOpenNews,
+  onAllNews,
+  bridge = null,
+  detailRev = 0,
+  triggers = null,
 }: {
   games: GameView[];
   /** Tiles that already have a stream. */
@@ -55,8 +82,6 @@ export function Home({
   pendingId?: string | null;
   /** Linear networks from a saved add-on. */
   channels?: LinearChannel[];
-  /** Hide every score and win probability on this page. */
-  spoilerFree?: boolean;
   /** Roll the LIVE title in (first Home render of the session only). */
   animateTitle?: boolean;
   onPlay: (games: GameView[]) => void;
@@ -67,8 +92,23 @@ export function Home({
   onTitlePlayed?: () => void;
   /** True while the game sheet is open, so the shell can ignore shortcut keys. */
   onSheetChange?: (open: boolean) => void;
-  /** Director rows from the snapshot. Only the game sheet shows a score from them. */
+  /** Director rows from the snapshot. The game sheet shows a score from them. */
   scores?: TileScore[];
+  /** Snapshot headlines. The lane shows three; an empty hero shows six. */
+  news?: NewsCard[];
+  /** Snapshot clock for headline ages. Game filters keep their own clock. */
+  newsAt?: number;
+  /** Settings › Headlines on Live. Off hides the lane and the empty-hero grid. */
+  newsOnLive?: boolean;
+  onOpenNews?: (id: string) => void;
+  onAllNews?: () => void;
+  bridge?: Bridge | null;
+  detailRev?: number;
+  /**
+   * While a controller is the input: the glyphs of the triggers that press the picks bar's
+   * buttons (LT adds, RT clears; `data-pad-trigger`), shown on them.
+   */
+  triggers?: { add: string; clear: string } | null;
 }) {
   useEffect(() => {
     onTitlePlayed?.();
@@ -101,8 +141,7 @@ export function Home({
     const sync = () => {
       apply();
       const laidOut = bar.offsetHeight > 0 && main.clientHeight > 0;
-      const stuck =
-        laidOut && bar.getBoundingClientRect().top <= main.getBoundingClientRect().top + 1;
+      const stuck = laidOut && bar.getBoundingClientRect().top <= main.getBoundingClientRect().top + 1;
       if (stuck === barStuckRef.current) return;
       barStuckRef.current = stuck;
       setBarStuck(stuck);
@@ -120,6 +159,7 @@ export function Home({
   }, [channels.length, games.length]);
 
   const tabs = visibleTabs(games, now);
+  const chips = leagueChips(games, now, (g) => statusOf(g) === 'live');
   const sport = tabs.includes(filters.sport) ? filters.sport : 'all';
   const active: LiveFilters = { ...filters, sport };
   const base = slate(games, active, favorites, now);
@@ -128,13 +168,18 @@ export function Home({
   const pool = heroPool(games, active, favorites, now);
   const playing = open.filter((t) => t.sourceId || t.label);
   const liveGames = withStatus(pool, 'live');
-  const top = recommendGames(liveGames, new Set(), 1, spoilerFree).map((r) => r.game);
+  const top = recommendGames(liveGames, new Set(), 1).map((r) => r.game);
   const hero = pickHero(liveGames, playing, top);
-  const picks = recommendGames(liveGames, new Set(hero ? [hero.game.id] : []), WORTH_A_LOOK_MAX, spoilerFree);
+  const detail = useGameDetail(bridge, hero?.game.id ?? null, detailRev);
+  const picks = recommendGames(liveGames, new Set(hero ? [hero.game.id] : []), WORTH_A_LOOK_MAX);
   const summary = liveSummary(base);
   const soon = base.filter((g) => g.status === 'scheduled').length;
-  const extra = [summary.line2, soon > 0 ? `${soon} upcoming` : null].filter((b): b is string => !!b).join(' · ');
+  const extra = [summary.line2, soon > 0 ? `${soon} upcoming` : null]
+    .filter((b): b is string => !!b)
+    .join(' · ');
   const narrowed = active.sport !== 'all' || active.conf !== 'all';
+  // Off-season strips are the unfiltered league list. Live / Final hide them too.
+  const gamesFiltered = narrowed || active.status !== 'all';
   const rows = channelRows(channels, base, active.status, narrowed, pinned, pinnedOnly);
   const selected = new Set(picked);
   const chosen = games.filter((g) => selected.has(g.id));
@@ -154,7 +199,9 @@ export function Home({
     saveCollapsed(id, next);
   };
   const jump = (id: string) => {
-    const rm = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const rm =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: rm ? 'auto' : 'smooth' });
   };
   const sheetChannel = sheet
@@ -163,18 +210,19 @@ export function Home({
 
   const sportBoard = slate(games, { ...active, conf: 'all', status: 'all' }, favorites, now);
   const sections: Record<LiveSectionId, ReactNode> = {
-    multiview: (
-      <Section
-        key="multiview"
-        id="sec-multiview"
-        headingId="home-mv-t"
-        title="On the multiview"
-        collapsed={isCollapsed('multiview')}
-        onToggle={() => toggleSection('multiview')}
-      >
-        <OnMultiview games={games} playing={playing} spoilerFree={spoilerFree} onWatch={onWatch} />
-      </Section>
-    ),
+    multiview:
+      playing.length === 0 ? null : (
+        <Section
+          key="multiview"
+          id="sec-multiview"
+          headingId="home-mv-t"
+          title="On the multiview"
+          collapsed={isCollapsed('multiview')}
+          onToggle={() => toggleSection('multiview')}
+        >
+          <OnMultiview games={games} playing={playing} onWatch={onWatch} />
+        </Section>
+      ),
     channels: (
       <Section
         key="channels"
@@ -228,10 +276,12 @@ export function Home({
             selected={selected}
             tiles={playing}
             pendingId={pendingId}
-            spoilerFree={spoilerFree}
             onPlay={play1}
             onToggle={toggle}
             onGoWatch={onWatch}
+            favorites={favorites}
+            onToggleTeam={onToggleTeam}
+            onOpen={setSheet}
           />
         </Section>
       ),
@@ -250,9 +300,13 @@ export function Home({
           games={games}
           tiles={playing}
           pendingId={pendingId}
-          spoilerFree={spoilerFree}
+          selected={selected}
+          now={now}
           onPlay={play1}
           onGoWatch={onWatch}
+          onToggleSelect={toggle}
+          onToggleTeam={onToggleTeam}
+          onOpen={setSheet}
         />
       </Section>
     ),
@@ -275,7 +329,6 @@ export function Home({
           tiles={playing}
           selected={selected}
           pendingId={pendingId}
-          spoilerFree={spoilerFree}
           expanded={expanded}
           onView={(next) => writeView({ ...view, ...next, sport })}
           onToggleExpand={(key) =>
@@ -291,14 +344,15 @@ export function Home({
           onGoWatch={onWatch}
           onToggleTeam={onToggleTeam}
           onOpen={setSheet}
-          filtered={active.sport !== 'all' || active.status !== 'all' || active.conf !== 'all'}
+          filtered={gamesFiltered}
           onClear={() => writeView({ ...view, sport: 'all', status: 'all', conf: 'all' })}
         />
       </Section>
     ),
   };
 
-  return (
+  // The cards' menus (right-click, the ContextMenu key, hold A) open over the page.
+  const page = (
     <main id="stage" ref={mainRef} className="home fl-home" aria-label="Scoreboard">
       <LiveHead
         live={summary.live}
@@ -311,7 +365,7 @@ export function Home({
       <FilterBar
         barRef={barRef}
         stuck={barStuck}
-        tabs={tabs}
+        chips={chips}
         filters={active}
         counts={counts}
         conferences={confChips(sportBoard, sport)}
@@ -321,29 +375,70 @@ export function Home({
       {hero ? (
         <div className="st-top">
           <div className="feat-wrap rise d1">
-            <Hero
-              pick={hero}
-              spoilerFree={spoilerFree}
-              pending={pendingId === hero.game.id}
-              selected={selected.has(hero.game.id)}
-              onPlay={play1}
-              onWatch={onWatch}
-              onToggleSelect={toggle}
-            />
+            <div className="hero-card">
+              <Hero
+                pick={hero}
+                pending={pendingId === hero.game.id}
+                selected={selected.has(hero.game.id)}
+                onPlay={play1}
+                onWatch={onWatch}
+                onToggleSelect={toggle}
+                favorites={favorites}
+                onToggleTeam={onToggleTeam}
+                onOpen={setSheet}
+                venue={stadiumPlace(detail)}
+              />
+              <StatsPanel game={hero.game} detail={detail} headlines={news} />
+            </div>
           </div>
-          <StoryCard game={hero.game} spoilerFree={spoilerFree} />
         </div>
       ) : (
-        <p className="empty-note">
-          {channels.length > 0
-            ? 'Nothing is in play right now. A channel from an add-on you saved is below.'
-            : 'Nothing is in play right now. Games on the scoreboard show up here when they start.'}
-        </p>
+        newsOnLive && (
+          <HeadlineRows
+            cards={news}
+            count={6}
+            variant="lane"
+            layout="grid"
+            now={newsAt ?? now}
+            onOpen={(id) => onOpenNews?.(id)}
+            onAll={() => onAllNews?.()}
+          />
+        )
       )}
-      {hero ? <StatsPanel game={hero.game} spoilerFree={spoilerFree} /> : null}
-      {LIVE_SECTION_ORDER.map((id) => sections[id])}
+      {LIVE_SECTION_ORDER.map((id) =>
+        id === 'worth' ? (
+          <Fragment key="worth">
+            {sections.worth}
+            {hero && newsOnLive && (
+              <section className="live-sec" aria-labelledby="home-hl-t">
+                <div className="live-sec-h">
+                  <h2 id="home-hl-t">Headlines</h2>
+                  <button type="button" className="hl-all" onClick={() => onAllNews?.()}>
+                    All news <span aria-hidden="true">›</span>
+                  </button>
+                </div>
+                <HeadlineRows
+                  cards={news}
+                  count={3}
+                  variant="lane"
+                  now={newsAt ?? now}
+                  header={false}
+                  onOpen={(id) => onOpenNews?.(id)}
+                  onAll={() => onAllNews?.()}
+                />
+                <button type="button" className="fbtn sm" onClick={() => setSheet(hero.game)}>
+                  Catch me up
+                </button>
+              </section>
+            )}
+          </Fragment>
+        ) : (
+          sections[id]
+        ),
+      )}
       {chosen.length > 0 && (
-        <div className="tray home-pick" role="region" aria-label="Selected games">
+        // A controller presses it with the triggers, never with the D-pad (`padSkip`).
+        <div className="tray home-pick" role="region" aria-label="Selected games" {...padSkip}>
           <p>{chosen.length} selected</p>
           <ul>
             {chosen.map((g) => (
@@ -355,10 +450,33 @@ export function Home({
               </li>
             ))}
           </ul>
-          <button type="button" className="fbtn sm pri" disabled={pendingId != null} onClick={() => onPlay(chosen)}>
+          <button
+            type="button"
+            className="fbtn sm pri"
+            disabled={pendingId != null}
+            onClick={() => onPlay(chosen)}
+            {...{ [PAD_TRIGGER]: 'volumeDown' }}
+            data-pad-label="Add to multiview"
+          >
+            {triggers && (
+              <kbd className="pad-trig" aria-hidden="true">
+                {triggers.add}
+              </kbd>
+            )}
             Add to multiview
           </button>
-          <button type="button" className="fbtn sm" onClick={() => setPicked([])}>
+          <button
+            type="button"
+            className="fbtn sm"
+            onClick={() => setPicked([])}
+            {...{ [PAD_TRIGGER]: 'volumeUp' }}
+            data-pad-label="Clear"
+          >
+            {triggers && (
+              <kbd className="pad-trig" aria-hidden="true">
+                {triggers.clear}
+              </kbd>
+            )}
             Clear
           </button>
         </div>
@@ -371,7 +489,6 @@ export function Home({
           channel={sheetChannel}
           pinned={sheetChannel != null && pinned.includes(channelKey(sheetChannel))}
           scores={scores}
-          spoilerFree={spoilerFree}
           onClose={() => setSheet(null)}
           onPlay={play1}
           onGoWatch={onWatch}
@@ -390,4 +507,5 @@ export function Home({
       ) : null}
     </main>
   );
+  return <ItemMenuHost>{page}</ItemMenuHost>;
 }

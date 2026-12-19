@@ -17,6 +17,8 @@ tiles, a Player view, background audio and picture-in-picture. Decisions are in
 | Tiles | Up to 4 playing (fewer on mobile data, see Settings › Phone) | Up to 8 |
 | Layouts | 1 + 3 (program + bench) and 2 × 2 | Eight named layouts |
 | Director | Same engine. The core's slot layer picks which 4 tiles are on screen: by FeatureScore, a swap must beat the weakest screen by the director's switch margin (12 by default, Settings › Director), a new tile stays at least 20 s, a screen in a commercial, at halftime or in a delay keeps its place for 3 min (30 s just after a commercial until the return is confirmed), pinned tiles and the tile you hear are never taken off, big-moment cuts (ADR-011) come on at once. Every director change shows a toast with **Keep** (puts the old game back and holds that choice) | Director picks the featured tile |
+| Live page | The desktop's Live page in one column: sport tabs, status and league/conference chips (Top 25, My teams) and jump links (hidden sideways, as decided in S10), Catch me up, On the multiview with Show and Remove, the director's queue, Channels from a saved add-on (pin, Watch), Worth a look, Your teams, All games (group by status, conference or start time; cards or rows; your teams first; Clear filters), stars on game cards and in the game sheet, and select several games to add them together | Same |
+| News and feeds | The desktop's News page in one column: counts, sport tabs, publisher chips, favourite-team pills and an Any team list, Show more past the first 60 stories, the stale and all-off notices, a Feed status sheet (the desktop's Your feeds aside) and "N feeds need attention" opening Manage feeds. Manage feeds has the failing-feed band with Fix it, Check all and Where stories show (Headlines on Live, Fill spare multiview tiles, Pictures on mobile data). Reorder is Move up/down in each row's menu (no drag) | Same, plus drag to reorder; no Pictures on mobile data |
 | Audio | One EndZone volume + mute on top of the phone's media volume (side keys, Bluetooth) | Master volume + mute |
 | Background | Keeps playing with the screen off or in another app (media notification with Mute/Unmute and Stop) — **needs a device test** | n/a |
 | Picture-in-picture | The game you hear shrinks to a 16:9 window when you leave the app (auto-enter on Android 12+), with a Mute button — **needs a device test** | n/a |
@@ -26,8 +28,14 @@ tiles, a Player view, background audio and picture-in-picture. Decisions are in
 | Streams | Every stream the desktop's built-in player plays: HLS and progressive over **http or https**, tuners with HLS, M3U, add-on results. No source rules; cleartext is allowed in debug and release | Same |
 
 Controls on the multiview hide about 4 s after your last touch. A tap on hidden controls only
-brings them back. Double-tap a tile for the Player; long-press for its menu (Listen, Watch full
-screen, Pin, Swap game, Score sync, Remove tile).
+brings them back. Double-tap a tile for the Player; long-press for its menu, which has the
+desktop tile menu's actions under the same conditions: Listen or Mute, Watch full screen, Pin,
+Not a break, It's back, Keep watching and Swap in a live game (finals), Swap game (trade places
+with a tile on screen, or pick a game off screen), Picture (Fit, Fill, Stretch, Zoom, 4:3, 16:9),
+Score sync for that tile, Reset scorebug, commercial detection off/on, Find another stream,
+Remove tile and Sources. Remove and Swap work on the audio or program tile too: its audio moves
+to the next best game (or the one you picked) first. With the director off, the tile's audio chip
+mutes it or listens to it.
 
 ## Prerequisites (once)
 
@@ -177,22 +185,28 @@ it yet: wiring it into the workflow is the owner's call.
 `npm run dev`, then open `http://localhost:1420/?mobile=1` (Chrome device mode, 412 × 915).
 `?mobile=0` goes back to the desktop UI and `?mobile=auto` clears the choice (it is remembered
 in `localStorage` as `endzone.ui`). Preview switches used by the captures:
-`&tab=multiview|games|settings`, `&player=1`, `&pip=1`, `&layout=grid`, `&sheet=controls|slab|swap`,
+`&tab=multiview|games|settings`, `&player=1`, `&pip=1`, `&layout=grid`, `&sheet=controls|slab|swap|picture`,
 `&page=director|phone`, `&insets=s26`, `&freeze=1`, `&logos=demo`, `&promo=1` (a director
 promotion, so the Keep toast shows) and `&provider=N` (tile N becomes a provider-window tile).
 
-`npm run build && npm run screenshots:mobile -- --out <dir>` captures 16 screens at 412 × 915
-and fails on overlaps (toast vs dock, final card vs toast, stage under the nav) or clipped text.
+`npm run build && npm run screenshots:mobile -- --out <dir>` captures 39 screens at 412 × 915
+(landscape ones at 915 × 412) and fails on overlaps (toast vs dock, final card vs toast, stage
+under the nav), clipped text, or an app shell that scrolled. `&favs=demo` stars two demo teams
+and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures.
 
 ## How it works
 
+- **News and data use.** On mobile data, feeds refresh every 30 minutes and no new pictures
+  download unless "Pictures on mobile data" is on (Settings › Phone, or Manage feeds › Where
+  stories show; off by default). With the app in the background, news polling
+  pauses. Game numbers for basketball and hockey load only while the stats panel is open.
 - **Boot.** `src/main.tsx` loads `src/mobile` (dynamic import) when `src/mobile/boot.ts` says
   so: the Tauri app on an Android user agent, or `?mobile=1`. The desktop UI is untouched.
 - **The 4-tile layer** runs in the core (`crates/endzone-core/src/director/slots.rs`) on the
   engine clock: required tiles (the one you hear, the program), pins, silent fills, at most one
   margin promotion per tick, break grace, Keep = revert + suppress. The phone turns it on with
-  `set_slots` and reads `snap.slots`; Keep, pin, swap, add and remove are engine commands. The
-  swap margin is the director's switch margin (`directorMargin`, 0–40, default 12).
+  `set_slots` and reads `snap.slots`; Keep, pin, swap, trade places, add and remove are engine
+  commands. The swap margin is the director's switch margin (`directorMargin`, 0–40, default 12).
 - **One wall.** All playing tiles live in one grid ordered with CSS `order`, so a stream never
   reloads when you switch between Multiview, Player and PiP.
 - **Native media plugin** (`src-tauri/gen/android/.../EndZoneMediaPlugin.kt`), reached only
@@ -272,14 +286,14 @@ Added after the Dec 4 audit (also not run on a device yet):
 15. Director break grace: a tile whose game goes to a commercial or halftime keeps its screen
     (no promotion toast for it) for about 3 minutes; right after the break it gets about 30 s
     before a better game can take its place.
-16. Backups: with a CFBD key saved, `adb shell bmgr backupnow app.endzone.desktop` backs up
+16. Backups: with a video API key saved, `adb shell bmgr backupnow app.endzone.desktop` backs up
     nothing for EndZone (backups are off for the app), and a Smart Switch / device-to-device
     transfer to another phone does not bring the sources or the key along (the app starts empty).
 17. Your own CA: install a CA certificate on the phone (*Settings › Security and privacy › More
     security settings › Install from device storage › CA certificate*) and add an **https**
     add-on, playlist or tuner whose server uses a certificate from that CA. Reading the manifest,
     importing the playlist or reading the tuner works (those requests come from Rust, not the
-    WebView). The CFBD feed and team logos still load.
+    WebView). The ESPN feed and team logos still load.
 18. Release signing: without `keystore.properties`, `npm run android:build` stops with "No release
     keystore"; `npm run android:build:sideload` builds with a debug-key warning and the APK
     installs. With your keystore, `npm run android:build` works and `apksigner verify
@@ -291,6 +305,34 @@ Added after the Dec 4 audit (also not run on a device yet):
 21. Phone media bridge: Settings › Phone shows the phone's media volume (not "in the Android
     app"); the playback-notification button appears until you allow it; `npm run
     android:logcat` shows no repeated `mobile_media` warnings while you play, mute and PiP.
+
+Added with news feeds (2026-12-11; not run on a device yet):
+
+26. Fresh install on Wi-Fi: the News tab shows built-in headlines within about a minute.
+    Manage feeds lists five built-ins on and ESPN baseball off.
+27. Rotate to landscape on Home, News and Stats: the 84 px rail shows. Multiview in landscape is
+    full screen with no rail.
+28. Landscape fillers: each headline list shows two whole rows, with no clipped third row. The
+    tap pill sits inside the first live tile and never on the seam. It hides while a final card
+    shows.
+29. A final: the countdown runs. Lock the screen with playback on for six minutes: the final is
+    gone on return, one toast shows, and if it was the last game "No games on right now" shows.
+30. Keep watching: the countdown stops. Force-stop and reopen: the kept final is still there.
+31. Mobile data: no new pictures download (cached ones still show) and feeds refresh about every
+    30 minutes (Manage feeds "checked N min ago"). Turning "Pictures on mobile data" on loads them.
+32. Home button for 15 minutes: "checked N min ago" does not advance. It refreshes on return.
+33. Picture-in-picture: no headline list inside PiP. Audio is unchanged.
+34. Back: Feeds returns to News. The summary sheet closes on back. Go to Home goes to Home.
+35. Open article opens the system browser. Returning keeps the News scroll position.
+36. A user-typed basketball or hockey board with the ESPN notice acknowledged: "The game in
+    numbers" loads. Close the panel and confirm the traffic stops (data usage over five minutes).
+37. TalkBack: a headline row reads the source, the age and the headline. The countdown does not
+    speak every second.
+38. System font size at 130 percent: lists still show only whole rows.
+
+Desktop, by hand on Windows and macOS and through `scripts/smoke-xvfb.sh` on Linux: pictures
+render through `ezimg:` (Windows `http://ezimg.localhost`), J opens News, Alt+arrow reorders
+feeds, the countdown announces once at 1:00, and reduced motion stops filler rotation.
 
 Added with the director tweaks (Dec 5; not run on a device yet):
 

@@ -1,6 +1,7 @@
 import type { GameView, LinearChannel, TileScore } from '../../types';
 import { directorScoreFor } from '../../lib/directorScore';
 import { Dialog } from '../Dialog';
+import { BACK } from '../../lib/backStack';
 import { PinIcon, PinOutlineIcon } from '../icons';
 import { matchName, statusWord } from './bits';
 import { DirectorScore } from './DirectorScore';
@@ -17,7 +18,6 @@ export function GameSheet({
   onGoWatch,
   onPin,
   scores = [],
-  spoilerFree = false,
 }: {
   game: GameView;
   watching: boolean;
@@ -28,13 +28,12 @@ export function GameSheet({
   onPlay: (game: GameView) => void;
   onGoWatch: () => void;
   onPin: (() => void) | null;
-  /** The snapshot's director rows. The sheet is the one place the score itself shows. */
+  /** The snapshot's director rows. The sheet shows the score with its factors. */
   scores?: readonly TileScore[];
-  spoilerFree?: boolean;
 }) {
   const title = matchName(game);
   return (
-    <Dialog labelledBy="game-sheet-t" onClose={onClose} surface="panel live-sheet">
+    <Dialog labelledBy="game-sheet-t" onClose={onClose} surface="panel live-sheet" backLayer={BACK.gameSheet}>
       <h2 id="game-sheet-t">{title}</h2>
       <p>{statusWord(game.status)}</p>
       {watching ? (
@@ -64,7 +63,7 @@ export function GameSheet({
       ) : (
         <p>{game.broadcasts?.[0] ?? 'No channel listed'}</p>
       )}
-      <DirectorScore id="game-sheet-ds" view={directorScoreFor(scores, game, spoilerFree)} />
+      <DirectorScore id="game-sheet-ds" view={directorScoreFor(scores, game)} />
     </Dialog>
   );
 }

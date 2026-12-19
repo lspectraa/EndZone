@@ -19,8 +19,15 @@ function sameChannels(a: LinearChannel[], b: LinearChannel[]): boolean {
 /**
  * Linear networks from the user's saved add-ons. Empty until they save one. The catalog is
  * cached in the shell; later pulls only pick up marks once they have been downloaded.
+ * `enabled`: pull only while the list can be seen. The phone passes false off Live and in the
+ * background, so no catalog walk or 4 s wake-up runs there (2026-12-12 audit E5); the last list
+ * is kept. The desktop passes true.
  */
-export function useLinearChannels(bridge: Bridge, savedAddons: readonly { url: string }[]): LinearChannel[] {
+export function useLinearChannels(
+  bridge: Bridge,
+  savedAddons: readonly { url: string }[],
+  enabled: boolean,
+): LinearChannel[] {
   const [channels, setChannels] = useState<LinearChannel[]>([]);
   const addonKey = savedAddons.map((a) => a.url).join('\n');
   useEffect(() => {
@@ -28,6 +35,7 @@ export function useLinearChannels(bridge: Bridge, savedAddons: readonly { url: s
       setChannels([]);
       return;
     }
+    if (!enabled) return;
     let stop = false;
     const pull = () => {
       void bridge
@@ -44,6 +52,6 @@ export function useLinearChannels(bridge: Bridge, savedAddons: readonly { url: s
       stop = true;
       window.clearInterval(id);
     };
-  }, [bridge, addonKey]);
+  }, [bridge, addonKey, enabled]);
   return channels;
 }

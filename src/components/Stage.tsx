@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import type { AutoStyle, Caption as CaptionT, DwellView, GameView, TileView } from '../types';
+import type { AutoStyle, Caption as CaptionT, DwellView, GameView, NewsCard, TileView } from '../types';
 import {
   arrangeOrder,
   autoBoard,
   autoLayout,
+  autoPresence,
   layoutFor,
   layoutGeometry,
   layoutInfo,
@@ -11,6 +12,12 @@ import {
   type NamedLayout,
   type Rect,
 } from '../lib/slots';
+import { planSpareRects } from '../lib/stageFill';
+import { tileSuspended } from '../lib/deck';
+import { HeadlineFiller } from './news/HeadlineFiller';
+import { NoGamesOn } from './NoGamesOn';
+import { useNoGamesCause } from '../lib/useNoGamesCause';
+import type { MultiviewState } from '../lib/multiviewState';
 import type { Quality } from '../lib/multiview';
 import { SwapPicker, type SwapChoice } from './SwapPicker';
 import { Tile, type TileActions } from './Tile';
@@ -31,16 +38,26 @@ interface Props extends TileActions {
   useMpvForTuners: boolean;
   /** Settings → Timing → Commercial check: how often a decoded tile's picture is sampled (ms). */
   breakCheckMs?: number;
-  spoilerFree?: boolean;
   /** The named layout on screen. With Auto, the stage sizes it from who is actually on. */
   layout?: NamedLayout;
   /** Auto hides intermissions and shrinks while games are in commercial. A chosen layout does not. */
   layoutAuto?: boolean;
   /** Auto's shape from the core (`snap.autoStyle`): equal grid or a main tile plus the rest. */
   autoStyle?: AutoStyle;
+  /** Tiles that size Auto, after the layout wait (`snap.autoOn`). */
+  autoOn?: number[];
+  /** Steam Deck Game Mode: off-screen tiles, and every tile but the one you hear while the app is hidden, stop. */
+  deck?: boolean;
+  /** The app is not on screen (`document.visibilitychange`). */
+  pageHidden?: boolean;
+  /** Hidden or minimized: picture samples pause on every tile (ez-006). */
+  away?: boolean;
+  /** A system text engine reads the OCR bands (Settings `systemText`, ez-006). */
+  systemText?: boolean;
+  /** Goes up when streams should reconnect (after a suspend; `usePlaybackLife`). */
+  epoch?: number;
   now?: number;
   audioTile?: number | null;
-  audioFollow?: boolean;
   masterVolume?: number;
   masterMuted?: boolean;
   quality?: Quality;
@@ -57,6 +74,13 @@ interface Props extends TileActions {
   onOpenGame?: (gameId: string, replacing: number, final: boolean) => Promise<number | null>;
   /** Tiles on screen, slot order (for keys and the dock). */
   onVisible?: (visible: number[]) => void;
+  /** Headlines for spare rectangles. A filler is not a tile: no digit key, no swap, no audio. */
+  news?: NewsCard[];
+  newsFill?: boolean;
+  onOpenNews?: (id: string) => void;
+  /** Empty multiview. Games and commercial-only boards leave this unset or set to another kind. */
+  board?: MultiviewState;
+  onHome?: () => void;
 }
 
 /** Stage size used before the first measurement (and in tests without ResizeObserver). */
@@ -81,8 +105,6 @@ function useAreaSize(ref: React.RefObject<HTMLElement | null>) {
   return size;
 }
 
-const live = (t: TileView | undefined) => t?.brk.state === 'live' || t?.brk.state === 'likely_break';
-
 export function Stage(p: Props) {
   const area = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLElement>(null);
@@ -93,11 +115,15 @@ export function Stage(p: Props) {
   const [safe, setSafe] = useState<Record<number, number>>({});
   const measured = useAreaSize(area);
   const box = measured ?? FALLBACK;
+  const noGamesCause = useNoGamesCause(
+    p.board?.kind === 'noGames',
+    p.tiles.some((t) => t.closesAt != null),
+  );
 
   const indices = p.tiles.map((t) => t.index).sort((a, b) => a - b);
   const watched = p.tiles.filter((t) => t.source).length;
   const useAuto = p.layoutAuto ?? p.layout == null;
-  const board = useAuto ? autoBoard(p.tiles, p.featured, order.current, p.autoStyle) : null;
+  const board = useAuto ? autoBoard(p.tiles, p.featured, order.current, p.autoStyle, p.autoOn) : null;
   const layout: NamedLayout = board?.layout ?? p.layout ?? autoLayout(watched, p.autoStyle);
   const info = layoutInfo(layout);
   const prevFeatured = lastFeatured.current;
@@ -155,15 +181,6 @@ export function Stage(p: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rectKey, visibleKey, p.controlsUp]);
 
-  /** Best live game to offer "Listen to" on a break: the featured game, else the first live one on screen. */
-  const listenFor = (i: number) => {
-    const pick =
-      [p.featured, ...visible, ...next].find((k) => k != null && k !== i && live(byIndex.get(k))) ?? null;
-    if (pick == null) return null;
-    const g = gameOf(byIndex.get(pick));
-    return { tile: pick, label: g ? `${g.away.abbr}–${g.home.abbr}` : `Tile ${pick + 1}` };
-  };
-
   const trade = (a: number, b: number) => {
     if (a === b) return;
     // A 1 + N layout keeps the featured tile in slot 0, so trading into it features the other.
@@ -198,19 +215,25 @@ export function Stage(p: Props) {
     captionDelayed: switched && !p.reducedMotion,
     useMpvForTuners: p.useMpvForTuners,
     breakCheckMs: p.breakCheckMs,
-    spoilerFree: p.spoilerFree ?? false,
     offscreen: slot < 0,
+    suspended: tileSuspended({
+      deck: p.deck === true,
+      offscreen: slot < 0,
+      pageHidden: p.pageHidden === true,
+      audible: t.audible,
+    }),
+    epoch: p.epoch ?? 0,
+    away: p.away === true,
+    systemText: p.systemText,
     isMain: slot === 0 && !info.equal,
     now: p.now,
     audioTile: p.audioTile ?? null,
-    audioFollow: p.audioFollow ?? true,
     masterVolume: p.masterVolume,
     masterMuted: p.masterMuted,
     quality: p.quality,
     captions: p.captions,
     popOut: p.popOut,
     safe: safe[t.index] ?? 0,
-    listen: t.brk.muted ? listenFor(t.index) : null,
     onPin: p.onPin,
     onFeature: p.onFeature,
     onBack: p.onBack,
@@ -228,14 +251,32 @@ export function Stage(p: Props) {
     onPlaybackFailed: p.onPlaybackFailed,
     onMakeMain: p.onMakeMain,
     onSwap: p.onSwap,
-    onListen: p.onListen,
   });
 
   const place = (r: Rect | undefined): CSSProperties =>
     r ? { left: r.x, top: r.y, width: r.w, height: r.h } : { left: 0, top: 0, width: 0, height: 0 };
+  const news = p.news ?? [];
+  const spareOn = visible.filter((index) => {
+    const tile = byIndex.get(index);
+    return tile != null && autoPresence(tile) === 'on';
+  }).length;
+  const spares = planSpareRects(rects, visible.length, spareOn, news, {
+    newsFillTiles: p.newsFill === true,
+  });
   const swapTile = p.swap ? byIndex.get(p.swap.tile) : undefined;
-  const sf = p.spoilerFree ?? false;
-
+  if (p.board?.kind === 'noGames') {
+    return (
+      <main id="stage" className="stagew stage" aria-label="Multiview grid" tabIndex={-1}>
+        <NoGamesOn
+          variant="desktop"
+          parked={p.board.parked}
+          firstRun={p.board.firstRun}
+          onHome={p.onHome ?? (() => undefined)}
+          cause={noGamesCause}
+        />
+      </main>
+    );
+  }
   return (
     <main
       ref={main}
@@ -268,11 +309,25 @@ export function Stage(p: Props) {
             Empty slot · press S to add a source
           </div>
         ) : (
-          rects.slice(p.tiles.length).map((r, k) => (
-            <div key={`empty-${k}`} className="tile empty" style={place(r)} aria-hidden="true">
-              Empty slot · press S to add a source
-            </div>
-          ))
+          spares.map((spare, k) =>
+            spare.kind === 'filler' ? (
+              <HeadlineFiller
+                key={`fill-${k}`}
+                rect={spare.rect}
+                cards={news}
+                offset={0}
+                stagger={spares.slice(0, k).filter((row) => row.kind === 'filler').length}
+                total={news.length}
+                now={p.now ?? 0}
+                reducedMotion={p.reducedMotion}
+                onOpen={p.onOpenNews ?? (() => undefined)}
+              />
+            ) : (
+              <div key={`empty-${k}`} className="tile empty" style={place(spare.rect)} aria-hidden="true">
+                Empty slot · press S to add a source
+              </div>
+            ),
+          )
         )}
       </div>
       {p.controls}
@@ -285,7 +340,6 @@ export function Stage(p: Props) {
           visible={visible}
           liveOnly={p.swap.liveOnly}
           anchor={p.swap.anchor}
-          spoilerFree={sf}
           onPick={pickSwap}
           onRemove={() => {
             const i = p.swap!.tile;

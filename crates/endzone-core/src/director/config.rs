@@ -556,7 +556,8 @@ pub struct FootballRules {
     pub pro_garbage_margin: i32,
     /// Pro football garbage: leader win probability of 95% or more. Suggested default.
     pub pro_garbage_wp: f32,
-    /// College garbage: margin over 38 in Q2, over 28 in Q3, over 22 in Q4. Convention (CFBD).
+    /// College garbage: margin over 38 in Q2, over 28 in Q3, over 22 in Q4. Common college
+    /// analytics convention.
     pub cfb_garbage_over_q2: i32,
     pub cfb_garbage_over_q3: i32,
     pub cfb_garbage_over_q4: i32,
@@ -957,22 +958,24 @@ impl Default for SlotConfig {
 
 /// The desktop's Auto layout style (`auto_layout.rs`). Whether one game stands out is decided by
 /// the director's own [`HysteresisConfig::margin`] (Settings → "Switch margin",
-/// `directorMargin`); there is no separate dial for it.
+/// `directorMargin`). How soon that new shape appears is [`AutoLayoutConfig::settle_ms`]
+/// (Settings → Director → "Auto layout wait").
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AutoLayoutConfig {
     /// While the same games stay in play, a new style (grid or 1 + n) shows only after it has
-    /// been wanted this long, so a one-tick score flicker can't flip the board. A change in which
-    /// games are in play applies at once. Suggested default.
+    /// been wanted this long, so a brief lead can't resize the board. A change in which games are
+    /// in play applies at once.
     pub settle_ms: u64,
 }
 
 impl AutoLayoutConfig {
-    /// Bounds for [`AutoLayoutConfig::settle_ms`].
+    /// Bounds for [`AutoLayoutConfig::settle_ms`]. Eight seconds: long enough that a one-play
+    /// swing does not resize the grid, short enough that a real lead still takes the main tile.
     pub const SETTLE: MsBounds = MsBounds {
         min: 0,
         max: 60_000,
-        default: 5_000,
+        default: 8_000,
     };
 }
 
@@ -980,6 +983,59 @@ impl Default for AutoLayoutConfig {
     fn default() -> Self {
         Self {
             settle_ms: Self::SETTLE.default,
+        }
+    }
+}
+
+/// Picture sampling by director score (ez-006, Spectra 2026-12-13; `sampling.rs`). Each tick
+/// the decoded tiles are ranked by FeatureScore: the upper half (rounded up) samples at the
+/// commercial-check interval, the lower half at `slow_factor` times it. The featured, pinned
+/// and heard tiles always sample at the full rate. A commercial call needs the same number of
+/// missing samples either way, so on the lower half it takes about twice as long (≈ 8 s → ≈ 16 s
+/// at the default 1 s check), and so does a return.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SamplingConfig {
+    pub enabled: bool,
+    /// The lower half's interval is this many commercial-check intervals. 1 turns the split off.
+    pub slow_factor: u8,
+    /// FeatureScore points a tile keeps for its current half, so a game near the cut line does
+    /// not flip back and forth: a challenger has to beat it by more than this.
+    pub margin: f32,
+}
+
+impl Default for SamplingConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            slow_factor: 2,
+            margin: 5.0,
+        }
+    }
+}
+
+/// How long a final stays on its tile before the shell takes it down (ADR-016).
+/// The engine stores the deadline. It does not remove the tile. `src/lib/finals.ts`
+/// `FINAL_AUTO_CLOSE_MS` is the same 300_000.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FinalsConfig {
+    pub auto_close_ms: u64,
+}
+
+impl FinalsConfig {
+    /// Bounds for [`FinalsConfig::auto_close_ms`]. Five minutes, between one minute and 30.
+    pub const AUTO_CLOSE: MsBounds = MsBounds {
+        min: 60_000,
+        max: 1_800_000,
+        default: 300_000,
+    };
+}
+
+impl Default for FinalsConfig {
+    fn default() -> Self {
+        Self {
+            auto_close_ms: Self::AUTO_CLOSE.default,
         }
     }
 }
@@ -1052,6 +1108,12 @@ pub struct DirectorConfig {
     pub slots: SlotConfig,
     /// The desktop's Auto layout style (`auto_layout.rs`).
     pub auto_layout: AutoLayoutConfig,
+    /// When a final leaves the grid on its own (ADR-016).
+    #[serde(default)]
+    pub finals: FinalsConfig,
+    /// Which decoded tiles sample the picture at the reduced rate (`sampling.rs`, ez-006).
+    #[serde(default)]
+    pub sampling: SamplingConfig,
 }
 
 impl Default for DirectorConfig {
@@ -1085,6 +1147,8 @@ impl Default for DirectorConfig {
             latency: LatencyConfig::default(),
             slots: SlotConfig::default(),
             auto_layout: AutoLayoutConfig::default(),
+            finals: FinalsConfig::default(),
+            sampling: SamplingConfig::default(),
         }
     }
 }
@@ -1228,5 +1292,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(old, DirectorConfig::default());
+    }
+
+    #[test]
+    fn auto_close_bound_is_pinned() {
+        // Same number as `FINAL_AUTO_CLOSE_MS` in src/lib/finals.ts.
+        assert_eq!(FinalsConfig::AUTO_CLOSE.default, 300_000);
+        assert_eq!(FinalsConfig::default().auto_close_ms, 300_000);
+        const {
+            assert!(FinalsConfig::AUTO_CLOSE.min <= FinalsConfig::AUTO_CLOSE.default);
+            assert!(FinalsConfig::AUTO_CLOSE.default <= FinalsConfig::AUTO_CLOSE.max);
+        }
+        let old: DirectorConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.finals.auto_close_ms, 300_000);
     }
 }

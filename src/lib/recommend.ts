@@ -70,28 +70,26 @@ function rankBonus(game: GameView): number {
   return Math.min(...ranks) <= 10 ? 8 : 3;
 }
 
-function reasonFor(game: GameView, margin: number, unit: number, spoilerFree = false): string {
+function reasonFor(game: GameView, margin: number, unit: number): string {
   if (game.scorePending) return '';
   const steps = margin / unit;
   const ranks = [game.away.rank, game.home.rank].filter((r): r is number => r != null && r >= 1 && r <= 25);
   const best = ranks.length > 0 ? Math.min(...ranks) : null;
   const bits: string[] = [];
-  // Spoiler-free: nothing that gives away the margin or the win probability.
-  if (!spoilerFree && margin <= 0) bits.push('Tied');
-  else if (!spoilerFree && steps <= 1) bits.push('One score');
+  if (margin <= 0) bits.push('Tied');
+  else if (steps <= 1) bits.push('One score');
   if (best != null) bits.push(best <= 10 ? `No. ${best}` : 'Ranked');
   if (game.redZone) bits.push('Red zone');
   else if (game.scoringPosition) bits.push('Scoring position');
-  if (!spoilerFree && bits.length === 0 && game.homeWp != null && Math.abs(game.homeWp - 0.5) <= 0.12)
-    bits.push('Toss-up');
+  if (bits.length === 0 && game.homeWp != null && Math.abs(game.homeWp - 0.5) <= 0.12) bits.push('Toss-up');
   if (bits.length === 0 && isLate(game)) bits.push('Late');
   return bits.slice(0, 2).join(' · ');
 }
 
-/** The short reason for one game, from the scoreboard only. Spoiler-free leaves out the margin. */
-export function gameReason(game: GameView, spoilerFree = false): string {
+/** The short reason for one game, from the scoreboard only. */
+export function gameReason(game: GameView): string {
   const margin = Math.abs(game.awayScore - game.homeScore);
-  return reasonFor(game, margin, oneScore(game.sport), spoilerFree);
+  return reasonFor(game, margin, oneScore(game.sport));
 }
 
 function interest(game: GameView): number {
@@ -118,7 +116,6 @@ export function recommendGames(
   games: GameView[],
   exclude: ReadonlySet<string> = new Set(),
   limit = LIMIT,
-  spoilerFree = false,
 ): Recommended[] {
   const ranked = games
     .filter((g) => onOffer(g) && !exclude.has(g.id))
@@ -127,7 +124,7 @@ export function recommendGames(
     .sort((a, b) => b.score - a.score || a.game.id.localeCompare(b.game.id));
   return ranked.slice(0, limit).map((row) => {
     const margin = Math.abs(row.game.awayScore - row.game.homeScore);
-    return { game: row.game, reason: reasonFor(row.game, margin, oneScore(row.game.sport), spoilerFree) };
+    return { game: row.game, reason: reasonFor(row.game, margin, oneScore(row.game.sport)) };
   });
 }
 

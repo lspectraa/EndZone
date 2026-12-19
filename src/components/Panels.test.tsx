@@ -1,4 +1,7 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../bridge';
@@ -17,18 +20,23 @@ describe('SettingsPanel', () => {
   }
   const tab = (name: string) => screen.getByRole('tab', { name });
 
-  it('the college-only feeds point at the personal-use scoreboard for other sports (Dec7-E3)', () => {
-    const text = /This feed is college football\. Pro football, hockey, basketball and baseball use the personal-use/;
+  it('the demo points at the personal-use scoreboard for real scores (Dec7-E3)', () => {
+    const text = /The demo is a fictional slate\. Real scores for every sport come from the personal-use/;
     const { unmount } = render(
       <SettingsPanel
-        bridge={mockBridge(snapshot(), { ...DEFAULT_SETTINGS, dataAdapter: 'cfbd' })}
-        settings={{ ...DEFAULT_SETTINGS, dataAdapter: 'cfbd' }}
+        bridge={mockBridge(snapshot(), DEFAULT_SETTINGS)}
+        settings={DEFAULT_SETTINGS}
         initialTab="data"
         onChange={vi.fn()}
         onClose={vi.fn()}
       />,
     );
     expect(screen.getByText(text)).toHaveClass('note-in');
+    // ESPN is the only live source (ez-008): no CollegeFootballData choice or key field.
+    const source = screen.getByRole('radiogroup', { name: 'Score data source' });
+    expect(within(source).getAllByRole('radio')).toHaveLength(2);
+    expect(screen.queryByRole('radio', { name: /CollegeFootballData/ })).toBeNull();
+    expect(screen.queryByLabelText(/CollegeFootballData/)).toBeNull();
     unmount();
     const espn = { ...DEFAULT_SETTINGS, dataAdapter: 'espn' as const, espnPersonalUseAck: true };
     render(
@@ -43,9 +51,73 @@ describe('SettingsPanel', () => {
     expect(screen.queryByText(text)).toBeNull();
   });
 
+  it('news box links to Manage feeds', async () => {
+    const onManage = vi.fn();
+    const { user } = open(DEFAULT_SETTINGS, { initialTab: 'news', onManageFeeds: onManage });
+    const on = DEFAULT_SETTINGS.newsFeeds.filter((f) => f.enabled).length;
+    expect(screen.getAllByText(`${on} on`).length).toBeGreaterThan(0);
+    expect(screen.getByText(/no clip channels/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Manage feeds' }));
+    expect(onManage).toHaveBeenCalled();
+  });
+
   it('the close button names its key (Dec7-E4)', () => {
     open();
-    expect(screen.getByRole('button', { name: /close settings/ })).toHaveAttribute('aria-keyshortcuts', 'Escape');
+    expect(screen.getByRole('button', { name: /close settings/ })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Escape',
+    );
+  });
+
+  it('keeps a drag titlebar above the back button on macOS and Windows', () => {
+    open(DEFAULT_SETTINGS, { titlebar: 'macos' });
+    const mac = screen.getByRole('dialog', { name: 'Settings' });
+    const macBar = mac.querySelector('.set-titlebar');
+    expect(macBar).toHaveAttribute('data-tauri-drag-region', 'deep');
+    expect(macBar).toHaveAttribute('aria-hidden', 'true');
+    const back = within(mac).getByRole('button', { name: /close settings/ });
+    expect(macBar?.contains(back)).toBe(false);
+    expect(macBar).not.toBeNull();
+    if (macBar == null) return;
+    expect(macBar.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(mac).queryByRole('button', { name: 'Minimize' })).toBeNull();
+    expect(within(mac).queryByRole('button', { name: 'Close' })).toBeNull();
+    cleanup();
+
+    const onMinimize = vi.fn();
+    const onToggleMaximize = vi.fn();
+    const onWindowClose = vi.fn();
+    open(DEFAULT_SETTINGS, {
+      titlebar: 'windows',
+      windowFocused: false,
+      onMinimize,
+      onToggleMaximize,
+      onWindowClose,
+    });
+    const win = screen.getByRole('dialog', { name: 'Settings' });
+    const winBar = win.querySelector('.set-titlebar');
+    expect(winBar).toHaveAttribute('data-tauri-drag-region', 'deep');
+    expect(winBar).toHaveAttribute('data-focused', '0');
+    expect(winBar).not.toHaveAttribute('aria-hidden');
+    const winBack = within(win).getByRole('button', { name: /close settings/ });
+    expect(winBar?.contains(winBack)).toBe(false);
+    fireEvent.click(within(win).getByRole('button', { name: 'Minimize' }));
+    fireEvent.click(within(win).getByRole('button', { name: 'Maximize' }));
+    fireEvent.click(within(win).getByRole('button', { name: 'Close' }));
+    expect(onMinimize).toHaveBeenCalledOnce();
+    expect(onToggleMaximize).toHaveBeenCalledOnce();
+    expect(onWindowClose).toHaveBeenCalledOnce();
+
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../styles/settings.css'), 'utf8');
+    expect(css).toContain('.set-screen:not(.su-screen):has(> .set-titlebar)');
+    expect(css).toContain('grid-template-rows: var(--titlebar-h) minmax(0, 1fr)');
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'SettingsPanel.tsx'), 'utf8');
+    expect(src).not.toMatch(/onDoubleClick|dblclick|internal_toggle_maximize/);
+  });
+
+  it('leaves the settings screen without a titlebar on Linux and in the browser', () => {
+    open();
+    expect(screen.getByRole('dialog', { name: 'Settings' }).querySelector('.set-titlebar')).toBeNull();
   });
 
   it('is a full-screen dialog with nine sections in a vertical tablist, Sources second', () => {
@@ -139,12 +211,12 @@ describe('SettingsPanel', () => {
   });
 
   it('sends the API key to the shell and clears the field (never displayed)', async () => {
-    const { bridge, user } = open();
-    const field = screen.getByLabelText(/CollegeFootballData API key/);
+    const { bridge, user } = open(DEFAULT_SETTINGS, { initialTab: 'news' });
+    const field = screen.getByLabelText(/Video API key/);
     expect(field).toHaveAttribute('type', 'password');
     await user.type(field, 'my-own-key-123456');
-    await user.click(screen.getAllByRole('button', { name: 'Save key' })[0]!);
-    await waitFor(() => expect(bridge.setSecret).toHaveBeenCalledWith('cfbd', 'my-own-key-123456'));
+    await user.click(screen.getByRole('button', { name: 'Save key' }));
+    await waitFor(() => expect(bridge.setSecret).toHaveBeenCalledWith('youtube', 'my-own-key-123456'));
     expect(field).toHaveValue('');
   });
 
@@ -232,6 +304,7 @@ describe('SettingsPanel', () => {
     expect(meter).toHaveAttribute('aria-valuetext', '12 points');
     // The same margin decides Auto's grid vs 1 + n shape.
     expect(screen.getByText(/Auto layout also uses it/)).toBeInTheDocument();
+    expect(screen.getByRole('slider', { name: 'Auto layout wait' })).toHaveAttribute('aria-valuenow', '8');
     meter.focus();
     await user.keyboard('{ArrowRight}');
     expect(bridge.saveSettings).toHaveBeenLastCalledWith({ directorMargin: 13 });
@@ -319,8 +392,8 @@ describe('SettingsPanel', () => {
       ],
     });
     await user.click(tab('Favorites'));
-    expect(screen.getByRole('group', { name: /Football · College/ })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: /Football · Pro/ })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /Football · NCAA Football/ })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /Football · NFL/ })).toBeInTheDocument();
     const cwt = screen.getByRole('button', { name: 'CWT, Coldwater Tech' });
     expect(cwt).toHaveAttribute('aria-pressed', 'false');
     expect(cwt.querySelector('img')).toHaveAttribute('src', logo);
@@ -334,14 +407,47 @@ describe('SettingsPanel', () => {
     });
   });
 
+  it('stars a team that is not playing today', async () => {
+    const { bridge, user } = open(DEFAULT_SETTINGS, { games: [game('g1')] });
+    vi.mocked(bridge.teamCatalog).mockResolvedValue([
+      { id: 'rmc', name: 'Red Mesa', abbr: 'RMC', sport: 'college_football', color: '#8d3b2f' },
+    ]);
+    await user.click(tab('Favorites'));
+    const rmc = await screen.findByRole('button', { name: 'RMC, Red Mesa' });
+    expect(rmc).toHaveAttribute('aria-pressed', 'false');
+    await user.click(rmc);
+    expect(bridge.saveSettings).toHaveBeenCalledWith({
+      favoriteTeams: [{ id: 'rmc', name: 'Red Mesa', abbr: 'RMC', sport: 'college_football' }],
+    });
+  });
+
+  it('hides a long list of teams that are not playing until you search', async () => {
+    const { bridge, user } = open(DEFAULT_SETTINGS, { games: [game('g1')] });
+    const extra = Array.from({ length: 49 }, (_, i) => ({
+      id: `s${i}`,
+      name: `School ${i}`,
+      abbr: `S${i}`,
+      sport: 'college_football' as const,
+      color: '#112233',
+    }));
+    vi.mocked(bridge.teamCatalog).mockResolvedValue([
+      ...extra,
+      { id: 'rmc', name: 'Red Mesa', abbr: 'RMC', sport: 'college_football', color: '#8d3b2f' },
+    ]);
+    await user.click(tab('Favorites'));
+    expect(await screen.findByRole('button', { name: 'CWT, Coldwater Tech' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'RMC, Red Mesa' })).toBeNull();
+    expect(screen.getByText('Search to add a team that is not playing today.')).toBeInTheDocument();
+    await user.type(screen.getByRole('searchbox', { name: 'Find a team' }), 'mesa');
+    expect(await screen.findByRole('button', { name: 'RMC, Red Mesa' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'CWT, Coldwater Tech' })).toBeNull();
+  });
+
   it('saves a favorite sport from the major-sport list', async () => {
     const { bridge, user } = open();
     await user.click(tab('Favorites'));
-    expect(screen.getByRole('button', { name: "Women's pro basketball" })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
-    await user.click(screen.getByRole('button', { name: 'College hockey' }));
+    expect(screen.getByRole('button', { name: 'WNBA' })).toHaveAttribute('aria-pressed', 'false');
+    await user.click(screen.getByRole('button', { name: 'NCAA Hockey' }));
     expect(bridge.saveSettings).toHaveBeenCalledWith({ favoriteSports: ['college_hockey'] });
   });
 

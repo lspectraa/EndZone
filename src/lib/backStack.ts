@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
 
 /**
- * Android's back gesture. The activity asks `window.__endzoneBack`; the top open layer closes
- * and the gesture does not finish the app. Priorities put a sheet above the page under it.
+ * One back handler for every "back" input. Android's back gesture asks `window.__endzoneBack`;
+ * on the desktop, Esc and a controller's B call `goBack()` (ez-002). The top open layer closes
+ * and nothing else happens; on the root screen there is no layer and back does nothing.
+ * Priorities put a sheet above the page under it.
  */
 export const BACK = {
   overlay: 100,
@@ -10,8 +12,15 @@ export const BACK = {
   settingsSection: 80,
   settingsPage: 75,
   settings: 70,
+  /** First-run setup (Blitz ez-007): under Settings, which Menu can open over it. */
+  setup: 65,
+  /** Desktop: leave game fullscreen, and the app window when this session fullscreened it. */
+  fullscreen: 55,
+  /** Desktop: Esc on a focused Controls tab tucks it (#19). */
+  dockTab: 52,
   player: 50,
   gameSheet: 40,
+  feeds: 35,
   tab: 10,
 } as const;
 
@@ -41,13 +50,19 @@ export function useBackLayer(active: boolean, close: () => void, priority: numbe
 
 /** Close the top layer. False when the phone is on its root screen and the app may exit. */
 export function androidBack(): boolean {
+  return goBack();
+}
+
+/** Whether anything is open that back would close. */
+export function hasBackLayer(): boolean {
+  return layers.length > 0;
+}
+
+/** Close the top layer (Esc, B, Android back). False on the root screen: nothing to close. */
+export function goBack(): boolean {
   let top: Layer | null = null;
   for (const layer of layers) {
-    if (
-      !top ||
-      layer.priority > top.priority ||
-      (layer.priority === top.priority && layer.id > top.id)
-    ) {
+    if (!top || layer.priority > top.priority || (layer.priority === top.priority && layer.id > top.id)) {
       top = layer;
     }
   }

@@ -142,7 +142,9 @@ describe('manual check', () => {
     mocks.checkForAppUpdate.mockResolvedValue({ status: 'noBuild', currentVersion: '0.1.0' });
     const { result } = renderHook(() => useAppUpdate({ ready: false }));
     await act(() => result.current.runCheck({ silent: false }));
-    expect(result.current.statusMessage).toBe('No update is published for this device yet (you have v0.1.0).');
+    expect(result.current.statusMessage).toBe(
+      'No update is published for this device yet (you have v0.1.0).',
+    );
     expect(result.current.statusMessage).not.toContain('Could not check for updates');
     expect(result.current.statusTone).toBe('info');
     expect(result.current.bannerVisible).toBe(false);

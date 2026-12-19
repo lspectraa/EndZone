@@ -2,10 +2,259 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Mac updater manifest (2026-12-17)
+
+- **Mac update check.** Release builds now bundle the `.app` as well as the DMG, which is what
+  produces the signed `EndZone.app.tar.gz` the updater installs. The publish job checks that archive
+  the way Texture Manager 2 checks the app in the DMG: `codesign --verify --deep --strict` and a
+  `Signature=` line, plus the minisign `.sig` beside the archive. v0.2.0's published `latest.json`
+  lists only Windows, so that release still cannot update a Mac. The publish workflow fails if the
+  next draft's manifest is missing a desktop platform.
+
+## [Unreleased] — ESPN odds, every board, no monthly cap (2026-12-17)
+
+- **Upset alert reads ESPN odds.** The spread and moneyline already on the scoreboard fill
+  `Game.pregame`. A missing, null or unreadable price leaves no favorite, so the alert stays
+  quiet. A pick'em and a favorite flag with no price do not fire it. Football and basketball
+  keep a point spread for the caption; a puck or run line does not.
+- **No favorite sports polls every supported board** (NCAA Football, NFL, NCAA Men's Basketball,
+  NBA, NHL, MLB, Premier League). Picked sports still poll only those. A typed path replaces
+  that sport's built-in board.
+- **No monthly call budget.** Scoreboard and play-by-play intervals stay, and so does the
+  high-leverage play cap. A 401, 403 or 429 still backs off and retries. The old `budget`
+  counter in `settings.json` is ignored and omitted on the next save.
+- **CFBD replay importer removed.** `--cfbd-dir` and its fixture directory are gone. The replay
+  harness still runs a synthetic slate or a fixture JSON.
+- **All-sports copy and real league names.** The product line no longer says college football
+  only. Tabs, favorites and fallbacks use the league's own name (NFL, NBA, MLB, NHL, WNBA,
+  Premier League, NCAA Football, NCAA Men's Basketball, and the rest). Sport-group headings
+  stay Football, Basketball, Hockey, Baseball, Softball and Soccer.
+- **`bad_key` is gone.** A refused ESPN request is a data error with Retry now. It uses the
+  same backoff as any other error. The stored `cfbd` adapter name still loads as the demo.
+
+## [Unreleased] — ESPN-only data for every sport (ez-008, 2026-12-16)
+
+- **CollegeFootballData removed.** The ESPN site API (opt-in, personal use only) is the only live
+  score source; it needs no key. Settings › Data and first-run setup offer Demo and ESPN. A
+  settings file that still picks CFBD opens in the demo, and its old key leaves the file on the
+  next save. The CFBD adapter, its fixtures and its key handling are gone.
+- **Every sport reports feed health.** With favorites that leave out college football, the first
+  board of each round now leads: its outages show on the status line, and "No games today" counts
+  every board. A refused request (401/403) backs off and retries instead of waiting for a key.
+- **Copy for all sports.** The ESPN switch, setup notes and the streams-only status no longer say
+  only college football has scores. Once sports are picked, setup's Live preview and Home's
+  followed leagues list only theirs, so a board that isn't polled no longer shows as an
+  off-season strip. League names and the three items below were closed in the section above.
+
+## [Unreleased] — Blitz redesign: control panel, onboarding, Home by league (2026-12-15)
+
+Spectra approved the "A · Blitz" design on 2026-12-15 (backlog ez-001, ez-007, ez-009).
+
+- **Controller.** R3 (right-stick click) pins and unpins the focused multiview tile. A on a tile
+  now selects it and makes it main, like a click; it used to pin it. The keyboard's Enter still
+  pins when no controller is connected. X mute all, Y game fullscreen, hold A options, B back,
+  LB/RB pages and Menu Settings are unchanged. The hint bar, the Shortcuts sheet and
+  `docs/CONTROLLER.md` use the approved legend.
+- **No numbers from the director.** The side panel's Director list, the game sheet and the phone
+  show each game's place in line and its reason ("Close & late, Q4 4:05", "Upset alert"), not a
+  score, bar or formula.
+- **Control panel (ez-001).** The dock shows what you hear ("♪ Hearing T1 ·" with the league and game), the
+  tucked dock tab shows "4 tiles · ♪ T1", and the layout menu has a Back chip. Up to 8 tiles on
+  desktop and Steam Deck, 4 on Android. The phone's multiview opens with its controls tucked away
+  until a tap.
+- **Home by league (ez-009).** Group by League is first and the desktop default, with ★ Your teams
+  on top. League chips carry game and live counts; a followed league with no games today keeps
+  an "off" chip and a collapsed "off-season · no games today" strip. League names come from the
+  ESPN scoreboard (`leagues[0].abbreviation`, now `Game.league`); NFL, NBA, MLB, NHL, CFB, CBB and
+  Soccer are only the fallback (Spectra's approved override of the generic-names rule). Cards and
+  rows get a ⋮ options button, and live cards say "from your sources", never a network name.
+- **First-run setup (ez-007).** Nine steps (Welcome, Score data, Sports, Teams, Streams, Layout +
+  director, News, Controller, All set) open by itself on a first run. Steps 02–08 can be skipped,
+  and Skip setup is on every step. Picking a sport favorites it, and its scoreboard is found on
+  its own; typing a path stays an optional advanced field in Settings › Data. Six sports are
+  tagged Limited. Settings gets Run setup again. A new `setupDone` setting (false only on a fresh
+  install; older settings files load as done) keeps it from opening twice.
+
+## [Unreleased] — Cheaper picture samples and break detection (ez-006, 2026-12-15)
+
+A performance audit of the scorebug reading and commercial-break detection, requested by
+Spectra. Numbers are from this repo's timing harness (`perf_tests.rs`, release build) and the
+webview's pixel code under Node, on one Linux machine.
+
+- **Same answers, less work per sample.** The webview's base64 encoder and the core's decoder use
+  lookup tables (webview gray + base64: motion sample 4.8 → 0.9 ms, bands 33.9 → 5.3 ms; core
+  decode 0.29 → 0.06 ms). The built-in reader finds each strip's median with a histogram and
+  reads the text once instead of three times (one sample through the core: about 7 → 2 ms). The
+  capture canvases keep their size between samples. Replay and the reader's outputs are identical.
+- **Fewer snapshots.** A picture sample sends a UI snapshot only when it changed a decision (a
+  break call, the featured game, the sound, a caption…), so a window of decoded tiles gets about
+  one snapshot a second instead of one per sample plus the loop's.
+- **Nothing sampled that nothing reads.** Linear channels are no longer sampled (the engine never
+  read them). A build with no system text engine (Linux, the Steam Deck) skips the large OCR
+  bands (per sample 4.6 → 0.6 ms of JS and 907 → 127 KB over IPC).
+- **Paused while away.** Sampling stops while the app is hidden or its window minimized (the
+  shell's new `window-away` event as well as `visibilitychange`). The first sample after a gap
+  restarts the scorebug counts, so a break call after coming back is made on fresh samples.
+- **Ranked sampling.** Each tick the decoded tiles are ranked by FeatureScore. The upper half and
+  the featured, pinned and heard tiles sample at the commercial-check interval, the lower half at
+  twice it, with a 5-point hysteresis (`DirectorConfig::sampling`). At 8 tiles that is 6.5
+  samples a second instead of 8. The trade: a commercial on a lower-half game is called in about
+  15 s instead of 8 s, and the return of a game in a commercial is seen in about 4 s instead of 2 s.
+  A slowed tile's watermark state and a return's owed picture check wait three of its own
+  intervals, so one skipped sample does not clear them.
+- **Windows with no OCR language.** A PC with no Windows OCR language installed skipped every
+  picture sample. It now reads them with the built-in reader, and looks for the engine again once
+  a minute.
+
+## [Unreleased] — Controller follow-up: one mode, native pads (2026-12-14)
+
+Requested by Spectra after a first test with a controller on Windows.
+
+- **One mode.** TV mode is gone, with its switch, the text size (webview zoom) and the tile cap
+  (Settings › Controller & TV is removed). A controller works on the normal desktop app with nothing
+  to turn on. The arrow keys always move focus, so Steam layouts that send keys work too; the
+  volume keys are now **−** and **+** (or **=**). Old settings files with `tvMode`, `textSize` or
+  `tvTileCap` still load. Steam Game Mode still starts fullscreen and keeps the window fullscreen,
+  and still pauses tiles nobody sees.
+- **Controllers read natively.** The shell reads every controller with gilrs and sends the UI
+  standard-layout snapshots (the `pads` event; `endzone-core/src/gamepad.rs`), merged with the
+  webview's Gamepad API. LB/RB, the left stick, View and Menu now work when the webview doesn't see
+  the pad (WebView2 with the Steam overlay, WebKitGTK). Linux builds need `libudev-dev` (added to CI).
+- **Buttons.** LB/RB switch Live · Multiview · News from any page (an open menu closes). Menu opens
+  and closes Settings. View opens the side panel everywhere, and a focused multiview tile's menu.
+  X mutes and unmutes every stream (it used to give the focused tile the sound, which its menu
+  still does). Y toggles game fullscreen from any page: the multiview hides the app chrome and
+  fills the window, and the OS window stays as it is. From Live or News the Multiview opens first
+  (F still works on the Multiview only). In Steam Game Mode the window stays fullscreen.
+- **Buttons by place.** X is the left face button and Y the top one on every controller. Nintendo
+  pads (`057e`) get their own legend letters (B A Y X, L R, ZL ZR, + −) instead of numbers.
+- **Sliders take A first.** A controller moves past a slider (the volume, the Settings meters, the
+  delay knob) until A starts adjusting it; A or B stops. The keyboard's arrows change it at once,
+  as before. A on a Settings meter no longer sets it to its minimum.
+- **Ticker.** The score ticker takes no focus at all (D-pad, click or Tab). Only with reduced
+  motion, when it wraps into a box that scrolls, can Tab reach it, so a keyboard can scroll it.
+- **Picks bar on the triggers.** With games selected on the Live page, LT presses "Add to
+  multiview" and RT "Clear"; the D-pad no longer stops on the bar. The buttons show LT / RT while
+  a controller is the input, and so does the legend (`data-pad-trigger`).
+- **The focus ring follows the shape**, for the keyboard and the controller alike (a Steam layout
+  that sends keys showed the old box). Skewed buttons get a parallelogram ring; the page and
+  Settings tabs, the control bar's handle and menu rows a contour of their shape; switches, mini
+  tiles, preset cards and Settings' tile buttons a ring inside their cut edge; sliders a ring round
+  their rail. A focused tile button no longer clips its own ring, and a focused preset card keeps
+  its "✓ ON" badge.
+- **Card menus.** Hold A (or right-click, or the ContextMenu key / Shift+F10) on a Live game or
+  channel card for its menu: watch, select for the multiview, favorite each team, pin a channel,
+  details. A controller no longer stops on the pins and stars; the menu has them. The Select boxes
+  stay stops, and A or Enter ticks them (Enter didn't).
+  Holding A on a multiview tile opens its menu too. Menus move with the D-pad (the tile menu
+  didn't).
+- **Channel grid.** The arrows go to the channel cards, not to the whole grid.
+- **Legend.** It also shows when Steam sends the controller's D-pad, A and B as keys, while a
+  controller is connected (or on a Deck).
+- **Menus' colours.** Menus opened over the page (a tile's, a card's) take the floodlight theme,
+  focus ring included, instead of the old blue.
+- **Scrolling.** Moving focus up or down scrolls the control clear of the Live page's sticky
+  filters, and goes all the way to the top (or bottom) when nothing focusable lies further, so the
+  page heading shows again. Up from the rows under the stuck filters no longer jumps into them
+  (skipping the rows scrolled behind), reaching the top bar or ticker brings the page and rail back
+  to their tops by any path, and Up from the top bar no longer dives into the rail's scrolled-away
+  rows.
+- **Focus ring.** A warm floodlight white (`--focus`) instead of the blue; informational text that
+  used the blue now reads `--info`.
+- **Removed:** the "Skip to games" link.
+- **Fixed:** a clippy 1.95 `collapsible_match` finding in the news parser, without changing what a
+  second `<guid>` does.
+
+## [Unreleased] — Controller and Steam Deck support (2026-12-14)
+
+Backlog item ez-002, assigned by Spectra.
+
+- **Controller.** The desktop app works with a gamepad (Xbox, PlayStation, generic) as well as the
+  keyboard. The D-pad or arrows move real focus, A or Enter selects, and B or Esc goes back. X gives
+  the sound to the focused tile, Y is fullscreen, LB/RB switch pages or Settings sections, Menu
+  opens Settings, View opens the tile or layout menu, and LT/RT set the volume. The Steam and QAM
+  buttons are never bound. A legend along the bottom shows the active controller's glyphs, or the
+  keys. Off TV mode and without a controller, the keyboard map is unchanged.
+- **Steam Deck / TV mode.** SteamOS Game Mode is detected from the environment. TV mode then
+  starts fullscreen, sets the text to 110 %, always shows a 4 px focus ring, and offers the
+  Steam + X keyboard hint in text fields. New: `--fullscreen`, and Settings › Controller & TV (TV
+  mode, Text size 100/110/120 %, Tiles that play: 1/4/6/8, default 4).
+- **Multiview in TV mode.** Layouts are capped at the tile limit. Off-screen tiles, and every tile
+  but the one you hear while the app is hidden, stop their stream. Streams reconnect after a
+  suspend, a long hide or a network drop.
+- **Back.** Esc (and B) close the top menu or dialog, then unpin, then step back to the page you came
+  from. Esc in the feed and channel rename fields only cancels the edit.
+- **Fixed:** the side rail scrolls instead of clipping at 1280×800.
+- **Packaging:** a Flatpak manifest (`packaging/flatpak/`), not built in CI.
+- **Docs:** [CONTROLLER.md](docs/CONTROLLER.md), [STEAM_DECK.md](docs/STEAM_DECK.md); SECURITY.md lists
+  `get_display_mode`. Y and F use multiview fullscreen (`window_mode`).
+
+## [Unreleased] — News feeds, game numbers and finals auto-close (2026-12-11)
+
+Requested by Spectra on 2026-12-10 (approved mockups `endzone-news/2026-12-10/final`).
+
+- **News.** A News page (key J) with sport, source and team filters, a summary card and Open
+  article. Six built-in feeds (ESPN college football, college basketball, baseball, soccer;
+  Yahoo Sports college football and college basketball) that you can turn off, and Manage feeds
+  to add your own with a preview first. Headlines on the Live page and in spare multiview tiles.
+  EndZone shows the headline, teaser, picture, date, author and categories, never article text.
+- **The game in numbers.** Box score, leaders and scoring plays for the featured game from the
+  ESPN summary (football; basketball and hockey while the panel is open).
+- **Finals close after 5:00** with a countdown. Keep watching stops it; Close now closes it.
+- **No games on right now** on Multiview when nothing is live, with Go to Home.
+- **Phone:** News tab, landscape Home, News and Stats with a side rail.
+- **Phone tile menu matches the desktop's** (2026-12-12): Mute, Not a break, It's back for every
+  kind of break, Keep watching and Swap in a live game on finals, Picture (crop), Reset scorebug,
+  commercial detection off/on, Find another stream and Sources. Score sync opens for the tile you
+  pressed. Swap game trades places with a tile on screen (core `trade_slots`) and has Sources and
+  Remove tile. Remove and Swap work on the audio or program tile: its audio moves to the next game
+  first. Kept finals on small tiles get Close; the stream error card gets Sources; the audio chip
+  is a button with the director off; the break band covers halftime, intermission and delays.
+- **Phone Live page matches the desktop's:** the filter bar (sport, status, league or
+  conference, Top 25, My teams, jump links; hidden sideways per S10), Catch me up, Show and Remove
+  on the multiview strip, the director's queue, Channels from a saved add-on, Worth a look, Your
+  teams, All games with Group by, Cards or Rows, Your teams first and Clear filters, team stars,
+  select several games and add them together, and Open settings on the data banner.
+- **Phone News and Manage feeds match the desktop's:** counts, favourite-team pills and an Any
+  team list, Show more past 60 stories, the stale and all-off notices with Clear filters, a Feed
+  status sheet, and "N feeds need attention" opens Manage feeds. Manage feeds gets the failing-feed
+  band with Fix it, Check all and Where stories show. News filters now survive a trip to Feeds.
+- **Phone Settings:** News & clips opens the video key and clip playlists (with Manage feeds), and
+  **Pictures on mobile data** gets a switch (Settings › Phone and Manage feeds; off by default).
+- **Phone headline fillers rotate** like the desktop's: a new set every 20 s, held while pressed
+  or focused; with reduced motion they stay put and show Next set ›.
+- **Removed:** spoiler-free mode (an old setting is ignored).
+- **Fixed:** a spare multiview tile stayed blank when more tiles existed than were shown.
+- **Security:** the CSP `img-src` adds only the local `ezimg:` scheme; feeds are parsed as plain
+  text in the core. Picture and logo downloads connect to public addresses only, including a
+  URL whose host is a raw IP address (2026-12-11 audit E1). Through a proxy (`HTTPS_PROXY`,
+  `ALL_PROXY`, or on macOS and Windows the OS proxy settings) the proxy resolves host names, so
+  EndZone looks each picture host up first, proxy or not, and refuses it without a public
+  address; the proxy's own resolver still decides where it connects (2026-12-12 audit E1).
+- **Docs:** ADR-015 (news feeds), ADR-016 (finals auto-close); AGENTS.md news rule updated.
+
+## [0.2.0] — 2026-12-09
+
+The `EndZone 0.2.0` commit on `main`. It contains every section below, from Hardening pass 1
+(2026-11-15) to the audit fixes of 2026-12-08, plus these changes made just before it:
+
+- **Phone Multiview layouts.** Auto (the default), Single game, 1 + 3 and 2 × 2. Auto shows a
+  single game when one game or none is on screen.
+- **Phone landscape** for watching: the controls hide until a tap.
+- **Android back** closes the top sheet, overlay or page instead of leaving the app.
+- **Phone screens.** A stream the phone can't play leaves its screen and stays off for the
+  removal window.
+- **Sources.** Refresh now keeps a channel whose address only changed its access token and stores
+  the new address; a channel you renamed keeps its name. Streams opened with Watch, Watch channel
+  and Find another stream stay with the add-on they came from.
+- **Spoiler-free mode** is switched off (removed fully in the news-feeds section above).
+- **Releases.** Before it builds, the publish workflow creates the version tag if it is missing
+  (`pin-release-tag`, see `docs/RELEASING.md`).
+
 ## [Unreleased] — Audit fixes: Nov 28, Dec 6 and Dec 7 audits (2026-12-08)
 
 Requested by Spectra on 2026-12-07 and 2026-12-08: fix the open EndZone Nov 28, Dec 6 and Dec 7 audit findings on
-this branch. Finding IDs are in the commit messages.
+this branch. Finding IDs are given with each item.
 
 - **License (Dec 7 E5).** The repo is licensed GPL-3.0 (root `LICENSE`). `package.json`, `package-lock.json`, the
   Cargo workspace (members inherit it) and `tauri.conf.json` `bundle.license` now say `GPL-3.0-only`; AGENTS.md and

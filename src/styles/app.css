@@ -61,18 +61,6 @@ kbd {
   white-space: nowrap;
   border: 0;
 }
-.skip {
-  position: absolute;
-  left: -999px;
-  top: 4px;
-  z-index: 100;
-  background: var(--acc);
-  color: var(--on-acc);
-  padding: 6px 10px;
-}
-.skip:focus {
-  left: 8px;
-}
 
 /* ---------- app grid (Control Room) ---------- */
 .app {
@@ -93,10 +81,53 @@ kbd {
     'ticker'
     'stage';
 }
+/* Multiview with the score banner hidden: that row is gone, so the grid grows into it. */
+.app.ticker-off {
+  grid-template-rows: var(--top-h) minmax(0, 1fr);
+  grid-template-areas:
+    'top top'
+    'stage rail';
+}
+.app.ticker-off.rail-off {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    'top'
+    'stage';
+}
+.app[data-fullscreen='1'].ticker-off {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: 'stage';
+}
+/* Game fullscreen: the grid fills the window. Chrome stays mounted so exit puts it back.
+   This does not change the OS window (app fullscreen). */
+.app[data-fullscreen='1'] {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: 'stage';
+}
+.app[data-fullscreen='1'] > .top,
+.app[data-fullscreen='1'] > .ticker,
+.app[data-fullscreen='1'] > .rail {
+  display: none;
+}
+.app[data-fullscreen='1'] > .stagew {
+  width: 100%;
+  height: 100%;
+}
+.app[data-fullscreen='1'] .update-banner {
+  top: 12px;
+}
+.app.ticker-off:not([data-fullscreen='1']) .update-banner {
+  top: calc(var(--top-h) + 12px);
+}
 
 /* ---------- top bar ---------- */
 .top {
   grid-area: top;
+  position: relative;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -104,6 +135,48 @@ kbd {
   padding: 0 14px;
   border-bottom: 1px solid var(--line);
   background: var(--chrome);
+}
+/* The LIVE plate hangs into the score row. Hiding that row pulls it back into this bar. */
+.live-plate {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  height: var(--ticker-h);
+  margin: 0;
+  padding: 0 22px 0 16px;
+  border: 0;
+  background: var(--amber, var(--acc));
+  color: var(--amber-ink, var(--on-acc));
+  font: 900 15px var(--f-disp, var(--f-ui));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  transform-origin: left center;
+  transition:
+    background calc(var(--k, 1) * 0.16s),
+    transform calc(var(--k, 1) * 0.12s) var(--ease, ease);
+}
+.live-plate:hover,
+.live-plate:focus-visible {
+  background: var(--amber-2, var(--amber, var(--acc)));
+}
+.live-plate:active {
+  background: var(--amber-deep, var(--amber, var(--acc)));
+  transform: scale(0.97);
+}
+.app.ticker-off .live-plate {
+  position: static;
+  top: auto;
+  height: 34px;
+  align-self: center;
+  flex: none;
+  transform-origin: center;
+  /* Same lean as the title-bar plates: skewX(-12deg) on a 34px control. */
+  padding: 0 20px;
+  clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
 }
 .brand {
   display: flex;
@@ -141,20 +214,25 @@ kbd {
   border: 1px solid var(--likely-line);
   color: var(--likely-ink);
 }
-/* Data-feed status line (offline, rate limited, refused key, data error, empty states). */
+/* Data-feed notice: a bar at the bottom of the screen, not a line in the nav. */
 .feed-status {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  bottom: 22px;
   display: flex;
   align-items: center;
   gap: 8px;
+  width: min(720px, calc(100vw - 32px));
   min-width: 0;
-  flex: 0 1 auto;
-  max-width: 640px;
-  padding: 3px 4px 3px 10px;
+  padding: 8px 8px 8px 12px;
   border: 1px solid var(--line);
   border-radius: var(--r);
   background: var(--panel);
-  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  font-size: 13px;
   color: var(--ink-3);
+  transform: translateX(-50%);
 }
 .feed-status .fs-dot {
   flex: none;
@@ -865,7 +943,11 @@ sup {
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  overflow: hidden;
+  /* Scrolls when its lists outgrow the window (1280x800), so every row stays reachable by
+     keyboard and controller instead of being cut off. */
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
   background: var(--panel);
   border-left: 1px solid var(--line);
   padding: 14px;
@@ -955,25 +1037,68 @@ sup {
 }
 .dl {
   display: grid;
-  grid-template-columns: 18px 1fr;
-  gap: 8px;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 2px 8px;
   align-items: start;
-  font-size: 11px;
-  font-family: var(--f-num);
-  padding: 3px 0;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
 }
 .dl-rank {
+  font: 700 12px var(--f-num);
   color: var(--mut);
+  padding-top: 1px;
 }
 .dl-body {
   min-width: 0;
 }
+/* Director score in the side panel. Do not remove it again. */
+.dl-bar {
+  display: block;
+  height: 5px;
+  margin: 3px 0 2px;
+  background: var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.dl-bar i {
+  display: block;
+  height: 100%;
+  background: var(--mut);
+  transition: width 0.6s;
+}
+.dl.on .dl-bar i {
+  background: var(--acc);
+}
+.dl-v {
+  text-align: right;
+  font: 700 12px var(--f-num);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  min-width: 3.4em;
+  padding-top: 1px;
+}
+.dl.on .dl-v {
+  color: var(--acc);
+}
+.dl.ex .dl-v {
+  color: var(--mut);
+  font-weight: 500;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dl-bar i {
+    transition: none;
+  }
+}
 .dl-n {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 700 13px var(--f-ui);
   color: var(--ink);
 }
 .dl.on .dl-n {
   color: var(--acc);
-  font-weight: 700;
 }
 .dl.ex,
 .dl.ex .dl-n {
@@ -984,17 +1109,8 @@ sup {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-family: var(--f-ui);
+  font: 500 12px var(--f-ui);
   color: var(--mut);
-}
-.dl-tag {
-  margin-left: 6px;
-  padding: 0 4px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-}
-.dl.on .dl-tag {
-  border-color: var(--rc, var(--acc));
 }
 .rules {
   font-size: 11px;
@@ -1003,8 +1119,7 @@ sup {
 }
 .news-sec {
   min-height: 0;
-  overflow: hidden;
-  mask-image: linear-gradient(#000 calc(100% - 36px), transparent);
+  overflow: auto;
 }
 .news {
   list-style: none;
@@ -1599,15 +1714,6 @@ sup {
   min-width: 200px;
   min-height: 200px;
   border: 0;
-}
-
-/* ---------- spoiler-free (beta) ---------- */
-.spoiler-free .sc,
-.spoiler-free .tk-t b,
-.spoiler-free .wp,
-.spoiler-free .wpn,
-.spoiler-free [data-spoiler='score'] {
-  visibility: hidden;
 }
 
 /* ---------- reduced motion ---------- */

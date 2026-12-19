@@ -56,6 +56,25 @@ pub struct Team {
     /// Conference or division name from the feed, when it has one. ESPN only sends an id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conference: Option<String>,
+    /// ESPN `alternateColor`, `#rrggbb`. Absent when the feed has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternate_color: Option<String>,
+    /// The feed sent no usable colour. `color` still holds a placeholder so older callers keep working.
+    /// Thumbnail fields use the neutral slate whenever this is set.
+    #[serde(default, skip_serializing_if = "skip_color_missing")]
+    pub color_missing: bool,
+    /// The feed's location ("Middle Tennessee"). Empty when it sent none. News matching reads it
+    /// as a longer name (ez-012); it stays off the UI snapshot.
+    #[serde(default, skip_serializing)]
+    pub location: String,
+    /// The feed's mascot ("Blue Raiders"). Empty when it sent none. News matching counts shared
+    /// mascots (ez-012); it stays off the UI snapshot.
+    #[serde(default, skip_serializing)]
+    pub mascot: String,
+}
+
+fn skip_color_missing(v: &bool) -> bool {
+    !*v
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,8 +102,8 @@ impl GameStatus {
     }
 }
 
-/// Which sport a game belongs to. College football is the default so older fixtures and the
-/// college-football feed stay unchanged.
+/// Which sport a game belongs to. College football is the serde default only so older fixtures
+/// and saved games that have no `sport` field still load; every live board tags its sport.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
 )]
@@ -107,6 +126,45 @@ pub enum Sport {
     /// No TV timeouts while the ball is in play, so the only breaks are halftime and the pause
     /// before extra time.
     Soccer,
+}
+
+/// A team from the league list, not from today's scoreboard. Favorites can star a team
+/// that has no game on the date being shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogTeam {
+    pub id: String,
+    pub name: String,
+    pub abbr: String,
+    pub sport: Sport,
+    pub color: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
+    /// The list's location ("Middle Tennessee"). Empty when it sent none. News matching only.
+    #[serde(default, skip_serializing)]
+    pub location: String,
+    /// The list's mascot ("Blue Raiders"). Empty when it sent none. News matching only.
+    #[serde(default, skip_serializing)]
+    pub mascot: String,
+}
+
+/// The league mark a scoreboard sends for its league (ez-012). A news thumbnail with no
+/// confident team shows it at the sport level. Learned at runtime; nothing ships with the app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeagueMark {
+    pub sport: Sport,
+    /// The board's short league name ("NFL"), else its full name.
+    pub label: String,
+    /// The board's full league name. A soccer story uses the mark only when the headline and
+    /// this name both say FIFA.
+    pub name: String,
+    /// The mark for light backgrounds (https; the shell rewrites it to `ezlogo:`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
+    /// The mark drawn for dark backgrounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo_dark: Option<String>,
 }
 
 /// Seconds in one half of a soccer match.
@@ -499,7 +557,7 @@ impl WinProb {
     }
 }
 
-/// One per-play win-probability point (e.g. CFBD `/metrics/wp`).
+/// One per-play win-probability point (e.g. ESPN summary `winprobability`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WinProbPoint {
@@ -509,8 +567,8 @@ pub struct WinProbPoint {
     pub home: f32,
 }
 
-/// Regular season or postseason, when a feed says (CFBD pregame rows carry `seasonType`; ESPN
-/// scoreboards carry `season.type`). Drives the director's playoff multiplier.
+/// Regular season or postseason, when a feed says (ESPN scoreboards carry `season.type`).
+/// Drives the director's playoff multiplier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SeasonType {
@@ -529,7 +587,8 @@ impl SeasonType {
     }
 }
 
-/// Pregame expectation for a game (CFBD `/metrics/wp/pregame`).
+/// Pregame expectation for a game: the upset bonus reads it. The ESPN scoreboard's odds fill it
+/// when a usable price is present; the demo slate fills it too. A game with no odds has none.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pregame {
@@ -653,6 +712,10 @@ pub struct Game {
     /// when the feed has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub team_stats: Vec<TeamStat>,
+    /// The league's short name as the feed sends it with the board (the scoreboard's league
+    /// abbreviation). Home's league chips show it. None when the feed has none (the demo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub league: Option<String>,
 }
 
 impl Game {
@@ -984,6 +1047,10 @@ pub(crate) mod test_support {
             aliases: Vec::new(),
             logo: None,
             conference: None,
+            alternate_color: None,
+            color_missing: false,
+            location: String::new(),
+            mascot: String::new(),
         }
     }
 
@@ -1009,6 +1076,7 @@ pub(crate) mod test_support {
             season_type: None,
             soccer: None,
             team_stats: Vec::new(),
+            league: None,
         }
     }
 

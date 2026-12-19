@@ -1,11 +1,12 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { TeamLogo } from '../components/TeamLogo';
+import type { PictureMode } from '../lib/picture';
 import type { GameView, SlotGuard, TileScore, TileView, UiSnapshot } from '../types';
 import { MobileTile, type TileHandlers, type TileRole } from './MobileTile';
 import { Icon, Meter, type IconName } from './parts';
-import { gameFor, isCommercial, scoreLine, statusLine, tileName } from './lib/view';
+import { gameFor, isCommercial, reasonFor, scoreLine, statusLine, tileName } from './lib/view';
 
-export type Tab = 'home' | 'multiview';
+export type Tab = 'home' | 'multiview' | 'news';
 
 // ---------------------------------------------------------------------------------------------
 // Wall: every shown tile, always mounted in tile order. Screens only change roles and CSS order,
@@ -19,6 +20,8 @@ export interface WallTile {
   position: number;
   pinned: boolean;
   promoted: boolean;
+  /** Picture menu choice, or null when the tile has no picture to scale. */
+  crop: PictureMode | null;
 }
 
 export function Wall({
@@ -35,9 +38,12 @@ export function Wall({
     now: number;
     masterVolume: number;
     masterMuted: boolean;
-    spoilerFree: boolean;
-    sampleMs: (role: TileRole) => number | null;
+    sampleMs: (role: TileRole, tile: TileView) => number | null;
     maxHeight: number | null;
+    directorOn: boolean;
+    captions: boolean;
+    /** The break band's "Listen to …" game for this tile. */
+    listenTo: (tile: number) => { tile: number; label: string } | null;
   };
 }) {
   const sorted = [...items].sort((a, b) => a.tile.index - b.tile.index);
@@ -56,17 +62,24 @@ export function Wall({
           now={common.now}
           masterVolume={common.masterVolume}
           masterMuted={common.masterMuted}
-          spoilerFree={common.spoilerFree}
-          sampleMs={common.sampleMs(w.role)}
+          sampleMs={common.sampleMs(w.role, w.tile)}
           maxHeight={common.maxHeight}
           pinned={w.pinned}
           promoted={w.promoted}
+          crop={w.crop}
+          directorOn={common.directorOn}
+          captions={common.captions}
+          listenTo={common.listenTo(w.tile.index)}
           onTap={common.onTap}
           onLongPress={common.onLongPress}
           onItsBack={common.onItsBack}
           onKeep={common.onKeep}
           onSwapLive={common.onSwapLive}
           onRemove={common.onRemove}
+          onNotBreak={common.onNotBreak}
+          onAudio={common.onAudio}
+          onListen={common.onListen}
+          onSources={common.onSources}
           onFrame={common.onFrame}
           onPlaybackFailed={common.onPlaybackFailed}
           onStreamError={common.onStreamError}
@@ -99,7 +112,6 @@ export function BenchInfo({
   snap,
   position,
   guard,
-  spoilerFree,
   listening,
   a,
 }: {
@@ -107,7 +119,6 @@ export function BenchInfo({
   snap: UiSnapshot;
   position: number;
   guard: SlotGuard | null;
-  spoilerFree: boolean;
   listening: boolean;
   a: RowActions;
 }) {
@@ -116,7 +127,7 @@ export function BenchInfo({
   return (
     <div className="m-binfo" style={{ order: position * 10 + 1 } as CSSProperties}>
       <div className="m-binfo-t">
-        <b className="m-mu">{g ? scoreLine(g, spoilerFree) : tileName(t, g)}</b>
+        <b className="m-mu">{g ? scoreLine(g) : tileName(t, g)}</b>
         <span className="m-st">{statusLine(g, t, snap.now)}</span>
         {fin ? (
           <span className="m-binfo-fin">
@@ -131,6 +142,7 @@ export function BenchInfo({
           </span>
         ) : (
           <span className="m-scoreline">
+            <span className="m-why">{reasonFor(snap, t.index)}</span>
             {listening && <span className="m-tag am">Audio</span>}
             {guard && GUARD_TEXT[guard] && <span className="m-tag ghost">{GUARD_TEXT[guard]}</span>}
           </span>
@@ -153,13 +165,11 @@ export function GridRows({
   order,
   snap,
   listening,
-  spoilerFree,
   a,
 }: {
   order: number[];
   snap: UiSnapshot;
   listening: number | null;
-  spoilerFree: boolean;
   a: RowActions;
 }) {
   return (
@@ -173,8 +183,11 @@ export function GridRows({
           <li key={i} className={t.featured ? 'pgm' : undefined}>
             <span className="n">{i + 1}</span>
             <span className="m-grows-t">
-              <b className="m-mu">{g ? scoreLine(g, spoilerFree) : tileName(t, g)}</b>
-              <span className="m-st">{statusLine(g, t, snap.now)}</span>
+              <b className="m-mu">{g ? scoreLine(g) : tileName(t, g)}</b>
+              <span className="m-st">
+                {statusLine(g, t, snap.now)}
+                {t.brk.state !== 'final' && reasonFor(snap, i) ? <> · {reasonFor(snap, i)}</> : null}
+              </span>
             </span>
             <button
               type="button"
@@ -200,20 +213,19 @@ export function GridRows({
   );
 }
 
-/** Director's queue (Player): games in director order. The score number is never shown. */
+/** Director's queue: games in director order, each with its reason in words. */
 export function DirectorQueue({
   snap,
   rows,
   shown,
   slotScores,
-  spoilerFree,
   onPick,
 }: {
   snap: UiSnapshot;
   rows: TileScore[];
   shown: number[];
+  /** Slot scores from the core. The queue is ordered by them, highest first. */
   slotScores: Map<number, number>;
-  spoilerFree: boolean;
   onPick: (tile: number) => void;
 }) {
   const list = rows
@@ -223,7 +235,7 @@ export function DirectorQueue({
     <section className="m-queue" aria-labelledby="m-queue-h">
       <div className="m-queue-h">
         <h2 id="m-queue-h">Director’s queue</h2>
-        <small>ordered by what’s happening · tap to switch</small>
+        <small>next up, in order · tap to switch</small>
       </div>
       {list.length === 0 && <p className="m-empty">No other live game right now.</p>}
       <ul>
@@ -241,12 +253,13 @@ export function DirectorQueue({
                   </span>
                 ) : null}
                 <span className="m-queue-t">
-                  <b>{g ? scoreLine(g, spoilerFree) : r.matchup}</b>
+                  <b>{g ? scoreLine(g) : r.matchup}</b>
                   <span className="m-st">
                     {statusLine(g, t, snap.now)}
                     {on ? '' : ' · off screen'}
                   </span>
                 </span>
+                <span className="m-queue-why">{reasonFor(snap, r.tile)}</span>
               </button>
             </li>
           );
@@ -256,19 +269,15 @@ export function DirectorQueue({
   );
 }
 
-/** The program's commercial: auto-muted, sound back on its own; It's back / Listen to the best live game. */
+/** The program's commercial: auto-muted, sound back on its own; It's back. */
 export function BreakCard({
   t,
   snap,
-  best,
   onBack,
-  onListen,
 }: {
   t: TileView;
   snap: UiSnapshot;
-  best: { tile: number; label: string } | null;
   onBack: (tile: number) => void;
-  onListen: (tile: number) => void;
 }) {
   if (!isCommercial(t)) return null;
   const g = gameFor(snap, t);
@@ -282,11 +291,6 @@ export function BreakCard({
         <button type="button" className="m-btn pri sm" onClick={() => onBack(t.index)}>
           It’s back
         </button>
-        {best && (
-          <button type="button" className="m-btn sm" onClick={() => onListen(best.tile)}>
-            Listen to {best.label}
-          </button>
-        )}
       </div>
     </section>
   );
@@ -337,6 +341,7 @@ export function Dock({
 const NAV: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'home', label: 'Live', icon: 'goal' },
   { id: 'multiview', label: 'Multiview', icon: 'grid' },
+  { id: 'news', label: 'News', icon: 'list' },
 ];
 
 export function NavBar({

@@ -1,83 +1,70 @@
 import type { GameView } from '../../types';
-import { favoriteKey, type FavoriteTeam } from '../../lib/favorites';
-import { kickoffLabel } from '../../lib/format';
-import { TeamLogo } from '../TeamLogo';
+import type { FavoriteTeam } from '../../lib/favorites';
+import { rowLooks } from '../../lib/thumb/looks';
 import type { OpenTile } from './bits';
-import { Score, WatchButton, gameForTeam } from './bits';
+import { gameForTeam } from './bits';
+import { CardRow } from './CardRow';
+import { GameCard } from './GameCard';
 
-/** Starred teams and the game they are in today. */
+/** Starred teams with a game today, as the same TV cards as the league rows. */
 export function YourTeams({
   favorites,
   games,
   tiles,
   pendingId,
-  spoilerFree,
+  selected,
+  now,
   onPlay,
   onGoWatch,
+  onToggleSelect,
+  onToggleTeam,
+  onOpen,
 }: {
   favorites: readonly FavoriteTeam[];
   games: readonly GameView[];
   tiles: readonly OpenTile[];
   pendingId: string | null;
-  spoilerFree: boolean;
+  selected: Set<string>;
+  /** The page clock ("Tonight", the start time). */
+  now?: number;
   onPlay: (game: GameView) => void;
   onGoWatch: () => void;
+  onToggleSelect: (game: GameView) => void;
+  onToggleTeam?: (team: FavoriteTeam) => void;
+  onOpen: (game: GameView) => void;
 }) {
-  if (favorites.length === 0) return <p className="card-note">Star a team on a game card to follow it here.</p>;
+  if (favorites.length === 0)
+    return <p className="card-note">Star a team on a game card to follow it here.</p>;
+  const cards: GameView[] = [];
+  const seen = new Set<string>();
+  for (const team of favorites) {
+    const game = gameForTeam(team, games);
+    if (!game || seen.has(game.id)) continue;
+    seen.add(game.id);
+    cards.push(game);
+  }
+  if (cards.length === 0) return null;
+  const looks = rowLooks(cards.map((g) => g.id));
   return (
-    <ul className="favs">
-      {favorites.map((team) => {
-        const game = gameForTeam(team, games);
-        const mine = game ? (game.away.id === team.id ? game.away : game.home) : null;
-        const short = game ? `${game.away.abbr} at ${game.home.abbr}` : '';
-        const onTile = game ? tiles.some((t) => t.gameId === game.id) : false;
-        return (
-          <li key={favoriteKey(team.sport, team.id)} className="fav">
-            <TeamLogo team={mine ?? { abbr: team.abbr, color: 'var(--surf-3)' }} size={38} />
-            <div>
-              <b>{team.name}</b>
-              <small>
-                {game ? (
-                  <>
-                    {game.scorePending
-                      ? `${game.away.abbr} at ${game.home.abbr}`
-                      : `${game.status === 'final' ? 'Final' : game.clockLabel} · ${game.away.abbr} `}
-                    {game.scorePending ? null : (
-                      <>
-                        <Score n={game.awayScore} spoilerFree={spoilerFree} />–
-                        <Score n={game.homeScore} spoilerFree={spoilerFree} /> {game.home.abbr}
-                      </>
-                    )}
-                  </>
-                ) : (
-                  `${team.abbr} · no game today`
-                )}
-              </small>
-            </div>
-            {game?.status === 'final' ? (
-              <span className="off">Final</span>
-            ) : game?.status === 'scheduled' ? (
-              <span className="off">Starts {kickoffLabel(game.startsAt)}</span>
-            ) : game ? (
-              onTile ? (
-                <WatchButton game={game} watching pending={false} onPlay={onPlay} onGoWatch={onGoWatch} />
-              ) : (
-                <button
-                  type="button"
-                  className="fbtn sm pri"
-                  aria-label={pendingId === game.id ? `Finding a stream for ${short}` : `Watch ${short}`}
-                  disabled={pendingId === game.id}
-                  onClick={() => onPlay(game)}
-                >
-                  {pendingId === game.id ? 'Finding a stream' : 'Watch'}
-                </button>
-              )
-            ) : (
-              <span className="off">Not on now</span>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+    <CardRow>
+      {cards.map((game, i) => (
+        <GameCard
+          key={game.id}
+          game={game}
+          col={i}
+          look={looks[i]}
+          now={now}
+          tile={tiles.find((t) => t.gameId === game.id)}
+          selected={selected.has(game.id)}
+          pending={pendingId === game.id}
+          favorites={[...favorites]}
+          onPlay={onPlay}
+          onToggleSelect={onToggleSelect}
+          onGoWatch={onGoWatch}
+          onToggleTeam={onToggleTeam}
+          onOpen={onOpen}
+        />
+      ))}
+    </CardRow>
   );
 }

@@ -1,21 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { createBridge, DEFAULT_SETTINGS, withoutSpoilerMode, type Bridge } from '../bridge';
+import { createBridge, DEFAULT_SETTINGS, type Bridge } from '../bridge';
 import { previewParams } from '../bridge/browser';
 import { createNativeMedia, type NativeMedia } from '../bridge/mobileNative';
 import { AppUpdateBanner } from '../components/AppUpdateBanner';
+import { NoGamesOn } from '../components/NoGamesOn';
+import { useNoGamesCause } from '../lib/useNoGamesCause';
 import { Dialog } from '../components/Dialog';
 import { SettingsPanel } from '../components/SettingsPanel';
 import type { SectionId } from '../components/settings/parts';
+import { useConnectQuiet } from '../lib/connectQuiet';
 import { matchup } from '../lib/format';
+import { loadPicture, pictureKey, pictureLabel, savePicture, type PictureMode } from '../lib/picture';
 import type { Quality } from '../lib/multiview';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
-import type { CapturedFrame } from '../players';
-import type { Command, GameView, Settings, UiSnapshot } from '../types';
+import { webPlayable, type CapturedFrame } from '../players';
+import type { Command, GameView, LinearChannel, Settings, TileView, UiSnapshot } from '../types';
+import { favoriteKey, type FavoriteTeam } from '../lib/favorites';
+import { useLinearChannels } from '../lib/useLinearChannels';
 import { useAppUpdate } from '../updater/useAppUpdate';
 import { capacityFor, currentNet, loadPrefs, savePrefs, type MobilePrefs, type NetKind } from './lib/prefs';
 import {
+  batchRoom,
   displayOrder,
   guardOf,
+  handoffTarget,
+  isRequired,
   layoutChoice,
   resolveLayout,
   type LayoutChoice,
@@ -25,15 +34,32 @@ import {
   wallView,
 } from './lib/tileSlots';
 import { useAutoHide } from './lib/useAutoHide';
+import { hintAnchor, type HintAnchor } from './lib/hintAnchor';
 import { useLandscape } from './lib/useLandscape';
 import { useNativeMedia } from './lib/useNativeMedia';
 import { INITIAL_FOCUS, onFocus, ownChange, userMuteChanged, type FocusState } from './lib/focusPolicy';
 import { BACK, androidBack, useBackLayer } from '../lib/backStack';
-import { gameFor, isCommercial, playableHere, promotionText, sessionLine, tileName } from './lib/view';
+import {
+  gameFor,
+  isCommercial,
+  playableHere,
+  promotionText,
+  sessionLine,
+  tileName,
+  unplayable as whyUnplayable,
+  UNPLAYABLE_TEXT,
+} from './lib/view';
 import type { TileRole } from './MobileTile';
-import { ControlsSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
+import { ControlsSheet, PictureSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
 import { Icon } from './parts';
+import { LandscapeRail } from './LandscapeRail';
+import { MobileHeadlineFiller } from './MobileHeadlineFiller';
+import { splitCards } from '../lib/stageFill';
+import { autoPresence } from '../lib/slots';
+import { FeedStatusSheet, NewsSheet } from './NewsSheet';
 import { Home } from './screens/Home';
+import { Feeds } from './screens/Feeds';
+import { News, type PhoneNewsFilters } from './screens/News';
 import { DirectorPage, PhonePage, SettingsList, type SettingsPage } from './screens/Settings';
 import {
   BenchInfo,
@@ -49,15 +75,42 @@ import {
   type Tab,
   type WallTile,
 } from './stage';
+import { publishNewsArt } from '../lib/newsArtStore';
 
 type Overlay =
-  | { kind: 'controls' }
+  /** `tile`: the tile menu's Score sync opened it for that tile. */
+  | { kind: 'controls'; tile?: number }
   | { kind: 'slab'; tile: number }
+  | { kind: 'picture'; tile: number }
   | { kind: 'swap'; tile: number | null; liveOnly: boolean }
   | null;
 
-const TABS: Tab[] = ['home', 'multiview'];
+/** A wall tile's crop and the stream (`pictureKey`) it was read for. */
+interface TileCrop {
+  key: string;
+  mode: PictureMode;
+}
+
+/** A found stream that goes on screen once the engine shows it, for the game it was found for. */
+interface PendingAdd {
+  tile: number;
+  gameId: string;
+  /** The screen it takes (Swap), or null for a free or the weakest screen. */
+  replace: number | null;
+  /** Engine time the stream was found. */
+  at: number;
+}
+
+/** Why "Add to multiview" takes no more games: each would replace an earlier pick (2026-12-12 E3). */
+function fitText(room: number): string {
+  if (room === 0) return 'No screen is free · the program, the game you hear and pins stay on';
+  return room === 1 ? 'Only 1 game fits on screen' : `Only ${room} games fit on screen`;
+}
+
+const TABS: Tab[] = ['home', 'multiview', 'news'];
 const PROMO_TOAST_MS = 8_000;
+/** How long a found stream may take to come up before its add lapses (2026-12-12 E4). */
+const PENDING_ADD_MS = 10_000;
 const INFO_TOAST_MS = 3_500;
 const DOUBLE_TAP_MS = 350;
 const STAMP_MS = 3_000;
@@ -69,11 +122,13 @@ interface MobilePreview {
   settings: boolean;
   player: boolean;
   pip: boolean;
-  sheet: 'controls' | 'slab' | 'swap' | null;
+  sheet: 'controls' | 'slab' | 'swap' | 'picture' | null;
   page: SettingsPage | null;
   layout: LayoutChoice | null;
   chrome: 'hidden' | null;
   hint: boolean;
+  /** `tab=feeds` opens Manage feeds on the News tab. */
+  feeds: boolean;
 }
 
 function mobilePreview(search: string, browser: boolean): MobilePreview {
@@ -82,21 +137,41 @@ function mobilePreview(search: string, browser: boolean): MobilePreview {
   const tab = get('tab');
   const sheet = get('sheet');
   const page = get('page');
-  const PAGES = ['data', 'fav', 'dir', 'bb', 'brk', 'delay', 'news', 'time', 'upd', 'director', 'phone', 'sources'];
+  const PAGES = [
+    'data',
+    'fav',
+    'dir',
+    'bb',
+    'brk',
+    'delay',
+    'news',
+    'time',
+    'upd',
+    'director',
+    'phone',
+    'sources',
+  ];
   // The Games and Settings tabs are gone. Old links land on Live, and `tab=settings` opens the sheet.
   const settings = get('settings') === '1' || tab === 'settings';
   const mapped: Tab | null =
-    tab === 'multiview' ? 'multiview' : tab === 'home' || tab === 'games' || tab === 'settings' ? 'home' : null;
+    tab === 'multiview'
+      ? 'multiview'
+      : tab === 'news' || tab === 'feeds'
+        ? 'news'
+        : tab === 'home' || tab === 'games' || tab === 'settings'
+          ? 'home'
+          : null;
   return {
     tab: mapped && TABS.includes(mapped) ? mapped : null,
     settings,
     player: get('player') === '1',
     pip: get('pip') === '1',
-    sheet: sheet === 'controls' || sheet === 'slab' || sheet === 'swap' ? sheet : null,
+    sheet: sheet === 'controls' || sheet === 'slab' || sheet === 'swap' || sheet === 'picture' ? sheet : null,
     page: page && PAGES.includes(page) ? (page as SettingsPage) : null,
     layout: layoutChoice(get('layout')),
     chrome: get('chrome') === 'hidden' ? 'hidden' : null,
     hint: get('hint') === '1',
+    feeds: tab === 'feeds',
   };
 }
 
@@ -120,6 +195,7 @@ export function MobileApp({
   );
 
   const [snap, setSnap] = useState<UiSnapshot | null>(null);
+  const connectQuiet = useConnectQuiet();
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -142,7 +218,21 @@ export function MobileApp({
   const [sourceCount, setSourceCount] = useState(0);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [hint, setHint] = useState(preview.hint);
+  const [hintBox, setHintBox] = useState<HintAnchor | null>(null);
+  const [feedsOpen, setFeedsOpen] = useState(preview.feeds);
+  const [storyId, setStoryId] = useState<string | null>(null);
+  const [feedStatus, setFeedStatus] = useState(false);
+  // As on the desktop, the News filters outlive the page (Feeds, other tabs).
+  const [newsFilters, setNewsFilters] = useState<PhoneNewsFilters>({
+    sport: 'all',
+    chip: 'all',
+    team: 'any',
+  });
   const [docHidden, setDocHidden] = useState(typeof document !== 'undefined' && document.hidden);
+  /** Closed captions on the heard stream, for this session (as the desktop's CC button). */
+  const [captions, setCaptions] = useState(false);
+  /** Each wall tile's crop, read once when its stream comes on (the desktop rule). */
+  const [crops, setCrops] = useState<ReadonlyMap<number, TileCrop>>(() => new Map());
   /** Tiles whose stream is showing the error card. */
   const [broken, setBroken] = useState<Set<number>>(() => new Set());
   /** Broken tiles the user removed. They leave with the next `set_slots` and stay off for the removal window. */
@@ -151,6 +241,8 @@ export function MobileApp({
   brokenRef.current = broken;
   const snapRef = useRef(snap);
   snapRef.current = snap;
+  // News thumbnails read team colours, logos and league marks from the snapshot (ez-012).
+  useEffect(() => publishNewsArt(snap), [snap]);
 
   // ---- data ----
   useEffect(() => bridge.subscribe(setSnap), [bridge]);
@@ -164,9 +256,8 @@ export function MobileApp({
     void bridge
       .getSettings()
       .then((s) => {
-        const next = withoutSpoilerMode(s);
-        settingsRef.current = next;
-        setSettings(next);
+        settingsRef.current = s;
+        setSettings(s);
         setSettingsReady(true);
       })
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
@@ -234,7 +325,7 @@ export function MobileApp({
   const saveTimer = useRef<number | null>(null);
   const setMaster = useCallback(
     (patch: { masterVolume?: number; masterMuted?: boolean }) => {
-      const next = withoutSpoilerMode({ ...settingsRef.current, ...patch });
+      const next = { ...settingsRef.current, ...patch };
       settingsRef.current = next;
       setSettings(next);
       if (saveTimer.current != null) window.clearTimeout(saveTimer.current);
@@ -263,7 +354,9 @@ export function MobileApp({
   );
 
   // ---- the 4-tile layer (core director/slots.rs; this UI only shows it and sends commands) ----
-  const capacity = capacityFor(prefs, net);
+  // An explicit Single game plays one stream; the other screens would play hidden (and use
+  // mobile data). Auto stays as it is: it only draws one game when one or none is shown.
+  const capacity = prefs.layout === 'single' ? 1 : capacityFor(prefs, net);
   const unplayable = useMemo(() => {
     const ids = new Set(snap ? unplayableTiles(snap.tiles, playableHere) : []);
     for (const t of dropped) ids.add(t);
@@ -307,10 +400,7 @@ export function MobileApp({
       return changed ? next : prev;
     });
   }, [shownOrder]);
-  const order = useMemo(
-    () => displayOrder(shownOrder ?? [], program, layout),
-    [shownOrder, program, layout],
-  );
+  const order = useMemo(() => displayOrder(shownOrder ?? [], program, layout), [shownOrder, program, layout]);
 
   // Preview: open a sheet once the tiles are up.
   const sheetDone = useRef(false);
@@ -319,6 +409,7 @@ export function MobileApp({
     sheetDone.current = true;
     if (preview.sheet === 'controls') setOverlay({ kind: 'controls' });
     else if (preview.sheet === 'slab') setOverlay({ kind: 'slab', tile: order[1] ?? order[0] ?? 0 });
+    else if (preview.sheet === 'picture') setOverlay({ kind: 'picture', tile: order[0] ?? 0 });
     else setOverlay({ kind: 'swap', tile: order[order.length - 1] ?? null, liveOnly: false });
   }, [preview.sheet, order]);
 
@@ -336,7 +427,7 @@ export function MobileApp({
     session: {
       active: onScreen,
       title: lt ? tileName(lt, lg) : 'EndZone',
-      subtitle: lt ? sessionLine(lg, lt, settings.spoilerFree) : '',
+      subtitle: lt ? sessionLine(lg, lt) : '',
       muted: settings.masterMuted || !!lt?.brk.muted,
     },
     background: prefs.backgroundAudio,
@@ -376,6 +467,14 @@ export function MobileApp({
     },
     BACK.settings,
   );
+  useBackLayer(storyId != null, () => setStoryId(null), BACK.gameSheet);
+  // Only over News: leaving the tab (nav, rail, a story's Watch) drops it.
+  const feedStatusShown = feedStatus && tab === 'news' && !feedsOpen;
+  useBackLayer(feedStatusShown, () => setFeedStatus(false), BACK.gameSheet);
+  useEffect(() => {
+    if (tab !== 'news') setFeedStatus(false);
+  }, [tab]);
+  useBackLayer(feedsOpen, () => setFeedsOpen(false), BACK.feeds);
   useBackLayer(player && view !== 'pip', () => setPlayer(false), BACK.player);
   useBackLayer(tab !== 'home' && view === 'mv', () => setTab('home'), BACK.tab);
   useEffect(() => {
@@ -386,8 +485,36 @@ export function MobileApp({
     };
   }, []);
   // Sideways playback is the games only: no nav, no titles. The system bars hide with it.
-  const landscapeWatch =
-    landscape && (view === 'player' || (view === 'mv' && tab === 'multiview'));
+  const landscapeWatch = landscape && (view === 'player' || (view === 'mv' && tab === 'multiview'));
+  // The pill follows the first wall tile. Re-attach when that tile or the layout changes, not on
+  // every snapshot (the observer used to be rebuilt once a second).
+  const leadTile = order[0] ?? null;
+  useEffect(() => {
+    if (!landscape || view !== 'mv' || tab !== 'multiview') {
+      setHintBox(null);
+      return;
+    }
+    const read = () => {
+      const tile = document.querySelector<HTMLElement>('.m-wall .m-tile[data-pos="0"]');
+      if (!tile) return;
+      const r = tile.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      const next = hintAnchor({ x: r.left, y: r.top, width: r.width, height: r.height });
+      setHintBox((cur) =>
+        cur && cur.x === next.x && cur.y === next.y && cur.maxW === next.maxW ? cur : next,
+      );
+    };
+    read();
+    const tile = document.querySelector('.m-wall .m-tile[data-pos="0"]');
+    if (!tile || typeof ResizeObserver === 'undefined') return;
+    const obs = new ResizeObserver(read);
+    obs.observe(tile);
+    window.addEventListener('resize', read);
+    return () => {
+      obs.disconnect();
+      window.removeEventListener('resize', read);
+    };
+  }, [landscape, view, tab, leadTile, layout]);
   const autoHide = useAutoHide({
     enabled:
       view !== 'pip' &&
@@ -395,13 +522,19 @@ export function MobileApp({
       page == null &&
       (view === 'player' || (view === 'mv' && tab === 'multiview')),
     holdOpen: overlay != null,
+    // The multiview opens with its controls away; a tap brings them up (Blitz D6).
+    startHidden: view === 'mv' && tab === 'multiview',
   });
   const chromeUp = preview.chrome === 'hidden' ? false : autoHide.up;
   const { hide: hideChrome, poke: showChrome } = autoHide;
   const { available: nativeReady, setImmersive } = native;
+  // Landscape watching hides the controls; turning back to portrait shows them. Only on that
+  // change, so coming into the multiview keeps its controls away until a tap (Blitz D6).
+  const wasLandscapeWatch = useRef(landscapeWatch);
   useEffect(() => {
     if (landscapeWatch) hideChrome();
-    else showChrome();
+    else if (wasLandscapeWatch.current) showChrome();
+    wasLandscapeWatch.current = landscapeWatch;
   }, [landscapeWatch, hideChrome, showChrome]);
   useEffect(() => {
     if (!nativeReady || !landscapeWatch) return;
@@ -475,25 +608,154 @@ export function MobileApp({
     },
     [send, toast],
   );
+  const dropTile = useCallback(
+    (tile: number) => {
+      setDropped((prev) => {
+        if (prev.has(tile)) return prev;
+        const next = new Set(prev);
+        next.add(tile);
+        return next;
+      });
+      toast(`Tile ${tile + 1} off screen · the next best game fills it`);
+    },
+    [toast],
+  );
+  /** Hand the audio (and the program) from `from` to `to`; the core then lets `from` leave. */
+  const handOff = useCallback(
+    async (from: number, to: number) => {
+      const s = snapRef.current;
+      if (!s) return false;
+      if (s.directorOn) return send({ type: 'feature', tile: to });
+      let ok = true;
+      if ((s.audioTile ?? s.featured) === from) ok = await send({ type: 'set_audio_tile', tile: to });
+      if (ok && s.featured === from) ok = await send({ type: 'feature', tile: to });
+      return ok;
+    },
+    [send],
+  );
+  /** A screen change waiting for the core to see the hand-off (the next snapshot). */
+  const [pendingLeave, setPendingLeave] = useState<{
+    tile: number;
+    incoming: number | null;
+    at: number;
+  } | null>(null);
+  /**
+   * The listening or program tile handing its role over, from the tap until it has left. Only one
+   * can: a second would overwrite the first, which then never leaves (2026-12-12 audit E4).
+   */
+  const leaving = useRef<number | null>(null);
+  const leaveBusy = useCallback(() => {
+    if (leaving.current == null) return false;
+    toast(`Tile ${leaving.current + 1} is still leaving · try again in a moment`);
+    return true;
+  }, [toast]);
   const removeFromScreen = useCallback(
     (tile: number) => {
-      // A stream that won't play can be the program and the audio tile. Remove is refused
-      // then; listing it unplayable takes it off and the next game fills the screen.
+      const s = snapRef.current;
+      // A stream that won't play can be the program and the audio tile. Listing it unplayable
+      // takes it off and the next game fills the screen.
       if (brokenRef.current.has(tile)) {
-        setDropped((prev) => {
-          if (prev.has(tile)) return prev;
-          const next = new Set(prev);
-          next.add(tile);
-          return next;
+        dropTile(tile);
+        return;
+      }
+      if (s && isRequired(s.audioTile, s.featured, tile)) {
+        if (leaveBusy()) return;
+        // The core keeps the listening and program tiles on screen: give the role away first.
+        const to = handoffTarget(s.slots, s.tiles, tile);
+        if (to == null) {
+          dropTile(tile);
+          return;
+        }
+        leaving.current = tile;
+        void handOff(tile, to).then((ok) => {
+          if (ok) setPendingLeave({ tile, incoming: null, at: s.now });
+          else leaving.current = null;
         });
-        toast(`Tile ${tile + 1} off screen · the next best game fills it`);
         return;
       }
       void send({ type: 'remove_slot', tile }).then(
         (ok) => ok && toast(`Tile ${tile + 1} off screen · the next best game fills it`),
       );
     },
-    [send, toast],
+    [send, toast, dropTile, handOff, leaveBusy],
+  );
+  /** Swap: the incoming stream takes this screen. A listening or program tile hands its role over. */
+  const swapIn = useCallback(
+    (outgoing: number | null, incoming: number) => {
+      const s = snapRef.current;
+      if (outgoing == null) {
+        void send({ type: 'add_slot', tile: incoming });
+        return;
+      }
+      if (s && isRequired(s.audioTile, s.featured, outgoing)) {
+        if (leaveBusy()) return;
+        leaving.current = outgoing;
+        void handOff(outgoing, incoming).then((ok) => {
+          if (ok) setPendingLeave({ tile: outgoing, incoming, at: s.now });
+          else leaving.current = null;
+        });
+        return;
+      }
+      void send({ type: 'swap_slot', outgoing, incoming });
+    },
+    [send, handOff, leaveBusy],
+  );
+  useEffect(() => {
+    if (!pendingLeave || !snap) return;
+    const { tile, incoming } = pendingLeave;
+    const order = snap.slots?.order ?? [];
+    if (isRequired(snap.audioTile, snap.featured, tile)) {
+      // The hand-off was refused or overtaken; give up after a few seconds.
+      if (snap.now - pendingLeave.at > 5_000) {
+        setPendingLeave(null);
+        leaving.current = null;
+      }
+      return;
+    }
+    setPendingLeave(null);
+    leaving.current = null;
+    if (!order.includes(tile)) return;
+    void (async () => {
+      // The new audio tile came on screen by itself (into a free screen or over the weakest
+      // one): it trades into this screen first, so the pick lands where the user asked.
+      if (incoming != null && order.includes(incoming))
+        await send({ type: 'trade_slots', a: tile, b: incoming });
+      if (incoming != null && !order.includes(incoming)) {
+        await send({ type: 'swap_slot', outgoing: tile, incoming });
+        return;
+      }
+      if (await send({ type: 'remove_slot', tile }))
+        toast(`Tile ${tile + 1} off screen · the next best game fills it`);
+    })();
+  }, [pendingLeave, snap, send, toast]);
+  const openSources = useCallback(() => {
+    setOverlay(null);
+    setSettingsOpen(true);
+    setPage('sources');
+  }, []);
+  /** Mute this tile (`clear_audio`), or listen to it; the desktop's Mute/Unmute and audio chip. */
+  const toggleAudio = useCallback(
+    (tile: number) => {
+      const s = snapRef.current;
+      if (!s) return;
+      if (s.directorOn) {
+        toast('The director has the audio · turn it off in Controls to pick');
+        return;
+      }
+      if (s.tiles.some((t) => t.index === tile && t.audible)) void send({ type: 'clear_audio' });
+      else listen(tile);
+    },
+    [send, listen, toast],
+  );
+  const findAnother = useCallback(
+    (tile: number) => {
+      toast('Finding another stream');
+      void bridge.findAnother(tile).then(
+        () => toast('Found another stream'),
+        (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
+      );
+    },
+    [bridge, toast],
   );
   const onStreamError = useCallback((tile: number, failed: boolean) => {
     setBroken((prev) => {
@@ -506,14 +768,13 @@ export function MobileApp({
   }, []);
   const setMargin = useCallback(
     (v: number) => {
-      const next = withoutSpoilerMode({ ...settingsRef.current, directorMargin: v });
+      const next = { ...settingsRef.current, directorMargin: v };
       settingsRef.current = next;
       setSettings(next);
       void bridge.saveSettings({ directorMargin: v }).then(
         (saved) => {
-          const shown = withoutSpoilerMode(saved);
-          settingsRef.current = shown;
-          setSettings(shown);
+          settingsRef.current = saved;
+          setSettings(saved);
         },
         (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
       );
@@ -536,18 +797,119 @@ export function MobileApp({
     },
     [bridge, toast],
   );
-  // A found stream goes on screen once the engine shows it.
-  const [pendingAdd, setPendingAdd] = useState<{ tile: number; replace: number | null } | null>(null);
+  // Found streams go on screen once the engine shows them (several after a batch add). One goes
+  // on only while its tile still carries the game it was found for; it lapses after
+  // PENDING_ADD_MS, or at once when the phone can't play the stream, so a reused tile never
+  // jumps on screen later (2026-12-12 audit E4).
+  const [pendingAdds, setPendingAdds] = useState<PendingAdd[]>([]);
+  const setPendingAdd = useCallback(
+    (tile: number, gameId: string, replace: number | null) =>
+      setPendingAdds((cur) => [...cur, { tile, gameId, replace, at: snapRef.current?.now ?? 0 }]),
+    [],
+  );
   useEffect(() => {
-    if (!pendingAdd || !slots?.candidates.some((c) => c.tile === pendingAdd.tile)) return;
-    setPendingAdd(null);
-    if (slots.order.includes(pendingAdd.tile)) return;
-    void send(
-      pendingAdd.replace != null
-        ? { type: 'swap_slot', outgoing: pendingAdd.replace, incoming: pendingAdd.tile }
-        : { type: 'add_slot', tile: pendingAdd.tile },
-    );
-  }, [pendingAdd, slots, send]);
+    if (!snap || pendingAdds.length === 0) return;
+    const ready: PendingAdd[] = [];
+    const waiting: PendingAdd[] = [];
+    for (const p of pendingAdds) {
+      if (snap.now - p.at > PENDING_ADD_MS) continue;
+      const t = snap.tiles.find((x) => x.index === p.tile);
+      const ours = t != null && t.gameId === p.gameId;
+      const why = ours && t.source ? whyUnplayable(t) : null;
+      if (why) toast(`Tile ${p.tile + 1} can't play here · ${UNPLAYABLE_TEXT[why]}`);
+      else if (ours && slots?.candidates.some((c) => c.tile === p.tile)) ready.push(p);
+      else waiting.push(p);
+    }
+    if (waiting.length === pendingAdds.length) return;
+    setPendingAdds(waiting);
+    if (!slots || ready.length === 0) return;
+    void (async () => {
+      for (const p of ready) {
+        if (slots.order.includes(p.tile)) continue;
+        await send(
+          p.replace != null
+            ? { type: 'swap_slot', outgoing: p.replace, incoming: p.tile }
+            : { type: 'add_slot', tile: p.tile },
+        );
+      }
+    })();
+  }, [pendingAdds, snap, slots, send, toast]);
+  /**
+   * Live's "N selected → Add to multiview" (the desktop's batch play): one game after another,
+   * no more than fit beside the kept tiles, then the first one becomes the program as on the
+   * desktop (2026-12-12 audit E3).
+   */
+  const addMany = useCallback(
+    async (games: GameView[]) => {
+      const s0 = snapRef.current;
+      const room = batchRoom(s0?.slots, s0?.audioTile ?? null, s0?.featured ?? null);
+      if (games.length > room) toast(fitText(room));
+      let first: number | null = null;
+      for (const g of games.slice(0, room)) {
+        const s = snapRef.current;
+        const t = s?.tiles.find((x) => x.gameId === g.id && x.source);
+        if (t) {
+          if (s?.slots?.order.includes(t.index) || (await send({ type: 'add_slot', tile: t.index })))
+            first ??= t.index;
+        } else {
+          await watchGame(g, (tile) => {
+            setPendingAdd(tile, g.id, null);
+            first ??= tile;
+          });
+        }
+      }
+      if (first != null) await send({ type: 'feature', tile: first });
+      setTab('multiview');
+    },
+    [send, watchGame, setPendingAdd, toast],
+  );
+  /** A linear channel from a saved add-on; it becomes the program, as on the desktop. */
+  const watchChannel = useCallback(
+    async (ch: LinearChannel) => {
+      setPendingId(`ch:${ch.manifestUrl}:${ch.id}`);
+      try {
+        const tile = await bridge.watchChannel(ch.manifestUrl, ch.id, ch.type, ch.name);
+        await send({ type: 'feature', tile });
+        setTab('multiview');
+      } catch (e) {
+        toast(e instanceof Error ? e.message : `No stream for ${ch.name}`);
+      } finally {
+        setPendingId(null);
+      }
+    },
+    [bridge, send, toast],
+  );
+  /** Star a team on Live (the desktop's rule: at most 40). */
+  const toggleTeam = useCallback(
+    (team: FavoriteTeam) => {
+      const cur = settingsRef.current.favoriteTeams;
+      const key = favoriteKey(team.sport, team.id);
+      const has = cur.some((t) => favoriteKey(t.sport, t.id) === key);
+      if (!has && cur.length >= 40) {
+        toast('You can star up to 40 teams');
+        return;
+      }
+      const favoriteTeams = has ? cur.filter((t) => favoriteKey(t.sport, t.id) !== key) : [...cur, team];
+      const next = { ...settingsRef.current, favoriteTeams };
+      settingsRef.current = next;
+      setSettings(next);
+      void bridge.saveSettings({ favoriteTeams }).then(
+        (saved) => {
+          settingsRef.current = saved;
+          setSettings(saved);
+        },
+        (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
+      );
+    },
+    [bridge, toast],
+  );
+  // Live (and its Channels list) shows only on the Home tab over the wall; off it, in the
+  // player, in PiP or in the background nothing pulls the catalog (2026-12-12 audit E5).
+  const channels = useLinearChannels(
+    bridge,
+    settings.savedAddons,
+    tab === 'home' && view === 'mv' && !docHidden,
+  );
 
   const onFrame = useCallback(
     (tile: number, frame: CapturedFrame) =>
@@ -602,6 +964,10 @@ export function MobileApp({
     return () => window.clearTimeout(id);
   }, [info]);
   const laneToast = view === 'pip' ? null : (promoToast ?? info);
+  const noGamesCause = useNoGamesCause(
+    snap && shownOrder ? shownOrder.length === 0 : null,
+    !!snap?.tiles.some((t) => t.closesAt != null),
+  );
 
   if (!snap) {
     return (
@@ -624,6 +990,32 @@ export function MobileApp({
     if (layout === 'single') return pos === 0 ? 'main' : 'hidden';
     return pos === 0 ? 'main' : 'bench';
   };
+  const hasPicture = (t: TileView) => {
+    const k = t.source?.kind;
+    return (
+      k?.kind === 'demo' ||
+      k?.kind === 'video_embed' ||
+      ((k?.kind === 'stream_url' || k?.kind === 'tuner') && webPlayable(k.url))
+    );
+  };
+  // The phone shows the whole picture until the user picks a crop (the desktop fills). As on the
+  // desktop tile, a wall tile reads its crop when its stream comes on and keeps it, so a pick on
+  // one tile changes only that tile and the next stream opened (2026-12-12 audit E2).
+  const wallCrops = new Map<number, TileCrop>();
+  for (const i of order) {
+    const t = snap.tiles.find((x) => x.index === i);
+    if (!t || !hasPicture(t)) continue;
+    const key = pictureKey(t.source?.id, t.index);
+    const had = crops.get(i);
+    wallCrops.set(i, had?.key === key ? had : { key, mode: loadPicture(key, 'fit') });
+  }
+  if (wallCrops.size !== crops.size || [...wallCrops].some(([i, c]) => crops.get(i) !== c)) {
+    setCrops(wallCrops);
+  }
+  const cropFor = (t: TileView): PictureMode | null =>
+    hasPicture(t)
+      ? (wallCrops.get(t.index)?.mode ?? loadPicture(pictureKey(t.source?.id, t.index), 'fit'))
+      : null;
   const items: WallTile[] = order.flatMap((i, pos) => {
     const t = snap.tiles.find((x) => x.index === i);
     if (!t) return [];
@@ -635,16 +1027,20 @@ export function MobileApp({
         position: pos,
         pinned: !!slots?.pins.includes(i),
         promoted: !!last && last.kind !== 'manual' && last.incoming === i && snap.now - last.at < STAMP_MS,
+        crop: cropFor(t),
       },
     ];
   });
   const checkMs = timingMs(COMMERCIAL_CHECK_METER, settings.breakCheckMs);
-  const sampleMs = (role: TileRole) =>
+  // The slower of the screen's own rate and the engine's for the tile (its lower-scoring half
+  // samples at half rate; ez-006). A faster frame would only be dropped by the engine.
+  const sampleMs = (role: TileRole, t: TileView) =>
     docHidden
       ? null
-      : role === 'main' || role === 'pip'
-        ? checkMs
-        : Math.max(checkMs, role === 'hidden' ? 3000 : 2000);
+      : Math.max(
+          t.sampleMs ?? 0,
+          role === 'main' || role === 'pip' ? checkMs : Math.max(checkMs, role === 'hidden' ? 3000 : 2000),
+        );
   const slotScores = scoresOf(slots);
   const rowActions: RowActions = {
     onMenu: (tile) => setOverlay({ kind: 'slab', tile }),
@@ -656,73 +1052,190 @@ export function MobileApp({
   const maxHeight =
     quality !== 'auto' ? Number(quality) : net === 'cellular' && prefs.cellularCap720 ? 720 : null;
   const pt = snap.tiles.find((t) => t.index === playerTile);
-  const bestLive = (() => {
+  /** The break band's former "Listen to" target. Kept so the tile props stay stable. */
+  const listenFor = (tile: number) => {
+    const t = snap.tiles.find((x) => x.index === tile);
+    if (!t?.brk.muted || view !== 'mv') return null;
     const r = [...snap.scores]
-      .filter((x) => !x.excluded && x.tile !== playerTile && x.breakState === 'live')
-      .sort((a, b) => b.score - a.score)[0];
-    return r ? { tile: r.tile, label: r.matchup } : null;
-  })();
+      .filter((x) => !x.excluded && x.tile !== tile && x.breakState === 'live' && shown.includes(x.tile))
+      .sort((a, b) => b.score - a.score || a.tile - b.tile)[0];
+    if (!r) return null;
+    const g = gameFor(
+      snap,
+      snap.tiles.find((x) => x.index === r.tile),
+    );
+    return { tile: r.tile, label: g ? `${g.away.abbr}–${g.home.abbr}` : `Tile ${r.tile + 1}` };
+  };
+  // As on the desktop (plan §2.4): stories fill empty cells only next to a game that is on,
+  // never next to commercials alone, and each cell gets its own stories.
+  const gameOn = order.some((i) => {
+    const t = snap.tiles.find((x) => x.index === i);
+    return t != null && autoPresence(t) === 'on';
+  });
+  const spare =
+    view === 'mv' &&
+    (layout === 'grid' || layout === 'one_plus_three') &&
+    order.length > 0 &&
+    order.length < 4 &&
+    gameOn &&
+    settings.newsFillTiles &&
+    snap.news.length > 0
+      ? 4 - order.length
+      : 0;
+  const shares = splitCards(snap.news, spare).filter((share) => share.cards.length > 0);
+  const finalUp = items.some((w) => w.role !== 'hidden' && w.tile.brk.state === 'final');
 
   const slabTile = overlay?.kind === 'slab' ? snap.tiles.find((t) => t.index === overlay.tile) : undefined;
-  const slabItems: SlabItem[] = slabTile
-    ? [
-        {
-          id: 'listen',
-          label: 'Listen',
-          sub: `Make T${slabTile.index + 1} the audio tile`,
-          icon: 'speaker',
-          run: () => listen(slabTile.index),
-          disabled: listening === slabTile.index,
-        },
-        {
-          id: 'watch',
-          label: 'Watch full screen',
-          sub: 'Opens the single-game view',
-          icon: 'watch',
-          run: () => openPlayer(slabTile.index),
-        },
-        {
-          id: 'pin',
-          label: slots?.pins.includes(slabTile.index) ? 'Unpin tile' : 'Pin tile',
-          sub: slots?.pins.includes(slabTile.index)
-            ? 'The director may swap it again'
-            : 'Director won’t take it off',
-          icon: 'pin',
-          run: () => void send({ type: 'pin_slot', tile: slabTile.index }),
-        },
-        {
-          id: 'swap',
-          label: 'Swap game',
-          sub:
-            slabTile.index === listening
-              ? 'Has the audio · listen to another game first'
-              : slabTile.index === program
-                ? 'The program stays on screen'
-                : 'Pick another game for this screen',
-          icon: 'swap',
-          run: () => setTimeout(() => setOverlay({ kind: 'swap', tile: slabTile.index, liveOnly: false }), 0),
-          disabled: slabTile.index === listening || slabTile.index === program,
-        },
-        {
-          id: 'sync',
-          label: 'Score sync',
-          sub: `${slabTile.delayMs >= 0 ? '+' : ''}${(slabTile.delayMs / 1000).toFixed(1)} s · in Controls`,
-          icon: 'sync',
-          run: () => setTimeout(() => setOverlay({ kind: 'controls' }), 0),
-        },
-        {
-          id: 'remove',
-          label: 'Remove tile',
-          sub: 'The next best game fills the screen',
-          icon: 'remove',
-          run: () => removeFromScreen(slabTile.index),
-          disabled:
-            (slabTile.index === listening || slabTile.index === program) && !broken.has(slabTile.index),
-        },
-      ]
-    : [];
+  const slabItems: SlabItem[] = slabTile ? tileMenu(slabTile) : [];
+  const pictureTile =
+    overlay?.kind === 'picture' ? snap.tiles.find((t) => t.index === overlay.tile) : undefined;
 
-  const navHidden = view !== 'mv' || (tab === 'multiview' && (!chromeUp || landscape));
+  /** The long-press menu: the desktop tile menu's actions, under the same conditions. */
+  function tileMenu(t: TileView): SlabItem[] {
+    const n = t.index + 1;
+    const st = t.brk.state;
+    const pinned = !!slots?.pins.includes(t.index);
+    const later = (next: Overlay) => () => setTimeout(() => setOverlay(next), 0);
+    const crop = cropFor(t);
+    const items: SlabItem[] = [];
+    if (t.audible) {
+      items.push({
+        id: 'mute',
+        label: 'Mute',
+        sub: snap!.directorOn
+          ? 'The director has the audio · turn it off in Controls'
+          : `Silence T${n} · no game is heard`,
+        icon: 'muted',
+        run: () => toggleAudio(t.index),
+        disabled: snap!.directorOn,
+      });
+    } else {
+      const autoMuted = listening === t.index && t.brk.muted && !t.kept;
+      items.push({
+        id: 'listen',
+        label: listening === t.index && !autoMuted ? 'Unmute' : 'Listen',
+        sub: autoMuted ? 'Auto-muted · the sound comes back on its own' : `Make T${n} the audio tile`,
+        icon: 'speaker',
+        run: () => listen(t.index),
+        disabled: autoMuted,
+      });
+    }
+    items.push(
+      {
+        id: 'watch',
+        label: 'Watch full screen',
+        sub: 'Opens the single-game view',
+        icon: 'watch',
+        run: () => openPlayer(t.index),
+      },
+      {
+        id: 'pin',
+        label: pinned ? 'Unpin tile' : 'Pin tile',
+        sub: pinned ? 'The director may swap it again' : 'Director won’t take it off',
+        icon: 'pin',
+        run: () => void send({ type: 'pin_slot', tile: t.index }),
+      },
+    );
+    if (st === 'likely_break')
+      items.push({
+        id: 'notbreak',
+        label: 'Not a break',
+        sub: 'It’s play · the check learns from it',
+        icon: 'check',
+        run: () => void send({ type: 'not_a_break', tile: t.index }),
+      });
+    if (st === 'final')
+      items.push({
+        id: 'swaplive',
+        label: 'Swap in a live game',
+        sub: 'A live game takes this screen',
+        icon: 'swap',
+        run: later({ kind: 'swap', tile: t.index, liveOnly: true }),
+      });
+    if (st === 'break' || st === 'halftime' || st === 'intermission' || st === 'delay')
+      items.push({
+        id: 'back',
+        label: 'It’s back',
+        sub: 'Play is on · the sound comes back',
+        icon: 'play',
+        run: () => void send({ type: 'its_back', tile: t.index }),
+      });
+    if (st === 'final' && !t.kept)
+      items.push({
+        id: 'keep',
+        label: 'Keep watching',
+        sub: 'Stops the 5-minute close',
+        icon: 'eye',
+        run: () => void keepWatching(t.index),
+      });
+    items.push({
+      id: 'swap',
+      label: 'Swap game',
+      sub: isRequired(snap!.audioTile, snap!.featured, t.index)
+        ? 'Trade places, or give its audio to another game'
+        : 'Trade places, or pick another game',
+      icon: 'swap',
+      run: later({ kind: 'swap', tile: t.index, liveOnly: false }),
+    });
+    if (crop)
+      items.push({
+        id: 'picture',
+        label: 'Picture',
+        sub: `${pictureLabel(crop)} · fit, fill, stretch, zoom, 4:3, 16:9`,
+        icon: 'crop',
+        run: later({ kind: 'picture', tile: t.index }),
+      });
+    items.push({
+      id: 'sync',
+      label: 'Score sync',
+      sub: `${t.delayMs >= 0 ? '+' : ''}${(t.delayMs / 1000).toFixed(1)} s · T${n} in Controls`,
+      icon: 'sync',
+      run: later({ kind: 'controls', tile: t.index }),
+    });
+    if (t.source)
+      items.push({
+        id: 'scorebug',
+        label: 'Reset scorebug',
+        sub: 'Find the score box on the picture again',
+        icon: 'refresh',
+        run: () => void send({ type: 'reset_scorebug', tile: t.index }),
+      });
+    if (t.source && !t.linear)
+      items.push({
+        id: 'commercials',
+        label: t.breaksOff ? 'Turn on commercial detection' : 'Turn off commercial detection',
+        sub: t.breaksOff ? 'Breaks mute this stream again' : 'This stream never mutes for a break',
+        icon: 'ad',
+        run: () => void send({ type: 'set_commercials', tile: t.index, on: t.breaksOff === true }),
+      });
+    if (t.source && t.gameId && !t.linear)
+      items.push({
+        id: 'another',
+        label: 'Find another stream',
+        sub: 'Look for another stream of this game',
+        icon: 'search',
+        run: () => findAnother(t.index),
+      });
+    items.push(
+      {
+        id: 'remove',
+        label: st === 'final' ? 'Close final' : 'Remove tile',
+        sub:
+          isRequired(snap!.audioTile, snap!.featured, t.index) && !broken.has(t.index)
+            ? 'Its audio moves to the next best game'
+            : 'The next best game fills the screen',
+        icon: 'remove',
+        run: () => removeFromScreen(t.index),
+        sep: true,
+        danger: true,
+      },
+      { id: 'sources', label: 'Sources', sub: 'Add or fix streams', icon: 'plug', run: openSources },
+    );
+    return items;
+  }
+
+  const navHidden = view !== 'mv' || landscape || (tab === 'multiview' && !chromeUp);
+  const showRail = landscape && view === 'mv' && tab !== 'multiview';
   const dockShown = (view === 'player' || (view === 'mv' && tab === 'multiview')) && chromeUp;
   const appStyle = {} as CSSProperties;
 
@@ -737,6 +1250,7 @@ export function MobileApp({
       data-dock={dockShown ? '1' : undefined}
       data-toast={laneToast ? '1' : undefined}
       data-landscape={landscapeWatch ? '1' : undefined}
+      data-rail={showRail ? '1' : undefined}
       style={appStyle}
     >
       <main
@@ -749,7 +1263,9 @@ export function MobileApp({
           // The volume bar sits outside the stage, so a press here is anywhere but the control.
           if (chromeRef.current && hideChrome()) pressHides.current = true;
           else {
-            pressHides.current = false;
+            // A press on hidden controls only brings them back (useAutoHide's rule); the tap
+            // it ends in must not also change the game.
+            pressHides.current = !chromeRef.current;
             showChrome();
           }
         }}
@@ -792,20 +1308,40 @@ export function MobileApp({
             now: snap.now,
             masterVolume: settings.masterVolume,
             masterMuted: settings.masterMuted,
-            spoilerFree: settings.spoilerFree,
             sampleMs,
             maxHeight,
+            directorOn: snap.directorOn,
+            captions,
+            listenTo: listenFor,
             onTap,
             onLongPress: (tile) => setOverlay({ kind: 'slab', tile }),
             onItsBack: (tile) => void send({ type: 'its_back', tile }),
             onKeep: (tile) => void keepWatching(tile),
             onSwapLive: (tile) => setOverlay({ kind: 'swap', tile, liveOnly: true }),
             onRemove: removeFromScreen,
+            onNotBreak: (tile) => void send({ type: 'not_a_break', tile }),
+            onAudio: toggleAudio,
+            onListen: listen,
+            onSources: openSources,
             onFrame,
             onPlaybackFailed,
             onStreamError,
           }}
         >
+          {shares.map((share, i) => (
+            <MobileHeadlineFiller
+              key={`fill-${i}`}
+              cards={share.cards}
+              offset={share.offset}
+              total={snap.news.length}
+              now={snap.now}
+              width={layout === 'one_plus_three' ? 160 : 190}
+              height={layout === 'one_plus_three' ? 140 : 220}
+              controls={dockShown}
+              order={(order.length + i) * 10}
+              onOpen={setStoryId}
+            />
+          ))}
           {view === 'mv' && layout === 'one_plus_three' && order.length > 1 && (
             <p className="m-benchk kick" style={{ order: 5 } as CSSProperties}>
               Bench
@@ -824,45 +1360,28 @@ export function MobileApp({
                   snap={snap}
                   position={k + 1}
                   guard={guardOf(slots, i)}
-                  spoilerFree={settings.spoilerFree}
                   listening={listening === i}
                   a={rowActions}
                 />
               ) : null;
             })}
           {view === 'mv' && layout === 'grid' && (
-            <GridRows
-              order={order}
-              snap={snap}
-              listening={listening}
-              spoilerFree={settings.spoilerFree}
-              a={rowActions}
-            />
+            <GridRows order={order} snap={snap} listening={listening} a={rowActions} />
           )}
         </Wall>
         {view === 'mv' && shown.length === 0 && (
-          <div className="m-empty-card">
-            <b>Nothing on screen</b>
-            <p>
-              {sourceCount === 0
-                ? 'EndZone ships with no sources. Add your own streams in Settings › Sources.'
-                : 'Pick a game on Live to put it on screen.'}
-            </p>
-            <button type="button" className="m-btn sm" onClick={() => setTab('home')}>
-              Live
-            </button>
-          </div>
+          <NoGamesOn
+            variant={landscape ? 'landscape' : 'phone'}
+            parked={snap.games.filter((g) => g.status === 'halftime').length}
+            firstRun={sourceCount === 0}
+            onHome={() => setTab('home')}
+            cause={noGamesCause}
+          />
         )}
         {view === 'player' && pt && (
           <div className="m-pinfo">
-            <BreakCard
-              t={pt}
-              snap={snap}
-              best={bestLive}
-              onBack={(tile) => void send({ type: 'its_back', tile })}
-              onListen={listen}
-            />
-            <PlayerHero t={pt} snap={snap} spoilerFree={settings.spoilerFree} />
+            <BreakCard t={pt} snap={snap} onBack={(tile) => void send({ type: 'its_back', tile })} />
+            <PlayerHero t={pt} snap={snap} />
             <div className="m-pchips">
               <span className={`m-chip2${snap.directorOn ? ' on' : ''}`}>
                 <Icon name="speaker" />
@@ -883,17 +1402,41 @@ export function MobileApp({
               rows={snap.scores}
               shown={shown}
               slotScores={slotScores}
-              spoilerFree={settings.spoilerFree}
               onPick={(tile) => void send({ type: 'feature', tile })}
             />
           </div>
         )}
       </main>
 
-      {hint && view === 'mv' && tab === 'multiview' && (
-        <div className="m-hintbar" role="status">
+      {hint && view === 'mv' && tab === 'multiview' && !finalUp && overlay?.kind !== 'controls' && (
+        <div
+          className="m-hintbar"
+          role="status"
+          data-place={landscape ? 'in-tile' : 'below-wall'}
+          data-anchor={landscape ? '0' : undefined}
+          style={
+            landscape && hintBox
+              ? ({
+                  ['--hint-x' as string]: `${hintBox.x}px`,
+                  ['--hint-y' as string]: `${hintBox.y}px`,
+                  ['--hint-w' as string]: `${hintBox.maxW}px`,
+                } as CSSProperties)
+              : undefined
+          }
+        >
           Tap the screen for controls
         </div>
+      )}
+      {showRail && (
+        <LandscapeRail
+          tab={feedsOpen ? 'feeds' : tab === 'news' ? 'news' : 'home'}
+          badge={shown.length}
+          onTab={(next) => {
+            setFeedsOpen(false);
+            setStoryId(null);
+            setTab(next);
+          }}
+        />
       )}
 
       {covered && (
@@ -912,17 +1455,98 @@ export function MobileApp({
                 setPage('sources');
               }}
               onSettings={() => setSettingsOpen(true)}
-              onRetry={() => void bridge.retryData().catch(() => undefined)}
+              onRetry={() => {
+                if (snap?.dataStatus?.kind === 'offline') connectQuiet.dismiss();
+                void bridge.retryData().catch(() => undefined);
+              }}
+              suppressNotice={!!snap?.dataStatus && connectQuiet.hidden(snap.dataStatus.kind)}
               onTile={(tile) => openPlayer(tile)}
               onAdd={(tile) =>
                 void send({ type: 'add_slot', tile }).then((ok) => ok && toast(`Tile ${tile + 1} on screen`))
               }
-              onFind={(g) => void watchGame(g, (tile) => setPendingAdd({ tile, replace: null }))}
+              onFind={(g) => void watchGame(g, (tile) => setPendingAdd(tile, g.id, null))}
+              onOpenNews={setStoryId}
+              onAllNews={() => {
+                setTab('news');
+                setFeedsOpen(false);
+              }}
+              bridge={bridge}
+              channels={channels}
+              slotScores={slotScores}
+              onAddMany={(games) => void addMany(games)}
+              room={batchRoom(slots, snap.audioTile, snap.featured)}
+              onFull={(room) => toast(fitText(room))}
+              onToggleTeam={toggleTeam}
+              onWatchChannel={(ch) => void watchChannel(ch)}
+              onShow={(tile) => {
+                if (snap.featured !== tile) void send({ type: 'feature', tile });
+                setTab('multiview');
+              }}
+              onRemoveTile={removeFromScreen}
+              onQueuePick={(tile) => {
+                void send({ type: 'feature', tile });
+                setTab('multiview');
+              }}
+              onDataSettings={() => {
+                setSettingsOpen(true);
+                setPage('data');
+              }}
+            />
+          )}
+          {tab === 'news' && !feedsOpen && (
+            <News
+              bridge={bridge}
+              now={snap.now}
+              newsRev={snap.newsRev}
+              games={snap.games}
+              feeds={settings.newsFeeds}
+              favorites={settings.favoriteTeams}
+              filters={newsFilters}
+              onFilters={setNewsFilters}
+              onOpen={setStoryId}
+              onFeeds={() => setFeedsOpen(true)}
+              onFeedStatus={() => setFeedStatus(true)}
+            />
+          )}
+          {tab === 'news' && feedsOpen && (
+            <Feeds
+              bridge={bridge}
+              settings={settings}
+              now={snap.now}
+              newsRev={snap.newsRev}
+              onChange={setSettings}
+              onBack={() => setFeedsOpen(false)}
             />
           )}
         </div>
       )}
+      {storyId && (
+        <NewsSheet
+          id={storyId}
+          bridge={bridge}
+          onClose={() => setStoryId(null)}
+          onWatch={(gameId) => {
+            const game = snap.games.find((g) => g.id === gameId);
+            if (game) void watchGame(game, (tile) => setPendingAdd(tile, game.id, null));
+            setStoryId(null);
+          }}
+          openNews={(id) => void bridge.openNews(id)}
+        />
+      )}
 
+      {feedStatusShown && (
+        <FeedStatusSheet
+          bridge={bridge}
+          feeds={settings.newsFeeds}
+          now={snap.now}
+          newsRev={snap.newsRev}
+          onClose={() => setFeedStatus(false)}
+          onManage={() => {
+            setFeedStatus(false);
+            setFeedsOpen(true);
+          }}
+        />
+      )}
       <ToastLane toast={laneToast} />
       {view !== 'pip' && (
         <Dock
@@ -939,6 +1563,8 @@ export function MobileApp({
           tab={tab}
           onTab={(t) => {
             setTab(t);
+            setFeedsOpen(false);
+            setStoryId(null);
             setSettingsOpen(false);
             setPage(null);
             autoHide.poke();
@@ -953,6 +1579,9 @@ export function MobileApp({
           snap={snap}
           settings={settings}
           listening={listening}
+          syncTile={overlay.tile ?? null}
+          captions={captions}
+          onCaptions={setCaptions}
           layout={prefs.layout}
           quality={quality}
           native={native}
@@ -974,26 +1603,56 @@ export function MobileApp({
           onClose={() => setOverlay(null)}
         />
       )}
+      {overlay?.kind === 'picture' && pictureTile && cropFor(pictureTile) && (
+        <PictureSheet
+          tile={pictureTile}
+          game={gameFor(snap, pictureTile)}
+          mode={cropFor(pictureTile) ?? 'fit'}
+          onClose={() => setOverlay(null)}
+          onPick={(mode) => {
+            const key = pictureKey(pictureTile.source?.id, pictureTile.index);
+            savePicture(key, mode);
+            setCrops((m) => new Map(m).set(pictureTile.index, { key, mode }));
+            setOverlay(null);
+            toast(`Tile ${pictureTile.index + 1} picture · ${pictureLabel(mode)}`);
+          }}
+        />
+      )}
       {overlay?.kind === 'swap' && (
         <SwapSheet
           snap={snap}
           tile={overlay.tile}
           shown={shown}
           liveOnly={overlay.liveOnly}
-          spoilerFree={settings.spoilerFree}
+          required={overlay.tile != null && isRequired(snap.audioTile, snap.featured, overlay.tile)}
           onClose={() => setOverlay(null)}
           onPick={(incoming) => {
             setOverlay(null);
-            void send(
-              overlay.tile == null
-                ? { type: 'add_slot', tile: incoming }
-                : { type: 'swap_slot', outgoing: overlay.tile, incoming },
-            );
+            swapIn(overlay.tile, incoming);
           }}
+          onTrade={(other) => {
+            const a = overlay.tile;
+            setOverlay(null);
+            if (a == null) return;
+            // 1+3 and single draw the program on the big screen, so trading into it features the other.
+            if (layout !== 'grid' && (a === program || other === program))
+              void send({ type: 'feature', tile: a === program ? other : a });
+            else void send({ type: 'trade_slots', a, b: other });
+          }}
+          onSources={openSources}
+          onRemove={
+            overlay.tile == null
+              ? null
+              : () => {
+                  const t = overlay.tile;
+                  setOverlay(null);
+                  if (t != null) removeFromScreen(t);
+                }
+          }
           onFind={(g) => {
             const replace = overlay.tile;
             setOverlay(null);
-            void watchGame(g, (tile) => setPendingAdd({ tile, replace }));
+            void watchGame(g, (tile) => setPendingAdd(tile, g.id, replace));
           }}
         />
       )}
@@ -1059,6 +1718,11 @@ export function MobileApp({
                 native={native}
                 net={net}
                 onPrefs={setPrefs}
+                onNewsImages={(newsImagesOnMetered) =>
+                  void bridge
+                    .saveSettings({ newsImagesOnMetered })
+                    .then(setSettings, (e: unknown) => toast(e instanceof Error ? e.message : String(e)))
+                }
                 onVolume={setVolume}
                 onMute={toggleMute}
                 onBack={() => setPage(null)}
@@ -1077,9 +1741,8 @@ export function MobileApp({
           initialTab={settingsSection}
           closeLabel="Settings"
           onChange={(s) => {
-            const next = withoutSpoilerMode(s);
-            settingsRef.current = next;
-            setSettings(next);
+            settingsRef.current = s;
+            setSettings(s);
           }}
           onClose={() => {
             setPage(null);
@@ -1090,6 +1753,13 @@ export function MobileApp({
           }}
           onNudgeDelay={(tile, delta_ms) => void send({ type: 'nudge_delay', tile, delta_ms })}
           onFollowPicture={(tile, on) => void send({ type: 'set_delay_follow', tile, on })}
+          onManageFeeds={() => {
+            setPage(null);
+            setSettingsOpen(false);
+            setStoryId(null);
+            setTab('news');
+            setFeedsOpen(true);
+          }}
           appUpdate={appUpdate}
         />
       )}
@@ -1105,20 +1775,12 @@ export function MobileApp({
 }
 
 /** Player score hero: logos, names, scores, clock and down, win probability. */
-function PlayerHero({
-  t,
-  snap,
-  spoilerFree,
-}: {
-  t: { index: number; gameId: string | null };
-  snap: UiSnapshot;
-  spoilerFree: boolean;
-}) {
+function PlayerHero({ t, snap }: { t: { index: number; gameId: string | null }; snap: UiSnapshot }) {
   const g = snap.games.find((x) => x.id === t.gameId);
   if (!g) return null;
   const tile = snap.tiles.find((x) => x.index === t.index);
-  const hide = spoilerFree || g.status === 'scheduled' || !!g.scorePending;
-  const wp = g.homeWp != null && !spoilerFree ? Math.round((1 - g.homeWp) * 100) : null;
+  const hide = g.status === 'scheduled' || !!g.scorePending;
+  const wp = g.homeWp != null ? Math.round((1 - g.homeWp) * 100) : null;
   return (
     <section className="m-phero" aria-label={`${matchup(g)} score`}>
       <div className="side">

@@ -73,6 +73,14 @@ changing it breaks updates for every existing install. `updater_config_is_pinned
 value (`COMMITTED_PUBKEY`) and no longer accepts the placeholder; a key rotation has to change that constant on
 purpose.
 
+## Amendment (2026-12-17)
+
+macOS release builds request `app` and `dmg`. A dmg-only build does not produce the updater
+archive, which is why v0.2.0's `latest.json` has no Mac platform and a Mac update check fails.
+`check-updater-manifest` fails the workflow when the draft manifest is missing Windows, Apple
+Silicon, or Intel. The published v0.2.0 release stays as it is; the next release is what Mac
+installs can update to.
+
 ## Consequences
 
 - Releases are a version bump, `npm run sync:version`, a tag, a review of the draft and a click on Publish.

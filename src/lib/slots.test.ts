@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { planSpareRects } from './stageFill';
+import type { NewsCard } from '../types';
 import {
   arrangeOrder,
   autoBoard,
@@ -12,6 +14,7 @@ import {
   NAMED_LAYOUTS,
   nextLayout,
   swapInOrder,
+  type AutoTile,
   type NamedLayout,
   type Rect,
 } from './slots';
@@ -106,6 +109,20 @@ describe('named layouts', () => {
     expect(m.order[0]).toBe(2);
     // One game on is Focus in either shape; a final counts as on.
     expect(autoBoard([on(0), ad(1)], 0, [], 'grid').layout).toBe('focus');
+    // A commercial in the waited set does not raise the count. Four live games stay Quad,
+    // and the commercial is not given a live slot.
+    const held = [on(0), on(1), on(2), on(3), ad(4)];
+    expect(autoBoard(held, 0, [], 'grid').layout).toBe('quad');
+    expect(autoBoard(held, 0, [], 'grid', [0, 1, 2, 3, 4]).layout).toBe('quad');
+    expect(autoBoard(held, 0, [], 'grid', [0, 1, 2, 3, 4]).order).toEqual([0, 1, 2, 3]);
+    // Two live games leave spare slots. The commercial fills one, ahead of a headline filler.
+    const spareAd = autoBoard([on(0), on(1), ad(2)], 0, [], 'grid', [0, 1, 2]);
+    expect(spareAd.layout).toBe('quad');
+    expect(spareAd.order).toEqual([0, 1, 2]);
+    // A game that is live now stays on the grid even if the waited set has not added it yet.
+    const returning = autoBoard([on(0), on(1), on(2)], 0, [], 'grid', [0, 1]);
+    expect(returning.order).toContain(2);
+    expect(returning.layout).toBe('quad');
     expect(autoBoard([on(0), final(1), on(2), on(3), on(4)], 0, [], 'grid').layout).toBe('grid6');
     expect(autoBoard([], null, [], 'grid')).toEqual({ layout: 'focus', order: [] });
   });
@@ -152,6 +169,23 @@ describe('named layouts', () => {
     expect(back.order).toEqual([1]);
 
     expect(autoBoard([away(0, 'intermission'), away(1, 'halftime')], 0).order).toEqual([]);
+
+    const pin = (t: AutoTile): AutoTile => ({ ...t, pinned: true });
+    expect(autoPresence(pin(ad(0)))).toBe('commercial');
+    expect(autoPresence(pin(away(0, 'halftime')))).toBe('commercial');
+    expect(autoPresence(pin(away(0, 'intermission')))).toBe('commercial');
+    expect(autoPresence(pin(away(0, 'delay')))).toBe('away');
+    // One live game stays Focus. The pinned intermission does not open a bigger layout.
+    const heldPin = autoBoard([pin(away(0, 'intermission')), on(1)], 1);
+    expect(heldPin.layout).toBe('focus');
+    expect(heldPin.order).toEqual([1]);
+    // Two live games stay 1 + 3, and the pin fills a spare slot.
+    const withSpare = autoBoard([pin(away(0, 'intermission')), on(1), on(2)], 1);
+    expect(withSpare.layout).toBe('main3');
+    expect(withSpare.order).toEqual(expect.arrayContaining([0, 1, 2]));
+    const full = autoBoard([on(0), on(1), on(2), on(3), pin(ad(4))], 0, [], 'grid');
+    expect(full.layout).toBe('quad');
+    expect(full.order).not.toContain(4);
   });
 
   it('never counts a stream with commercial detection off, or a linear channel, as a commercial', () => {
@@ -272,5 +306,62 @@ describe('arrangeOrder', () => {
   it('swaps two tiles for the swap picker', () => {
     expect(swapInOrder([0, 1, 2, 3], 1, 3)).toEqual([0, 3, 2, 1]);
     expect(swapInOrder([0, 1], 1, 9)).toEqual([0, 1]);
+  });
+
+  it('kept final counts toward layout', () => {
+    const kept = {
+      index: 0,
+      source: {},
+      kept: true,
+      brk: { state: 'final' as const, halftime: false },
+    };
+    expect(autoBoard([kept], 0)).toEqual({ layout: 'focus', order: [0] });
+  });
+
+  it('autoBoard ignores fillers', () => {
+    const on = (index: number) => ({ index, source: {}, brk: { state: 'live' as const, halftime: false } });
+    const board = autoBoard([on(0), on(1)], 0);
+    expect(board.layout).toBe('main3');
+    expect(board.order).toEqual([0, 1]);
+  });
+
+  it('layout id is identical with fillers on/off', () => {
+    const states = ['live', 'break', 'halftime', 'final', 'delay'] as const;
+    const headline = (id: string): NewsCard => ({
+      id,
+      source: 'ESPN',
+      builtin: true,
+      headline: id,
+      at: 0,
+      image: null,
+      sport: null,
+      teams: [],
+      gameId: null,
+      yourTeam: false,
+      onTile: null,
+      alsoIn: 0,
+    });
+    for (let seed = 1; seed <= 500; seed += 1) {
+      let n = seed;
+      const next = () => {
+        n = (n * 16807) % 2147483647;
+        return n;
+      };
+      const count = (next() % 8) + 1;
+      const tiles = Array.from({ length: count }, (_, index) => ({
+        index,
+        source: next() % 5 === 0 ? null : {},
+        brk: { state: states[next() % states.length]!, halftime: false },
+      }));
+      const featured = next() % count;
+      const board = autoBoard(tiles, featured);
+      const cards = Array.from({ length: next() % 2 === 0 ? 0 : 12 }, (_, i) => headline(`n${i}`));
+      for (const fill of [false, true]) {
+        const rects = layoutGeometry(board.layout, 1200, 700).rects;
+        const onCount = board.order.length;
+        planSpareRects(rects, Math.min(onCount, rects.length), onCount, cards, { newsFillTiles: fill });
+        expect(autoBoard(tiles, featured)).toEqual(board);
+      }
+    }
   });
 });

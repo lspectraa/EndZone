@@ -1,8 +1,9 @@
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { Player } from '../players';
-import { DOCK_IDLE_MS, useDockState } from '../lib/useDockState';
+import { DOCK_IDLE_MS, controlBarFromH, useDockState } from '../lib/useDockState';
 import { tileSize } from '../lib/multiview';
+import { LAYOUT_GROUPS, layoutInfo } from '../lib/slots';
 import { game, liveBrk, tile } from '../test/fixtures';
 import type { DockProps } from './Dock';
 
@@ -30,7 +31,8 @@ vi.mock('../players', async (orig) => {
 });
 
 const { Tile } = await import('./Tile');
-const { BreakLowerThird, FinalCard, KeptFinalTag, AudioChip } = await import('./TileOverlays');
+const { HeadlineFiller } = await import('./news/HeadlineFiller');
+const { BreakLowerThird, FinalCard, KeptFinalTag } = await import('./TileOverlays');
 const { Dock, DockStrip } = await import('./Dock');
 const { ShortcutsSheet } = await import('./ShortcutsSheet');
 const { KEY, keyLabel } = await import('../lib/keyShortcuts');
@@ -53,65 +55,41 @@ const breakTile = (over = {}) =>
   });
 
 describe('Break lower-third', () => {
-  const show = (spoilerFree: boolean, size = big, listen = { tile: 0, label: 'CWT–IWS' }) => {
-    const onBack = vi.fn();
-    const onListen = vi.fn();
+  const show = (size = big) => {
     render(
       <BreakLowerThird
         tile={breakTile()}
         game={game('g3', { awayScore: 10, homeScore: 14 })}
         now={65_000}
         size={size}
-        spoilerFree={spoilerFree}
-        isAudioTile={false}
-        heardTile={0}
-        listen={listen}
-        onBack={onBack}
-        onListen={onListen}
+        onBack={noop}
       />,
     );
-    return { onBack, onListen };
   };
 
-  it('is a lower-third band with the held score, timer, meter and evidence', () => {
-    show(false);
+  it('is a lower-third band with the held score, timer and meter', () => {
+    show();
     const band = screen.getByRole('status', { name: /Tile 3/ });
     expect(band).toHaveClass('ov', 'bk');
     expect(band.querySelector('.l3scrim')).not.toBeNull();
-    expect(band).toHaveAttribute('title', 'Muted · 94% sure · scorebug gone 3/3');
+    expect(band).toHaveAttribute('title', '94% sure · scorebug gone 3/3');
     expect(screen.getByRole('img', { name: 'Score held, CWT 10, IWS 14' })).toBeInTheDocument();
     expect(screen.getByText('1:05')).toBeInTheDocument();
     expect(band.querySelectorAll('.seg i')).toHaveLength(10);
-    expect(screen.getByText(/muted · audio on T1/)).toBeInTheDocument();
+    expect(band.querySelector('.meta')).toBeNull();
+    expect(screen.queryByText(/sound back on its own/i)).toBeNull();
+    expect(screen.queryByText(/Back in/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'It’s back' })).toBeInTheDocument();
   });
 
-  it('hides the held score in spoiler-free mode', () => {
-    show(true);
-    expect(screen.getByRole('img', { name: 'Score hidden' })).toBeInTheDocument();
-    expect(screen.queryByText('10')).toBeNull();
-    expect(screen.queryByText('14')).toBeNull();
-    expect(screen.getByText('hidden')).toBeInTheDocument();
-    expect(screen.getByText(/Clock hidden/)).toBeInTheDocument();
-  });
-
-  it('offers It’s back and Listen', () => {
-    const { onBack, onListen } = show(false);
-    expect(screen.getByRole('button', { name: /It’s back/ })).toHaveAttribute('aria-keyshortcuts', KEY.back);
-    fireEvent.click(screen.getByRole('button', { name: /It’s back/ }));
-    expect(onBack).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: /Listen to\s*CWT–IWS/ }));
-    expect(onListen).toHaveBeenCalledWith(0);
-  });
-
-  it('shrinks to one line on a compact tile: title, timer, It’s back', () => {
-    show(false, small);
+  it('shrinks to the title and timer on a compact tile', () => {
+    show(small);
     const band = screen.getByRole('status', { name: /Tile 3/ });
     expect(band).toHaveClass('cmp');
     expect(band.querySelector('.held')).toBeNull();
     expect(band.querySelector('.meta')).toBeNull();
     expect(band.querySelector('.seg')).toBeNull();
     expect(within(band).getByRole('button', { name: 'It’s back' })).toBeInTheDocument();
-    expect(within(band).queryByRole('button', { name: /Listen/ })).toBeNull();
   });
 });
 
@@ -119,33 +97,55 @@ describe('Final card', () => {
   const g = game('g1', { status: 'final', clockLabel: 'FINAL', awayScore: 24, homeScore: 20 });
   const final = tile(0, 'g1', { brk: { ...liveBrk, state: 'final', muted: true } });
 
-  it('gives the user three choices and closes on none of its own', () => {
+  it('countdown, Keep watching, Close now', () => {
     const onKeep = vi.fn();
-    const onSwap = vi.fn();
     const onRemove = vi.fn();
+    const closesAt = 300_000;
     render(
       <FinalCard
-        tile={final}
+        tile={{ ...final, closesAt, closeTotalMs: 300_000 }}
         game={g}
         size={big}
-        spoilerFree={false}
+        now={48_000}
         soundBack
         onKeep={onKeep}
-        onSwap={onSwap}
         onRemove={onRemove}
       />,
     );
-    expect(
-      screen.getByRole('status', { name: /Tile 1 final: Coldwater Tech 24, Ironwood State 20/ }),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Keep watching brings the sound back/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Keep watching/ })).toHaveAttribute('aria-keyshortcuts', KEY.keep);
+    // The label steps every 30 s and the per-second text is hidden, so nothing is read each second.
+    const timer = screen.getByRole('timer', { name: 'Closes in 4:30 unless you keep watching' });
+    expect(timer).toHaveAttribute('aria-live', 'off');
+    expect(timer).toHaveTextContent('Closes in 4:12');
+    expect(screen.queryByText(/under a minute/)).toBeNull();
+    expect(screen.getByRole('button', { name: /^Keep watching/ })).toHaveAttribute(
+      'aria-keyshortcuts',
+      KEY.keep,
+    );
     fireEvent.click(screen.getByRole('button', { name: /^Keep watching/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Swap in a live game' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Remove tile 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close tile 1 now' }));
     expect(onKeep).toHaveBeenCalledTimes(1);
-    expect(onSwap).toHaveBeenCalledTimes(1);
     expect(onRemove).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Swap in a live game' })).toBeNull();
+  });
+
+  it('reads one line when a minute is left', () => {
+    const tile = { ...final, closesAt: 300_000, closeTotalMs: 300_000 };
+    const props = { tile, game: g, size: big, soundBack: false, onKeep: vi.fn(), onRemove: vi.fn() };
+    const { rerender } = render(<FinalCard {...props} now={230_000} />);
+    expect(screen.queryByText(/under a minute/)).toBeNull();
+    rerender(<FinalCard {...props} now={241_000} />);
+    expect(
+      screen.getByText('Tile 1 final closes in under a minute unless you keep watching.'),
+    ).toBeInTheDocument();
+  });
+
+  it('kept state', () => {
+    const onClose = vi.fn();
+    render(<KeptFinalTag soundOn compact={false} expanded onClose={onClose} />);
+    expect(screen.getByText(/Keeping it open/)).toBeInTheDocument();
+    expect(screen.getByText(/Countdown stopped/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('drops text that would clip and keeps the team logo', () => {
@@ -169,18 +169,7 @@ describe('Final card', () => {
       },
     });
     const draw = () =>
-      render(
-        <FinalCard
-          tile={final}
-          game={g}
-          size={big}
-          spoilerFree={false}
-          soundBack={false}
-          onKeep={noop}
-          onSwap={noop}
-          onRemove={noop}
-        />,
-      );
+      render(<FinalCard tile={final} game={g} size={big} soundBack={false} onKeep={noop} onRemove={noop} />);
     try {
       const clippedName = draw();
       expect(clippedName.container.querySelectorAll('.nm.off')).toHaveLength(2);
@@ -209,70 +198,11 @@ describe('Final card', () => {
     }
   });
 
-  it('hides the result in spoiler-free mode until Reveal', () => {
-    render(
-      <FinalCard
-        tile={final}
-        game={g}
-        size={big}
-        spoilerFree
-        soundBack={false}
-        onKeep={noop}
-        onSwap={noop}
-        onRemove={noop}
-      />,
-    );
-    expect(screen.getByRole('status', { name: 'Tile 1 final: result hidden' })).toBeInTheDocument();
-    expect(screen.queryByText('24')).toBeNull();
-    expect(screen.getByText(/your call/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal result' }));
-    expect(screen.getByText('24')).toBeInTheDocument();
-  });
-
   it('tags a kept final as still streaming, with sound when it has it', () => {
     const { rerender, container } = render(<KeptFinalTag soundOn compact={false} />);
     expect(container).toHaveTextContent('Still streaming · postgame · sound on');
     rerender(<KeptFinalTag soundOn={false} compact={false} />);
     expect(container).not.toHaveTextContent('sound on');
-  });
-});
-
-describe('Audio chip', () => {
-  const chip = (t = tile(0, 'g1', { audible: true }), over = {}) =>
-    render(
-      <AudioChip
-        tile={t}
-        isAudioTile
-        audioFollow
-        masterMuted={false}
-        noSignal={false}
-        onClick={noop}
-        {...over}
-      />,
-    );
-
-  it('shows on air with AUTO while following, and master-muted', () => {
-    const { container, unmount } = chip();
-    expect(container.querySelector('.achip.on')).toHaveTextContent('AudioAuto');
-    unmount();
-    chip(undefined, { masterMuted: true });
-    expect(screen.getByLabelText(/Audio on tile 1, all streams muted/)).toHaveClass('mm');
-  });
-
-  it('shows auto-muted with the reason on the audio tile in a break (R2)', () => {
-    chip(breakTile(), {});
-    expect(screen.getByLabelText(/auto-muted, commercial/)).toHaveClass('am');
-  });
-
-  it('offers Listen on a muted tile when the director is off, and a kept final reads as plain muted', () => {
-    const { unmount } = chip(tile(1, 'g2'), { isAudioTile: false, audioFollow: false });
-    expect(screen.getByRole('button', { name: 'Listen to tile 2' })).toHaveTextContent('MutedListen');
-    unmount();
-    chip(tile(1, 'g2', { kept: true, brk: { ...liveBrk, state: 'final', muted: true } }), {
-      isAudioTile: false,
-      audioFollow: false,
-    });
-    expect(screen.getByRole('button', { name: 'Listen to tile 2' })).not.toHaveClass('off');
   });
 });
 
@@ -302,16 +232,41 @@ describe('Master volume on the players', () => {
 
   it('resets scorebug detection from the tile menu', () => {
     const onResetScorebug = vi.fn();
-    render(
-      <Tile
-        {...props}
-        tile={tile(0, 'g1', { source: stream })}
-        onResetScorebug={onResetScorebug}
-      />,
-    );
+    render(<Tile {...props} tile={tile(0, 'g1', { source: stream })} onResetScorebug={onResetScorebug} />);
     fireEvent.contextMenu(screen.getByRole('button', { name: /^Tile 1:/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Reset scorebug' }));
     expect(onResetScorebug).toHaveBeenCalledWith(0);
+  });
+
+  it('does not give a headline filler a player when volume applies to tiles', () => {
+    const before = players.length;
+    render(
+      <HeadlineFiller
+        rect={{ x: 0, y: 0, w: 300, h: 260 }}
+        cards={[
+          {
+            id: 'n',
+            source: 'ESPN',
+            builtin: true,
+            headline: 'Story',
+            at: 0,
+            image: null,
+            sport: null,
+            teams: [],
+            gameId: null,
+            yourTeam: false,
+            onTile: null,
+            alsoIn: 0,
+          },
+        ]}
+        offset={0}
+        total={1}
+        now={0}
+        reducedMotion
+        onOpen={() => undefined}
+      />,
+    );
+    expect(players.length).toBe(before);
   });
 
   it('applies one gain to every player and the master mute on top of R1', () => {
@@ -359,7 +314,9 @@ describe('Control bar', () => {
     muted: false,
     onVolume: vi.fn(),
     onMute: vi.fn(),
-    audio: { tile: 'T1', autoMuted: false },
+    audio: { tile: 'T1', autoMuted: false, game: 'CFB · TEX–LSU' },
+    tiles: 4,
+    back: { text: 'B', name: 'B' },
     layout: 'main3',
     layoutAuto: false,
     onLayout: vi.fn(),
@@ -401,11 +358,12 @@ describe('Control bar', () => {
       [dock, 'Pop out audio tile', KEY.popOut],
       [dock, 'Fullscreen', KEY.fullscreen],
       [strip, /Controls/, KEY.collapse],
-      [strip, 'Mute all', KEY.mute],
-      [strip, 'Shortcuts', KEY.shortcuts],
     ];
     for (const [where, name, key] of cases) {
-      expect(within(where).getByRole('button', { name }), String(name)).toHaveAttribute('aria-keyshortcuts', key);
+      expect(within(where).getByRole('button', { name }), String(name)).toHaveAttribute(
+        'aria-keyshortcuts',
+        key,
+      );
     }
     expect(within(dock).getByRole('switch', { name: 'Director auto-switch' })).toHaveAttribute(
       'aria-keyshortcuts',
@@ -418,7 +376,10 @@ describe('Control bar', () => {
     for (const key of Object.values(KEY)) {
       expect(listed.has(keyLabel(key)), `the sheet lists ${key}`).toBe(true);
     }
-    expect(within(sheet).getByRole('button', { name: 'Close' })).toHaveAttribute('aria-keyshortcuts', 'Escape');
+    expect(within(sheet).getByRole('button', { name: 'Close' })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Escape',
+    );
   });
 
   it('has no play/pause, no Go live and no LIVE indicator', () => {
@@ -456,8 +417,19 @@ describe('Control bar', () => {
     expect(p.onLayout).toHaveBeenCalledWith('grid8');
   });
 
-  it('collapses from the handle; the strip expands again and shows the mute state', () => {
-    const p = dockProps({ up: false, collapsed: true, muted: true });
+  it('collapses to a tab, with the stream line only on the open bar', () => {
+    const p = dockProps({
+      up: false,
+      collapsed: true,
+      muted: true,
+      sync: {
+        tile: 2,
+        delayMs: 83600,
+        auto: true,
+        source: 'HLS stream URL',
+        detail: 'Indiana Pacers vs Detroit Pistons',
+      },
+    });
     render(
       <>
         <Dock {...p} />
@@ -466,17 +438,81 @@ describe('Control bar', () => {
     );
     const strip = screen.getByRole('region', { name: 'Player controls, collapsed' });
     expect(strip).toHaveAttribute('data-up', 'true');
-    expect(within(strip).getByRole('button', { name: 'Unmute all' })).toBeInTheDocument();
+    expect(within(strip).getByRole('button', { name: /Controls/ })).toBeInTheDocument();
+    expect(within(strip).queryByRole('button', { name: /Mute|Unmute|Shortcuts/ })).toBeNull();
+    expect(strip).not.toHaveTextContent('HLS stream URL');
+    const bar = screen.getByRole('region', { name: 'Player controls' });
+    expect(bar).toHaveTextContent('HLS stream URL');
+    expect(bar).toHaveTextContent('Indiana Pacers vs Detroit Pistons');
+    expect(bar).toHaveTextContent('+83.6s');
     fireEvent.click(within(strip).getByRole('button', { name: /Controls/ }));
     expect(p.onCollapse).toHaveBeenCalledWith(false);
+  });
+
+  it('shows the tiles and sound on the hidden tab', () => {
+    const p = dockProps({ up: false, collapsed: true });
+    const { rerender } = render(
+      <>
+        <Dock {...p} up />
+        <DockStrip {...p} />
+      </>,
+    );
+    const bar = screen.getByRole('region', { name: 'Player controls' });
+    expect(bar.querySelector('.hear')).toBeNull();
+    const tab = within(screen.getByRole('region', { name: 'Player controls, collapsed' })).getByRole(
+      'button',
+      { name: /Controls/ },
+    );
+    expect(tab).toHaveTextContent('Controls4 tiles · ♪ T1');
+    expect(tab).toHaveAccessibleName('Controls, 4 tiles, sound on T1');
+    rerender(
+      <>
+        <Dock {...p} up audio={{ tile: 'none', autoMuted: false }} />
+        <DockStrip {...p} tiles={1} audio={{ tile: 'none', autoMuted: false }} />
+      </>,
+    );
+    expect(bar.querySelector('.hear')).toBeNull();
+    expect(tab).toHaveAccessibleName('Controls, 1 tile');
+  });
+
+  it('puts a Back button with the input’s glyph in the layout menu header (D3)', () => {
+    const p = dockProps({ menu: 'layout', back: { text: '○', name: 'Circle' } });
+    render(<Dock {...p} />);
+    const menu = screen.getByRole('dialog', { name: 'Layouts' });
+    const back = within(menu).getByRole('button', { name: 'Back' });
+    expect(back).toHaveTextContent('○Back');
+    fireEvent.click(back);
+    expect(p.onMenu).toHaveBeenCalledWith(null);
+  });
+
+  it('offers layouts up to 8 tiles and no more (desktop and Steam Deck cap)', () => {
+    render(<Dock {...dockProps({ menu: 'layout' })} />);
+    const counts = LAYOUT_GROUPS.flatMap(([, ids]) => ids.map((id) => layoutInfo(id).tiles));
+    expect(Math.max(...counts)).toBe(8);
+    expect(LAYOUT_GROUPS.map(([n]) => n)).toEqual([1, 4, 6, 8]);
+    expect(screen.getByRole('dialog', { name: 'Layouts' })).toHaveTextContent('up to 8 tiles');
+  });
+
+  it('reports the collapse handle closed while the fullscreen bar is hidden', () => {
+    const hidden = render(<Dock {...dockProps({ fullscreen: true, up: false, collapsed: true })} />);
+    expect(hidden.container.querySelector('.dhandle')).toHaveAttribute('aria-expanded', 'false');
+    hidden.unmount();
+    const shown = render(<Dock {...dockProps({ fullscreen: true, up: true, collapsed: true })} />);
+    expect(shown.container.querySelector('.dhandle')).toHaveAttribute('aria-expanded', 'true');
   });
 });
 
 describe('useDockState', () => {
+  it('opens an auto-hidden bar on the first H and collapses an open one', () => {
+    expect(controlBarFromH(false, false)).toBe('open');
+    expect(controlBarFromH(false, true)).toBe('collapse');
+    expect(controlBarFromH(true, false)).toBe('expand');
+  });
+
   beforeEach(() => localStorage.removeItem('endzone.dock'));
   afterEach(() => vi.useRealTimers());
 
-  it('drops the expanded bar to the strip after 2.6 s idle, and activity brings it back', () => {
+  it('drops the expanded bar to the strip after 2.6 s idle, and a pointer move leaves it there', () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useDockState());
     expect(result.current.up).toBe(true);
@@ -485,7 +521,9 @@ describe('useDockState', () => {
     act(() => vi.advanceTimersByTime(200));
     expect(result.current.up).toBe(false);
     expect(result.current.collapsed).toBe(false);
-    act(() => void window.dispatchEvent(new Event('pointermove')));
+    act(() => window.dispatchEvent(new PointerEvent('pointermove', { clientY: 4 })));
+    expect(result.current.up).toBe(false);
+    act(() => result.current.poke());
     expect(result.current.up).toBe(true);
   });
 
@@ -515,16 +553,85 @@ describe('useDockState', () => {
     result.current.dockRef.current = bar;
     act(() => outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
     expect(result.current.up).toBe(false);
-    act(() => void window.dispatchEvent(new Event('pointermove')));
+    act(() => window.dispatchEvent(new PointerEvent('pointermove', { clientY: 4 })));
     expect(result.current.up).toBe(false);
-    act(() => window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })));
-    act(() => vi.advanceTimersByTime(0));
-    act(() => void window.dispatchEvent(new Event('pointermove')));
+    act(() => result.current.poke());
     expect(result.current.up).toBe(true);
     act(() => onBar.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
     expect(result.current.up).toBe(true);
     bar.remove();
     outside.remove();
+  });
+
+  it('a cancelled press leaves the bar down, and pointer movement does not restore it', () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useDockState());
+    const bar = document.createElement('div');
+    const outside = document.createElement('button');
+    document.body.append(bar, outside);
+    result.current.dockRef.current = bar;
+    act(() => outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+    expect(result.current.up).toBe(false);
+    act(() => window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true })));
+    act(() => result.current.poke());
+    expect(result.current.up).toBe(true);
+    act(() => outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+    expect(result.current.up).toBe(false);
+    act(() => window.dispatchEvent(new PointerEvent('pointermove', { clientY: 4 })));
+    expect(result.current.up).toBe(false);
+    bar.remove();
+    outside.remove();
+  });
+
+  it('stays collapsed when it is not an overlay', () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useDockState());
+    act(() => result.current.setCollapsed(true));
+    act(() => window.dispatchEvent(new Event('pointermove')));
+    expect(result.current.up).toBe(false);
+    expect(result.current.collapsed).toBe(true);
+    expect(localStorage.getItem('endzone.dock')).toBe('collapsed');
+  });
+
+  it('overlay mode ignores pointer and key movement and still toggles without saving a collapsed choice', () => {
+    vi.useFakeTimers();
+    localStorage.setItem('endzone.dock', 'collapsed');
+    const { result } = renderHook(() => useDockState({ overlay: true }));
+    expect(result.current.collapsed).toBe(true);
+    expect(result.current.up).toBe(true);
+    act(() => result.current.quiet());
+    expect(result.current.up).toBe(false);
+    act(() => window.dispatchEvent(new PointerEvent('pointermove', { clientY: 4 })));
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' })));
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: '1' })));
+    expect(result.current.up).toBe(false);
+    expect(localStorage.getItem('endzone.dock')).toBe('collapsed');
+    act(() => result.current.toggleOverlay());
+    expect(result.current.up).toBe(true);
+    act(() => window.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+    expect(result.current.up).toBe(false);
+    act(() => result.current.toggleOverlay());
+    expect(result.current.up).toBe(true);
+    act(() => vi.advanceTimersByTime(DOCK_IDLE_MS));
+    expect(result.current.up).toBe(false);
+    act(() => result.current.toggleOverlay());
+    expect(result.current.up).toBe(true);
+    act(() => result.current.toggleOverlay());
+    expect(result.current.up).toBe(false);
+    expect(result.current.collapsed).toBe(true);
+  });
+
+  it('does not bring a hidden fullscreen bar back when a menu opens', () => {
+    vi.useFakeTimers();
+    const { result, rerender } = renderHook(
+      ({ menuOpen }: { menuOpen: boolean }) => useDockState({ overlay: true, menuOpen }),
+      { initialProps: { menuOpen: false } },
+    );
+    act(() => result.current.quiet());
+    expect(result.current.up).toBe(false);
+    rerender({ menuOpen: true });
+    expect(result.current.up).toBe(false);
+    expect(result.current.collapsed).toBe(false);
   });
 
   it('remembers the collapsed choice', () => {

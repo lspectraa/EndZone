@@ -1,13 +1,12 @@
 import type { Ref } from 'react';
-import { SPORT_TAB_LABELS } from '../../lib/liveConfig';
 import type { LiveFilters } from '../../lib/liveFilters';
-import type { SportTab } from '../../lib/sportTabs';
+import type { LeagueChip } from '../../lib/sportTabs';
 
 const JUMPS: { id: string; label: string }[] = [
-  { id: 'sec-channels', label: 'Channels' },
   { id: 'sec-worth', label: 'Worth a look' },
   { id: 'sec-teams', label: 'Your teams' },
   { id: 'sec-games', label: 'All games' },
+  { id: 'sec-channels', label: 'Channels' },
 ];
 
 function chipLabel(id: string): string {
@@ -17,11 +16,16 @@ function chipLabel(id: string): string {
   return id;
 }
 
-/** Sticky sport, status and conference chips, plus jump links. */
+function chipName(c: LeagueChip): string {
+  const games = `${c.count} ${c.count === 1 ? 'game' : 'games'}`;
+  return `${c.label}, ${games}${c.live ? `, ${c.live} live` : ''}`;
+}
+
+/** Sticky league, status and conference chips, plus jump links. */
 export function FilterBar({
   barRef,
   stuck,
-  tabs,
+  chips,
   filters,
   counts,
   conferences,
@@ -30,7 +34,8 @@ export function FilterBar({
 }: {
   barRef: Ref<HTMLElement>;
   stuck: boolean;
-  tabs: readonly SportTab[];
+  /** All, then the leagues with games today. */
+  chips: readonly LeagueChip[];
   filters: LiveFilters;
   counts: { all: number; live: number; later: number; final: number };
   conferences: readonly string[];
@@ -45,17 +50,27 @@ export function FilterBar({
   ];
   return (
     <section ref={barRef} className={stuck ? 'fbar stuck' : 'fbar'} aria-label="Filters for this page">
-      <div className="fbar-row" role="group" aria-label="Sport">
-        {tabs.map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            aria-pressed={filters.sport === tab}
-            onClick={() => onChange({ ...filters, sport: tab, conf: 'all' })}
-          >
-            {SPORT_TAB_LABELS[tab]}
-          </button>
-        ))}
+      <div className="fbar-row lchips" role="group" aria-label="Sport">
+        {chips.map((c) =>
+          c.off ? (
+            // Off-season: nothing to filter to, so a label rather than a button (Blitz ez-009).
+            <span key={c.tab} className="lchip off" role="note" aria-label={`${c.label}: off-season`}>
+              {c.label} <small aria-hidden="true">off</small>
+            </span>
+          ) : (
+            <button
+              key={c.tab}
+              type="button"
+              className="lchip"
+              aria-pressed={filters.sport === c.tab}
+              aria-label={chipName(c)}
+              onClick={() => onChange({ ...filters, sport: c.tab, conf: 'all' })}
+            >
+              {c.label} <small aria-hidden="true">{c.count}</small>
+              {c.live > 0 && c.tab !== 'all' ? <i className="ldot" aria-hidden="true" /> : null}
+            </button>
+          ),
+        )}
       </div>
       <div className="fbar-row" role="group" aria-label="Status">
         {status.map((row) => (

@@ -4,13 +4,19 @@
 #[cfg(target_os = "android")]
 mod android_ca;
 mod android_update;
+mod fullscreen_win;
+mod gamepad;
+mod imgcache;
 mod logos;
+mod meter;
 mod mobile;
 mod net;
 mod ocr;
 mod runtime;
 mod settings;
+mod window_away;
 
+use endzone_core::display::{self, DisplayMode, GameModeInfo, LaunchFlags};
 use endzone_core::engine::{Command, CommandResult, UiSnapshot};
 use endzone_core::http::{CallKind, Header, HttpRequest};
 use endzone_core::model::Millis;
@@ -21,6 +27,7 @@ use endzone_core::sources::detect;
 use endzone_core::sources::entries::{ChannelView, EntryKind, FoundStream};
 use endzone_core::sources::lineup::{self, Channel};
 use endzone_core::sources::url::parse_http_url;
+use fullscreen_win::window_mode;
 use runtime::Runtime;
 use serde::Serialize;
 use settings::{SecretKind, SettingsView, Store};
@@ -155,6 +162,7 @@ async fn engine_command(
             });
         }
     }
+    let frame = matches!(cmd, Command::ObserveFrame { .. });
     let prepared = prepare_command(&state, cmd).await;
     let cmd = match prepared {
         Prepared::Ready(cmd) => cmd,
@@ -168,9 +176,11 @@ async fn engine_command(
         Prepared::Unreadable => {
             let mut rt = state.lock();
             rt.tick(now_ms());
-            let snap = rt.snapshot(now_ms());
+            let snap = frame_snapshot(&mut rt, None);
             drop(rt);
-            let _ = app.emit("snapshot", snap);
+            if let Some(snap) = snap {
+                let _ = app.emit("snapshot", snap);
+            }
             return Ok(CommandResult {
                 ok: true,
                 message: None,
@@ -179,11 +189,27 @@ async fn engine_command(
         }
     };
     let mut rt = state.lock();
+    let ticks = rt.tick_count();
     let res = rt.command(now_ms(), cmd);
-    let snap = rt.snapshot(now_ms());
+    let snap = if frame {
+        frame_snapshot(&mut rt, Some(ticks))
+    } else {
+        Some(rt.snapshot(now_ms()))
+    };
     drop(rt);
-    let _ = app.emit("snapshot", snap);
+    if let Some(snap) = snap {
+        let _ = app.emit("snapshot", snap);
+    }
     Ok(res)
+}
+
+/// The snapshot to send after a picture sample, if any (ez-006 PERF-4). A sample that came
+/// early (no tick since `ticks_before`) sends nothing, and neither does one whose tick changed
+/// nothing the viewer acts on: the polling loop sends the next snapshot within one pass (at
+/// most 1 s). A break call, a mute, a cut or a toast from the sample goes out at once.
+fn frame_snapshot(rt: &mut Runtime, ticks_before: Option<u64>) -> Option<UiSnapshot> {
+    let ticked = ticks_before.is_none_or(|n| rt.tick_count() != n);
+    (ticked && rt.last_tick_decided()).then(|| rt.snapshot(now_ms()))
 }
 
 enum Prepared {
@@ -254,13 +280,67 @@ fn save_settings(
     state.lock().save_settings(now_ms(), &patch)
 }
 
+// ---- display: Steam Deck Game Mode (ez-002) ----
+
+/// Game Mode detection and the launch flags, read once at startup. Only `XDG_CURRENT_DESKTOP`,
+/// `SteamOS` and `SteamGamepadUI` are read, and none of them is logged.
+struct DisplayState {
+    game_mode: GameModeInfo,
+    flags: LaunchFlags,
+}
+
+impl DisplayState {
+    fn from_process() -> Self {
+        Self {
+            game_mode: display::detect_game_mode(|k| std::env::var(k).ok()),
+            flags: display::parse_launch_args(std::env::args_os().skip(1)),
+        }
+    }
+}
+
+/// Startup in Game Mode (or with `--fullscreen`): gamescope has no window shell, so the window
+/// fullscreens itself.
+#[cfg(desktop)]
+fn apply_display_at_start(app: &AppHandle, display: &DisplayState) {
+    if display::fullscreen_at_start(display.flags, display.game_mode.detected) {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.set_fullscreen(true);
+        }
+    }
+}
+
+#[cfg(not(desktop))]
+fn apply_display_at_start(_app: &AppHandle, _display: &DisplayState) {}
+
+/// Game Mode detection, the launch flag and the window's fullscreen state.
+#[tauri::command]
+fn get_display_mode(app: AppHandle, display: State<'_, DisplayState>) -> DisplayMode {
+    DisplayMode {
+        game_mode: display.game_mode.clone(),
+        launch_fullscreen: display.flags.fullscreen,
+        fullscreen: main_fullscreen(&app),
+    }
+}
+
+#[cfg(desktop)]
+fn main_fullscreen(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .and_then(|w| w.is_fullscreen().ok())
+        .unwrap_or(false)
+}
+
+#[cfg(not(desktop))]
+fn main_fullscreen(_app: &AppHandle) -> bool {
+    false
+}
+
 #[tauri::command]
 fn set_secret(
     state: State<'_, AppState>,
     kind: SecretKind,
     value: String,
 ) -> Result<SettingsView, String> {
-    state.lock().set_secret(now_ms(), kind, &value)
+    state.lock().set_secret(kind, &value)
 }
 
 /// "Retry now" on the data status line.
@@ -1411,6 +1491,7 @@ async fn check_source(
     id: Option<String>,
 ) -> Result<SourcesState, String> {
     arg(id.as_deref().unwrap_or(""), "source id")?;
+    let all = id.is_none();
     let ids: Vec<String> = match id {
         Some(id) => vec![id],
         None => state
@@ -1427,9 +1508,15 @@ async fn check_source(
             continue;
         };
         let (verdict, version) = blocking(move || Ok(run_check(target))).await?;
-        state
-            .lock()
-            .record_check(now_ms(), &id, &verdict, version.as_deref())?;
+        if all {
+            state
+                .lock()
+                .record_check_in_run(now_ms(), &id, &verdict, version.as_deref())?;
+        } else {
+            state
+                .lock()
+                .record_check(now_ms(), &id, &verdict, version.as_deref())?;
+        }
     }
     Ok(state.lock().sources())
 }
@@ -1533,6 +1620,88 @@ async fn addon_details(state: State<'_, AppState>, id: String) -> Result<AddonIn
 
 // ---- outside the app ----
 
+/// Headlines for the News page. Images are local `ezimg:` URLs or absent.
+#[tauri::command]
+fn get_news(
+    state: State<'_, AppState>,
+    query: Option<endzone_core::news::store::NewsQuery>,
+) -> endzone_core::news::store::NewsPage {
+    let mut query = query.unwrap_or_default();
+    query.limit = query.limit.clamp(1, 60);
+    query.ids.truncate(60);
+    state.lock().get_news(now_ms(), query)
+}
+
+/// Teams from the league list, including ones with no game on this date.
+#[tauri::command]
+fn team_catalog(state: State<'_, AppState>) -> Vec<endzone_core::model::CatalogTeam> {
+    state.lock().team_catalog(now_ms())
+}
+
+/// Every feed in the user's order, with its last result.
+#[tauri::command]
+fn get_feeds(state: State<'_, AppState>) -> Vec<endzone_core::news::FeedStatusView> {
+    state.lock().get_feeds()
+}
+
+/// Probe a URL before it is saved. Nothing is written.
+#[tauri::command]
+async fn check_feed(url: String) -> Result<endzone_core::news::FeedCheck, String> {
+    arg(&url, "feed url")?;
+    let parsed = parse_http_url(&url).map_err(|e| e.to_string())?;
+    blocking(move || {
+        let req = HttpRequest::get(CallKind::News, parsed.url.clone());
+        match net::fetch_feed(&req) {
+            Ok(net::FeedFetch::Body {
+                bytes,
+                content_type,
+                ..
+            }) => Ok(endzone_core::news::detect(
+                &parsed.url,
+                &content_type,
+                &bytes,
+                now_ms(),
+            )),
+            Ok(net::FeedFetch::NotModified) => {
+                Ok(endzone_core::news::detect(&parsed.url, "", b"", now_ms()))
+            }
+            Err(failure) => Ok(endzone_core::news::failed_check(&failure)),
+        }
+    })
+    .await
+}
+
+/// Mark one feed, or every enabled feed, due now.
+#[tauri::command]
+fn refresh_news(state: State<'_, AppState>, feed_id: Option<String>) -> Result<(), String> {
+    if let Some(id) = &feed_id {
+        arg(id, "feed id")?;
+    }
+    state.lock().refresh_news(feed_id.as_deref())
+}
+
+/// Cached ESPN summary for the open stats panel. Renews a 150 s lease for basketball
+/// and hockey. Football is already filled by the plays fetch. The demo and an
+/// unacknowledged ESPN adapter return nothing.
+#[tauri::command]
+fn game_detail(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<Option<endzone_core::detail::GameDetail>, String> {
+    arg(&game_id, "game id")?;
+    Ok(state.lock().game_detail(now_ms(), &game_id))
+}
+
+/// Open the stored link for a headline. The webview sends an id, never a URL.
+#[tauri::command]
+fn open_news(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    arg(&id, "story id")?;
+    let url = state.lock().news_url(&id)?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|_| "Couldn't open the browser".to_string())
+}
+
 /// Open a news/clip link in the system browser (http/https only).
 #[tauri::command]
 fn open_external(app: AppHandle, url: String) -> Result<(), String> {
@@ -1542,8 +1711,6 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
         .map_err(|_| "Couldn't open the browser".to_string())
 }
 
-/// Provider window: the service's own page in a separate window (remote-control mode). It has
-/// no IPC access (capabilities cover the main window only), can only navigate to http(s)
 /// Save the learned state now (Dec 6 audit, E7). The desktop updater's Windows install exits the
 /// process from inside `downloadAndInstall`, and a macOS or Linux relaunch restarts it, both
 /// without the main window's `Destroyed` handler, so the UI calls this first. Desktop only
@@ -1557,6 +1724,8 @@ fn persist_before_update_exit(state: &AppState) {
     state.lock().persist();
 }
 
+/// Provider window: the service's own page in a separate window (remote-control mode). It has
+/// no IPC access (capabilities cover the main window only), can only navigate to http(s)
 /// pages, and is never frame-captured. Desktop only: mobile has no second window, and the
 /// mobile capability doesn't grant this command (provider sign-in isn't offered on Android).
 #[tauri::command]
@@ -1664,6 +1833,8 @@ fn spawn_loop(app: AppHandle, state: AppState) {
     std::thread::Builder::new()
         .name("endzone-poll".into())
         .spawn(move || loop {
+            #[cfg(target_os = "android")]
+            refresh_meter(&app, &state, now_ms());
             let jobs = state.lock().due_jobs(now_ms());
             for job in jobs {
                 let st = state.clone();
@@ -1671,8 +1842,13 @@ fn spawn_loop(app: AppHandle, state: AppState) {
                 let _ = std::thread::Builder::new()
                     .name("endzone-fetch".into())
                     .spawn(move || {
-                        let body = net::fetch_classified(&job.request);
-                        st.lock().ingest(now_ms(), &job, body);
+                        if matches!(job.kind, runtime::JobKind::News { .. }) {
+                            let fetched = net::fetch_feed(&job.request);
+                            st.lock().ingest_news(now_ms(), &job, fetched);
+                        } else {
+                            let body = net::fetch_classified(&job.request);
+                            st.lock().ingest(now_ms(), &job, body);
+                        }
                     });
             }
             let snap = state.lock().tick(now_ms());
@@ -1684,6 +1860,30 @@ fn spawn_loop(app: AppHandle, state: AppState) {
             std::thread::sleep(Duration::from_millis(every));
         })
         .expect("polling thread");
+}
+
+/// Ask the phone whether the network is metered, at most once a minute.
+#[cfg(target_os = "android")]
+fn refresh_meter(app: &AppHandle, state: &AppState, now: Millis) {
+    if !state.lock().meter_refresh_due(now) {
+        return;
+    }
+    let Some(media) = app.try_state::<mobile::android::Media<tauri::Wry>>() else {
+        return;
+    };
+    let handle = Arc::clone(&media.0);
+    drop(media);
+    let Ok(v) = handle.run_mobile_plugin::<serde_json::Value>("isMetered", serde_json::json!({}))
+    else {
+        state.lock().note_meter_failed(now);
+        return;
+    };
+    let metered = v.get("metered").and_then(|b| b.as_bool()).unwrap_or(true);
+    let background = v
+        .get("background")
+        .and_then(|b| b.as_bool())
+        .unwrap_or(false);
+    state.lock().note_meter(now, metered, background);
 }
 
 /// `ENDZONE_SMOKE_EXIT_MS=<ms>`: exit cleanly after a delay (headless smoke test).
@@ -1714,6 +1914,7 @@ fn smoke_exit(app: &AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let display = DisplayState::from_process();
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
     // Desktop app updater and relaunch, as in Texture Manager 2 (latest.json on the GitHub release,
     // minisign-checked against plugins.updater.pubkey). Never built for Android or iOS.
@@ -1734,6 +1935,13 @@ pub fn run() {
                 .map(|s| Arc::clone(&s));
             logos::respond(cache.as_deref(), request.uri().path())
         })
+        .register_uri_scheme_protocol(imgcache::NEWS_SCHEME, |ctx, request| {
+            let cache = ctx
+                .app_handle()
+                .try_state::<Arc<imgcache::NewsImageCache>>()
+                .map(|s| Arc::clone(&s));
+            imgcache::respond(cache.as_deref().map(|c| c.cache()), request.uri().path())
+        })
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             let state = AppState::new(Runtime::new(Store::new(&dir), now_ms()));
@@ -1749,6 +1957,23 @@ pub fn run() {
                 app.manage(Arc::clone(&cache));
                 state.lock().set_logo_cache(cache);
             }
+            // News pictures, cached on disk and served as `ezimg:` URLs. Remote image URLs never
+            // reach the webview; without a cache dir the cards have no pictures.
+            if let Ok(dir) = app.path().app_cache_dir() {
+                state.lock().set_news_dir(dir.join("news"));
+                if let Ok(fetcher) = imgcache::HttpFetcher::new(imgcache::NEWS_MAX_FILE) {
+                    let cache = Arc::new(imgcache::NewsImageCache::new(
+                        imgcache::news_cache_dir(&dir),
+                        Arc::new(fetcher),
+                    ));
+                    app.manage(Arc::clone(&cache));
+                    state.lock().set_news_images(cache);
+                }
+            }
+            apply_display_at_start(app.handle(), &display);
+            app.manage(display);
+            // Controllers, read natively: the webview's Gamepad API can't be relied on.
+            gamepad::spawn(app.handle().clone());
             app.manage(state.clone());
             spawn_loop(app.handle().clone(), state);
             smoke_exit(app.handle());
@@ -1762,6 +1987,8 @@ pub fn run() {
                     }
                 }
             }
+            fullscreen_win::watch(window, event);
+            window_away::watch(window, event);
         })
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
@@ -1792,9 +2019,18 @@ pub fn run() {
             watch_game,
             list_linear_channels,
             watch_channel,
+            get_news,
+            team_catalog,
+            get_feeds,
+            check_feed,
+            refresh_news,
+            open_news,
+            game_detail,
             open_external,
             open_provider_window,
             save_state_now,
+            get_display_mode,
+            window_mode,
             mobile_media,
             android_check_app_update,
             android_download_app_update,
@@ -1914,6 +2150,62 @@ mod frame_tests {
         assert!(
             elapsed < Duration::from_millis(150),
             "a non-frame command waited {elapsed:?} on recognition"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ez-006 PERF-15: no system text engine (a Windows PC with no OCR language) leaves the
+    /// frame to the core's own reader. Only a failed read skips it.
+    #[test]
+    fn a_frame_with_no_text_engine_goes_to_the_core_reader() {
+        let frame = || Command::ObserveFrame {
+            tile: 0,
+            width: 2,
+            height: 2,
+            gray: String::new(),
+            read: None,
+            ocr: None,
+        };
+        let mut cmd = frame();
+        assert!(!super::finish_frame(
+            &mut cmd,
+            crate::ocr::Outcome::Unavailable
+        ));
+        assert!(matches!(cmd, Command::ObserveFrame { read: None, .. }));
+        let mut cmd = frame();
+        assert!(super::finish_frame(&mut cmd, crate::ocr::Outcome::Failed));
+        let mut cmd = frame();
+        assert!(!super::finish_frame(
+            &mut cmd,
+            crate::ocr::Outcome::Words(Vec::new())
+        ));
+        assert!(matches!(cmd, Command::ObserveFrame { read: Some(_), .. }));
+    }
+
+    /// ez-006 PERF-4: a picture sample sends a snapshot only when its tick changed a decision.
+    #[test]
+    fn an_early_or_quiet_frame_sends_no_snapshot() {
+        let dir = std::env::temp_dir().join(format!("endzone-emit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut rt = Runtime::new(Store::new(&dir), 0);
+        rt.tick(0);
+        assert!(
+            super::frame_snapshot(&mut rt, None).is_some(),
+            "the first tick has nothing to compare with, so it is sent"
+        );
+        for _ in 0..3 {
+            rt.tick(0);
+        }
+        let before = rt.tick_count();
+        assert!(
+            super::frame_snapshot(&mut rt, Some(before)).is_none(),
+            "an early frame did not tick"
+        );
+        rt.tick(0);
+        assert!(!rt.last_tick_decided());
+        assert!(
+            super::frame_snapshot(&mut rt, Some(before)).is_none(),
+            "a tick that changed nothing the viewer acts on"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

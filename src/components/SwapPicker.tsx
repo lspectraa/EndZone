@@ -22,7 +22,6 @@ interface Props {
   /** Final card's "Swap in a live game": live games only. */
   liveOnly: boolean;
   anchor: DOMRect | null;
-  spoilerFree: boolean;
   onPick: (choice: SwapChoice) => void;
   onRemove: () => void;
   onSources?: () => void;
@@ -91,8 +90,7 @@ export function SwapPicker(p: Props) {
   }, []);
 
   const title = p.liveOnly ? 'Swap in a live game' : `Swap tile ${p.tile.index + 1}`;
-  const score = (g: GameView) =>
-    p.spoilerFree || g.scorePending ? '' : `${g.awayScore}–${g.homeScore} · `;
+  const score = (g: GameView) => (g.scorePending ? '' : `${g.awayScore}–${g.homeScore} · `);
   return (
     <div
       ref={ref}

@@ -134,7 +134,10 @@ function campusTag(name: string): string | undefined {
   if (!s.endsWith(')')) return undefined;
   const open = s.lastIndexOf('(');
   if (open <= 0) return undefined;
-  const inner = s.slice(open + 1, -1).trim().toLowerCase();
+  const inner = s
+    .slice(open + 1, -1)
+    .trim()
+    .toLowerCase();
   if (!isCampusWord(inner)) return undefined;
   if (s.slice(0, open).trim().length === 0) return undefined;
   return inner;
@@ -361,9 +364,7 @@ function rank(text: string, game: GameView, games: GameView[]): Rank {
     if (h.name || h.nick) points += 2;
     else if (h.abbr || h.prefix) points += 1;
   }
-  const versus = tokenize(text).words.some(
-    (w) => w === 'at' || w === 'vs' || w === 'v' || w === 'versus',
-  );
+  const versus = tokenize(text).words.some((w) => w === 'at' || w === 'vs' || w === 'v' || w === 'versus');
   if (versus && away.weak && home.weak) {
     if (!(away.name || away.nick || away.abbr || away.prefix)) points += 1;
     if (!(home.name || home.nick || home.abbr || home.prefix)) points += 1;

@@ -169,8 +169,8 @@
 .tag.concept {
   background: transparent;
   clip-path: none;
-  border: 1.5px dashed var(--focus);
-  color: var(--focus);
+  border: 1.5px dashed var(--info);
+  color: var(--info);
 }
 .tag.sm {
   height: 19px;
@@ -253,13 +253,13 @@
 [data-theme='floodlight'] .nav button:hover {
   color: var(--ink);
 }
-[data-theme='floodlight'] .nav button[aria-pressed='true'] {
+[data-theme='floodlight'] .nav button[aria-current='page'] {
   color: var(--on-paper);
 }
-[data-theme='floodlight'] .nav button[aria-pressed='true']::before {
+[data-theme='floodlight'] .nav button[aria-current='page']::before {
   transform: scaleX(1) rotate(-2deg);
 }
-[data-theme='floodlight'] .nav button[aria-pressed='true']::after {
+[data-theme='floodlight'] .nav button[aria-current='page']::after {
   content: '';
   position: absolute;
   left: 18%;
@@ -386,6 +386,26 @@
   font: 900 15px var(--f-disp);
   letter-spacing: 0.06em;
   clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+/* On the multiview the plate is a real button, so the painted word would double it. */
+[data-theme='floodlight'] .app:has(.live-plate) .ticker::before {
+  content: none;
+}
+[data-theme='floodlight'] .live-plate {
+  background: var(--amber);
+  color: var(--amber-ink);
+  font: 900 15px var(--f-disp);
+  transition:
+    background calc(var(--k) * 0.16s),
+    transform calc(var(--k) * 0.12s) var(--ease);
+}
+[data-theme='floodlight'] .live-plate:hover,
+[data-theme='floodlight'] .live-plate:focus-visible {
+  background: var(--amber-2);
+}
+[data-theme='floodlight'] .live-plate:active {
+  background: var(--amber-deep);
+  transform: scale(0.97);
 }
 [data-theme='floodlight'] .ticker .track {
   padding-left: 76px;
@@ -624,7 +644,7 @@
 /* ----- featured-game hero (drawn exactly as the mockup) ----- */
 .feat {
   position: relative;
-  height: 338px;
+  height: 480px;
   isolation: isolate;
   /* team names size against the hero's width so long names never collide (1280 and below) */
   container-type: inline-size;
@@ -1567,11 +1587,6 @@
   border-color: var(--shadow-hard);
 }
 
-/* ---------- spoiler-free ---------- */
-.spoiler-free .feat .fwp {
-  display: none;
-}
-
 /* ---------- reduced motion: nothing moves (media query and the in-app .rm switch) ---------- */
 @media (prefers-reduced-motion: reduce) {
   [data-theme='floodlight'] *,
@@ -1588,11 +1603,6 @@
 .rm[data-theme='floodlight'] *::after {
   animation: none !important;
   transition: none !important;
-}
-
-/* Home renders a dash, never the number, when spoiler-free is on: let the dash show. */
-.spoiler-free .fl-home [data-spoiler='score'] {
-  visibility: visible;
 }
 
 /* Rail headings get the same shard plate as the Home card headers. */
@@ -1691,7 +1701,7 @@
   scroll-margin-top: var(--fbar-h, 96px);
 }
 .live-sec {
-  margin: 0 0 22px;
+  margin: 0 0 48px;
 }
 .live-sec-h {
   display: flex;
@@ -1834,7 +1844,7 @@
   margin-left: 10px;
 }
 
-/* ----- director score: the game sheet is the one place the number shows ----- */
+/* ----- director score: the game sheet shows the number with its factors ----- */
 .dscore {
   margin-top: 16px;
   padding-top: 12px;
@@ -1855,7 +1865,8 @@
   margin: 0 0 8px;
 }
 .dscore-v b {
-  font: 800 34px/1 var(--f-num);
+  font: 800 18px/1.1 var(--f-disp);
+  text-transform: uppercase;
   color: var(--amber);
 }
 .dscore-v span {
@@ -1877,8 +1888,11 @@
   font: 600 13px var(--f-ui);
 }
 .dscore li b {
-  color: var(--ink);
-  font-family: var(--f-num);
+  color: var(--mut);
+  font-weight: 600;
+}
+.dscore li.up b {
+  color: var(--amber);
 }
 .dscore-n {
   margin: 0;
@@ -1887,11 +1901,21 @@
 }
 
 /* ----- sport-themed hero, story, stats ----- */
-.feat.sp-football { --sp: var(--sp-football); }
-.feat.sp-hoops { --sp: var(--sp-hoops); }
-.feat.sp-hockey { --sp: var(--sp-hockey); }
-.feat.sp-soccer { --sp: var(--sp-soccer); }
-.feat.sp-neutral { --sp: var(--sp-neutral); }
+.feat.sp-football {
+  --sp: var(--sp-football);
+}
+.feat.sp-hoops {
+  --sp: var(--sp-hoops);
+}
+.feat.sp-hockey {
+  --sp: var(--sp-hockey);
+}
+.feat.sp-soccer {
+  --sp: var(--sp-soccer);
+}
+.feat.sp-neutral {
+  --sp: var(--sp-neutral);
+}
 .mot {
   position: absolute;
   inset: 0;
@@ -1913,7 +1937,9 @@
   stroke-width: 2;
   opacity: 0.45;
 }
-.mot .dot { fill: currentColor; }
+.mot .dot {
+  fill: currentColor;
+}
 .spk {
   display: inline-flex;
   align-items: center;
@@ -1931,13 +1957,16 @@
   grid-template-columns: minmax(0, 1.5fr) minmax(240px, 0.7fr);
   gap: 16px;
   align-items: stretch;
-  margin-bottom: 14px;
+  margin-bottom: 40px;
 }
 .st-h {
   margin: 8px 0;
   font: 800 28px/1.05 var(--f-disp);
 }
-.st-p, .st-stat { color: var(--ink-2); }
+.st-p,
+.st-stat {
+  color: var(--ink-2);
+}
 .sbar {
   display: flex;
   flex-wrap: wrap;
@@ -1946,46 +1975,91 @@
   margin: 8px 0;
   color: var(--ink);
 }
-.sb-yard {
-  position: relative;
-  flex: 1;
-  min-width: 140px;
-  height: 28px;
-  background: #1c3d22;
-}
-.sb-yard .ball {
-  position: absolute;
-  top: 4px;
-  width: 10px;
-  height: 16px;
-  background: var(--amber);
-}
-.sb-yard .rz {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 0;
-  width: 18%;
-  background: rgba(180, 40, 40, 0.45);
-}
-.stx-b {
-  display: flex;
-  justify-content: space-between;
+/* Football uses the sideline field (ez-018) instead of a one-line strip. */
+.sbar.sb-football:not(.idle) {
+  display: block;
   width: 100%;
-  background: none;
-  border: 0;
-  color: inherit;
-  padding: 8px 0;
-  font: 700 14px var(--f-ui);
+  margin: 4px 0;
 }
-.stx-w {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 0.2s ease;
+.field-ind {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
 }
-.stx.open .stx-w { grid-template-rows: 1fr; }
-.stx-in { overflow: hidden; }
-.rm .stx-w { transition: none; }
+.field-ind .band {
+  fill: var(--field-band);
+}
+.field-ind .rz {
+  fill: var(--field-rz);
+}
+.field-ind .yl {
+  stroke: var(--field-line);
+}
+.field-ind .yl5 {
+  stroke: var(--field-five);
+}
+.field-ind .hash {
+  stroke: var(--field-hash);
+}
+.field-ind .goal,
+.field-ind .lace {
+  stroke: var(--monogram-ink);
+}
+.field-ind .num {
+  fill: var(--field-num);
+  font-family: var(--f-disp);
+  font-weight: 700;
+}
+.field-ind .ez-name,
+.field-ind .t-dd,
+.field-ind .t-rz,
+.field-ind .t-poss {
+  font-family: var(--f-disp);
+  font-weight: 800;
+}
+.field-ind .ez-name,
+.field-ind .t-rz {
+  fill: var(--monogram-ink);
+}
+.field-ind .t-dd,
+.field-ind .t-poss,
+.field-ind .plate-arrow {
+  fill: var(--on-paper);
+}
+.field-ind .t-at,
+.field-ind .t-clk {
+  font-family: var(--f-num);
+  font-weight: 700;
+}
+.field-ind .t-at {
+  fill: var(--paper);
+}
+.field-ind .t-clk {
+  fill: var(--amber-2);
+}
+.field-ind .plate-paper {
+  fill: var(--paper);
+}
+.field-ind .plate-ink {
+  fill: var(--field-plate);
+}
+.field-ind .plate-rz {
+  fill: var(--tally);
+}
+.field-ind .los {
+  stroke: var(--field-los);
+}
+.field-ind .ltg {
+  stroke: var(--field-ltg);
+}
+.field-ind .outline {
+  stroke: var(--field-outline);
+}
+.field-ind .ball {
+  fill: var(--amber);
+  stroke: var(--amber-ink);
+}
 .sx-b {
   display: block;
   height: 4px;
@@ -1995,4 +2069,774 @@
   display: block;
   height: 100%;
   background: var(--a, var(--amber));
+}
+/* "The game in numbers" (SC1 / SN1 / SH1): a kicker row with the venue, then box score,
+   leaders and the timeline side by side; they stack when the column is narrow. Empty tracks
+   stay, so a summary with a box score only keeps it a column wide, as in the frames. */
+.gn {
+  margin-top: 6px;
+  padding: 14px 0 16px;
+  border-top: 1px solid var(--line);
+}
+.gn-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 12px;
+}
+.gn h3 {
+  margin: 0;
+  font: 700 10.5px var(--f-num);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+.gn-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 18px 28px;
+  align-items: start;
+}
+.gn-bars .gn-stats {
+  margin-top: 0;
+}
+.gn-col {
+  min-width: 0;
+}
+.gn h4 {
+  margin: 0 0 10px;
+  font: 800 17px/1 var(--f-disp);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.gn table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 600 12px var(--f-num);
+  font-variant-numeric: tabular-nums;
+}
+.gn th,
+.gn td {
+  padding: 5px 6px;
+  text-align: right;
+  color: var(--ink);
+}
+.gn thead th {
+  color: var(--mut);
+  font-size: 10px;
+}
+.gn tbody th,
+.gn tbody td {
+  border-top: 1px solid var(--line);
+}
+.gn th:first-child,
+.gn td:first-child {
+  text-align: left;
+}
+.gn .gn-total {
+  font: 800 15px var(--f-disp);
+}
+.gn-stats,
+.gn-lead,
+.gn-tl,
+.gn-tl ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.gn-stats li,
+.gn-lead li,
+.gn-tl li {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 4px 8px;
+  align-items: center;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  font: 500 12.5px var(--f-ui);
+  color: var(--ink);
+}
+.gn-stats li {
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: auto auto;
+  padding: 5px 0 3px;
+  border-top: 0;
+}
+.gn-stats li > span:first-child,
+.gn-stats li > span:nth-child(3) {
+  font: 700 13px var(--f-num);
+  font-variant-numeric: tabular-nums;
+}
+.gn-stats li > span:nth-child(2) {
+  text-align: center;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.gn-stats .sx-b {
+  grid-column: 1 / -1;
+  height: 3px;
+  background: var(--h, var(--line));
+}
+.gn-stats .sx-b i {
+  border-right: 2px solid var(--surf);
+}
+.gn-sides {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding-bottom: 6px;
+  font: 800 12px var(--f-ui);
+  color: var(--ink);
+}
+.gn-lead li {
+  grid-template-columns: 1fr 1fr;
+}
+.gn-lead .gn-cat {
+  grid-column: 1 / -1;
+  font: 700 10px var(--f-num);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+.gn-lead li > span:last-child {
+  text-align: right;
+}
+.gn-tl li {
+  grid-template-columns: auto 1fr auto;
+}
+.gn-tl p {
+  margin: 0;
+  color: var(--ink-2);
+  font: 600 12px var(--f-ui);
+}
+.gn-when {
+  color: var(--mut);
+  font: 600 10.5px var(--f-num);
+  white-space: nowrap;
+}
+.gn-score {
+  font: 800 12.5px var(--f-num);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.gn-tl ul li {
+  grid-template-columns: 1fr auto;
+}
+.gn-venue {
+  margin: 0;
+  color: var(--news-meta);
+  font: 500 12px var(--f-ui);
+}
+.gn-story {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 18px;
+  margin: 16px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  font: 700 13px var(--f-ui);
+}
+.gn-story-k {
+  color: var(--amber);
+  font: 700 10.5px var(--f-num);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+/* ----- Home by league (Blitz, ez-009): league chips, sections, off-season strips ----- */
+.fbar .lchip small {
+  margin-left: 6px;
+  font: 700 11px var(--f-num);
+  opacity: 0.8;
+}
+.fbar .lchip .ldot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  vertical-align: 1px;
+  border-radius: 50%;
+  background: var(--tally);
+}
+.fbar .lchip.off {
+  display: inline-flex;
+  align-items: baseline;
+  padding: 8px 14px;
+  font: 800 15px/1.2 var(--f-ui);
+  letter-spacing: 0.03em;
+  color: var(--mut);
+  border: 1px dashed var(--line-2);
+}
+.glist .lg-h {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.lg-slab {
+  position: relative;
+  display: inline-block;
+  padding: 4px 18px 3px 14px;
+  font: 900 18px/1.1 var(--f-disp);
+  text-transform: uppercase;
+  color: var(--amber-ink);
+  isolation: isolate;
+}
+.lg-slab::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--amber);
+  transform: skewX(-14deg);
+}
+.glist .lg-h > span {
+  font: 700 12px var(--f-num);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.offsz {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 6px 0 14px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-2);
+  color: var(--mut);
+  font: 600 12px var(--f-ui);
+}
+.offsz .lg-slab {
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.offsz .lg-slab::before {
+  background: var(--surf-3);
+}
+/* Its own line under Watch, so a narrow card keeps the situation, Select and Watch on one row. */
+.gc .line:has(.hm-src) {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.gc .hm-src {
+  flex-basis: 100%;
+  order: 10;
+  font: 600 11px var(--f-num);
+  color: var(--mut);
+  text-align: right;
+  white-space: nowrap;
+}
+.kebab {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-right: -6px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--mut);
+  font: 800 16px/1 var(--f-ui);
+}
+.kebab:hover,
+.kebab:focus-visible {
+  color: var(--amber);
+}
+.grow {
+  grid-template-columns: 1fr auto auto auto;
+}
+/* ----- A · Marquee (ez-011). TV cards in a horizontal row, billboard hero. ----- */
+/* Banner across the row, stats directly under it at the same width. */
+.fl-home .st-top:has(.billboard) {
+  grid-template-columns: 1fr;
+}
+.hero-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+  background: #0d0f12;
+}
+.hero-card > .feat.billboard,
+.hero-card > .stx {
+  width: 100%;
+  align-self: stretch;
+}
+.hero-card > .feat.billboard {
+  background: transparent;
+}
+.hero-card > .stx {
+  margin: 0;
+  border-top: 1px solid var(--line);
+  padding: 8px 18px 6px 22px;
+}
+.hero-card .gn {
+  margin: 0;
+  padding: 0;
+  border-top: 0;
+}
+.hero-card .gn-h {
+  margin-bottom: 6px;
+}
+.hero-card .gn h4 {
+  margin-bottom: 4px;
+  font-size: 14px;
+}
+.hero-card .gn th,
+.hero-card .gn td {
+  padding: 2px 4px;
+}
+.hero-card .gn-cols {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px 18px;
+}
+.hero-card .gn-stats li,
+.hero-card .gn-lead li,
+.hero-card .gn-tl li {
+  padding: 2px 0;
+}
+.hero-card .gn-story {
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.feat.billboard {
+  display: flex;
+  height: auto;
+  min-height: 214px;
+  clip-path: none;
+  container-type: normal;
+  background: #0d0f12;
+}
+.feat.billboard .bb-copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: 0 0 42%;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 480px;
+  min-width: 0;
+  padding: 16px 16px 14px 22px;
+}
+.feat.billboard .bb-art {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 214px;
+  clip-path: polygon(8% 0, 100% 0, 100% 100%, 0 100%);
+}
+/* The art fills the banner however tall the copy beside it grows (and on the phone, its box):
+   `.mq-frame` has no height of its own, so the art can't take a percentage of it. */
+.billboard .bb-art > .mq-frame {
+  position: absolute;
+  inset: 0;
+}
+.billboard .bb-art .thumb-art {
+  height: 100%;
+}
+.feat.billboard .bb-where,
+.feat.billboard .bb-names {
+  margin: 0;
+  color: var(--ink-2);
+  font: 700 12px/1.3 var(--f-ui);
+}
+.feat.billboard .bb-names {
+  display: flex;
+  gap: 16px;
+}
+.feat.billboard .bb-venue {
+  margin: 0;
+  color: var(--ink-2);
+  font: 600 12px/1.3 var(--f-ui);
+}
+.feat.billboard .bb-match {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin: 0;
+  font: 800 28px/1 var(--f-disp);
+  font-style: italic;
+  text-transform: uppercase;
+}
+.feat.billboard .bb-match span {
+  font: 700 14px var(--f-ui);
+  font-style: normal;
+  letter-spacing: 0.08em;
+  color: var(--mut);
+}
+.feat.billboard .bb-score {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.feat.billboard .bb-dash {
+  font: 900 64px/0.85 var(--f-disp);
+  color: var(--ink);
+}
+.feat.billboard .score,
+.feat.billboard .hd {
+  position: static;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  left: auto;
+}
+.feat.billboard .score {
+  font-size: 64px;
+  line-height: 0.85;
+}
+.feat.billboard .hd {
+  flex-wrap: wrap;
+}
+/* The row clips at the padding box (overflow-y stays hidden, so a vertical wheel stays on the
+   page). The padding holds the focus ring (4px + 4px offset) plus the hover lift (5px) or the
+   controller's 1.03 scale on every side. The side margins give that room back, so the first
+   card still lines up with the heading. */
+.home-row {
+  display: flex;
+  gap: 18px;
+  margin: 0 -10px;
+  padding: 14px 14px 18px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  list-style: none;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 14px;
+}
+.home-row > .gc.marquee {
+  scroll-snap-align: start;
+}
+/* A mouse drag (useRowScroll) moves the row freely; it snaps again on release. */
+.home-row.is-dragging,
+.m-row.is-dragging {
+  cursor: grabbing;
+  scroll-snap-type: none;
+  user-select: none;
+}
+.gc.marquee {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 258px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  clip-path: none;
+}
+.gc.marquee::before {
+  display: none;
+}
+/* The state shows on the art (T2): no paused stripe box and no faded final card, so the text
+   under the art keeps its contrast. */
+.gc.marquee.is-paused:not(.is-picked) {
+  background: transparent;
+}
+.gc.marquee.is-final {
+  opacity: 1;
+}
+.gc.marquee:hover,
+.gc.marquee:focus-within {
+  transform: translateY(-5px);
+}
+.gc.marquee.is-picked,
+.gc.marquee.is-picked:hover,
+.gc.marquee.is-picked:focus-within {
+  background: transparent;
+  color: var(--ink);
+}
+/* A picked TV card stays on the dark page: none of the paper card's ink. */
+.gc.marquee.is-picked .sel {
+  color: var(--mut);
+}
+.gc.marquee.is-picked .sel:hover,
+.gc.marquee.is-picked .sel:focus-within,
+.gc.marquee.is-picked .hm-star[aria-pressed='true'] {
+  color: var(--amber);
+}
+.gc.marquee.is-picked .sel:hover input,
+.gc.marquee.is-picked .sel:focus-within input {
+  border-color: var(--amber);
+}
+html.ez-pad .gc.marquee:focus {
+  transform: scale(1.03);
+}
+[data-theme='floodlight'] .gc.marquee:focus-visible,
+html.ez-pad .gc.marquee:focus {
+  outline: 4px solid var(--focus);
+  outline-offset: 4px;
+  box-shadow: 0 0 0 4px var(--bg);
+  z-index: 3;
+}
+.thumb-art {
+  position: relative;
+  height: 145px;
+  overflow: hidden;
+  background: #0b0c0f;
+  clip-path: polygon(0 0, 100% 0, 100% 88%, 95% 100%, 0 100%);
+  /* The team mark sizes with cqw/cqh of this box, so a wide banner cannot
+     stretch the disc. The painted rink still fills the box on its own. */
+  container-type: size;
+}
+.feat.billboard .thumb-art,
+.m-hero .thumb-art {
+  clip-path: none;
+}
+.thumb-art .tsvg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.thumb.is-upcoming {
+  filter: saturate(0.8) brightness(0.86);
+}
+.thumb.is-final {
+  filter: grayscale(0.85) brightness(0.62);
+}
+.thumb.is-offseason {
+  filter: grayscale(0.6) brightness(0.55);
+}
+.gc.marquee:hover .thumb.is-live,
+.gc.marquee:focus-within .thumb.is-live {
+  filter: brightness(1.06);
+}
+.gc.marquee:hover .thumb.is-upcoming,
+.gc.marquee:focus-within .thumb.is-upcoming {
+  filter: saturate(0.8) brightness(0.94);
+}
+.gc.marquee:hover .thumb.is-final,
+.gc.marquee:focus-within .thumb.is-final {
+  filter: grayscale(0.85) brightness(0.72);
+}
+.mk {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(0, 0, 0, 0.42) 45%, rgba(0, 0, 0, 0) 70%), var(--disc, #15171b);
+  box-shadow: inset 0 0 0 2px var(--edge, #5b606b);
+  color: #fff;
+  font: 800 14px/1 var(--f-disp);
+  font-style: italic;
+}
+.mk img {
+  width: 86%;
+  height: 86%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
+}
+.mk.is-dashed {
+  background: radial-gradient(circle, rgba(0, 0, 0, 0.2) 45%, rgba(0, 0, 0, 0) 70%), #15171b;
+  box-shadow: none;
+  border: 2px dashed var(--edge, #5b606b);
+}
+.mk b {
+  font-size: clamp(11px, 42%, 18px);
+}
+.mq-frame {
+  position: relative;
+}
+.mq-ov {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.mq-top {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  left: 8px;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.mq-lg,
+.mq-pill,
+.mq-clk {
+  padding: 2px 7px;
+  font: 800 10px/1.2 var(--f-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.mq-lg {
+  background: var(--amber, #ffb547);
+  color: var(--amber-ink, #1d1200);
+}
+.mq-pill {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  background: rgba(5, 5, 6, 0.85);
+  color: #fff;
+}
+.mq-pill.hm-status:not(.is-paused):not(.is-final) {
+  background: var(--tally, #ff5247);
+  color: #1a0200;
+}
+.mq-pill.hm-status:not(.is-paused):not(.is-final)::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #1a0200;
+}
+/* The `.gc` forms outrank the old card's `.gc .hm-status.is-final` (muted ink), which would put
+   grey on the paper pill, and its picked-card amber on the dark one. The phone card is no `.gc`. */
+.mq-pill.is-final,
+.gc .mq-pill.hm-status.is-final {
+  background: var(--paper, #f3efe6);
+  color: var(--on-paper, #0b0b0c);
+}
+.mq-pill.is-soon,
+.mq-pill.is-paused,
+.gc .mq-pill.hm-status.is-paused {
+  color: var(--amber, #ffb547);
+  border: 1px solid rgba(255, 181, 71, 0.5);
+}
+.mq-clk {
+  margin-left: auto;
+  background: rgba(5, 5, 6, 0.9);
+  color: #fff;
+  font-family: var(--f-num);
+}
+.mq-sc {
+  position: absolute;
+  bottom: 10px;
+  color: #fff;
+  font: 800 38px/1 var(--f-disp);
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    -2px -2px 0 rgba(5, 5, 6, 0.92),
+    2px -2px 0 rgba(5, 5, 6, 0.92),
+    -2px 2px 0 rgba(5, 5, 6, 0.92),
+    2px 2px 0 rgba(5, 5, 6, 0.92),
+    0 2px 0 #000;
+  transform: translateX(-50%);
+}
+.mq-sc.l {
+  left: 25%;
+}
+.mq-sc.r {
+  left: 79%;
+}
+.mq-sc.lose {
+  color: #bdb9b0;
+}
+.mq-when {
+  position: absolute;
+  right: 8px;
+  bottom: 12px;
+  left: 8px;
+  color: #fff;
+  font: 800 14px/1.2 var(--f-num);
+  text-align: center;
+  text-shadow:
+    -1px -1px 0 #000,
+    1px -1px 0 #000,
+    -1px 1px 0 #000,
+    1px 1px 0 #000;
+}
+.mq-info {
+  display: grid;
+  gap: 4px;
+  padding: 8px 2px 0;
+}
+.mq-title {
+  display: flex;
+  gap: 4px;
+  align-items: flex-start;
+}
+.mq-open {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: 800 13px/1.25 var(--f-ui);
+  text-align: left;
+}
+.mq-open .mq-nm {
+  display: inline;
+}
+.mq-open .at {
+  color: var(--mut);
+  font-weight: 600;
+}
+/* 24px: the WCAG 2.2 minimum target size (2.5.8). */
+.gc.marquee .hm-star {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+.mq-sub {
+  position: relative;
+  /* Tall enough for the 30px hover controls, so they sit under the team names
+     instead of covering them. */
+  min-height: 34px;
+  color: var(--ink-2);
+  font: 600 12px/1.35 var(--f-ui);
+}
+.mq-reason {
+  margin-right: 6px;
+  color: var(--tally, #ff5247);
+  font-weight: 800;
+}
+/* Watch · select · ⋮ replace the sub line on hover or focus (T2). Hidden, they are not rendered,
+   so they are out of the tab order and the accessibility tree (`display`, not `opacity`; the
+   select word sets its own `visibility`, so that can't hide it). Focus on the card shows them, so
+   Tab reaches them from there. They fill this row, under the names, with an even gap. */
+.mq-hover {
+  position: absolute;
+  inset: 0;
+  display: none;
+  gap: 10px;
+  align-items: center;
+}
+.mq-hover .sel {
+  margin-left: 0;
+}
+.gc.marquee:hover .mq-hover,
+.gc.marquee:focus-within .mq-hover {
+  display: flex;
+}
+.gc.marquee:hover .mq-rest,
+.gc.marquee:hover .mq-reason,
+.gc.marquee:focus-within .mq-rest,
+.gc.marquee:focus-within .mq-reason {
+  visibility: hidden;
+}
+.mq-hints {
+  display: none;
+  gap: 8px;
+  margin: 6px 0 0;
+  color: var(--focus, #fff1cc);
+  font: 700 10px/1 var(--f-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+html.ez-pad .gc.marquee:focus .mq-hints {
+  display: flex;
+}
+.fav-idle {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 0 0 8px;
+  color: var(--mut);
+  font: 700 13px var(--f-ui);
+}
+.home-league.is-off:focus-visible {
+  outline: 4px solid var(--focus);
+  outline-offset: 4px;
 }

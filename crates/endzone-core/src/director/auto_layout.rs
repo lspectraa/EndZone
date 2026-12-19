@@ -32,9 +32,13 @@
 //! Scores and the margin are compared in tenths (integers), the rail's own precision, so float
 //! noise in two rounded values can't decide it.
 //!
-//! **Settle.** While the same games stay in play, a new style shows only after it has been wanted
-//! for [`AutoLayoutConfig::settle_ms`]; a change in which games are in play applies at once (the
-//! layout is changing anyway). Pure and deterministic, on the engine clock.
+//! **Settle.** A new style, and a game leaving the grid (a commercial, while the featured game
+//! stays the same), shows only after it has been wanted for [`AutoLayoutConfig::settle_ms`].
+//! A game that comes back, including a manual "It's back", joins the grid on that tick so it
+//! does not drop out of the layout or leave a headline filler in its place. A change of the
+//! featured game applies the layout on the same tick, so the picture and the audio move
+//! together. Adding or removing a stream applies at once (the board itself changed). Pure and
+//! deterministic, on the engine clock.
 
 use super::config::{AutoLayoutConfig, DirectorConfig};
 use crate::engine::UiSnapshot;
@@ -106,42 +110,141 @@ pub fn in_play(snap: &UiSnapshot) -> Vec<(u8, Option<f32>)> {
     out
 }
 
+/// What Auto should draw: the shape, and the tiles that size the named layout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoLayoutPick {
+    pub style: AutoStyle,
+    /// Tile indexes that count toward the layout (live, likely break, final), after the wait.
+    /// A game that just became live is already in this set.
+    pub on: Vec<u8>,
+}
+
+/// The style and sizing set currently on screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Shown {
+    style: AutoStyle,
+    on: Vec<u8>,
+    /// Every tile that has a stream. A change here is a stream added or removed.
+    board: Vec<u8>,
+    /// The featured game when this layout was shown. A change moves the layout with the audio.
+    featured: Option<u8>,
+}
+
 /// Per-engine state for the settle time.
 #[derive(Debug, Clone, Default)]
 pub struct AutoLayout {
-    /// The style on screen and the games in play it was decided for.
-    shown: Option<(AutoStyle, Vec<u8>)>,
-    /// A different style wanted since this time (same games in play).
-    pending: Option<(AutoStyle, Millis)>,
+    shown: Option<Shown>,
+    /// A different style or sizing set, wanted since this time, for the same streams.
+    pending: Option<(AutoStyle, Vec<u8>, Millis)>,
+}
+
+/// Tiles that have a stream, in tile order.
+fn board_of(snap: &UiSnapshot) -> Vec<u8> {
+    let mut tiles: Vec<u8> = snap
+        .tiles
+        .iter()
+        .filter(|t| t.source.is_some())
+        .map(|t| t.index)
+        .collect();
+    tiles.sort_unstable();
+    tiles
+}
+
+/// Tiles that size Auto's grid. The same rule as the UI's `autoPresence` === `on`: live, likely
+/// break, and final. A commercial, halftime, intermission, or delay does not, even when the
+/// tile is pinned (a pin fills a spare slot in the UI). A stream with commercial detection off,
+/// or a linear channel, is already live via [`crate::engine::TileView::layout_state`].
+fn sizing_on(snap: &UiSnapshot) -> Vec<u8> {
+    let mut tiles: Vec<u8> = snap
+        .tiles
+        .iter()
+        .filter(|t| t.source.is_some())
+        .filter(|t| {
+            matches!(
+                t.layout_state(),
+                BreakState::Live | BreakState::LikelyBreak | BreakState::Final
+            )
+        })
+        .map(|t| t.index)
+        .collect();
+    tiles.sort_unstable();
+    tiles
 }
 
 impl AutoLayout {
-    /// The style for this snapshot.
-    pub fn tick(&mut self, snap: &UiSnapshot, cfg: &DirectorConfig) -> AutoStyle {
-        let play = in_play(snap);
-        let tiles: Vec<u8> = play.iter().map(|(t, _)| *t).collect();
-        let scores: Vec<f32> = play.iter().filter_map(|(_, s)| *s).collect();
-        let want = style_for(&scores, cfg.hysteresis.margin);
+    fn show(
+        &mut self,
+        style: AutoStyle,
+        on: Vec<u8>,
+        board: Vec<u8>,
+        featured: Option<u8>,
+    ) -> AutoLayoutPick {
+        self.shown = Some(Shown {
+            style,
+            on: on.clone(),
+            board,
+            featured,
+        });
+        self.pending = None;
+        AutoLayoutPick { style, on }
+    }
+
+    /// The style and the tiles that size the grid for this snapshot.
+    pub fn tick(&mut self, snap: &UiSnapshot, cfg: &DirectorConfig) -> AutoLayoutPick {
+        let board = board_of(snap);
+        let want_on = sizing_on(snap);
+        let scores: Vec<f32> = in_play(snap).iter().filter_map(|(_, s)| *s).collect();
+        let want_style = style_for(&scores, cfg.hysteresis.margin);
         let settle = AutoLayoutConfig::SETTLE.clamp(cfg.auto_layout.settle_ms);
         let now = snap.now;
-        let same_games = self.shown.as_ref().is_some_and(|(_, set)| *set == tiles);
-        let current = self.shown.as_ref().map(|(s, _)| *s);
-        if !same_games || current == Some(want) {
-            self.shown = Some((want, tiles));
-            self.pending = None;
-            return want;
+        let featured = snap.featured;
+        let same_board = self.shown.as_ref().is_some_and(|s| s.board == board);
+        let featured_moved = self.shown.as_ref().is_some_and(|s| s.featured != featured);
+        // A stream was added or removed, or the director switched games: the layout applies
+        // on this tick so the picture changes with the audio.
+        if !same_board || featured_moved {
+            return self.show(want_style, want_on, board, featured);
         }
-        let since = match self.pending {
-            Some((p, since)) if p == want => since,
+        let (style_now, on_now) = {
+            let shown = self
+                .shown
+                .as_ref()
+                .expect("same board means a layout is already showing");
+            (shown.style, shown.on.clone())
+        };
+        // A game that is live now joins immediately. Removals stay until the wait ends, so a
+        // commercial does not shrink the grid, and "It's back" does not drop the tile.
+        let mut showing = on_now.clone();
+        for tile in &want_on {
+            if !showing.contains(tile) {
+                showing.push(*tile);
+            }
+        }
+        showing.sort_unstable();
+        if style_now == want_style && showing == want_on {
+            let shown = self.shown.as_mut().expect("shown");
+            shown.on = showing.clone();
+            shown.featured = featured;
+            self.pending = None;
+            return AutoLayoutPick {
+                style: style_now,
+                on: showing,
+            };
+        }
+        let since = match &self.pending {
+            Some((style, on, since)) if *style == want_style && *on == want_on => *since,
             _ => now,
         };
         if now.saturating_sub(since) >= settle {
-            self.shown = Some((want, tiles));
-            self.pending = None;
-            want
-        } else {
-            self.pending = Some((want, since));
-            current.unwrap_or(want)
+            return self.show(want_style, want_on, board, featured);
+        }
+        self.pending = Some((want_style, want_on, since));
+        let shown = self.shown.as_mut().expect("shown");
+        shown.on = showing.clone();
+        shown.featured = featured;
+        AutoLayoutPick {
+            style: style_now,
+            on: showing,
         }
     }
 }
@@ -271,6 +374,9 @@ mod tests {
                     kept: false,
                     had_audio: false,
                     screen_clock: None,
+                    closes_at: None,
+                    close_total_ms: None,
+                    sample_ms: 0,
                 }
             })
             .collect();
@@ -308,10 +414,15 @@ mod tests {
             scores,
             toasts: vec![],
             news: vec![],
+            news_rev: 0,
+            detail_rev: 0,
             clips: vec![],
             data_status: None,
             slots: None,
             auto_style: AutoStyle::default(),
+            auto_on: Vec::new(),
+            league_marks: Vec::new(),
+            news_teams: Vec::new(),
         }
     }
 
@@ -333,10 +444,34 @@ mod tests {
             vec![(0, Some(50.0)), (1, Some(45.0)), (5, None)]
         );
         // The commercial's 90 doesn't make the live games look small: they are close, so grid.
-        assert_eq!(AutoLayout::default().tick(&s, &cfg(M, 0)), AutoStyle::Grid);
+        assert_eq!(
+            AutoLayout::default().tick(&s, &cfg(M, 0)).style,
+            AutoStyle::Grid
+        );
         let mut no_source = s.clone();
         no_source.tiles[0].source = None;
         assert_eq!(in_play(&no_source).len(), 2);
+    }
+
+    #[test]
+    fn a_pinned_commercial_halftime_or_intermission_does_not_size_the_grid() {
+        let mut s = snap(
+            0,
+            &[
+                (0, BreakState::Break, Some(10.0)),
+                (1, BreakState::Live, Some(40.0)),
+                (2, BreakState::Halftime, Some(10.0)),
+                (3, BreakState::Intermission, Some(10.0)),
+                (4, BreakState::Delay, Some(10.0)),
+            ],
+        );
+        s.tiles[0].pinned = true;
+        s.tiles[2].pinned = true;
+        s.tiles[3].pinned = true;
+        s.tiles[4].pinned = true;
+        let pick = AutoLayout::default().tick(&s, &cfg(12.0, 0));
+        assert_eq!(pick.on, vec![1]);
+        assert_eq!(pick.style, AutoStyle::MainPlus);
     }
 
     /// The engine never sends a commercial for a stream with commercial detection off or a
@@ -418,29 +553,153 @@ mod tests {
                 ],
             )
         };
-        assert_eq!(a.tick(&close(0), &c), AutoStyle::Grid, "first look applies");
         assert_eq!(
-            a.tick(&apart(1_000), &c),
+            a.tick(&close(0), &c).style,
+            AutoStyle::Grid,
+            "first look applies"
+        );
+        assert_eq!(
+            a.tick(&apart(1_000), &c).style,
             AutoStyle::Grid,
             "one tick is a flicker"
         );
-        assert_eq!(a.tick(&close(2_000), &c), AutoStyle::Grid);
-        assert_eq!(a.tick(&apart(3_000), &c), AutoStyle::Grid);
-        assert_eq!(a.tick(&apart(7_000), &c), AutoStyle::Grid, "4 s wanted");
-        assert_eq!(a.tick(&apart(8_000), &c), AutoStyle::MainPlus, "5 s wanted");
-        // A game goes to commercial: a different set of games, so the new style shows at once.
-        let fewer = snap(
-            9_000,
+        assert_eq!(a.tick(&close(2_000), &c).style, AutoStyle::Grid);
+        assert_eq!(a.tick(&apart(3_000), &c).style, AutoStyle::Grid);
+        assert_eq!(
+            a.tick(&apart(7_000), &c).style,
+            AutoStyle::Grid,
+            "4 s wanted"
+        );
+        assert_eq!(
+            a.tick(&apart(8_000), &c).style,
+            AutoStyle::MainPlus,
+            "5 s wanted"
+        );
+        // A game goes to commercial. The streams are the same, so this waits: the grid does not
+        // drop that tile, or change shape, on the tick the break starts.
+        let fewer_at = |now| {
+            snap(
+                now,
+                &[
+                    (0, BreakState::Break, Some(80.0)),
+                    (1, BreakState::Live, Some(55.0)),
+                    (2, BreakState::Live, Some(52.0)),
+                ],
+            )
+        };
+        let held = a.tick(&fewer_at(9_000), &c);
+        assert_eq!(held.style, AutoStyle::MainPlus);
+        assert_eq!(held.on, vec![0, 1, 2]);
+        assert_eq!(
+            a.tick(&fewer_at(13_000), &c).on,
+            vec![0, 1, 2],
+            "4 s of break"
+        );
+        let dropped = a.tick(&fewer_at(14_000), &c);
+        assert_eq!(dropped.on, vec![1, 2], "5 s of break");
+        assert_eq!(dropped.style, AutoStyle::Grid);
+        // A stream leaving the board applies at once, wait or not.
+        let mut gone = fewer_at(15_000);
+        gone.tiles.retain(|t| t.index != 2);
+        let removed = a.tick(&gone, &c);
+        assert_eq!(removed.on, vec![1]);
+        // No settle at all: every change applies on the tick it is wanted.
+        let mut now = AutoLayout::default();
+        assert_eq!(now.tick(&close(0), &cfg(M, 0)).style, AutoStyle::Grid);
+        assert_eq!(now.tick(&apart(1), &cfg(M, 0)).style, AutoStyle::MainPlus);
+        let broke = now.tick(&fewer_at(2), &cfg(M, 0));
+        assert_eq!(broke.on, vec![1, 2]);
+        assert_eq!(broke.style, AutoStyle::Grid);
+    }
+
+    #[test]
+    fn a_featured_change_moves_the_layout_with_the_audio() {
+        let c = cfg(M, 5_000);
+        let mut a = AutoLayout::default();
+        let close = |now, featured| {
+            let mut s = snap(
+                now,
+                &[
+                    (0, BreakState::Live, Some(60.0)),
+                    (1, BreakState::Live, Some(55.0)),
+                    (2, BreakState::Live, Some(52.0)),
+                ],
+            );
+            s.featured = featured;
+            s
+        };
+        let apart = |now, featured| {
+            let mut s = snap(
+                now,
+                &[
+                    (0, BreakState::Live, Some(80.0)),
+                    (1, BreakState::Live, Some(55.0)),
+                    (2, BreakState::Live, Some(52.0)),
+                ],
+            );
+            s.featured = featured;
+            s
+        };
+        assert_eq!(a.tick(&close(0, Some(0)), &c).style, AutoStyle::Grid);
+        assert_eq!(
+            a.tick(&apart(1_000, Some(0)), &c).style,
+            AutoStyle::Grid,
+            "the same featured game still waits"
+        );
+        let cut = a.tick(&apart(1_500, Some(1)), &c);
+        assert_eq!(
+            cut.style,
+            AutoStyle::MainPlus,
+            "a new featured game changes the layout on that tick"
+        );
+        assert_eq!(cut.on, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn a_game_that_comes_back_joins_the_layout_at_once() {
+        let c = cfg(M, 5_000);
+        let mut a = AutoLayout::default();
+        let start = snap(
+            0,
             &[
-                (0, BreakState::Break, Some(80.0)),
+                (0, BreakState::Live, Some(60.0)),
+                (1, BreakState::Live, Some(55.0)),
+                (2, BreakState::Break, Some(52.0)),
+            ],
+        );
+        assert_eq!(a.tick(&start, &c).on, vec![0, 1]);
+        // Manual "It's back", or the scorebug returning: the tile is live again.
+        let back = snap(
+            400,
+            &[
+                (0, BreakState::Live, Some(60.0)),
                 (1, BreakState::Live, Some(55.0)),
                 (2, BreakState::Live, Some(52.0)),
             ],
         );
-        assert_eq!(a.tick(&fewer, &c), AutoStyle::Grid);
-        // No settle at all: every change applies on the tick it is wanted.
-        let mut now = AutoLayout::default();
-        assert_eq!(now.tick(&close(0), &cfg(M, 0)), AutoStyle::Grid);
-        assert_eq!(now.tick(&apart(1), &cfg(M, 0)), AutoStyle::MainPlus);
+        assert_eq!(
+            a.tick(&back, &c).on,
+            vec![0, 1, 2],
+            "the returning game stays on the grid"
+        );
+        // Leaving still waits while the featured game stays the same.
+        let gone = snap(
+            800,
+            &[
+                (0, BreakState::Live, Some(60.0)),
+                (1, BreakState::Live, Some(55.0)),
+                (2, BreakState::Break, Some(52.0)),
+            ],
+        );
+        assert_eq!(a.tick(&gone, &c).on, vec![0, 1, 2]);
+        let later = snap(
+            5_800,
+            &[
+                (0, BreakState::Live, Some(60.0)),
+                (1, BreakState::Live, Some(55.0)),
+                (2, BreakState::Break, Some(52.0)),
+            ],
+        );
+        assert_eq!(a.tick(&later, &c).on, vec![0, 1]);
     }
 }

@@ -56,7 +56,13 @@ export function TeamLogo({ team, size = 28, src, sticker = false, tone, classNam
   const showImg = url != null && broken !== url;
   const measured = useLogoTone(tone || !showImg ? null : url);
   const resolved = showImg ? (tone ?? measured) : null;
-  const cls = ['lg', sticker ? 'sticker' : '', showImg ? 'has' : '', resolved ? `tone-${resolved}` : '', className]
+  const cls = [
+    'lg',
+    sticker ? 'sticker' : '',
+    showImg ? 'has' : '',
+    resolved ? `tone-${resolved}` : '',
+    className,
+  ]
     .filter(Boolean)
     .join(' ');
   return (

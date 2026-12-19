@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { slotsView, tile } from '../../test/fixtures';
 import type { TileView } from '../../types';
 import {
+  batchRoom,
   displayOrder,
   guardOf,
+  handoffTarget,
+  isRequired,
   MAX_MOBILE_TILES,
   resolveLayout,
   setSlots,
@@ -80,6 +83,47 @@ describe('tileSlots adapter', () => {
     expect(setSlots(9, [])).toMatchObject({ capacity: MAX_MOBILE_TILES });
     expect(setSlots(0, [])).toMatchObject({ capacity: 1 });
     expect(setSlots(2.4, [])).toMatchObject({ capacity: 2 });
+  });
+});
+
+describe('taking the listening or program tile off screen', () => {
+  const finalBrk = { ...tile(0, 'g').brk, state: 'final' as const, muted: true };
+
+  it('hands off to the best other tile on screen, never a final first', () => {
+    const view = slotsView([50, 70, 90, 30, 99], [0, 1, 2, 3]);
+    const tiles = [0, 1, 2, 3, 4].map((i) => tile(i, `g${i}`, i === 2 ? { brk: finalBrk } : {}));
+    expect(handoffTarget(view, tiles, 0)).toBe(1);
+    expect(handoffTarget(view, tiles, 1)).toBe(0);
+  });
+
+  it('falls back to the best game off screen, and to null when there is none', () => {
+    const tiles = [0, 1, 2].map((i) => tile(i, `g${i}`));
+    expect(handoffTarget(slotsView([50, 20, 40], [0]), tiles, 0)).toBe(2);
+    expect(handoffTarget(slotsView([50], [0]), tiles.slice(0, 1), 0)).toBeNull();
+    expect(handoffTarget(null, tiles, 0)).toBeNull();
+  });
+
+  it('knows which tiles the core keeps on screen', () => {
+    expect(isRequired(2, 1, 2)).toBe(true);
+    expect(isRequired(2, 1, 1)).toBe(true);
+    expect(isRequired(null, 1, 1)).toBe(true);
+    expect(isRequired(2, 1, 0)).toBe(false);
+  });
+
+  it('counts the screens a batch add can fill without replacing its own picks (2026-12-12 E3)', () => {
+    const s = [80, 70, 60, 50, 40, 30];
+    // Four screens, audio on 0 and program on 1: two picks fit.
+    expect(batchRoom(slotsView(s, [0, 1, 2, 3]), 0, 1)).toBe(2);
+    // The program has the audio: three.
+    expect(batchRoom(slotsView(s, [0, 1, 2, 3]), null, 0)).toBe(3);
+    // A pin holds its screen too; free screens count as room.
+    expect(batchRoom(slotsView(s, [0, 1, 2, 3], { pins: [3] }), 0, 1)).toBe(1);
+    expect(batchRoom(slotsView(s, [0, 1], { capacity: 4 }), 0, 1)).toBe(2);
+    expect(batchRoom(slotsView(s, [0], { capacity: 4 }), null, 0)).toBe(3);
+    // Mobile data caps the screens; Single leaves none beside the program.
+    expect(batchRoom(slotsView(s, [0, 1], { capacity: 2 }), 0, 1)).toBe(0);
+    expect(batchRoom(slotsView(s, [0], { capacity: 1 }), null, 0)).toBe(0);
+    expect(batchRoom(null, 0, 1)).toBe(MAX_MOBILE_TILES);
   });
 });
 

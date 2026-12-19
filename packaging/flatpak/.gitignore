@@ -1,0 +1,6 @@
+# Build inputs and outputs for the Flatpak (docs/STEAM_DECK.md)
+*.deb
+*.flatpak
+build-dir/
+repo/
+.flatpak-builder/

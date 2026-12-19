@@ -6,6 +6,9 @@ import { STREAM_ERRORS } from '../players/hlsPlayer';
 import type { GameView, TileView } from '../types';
 import { TeamLogo } from '../components/TeamLogo';
 import { Icon } from './parts';
+import { countdownLabel, lastMinuteLine, remaining, spokenCountdown } from '../lib/finals';
+import { breakKind, BREAK_KINDS } from '../lib/multiview';
+import type { PictureMode } from '../lib/picture';
 import { breakClock, isCommercial, UNPLAYABLE_TEXT, unplayable } from './lib/view';
 
 /** Where a tile is drawn. `hidden` keeps it playing (and heard) without taking space. */
@@ -18,6 +21,14 @@ export interface TileHandlers {
   onKeep: (tile: number) => void;
   onSwapLive: (tile: number) => void;
   onRemove: (tile: number) => void;
+  /** "Not a break" on a likely break. */
+  onNotBreak: (tile: number) => void;
+  /** The audio chip with the director off: mute this tile, or listen to it. */
+  onAudio: (tile: number) => void;
+  /** Listen to another game (the break band's shortcut). */
+  onListen: (tile: number) => void;
+  /** The error card's Sources button. */
+  onSources: () => void;
   /** A decoded frame for the commercial check and the scorebug reader. */
   onFrame: (tile: number, frame: CapturedFrame) => Promise<unknown>;
   /** The stream failed: try another source. Rejects when none is left. */
@@ -37,7 +48,6 @@ interface Props extends TileHandlers {
   now: number;
   masterVolume: number;
   masterMuted: boolean;
-  spoilerFree: boolean;
   /** Sample frames at this interval; null stops sampling (app hidden, PiP). */
   sampleMs: number | null;
   /** Cap the height (mobile data 720p cap, quality menu). */
@@ -47,6 +57,14 @@ interface Props extends TileHandlers {
   promoted: boolean;
   /** One game fills the screen: no program frame, corner flag, or audio chip. */
   bare: boolean;
+  /** Audio follows the director, so the audio chip only shows where it is. */
+  directorOn: boolean;
+  /** How the picture is scaled (Picture menu); null for tiles without a picture. */
+  crop: PictureMode | null;
+  /** Closed captions on the stream that is heard. */
+  captions: boolean;
+  /** The best live game to listen to during this tile's break, or null. */
+  listenTo: { tile: number; label: string } | null;
 }
 
 const LONG_PRESS_MS = 500;
@@ -132,7 +150,10 @@ export function MobileTile(p: Props) {
   // Commercial check and scorebug: sample decoded frames while the app is in front.
   const kind = t.source?.kind.kind;
   const sample =
-    p.sampleMs != null && t.detection === 'data_and_scorebug' && (kind === 'stream_url' || kind === 'tuner');
+    p.sampleMs != null &&
+    t.detection === 'data_and_scorebug' &&
+    !t.linear &&
+    (kind === 'stream_url' || kind === 'tuner');
   useEffect(() => {
     const pl = player.current;
     if (!sample || p.sampleMs == null || pl?.backend !== 'hls' || !pl.captureFrame) return;
@@ -159,6 +180,7 @@ export function MobileTile(p: Props) {
     pl.setVolume(p.masterVolume / 100);
     pl.setQuality(role === 'main' || role === 'pip' ? 'featured' : 'small');
     pl.setMaxHeight?.(p.maxHeight);
+    pl.setCaptions?.(p.captions && t.audible);
     if (pl instanceof DemoFieldPlayer) pl.update(g ?? null, commercial);
   });
 
@@ -207,7 +229,11 @@ export function MobileTile(p: Props) {
   ]
     .filter(Boolean)
     .join(' ');
-  const style = { order: p.position } as CSSProperties;
+  const style = {
+    order: p.position,
+    ...(size ? { '--tile-w': `${size.w}px`, '--tile-h': `${size.h}px` } : {}),
+  } as CSSProperties;
+  const bk = breakKind(t);
 
   return (
     <div
@@ -216,11 +242,12 @@ export function MobileTile(p: Props) {
       style={style}
       data-tile={t.index}
       data-pos={p.position}
+      data-crop={p.crop ?? undefined}
       role={role === 'hidden' ? undefined : 'button'}
       tabIndex={role === 'hidden' || role === 'pip' ? -1 : 0}
       aria-hidden={role === 'hidden' ? true : undefined}
       inert={role === 'hidden' ? true : undefined}
-      aria-label={role === 'hidden' ? undefined : tileAriaLabel(t, g, p.spoilerFree)}
+      aria-label={role === 'hidden' ? undefined : tileAriaLabel(t, g)}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -267,7 +294,7 @@ export function MobileTile(p: Props) {
           <b>{UNPLAYABLE_TEXT[blocked]}</b>
         </div>
       )}
-      {role !== 'pip' && g && <Bug t={t} g={g} small={small} spoilerFree={p.spoilerFree} />}
+      {role !== 'pip' && g && <Bug t={t} g={g} small={small} />}
       {role !== 'pip' && !g && t.source && (
         <div className="m-bug">
           <span className="num">{t.index + 1}</span>
@@ -275,7 +302,14 @@ export function MobileTile(p: Props) {
         </div>
       )}
       {role !== 'pip' && !p.bare && (
-        <AudioChip t={t} listening={p.listening} masterMuted={p.masterMuted} small={small} />
+        <AudioChip
+          t={t}
+          listening={p.listening}
+          masterMuted={p.masterMuted}
+          small={small}
+          directorOn={p.directorOn}
+          onAudio={p.onAudio}
+        />
       )}
       {p.pinned && role !== 'pip' && (
         <span className="m-pinb" title="Pinned">
@@ -288,39 +322,49 @@ export function MobileTile(p: Props) {
           Director · in
         </span>
       )}
-      {role !== 'pip' && commercial && (
-        <div className={`m-l3${small ? ' sm' : ''}`}>
-          <span className="m-l3-t">{small ? 'Break' : 'Commercial break'}</span>
+      {role !== 'pip' && bk && (
+        <div className={`m-l3${small ? ' sm' : ''}`} data-kind={bk}>
+          <span className="m-l3-t">{small ? BREAK_KINDS[bk].short : BREAK_KINDS[bk].long}</span>
           <span className="m-l3-c">{breakClock(t, p.now)}</span>
           <button type="button" className="m-l3-b" onClick={() => p.onItsBack(t.index)}>
             It’s back<span className="sr-only">, tile {t.index + 1}</span>
           </button>
         </div>
       )}
-      {role !== 'pip' && !commercial && (st === 'halftime' || st === 'intermission' || st === 'delay') && (
-        <span className="m-chip">
-          {st === 'delay' ? 'Weather delay' : st === 'halftime' ? 'Halftime' : 'Intermission'}
+      {role !== 'pip' && st === 'likely_break' && (
+        <LikelyBreak t={t} small={small} onNotBreak={() => p.onNotBreak(t.index)} />
+      )}
+      {role === 'main' && st === 'final' && g && (
+        <FinalCard t={t} g={g} now={p.now} onKeep={p.onKeep} onSwap={p.onSwapLive} onRemove={p.onRemove} />
+      )}
+      {small && st === 'final' && (
+        <span className="m-finplate">
+          {t.kept
+            ? 'Final · kept'
+            : t.closesAt != null
+              ? `Final · ${countdownLabel(remaining(p.now, t.closesAt))}`
+              : 'Final'}
+          {(t.kept || t.closesAt != null) && (
+            <button type="button" onClick={() => p.onRemove(t.index)}>
+              {t.kept ? 'Close' : 'Close now'}
+              <span className="sr-only">, tile {t.index + 1}</span>
+            </button>
+          )}
         </span>
       )}
-      {role !== 'pip' && st === 'likely_break' && <span className="m-chip am">Likely break</span>}
-      {role === 'main' && st === 'final' && g && (
-        <FinalCard
-          t={t}
-          g={g}
-          spoilerFree={p.spoilerFree}
-          onKeep={p.onKeep}
-          onSwap={p.onSwapLive}
-          onRemove={p.onRemove}
-        />
-      )}
-      {small && st === 'final' && <span className="m-finplate">{t.kept ? 'Final · kept' : 'Final'}</span>}
       {error && (
         <div className="m-note err" role="status">
           <b>Stream won’t play</b>
           <span>{error}</span>
-          <button type="button" className="m-btn sm" onClick={() => setAttempt((n) => n + 1)}>
-            Retry
-          </button>
+          <span className="m-note-a">
+            <button type="button" className="m-btn sm" onClick={() => setAttempt((n) => n + 1)}>
+              Retry
+            </button>
+            <button type="button" className="m-btn sm ghost" onClick={p.onSources}>
+              <Icon name="plug" />
+              Sources
+            </button>
+          </span>
         </div>
       )}
     </div>
@@ -328,18 +372,8 @@ export function MobileTile(p: Props) {
 }
 
 /** Score bug: number (+ PGM), team slabs with marks and scores, clock; situation under it on big tiles. */
-function Bug({
-  t,
-  g,
-  small,
-  spoilerFree,
-}: {
-  t: TileView;
-  g: GameView;
-  small: boolean;
-  spoilerFree: boolean;
-}) {
-  const hide = spoilerFree || !!g.scorePending || g.status === 'scheduled';
+function Bug({ t, g, small }: { t: TileView; g: GameView; small: boolean }) {
+  const hide = !!g.scorePending || g.status === 'scheduled';
   const st = t.brk.state;
   const clock = st === 'final' ? 'FINAL' : t.screenClock || g.clockLabel;
   const team = (tm: GameView['home'], s: number, o: number) => (
@@ -367,26 +401,82 @@ function Bug({
   );
 }
 
+/**
+ * The listening tile's audio state. With the director on it only shows where the audio is (as on
+ * the desktop); with it off, pressing it mutes this tile or, when nothing is heard, listens to it.
+ */
 function AudioChip({
   t,
   listening,
   masterMuted,
   small,
+  directorOn,
+  onAudio,
 }: {
   t: TileView;
   listening: boolean;
   masterMuted: boolean;
   small: boolean;
+  directorOn: boolean;
+  onAudio: (tile: number) => void;
 }) {
   if (!listening) return null;
   const autoMuted = t.brk.muted && !(t.brk.state === 'final' && t.kept);
-  const muted = autoMuted || masterMuted;
-  const text = masterMuted ? 'Muted' : autoMuted ? 'Auto-muted' : 'Audio';
-  return (
+  // `clear_audio` (Mute) leaves nothing heard while this tile stays the listening one.
+  const cleared = !t.audible && !autoMuted;
+  const muted = autoMuted || masterMuted || cleared;
+  const text = masterMuted ? 'Muted' : autoMuted ? 'Auto-muted' : cleared ? 'Muted' : 'Audio';
+  const chip = (
     <span className={`m-aud${muted ? ' off' : ''}`}>
       <Icon name={muted ? 'muted' : 'speaker'} />
       {small ? <span className="sr-only">{text}</span> : <span>{text}</span>}
     </span>
+  );
+  if (directorOn) return chip;
+  return (
+    <button
+      type="button"
+      className="m-audb"
+      aria-pressed={t.audible}
+      aria-label={
+        t.audible
+          ? `Audio on tile ${t.index + 1}${masterMuted ? ', all streams muted' : ''}. Press to mute this tile`
+          : `Listen to tile ${t.index + 1}`
+      }
+      onClick={() => onAudio(t.index)}
+    >
+      {chip}
+    </button>
+  );
+}
+
+/** Likely break: low confidence never mutes (R4). "Not a break" tells the detector it is play. */
+function LikelyBreak({ t, small, onNotBreak }: { t: TileView; small: boolean; onNotBreak: () => void }) {
+  const why = t.brk.chip.replace(/^Likely break\s*·\s*/i, '');
+  if (small) {
+    return (
+      <button
+        type="button"
+        className="m-likely sm"
+        aria-label={`Likely break on tile ${t.index + 1}. Not a break`}
+        onClick={onNotBreak}
+      >
+        <i aria-hidden="true" />
+        Not a break
+      </button>
+    );
+  }
+  return (
+    <div className="m-likely" role="status">
+      <i aria-hidden="true" />
+      <span>
+        Likely break
+        <small>{why ? `${why} · ` : ''}sound stays on</small>
+      </span>
+      <button type="button" className="m-l3-b" onClick={onNotBreak}>
+        Not a break<span className="sr-only">, tile {t.index + 1}</span>
+      </button>
+    </div>
   );
 }
 
@@ -394,27 +484,37 @@ function AudioChip({
 function FinalCard({
   t,
   g,
-  spoilerFree,
+  now,
   onKeep,
   onSwap,
   onRemove,
 }: {
   t: TileView;
   g: GameView;
-  spoilerFree: boolean;
+  now: number;
   onKeep: (tile: number) => void;
   onSwap: (tile: number) => void;
   onRemove: (tile: number) => void;
 }) {
   const win = g.homeScore === g.awayScore ? null : g.homeScore > g.awayScore ? g.home : g.away;
   const by = Math.abs(g.homeScore - g.awayScore);
-  const line = spoilerFree ? 'Final' : win ? `${win.abbr} by ${by}` : 'Tied';
+  const line = win ? `${win.abbr} by ${by}` : 'Tied';
+  const left = t.closesAt != null && !t.kept ? remaining(now, t.closesAt) : null;
+  const clock = left != null ? countdownLabel(left) : null;
   return (
     <div className="m-final" role="group" aria-label={`Final, tile ${t.index + 1}`}>
       <div className="m-final-h">
         <b>Final</b>
         <span>{line}</span>
+        {clock && left != null && (
+          <span role="timer" aria-live="off" aria-label={`Closes in ${spokenCountdown(left)}`}>
+            <span aria-hidden="true">{clock}</span>
+          </span>
+        )}
       </div>
+      <span className="sr-only" aria-live="polite">
+        {lastMinuteLine(t.index, left)}
+      </span>
       <p>
         {t.kept
           ? 'You kept this stream on.'
@@ -430,7 +530,7 @@ function FinalCard({
           Swap in live
         </button>
         <button type="button" className="m-btn sm ghost" onClick={() => onRemove(t.index)}>
-          Remove
+          {clock ? 'Close now' : 'Remove'}
         </button>
       </div>
     </div>

@@ -3,20 +3,20 @@ import type { BaseballView, BreakState, GameView, Sport, TileView } from '../typ
 export function sportLabel(sport: Sport | undefined): string {
   switch (sport) {
     case 'hockey':
-      return 'Hockey';
+      return 'NHL';
     case 'basketball':
-      return 'Basketball';
+      return 'NBA';
     case 'college_basketball':
-      return 'College basketball';
+      return "NCAA Men's Basketball";
     case 'soccer':
-      return 'Soccer';
+      return 'Premier League';
     case 'pro_football':
-      return 'Pro football';
+      return 'NFL';
     case 'baseball':
-      return 'Baseball';
+      return 'MLB';
     case 'college_football':
     case undefined:
-      return 'College football';
+      return 'NCAA Football';
     default: {
       const never: never = sport;
       return never;
@@ -42,7 +42,6 @@ export function ageWords(ms: number): string {
 const START_TIME: Intl.DateTimeFormatOptions = {
   hour: 'numeric',
   minute: '2-digit',
-  timeZoneName: 'short',
 };
 
 function sameLocalDay(ms: number, now: number): boolean {
@@ -52,8 +51,8 @@ function sameLocalDay(ms: number, now: number): boolean {
 }
 
 /**
- * Kickoff or first pitch in the viewer's timezone. Today is just the time ("7:05 PM MST").
- * Another day leads with the date. Missing times stay "Time TBD".
+ * Kickoff or first pitch in the viewer's local time, without a timezone abbreviation.
+ * Today is just the time ("7:05 PM"). Another day leads with the date. Missing times stay "Time TBD".
  */
 export function kickoffLabel(startsAt: number | null | undefined, now = Date.now()): string {
   if (startsAt == null) return 'Time TBD';
@@ -94,18 +93,19 @@ export function gameOff(state: BreakState): boolean {
   }
 }
 
-function stateWords(state: BreakState, halftime: boolean): string {
+function stateWords(state: BreakState, halftime: boolean, heard: boolean): string {
+  const muted = heard ? '' : ', muted';
   switch (state) {
     case 'break':
-      return halftime ? 'at halftime, muted' : 'in commercial break, muted';
+      return halftime ? `at halftime${muted}` : `in commercial break${muted}`;
     case 'halftime':
-      return 'at halftime, muted';
+      return `at halftime${muted}`;
     case 'intermission':
-      return 'in an intermission, muted';
+      return `in an intermission${muted}`;
     case 'delay':
-      return 'in a weather delay, muted';
+      return `in a weather delay${muted}`;
     case 'final':
-      return 'final, muted';
+      return `final${muted}`;
     case 'likely_break':
       return 'likely going to break';
     case 'live':
@@ -146,7 +146,7 @@ function runnersWords(b: BaseballView): string {
 /**
  * The inning, outs, count and runners in plain words: "bottom of the 8th, 1 out, 2 balls 1
  * strike, runners on 2nd and 3rd". Between halves only the inning ("middle of the 5th"). None of
- * this is a spoiler; runs and hits are.
+ * Runs and hits stay off this line.
  */
 export function baseballWords(g: GameView): string | null {
   const b = g.baseball;
@@ -192,10 +192,10 @@ export function inningMark(g: GameView, b: BaseballView): string {
 }
 
 /** Screen-reader label for a tile (NOTES "Accessibility"). */
-export function tileAriaLabel(t: TileView, g: GameView | undefined, spoilerFree = false): string {
+export function tileAriaLabel(t: TileView, g: GameView | undefined): string {
   const n = `Tile ${t.index + 1}`;
   if (!g) return `${n}: no game assigned`;
-  const hideScore = spoilerFree || !!g.scorePending;
+  const hideScore = !!g.scorePending;
   const who = hideScore
     ? `${g.away.name} at ${g.home.name}`
     : `${g.away.name} ${g.awayScore}, ${g.home.name} ${g.homeScore}`;
@@ -204,7 +204,7 @@ export function tileAriaLabel(t: TileView, g: GameView | undefined, spoilerFree 
       ? 'final'
       : g.status === 'postponed'
         ? 'postponed'
-        : stateWords(t.brk.state, t.brk.halftime);
+        : stateWords(t.brk.state, t.brk.halftime, t.audible);
   const parts = [n + ': ' + who, state];
   // Keep watching: the final stays up and streams the postgame (R11 gives it sound if it's heard).
   if (t.brk.state === 'final' && t.kept) parts.push('still streaming');

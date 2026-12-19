@@ -1,8 +1,16 @@
 import { matchup, mmss } from '../../lib/format';
+import { directorLine } from '../../lib/reasons';
+import { statusOf } from '../../lib/liveFilters';
 import { webPlayable } from '../../players';
 import type { GameView, Promotion, TileView, UiSnapshot } from '../../types';
 
-export { filterGames, groupGames, isFavoriteGame, type GameFilter, type GameGroups } from '../../lib/liveFilters';
+export {
+  filterGames,
+  groupGames,
+  isFavoriteGame,
+  type GameFilter,
+  type GameGroups,
+} from '../../lib/liveFilters';
 
 /** Why a tile's stream can't play on the phone (null: it can). */
 export type Unplayable = 'no_source' | 'desktop_only' | 'needs_mpv';
@@ -38,9 +46,9 @@ export function tileName(t: TileView, g: GameView | undefined): string {
   return t.source?.label || `Tile ${t.index + 1}`;
 }
 
-/** "MIZ 14 · UGA 20" (scores hidden when spoiler-free or not yet on the stream). */
-export function scoreLine(g: GameView, spoilerFree: boolean): string {
-  if (g.status === 'scheduled' || spoilerFree || g.scorePending) return `${g.away.abbr} · ${g.home.abbr}`;
+/** "MIZ 14 · UGA 20" (a scheduled game, or a score the stream has not shown yet, omits the numbers). */
+export function scoreLine(g: GameView): string {
+  if (g.status === 'scheduled' || g.scorePending) return `${g.away.abbr} · ${g.home.abbr}`;
   return `${g.away.abbr} ${g.awayScore} · ${g.home.abbr} ${g.homeScore}`;
 }
 
@@ -55,7 +63,7 @@ export const isCommercial = (t: TileView): boolean => t.brk.state === 'break' &&
  * The media notification's second line: score and state, no running clock, so the
  * notification only changes when something happens ("TEX 17 · LSU 20 · Live").
  */
-export function sessionLine(g: GameView | undefined, t: TileView | undefined, spoilerFree: boolean): string {
+export function sessionLine(g: GameView | undefined, t: TileView | undefined): string {
   if (!g) return t?.source ? t.source.typeLabel : '';
   const state =
     t && isCommercial(t)
@@ -63,7 +71,7 @@ export function sessionLine(g: GameView | undefined, t: TileView | undefined, sp
       : g.status === 'in_progress'
         ? 'Live'
         : statusLine(g, undefined, 0);
-  return `${scoreLine(g, spoilerFree)} · ${state}`;
+  return `${scoreLine(g)} · ${state}`;
 }
 
 /** One status line for a row: clock and down, or what the game is doing instead. */
@@ -112,4 +120,31 @@ export function promotionText(
     text: `${lead} ${name(p.incoming)} in, ${name(p.outgoing)} out`,
     keep: p.kind === 'manual' ? null : `Keep ${keepName}`,
   };
+}
+
+/**
+ * A game can join the multiview in a batch (the desktop's select mark on Live): it is in play, it
+ * isn't on screen yet, and its stream plays here (or it has none yet, so one is looked up).
+ */
+export function selectable(
+  g: GameView,
+  c: { snap: Pick<UiSnapshot, 'tiles'>; shown: readonly number[] },
+): boolean {
+  if (statusOf(g) !== 'live') return false;
+  const t = c.snap.tiles.find((x) => x.gameId === g.id && x.source);
+  if (!t) return true;
+  return !c.shown.includes(t.index) && unplayable(t) === null;
+}
+
+/** "Pictures on mobile data" (plan S5, docs/android.md), shown in Manage feeds and Settings › Phone. */
+export const METERED_SUB =
+  'When off, no new feed pictures download on mobile data. Saved ones still show, and Wi-Fi always loads them.';
+
+/** Why the director has this tile where it is, in words (no director score is shown). */
+export function reasonFor(snap: UiSnapshot, tile: number): string {
+  const row = snap.scores.find((r) => r.tile === tile);
+  if (!row) return '';
+  const t = snap.tiles.find((x) => x.index === tile);
+  const g = t ? gameFor(snap, t) : undefined;
+  return directorLine(row, g?.status === 'in_progress' ? g.clockLabel : null);
 }

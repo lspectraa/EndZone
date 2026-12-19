@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+<channel>
+<title>Example desk</title>
+<link>https://news.example/ncaa</link>
+<item>
+<title>Fictional State in the paint</title>
+<link>https://news.example/n/1</link>
+<description><![CDATA[See <img src="https://img.example/inline.jpg" alt=""> the play.]]></description>
+<enclosure type="image/jpeg"><![CDATA[https://img.example/pic.jpg]]></enclosure>
+</item>
+</channel>
+</rss>

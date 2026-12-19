@@ -171,6 +171,28 @@ export function UnpinIcon() {
   );
 }
 
+export function StarIcon({ filled = false }: { filled?: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M12 2.6l2.6 5.8 6.3.6-4.8 4.2 1.4 6.2L12 16.3 6.5 19.4l1.4-6.2L3.1 9l6.3-.6z"
+        fill={filled ? 'currentColor' : 'none'}
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="miter"
+      />
+    </svg>
+  );
+}
+
+export function DetailsIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 6h16M4 12h16M4 18h10" {...S} strokeWidth={2} />
+    </svg>
+  );
+}
+
 export function CheckIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">

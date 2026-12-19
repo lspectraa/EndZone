@@ -19,6 +19,7 @@ export const KEY = {
   notBreak: 'N',
   keep: 'K',
   sources: 'S',
+  news: 'J',
   close: 'Escape',
 } as const;
 

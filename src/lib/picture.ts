@@ -55,16 +55,17 @@ function isMode(value: unknown): value is PictureMode {
 }
 
 interface Saved {
-  mode: PictureMode;
+  /** The last crop the user picked; null until they pick one. */
+  mode: PictureMode | null;
   bySource: Record<string, PictureMode>;
 }
 
 function read(): Saved {
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return { mode: 'fill', bySource: {} };
+    if (!raw) return { mode: null, bySource: {} };
     const parsed = JSON.parse(raw) as { mode?: unknown; bySource?: unknown };
-    const mode = isMode(parsed.mode) ? parsed.mode : 'fill';
+    const mode = isMode(parsed.mode) ? parsed.mode : null;
     const bySource: Record<string, PictureMode> = {};
     if (parsed.bySource && typeof parsed.bySource === 'object') {
       for (const [k, v] of Object.entries(parsed.bySource)) {
@@ -73,14 +74,17 @@ function read(): Saved {
     }
     return { mode, bySource };
   } catch {
-    return { mode: 'fill', bySource: {} };
+    return { mode: null, bySource: {} };
   }
 }
 
-/** The crop saved for this stream, or the last crop the user picked. */
-export function loadPicture(key: string): PictureMode {
+/**
+ * The crop saved for this stream, or the last crop the user picked, or `fallback` before any pick
+ * (the desktop fills its tiles; the phone shows the whole picture).
+ */
+export function loadPicture(key: string, fallback: PictureMode = 'fill'): PictureMode {
   const saved = read();
-  return saved.bySource[key] ?? saved.mode;
+  return saved.bySource[key] ?? saved.mode ?? fallback;
 }
 
 /** Remember this crop for the stream, and use it as the default for the next one. */

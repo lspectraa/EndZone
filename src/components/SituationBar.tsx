@@ -1,9 +1,7 @@
 import type { GameView } from '../types';
-import { fieldSpot, redZoneSpan } from '../lib/hero';
+import { liveDown } from '../lib/field';
 import { themeFor } from '../lib/sportTheme';
-
-/** Same strip math the hero field used: 0..100 from the away goal line. */
-const onStrip = (spot: number) => 8 + spot * 0.84;
+import { FieldIndicator } from './FieldIndicator';
 
 function idle(g: GameView): string | null {
   if (g.breakState === 'break') return `Commercial · ${g.clockLabel}`;
@@ -14,17 +12,8 @@ function idle(g: GameView): string | null {
 }
 
 /** The live situation under a hero. Extra rows appear only when the feed sent them. */
-export function SituationBar({ game, spoilerFree, mob = false }: { game: GameView; spoilerFree: boolean; mob?: boolean }) {
+export function SituationBar({ game, mob = false }: { game: GameView; mob?: boolean }) {
   const theme = themeFor(game.sport);
-  if (spoilerFree) {
-    return (
-      <div className={`sbar sb-${theme} sf${mob ? ' mob' : ''}`}>
-        <span>
-          {game.clockLabel} · situation hidden · spoiler-free
-        </span>
-      </div>
-    );
-  }
   const quiet = idle(game);
   if (quiet) {
     return (
@@ -44,34 +33,20 @@ export function SituationBar({ game, spoilerFree, mob = false }: { game: GameVie
   );
 }
 
-function possessor(g: GameView) {
-  return g.possession === 'home' ? g.home : g.away;
-}
-
 function Football({ game, mob }: { game: GameView; mob: boolean }) {
-  const parts = game.situationLabel.split(' · ').map((s) => s.trim()).filter(Boolean);
-  const down = parts[0] ?? '';
-  const at = parts.slice(1).join(' · ');
-  const spot = fieldSpot(game);
-  const rz = redZoneSpan(game);
-  const who = possessor(game);
+  // A kickoff, punt, try, or bare spot is not a live down. Keep the quiet label
+  // the break states already use, and do not paint a line of scrimmage.
+  if (!liveDown(game.situationLabel)) {
+    const label = game.situationLabel.trim() || game.clockLabel;
+    return (
+      <div className={`sbar sb-football idle${mob ? ' mob' : ''}`}>
+        <span>{label}</span>
+      </div>
+    );
+  }
   return (
     <div className={`sbar sb-football${mob ? ' mob' : ''}`}>
-      <span className="sb-dd">
-        <b>{down}</b>
-        {at ? <small>at {at}</small> : null}
-      </span>
-      <div className="sb-yard" role="img" aria-label={`${who.abbr} ball${at ? ` at the ${at}` : ''}`}>
-        <span className="ez a" style={{ ['--c' as string]: game.away.color }}>
-          {game.away.abbr}
-        </span>
-        {rz ? <span className="rz" data-rz="1" /> : null}
-        {spot != null ? <span className="ball" data-spot={spot} style={{ left: `${onStrip(spot)}%` }} /> : null}
-        <span className="ez h" style={{ ['--c' as string]: game.home.color }}>
-          {game.home.abbr}
-        </span>
-      </div>
-      <span className="sb-pos">{who.abbr} ball</span>
+      <FieldIndicator game={game} mob={mob} />
     </div>
   );
 }

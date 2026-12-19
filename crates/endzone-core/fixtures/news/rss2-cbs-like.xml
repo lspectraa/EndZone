@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+<channel>
+<title>Example desk</title>
+<link>https://news.example/cbs</link>
+<item>
+<title>
+    Example Tech keeps the ball late
+</title>
+<link>
+    https://news.example/story/late
+</link>
+<description>
+    A teaser with extra space.
+</description>
+<media:content url="https://img.example/late.jpg" type="image/jpeg"/>
+</item>
+</channel>
+</rss>

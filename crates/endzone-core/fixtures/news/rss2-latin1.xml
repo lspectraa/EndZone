@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<rss version="2.0"><channel>
+<title>Example desk</title>
+<link>https://news.example/latin</link>
+<item>
+<title>Fictional State déjà vu, München sides</title>
+<link>https://news.example/l/1</link>
+<description>A latin1 teaser.</description>
+</item>
+</channel></rss>

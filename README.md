@@ -1,6 +1,6 @@
 # EndZone
 
-A local, ad-free **whiparound multiview for college football** on the desktop.
+A local, ad-free **whiparound multiview for the sports you follow** on the desktop.
 
 You add your own streams. EndZone shows up to 8 of them at once in eight 16:9 layouts, and a deterministic **director**
 picks the featured game, enlarges it, moves the audio to it and tells you *why we're here*
@@ -63,25 +63,26 @@ ticker, captions, news and clips all run with no network.
 
 ## Data
 
-- **CollegeFootballData (default):** bring your own API key (Settings → Data). It is stored
-  locally and never logged. Live play-by-play needs a paid tier; the polling budget calls the
-  scoreboard once for all games and fetches plays only for high-leverage games.
 - **ESPN site API (opt-in, off by default, personal use only):** undocumented and subject to the
-  provider's terms of use.
+  provider's terms of use. It is the only live score source and needs no key. With no favorite
+  sports it polls every supported board (NCAA Football, NFL, NCAA Men's Basketball, NBA, NHL,
+  MLB and the Premier League). Pick sports in Settings → Favorites and it polls only those.
+  Each scoreboard is one call for all its games, and play-by-play is fetched only for
+  high-leverage games, on the intervals you set.
+- **Demo:** a fictional slate, until you turn ESPN on.
 
-### Baseball (opt-in, scoreboard-only)
+The CollegeFootballData adapter was removed (ez-008). A settings file that still picks it opens
+in the demo, and its old key is dropped from the file on the next save.
 
-The built-in board is still college football, and EndZone ships no baseball league path. To add
-a baseball board:
+### Baseball (scoreboard-only)
 
-1. Settings → Data: turn on the ESPN-style adapter. It is off by default and personal use only.
-2. Settings → Data → **Extra scoreboards**: add a row with sport **Baseball** and type the
-   scoreboard path for the competition you follow, written as `sport/league`. The path is
-   relative to the adapter's base URL, and only letters, digits, `/`, `-` and `_` are allowed.
-   The app adds `/scoreboard` and the date. The setting is stored as
-   `espnSportPaths: [{ "sport": "baseball", "path": "…" }]`.
-3. Baseball games join the slate with the sport filter set to **Baseball**. You can mark the
-   sport as a favorite.
+MLB is a built-in board. With no favorite sports it is polled with the other supported boards.
+Favorite MLB (in first-run setup or Settings → Favorites) and only the sports you pick are
+polled. Settings → Data → **Extra scoreboards** can replace that board: sport **MLB**, path
+written as `sport/league`. The path is relative to the adapter's base URL, and only letters,
+digits, `/`, `-` and `_` are allowed. The app adds `/scoreboard` and the date. The setting is
+stored as `espnSportPaths: [{ "sport": "baseball", "path": "…" }]`. Baseball games join the
+slate under **MLB**.
 
 Baseball reads the scoreboard only: inning and half, outs, count, runners, pitcher, hits and
 errors, delays and postponements, and doubleheader game numbers. The director scores walk-off
@@ -138,7 +139,8 @@ System dependencies:
 
 - **macOS:** Xcode Command Line Tools (`xcode-select --install`). EndZone uses WKWebView,
   which ships with the OS. Scorebug text is read with the Vision framework.
-- **Linux:** webkit2gtk-4.1, libsoup3 and gtk3. Scorebug text uses the built-in reader.
+- **Linux:** webkit2gtk-4.1, libsoup3, gtk3 and libudev (`libudev-dev` to build; the shell reads
+  controllers with it). Scorebug text uses the built-in reader.
 - **Windows:** WebView2, included with Windows 11. Scorebug text is read with
   `Windows.Media.Ocr`.
 - **Android:** Android SDK, NDK r27c and JDK 17 on the build machine
@@ -170,8 +172,9 @@ Replay / eval harness (scores the director and break detector against a recorded
 
 ```sh
 cargo run -p endzone-core --bin replay -- --out replay-out
-cargo run -p endzone-core --bin replay -- --cfbd-dir path/to/your/local/slate --out replay-out
 ```
+
+The harness replays a synthetic slate, or a fixture JSON you pass with `--fixture`.
 
 Headless smoke test of the desktop shell (Linux, needs Xvfb; ffmpeg for the optional frame grab):
 
@@ -229,14 +232,19 @@ Desktop updater signatures use `TAURI_SIGNING_PRIVATE_KEY`. The Android keystore
 
 ## Keyboard
 
-`1`–`8` focus a tile · `Enter`/`Space` pin or unpin · `Esc` unpin / close · `B` it's back ·
+Arrows move focus · `1`–`8` focus a tile · `Enter`/`Space` pin or unpin · `Esc` back · `−`/`+` volume · `B` it's back ·
 `N` not a break · `D` director on/off · `A` audio follows · `S` Settings › Sources
+
+A gamepad or a Steam Deck drives every screen too, with nothing to switch on (D-pad or left stick
+moves, A selects, B goes back, LB/RB switch pages, Menu opens Settings, View the side panel):
+[docs/CONTROLLER.md](docs/CONTROLLER.md). Steam Deck setup: [docs/STEAM_DECK.md](docs/STEAM_DECK.md).
 
 ## Docs
 
 - [Architecture](docs/ARCHITECTURE.md) and [ADRs](docs/adr/) (the director: ADR-010, amended by ADR-011)
 - [Android](docs/android.md) (ADR-012)
 - [Releasing and the auto updater](docs/RELEASING.md) (ADR-013)
+- [Controller and keyboard navigation](docs/CONTROLLER.md) and [Steam Deck](docs/STEAM_DECK.md) (ez-002)
 - [Open questions](docs/OPEN_QUESTIONS.md) (Q1 answered: Control Room)
 - [Sample replay report](docs/replay/sample-report.md)
 - [Changelog](CHANGELOG.md) and [manual PR checklist](PR_NOTES.md)

@@ -14,7 +14,6 @@ function hero(awayLogo?: string) {
   return render(
     <Hero
       pick={{ game: g, tile: null, program: false }}
-      spoilerFree={false}
       pending={false}
       onPlay={vi.fn()}
       onWatch={vi.fn()}
@@ -23,32 +22,56 @@ function hero(awayLogo?: string) {
 }
 
 describe('Hero logos', () => {
-  it('shows the team logo in its slot and a faded ghost copy behind its half', () => {
+  it('puts a dash between the two scores', () => {
+    const { container } = hero();
+    const row = container.querySelector('.bb-score');
+    expect(row?.querySelector('.bb-dash')?.textContent).toBe('–');
+    expect(row?.textContent?.replace(/\s+/g, '')).toBe('17–20');
+  });
+
+  it('shows the team logo on the billboard art and a monogram when there is none', () => {
     const { container } = hero(LOGO);
     const art = screen.getByRole('article');
-    expect(art.querySelector('.team.a .lg img')).toHaveAttribute('src', LOGO);
-    expect(container.querySelector('.ghost.a img')).toHaveAttribute('src', LOGO);
-    expect(container.querySelector('.ghost.a')).toHaveAttribute('aria-hidden', 'true');
-    // The home team has no logo: monogram, and no ghost.
-    expect(art.querySelector('.team.h .lg')).toHaveAttribute('data-mark', 'monogram');
-    expect(container.querySelector('.ghost.h')).toBeNull();
+    expect(art.querySelector('[data-team="CWT"] img')).toHaveAttribute('src', LOGO);
+    expect(art.querySelector('[data-team="CWT"]')).toHaveAttribute('data-mark', 'logo');
+    expect(art.querySelector('[data-team="IWS"]')).toHaveAttribute('data-mark', 'monogram');
+    expect(container.querySelector('.ghost')).toBeNull();
+    expect(screen.queryByText('From your sources')).toBeNull();
+  });
+
+  it('shows the stadium and city on the banner', () => {
+    const g = game('g1', { status: 'in_progress' });
+    render(
+      <Hero
+        pick={{ game: g, tile: null, program: false }}
+        pending={false}
+        onPlay={vi.fn()}
+        onWatch={vi.fn()}
+        venue="Toyota Center · Houston, TX"
+      />,
+    );
+    expect(screen.getByText('Toyota Center · Houston, TX')).toBeInTheDocument();
   });
 
   it('themes the hero by sport', () => {
     const g = game('hk', { sport: 'hockey' });
     const { container } = render(
-      <Hero pick={{ game: g, tile: null, program: false }} spoilerFree={false} pending={false} onPlay={vi.fn()} onWatch={vi.fn()} />,
+      <Hero
+        pick={{ game: g, tile: null, program: false }}
+        pending={false}
+        onPlay={vi.fn()}
+        onWatch={vi.fn()}
+      />,
     );
-    expect(screen.getByRole('article')).toHaveClass('sp-hockey');
-    expect(container.querySelector('svg.mot')).toBeTruthy();
+    expect(screen.getByRole('article')).toHaveClass('sp-hockey', 'billboard');
+    expect(container.querySelector('svg.tsvg')).toBeTruthy();
+    expect(container.querySelector('svg.mot')).toBeNull();
   });
 
-  it('drops the ghost when the logo fails to load (the slot falls back to the monogram)', () => {
+  it('drops the logo when it fails to load (the mark falls back to the monogram)', () => {
     const { container } = hero(LOGO);
-    fireEvent.error(container.querySelector('.ghost.a img')!);
-    fireEvent.error(container.querySelector('.team.a .lg img')!);
-    expect(container.querySelector('.ghost.a')).toBeNull();
-    expect(container.querySelector('.team.a .lg')).toHaveAttribute('data-mark', 'monogram');
+    fireEvent.error(container.querySelector('[data-team="CWT"] img')!);
+    expect(container.querySelector('[data-team="CWT"]')).toHaveAttribute('data-mark', 'monogram');
   });
 
   it('themes college basketball as a court and soccer as a pitch', () => {
@@ -58,7 +81,12 @@ describe('Hero logos', () => {
     ] as const) {
       const g = game(`h-${sport}`, { sport });
       const { unmount } = render(
-        <Hero pick={{ game: g, tile: null, program: false }} spoilerFree={false} pending={false} onPlay={vi.fn()} onWatch={vi.fn()} />,
+        <Hero
+          pick={{ game: g, tile: null, program: false }}
+          pending={false}
+          onPlay={vi.fn()}
+          onWatch={vi.fn()}
+        />,
       );
       expect(screen.getByRole('article')).toHaveClass(cls);
       unmount();

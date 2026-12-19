@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { game } from '../test/fixtures';
-import { sportTabLabel, tabFor, visibleTabs } from './sportTabs';
+import {
+  followedTabs,
+  gameLeagueName,
+  leagueChips,
+  leagueName,
+  sportTabLabel,
+  tabFor,
+  visibleTabs,
+} from './sportTabs';
 
 const NOW = Date.parse('2026-12-06T18:00:00Z');
 
@@ -19,7 +27,7 @@ describe('sport tabs', () => {
       game('hoops', { sport: 'basketball' }),
     ];
     expect(visibleTabs(games, NOW)).toEqual(['all', 'cfb', 'pfb', 'pbb', 'hockey', 'baseball']);
-    expect(sportTabLabel('pfb')).toBe('Pro FB');
+    expect(sportTabLabel('pfb')).toBe('NFL');
     expect(sportTabLabel('all')).toBe('All');
   });
 
@@ -35,5 +43,60 @@ describe('sport tabs', () => {
     expect(tabFor(games[3]!)).toBe('soccer');
     expect(visibleTabs([game('fb'), game('pbb', { sport: 'basketball' })], NOW)).not.toContain('cbb');
     expect(visibleTabs([game('fb')], NOW)).not.toContain('soccer');
+  });
+
+  it('names a league from its feed, falling back to the real league name', () => {
+    const pro = game('p', { sport: 'pro_football', league: 'GPL' });
+    expect(leagueName('pfb', [pro])).toBe('GPL');
+    expect(gameLeagueName(pro)).toBe('GPL');
+    // No feed name (the demo) or no games today: the fallback.
+    expect(leagueName('pfb', [])).toBe('NFL');
+    expect(leagueName('baseball', [])).toBe('MLB');
+    expect(leagueName('hockey', [])).toBe('NHL');
+    expect(leagueName('pbb', [])).toBe('NBA');
+    expect(gameLeagueName(game('c'))).toBe('NCAA Football');
+    expect(gameLeagueName(game('h', { sport: 'college_basketball', league: '  ' }))).toBe(
+      "NCAA Men's Basketball",
+    );
+    // Two different names in one league tab: neither wins.
+    const other = game('q', { sport: 'pro_football', league: 'XYZ' });
+    expect(leagueName('pfb', [pro, other])).toBe('NFL');
+  });
+
+  it('follows favorite sports and extra scoreboards, and every board until a sport is picked', () => {
+    expect(followedTabs([], [])).toEqual(['pfb', 'pbb', 'baseball', 'hockey', 'cfb', 'cbb', 'soccer']);
+    expect(followedTabs([], [{ sport: 'hockey' }])).toEqual([
+      'pfb',
+      'pbb',
+      'baseball',
+      'hockey',
+      'cfb',
+      'cbb',
+      'soccer',
+    ]);
+    // Picked sports replace the default college board: no "off-season" CFB strip for a board
+    // that isn't polled.
+    expect(followedTabs(['baseball', 'womens_soccer', 'hockey'], [{ sport: 'pro_basketball' }])).toEqual([
+      'pbb',
+      'baseball',
+      'hockey',
+    ]);
+    expect(followedTabs(['hockey', 'college_football'], [])).toEqual(['hockey', 'cfb']);
+  });
+
+  it('lists only leagues with games today on the chips', () => {
+    const games = [
+      game('fb'),
+      game('ice', { sport: 'hockey', status: 'scheduled', clockLabel: 'PRE' }),
+      game('pro', { sport: 'pro_football', status: 'final' }),
+    ];
+    const live = (g: (typeof games)[number]) => g.status === 'in_progress';
+    const chips = leagueChips(games, NOW, live);
+    expect(chips.map((c) => [c.label, c.count, c.live, c.off])).toEqual([
+      ['All', 3, 1, false],
+      ['NFL', 1, 0, false],
+      ['NHL', 1, 0, false],
+      ['NCAA Football', 1, 1, false],
+    ]);
   });
 });

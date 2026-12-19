@@ -7,8 +7,6 @@ export interface StoryLine {
   stat: string | null;
 }
 
-const SPOILER_LINE = 'Lines are hidden because they give away the score. The game is still on.';
-
 function ordinal(period: number): string {
   if (period === 1) return '1st';
   if (period === 2) return '2nd';
@@ -37,10 +35,7 @@ function statLine(g: GameView): string | null {
 }
 
 /** One stat line for the story card. No wording that is not a number from the feed. */
-export function storyFor(g: GameView, opts: { spoilerFree: boolean }): StoryLine {
-  if (opts.spoilerFree) {
-    return { head: 'Spoiler-free is on', line: SPOILER_LINE, stat: null };
-  }
+export function storyFor(g: GameView): StoryLine {
   if (g.scorePending) {
     return { head: g.clockLabel || 'Live', line: g.situationLabel, stat: null };
   }

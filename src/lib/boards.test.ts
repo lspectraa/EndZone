@@ -5,7 +5,7 @@ describe('boards', () => {
   it('puts baseball in its own section after the other sports', () => {
     expect(boardFor('baseball')).toEqual({
       sport: 'Baseball',
-      league: 'Pro',
+      league: 'MLB',
       favoriteId: 'baseball',
       order: 4,
     });
@@ -55,12 +55,30 @@ describe('boards', () => {
     const nextWeek = new Date(2026, 10, 21, 19, 0, 0).getTime();
     expect(showsOnBoard(game('next', { status: 'scheduled', startsAt: nextWeek }), now)).toBe(true);
     expect(showsOnBoard(game('old-soon', { status: 'scheduled', startsAt: saturday }), now)).toBe(false);
+    const weekOut = now + 7 * 24 * 60 * 60 * 1000;
+    const pastWeek = weekOut + 60_000;
+    expect(
+      showsOnBoard(game('fb-week', { sport: 'college_football', status: 'scheduled', startsAt: weekOut }), now),
+    ).toBe(true);
+    expect(
+      showsOnBoard(game('fb-far', { sport: 'pro_football', status: 'scheduled', startsAt: pastWeek }), now),
+    ).toBe(false);
+    expect(
+      showsOnBoard(game('nba-far', { sport: 'basketball', status: 'scheduled', startsAt: pastWeek }), now),
+    ).toBe(true);
+    expect(showsOnBoard(game('fb-nodate', { sport: 'college_football', status: 'scheduled' }), now)).toBe(
+      true,
+    );
     expect(showsOnHome(game('nodate'), now)).toBe(true);
     expect(showsOnHome(game('late', { startsAt: late }), afterMidnight)).toBe(true);
   });
 
   it('puts college basketball before the pro game and soccer after hockey', () => {
-    expect(boardFor('college_basketball')).toMatchObject({ sport: 'Basketball', league: 'College', favoriteId: 'college_basketball' });
+    expect(boardFor('college_basketball')).toMatchObject({
+      sport: 'Basketball',
+      league: "NCAA Men's Basketball",
+      favoriteId: 'college_basketball',
+    });
     expect(boardFor('soccer')).toMatchObject({ sport: 'Soccer', favoriteId: 'soccer' });
     const sections = sportSections([
       baseballGame('b1'),
@@ -70,6 +88,6 @@ describe('boards', () => {
       game('h1', { sport: 'hockey' }),
     ]);
     expect(sections.map((s) => s.sport)).toEqual(['Basketball', 'Hockey', 'Soccer', 'Baseball']);
-    expect(sections[0]!.leagues.map((l) => l.board.league)).toEqual(['College', 'Pro']);
+    expect(sections[0]!.leagues.map((l) => l.board.league)).toEqual(["NCAA Men's Basketball", 'NBA']);
   });
 });

@@ -38,6 +38,36 @@
   pointer-events: none;
 }
 
+/* This screen covers the window title bar. On Windows and macOS that bar is
+   the only drag region, and the macOS traffic lights sit in its top-left.
+   The strip is that bar (same height as the real one), so Back to live starts
+   below the lights and the empty strip moves the window. */
+.set-screen:not(.su-screen):has(> .set-titlebar) {
+  grid-template-rows: var(--titlebar-h) minmax(0, 1fr);
+}
+.set-titlebar {
+  grid-column: 1 / -1;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  height: var(--titlebar-h);
+  background: var(--chrome);
+  user-select: none;
+}
+.set-titlebar::after {
+  content: '';
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--amber);
+  pointer-events: none;
+}
+
 /* ---------- side rail ---------- */
 .set-side {
   position: relative;
@@ -511,11 +541,6 @@
   stroke: var(--paper);
   stroke-width: 4;
 }
-.set-screen .ico .amber-stroke {
-  fill: none;
-  stroke: var(--amber);
-  stroke-width: 5;
-}
 .set-screen .ico .tally-stroke {
   fill: none;
   stroke: var(--tally);
@@ -749,126 +774,6 @@
   margin-top: 6px;
 }
 
-/* ---------- spoiler reveal ---------- */
-.set-screen .reveal {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 190px;
-  padding: 0;
-  overflow: hidden;
-  text-align: left;
-  color: var(--ink);
-  background: var(--bg-2);
-  border: 1.5px solid var(--line-2);
-  clip-path: var(--cut);
-  cursor: pointer;
-}
-.set-screen .reveal .rv-bug {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 22px;
-}
-.set-screen .reveal .rv-bug > b {
-  font: 900 76px/1 var(--f-disp);
-  font-variant-numeric: tabular-nums;
-}
-.set-screen .reveal .rv-bug > i {
-  font: 700 13px var(--f-num);
-  font-style: normal;
-  color: var(--mut);
-}
-.set-screen .reveal .curtain {
-  position: absolute;
-  inset: -20% -30%;
-  display: grid;
-  place-items: center;
-  background: repeating-linear-gradient(135deg, #000 0 24px, #141414 24px 48px);
-  transform: translateX(-120%) skewX(-18deg);
-  transition: transform calc(var(--k) * 0.55s) var(--snap);
-}
-.set-screen .reveal .curtain::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 22%;
-  width: 12px;
-  background: var(--amber);
-}
-.set-screen .reveal .stamp {
-  position: absolute;
-  left: -4%;
-  right: -4%;
-  top: 50%;
-  display: block;
-  padding: 14px 0 16px 12%;
-  font-size: 52px;
-  line-height: 1;
-  opacity: 0;
-  transform: translateY(-50%);
-  isolation: isolate;
-  transition: opacity calc(var(--k) * 0.15s) calc(var(--k) * 0.3s);
-}
-.set-screen .reveal .stamp::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--black-plate);
-  border-top: 2px solid var(--amber);
-  border-bottom: 2px solid var(--amber);
-  transform: skewX(-12deg) scaleX(0);
-  transform-origin: left;
-  transition: transform calc(var(--k) * 0.4s) var(--snap) calc(var(--k) * 0.3s);
-}
-.set-screen .reveal .stamp .kick {
-  margin-bottom: 8px;
-}
-.set-screen .reveal[aria-checked='true'] .curtain {
-  transform: translateX(0) skewX(-18deg);
-}
-.set-screen .reveal[aria-checked='true'] .stamp {
-  opacity: 1;
-}
-.set-screen .reveal[aria-checked='true'] .stamp::before {
-  transform: skewX(-12deg) scaleX(1);
-}
-.set-screen .reveal[aria-checked='true'] .stamp .t {
-  animation:
-    ehRoll calc(var(--k) * 0.5s) var(--snap) calc(var(--k) * 0.45s) both,
-    ehGlint calc(var(--k) * 0.9s) var(--ease) calc(var(--k) * 0.7s) both;
-}
-.set-screen .reveal[aria-checked='true'] .stamp .ln::after {
-  animation: ehLine calc(var(--k) * 0.55s) var(--snap) calc(var(--k) * 0.6s) both;
-}
-.set-screen .reveal .state {
-  position: absolute;
-  left: 12px;
-  bottom: 10px;
-  z-index: 3;
-  padding: 3px 10px 2px;
-  font: 900 13px var(--f-disp);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--on-paper);
-  background: var(--paper);
-  clip-path: var(--shard);
-}
-.set-screen .reveal .state::after {
-  content: ' · OFF';
-}
-.set-screen .reveal[aria-checked='true'] .state::after {
-  content: ' · ON';
-}
-.set-screen .reveal .state.amber {
-  color: var(--amber-ink);
-  background: var(--amber);
-}
-
 /* ---------- stream-delay knob ---------- */
 .set-screen .tsel {
   gap: 6px;
@@ -960,7 +865,6 @@
 }
 .set-screen .set-menu button:focus-visible,
 .set-screen .tbtn:focus-visible,
-.set-screen .reveal:focus-visible,
 .set-screen .chips button:focus-visible,
 .set-screen .rm-btn:focus-visible {
   outline: 3px solid var(--focus);
@@ -1371,7 +1275,7 @@
 }
 .set-screen .src-ico.k-addon,
 .set-screen .src-ico.k-tuner {
-  color: var(--focus);
+  color: var(--info);
 }
 .set-screen .src-ico.k-stream_link {
   color: var(--ok);
@@ -1455,7 +1359,7 @@
 }
 .set-screen .src-status.st-needs_setup b,
 .set-screen .src-status.st-checking b {
-  color: var(--focus);
+  color: var(--info);
 }
 .set-screen .src-status.st-paused b,
 .set-screen .src-status.st-unchecked b {
@@ -1737,7 +1641,7 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  color: var(--focus);
+  color: var(--info);
   font-size: 13px;
   font-weight: 600;
 }

@@ -20,7 +20,6 @@ describe('format helpers', () => {
       new Intl.DateTimeFormat(undefined, {
         hour: 'numeric',
         minute: '2-digit',
-        timeZoneName: 'short',
       }).format(new Date(ms));
     const dayOf = (ms: number) =>
       new Intl.DateTimeFormat(undefined, {
@@ -61,13 +60,13 @@ describe('format helpers', () => {
 });
 
 describe('baseball words', () => {
-  it('says the inning, outs, count and runners, and hides only the score when spoiler-free', () => {
+  it('says the inning, outs, count and runners, and the score', () => {
     const g = baseballGame('b');
     expect(tileAriaLabel(tile(0, 'b'), g)).toBe(
       'Tile 1: Ember Ridge 3, Lakeshire 2, live, bottom of the 8th, 1 out, 2 balls 1 strike, runners on 2nd and 3rd',
     );
-    expect(tileAriaLabel(tile(0, 'b', { featured: true }), g, true)).toBe(
-      'Tile 1: Ember Ridge at Lakeshire, live, bottom of the 8th, 1 out, 2 balls 1 strike, runners on 2nd and 3rd, featured',
+    expect(tileAriaLabel(tile(0, 'b', { featured: true }), g)).toBe(
+      'Tile 1: Ember Ridge 3, Lakeshire 2, live, bottom of the 8th, 1 out, 2 balls 1 strike, runners on 2nd and 3rd, featured',
     );
   });
 
@@ -110,9 +109,9 @@ describe('baseball words', () => {
   });
 
   it('labels the sport, ordinals and the delay state', () => {
-    expect(sportLabel('baseball')).toBe('Baseball');
-    expect(sportLabel('college_basketball')).toBe('College basketball');
-    expect(sportLabel('soccer')).toBe('Soccer');
+    expect(sportLabel('baseball')).toBe('MLB');
+    expect(sportLabel('college_basketball')).toBe("NCAA Men's Basketball");
+    expect(sportLabel('soccer')).toBe('Premier League');
     expect(gameOff('delay')).toBe(true);
     expect([1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal)).toEqual([
       '1st',

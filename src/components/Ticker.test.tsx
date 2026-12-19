@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import { vi } from 'vitest';
 import { baseballGame, game } from '../test/fixtures';
 import { Ticker } from './Ticker';
 
@@ -24,6 +25,33 @@ describe('Ticker', () => {
     expect(screen.getAllByText('Delay')[0]).toHaveClass('tk-b');
     expect(screen.getAllByText('Postponed')[0]).toHaveClass('tk-b');
     expect(screen.queryByText('Final')).toBeNull();
+  });
+
+  it('takes no focus, whether the row fits or runs (nothing in it can be picked)', () => {
+    const scrollWidth = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get');
+    const clientWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    try {
+      for (const width of [600, 2000]) {
+        scrollWidth.mockReturnValue(width);
+        const { container, unmount } = render(
+          <Ticker games={[game('g1'), game('g2')]} featuredGame={null} />,
+        );
+        const ticker = screen.getByRole('region', { name: 'Live scores' });
+        expect(ticker).not.toHaveAttribute('tabindex');
+        expect(container.querySelector('[tabindex], button, a[href]')).toBeNull();
+        ticker.focus();
+        expect(document.activeElement).not.toBe(ticker);
+        unmount();
+      }
+      // Reduced motion: an overflowing row scrolls, so a keyboard can focus it (a controller can't).
+      render(<Ticker games={[game('g1'), game('g2')]} featuredGame={null} reducedMotion />);
+      const box = screen.getByRole('region', { name: 'Live scores' });
+      expect(box).toHaveAttribute('tabindex', '0');
+      expect(box).toHaveAttribute('data-pad-skip');
+    } finally {
+      scrollWidth.mockRestore();
+      clientWidth.mockRestore();
+    }
   });
 
   it('leaves football items as they were', () => {

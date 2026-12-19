@@ -22,31 +22,33 @@ I/O. A React 19 UI renders snapshots and sends commands. Design records are in [
 └───────────────▲──────────────────────────────────────────┬────────────────────┘
        HttpRequest descriptors / parsed models        bodies (String)
 ┌───────────────┴────────── crates/endzone-core (pure Rust) ▼───────────────────┐
-│  data/      CFBD (default) · ESPN (opt-in) adapters, slate, polling budget    │
+│  data/      ESPN adapter (opt-in, every sport), slate, polling budget         │
 │  breaks/    hybrid break FSM + scorebug matcher (NCC, black/silence)          │
 │  director/  situations → FeatureScore → filter/rank/hysteresis → captions     │
 │  engine.rs  one tick: data → breaks → director → UiSnapshot                   │
 │  session.rs prefs → EngineConfig, sources ↔ tiles, LivePoller, civil date    │
 │  sources/   URL rules, add-on client, tuner/M3U, auto-match, mpv args         │
-│  media.rs   RSS/Atom headlines, playlist clips (link-out / embed only)        │
+│  media.rs   playlist clips (embed / link-out)                                 │
+│  news/      feeds: parse, sanitize, dedup, rank, store, schedule; built-ins   │
+│  detail.rs  ESPN summary → box score, leaders, scoring timeline               │
 │  sim.rs · demo.rs · replay/   deterministic slate, demo driver, eval harness  │
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## The core (no I/O)
 
-`endzone-core` depends only on `serde`, `serde_json` and `thiserror`. It never opens a socket,
+`endzone-core` depends only on `serde`, `serde_json`, `thiserror` and `quick-xml` (default features off; RSS/Atom parsing, added 2026-12-10 by ADR-015). It never opens a socket,
 reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 
 - **Adapters** (`data::DataAdapter`) build `HttpRequest` descriptors and parse response bodies.
-  Sensitive headers (the CFBD key, the video-platform key) are a `Secret` with a redacted `Debug`
+  Sensitive values (the video-platform key, stream headers) are a `Secret` with a redacted `Debug`
   and `Display`, so they can't leak through logs or panics.
-- **Polling budget** (`data::budget::PollPlanner`): one scoreboard call every 15 s covers every
-  game. Play-by-play and win probability are fetched only for high-leverage games (featured, red
+- **Polling cadence** (`data::budget::PollPlanner`): one scoreboard call per board on the user's
+  interval covers its games. Play-by-play and win probability are fetched only for high-leverage games (featured, red
   zone, close and late, just scored in the last 2 min, or a director FeatureScore ≥ 50), capped
-  at 3 games. Intervals stretch when the monthly budget runs low. Both intervals are Settings →
+  at 3 games. ESPN does not charge for calls, so the intervals do not stretch. Both intervals are Settings →
   Timing values (5–120 s, `BudgetConfig::SCOREBOARD_INTERVAL` / `PLAYS_INTERVAL`), applied to
-  the running poller.
+  the running poller. A 401, 403 or 429 still backs off and retries.
 - **Engine** (`engine::Engine`): ingest scoreboard, plays and win probability, then `tick(now)`.
   A tick runs the break detector per tile, then the director, and returns a `UiSnapshot`. That
   snapshot is the whole UI state: games, tiles, caption, dwell, the director's score list,
@@ -127,7 +129,26 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   weak one (prior below 0.75), so replays don't mute. A REPLAY, HIGHLIGHT or LIVE tag on screen
   (ADR-011) keeps a missing scorebug from counting at all. The picture is sampled every
   commercial-check interval (Settings → Timing, 0.25–5 s, `BreakConfig::check_interval_ms`);
-  a frame that arrives early is dropped. Countdowns use pod
+  a frame that arrives early is dropped. Each tick the decoded tiles are ranked by
+  FeatureScore (`director::sampling`): the upper half (rounded up) samples at that interval, the
+  lower half at twice it (`DirectorConfig::sampling`, a 5-point hysteresis so a game near the
+  cut does not flip). The featured, pinned and heard tiles always sample at the full rate. The
+  interval rides on each tile as `sampleMs`, and the engine's frame gate uses the same value. A
+  commercial call needs the same count of misses, so on the lower half it takes about twice as
+  long (measured 8 s → 15 s at the 1 s default). A game in a commercial scores low, so unless it
+  is featured or heard it usually samples at the reduced rate until it is back, and its return is
+  seen in about 4 s instead of 2 s. Bounds counted in sample intervals use the tile's own
+  interval: its watermark state goes stale after three of them, and a return's owed picture
+  check is waived after three with no sample. Sampling pauses while the app is hidden or its window
+  is minimized (the page's `visibilitychange`, and the desktop shell's `window-away` event,
+  since not every webview reports a minimized window). The first sample after a gap of six
+  intervals (at least 10 s) restarts the scorebug counts, the picture watch's frame-in-a-row
+  counts and the watermark smoothing, so a call after the window comes back is made on fresh samples; the
+  break state and what was learned about the stream stay (ez-006). A Windows PC with no OCR
+  language installed has no system text engine; its frames go to the built-in reader (it looks
+  for the engine again after a minute) instead of being skipped. A build with no system text
+  engine at all (Linux, the Steam Deck) says so in the settings view (`systemText: false`), and
+  its samples skip the large OCR bands nothing would read. Countdowns use pod
   lengths: 2:00, 2:30 after a score or at the 2:00 mark, 2:45 at a quarter end, 18:00 at
   halftime. They show "Back any moment" instead of going negative. User overrides (B "It's
   back", N "Not a break") are recorded as labelled examples.
@@ -142,8 +163,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     from the 7th (35 each), no-hit and perfect-game bids from the 6th (P7, toggle) and close
     and late (the 7th on; a one-run game, a save-situation lead in the 9th, or the tying run on
     deck, at bat or on base). The leverage index is approximated from the base/out state. Captions use
-    inning, outs, runners and count, and each baseball caption has a spoiler-safe twin with no
-    score or win probability.
+    inning, outs, runners and count.
   - Breaks: a half-inning end (prior 0.95, pod 2:15, called after 20 s with no pitch on a
     data-only tile) and a mid-inning pitching change (0.8, toggle) are commercials. A review
     is an on-air hold that never mutes, a mound visit is not a stoppage, a weather delay is
@@ -182,7 +202,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 `src-tauri` wires the core to the OS.
 
 - **Mode.** The app runs **demo** until the user adds a stream or configures a data adapter
-  (CFBD plus their key, or ESPN plus the acknowledgement). Demo is the deterministic simulator
+  (ESPN plus the acknowledgement). Demo is the deterministic simulator
   (seed 7, a 30-minute loop, 7 fictional games). Live mode has three cases:
   - Live data with no streams shows 4 data-only tiles.
   - Streams with no data show the tiles plus a toast that points to Settings.
@@ -190,9 +210,13 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     frame sampler from the players yet.
 - **Loop.** A background thread asks the runtime for due jobs every `min(commercial check, 1 s)`
   (Settings → Timing). Each request runs on its own short-lived thread. Then it ticks the engine and emits a `snapshot` event.
+  A picture sample (`observe_frame`) ticks the engine too, but its snapshot is emitted only
+  when the tick changed something the viewer acts on (`UiSnapshot::decisions_differ`: a break
+  call, a mute, a cut, a toast, the phone's screens); an early or quiet sample emits nothing,
+  and the loop's next pass carries the clock text (ez-006).
   Errors become rate-limited toasts with the key scrubbed. Bodies are capped at 8 MB, and
   requests time out after 12 s.
-- **Commands** mirror `src/bridge/types.ts` and the phone bridge (36, the `COMMANDS` list in
+- **Commands** mirror `src/bridge/types.ts` and the phone bridge (46, the `COMMANDS` list in
   `build.rs`):
   - `get_snapshot`, `engine_command` (a tagged enum; includes the phone's slot commands)
   - `get_settings`, `save_settings`, `set_secret`, `retry_data`
@@ -202,26 +226,42 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
     `remove_source_entry`, `undo_remove_source`, `list_channels`, `check_source`,
     `refresh_source`, `find_streams`, `test_stream`, `pin_stream`, `addon_details`
   - `watch_game`, `list_linear_channels`, `watch_channel`
+  - `get_news`, `get_feeds`, `check_feed`, `refresh_news`, `open_news`, `game_detail`
+  - `team_catalog` (league teams for Favorites, including ones with no game on this date)
   - `open_external`, `open_provider_window` (desktop only)
   - `save_state_now` (desktop only; the updater saves the learned state before an install or
     relaunch exits the app)
+  - `get_display_mode` (desktop only; Steam Deck, ez-002: Game Mode
+    detection, the `--fullscreen` flag, the main window's fullscreen; see docs/STEAM_DECK.md)
+  - `window_mode` (desktop only; app fullscreen: read the frame, enter or leave OS
+    fullscreen, restore the previous frame. Game fullscreen enters with the layout and
+    leaves only a window this session fullscreened. Not a general window API)
   - `mobile_media` (Android only)
   - `android_check_app_update`, `android_download_app_update`, `android_install_app_update`,
     `android_can_install_packages`, `android_open_install_permission_settings` (Android only;
     the in-app APK updater, see Updates below)
+- **Controllers** (desktop only, `src-tauri/src/gamepad.rs`): a thread reads every controller
+  with gilrs and emits the `pads` event, standard-layout snapshots built by
+  `endzone-core/src/gamepad.rs` (`PadHub`: button and axis mapping, Y flipped to up-negative, hat
+  D-pads and trigger axes, a tap inside one batch sent pressed then released). The UI merges them
+  with the webview's Gamepad API (`src/lib/input`, docs/CONTROLLER.md).
 - **Settings store.** `settings.json` lives in the OS app-config dir. It is written atomically,
   is owner-only on Unix, and keys are returned to the UI only as hints ("set (…7f2a)").
 - **Provider windows** are separate webview windows that load the service's own page. The
   capability file grants IPC to the `main` window only, so remote pages can't call commands. No
   frames are captured from them.
-- **ACL.** `build.rs` declares the commands above, so Tauri's ACL covers them. Three
+- **ACL.** `build.rs` declares the commands above, so Tauri's ACL covers them. Five
   capabilities, all for `main` only: `default.json` (every platform) grants the shared commands
-  plus event listen/unlisten; `desktop.json` adds `open_provider_window`, `save_state_now` and the desktop
-  updater's `updater:default` and `process:default` on Linux, macOS and Windows; `mobile.json`
-  adds `mobile_media` and the five Android update commands on Android. Nothing else is granted.
+  plus event listen/unlisten; `desktop.json` adds `open_provider_window`, `save_state_now`,
+  `get_display_mode`, `window_mode` (app fullscreen) and the desktop updater's
+  `updater:default` and `process:default` on Linux, macOS and Windows; `mobile.json`
+  adds `mobile_media` and the five Android update commands on Android;
+  `titlebar-windows.json` and `titlebar-macos.json` grant only the caption-button and
+  drag commands the custom title bar uses (Windows buttons, macOS drag). Linux is not
+  granted them. Nothing else is granted.
 - **CSP**:
   - scripts and styles: self only
-  - images: self, `data:`, `blob:` and the local `ezlogo:` logo cache only (no remote hosts)
+  - images: self, `data:`, `blob:` and the local `ezlogo:` and `ezimg:` caches only (no remote hosts)
   - media and connect: http(s), for the user's own streams
   - frames: the privacy-enhanced video embed host only
   - `base-uri`, `form-action` and `frame-ancestors`: `'none'`
@@ -236,12 +276,24 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **Live.** The Endline LIVE title, a sport-themed hero (team-colour split, motif, situation
   bar, logo slots, big scores) beside a stat-only story, then On the multiview, a sideways
   channel grid, Worth a look, Your teams and all games. One filter bar drives the hero, the
-  channels and the games. Spoiler-free blacks out scores (dashes) and drops score-based reasons.
-  The director's order is not shown as a score.
+  channels and the games. The director's order is not shown as a score.
+- **Home by league (Blitz ez-009).** Group by League (desktop default) puts ★ Your teams first, then
+  one section per league in `LEAGUE_ORDER` (`src/lib/sportTabs.ts`). A league's name is the one
+  its feed sent (`GameView.league`, from the ESPN scoreboard's league abbreviation), else
+  `LEAGUE_FALLBACK_NAMES` (`src/lib/liveConfig.ts`). Followed leagues (`followedTabs`: favorite
+  sports and extra scoreboards, plus the college board while no sport is picked, as that is what
+  the ESPN adapter polls) with no games today show an "off" chip and a collapsed strip.
+- **First-run setup (Blitz ez-007).** `src/components/Setup.tsx` and `src/lib/setup.ts`: nine
+  steps over the app (back layer `BACK.setup`, under Settings so Menu can open Settings over it).
+  It reuses the Settings controls (score source, ESPN personal-use switch, favorite teams, the
+  sources add box, the add-feed form). App opens it when `shouldAutoRunSetup` (`setupDone` false
+  and no sources); finishing or skipping saves `setupDone` (core `Prefs::setup_done`: false in
+  `Prefs::default()`, true for a stored file without the key). Picking a sport only sets
+  `favoriteSports`; the ESPN adapter finds that board's path on its own (`BOARDS`, discovery).
 - **Settings.** A full-screen control room: up to ten sections in a vertical tablist (02 Sources, the source
   manager below; 09 Timing: commercial check, scoreboard and play-by-play polls, big-moment hold, default stream delay;
-  Director also has the watermark confidence), each control wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches, the
-  NO SPOILERS reveal, and a knob for each tile's real stream delay). Esc closes it and focus
+  Director also has the watermark confidence), each control wired to a real setting or command (dial, shot-clock meter, picture-card radios, switches,
+  and a knob for each tile's real stream delay). Esc closes it and focus
   returns to the gear.
 - **Settings › Sources (ADR-014).** `src/components/settings/SourcesSection.tsx`. One ranked list of
   the user's own entries (playlist, add-on, stream link, antenna tuner) with a drag handle and Move
@@ -266,6 +318,13 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - Control bar (`Dock.tsx`): score sync, one master volume (client gain on every player,
     `masterVolume`/`masterMuted` in settings), audio-follow, layout, director and view
     controls; it collapses to a strip (`useDockState`). No play/pause, Go live or LIVE.
+  - Fullscreen is two modes (`src/lib/useFullscreen.ts`). **App fullscreen** is the OS window
+    (Game Mode and `--fullscreen` at startup, then the frame from `window_mode`). It hides the
+    window frame; the app chrome stays. **Game fullscreen** (Y, F on the Multiview, the Dock
+    button) is in-app layout: `data-fullscreen` hides the top bar, ticker, rail and dock so the
+    grid fills the window. It never enters or leaves the OS window, and it does not adopt a
+    window that is already fullscreen. A windowed grid fills that window. See
+    [STEAM_DECK.md](STEAM_DECK.md) and [CONTROLLER.md](CONTROLLER.md).
   - Breaks: a lower-third band over the visible stream (`TileOverlays.tsx`); the picture is
     never dimmed. The "collapse to a bar" presentation was removed on 2026-11-18.
   - Finals: a final card (Keep watching / Swap in a live game / Remove tile); nothing closes
@@ -367,6 +426,39 @@ flowchart LR
   install command accepts the file. `ApkUpdatePlugin.kt` opens the system installer through a FileProvider whose only
   root is `cache/updates/`. On the desktop these commands answer "unsupported".
 
+## News feeds
+
+The core decides when a feed is due (`news/schedule.rs`: 10 minutes by default, three times that
+on a metered link, paused in the background). The shell fetches the body (`fetch_feed`), and the
+core parses RSS or Atom, turns the text into plain headlines, dedups, ranks and stores them.
+The snapshot carries up to 12 `NewsCard`s. The News page asks `get_news` for a longer list.
+Built-in ESPN and Yahoo Sports feeds live only in `news/builtin.rs`. A user-added feed is polled
+the same way. Nothing in this path is an input to the director, slots, audio or auto layout.
+
+## Multiview fillers
+
+Spare rectangles on the desktop stage and empty phone wall cells draw a headline list. The list
+is UI only: it is not a tile, it is not in `slots.order`, it does not play sound, and it does not
+change the layout. Row-fit shows only whole rows.
+
+## Finals auto-close
+
+When a slate game is final, the engine records a deadline on the injected clock
+(`FinalsConfig::AUTO_CLOSE`, 5 minutes). The Live runtime unassigns a tile whose deadline has
+passed and persists that. In Demo mode the demo driver drops the tile on its own clock until the
+demo loops; nothing is saved. Keep watching clears the deadline. Close now removes the tile. The UI
+only draws `closesAt`. Deadlines are not saved, and replay never closes a final (ADR-016).
+
+## Game detail
+
+Football's plays fetch already downloads the ESPN summary, and that same body fills `GameDetail`
+(box score, leaders, scoring plays, venue). Basketball and hockey are fetched only while the
+stats panel is open: `game_detail` renews a 150 s lease, polled every 60 s on the desktop, 120 s
+on the phone over Wi-Fi, and 180 s on mobile data while the panel is in the foreground. A final
+is fetched once. Soccer and baseball are not leased. The snapshot carries `detail_rev` only.
+The demo, and ESPN before the personal-use notice is acknowledged, return no detail and make no
+request.
+
 ## Where behavior is checked
 
 Source restrictions (refusing peer-to-peer, usenet, or archive add-on results, and the
@@ -374,13 +466,13 @@ repo-wide name denylist) were removed on 2026-11-28. Agents must not re-add them
 
 | Behavior | Where |
 |---|---|
-| Team logos from the feeds | The shell caches logos in `src-tauri/src/logos.rs` and the webview loads them only through the local `ezlogo:` scheme. The monogram is the fallback |
+| Team logos from the feeds | The shell caches logos in `src-tauri/src/logos.rs` and the webview loads them only through the local `ezlogo:` scheme. The monogram is the fallback. News pictures use the same cache code (`src-tauri/src/imgcache.rs`) through the local `ezimg:` scheme. |
 | Empty sources list, authorized-use notice | `SourceList` starts empty (`SHIPS_EMPTY`). Settings › Sources shows `AUTHORIZED_NOTICE` ("Only add sources you're authorized to use.") |
 | Add-on playback | `sources::addon::parse_streams` accepts a plain `url`, `ytId`, or `externalUrl` even when the same result also has a peer-to-peer, usenet, or archive field. The plain URL is what playback uses. A result with nothing the player can open is skipped. `url.rs` still accepts only http(s) |
 | Never play/bypass DRM | Provider windows only (`externalUrl`), data-only detection, no frame capture; DRM tuner channels are refused (`SourceList::add_channel`) |
-| CFBD default, key local, never logged | `Secret` redaction, sensitive headers, scrubbed error toasts, `settings.json` 0600 outside the repo; `.env*` and settings files git-ignored |
+| ESPN-only data; user keys local, never logged | `Secret` redaction, sensitive headers, scrubbed error toasts, `settings.json` 0600 outside the repo; `.env*` and settings files git-ignored |
 | ESPN opt-in, personal use only | `Prefs::patched` rejects enabling it without the acknowledgement; the label and notice say "personal use only" |
-| Clips/news link-out only | `media.rs` keeps headline + link (never bodies) and embed ids only; one autoplaying embed, ≥ 200×200 |
+| News shows what feeds provide, never bodies; clips embed or link out | `news/` keeps headline, plain-text teaser, picture (through `ezimg:`), date, author and categories; the parser skips `content:encoded` and Atom `content`; articles open through `open_news` with the stored URL. Clips: embed ids only; one autoplaying embed, ≥ 200×200 |
 | No live network in tests | Tests parse files in `crates/endzone-core/fixtures/`; shell tests use temp dirs and fixture bodies |
 | CI: one Linux workflow, PR-only | `.github/workflows/ci.yml` |
 | Releases: tag `v*` or manual only, draft release, `--locked` builds | `.github/workflows/publish.yml`; `release_config_tests.rs` pins its triggers, secrets and versions |
@@ -400,7 +492,7 @@ repo-wide name denylist) were removed on 2026-11-28. Agents must not re-add them
   network mark, a commercial) and checks the reader's confidence and hysteresis;
   `replay/watermark.rs` runs the harness with the reader simulated.
 - Replay: `cargo run -p endzone-core --bin replay` scores the director and break detector on a
-  synthetic Saturday, or on a CFBD-format slate you download yourself. It exits non-zero if the
+  synthetic Saturday, or on a fixture JSON you pass with `--fixture`. It exits non-zero if the
   featured tile was ever shown during a muted break. A sample report is in
   [`replay/sample-report.md`](replay/sample-report.md).
 - Security: `docs/SECURITY.md` lists the IPC surface, CSP and input rules.

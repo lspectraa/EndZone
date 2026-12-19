@@ -3,9 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { App } from './App';
 import { mockBridge, snapshot } from './test/fixtures';
+import type { SourcesState } from './types';
 
 async function setup(snap = snapshot()) {
   localStorage.removeItem('endzone.rail');
+  localStorage.removeItem('endzone.liveBanner');
   const bridge = mockBridge(snap);
   const user = userEvent.setup();
   render(<App bridge={bridge} />);
@@ -32,7 +34,46 @@ describe('App shell', () => {
     expect(screen.getByRole('complementary', { name: 'Director and news' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Highlights/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Skip to games' })).toHaveAttribute('href', '#stage');
+    // No skip link: the controller and the arrows move focus straight into the page.
+    expect(screen.queryByRole('link', { name: 'Skip to games' })).not.toBeInTheDocument();
+  });
+
+  it('hides the live scores from the multiview and gives that height to the grid', async () => {
+    const { user } = await setup();
+    const stage = screen.getByRole('main', { name: 'Multiview grid' });
+    expect(screen.getByRole('region', { name: 'Live scores' })).toBeVisible();
+    expect(document.querySelector('.app')).not.toHaveClass('ticker-off');
+    expect(stage).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Hide live scores' }));
+    expect(screen.queryByRole('region', { name: 'Live scores' })).not.toBeInTheDocument();
+    expect(document.querySelector('.app')).toHaveClass('ticker-off');
+    expect(stage).toBeVisible();
+    expect(localStorage.getItem('endzone.liveBanner')).toBe('0');
+
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    await user.click(within(nav).getByRole('button', { name: 'Live' }));
+    expect(screen.getByRole('region', { name: 'Live scores' })).toBeVisible();
+    expect(document.querySelector('.app')).not.toHaveClass('ticker-off');
+    expect(screen.queryByRole('button', { name: /live scores/i })).toBeNull();
+
+    await user.click(within(nav).getByRole('button', { name: 'Multiview' }));
+    expect(screen.queryByRole('region', { name: 'Live scores' })).not.toBeInTheDocument();
+    expect(document.querySelector('.app')).toHaveClass('ticker-off');
+    await user.click(screen.getByRole('button', { name: 'Show live scores' }));
+    expect(screen.getByRole('region', { name: 'Live scores' })).toBeVisible();
+    expect(document.querySelector('.app')).not.toHaveClass('ticker-off');
+    expect(localStorage.getItem('endzone.liveBanner')).toBe('1');
+  });
+
+  it('remembers a hidden live banner the next time the multiview opens', async () => {
+    localStorage.setItem('endzone.liveBanner', '0');
+    const bridge = mockBridge(snapshot());
+    render(<App bridge={bridge} />);
+    await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
+    expect(screen.queryByRole('region', { name: 'Live scores' })).not.toBeInTheDocument();
+    expect(document.querySelector('.app')).toHaveClass('ticker-off');
+    expect(screen.getByRole('button', { name: 'Show live scores' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('hides the director panel so the grid uses the full width', async () => {
@@ -95,9 +136,10 @@ describe('App shell', () => {
     const band = within(brk).getByRole('status', { name: 'Tile 3 commercial break' });
     expect(band).toHaveAttribute('title', expect.stringMatching(/94% sure · scorebug gone 3\/3/));
     expect(within(band).getByText('Commercial break')).toBeInTheDocument();
+    expect(within(band).queryByText(/sound back on its own/i)).toBeNull();
     expect(brk).not.toHaveClass('dimmed');
     expect(brk.querySelector('.brk, .shade.on')).toBeNull();
-    await user.click(within(brk).getByRole('button', { name: /It’s back/ }));
+    await user.click(within(band).getByRole('button', { name: 'It’s back' }));
     expect(bridge.command).toHaveBeenCalledWith({ type: 'its_back', tile: 2 });
 
     const likely = screen.getByRole('button', { name: /^Tile 4:/ });
@@ -106,29 +148,29 @@ describe('App shell', () => {
     expect(bridge.command).toHaveBeenCalledWith({ type: 'not_a_break', tile: 3 });
   });
 
-  it('ignores a stored spoiler-free flag', async () => {
-    const bridge = mockBridge(snapshot(), { ...(await mockBridge().getSettings()), spoilerFree: true });
-    const { container } = render(<App bridge={bridge} />);
-    await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
-    expect(container.querySelector('.app')).not.toHaveClass('spoiler-free');
-    expect(screen.getAllByText('17').length).toBeGreaterThan(0);
-  });
-
-  it('links news out only when a URL exists', async () => {
+  it('opens a summary for a headline instead of leaving the app', async () => {
     const snap = snapshot({
       news: [
         {
           id: 'n',
-          headline: 'Quarry Hill wins',
           source: 'My feed',
+          builtin: false,
+          headline: 'Quarry Hill wins',
           at: 0,
-          url: 'https://news.example.org/q',
+          image: null,
+          sport: null,
+          teams: [],
+          gameId: null,
+          yourTeam: false,
+          onTile: null,
+          alsoIn: 0,
         },
       ],
     });
     const { bridge, user } = await setup(snap);
     await user.click(screen.getByRole('button', { name: /Quarry Hill wins/ }));
-    expect(bridge.openExternal).toHaveBeenCalledWith('https://news.example.org/q');
+    expect(await screen.findByRole('dialog', { name: 'Story' })).toBeInTheDocument();
+    expect(bridge.openNews).not.toHaveBeenCalled();
   });
 });
 
@@ -307,19 +349,64 @@ describe('Floodlight motion', () => {
     await waitFor(() => expect(gear).toHaveFocus());
   });
 
-  it('has exactly two screens in the nav: Live and Multiview', async () => {
+  it('has exactly three screens in the nav: Live, Multiview and News', async () => {
     await setup();
     const nav = screen.getByRole('navigation', { name: 'Screens' });
-    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Live', 'Multiview']);
+    expect(
+      within(nav)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Live', 'Multiview', 'News']);
+    expect(within(nav).getByRole('button', { name: 'Multiview' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('shows the Settings gear on Live and hides it on Multiview', async () => {
+  it('shows the Settings gear on Live and on Multiview', async () => {
     const { user } = await setup();
-    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Screens' });
     await user.click(within(nav).getByRole('button', { name: 'Live' }));
     expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
     await user.click(within(nav).getByRole('button', { name: 'Multiview' }));
-    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+  });
+});
+
+describe('App', () => {
+  it('No games on says "No sources yet" only when no source is saved', async () => {
+    const s = snapshot();
+    const empty = { ...s, tiles: [] };
+    const bridge = mockBridge(empty);
+    const saved = { id: 'src-1', label: 'Example stream' } as unknown as SourcesState['sources'][number];
+    vi.mocked(bridge.listSources).mockResolvedValue({ sources: [saved], tiles: [] });
+    render(<App bridge={bridge} />);
+    await waitFor(() => expect(bridge.listSources).toHaveBeenCalled());
+    expect(await screen.findByRole('heading', { name: /No games on right now/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/No sources yet/)).toBeNull());
+  });
+
+  it('J opens News', async () => {
+    const { user } = await setup();
+    await user.keyboard('j');
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    expect(within(nav).getByRole('button', { name: 'News' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('heading', { name: 'News' })).toBeInTheDocument();
+  });
+
+  it('J is ignored in inputs and dialogs', async () => {
+    const { user } = await setup();
+    const nav = () => screen.getByRole('navigation', { name: 'Screens' });
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    input.focus();
+    await user.keyboard('j');
+    expect(within(nav()).getByRole('button', { name: 'News' })).not.toHaveAttribute('aria-current');
+    input.remove();
+    await user.click(within(nav()).getByRole('button', { name: 'Live' }));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    await user.keyboard('j');
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    expect(within(nav()).getByRole('button', { name: 'News' })).not.toHaveAttribute('aria-current');
   });
 });

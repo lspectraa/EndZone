@@ -5,7 +5,9 @@
 //! favorites, the game's stakes and the delayed-stream lookahead ([`inputs`]). Then it picks
 //! ([`Director::tick`]):
 //!
-//! 1. **Pin** — a pinned tile stays featured; suggestions become toasts.
+//! 1. **Pin** — a pinned tile stays featured; suggestions become toasts. A commercial, a
+//!    halftime or an intermission on that tile does not: the director (and its audio) moves
+//!    to another live game, and comes back when the pin is on again.
 //! 2. **Director off** — the grid stays put; suggestions become toasts. A game the user
 //!    picked holds for `manual_hold_ms` (a commercial on that tile still leaves at once).
 //! 3. **Never feature a break** — a featured tile that enters BREAK is left at once; one in
@@ -34,6 +36,7 @@ pub mod config;
 pub mod content;
 pub mod inputs;
 pub mod moments;
+pub mod sampling;
 pub mod score;
 pub mod situations;
 pub mod slots;
@@ -558,6 +561,18 @@ pub struct Director {
     /// so a replacement never inherits the rest of it (Nov 28 audit, E4).
     manual_tile: Option<u8>,
     moment_log: Vec<MomentRecord>,
+}
+
+/// A commercial, a halftime or an intermission: the pin stays, but it does not keep the picture
+/// or the audio. A weather delay and a final do not yield the pin.
+fn pin_off_air(scored: &[Scored], pin: u8) -> bool {
+    scored.iter().any(|s| {
+        s.c.tile == pin
+            && matches!(
+                s.c.break_state,
+                BreakState::Break | BreakState::Halftime | BreakState::Intermission
+            )
+    })
 }
 
 impl Director {
@@ -1188,9 +1203,25 @@ impl Director {
             .filter(|h| Some(h.tile) == self.featured && now < h.until)
             .map(|h| h.until);
 
+        let pin_away = self.pinned.is_some_and(|p| pin_off_air(&scored, p));
         if moment_cut {
             // Done for this tick.
-        } else if let Some(p) = self.pinned {
+        } else if let Some(p) = self.pinned.filter(|_| !pin_away) {
+            // The pin was on a commercial, a halftime or an intermission and the feature moved.
+            // Play is back: return the picture (the engine brings the audio with it).
+            if self.featured != Some(p) {
+                if let Some(s) = scored.iter().find(|s| {
+                    s.c.tile == p
+                        && s.c.break_state.is_live()
+                        && s.stream.game.status == GameStatus::InProgress
+                }) {
+                    let s = s.clone();
+                    let from = self.featured;
+                    self.cut(now, from, &s, DecisionKind::Switch, false);
+                    switched = true;
+                    toasts.push(self.switch_toast(slate, &s, false));
+                }
+            }
             // Pinned: grid stays; suggestions become toasts.
             let pinned_score = scored
                 .iter()
@@ -1803,7 +1834,10 @@ impl Director {
         };
         let s = &scored[best.idx];
         let tile = s.c.tile;
-        if self.pinned.is_some() || !self.cfg.enabled || self.manual_hold(now).is_some() {
+        // A pin holds the feature, except while that game is in a commercial, a halftime or an
+        // intermission: the picture and the audio move, then return when the pin is on again.
+        let pin_holds = self.pinned.is_some_and(|p| !pin_off_air(scored, p));
+        if pin_holds || !self.cfg.enabled || self.manual_hold(now).is_some() {
             // The user's choice wins: say so once it is due, then let it go.
             if now >= best.cut_at {
                 let why = if self.pinned.is_some() {

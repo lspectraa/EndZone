@@ -78,7 +78,33 @@ fn placeholder_host(url: &str) -> bool {
             .any(|p| host == *p || host.ends_with(&format!(".{p}")))
 }
 
-/// Problems with the files under `dirs`: a playlist file, or a manifest URL on a real host.
+/// Stream addresses in playlist text (`#EXTINF` lines) embedded in a source file: anything
+/// http(s) that ends in `.m3u8` / `.ts` or calls `/get.php`.
+fn playlist_stream_urls(text: &str) -> Vec<String> {
+    if !text.contains("#EXTINF") {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (i, _) in text.match_indices("http") {
+        let rest = &text[i..];
+        if !(rest.starts_with("http://") || rest.starts_with("https://")) {
+            continue;
+        }
+        let end = rest
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | ')' | '\\'))
+            .unwrap_or(rest.len());
+        let url = &rest[..end];
+        let path = url.split(['?', '#']).next().unwrap_or(url);
+        if path.ends_with(".m3u8") || path.ends_with(".ts") || path.contains("/get.php") {
+            out.push(url.to_string());
+        }
+    }
+    out
+}
+
+/// Problems with the files under `dirs`: a playlist file, a manifest URL on a real host, or
+/// playlist text naming a stream on a real host. Rust `#[cfg(test)]` items are skipped: they
+/// never ship.
 fn bundled_source_lists(root: &Path, dirs: &[&str]) -> Vec<String> {
     let mut files = vec![];
     for s in dirs {
@@ -98,10 +124,18 @@ fn bundled_source_lists(root: &Path, dirs: &[&str]) -> Vec<String> {
             problems.push(format!("bundled playlist: {}", f.display()));
             continue;
         }
-        let text = fs::read_to_string(&f).unwrap_or_default();
+        let mut text = fs::read_to_string(&f).unwrap_or_default();
+        if ext == "rs" {
+            text = production_rust(&text);
+        }
         for url in manifest_urls(&text) {
             if !placeholder_host(&url) {
                 problems.push(format!("bundled add-on URL {url} in {}", f.display()));
+            }
+        }
+        for url in playlist_stream_urls(&text) {
+            if !placeholder_host(&url) {
+                problems.push(format!("bundled playlist stream {url} in {}", f.display()));
             }
         }
     }
@@ -110,7 +144,10 @@ fn bundled_source_lists(root: &Path, dirs: &[&str]) -> Vec<String> {
 
 #[test]
 fn no_bundled_source_lists() {
-    let problems = bundled_source_lists(&repo_root(), &["src", "src-tauri/src", "public"]);
+    let problems = bundled_source_lists(
+        &repo_root(),
+        &["src", "src-tauri/src", "public", "crates/endzone-core/src"],
+    );
     assert!(
         problems.is_empty(),
         "EndZone ships with no sources: {problems:?}"
@@ -150,8 +187,29 @@ fn the_source_list_check_catches_a_bundled_playlist_and_manifest() {
     )
     .unwrap();
     let problems = bundled_source_lists(&dir, &["src", "public"]);
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    // Dec 8 audit E7: core code ships too, and playlist text can hide in a string.
+    fs::remove_file(dir.join("public/default.m3u")).unwrap();
+    fs::remove_file(dir.join("src/defaults.ts")).unwrap();
+    fs::create_dir_all(dir.join("core")).unwrap();
+    fs::write(
+        dir.join("core/addons.rs"),
+        "pub const A: &str = \"https://real-host.invalid/manifest.json\";\n\
+         #[cfg(test)]\nmod tests { const B: &str = \"https://test-only.invalid/manifest.json\"; }\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/inline.ts"),
+        "const L = `#EXTM3U\n#EXTINF:-1,x\nhttps://real-host.invalid/a.m3u8\n#EXTINF:-1,y\nhttps://s.example.com/b.m3u8`;",
+    )
+    .unwrap();
+    let problems = bundled_source_lists(&dir, &["src", "public", "core"]);
     let _ = fs::remove_dir_all(&dir);
     assert_eq!(problems.len(), 2, "{problems:?}");
+    assert!(
+        problems.iter().all(|p| p.contains("real-host.invalid")),
+        "{problems:?}"
+    );
 }
 
 /// Image files committed with the app. The app icon set and the favicon are EndZone's own.
@@ -185,13 +243,246 @@ fn bundled_images(root: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// Drop `#[cfg(test)]` items so a migration test may name a removed key.
+fn production_rust(text: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0i32;
+    let mut in_str = false;
+    let mut escape = false;
+    let mut in_line = false;
+    let mut window = String::new();
+    let mut skipping: Option<i32> = None;
+    let mut saw_brace = false;
+    for c in text.chars() {
+        if in_line {
+            if c == '\n' {
+                in_line = false;
+            }
+            if skipping.is_none() {
+                out.push(c);
+            }
+            continue;
+        }
+        if in_str {
+            if escape {
+                escape = false;
+            } else if c == '\\' {
+                escape = true;
+            } else if c == '"' {
+                in_str = false;
+            }
+            if skipping.is_none() {
+                out.push(c);
+            }
+            continue;
+        }
+        if c == '"' {
+            in_str = true;
+            if skipping.is_none() {
+                out.push(c);
+                window.push(c);
+            }
+            continue;
+        }
+        if c == '/' && window.ends_with('/') {
+            in_line = true;
+            if skipping.is_none() {
+                out.push(c);
+            }
+            continue;
+        }
+        if c == '{' {
+            depth += 1;
+            if skipping.is_some() {
+                saw_brace = true;
+            }
+        }
+        if let Some(parent) = skipping {
+            if !saw_brace && c == ';' {
+                skipping = None;
+                window.clear();
+                continue;
+            }
+            if c == '}' {
+                depth -= 1;
+            }
+            if saw_brace && depth <= parent {
+                skipping = None;
+                saw_brace = false;
+                window.clear();
+            }
+            continue;
+        }
+        if c == '}' {
+            depth -= 1;
+        }
+        out.push(c);
+        window.push(c);
+        if window.len() > 24 {
+            window.remove(0);
+        }
+        if window.ends_with("#[cfg(test)]") {
+            out.truncate(out.len() - "#[cfg(test)]".len());
+            skipping = Some(depth);
+            saw_brace = false;
+            window.clear();
+        }
+    }
+    out
+}
+
+const SPOILER_NEEDLES: &[&str] = &[
+    "spoilerFree",
+    "spoiler_free",
+    "SpoilerSafe",
+    "spoiler_safe",
+    "data-spoiler",
+    "withoutSpoilerMode",
+    "SPOILER_NOTE",
+    "SPOILER_LINE",
+];
+
+fn spoiler_hits(root: &Path) -> Vec<String> {
+    let mut dirs = vec!["src".to_string(), "src-tauri/src".to_string()];
+    if let Ok(crates) = fs::read_dir(root.join("crates")) {
+        for e in crates.flatten() {
+            let src = e.path().join("src");
+            if src.is_dir() {
+                dirs.push(src.strip_prefix(root).unwrap().display().to_string());
+            }
+        }
+    }
+    let mut files = vec![];
+    for d in &dirs {
+        let p = root.join(d);
+        if p.exists() {
+            collect(&p, &mut files);
+        }
+    }
+    let mut hits = vec![];
+    for f in files {
+        let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.ends_with(".test.ts") || name.ends_with(".test.tsx") {
+            continue;
+        }
+        let text = fs::read_to_string(&f).unwrap_or_default();
+        let ext = f.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let scanned = if ext == "rs" {
+            production_rust(&text)
+        } else {
+            text
+        };
+        for needle in SPOILER_NEEDLES {
+            if scanned.contains(needle) {
+                hits.push(format!("{} contains {needle}", f.display()));
+            }
+        }
+    }
+    hits
+}
+
+#[test]
+fn no_spoiler_free_left() {
+    let hits = spoiler_hits(&repo_root());
+    assert!(hits.is_empty(), "spoiler-free mode is gone: {hits:?}");
+}
+
+fn looks_like_feed_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    let host = lower.split('/').nth(2).unwrap_or("");
+    // example.* are fixtures. purl.org and w3.org are XML namespace URIs
+    // (RSS 1.0, content, Dublin Core, Atom), not feeds the app fetches.
+    if host == "example.org"
+        || host.ends_with(".example.org")
+        || host == "example.com"
+        || host.ends_with(".example.com")
+        || host == "example.net"
+        || host.ends_with(".example.net")
+        || host == "purl.org"
+        || host.ends_with(".purl.org")
+        || host == "w3.org"
+        || host.ends_with(".w3.org")
+    {
+        return false;
+    }
+    lower.contains("/rss") || lower.contains("atom") || lower.contains(".xml")
+}
+
+#[test]
+fn builtin_feeds_are_the_reviewed_table_only() {
+    let root = repo_root();
+    let mut dirs = vec!["src".into(), "src-tauri/src".into(), "public".into()];
+    if let Ok(crates) = fs::read_dir(root.join("crates")) {
+        for e in crates.flatten() {
+            let src = e.path().join("src");
+            if src.is_dir() {
+                dirs.push(src.strip_prefix(&root).unwrap().display().to_string());
+            }
+        }
+    }
+    let allowed = root.join("crates/endzone-core/src/news/builtin.rs");
+    let mut files = vec![];
+    for d in &dirs {
+        let p = root.join(d);
+        if p.exists() {
+            collect(&p, &mut files);
+        }
+    }
+    let mut hits = vec![];
+    for f in files {
+        if f == allowed {
+            continue;
+        }
+        let text = fs::read_to_string(&f).unwrap_or_default();
+        let mut rest = text.as_str();
+        loop {
+            let http = rest.find("http://");
+            let https = rest.find("https://");
+            let Some(i) = http.into_iter().chain(https).min() else {
+                break;
+            };
+            let tail = &rest[i..];
+            let end = tail
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, '"' | '\'' | '`' | ')' | '>' | ',')
+                })
+                .unwrap_or(tail.len());
+            let url = &tail[..end];
+            if looks_like_feed_url(url) {
+                hits.push(format!("{url} in {}", f.display()));
+            }
+            rest = &tail[end.max(1)..];
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "feed URLs belong in news/builtin.rs: {hits:?}"
+    );
+    let demo = fs::read_to_string(root.join("crates/endzone-core/src/demo.rs")).unwrap();
+    let news = demo.split("pub const NEWS").nth(1).unwrap_or("");
+    let news = news.split("];").next().unwrap_or("");
+    assert!(!news.contains("http"), "demo headlines have no URLs");
+}
+
+#[test]
+fn agents_md_news_rule_is_current() {
+    let text = fs::read_to_string(repo_root().join("AGENTS.md")).unwrap();
+    assert!(text.contains("News (owner decision 2026-12-10, ADR-015)"));
+    assert!(!text.contains("No bundled channel or feed lists"));
+}
+
 #[test]
 fn no_logo_image_files_ship_with_the_app() {
     let root = repo_root();
-    let allowed = [root.join("public/favicon.png")];
+    let favicon = root.join("public/favicon.png");
+    // ez-011: the marquee kit is procedural sport line art (white SVG), not a team logo or a photo.
+    let thumbs = root.join("src/assets/thumbs");
     let extra: Vec<String> = bundled_images(&root)
         .into_iter()
-        .filter(|p| !allowed.contains(p))
+        .filter(|p| p != &favicon)
+        .filter(|p| {
+            !(p.starts_with(&thumbs) && p.extension().and_then(|e| e.to_str()) == Some("svg"))
+        })
         .map(|p| p.display().to_string())
         .collect();
     assert!(

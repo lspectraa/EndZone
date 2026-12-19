@@ -7,19 +7,34 @@ const GROUPS: [string, Row[]][] = [
   [
     'Tiles',
     [
+      [['←', '↑', '↓', '→'], 'Move focus (also the D-pad and left stick)', true],
       [['1', '–', '8'], 'Focus a tile'],
-      [['Enter'], 'Pin the focused tile'],
+      [['Enter'], 'Pin / unpin the focused tile (R3 on a controller)'],
       [['Z'], 'Make the focused tile main', true],
       [['W'], 'Swap the game on the focused tile', true],
       [['G'], 'Next layout (1 → 8 tiles)', true],
-      [['Esc'], 'Unpin · close a menu'],
+      [['Esc'], 'Back: close a menu, unpin, the page before'],
+      [['Menu', 'Shift+F10'], 'A card’s or tile’s menu (also a right-click, the ⋮ button, or hold A)', true],
+    ],
+  ],
+  [
+    'Controller',
+    [
+      [['A'], 'Select. On a tile: select it and make it main', true],
+      [['R3'], 'Pin / unpin the focused tile', true],
+      [['X'], 'Mute all', true],
+      [['Y'], 'Game fullscreen', true],
+      [['Hold A'], 'Options: a card’s or tile’s menu', true],
+      [['B'], 'Back', true],
+      [['LB', 'RB'], 'Previous / next page', true],
+      [['Menu'], 'Settings, everywhere (setup too)', true],
     ],
   ],
   [
     'Audio',
     [
       [['M'], 'Mute / unmute all streams', true],
-      [['↑', '↓'], 'Volume ±5, all streams', true],
+      [['−', '+'], 'Volume ±5, all streams', true],
       [['V'], 'Hear the focused tile, when the director is off', true],
     ],
   ],
@@ -47,7 +62,8 @@ const GROUPS: [string, Row[]][] = [
       [['Q'], 'Quality', true],
       [['C'], 'Closed captions', true],
       [['P'], 'Pop out the audio tile', true],
-      [['F'], 'Fullscreen', true],
+      [['F'], 'Game fullscreen (hides the chrome)', true],
+      [['J'], 'News', true],
       [['?'], 'This sheet', true],
     ],
   ],
@@ -95,7 +111,13 @@ export function ShortcutsSheet({ onClose }: { onClose: () => void }) {
           decorative
         />
         <Heading id="keys-title" lines="Shortcuts" tone="amber" run={120} />
-        <button ref={close} type="button" className="fbtn sm close" aria-keyshortcuts={KEY.close} onClick={onClose}>
+        <button
+          ref={close}
+          type="button"
+          className="fbtn sm close"
+          aria-keyshortcuts={KEY.close}
+          onClick={onClose}
+        >
           Close
         </button>
         <div className="kgrid">

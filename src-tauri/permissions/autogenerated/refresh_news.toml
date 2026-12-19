@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-refresh-news"
+description = "Enables the refresh_news command without any pre-configured scope."
+commands.allow = ["refresh_news"]
+
+[[permission]]
+identifier = "deny-refresh-news"
+description = "Denies the refresh_news command without any pre-configured scope."
+commands.deny = ["refresh_news"]

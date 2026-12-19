@@ -9,7 +9,7 @@ const KEYS = {
 } as const;
 
 export type Density = 'cards' | 'rows';
-export type GroupByMode = 'status' | 'conf' | 'time';
+export type GroupByMode = 'league' | 'status' | 'conf' | 'time';
 
 export interface LiveViewPrefs {
   group: GroupByMode;
@@ -60,17 +60,32 @@ export function saveCollapsed(section: LiveSectionId | string, collapsed: boolea
   write(KEYS.collapsed, JSON.stringify(cur));
 }
 
-const GROUPS: GroupByMode[] = ['status', 'conf', 'time'];
+const GROUPS: GroupByMode[] = ['league', 'status', 'conf', 'time'];
 const DENSITIES: Density[] = ['cards', 'rows'];
 
-export function loadLiveView(): LiveViewPrefs {
+/** Desktop Home: grouped by league, ★ Your teams first (Blitz ez-009). */
+export const DESKTOP_VIEW_DEFAULTS = { group: 'league', mineFirst: true } as const;
+/** The phone's Live page keeps its own defaults. */
+export const PHONE_VIEW_DEFAULTS = { group: 'status', mineFirst: false } as const;
+
+/**
+ * `density`: the default before the user picks one. Desktop and phone both start on cards.
+ * `defaults`: the grouping and Your-teams-first before the user picks one. A saved pick wins.
+ */
+export function loadLiveView(
+  density: Density = 'cards',
+  defaults: { group: GroupByMode; mineFirst: boolean } = DESKTOP_VIEW_DEFAULTS,
+): LiveViewPrefs {
   const v = parseJson<Partial<LiveViewPrefs>>(read(KEYS.view));
   return {
-    group: v && GROUPS.includes(v.group as GroupByMode) ? (v.group as GroupByMode) : 'status',
-    density: v && DENSITIES.includes(v.density as Density) ? (v.density as Density) : 'cards',
-    mineFirst: v?.mineFirst === true,
+    group: v && GROUPS.includes(v.group as GroupByMode) ? (v.group as GroupByMode) : defaults.group,
+    density: v && DENSITIES.includes(v.density as Density) ? (v.density as Density) : density,
+    mineFirst: typeof v?.mineFirst === 'boolean' ? v.mineFirst : defaults.mineFirst,
     sport: v && SPORTS.includes(v.sport as SportTab) ? (v.sport as SportTab) : 'all',
-    status: v && STATUSES.includes(v.status as LiveViewPrefs['status']) ? (v.status as LiveViewPrefs['status']) : 'all',
+    status:
+      v && STATUSES.includes(v.status as LiveViewPrefs['status'])
+        ? (v.status as LiveViewPrefs['status'])
+        : 'all',
     conf: typeof v?.conf === 'string' && v.conf !== '' ? v.conf : 'all',
   };
 }

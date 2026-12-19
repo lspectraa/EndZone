@@ -36,6 +36,9 @@ pub enum FetchFailure {
     Other { host: String, why: String },
 }
 
+/// `Other::why` for a body over its cap.
+pub const TOO_BIG: &str = "too big";
+
 impl FetchFailure {
     pub fn host(&self) -> &str {
         match self {
@@ -72,10 +75,7 @@ impl fmt::Display for FetchFailure {
                 write!(f, "{host} is rate limiting (429); polling will slow down")
             }
             FetchFailure::Unauthorized { host, status } => {
-                write!(
-                    f,
-                    "{host} refused the request ({status}); check your API key"
-                )
+                write!(f, "{host} refused the request ({status})")
             }
             FetchFailure::Server { host, status } | FetchFailure::Http { host, status } => {
                 write!(f, "{host} answered {status}")
@@ -93,9 +93,8 @@ pub enum DataStatusKind {
     Offline,
     /// The data host asked us to slow down.
     RateLimited,
-    /// The data host refused the API key (or the request, for keyless adapters).
-    BadKey,
-    /// The host answered with an error or something the adapter couldn't read.
+    /// The host answered with an error, including a refused request (401/403), or something the
+    /// adapter couldn't read.
     AdapterError,
     /// The feed works but lists no games for today.
     NoGames,
@@ -156,10 +155,8 @@ struct Problem {
 /// Health of one data adapter's feed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataHealth {
-    /// Short adapter name for messages, e.g. "CollegeFootballData".
+    /// Short adapter name for messages, e.g. "ESPN site API".
     adapter: String,
-    /// The adapter sends an API key (a 401/403 then means the key).
-    uses_key: bool,
     last_ok: Option<Millis>,
     problem: Option<Problem>,
     /// Failed rounds in a row (one round = the requests sent before the backoff started).
@@ -176,10 +173,9 @@ fn doubling(first: u64, max: u64, rounds: u32) -> u64 {
 }
 
 impl DataHealth {
-    pub fn new(adapter: impl Into<String>, uses_key: bool) -> Self {
+    pub fn new(adapter: impl Into<String>) -> Self {
         Self {
             adapter: adapter.into(),
-            uses_key,
             last_ok: None,
             problem: None,
             rounds: 0,
@@ -226,7 +222,7 @@ impl DataHealth {
             FetchFailure::Timeout { .. } => (DataStatusKind::Offline, None, true),
             FetchFailure::RateLimited { .. } => (DataStatusKind::RateLimited, Some(429), false),
             FetchFailure::Unauthorized { status, .. } => {
-                (DataStatusKind::BadKey, Some(*status), false)
+                (DataStatusKind::AdapterError, Some(*status), false)
             }
             FetchFailure::Server { status, .. } | FetchFailure::Http { status, .. } => {
                 (DataStatusKind::AdapterError, Some(*status), false)
@@ -258,10 +254,10 @@ impl DataHealth {
         wait: Option<u64>,
     ) {
         // Requests sent in the same round fail together; only the first one escalates. A worse
-        // kind (a refused key, a rate limit) still replaces a milder one.
+        // kind (a rate limit) still replaces a milder one. A refused request is an adapter error
+        // and keeps the same backoff as any other error.
         let backing_off = now < self.retry_at;
         let rank = |k: DataStatusKind| match k {
-            DataStatusKind::BadKey => 3,
             DataStatusKind::RateLimited => 2,
             _ => 1,
         };
@@ -282,13 +278,6 @@ impl DataHealth {
             timed_out,
         });
         let delay = match kind {
-            // A refused key will not start working on its own. A keyless 403 is often a
-            // transient block, so that one backs off and tries again.
-            DataStatusKind::BadKey if self.uses_key => {
-                self.retry_at = Millis::MAX;
-                return;
-            }
-            DataStatusKind::BadKey => doubling(BACKOFF_FIRST_MS, BACKOFF_MAX_MS, self.rounds),
             DataStatusKind::RateLimited => wait
                 .unwrap_or_else(|| doubling(RATE_LIMIT_FIRST_MS, RATE_LIMIT_MAX_MS, self.rounds)),
             _ => doubling(BACKOFF_FIRST_MS, BACKOFF_MAX_MS, self.rounds),
@@ -344,24 +333,6 @@ impl DataHealth {
                 format!("{h} asked EndZone to slow down, so polling is paused. {shown}"),
                 vec![Recovery::RetryNow],
             ),
-            DataStatusKind::BadKey if self.uses_key => (
-                Severity::Error,
-                "API key refused",
-                format!(
-                    "{h} refused your {a} API key ({}). Check or replace it in Settings.",
-                    p.status.unwrap_or(401)
-                ),
-                vec![Recovery::OpenSettings, Recovery::RetryNow],
-            ),
-            DataStatusKind::BadKey => (
-                Severity::Error,
-                "Request refused",
-                format!(
-                    "{h} refused the request ({}). Try again later or pick another data adapter in Settings.",
-                    p.status.unwrap_or(403)
-                ),
-                vec![Recovery::OpenSettings, Recovery::RetryNow],
-            ),
             _ => (
                 Severity::Warning,
                 "Data error",
@@ -393,7 +364,7 @@ pub fn no_adapter_status() -> DataStatus {
         severity: Severity::Info,
         title: "Streams only".into(),
         message: "No data adapter is set up, so there are no scores and the director is idle. \
-                  Add your CollegeFootballData key in Settings."
+                  Turn on the ESPN site API in Settings › Data."
             .into(),
         retry_in_ms: None,
         data_age_ms: None,
@@ -413,7 +384,7 @@ mod tests {
 
     #[test]
     fn healthy_feed_has_no_status_and_polls() {
-        let mut h = DataHealth::new("CollegeFootballData", true);
+        let mut h = DataHealth::new("ESPN site API");
         assert!(h.can_poll(0));
         assert_eq!(h.status(0), None);
         h.record_ok(1_000);
@@ -423,7 +394,7 @@ mod tests {
 
     #[test]
     fn offline_backs_off_exponentially_and_recovers() {
-        let mut h = DataHealth::new("CollegeFootballData", true);
+        let mut h = DataHealth::new("ESPN site API");
         h.record_ok(0);
         h.record_failure(10_000, &off(), true);
         // Other requests from the same round don't escalate.
@@ -460,7 +431,7 @@ mod tests {
 
     #[test]
     fn timeout_reads_as_offline_with_its_own_words() {
-        let mut h = DataHealth::new("CollegeFootballData", true);
+        let mut h = DataHealth::new("ESPN site API");
         h.record_failure(0, &FetchFailure::Timeout { host: H.into() }, false);
         let s = h.status(0).unwrap();
         assert_eq!(s.kind, DataStatusKind::Offline);
@@ -471,7 +442,7 @@ mod tests {
 
     #[test]
     fn rate_limit_honours_retry_after_or_waits_a_minute() {
-        let mut h = DataHealth::new("CollegeFootballData", true);
+        let mut h = DataHealth::new("ESPN site API");
         let rl = |s| FetchFailure::RateLimited {
             host: H.into(),
             retry_after_s: s,
@@ -484,7 +455,7 @@ mod tests {
             (DataStatusKind::RateLimited, "Rate limited")
         );
         assert!(s.message.contains("slow down"));
-        let mut h = DataHealth::new("CollegeFootballData", true);
+        let mut h = DataHealth::new("ESPN site API");
         h.record_failure(0, &rl(None), true);
         assert_eq!(h.status(0).unwrap().retry_in_ms, Some(RATE_LIMIT_FIRST_MS));
         h.record_failure(RATE_LIMIT_FIRST_MS, &rl(None), true);
@@ -493,7 +464,7 @@ mod tests {
             Some(2 * RATE_LIMIT_FIRST_MS)
         );
         // Absurd Retry-After values are clamped.
-        let mut h = DataHealth::new("CollegeFootballData", true);
+        let mut h = DataHealth::new("ESPN site API");
         h.record_failure(0, &rl(Some(u64::MAX)), true);
         assert_eq!(
             h.status(0).unwrap().retry_in_ms,
@@ -502,51 +473,39 @@ mod tests {
     }
 
     #[test]
-    fn refused_key_stops_polling_until_the_user_acts() {
-        let mut h = DataHealth::new("CollegeFootballData", true);
+    fn a_refused_request_backs_off_and_retries() {
+        let mut h = DataHealth::new("ESPN site API");
         h.record_failure(
-            0,
-            &FetchFailure::Unauthorized {
-                host: H.into(),
-                status: 401,
-            },
-            false,
-        );
-        assert!(!h.can_poll(u64::MAX / 2));
-        let s = h.status(10_000).unwrap();
-        assert_eq!(s.kind, DataStatusKind::BadKey);
-        assert_eq!(s.severity, Severity::Error);
-        assert_eq!(s.retry_in_ms, None, "waits for the user");
-        assert!(s.message.contains("API key (401)") && s.message.contains("Settings"));
-        assert_eq!(s.actions, vec![Recovery::OpenSettings, Recovery::RetryNow]);
-        // A later offline blip from an in-flight request doesn't hide the key problem.
-        h.record_failure(11_000, &off(), true);
-        assert_eq!(h.kind(), Some(DataStatusKind::BadKey));
-        h.retry_now();
-        assert!(h.can_poll(12_000));
-        // Keyless adapters word it differently.
-        let mut k = DataHealth::new("ESPN site API", false);
-        k.record_failure(
             0,
             &FetchFailure::Unauthorized {
                 host: H.into(),
                 status: 403,
             },
-            true,
+            false,
         );
-        let s = k.status(0).unwrap();
-        assert_eq!(s.title, "Request refused");
+        let s = h.status(0).unwrap();
+        assert_eq!(s.kind, DataStatusKind::AdapterError);
+        assert_eq!(s.severity, Severity::Warning);
+        assert_eq!(s.title, "Data error");
         assert!(!s.message.contains("key"));
-        assert!(!k.can_poll(0));
+        assert!(s.message.contains("answered 403"));
+        assert!(s.message.contains("EndZone will retry"));
+        assert_eq!(s.actions, vec![Recovery::RetryNow]);
+        assert!(!h.can_poll(0));
         assert!(
-            k.can_poll(BACKOFF_FIRST_MS),
-            "a keyless refusal retries instead of waiting for a new key"
+            h.can_poll(BACKOFF_FIRST_MS),
+            "a refusal retries on the same backoff as any other error"
         );
+        // A later offline blip from an in-flight request doesn't hide the refusal.
+        h.record_failure(1_000, &off(), true);
+        assert_eq!(h.kind(), Some(DataStatusKind::AdapterError));
+        h.retry_now();
+        assert!(h.can_poll(2_000));
     }
 
     #[test]
     fn server_and_parse_errors_only_count_for_the_scoreboard() {
-        let mut h = DataHealth::new("CollegeFootballData", true);
+        let mut h = DataHealth::new("ESPN site API");
         let five = FetchFailure::Server {
             host: H.into(),
             status: 503,
@@ -561,7 +520,7 @@ mod tests {
         let s = h.status(0).unwrap();
         assert_eq!(s.kind, DataStatusKind::AdapterError);
         assert!(s.message.contains("answered 503"));
-        let mut p = DataHealth::new("CollegeFootballData", true);
+        let mut p = DataHealth::new("ESPN site API");
         p.record_parse_failure(0, H);
         let s = p.status(0).unwrap();
         assert_eq!(s.title, "Data error");
@@ -571,7 +530,7 @@ mod tests {
 
     #[test]
     fn empty_slate_is_an_info_line_and_no_adapter_points_to_settings() {
-        let mut h = DataHealth::new("CollegeFootballData", true);
+        let mut h = DataHealth::new("ESPN site API");
         h.record_ok(0);
         h.set_empty_slate(true);
         let s = h.status(1_000).unwrap();
@@ -585,7 +544,7 @@ mod tests {
         assert_eq!(h.kind(), Some(DataStatusKind::Offline));
         let n = no_adapter_status();
         assert_eq!(n.actions, vec![Recovery::OpenSettings]);
-        assert!(n.message.contains("Settings"));
+        assert!(n.message.contains("ESPN site API") && n.message.contains("Settings"));
     }
 
     #[test]
@@ -615,7 +574,7 @@ mod tests {
             },
         ];
         for f in &fs {
-            let mut h = DataHealth::new("CollegeFootballData", true);
+            let mut h = DataHealth::new("ESPN site API");
             h.record_failure(0, f, true);
             let s = h.status(0).unwrap();
             let all = format!("{f} {} {}", s.title, s.message);

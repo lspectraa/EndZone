@@ -1,4 +1,7 @@
+import { PREVIEW_ROSTER } from '../lib/favorites';
+import { FINAL_AUTO_CLOSE_MS } from '../lib/finals';
 import { gameOff } from '../lib/format';
+import { afterCursor, newestFirst } from '../lib/newsFormat';
 import type {
   AddonInfo,
   BreakState,
@@ -6,8 +9,17 @@ import type {
   Command,
   CommandResult,
   DetectedKind,
+  DisplayMode,
   EntryChange,
+  FeedCheck,
+  FeedStatusView,
+  GameDetail,
   FoundStream,
+  NewsCard,
+  NewsItem,
+  NewsPage,
+  NewsQuery,
+  RosterTeam,
   GameView,
   LinearChannel,
   SaveSourceRequest,
@@ -22,6 +34,49 @@ import type {
 import { DemoSources, detectDemo } from './demoSources';
 import { BridgeError, DEFAULT_SETTINGS, validateHttpUrl, type Bridge } from './types';
 import { clampSettings } from '../lib/settingsControls';
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return '';
+  }
+}
+
+const DEMO_NEWS: NewsItem[] = [
+  {
+    id: 'demo-1',
+    feedId: 'placeholder',
+    source: 'placeholder',
+    builtin: false,
+    headline: 'Ember Ridge’s walk-on QB has three total TDs in his first start',
+    teaser: 'The placeholder feed says he threw two and ran one. No article text is stored.',
+    author: 'Placeholder desk',
+    categories: ['NCAA Football', 'Ember Ridge'],
+    via: null,
+    at: 1_700_000_000_000,
+    atFromFeed: false,
+    firstSeen: 1_700_000_000_000,
+    url: null,
+    image: null,
+    sport: 'college_football',
+    teams: [],
+    gameId: null,
+    alsoIn: [],
+  },
+];
+
+/** Keep only keys the current settings shape knows. An old file can still carry a removed flag. */
+function knownSettings(raw: unknown): Settings {
+  const parsed = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const next: Settings = { ...DEFAULT_SETTINGS };
+  for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
+    if (Object.prototype.hasOwnProperty.call(parsed, key)) {
+      (next as unknown as Record<string, unknown>)[key] = parsed[key];
+    }
+  }
+  return clampSettings(next);
+}
 import { placeholderLogo } from '../lib/placeholderLogo';
 import {
   applySlots,
@@ -52,16 +107,21 @@ interface Overrides {
 }
 
 /**
- * R1 + R2 (engine.rs audible check): only the audio tile is heard, and not while its game is
- * off. R11: a final the user kept watching is the one exception.
+ * One tile is heard: the audio tile. `main` is the featured game while the director is on, or a
+ * game held by a pin. That game stays heard through a delay or a final only when it holds the
+ * audio. A pin does not grant sound of its own. A commercial, a halftime or an intermission
+ * still mutes it. R11: a final the user kept watching is heard when it holds the audio.
  */
 export function audibleTile(
   t: Pick<TileView, 'index' | 'brk'>,
   audioTile: number | null,
   kept: boolean,
+  main = false,
 ): boolean {
+  const quiet =
+    t.brk.state === 'break' || t.brk.state === 'halftime' || t.brk.state === 'intermission';
   const keptFinal = t.brk.state === 'final' && kept;
-  return t.index === audioTile && (!t.brk.muted || keptFinal);
+  return t.index === audioTile && (!t.brk.muted || keptFinal || (main && !quiet));
 }
 
 function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
@@ -97,7 +157,12 @@ function applyOverrides(s: UiSnapshot, o: Overrides): UiSnapshot {
         breaksOff,
         featured: t.index === featured,
         pinned: t.index === o.pinned,
-        audible: audibleTile({ index: t.index, brk }, audioTile, kept),
+        audible: audibleTile(
+          { index: t.index, brk },
+          audioTile,
+          kept,
+          t.index === featured && (o.directorOn || o.pinned === t.index),
+        ),
         kept,
       };
     })
@@ -153,8 +218,18 @@ export interface PreviewParams {
   promo: boolean;
   /** `provider=N`: tile N (1-based) is a provider-window source (placeholder URL). */
   provider: number | null;
-  /** `screen=live`: the desktop shell opens on Live instead of Multiview. */
-  screen: 'live' | null;
+  /** `screen=live|news|feeds`: the desktop shell opens on that page. */
+  screen: 'live' | 'news' | 'feeds' | null;
+  /**
+   * `fill=N` (1–3): keep N games on (live, or the `final=countdown` final) and park the rest at
+   * halftime, so the spare cells show headline lists. `fill=2` also uses the equal grid (MB1:
+   * 2 live + 2 lists in Quad). 0 is off.
+   */
+  fill: number;
+  /** `final=countdown`: tile 1 starts as a final with the close countdown. */
+  finalCountdown: boolean;
+  /** `nogames=1`: every tile is at halftime, so Multiview shows the empty state. */
+  nogames: boolean;
   /** `slate=multi`: append fictional games in other sports. */
   slate: boolean;
   /** `channels=demo`: a fictional linear lineup for the channel grid. */
@@ -163,6 +238,14 @@ export interface PreviewParams {
   sources: boolean;
   /** `checks=slow`: demo Check / Refresh take a few seconds, to capture the loading line. */
   slowChecks: boolean;
+  /** `favs=demo`: with no starred teams saved, star two of the demo slate's (team pills, Your teams). */
+  favs: boolean;
+  /** `feeds=failing`: the second feed that is on reports a failure (attention line, Fix it band). */
+  feedFailing: boolean;
+  /** `tv=1`: pretend SteamOS Game Mode was detected (ez-002). */
+  tv: boolean;
+  /** `setup=1`: a first run, so setup opens by itself (Blitz ez-007). */
+  setup: boolean;
 }
 
 /**
@@ -188,6 +271,9 @@ export function previewParams(search: string): PreviewParams {
     .split(',')
     .map((x) => Number.parseInt(x, 10))
     .filter((x) => Number.isFinite(x) && x >= 1 && x <= 8);
+  if (q.get('final') === 'countdown' && !states.has(0)) states.set(0, 'final');
+  const screenRaw = q.get('screen');
+  const screen = screenRaw === 'live' || screenRaw === 'news' || screenRaw === 'feeds' ? screenRaw : null;
   return {
     frame: Number.isFinite(n) && n >= 0 ? n : 0,
     freeze: q.get('freeze') === '1',
@@ -200,11 +286,21 @@ export function previewParams(search: string): PreviewParams {
     main: num('main'),
     promo: q.get('promo') === '1',
     provider: num('provider'),
-    screen: q.get('screen') === 'live' ? 'live' : null,
+    screen,
+    fill: (() => {
+      const v = Number.parseInt(q.get('fill') ?? '', 10);
+      return Number.isFinite(v) && v >= 1 && v <= 3 ? v : 0;
+    })(),
+    finalCountdown: q.get('final') === 'countdown',
+    nogames: q.get('nogames') === '1',
     slate: q.get('slate') === 'multi',
     channels: q.get('channels') === 'demo',
     sources: q.get('sources') === 'demo',
     slowChecks: q.get('checks') === 'slow',
+    favs: q.get('favs') === 'demo',
+    feedFailing: q.get('feeds') === 'failing',
+    tv: q.get('tv') === '1',
+    setup: q.get('setup') === '1',
   };
 }
 
@@ -340,7 +436,39 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
     );
   }
   if (p.slate) games = [...games, ...multiSlateGames(s.now)];
-  if (p.states.size === 0) return { ...s, games, tiles };
+  let slots = s.slots;
+  if (p.fill) {
+    const keep = tiles
+      .filter(
+        (t) => t.brk.state === 'live' || t.brk.state === 'likely_break' || p.states.get(t.index) === 'final',
+      )
+      .slice(0, p.fill)
+      .map((t) => t.index);
+    const held = new Set(keep);
+    tiles = tiles.map((t) => (held.has(t.index) ? t : { ...t, brk: forcedBreak(t.brk, 'half', s.now) }));
+    if (slots) slots = { ...slots, order: keep };
+  }
+  if (p.nogames) {
+    tiles = tiles.map((t) => ({ ...t, brk: forcedBreak(t.brk, 'half', s.now) }));
+    if (slots) slots = { ...slots, order: [] };
+  }
+  const touched = new Set(tiles.map((t) => t.index));
+  if (p.fill || p.nogames) {
+    games = games.map((g) => {
+      const t = tiles.find((x) => x.gameId === g.id);
+      if (!t || !touched.has(t.index)) return g;
+      const st = t.brk.state;
+      return {
+        ...g,
+        breakState: st,
+        status: STATUS_FOR[st] ?? g.status,
+        clockLabel: CLOCK_FOR[st] ?? g.clockLabel,
+        situationLabel: st === 'live' || st === 'likely_break' ? g.situationLabel : '',
+      };
+    });
+  }
+  const autoStyle = p.fill === 2 ? ('grid' as const) : s.autoStyle;
+  if (p.states.size === 0) return { ...s, games, tiles, slots, autoStyle };
   tiles = tiles.map((t) => {
     const st = p.states.get(t.index);
     return st ? { ...t, brk: forcedBreak(t.brk, st, s.now), redZone: st === 'live' && t.redZone } : t;
@@ -358,7 +486,7 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
       redZone: st === 'live' && g.redZone,
     };
   });
-  return { ...s, games, tiles };
+  return { ...s, games, tiles, slots, autoStyle };
 }
 
 function side(
@@ -531,16 +659,76 @@ function multiSlateGames(now: number): GameView[] {
 }
 
 const DEMO_CHANNELS: LinearChannel[] = [
-  { id: 'harbor', type: 'linear', name: 'Harbor Network', description: 'League & regional', manifestUrl: 'https://example.invalid/harbor.m3u8' },
-  { id: 'harbor-2', type: 'linear', name: 'Harbor 2', description: 'League & regional', manifestUrl: 'https://example.invalid/harbor2.m3u8' },
-  { id: 'lakeshore', type: 'linear', name: 'Lakeshore Sports', description: 'League & regional', manifestUrl: 'https://example.invalid/lakeshore.m3u8' },
-  { id: 'ridge', type: 'linear', name: 'Ridge Sports', description: 'League & regional', manifestUrl: 'https://example.invalid/ridge.m3u8' },
-  { id: 'quarry', type: 'linear', name: 'Quarry Channel', description: 'League & regional', manifestUrl: 'https://example.invalid/quarry.m3u8' },
-  { id: 'pine', type: 'linear', name: 'Pine Network', description: 'League & regional', manifestUrl: 'https://example.invalid/pine.m3u8' },
-  { id: 'cedar', type: 'linear', name: 'Cedar Plus', description: 'League & regional', manifestUrl: 'https://example.invalid/cedar.m3u8' },
-  { id: 'northline', type: 'linear', name: 'Northline', description: 'League & regional', manifestUrl: 'https://example.invalid/northline.m3u8' },
-  { id: 'westbend', type: 'linear', name: 'Westbend', description: 'League & regional', manifestUrl: 'https://example.invalid/westbend.m3u8' },
-  { id: 'clearwater', type: 'linear', name: 'Clearwater', description: 'League & regional', manifestUrl: 'https://example.invalid/clearwater.m3u8' },
+  {
+    id: 'harbor',
+    type: 'linear',
+    name: 'Harbor Network',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/harbor.m3u8',
+  },
+  {
+    id: 'harbor-2',
+    type: 'linear',
+    name: 'Harbor 2',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/harbor2.m3u8',
+  },
+  {
+    id: 'lakeshore',
+    type: 'linear',
+    name: 'Lakeshore Sports',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/lakeshore.m3u8',
+  },
+  {
+    id: 'ridge',
+    type: 'linear',
+    name: 'Ridge Sports',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/ridge.m3u8',
+  },
+  {
+    id: 'quarry',
+    type: 'linear',
+    name: 'Quarry Channel',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/quarry.m3u8',
+  },
+  {
+    id: 'pine',
+    type: 'linear',
+    name: 'Pine Network',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/pine.m3u8',
+  },
+  {
+    id: 'cedar',
+    type: 'linear',
+    name: 'Cedar Plus',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/cedar.m3u8',
+  },
+  {
+    id: 'northline',
+    type: 'linear',
+    name: 'Northline',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/northline.m3u8',
+  },
+  {
+    id: 'westbend',
+    type: 'linear',
+    name: 'Westbend',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/westbend.m3u8',
+  },
+  {
+    id: 'clearwater',
+    type: 'linear',
+    name: 'Clearwater',
+    description: 'League & regional',
+    manifestUrl: 'https://example.invalid/clearwater.m3u8',
+  },
 ];
 
 function withPlaceholderLogos(s: UiSnapshot): UiSnapshot {
@@ -552,6 +740,29 @@ function withPlaceholderLogos(s: UiSnapshot): UiSnapshot {
       home: { ...g.home, logo: g.home.logo ?? placeholderLogo(g.home) },
     })),
   };
+}
+
+/**
+ * The board teams a demo headline names in full. The browser preview has no core matcher, so
+ * this stands in for the shell's `relevance::annotate` (the fictional names never collide, so
+ * every match counts as confident and the thumbnail shows that team).
+ */
+export function demoTeamsIn(headline: string, games: Pick<GameView, 'away' | 'home'>[]): string[] {
+  const ids = games
+    .flatMap((g) => [g.away, g.home])
+    .filter((t) => t.name.length > 0 && headline.includes(t.name))
+    .map((t) => t.id);
+  return [...new Set(ids)];
+}
+
+/** The recorded demo cards carry only a headline: fill the sport and the confident teams. */
+function withDemoNewsTeams(s: UiSnapshot): UiSnapshot {
+  const news = s.news.map((c) => {
+    if (c.teamsConfident) return c;
+    const teams = demoTeamsIn(c.headline, s.games);
+    return { ...c, sport: c.sport ?? 'college_football', teamsConfident: teams };
+  });
+  return { ...s, news };
 }
 
 /** Browser preview bridge: plays the engine-exported demo timeline (src/demo/timeline.json). */
@@ -573,9 +784,13 @@ export class BrowserBridge implements Bridge {
     kept: new Set(),
   };
   private preview: PreviewParams;
+  /** `setup=1` shows the first run once per page load. */
+  private setupSeen = false;
   private slots: SlotOverrides;
   /** Tiles whose game is final, and whether each held the audio when it went final. */
   private wentFinal = new Map<number, boolean>();
+  /** When the preview first showed this tile as final (`Date.now`). */
+  private finalAt = new Map<number, number>();
   private lastAudio: number | null = null;
   private sources: SourcesState = { sources: [], tiles: [] };
   private demoSources = new DemoSources(() =>
@@ -627,19 +842,27 @@ export class BrowserBridge implements Bridge {
   private current(): UiSnapshot | null {
     const f = this.frames[this.i];
     if (!f) return null;
-    const s = applySlots(
-      this.annotateFinals(applyOverrides(withPreview(f, this.preview), this.o), f.audioTile),
-      this.slots,
+    let s = withDemoNewsTeams(
+      applySlots(
+        this.annotateFinals(applyOverrides(withPreview(f, this.preview), this.o), f.audioTile),
+        this.slots,
+      ),
     );
+    // The phone refills slots up to four. These capture switches want the spare cells left empty.
+    if (s.slots && (this.preview.fill || this.preview.nogames)) {
+      const order = this.preview.nogames ? [] : s.slots.order.slice(0, this.preview.fill);
+      s = { ...s, slots: { ...s.slots, order } };
+    }
     return this.logos ? withPlaceholderLogos(s) : s;
   }
 
   /** Mirror of the engine's `had_audio`: did the tile hold the audio when it went final? */
   private annotateFinals(s: UiSnapshot, recordedAudio: number | null): UiSnapshot {
-    const tiles = s.tiles.map((t) => {
+    const tiles = s.tiles.flatMap((t) => {
       if (t.brk.state !== 'final') {
         this.wentFinal.delete(t.index);
-        return { ...t, hadAudio: false };
+        this.finalAt.delete(t.index);
+        return [{ ...t, hadAudio: false, closesAt: null, closeTotalMs: null }];
       }
       if (!this.wentFinal.has(t.index)) {
         // A capture switch can start a tile final; then the audio tile from before the
@@ -648,7 +871,25 @@ export class BrowserBridge implements Bridge {
           this.lastAudio ?? (this.preview.audio != null ? this.preview.audio - 1 : recordedAudio);
         this.wentFinal.set(t.index, before === t.index);
       }
-      return { ...t, hadAudio: this.wentFinal.get(t.index) ?? false };
+      if (!this.finalAt.has(t.index)) this.finalAt.set(t.index, Date.now());
+      const started = this.finalAt.get(t.index) ?? Date.now();
+      const kept = this.o.kept.has(t.index);
+      const elapsed = Date.now() - started;
+      if (!kept && elapsed >= FINAL_AUTO_CLOSE_MS) {
+        this.o.hidden.add(t.index);
+        return [];
+      }
+      // closesAt is on the snapshot clock, which is what the card counts down. The
+      // close itself waits on the wall clock, so a frozen preview still shows 5:00.
+      const left = Math.max(0, FINAL_AUTO_CLOSE_MS - elapsed);
+      return [
+        {
+          ...t,
+          hadAudio: this.wentFinal.get(t.index) ?? false,
+          closesAt: kept ? null : s.now + left,
+          closeTotalMs: kept ? null : FINAL_AUTO_CLOSE_MS,
+        },
+      ];
     });
     return { ...s, tiles };
   }
@@ -761,20 +1002,34 @@ export class BrowserBridge implements Bridge {
     let base: Settings;
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
-      base = raw
-        ? clampSettings({ ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) })
-        : DEFAULT_SETTINGS;
+      base = raw ? knownSettings(JSON.parse(raw) as unknown) : DEFAULT_SETTINGS;
     } catch {
       base = DEFAULT_SETTINGS;
     }
     if (this.preview.channels && base.savedAddons.length === 0) {
-      return { ...base, savedAddons: [{ name: 'Demo lineup', url: 'https://example.invalid/demo-addon' }] };
+      base = { ...base, savedAddons: [{ name: 'Demo lineup', url: 'https://example.invalid/demo-addon' }] };
+    }
+    if (this.preview.setup && !this.setupSeen) {
+      // One first run per page load; finishing or skipping it saves `setupDone` as usual.
+      this.setupSeen = true;
+      base = { ...base, setupDone: false };
+    }
+    if (this.preview.favs && base.favoriteTeams.length === 0) {
+      await this.load();
+      const games = (this.frames[this.i]?.games ?? []) as GameView[];
+      const favoriteTeams = games.slice(0, 2).map((g) => ({
+        id: g.home.id,
+        name: g.home.name,
+        abbr: g.home.abbr,
+        sport: g.sport ?? 'college_football',
+      }));
+      base = { ...base, favoriteTeams };
     }
     return base;
   }
 
   async saveSettings(patch: Partial<Settings>): Promise<Settings> {
-    const next = clampSettings({ ...(await this.getSettings()), ...patch, dataAdapter: 'demo' as const });
+    const next = knownSettings({ ...(await this.getSettings()), ...patch, dataAdapter: 'demo' as const });
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
     } catch {
@@ -812,7 +1067,11 @@ export class BrowserBridge implements Bridge {
   ): Promise<never> {
     throw new BridgeError(DESKTOP_ONLY);
   }
-  async detectSource(text: string, fileName?: string | null, kind?: DetectedKind | null): Promise<SourcePreview> {
+  async detectSource(
+    text: string,
+    fileName?: string | null,
+    kind?: DetectedKind | null,
+  ): Promise<SourcePreview> {
     return detectDemo(text, fileName, kind);
   }
   async saveSource(request: SaveSourceRequest): Promise<SourcesState> {
@@ -852,7 +1111,9 @@ export class BrowserBridge implements Bridge {
     await this.sourcesView();
     return this.demoSources.findStreams(query);
   }
-  async testStream(target: { sourceId: string } | { url: string; headers: [string, string][] }): Promise<TestVerdict> {
+  async testStream(
+    target: { sourceId: string } | { url: string; headers: [string, string][] },
+  ): Promise<TestVerdict> {
     return this.demoSources.test(target);
   }
   async pinStream(gameId: string, sourceId: string | null): Promise<SourcesState> {
@@ -910,6 +1171,155 @@ export class BrowserBridge implements Bridge {
     return this.sources;
   }
 
+  /**
+   * The demo's stored stories: the current frame's headline cards (the ones Home and the fillers
+   * show) plus the placeholder story, newest first.
+   */
+  private demoNews(): NewsItem[] {
+    const cards = (this.frames[this.i]?.news ?? []) as Partial<NewsCard>[];
+    const games = this.frames[this.i]?.games ?? [];
+    const withTeams = (item: NewsItem): NewsItem => ({
+      ...item,
+      teamsConfident: item.teamsConfident ?? demoTeamsIn(item.headline, games),
+    });
+    const fromFrame: NewsItem[] = cards.flatMap((c) =>
+      c.id && c.headline && c.at != null
+        ? [
+            {
+              id: c.id,
+              feedId: 'placeholder',
+              source: c.source ?? 'placeholder',
+              builtin: c.builtin ?? false,
+              headline: c.headline,
+              teaser: null,
+              author: null,
+              categories: [],
+              via: null,
+              at: c.at,
+              atFromFeed: true,
+              firstSeen: c.at,
+              url: null,
+              image: c.image ?? null,
+              sport: c.sport ?? 'college_football',
+              teams: c.teams ?? [],
+              gameId: c.gameId ?? null,
+              alsoIn: [],
+            },
+          ]
+        : [],
+    );
+    return [...DEMO_NEWS, ...fromFrame].map(withTeams).sort(newestFirst);
+  }
+
+  async teamCatalog(): Promise<RosterTeam[]> {
+    return PREVIEW_ROSTER;
+  }
+
+  async getNews(query?: NewsQuery): Promise<NewsPage> {
+    await this.load();
+    const limit = Math.min(60, Math.max(1, query?.limit ?? 30));
+    const all = this.demoNews();
+    const items = all
+      .filter((item) => {
+        if (query?.ids && query.ids.length > 0 && !query.ids.includes(item.id)) return false;
+        if (query?.sport && item.sport !== query.sport) return false;
+        if (query?.before != null && !afterCursor(item, query.before, query.beforeId)) return false;
+        return true;
+      })
+      .slice(0, limit);
+    const feedsOn = (await this.getSettings()).newsFeeds.filter((f) => f.enabled).length;
+    return {
+      items: items.map((item) => ({ ...item, yourTeam: false, onTile: null })),
+      rev: 1,
+      counts: { stories: all.length, feedsOn, forYourTeams: 0 },
+      updatedAt: this.frames[this.i]?.now ?? null,
+      failing: this.preview.feedFailing ? 1 : 0,
+      stale: false,
+    };
+  }
+
+  /** Every saved feed answers in the demo (paused when off; `feeds=failing` breaks one); nothing is fetched. */
+  async getFeeds(): Promise<FeedStatusView[]> {
+    await this.load();
+    const now = this.frames[this.i]?.now ?? null;
+    const stories = this.demoNews().length;
+    const feeds = (await this.getSettings()).newsFeeds;
+    const failing = this.preview.feedFailing ? feeds.filter((f) => f.enabled)[1]?.id : undefined;
+    return feeds.map((feed, order) => ({
+      id: feed.id,
+      label: feed.label,
+      host: hostOf(feed.url),
+      builtin: feed.builtin,
+      enabled: feed.enabled,
+      sport: null,
+      team: feed.team ?? null,
+      order,
+      state:
+        feed.id === failing
+          ? ('failing' as const)
+          : feed.enabled
+            ? ('working' as const)
+            : ('paused' as const),
+      reason: feed.id === failing ? 'The address answered 503 three times' : null,
+      lastOkAt: feed.enabled && feed.id !== failing ? now : null,
+      items: feed.enabled && feed.id !== failing ? stories : 0,
+      hasImages: false,
+    }));
+  }
+
+  async checkFeed(url: string): Promise<FeedCheck> {
+    if (validateHttpUrl(url)) {
+      return {
+        kind: 'refused',
+        title: '',
+        items: 0,
+        newestAt: null,
+        withImages: 0,
+        withoutLink: 0,
+        inferredSport: null,
+        preview: [],
+        alternates: [],
+      };
+    }
+    if (/\/page(?:$|[/?#])|\.html(?:$|[?#])/i.test(url)) {
+      return {
+        kind: 'html',
+        title: 'Web page',
+        items: 0,
+        newestAt: null,
+        withImages: 0,
+        withoutLink: 0,
+        inferredSport: null,
+        preview: [],
+        alternates: [],
+      };
+    }
+    return {
+      kind: 'rss',
+      title: 'Placeholder',
+      items: DEMO_NEWS.length,
+      newestAt: DEMO_NEWS[0]?.at ?? null,
+      withImages: 0,
+      withoutLink: 0,
+      inferredSport: 'college_football',
+      preview: DEMO_NEWS.slice(0, 3),
+      alternates: [],
+    };
+  }
+
+  async refreshNews(): Promise<void> {}
+
+  async openNews(id: string): Promise<void> {
+    const item = DEMO_NEWS.find((n) => n.id === id);
+    if (item?.url) await this.openExternal(item.url);
+  }
+
+  async gameDetail(gameId: string): Promise<GameDetail | null> {
+    const game = (this.frames[this.i]?.games ?? []).find((row) => row.id === gameId);
+    if (!game) return null;
+    return fictionalDetail(game);
+  }
+
   async openExternal(url: string): Promise<void> {
     if (validateHttpUrl(url)) return;
     window.open(url, '_blank', 'noopener,noreferrer');
@@ -921,4 +1331,49 @@ export class BrowserBridge implements Bridge {
   async openProviderWindow(_tile: number, url: string): Promise<void> {
     return this.openExternal(url);
   }
+
+  /** The preview has no Game Mode; `tv=1` pretends it was detected. */
+  async displayMode(): Promise<DisplayMode> {
+    return {
+      gameMode: { detected: this.preview.tv, signals: this.preview.tv ? ['tv=1 (preview)'] : [] },
+      launchFullscreen: false,
+      fullscreen: typeof document !== 'undefined' && document.fullscreenElement != null,
+    };
+  }
+}
+
+/** A small made-up summary so the demo stats panel has something to draw. */
+function fictionalDetail(g: GameView): GameDetail | null {
+  const sport = g.sport ?? 'college_football';
+  if (sport === 'baseball' || sport === 'soccer') return null;
+  const hockey = sport === 'hockey';
+  const labels = hockey ? ['1', '2', '3'] : ['1', '2', '3', '4'];
+  const line = (team: GameView['away'], total: number) => ({
+    teamId: team.id,
+    abbr: team.abbr,
+    periods: labels.map(() => '0'),
+    total: String(total),
+  });
+  return {
+    gameId: g.id,
+    sport,
+    fetchedAt: 0,
+    final: g.status === 'final',
+    periodLabels: labels,
+    linescore: [line(g.away, g.awayScore), line(g.home, g.homeScore)],
+    teamStats: [
+      {
+        key: 'totalYards',
+        label: hockey ? 'Shots' : 'Total yards',
+        away: String(g.awayScore * 10),
+        home: String(g.homeScore * 10),
+        awayV: g.awayScore * 10,
+        homeV: g.homeScore * 10,
+        lowerIsBetter: false,
+      },
+    ],
+    leaders: [],
+    timeline: { kind: 'none' },
+    venue: null,
+  };
 }

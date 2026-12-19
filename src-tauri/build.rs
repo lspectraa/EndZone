@@ -1,8 +1,9 @@
 //! Declares the app's own IPC commands so Tauri's ACL covers them: a command is callable only
 //! from a window whose capability grants its `allow-<command>` permission
 //! (see `capabilities/`: `default.json` grants the shared ones, `desktop.json` the provider
-//! window and `mobile.json` the phone bridge and the Android APK updater, all to the main window
-//! only).
+//! window, `get_display_mode`, `window_mode` (app fullscreen), `titlebar-windows.json` and
+//! `titlebar-macos.json` the custom title bar, and `mobile.json` the
+//! phone bridge and the Android APK updater, all to the main window only).
 //! Keep this list, `generate_handler!` in `src/lib.rs` and the capability in sync; the
 //! `security` tests in `src/lib.rs` fail when they drift.
 
@@ -35,9 +36,18 @@ const COMMANDS: &[&str] = &[
     "watch_game",
     "list_linear_channels",
     "watch_channel",
+    "get_news",
+    "team_catalog",
+    "get_feeds",
+    "check_feed",
+    "refresh_news",
+    "open_news",
+    "game_detail",
     "open_external",
     "open_provider_window",
     "save_state_now",
+    "get_display_mode",
+    "window_mode",
     "mobile_media",
     "android_check_app_update",
     "android_download_app_update",

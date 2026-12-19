@@ -1,4 +1,4 @@
-import { contentTag, reasonFamily } from './reasons';
+import { contentTag, directorLine, reasonFamily, reasonLabel } from './reasons';
 
 describe('reasons', () => {
   it('puts every reason in a family', () => {
@@ -15,5 +15,30 @@ describe('reasons', () => {
     expect(contentTag('highlight_or_replay')).toBe('Highlight');
     expect(contentTag('live_gameplay')).toBeNull();
     expect(contentTag('unknown')).toBeNull();
+  });
+
+  it('labels every reason in plain words, as the core does', () => {
+    expect(reasonLabel('red_zone')).toBe('Red zone');
+    expect(reasonLabel('upset')).toBe('Upset alert');
+    expect(reasonLabel('close_late')).toBe('Close & late');
+    expect(reasonLabel('pinned')).toBe('Pinned by you');
+  });
+
+  it('writes a director row as its reason and the feed clock, never a score', () => {
+    const base = {
+      reason: 'red_zone' as const,
+      content: 'live_gameplay' as const,
+      anticipation: false,
+      garbage: false,
+      excluded: false,
+      breakState: 'live',
+    };
+    expect(directorLine(base, 'Q4 4:12')).toBe('Red zone, Q4 4:12');
+    expect(directorLine({ ...base, reason: 'upset' })).toBe('Upset alert');
+    expect(directorLine({ ...base, content: 'highlight_or_replay', anticipation: true })).toBe(
+      'Red zone · highlight · coming up',
+    );
+    expect(directorLine({ ...base, excluded: true, breakState: 'break' })).toBe('In a break');
+    expect(directorLine({ ...base, excluded: true })).toBe('Not featured now');
   });
 });

@@ -1,24 +1,54 @@
-import type { DataStatus, EngineMode } from '../types';
-import { FeedStatus } from './FeedStatus';
+import { KEY } from '../lib/keyShortcuts';
+import type { TitlebarPlatform } from '../lib/titlebar';
+import type { EngineMode } from '../types';
 import { GearIcon, PlugIcon } from './icons';
+import { WindowControls } from './WindowControls';
+
+/** The multiview score banner's plate. The mark is the visible word; the others name the toggle. */
+const LIVE_BANNER = {
+  mark: 'Live',
+  hide: 'Hide live scores',
+  show: 'Show live scores',
+} as const;
+
+export type AppScreen = 'home' | 'watch' | 'news' | 'feeds';
 
 interface Props {
   mode: EngineMode;
   sourceCount: number;
-  dataStatus?: DataStatus | null;
-  onRetryData?: () => void;
   onSources: () => void;
   onSettings: () => void;
   onHome: () => void;
   onWatch: () => void;
-  home: boolean;
+  onNews: () => void;
+  screen: AppScreen;
   railOpen: boolean;
   onToggleRail: () => void;
+  /** Windows and macOS only. Linux, Android and the browser keep today's chrome. */
+  titlebar?: TitlebarPlatform;
+  maximized?: boolean;
+  windowFocused?: boolean;
+  onMinimize?: () => void;
+  onToggleMaximize?: () => void;
+  onClose?: () => void;
+  /** Multiview: the LIVE plate shows or hides the score banner. Omitted on the other screens. */
+  liveBanner?: boolean;
+  onToggleLiveBanner?: () => void;
 }
 
 export function TopBar(p: Props) {
+  const titlebar = p.titlebar ?? 'other';
+  // "deep" lets clicks on the logo and the empty bar drag, and Tauri's script
+  // already ignores buttons (the tabs, Panel, Sources, the gear, the caption
+  // buttons). Double-click maximize is that same script; this bar does not
+  // add a second toggle.
+  const drag = titlebar === 'windows' || titlebar === 'macos';
   return (
-    <header className="top">
+    <header
+      className="top"
+      data-tauri-drag-region={drag ? 'deep' : undefined}
+      data-focused={titlebar === 'windows' ? (p.windowFocused === false ? '0' : '1') : undefined}
+    >
       <div className="brand">
         <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
           <path
@@ -39,20 +69,37 @@ export function TopBar(p: Props) {
         </span>
         <span className="sub">local multiview</span>
       </div>
+      {p.onToggleLiveBanner ? (
+        <button
+          type="button"
+          className="live-plate"
+          aria-expanded={p.liveBanner === true}
+          aria-controls="live-scores"
+          aria-label={p.liveBanner ? LIVE_BANNER.hide : LIVE_BANNER.show}
+          onClick={p.onToggleLiveBanner}
+        >
+          {LIVE_BANNER.mark}
+        </button>
+      ) : null}
       {p.mode === 'demo' && (
         <span className="mode-chip" title="No sources or data key yet: showing a fictional demo slate">
           Demo
         </span>
       )}
-      {p.dataStatus && (
-        <FeedStatus status={p.dataStatus} onRetry={() => p.onRetryData?.()} onSettings={p.onSettings} />
-      )}
       <nav className="nav" aria-label="Screens">
-        <button type="button" aria-pressed={p.home} onClick={p.onHome}>
+        <button type="button" aria-current={p.screen === 'home' ? 'page' : undefined} onClick={p.onHome}>
           Live
         </button>
-        <button type="button" aria-pressed={!p.home} onClick={p.onWatch}>
+        <button type="button" aria-current={p.screen === 'watch' ? 'page' : undefined} onClick={p.onWatch}>
           Multiview
+        </button>
+        <button
+          type="button"
+          aria-current={p.screen === 'news' || p.screen === 'feeds' ? 'page' : undefined}
+          aria-keyshortcuts={KEY.news}
+          onClick={p.onNews}
+        >
+          News
         </button>
       </nav>
       <div className="ctrls">
@@ -66,18 +113,28 @@ export function TopBar(p: Props) {
             {p.sourceCount}
           </span>
         </button>
-        {p.home && (
-          <button
-            className="btn ib gear"
-            id="open-settings"
-            aria-haspopup="dialog"
-            onClick={p.onSettings}
-            aria-label="Settings"
-          >
-            <GearIcon />
-          </button>
-        )}
+        <button
+          className="btn ib gear"
+          id="open-settings"
+          aria-haspopup="dialog"
+          onClick={p.onSettings}
+          aria-label="Settings"
+        >
+          <GearIcon />
+        </button>
       </div>
+      {titlebar === 'windows' && (
+        <WindowControls
+          maximized={p.maximized ?? false}
+          onMinimize={p.onMinimize ?? noop}
+          onToggleMaximize={p.onToggleMaximize ?? noop}
+          onClose={p.onClose ?? noop}
+        />
+      )}
     </header>
   );
+}
+
+function noop() {
+  return undefined;
 }

@@ -4,7 +4,14 @@ import type {
   Command,
   CommandResult,
   DetectedKind,
+  DisplayMode,
   EntryChange,
+  FeedCheck,
+  FeedStatusView,
+  GameDetail,
+  NewsPage,
+  NewsQuery,
+  RosterTeam,
   FoundStream,
   LinearChannel,
   ManifestRead,
@@ -15,6 +22,7 @@ import type {
   TestVerdict,
   UiSnapshot,
 } from '../types';
+import type { PadSnapshot } from '../lib/input/gamepad';
 
 /** Everything the UI needs from the shell. Tauri implements it for real; the browser fallback
  * plays an engine-exported demo timeline so `npm run dev` and tests work without Rust. */
@@ -26,7 +34,7 @@ export interface Bridge {
   getSettings(): Promise<Settings>;
   saveSettings(patch: Partial<Settings>): Promise<Settings>;
   /** Store a secret (API key) in the local settings file. The UI never reads it back. */
-  setSecret(kind: 'cfbd' | 'youtube', value: string): Promise<Settings>;
+  setSecret(kind: 'youtube', value: string): Promise<Settings>;
   /** "Retry now" on the data status line: poll the data adapter on the next tick. */
   retryData(): Promise<void>;
   listSources(): Promise<SourcesState>;
@@ -57,7 +65,9 @@ export interface Bridge {
   /** Streams in your sources for a team or game. Never plays anything. */
   findStreams(query: string): Promise<FoundStream[]>;
   /** Check that a stream address answers (saved stream, or an address being edited). */
-  testStream(target: { sourceId: string } | { url: string; headers: [string, string][] }): Promise<TestVerdict>;
+  testStream(
+    target: { sourceId: string } | { url: string; headers: [string, string][] },
+  ): Promise<TestVerdict>;
   /** Pin a stream for a game (tried first), or clear it with null. */
   pinStream(gameId: string, sourceId: string | null): Promise<SourcesState>;
   /** What an add-on provides, with catalog toggles and its configure page. */
@@ -77,18 +87,34 @@ export interface Bridge {
   tryMirror(tile: number): Promise<SourcesState>;
   /** Search the catalogs again and replace this tile with a stream at a different address. */
   findAnother(tile: number): Promise<number>;
+  getNews(query?: NewsQuery): Promise<NewsPage>;
+  /** League teams, including ones with no game on this date. */
+  teamCatalog(): Promise<RosterTeam[]>;
+  getFeeds(): Promise<FeedStatusView[]>;
+  checkFeed(url: string): Promise<FeedCheck>;
+  refreshNews(feedId?: string): Promise<void>;
+  openNews(id: string): Promise<void>;
+  /** Cached summary for the open stats panel. Null in the demo and until ESPN is acknowledged. */
+  gameDetail(gameId: string): Promise<GameDetail | null>;
   openExternal(url: string): Promise<void>;
   openProviderWindow(tile: number, url: string): Promise<void>;
-}
-
-/** Spoiler-free mode is gone. A settings file can still carry the old flag; it must not hide scores. */
-export function withoutSpoilerMode(s: Settings): Settings {
-  return s.spoilerFree ? { ...s, spoilerFree: false } : s;
+  /** Game Mode detection and the window's fullscreen state (desktop shell; ez-002). */
+  displayMode?(): Promise<DisplayMode>;
+  /**
+   * Controllers the desktop shell reads natively, in the standard layout (the `pads` event).
+   * The webview's Gamepad API can miss a pad; the controller input merges both.
+   */
+  onPads?(cb: (pads: PadSnapshot[]) => void): () => void;
+  /**
+   * The desktop window was minimized or hidden (true) or shown again (false), the `window-away`
+   * event. Not every webview fires `visibilitychange` for a minimized window; picture samples
+   * pause on either (ez-006).
+   */
+  onWindowAway?(cb: (away: boolean) => void): () => void;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   dataAdapter: 'demo',
-  cfbdKeyHint: 'not set',
   espnPersonalUseAck: false,
   directorMargin: 12,
   directorStickiness: 10,
@@ -98,8 +124,31 @@ export const DEFAULT_SETTINGS: Settings = {
   favoriteMustFeature: false,
   featuredBreakPolicy: 'swap_to_next_best',
   pinMode: 'pause_for_tile',
-  spoilerFree: false,
-  newsFeeds: [],
+  newsFeeds: [
+    { id: 'espn-ncf', label: 'ESPN College Football', url: '', enabled: true, builtin: true },
+    { id: 'yahoo-cfb', label: 'Yahoo Sports College Football', url: '', enabled: true, builtin: true },
+    { id: 'espn-pro-football', label: 'ESPN Pro Football', url: '', enabled: true, builtin: true },
+    { id: 'yahoo-pro-football', label: 'Yahoo Sports Pro Football', url: '', enabled: true, builtin: true },
+    { id: 'espn-ncb', label: 'ESPN College Basketball', url: '', enabled: true, builtin: true },
+    { id: 'yahoo-cbb', label: 'Yahoo Sports College Basketball', url: '', enabled: true, builtin: true },
+    { id: 'espn-pro-basketball', label: 'ESPN Pro Basketball', url: '', enabled: true, builtin: true },
+    {
+      id: 'yahoo-pro-basketball',
+      label: 'Yahoo Sports Pro Basketball',
+      url: '',
+      enabled: true,
+      builtin: true,
+    },
+    { id: 'espn-hockey', label: 'ESPN Hockey', url: '', enabled: true, builtin: true },
+    { id: 'yahoo-hockey', label: 'Yahoo Sports Hockey', url: '', enabled: true, builtin: true },
+    { id: 'espn-soccer', label: 'ESPN Soccer', url: '', enabled: true, builtin: true },
+    { id: 'yahoo-soccer', label: 'Yahoo Sports Soccer', url: '', enabled: true, builtin: true },
+    { id: 'espn-baseball', label: 'ESPN Baseball', url: '', enabled: true, builtin: true },
+    { id: 'yahoo-baseball', label: 'Yahoo Sports Baseball', url: '', enabled: true, builtin: true },
+  ],
+  newsOnLive: true,
+  newsFillTiles: true,
+  newsImagesOnMetered: false,
   clipPlaylists: [],
   youtubeKeyHint: 'not set',
   useMpvForTuners: false,
@@ -116,6 +165,9 @@ export const DEFAULT_SETTINGS: Settings = {
   playsPollMs: 15_000,
   bigMomentHoldMs: 15_000,
   defaultStreamDelayMs: 0,
+  autoLayoutSettleMs: 8_000,
+  // The browser preview and the tests start set up; `?setup=1` shows the first run.
+  setupDone: true,
 };
 
 export class BridgeError extends Error {}

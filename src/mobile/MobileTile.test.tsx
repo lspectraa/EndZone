@@ -1,0 +1,160 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import type { ComponentProps } from 'react';
+import { game, liveBrk, tile } from '../test/fixtures';
+import type { TileView } from '../types';
+import { MobileTile } from './MobileTile';
+
+const noop = () => undefined;
+
+type Props = ComponentProps<typeof MobileTile>;
+
+function props(t: TileView, over: Partial<Props> = {}): Props {
+  return {
+    tile: t,
+    game: game(t.gameId ?? 'g1'),
+    role: 'grid',
+    position: 0,
+    listening: false,
+    now: 48_000,
+    masterVolume: 100,
+    masterMuted: false,
+    sampleMs: null,
+    maxHeight: null,
+    pinned: false,
+    promoted: false,
+    bare: false,
+    directorOn: true,
+    crop: null,
+    captions: false,
+    listenTo: null,
+    onTap: noop,
+    onLongPress: noop,
+    onItsBack: noop,
+    onKeep: noop,
+    onSwapLive: noop,
+    onRemove: noop,
+    onNotBreak: noop,
+    onAudio: noop,
+    onListen: noop,
+    onSources: noop,
+    onFrame: async () => undefined,
+    onPlaybackFailed: async () => undefined,
+    onStreamError: noop,
+    ...over,
+  };
+}
+
+const fin = { ...liveBrk, state: 'final' as const, muted: true };
+
+describe('MobileTile', () => {
+  it('compact final countdown', () => {
+    render(
+      <MobileTile
+        {...props(tile(0, 'g1', { source: null, brk: fin, closesAt: 300_000, closeTotalMs: 300_000 }), {
+          game: game('g1', { status: 'final' }),
+        })}
+      />,
+    );
+    expect(screen.getByText('Final · 4:12')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close now, tile 1' })).toBeInTheDocument();
+  });
+
+  it('a kept final on a small tile can still be closed', () => {
+    const onRemove = vi.fn();
+    render(
+      <MobileTile
+        {...props(tile(2, 'g1', { source: null, brk: fin, kept: true, audible: true }), {
+          game: game('g1', { status: 'final' }),
+          role: 'bench',
+          onRemove,
+        })}
+      />,
+    );
+    expect(screen.getByText(/Final · kept/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close, tile 3' }));
+    expect(onRemove).toHaveBeenCalledWith(2);
+  });
+
+  it.each([
+    ['halftime', { state: 'halftime' as const }, 'Halftime'],
+    ['intermission', { state: 'intermission' as const }, 'Intermission'],
+    ['delay', { state: 'delay' as const }, 'Weather delay'],
+    ['commercial', { state: 'break' as const }, 'Commercial break'],
+    ['halftime break', { state: 'break' as const, halftime: true }, 'Halftime'],
+  ])('a %s gets the break band with It’s back', (_k, brk, title) => {
+    const onItsBack = vi.fn();
+    render(
+      <MobileTile
+        {...props(tile(1, 'g1', { brk: { ...liveBrk, ...brk, muted: true, since: 0 } }), {
+          role: 'main',
+          onItsBack,
+        })}
+      />,
+    );
+    expect(screen.getByText(title)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'It’s back, tile 2' }));
+    expect(onItsBack).toHaveBeenCalledWith(1);
+  });
+
+  it('the break band keeps It’s back and has no Listen button', () => {
+    const brk = { ...liveBrk, state: 'break' as const, muted: true, since: 0 };
+    render(
+      <MobileTile
+        {...props(tile(0, 'g1', { brk }), {
+          role: 'main',
+          listenTo: { tile: 3, label: 'ERU–LKS' },
+        })}
+      />,
+    );
+    expect(screen.getByRole('button', { name: /It’s back/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Listen to ERU/ })).toBeNull();
+  });
+
+  it('a likely break has Not a break, big or small; the sound stays on', () => {
+    const onNotBreak = vi.fn();
+    const brk = { ...liveBrk, state: 'likely_break' as const, chip: 'Likely break · picture changed' };
+    const { unmount } = render(
+      <MobileTile {...props(tile(0, 'g1', { brk }), { role: 'main', onNotBreak })} />,
+    );
+    expect(screen.getByText(/picture changed · sound stays on/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Not a break, tile 1' }));
+    expect(onNotBreak).toHaveBeenCalledWith(0);
+    unmount();
+    render(<MobileTile {...props(tile(1, 'g1', { brk }), { role: 'grid', onNotBreak })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Likely break on tile 2. Not a break' }));
+    expect(onNotBreak).toHaveBeenCalledWith(1);
+  });
+
+  it('the audio chip is a button only with the director off', () => {
+    const onAudio = vi.fn();
+    const t = tile(0, 'g1', { audible: true });
+    const { unmount } = render(<MobileTile {...props(t, { role: 'main', listening: true, onAudio })} />);
+    expect(screen.queryByRole('button', { name: /Press to mute/ })).toBeNull();
+    expect(screen.getByText('Audio')).toBeInTheDocument();
+    unmount();
+    const r = render(
+      <MobileTile {...props(t, { role: 'main', listening: true, directorOn: false, onAudio })} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Audio on tile 1. Press to mute this tile' }));
+    expect(onAudio).toHaveBeenCalledWith(0);
+    // After Mute nothing is heard; the chip says so and listens again.
+    r.rerender(
+      <MobileTile
+        {...props(tile(0, 'g1', { audible: false }), {
+          role: 'main',
+          listening: true,
+          directorOn: false,
+          onAudio,
+        })}
+      />,
+    );
+    expect(screen.getByText('Muted')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Listen to tile 1' }));
+    expect(onAudio).toHaveBeenCalledTimes(2);
+  });
+
+  it('carries the Picture choice for the crop rules', () => {
+    const { container } = render(<MobileTile {...props(tile(0, 'g1'), { crop: '43' })} />);
+    expect(container.querySelector('.m-tile')).toHaveAttribute('data-crop', '43');
+  });
+});

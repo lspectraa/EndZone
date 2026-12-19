@@ -1,0 +1,1669 @@
+/* News page, summary card, and later headline rows. Colours are news tokens only. */
+
+.news-page {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-rows: auto 1fr;
+  column-gap: 28px;
+  align-items: start;
+  padding: 22px 28px 40px;
+  background: var(--news-surface);
+  color: var(--ink);
+}
+
+.news-main {
+  min-width: 0;
+  grid-row: 1 / span 2;
+}
+
+/* N1 header: Endline title, big counts, Updated · attention, MANAGE FEEDS. */
+.news-page-h {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'kick kick kick'
+    'title counts manage'
+    'title upd manage';
+  column-gap: 28px;
+  align-items: end;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.news-page-h > .kick {
+  grid-area: kick;
+}
+
+.news-page-h > h1 {
+  grid-area: title;
+  margin: 0;
+  font-size: 56px;
+  line-height: 1;
+}
+
+.feeds-h > h1 {
+  margin: 0;
+  font-size: 50px;
+  line-height: 1;
+}
+
+.news-counts {
+  grid-area: counts;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0;
+  font: 600 12px var(--f-ui);
+  color: var(--mut);
+  word-spacing: 0;
+}
+
+.news-counts b {
+  margin-right: 6px;
+  font: 900 italic 34px/1 var(--f-disp);
+  color: var(--amber);
+}
+
+.news-upd {
+  grid-area: upd;
+  margin: 6px 0 0;
+  font: 600 12px var(--f-ui);
+  color: var(--mut);
+}
+
+.news-manage {
+  grid-area: manage;
+  align-self: center;
+}
+
+.news-attn {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 700 12px var(--f-ui);
+  color: var(--tally-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* Filters: sport tabs + source seg on one row, team chips under them. */
+.nf {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.nf-r1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+}
+
+.nf-tabs,
+.nf-seg,
+.nf-teams {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.nf-l {
+  margin-right: 6px;
+  font: 700 10.5px var(--f-num);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--mut);
+}
+
+.nf-tabs button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: var(--surf);
+  color: var(--ink-2);
+  font: 900 italic 18px var(--f-disp);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.nf-tabs button[aria-selected='true'] {
+  background: var(--paper);
+  color: var(--on-paper);
+  border-bottom-color: var(--amber);
+}
+
+.nf-n {
+  margin-left: 6px;
+  font: 700 11px var(--f-num);
+  color: var(--mut);
+}
+
+.nf-tabs button[aria-selected='true'] .nf-n {
+  color: var(--on-paper-mut);
+}
+
+.nf-seg button,
+.nf-teams button,
+.nf-any {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1.5px solid var(--line-2);
+  background: transparent;
+  color: var(--ink-2);
+  font: 800 12px var(--f-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.nf-seg button[aria-checked='true'],
+.nf-teams button[aria-pressed='true'] {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+
+.nf-any {
+  background: var(--surf);
+}
+
+.news-stale {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--amber);
+  background: var(--surf);
+  font: 500 13px var(--f-ui);
+  color: var(--ink-2);
+}
+
+.news-empty {
+  margin: 18px 0;
+  font: 500 14px var(--f-ui);
+  color: var(--ink-2);
+}
+
+.news-day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 22px 0 12px;
+  font: 900 italic 20px var(--f-disp);
+  text-transform: uppercase;
+}
+
+.news-day::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.news-day-n {
+  font: 700 12px var(--f-num);
+  color: var(--mut);
+}
+
+.news-more {
+  margin-top: 8px;
+}
+
+/*
+ * B2 news thumbnail (ez-012, NewsThumb.tsx): Marquee art, then the dark plate, the big italic
+ * category word with its tick, the glyph chip top right and the sport tag top left. The width
+ * comes from the surface (--nt-w); --nk is width / 320 and scales the overlays.
+ */
+.nthumb {
+  position: relative;
+  flex: none;
+  width: var(--nt-w, 232px);
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--nt-tag-bg);
+}
+
+.nthumb .tsvg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.nthumb .nmk b {
+  font-size: calc(9px + 6px * var(--nk, 1));
+}
+
+/* A real logo sits on a soft halo, no disc (the approved frames); a monogram keeps the disc. */
+.nthumb .nmk.is-logo {
+  background: none;
+  box-shadow: none;
+}
+
+.nthumb .nmk.is-logo::before {
+  content: '';
+  position: absolute;
+  inset: -12%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--nt-halo) 45%, transparent 100%);
+}
+
+.nthumb .nmk.is-logo img {
+  width: 100%;
+  height: 100%;
+}
+
+.nthumb .nplate {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 3;
+  height: 52%;
+  background: linear-gradient(to top, var(--nt-plate-1), var(--nt-plate-2) 55%, transparent);
+  pointer-events: none;
+}
+
+.nthumb.lgS .nplate {
+  height: 58%;
+}
+
+.nthumb .nword {
+  position: absolute;
+  right: calc(6px * var(--nk, 1) + 2px);
+  bottom: calc(5px * var(--nk, 1) + 1px);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 0.18em;
+  max-width: calc(100% - 4px);
+  font-family: var(--f-head);
+  font-style: italic;
+  font-weight: 800;
+  line-height: 0.9;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: var(--nt-word);
+  text-shadow: 0 2px 0 var(--nt-word-shadow);
+}
+
+.nthumb .ntick {
+  display: block;
+  flex: none;
+  width: 0.2em;
+  height: 0.78em;
+  background: var(--cc);
+  transform: skewX(-14deg);
+}
+
+.nthumb .nglyph {
+  position: absolute;
+  top: calc(6px * var(--nk, 1) + 1px);
+  right: calc(6px * var(--nk, 1) + 2px);
+  z-index: 4;
+  display: flex;
+  padding: calc(3px * var(--nk, 1) + 1px);
+  background: var(--cc);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%);
+}
+
+/* The white line-art glyph as a mask, filled with the near-black chip ink. */
+.nthumb .nglyph i {
+  display: block;
+  background: var(--nt-glyph-ink);
+  -webkit-mask: var(--glyph) center / contain no-repeat;
+  mask: var(--glyph) center / contain no-repeat;
+}
+
+.nthumb .nsport {
+  position: absolute;
+  top: calc(7px * var(--nk, 1) + 1px);
+  left: 0;
+  z-index: 4;
+  padding: calc(3px * var(--nk, 1) + 1px) calc(6px * var(--nk, 1) + 2px) calc(3px * var(--nk, 1) + 1px)
+    calc(5px * var(--nk, 1) + 2px);
+  border-left: 3px solid var(--nt-tag-line);
+  background: var(--nt-tag-bg);
+  color: var(--nt-tag-ink);
+  font: 800 calc(9.5px + 4px * var(--nk, 1)) / 1 var(--f-num);
+  letter-spacing: 0.08em;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+}
+
+.nthumb.lgS .nsport {
+  top: 2px;
+  padding: 2px 5px 2px 3px;
+  border-left-width: 2px;
+  font-size: 8.5px;
+}
+
+.nthumb.lgS .nglyph {
+  top: 2px;
+  right: 2px;
+  padding: 2px;
+}
+
+/* Story card (N1): the B2 thumbnail on the left, then meta, headline, teaser, footer. */
+.nc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nc {
+  display: flex;
+  min-width: 0;
+  background: var(--surf);
+  border: 1px solid var(--line);
+  clip-path: var(--cut);
+}
+
+.nc:hover {
+  border-color: var(--amber-deep);
+}
+
+.nc-thumb {
+  align-self: flex-start;
+}
+
+.nc:hover .nthumb .tsvg {
+  filter: brightness(1.1);
+}
+
+.nc-cat {
+  padding: 1px 6px;
+  border: 1px solid var(--cc, var(--line-2));
+  color: var(--ink-2);
+  font: 600 10.5px var(--f-num);
+  letter-spacing: 0.02em;
+}
+
+.nc-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 13px 18px 12px;
+}
+
+.nc-h,
+.nc-t {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+}
+
+.nc-h {
+  -webkit-line-clamp: 2;
+  font: 800 18px/1.22 var(--f-ui);
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.nc-t {
+  -webkit-line-clamp: 3;
+  font: 400 12.5px/1.45 var(--f-ui);
+  color: var(--ink-2);
+}
+
+.nc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font: 600 11px var(--f-num);
+  letter-spacing: 0.02em;
+  color: var(--mut);
+}
+
+.nc-pub {
+  color: var(--ink);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.nc-meta > span:not(.nc-tag):not(.nc-cat)::before {
+  content: '·';
+  margin-right: 8px;
+  color: var(--mut-2);
+}
+
+.nc-tag {
+  padding: 2px 6px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font: 800 9.5px var(--f-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.nc-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  min-height: 22px;
+  font: 600 11px var(--f-ui);
+  color: var(--mut);
+}
+
+.nc-team {
+  font: 700 11px var(--f-num);
+  color: var(--ink-2);
+}
+
+.nc-chip {
+  padding: 2px 7px;
+  border: 1px solid var(--line-2);
+  font: 700 11px var(--f-num);
+  color: var(--ink-2);
+}
+
+.nc-x {
+  font: 700 10.5px var(--f-num);
+  color: var(--info);
+}
+
+.nc-open {
+  margin-left: auto;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font: 800 11px var(--f-ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--amber);
+  cursor: pointer;
+}
+
+/* YOUR FEEDS aside. */
+.nf-aside {
+  position: sticky;
+  top: 0;
+  margin-top: 6px;
+  padding: 16px 18px;
+  background: var(--surf);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.nf-aside header {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.nf-aside h2 {
+  margin: 0;
+  font: 700 11px var(--f-num);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.nf-manage {
+  margin-left: auto;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 700 11px var(--f-num);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--amber);
+  cursor: pointer;
+}
+
+.nf-aside ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.nf-aside li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+
+.nf-aside li.nf-aside-paused {
+  opacity: 0.55;
+}
+
+.nf-fn {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nf-fn b {
+  font: 700 13px var(--f-ui);
+  text-transform: uppercase;
+}
+
+.nf-fn small {
+  font: 500 11px var(--f-ui);
+  color: var(--mut);
+}
+
+.nf-aside-failing small {
+  color: var(--tally-ink);
+}
+
+.nf-aside-n {
+  margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font: 500 11.5px/1.45 var(--f-ui);
+  color: var(--mut);
+}
+
+.nf-dot {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  transform: rotate(45deg);
+  background: var(--mut-2);
+}
+
+.nf-dot-working {
+  background: var(--ok);
+}
+
+.nf-dot-failing {
+  background: var(--tally);
+}
+
+.news-by,
+.news-sport,
+.news-foot,
+.news-nolink,
+.news-row-meta {
+  color: var(--news-meta);
+}
+
+.news-list {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.news-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  text-align: left;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.news-row-h {
+  font-family: var(--f-disp);
+  font-size: 22px;
+  line-height: 1.15;
+}
+
+.news-summary {
+  width: min(480px, 100vw);
+}
+
+.news-summary h2 {
+  margin: 0;
+  font-family: var(--f-disp);
+  font-size: 32px;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+}
+
+/* The summary's hero is the story's B2 thumbnail at the dialog's width (ez-012). */
+.news-hero {
+  width: 100%;
+}
+
+.news-hero .nthumb {
+  width: 100%;
+}
+
+.news-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.news-chip {
+  padding: 4px 8px;
+  background: var(--news-chip);
+  color: var(--news-chip-ink);
+  font-family: var(--f-num);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.news-teaser {
+  margin: 0;
+  color: var(--ink);
+}
+
+.news-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.news-teams {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.news-teams img {
+  height: 28px;
+  width: auto;
+}
+
+.hl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hl-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hl-k {
+  font-family: var(--f-num);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--news-meta);
+}
+
+.hl-new {
+  padding: 2px 6px;
+  background: var(--news-chip);
+  color: var(--news-chip-ink);
+  font-family: var(--f-num);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.hl-all {
+  margin-left: auto;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.hl-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Home with no hero (H2): three columns of compact cards; HEADLINE_GRID_COLS in HeadlineRows. */
+.hl-grid .hl-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* Same breathing room under the grid as under the hero row it replaces. */
+.fl-home > .hl-grid {
+  margin-bottom: 20px;
+}
+
+.hl-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The B2 thumbnail sits flush left in a framed row; the copy hangs from the top (H1, H2, R1). */
+.hl-lane .hl-row,
+.hl-rail .hl-row,
+.hl-phone .hl-row,
+.hl-grid .hl-row {
+  align-items: flex-start;
+  gap: 10px;
+  padding: 0;
+  background: var(--surf);
+  border: 1px solid var(--line);
+}
+
+.hl-lane .hl-copy,
+.hl-rail .hl-copy,
+.hl-phone .hl-copy,
+.hl-grid .hl-copy {
+  padding: 6px 8px 6px 0;
+}
+
+.hl-row:hover .nthumb .tsvg {
+  filter: brightness(1.1);
+}
+
+.hl-lane .hl-row:hover,
+.hl-rail .hl-row:hover,
+.hl-phone .hl-row:hover,
+.hl-grid .hl-row:hover {
+  border-color: var(--amber-deep, var(--line));
+}
+
+.hl-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hl-meta {
+  color: var(--news-meta);
+  font-size: 11px;
+}
+
+.hl-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+.hl-rail .hl-title {
+  font-size: 13px;
+}
+
+/* Home hero (HB1): the story, three headlines and CATCH ME UP share one panel. */
+.st-lead-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-height: 480px;
+  overflow: auto;
+  padding: 16px 20px;
+  background: var(--surf);
+  border: 1px solid var(--line);
+}
+
+.st-lead-col > * {
+  flex: none;
+}
+
+.st-lead-col > .st-lead.card {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  clip-path: none;
+}
+
+.st-lead-col > .hl {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.st-lead-col > .fbtn {
+  align-self: flex-start;
+  margin-top: auto;
+}
+
+.hl-lane .hl-k {
+  color: var(--amber);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.hl-lane .hl-all {
+  font: 700 11px var(--f-num);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.hl-lane .hl-meta {
+  font: 700 10.5px var(--f-num);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.hl-lane .hl-title {
+  font-weight: 700;
+  font-size: 13.5px;
+}
+
+.news-nosound {
+  background: var(--news-nosound);
+  color: var(--news-nosound-ink);
+}
+
+/* Final card countdown (MF1): CLOSES IN m:ss over a bar that empties to the close. */
+.fin-cd {
+  width: min(320px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 12px 9px;
+  background: var(--news-final);
+  border: 1px solid var(--line);
+  color: var(--news-countdown);
+}
+
+.fin-cd .cl {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+}
+
+.fin-cd b {
+  font: 800 24px var(--f-num);
+  letter-spacing: 0.02em;
+  color: var(--amber, var(--news-countdown-bar));
+}
+
+.news-countdown-bar {
+  display: block;
+  height: 5px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.news-countdown-bar i {
+  display: block;
+  height: 100%;
+  background: var(--news-countdown-bar);
+  transform-origin: left center;
+}
+
+.ov.fin.cmp .fin-cd,
+.ov.fin.short .fin-cd {
+  padding: 4px 8px 6px;
+  gap: 3px;
+}
+
+.ov.fin.cmp .fin-cd b,
+.ov.fin.short .fin-cd b {
+  font-size: 18px;
+}
+
+/* Manage feeds (F1–F3). */
+.feeds-page {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 28px 40px;
+  color: var(--ink);
+}
+
+.feeds-page > * {
+  width: 100%;
+  max-width: 1040px;
+  margin-inline: auto;
+}
+
+.feeds-crumb {
+  margin: 0 0 6px;
+  font: 600 12px var(--f-ui);
+  color: var(--mut);
+}
+
+.feeds-crumb b {
+  color: var(--ink);
+}
+
+.feeds-band {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-block: 0;
+  padding: 10px 16px;
+  background: color-mix(in srgb, var(--tally) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tally) 40%, transparent);
+  border-left: 3px solid var(--tally);
+  font: 500 13px var(--f-ui);
+}
+
+.feeds-band .news-attn {
+  margin-left: auto;
+  font: 700 11px var(--f-num);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.feeds-dia {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  transform: rotate(45deg);
+  background: var(--tally);
+}
+
+.feeds-h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.feeds-h2 h2,
+.feeds-where h2 {
+  margin: 0;
+  font: 900 italic 22px var(--f-disp);
+  text-transform: uppercase;
+}
+
+.feeds-h2 small {
+  flex: 1;
+  font: 500 12px var(--f-ui);
+  color: var(--mut);
+}
+
+.feed-list {
+  list-style: none;
+  margin-block: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.feed-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  min-height: 62px;
+  padding: 8px 14px 8px 8px;
+  background: var(--surf);
+  border: 1px solid var(--line);
+}
+
+.feed-row.feed-failing {
+  border-color: color-mix(in srgb, var(--tally) 45%, transparent);
+  border-left: 3px solid var(--tally);
+}
+
+.feed-row.feed-paused > :not(.feed-switch):not(.feed-more):not(.feed-menu):not(.feed-edit) {
+  opacity: 0.62;
+}
+
+.feed-row:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+
+.feed-rank {
+  width: 30px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font: 900 italic 18px var(--f-disp);
+  transform: skewX(-8deg);
+}
+
+.feed-name {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.feed-name strong {
+  font: 800 15px var(--f-ui);
+}
+
+.feed-kind {
+  font: 700 9.5px var(--f-num);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.feed-host {
+  font: 500 11.5px var(--f-num);
+  color: var(--mut);
+}
+
+.feed-st {
+  flex: 0 1 300px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font: 500 12px var(--f-ui);
+  color: var(--ink-2);
+}
+
+.feed-working .feed-st {
+  color: var(--ok);
+}
+
+.feed-failing .feed-st {
+  color: var(--tally-ink);
+}
+
+.feed-switch,
+.feed-more {
+  min-width: 48px;
+  min-height: 44px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--ink-2);
+  font: 800 12px var(--f-ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.feed-switch[aria-checked='true'] {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.feed-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-basis: 100%;
+  padding-left: 44px;
+}
+
+.feed-menu button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  background: var(--surf-2);
+  color: var(--ink);
+  font: 600 12px var(--f-ui);
+  cursor: pointer;
+}
+
+/* F1: the drag handle left of the rank. ↑/↓ on it moves the row too. */
+.feed-grip {
+  flex: none;
+  width: 24px;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mut);
+  font: 700 16px var(--f-ui);
+  cursor: grab;
+}
+
+.feed-grip:hover {
+  color: var(--ink-2);
+}
+
+.feed-grip:active {
+  cursor: grabbing;
+}
+
+.feed-grip:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 1px;
+}
+
+/* ⋯ › Rename and › Sport and team, inline under the row. */
+.feed-edit {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 10px;
+  padding: 10px 0 2px 44px;
+  border-top: 1px solid var(--line);
+}
+
+.feed-edit label,
+.feed-edit-sport {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 200px;
+  min-width: 0;
+  font: 700 10.5px var(--f-num);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--mut);
+}
+
+.feed-edit .inp {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  color: var(--ink);
+  font: 500 13px var(--f-num);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.feed-edit .inp:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 1px;
+}
+
+.feed-edit-sport {
+  flex-basis: 100%;
+}
+
+.feed-edit-sports {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.feed-edit-sports [role='radio'] {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1.5px solid var(--line-2);
+  background: transparent;
+  color: var(--ink-2);
+  font: 800 12px var(--f-ui);
+  letter-spacing: normal;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.feed-edit-sports [role='radio'][aria-checked='true'] {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+
+.add-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.add-feed .inrow {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.add-feed .inp,
+.add-feed input:not([type='checkbox']) {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  color: var(--ink);
+  font: 500 13px var(--f-num);
+}
+
+.add-feed .inrow .inp {
+  flex: 1;
+  height: 46px;
+  border-left: 3px solid var(--amber);
+}
+
+.add-feed .inp::placeholder {
+  color: var(--mut-2);
+}
+
+.add-feed .inp:focus-visible,
+.add-feed input:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 1px;
+}
+
+.add-feed [role='alert'] {
+  margin: 0;
+  font: 600 12.5px var(--f-ui);
+  color: var(--tally-ink);
+}
+
+.add-ok,
+.add-bad {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 14px 16px;
+  background: var(--surf);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--ok);
+  font: 500 13px var(--f-ui);
+}
+
+.add-bad {
+  border-left-color: var(--tally);
+}
+
+.add-ok > ul,
+.add-ok > label,
+.add-ok > p,
+.add-ok > details,
+.add-ok > [role='radiogroup'],
+.add-bad > p,
+.add-bad > ol {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.add-ok > ul {
+  padding-left: 18px;
+  color: var(--ink-2);
+}
+
+.add-ok label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font: 700 10.5px var(--f-num);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--mut);
+}
+
+.add-ok [role='radio'],
+.add-bad button:not(.fbtn) {
+  padding: 0 12px;
+  border: 1.5px solid var(--line-2);
+  background: transparent;
+  color: var(--ink-2);
+  font: 800 12px var(--f-ui);
+  cursor: pointer;
+}
+
+.add-ok [role='radio'][aria-checked='true'] {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+
+.add-bad b {
+  margin-right: 8px;
+  padding: 3px 8px;
+  background: color-mix(in srgb, var(--tally) 20%, transparent);
+  color: var(--tally-ink);
+  font: 800 10px var(--f-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.add-bad ol {
+  padding-left: 18px;
+  color: var(--ink-2);
+}
+
+/* Add feed: the address is already saved. Visible, and a polite status for screen readers. */
+.add-dup {
+  margin: 0;
+  padding: 12px 16px;
+  background: var(--surf);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--amber);
+  font: 500 13px var(--f-ui);
+  color: var(--ink);
+}
+
+.add-dup b {
+  margin-right: 8px;
+  padding: 3px 8px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font: 800 10px var(--f-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.add-feed [role='radiogroup'] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.add-feed button,
+.feeds-page button {
+  min-height: 44px;
+}
+
+.feeds-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  background: var(--surf);
+}
+
+.feeds-where h2 {
+  flex-basis: 100%;
+  font: 700 11px var(--f-num);
+  font-style: normal;
+  letter-spacing: 0.12em;
+  color: var(--amber);
+}
+
+.feeds-where [role='switch'] {
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--ink);
+  font: 700 13px var(--f-ui);
+  cursor: pointer;
+}
+
+.feeds-where [role='switch'][aria-checked='true'] {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.feeds-where p {
+  margin: 0;
+  font: 500 12.5px var(--f-ui);
+  color: var(--ink-2);
+}
+
+.feeds-note {
+  margin-block: 0;
+  padding: 12px 16px;
+  background: var(--amber-soft);
+  border-left: 3px solid var(--amber);
+  font: 500 13px var(--f-ui);
+  color: var(--ink);
+}
+
+.hl-fill {
+  position: absolute;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--news-surface);
+  color: var(--ink);
+  border: 1px dashed var(--line-2, var(--line));
+  isolation: isolate;
+  /* Same move as a video tile (.tile in multiview.css): left, top, width and height ease together. */
+  transition:
+    left 0.55s var(--snap),
+    top 0.55s var(--snap),
+    width 0.55s var(--snap),
+    height 0.55s var(--snap),
+    opacity 0.3s;
+}
+.rm .hl-fill {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hl-fill {
+    transition: none;
+  }
+}
+
+.hl-fill header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 24px;
+  flex: none;
+}
+
+.hl-fill-k {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 9px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: var(--band, var(--news-chip));
+  color: var(--paper, var(--ink));
+  font: 800 11px var(--f-num);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: 3px 3px 0 var(--shadow-hard, transparent);
+}
+
+.hl-fill-of {
+  color: var(--news-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+.hl-fill ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+/* 88 px rows: the 150 px B2 thumbnail (84 px tall) plus 2 px padding and the borders (SPEC.row). */
+.hl-fill .hl-row {
+  align-items: flex-start;
+  min-height: 88px;
+  height: 88px;
+  gap: 12px;
+  padding: 1px 10px 1px 1px;
+  background: var(--news-chip);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.hl-fill .hl-copy {
+  padding-top: 6px;
+}
+
+.hl-fill .hl-row:hover {
+  border-color: var(--amber-deep, var(--line));
+}
+
+.hl-fill .hl-meta {
+  font: 700 10.5px var(--f-num);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hl-fill .hl-title {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.hl-fill-next,
+.hl-fill-all {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: 700 11px var(--f-num);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.hl-fill-next {
+  margin-top: auto;
+}
+
+/* No games on (MB3): a full-stage panel with the Endline title and one action. */
+.nogames {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+
+.nogames.desktop {
+  position: absolute;
+  inset: 32px;
+  background: var(--news-surface);
+  border: 1px solid var(--line);
+}
+
+.nogames::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: -20%;
+  bottom: -20%;
+  left: 62%;
+  width: 90px;
+  transform: skewX(-20deg);
+  background: linear-gradient(180deg, var(--amber-soft, transparent), transparent);
+}
+
+.nogames-c {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  max-width: 640px;
+  padding: 40px;
+}
+
+.nogames .eh-h {
+  font-size: clamp(44px, 6vw, 84px);
+}
+
+.nogames-c > p:not(.kick):not(.nogames-n) {
+  margin: 0;
+  max-width: 520px;
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--ink-2, var(--ink));
+}
+
+.nogames .fbtn {
+  min-height: 50px;
+  padding: 0 28px;
+  font-size: 15px;
+}
+
+/* Phone (PMN / LMN): the panel fills the stage width, so the copy wraps inside it. */
+.nogames.phone {
+  min-height: 100%;
+  place-items: start stretch;
+}
+
+/* Landscape: the wall keeps the full stage height, so the panel lies over it. */
+.nogames.landscape {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow-y: auto;
+  place-items: center start;
+  background: var(--bg);
+}
+
+.nogames.phone .nogames-c,
+.nogames.landscape .nogames-c {
+  max-width: none;
+  min-width: 0;
+  padding: 28px var(--m-pad, 16px);
+}
+
+.nogames.landscape .nogames-c {
+  gap: 10px;
+  padding: 16px var(--m-pad, 16px) 16px max(var(--m-left, 0px), 24px);
+}
+
+.nogames.phone .eh-h {
+  font-size: clamp(30px, 9vw, 44px);
+}
+
+.nogames.landscape .eh-h {
+  font-size: 34px;
+}
+
+.nogames.phone .nogames-c > p:not(.kick):not(.nogames-n),
+.nogames.landscape .nogames-c > p:not(.kick):not(.nogames-n) {
+  font-size: 14.5px;
+}
+
+.nogames-n {
+  margin: 0;
+  font: 600 11px var(--f-num);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--news-meta);
+}

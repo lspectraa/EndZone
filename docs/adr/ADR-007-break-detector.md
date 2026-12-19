@@ -1,6 +1,6 @@
 # ADR-007: Hybrid break detector (data prior + scorebug confirmation)
 
-**Status:** Accepted · 2026-11-14
+**Status:** Accepted · 2026-11-14 · Finals part amended by ADR-016 (2026-12-10)
 
 ## Context
 Media timeouts aren't logged as plays. Breaks follow natural stoppages (kickoff, score/PAT, change
@@ -50,6 +50,11 @@ Decoded baseball tiles have no game clock to line up against, so the picture can
 stream delay; the user sets it per tile.
 
 ## Update (2026-11-18): finals stay until the user decides
+
+**Superseded in part on 2026-12-10 by ADR-016:** finals close themselves again, now after
+5:00 with a visible countdown, Keep watching (stops the countdown) and Close now. The rest of
+this update stands: the director never features a final, and R11 (a kept final is audible
+when it holds the audio tile) is unchanged. The text below is the record of 2026-11-18.
 
 Approved by Spectra on 2026-11-18. A final tile no longer closes itself after 10 minutes
 (`FINAL_CLOSE_MS` and the pending-close path are removed). The final card offers Keep watching,
@@ -143,3 +148,25 @@ Commercial detection is explicit per sport.
 - **`breaks_off` and `linear` win exactly as for the other sports:** no LIKELY_BREAK or BREAK,
   the clock rule and the highlight path ignored, halftime, delay and final still apply (a
   linear channel stays on air), and Auto and the phone's screens treat the tile as on.
+
+A final is still a break state. It leaves the grid on its own after 5:00 unless the user keeps
+watching (ADR-016). The detector does not start that countdown; the engine does, from the
+injected clock.
+
+## Update (2026-12-18): a clock under a minute
+
+Under a minute the scorebug writes `:51`, with no leading zero. Windows OCR often misses that
+clock on the bottom band at its captured size, and the play clock beside it (`40`) is the
+number that comes back. When the first read has no clock, the shell reads the band again at
+twice the size and keeps only a clock word from that read (`looks_like_clock` in
+`src-tauri/src/ocr.rs`). A bare `40` is not kept.
+
+The text engine may also drop the leading colon and return `51`. The picture watch puts the
+colon back only when the frame shows one packed against those digits
+(`restore_subminute_clock` in `breaks/picture.rs`). A nearby number joins the clock only when
+it is packed against the colon the same way. `.51` is the same clock with the colon read as a
+dot. Bare seconds with no packed colon stay a number, so the play clock does not become the
+game clock.
+
+Code anchors: `src-tauri/src/ocr.rs` (`looks_like_clock`),
+`crates/endzone-core/src/breaks/picture.rs` (`restore_subminute_clock`, `clock_from_tokens`).

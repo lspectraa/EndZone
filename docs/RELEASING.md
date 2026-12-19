@@ -42,8 +42,17 @@ The desktop job runs `npm ci` → `npm run sync:version` → `tauri-apps/tauri-a
 | Runner | Args |
 | --- | --- |
 | `windows-latest` | `--bundles msi -- --locked` |
-| `macos-latest` | `--target aarch64-apple-darwin --bundles dmg -- --locked` |
-| `macos-latest` | `--target x86_64-apple-darwin --bundles dmg -- --locked` |
+| `macos-latest` | `--target aarch64-apple-darwin --bundles app,dmg -- --locked` |
+| `macos-latest` | `--target x86_64-apple-darwin --bundles app,dmg -- --locked` |
+
+The Mac rows request `app` as well as `dmg`. The updater installs `EndZone.app.tar.gz`, and
+tauri-bundler only builds that archive when `app` is a requested target. `--bundles dmg` alone
+builds the disk image, deletes the `.app`, and writes no signature, so that job adds nothing to
+`latest.json`. v0.2.0 was published that way: its manifest lists only `windows-x86_64` and
+`windows-x86_64-msi`, and a Mac check fails because neither `darwin-aarch64-app` nor
+`darwin-aarch64` is present. `check-updater-manifest` fails the workflow when the draft is missing
+a desktop platform, a signature, or the file the manifest points at. That published v0.2.0 manifest
+cannot be repaired; Macs update from the next release.
 
 Runs for the same ref queue up instead of cancelling each other (`cancel-in-progress: false`): a cancelled publish
 can leave a half-uploaded draft. Each job has a 45-minute limit.
@@ -68,17 +77,21 @@ flowchart LR
   env["APPLE_SIGNING_IDENTITY=-"] --> bundle
   bundle --> app["EndZone.app"]
   app --> dmg["DMG"]
+  app --> upd["EndZone.app.tar.gz"]
   app --> verify["codesign --verify --deep --strict"]
+  upd --> verify
   dmg --> verify
 ```
 
 - Without an identity, `tauri-bundler` skips signing the `.app`. The Mach-O is then only linker-signed, the bundle
   has no sealed `CodeResources`, and Apple Silicon Gatekeeper reports the quarantined app as **damaged** (TM2 issue
   #7, fixed in TM2 PR #8). Hardened runtime stays at Tauri's default (`true`).
-- After the DMG is built, the macOS rows run `codesign --verify --deep --strict --verbose=2` on any loose `.app` and on
-  the `.app` inside each DMG (mounted read-only with `hdiutil`). A broken signature, a DMG without an app, or no DMG at
-  all fails the job. As in TM2, this check runs after tauri-action has uploaded to the **draft** release; a failed
-  check means: don't publish that draft.
+- After the bundles are built, the macOS rows run the same check as TM2: `codesign --verify --deep --strict --verbose=2`,
+  then `codesign -dv` must print a `Signature=` line. That runs on any loose `.app`, on the `.app` inside each updater
+  `*.app.tar.gz`, and on the `.app` inside each DMG (mounted read-only with `hdiutil`). The updater archive must also
+  have a non-empty sibling `.sig` (the minisign signature from `TAURI_SIGNING_PRIVATE_KEY`, same as TM2). A broken
+  signature, an archive or DMG without an app, or no updater archive or DMG at all fails the job. As in TM2, this
+  check runs after tauri-action has uploaded to the **draft** release; a failed check means: don't publish that draft.
 - Ad-hoc signing is not notarization. Users get the unidentified-developer prompt (right-click → **Open**, or
   **System Settings → Privacy & Security → Open Anyway**). `xattr -cr "/Applications/EndZone.app"` is the fallback
   when macOS still says the app is damaged. That note is in the README and in both copies of the release notes.
@@ -135,6 +148,10 @@ on the APK download) as "no update is published for this device", not as a faile
 (`[workspace.package]`), `src-tauri/tauri.conf.json`, the `endzone` and `endzone-core` entries in `Cargo.lock`, and
 `package-lock.json`. It also runs as part of `beforeBuildCommand`, and `node scripts/sync-version.mjs --check` reports
 drift without writing. The `versions_agree` test fails CI when the copies differ.
+
+- If `crates/endzone-core/src/news/builtin.rs` changed since the last release, re-read each
+  built-in publisher's RSS terms (the `terms_url` column) within the week before tagging, and
+  record the date in the PR. Drop a row rather than ship a feed whose terms no longer fit.
 
 1. Bump `"version"` in the root `package.json` (numeric `X.Y.Z` only: MSI rejects pre-release versions).
 2. `npm run sync:version`, then commit and merge to `main`.
@@ -234,9 +251,12 @@ to create the draft release. There is deliberately no `TAURI_SIGNING_PRIVATE_KEY
    - `latest.json`
 
    No Android APK and no `android-latest.json`: `publish-android` is skipped.
-9. Before publishing, open the draft's `latest.json` and check that it lists `windows-x86_64`, `darwin-aarch64` and
-   `darwin-x86_64`, each with a non-empty `signature`. The three desktop jobs update the same file; if one platform is
-   missing, re-run that job. Check that both macOS jobs passed "Verify macOS code signature".
+9. Before publishing, open the draft's `latest.json` and check that it lists `windows-x86_64`, `darwin-aarch64`
+   (or `darwin-aarch64-app`) and `darwin-x86_64` (or `darwin-x86_64-app`), each with a non-empty `signature`.
+   `check-updater-manifest` already fails the run when one of those is missing. The three desktop jobs update the
+   same file; if one platform is missing, re-run that job. Check that both macOS jobs passed "Verify macOS code
+   signature". The Mac updater files are `EndZone_aarch64.app.tar.gz` and `EndZone_x64.app.tar.gz` (and their `.sig`
+   files), not the DMGs.
 10. **Publish** the draft. Only a published, non-prerelease release is "latest" for the updater.
 
 ## Verifying the updater

@@ -20,4 +20,11 @@ describe('picture crop', () => {
     expect(loadPicture('a')).toBe('fit');
     expect(loadPicture('b')).toBe('fill');
   });
+
+  it("uses the caller's default until a crop is picked (the phone shows the whole picture)", () => {
+    expect(loadPicture('tile:0', 'fit')).toBe('fit');
+    savePicture('src-1', 'zoom');
+    expect(loadPicture('src-1', 'fit')).toBe('zoom');
+    expect(loadPicture('src-9', 'fit')).toBe('zoom');
+  });
 });

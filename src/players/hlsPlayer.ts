@@ -8,13 +8,14 @@ export const STREAM_ERRORS = {
   notFound: "The stream wasn't found (HTTP 404). Check the URL.",
   media: 'The stream loaded but its video couldn’t be decoded.',
   playlist: "The stream's playlist couldn't be read. It may not be a valid HLS stream.",
-  codec: "This stream's video format isn't supported by the phone's player.",
-  unsupported: "This stream's address isn't supported by the phone's player.",
+  codec: "This stream's video format isn't supported by the built-in player.",
+  unsupported: "This stream's address isn't supported by the built-in player.",
   encrypted: "The stream is encrypted and its key couldn't be loaded.",
   other: 'This stream can’t play in the built-in player.',
 } as const;
 
-const TIMEOUT_DETAILS = new Set(['manifestLoadTimeOut', 'levelLoadTimeOut', 'fragLoadTimeOut', 'keyLoadTimeOut']);
+// A key that times out is an encryption problem (ENCRYPTED_DETAILS), not a slow server.
+const TIMEOUT_DETAILS = new Set(['manifestLoadTimeOut', 'levelLoadTimeOut', 'fragLoadTimeOut']);
 const PLAYLIST_DETAILS = new Set(['manifestParsingError', 'levelParsingError']);
 const CODEC_DETAILS = new Set(['bufferAddCodecError', 'manifestIncompatibleCodecsError']);
 const ENCRYPTED_DETAILS = new Set(['fragDecryptError', 'keyLoadError', 'keyLoadTimeOut']);
@@ -39,15 +40,16 @@ export function streamErrorMessage(
   status?: number,
 ): string {
   const http = typeof status === 'number' && status > 0 ? status : undefined;
-  if (detail && TIMEOUT_DETAILS.has(detail) && detail !== 'keyLoadTimeOut') return STREAM_ERRORS.timeout;
-  if (detail && PLAYLIST_DETAILS.has(detail) && !CODEC_DETAILS.has(detail)) return STREAM_ERRORS.playlist;
+  if (detail && TIMEOUT_DETAILS.has(detail)) return STREAM_ERRORS.timeout;
+  if (detail && PLAYLIST_DETAILS.has(detail)) return STREAM_ERRORS.playlist;
   if (detail && CODEC_DETAILS.has(detail)) return STREAM_ERRORS.codec;
   if (detail && ENCRYPTED_DETAILS.has(detail)) return withStatus(STREAM_ERRORS.encrypted, http);
   if (http === 404) return STREAM_ERRORS.notFound;
   if (http === 401 || http === 403) return refused(http);
   if (kind === 'networkError' || kind === 2) return withStatus(STREAM_ERRORS.network, http);
   if (kind === 4) return STREAM_ERRORS.unsupported;
-  if (kind === 'mediaError' || kind === 3 || (detail != null && MEDIA_DETAILS.has(detail))) return STREAM_ERRORS.media;
+  if (kind === 'mediaError' || kind === 3 || (detail != null && MEDIA_DETAILS.has(detail)))
+    return STREAM_ERRORS.media;
   return STREAM_ERRORS.other;
 }
 
@@ -193,7 +195,7 @@ export class HlsPlayer implements Player {
       void doc.exitPictureInPicture?.().catch(() => undefined);
   }
 
-  captureFrame(): CapturedFrame | null {
+  captureFrame(opts?: { bands?: boolean }): CapturedFrame | null {
     const v = this.video;
     if (this.destroyed || v.readyState < 2 || v.videoWidth < 2 || v.videoHeight < 2) return null;
     const scale = Math.min(416 / v.videoWidth, 234 / v.videoHeight, 1);
@@ -201,14 +203,14 @@ export class HlsPlayer implements Player {
     const h = Math.max(9, Math.round(v.videoHeight * scale));
     if (w > 640 || h > 400) return null;
     if (!this.grab) this.grab = document.createElement('canvas');
-    this.grab.width = w;
-    this.grab.height = h;
+    fitCanvas(this.grab, w, h);
     const ctx = this.grab.getContext('2d', { willReadFrequently: true });
     if (!ctx) return null;
     try {
       ctx.drawImage(v, 0, 0, w, h);
       const motion = grayOf(ctx, w, h);
-      const ocr = captureBands(v);
+      // No system text engine (Linux): the shell would drop the bands unread (ez-006 PERF-3).
+      const ocr = opts?.bands === false ? null : captureBands(v);
       return { width: w, height: h, gray: motion, ...(ocr ? { ocr } : {}) };
     } catch {
       return null;
@@ -242,8 +244,7 @@ function captureBands(video: HTMLVideoElement): NonNullable<CapturedFrame['ocr']
   const h = topH + botH;
   if (w > OCR_MAX_W || h > 800) return null;
   if (!bandCanvas) bandCanvas = document.createElement('canvas');
-  bandCanvas.width = w;
-  bandCanvas.height = h;
+  fitCanvas(bandCanvas, w, h);
   const ctx = bandCanvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   ctx.drawImage(video, 0, 0, srcW, srcH * TOP_FRAC, 0, 0, w, topH);
@@ -258,19 +259,62 @@ function captureBands(video: HTMLVideoElement): NonNullable<CapturedFrame['ocr']
   };
 }
 
+/**
+ * Size a capture canvas. Setting `width` or `height` reallocates and clears the backing store
+ * even to the same value, so it is only done when the sample size changes (ez-006 PERF-7). The
+ * draws that follow always cover the whole canvas with an opaque video frame.
+ */
+export function fitCanvas(canvas: { width: number; height: number }, w: number, h: number): void {
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+}
+
 function grayOf(ctx: CanvasRenderingContext2D, w: number, h: number): string {
-  const data = ctx.getImageData(0, 0, w, h).data;
-  const bytes = new Uint8Array(w * h);
-  for (let i = 0; i < bytes.length; i++) {
+  return base64Bytes(grayBytes(ctx.getImageData(0, 0, w, h).data, w * h));
+}
+
+/** BT.601 luma of `n` RGBA pixels, one byte each. */
+export function grayBytes(rgba: ArrayLike<number>, n: number): Uint8Array {
+  const bytes = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
     const o = i * 4;
-    const r = data[o] ?? 0;
-    const g = data[o + 1] ?? 0;
-    const b = data[o + 2] ?? 0;
+    const r = rgba[o] ?? 0;
+    const g = rgba[o + 1] ?? 0;
+    const b = rgba[o + 2] ?? 0;
     bytes[i] = (r * 299 + g * 587 + b * 114) / 1000;
   }
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    bin += String.fromCharCode(...bytes.subarray(i, Math.min(i + 0x8000, bytes.length)));
+  return bytes;
+}
+
+const B64 = Uint8Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', (c) =>
+  c.charCodeAt(0),
+);
+const ascii = new TextDecoder();
+
+/**
+ * Standard padded base64, the same text `btoa` gives for these bytes. Written through a table
+ * into a byte buffer: spreading samples into `String.fromCharCode` cost 4 ms per motion sample
+ * and 26 ms per OCR band on the webview's main thread (ez-006 PERF-1).
+ */
+export function base64Bytes(bytes: Uint8Array): string {
+  const n = bytes.length;
+  const out = new Uint8Array(Math.ceil(n / 3) * 4);
+  let o = 0;
+  let i = 0;
+  for (; i + 2 < n; i += 3) {
+    const v = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!;
+    out[o++] = B64[v >> 18]!;
+    out[o++] = B64[(v >> 12) & 63]!;
+    out[o++] = B64[(v >> 6) & 63]!;
+    out[o++] = B64[v & 63]!;
   }
-  return btoa(bin);
+  const rest = n - i;
+  if (rest > 0) {
+    const v = (bytes[i]! << 16) | (rest === 2 ? bytes[i + 1]! << 8 : 0);
+    out[o++] = B64[v >> 18]!;
+    out[o++] = B64[(v >> 12) & 63]!;
+    out[o++] = rest === 2 ? B64[(v >> 6) & 63]! : 61;
+    out[o] = 61;
+  }
+  return ascii.decode(out);
 }

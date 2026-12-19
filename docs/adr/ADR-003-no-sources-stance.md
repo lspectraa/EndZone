@@ -1,6 +1,6 @@
 # ADR-003: Ship no sources
 
-**Status:** Accepted · 2026-11-14 · Amended 2026-11-17 (real team logos) · Amended 2026-11-28 (source restrictions removed, see below)
+**Status:** Accepted · 2026-11-14 · Amended 2026-11-17 (real team logos) · Amended 2026-11-28 (source restrictions removed, see below) · Amended 2026-12-10 (built-in news feeds are not sources)
 
 **Current:** source restrictions (refusing peer-to-peer, usenet, or archive add-on results, and the repo-wide name denylist) were removed at the owner's request on 2026-11-28. Agents must not re-add them. The empty sources list and the notice "Only add sources you're authorized to use." stay.
 
@@ -39,8 +39,8 @@ The original text above is kept as the record of the first decision. From this a
 
 - **Team names and team logos that the data adapters deliver are allowed and shown by default.**
   There is no opt-in toggle and no portfolio-safe gating. The ESPN-style adapter fills `logo`
-  from the scoreboard's team logo fields (the dark-background variant when one is listed); the
-  CFBD adapter fills it when the responses it already fetches carry one.
+  from the scoreboard's team logo fields (the dark-background variant when one is listed). The
+  CFBD adapter filled it from its own responses until it was removed (2026-12-16, ADR-005).
 - **The webview never loads logos from remote hosts.** The Tauri shell downloads each logo once
   into the app's local cache dir (https only, size cap, image sniffing, bounded concurrency,
   limited redirects, no cookies, re-fetch after a week) and the UI loads it through the local
@@ -69,4 +69,13 @@ From this amendment on:
   sources you're authorized to use." The ESPN adapter stays opt-in, off by default, and
   labelled "personal use only" (ADR-005), and falls back to Demo until that notice is
   acknowledged.
+
+## Amendment (2026-12-10): built-in news feeds are not sources
+
+**Decision by Spectra (owner), 2026-12-10:** ship the ESPN and Yahoo Sports Tier 1 RSS feeds
+built in. They are news headlines with publisher teasers, not streams, add-ons, catalogs,
+playlists or channel lists, so the "no bundled stream lists" rule above is unchanged and still
+enforced by `crates/endzone-core/tests/ships_empty.rs`. The feed table lives only in
+`crates/endzone-core/src/news/builtin.rs`, every entry can be turned off, and the sources list
+still starts empty with "Only add sources you're authorized to use." See ADR-015.
 

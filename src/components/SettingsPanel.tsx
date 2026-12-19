@@ -1,13 +1,29 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Bridge } from '../bridge';
-import { cleanSportPath, validateHttpUrl } from '../bridge';
-import type { EspnSportPath, ExtraBoardSport, GameView, Settings, Team, TileView } from '../types';
+import { cleanSportPath } from '../bridge';
+import type {
+  EspnSportPath,
+  ExtraBoardSport,
+  GameView,
+  RosterTeam,
+  Settings,
+  Team,
+  TileView,
+} from '../types';
 import { boardFor } from '../lib/boards';
-import { favoriteGroups, favoriteKey, teamsFromGames, type FavoriteTeam } from '../lib/favorites';
+import {
+  favoriteGroups,
+  favoriteKey,
+  teamsForFavorites,
+  visibleFavoriteTeams,
+  type FavoriteTeam,
+} from '../lib/favorites';
 import { Dialog } from './Dialog';
+import { BACK } from '../lib/backStack';
 import { Heading, KickerLine } from './Heading';
 import { TeamLogo } from './TeamLogo';
 import {
+  AUTO_LAYOUT_SETTLE_METER,
   BIG_MOMENT_HOLD_METER,
   COMMERCIAL_CHECK_METER,
   DEFAULT_DELAY_METER,
@@ -31,6 +47,8 @@ import { isAndroidPlatform, isSimulateUpdateEnabled, updatesShown } from '../upd
 import { UPDATE_TEXT } from '../updater/text';
 import type { AppUpdateState } from '../updater/useAppUpdate';
 import { KEY } from '../lib/keyShortcuts';
+import type { TitlebarPlatform } from '../lib/titlebar';
+import { WindowControls } from './WindowControls';
 
 interface Props {
   bridge: Bridge;
@@ -44,10 +62,24 @@ interface Props {
   closeLabel?: string;
   onChange: (s: Settings) => void;
   onClose: () => void;
+  /** Opens Manage feeds (the news list lives there, not in this panel). */
+  onManageFeeds?: () => void;
   onNudgeDelay?: (tile: number, deltaMs: number) => void;
   onFollowPicture?: (tile: number, follow: boolean) => void;
   /** Update check state (`useAppUpdate`); Settings › Updates shows when it is given. */
   appUpdate?: AppUpdateState;
+  /** Run first-run setup again (Blitz ez-007). Current choices are kept. */
+  onRunSetup?: () => void;
+  /**
+   * Windows and macOS cover the real top bar with this screen, so they pass the
+   * same chrome the top bar uses. Linux, Android and the browser leave it off.
+   */
+  titlebar?: TitlebarPlatform;
+  maximized?: boolean;
+  windowFocused?: boolean;
+  onMinimize?: () => void;
+  onToggleMaximize?: () => void;
+  onWindowClose?: () => void;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -66,12 +98,12 @@ const SECTIONS: [SectionId, string, string][] = [
 ];
 
 const BOARD_SPORTS: [ExtraBoardSport, string][] = [
-  ['pro_football', 'Pro football'],
-  ['hockey', 'Hockey'],
-  ['college_basketball', 'College basketball'],
-  ['pro_basketball', 'Pro basketball'],
-  ['soccer', 'Soccer'],
-  ['baseball', 'Baseball'],
+  ['pro_football', 'NFL'],
+  ['hockey', 'NHL'],
+  ['college_basketball', "NCAA Men's Basketball"],
+  ['pro_basketball', 'NBA'],
+  ['soccer', 'Premier League'],
+  ['baseball', 'MLB'],
 ];
 
 /**
@@ -101,7 +133,11 @@ function ExtraBoards({ saved, onSave }: { saved: EspnSportPath[]; onSave: (rows:
   const edit = (i: number, patch: Partial<EspnSportPath>) =>
     rows.map((r, k) => (k === i ? { ...r, ...patch } : r));
   return (
-    <Box span title="Extra scoreboards" aside="college football is built in · written as “sport/league”">
+    <Box
+      span
+      title="Extra scoreboards · advanced"
+      aside="optional · replaces a built-in board · written as “sport/league”"
+    >
       {rows.length > 0 && (
         <ul className="list board-list">
           {rows.map((r, i) => {
@@ -171,27 +207,42 @@ function ExtraBoards({ saved, onSave }: { saved: EspnSportPath[]; onSave: (rows:
         <span aria-hidden="true">+ </span>Add scoreboard
       </button>
       <p className="hint">
-        Favorited sports are polled on their own. EndZone ships none of these paths; type one only for a board
-        that list does not cover.
+        Optional. A sport you favorite (here or in setup) finds its own scoreboard. EndZone ships none of
+        these paths; type one only for a board that list does not cover.
       </p>
     </Box>
   );
 }
 
 /** Team buttons grouped by sport; each shows the team's logo (or its monogram). */
-function FavoriteTeams({
+export function FavoriteTeams({
   games,
+  roster,
   saved,
   onToggle,
 }: {
   games: GameView[];
+  roster: RosterTeam[];
   saved: FavoriteTeam[];
   onToggle: (team: FavoriteTeam, on: boolean) => void;
 }) {
-  const groups = teamsFromGames(games);
+  const [query, setQuery] = useState('');
+  const groups = teamsForFavorites(games, roster);
   const marks = new Map<string, Pick<Team, 'abbr' | 'color' | 'logo'>>();
+  const onSlate = new Set<string>();
   for (const g of games) {
-    for (const t of [g.away, g.home]) marks.set(favoriteKey(boardFor(g.sport).favoriteId, t.id), t);
+    const sport = boardFor(g.sport).favoriteId;
+    for (const t of [g.away, g.home]) {
+      const key = favoriteKey(sport, t.id);
+      marks.set(key, t);
+      onSlate.add(key);
+    }
+  }
+  for (const team of roster) {
+    const key = favoriteKey(boardFor(team.sport).favoriteId, team.id);
+    if (!marks.has(key)) {
+      marks.set(key, { abbr: team.abbr || team.name, color: team.color, logo: team.logo });
+    }
   }
   for (const team of saved) {
     const label =
@@ -206,38 +257,68 @@ function FavoriteTeams({
       group.teams.unshift(team);
     }
   }
-  if (groups.length === 0) {
-    return <p className="hint">Teams on the scoreboard show up here. Star one on the home page too.</p>;
-  }
+  const shown = groups
+    .map((group) => ({
+      ...group,
+      teams: visibleFavoriteTeams(group.teams, saved, onSlate, query),
+    }))
+    .filter((group) => group.teams.length > 0);
+  const hidden = groups.reduce((n, group) => {
+    const visible = visibleFavoriteTeams(group.teams, saved, onSlate, query).length;
+    return n + Math.max(0, group.teams.length - visible);
+  }, 0);
   return (
     <>
-      {groups.map((group) => (
-        <div key={group.sportId} className="tgroup" role="group" aria-label={group.label}>
-          <span className="tgroup-l" aria-hidden="true">
-            {group.label}
-          </span>
-          <div className="teamgrid">
-            {group.teams.map((team) => {
-              const key = favoriteKey(team.sport, team.id);
-              const on = saved.some((t) => favoriteKey(t.sport, t.id) === key);
-              const mark = marks.get(key) ?? { abbr: team.abbr || team.name, color: 'var(--surf-3)' };
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className="tbtn"
-                  aria-pressed={on}
-                  onClick={() => onToggle(team, on)}
-                >
-                  <TeamLogo team={mark} size={46} />
-                  {team.abbr || team.name}
-                  {team.abbr ? <span className="sr-only">, {team.name}</span> : null}
-                </button>
-              );
-            })}
+      <div className="inrow">
+        <input
+          className="inp"
+          type="search"
+          aria-label="Find a team"
+          placeholder="Find a team"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
+      {hidden > 0 && !query.trim() && shown.length > 0 && (
+        <p className="hint">Search to add a team that is not playing today.</p>
+      )}
+      {shown.length === 0 ? (
+        <p className="hint">
+          {query.trim()
+            ? 'No teams match.'
+            : hidden > 0
+              ? 'Search to add a team that is not playing today.'
+              : 'Teams show up here once a score feed has loaded.'}
+        </p>
+      ) : (
+        shown.map((group) => (
+          <div key={group.sportId} className="tgroup" role="group" aria-label={group.label}>
+            <span className="tgroup-l" aria-hidden="true">
+              {group.label}
+            </span>
+            <div className="teamgrid">
+              {group.teams.map((team) => {
+                const key = favoriteKey(team.sport, team.id);
+                const on = saved.some((t) => favoriteKey(t.sport, t.id) === key);
+                const mark = marks.get(key) ?? { abbr: team.abbr || team.name, color: 'var(--surf-3)' };
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className="tbtn"
+                    aria-pressed={on}
+                    onClick={() => onToggle(team, on)}
+                  >
+                    <TeamLogo team={mark} size={46} />
+                    {team.abbr || team.name}
+                    {team.abbr ? <span className="sr-only">, {team.name}</span> : null}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      ))}
+        ))
+      )}
     </>
   );
 }
@@ -293,7 +374,12 @@ function StreamDelay({
   const radios = useRef<(HTMLButtonElement | null)[]>([]);
 
   if (!tile) {
-    return <p className="hint">No tile has a stream yet. Save one in Sources, then put it on a tile from Live; its delay shows up here.</p>;
+    return (
+      <p className="hint">
+        No tile has a stream yet. Save one in Sources, then put it on a tile from Live; its delay shows up
+        here.
+      </p>
+    );
   }
   const label = (t: TileView) => {
     const g = games.find((x) => x.id === t.gameId);
@@ -381,20 +467,50 @@ export function SettingsPanel({
   closeLabel = 'Live',
   onChange,
   onClose,
+  onManageFeeds,
   onNudgeDelay,
   onFollowPicture,
   appUpdate,
+  onRunSetup,
+  titlebar = 'other',
+  maximized = false,
+  windowFocused = true,
+  onMinimize,
+  onToggleMaximize,
+  onWindowClose,
 }: Props) {
+  // Settings covers the window title bar. This strip is the drag region, and it
+  // keeps the sidebar below the macOS traffic lights. Double-click zoom is
+  // Tauri's drag-region script; don't add a second toggle.
+  const windowDrag = titlebar === 'windows' || titlebar === 'macos';
   const sections = SECTIONS.filter(([id]) => id !== 'upd' || (appUpdate != null && updatesShown()));
   const total = sections.length;
+  /** The optional sections take the next number after the ones shown. */
+  const numberOf = (id: SectionId) => String(sections.findIndex(([s]) => s === id) + 1).padStart(2, '0');
   const [tab, setTab] = useState<SectionId>(initialTab);
-  const [cfbdKey, setCfbdKey] = useState('');
   const [ytKey, setYtKey] = useState('');
-  const [feedLabel, setFeedLabel] = useState('');
-  const [feedUrl, setFeedUrl] = useState('');
   const [playlist, setPlaylist] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [srcSummary, setSrcSummary] = useState('');
+  const [roster, setRoster] = useState<RosterTeam[]>([]);
+  useEffect(() => {
+    if (tab !== 'fav') return;
+    let live = true;
+    const load = () => {
+      void bridge
+        .teamCatalog()
+        .then((rows) => {
+          if (live) setRoster(rows);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const id = window.setInterval(load, 5_000);
+    return () => {
+      live = false;
+      window.clearInterval(id);
+    };
+  }, [bridge, tab]);
   useEffect(() => {
     let live = true;
     void bridge
@@ -427,7 +543,7 @@ export function SettingsPanel({
       setErr(errText(e));
     }
   };
-  const saveSecret = async (kind: 'cfbd' | 'youtube', value: string, clear: () => void) => {
+  const saveSecret = async (kind: 'youtube', value: string, clear: () => void) => {
     setErr(null);
     try {
       onChange(await bridge.setSecret(kind, value));
@@ -459,14 +575,14 @@ export function SettingsPanel({
 
   const delayTile = tiles.find((t) => t.source && t.featured) ?? tiles.find((t) => t.source);
   const summary: Record<SectionId, string> = {
-    data: { demo: 'Demo', cfbd: 'CFBD', espn: 'ESPN' }[s.dataAdapter],
+    data: { demo: 'Demo', espn: 'ESPN' }[s.dataAdapter],
     src: srcSummary,
     fav: `${s.favoriteSports.length} sports · ${s.favoriteTeams.length} teams`,
     dir: `+${sticky + margin} to cut`,
     bb: s.baseballNoHitWatch ? 'No-hit on' : '—',
     brk: s.useMpvForTuners ? 'mpv for tuners' : 'Lower-third',
     delay: delayTile ? `T${delayTile.index + 1} ${formatKnob(delayTile.delayMs)}` : '—',
-    news: `${s.newsFeeds.length} ${s.newsFeeds.length === 1 ? 'feed' : 'feeds'}`,
+    news: `${s.newsFeeds.filter((f) => f.enabled).length} on`,
     time: `Scores every ${formatSeconds(timingMs(SCOREBOARD_POLL_METER, s.scoreboardPollMs))}`,
     upd: `v${appUpdate?.currentVersion ?? ''}`,
   };
@@ -493,11 +609,10 @@ export function SettingsPanel({
               value={s.dataAdapter}
               options={[
                 { value: 'demo', title: 'Demo', sub: 'fictional slate, no key', icon: <IconDemo /> },
-                { value: 'cfbd', title: 'CollegeFootballData', sub: 'your own key', icon: <IconKey /> },
                 {
                   value: 'espn',
                   title: 'ESPN site API',
-                  sub: 'personal use · college built in',
+                  sub: 'personal use · all sports',
                   icon: <IconBars />,
                 },
               ]}
@@ -511,43 +626,16 @@ export function SettingsPanel({
             />
             {s.dataAdapter !== 'espn' && (
               <p className="note-in">
-                This feed is college football. Pro football, hockey, basketball and baseball use the personal-use
-                scoreboard below.
+                The demo is a fictional slate. Real scores for every sport come from the personal-use adapter
+                below.
               </p>
             )}
-          </Box>
-          <Box title="CollegeFootballData key" aside={s.cfbdKeyHint}>
-            <label className="sr-only" htmlFor="set-cfbd">
-              CollegeFootballData API key
-            </label>
-            <div className="inrow">
-              <input
-                className="inp"
-                id="set-cfbd"
-                type="password"
-                autoComplete="off"
-                value={cfbdKey}
-                onChange={(e) => setCfbdKey(e.target.value)}
-                placeholder="Paste your own key"
-              />
-              <button
-                type="button"
-                className="fbtn sm pri"
-                disabled={!cfbdKey.trim()}
-                onClick={() => void saveSecret('cfbd', cfbdKey, () => setCfbdKey(''))}
-              >
-                Save key
-              </button>
-            </div>
-            <p className="hint">
-              Live play-by-play needs a paid CFBD tier; the scoreboard is polled once for all games.
-            </p>
           </Box>
           <Box title="Personal-use adapter">
             <div className="warn">
               <BigSwitch
                 label="ESPN site API adapter: personal use only"
-                description="It’s undocumented and the provider’s terms of use restrict automated access. Off by default. When it’s on, the college football scoreboard is built in; pro football, hockey, basketball and baseball use scoreboards you add below."
+                description="It’s undocumented and the provider’s terms of use restrict automated access. Off by default. When it’s on, EndZone polls the scoreboards for the sports you favorite (every supported sport until you pick any) and any scoreboards you add below."
                 checked={s.espnPersonalUseAck}
                 onChange={(on) =>
                   void save({
@@ -562,15 +650,30 @@ export function SettingsPanel({
             saved={s.espnSportPaths ?? []}
             onSave={(rows) => void save({ espnSportPaths: rows })}
           />
+          {onRunSetup && (
+            <Box span title="First-run setup">
+              <div className="inrow setup-row">
+                <p className="hint">
+                  Setup opened by itself the first time you started EndZone. Run it again to change scores,
+                  sports, teams, streams, layout, news and controller in 9 short steps. Your current choices
+                  are kept.
+                </p>
+                <button type="button" className="fbtn sm pri" onClick={onRunSetup}>
+                  Run setup again
+                </button>
+              </div>
+            </Box>
+          )}
         </div>
       </>
     ),
     fav: () => (
       <>
         <SectionHead id="fav" n="03" title="Favorites" total={total}>
-          Star the sports you follow. Pick teams from the scoreboard, grouped by sport. The director gives
-          your teams a bonus (more when they are close and late), and the first sport you star a smaller one.
-          A game gets a stream when you press Watch.
+          Star the sports you follow. Pick teams from the list, grouped by sport. A team with no game today
+          can still be starred; search when the list is long. The director gives your teams a bonus (more when
+          they are close and late), and the first sport you star a smaller one. A game gets a stream when you
+          press Watch.
         </SectionHead>
         <div className="grid2">
           <Box span title="Sports">
@@ -601,13 +704,10 @@ export function SettingsPanel({
               </div>
             ))}
           </Box>
-          <Box
-            span
-            title="Teams · from the scoreboard"
-            aside={`${s.favoriteTeams.length} starred · up to 40`}
-          >
+          <Box span title="Teams" aside={`${s.favoriteTeams.length} starred · up to 40`}>
             <FavoriteTeams
               games={games}
+              roster={roster}
               saved={s.favoriteTeams}
               onToggle={(team, on) => {
                 if (!on && s.favoriteTeams.length >= 40) {
@@ -653,6 +753,15 @@ export function SettingsPanel({
             />
             <p className="hint">Auto layout also uses it: equal tiles unless one game leads by more.</p>
           </Box>
+          <Box title="Auto layout wait" aside="before the grid changes shape · 0–60 s">
+            <TimingMeter spec={AUTO_LAYOUT_SETTLE_METER} stored={s.autoLayoutSettleMs} onSave={save} />
+            <p className="hint">
+              Auto waits this long before the grid changes shape. A game in a commercial does not size the
+              grid; it fills a spare slot ahead of headlines. A game that comes back joins at once. Switching
+              games changes the layout with the audio. Adding or removing a stream still changes the layout at
+              once.
+            </p>
+          </Box>
           <Box title="Stickiness" aside="bonus the featured game keeps · 0–20">
             <Meter
               spec={STICKINESS_METER}
@@ -673,11 +782,7 @@ export function SettingsPanel({
               }}
             />
           </Box>
-          <Box
-            span
-            title="Watermark confidence"
-            aside="how sure the replay reader must be · 0.5–0.95"
-          >
+          <Box span title="Watermark confidence" aside="how sure the replay reader must be · 0.5–0.95">
             <Meter
               spec={WATERMARK_METER}
               value={wmConf}
@@ -687,9 +792,8 @@ export function SettingsPanel({
               }}
             />
             <p className="hint">
-              A decoded stream showing a REPLAY or HIGHLIGHT tag, or its network mark without the
-              scorebug, is scored as a highlight (the discount above). A LIVE tag or the scorebug
-              is live play.
+              A decoded stream showing a REPLAY or HIGHLIGHT tag, or its network mark without the scorebug, is
+              scored as a highlight (the discount above). A LIVE tag or the scorebug is live play.
             </p>
           </Box>
           <Box span>
@@ -789,8 +893,8 @@ export function SettingsPanel({
     delay: () => (
       <>
         <SectionHead id="delay" n="07" title="Stream delay" total={total}>
-          Line each tile’s picture up with the scoreboard. Each tile keeps its own delay; you can also nudge it on
-          the tile itself.
+          Line each tile’s picture up with the scoreboard. Each tile keeps its own delay; you can also nudge
+          it on the tile itself.
         </SectionHead>
         <div className="grid2">
           <Box span title="Delay" aside="per tile · same nudge as the tile’s own controls">
@@ -807,61 +911,15 @@ export function SettingsPanel({
     news: () => (
       <>
         <SectionHead id="news" n="08" title="News & clips" total={total}>
-          EndZone bundles no feeds or channels. Headlines and clips link out.
+          EndZone ships a few news feeds (ESPN, Yahoo Sports) that you can turn off, and no clip channels.
+          Stories open in your browser.
         </SectionHead>
         <div className="grid2">
-          <Box span title="RSS feeds">
-            {s.newsFeeds.length > 0 && (
-              <ul className="list">
-                {s.newsFeeds.map((f) => (
-                  <li key={f.url}>
-                    {f.label}
-                    <code>{f.url}</code>
-                    <button
-                      type="button"
-                      className="rm-btn"
-                      aria-label={`Remove ${f.label}`}
-                      onClick={() => void save({ newsFeeds: s.newsFeeds.filter((x) => x.url !== f.url) })}
-                    >
-                      Remove
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="inrow">
-              <input
-                className="inp narrow"
-                type="text"
-                aria-label="Feed label"
-                placeholder="Label"
-                value={feedLabel}
-                onChange={(e) => setFeedLabel(e.target.value)}
-              />
-              <input
-                className="inp"
-                type="url"
-                aria-label="RSS feed URL"
-                placeholder="https://news.example.org/feed.xml"
-                value={feedUrl}
-                onChange={(e) => setFeedUrl(e.target.value)}
-              />
-              <button
-                type="button"
-                className="fbtn sm"
-                onClick={() => {
-                  const v = validateHttpUrl(feedUrl);
-                  if (v) return setErr(v);
-                  void save({
-                    newsFeeds: [...s.newsFeeds, { label: feedLabel.trim() || 'Feed', url: feedUrl.trim() }],
-                  });
-                  setFeedLabel('');
-                  setFeedUrl('');
-                }}
-              >
-                Add feed
-              </button>
-            </div>
+          <Box span title="News feeds" aside={`${s.newsFeeds.filter((f) => f.enabled).length} on`}>
+            <p>Turn feeds on or off, change their order, or add one of your own.</p>
+            <button type="button" className="fbtn sm" onClick={onManageFeeds}>
+              Manage feeds
+            </button>
           </Box>
           <Box title="Video API key" aside={`${s.youtubeKeyHint} · for clip playlists`}>
             <label className="sr-only" htmlFor="set-yt">
@@ -922,7 +980,8 @@ export function SettingsPanel({
           <Box title="Commercial check" aside="picture check per stream · 0.25–5 s">
             <TimingMeter spec={COMMERCIAL_CHECK_METER} stored={s.breakCheckMs} onSave={save} />
             <p className="hint">
-              Faster notices a commercial sooner and uses more CPU. Data-only tiles follow the score feed instead.
+              Faster notices a commercial sooner and uses more CPU. Data-only tiles follow the score feed
+              instead.
             </p>
           </Box>
           <Box title="Big-moment hold" aside="stay after a score airs · 0–120 s">
@@ -940,18 +999,20 @@ export function SettingsPanel({
           </Box>
           <Box span>
             <p className="hint">
-              Faster polls see a score sooner, so a big moment can be cut to before the stream shows it. They
-              also spend your feed&rsquo;s monthly call budget faster; when it runs low, EndZone stretches the
-              intervals on its own.
-              {s.dataAdapter === 'espn' && ' The ESPN feed is asked twice as often as these times.'}
+              Faster polls see a score sooner, so a big moment can be cut to before the stream shows it.
+              EndZone asks on the intervals you set. A game on a tile still gets play-by-play twice as often.
             </p>
           </Box>
-          <Box span title="Default stream delay" aside="for streams whose delay isn’t measured or set · 0–180 s">
+          <Box
+            span
+            title="Default stream delay"
+            aside="for streams whose delay isn’t measured or set · 0–180 s"
+          >
             <TimingMeter spec={DEFAULT_DELAY_METER} stored={s.defaultStreamDelayMs} onSave={save} />
             <p className="hint">
               How far a stream&rsquo;s picture runs behind the score feed when nothing has measured it. The
-              director times a big-moment cut to land before the stream shows the play. A tile&rsquo;s own delay
-              (Settings &rarr; Stream delay, or the tile&rsquo;s controls) always wins.
+              director times a big-moment cut to land before the stream shows the play. A tile&rsquo;s own
+              delay (Settings &rarr; Stream delay, or the tile&rsquo;s controls) always wins.
             </p>
           </Box>
         </div>
@@ -962,7 +1023,7 @@ export function SettingsPanel({
       const { checkBusy, statusMessage, statusTone, currentVersion, runCheck } = appUpdate;
       return (
         <>
-          <SectionHead id="upd" n="10" title="Updates" total={total}>
+          <SectionHead id="upd" n={numberOf('upd')} title="Updates" total={total}>
             {UPDATE_TEXT.subtitle}. EndZone checks once, shortly after it starts; installs are signed and
             verified before they run.
           </SectionHead>
@@ -1005,7 +1066,25 @@ export function SettingsPanel({
       surface="set-screen"
       scrim={false}
       initialFocus='[role="tab"][aria-selected="true"]'
+      backLayer={BACK.settings}
     >
+      {windowDrag && (
+        <div
+          className="set-titlebar"
+          data-tauri-drag-region="deep"
+          data-focused={titlebar === 'windows' ? (windowFocused === false ? '0' : '1') : undefined}
+          aria-hidden={titlebar === 'macos' ? true : undefined}
+        >
+          {titlebar === 'windows' && (
+            <WindowControls
+              maximized={maximized}
+              onMinimize={onMinimize ?? noop}
+              onToggleMaximize={onToggleMaximize ?? noop}
+              onClose={onWindowClose ?? noop}
+            />
+          )}
+        </div>
+      )}
       <div className="set-side">
         <button type="button" className="fbtn sm back" aria-keyshortcuts={KEY.close} onClick={onClose}>
           <span aria-hidden="true">← </span>
@@ -1014,7 +1093,6 @@ export function SettingsPanel({
         </button>
         <KickerLine label="Control room" decorative />
         <Heading id="set-title" lines="Settings" tone="amber" narrow run={40} animate={enter} />
-        <p className="sub">Stored locally on this computer. Keys are never shown again or logged.</p>
         <div
           className="set-menu"
           role="tablist"
@@ -1022,7 +1100,7 @@ export function SettingsPanel({
           aria-orientation="vertical"
           onKeyDown={onMenuKey}
         >
-          {sections.map(([id, n, title], i) => (
+          {sections.map(([id, , title], i) => (
             <button
               key={id}
               ref={(el) => {
@@ -1040,7 +1118,7 @@ export function SettingsPanel({
               onClick={() => select(id)}
             >
               <span className="n" aria-hidden="true">
-                {n}
+                {numberOf(id)}
               </span>
               <b>{title}</b>
               <small id={`set-tab-${id}-sum`} aria-hidden="true">
@@ -1071,6 +1149,10 @@ export function SettingsPanel({
   );
 }
 
+function noop() {
+  return undefined;
+}
+
 /* ---------- picture-card art (decoration; colours from settings.css) ---------- */
 
 function IconDemo() {
@@ -1080,14 +1162,6 @@ function IconDemo() {
       <rect className="mut" x="18" y="16" width="24" height="34" />
       <rect className="mut" x="48" y="26" width="24" height="24" />
       <rect className="mut" x="78" y="8" width="24" height="42" />
-    </svg>
-  );
-}
-function IconKey() {
-  return (
-    <svg viewBox="0 0 120 60" className="amber-stroke">
-      <circle cx="40" cy="30" r="14" />
-      <path d="M52 30h50v10M90 30v8" />
     </svg>
   );
 }

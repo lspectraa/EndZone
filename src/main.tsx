@@ -1,6 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { blockNativeContextMenu } from './lib/blockContextMenu';
+import { applyTitlebarDataset } from './lib/titlebar';
 import { isMobileUi } from './mobile/boot';
 import './styles/fonts.css';
 import './theme/tokens.css';
@@ -8,6 +10,12 @@ import './styles/app.css';
 import './styles/floodlight.css';
 import './styles/multiview.css';
 import './styles/settings.css';
+import './styles/setup.css';
+import './styles/news.css';
+import './styles/controller.css';
+import './styles/titlebar.css';
+
+blockNativeContextMenu();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root');
@@ -15,6 +23,10 @@ if (isMobileUi()) {
   // The phone UI (Android app, or `?mobile=1`) is its own tree, loaded on demand.
   void import('./mobile/mount').then((m) => m.mountMobile(root));
 } else {
+  // On <html> as well as `.app`: menus portalled to <body> (a tile's menu, a Live card's menu)
+  // take the theme's colours and its focus ring too.
+  document.documentElement.dataset.theme = 'floodlight';
+  applyTitlebarDataset();
   createRoot(root).render(
     <StrictMode>
       <App />

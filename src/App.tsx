@@ -1,17 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createBridge, DEFAULT_SETTINGS, withoutSpoilerMode, type Bridge } from './bridge';
+import { createBridge, DEFAULT_SETTINGS, type Bridge } from './bridge';
 import { previewParams } from './bridge/browser';
 import { Dock, DockStrip, type AudioReadout, type DockMenu } from './components/Dock';
+import { FeedStatus } from './components/FeedStatus';
 import type { Quality } from './lib/multiview';
 import { Home } from './components/Home';
 import { Rail } from './components/Rail';
 import { SettingsPanel } from './components/SettingsPanel';
+import { Setup, type PadPress } from './components/Setup';
+import { clampStep, shouldAutoRunSetup } from './lib/setup';
 import type { SectionId } from './components/settings/parts';
 import { ShortcutsSheet } from './components/ShortcutsSheet';
 import { Stage, type SwapRequest } from './components/Stage';
+import { multiviewState } from './lib/multiviewState';
 import { Ticker } from './components/Ticker';
 import { Toasts, type ToastItem } from './components/Toasts';
-import { TopBar } from './components/TopBar';
+import { DEFAULT_NEWS_FILTERS, type NewsFilterState } from './components/news/NewsFilters';
+import { FeedsPage } from './components/news/FeedsPage';
+import { NewsPage } from './components/news/NewsPage';
+import { NewsSummary } from './components/news/NewsSummary';
+import { TopBar, type AppScreen } from './components/TopBar';
+import { useTitlebarPlatform, useWindowChrome } from './lib/titlebar';
 import { Wipe } from './components/Wipe';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { useAppUpdate } from './updater/useAppUpdate';
@@ -20,11 +29,24 @@ import type { CapturedFrame } from './players';
 import { showsOnHome } from './lib/boards';
 import { useLinearChannels } from './lib/useLinearChannels';
 import { gameOff, matchup } from './lib/format';
+import { gameLeagueName } from './lib/sportTabs';
 import { autoBoard, isNamedLayout, layoutInfo, nextLayout, type NamedLayout } from './lib/slots';
-import { useDockState } from './lib/useDockState';
+import { useDockTab } from './lib/dockTab';
+import { useConnectQuiet } from './lib/connectQuiet';
+import { dockAfterExit } from './lib/fullscreen';
+import { controlBarFromH, useDockState } from './lib/useDockState';
+import { useFullscreenModes } from './lib/useFullscreen';
 import { favoriteKey, type FavoriteTeam } from './lib/favorites';
 import { breakNotice } from './lib/recommend';
-import type { Command, GameView, LinearChannel, Settings, UiSnapshot } from './types';
+import { BACK, useBackLayer } from './lib/backStack';
+import { useControllerInput } from './lib/input/useControllerInput';
+import { PAD_PIN, cycleTabs, navScope, sendKey } from './lib/input/focusNav';
+import type { PadAction } from './lib/input/gamepad';
+import { glyphFor } from './lib/input/activeInput';
+import { ControllerHints } from './components/ControllerHints';
+import { usePlaybackLife } from './lib/usePlaybackLife';
+import type { Command, DisplayMode, GameView, LinearChannel, Settings, UiSnapshot } from './types';
+import { publishNewsArt } from './lib/newsArtStore';
 
 function usePrefersReducedMotion(): boolean {
   const query =
@@ -69,29 +91,58 @@ function savePref(key: string, v: string | null) {
 const isQuality = (v: string): v is Quality => ['auto', '1080', '720', '480'].includes(v);
 const short = (g: GameView | undefined, i: number) => (g ? `${g.away.abbr}–${g.home.abbr}` : `Tile ${i + 1}`);
 
+/**
+ * The dock's Fullscreen button once that bar can take focus again.
+ * Game fullscreen hides the bar (`inert` and `.hide`), so the node that was
+ * clicked is still in the document but not a focus target until the bar returns.
+ */
+function dockFullscreenButton(): HTMLElement | null {
+  const dock = document.getElementById('dock');
+  if (!(dock instanceof HTMLElement) || dock.classList.contains('hide') || dock.hasAttribute('inert')) {
+    return null;
+  }
+  const btn = dock.querySelector<HTMLElement>(
+    'button[aria-label="Fullscreen"], button[aria-label="Exit fullscreen"]',
+  );
+  if (!(btn instanceof HTMLElement) || !btn.isConnected || btn.closest('[inert]') != null) return null;
+  return btn;
+}
+
 export function App({ bridge: injected }: { bridge?: Bridge }) {
   const bridge = useMemo(() => injected ?? createBridge(), [injected]);
   const [snap, setSnap] = useState<UiSnapshot | null>(null);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [sourceCount, setSourceCount] = useState(0);
   const [panel, setPanel] = useState<'settings' | null>(null);
+  // First-run setup (ez-007): the open step (1–9), or null. It opens by itself on a first run.
+  const [setupStep, setSetupStep] = useState<number | null>(null);
+  const [padPress, setPadPress] = useState<PadPress | null>(null);
+  const setupChecked = useRef(false);
   // Settings opens on Data from the gear, and on Sources from the Sources button, `S` or a tile.
   const [settingsTab, setSettingsTab] = useState<SectionId>('data');
-  const [screen, setScreen] = useState<'home' | 'watch'>(() => {
+  const [screen, setScreen] = useState<AppScreen>(() => {
     const browser = (injected?.kind ?? 'browser') === 'browser';
-    if (
-      browser &&
-      typeof location !== 'undefined' &&
-      previewParams(location.search).screen === 'live'
-    )
-      return 'home';
+    const opened = browser && typeof location !== 'undefined' ? previewParams(location.search).screen : null;
+    if (opened === 'news') return 'news';
+    if (opened === 'feeds') return 'feeds';
+    if (opened === 'live') return 'home';
     return 'watch';
   });
   const [pendingId, setPendingId] = useState<string | null>(null);
-  const channels = useLinearChannels(bridge, settings.savedAddons);
+  const [summaryId, setSummaryId] = useState<string | null>(null);
+  const [newsFilters, setNewsFilters] = useState<NewsFilterState>(DEFAULT_NEWS_FILTERS);
+  const channels = useLinearChannels(bridge, settings.savedAddons, true);
   const [railOpen, setRailOpen] = useState(() => {
     try {
       return localStorage.getItem('endzone.rail') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  // Multiview only. The LIVE plate hides the score row so the grid takes that height.
+  const [liveBanner, setLiveBanner] = useState(() => {
+    try {
+      return localStorage.getItem('endzone.liveBanner') !== '0';
     } catch {
       return true;
     }
@@ -102,6 +153,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [settingsReady, setSettingsReady] = useState(false);
   // One silent update check 1500 ms after settings load; Settings › Updates checks on demand.
   const appUpdate = useAppUpdate({ ready: settingsReady });
+  const titlebar = useTitlebarPlatform();
+  const chrome = useWindowChrome(titlebar);
   const [localToasts, setLocalToasts] = useState<ToastItem[]>([]);
   const focused = useRef<number | null>(null);
   // ---- multiview v3: layout, master volume, control bar, menus ----
@@ -117,9 +170,64 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const [swap, setSwap] = useState<SwapRequest | null>(null);
   const [cc, setCc] = useState(false);
   const [popOut, setPopOut] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const visibleRef = useRef<number[]>([]);
+  // ---- Steam Deck (ez-002): Game Mode detection from the shell. No separate mode to turn on ----
+  const [display, setDisplay] = useState<DisplayMode | null>(null);
+  useEffect(() => {
+    let live = true;
+    void bridge
+      .displayMode?.()
+      .then((d) => live && setDisplay(d))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [bridge]);
+  /** SteamOS Game Mode: the window stays app-fullscreen, and hidden tiles pause to save the battery. */
+  const deck = display?.gameMode.detected ?? false;
+  // App fullscreen is the OS window. The shell turns it on at startup in Game Mode or with
+  // --fullscreen (apply_display_at_start). The page reads that frame when it mounts; later
+  // changes arrive as window-fullscreen events. Game fullscreen (Y, F, the Dock) is the
+  // multiview layout and fullscreens the window with it. Leaving it restores a window this
+  // session fullscreened, and leaves a Game Mode or `--fullscreen` window fullscreen.
+  const life = usePlaybackLife(deck);
+  // Picture samples pause while the app is hidden or its window is minimized (ez-006).
+  const [windowAway, setWindowAway] = useState(false);
+  useEffect(() => bridge.onWindowAway?.(setWindowAway), [bridge]);
+  const away = life.pageHidden || windowAway;
+  // Back through the screens you came from (B / Esc on a page with nothing open).
+  const trail = useRef<AppScreen[]>([]);
+  const [trailLen, setTrailLen] = useState(0);
+  const lastScreen = useRef(screen);
+  const skipTrail = useRef(false);
+  useEffect(() => {
+    const prev = lastScreen.current;
+    lastScreen.current = screen;
+    if (prev === screen) return;
+    if (skipTrail.current) {
+      skipTrail.current = false;
+      return;
+    }
+    trail.current = [...trail.current, prev].slice(-8);
+    setTrailLen(trail.current.length);
+  }, [screen]);
+  const backScreen = useCallback(() => {
+    const t = trail.current;
+    let prev = t.pop();
+    while (prev != null && prev === lastScreen.current) prev = t.pop();
+    setTrailLen(t.length);
+    if (prev == null) return;
+    skipTrail.current = true;
+    setScreen(prev);
+  }, []);
+  const backToNews = useCallback(() => {
+    const t = trail.current;
+    if (t[t.length - 1] === 'news') t.pop();
+    setTrailLen(t.length);
+    skipTrail.current = true;
+    setScreen('news');
+  }, []);
   const frozen = useMemo(
     () =>
       (injected?.kind ?? 'browser') === 'browser' &&
@@ -127,8 +235,93 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       previewParams(location.search).freeze,
     [injected],
   );
-  const dock = useDockState({ autoHide: !frozen, menuOpen: menu != null || sheet || swap != null });
+  const {
+    appFullscreen,
+    gameFullscreen: gameLayout,
+    toggleGame,
+    escapeGame,
+  } = useFullscreenModes({
+    screen: screen === 'watch' ? 'multiview' : 'other',
+  });
+  const gameFullscreen = gameLayout && screen === 'watch';
+  const dock = useDockState({
+    autoHide: !frozen,
+    menuOpen: menu != null || sheet || swap != null,
+    overlay: gameFullscreen,
+  });
+  const dockMemory = useRef<{ collapsed: boolean; up: boolean } | null>(null);
+  const dockLive = useRef(dock);
+  dockLive.current = dock;
+  const wasGameFs = useRef(false);
+  /** Focus from before fullscreen, put back on the way out. */
+  const focusBeforeFs = useRef<HTMLElement | null>(null);
+  const restoreFocus = useRef(false);
+  /**
+   * Entered from the dock Fullscreen button. The exit puts focus back on that
+   * button once the bar is visible. F and Y clear this and keep whatever had focus.
+   */
+  const returnToFsButton = useRef(false);
+  /** The exit render still has the hidden bar; the next one shows it. */
+  const fsButtonWait = useRef(false);
+  useEffect(() => {
+    const d = dockLive.current;
+    if (gameFullscreen && !wasGameFs.current) {
+      dockMemory.current = { collapsed: d.collapsed, up: d.up };
+      d.quiet();
+    } else if (!gameFullscreen && wasGameFs.current) {
+      const mem = dockMemory.current;
+      dockMemory.current = null;
+      if (mem) {
+        const next = dockAfterExit(mem);
+        if (next.showBar) d.poke();
+        else d.settle(next.idle);
+      }
+      restoreFocus.current = true;
+    }
+    wasGameFs.current = gameFullscreen;
+  }, [gameFullscreen]);
+  useEffect(() => {
+    if (gameFullscreen || !restoreFocus.current) return;
+    if (returnToFsButton.current) {
+      const place = (btn: HTMLElement | null) => {
+        returnToFsButton.current = false;
+        fsButtonWait.current = false;
+        restoreFocus.current = false;
+        focusBeforeFs.current = null;
+        if (btn) btn.focus({ preventScroll: true });
+        else document.querySelector<HTMLElement>('#stage')?.focus({ preventScroll: true });
+      };
+      const btn = dockFullscreenButton();
+      if (btn) {
+        place(btn);
+        return;
+      }
+      // poke()/settle() above commits the bar on the next render. One wait, then
+      // the grid if the button is still hidden or gone.
+      if (!fsButtonWait.current && screen === 'watch') {
+        fsButtonWait.current = true;
+        const timer = window.setTimeout(() => {
+          if (!restoreFocus.current || !returnToFsButton.current) return;
+          place(dockFullscreenButton());
+        }, 0);
+        return () => window.clearTimeout(timer);
+      }
+      place(null);
+      return;
+    }
+    restoreFocus.current = false;
+    const back = focusBeforeFs.current;
+    focusBeforeFs.current = null;
+    const usable =
+      back != null &&
+      document.contains(back) &&
+      !back.hasAttribute('inert') &&
+      back.closest('[inert]') == null;
+    if (usable) back.focus({ preventScroll: true });
+    else document.querySelector<HTMLElement>('#stage')?.focus({ preventScroll: true });
+  }, [gameFullscreen, dock.up, screen]);
   const toastSeq = useRef(0);
+  const connectQuiet = useConnectQuiet();
   const rm = usePrefersReducedMotion();
   // LIVE rolls in on the first Home render of the session only.
   const [titlePlayed, setTitlePlayed] = useState(false);
@@ -186,8 +379,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       }),
     [throughWipe],
   );
-  // Esc or "← Live" closes Settings. Focus returns to the gear, or to the stage when
-  // Settings was opened from the feed status on Multiview (the gear is Live-only).
+  // Esc or "← Live" closes Settings. Focus returns to the gear.
   const closeSettings = useCallback(
     () =>
       throughWipe(() => {
@@ -215,11 +407,21 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       // The layout still follows the button for this session.
     }
   }, [railOpen]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('endzone.liveBanner', liveBanner ? '1' : '0');
+    } catch {
+      // The banner still follows the button for this session.
+    }
+  }, [liveBanner]);
   useEffect(() => bridge.subscribe(setSnap), [bridge]);
   useEffect(() => {
     if (!snap || landed.current) return;
     landed.current = true;
-    if (snap.mode === 'live') setScreen('home');
+    if (snap.mode === 'live' && lastScreen.current !== 'home') {
+      skipTrail.current = true;
+      setScreen('home');
+    }
   }, [snap]);
   useEffect(() => {
     let stop = false;
@@ -237,12 +439,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     };
   }, [bridge]);
 
-  useEffect(() => {
-    const on = () => setFullscreen(document.fullscreenElement != null);
-    document.addEventListener('fullscreenchange', on);
-    return () => document.removeEventListener('fullscreenchange', on);
-  }, []);
-
   const toast = useCallback((text: string) => {
     toastSeq.current += 1;
     const id = `local-${toastSeq.current}`;
@@ -252,13 +448,45 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     void bridge
       .getSettings()
       .then((s) => {
-        const next = withoutSpoilerMode(s);
-        settingsRef.current = next;
-        setSettings(next);
+        settingsRef.current = s;
+        setSettings(s);
         setSettingsReady(true);
       })
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
   }, [bridge, toast]);
+  // Leaving step 8 drops its try-box readout, so arriving (RB from step 7 included) shows Waiting.
+  const setupStepWas = useRef(setupStep);
+  useEffect(() => {
+    if (setupStepWas.current === 8 && setupStep !== 8) setPadPress(null);
+    setupStepWas.current = setupStep;
+  }, [setupStep]);
+  // A first run (no settings saved, no sources): setup opens by itself, once.
+  useEffect(() => {
+    if (!settingsReady || setupChecked.current) return;
+    setupChecked.current = true;
+    if (settingsRef.current.setupDone) return;
+    void bridge
+      .listSources()
+      .then((st) => {
+        if (shouldAutoRunSetup(settingsRef.current, st.sources.length)) setSetupStep(1);
+      })
+      .catch(() => setSetupStep(1));
+  }, [bridge, settingsReady]);
+  /** Finishing or skipping setup saves it, so it does not open again on the next launch. */
+  const endSetup = useCallback(
+    (patch: Partial<Settings> = {}) => {
+      setSetupStep(null);
+      setPadPress(null);
+      void bridge
+        .saveSettings({ ...patch, setupDone: true })
+        .then((saved) => {
+          settingsRef.current = saved;
+          setSettings(saved);
+        })
+        .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
+    },
+    [bridge, toast],
+  );
 
   const send = useCallback(
     async (cmd: Command) => {
@@ -296,6 +524,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
 
   const snapRef = useRef(snap);
   snapRef.current = snap;
+  // News thumbnails read team colours, logos and league marks from the snapshot (ez-012).
+  useEffect(() => publishNewsArt(snap), [snap]);
   const findingRef = useRef(false);
   const queued = useRef<GameView[][]>([]);
   const play = useCallback(
@@ -378,7 +608,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   // ---- multiview v3 actions ----
   const layoutAuto = layoutPref == null;
   const layout: NamedLayout =
-    layoutPref ?? autoBoard(snap?.tiles ?? [], snap?.featured ?? null, [], snap?.autoStyle).layout;
+    layoutPref ??
+    autoBoard(snap?.tiles ?? [], snap?.featured ?? null, [], snap?.autoStyle, snap?.autoOn).layout;
   const setLayout = useCallback(
     (id: NamedLayout | 'auto') => {
       setMenu(null);
@@ -404,7 +635,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   /** Master volume / mute: applied at once, saved shortly after (a drag sends many values). */
   const setMaster = useCallback(
     (patch: { masterVolume?: number; masterMuted?: boolean }) => {
-      const next = withoutSpoilerMode({ ...settingsRef.current, ...patch });
+      const next = { ...settingsRef.current, ...patch };
       settingsRef.current = next;
       setSettings(next);
       if (saveTimer.current != null) window.clearTimeout(saveTimer.current);
@@ -431,13 +662,64 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     },
     [setMaster],
   );
+  const tab = useDockTab({ barUp: dock.up, enabled: screen === 'watch' });
+  const revealTab = tab.reveal;
+  const dismissTab = tab.dismiss;
+  const [tabFocused, setTabFocused] = useState(false);
+  const stripRef = tab.stripRef;
+  useEffect(() => {
+    const sync = () => {
+      const a = document.activeElement;
+      setTabFocused(a instanceof HTMLElement && stripRef.current?.contains(a) === true);
+    };
+    document.addEventListener('focusin', sync);
+    document.addEventListener('focusout', sync);
+    sync();
+    return () => {
+      document.removeEventListener('focusin', sync);
+      document.removeEventListener('focusout', sync);
+    };
+  }, [stripRef]);
+  // Hiding the fullscreen bar must not focus Controls. That hold keeps the tab
+  // on the picture. Focus that was in the bar moves to the grid so the tab can tuck.
+  // The tab still reveals on its own when focus is actually inside it.
+  const parkDockFocus = useCallback(() => {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement)) return;
+    const inBar =
+      dockLive.current.dockRef.current?.contains(active) || tab.stripRef.current?.contains(active);
+    if (!inBar) return;
+    document.querySelector<HTMLElement>('#stage')?.focus({ preventScroll: true });
+  }, [tab.stripRef]);
   const setCollapsed = useCallback(
     (c: boolean) => {
+      if (gameFullscreen) {
+        if (c) {
+          parkDockFocus();
+          dock.quiet();
+          setMenu(null);
+        } else dock.poke();
+        return;
+      }
       dock.setCollapsed(c);
-      if (c) setMenu(null);
+      if (c) {
+        setMenu(null);
+        revealTab();
+      }
     },
-    [dock],
+    [dock, gameFullscreen, revealTab, parkDockFocus],
   );
+  // Esc order: a feed editor, then a swap or menu, then fullscreen, then a focused
+  // Controls tab, then unpin. Fullscreen wins over the tab so one Esc leaves the
+  // screen instead of only tucking the tab.
+  const dismissFocusedTab = useCallback(() => {
+    if (!dismissTab()) return false;
+    const idx = focusedTile() ?? snapRef.current?.featured ?? null;
+    const tile =
+      idx != null ? document.querySelector<HTMLElement>(`[data-tile="${idx}"]:not([inert])`) : null;
+    (tile ?? document.querySelector<HTMLElement>('#stage'))?.focus({ preventScroll: true });
+    return true;
+  }, [dismissTab, focusedTile]);
   /** Hear this tile while the director is off. It also lifts the master mute. */
   const giveAudio = useCallback(
     (tile: number) => {
@@ -463,8 +745,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       else if (t.hadAudio && !s?.directorOn) {
         await send({ type: 'set_audio_tile', tile });
         toast(`Tile ${tile + 1} keeps playing · sound back on`);
-      } else if (!s?.directorOn)
-        toast(`Tile ${tile + 1} keeps playing · press Listen for its sound`);
+      } else if (!s?.directorOn) toast(`Tile ${tile + 1} keeps playing · press Listen for its sound`);
       else toast(`Tile ${tile + 1} keeps playing`);
     },
     [send, toast],
@@ -507,32 +788,179 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     setMenu(null);
     setSwap((cur) => (cur?.tile === tile && cur.liveOnly === liveOnly ? null : { tile, anchor, liveOnly }));
   }, []);
-  const toggleFullscreen = useCallback(() => {
-    if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
-    else
-      void document.documentElement
-        .requestFullscreen?.()
-        .catch(() => toast('Fullscreen isn’t available here'));
-  }, [toast]);
   const openMenu = useCallback(
     (m: DockMenu) => {
-      if (m && !dock.up) dock.setCollapsed(false);
+      if (m && !dock.up) {
+        if (gameFullscreen) dock.poke();
+        else dock.setCollapsed(false);
+      }
       setMenu(m);
     },
-    [dock],
+    [dock, gameFullscreen],
   );
 
   const syncIndex = selected ?? snap?.featured ?? null;
   const syncTile = snap?.tiles.find((t) => t.index === syncIndex) ?? null;
 
-  // Keyboard map (NOTES "Keyboard map"): 1–8 focus, Enter pin (on the tile), Z make main, W swap,
-  // G next layout, Esc closes a menu then unpins · M mute all, ↑/↓ volume, V hear this tile
+  // ---- Back (Esc, a controller's B): each open thing is a layer; the top one closes ----
+  useBackLayer(swap != null, () => setSwap(null), BACK.overlay);
+  useBackLayer(menu != null, () => setMenu(null), BACK.overlay);
+  useBackLayer(sheet, () => setSheet(false), BACK.overlay);
+  // Game fullscreen: B / Esc leaves the layout before unpinning, and leaves the OS window
+  // when this session fullscreened it. In Game Mode the window stays fullscreen, because under
+  // gamescope a window that leaves it renders small.
+  useBackLayer(gameFullscreen, () => void escapeGame(), BACK.fullscreen);
+  // #19: Esc on a focused Controls tab tucks it and puts focus back on the grid. Active only
+  // while focus is inside that tab, so B / Esc elsewhere keeps its usual order.
+  useBackLayer(screen === 'watch' && tabFocused, dismissFocusedTab, BACK.dockTab);
+  useBackLayer(screen === 'watch' && snap?.pinned != null, () => void send({ type: 'unpin' }), BACK.player);
+  useBackLayer(screen === 'feeds', backToNews, BACK.feeds);
+  useBackLayer(trailLen > 0 && screen !== 'feeds', backScreen, BACK.tab);
+
+  // ---- Controller buttons beyond move / A / B (docs/CONTROLLER.md) ----
+  const focusCurrentPage = () =>
+    window.setTimeout(
+      () => document.querySelector<HTMLElement>('.top .nav [aria-current="page"]')?.focus(),
+      0,
+    );
+  const onPadAction = (a: PadAction) => {
+    if (setupStep != null) {
+      // Setup is open: LB / RB move between steps (or Settings' sections when Menu opened it
+      // over setup); Menu still opens Settings. The rest wait until setup is done.
+      // Step 8's try box records a press only while that step is already showing and Settings
+      // is not over it. RB into the step, LB / RB under Settings, and Menu must not stick.
+      const onTryStep = setupStep === 8 && !panel && a !== 'prevTab' && a !== 'nextTab' && a !== 'menu';
+      if (onTryStep) setPadPress({ action: a, at: performance.now() });
+      if (a !== 'menu' && a !== 'prevTab' && a !== 'nextTab') return;
+      if (!panel && a !== 'menu') {
+        setSetupStep((n) => (n == null ? n : clampStep(n + (a === 'nextTab' ? 1 : -1))));
+        return;
+      }
+    }
+    switch (a) {
+      case 'mute':
+        // Same as M: every stream. One tile's sound is in its menu (View).
+        toggleMute();
+        return;
+      case 'fullscreen':
+        goFullscreen();
+        return;
+      case 'pin': {
+        // R3: pin or unpin the focused multiview tile. On a Live channel card it presses the
+        // card's own pin. Enter is the keyboard's pin, a tile's menu has it too.
+        if (panel || document.querySelector('[aria-modal="true"]')) return;
+        const el = document.activeElement;
+        const tile = el?.closest<HTMLElement>('[data-tile]');
+        if (screen === 'watch' && tile) {
+          void send({ type: 'toggle_pin', tile: Number(tile.dataset.tile) });
+          return;
+        }
+        const own = el?.closest('[data-item-menu]')?.querySelector<HTMLElement>(`[${PAD_PIN}]`);
+        if (own) own.click();
+        else toast('Focus a multiview tile to pin it');
+        return;
+      }
+      case 'prevTab':
+      case 'nextTab': {
+        const step = a === 'nextTab' ? 1 : -1;
+        // Inside Settings (or another dialog with tabs): its sections.
+        const scope = navScope(document.activeElement);
+        if (scope !== document && cycleTabs(scope, step)) return;
+        // Another dialog is open over the page: it stays (B closes it).
+        if (panel || sheet || document.querySelector('[aria-modal="true"]')) return;
+        // Otherwise the pages: Live · Multiview · News. A menu or picker open on this page closes.
+        const pages: AppScreen[] = ['home', 'watch', 'news'];
+        const at = pages.indexOf(screen === 'feeds' ? 'news' : screen);
+        setMenu(null);
+        setSwap(null);
+        setScreen(pages[(at + step + pages.length) % pages.length] ?? 'watch');
+        focusCurrentPage();
+        return;
+      }
+      case 'menu':
+        if (panel) closeSettings();
+        else openSettings();
+        return;
+      case 'view': {
+        // The side panel. On a focused multiview tile: that tile's menu (every tile action).
+        if (panel) return;
+        const tile = document.activeElement?.closest<HTMLElement>('[data-tile]');
+        if (screen === 'watch' && tile) sendKey('ContextMenu', tile);
+        else if (screen === 'watch' && gameLayout) toast('The side panel shows outside fullscreen');
+        else setRailOpen((on) => !on);
+        return;
+      }
+      case 'volumeDown':
+        nudgeVolume(-5);
+        return;
+      case 'volumeUp':
+        nudgeVolume(5);
+        return;
+      default:
+        return;
+    }
+  };
+  const { input, adjusting } = useControllerInput({
+    onAction: onPadAction,
+    onTyping: () => {
+      if (deck) toast('Press Steam + X for the on-screen keyboard');
+    },
+    nativePads: bridge.onPads ? (cb) => bridge.onPads?.(cb) ?? (() => undefined) : undefined,
+    deck,
+  });
+
+  const toggleOverlay = dock.toggleOverlay;
+  const dockUp = dock.up;
+  const dockCollapsed = dock.collapsed;
+  const openDock = dock.poke;
+  const rememberFullscreenFocus = useCallback(() => {
+    if (gameLayout) return;
+    returnToFsButton.current = false;
+    fsButtonWait.current = false;
+    const active = document.activeElement;
+    focusBeforeFs.current =
+      active instanceof HTMLElement && active !== document.body && active !== document.documentElement
+        ? active
+        : null;
+  }, [gameLayout]);
+  /** Y from another page: the Multiview opens, then goes game-fullscreen. */
+  const fsOnArrival = useRef(false);
+  /**
+   * Y: game fullscreen (app chrome hidden, the grid fills the window) and the app window,
+   * the same as F on the Multiview. Only the Multiview may enter, so from Live or News Y
+   * opens it first (F stays put). A window that was already fullscreen stays that way on exit.
+   */
+  const goFullscreen = useCallback(() => {
+    if (screen === 'watch') {
+      rememberFullscreenFocus();
+      void toggleGame();
+      return;
+    }
+    // A dialog over the page stays (B closes it).
+    if (document.querySelector('[aria-modal="true"]')) return;
+    fsOnArrival.current = true;
+    setMenu(null);
+    setSwap(null);
+    setScreen('watch');
+  }, [screen, rememberFullscreenFocus, toggleGame]);
+  useEffect(() => {
+    if (screen !== 'watch' || !fsOnArrival.current) return;
+    fsOnArrival.current = false;
+    returnToFsButton.current = false;
+    fsButtonWait.current = false;
+    void toggleGame();
+  }, [screen, toggleGame]);
+  // Keyboard map (NOTES "Keyboard map"): arrows move focus (useControllerInput), 1–8 focus a tile,
+  // Enter pin (on the tile), Z make main, W swap,
+  // G next layout, Esc goes back (backStack: menus, unpin, pages) · M mute all, − / + volume, V hear this tile
   // (only while the director is off; otherwise the audio follows the director) ·
-  // H controls, , / . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, ?.
+  // H controls, Esc tucks a focused Controls tab (fullscreen exit, when that mode exists,
+  // runs first), / . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, ?.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (panel || sheet || liveSheet || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTyping(e.target)) return;
+      if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
       if (/^[1-8]$/.test(e.key)) {
         const el = document.querySelector<HTMLElement>(`[data-tile="${Number(e.key) - 1}"]:not([inert])`);
         if (el) {
@@ -542,12 +970,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         return;
       }
       const k = e.key.toLowerCase();
-      if (e.key === 'Escape') {
-        if (swap) setSwap(null);
-        else if (menu) setMenu(null);
-        else if (snap?.pinned != null) void send({ type: 'unpin' });
-        return;
-      }
+      // Esc is the one back handler's (useControllerInput → backStack.goBack): it closes a swap
+      // picker or menu, then unpins, then leaves Feeds for News, then the page you came from.
+      if (e.key === 'Escape') return;
       const inside = (sel: string) => e.target instanceof Element && e.target.closest(sel) != null;
       const t = focusedTile() ?? snap?.featured ?? null;
       const tv = snap?.tiles.find((x) => x.index === t);
@@ -555,10 +980,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         if (t == null) toast('Focus a tile first (1–8)');
         return t != null;
       };
-      if (k === 'arrowup' || k === 'arrowdown') {
-        if (inside('.dock, .strip, .pop, [role="menu"], [role="slider"]')) return;
-        nudgeVolume(k === 'arrowup' ? 5 : -5);
-      }       else if (k === 'd' && snap) void send({ type: 'set_director', on: !snap.directorOn });
+      if (k === '-' || k === '=' || k === '+') {
+        // The arrows move focus (keyboard, controller, Steam layouts alike); − / + set the volume.
+        if (inside('[role="slider"], input[type="range"]')) return;
+        nudgeVolume(k === '-' ? -5 : 5);
+      } else if (k === 'd' && snap) void send({ type: 'set_director', on: !snap.directorOn });
       else if (k === 's') openSources();
       else if (k === 'b' || k === 'n') {
         const ft = focusedTile();
@@ -566,25 +992,36 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         else void send({ type: k === 'b' ? 'its_back' : 'not_a_break', tile: ft });
       } else if (k === 'm') toggleMute();
       else if (k === 'g') setLayout(nextLayout(layout));
-      else if (k === 'h') setCollapsed(!dock.collapsed);
-      else if (k === '?') setSheet(true);
+      else if (k === 'h') {
+        if (gameFullscreen) {
+          if (dockUp) parkDockFocus();
+          toggleOverlay();
+        } else {
+          const next = controlBarFromH(dockCollapsed, dockUp);
+          if (next === 'open') openDock();
+          else setCollapsed(next === 'collapse');
+        }
+      } else if (k === '?') setSheet(true);
       else if (k === 'q') openMenu(menu === 'quality' ? null : 'quality');
       else if (k === 'c') setCc((on) => !on);
       else if (k === 'p') setPopOut((on) => !on);
-      else if (k === 'f') toggleFullscreen();
-      else if (k === 'k') {
+      else if (k === 'f') {
+        rememberFullscreenFocus();
+        void toggleGame();
+      } else if (k === 'k') {
         if (tv?.brk.state === 'final' && !tv.kept) void keepWatching(tv.index);
         else toast('No final card on this tile');
       } else if (k === 'z') {
         if (needTile()) makeMain(t!);
-      }       else if (k === 'v') {
+      } else if (k === 'v') {
         if (!snap?.directorOn && needTile()) giveAudio(t!);
       } else if (k === 'w') {
         if (needTile()) {
           const btn = document.querySelector<HTMLElement>(`[data-tile="${t}"] [aria-label^="Swap the game"]`);
           openSwap(t!, btn?.getBoundingClientRect() ?? null, false);
         }
-      } else if (k === 'r') {
+      } else if (k === 'j') setScreen('news');
+      else if (k === 'r') {
         const retry =
           t != null ? document.querySelector<HTMLElement>(`[data-tile="${t}"] .play-error .btn`) : null;
         if (retry) retry.click();
@@ -601,7 +1038,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     panel,
     sheet,
     liveSheet,
-    swap,
     menu,
     snap,
     send,
@@ -612,9 +1048,16 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     setLayout,
     layout,
     setCollapsed,
-    dock.collapsed,
+    dismissFocusedTab,
+    dockUp,
+    dockCollapsed,
+    toggleOverlay,
+    openDock,
+    parkDockFocus,
+    rememberFullscreenFocus,
     openMenu,
-    toggleFullscreen,
+    toggleGame,
+    gameFullscreen,
     keepWatching,
     makeMain,
     giveAudio,
@@ -628,16 +1071,29 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     const at = snap?.tiles.find((x) => x.index === a);
     if (a == null || !at) return { tile: 'none', autoMuted: false };
     const held = at.brk.state === 'final' && at.kept;
-    return { tile: `T${a + 1}`, autoMuted: gameOff(at.brk.state) && !held };
+    const g = at.gameId ? snap?.games.find((x) => x.id === at.gameId) : undefined;
+    return {
+      tile: `T${a + 1}`,
+      autoMuted: gameOff(at.brk.state) && !held,
+      game: g ? `${gameLeagueName(g)} · ${matchup(g)}` : undefined,
+    };
   })();
 
   const dockProps = {
     up: dock.up,
+    away: tab.away,
+    stripRef: tab.stripRef,
     collapsed: dock.collapsed,
     onCollapse: setCollapsed,
     dockRef: dock.dockRef,
     sync: syncTile
-      ? { tile: syncTile.index + 1, delayMs: syncTile.delayMs, auto: !syncTile.delayLocked }
+      ? {
+          tile: syncTile.index + 1,
+          delayMs: syncTile.delayMs,
+          auto: !syncTile.delayLocked,
+          source: syncTile.source?.typeLabel ?? '',
+          detail: syncTile.source?.detail ?? '',
+        }
       : null,
     onNudge: (delta: number) =>
       syncIndex != null && void send({ type: 'nudge_delay', tile: syncIndex, delta_ms: delta }),
@@ -649,6 +1105,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       setMaster({ masterVolume: v, ...(settings.masterMuted && v > 0 ? { masterMuted: false } : {}) }),
     onMute: toggleMute,
     audio,
+    tiles: snap?.tiles.filter((x) => x.gameId != null).length ?? 0,
+    back: glyphFor(input, 'back') ?? { text: 'Esc', name: 'Escape' },
     layout,
     layoutAuto,
     onLayout: setLayout,
@@ -663,13 +1121,26 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     onCaptions: () => setCc((on) => !on),
     popOut,
     onPopOut: () => setPopOut((on) => !on),
-    fullscreen,
-    onFullscreen: toggleFullscreen,
+    fullscreen: gameFullscreen,
+    onFullscreen: () => {
+      if (!gameLayout) {
+        returnToFsButton.current = true;
+        fsButtonWait.current = false;
+        focusBeforeFs.current = null;
+      }
+      void toggleGame();
+    },
     onShortcuts: () => setSheet(true),
   };
 
   const games = snap?.games ?? [];
   const featuredTile = snap?.tiles.find((t) => t.index === snap.featured);
+  // The button legend: a controller in use.
+  const hintsOn = input.active === 'pad';
+  // Focus-ring class on <html>: menus render outside the app (portals) and need it too.
+  useEffect(() => {
+    document.documentElement.classList.toggle('ez-pad', input.active === 'pad');
+  }, [input.active]);
   const toasts: ToastItem[] = [
     ...localToasts,
     ...(snap?.toasts ?? []).map((t) => ({ id: `e-${t.id}`, text: t.text })),
@@ -677,29 +1148,66 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
 
   return (
     <div
-      className={`app${rm ? ' rm' : ''}${railOpen ? '' : ' rail-off'}`}
+      className={`app${rm ? ' rm' : ''}${railOpen ? '' : ' rail-off'}${
+        screen === 'watch' && !liveBanner ? ' ticker-off' : ''
+      }${input.active === 'pad' ? ' nav-pad' : ''}${hintsOn ? ' hints-on' : ''}`}
       data-theme="floodlight"
+      data-fullscreen={gameFullscreen ? '1' : undefined}
+      data-app-fullscreen={appFullscreen ? '1' : undefined}
     >
-      <a className="skip" href="#stage">
-        Skip to games
-      </a>
       <TopBar
         mode={snap?.mode ?? 'demo'}
         sourceCount={sourceCount}
-        dataStatus={snap?.dataStatus ?? null}
-        onRetryData={() =>
-          void bridge.retryData().catch((e) => toast(e instanceof Error ? e.message : String(e)))
-        }
         onSources={openSources}
         onSettings={openSettings}
         onHome={() => setScreen('home')}
         onWatch={() => setScreen('watch')}
-        home={screen === 'home'}
+        onNews={() => setScreen('news')}
+        screen={screen}
         railOpen={railOpen}
         onToggleRail={() => setRailOpen((on) => !on)}
+        titlebar={titlebar}
+        maximized={chrome.maximized}
+        windowFocused={chrome.focused}
+        onMinimize={chrome.minimize}
+        onToggleMaximize={chrome.toggleMaximize}
+        onClose={chrome.close}
+        liveBanner={liveBanner}
+        onToggleLiveBanner={screen === 'watch' ? () => setLiveBanner((on) => !on) : undefined}
       />
-      <Ticker games={games.filter((g) => showsOnHome(g))} featuredGame={featuredTile?.gameId ?? null} />
-      {screen === 'home' && snap ? (
+      {(screen !== 'watch' || liveBanner) && (
+        <Ticker
+          games={games.filter((g) => showsOnHome(g))}
+          featuredGame={featuredTile?.gameId ?? null}
+          reducedMotion={rm}
+        />
+      )}
+      {screen === 'feeds' ? (
+        <FeedsPage
+          bridge={bridge}
+          settings={settings}
+          now={snap?.now ?? 0}
+          newsRev={snap?.newsRev}
+          onChange={(s) => {
+            settingsRef.current = s;
+            setSettings(s);
+          }}
+          onBack={() => setScreen('news')}
+        />
+      ) : screen === 'news' ? (
+        <NewsPage
+          bridge={bridge}
+          now={snap?.now ?? 0}
+          newsRev={snap?.newsRev}
+          filters={newsFilters}
+          onFilters={setNewsFilters}
+          feeds={settings.newsFeeds}
+          favorites={settings.favoriteTeams}
+          games={games}
+          onOpen={setSummaryId}
+          onManage={() => setScreen('feeds')}
+        />
+      ) : screen === 'home' && snap ? (
         <Home
           games={games}
           scores={snap.scores}
@@ -715,7 +1223,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
               inBreak: t.brk.muted || ['break', 'halftime', 'intermission', 'delay'].includes(t.brk.state),
             }))}
           mode={snap.mode}
-          spoilerFree={settings.spoilerFree}
           animateTitle={!titlePlayed && !rm}
           onTitlePlayed={() => setTitlePlayed(true)}
           favorites={settingsReady ? settings.favoriteTeams : []}
@@ -737,15 +1244,14 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
                   const favoriteTeams = has
                     ? cur.filter((t) => favoriteKey(t.sport, t.id) !== favoriteKey(team.sport, team.id))
                     : [...cur, team];
-                  const next = withoutSpoilerMode({ ...settingsRef.current, favoriteTeams });
+                  const next = { ...settingsRef.current, favoriteTeams };
                   settingsRef.current = next;
                   setSettings(next);
                   void bridge
                     .saveSettings({ favoriteTeams })
                     .then((saved) => {
-                      const shown = withoutSpoilerMode(saved);
-                      settingsRef.current = shown;
-                      setSettings(shown);
+                      settingsRef.current = saved;
+                      setSettings(saved);
                     })
                     .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)));
                 }
@@ -753,6 +1259,21 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           }
           onWatch={() => setScreen('watch')}
           onSheetChange={setLiveSheet}
+          news={snap.news}
+          newsAt={snap.now}
+          newsOnLive={settings.newsOnLive}
+          triggers={
+            input.active === 'pad'
+              ? {
+                  add: glyphFor(input, 'volumeDown')?.text ?? 'LT',
+                  clear: glyphFor(input, 'volumeUp')?.text ?? 'RT',
+                }
+              : null
+          }
+          bridge={bridge}
+          detailRev={snap.detailRev ?? 0}
+          onOpenNews={setSummaryId}
+          onAllNews={() => setScreen('news')}
         />
       ) : snap ? (
         <Stage
@@ -764,13 +1285,22 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           reducedMotion={rm}
           useMpvForTuners={settings.useMpvForTuners}
           breakCheckMs={settings.breakCheckMs}
-          spoilerFree={settings.spoilerFree}
           layout={layout}
           layoutAuto={layoutAuto}
+          deck={deck}
+          pageHidden={life.pageHidden}
+          away={away}
+          systemText={settings.systemText}
+          epoch={life.epoch}
           autoStyle={snap.autoStyle}
+          autoOn={snap.autoOn}
           now={snap.now}
+          news={snap.news}
+          newsFill={settings.newsFillTiles}
+          onOpenNews={setSummaryId}
+          board={multiviewState(snap.tiles, sourceCount)}
+          onHome={() => setScreen('home')}
           audioTile={snap.audioTile}
-          audioFollow={snap.directorOn}
           masterVolume={settings.masterVolume}
           masterMuted={settings.masterMuted}
           quality={quality}
@@ -782,7 +1312,6 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onSwap={openSwap}
           onOpenGame={openGame}
           onMakeMain={makeMain}
-          onListen={giveAudio}
           onVisible={(v) => (visibleRef.current = v)}
           controls={
             <>
@@ -849,6 +1378,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           now={snap?.now ?? 0}
           scores={snap?.scores ?? []}
           featured={snap?.featured ?? null}
+          lookahead={settings.directorLookahead}
           news={snap?.news ?? []}
           tiles={snap?.tiles ?? []}
           games={games}
@@ -857,12 +1387,78 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
             setScreen('watch');
           }}
           onRemove={removeTile}
-          onOpen={(url) => void bridge.openExternal(url)}
+          onOpen={setSummaryId}
+        />
+      )}
+      {hintsOn && (
+        <ControllerHints
+          input={input}
+          deck={deck}
+          screen={screen}
+          settingsOpen={panel != null}
+          setupStep={setupStep}
+          adjusting={adjusting}
+          muted={settings.masterMuted}
         />
       )}
       <Toasts items={toasts} ready={snap != null} />
+      {snap?.dataStatus && !connectQuiet.hidden(snap.dataStatus.kind) && (
+        <FeedStatus
+          status={snap.dataStatus}
+          onRetry={() => {
+            if (snap.dataStatus?.kind === 'offline') connectQuiet.dismiss();
+            void bridge.retryData().catch((e) => toast(e instanceof Error ? e.message : String(e)));
+          }}
+          onSettings={openSettings}
+        />
+      )}
       {appUpdate.bannerVisible && appUpdate.availableUpdate && (
         <AppUpdateBanner update={appUpdate.availableUpdate} onDismiss={appUpdate.dismissBanner} />
+      )}
+      {summaryId && (
+        <NewsSummary
+          id={summaryId}
+          bridge={bridge}
+          onClose={() => setSummaryId(null)}
+          onWatch={(gameId) => {
+            setSummaryId(null);
+            const replacing = snap?.featured ?? 0;
+            void openGame(gameId, replacing, false);
+          }}
+          openNews={(id) => {
+            void bridge.openNews(id);
+          }}
+        />
+      )}
+      {setupStep != null && (
+        <Setup
+          bridge={bridge}
+          settings={settings}
+          games={games}
+          step={setupStep}
+          input={input}
+          display={display}
+          layout={layoutPref}
+          directorOn={snap?.directorOn ?? true}
+          sources={sourceCount}
+          lastPress={padPress}
+          onStep={(n) => setSetupStep(clampStep(n))}
+          onChange={(s) => {
+            settingsRef.current = s;
+            setSettings(s);
+          }}
+          onLayout={(id) => {
+            setLayoutPref(id);
+            savePref('endzone.layout', id);
+          }}
+          onDirector={(on) => void send({ type: 'set_director', on })}
+          onSources={setSourceCount}
+          onSkip={(demo) => endSetup(demo ? { dataAdapter: 'demo' } : {})}
+          onFinish={(to) => {
+            endSetup();
+            setScreen(to);
+          }}
+        />
       )}
       {panel === 'settings' && (
         <SettingsPanel
@@ -873,14 +1469,30 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           reducedMotion={rm}
           initialTab={settingsTab}
           onChange={(s) => {
-            const next = withoutSpoilerMode(s);
-            settingsRef.current = next;
-            setSettings(next);
+            settingsRef.current = s;
+            setSettings(s);
           }}
           onClose={closeSettings}
+          onManageFeeds={() => {
+            setPanel(null);
+            setScreen('feeds');
+          }}
           onNudgeDelay={(tile, delta) => void send({ type: 'nudge_delay', tile, delta_ms: delta })}
           onFollowPicture={(tile, follow) => void send({ type: 'set_delay_follow', tile, on: follow })}
           appUpdate={appUpdate}
+          titlebar={titlebar}
+          maximized={chrome.maximized}
+          windowFocused={chrome.focused}
+          onMinimize={chrome.minimize}
+          onToggleMaximize={chrome.toggleMaximize}
+          onWindowClose={chrome.close}
+          onRunSetup={() => {
+            // Run setup again: from step 1, with every current choice kept. A press from a
+            // previous step 8 must not still be sitting in the try box.
+            setPadPress(null);
+            setPanel(null);
+            setSetupStep(1);
+          }}
         />
       )}
       {sheet && <ShortcutsSheet onClose={() => setSheet(false)} />}

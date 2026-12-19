@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { goBack, useBackLayer } from '../lib/backStack';
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -14,6 +15,11 @@ interface Props {
   surface?: string;
   /** Draw the click-to-close scrim behind the surface (default true). */
   scrim?: boolean;
+  /**
+   * Back-stack priority (`BACK` in lib/backStack). With one, Esc and a controller's B close the
+   * top layer, which may be a view inside this dialog, instead of the whole dialog.
+   */
+  backLayer?: number;
 }
 
 /** Modal dialog with focus trapping, Esc to close and focus return (NOTES "Accessibility"). */
@@ -25,8 +31,10 @@ export function Dialog({
   initialFocus,
   surface = 'panel',
   scrim = true,
+  backLayer,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  useBackLayer(backLayer != null, onClose, backLayer ?? 0);
 
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
@@ -41,7 +49,8 @@ export function Dialog({
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.stopPropagation();
-      onClose();
+      e.preventDefault();
+      if (backLayer == null || !goBack()) onClose();
       return;
     }
     if (e.key !== 'Tab' || !ref.current) return;

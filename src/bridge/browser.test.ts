@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { UiSnapshot } from '../types';
-import { audibleTile, BrowserBridge, previewParams } from './browser';
+import { audibleTile, BrowserBridge, demoTeamsIn, previewParams } from './browser';
 
 /** A frozen browser bridge on the demo timeline plus capture switches. Frame 47: tile 5
  * (index 4) is featured with the audio, tile 2 (index 1) is in a commercial. */
@@ -15,6 +15,20 @@ async function open(query: string) {
   return { b, snap: () => last!, stop };
 }
 const tile = (s: UiSnapshot, i: number) => s.tiles.find((t) => t.index === i)!;
+
+describe('finals', () => {
+  it('browser driver closes after 5:00', async () => {
+    const start = 1_700_000_000_000;
+    vi.spyOn(Date, 'now').mockReturnValue(start);
+    const { b, snap, stop } = await open('t1=final');
+    expect(tile(snap(), 0).closesAt).toBe(snap().now + 300_000);
+    vi.spyOn(Date, 'now').mockReturnValue(start + 300_000);
+    await b.command({ type: 'unpin' });
+    expect(snap().tiles.some((t) => t.index === 0)).toBe(false);
+    stop();
+    vi.restoreAllMocks();
+  });
+});
 
 describe('browser bridge audio rules (mirror of engine.rs)', () => {
   it('R1 + R6: only the featured audio tile is heard with follow on', async () => {
@@ -131,14 +145,49 @@ describe('browser bridge audio rules (mirror of engine.rs)', () => {
   });
 
   it('audibleTile matches the engine check', () => {
-    const brk = (state: 'live' | 'break' | 'final', muted: boolean) =>
-      ({ index: 2, brk: { state, muted } }) as Parameters<typeof audibleTile>[0];
+    const brk = (
+      state: 'live' | 'break' | 'halftime' | 'intermission' | 'delay' | 'final',
+      muted: boolean,
+      halftime = false,
+    ) => ({ index: 2, brk: { state, muted, halftime } }) as Parameters<typeof audibleTile>[0];
     expect(audibleTile(brk('live', false), 2, false)).toBe(true);
     expect(audibleTile(brk('live', false), 1, false)).toBe(false);
     expect(audibleTile(brk('break', true), 2, true)).toBe(false);
+    expect(audibleTile(brk('break', true), 2, false, true)).toBe(false);
+    expect(audibleTile(brk('intermission', true), 2, false, true)).toBe(false);
+    expect(audibleTile(brk('halftime', true), 2, false, true)).toBe(false);
+    expect(audibleTile(brk('break', true, true), 2, false, true)).toBe(false);
+    expect(audibleTile(brk('delay', true), 2, false, true)).toBe(true);
     expect(audibleTile(brk('final', true), 2, false)).toBe(false);
     expect(audibleTile(brk('final', true), 2, true)).toBe(true);
+    expect(audibleTile(brk('final', true), 2, false, true)).toBe(true);
     expect(audibleTile(brk('final', true), 1, true)).toBe(false);
+    // `main` widens when the audio tile may stay heard. It does not hear a second tile.
+    expect(audibleTile(brk('live', false), 0, false, true)).toBe(false);
+    expect(audibleTile(brk('delay', true), 0, false, true)).toBe(false);
+    expect(audibleTile(brk('final', true), 0, false, true)).toBe(false);
+  });
+
+  it('with the director off, a pin does not add a second audible tile and mute can silence it', async () => {
+    const { b, snap, stop } = await open('');
+    await b.command({ type: 'set_director', on: false });
+    await b.command({ type: 'set_audio_tile', tile: 0 });
+    const pinned = await b.command({ type: 'toggle_pin', tile: 2 });
+    expect(pinned.ok).toBe(true);
+    expect(snap().directorOn).toBe(false);
+    expect(snap().pinned).toBe(2);
+    expect(snap().featured).toBe(2);
+    expect(snap().audioTile).toBe(0);
+    expect(snap().tiles.filter((t) => t.audible).map((t) => t.index)).toEqual([0]);
+    await b.command({ type: 'clear_audio' });
+    expect(snap().audioTile).toBeNull();
+    expect(snap().tiles.some((t) => t.audible)).toBe(false);
+
+    await b.command({ type: 'set_audio_tile', tile: 2 });
+    expect(snap().tiles.filter((t) => t.audible).map((t) => t.index)).toEqual([2]);
+    await b.command({ type: 'clear_audio' });
+    expect(snap().tiles.some((t) => t.audible)).toBe(false);
+    stop();
   });
 });
 
@@ -146,11 +195,10 @@ describe('browser bridge settings', () => {
   it('loads a stored "collapse" break presentation as the default, without an error', async () => {
     localStorage.setItem(
       'endzone.preview.settings',
-      JSON.stringify({ breakPresentation: 'collapse', spoilerFree: true, masterVolume: 40 }),
+      JSON.stringify({ breakPresentation: 'collapse', masterVolume: 40 }),
     );
     try {
       const s = await new BrowserBridge(2000, '?freeze=1').getSettings();
-      expect(s.spoilerFree).toBe(true);
       expect(s.masterVolume).toBe(40);
       expect(s.masterMuted).toBe(false);
       expect(s.scoreboardPollMs).toBe(15_000);
@@ -176,11 +224,87 @@ describe('browser bridge settings', () => {
   });
 });
 
+describe('browser', () => {
+  it('old preview settings with spoilerFree still load', async () => {
+    localStorage.setItem(
+      'endzone.preview.settings',
+      JSON.stringify({ spoilerFree: true, masterVolume: 40, breakPresentation: 'collapse' }),
+    );
+    try {
+      const { b, snap, stop } = await open('');
+      const s = await b.getSettings();
+      expect(s.masterVolume).toBe(40);
+      expect(Object.keys(s)).not.toContain('spoilerFree');
+      expect(snap().games.some((g) => g.awayScore > 0 || g.homeScore > 0)).toBe(true);
+      await b.saveSettings({});
+      const saved = JSON.parse(localStorage.getItem('endzone.preview.settings') ?? '{}') as Record<
+        string,
+        unknown
+      >;
+      expect(saved.spoilerFree).toBeUndefined();
+      expect(saved.masterVolume).toBe(40);
+      stop();
+    } finally {
+      localStorage.removeItem('endzone.preview.settings');
+    }
+  });
+});
+
+describe('browser driver', () => {
+  it('demo news', async () => {
+    const b = new BrowserBridge();
+    const page = await b.getNews();
+    expect(page.items.length).toBeGreaterThan(0);
+    const item = page.items[0];
+    expect(item?.teaser).toBeTruthy();
+    expect(item?.author).toBeTruthy();
+    expect(item?.categories.length).toBeGreaterThan(0);
+    expect(item?.teaser ?? '').not.toMatch(/<[^>]+>/);
+    expect(item?.headline ?? '').not.toMatch(/<[^>]+>/);
+  });
+
+  it('demo stories name their board teams so thumbnails show them (ez-012)', async () => {
+    const b = new BrowserBridge();
+    const page = await b.getNews();
+    const ember = page.items.find((i) => i.headline.startsWith('Ember Ridge'));
+    expect(ember?.teamsConfident).toEqual(['eru']);
+    const games = [
+      { away: { id: 'plc', name: 'Prairie Lantern' }, home: { id: 'tam', name: 'Tamarack' } },
+    ] as Parameters<typeof demoTeamsIn>[1];
+    expect(demoTeamsIn('Prairie Lantern clinches bowl eligibility with rout of Tamarack', games)).toEqual([
+      'plc',
+      'tam',
+    ]);
+    expect(demoTeamsIn('Coach-speak tracker', games)).toEqual([]);
+  });
+
+  it('recorded headline cards get the college sport and confident teams', async () => {
+    const { snap, stop } = await open('');
+    const news = snap().news;
+    expect(news.length).toBeGreaterThan(0);
+    for (const card of news) {
+      expect(card.sport).toBe('college_football');
+      expect(card.teamsConfident).toBeDefined();
+    }
+    expect(news.some((c) => (c.teamsConfident ?? []).length > 0)).toBe(true);
+    stop();
+  });
+});
+
 describe('browser preview switches', () => {
   it('reads screen=live', () => {
     expect(previewParams('?screen=live').screen).toBe('live');
+    expect(previewParams('?screen=news').screen).toBe('news');
+    expect(previewParams('?screen=feeds').screen).toBe('feeds');
     expect(previewParams('?screen=other').screen).toBeNull();
     expect(previewParams('').screen).toBeNull();
+    expect(previewParams('?fill=1').fill).toBe(1);
+    expect(previewParams('?fill=2').fill).toBe(2);
+    expect(previewParams('?fill=9').fill).toBe(0);
+    expect(previewParams('').fill).toBe(0);
+    expect(previewParams('?final=countdown').finalCountdown).toBe(true);
+    expect(previewParams('?final=countdown').states.get(0)).toBe('final');
+    expect(previewParams('?nogames=1').nogames).toBe(true);
     expect(previewParams('?slate=multi').slate).toBe(true);
     expect(previewParams('?channels=demo').channels).toBe(true);
   });
@@ -194,11 +318,32 @@ describe('browser preview switches', () => {
     expect(sports.has('college_basketball')).toBe(true);
     expect(sports.has('soccer')).toBe(true);
     const settings = await b.getSettings();
-    expect(settings.savedAddons).toEqual([{ name: 'Demo lineup', url: 'https://example.invalid/demo-addon' }]);
+    expect(settings.savedAddons).toEqual([
+      { name: 'Demo lineup', url: 'https://example.invalid/demo-addon' },
+    ]);
     const channels = await b.listLinearChannels();
     expect(channels.map((c) => c.name)).toContain('Harbor Network');
     expect(channels).toHaveLength(10);
     expect(await b.watchChannel()).toBe(4);
+    stop();
+  });
+
+  it('favs=demo stars two demo teams and feeds=failing breaks one feed', async () => {
+    expect(previewParams('?favs=demo').favs).toBe(true);
+    expect(previewParams('?feeds=failing').feedFailing).toBe(true);
+    expect(previewParams('').favs || previewParams('').feedFailing).toBe(false);
+    const { snap, b, stop } = await open('favs=demo&feeds=failing');
+    const teams = (await b.getSettings()).favoriteTeams;
+    expect(teams).toHaveLength(2);
+    expect(teams.map((t) => t.id)).toEqual(
+      snap()
+        .games.slice(0, 2)
+        .map((g) => g.home.id),
+    );
+    const feeds = await b.getFeeds();
+    const on = (await b.getSettings()).newsFeeds.filter((f) => f.enabled);
+    expect(feeds.filter((f) => f.state === 'failing').map((f) => f.id)).toEqual([on[1]?.id]);
+    expect((await b.getNews()).failing).toBe(1);
     stop();
   });
 

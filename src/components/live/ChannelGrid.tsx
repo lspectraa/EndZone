@@ -2,8 +2,10 @@ import { useLayoutEffect, useRef } from 'react';
 import type { GameView, LinearChannel } from '../../types';
 import { CHANNEL_SCHEDULE_SOURCE } from '../../lib/liveConfig';
 import { channelStatus, familyOf, nowNext, type ChannelStatus } from '../../lib/channels';
-import { PinIcon, PinOutlineIcon } from '../icons';
+import { DetailsIcon, PinIcon, PinOutlineIcon, PlayIcon, UnpinIcon } from '../icons';
+import { useItemMenu, type MenuItem } from '../useItemMenu';
 import { TeamLogo } from '../TeamLogo';
+import { PAD_PIN, padSkip } from '../../lib/input/focusNav';
 import { channelAbbr, channelKey, matchName } from './bits';
 
 export interface ChannelRow {
@@ -82,14 +84,49 @@ export function ChannelGrid({
   const step = (dir: number) => {
     const el = scroller.current;
     if (!el) return;
-    const rm = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const rm =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: rm ? 'auto' : 'smooth' });
   };
   const pinSet = new Set(pinned);
+  const menuProps = useItemMenu();
+  const pin = (key: string) => {
+    left.current = scroller.current?.scrollLeft ?? left.current;
+    onPin(key);
+  };
+  /** A channel card's menu: watch, pin, and the games it carries. */
+  const channelMenu = (row: ChannelRow) => {
+    const ch = row.channel;
+    const held = pinSet.has(row.key);
+    const items: MenuItem[] = [];
+    if (pendingId == null) items.push({ label: 'Watch', icon: <PlayIcon />, onSelect: () => onWatch(ch) });
+    items.push({
+      label: held ? 'Unpin' : 'Pin',
+      icon: held ? <UnpinIcon /> : <PinOutlineIcon />,
+      onSelect: () => pin(row.key),
+    });
+    if (CHANNEL_SCHEDULE_SOURCE === 'games_feed') {
+      for (const game of [row.now, row.next]) {
+        if (game)
+          items.push({
+            label: `Details: ${matchName(game)}`,
+            icon: <DetailsIcon />,
+            onSelect: () => onOpen(game),
+          });
+      }
+    }
+    return { title: ch.name, items };
+  };
   return (
     <div className="ch-wrap">
       <div className="ch-tools">
-        <button type="button" className="fbtn sm pin" aria-pressed={pinnedOnly} onClick={() => onPinnedOnly(!pinnedOnly)}>
+        <button
+          type="button"
+          className="fbtn sm pin"
+          aria-pressed={pinnedOnly}
+          onClick={() => onPinnedOnly(!pinnedOnly)}
+        >
           Pinned only
         </button>
         <button type="button" aria-label="Scroll channels back" onClick={() => step(-1)}>
@@ -119,9 +156,12 @@ export function ChannelGrid({
             const pending = pendingId === row.key;
             const held = pinSet.has(row.key);
             return (
-              <li key={row.key} className="ch-card">
+              <li key={row.key} className="ch-card" {...menuProps(() => channelMenu(row))}>
                 <div className="ch-name">
-                  <TeamLogo team={{ abbr: channelAbbr(ch.name), color: 'var(--surf-3)', logo: ch.logo }} size={52} />
+                  <TeamLogo
+                    team={{ abbr: channelAbbr(ch.name), color: 'var(--surf-3)', logo: ch.logo }}
+                    size={52}
+                  />
                   <span>
                     <b>{ch.name}</b>
                     <small>{familyOf(ch)}</small>
@@ -129,12 +169,11 @@ export function ChannelGrid({
                   <button
                     type="button"
                     className="fbtn sm pin icon"
+                    {...padSkip}
+                    {...{ [PAD_PIN]: '' }}
                     aria-pressed={held}
                     aria-label={`${held ? 'Unpin' : 'Pin'} ${ch.name}`}
-                    onClick={() => {
-                      left.current = scroller.current?.scrollLeft ?? left.current;
-                      onPin(row.key);
-                    }}
+                    onClick={() => pin(row.key)}
                   >
                     {held ? <PinIcon /> : <PinOutlineIcon />}
                   </button>

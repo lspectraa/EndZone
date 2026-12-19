@@ -66,6 +66,8 @@ describe('watermark confidence', () => {
     const c = clampSettings({ ...DEFAULT_SETTINGS, watermarkConfidence: 0.2, breakCheckMs: 0 });
     expect([c.watermarkConfidence, c.breakCheckMs]).toEqual([0.5, 250]);
     expect(clampSettings({ ...DEFAULT_SETTINGS, watermarkConfidence: 0.83 }).watermarkConfidence).toBe(0.85);
-    expect(clampSettings({ ...DEFAULT_SETTINGS, watermarkConfidence: Number.NaN }).watermarkConfidence).toBe(0.7);
+    expect(clampSettings({ ...DEFAULT_SETTINGS, watermarkConfidence: Number.NaN }).watermarkConfidence).toBe(
+      0.7,
+    );
   });
 });

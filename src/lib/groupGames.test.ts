@@ -19,9 +19,18 @@ describe('groupBy', () => {
     const status = groupBy(list, 'status', { mineFirst: false, sport: 'all', favorites: [], now: NOW });
     expect(status.map((g) => g.title)).toEqual(['Live now', 'Later', 'Final']);
 
-    const lakes = { ...list[0]!, away: { ...list[0]!.away, conference: 'Lakes' }, home: { ...list[0]!.home, conference: 'Lakes' } };
-    const conf = groupBy([lakes, list[1]!], 'conf', { mineFirst: false, sport: 'cfb', favorites: [], now: NOW });
-    expect(conf.map((g) => g.title)).toEqual(['Lakes', 'College']);
+    const lakes = {
+      ...list[0]!,
+      away: { ...list[0]!.away, conference: 'Lakes' },
+      home: { ...list[0]!.home, conference: 'Lakes' },
+    };
+    const conf = groupBy([lakes, list[1]!], 'conf', {
+      mineFirst: false,
+      sport: 'cfb',
+      favorites: [],
+      now: NOW,
+    });
+    expect(conf.map((g) => g.title)).toEqual(['Lakes', 'NCAA Football']);
 
     const byTime = groupBy(list, 'time', { mineFirst: false, sport: 'all', favorites: [], now: NOW });
     expect(byTime.map((g) => g.title)).toEqual(['Already started', kickoffLabel(laterAt, NOW), 'Final']);
@@ -32,10 +41,52 @@ describe('groupBy', () => {
       away: { id: 'oth', abbr: 'OTH', name: 'Other', color: '#111', rank: null },
       home: { id: 'ot2', abbr: 'OT2', name: 'Other 2', color: '#222', rank: null },
     });
-    const groups = groupBy([game('live'), other], 'status', { mineFirst: true, sport: 'all', favorites: fav, now: NOW });
+    const groups = groupBy([game('live'), other], 'status', {
+      mineFirst: true,
+      sport: 'all',
+      favorites: fav,
+      now: NOW,
+    });
     expect(groups.map((g) => [g.title, g.games.map((x) => x.id)])).toEqual([
       ['★ Your teams', ['live']],
       ['Live now', ['other']],
+    ]);
+  });
+
+  it('groups by league in league order, with the sport name under each and off-season strips', () => {
+    const slate = [
+      game('cfb'),
+      game('pro', { sport: 'pro_football', league: 'GPL' }),
+      game('ice', { sport: 'hockey' }),
+      game('fav', { status: 'scheduled', startsAt: laterAt }),
+    ];
+    const groups = groupBy(slate, 'league', {
+      mineFirst: true,
+      sport: 'all',
+      favorites: [{ id: 'iws', name: 'Ironwood State', abbr: 'IWS', sport: 'college_football' }],
+      now: NOW,
+      offSeason: ['baseball', 'cfb'],
+    });
+    // Your teams first, then the pro league (named by its feed), the off-season baseball strip
+    // and hockey. College football is followed but every game is in Your teams: no strip for it.
+    expect(groups.map((g) => [g.key, g.title, g.sub ?? null, g.games.length, g.off ?? false])).toEqual([
+      ['mine', '★ Your teams', null, 2, false],
+      ['league-pfb', 'GPL', 'NFL', 1, false],
+      ['off-baseball', 'MLB', null, 0, true],
+      ['league-hockey', 'NHL', null, 1, false],
+    ]);
+    const plain = groupBy(slate, 'league', {
+      mineFirst: false,
+      sport: 'all',
+      favorites: [],
+      now: NOW,
+      offSeason: ['baseball'],
+    });
+    expect(plain.map((g) => [g.title, g.sub ?? null, g.games.length])).toEqual([
+      ['GPL', 'NFL', 1],
+      ['MLB', null, 0],
+      ['NHL', null, 1],
+      ['NCAA Football', null, 2],
     ]);
   });
 

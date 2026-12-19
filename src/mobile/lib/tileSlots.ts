@@ -111,3 +111,45 @@ export function setSlots(capacity: number, unplayable: number[]): Command {
     unplayable,
   };
 }
+
+/**
+ * The core keeps the listening and program tiles on screen (`slots.rs`, step 3). To take one off,
+ * the phone first hands its role to another game: the best other tile on screen that isn't a
+ * final, else the best one waiting off screen. Null when there is no other game.
+ */
+export function handoffTarget(
+  view: SlotsView | null | undefined,
+  tiles: TileView[],
+  tile: number,
+): number | null {
+  if (!view) return null;
+  const final = (t: number) => tiles.find((x) => x.index === t)?.brk.state === 'final';
+  const best = (pool: { tile: number; score: number }[]) =>
+    pool
+      .filter((c) => c.tile !== tile)
+      .sort(
+        (a, b) => Number(final(a.tile)) - Number(final(b.tile)) || b.score - a.score || a.tile - b.tile,
+      )[0]?.tile ?? null;
+  const shown = view.candidates.filter((c) => view.order.includes(c.tile));
+  return best(shown) ?? best(view.candidates.filter((c) => !view.order.includes(c.tile)));
+}
+
+/** The tile holds the audio or is the program, so the core keeps it on screen. */
+export function isRequired(audioTile: number | null, featured: number | null, tile: number): boolean {
+  return (audioTile ?? featured) === tile || featured === tile;
+}
+
+/**
+ * How many games one "Add to multiview" batch can put on screen (2026-12-12 audit E3). The core's
+ * `add` never replaces the listening or program tile or a pin, so a pick past this number would
+ * replace an earlier pick of the same batch. Without the screen layer, the phone's most screens.
+ */
+export function batchRoom(
+  view: SlotsView | null | undefined,
+  audioTile: number | null,
+  featured: number | null,
+): number {
+  if (!view) return MAX_MOBILE_TILES;
+  const kept = view.order.filter((t) => view.pins.includes(t) || isRequired(audioTile, featured, t));
+  return Math.max(0, view.capacity - kept.length);
+}

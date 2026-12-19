@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "titlebar-windows",
+  "description": "Windows custom title bar (ez-016). Minimize, toggle maximize, close, drag, and the drag region's double-click maximize, plus the maximized and focused queries the caption buttons read. Windows only. Not the general window API.",
+  "platforms": ["windows"],
+  "windows": ["main"],
+  "permissions": [
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-is-focused"
+  ]
+}

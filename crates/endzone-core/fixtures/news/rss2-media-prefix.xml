@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:m="http://search.yahoo.com/mrss/">
+<channel>
+<title>Example desk</title>
+<link>https://news.example/media</link>
+<item>
+<title>Fictional State on the road</title>
+<link>https://news.example/m/1</link>
+<m:content url="https://img.example/road.jpg" medium="image"/>
+</item>
+</channel>
+</rss>

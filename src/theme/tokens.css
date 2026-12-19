@@ -26,6 +26,8 @@
   --acc-ring: rgba(255, 65, 54, 0.25);
   --on-acc: #1a0200;
   --focus: #4cc2ff;
+  /* informational accent (checking, add-on icons); not a focus ring */
+  --info: #4cc2ff;
   --ok: #4ade80;
   /* break states */
   --likely: #ffb020;
@@ -69,6 +71,21 @@
   --gap: 6px;
   --rail-w: 300px;
   --top-h: 48px;
+  /* Custom title bar (ez-016, B · One bar). Locked colours; the bar itself stays 53px
+     only where Windows or macOS draws it (src/styles/titlebar.css). */
+  --titlebar-h: 53px;
+  --titlebar-ctl: 46px;
+  --titlebar-glyph: #d9d5cc;
+  --titlebar-glyph-hot: #ffffff;
+  --titlebar-glyph-inactive: #7d7d78;
+  --titlebar-hover: rgba(255, 255, 255, 0.09);
+  --titlebar-pressed: rgba(255, 255, 255, 0.16);
+  --titlebar-close-hover: #c4362e;
+  --titlebar-close-pressed: #9c2a24;
+  --titlebar-divider: rgba(255, 255, 255, 0.16);
+  --titlebar-focus: #fff1cc;
+  /* macOS: first light at x=16, three 12px lights 8px apart, then the bar's own 18px inset. */
+  --titlebar-mac-pad: 86px;
   --ticker-h: 54px;
   --clips-h: 116px;
   --note-h: 26px;
@@ -85,6 +102,26 @@
   --logo-lift-0: rgba(243, 239, 230, 0.18);
   --logo-lift-1: rgba(243, 239, 230, 0.06);
   color-scheme: dark;
+  /* news: meta on surface, chip ink on chip, no-sound pill, countdown text and bar on the dimmed final */
+  --news-surface: #12161c;
+  --news-meta: #c5ced8;
+  --news-chip: #243044;
+  --news-chip-ink: #f2f6fb;
+  --news-nosound: #3a4352;
+  --news-nosound-ink: #ffffff;
+  --news-final: #14181e;
+  --news-countdown: #f4f7fb;
+  --news-countdown-bar: #ffb020;
+  /* news thumbnails (ez-012 B2): big word, its plate, sport tag and glyph-chip ink */
+  --nt-word: #f6f2e9;
+  --nt-word-shadow: rgba(0, 0, 0, 0.55);
+  --nt-plate-1: rgba(6, 7, 9, 0.86);
+  --nt-plate-2: rgba(6, 7, 9, 0.62);
+  --nt-tag-bg: #0b0c0f;
+  --nt-tag-ink: #f3efe6;
+  --nt-tag-line: #ffb547;
+  --nt-glyph-ink: #0b0b0c;
+  --nt-halo: rgba(0, 0, 0, 0.42);
 }
 
 /*
@@ -143,7 +180,11 @@
   --acc: #ff5247;
   --acc-ring: rgba(255, 82, 71, 0.25);
   --on-acc: #1a0200;
-  --focus: #7cc8ff;
+  /* the focus ring: floodlight white, warm like the paper and amber around it. It reads on the
+     dark plates and, with the dark gap the rings keep, next to amber and paper too */
+  --focus: #fff1cc;
+  /* informational accent (checking, add-on icons); not a focus ring */
+  --info: #7cc8ff;
   --ok: #5fe08f;
   /* break states */
   --likely: #ffb547;
@@ -155,9 +196,6 @@
   --scrim: rgba(2, 3, 5, 0.6);
   --shadow-hard: #000;
   --black-plate: #000;
-  /* Settings art: fictional sample scorebug */
-  --sample-a: #2d6fb8;
-  --sample-h: #b8452d;
   /* multiview: tile plates, the break lower-third, the control bar */
   --band: #050506;
   --tile-bg: #050607;
@@ -188,6 +226,19 @@
   --soft-shadow: rgba(0, 0, 0, 0.6);
   --field-green: #123a22;
   --field-ball: #e2b07a;
+  /* ez-018 B · sideline camera field. Locked colours from the round 2 drawing. */
+  --field-los: #3d8bff;
+  --field-ltg: #ffd23a;
+  --field-turf-far: #1d5229;
+  --field-turf-near: #2f7a40;
+  --field-band: rgba(255, 255, 255, 0.05);
+  --field-line: rgba(255, 255, 255, 0.6);
+  --field-five: rgba(255, 255, 255, 0.25);
+  --field-hash: rgba(255, 255, 255, 0.4);
+  --field-outline: rgba(255, 255, 255, 0.45);
+  --field-num: rgba(255, 255, 255, 0.85);
+  --field-plate: rgba(5, 6, 8, 0.9);
+  --field-rz: rgba(255, 82, 71, 0.32);
   --monogram-ink: #fff;
   /* type */
   --f-ui: 'EZ Geist', 'Geist', 'Inter', system-ui, sans-serif;
@@ -218,4 +269,24 @@
   /* motion curves */
   --ease: cubic-bezier(0.2, 0.9, 0.1, 1);
   --snap: cubic-bezier(0.7, 0, 0.2, 1);
+  /* news: same roles as Control Room, tuned for Floodlight surfaces */
+  --news-surface: #101216;
+  --news-meta: #c8c4bb;
+  --news-chip: #2a2418;
+  --news-chip-ink: #f3efe6;
+  --news-nosound: #3a3428;
+  --news-nosound-ink: #fff8e8;
+  --news-final: #16130e;
+  --news-countdown: #f3efe6;
+  --news-countdown-bar: #ffb020;
+  /* news thumbnails (ez-012 B2), the approved board values */
+  --nt-word: #f6f2e9;
+  --nt-word-shadow: rgba(0, 0, 0, 0.55);
+  --nt-plate-1: rgba(6, 7, 9, 0.86);
+  --nt-plate-2: rgba(6, 7, 9, 0.62);
+  --nt-tag-bg: #0b0c0f;
+  --nt-tag-ink: var(--paper);
+  --nt-tag-line: var(--amber);
+  --nt-glyph-ink: #0b0b0c;
+  --nt-halo: rgba(0, 0, 0, 0.42);
 }

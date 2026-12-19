@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-/** Idle time before the expanded control bar drops to the slim strip. */
+/** Idle time before the expanded control bar drops to the tab. */
 export const DOCK_IDLE_MS = 2600;
+
+/**
+ * H on an auto-hidden bar opens it. The bar is not the user's collapsed choice, so
+ * the first press must not collapse it. An open bar collapses; a collapsed bar expands.
+ */
+export function controlBarFromH(collapsed: boolean, up: boolean): 'open' | 'collapse' | 'expand' {
+  if (!collapsed && !up) return 'open';
+  return collapsed ? 'expand' : 'collapse';
+}
 const KEY = 'endzone.dock';
 
 function loadCollapsed(): boolean {
@@ -22,29 +31,38 @@ export interface DockState {
   setCollapsed: (c: boolean) => void;
   /** Activity: bring an idle bar back and restart the idle timer. */
   poke: () => void;
+  /** Hide the bar now. Does not change the collapsed preference. */
+  quiet: () => void;
+  /** Restore idle after fullscreen. Does not change the collapsed preference. */
+  settle: (idle: boolean) => void;
+  /** Show or hide the fullscreen overlay without writing the collapsed preference. */
+  toggleOverlay: () => void;
   /** Attach to the bar: it never idles while hovered or focused. */
   dockRef: React.RefObject<HTMLDivElement | null>;
 }
 
 /**
- * Control bar state (NOTES "Components": `useDockState()`): `collapsed` is the user's persisted
- * choice; while expanded the bar auto-hides to the strip after 2.6 s idle, never while a menu is
- * open or the bar is hovered or focused. A press anywhere else hides it at once; the press
- * itself does not count as activity. `autoHide: false` pins it (captures, tests).
+ * Control bar state: `collapsed` is the user's persisted choice; while expanded the bar
+ * auto-hides to a tab after 2.6 s idle, never while a menu is open or the bar is hovered or
+ * focused. A press anywhere else hides it at once; the press itself does not count as activity.
+ * Moving the pointer or pressing a key does not open the bar. The collapsed tab has its own
+ * edge reveal, including when a fullscreen overlay shows this same bar.
+ * `autoHide: false` pins it (captures, tests).
+ * `overlay` is game fullscreen: the bar can show even when the user had collapsed it,
+ * and idle hides it completely. The collapsed preference is left untouched.
  */
 export function useDockState({
   autoHide = true,
   menuOpen = false,
   idleMs = DOCK_IDLE_MS,
-}: { autoHide?: boolean; menuOpen?: boolean; idleMs?: number } = {}): DockState {
+  overlay = false,
+}: { autoHide?: boolean; menuOpen?: boolean; idleMs?: number; overlay?: boolean } = {}): DockState {
   const [collapsed, setCollapsedState] = useState(loadCollapsed);
   const [idle, setIdle] = useState(false);
   const dockRef = useRef<HTMLDivElement | null>(null);
   const timer = useRef<number | null>(null);
-  /** A press outside the bar hides it; moves from that same press must not bring it back. */
-  const suppressMove = useRef(false);
-  const live = useRef({ autoHide, menuOpen, collapsed, idle, idleMs });
-  live.current = { autoHide, menuOpen, collapsed, idle, idleMs };
+  const live = useRef({ autoHide, menuOpen, collapsed, idle, idleMs, overlay });
+  live.current = { autoHide, menuOpen, collapsed, idle, idleMs, overlay };
 
   const clear = () => {
     if (timer.current != null) window.clearTimeout(timer.current);
@@ -54,8 +72,8 @@ export function useDockState({
   const poke = useCallback(() => {
     clear();
     setIdle(false);
-    const { autoHide: on, collapsed: c, idleMs: ms } = live.current;
-    if (!on || c) return;
+    const { autoHide: on, collapsed: c, idleMs: ms, overlay: over } = live.current;
+    if (!on || (c && !over)) return;
     const arm = () => {
       timer.current = window.setTimeout(() => {
         const el = dockRef.current;
@@ -86,56 +104,59 @@ export function useDockState({
     [poke],
   );
 
+  const quiet = useCallback(() => {
+    clear();
+    live.current.idle = true;
+    setIdle(true);
+  }, []);
+
+  const settle = useCallback((next: boolean) => {
+    clear();
+    live.current.idle = next;
+    setIdle(next);
+  }, []);
+
+  const toggleOverlay = useCallback(() => {
+    if (live.current.idle) poke();
+    else quiet();
+  }, [poke, quiet]);
+
   useEffect(() => {
     poke();
-    const onMove = () => {
-      if (suppressMove.current) return;
-      poke();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== 'h') poke();
-    };
-    let press = 0;
-    let release = 0;
     const onDown = (e: PointerEvent) => {
-      press += 1;
       const bar = dockRef.current;
-      if (bar && e.target instanceof Node && bar.contains(e.target)) {
-        suppressMove.current = false;
-        return;
-      }
+      if (bar && e.target instanceof Node && bar.contains(e.target)) return;
       const s = live.current;
-      if (!s.autoHide || s.collapsed || s.menuOpen || s.idle) return;
-      suppressMove.current = true;
+      if (!s.autoHide || (s.collapsed && !s.overlay) || s.menuOpen || s.idle) return;
       s.idle = true;
       clear();
       setIdle(true);
     };
-    const onUp = () => {
-      const n = press;
-      // The press's own movement must not count as the activity that brings the bar back.
-      window.clearTimeout(release);
-      release = window.setTimeout(() => {
-        if (press === n) suppressMove.current = false;
-      }, 0);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', onDown);
-    window.addEventListener('pointerup', onUp);
     return () => {
       clear();
-      window.clearTimeout(release);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('keydown', onKey);
       window.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('pointerup', onUp);
     };
   }, [poke, autoHide]);
 
   useEffect(() => {
-    if (menuOpen) poke();
+    // A dock menu brings the bar back. Swap and the shortcuts sheet also set
+    // menuOpen, and in fullscreen the bar is already hidden: opening them must
+    // not paint it over the picture. While the bar is up, menuOpen still holds it.
+    if (!menuOpen) return;
+    if (live.current.overlay && live.current.idle) return;
+    poke();
   }, [menuOpen, poke]);
 
-  return { collapsed, idle, up: !collapsed && !idle, setCollapsed, poke, dockRef };
+  return {
+    collapsed,
+    idle,
+    up: overlay ? !idle : !collapsed && !idle,
+    setCollapsed,
+    poke,
+    quiet,
+    settle,
+    toggleOverlay,
+    dockRef,
+  };
 }

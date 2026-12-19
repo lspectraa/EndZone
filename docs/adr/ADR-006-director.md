@@ -51,6 +51,6 @@ eval is unchanged on every seed.
   game ranks higher. It is a user toggle, because some viewers treat a no-hit bid as a spoiler.
 - **Captions** read inning, outs, runners and count ("LKS runners on 2nd & 3rd, 1 out · down 1
   · Bot 8th"). Each baseball caption also carries a spoiler-safe twin with no score, margin or
-  win probability, for the UI's spoiler-free mode.
+  win probability, for the UI's spoiler-free mode (spoiler-free mode was removed on 2026-12-10).
 
 The baseball eval gates this suite on its own baseline (docs/EVAL.md).

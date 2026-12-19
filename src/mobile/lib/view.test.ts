@@ -65,11 +65,10 @@ describe('names and lines', () => {
     expect(tileName(tile(2, '', { gameId: null, source: null }), undefined)).toBe('Tile 3');
   });
 
-  it('hides the score when spoiler-free, scheduled or pending', () => {
-    expect(scoreLine(g1, false)).toBe('CWT 17 · IWS 20');
-    expect(scoreLine(g1, true)).toBe('CWT · IWS');
-    expect(scoreLine({ ...g1, scorePending: true }, false)).toBe('CWT · IWS');
-    expect(scoreLine({ ...g1, status: 'scheduled' }, false)).toBe('CWT · IWS');
+  it('hides the score when the game is scheduled or the score is still pending', () => {
+    expect(scoreLine(g1)).toBe('CWT 17 · IWS 20');
+    expect(scoreLine({ ...g1, scorePending: true })).toBe('CWT · IWS');
+    expect(scoreLine({ ...g1, status: 'scheduled' })).toBe('CWT · IWS');
   });
 
   it('status line: commercial clock first, then what the game is doing', () => {
@@ -87,7 +86,6 @@ describe('names and lines', () => {
     const half = tile(0, 'g1', { brk: { ...liveBrk, state: 'break', halftime: true } });
     expect(statusLine({ ...g1, status: 'halftime' }, half, 0)).toBe('Halftime');
   });
-
 });
 
 describe('promotionText', () => {
@@ -123,14 +121,13 @@ describe('sessionLine', () => {
   const g1 = snap.games[0]!;
 
   it('score and state without a running clock, so the notification rarely changes', () => {
-    expect(sessionLine(g1, tile(0, 'g1'), false)).toBe('CWT 17 · IWS 20 · Live');
+    expect(sessionLine(g1, tile(0, 'g1'))).toBe('CWT 17 · IWS 20 · Live');
     const brk = tile(0, 'g1', { brk: { ...liveBrk, state: 'break', muted: true } });
-    expect(sessionLine(g1, brk, false)).toBe('CWT 17 · IWS 20 · Commercial break');
-    expect(sessionLine({ ...g1, status: 'final' }, tile(0, 'g1'), false)).toBe('CWT 17 · IWS 20 · Final');
+    expect(sessionLine(g1, brk)).toBe('CWT 17 · IWS 20 · Commercial break');
+    expect(sessionLine({ ...g1, status: 'final' }, tile(0, 'g1'))).toBe('CWT 17 · IWS 20 · Final');
   });
 
-  it('respects spoiler-free and falls back to the stream type', () => {
-    expect(sessionLine(g1, tile(0, 'g1'), true)).toBe('CWT · IWS · Live');
-    expect(sessionLine(undefined, tile(0, '', { gameId: null }), false)).toBe('Demo graphics');
+  it('falls back to the stream type when there is no game', () => {
+    expect(sessionLine(undefined, tile(0, '', { gameId: null }))).toBe('Demo graphics');
   });
 });

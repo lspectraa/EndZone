@@ -1,12 +1,16 @@
+import type { ComponentProps } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, vi } from 'vitest';
 import type { Player } from '../players';
+import type { TileView } from '../types';
 import { baseballGame, game, liveBrk, tile } from '../test/fixtures';
 
 // A fake player that lets the test fire a playback error.
 const made: { onErr: ((m: string) => void) | null; destroyed: boolean }[] = [];
 let captured: (() => { width: number; height: number; gray: string } | null) | null = null;
+/** What each picture sample asked for (ez-006 PERF-3: `bands`). */
+const captureOpts: ({ bands?: boolean } | undefined)[] = [];
 vi.mock('../players', async (orig) => {
   const real = await orig<typeof import('../players')>();
   return {
@@ -38,7 +42,10 @@ vi.mock('../players', async (orig) => {
         destroy: () => (rec.destroyed = true),
         captureFrame:
           backend === 'hls'
-            ? () => captured?.() ?? { width: 2, height: 2, gray: 'AAAA' }
+            ? (o) => {
+                captureOpts.push(o);
+                return captured?.() ?? { width: 2, height: 2, gray: 'AAAA' };
+              }
             : undefined,
       };
     },
@@ -373,8 +380,8 @@ describe('Tile stream errors', () => {
       />,
     );
     expect(screen.queryByRole('button', { name: /It’s back/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Swap in a live game' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Remove tile 1' }));
+    expect(screen.getByRole('button', { name: 'Close tile 1 now' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close tile 1 now' }));
     expect(onRemove).toHaveBeenCalledWith(0);
     await user.click(screen.getByRole('button', { name: /^Keep watching/ }));
     expect(onKeep).toHaveBeenCalledWith(0);
@@ -542,7 +549,11 @@ describe('Tile stream errors', () => {
 });
 
 describe('Tile commercial check', () => {
-  const stream = (breakCheckMs?: number) => {
+  const stream = (
+    breakCheckMs?: number,
+    over: Partial<TileView> = {},
+    extra: Partial<ComponentProps<typeof Tile>> = {},
+  ) => {
     const onFrame = vi.fn();
     const t = tile(0, 'g1', {
       source: {
@@ -551,29 +562,30 @@ describe('Tile commercial check', () => {
         detail: 'stream.example.org',
         kind: { kind: 'stream_url', url: 'https://stream.example.org/live/index.m3u8', headers: [] },
       },
+      ...over,
     });
-    const view = render(
-      <Tile
-        tile={t}
-        game={game('g1')}
-        caption={null}
-        dwell={null}
-        captionDelayed={false}
-        useMpvForTuners={false}
-        breakCheckMs={breakCheckMs}
-        onFrame={onFrame}
-        onPin={noop}
-        onFeature={noop}
-        onToggleMute={noop}
-        onRemove={noop}
-        onKeep={noop}
-        onBack={noop}
-        onNotBreak={noop}
-        onOpenProvider={noop}
-        onFocusTile={noop}
-      />,
-    );
-    return { onFrame, view, t };
+    const props: ComponentProps<typeof Tile> = {
+      ...extra,
+      tile: t,
+      game: game('g1'),
+      caption: null,
+      dwell: null,
+      captionDelayed: false,
+      useMpvForTuners: false,
+      breakCheckMs,
+      onFrame,
+      onPin: noop,
+      onFeature: noop,
+      onToggleMute: noop,
+      onRemove: noop,
+      onKeep: noop,
+      onBack: noop,
+      onNotBreak: noop,
+      onOpenProvider: noop,
+      onFocusTile: noop,
+    };
+    const view = render(<Tile {...props} />);
+    return { onFrame, view, t, props };
   };
 
   it('samples the picture on the Settings interval and follows a change', () => {
@@ -611,6 +623,76 @@ describe('Tile commercial check', () => {
       slow.onFrame.mockClear();
       act(() => vi.advanceTimersByTime(5_000));
       expect(slow.onFrame).toHaveBeenCalledTimes(10);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('samples at the rate the engine gives the tile, the lower-scoring half at half rate (ez-006)', () => {
+    vi.useFakeTimers();
+    try {
+      const { onFrame, view, props, t } = stream(1_000, { sampleMs: 2_000 });
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(onFrame).toHaveBeenCalledTimes(5);
+      // Ranked back into the upper half: the full rate again.
+      view.rerender(<Tile {...props} tile={{ ...t, sampleMs: 1_000 }} />);
+      onFrame.mockClear();
+      act(() => vi.advanceTimersByTime(4_000));
+      expect(onFrame).toHaveBeenCalledTimes(4);
+      // An old snapshot with no interval uses the Settings value.
+      view.rerender(<Tile {...props} tile={{ ...t, sampleMs: 0 }} breakCheckMs={500} />);
+      onFrame.mockClear();
+      act(() => vi.advanceTimersByTime(2_000));
+      expect(onFrame).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pauses while the app is hidden or minimized and picks up when it is back (ez-006)', () => {
+    vi.useFakeTimers();
+    try {
+      const { onFrame, view, props } = stream(undefined, {}, { away: true });
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(onFrame).not.toHaveBeenCalled();
+      view.rerender(<Tile {...props} away={false} />);
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(onFrame).toHaveBeenCalledTimes(3);
+      view.rerender(<Tile {...props} away />);
+      onFrame.mockClear();
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(onFrame).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('skips the OCR bands where no system text engine reads them (ez-006 PERF-3)', () => {
+    vi.useFakeTimers();
+    try {
+      captureOpts.length = 0;
+      const { onFrame, view, props } = stream(undefined, {}, { systemText: false });
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(onFrame).toHaveBeenCalledTimes(3);
+      expect(captureOpts).toEqual([{ bands: false }, { bands: false }, { bands: false }]);
+      // Windows, macOS and Android read them; settings not loaded yet captures them as before.
+      for (const systemText of [true, undefined]) {
+        view.rerender(<Tile {...props} systemText={systemText} />);
+        captureOpts.length = 0;
+        act(() => vi.advanceTimersByTime(2_000));
+        expect(captureOpts).toEqual([{ bands: true }, { bands: true }]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not sample a linear channel, which the engine never reads (ez-006 PERF-5)', () => {
+    vi.useFakeTimers();
+    try {
+      const { onFrame } = stream(undefined, { linear: true });
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(onFrame).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
@@ -686,6 +768,18 @@ describe('Tile baseball bug', () => {
     );
   });
 
+  it('keeps the last stream clock on a break instead of the feed clock', () => {
+    const c = show(
+      tile(0, 'g1', {
+        screenClock: 'Q3 12:04',
+        brk: { ...liveBrk, state: 'break', muted: true },
+      }),
+      game('g1'),
+    );
+    expect(c.querySelector('.bug .qc')).toHaveTextContent('Q3 12:04 · BRK');
+    expect(c.querySelector('.bug .qc')).not.toHaveTextContent('Q4 2:11');
+  });
+
   it('adds nothing new to a football bug', () => {
     const c = show(tile(0, 'g1', { redZone: true }), game('g1'));
     expect(c.querySelector('.bug .qc')).toHaveTextContent('Q4 2:11');
@@ -714,7 +808,7 @@ describe('Tile baseball bug', () => {
       baseballGame('b1', { status: 'delayed', clockLabel: 'DELAY', situationLabel: '' }),
     );
     expect(screen.getByText('Weather delay')).toBeInTheDocument();
-    expect(screen.getByText(/Back when play resumes/)).toBeInTheDocument();
+    expect(screen.queryByText(/Back when play resumes/)).toBeNull();
     expect(screen.getByRole('button', { name: /^Tile 1:/ }).getAttribute('aria-label')).toContain(
       'in a weather delay, muted',
     );
@@ -729,7 +823,7 @@ describe('Tile baseball bug', () => {
     );
   });
 
-  it('keeps the why-we-are-here card off in both spoiler modes', () => {
+  it('does not paint the why-we-are-here card on the tile', () => {
     const caption = {
       reason: 'high_leverage' as const,
       reasonLabel: 'High leverage',
@@ -738,14 +832,9 @@ describe('Tile baseball bug', () => {
       context: 'Win probability 44%',
       content: 'live_gameplay' as const,
       reasonText: 'Live — LKS high leverage',
-      spoilerSafe: {
-        reasonLabel: 'High leverage',
-        headline: 'Runners on 2nd & 3rd · 1 out, bottom 8th',
-        context: 'A big at-bat',
-      },
     };
     const t = tile(0, 'b1', { featured: true });
-    const { rerender } = render(
+    render(
       <Tile
         tile={t}
         game={baseballGame('b1')}
@@ -758,20 +847,6 @@ describe('Tile baseball bug', () => {
     );
     expect(screen.queryByText("Why we're here")).toBeNull();
     expect(screen.queryByText(caption.headline)).toBeNull();
-    rerender(
-      <Tile
-        tile={t}
-        game={baseballGame('b1')}
-        caption={caption}
-        dwell={null}
-        captionDelayed={false}
-        useMpvForTuners={false}
-        spoilerFree
-        {...actions}
-      />,
-    );
-    expect(screen.queryByText(caption.headline)).toBeNull();
-    expect(screen.queryByText('Runners on 2nd & 3rd · 1 out, bottom 8th')).toBeNull();
     expect(screen.queryByText(/44%/)).toBeNull();
   });
 });
@@ -895,9 +970,92 @@ describe('Tile provider window (E10)', () => {
 
   it('has no Open window in the Android app, only a plain note', () => {
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
-    vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (Linux; Android 16; SM-S948B) Mobile' });
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      userAgent: 'Mozilla/5.0 (Linux; Android 16; SM-S948B) Mobile',
+    });
     render(<Tile {...props} onOpenProvider={noop} />);
     expect(screen.queryByRole('button', { name: 'Open window' })).toBeNull();
     expect(screen.getByText('Opens in the desktop app.')).toBeInTheDocument();
+  });
+});
+
+describe('Tile from a keyboard or controller (ez-002)', () => {
+  const props = {
+    caption: null,
+    dwell: null,
+    captionDelayed: false,
+    useMpvForTuners: false,
+    onPin: noop,
+    onFeature: noop,
+    onToggleMute: noop,
+    onRemove: noop,
+    onKeep: noop,
+    onBack: noop,
+    onNotBreak: noop,
+    onOpenProvider: noop,
+    onFocusTile: noop,
+  };
+
+  it('opens the tile menu with the ContextMenu key, focuses its first item, and gives focus back on Esc', () => {
+    const onPin = vi.fn();
+    render(<Tile {...props} tile={tile(0, 'g1')} game={game('g1')} onPin={onPin} />);
+    const t = screen.getByRole('button', { name: /^Tile 1:/ });
+    t.focus();
+    fireEvent.keyDown(t, { key: 'ContextMenu' });
+    const menu = screen.getByRole('menu', { name: 'Tile 1 · Coldwater Tech at Ironwood State' });
+    expect(document.activeElement).toBe(menu.querySelector('[role="menuitem"]'));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(t);
+    expect(onPin).not.toHaveBeenCalled();
+  });
+
+  it('opens it with Shift+F10 too', () => {
+    render(<Tile {...props} tile={tile(0, 'g1')} game={game('g1')} />);
+    const t = screen.getByRole('button', { name: /^Tile 1:/ });
+    fireEvent.keyDown(t, { key: 'F10', shiftKey: true });
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+  });
+
+  it('stops an app-decoded stream while suspended and reconnects it on a new epoch', () => {
+    made.length = 0;
+    const t = tile(0, 'g1', {
+      source: {
+        label: 'HLS stream URL · stream.example.org',
+        typeLabel: 'HLS stream URL',
+        detail: 'stream.example.org',
+        kind: { kind: 'stream_url', url: 'https://stream.example.org/live/index.m3u8', headers: [] },
+      },
+    });
+    const { rerender } = render(<Tile {...props} tile={t} game={game('g1')} epoch={0} />);
+    expect(made).toHaveLength(1);
+    rerender(<Tile {...props} tile={t} game={game('g1')} epoch={0} suspended />);
+    expect(made[0]!.destroyed).toBe(true);
+    expect(made).toHaveLength(1);
+    rerender(<Tile {...props} tile={t} game={game('g1')} epoch={0} />);
+    expect(made).toHaveLength(2);
+    rerender(<Tile {...props} tile={t} game={game('g1')} epoch={1} />);
+    expect(made[1]!.destroyed).toBe(true);
+    expect(made).toHaveLength(3);
+  });
+
+  it('leaves a provider window alone when suspended', () => {
+    made.length = 0;
+    const t = tile(0, 'g1', {
+      source: {
+        label: 'Provider window',
+        typeLabel: 'Provider window',
+        detail: 'provider.example.org',
+        kind: { kind: 'provider_window', external_url: 'https://provider.example.org/watch' },
+      },
+    });
+    const { rerender } = render(<Tile {...props} tile={t} game={game('g1')} />);
+    const before = made.length;
+    rerender(<Tile {...props} tile={t} game={game('g1')} suspended epoch={3} />);
+    expect(made.length).toBe(before);
+    expect(made.every((m) => !m.destroyed)).toBe(true);
   });
 });

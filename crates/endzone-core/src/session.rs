@@ -7,7 +7,9 @@
 use crate::breaks::BreakConfig;
 use crate::data::budget::{BudgetConfig, PollPlanner};
 use crate::data::{AdapterKind, DataAdapter, DataError, SlateQuery};
-use crate::director::config::{BigMomentConfig, FavoriteTeamRef, LatencyConfig, WatermarkConfig};
+use crate::director::config::{
+    AutoLayoutConfig, BigMomentConfig, FavoriteTeamRef, LatencyConfig, WatermarkConfig,
+};
 use crate::director::{DirectorConfig, FeaturedBreakPolicy, PinMode};
 use crate::engine::{Engine, EngineConfig, TileSource};
 use crate::health::{DataHealth, FetchFailure};
@@ -81,22 +83,63 @@ pub fn sport_for_favorite(id: &str) -> Option<Sport> {
     })
 }
 
-/// Which data adapter the user picked. Demo needs nothing; CFBD needs the user's key; ESPN
-/// needs the personal-use acknowledgement.
+/// Which data adapter the user picked. Demo needs nothing; ESPN needs the personal-use
+/// acknowledgement.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DataAdapterId {
+    /// `"cfbd"` is the retired CollegeFootballData adapter. A settings file that still names it
+    /// loads as Demo until the user picks ESPN.
     #[default]
+    #[serde(alias = "cfbd")]
     Demo,
-    Cfbd,
     Espn,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+fn default_true() -> bool {
+    true
+}
+
+/// One feed in the user's order. A built-in row stores the id and whether it is on; the URL
+/// comes from [`crate::news::BUILTIN_FEEDS`] on every load.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct NewsFeed {
+pub struct NewsFeedPref {
+    pub id: String,
     pub label: String,
     pub url: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default, deserialize_with = "sport_opt")]
+    pub sport: Option<Sport>,
+    pub team: Option<String>,
+    pub builtin: bool,
+}
+
+impl Default for NewsFeedPref {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            label: String::new(),
+            url: String::new(),
+            enabled: true,
+            sport: None,
+            team: None,
+            builtin: false,
+        }
+    }
+}
+
+/// A sport tag that isn't one of ours becomes "any" rather than rejecting the whole file.
+fn sport_opt<'de, D>(d: D) -> Result<Option<Sport>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(match v {
+        serde_json::Value::String(s) => serde_json::from_value(serde_json::Value::String(s)).ok(),
+        _ => None,
+    })
 }
 
 /// Non-secret preferences, persisted as JSON in the OS app-config dir. Field names match the
@@ -128,8 +171,15 @@ pub struct Prefs {
     // setting ("dim" / "collapse") is gone; a stored value is an unknown key and is ignored.
     pub featured_break_policy: FeaturedBreakPolicy,
     pub pin_mode: PinMode,
-    pub spoiler_free: bool,
-    pub news_feeds: Vec<NewsFeed>,
+    pub news_feeds: Vec<NewsFeedPref>,
+    /// Headlines on the Live page.
+    #[serde(default = "default_true")]
+    pub news_on_live: bool,
+    /// Fill spare multiview tiles with headlines.
+    #[serde(default = "default_true")]
+    pub news_fill_tiles: bool,
+    /// Download feed pictures on a metered connection (phone). Off until the user asks.
+    pub news_images_on_metered: bool,
     pub clip_playlists: Vec<String>,
     pub use_mpv_for_tuners: bool,
     /// Manifests the user saved in Settings › Sources (kept in step with the add-on entries).
@@ -140,7 +190,8 @@ pub struct Prefs {
     pub favorite_sports: Vec<String>,
     /// Teams the user starred (SPEC §3.5 user-team bonus).
     pub favorite_teams: Vec<FavoriteTeam>,
-    /// Extra scoreboard paths. Empty means the college board only.
+    /// Extra scoreboard paths. Empty favorites poll every supported board; a typed path replaces
+    /// that sport's built-in board.
     pub espn_sport_paths: Vec<EspnSportPath>,
     /// Baseball: feature late no-hit and perfect-game bids ("No-hit watch").
     pub baseball_no_hit_watch: bool,
@@ -170,6 +221,22 @@ pub struct Prefs {
     /// (`LatencyConfig::default_stream_delay_ms`).
     #[serde(deserialize_with = "ms_or::<_, { LatencyConfig::DEFAULT_DELAY.default }>")]
     pub default_stream_delay_ms: u64,
+    /// "Auto layout wait": how long a new Auto shape must be wanted before the grid changes
+    /// (`AutoLayoutConfig::settle_ms`). A missing value is eight seconds, not zero.
+    #[serde(
+        default = "default_auto_layout_settle",
+        deserialize_with = "ms_or::<_, { AutoLayoutConfig::SETTLE.default }>"
+    )]
+    pub auto_layout_settle_ms: u64,
+    /// First-run setup was finished or skipped (Blitz ez-007). A fresh install has no settings
+    /// file, so it starts false and setup opens by itself once. A settings file saved before
+    /// setup existed has no key: that user is already set up, so a missing key reads as true.
+    #[serde(default = "default_true")]
+    pub setup_done: bool,
+}
+
+fn default_auto_layout_settle() -> u64 {
+    AutoLayoutConfig::SETTLE.default
 }
 
 /// A stored confidence: any JSON number (`sanitize` clamps it); anything else falls back to the
@@ -211,8 +278,10 @@ impl Default for Prefs {
             favorite_must_feature: false,
             featured_break_policy: FeaturedBreakPolicy::SwapToNextBest,
             pin_mode: PinMode::PauseForTile,
-            spoiler_free: false,
             news_feeds: vec![],
+            news_on_live: true,
+            news_fill_tiles: true,
+            news_images_on_metered: false,
             clip_playlists: vec![],
             use_mpv_for_tuners: false,
             saved_addons: vec![],
@@ -228,6 +297,8 @@ impl Default for Prefs {
             plays_poll_ms: BudgetConfig::PLAYS_INTERVAL.default,
             big_moment_hold_ms: BigMomentConfig::HOLD.default,
             default_stream_delay_ms: LatencyConfig::DEFAULT_DELAY.default,
+            auto_layout_settle_ms: AutoLayoutConfig::SETTLE.default,
+            setup_done: false,
         }
     }
 }
@@ -250,6 +321,7 @@ impl Prefs {
     }
 }
 
+/// User-added feeds. The built-in table is extra.
 const MAX_FEEDS: usize = 20;
 /// The shell loop (polls due, engine tick, snapshot) runs at least this often. A slower
 /// commercial check only spaces out the picture samples.
@@ -257,7 +329,7 @@ pub const MAX_LOOP_MS: u64 = 1_000;
 const MAX_PLAYLISTS: usize = 10;
 const MAX_ADDONS: usize = 20;
 /// Keys the UI may send that are display-only (computed by the shell).
-const READ_ONLY_KEYS: [&str; 2] = ["cfbdKeyHint", "youtubeKeyHint"];
+const READ_ONLY_KEYS: [&str; 1] = ["youtubeKeyHint"];
 
 /// Strip control characters before trimming, so a leading control cannot leave a space.
 fn clean_label(raw: &str, max: usize) -> String {
@@ -267,6 +339,94 @@ fn clean_label(raw: &str, max: usize) -> String {
         .collect::<String>()
         .trim()
         .to_string()
+}
+
+/// A team tag is a short id, not a display name.
+fn team_id_ok(id: &str) -> bool {
+    let mut chars = id.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphanumeric() => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '-')) && id.len() <= 64
+}
+
+fn builtin_row(row: &crate::news::BuiltinFeed, enabled: bool) -> NewsFeedPref {
+    NewsFeedPref {
+        id: row.id.to_string(),
+        label: row.label.to_string(),
+        url: row.url.to_string(),
+        enabled,
+        sport: Some(row.sport),
+        team: None,
+        builtin: true,
+    }
+}
+
+/// Steps 1–7 of the feed migration. Built-in URLs come from the table, never from the file.
+fn normalize_feeds(raw: Vec<NewsFeedPref>) -> Vec<NewsFeedPref> {
+    use crate::news::{by_id, feed_key, user_feed_id, BUILTIN_FEEDS};
+    let mut out: Vec<NewsFeedPref> = Vec::new();
+    for mut f in raw {
+        if f.builtin || by_id(&f.id).is_some() {
+            let Some(row) = by_id(&f.id) else { continue };
+            if out.iter().any(|e| e.id == row.id) {
+                continue;
+            }
+            out.push(builtin_row(row, f.enabled));
+            continue;
+        }
+        f.builtin = false;
+        f.url = f.url.trim().to_string();
+        if sources::url::parse_http_url(&f.url).is_err() {
+            continue;
+        }
+        if let Some(row) = feed_key(&f.url).as_ref().and_then(|k| {
+            BUILTIN_FEEDS
+                .iter()
+                .find(|row| feed_key(row.url).as_ref() == Some(k))
+        }) {
+            // The user's copy of a built-in address keeps their switch and their place.
+            if let Some(pos) = out.iter().position(|e| e.id == row.id) {
+                let enabled = f.enabled;
+                out.remove(pos);
+                out.push(builtin_row(row, enabled));
+            } else {
+                out.push(builtin_row(row, f.enabled));
+            }
+            continue;
+        }
+        f.id = user_feed_id(&f.url);
+        f.label = clean_label(&f.label, 40);
+        if f.label.is_empty() {
+            f.label = "My feed".into();
+        }
+        if let Some(team) = f.team.take() {
+            let team = clean_label(&team, 64);
+            if team_id_ok(&team) {
+                f.team = Some(team);
+            }
+        }
+        if out.iter().any(|e| e.id == f.id) {
+            continue;
+        }
+        out.push(f);
+    }
+    for row in BUILTIN_FEEDS {
+        if out.iter().any(|e| e.id == row.id) {
+            continue;
+        }
+        out.push(builtin_row(row, row.default_enabled));
+    }
+    let mut users = 0;
+    out.retain(|f| {
+        if f.builtin {
+            return true;
+        }
+        users += 1;
+        users <= MAX_FEEDS
+    });
+    out
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -302,15 +462,8 @@ impl Prefs {
         self.big_moment_hold_ms = BigMomentConfig::HOLD.clamp(self.big_moment_hold_ms);
         self.default_stream_delay_ms =
             LatencyConfig::DEFAULT_DELAY.clamp(self.default_stream_delay_ms);
-        self.news_feeds
-            .retain(|f| sources::url::parse_http_url(&f.url).is_ok());
-        for f in &mut self.news_feeds {
-            f.label = f.label.trim().chars().take(40).collect();
-            if f.label.is_empty() {
-                f.label = "My feed".into();
-            }
-        }
-        self.news_feeds.truncate(MAX_FEEDS);
+        self.auto_layout_settle_ms = AutoLayoutConfig::SETTLE.clamp(self.auto_layout_settle_ms);
+        self.news_feeds = normalize_feeds(std::mem::take(&mut self.news_feeds));
         self.saved_addons
             .retain(|a| sources::url::validate_manifest_url(a.url.trim()).is_ok());
         let mut seen_addons: Vec<String> = Vec::new();
@@ -451,6 +604,7 @@ impl Prefs {
         d.big_moment.hold_ms = BigMomentConfig::HOLD.clamp(self.big_moment_hold_ms);
         d.latency.default_stream_delay_ms =
             LatencyConfig::DEFAULT_DELAY.clamp(self.default_stream_delay_ms);
+        d.auto_layout.settle_ms = AutoLayoutConfig::SETTLE.clamp(self.auto_layout_settle_ms);
         cfg
     }
 
@@ -473,9 +627,8 @@ impl Prefs {
     }
 
     /// The live adapter to run, if any. `None` means demo data.
-    pub fn live_adapter(&self, has_cfbd_key: bool) -> Option<AdapterKind> {
+    pub fn live_adapter(&self) -> Option<AdapterKind> {
         match self.data_adapter {
-            DataAdapterId::Cfbd if has_cfbd_key => Some(AdapterKind::Cfbd),
             DataAdapterId::Espn if self.espn_personal_use_ack => Some(AdapterKind::Espn),
             _ => None,
         }
@@ -942,6 +1095,8 @@ pub enum PollTarget {
     WinProb(GameId),
     /// A page that names scoreboard paths. The string is the URL that was fetched.
     Discover(String),
+    /// A league's team list. The day's scoreboard does not include a team that is off.
+    Teams(Sport),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -961,27 +1116,33 @@ pub struct LivePoller {
     last_scoreboard_games: usize,
     /// Latest game count from each sport's scoreboard. An empty one doesn't hide the others.
     scoreboard_counts: BTreeMap<Sport, usize>,
+    /// When each sport's board was last read for its league mark (ez-012 news thumbnails).
+    league_mark_checked: BTreeMap<Sport, Millis>,
+    /// The first board of the last scoreboard round. Its server errors mark the whole feed;
+    /// the other boards' don't (a learned path can go stale on its own).
+    lead_board: Option<Sport>,
     /// Feed health: backoff and the status line (backlog item 6).
     pub health: DataHealth,
 }
 
+/// How often a scoreboard is read again for its league mark. The board's league can change when
+/// the user types another path; the mark rarely does otherwise.
+const LEAGUE_MARK_RECHECK_MS: Millis = 30 * 60_000;
+
 impl LivePoller {
-    pub fn new(adapter: Box<dyn DataAdapter>, query: SlateQuery, used_this_month: u32) -> Self {
-        let kind = adapter.kind();
-        let health = DataHealth::new(
-            match kind {
-                AdapterKind::Cfbd => "CollegeFootballData",
-                AdapterKind::Espn => "ESPN site API",
-            },
-            kind == AdapterKind::Cfbd,
-        );
+    pub fn new(adapter: Box<dyn DataAdapter>, query: SlateQuery) -> Self {
+        let health = DataHealth::new(match adapter.kind() {
+            AdapterKind::Espn => "ESPN site API",
+        });
         Self {
             adapter,
-            planner: PollPlanner::new(BudgetConfig::default(), used_this_month),
+            planner: PollPlanner::new(BudgetConfig::default()),
             query,
             pregame_due: true,
             last_scoreboard_games: 0,
             scoreboard_counts: BTreeMap::new(),
+            league_mark_checked: BTreeMap::new(),
+            lead_board: None,
             health,
         }
     }
@@ -990,12 +1151,23 @@ impl LivePoller {
         self.adapter.kind()
     }
 
-    pub fn used_this_month(&self) -> u32 {
-        self.planner.used_this_month()
+    /// Teams from the league lists, including ones with no game on this date.
+    pub fn catalog(&self) -> Vec<crate::model::CatalogTeam> {
+        self.adapter.catalog()
+    }
+
+    /// How many teams the league lists hold so far (no copy).
+    pub fn catalog_len(&self) -> usize {
+        self.adapter.catalog_len()
+    }
+
+    /// ESPN summary for a non-football board. Football already gets this body with plays.
+    pub fn detail_request(&self, game_id: &str, sport: Sport) -> Option<crate::http::HttpRequest> {
+        self.adapter.detail_request_for(game_id, sport)
     }
 
     /// Change the scoreboard and play-by-play intervals now (Settings → Timing). The next
-    /// [`LivePoller::due`] plans with them; nothing is rebuilt and the month's count is kept.
+    /// [`LivePoller::due`] plans with them; nothing is rebuilt.
     pub fn set_poll_intervals(&mut self, budget: &BudgetConfig) {
         self.planner.cfg.scoreboard_interval_ms = budget.scoreboard_interval_ms;
         self.planner.cfg.plays_interval_ms = budget.plays_interval_ms;
@@ -1015,22 +1187,14 @@ impl LivePoller {
             return vec![];
         }
         let prios = engine.poll_priorities(now);
-        let live = prios.iter().filter(|p| p.live).count();
-        let hours_left = if live > 0 { 3.0 } else { 1.0 };
-        let boards = self.adapter.scoreboard_requests(&self.query).len() as u32;
-        self.planner.set_boards(boards);
         // ESPN summary calls for a game on a tile go out twice as often as the play-by-play
-        // setting. Other games, and CollegeFootballData, keep that setting.
-        let watched_rate = match self.adapter.kind() {
-            AdapterKind::Espn => 2,
-            AdapterKind::Cfbd => 1,
-        };
-        self.planner.set_watched_plays_rate(watched_rate);
-        let plan = self.planner.plan(now, &prios, hours_left);
+        // setting. Other games keep that setting.
+        self.planner.set_watched_plays_rate(2);
+        let plan = self.planner.plan(now, &prios);
         let mut jobs = Vec::new();
         if plan.scoreboard {
             let reqs = self.adapter.scoreboard_requests(&self.query);
-            self.planner.charge((reqs.len() as u32).saturating_sub(1));
+            self.lead_board = reqs.first().map(|(sport, _)| *sport);
             for (sport, request) in reqs {
                 jobs.push(PollJob {
                     target: PollTarget::Scoreboard(sport),
@@ -1042,6 +1206,12 @@ impl LivePoller {
             let url = request.url.clone();
             jobs.push(PollJob {
                 target: PollTarget::Discover(url),
+                request,
+            });
+        }
+        for (sport, request) in self.adapter.take_roster(now) {
+            jobs.push(PollJob {
+                target: PollTarget::Teams(sport),
                 request,
             });
         }
@@ -1099,7 +1269,25 @@ impl LivePoller {
                 }
             };
         }
-        let primary = matches!(target, PollTarget::Scoreboard(Sport::CollegeFootball));
+        // A team list is not the scoreboard. A failure here must not mark the feed unhealthy
+        // or clear a status the scoreboard already set.
+        if let PollTarget::Teams(sport) = target {
+            return match response {
+                Ok(body) => {
+                    if !self.adapter.learn_roster(*sport, body) {
+                        self.adapter.roster_failed(*sport, now);
+                    }
+                    Ok(())
+                }
+                Err(_) => {
+                    self.adapter.roster_failed(*sport, now);
+                    Ok(())
+                }
+            };
+        }
+        // Whichever sport leads the round, not a fixed one: with favourites set, the college
+        // board may not be polled at all.
+        let primary = matches!(target, PollTarget::Scoreboard(s) if Some(*s) == self.lead_board);
         match response {
             Err(f) => {
                 self.health.record_failure(now, f, primary);
@@ -1108,14 +1296,27 @@ impl LivePoller {
             Ok(body) => match self.ingest(engine, now, target, body) {
                 Ok(()) => {
                     self.health.record_ok(now);
-                    if primary {
+                    if matches!(target, PollTarget::Scoreboard(_)) {
+                        // The total over every board, so one sport's empty day doesn't say
+                        // there are no games.
                         self.health.set_empty_slate(self.last_scoreboard_games == 0);
                     }
                     Ok(())
                 }
                 Err(e) => {
                     if primary {
-                        self.health.record_parse_failure(now, host);
+                        // A cut-off body is a dropped download, not a document the adapter rejected.
+                        if e.incomplete_json() {
+                            self.health.record_failure(
+                                now,
+                                &FetchFailure::Offline {
+                                    host: host.to_string(),
+                                },
+                                true,
+                            );
+                        } else {
+                            self.health.record_parse_failure(now, host);
+                        }
                     }
                     // The parse error can quote the body; keep it out of messages.
                     let _ = e;
@@ -1142,6 +1343,16 @@ impl LivePoller {
                 }
                 engine.ingest_scoreboard(now, games);
                 self.scoreboard_counts.insert(*sport, n);
+                let due = self
+                    .league_mark_checked
+                    .get(sport)
+                    .is_none_or(|at| now.saturating_sub(*at) >= LEAGUE_MARK_RECHECK_MS);
+                if due {
+                    self.league_mark_checked.insert(*sport, now);
+                    if let Some(mark) = self.adapter.parse_league_mark(body, *sport) {
+                        engine.learn_league_mark(mark);
+                    }
+                }
                 self.last_scoreboard_games = self.scoreboard_counts.values().sum();
             }
             PollTarget::Pregame => {
@@ -1149,7 +1360,8 @@ impl LivePoller {
                 engine.slate.apply_pregame(&rows);
             }
             PollTarget::Plays(g) => {
-                let up = self.adapter.parse_plays(g, body)?;
+                let sport = engine.slate.game(g).map(|gm| gm.sport).unwrap_or_default();
+                let up = self.adapter.parse_plays_for(g, sport, body)?;
                 engine.ingest_plays(now, g, up);
             }
             PollTarget::WinProb(g) => {
@@ -1159,6 +1371,11 @@ impl LivePoller {
             PollTarget::Discover(url) => {
                 if self.adapter.learn_discovery(url, body) {
                     self.planner.request_scoreboard_now();
+                }
+            }
+            PollTarget::Teams(sport) => {
+                if !self.adapter.learn_roster(*sport, body) {
+                    self.adapter.roster_failed(*sport, now);
                 }
             }
         }
@@ -1202,10 +1419,9 @@ pub fn slate_query_for(unix_ms: u64) -> SlateQuery {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::cfbd::CfbdAdapter;
+    use crate::data::espn::EspnAdapter;
     use crate::engine::EngineMode;
     use crate::model::SourceKind;
-    use crate::secret::Secret;
 
     fn session_with(n: usize) -> Session {
         let mut s = Session::default();
@@ -1245,6 +1461,7 @@ mod tests {
         assert_eq!(v["featuredBreakPolicy"], "swap_to_next_best");
         assert_eq!(v["pinMode"], "pause_for_tile");
         assert_eq!(v["directorMargin"], 12.0);
+        assert_eq!(v["autoLayoutSettleMs"], 8_000);
         assert_eq!(v["directorStickiness"], 10.0);
         assert!((v["highlightDiscount"].as_f64().unwrap() - 0.55).abs() < 1e-6);
         assert_eq!(v["directorLookahead"], true);
@@ -1257,13 +1474,28 @@ mod tests {
     }
 
     #[test]
+    fn settings_from_the_old_tv_mode_still_load() {
+        // ez-002 stored a TV switch, a text size and a tile cap. They are gone; a settings file
+        // that still has them loads, and the other prefs survive.
+        let old: Prefs = serde_json::from_value(serde_json::json!({
+            "tvMode": "on", "textSize": "larger", "tvTileCap": 4, "masterVolume": 40
+        }))
+        .unwrap();
+        assert_eq!(old.master_volume, 40);
+        let v = serde_json::to_value(&old).unwrap();
+        for k in ["tvMode", "textSize", "tvTileCap"] {
+            assert!(v.get(k).is_none(), "{k}");
+        }
+    }
+
+    #[test]
     fn patch_merges_ignores_hints_and_clamps() {
         let p = Prefs::default()
             .patched(&serde_json::json!({
                 "directorMargin": 99, "directorStickiness": -4, "highlightDiscount": 0.0,
                 "sensitivity": 11, "minDwellS": 1, "breakPresentation": "collapse",
                 "masterVolume": 250, "masterMuted": true,
-                "cfbdKeyHint": "set (…zzzz)", "unknownKey": true,
+                "youtubeKeyHint": "set (…zzzz)", "unknownKey": true,
                 "newsFeeds": [{"label": "Mine", "url": "https://news.example.org/rss"},
                               {"label": "Bad", "url": "file:///etc/passwd"}],
                 "clipPlaylists": ["PLabc_123", "bad id!"],
@@ -1283,7 +1515,7 @@ mod tests {
         }
         assert_eq!(p.master_volume, 100, "volume clamps to 0-100");
         assert!(p.master_muted);
-        assert_eq!(p.news_feeds.len(), 1);
+        assert_eq!(p.news_feeds.iter().filter(|f| !f.builtin).count(), 1);
         assert_eq!(p.clip_playlists, vec!["PLabc_123".to_string()]);
         assert_eq!(p.saved_addons.len(), 1);
         assert_eq!(p.saved_addons[0].name, "Example Events");
@@ -1311,6 +1543,142 @@ mod tests {
     }
 
     #[test]
+    fn old_settings_with_spoiler_free_load_and_drop_the_flag() {
+        let mut original = serde_json::to_value(Prefs::default()).unwrap();
+        original["masterVolume"] = serde_json::json!(42);
+        let mut stored = original.clone();
+        stored["spoilerFree"] = serde_json::json!(true);
+        let loaded: Prefs = serde_json::from_value(stored).unwrap();
+        let out = serde_json::to_value(&loaded).unwrap();
+        assert!(out.get("spoilerFree").is_none());
+        assert_eq!(out, original);
+
+        use crate::director::caption::{build, CaptionFacts};
+        use crate::director::situations::SituationEval;
+        use crate::director::{ContentType, Reason};
+        use crate::model::test_support::game;
+        let mut g = game("g");
+        g.away_score = 17;
+        g.home_score = 20;
+        let eval = SituationEval::default();
+        let cap = build(
+            Reason::BestAvailable,
+            &CaptionFacts {
+                game: &g,
+                eval: &eval,
+                content: ContentType::LiveGameplay,
+                coming_up: false,
+                favorite: false,
+                feed_wp: None,
+                swing: None,
+                biggest_swing: false,
+                hitless: None,
+            },
+        );
+        assert!(
+            cap.headline.contains("17") && cap.headline.contains("20"),
+            "{}",
+            cap.headline
+        );
+    }
+
+    #[test]
+    fn news_prefs_defaults() {
+        let mut p = Prefs::default();
+        assert!(p.news_on_live && p.news_fill_tiles && !p.news_images_on_metered);
+        p.sanitize();
+        assert_eq!(p.news_feeds.len(), crate::news::BUILTIN_FEEDS.len());
+        assert!(p.news_feeds.iter().all(|f| f.builtin));
+        for row in crate::news::BUILTIN_FEEDS {
+            let saved = p.news_feeds.iter().find(|f| f.id == row.id).unwrap();
+            assert_eq!(saved.enabled, row.default_enabled, "{}", row.id);
+        }
+    }
+
+    #[test]
+    fn builtin_feeds_append_when_missing_and_unknown_ids_drop() {
+        let mut p = Prefs {
+            news_feeds: vec![NewsFeedPref {
+                id: "not-a-feed".into(),
+                builtin: true,
+                enabled: true,
+                ..NewsFeedPref::default()
+            }],
+            ..Prefs::default()
+        };
+        p.sanitize();
+        assert!(p.news_feeds.iter().all(|f| f.id != "not-a-feed"));
+        assert_eq!(p.news_feeds.len(), crate::news::BUILTIN_FEEDS.len());
+    }
+
+    #[test]
+    fn old_label_url_feed_migrates_and_merges_into_builtin() {
+        let mut p = Prefs {
+            news_feeds: vec![NewsFeedPref {
+                label: "Yahoo".into(),
+                url: format!("https://sports.yahoo.com{}", "/college-football/rss.xml"),
+                enabled: false,
+                ..NewsFeedPref::default()
+            }],
+            ..Prefs::default()
+        };
+        p.sanitize();
+        assert_eq!(p.news_feeds[0].id, "yahoo-cfb");
+        assert!(p.news_feeds[0].builtin);
+        assert!(!p.news_feeds[0].enabled);
+        assert_eq!(
+            p.news_feeds[0].url,
+            crate::news::by_id("yahoo-cfb").unwrap().url
+        );
+        assert_eq!(
+            p.news_feeds.iter().filter(|f| f.id == "yahoo-cfb").count(),
+            1
+        );
+        assert_eq!(p.news_feeds.iter().filter(|f| !f.builtin).count(), 0);
+    }
+
+    #[test]
+    fn builtin_url_is_never_taken_from_prefs() {
+        let mut p = Prefs {
+            news_feeds: vec![NewsFeedPref {
+                id: "espn-ncf".into(),
+                label: "Nope".into(),
+                url: "https://evil.example.org/stolen".into(),
+                builtin: true,
+                enabled: false,
+                ..NewsFeedPref::default()
+            }],
+            ..Prefs::default()
+        };
+        p.sanitize();
+        let row = p.news_feeds.iter().find(|f| f.id == "espn-ncf").unwrap();
+        assert_eq!(row.url, crate::news::by_id("espn-ncf").unwrap().url);
+        assert_eq!(row.label, "ESPN College Football");
+        assert!(!row.enabled);
+        assert_ne!(row.url, "https://evil.example.org/stolen");
+    }
+
+    #[test]
+    fn max_feeds_counts_user_feeds_only() {
+        let mut p = Prefs {
+            news_feeds: (0..25)
+                .map(|i| NewsFeedPref {
+                    label: format!("F{i}"),
+                    url: format!("https://news.example.org/rss/{i}"),
+                    ..NewsFeedPref::default()
+                })
+                .collect(),
+            ..Prefs::default()
+        };
+        p.sanitize();
+        assert_eq!(p.news_feeds.iter().filter(|f| !f.builtin).count(), 20);
+        assert_eq!(
+            p.news_feeds.iter().filter(|f| f.builtin).count(),
+            crate::news::BUILTIN_FEEDS.len()
+        );
+    }
+
+    #[test]
     fn master_volume_stays_out_of_the_engine() {
         let p = Prefs::default()
             .patched(&serde_json::json!({"masterVolume": 20, "masterMuted": true}))
@@ -1327,7 +1695,7 @@ mod tests {
         let ok = Prefs::default()
             .patched(&serde_json::json!({"dataAdapter": "espn", "espnPersonalUseAck": true}))
             .unwrap();
-        assert_eq!(ok.live_adapter(false), Some(AdapterKind::Espn));
+        assert_eq!(ok.live_adapter(), Some(AdapterKind::Espn));
         // Withdrawing the ack turns it back off.
         let off = ok
             .patched(&serde_json::json!({"espnPersonalUseAck": false}))
@@ -1359,14 +1727,20 @@ mod tests {
     }
 
     #[test]
-    fn cfbd_runs_only_with_a_key() {
-        let p = Prefs {
-            data_adapter: DataAdapterId::Cfbd,
-            ..Prefs::default()
-        };
-        assert_eq!(p.live_adapter(false), None);
-        assert_eq!(p.live_adapter(true), Some(AdapterKind::Cfbd));
-        assert_eq!(Prefs::default().live_adapter(true), None);
+    fn a_retired_cfbd_choice_loads_as_demo() {
+        // CollegeFootballData was removed (ez-008). A settings file that still picks it loads,
+        // runs the demo, and keeps the user's other prefs.
+        let old: Prefs = serde_json::from_value(serde_json::json!({
+            "dataAdapter": "cfbd", "cfbdKeyHint": "set (…zzzz)", "masterVolume": 40
+        }))
+        .unwrap();
+        assert_eq!(old.data_adapter, DataAdapterId::Demo);
+        assert_eq!(old.live_adapter(), None);
+        assert_eq!(old.master_volume, 40);
+        let v = serde_json::to_value(&old).unwrap();
+        assert_eq!(v["dataAdapter"], "demo");
+        assert!(v.get("cfbdKeyHint").is_none());
+        assert_eq!(Prefs::default().live_adapter(), None);
     }
 
     #[test]
@@ -1530,6 +1904,28 @@ mod tests {
         .engine_config()
         .director;
         assert_eq!(c, fresh, "the retired keys drive nothing");
+    }
+
+    #[test]
+    fn setup_runs_once_on_a_fresh_install_and_never_for_an_existing_file() {
+        // No settings file: the shell starts from the defaults, so setup opens.
+        assert!(!Prefs::default().setup_done);
+        // A file saved before setup existed has no key: that user is already set up.
+        let old: Prefs = serde_json::from_str(r#"{"masterVolume": 40}"#).unwrap();
+        assert!(old.setup_done);
+        // Finishing or skipping setup saves it, and a saved false stays false until then.
+        let done = Prefs::default()
+            .patched(&serde_json::json!({ "setupDone": true }))
+            .unwrap();
+        assert!(done.setup_done);
+        let json = serde_json::to_value(&done).unwrap();
+        assert_eq!(json["setupDone"], serde_json::json!(true));
+        let fresh = serde_json::to_string(&Prefs::default()).unwrap();
+        let reloaded: Prefs = serde_json::from_str(&fresh).unwrap();
+        assert!(!reloaded.setup_done, "a fresh file keeps setup pending");
+        // Running setup again from Settings changes nothing else.
+        let again = done.patched(&serde_json::json!({})).unwrap();
+        assert_eq!(again, done);
     }
 
     #[test]
@@ -1792,19 +2188,22 @@ mod tests {
 
     #[test]
     fn live_poller_backs_off_on_failures_and_reports_health() {
-        use crate::health::{DataStatusKind, FetchFailure, Recovery};
-        let fx = include_str!("../fixtures/cfbd/scoreboard.json");
-        let host = "api.example.org";
+        use crate::health::{DataStatusKind, FetchFailure};
+        let fx = include_str!("../fixtures/espn/scoreboard.json");
+        let host = "site.example.org";
         let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
-        let adapter = CfbdAdapter::new(Secret::new("test-key-not-real"));
-        let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0), 0);
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
         let sb = PollTarget::Scoreboard(Sport::CollegeFootball);
         let first = p.due(1_000, &engine);
-        assert_eq!(first.len(), 2, "scoreboard plus the one-time roster");
+        assert_eq!(
+            first.len(),
+            14,
+            "every supported board and its one-time team list"
+        );
         assert!(first.iter().any(|j| j.target == sb));
-        assert!(first.iter().any(|j| {
-            matches!(&j.target, PollTarget::Discover(url) if url.ends_with("/teams"))
-        }));
+        assert!(first
+            .iter()
+            .any(|j| j.target == PollTarget::Teams(Sport::CollegeFootball)));
         // Offline: no requests until the backoff passes, then the next scoreboard goes out.
         let off = FetchFailure::Offline { host: host.into() };
         let err = p
@@ -1814,10 +2213,7 @@ mod tests {
         assert!(p.due(2_000, &engine).is_empty());
         let st = p.health.status(2_000).unwrap();
         assert_eq!(st.kind, DataStatusKind::Offline);
-        assert!(p
-            .due(16_000, &engine)
-            .iter()
-            .any(|j| j.target == PollTarget::Scoreboard(Sport::CollegeFootball)));
+        assert!(p.due(16_000, &engine).iter().any(|j| j.target == sb));
         // A good scoreboard clears it.
         p.ingest_response(&mut engine, 16_000, &sb, host, Ok(fx))
             .unwrap();
@@ -1829,7 +2225,7 @@ mod tests {
                 31_000,
                 &sb,
                 host,
-                Ok("{\"oops\": \"body-text\"}"),
+                Ok("{\"events\": \"body-text\"}"),
             )
             .unwrap_err();
         assert!(!err.contains("body-text"), "{err}");
@@ -1837,22 +2233,20 @@ mod tests {
         assert_eq!(st.kind, DataStatusKind::AdapterError);
         assert!(!st.message.contains("body-text"));
         assert_eq!(st.data_age_ms, Some(15_000));
-        // Refused key: polling stops until the user retries; the key never shows up.
+        // A refused request backs off and then tries again on its own; there is no key.
         p.health.retry_now();
         let bad = FetchFailure::Unauthorized {
             host: host.into(),
-            status: 401,
+            status: 403,
         };
         let _ = p.ingest_response(&mut engine, 40_000, &sb, host, Err(&bad));
-        assert!(p.due(10_000_000, &engine).is_empty());
+        assert!(p.due(41_000, &engine).is_empty());
         let st = p.health.status(40_000).unwrap();
-        assert_eq!(st.kind, DataStatusKind::BadKey);
-        assert!(st.actions.contains(&Recovery::OpenSettings));
-        assert!(!format!("{st:?}").contains("test-key-not-real"));
-        p.health.retry_now();
+        assert_eq!(st.kind, DataStatusKind::AdapterError);
+        assert_eq!(st.actions, vec![crate::health::Recovery::RetryNow]);
         assert!(!p.due(10_000_000, &engine).is_empty());
         // An empty slate is an info line.
-        p.ingest_response(&mut engine, 10_000_000, &sb, host, Ok("[]"))
+        p.ingest_response(&mut engine, 10_000_000, &sb, host, Ok("{\"events\":[]}"))
             .unwrap();
         assert_eq!(
             p.health.status(10_000_000).map(|s| s.kind),
@@ -1861,8 +2255,106 @@ mod tests {
     }
 
     #[test]
+    fn favourite_boards_report_health_without_the_college_board() {
+        // Favourites that leave out college football: that board isn't polled, so the first
+        // favourite board leads. Its errors and its empty day reach the status line.
+        use crate::health::{DataStatusKind, FetchFailure};
+        let host = "site.example.org";
+        let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
+        let adapter = EspnAdapter::new(true)
+            .with_favorites(["hockey", "baseball"])
+            .with_sport_paths([
+                (Sport::Hockey, "ice/club".into()),
+                (Sport::Baseball, "diamond/pro".into()),
+            ]);
+        let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0));
+        let boards: Vec<Sport> = p
+            .due(1_000, &engine)
+            .into_iter()
+            .filter_map(|j| match j.target {
+                PollTarget::Scoreboard(s) => Some(s),
+                _ => None,
+            })
+            .collect();
+        assert!(!boards.contains(&Sport::CollegeFootball), "{boards:?}");
+        assert_eq!(boards.len(), 2);
+        let (lead, other) = (
+            PollTarget::Scoreboard(boards[0]),
+            PollTarget::Scoreboard(boards[1]),
+        );
+        let five = FetchFailure::Server {
+            host: host.into(),
+            status: 503,
+        };
+        let _ = p.ingest_response(&mut engine, 1_000, &other, host, Err(&five));
+        assert_eq!(
+            p.health.status(1_000),
+            None,
+            "a second board alone isn't an outage"
+        );
+        let _ = p.ingest_response(&mut engine, 1_000, &lead, host, Err(&five));
+        assert_eq!(
+            p.health.status(1_000).map(|s| s.kind),
+            Some(DataStatusKind::AdapterError)
+        );
+        // Both boards answer with no games: the empty-slate note shows.
+        p.health.retry_now();
+        for t in [&lead, &other] {
+            p.ingest_response(&mut engine, 20_000, t, host, Ok("{\"events\":[]}"))
+                .unwrap();
+        }
+        assert_eq!(
+            p.health.status(20_000).map(|s| s.kind),
+            Some(DataStatusKind::NoGames)
+        );
+        // One board with games: not an empty day.
+        let fx = include_str!("../fixtures/espn/scoreboard.json");
+        p.ingest_response(&mut engine, 21_000, &other, host, Ok(fx))
+            .unwrap();
+        assert_eq!(p.health.status(21_000), None);
+    }
+
+    #[test]
+    fn a_team_list_does_not_change_feed_health_and_keeps_off_day_teams() {
+        use crate::health::FetchFailure;
+        let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
+        let jobs = p.due(1_000, &engine);
+        let teams = jobs
+            .iter()
+            .find(|j| matches!(j.target, PollTarget::Teams(Sport::CollegeFootball)))
+            .expect("college team list");
+        assert!(teams.request.url.contains("/teams?limit=1000"));
+        let host = "site.example.org";
+        let off = FetchFailure::Offline { host: host.into() };
+        p.ingest_response(&mut engine, 1_000, &teams.target, host, Err(&off))
+            .unwrap();
+        assert_eq!(p.health.status(1_000), None);
+        assert!(p.catalog().is_empty());
+
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
+        let jobs = p.due(1_000, &engine);
+        let target = jobs
+            .iter()
+            .find(|j| matches!(j.target, PollTarget::Teams(_)))
+            .unwrap()
+            .target
+            .clone();
+        let body = r#"{"sports":[{"leagues":[{"teams":[{"team":{"id":"3","abbreviation":"RMC","displayName":"Red Mesa","color":"112233","isActive":true}}]}]}]}"#;
+        p.ingest_response(&mut engine, 1_000, &target, host, Ok(body))
+            .unwrap();
+        assert_eq!(p.health.status(1_000), None);
+        let team = p
+            .catalog()
+            .into_iter()
+            .find(|t| t.name == "Red Mesa")
+            .unwrap();
+        assert_eq!(team.id, "3");
+        assert_eq!(team.sport, Sport::CollegeFootball);
+    }
+
+    #[test]
     fn other_sport_boards_do_not_wipe_each_other() {
-        use crate::data::espn::EspnAdapter;
         use crate::health::DataStatusKind;
         let fx = include_str!("../fixtures/espn/scoreboard.json");
         let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
@@ -1873,14 +2365,14 @@ mod tests {
                 (Sport::Basketball, "court/pro".into()),
             ])),
             slate_query_for(1_794_679_200_000),
-            0,
         );
         let jobs = p.due(1_000, &engine);
         assert_eq!(
             jobs.iter()
                 .filter(|j| matches!(j.target, PollTarget::Scoreboard(_)))
                 .count(),
-            4
+            7,
+            "typed paths replace those boards; the rest stay on their built-in paths"
         );
         p.ingest(
             &mut engine,
@@ -1917,11 +2409,60 @@ mod tests {
     }
 
     #[test]
-    fn espn_play_by_play_for_a_watched_game_is_twice_as_often() {
+    fn a_scoreboards_league_mark_reaches_the_snapshot() {
         use crate::data::espn::EspnAdapter;
+        let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut p = LivePoller::new(
+            Box::new(EspnAdapter::new(true).with_sport_paths([(Sport::Hockey, "ice/club".into())])),
+            slate_query_for(0),
+        );
+        let board = |file: &str| {
+            format!(
+                r#"{{"leagues":[{{"abbreviation":"ICL","name":"Ice Club League","logos":[{{"href":"https://cdn.example.org/{file}.png","rel":["default"]}}]}}],"events":[]}}"#
+            )
+        };
+        let hockey = PollTarget::Scoreboard(Sport::Hockey);
+        p.ingest(&mut engine, 1_000, &hockey, &board("one"))
+            .unwrap();
+        let snap = engine.tick(1_000);
+        assert_eq!(snap.league_marks.len(), 1);
+        assert_eq!(snap.league_marks[0].sport, Sport::Hockey);
+        assert_eq!(snap.league_marks[0].label, "ICL");
+        assert_eq!(
+            snap.league_marks[0].logo.as_deref(),
+            Some("https://cdn.example.org/one.png")
+        );
+
+        // The next boards are not read again for the mark until the recheck time.
+        p.ingest(&mut engine, 16_000, &hockey, &board("two"))
+            .unwrap();
+        assert_eq!(
+            engine.tick(16_000).league_marks[0].logo.as_deref(),
+            Some("https://cdn.example.org/one.png")
+        );
+        let later = 1_000 + LEAGUE_MARK_RECHECK_MS;
+        p.ingest(&mut engine, later, &hockey, &board("two"))
+            .unwrap();
+        assert_eq!(
+            engine.tick(later).league_marks[0].logo.as_deref(),
+            Some("https://cdn.example.org/two.png")
+        );
+        // A board with no mark keeps the one already learned.
+        p.ingest(
+            &mut engine,
+            later * 2,
+            &hockey,
+            r#"{"leagues":[{"abbreviation":"ICL"}],"events":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(engine.tick(later * 2).league_marks.len(), 1);
+    }
+
+    #[test]
+    fn espn_play_by_play_for_a_watched_game_is_twice_as_often() {
         let fx = include_str!("../fixtures/espn/scoreboard.json");
         let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
-        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0), 0);
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
         let first = p.due(0, &engine);
         let sb = first
             .iter()
@@ -1950,21 +2491,22 @@ mod tests {
 
     #[test]
     fn live_poller_follows_the_budget_and_feeds_the_engine() {
-        let fx = include_str!("../fixtures/cfbd/scoreboard.json");
+        let fx = include_str!("../fixtures/espn/scoreboard.json");
         let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
-        let adapter = CfbdAdapter::new(Secret::new("test-key-not-real"));
-        let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0), 0);
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
         let jobs = p.due(1_000, &engine);
-        assert_eq!(jobs.len(), 2, "scoreboard plus the one-time roster");
+        assert_eq!(
+            jobs.len(),
+            14,
+            "every supported board and its one-time team list"
+        );
         assert_eq!(
             jobs[0].target,
             PollTarget::Scoreboard(Sport::CollegeFootball)
         );
-        assert!(matches!(
-            &jobs[1].target,
-            PollTarget::Discover(url) if url.ends_with("/teams")
-        ));
-        assert!(!format!("{:?}", jobs[0].request).contains("test-key-not-real"));
+        assert!(jobs
+            .iter()
+            .any(|j| j.target == PollTarget::Teams(Sport::CollegeFootball)));
         p.ingest(
             &mut engine,
             1_000,
@@ -1973,19 +2515,12 @@ mod tests {
         )
         .unwrap();
         assert!(engine.slate.games().count() > 0);
-        // Next second: scoreboard not due yet; pregame fires once.
+        // Next second: scoreboard not due yet. ESPN has no separate pregame call.
         let jobs = p.due(2_000, &engine);
         assert!(jobs
             .iter()
             .all(|j| j.target != PollTarget::Scoreboard(Sport::CollegeFootball)));
-        assert_eq!(
-            jobs.iter()
-                .filter(|j| j.target == PollTarget::Pregame)
-                .count(),
-            1
-        );
-        let again = p.due(3_000, &engine);
-        assert!(again.iter().all(|j| j.target != PollTarget::Pregame));
+        assert!(jobs.iter().all(|j| j.target != PollTarget::Pregame));
         assert!(p
             .due(16_500, &engine)
             .iter()
@@ -2002,10 +2537,10 @@ mod tests {
 
     #[test]
     fn live_poller_takes_new_intervals_without_a_rebuild() {
-        let fx = include_str!("../fixtures/cfbd/scoreboard.json");
+        let fx = include_str!("../fixtures/espn/scoreboard.json");
         let mut engine = Engine::new(EngineMode::Live, EngineConfig::default());
-        let adapter = CfbdAdapter::new(Secret::new("test-key-not-real"));
-        let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0), 120);
+        let adapter = EspnAdapter::new(true);
+        let mut p = LivePoller::new(Box::new(adapter), slate_query_for(0));
         assert_eq!(p.poll_intervals(), (15_000, 15_000), "the old fixed values");
         let sb = |jobs: &[PollJob]| {
             jobs.iter()
@@ -2029,7 +2564,6 @@ mod tests {
         assert!(sb(&p.due(7_000, &engine)));
         assert!(!sb(&p.due(9_000, &engine)));
         assert!(sb(&p.due(12_000, &engine)));
-        assert!(p.used_this_month() > 120, "the month's count is kept");
     }
 
     #[test]
@@ -2047,6 +2581,7 @@ mod tests {
             (1_000, 15_000, 15_000, 0)
         );
         assert_eq!(d.big_moment_hold_ms, 15_000);
+        assert_eq!(d.auto_layout_settle_ms, 8_000);
         let v = serde_json::to_value(&d).unwrap();
         for k in [
             "breakCheckMs",
@@ -2054,6 +2589,7 @@ mod tests {
             "playsPollMs",
             "bigMomentHoldMs",
             "defaultStreamDelayMs",
+            "autoLayoutSettleMs",
         ] {
             assert!(v.get(k).is_some(), "{k}");
         }
@@ -2088,6 +2624,16 @@ mod tests {
         assert_eq!(cfg.breaks.check_interval_ms, 2_500);
         assert_eq!(cfg.director.big_moment.hold_ms, 30_000);
         assert_eq!(cfg.director.latency.default_stream_delay_ms, 45_000);
+        let waited = d
+            .patched(&serde_json::json!({"autoLayoutSettleMs": 90_000}))
+            .unwrap();
+        assert_eq!(waited.auto_layout_settle_ms, 60_000);
+        assert_eq!(
+            waited.engine_config().director.auto_layout.settle_ms,
+            60_000
+        );
+        let missing: Prefs = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(missing.auto_layout_settle_ms, 8_000);
         let b = p.budget_config();
         assert_eq!(
             (b.scoreboard_interval_ms, b.plays_interval_ms),
@@ -2162,11 +2708,8 @@ mod tests {
     #[test]
     fn unconfigured_adapter_makes_no_calls() {
         let engine = Engine::new(EngineMode::Live, EngineConfig::default());
-        let mut p = LivePoller::new(
-            Box::new(CfbdAdapter::new(Secret::new(""))),
-            slate_query_for(0),
-            0,
-        );
+        // ESPN before the personal-use notice is acknowledged.
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(false)), slate_query_for(0));
         assert!(p.due(0, &engine).is_empty());
     }
 

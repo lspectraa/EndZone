@@ -1,4 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
 import { breakdown, snapshot } from '../test/fixtures';
 import { Rail } from './Rail';
 
@@ -22,25 +24,29 @@ function show(over: Partial<Parameters<typeof Rail>[0]> = {}) {
 }
 
 describe('Rail director list', () => {
-  it('lists tiles in director order with their reasons and no score', () => {
+  it('lists tiles in director order with their reasons and scores', () => {
     const { container } = show();
     const list = screen.getByRole('heading', { name: /Director/ }).parentElement?.querySelector('ol');
     expect(list).toBeTruthy();
     const rows = within(list as HTMLElement).getAllByRole('listitem');
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toHaveAccessibleName('CWT–IWS: Live — CWT two-minute drill, featured');
+    expect(rows[0]).toHaveAccessibleName(
+      '1. NCAA Football · CWT–IWS: Two-minute drill, Q4 2:11, score 112.5, featured',
+    );
     expect(rows[0]).toHaveClass('on', 'r-late');
-    expect(rows[0]).toHaveTextContent('Live — CWT two-minute drill');
-    expect(screen.queryByText('113')).toBeNull();
-    expect(container.querySelector('.dl-bar')).toBeNull();
-    expect(container.querySelector('.dl-v')).toBeNull();
-    expect(screen.getByText('Ranked by what is happening · no score shown')).toBeInTheDocument();
+    expect(rows[1]).toHaveTextContent('Upset alert, Q3 8:15');
+    expect(container.querySelectorAll('.dl-bar')).toHaveLength(3);
+    expect(container.querySelectorAll('.dl-v').item(0)).toHaveTextContent('112.5');
+    expect(container.querySelectorAll('.dl-v').item(1)).toHaveTextContent('70.0');
+    expect(container.querySelectorAll('.dl-v').item(2)).toHaveTextContent('12.0');
+    expect(rows[0]).not.toHaveAttribute('title');
+    expect(screen.getByText('next up, in order')).toBeInTheDocument();
   });
 
-  it('marks a highlight, an early switch and garbage time', () => {
+  it('marks a highlight, an early switch and garbage time, in words', () => {
     const snap = snapshot();
     const scores = [
-      snap.scores[1]!,
+      { ...snap.scores[1]!, content: 'highlight_or_replay' as const, anticipation: true },
       {
         ...snap.scores[0]!,
         tile: 3,
@@ -53,53 +59,64 @@ describe('Rail director list', () => {
       },
     ];
     show({ scores, featured: 1 });
-    const hl = screen.getByRole('listitem', { name: /^ERU–LKS/ });
+    const hl = screen.getByRole('listitem', { name: /ERU–LKS/ });
     expect(hl).toHaveAccessibleName(
-      'ERU–LKS: Highlight — ERU upset in progress, highlight, coming up, featured',
+      '1. NCAA Football · ERU–LKS: Upset alert, Q3 8:15 · highlight · coming up, score 70.0, featured',
     );
-    expect(within(hl).getByText('Highlight')).toBeInTheDocument();
-    expect(within(hl).getByText('Coming up')).toBeInTheDocument();
-    const gt = screen.getByRole('listitem', { name: /^LKS–ERU/ });
-    expect(within(gt).getByText('Garbage time')).toBeInTheDocument();
+    const gt = screen.getByRole('listitem', { name: /Best available/ });
+    expect(gt).toHaveTextContent('garbage time');
+    expect(gt).toHaveTextContent('4.0');
   });
 
-  it('says a tile in break is excluded, with no score', () => {
+  it('says a tile in break is in a break, and still shows its score', () => {
     show();
-    const row = screen.getByRole('listitem', { name: /^SAM–HPU/ });
-    expect(row).toHaveAccessibleName('SAM–HPU: excluded, Break');
+    const row = screen.getByRole('listitem', { name: /SAM–HPU/ });
+    expect(row).toHaveAccessibleName('3. NCAA Football · SAM–HPU: In a break, score 12.0');
     expect(row).toHaveClass('ex');
-    expect(within(row).getByText('Break')).toBeInTheDocument();
+    expect(row).toHaveTextContent('12.0');
   });
 
-  it('shows the reason on every scored row and no score tooltip', () => {
-    const { container } = show();
-    const why = [...container.querySelectorAll('.dl-why')].map((e) => e.textContent);
-    expect(why).toEqual([
-      'Live — CWT two-minute drill',
-      'Highlight — ERU upset in progressHighlightComing up',
-      'Break',
-    ]);
-    expect(screen.getByRole('listitem', { name: /^CWT–IWS/ })).not.toHaveAttribute('title');
-  });
-
-  it('says the order is by what is happening, with no score shown', () => {
-    show();
-    expect(screen.getByText('Ranked by what is happening · no score shown')).toBeInTheDocument();
+  it('says how the order works without the cut numbers', () => {
+    show({ lookahead: true });
+    expect(screen.getByText(/Ranked by what is happening now/)).toBeInTheDocument();
+    expect(screen.getByText(/looks ahead/)).toBeInTheDocument();
     expect(screen.queryByText(/A cut needs/)).toBeNull();
-    expect(screen.queryByText(/Min dwell|red-zone lock/i)).toBeNull();
+    expect(screen.queryByText(/×0.55/)).toBeNull();
   });
 
   it("calls soccer's only intermission the pause before extra time", () => {
     const snap = snapshot();
-    const games = snap.games.map((g, i) => (i === 0 ? { ...g, sport: 'soccer' as const, status: 'intermission' as const } : g));
+    const games = snap.games.map((g, i) =>
+      i === 0 ? { ...g, sport: 'soccer' as const, status: 'intermission' as const } : g,
+    );
     show({ games });
     const row = screen.getAllByRole('listitem')[0]!;
     expect(row).toHaveTextContent('Before extra time');
   });
 
-  it('never shows the director score or its label', () => {
-    const { container } = show();
-    expect(screen.queryByText('Director score')).toBeNull();
-    for (const r of snapshot().scores) expect(container.textContent ?? '').not.toContain(String(r.score));
+  it('opens news by id', async () => {
+    const onOpen = vi.fn();
+    const user = userEvent.setup();
+    show({
+      onOpen,
+      news: [
+        {
+          id: 'n1',
+          source: 'placeholder',
+          builtin: false,
+          headline: 'Ember Ridge’s walk-on QB has three total TDs',
+          at: 640_000,
+          image: null,
+          sport: null,
+          teams: [],
+          gameId: null,
+          yourTeam: false,
+          onTile: null,
+          alsoIn: 0,
+        },
+      ],
+    });
+    await user.click(screen.getByRole('button', { name: /Ember Ridge/ }));
+    expect(onOpen).toHaveBeenCalledWith('n1');
   });
 });

@@ -25,20 +25,25 @@ export interface SportSection {
 export function boardFor(sport: Sport | undefined): Board {
   switch (sport) {
     case 'pro_football':
-      return { sport: 'Football', league: 'Pro', favoriteId: 'pro_football', order: 1 };
+      return { sport: 'Football', league: 'NFL', favoriteId: 'pro_football', order: 1 };
     case 'college_basketball':
-      return { sport: 'Basketball', league: 'College', favoriteId: 'college_basketball', order: 1.5 };
+      return {
+        sport: 'Basketball',
+        league: "NCAA Men's Basketball",
+        favoriteId: 'college_basketball',
+        order: 1.5,
+      };
     case 'basketball':
-      return { sport: 'Basketball', league: 'Pro', favoriteId: 'pro_basketball', order: 2 };
+      return { sport: 'Basketball', league: 'NBA', favoriteId: 'pro_basketball', order: 2 };
     case 'hockey':
-      return { sport: 'Hockey', league: 'Pro', favoriteId: 'hockey', order: 3 };
+      return { sport: 'Hockey', league: 'NHL', favoriteId: 'hockey', order: 3 };
     case 'soccer':
-      return { sport: 'Soccer', league: 'Pro', favoriteId: 'soccer', order: 3.5 };
+      return { sport: 'Soccer', league: 'Premier League', favoriteId: 'soccer', order: 3.5 };
     case 'baseball':
-      return { sport: 'Baseball', league: 'Pro', favoriteId: 'baseball', order: 4 };
+      return { sport: 'Baseball', league: 'MLB', favoriteId: 'baseball', order: 4 };
     case 'college_football':
     case undefined:
-      return { sport: 'Football', league: 'College', favoriteId: 'college_football', order: 0 };
+      return { sport: 'Football', league: 'NCAA Football', favoriteId: 'college_football', order: 0 };
     default: {
       const never: never = sport;
       return never;
@@ -101,8 +106,22 @@ function stillAhead(game: GameView, now: number): boolean {
   return sameLocalDay(game.startsAt, now);
 }
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** College and pro football. A snapshot with no sport is college football. */
+function isFootball(sport: GameView['sport']): boolean {
+  return sport == null || sport === 'college_football' || sport === 'pro_football';
+}
+
+/** A football kickoff more than seven days from now stays off the home board. */
+function footballWithinWeek(game: GameView, now: number): boolean {
+  if (!isFootball(game.sport) || game.startsAt == null) return true;
+  return game.startsAt - now <= WEEK_MS;
+}
+
 /** Home page: games that are on, finals from this slate, and upcoming games. Postponements and
- * scheduled games from an earlier day stay off. The ticker uses `showsOnHome` and skips these. */
+ * scheduled games from an earlier day stay off. A football game more than seven days away stays
+ * off too. The ticker uses `showsOnHome` and skips these. */
 export function showsOnBoard(game: GameView, now = Date.now()): boolean {
   switch (game.status) {
     case 'in_progress':
@@ -112,7 +131,7 @@ export function showsOnBoard(game: GameView, now = Date.now()): boolean {
     case 'final':
       return onThisSlate(game, now);
     case 'scheduled':
-      return stillAhead(game, now);
+      return stillAhead(game, now) && footballWithinWeek(game, now);
     case 'postponed':
       return false;
     default: {

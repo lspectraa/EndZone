@@ -28,7 +28,6 @@ import { Box, SectionHead } from './parts';
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const ADD_ONLY_SAVES = 'Add only saves. Nothing starts playing.';
-export const AUTHORIZED = 'Only add sources you’re authorized to use.';
 
 const KIND_TITLE: Record<DetectedKind, string> = {
   m3u_text: 'It’s a playlist',
@@ -180,15 +179,16 @@ export function SourcesSection({ bridge, total, games = [], onOpenDelay, onSumma
     if (state) onSummary?.(sourcesSummary(entries));
   }, [state, entries, onSummary]);
 
-  // The Undo toast counts down; when it runs out the removal is final.
-  useEffect(() => {
-    if (pending.length === 0) return;
-    const t = setInterval(() => setTick((n) => n + 1), 1000);
-    return () => clearInterval(t);
-  }, [pending.length]);
   const t = now();
   const liveUndo = pending.filter((p) => p.expiresAt > t);
   void tick;
+  // The Undo toast counts down; when it runs out the removal is final. The clock stops with
+  // the last live toast; `pending` itself is only refreshed by the next command (Dec 8 E10).
+  useEffect(() => {
+    if (liveUndo.length === 0) return;
+    const id = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [liveUndo.length]);
 
   const run = async (f: () => Promise<SourcesState | void>) => {
     setErr(null);
@@ -322,10 +322,6 @@ export function SourcesSection({ bridge, total, games = [], onOpenDelay, onSumma
               'Settings → Stream delay'
             )}
             . To watch a game, go to Live. This section only manages sources.
-          </p>
-          <p className="auth">
-            <b>{AUTHORIZED}</b> EndZone never bypasses DRM; protected services open in their own window and
-            the director only focuses, mutes and resizes them.
           </p>
         </div>
       </div>
@@ -503,7 +499,7 @@ const CARDS: [EntryKind, string, string][] = [
   ['tuner', 'Antenna tuner', 'Its address on your network, like 192.168.1.20.'],
 ];
 
-function AddBox({
+export function AddBox({
   bridge,
   empty,
   onSaved,
@@ -1249,7 +1245,13 @@ function ChannelsView({
                           autoFocus
                           maxLength={80}
                           onChange={(x) => setRenaming({ ...renaming, name: x.target.value })}
-                          onKeyDown={(x) => x.key === 'Escape' && setRenaming(null)}
+                          onKeyDown={(x) => {
+                            if (x.key !== 'Escape') return;
+                            // Handled here: back must not also close the view.
+                            x.preventDefault();
+                            x.stopPropagation();
+                            setRenaming(null);
+                          }}
                         />
                         <small className="hint">was “{renaming.was}”</small>
                       </form>

@@ -6,8 +6,15 @@ import type {
   Command,
   CommandResult,
   DetectedKind,
+  DisplayMode,
   EntryChange,
+  FeedCheck,
+  FeedStatusView,
+  GameDetail,
   FoundStream,
+  NewsPage,
+  NewsQuery,
+  RosterTeam,
   LinearChannel,
   ManifestRead,
   SaveSourceRequest,
@@ -17,12 +24,15 @@ import type {
   TestVerdict,
   UiSnapshot,
 } from '../types';
+import type { PadSnapshot } from '../lib/input/gamepad';
 import { BridgeError, type Bridge } from './types';
 
 /** What to say when this platform's capability doesn't grant a command (desktop-only, phone-only). */
 const NOT_HERE: Record<string, string> = {
   open_provider_window: 'Provider windows open in the desktop app.',
   save_state_now: 'Desktop updates are only in the desktop app.',
+  get_display_mode: 'Game Mode detection is in the desktop app.',
+  window_mode: 'Fullscreen isn’t available here',
   mobile_media: 'Phone features are only in the Android app.',
 };
 
@@ -53,6 +63,15 @@ export function saveStateNow(): Promise<void> {
   return call('save_state_now');
 }
 
+/**
+ * App fullscreen for the main window (desktop only). Reads the frame, enters or leaves OS
+ * fullscreen, or puts a saved frame back. Game fullscreen does not call enter or leave.
+ * Not a general window API.
+ */
+export function windowMode(args: Record<string, unknown>): Promise<unknown> {
+  return call('window_mode', args);
+}
+
 /** Desktop bridge: the Rust engine runs in the shell and emits `snapshot` events. */
 export class TauriBridge implements Bridge {
   readonly kind = 'tauri' as const;
@@ -80,7 +99,7 @@ export class TauriBridge implements Bridge {
   saveSettings(patch: Partial<Settings>): Promise<Settings> {
     return call('save_settings', { patch });
   }
-  setSecret(kind: 'cfbd' | 'youtube', value: string): Promise<Settings> {
+  setSecret(kind: 'youtube', value: string): Promise<Settings> {
     return call('set_secret', { kind, value });
   }
   retryData(): Promise<void> {
@@ -134,7 +153,9 @@ export class TauriBridge implements Bridge {
   findStreams(query: string): Promise<FoundStream[]> {
     return call('find_streams', { query });
   }
-  testStream(target: { sourceId: string } | { url: string; headers: [string, string][] }): Promise<TestVerdict> {
+  testStream(
+    target: { sourceId: string } | { url: string; headers: [string, string][] },
+  ): Promise<TestVerdict> {
     return 'sourceId' in target
       ? call('test_stream', { sourceId: target.sourceId, url: null, headers: null })
       : call('test_stream', { sourceId: null, url: target.url, headers: target.headers });
@@ -166,10 +187,66 @@ export class TauriBridge implements Bridge {
   findAnother(tile: number): Promise<number> {
     return call('find_another_stream', { tile });
   }
+  getNews(query?: NewsQuery): Promise<NewsPage> {
+    return call('get_news', { query: query ?? null });
+  }
+  teamCatalog(): Promise<RosterTeam[]> {
+    return call('team_catalog');
+  }
+  getFeeds(): Promise<FeedStatusView[]> {
+    return call('get_feeds');
+  }
+  checkFeed(url: string): Promise<FeedCheck> {
+    return call('check_feed', { url });
+  }
+  refreshNews(feedId?: string): Promise<void> {
+    return call('refresh_news', { feedId: feedId ?? null });
+  }
+  openNews(id: string): Promise<void> {
+    return call('open_news', { id });
+  }
+  gameDetail(gameId: string): Promise<GameDetail | null> {
+    return call('game_detail', { gameId });
+  }
   openExternal(url: string): Promise<void> {
     return call('open_external', { url });
   }
   openProviderWindow(tile: number, url: string): Promise<void> {
     return call('open_provider_window', { tile, url });
+  }
+  displayMode(): Promise<DisplayMode> {
+    return call('get_display_mode');
+  }
+  /** Minimized or hidden desktop window (the shell's `window-away` event; ez-006). */
+  onWindowAway(cb: (away: boolean) => void): () => void {
+    let unlisten: (() => void) | null = null;
+    let closed = false;
+    void listen<boolean>('window-away', (e) => cb(e.payload === true)).then(
+      (u) => {
+        if (closed) u();
+        else unlisten = u;
+      },
+      () => undefined,
+    );
+    return () => {
+      closed = true;
+      unlisten?.();
+    };
+  }
+  /** Native controllers (desktop shell). The phone never sends the event. */
+  onPads(cb: (pads: PadSnapshot[]) => void): () => void {
+    let unlisten: (() => void) | null = null;
+    let closed = false;
+    void listen<PadSnapshot[]>('pads', (e) => cb(Array.isArray(e.payload) ? e.payload : [])).then(
+      (u) => {
+        if (closed) u();
+        else unlisten = u;
+      },
+      () => undefined,
+    );
+    return () => {
+      closed = true;
+      unlisten?.();
+    };
   }
 }

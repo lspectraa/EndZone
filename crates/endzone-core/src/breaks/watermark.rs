@@ -175,6 +175,17 @@ impl WatermarkTracker {
         self.signal(now, u64::MAX)
     }
 
+    /// The first frame after the samples stopped for a while (ez-006): the smoothing starts
+    /// over, so a tag or a mark seen before the gap does not carry into the frames after it.
+    /// Whether this stream's mark leaves for commercials is a fact about the stream and stays.
+    pub fn restart(&mut self) {
+        *self = Self {
+            break_gone: self.break_gone,
+            break_up: self.break_up,
+            ..Self::default()
+        };
+    }
+
     /// One sample taken during a commercial: whether the learned network mark was on screen
     /// (`None`: no mark learned, or the frame can't tell).
     pub fn note_break_sample(&mut self, mark_up: Option<bool>) {

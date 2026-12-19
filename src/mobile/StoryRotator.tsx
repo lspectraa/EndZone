@@ -5,11 +5,12 @@ import { storyFor } from '../lib/story';
 const FACES = ['Score', 'Situation', 'Key numbers'] as const;
 
 /** One story card with three faces. It does not advance when motion is reduced or the card is held. */
-export function StoryRotator({ game, spoilerFree }: { game: GameView; spoilerFree: boolean }) {
+export function StoryRotator({ game }: { game: GameView }) {
   const [face, setFace] = useState(0);
   const [held, setHeld] = useState(false);
-  const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const story = storyFor(game, { spoilerFree });
+  const reduced =
+    typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const story = storyFor(game);
   const bodies = [story.head, story.line, story.stat ?? story.line];
   useEffect(() => {
     if (reduced || held) return;

@@ -1,8 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop",
-  "description": "Desktop-only grants for the main window: the provider window (a second webview window for a service's own page; mobile has no second window), the app updater plus relaunch after an update (updater:default, process:default, as in Texture Manager 2), and save_state_now, which the updater calls before an install or relaunch exits the app. Android has its own APK updater commands in mobile.json.",
+  "description": "Desktop-only grants for the main window: the provider window (a second webview window for a service's own page; mobile has no second window), get_display_mode (Game Mode detection from three environment variables, the --fullscreen flag, the window's fullscreen state), window_mode (multiview OS fullscreen: read the frame, enter or leave fullscreen, restore the previous frame), the app updater plus relaunch after an update (updater:default, process:default, as in Texture Manager 2), and save_state_now, which the updater calls before an install or relaunch exits the app. Android has its own APK updater commands in mobile.json. This is not a general window API.",
   "platforms": ["linux", "macOS", "windows"],
   "windows": ["main"],
-  "permissions": ["allow-open-provider-window", "allow-save-state-now", "updater:default", "process:default"]
+  "permissions": [
+    "allow-open-provider-window",
+    "allow-save-state-now",
+    "allow-get-display-mode",
+    "allow-window-mode",
+    "updater:default",
+    "process:default"
+  ]
 }

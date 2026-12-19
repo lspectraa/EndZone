@@ -2,13 +2,15 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import type { GameView } from '../types';
 import { sportLabel, wpPercents } from '../lib/format';
 import type { HeroPick } from '../lib/hero';
+import type { FavoriteTeam } from '../lib/favorites';
 import { gameReason } from '../lib/recommend';
 import { themeFor } from '../lib/sportTheme';
-import { safeLogoSrc } from '../lib/teamLogo';
+import { BOARD_ART } from '../lib/thumb/sizes';
 import { SituationBar } from './SituationBar';
 import { SportIcon } from './SportIcon';
-import { SportMotif } from './SportMotif';
-import { TeamLogo } from './TeamLogo';
+import { useItemMenu } from './useItemMenu';
+import { MarqueeArt } from './live/MarqueeArt';
+import { gameMenu } from './live/menus';
 
 /**
  * Show a "Just scored" chip in the hero after a score lands on screen (the mockup's concept chip).
@@ -19,13 +21,19 @@ const JUST_SCORED_MS = 12_000;
 
 interface Props {
   pick: HeroPick;
-  spoilerFree: boolean;
   pending: boolean;
   /** Included in the home selection, so this game can go to the multiview with others. */
   selected?: boolean;
   onPlay: (game: GameView) => void;
   onWatch: () => void;
   onToggleSelect?: (game: GameView) => void;
+  /** For the card's menu (right-click, the ContextMenu key, hold A): the teams' stars. */
+  favorites?: readonly FavoriteTeam[];
+  onToggleTeam?: (team: FavoriteTeam) => void;
+  /** The card's menu: the game sheet. */
+  onOpen?: (game: GameView) => void;
+  /** Stadium and city, from the game summary. */
+  venue?: string | null;
 }
 
 /** Checkbox a home surface uses to add a game to the multiview batch. */
@@ -40,6 +48,7 @@ export function SelectMark({
 }) {
   return (
     <label className="sel">
+      {/* A, Enter and Space all tick it (useControllerInput); the card's menu has it too. */}
       <input type="checkbox" checked={selected} aria-label={`Select ${title}`} onChange={onToggle} />
       {/* Both words stay in the layout so the control is always as wide as "Selected". */}
       <span className="sel-word" aria-hidden="true">
@@ -97,27 +106,31 @@ function useScoreFlash(game: GameView) {
 /**
  * Featured-game hero, drawn as in the Floodlight mockup: the court split diagonally in the two
  * teams' colours (from the data feed) with an amber slash, logo slots, huge scores, a callout, a
- * field strip and the win-probability bar. Spoiler-free blanks scores and win probability.
+ * field strip and the win-probability bar.
  */
 export function Hero({
   pick,
-  spoilerFree,
+
   pending,
   selected = false,
   onPlay,
   onWatch,
   onToggleSelect,
+  favorites = [],
+  onToggleTeam,
+  onOpen,
+  venue = null,
 }: Props) {
   const { game: g, tile, program } = pick;
+  const menuProps = useItemMenu();
   const flash = useScoreFlash(g);
   const name = `${g.away.name} at ${g.home.name}`;
   const paused = pausedWord(g.status);
-  const hide = spoilerFree || !!g.scorePending;
+  const hide = !!g.scorePending;
   const theme = themeFor(g.sport);
-  const channel = g.broadcasts?.[0];
   const wp = hide ? null : wpPercents(g);
   const zone = hide ? null : g.redZone ? 'Red zone' : g.scoringPosition ? 'Scoring position' : null;
-  const reason = gameReason(g, spoilerFree)
+  const reason = gameReason(g)
     .split(' · ')
     .filter((b) => b && b !== zone)
     .join(' · ');
@@ -130,7 +143,6 @@ export function Hero({
       <div
         key={flashing ? `${side}-${flash.key}` : side}
         className={`score ${side === 'away' ? 'a' : 'h'}${trail(n, other)}${flashing ? ' flash' : ''}`}
-        data-spoiler="score"
       >
         {hide ? '–' : n}
       </div>
@@ -141,75 +153,79 @@ export function Hero({
   const callout = hide ? paused || '' : g.situationLabel.trim() || paused || g.clockLabel;
   const headingId = `hero-${g.id}`;
   return (
-    <article className={`feat sp-${theme}`} aria-labelledby={headingId} style={style} data-game={g.id}>
-      <div className="pa" aria-hidden="true" />
-      <div className="ph" aria-hidden="true" />
-      <SportMotif theme={theme} />
-      <Ghost side="a" src={g.away.logo} />
-      <Ghost side="h" src={g.home.logo} />
-      <div className="shade" aria-hidden="true" />
-      <div className="slash" aria-hidden="true" />
-      <div className="hd">
-        <span className="spk">
-          <SportIcon sport={sportLabel(g.sport)} />
-          {sportLabel(g.sport)}
-        </span>
-        {channel ? <span className="tag">{channel}</span> : null}
-        {zone ? <span className="tag">▲ {zone}</span> : null}
-        {reason ? <span className="tag amber">{reason}</span> : null}
-        {paused ? <span className="tag paper">{paused}</span> : null}
-        {JUST_SCORED_CHIP && flash.justScored && !hide ? (
-          <span className="tag concept">Just scored</span>
-        ) : null}
-        <span className="clk">{g.clockLabel}</span>
-      </div>
-      {(['away', 'home'] as const).map((side) => {
-        const t = side === 'away' ? g.away : g.home;
-        const nick = t.shortName && t.shortName !== t.name ? t.shortName : null;
-        return (
-          <div key={side} className={`team ${side === 'away' ? 'a' : 'h'}`}>
-            <TeamLogo team={t} size={104} sticker />
-            <div className="nm">
-              <b>
-                {t.rank ? <sup>{t.rank}</sup> : null}
-                {t.name}
-              </b>
-              {nick ? <small>{nick}</small> : null}
-            </div>
-          </div>
-        );
-      })}
-      {score('away')}
-      {score('home')}
-      <div className="callout">
-        <div className="box">{callout}</div>
-        <small>{where}</small>
-      </div>
-      <div className="bot">
-        <div>
-          <h2 className="sr-only" id={headingId}>
-            {program ? 'On program' : 'Top pick'}: {name}
-          </h2>
-          <SituationBar game={g} spoilerFree={spoilerFree} />
-          {wp ? (
-            <div
-              className="fwp"
-              role="img"
-              aria-label={`Win probability ${g.away.abbr} ${wp.away}%, ${g.home.abbr} ${wp.home}%`}
-            >
-              <span aria-hidden="true">
-                {g.away.abbr} <b>{wp.away}%</b>
-              </span>
-              <span className="bar" aria-hidden="true">
-                <i style={{ width: `${wp.away}%`, background: g.away.color }} />
-                <i style={{ width: `${wp.home}%`, background: g.home.color }} />
-              </span>
-              <span aria-hidden="true">
-                <b>{wp.home}%</b> {g.home.abbr}
-              </span>
-            </div>
-          ) : null}
+    <article
+      className={`feat billboard sp-${theme}`}
+      aria-labelledby={headingId}
+      style={style}
+      data-game={g.id}
+      {...menuProps(() =>
+        gameMenu({
+          game: g,
+          live: true,
+          watching: tile != null,
+          pending,
+          selected,
+          favorites,
+          onPlay,
+          onGoWatch: onWatch,
+          onToggleSelect,
+          onToggleTeam,
+          onOpen,
+        }),
+      )}
+    >
+      <div className="bb-copy">
+        <h2 className="sr-only" id={headingId}>
+          {program ? 'On program' : 'Top pick'}: {name}
+        </h2>
+        <p className="bb-where">{where}</p>
+        <p className="bb-match" aria-hidden="true">
+          <b>{g.away.abbr}</b>
+          <span>at</span>
+          <b>{g.home.abbr}</b>
+        </p>
+        <div className="bb-score">
+          {score('away')}
+          <span className="bb-dash">–</span>
+          {score('home')}
         </div>
+        <p className="bb-names">
+          <span>{g.away.name}</span>
+          <span>{g.home.name}</span>
+        </p>
+        {venue ? <p className="bb-venue">{venue}</p> : null}
+        <div className="hd">
+          <span className="spk">
+            <SportIcon sport={sportLabel(g.sport)} />
+            {sportLabel(g.sport)}
+          </span>
+          {zone ? <span className="tag">▲ {zone}</span> : null}
+          {reason ? <span className="tag amber">{reason}</span> : null}
+          {paused ? <span className="tag paper">{paused}</span> : null}
+          {JUST_SCORED_CHIP && flash.justScored && !hide ? (
+            <span className="tag concept">Just scored</span>
+          ) : null}
+          <span className="clk">{callout}</span>
+        </div>
+        <SituationBar game={g} />
+        {wp ? (
+          <div
+            className="fwp"
+            role="img"
+            aria-label={`Win probability ${g.away.abbr} ${wp.away}%, ${g.home.abbr} ${wp.home}%`}
+          >
+            <span aria-hidden="true">
+              {g.away.abbr} <b>{wp.away}%</b>
+            </span>
+            <span className="bar" aria-hidden="true">
+              <i style={{ width: `${wp.away}%`, background: g.away.color }} />
+              <i style={{ width: `${wp.home}%`, background: g.home.color }} />
+            </span>
+            <span aria-hidden="true">
+              <b>{wp.home}%</b> {g.home.abbr}
+            </span>
+          </div>
+        ) : null}
         <div className="act">
           {onToggleSelect ? (
             <SelectMark title={name} selected={selected} onToggle={() => onToggleSelect(g)} />
@@ -232,18 +248,9 @@ export function Hero({
           )}
         </div>
       </div>
+      <div className="bb-art">
+        <MarqueeArt game={g} width={BOARD_ART.w} height={BOARD_ART.h} chrome={false} />
+      </div>
     </article>
-  );
-}
-
-/** Big faded copy of a team's logo behind its half of the hero; nothing when there is no logo. */
-function Ghost({ side, src }: { side: 'a' | 'h'; src?: string | null }) {
-  const url = safeLogoSrc(src);
-  const [broken, setBroken] = useState<string | null>(null);
-  if (!url || broken === url) return null;
-  return (
-    <div className={`ghost ${side}`} aria-hidden="true">
-      <img src={url} alt="" decoding="async" onError={() => setBroken(url)} />
-    </div>
   );
 }

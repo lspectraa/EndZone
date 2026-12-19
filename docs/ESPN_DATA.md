@@ -10,9 +10,10 @@ The adapter is still opt-in and off by default, labelled personal use only.
 
 ## Boards
 
-The favorites list turns on one board per sport. College football's path is fixed. Every other
-path is the slug the scoreboard header returned for that league id. A path typed in Settings
-replaces the built-in one.
+The favorites list turns on one board per sport. With no favorites, every board below is polled.
+Each path is built in (the slug the scoreboard header returned for that league id). A path typed
+in Settings replaces that sport's built-in path. Learning a path is only for a board whose
+built-in path a test has turned off.
 
 | Sport | League id | Path the header returned | Query |
 |---|---|---|---|
@@ -63,10 +64,10 @@ reads these and ignores the rest.
 | `team.logo`, `team.logoDark` | Both https URLs on the scoreboard. `logos[]` was absent there. | `logoDark` first, then a `logos[]` entry with rel `dark`, then `logo`. A summary header's `logos[]` (rel `full`/`dark`) is not what this parser reads. |
 | `team.id`, abbreviation, display name, color | Present | Team identity and the monogram fallback colors. |
 | `team.conferenceId` | A number as a string (`"23"`). Not a name. | Not used. Conference chips stay empty for these US boards. Names live on a groups request the app does not make. |
-| `leagues[0].abbreviation` | Present on every board. | Soccer only: both teams' conference becomes that abbreviation ("Premier League", "MLS", "Ligue 1", "English FA Cup", "Eredivisie"), so the conference chip can filter a typed soccer board. |
+| `leagues[0].abbreviation` | Present on every board. | Every board: the game's `league`, the name on Home's league chips and sections (a name in code is only the fallback when a feed sends none). Soccer also: both teams' conference becomes that abbreviation ("Premier League", "MLS", "Ligue 1", "English FA Cup", "Eredivisie"), so the conference chip can filter a typed soccer board. |
 | `broadcasts[].names` | e.g. `["CBS"]`, `["SEC Network"]` | Broadcast labels. `geoBroadcasts` is a parallel list and is not read. |
 | `situation` | See each sport. | Down, distance, yards to go, red zone, possession team id, and `lastPlay.probability.homeWinPercentage` (0–1) when those keys exist. |
-| `competitions[].odds` | Often present: provider name, `details`, `spread`, `overUnder`, moneylines. Sometimes `[null]`. | Not parsed. There is no odds field on the game or in the UI. |
+| `competitions[].odds` | Often present: provider name, `details`, `spread`, `overUnder`, moneylines. Sometimes `[null]`. | The first usable row fills `Game.pregame` for the Upset alert. `spread` is the home point spread (negative = home favoured) and is kept for football and basketball captions. A moneyline (structured, or a `details` token with \|n\| ≥ 100) sets the win probability and is devigged when both sides have one. A null or unreadable row leaves no favorite. |
 | `season.type` | US sports: number 2 regular, 3 postseason. Soccer: a season id such as 14308, not 2 or 3. | 2 and 3 only. Soccer stays unset, so playoff stakes do not apply to a cup. |
 | `season.year` | 2026 for football, 2027 for the 2026-27 college basketball season. | Not used to build the request. |
 | `competitions[].details[]` | Soccer events (cards, goals). | Yellow and red flags, with the team id. Not read for other sports. |
@@ -159,7 +160,7 @@ The college week was 9 finals and 1 final in overtime (period 5). Pro football w
 (1:00, 4:05, 4:25, Sunday night, Monday night) and 1 final. `situation` was null on all of
 them, so down, distance, red zone and possession were not re-checked live. The parser still
 reads those keys; the synthetic scoreboard covers them. Broadcasts and odds were present on
-the scheduled pro games. Odds stay unused.
+the scheduled pro games. Odds fill the pregame favorite.
 
 ### Hockey
 
@@ -177,16 +178,28 @@ a score, and a note "World Series - Game 2". One game on the board, so it is not
 
 ## Summaries
 
-`GET {root}/{path}/summary?event={id}` is polled for football only (`plays_request_for` returns
-nothing for the other sports). The others were fetched once to see the shape, not wired in.
+`GET {root}/{path}/summary?event={id}` is polled for football with the plays, and the same body
+now also fills `GameDetail` (box score, leaders, scoring plays, venue). For basketball and hockey
+it is fetched only while the stats panel is open (`game_detail` lease: 60 s desktop, 120 s phone
+on Wi-Fi, 180 s on mobile data in the foreground). Soccer and baseball are not wired in.
 
 | Sport | Shape | Win probability | Used |
 |---|---|---|---|
 | College and pro football | `drives.previous[].plays[]` plus `winprobability[]` of `homeWinPercentage`, `tiePercentage`, `playId` | Present on the finals (197 and 178 plays) | Yes. The play's period, clock, type text, start down / distance / yards to the end zone, and the start team id match `SummaryPlay`. The header competitor `id` is the team id. |
-| College basketball | Flat `plays[]` (113), not drives. `winprobability` present. | Present | No. Polling every game's summary would spend the poll budget, and the play list is not the football shape. |
+| College basketball | Flat `plays[]` (113), not drives. `winprobability` present. | Present | Detail only, on demand (box score, leaders; runs derived from scoring entries of `plays[]`). |
 | Soccer | `keyEvents`, commentary, box score, details. No `winprobability` key. | Absent | No |
-| Pro basketball | `predictor`. `winprobability` was an empty list on a scheduled game. | Empty that day | No |
-| Hockey | No `winprobability` key. | Absent | No |
+| Pro basketball | `predictor`. `winprobability` was an empty list on a scheduled game. | Empty that day | Detail only, on demand (box score, leaders; runs derived from scoring entries of `plays[]`). |
+| Hockey | No `winprobability` key. | Absent | Detail only, on demand (goals with strength from `plays[]`; goalie saves). |
+
+Keys `detail.rs` reads, confirmed against the trimmed fixtures recorded on 2026-12-10
+(`summary-detail-college-football.json` 7 363 bytes, `summary-detail-pro-basketball.json`
+41 738 bytes, `summary-detail-hockey.json` 5 789 bytes; each under 60 KB):
+
+| Sport | Box score | Leaders | Timeline |
+|---|---|---|---|
+| Football | `totalYards`, `netPassingYards`, `rushingYards`, `firstDowns`, `thirdDownEff`, `fourthDownEff`, `turnovers` (lower), `totalPenaltiesYards` (lower), `possessionTime`. No sacks row | passing, rushing, receiving | `scoringPlays` |
+| Basketball | `fieldGoalPct`, `threePointFieldGoalsMade-threePointFieldGoalsAttempted`, `freeThrowsMade-freeThrowsAttempted`, `totalRebounds`, `assists`, `turnovers` (lower), `steals`, `blocks`, `pointsInPaint`, `fastBreakPoints` | points, rebounds, assists | runs derived from scoring plays (8 or more, at most 2 against) |
+| Hockey | `shotsTotal`, power play as goals/opportunities, `faceoffPercent`, `hits`, `blockedShots`, `giveaways` (lower), `takeaways` | points, goals, assists, plus saves from the goalies block | goals, strength Even / PP / SH |
 
 The college basketball summary header has `timeoutsAvailable: false` and, per team, `fouls`
 (all zeros, `bonusState: "NONE"`), `timeoutsRemaining: 0` and `possession: false` while the
@@ -206,4 +219,4 @@ scoreboard's separate made and attempted counts. The app keeps reading the score
 | Situation bar | Football situation was not live. College basketball has no possession. | No down and distance from this day's football. No "ball", shot clock, run or foul row from college basketball. |
 | Win probability | On the live college basketball last play, and on football summaries | The director can use the college basketball number. It is not printed as a caption. |
 | Odds | On most boards | Not shown. |
-| Director score | Computed in the core for a tiled game | Shown only in the game sheet, with the reason and the factors. The missing college basketball possession means the last-shot factor will not appear for those games. |
+| Director score | Computed in the core for a tiled game | Shown on the director panel and in the game sheet, with the reason and the factors. The missing college basketball possession means the last-shot factor will not appear for those games. |

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns="http://purl.org/rss/1.0/"
+         xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel rdf:about="https://news.example/rdf">
+<title>Example desk</title>
+<link>https://news.example/rdf</link>
+</channel>
+<item rdf:about="https://news.example/rdf/1">
+<title>Fictional State edges Example Tech in overtime</title>
+<link>https://news.example/rdf/1</link>
+<dc:creator>A. Reporter</dc:creator>
+<dc:date>2026-12-11T15:04:05Z</dc:date>
+</item>
+</rdf:RDF>

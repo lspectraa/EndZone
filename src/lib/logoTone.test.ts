@@ -20,8 +20,8 @@ describe('logo tone', () => {
   });
 
   it('returns mid when the canvas is missing', async () => {
-    expect(await measureTone('data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7')).toBe(
-      'mid',
-    );
+    expect(
+      await measureTone('data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'),
+    ).toBe('mid');
   });
 });
