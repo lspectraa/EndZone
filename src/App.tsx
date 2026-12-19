@@ -139,6 +139,14 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       return true;
     }
   });
+  // Multiview only. The LIVE plate hides the score row so the grid takes that height.
+  const [liveBanner, setLiveBanner] = useState(() => {
+    try {
+      return localStorage.getItem('endzone.liveBanner') !== '0';
+    } catch {
+      return true;
+    }
+  });
   const landed = useRef(false);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -399,6 +407,13 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
       // The layout still follows the button for this session.
     }
   }, [railOpen]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('endzone.liveBanner', liveBanner ? '1' : '0');
+    } catch {
+      // The banner still follows the button for this session.
+    }
+  }, [liveBanner]);
   useEffect(() => bridge.subscribe(setSnap), [bridge]);
   useEffect(() => {
     if (!snap || landed.current) return;
@@ -1134,8 +1149,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   return (
     <div
       className={`app${rm ? ' rm' : ''}${railOpen ? '' : ' rail-off'}${
-        input.active === 'pad' ? ' nav-pad' : ''
-      }${hintsOn ? ' hints-on' : ''}`}
+        screen === 'watch' && !liveBanner ? ' ticker-off' : ''
+      }${input.active === 'pad' ? ' nav-pad' : ''}${hintsOn ? ' hints-on' : ''}`}
       data-theme="floodlight"
       data-fullscreen={gameFullscreen ? '1' : undefined}
       data-app-fullscreen={appFullscreen ? '1' : undefined}
@@ -1157,12 +1172,16 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         onMinimize={chrome.minimize}
         onToggleMaximize={chrome.toggleMaximize}
         onClose={chrome.close}
+        liveBanner={liveBanner}
+        onToggleLiveBanner={screen === 'watch' ? () => setLiveBanner((on) => !on) : undefined}
       />
-      <Ticker
-        games={games.filter((g) => showsOnHome(g))}
-        featuredGame={featuredTile?.gameId ?? null}
-        reducedMotion={rm}
-      />
+      {(screen !== 'watch' || liveBanner) && (
+        <Ticker
+          games={games.filter((g) => showsOnHome(g))}
+          featuredGame={featuredTile?.gameId ?? null}
+          reducedMotion={rm}
+        />
+      )}
       {screen === 'feeds' ? (
         <FeedsPage
           bridge={bridge}

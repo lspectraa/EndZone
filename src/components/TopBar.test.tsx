@@ -23,6 +23,43 @@ function bar(screenName: 'home' | 'watch' | 'news' | 'feeds' = 'watch') {
 }
 
 describe('TopBar', () => {
+  it('the LIVE plate toggles the score banner on the multiview', () => {
+    const onToggleLiveBanner = vi.fn();
+    const { rerender } = render(
+      <TopBar
+        mode="demo"
+        sourceCount={0}
+        onSources={() => undefined}
+        onSettings={() => undefined}
+        onHome={() => undefined}
+        onWatch={() => undefined}
+        onNews={() => undefined}
+        screen="watch"
+        railOpen
+        onToggleRail={() => undefined}
+        liveBanner
+        onToggleLiveBanner={onToggleLiveBanner}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Hide live scores' }));
+    expect(onToggleLiveBanner).toHaveBeenCalledOnce();
+    rerender(
+      <TopBar
+        mode="demo"
+        sourceCount={0}
+        onSources={() => undefined}
+        onSettings={() => undefined}
+        onHome={() => undefined}
+        onWatch={() => undefined}
+        onNews={() => undefined}
+        screen="home"
+        railOpen
+        onToggleRail={() => undefined}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /live scores/i })).toBeNull();
+  });
+
   it('three nav items with aria-current', () => {
     bar('watch');
     const nav = screen.getByRole('navigation', { name: 'Screens' });

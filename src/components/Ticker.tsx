@@ -117,6 +117,7 @@ export function Ticker({
   const items = games.map((g) => <Item key={g.id} g={g} on={g.id === featuredGame} />);
   return (
     <div
+      id="live-scores"
       className={`ticker${fits ? ' fits' : ''}`}
       role="region"
       aria-label="Live scores"

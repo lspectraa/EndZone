@@ -4,6 +4,13 @@ import type { EngineMode } from '../types';
 import { GearIcon, PlugIcon } from './icons';
 import { WindowControls } from './WindowControls';
 
+/** The multiview score banner's plate. The mark is the visible word; the others name the toggle. */
+const LIVE_BANNER = {
+  mark: 'Live',
+  hide: 'Hide live scores',
+  show: 'Show live scores',
+} as const;
+
 export type AppScreen = 'home' | 'watch' | 'news' | 'feeds';
 
 interface Props {
@@ -24,6 +31,9 @@ interface Props {
   onMinimize?: () => void;
   onToggleMaximize?: () => void;
   onClose?: () => void;
+  /** Multiview: the LIVE plate shows or hides the score banner. Omitted on the other screens. */
+  liveBanner?: boolean;
+  onToggleLiveBanner?: () => void;
 }
 
 export function TopBar(p: Props) {
@@ -59,6 +69,18 @@ export function TopBar(p: Props) {
         </span>
         <span className="sub">local multiview</span>
       </div>
+      {p.onToggleLiveBanner ? (
+        <button
+          type="button"
+          className="live-plate"
+          aria-expanded={p.liveBanner === true}
+          aria-controls="live-scores"
+          aria-label={p.liveBanner ? LIVE_BANNER.hide : LIVE_BANNER.show}
+          onClick={p.onToggleLiveBanner}
+        >
+          {LIVE_BANNER.mark}
+        </button>
+      ) : null}
       {p.mode === 'demo' && (
         <span className="mode-chip" title="No sources or data key yet: showing a fictional demo slate">
           Demo

@@ -387,6 +387,26 @@
   letter-spacing: 0.06em;
   clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
 }
+/* On the multiview the plate is a real button, so the painted word would double it. */
+[data-theme='floodlight'] .app:has(.live-plate) .ticker::before {
+  content: none;
+}
+[data-theme='floodlight'] .live-plate {
+  background: var(--amber);
+  color: var(--amber-ink);
+  font: 900 15px var(--f-disp);
+  transition:
+    background calc(var(--k) * 0.16s),
+    transform calc(var(--k) * 0.12s) var(--ease);
+}
+[data-theme='floodlight'] .live-plate:hover,
+[data-theme='floodlight'] .live-plate:focus-visible {
+  background: var(--amber-2);
+}
+[data-theme='floodlight'] .live-plate:active {
+  background: var(--amber-deep);
+  transform: scale(0.97);
+}
 [data-theme='floodlight'] .ticker .track {
   padding-left: 76px;
 }

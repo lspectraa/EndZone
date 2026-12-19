@@ -81,6 +81,25 @@ kbd {
     'ticker'
     'stage';
 }
+/* Multiview with the score banner hidden: that row is gone, so the grid grows into it. */
+.app.ticker-off {
+  grid-template-rows: var(--top-h) minmax(0, 1fr);
+  grid-template-areas:
+    'top top'
+    'stage rail';
+}
+.app.ticker-off.rail-off {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    'top'
+    'stage';
+}
+.app[data-fullscreen='1'].ticker-off {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: 'stage';
+}
 /* Game fullscreen: the grid fills the window. Chrome stays mounted so exit puts it back.
    This does not change the OS window (app fullscreen). */
 .app[data-fullscreen='1'] {
@@ -101,10 +120,14 @@ kbd {
 .app[data-fullscreen='1'] .update-banner {
   top: 12px;
 }
+.app.ticker-off:not([data-fullscreen='1']) .update-banner {
+  top: calc(var(--top-h) + 12px);
+}
 
 /* ---------- top bar ---------- */
 .top {
   grid-area: top;
+  position: relative;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -112,6 +135,48 @@ kbd {
   padding: 0 14px;
   border-bottom: 1px solid var(--line);
   background: var(--chrome);
+}
+/* The LIVE plate hangs into the score row. Hiding that row pulls it back into this bar. */
+.live-plate {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  height: var(--ticker-h);
+  margin: 0;
+  padding: 0 22px 0 16px;
+  border: 0;
+  background: var(--amber, var(--acc));
+  color: var(--amber-ink, var(--on-acc));
+  font: 900 15px var(--f-disp, var(--f-ui));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  transform-origin: left center;
+  transition:
+    background calc(var(--k, 1) * 0.16s),
+    transform calc(var(--k, 1) * 0.12s) var(--ease, ease);
+}
+.live-plate:hover,
+.live-plate:focus-visible {
+  background: var(--amber-2, var(--amber, var(--acc)));
+}
+.live-plate:active {
+  background: var(--amber-deep, var(--amber, var(--acc)));
+  transform: scale(0.97);
+}
+.app.ticker-off .live-plate {
+  position: static;
+  top: auto;
+  height: 34px;
+  align-self: center;
+  flex: none;
+  transform-origin: center;
+  /* Same lean as the title-bar plates: skewX(-12deg) on a 34px control. */
+  padding: 0 20px;
+  clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
 }
 .brand {
   display: flex;

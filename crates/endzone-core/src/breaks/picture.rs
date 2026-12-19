@@ -191,6 +191,11 @@ pub struct PictureWatch {
     /// Last accepted game clock. Unlike `screen_clock` it is kept through a commercial, so a
     /// stopped clock that comes back matches it and a promo time does not.
     game_clock: Option<u32>,
+    /// Last overtime mark shown on the player score. Kept when a later frame cannot read
+    /// the scorebug, so the clock does not jump to the feed.
+    held_ot: Option<u8>,
+    /// Last halftime mark shown on the player score. Kept the same way as `held_ot`.
+    held_half: bool,
     /// Last score read beside the game clock.
     game_score: Option<(u16, u16)>,
 }
@@ -317,14 +322,30 @@ impl PictureWatch {
         self.screen_clock
     }
 
+    /// Clock for the player score. The live read when this frame had one, otherwise the
+    /// last clock accepted from the stream.
+    pub fn display_clock_secs(&self) -> Option<u32> {
+        self.screen_clock.or(self.game_clock)
+    }
+
     /// Overtime index last read from the scorebug. `1` is the first extra period.
     pub fn screen_overtime(&self) -> Option<u8> {
         self.screen_ot
     }
 
+    /// Overtime for the player score, including the last mark when this frame missed it.
+    pub fn display_overtime(&self) -> Option<u8> {
+        self.screen_ot.or(self.held_ot)
+    }
+
     /// The scorebug read as a halftime.
     pub fn screen_halftime(&self) -> bool {
         self.screen_half
+    }
+
+    /// Halftime for the player score, including the last mark when this frame missed it.
+    pub fn display_halftime(&self) -> bool {
+        self.screen_half || self.held_half
     }
 
     /// Keep the previous clock when one sample jumps. A new period may jump, and a
@@ -604,6 +625,11 @@ impl PictureWatch {
         if bug_present == Some(true) {
             self.remember_scorebug(frame, text_hit.as_ref(), clock_secs);
         }
+        // The scorebug is up and this is not a halftime mark, so a later miss should not
+        // keep showing HALF from before the break.
+        if bug_present == Some(true) && !halftime {
+            self.held_half = false;
+        }
         if bug_present == Some(false) {
             self.screen_clock = None;
             self.clock_hold = None;
@@ -613,20 +639,25 @@ impl PictureWatch {
             self.screen_half = true;
             self.screen_clock = None;
             self.clock_hold = None;
+            self.held_half = true;
         } else if let Some(secs) = clock_secs {
             self.screen_clock = Some(secs);
             self.screen_half = false;
+            self.held_half = false;
         }
         // A clocked stream takes the period only from a frame that shows the game, and not
         // from a read whose own time jumped (the previous time was kept for it).
         let period_read = !clocked || (game_text && !kept_previous);
         if let Some(n) = overtime.filter(|_| period_read) {
             self.screen_ot = Some(n);
+            self.held_ot = Some(n);
+            self.held_half = false;
         }
         if let Some(p) = period.filter(|_| period_read) {
             self.screen_period = Some(p);
             if overtime.is_none() {
                 self.screen_ot = None;
+                self.held_ot = None;
             }
         }
         if let Some(secs) = clock_secs {

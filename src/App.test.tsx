@@ -7,6 +7,7 @@ import type { SourcesState } from './types';
 
 async function setup(snap = snapshot()) {
   localStorage.removeItem('endzone.rail');
+  localStorage.removeItem('endzone.liveBanner');
   const bridge = mockBridge(snap);
   const user = userEvent.setup();
   render(<App bridge={bridge} />);
@@ -35,6 +36,44 @@ describe('App shell', () => {
     expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
     // No skip link: the controller and the arrows move focus straight into the page.
     expect(screen.queryByRole('link', { name: 'Skip to games' })).not.toBeInTheDocument();
+  });
+
+  it('hides the live scores from the multiview and gives that height to the grid', async () => {
+    const { user } = await setup();
+    const stage = screen.getByRole('main', { name: 'Multiview grid' });
+    expect(screen.getByRole('region', { name: 'Live scores' })).toBeVisible();
+    expect(document.querySelector('.app')).not.toHaveClass('ticker-off');
+    expect(stage).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Hide live scores' }));
+    expect(screen.queryByRole('region', { name: 'Live scores' })).not.toBeInTheDocument();
+    expect(document.querySelector('.app')).toHaveClass('ticker-off');
+    expect(stage).toBeVisible();
+    expect(localStorage.getItem('endzone.liveBanner')).toBe('0');
+
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    await user.click(within(nav).getByRole('button', { name: 'Live' }));
+    expect(screen.getByRole('region', { name: 'Live scores' })).toBeVisible();
+    expect(document.querySelector('.app')).not.toHaveClass('ticker-off');
+    expect(screen.queryByRole('button', { name: /live scores/i })).toBeNull();
+
+    await user.click(within(nav).getByRole('button', { name: 'Multiview' }));
+    expect(screen.queryByRole('region', { name: 'Live scores' })).not.toBeInTheDocument();
+    expect(document.querySelector('.app')).toHaveClass('ticker-off');
+    await user.click(screen.getByRole('button', { name: 'Show live scores' }));
+    expect(screen.getByRole('region', { name: 'Live scores' })).toBeVisible();
+    expect(document.querySelector('.app')).not.toHaveClass('ticker-off');
+    expect(localStorage.getItem('endzone.liveBanner')).toBe('1');
+  });
+
+  it('remembers a hidden live banner the next time the multiview opens', async () => {
+    localStorage.setItem('endzone.liveBanner', '0');
+    const bridge = mockBridge(snapshot());
+    render(<App bridge={bridge} />);
+    await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
+    expect(screen.queryByRole('region', { name: 'Live scores' })).not.toBeInTheDocument();
+    expect(document.querySelector('.app')).toHaveClass('ticker-off');
+    expect(screen.getByRole('button', { name: 'Show live scores' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('hides the director panel so the grid uses the full width', async () => {

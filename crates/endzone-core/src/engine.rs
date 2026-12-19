@@ -184,6 +184,7 @@ pub struct TileView {
     #[serde(default)]
     pub had_audio: bool,
     /// Clock read off the scorebug, such as "Q3 12:04". Absent until a frame shows one.
+    /// After that, a frame that cannot read the clock keeps this last stream value.
     /// The score on the player uses this instead of the feed clock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen_clock: Option<String>,
@@ -594,10 +595,10 @@ fn scoring_position_now(g: &Game) -> bool {
 /// Label for the clock read off the picture. Period uses the game's sport, so a
 /// "3rd" on a football broadcast is "Q3" and on a hockey broadcast is "P3".
 fn screen_clock_label(sport: Sport, watch: &PictureWatch) -> Option<String> {
-    if watch.screen_halftime() {
+    if watch.display_halftime() {
         return Some("HALF".into());
     }
-    let prefix = if let Some(n) = watch.screen_overtime() {
+    let prefix = if let Some(n) = watch.display_overtime() {
         if n <= 1 {
             "OT".into()
         } else {
@@ -609,8 +610,9 @@ fn screen_clock_label(sport: Sport, watch: &PictureWatch) -> Option<String> {
         String::new()
     };
     // Football overtime has no clock. The mark on its own is the label.
-    let Some(secs) = watch.screen_clock_secs() else {
-        return watch.screen_overtime().map(|_| prefix);
+    // A missed read keeps the last stream clock instead of dropping back to the feed.
+    let Some(secs) = watch.display_clock_secs() else {
+        return watch.display_overtime().map(|_| prefix);
     };
     // A count-up scorebug ("67:12") reads as the minute being played.
     if sport.clock_counts_up() {
@@ -3915,6 +3917,47 @@ mod tests {
         let snap = e.tick(1_000);
         assert_eq!(snap.games[0].clock_label, "Q4 5:00");
         assert_eq!(snap.tiles[0].screen_clock.as_deref(), Some("Q3 12:04"));
+    }
+
+    #[test]
+    fn a_missed_stream_clock_keeps_the_last_read_instead_of_the_feed() {
+        let mut e = scored(24, 21);
+        for n in 0..4u64 {
+            observe_words(
+                &mut e,
+                1_000 + n * 1_000,
+                &["3RD", "12:04", "CWT", "24", "IWS", "21"],
+            );
+        }
+        let on = e.tick(5_000);
+        assert_eq!(on.games[0].clock_label, "Q4 5:00");
+        assert_eq!(on.tiles[0].screen_clock.as_deref(), Some("Q3 12:04"));
+        for n in 0..3u64 {
+            observe_words(&mut e, 6_000 + n * 1_000, &[]);
+        }
+        let missed = e.tick(9_000);
+        assert_eq!(missed.games[0].clock_label, "Q4 5:00");
+        assert_eq!(
+            missed.tiles[0].screen_clock.as_deref(),
+            Some("Q3 12:04"),
+            "a missed read keeps the last stream clock"
+        );
+        assert_eq!(
+            e.pictures.get(&0).and_then(|w| w.screen_clock_secs()),
+            None,
+            "break detection still treats the miss as a missing scorebug clock"
+        );
+        for n in 0..3u64 {
+            observe_words(
+                &mut e,
+                10_000 + n * 1_000,
+                &["3RD", "11:58", "CWT", "24", "IWS", "21"],
+            );
+        }
+        assert_eq!(
+            e.tick(13_000).tiles[0].screen_clock.as_deref(),
+            Some("Q3 11:58")
+        );
     }
 
     #[test]

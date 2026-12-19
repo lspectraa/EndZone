@@ -768,6 +768,18 @@ describe('Tile baseball bug', () => {
     );
   });
 
+  it('keeps the last stream clock on a break instead of the feed clock', () => {
+    const c = show(
+      tile(0, 'g1', {
+        screenClock: 'Q3 12:04',
+        brk: { ...liveBrk, state: 'break', muted: true },
+      }),
+      game('g1'),
+    );
+    expect(c.querySelector('.bug .qc')).toHaveTextContent('Q3 12:04 · BRK');
+    expect(c.querySelector('.bug .qc')).not.toHaveTextContent('Q4 2:11');
+  });
+
   it('adds nothing new to a football bug', () => {
     const c = show(tile(0, 'g1', { redZone: true }), game('g1'));
     expect(c.querySelector('.bug .qc')).toHaveTextContent('Q4 2:11');

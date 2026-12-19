@@ -574,7 +574,7 @@ export const Tile = forwardRef<HTMLDivElement, Props>(function Tile(p, outerRef)
         />
       )}
       {g && (
-        <Bug t={t} g={g} clock={st === 'live' || st === 'likely_break' ? t.screenClock : null} size={size} />
+        <Bug t={t} g={g} clock={st === 'final' ? null : t.screenClock} size={size} />
       )}
       {!g && (
         <div className="bug" aria-hidden="true">
