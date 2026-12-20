@@ -114,6 +114,125 @@ export function teamsForFavorites(games: GameView[], roster: readonly RosterTeam
   return groups;
 }
 
+/** Postal codes and state names a search may add to tell two schools apart. */
+const STATE_TAGS: ReadonlyArray<readonly [string, string]> = [
+  ['alabama', 'al'],
+  ['alaska', 'ak'],
+  ['arizona', 'az'],
+  ['arkansas', 'ar'],
+  ['california', 'ca'],
+  ['colorado', 'co'],
+  ['connecticut', 'ct'],
+  ['delaware', 'de'],
+  ['florida', 'fl'],
+  ['georgia', 'ga'],
+  ['hawaii', 'hi'],
+  ['idaho', 'id'],
+  ['illinois', 'il'],
+  ['indiana', 'in'],
+  ['iowa', 'ia'],
+  ['kansas', 'ks'],
+  ['kentucky', 'ky'],
+  ['louisiana', 'la'],
+  ['maine', 'me'],
+  ['maryland', 'md'],
+  ['massachusetts', 'ma'],
+  ['michigan', 'mi'],
+  ['minnesota', 'mn'],
+  ['mississippi', 'ms'],
+  ['missouri', 'mo'],
+  ['montana', 'mt'],
+  ['nebraska', 'ne'],
+  ['nevada', 'nv'],
+  ['ohio', 'oh'],
+  ['oklahoma', 'ok'],
+  ['oregon', 'or'],
+  ['pennsylvania', 'pa'],
+  ['tennessee', 'tn'],
+  ['texas', 'tx'],
+  ['utah', 'ut'],
+  ['vermont', 'vt'],
+  ['virginia', 'va'],
+  ['washington', 'wa'],
+  ['wisconsin', 'wi'],
+  ['wyoming', 'wy'],
+  ['columbia', 'dc'],
+  ['nh', 'nh'],
+  ['nj', 'nj'],
+  ['nm', 'nm'],
+  ['ny', 'ny'],
+  ['nc', 'nc'],
+  ['nd', 'nd'],
+  ['ri', 'ri'],
+  ['sc', 'sc'],
+  ['wv', 'wv'],
+];
+
+const COLLEGE_SPORTS = new Set([
+  'college_football',
+  'college_basketball',
+  'womens_college_basketball',
+]);
+
+function wordsOf(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 0);
+}
+
+function stateCode(word: string): string | null {
+  const hit = STATE_TAGS.find(([name, code]) => word === name || word === code);
+  return hit ? hit[1] : null;
+}
+
+function teamCampusTag(team: FavoriteTeam): string | null {
+  const fromName = team.name.match(/\(([A-Za-z]{2})\)/);
+  const code = fromName?.[1];
+  if (code) return code.toLowerCase();
+  const parts = wordsOf(team.name);
+  if (parts.length >= 2) {
+    const last = stateCode(parts[parts.length - 1] ?? '');
+    if (last && parts[parts.length - 1] !== parts[0]) return last;
+  }
+  return null;
+}
+
+function teamBase(team: FavoriteTeam): string {
+  const tagged = team.name.replace(/\([^)]*\)/g, ' ');
+  const parts = wordsOf(tagged);
+  if (parts.length >= 2 && stateCode(parts[parts.length - 1] ?? '')) parts.pop();
+  return parts[0] ?? '';
+}
+
+/** A search matches the name, the abbreviation, or a state tag the feed leaves off Miami. */
+export function teamMatchesQuery(
+  team: FavoriteTeam,
+  query: string,
+  slate: readonly FavoriteTeam[],
+): boolean {
+  const words = wordsOf(query);
+  if (words.length === 0) return false;
+  const hay = `${team.name} ${team.abbr}`.toLowerCase();
+  const tokens = wordsOf(hay);
+  const have = teamCampusTag(team);
+  return words.every((w) => {
+    if (tokens.includes(w) || (w.length >= 4 && hay.includes(w))) return true;
+    const tag = stateCode(w);
+    if (!tag) return false;
+    if (have) return have === tag;
+    if (!COLLEGE_SPORTS.has(team.sport)) return false;
+    const owned = slate.some(
+      (other) =>
+        other.id !== team.id && teamBase(other) === teamBase(team) && teamCampusTag(other) === tag,
+    );
+    return (
+      !owned &&
+      words.some((other) => other !== w && (tokens.includes(other) || hay.includes(other)))
+    );
+  });
+}
+
 /** Which of `teams` to draw. A search matches the name or the abbreviation. */
 export function visibleFavoriteTeams(
   teams: readonly FavoriteTeam[],
@@ -123,7 +242,7 @@ export function visibleFavoriteTeams(
 ): FavoriteTeam[] {
   const q = query.trim().toLowerCase();
   if (q) {
-    return teams.filter((t) => t.name.toLowerCase().includes(q) || t.abbr.toLowerCase().includes(q));
+    return teams.filter((t) => teamMatchesQuery(t, q, teams));
   }
   if (teams.length <= ROSTER_SHOW_ALL) return [...teams];
   return teams.filter(

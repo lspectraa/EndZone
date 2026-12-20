@@ -824,6 +824,55 @@ impl Runtime {
             .collect()
     }
 
+    /// Enabled add-ons Find streams should search, including ones with catalogs switched off.
+    pub fn addon_find_entries(&self) -> Vec<endzone_core::sources::entries::SourceEntry> {
+        self.stored
+            .session
+            .sources
+            .entries
+            .iter()
+            .filter(|e| {
+                e.enabled
+                    && e.kind == endzone_core::sources::entries::EntryKind::Addon
+                    && !e.address.is_empty()
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Manifest address and catalog channel for a Find streams catalog hit (`cat:…`).
+    pub fn catalog_stream_target(
+        &self,
+        source_id: &str,
+    ) -> Result<(String, String, String), String> {
+        let rest = source_id
+            .strip_prefix("cat:")
+            .ok_or("That stream is no longer saved")?;
+        let mut parts = rest.splitn(3, ':');
+        let entry_id = parts.next().unwrap_or("");
+        let kind = parts.next().unwrap_or("");
+        let channel_id = parts.next().unwrap_or("");
+        if entry_id.is_empty() || kind.is_empty() || channel_id.is_empty() {
+            return Err("That stream is no longer saved".into());
+        }
+        let entry = self
+            .stored
+            .session
+            .sources
+            .entry(entry_id)
+            .ok_or("That add-on is no longer saved")?;
+        if entry.kind != endzone_core::sources::entries::EntryKind::Addon
+            || entry.address.is_empty()
+        {
+            return Err("That add-on is no longer saved".into());
+        }
+        Ok((
+            entry.address.clone(),
+            kind.to_string(),
+            channel_id.to_string(),
+        ))
+    }
+
     pub fn slate_games(&self) -> Vec<endzone_core::model::Game> {
         match &self.mode {
             Mode::Live { engine, .. } => engine.slate.games().cloned().collect(),

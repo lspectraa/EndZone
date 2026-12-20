@@ -460,17 +460,47 @@ struct AddonChannel {
     description: String,
 }
 
-fn addon_channels(url: &str, off: &BTreeSet<String>) -> Result<Vec<AddonChannel>, String> {
+/// Catalogs for one game: search extras first, then matchup titles, then networks.
+fn addon_channels_for_game(
+    url: &str,
+    off: &BTreeSet<String>,
+    game: &endzone_core::model::Game,
+) -> Result<Vec<AddonChannel>, String> {
+    addon_channels_for(url, off, Some(game))
+}
+
+fn addon_channels_for(
+    url: &str,
+    off: &BTreeSet<String>,
+    game: Option<&endzone_core::model::Game>,
+) -> Result<Vec<AddonChannel>, String> {
     let client = AddonClient::from_manifest_url(url).map_err(|e| e.to_string())?;
     let body = net::fetch(&client.manifest_request())?;
     let m = addon::parse_manifest(&body).map_err(|_| "That isn't an add-on manifest")?;
     let summary = m.summary();
     let mut out = Vec::new();
-    for c in &summary.catalogs {
-        if out.len() >= MAX_CHANNELS {
-            break;
+    let mut seen = BTreeSet::new();
+    if let Some(game) = game {
+        for query in game_search_queries(game) {
+            for c in &summary.catalogs {
+                if out.len() >= MAX_CHANNELS {
+                    break;
+                }
+                if off.contains(&format!("{}/{}", c.kind, c.id)) || !c.supports_search() {
+                    continue;
+                }
+                let Ok(body) = net::fetch(&client.catalog_search(&c.kind, &c.id, &query)) else {
+                    continue;
+                };
+                let Ok(metas) = addon::parse_catalog(&body) else {
+                    continue;
+                };
+                push_addon_metas(&mut out, &mut seen, metas, &c.kind);
+            }
         }
-        // Catalogs switched off in Settings › Sources are not searched.
+    }
+    let mut networks = Vec::new();
+    for c in &summary.catalogs {
         if off.contains(&format!("{}/{}", c.kind, c.id)) {
             continue;
         }
@@ -481,23 +511,97 @@ fn addon_channels(url: &str, off: &BTreeSet<String>) -> Result<Vec<AddonChannel>
             continue;
         };
         for meta in metas {
+            let channel = addon_channel_from_meta(meta, &c.kind);
+            if game.is_some() && addon::catalog_role(&channel.name) == addon::CatalogRole::Channel {
+                networks.push(channel);
+                continue;
+            }
             if out.len() >= MAX_CHANNELS {
                 break;
             }
-            let kind = if addon::is_listable_type(&meta.kind) {
-                meta.kind
-            } else {
-                c.kind.clone()
-            };
-            out.push(AddonChannel {
-                id: meta.id,
-                kind,
-                name: meta.name,
-                description: meta.description.unwrap_or_default(),
-            });
+            if seen.insert(channel.id.clone()) {
+                out.push(channel);
+            }
+        }
+    }
+    for channel in networks {
+        if out.len() >= MAX_CHANNELS {
+            break;
+        }
+        if seen.insert(channel.id.clone()) {
+            out.push(channel);
         }
     }
     Ok(out)
+}
+
+fn game_search_queries(game: &endzone_core::model::Game) -> Vec<String> {
+    let mut out = Vec::new();
+    for team in [&game.away, &game.home] {
+        for name in [team.short_name.as_str(), team.name.as_str()] {
+            let q = name.trim();
+            if q.len() >= 2 && !out.iter().any(|have: &String| have.eq_ignore_ascii_case(q)) {
+                out.push(q.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn push_addon_metas(
+    out: &mut Vec<AddonChannel>,
+    seen: &mut BTreeSet<String>,
+    metas: Vec<addon::MetaPreview>,
+    catalog_kind: &str,
+) {
+    for meta in metas {
+        if out.len() >= MAX_CHANNELS {
+            break;
+        }
+        let channel = addon_channel_from_meta(meta, catalog_kind);
+        if seen.insert(channel.id.clone()) {
+            out.push(channel);
+        }
+    }
+}
+
+fn addon_channel_from_meta(meta: addon::MetaPreview, catalog_kind: &str) -> AddonChannel {
+    let kind = if addon::is_listable_type(&meta.kind) {
+        meta.kind
+    } else {
+        catalog_kind.to_string()
+    };
+    AddonChannel {
+        id: meta.id,
+        kind,
+        name: meta.name,
+        description: meta.description.unwrap_or_default(),
+    }
+}
+
+fn catalog_search_queries(query: &str) -> Vec<String> {
+    let mut out = vec![query.trim().to_string()];
+    let flat: String = query
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if !flat.is_empty() && !out.iter().any(|q| q.eq_ignore_ascii_case(&flat)) {
+        out.push(flat);
+    }
+    out
+}
+
+fn catalog_source_id(entry_id: &str, kind: &str, channel_id: &str) -> String {
+    format!("cat:{entry_id}:{kind}:{channel_id}")
+}
+
+fn parse_catalog_source_id(id: &str) -> Option<(&str, &str, &str)> {
+    let rest = id.strip_prefix("cat:")?;
+    let mut parts = rest.splitn(3, ':');
+    Some((parts.next()?, parts.next()?, parts.next()?))
 }
 
 struct FoundChannel {
@@ -539,7 +643,7 @@ fn rank_channels(
 ) -> Result<Vec<(String, AddonChannel)>, String> {
     let mut ranked = Vec::new();
     for (url, off) in urls {
-        let Ok(channels) = addon_channels(url, off) else {
+        let Ok(channels) = addon_channels_for_game(url, off, game) else {
             continue;
         };
         for channel in channels {
@@ -1558,9 +1662,115 @@ async fn refresh_source(state: State<'_, AppState>, id: String) -> Result<Source
 }
 
 #[tauri::command]
-fn find_streams(state: State<'_, AppState>, query: String) -> Result<Vec<FoundStream>, String> {
+async fn find_streams(
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<Vec<FoundStream>, String> {
     arg(&query, "search")?;
-    Ok(state.lock().find_streams(&query))
+    let (mut found, games, addons) = {
+        let rt = state.lock();
+        (
+            rt.find_streams(&query),
+            rt.slate_games(),
+            rt.addon_find_entries(),
+        )
+    };
+    let extra = blocking({
+        let query = query.clone();
+        move || Ok(search_addon_catalogs(&addons, &games, &query))
+    })
+    .await?;
+    for hit in extra {
+        if found
+            .iter()
+            .any(|f| f.label == hit.label && f.game_id == hit.game_id)
+        {
+            continue;
+        }
+        found.push(hit);
+        if found.len() >= endzone_core::sources::entries::MAX_FOUND {
+            break;
+        }
+    }
+    Ok(found)
+}
+
+fn search_addon_catalogs(
+    addons: &[endzone_core::sources::entries::SourceEntry],
+    games: &[endzone_core::model::Game],
+    query: &str,
+) -> Vec<FoundStream> {
+    let mut out = Vec::new();
+    for addon in addons {
+        let Ok(client) = AddonClient::from_manifest_url(&addon.address) else {
+            continue;
+        };
+        let Ok(body) = net::fetch(&client.manifest_request()) else {
+            continue;
+        };
+        let Ok(manifest) = addon::parse_manifest(&body) else {
+            continue;
+        };
+        let summary = manifest.summary();
+        let mut seen = BTreeSet::new();
+        for c in &summary.catalogs {
+            if addon.catalogs_off.contains(&format!("{}/{}", c.kind, c.id)) {
+                continue;
+            }
+            let mut metas = Vec::new();
+            if c.supports_search() {
+                for q in catalog_search_queries(query) {
+                    if let Ok(body) = net::fetch(&client.catalog_search(&c.kind, &c.id, &q)) {
+                        if let Ok(found) = addon::parse_catalog(&body) {
+                            metas.extend(found);
+                        }
+                    }
+                }
+            }
+            if let Ok(body) = net::fetch(&client.catalog_request(&c.kind, &c.id)) {
+                if let Ok(found) = addon::parse_catalog(&body) {
+                    metas.extend(found);
+                }
+            }
+            for meta in metas {
+                if !seen.insert(meta.id.clone()) {
+                    continue;
+                }
+                let description = meta.description.clone().unwrap_or_default();
+                let Some((game_id, game, reason)) =
+                    endzone_core::sources::entries::catalog_query_hit(
+                        games,
+                        query,
+                        &meta.name,
+                        &description,
+                    )
+                else {
+                    continue;
+                };
+                let kind = if addon::is_listable_type(&meta.kind) {
+                    meta.kind.clone()
+                } else {
+                    c.kind.clone()
+                };
+                out.push(FoundStream {
+                    source_id: catalog_source_id(&addon.id, &kind, &meta.id),
+                    entry_id: addon.id.clone(),
+                    entry_name: addon.name.clone(),
+                    entry_kind: EntryKind::Addon,
+                    entry_enabled: addon.enabled,
+                    label: meta.name,
+                    game_id,
+                    game,
+                    reason,
+                    pinned: false,
+                });
+                if out.len() >= endzone_core::sources::entries::MAX_FOUND {
+                    return out;
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Test a saved stream (`source_id`) or an address being edited. Only checks that it
@@ -1574,6 +1784,24 @@ async fn test_stream(
 ) -> Result<check::Verdict, String> {
     arg(source_id.as_deref().unwrap_or(""), "source id")?;
     let (url, headers) = match (source_id, url) {
+        (Some(id), _) if parse_catalog_source_id(&id).is_some() => {
+            let (manifest, kind, channel_id) = state.lock().catalog_stream_target(&id)?;
+            let loaded = blocking({
+                let manifest = manifest.clone();
+                let channel = AddonChannel {
+                    id: channel_id.clone(),
+                    kind: kind.clone(),
+                    name: channel_id,
+                    description: String::new(),
+                };
+                move || load_found(&manifest, &channel)
+            })
+            .await?;
+            match loaded.stream.kind {
+                endzone_core::model::SourceKind::StreamUrl { url, headers } => (url, headers),
+                _ => return Err("That add-on stream cannot be tested here.".into()),
+            }
+        }
         (Some(id), _) => state.lock().test_target(&id)?,
         (None, Some(url)) => (url, headers.unwrap_or_default()),
         (None, None) => return Err("Nothing to test".into()),
@@ -1582,13 +1810,50 @@ async fn test_stream(
 }
 
 #[tauri::command]
-fn pin_stream(
+async fn pin_stream(
     state: State<'_, AppState>,
     game_id: String,
     source_id: Option<String>,
 ) -> Result<SourcesState, String> {
     arg(&game_id, "game")?;
     arg(source_id.as_deref().unwrap_or(""), "source id")?;
+    let source_id = match source_id {
+        Some(id) if parse_catalog_source_id(&id).is_some() => {
+            let (manifest, kind, channel_id) = state.lock().catalog_stream_target(&id)?;
+            let loaded = blocking({
+                let manifest = manifest.clone();
+                let channel = AddonChannel {
+                    id: channel_id.clone(),
+                    kind,
+                    name: channel_id,
+                    description: String::new(),
+                };
+                move || load_found(&manifest, &channel)
+            })
+            .await?;
+            let channel_name = if loaded.stream.label.trim().is_empty() {
+                loaded.name.clone()
+            } else {
+                loaded.stream.label.clone()
+            };
+            let saved = state.lock().add_addon_stream(
+                now_ms(),
+                &loaded.stream,
+                &channel_name,
+                "",
+                &loaded.siblings,
+                false,
+                Some(&manifest),
+            )?;
+            endzone_core::sources::matching::saved_source_id(
+                &saved.sources,
+                &channel_name,
+                &loaded.stream.kind,
+            )
+            .or_else(|| saved.sources.last().map(|s| s.id.clone()))
+        }
+        other => other,
+    };
     state
         .lock()
         .pin_stream(now_ms(), &game_id, source_id.as_deref())

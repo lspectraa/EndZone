@@ -101,10 +101,6 @@ function words(s: string): string[] {
   return tokenize(s).words;
 }
 
-function tokenEq(hay: string, word: string): boolean {
-  return words(hay).some((t) => t === word.toLowerCase());
-}
-
 function tokensMatch(hay: string[], parts: string[], minLetters: number): boolean {
   const letters = parts.reduce((n, t) => n + t.length, 0);
   if (parts.length === 0 || letters < minLetters) return false;
@@ -123,44 +119,144 @@ function isCampusWord(word: string): boolean {
   return word.length === 2 && /^[a-z]+$/.test(word) && !NAME_SEPS.has(word) && !NOT_A_CAMPUS.has(word);
 }
 
+/** Postal codes and state names a stream title may print on a school. */
+const STATE_TAGS: ReadonlyArray<readonly [string, string]> = [
+  ['alabama', 'al'],
+  ['alaska', 'ak'],
+  ['arizona', 'az'],
+  ['arkansas', 'ar'],
+  ['california', 'ca'],
+  ['colorado', 'co'],
+  ['connecticut', 'ct'],
+  ['delaware', 'de'],
+  ['florida', 'fl'],
+  ['georgia', 'ga'],
+  ['hawaii', 'hi'],
+  ['idaho', 'id'],
+  ['illinois', 'il'],
+  ['indiana', 'in'],
+  ['iowa', 'ia'],
+  ['kansas', 'ks'],
+  ['kentucky', 'ky'],
+  ['louisiana', 'la'],
+  ['maine', 'me'],
+  ['maryland', 'md'],
+  ['massachusetts', 'ma'],
+  ['michigan', 'mi'],
+  ['minnesota', 'mn'],
+  ['mississippi', 'ms'],
+  ['missouri', 'mo'],
+  ['montana', 'mt'],
+  ['nebraska', 'ne'],
+  ['nevada', 'nv'],
+  ['ohio', 'oh'],
+  ['oklahoma', 'ok'],
+  ['oregon', 'or'],
+  ['pennsylvania', 'pa'],
+  ['tennessee', 'tn'],
+  ['texas', 'tx'],
+  ['utah', 'ut'],
+  ['vermont', 'vt'],
+  ['virginia', 'va'],
+  ['washington', 'wa'],
+  ['wisconsin', 'wi'],
+  ['wyoming', 'wy'],
+  ['columbia', 'dc'],
+  ['nh', 'nh'],
+  ['nj', 'nj'],
+  ['nm', 'nm'],
+  ['ny', 'ny'],
+  ['nc', 'nc'],
+  ['nd', 'nd'],
+  ['ri', 'ri'],
+  ['sc', 'sc'],
+  ['wv', 'wv'],
+];
+
+function campusToken(word: string): string | undefined {
+  const w = word.trim().toLowerCase();
+  if (!w || NOT_A_CAMPUS.has(w) || NAME_SEPS.has(w)) return undefined;
+  const state = STATE_TAGS.find(([name, code]) => w === name || w === code);
+  if (state) return state[1];
+  return isCampusWord(w) ? w : undefined;
+}
+
+function isStateTag(tag: string): boolean {
+  return STATE_TAGS.some(([name, code]) => tag === name || tag === code);
+}
+
 /** A one-word school can be four letters. A longer name keeps the six-letter floor. */
 function nameLetterMin(parts: string[]): number {
   return parts.length === 1 ? 4 : 6;
 }
 
-/** Trailing "(CW)" on a school name. */
+/** "(CW)" or "(OH)" on a school name, including a tag before the mascot. */
 function campusTag(name: string): string | undefined {
   const s = name.trim();
-  if (!s.endsWith(')')) return undefined;
-  const open = s.lastIndexOf('(');
-  if (open <= 0) return undefined;
-  const inner = s
-    .slice(open + 1, -1)
-    .trim()
-    .toLowerCase();
-  if (!isCampusWord(inner)) return undefined;
-  if (s.slice(0, open).trim().length === 0) return undefined;
-  return inner;
+  let from = 0;
+  while (from < s.length) {
+    const open = s.indexOf('(', from);
+    if (open < 0) break;
+    const close = s.indexOf(')', open + 1);
+    if (close < 0) break;
+    const code = campusToken(s.slice(open + 1, close));
+    if (code && s.slice(0, open).trim().length > 0) return code;
+    from = close + 1;
+  }
+  return undefined;
+}
+
+function trailingStateTag(name: string): string | undefined {
+  const parts = words(name);
+  if (parts.length < 2) return undefined;
+  return campusToken(parts[parts.length - 1] ?? '');
 }
 
 function campusBase(name: string): string {
   const s = name.trim();
   if (campusTag(s) == null) return s;
-  const open = s.lastIndexOf('(');
-  return s.slice(0, open).trim();
+  const open = s.indexOf('(');
+  return (open < 0 ? s : s.slice(0, open)).trim();
 }
 
-function baseKey(name: string): string {
-  return words(campusBase(name)).join(' ');
+function teamCampusTag(team: GameView['home']): string | undefined {
+  return campusTag(team.name) ?? campusTag(team.shortName ?? '') ?? trailingStateTag(team.shortName ?? '');
+}
+
+function teamBaseKey(team: GameView['home']): string {
+  const tagged = campusTag(team.name) ?? trailingStateTag(team.shortName ?? '');
+  if (tagged) {
+    const short = words(campusBase(team.shortName || team.name));
+    if (trailingStateTag(team.shortName ?? '') === tagged) short.pop();
+    if (short.length) return short.join(' ');
+  }
+  const short = words(team.shortName ?? '');
+  if (short.length === 1) return short[0] ?? '';
+  return words(campusBase(team.name)).slice(0, 1).join(' ');
+}
+
+function schoolIsCampusName(team: GameView['home']): boolean {
+  const short = words(team.shortName ?? '');
+  if (short.length === 1) return words(campusBase(team.name))[0] === short[0];
+  return short.length === 0;
 }
 
 function otherOwns(games: GameView[], team: GameView['home'], tag: string): boolean {
-  const base = baseKey(team.name);
+  const base = teamBaseKey(team);
   return games.some((g) =>
     [g.away, g.home].some(
-      (other) => other.id !== team.id && baseKey(other.name) === base && campusTag(other.name) === tag,
+      (other) => other.id !== team.id && teamBaseKey(other) === base && teamCampusTag(other) === tag,
     ),
   );
+}
+
+function campusTagFits(team: GameView['home'], tag: string, games: GameView[]): boolean {
+  const want = campusToken(tag);
+  if (!want) return true;
+  const have = teamCampusTag(team);
+  if (have) return have === want;
+  if (isStateTag(want) && !schoolIsCampusName(team)) return false;
+  return !otherOwns(games, team, want);
 }
 
 function followedByCampus(tw: TitleWords, base: string[]): string[] {
@@ -170,29 +266,30 @@ function followedByCampus(tw: TitleWords, base: string[]): string[] {
     const window = tw.words.slice(i, i + base.length);
     if (!window.every((w, j) => w === base[j])) continue;
     const next = tw.words[i + base.length];
-    if (next != null && isCampusWord(next)) out.push(next);
+    const tag = next != null ? campusToken(next) : undefined;
+    if (tag) out.push(tag);
   }
   return out;
 }
 
 /** The title puts a different campus tag on this school's base. An agreeing mention keeps it. */
 function contradicts(tw: TitleWords, team: GameView['home']): boolean {
-  const tag = campusTag(team.name);
+  const tag = teamCampusTag(team);
   if (tag == null) return false;
-  const base = words(campusBase(team.name));
+  const base = words(teamBaseKey(team) || campusBase(team.name));
   const tags = followedByCampus(tw, base);
   return tags.some((t) => t !== tag) && !tags.some((t) => t === tag);
 }
 
-function tagInTitle(tw: TitleWords, name: string): boolean {
-  const tag = campusTag(name);
+function tagInTitle(tw: TitleWords, team: GameView['home']): boolean {
+  const tag = teamCampusTag(team);
   if (tag == null) return false;
-  const base = words(campusBase(name));
+  const base = words(teamBaseKey(team) || campusBase(team.name));
   const letters = base.reduce((n, t) => n + t.length, 0) + tag.length;
   if (base.length === 0 || letters < nameLetterMin(base)) return false;
   for (let i = 0; i + base.length <= tw.words.length; i += 1) {
     const window = tw.words.slice(i, i + base.length);
-    if (window.every((w, j) => w === base[j]) && tw.words[i + base.length] === tag) return true;
+    if (window.every((w, j) => w === base[j]) && campusToken(tw.words[i + base.length] ?? '') === tag) return true;
   }
   return false;
 }
@@ -208,9 +305,10 @@ function closesName(
   if (NAME_SEPS.has(next)) return true;
   const paren = tw.paren[nextI] === true;
   const glued = tw.glued[nextI] === true;
-  if (!isCampusWord(next)) return paren;
-  if (!(paren || glued)) return false;
-  return !otherOwns(games, team, next);
+  const tag = campusToken(next);
+  if (!tag) return paren;
+  if (!(paren || glued) && !isStateTag(tag)) return false;
+  return campusTagFits(team, tag, games);
 }
 
 /**
@@ -219,7 +317,7 @@ function closesName(
  * names the untagged school, unless another school on the slate owns that tag.
  */
 function untaggedInTitle(tw: TitleWords, team: GameView['home'], games: GameView[]): boolean {
-  if (campusTag(team.name) != null) return false;
+  if (teamCampusTag(team) != null) return false;
   const base = words(team.name);
   const letters = base.reduce((n, t) => n + t.length, 0);
   if (base.length === 0 || letters < nameLetterMin(base)) return false;
@@ -253,7 +351,7 @@ function teamAcronyms(team: GameView['home']): { strong: string[]; weak: string[
   const strong: string[] = [];
   const abbr = normAcronym(team.abbr);
   if (abbr.length >= 2 && !NAME_SEPS.has(abbr)) strong.push(abbr);
-  const tag = campusTag(team.name);
+  const tag = teamCampusTag(team);
   if (tag != null && !strong.includes(tag)) strong.push(tag);
   const weak: string[] = [];
   const parts = words(campusBase(team.name)).filter((w) => !ACRONYM_SKIP.has(w));
@@ -326,21 +424,70 @@ interface Rank {
 function hit(text: string, team: GameView['home'], games: GameView[]): Hit {
   const out: Hit = { name: false, abbr: false, nick: false, prefix: false, weak: false, tags: 0 };
   const tw = tokenize(text);
-  if (tagInTitle(tw, team.name)) {
+  if (namesShorterSibling(tw, team, games)) return out;
+  if (tagInTitle(tw, team)) {
     out.name = true;
     out.tags += 1;
   } else if (untaggedInTitle(tw, team, games)) {
     out.name = true;
   }
-  if (namePrefixMatch(tw.words, team.name)) out.prefix = true;
+  if (teamCampusTag(team) == null && namePrefixMatch(tw.words, team.name)) out.prefix = true;
   const acronyms = teamAcronyms(team);
   if (acronyms.strong.some((a) => acronymInTitle(tw, a, false))) out.abbr = true;
   if (acronyms.weak.some((a) => acronymInTitle(tw, a, true))) out.weak = true;
   const nick = team.shortName?.trim() ?? '';
-  if (nick.length >= 4 && nick.toLowerCase() !== team.name.toLowerCase() && tokenEq(text, nick)) {
+  if (nick.length >= 4 && nick.toLowerCase() !== team.name.toLowerCase() && nickInTitle(tw, nick, team, games)) {
     out.nick = true;
   }
   return out;
+}
+
+function nickInTitle(tw: TitleWords, nick: string, team: GameView['home'], games: GameView[]): boolean {
+  const parts = words(nick);
+  if (parts.length === 0) return false;
+  for (let i = 0; i + parts.length <= tw.words.length; i += 1) {
+    if (!parts.every((p, j) => tw.words[i + j] === p)) continue;
+    const next = tw.words[i + parts.length];
+    if (next != null && longerSiblingContinues(tw, i, parts, team, games)) continue;
+    if (next == null) return true;
+    const tag = campusToken(next);
+    if (!tag || campusTagFits(team, tag, games)) return true;
+  }
+  return false;
+}
+
+function namesShorterSibling(tw: TitleWords, team: GameView['home'], games: GameView[]): boolean {
+  const mine = words(team.shortName?.trim() || campusBase(team.name));
+  if (mine.length < 2) return false;
+  return games.some((g) =>
+    [g.away, g.home].some((other) => {
+      if (other.id === team.id) return false;
+      const theirs = words(other.shortName?.trim() || campusBase(other.name));
+      return theirs.length < mine.length && mine.slice(0, theirs.length).every((w, i) => w === theirs[i]) && tokensMatch(tw.words, theirs, 4);
+    }),
+  );
+}
+
+function longerSiblingContinues(
+  tw: TitleWords,
+  start: number,
+  parts: string[],
+  team: GameView['home'],
+  games: GameView[],
+): boolean {
+  return games.some((g) =>
+    [g.away, g.home].some((other) => {
+      if (other.id === team.id) return false;
+      return [other.shortName ?? '', campusBase(other.name)].some((key) => {
+        const theirs = words(key);
+        return (
+          theirs.length > parts.length &&
+          parts.every((p, i) => theirs[i] === p) &&
+          theirs.every((w, i) => tw.words[start + i] === w)
+        );
+      });
+    }),
+  );
 }
 
 /** How well `text` names this game. `tags` breaks a tie toward the campus written in the title. */

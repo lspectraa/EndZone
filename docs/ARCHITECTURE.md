@@ -301,7 +301,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   paste box (also takes a dropped `.m3u` file) asks the core what was pasted and shows a preview
   before anything is saved; adding only saves. Manage views: playlist channels (search, hide,
   groups, rename, Refresh now), add-on catalogs and Configure, stream link address / "it carries"
-  / headers / Test. Find streams searches enabled sources and offers Test, Pin and Turn on. The
+  / headers / Test. Find streams searches enabled sources and add-on catalogs, including a
+  catalog `search=` extra when the add-on declares one, and offers Test, Pin and Turn on. The
   top-bar Sources button, the `S` key and a tile's Sources button open Settings here. The
   per-tile delay lives in 07 Stream delay.
 - **Stage (multiview v3, 2026-11-18).** Up to 8 tiles in seven named layouts (Focus, 1 + 3,

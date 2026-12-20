@@ -42,4 +42,28 @@ describe('favorites roster', () => {
     const found = visibleFavoriteTeams(teams, saved, onSlate, 'mesa');
     expect(found.map((t) => t.id)).toEqual(['rmc']);
   });
+
+  it('finds Miami and Ohio schools when the search adds a state tag', () => {
+    const teams: FavoriteTeam[] = [
+      { id: 'mia', name: 'Miami Hurricanes', abbr: 'MIA', sport: 'college_football' },
+      { id: 'moh', name: 'Miami (OH) RedHawks', abbr: 'M-OH', sport: 'college_football' },
+      { id: 'ohio', name: 'Ohio Bobcats', abbr: 'OHIO', sport: 'college_football' },
+      { id: 'osu', name: 'Ohio State Buckeyes', abbr: 'OSU', sport: 'college_football' },
+    ];
+    const onSlate = new Set<string>();
+    const saved: FavoriteTeam[] = [];
+    expect(visibleFavoriteTeams(teams, saved, onSlate, 'miami fl').map((t) => t.id)).toEqual(['mia']);
+    expect(visibleFavoriteTeams(teams, saved, onSlate, 'miami (fl)').map((t) => t.id)).toEqual(['mia']);
+    expect(visibleFavoriteTeams(teams, saved, onSlate, 'miami oh').map((t) => t.id)).toEqual(['moh']);
+    expect(visibleFavoriteTeams(teams, saved, onSlate, 'ohio').map((t) => t.id)).toEqual([
+      'moh',
+      'ohio',
+      'osu',
+    ]);
+    const withPros: FavoriteTeam[] = [
+      ...teams,
+      { id: 'mia-nfl', name: 'Miami Dolphins', abbr: 'MIA', sport: 'pro_football' },
+    ];
+    expect(visibleFavoriteTeams(withPros, saved, onSlate, 'miami fl').map((t) => t.id)).toEqual(['mia']);
+  });
 });

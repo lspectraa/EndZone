@@ -311,30 +311,54 @@ fn query_words(q: &str) -> Vec<String> {
 }
 
 fn game_text(g: &Game) -> String {
-    [
+    let mut parts: Vec<&str> = vec![
         &g.home.name,
         &g.home.abbr,
         &g.home.short_name,
+        &g.home.location,
         &g.away.name,
         &g.away.abbr,
         &g.away.short_name,
-    ]
-    .iter()
-    .map(|s| s.to_lowercase())
-    .collect::<Vec<_>>()
-    .join(" ")
+        &g.away.location,
+    ];
+    for alias in g.home.aliases.iter().chain(g.away.aliases.iter()) {
+        parts.push(alias);
+    }
+    parts
+        .iter()
+        .map(|s| s.to_lowercase())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
-/// Every word of the query names one of the two teams.
-fn query_names_game(words: &[String], g: &Game) -> bool {
+fn word_names_game(word: &str, text: &str, tokens: &[&str]) -> bool {
+    tokens.contains(&word) || (word.len() >= 4 && text.contains(word))
+}
+
+/// Every word of the query names one of the two teams. A state tag ("fl", "ohio")
+/// counts when it fits that school, even if the feed never prints it.
+fn query_names_game(words: &[String], g: &Game, games: &[Game]) -> bool {
     if words.is_empty() {
         return false;
     }
     let text = game_text(g);
     let tokens: Vec<&str> = text.split(|c: char| !c.is_alphanumeric()).collect();
-    words
-        .iter()
-        .all(|w| tokens.iter().any(|t| t == w) || (w.len() >= 4 && text.contains(w.as_str())))
+    let mut named = false;
+    for w in words {
+        if word_names_game(w, &text, &tokens) {
+            named = true;
+            continue;
+        }
+        if matching::is_query_campus_tag(w)
+            && [&g.away, &g.home]
+                .into_iter()
+                .any(|team| matching::campus_tag_fits(team, w, games))
+        {
+            continue;
+        }
+        return false;
+    }
+    named
 }
 
 /// How a source matched a game, in plain words.
@@ -1320,7 +1344,7 @@ impl SourceList {
                     .filter_map(move |id| self.get(id).map(|s| (e, s)))
             })
             .collect();
-        for g in games.iter().filter(|g| query_names_game(&words, g)) {
+        for g in games.iter().filter(|g| query_names_game(&words, g, games)) {
             let pin = self.pin_for(&g.id);
             let mut found: Vec<FoundStream> = ordered
                 .iter()
@@ -1355,7 +1379,11 @@ impl SourceList {
                 s.broadcast_hint.as_deref().unwrap_or("")
             )
             .to_lowercase();
-            if words.iter().all(|w| text.contains(w.as_str()))
+            let flat: String = text
+                .chars()
+                .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+                .collect();
+            if words.iter().all(|w| flat.contains(w.as_str()))
                 && listed.insert((s.id.clone(), None))
             {
                 out.push(FoundStream {
@@ -1375,6 +1403,52 @@ impl SourceList {
         out.truncate(MAX_FOUND);
         out
     }
+}
+
+/// How an add-on catalog title matches a Find streams query.
+pub fn catalog_query_hit(
+    games: &[Game],
+    query: &str,
+    title: &str,
+    description: &str,
+) -> Option<(Option<GameId>, String, String)> {
+    let words = query_words(query);
+    if words.is_empty() {
+        return None;
+    }
+    let blob = format!("{title} {description}");
+    let source = Source {
+        id: String::new(),
+        label: title.to_string(),
+        kind: SourceKind::Demo,
+        broadcast_hint: Some(title.to_string()),
+        match_text: blob.clone(),
+        origin: String::new(),
+        linear: false,
+        breaks_off: false,
+    };
+    for g in games.iter().filter(|g| query_names_game(&words, g, games)) {
+        if matching::fits_game(&source, g, games) {
+            return Some((
+                Some(g.id.clone()),
+                format!("{} at {}", g.away.name, g.home.name),
+                match_reason(&source, g),
+            ));
+        }
+    }
+    let flat: String = blob
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    if words.iter().all(|w| flat.contains(w.as_str())) {
+        return Some((
+            None,
+            String::new(),
+            format!("Name contains \u{201c}{}\u{201d}", query.trim()),
+        ));
+    }
+    None
 }
 
 #[cfg(test)]
@@ -2028,5 +2102,126 @@ mod tests {
         assert_eq!(by_name.len(), 1);
         assert!(by_name[0].reason.contains("news"));
         assert!(l.find_streams(&games, " ").is_empty());
+    }
+
+    #[test]
+    fn find_streams_accepts_a_campus_tag_the_feed_does_not_print() {
+        let mut l = SourceList::default();
+        l.add_playlist(
+            "A",
+            "",
+            &[chan(
+                "Miami (FL) vs Texas Tech",
+                "https://a.example.com/mia.m3u8",
+                Some("College Football"),
+            )],
+            0,
+        )
+        .unwrap();
+        let mut g = crate::model::test_support::game("mia");
+        g.away.name = "Texas Tech Red Raiders".into();
+        g.away.abbr = "TTU".into();
+        g.away.short_name = "Texas Tech".into();
+        g.home.name = "Miami Hurricanes".into();
+        g.home.abbr = "MIA".into();
+        g.home.short_name = "Miami".into();
+        g.home.location = "Miami".into();
+        g.away.location = "Texas Tech".into();
+        g.status = GameStatus::InProgress;
+        let found = l.find_streams(&[g], "Miami (FL)");
+        assert!(
+            found.iter().any(|f| f.game_id.as_deref() == Some("mia")),
+            "search Miami (FL) should find the Miami Hurricanes game, got {found:?}"
+        );
+    }
+
+    #[test]
+    fn find_streams_miami_fl_does_not_pick_the_dolphins() {
+        let mut l = SourceList::default();
+        l.add_playlist(
+            "A",
+            "",
+            &[
+                chan(
+                    "Miami (FL) vs Texas Tech",
+                    "https://a.example.com/mia.m3u8",
+                    Some("College Football"),
+                ),
+                chan(
+                    "Green Bay Packers vs Miami Dolphins",
+                    "https://a.example.com/nfl.m3u8",
+                    Some("NFL"),
+                ),
+            ],
+            0,
+        )
+        .unwrap();
+        let mut canes = crate::model::test_support::game("mia");
+        canes.away.name = "Texas Tech Red Raiders".into();
+        canes.away.abbr = "TTU".into();
+        canes.away.short_name = "Texas Tech".into();
+        canes.away.location = "Texas Tech".into();
+        canes.home.name = "Miami Hurricanes".into();
+        canes.home.abbr = "MIA".into();
+        canes.home.short_name = "Miami".into();
+        canes.home.location = "Miami".into();
+        canes.status = GameStatus::InProgress;
+        let mut nfl = crate::model::test_support::game("mia-gb");
+        nfl.sport = crate::model::Sport::ProFootball;
+        nfl.away.name = "Miami Dolphins".into();
+        nfl.away.abbr = "MIA".into();
+        nfl.away.short_name = "Dolphins".into();
+        nfl.away.location = "Miami".into();
+        nfl.home.name = "Green Bay Packers".into();
+        nfl.home.abbr = "GB".into();
+        nfl.home.short_name = "Packers".into();
+        nfl.home.location = "Green Bay".into();
+        nfl.status = GameStatus::Scheduled;
+        let found = l.find_streams(&[canes, nfl], "Miami (FL)");
+        assert!(
+            found.iter().any(|f| f.game_id.as_deref() == Some("mia")
+                && f.label.contains("Miami (FL) vs Texas Tech")),
+            "search Miami (FL) should find the Hurricanes stream, got {found:?}"
+        );
+        assert!(
+            found.iter().all(|f| f.game_id.as_deref() != Some("mia-gb")),
+            "search Miami (FL) should not treat the Dolphins as Miami (FL), got {found:?}"
+        );
+        let hit = catalog_query_hit(
+            &[canes_game(), dolphins_game()],
+            "Miami (FL)",
+            "Miami (FL) vs Texas Tech",
+            "Miami (FL) vs Texas Tech\nLIVE NOW",
+        );
+        assert_eq!(hit.as_ref().and_then(|h| h.0.as_deref()), Some("mia"));
+    }
+
+    fn canes_game() -> Game {
+        let mut canes = crate::model::test_support::game("mia");
+        canes.away.name = "Texas Tech Red Raiders".into();
+        canes.away.abbr = "TTU".into();
+        canes.away.short_name = "Texas Tech".into();
+        canes.away.location = "Texas Tech".into();
+        canes.home.name = "Miami Hurricanes".into();
+        canes.home.abbr = "MIA".into();
+        canes.home.short_name = "Miami".into();
+        canes.home.location = "Miami".into();
+        canes.status = GameStatus::InProgress;
+        canes
+    }
+
+    fn dolphins_game() -> Game {
+        let mut nfl = crate::model::test_support::game("mia-gb");
+        nfl.sport = crate::model::Sport::ProFootball;
+        nfl.away.name = "Miami Dolphins".into();
+        nfl.away.abbr = "MIA".into();
+        nfl.away.short_name = "Dolphins".into();
+        nfl.away.location = "Miami".into();
+        nfl.home.name = "Green Bay Packers".into();
+        nfl.home.abbr = "GB".into();
+        nfl.home.short_name = "Packers".into();
+        nfl.home.location = "Green Bay".into();
+        nfl.status = GameStatus::Scheduled;
+        nfl
     }
 }

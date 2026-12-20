@@ -102,9 +102,82 @@ pub fn match_score(source: &Source, game: &Game) -> u8 {
     match_rank(source, game, &[]).points
 }
 
-fn token_eq(hay: &str, word: &str) -> bool {
-    let want = word.to_ascii_lowercase();
-    words(hay).iter().any(|t| t == &want)
+/// Nickname as consecutive tokens. A campus tag right after it has to fit this school.
+fn nick_in_title(tw: &TitleWords, nick: &str, team: &Team, games: &[Game]) -> bool {
+    let parts = words(nick);
+    if parts.is_empty() {
+        return false;
+    }
+    tw.words.windows(parts.len()).enumerate().any(|(i, w)| {
+        if w != parts.as_slice() {
+            return false;
+        }
+        match tw.words.get(i + parts.len()) {
+            Some(_) if longer_sibling_continues(tw, i, &parts, team, games) => false,
+            Some(next) => campus_token(next)
+                .map(|tag| campus_tag_fits(team, &tag, games))
+                .unwrap_or(true),
+            None => true,
+        }
+    })
+}
+
+/// "Ohio" in "Ohio State" belongs to the longer school, not the Bobcats.
+fn longer_sibling_continues(
+    tw: &TitleWords,
+    start: usize,
+    parts: &[String],
+    team: &Team,
+    games: &[Game],
+) -> bool {
+    games.iter().any(|g| {
+        [&g.away, &g.home].into_iter().any(|other| {
+            if other.id == team.id {
+                return false;
+            }
+            [
+                other.short_name.as_str(),
+                other.location.as_str(),
+                campus_base(&other.name),
+            ]
+            .into_iter()
+            .any(|key| {
+                let theirs = words(key);
+                theirs.len() > parts.len()
+                    && theirs.starts_with(parts)
+                    && tw.words.get(start..start + theirs.len()) == Some(theirs.as_slice())
+            })
+        })
+    })
+}
+
+/// A one-word prefix of a longer feed name is not this school when another school
+/// on the slate is exactly that word ("Ohio" is not Ohio State).
+fn prefix_not_other_school(tw: &TitleWords, team: &Team, games: &[Game]) -> bool {
+    let name_parts = words(&team.name);
+    games.iter().all(|g| {
+        [&g.away, &g.home].into_iter().all(|other| {
+            if other.id == team.id {
+                return true;
+            }
+            let other_keys = [
+                other.short_name.as_str(),
+                other.location.as_str(),
+                campus_base(&other.name),
+            ];
+            other_keys.iter().all(|key| {
+                let parts = words(key);
+                if parts.is_empty() || name_parts.first() != parts.first() {
+                    return true;
+                }
+                if parts.len() == 1 {
+                    return !tokens_match(&tw.words, &parts, 4);
+                }
+                // "Ohio State" in the title is the Buckeyes, not a prefix of Ohio Bobcats.
+                tw.words.windows(parts.len()).all(|w| w != parts.as_slice())
+            })
+        })
+    })
 }
 
 fn is_dash(c: char) -> bool {
@@ -301,12 +374,92 @@ fn name_prefix_match(hay: &[String], name: &str) -> bool {
 /// Parentheticals that mark picture quality or a language, not a second campus.
 const NOT_A_CAMPUS: &[&str] = &["hd", "sd", "en", "cc", "tv", "uk", "us"];
 
+/// US state and DC names, with the postal code a stream title usually prints.
+const STATE_TAGS: &[(&str, &str)] = &[
+    ("alabama", "al"),
+    ("alaska", "ak"),
+    ("arizona", "az"),
+    ("arkansas", "ar"),
+    ("california", "ca"),
+    ("colorado", "co"),
+    ("connecticut", "ct"),
+    ("delaware", "de"),
+    ("florida", "fl"),
+    ("georgia", "ga"),
+    ("hawaii", "hi"),
+    ("idaho", "id"),
+    ("illinois", "il"),
+    ("indiana", "in"),
+    ("iowa", "ia"),
+    ("kansas", "ks"),
+    ("kentucky", "ky"),
+    ("louisiana", "la"),
+    ("maine", "me"),
+    ("maryland", "md"),
+    ("massachusetts", "ma"),
+    ("michigan", "mi"),
+    ("minnesota", "mn"),
+    ("mississippi", "ms"),
+    ("missouri", "mo"),
+    ("montana", "mt"),
+    ("nebraska", "ne"),
+    ("nevada", "nv"),
+    ("ohio", "oh"),
+    ("oklahoma", "ok"),
+    ("oregon", "or"),
+    ("pennsylvania", "pa"),
+    ("tennessee", "tn"),
+    ("texas", "tx"),
+    ("utah", "ut"),
+    ("vermont", "vt"),
+    ("virginia", "va"),
+    ("washington", "wa"),
+    ("wisconsin", "wi"),
+    ("wyoming", "wy"),
+    ("columbia", "dc"),
+    ("nh", "nh"),
+    ("nj", "nj"),
+    ("nm", "nm"),
+    ("ny", "ny"),
+    ("nc", "nc"),
+    ("nd", "nd"),
+    ("ri", "ri"),
+    ("sc", "sc"),
+    ("wv", "wv"),
+];
+
+fn is_state_tag(tag: &str) -> bool {
+    STATE_TAGS
+        .iter()
+        .any(|(name, code)| tag == *name || tag == *code)
+}
+
 /// Two letters that disambiguate two schools sharing a name ("Ember" and "Ember (CW)").
 fn is_campus_word(word: &str) -> bool {
     word.len() == 2
         && word.bytes().all(|c| c.is_ascii_alphabetic())
         && !NAME_SEPS.contains(&word)
         && !NOT_A_CAMPUS.contains(&word)
+}
+
+/// Canonical campus tag for a token: a postal code, a state name, or a two-letter campus.
+fn campus_token(word: &str) -> Option<String> {
+    let w = word.trim().to_ascii_lowercase();
+    if w.is_empty() || NOT_A_CAMPUS.contains(&w.as_str()) || NAME_SEPS.contains(&w.as_str()) {
+        return None;
+    }
+    if let Some((_, code)) = STATE_TAGS
+        .iter()
+        .find(|(name, code)| w == *name || w == *code)
+    {
+        return Some((*code).to_string());
+    }
+    is_campus_word(&w).then_some(w)
+}
+
+/// True when `word` is a campus tag in a search query ("fl", "florida", "oh").
+pub(crate) fn is_query_campus_tag(word: &str) -> bool {
+    campus_token(word).is_some()
 }
 
 /// A one-word school can be four letters. A longer name keeps the six-letter floor so a
@@ -319,23 +472,34 @@ fn name_letter_min(parts: &[String]) -> usize {
     }
 }
 
-/// Trailing "(CW)" on a school name. Empty when the name has no campus tag.
+/// "(CW)" or "(OH)" on a school name, including a tag before the mascot
+/// ("Miami (OH) RedHawks"). Empty when the name has no campus tag.
 fn campus_tag(name: &str) -> Option<String> {
     let s = name.trim();
-    let close = s.rfind(')')?;
-    if close + 1 != s.len() {
+    let mut from = 0;
+    while let Some(rel) = s[from..].find('(') {
+        let open = from + rel;
+        let Some(rel_close) = s[open + 1..].find(')') else {
+            break;
+        };
+        let close = open + 1 + rel_close;
+        if let Some(code) = campus_token(&s[open + 1..close]) {
+            if !s[..open].trim().is_empty() {
+                return Some(code);
+            }
+        }
+        from = close + 1;
+    }
+    None
+}
+
+/// "Miami OH" / "Miami Ohio": a trailing state on a short name, with a school word before it.
+fn trailing_state_tag(name: &str) -> Option<String> {
+    let parts = words(name);
+    if parts.len() < 2 {
         return None;
     }
-    let open = s[..close].rfind('(')?;
-    let inner = s[open + 1..close].trim().to_ascii_lowercase();
-    if !is_campus_word(&inner) {
-        return None;
-    }
-    let before = s[..open].trim();
-    if before.is_empty() {
-        return None;
-    }
-    Some(inner)
+    campus_token(parts.last()?)
 }
 
 fn campus_base(name: &str) -> &str {
@@ -343,27 +507,108 @@ fn campus_base(name: &str) -> &str {
     if campus_tag(s).is_none() {
         return s;
     }
-    let open = s.rfind('(').unwrap_or(s.len());
+    let open = s.find('(').unwrap_or(s.len());
     s[..open].trim()
 }
 
-fn base_key(name: &str) -> String {
-    words(campus_base(name)).join(" ")
+fn team_campus_tag(team: &Team) -> Option<String> {
+    campus_tag(&team.name)
+        .or_else(|| campus_tag(&team.location))
+        .or_else(|| campus_tag(&team.short_name))
+        .or_else(|| trailing_state_tag(&team.short_name))
+        .or_else(|| trailing_state_tag(&team.location))
+}
+
+fn location_base_key(team: &Team) -> String {
+    if team.location.trim().is_empty() {
+        return String::new();
+    }
+    let base = campus_base(&team.location);
+    trailing_state_tag(base)
+        .map(|_| {
+            let mut parts = words(base);
+            parts.pop();
+            parts.join(" ")
+        })
+        .unwrap_or_else(|| words(base).join(" "))
+}
+
+fn short_base_key(team: &Team) -> String {
+    if team.short_name.trim().is_empty() {
+        return String::new();
+    }
+    let short = team.short_name.trim();
+    if let Some(tag) = campus_tag(short).or_else(|| trailing_state_tag(short)) {
+        let mut parts = words(campus_base(short));
+        if trailing_state_tag(short).as_deref() == Some(tag.as_str()) {
+            parts.pop();
+        }
+        if !parts.is_empty() {
+            return parts.join(" ");
+        }
+    }
+    words(campus_base(short)).join(" ")
+}
+
+/// True when the feed names this school by its campus ("Miami", "Ohio"), not by a
+/// mascot whose city happens to be Miami ("Dolphins").
+fn school_is_campus_name(team: &Team) -> bool {
+    let loc = location_base_key(team);
+    let short = short_base_key(team);
+    if !short.is_empty() && !loc.is_empty() {
+        return short == loc || short.starts_with(&loc) || loc.starts_with(&short);
+    }
+    if !short.is_empty() {
+        return words(campus_base(&team.name)).starts_with(&words(&short));
+    }
+    if !loc.is_empty() {
+        return words(campus_base(&team.name)).starts_with(&words(&loc));
+    }
+    true
+}
+
+fn team_base_key(team: &Team) -> String {
+    let loc = location_base_key(team);
+    let short = short_base_key(team);
+    if school_is_campus_name(team) {
+        if !loc.is_empty() {
+            return loc;
+        }
+        if !short.is_empty() {
+            return short;
+        }
+    } else if !short.is_empty() {
+        return short;
+    }
+    words(campus_base(&team.name)).join(" ")
 }
 
 /// Another school on the slate uses this base name with this campus tag.
 fn other_owns(games: &[Game], team: &Team, tag: &str) -> bool {
-    let base = base_key(&team.name);
+    let base = team_base_key(team);
     games.iter().any(|g| {
         [&g.away, &g.home].into_iter().any(|other| {
             other.id != team.id
-                && base_key(&other.name) == base
-                && campus_tag(&other.name).as_deref() == Some(tag)
+                && team_base_key(other) == base
+                && team_campus_tag(other).as_deref() == Some(tag)
         })
     })
 }
 
-fn followed_by_campus<'a>(tw: &'a TitleWords, base: &[String]) -> Vec<&'a str> {
+/// A campus tag in the title agrees with this school, or names the untagged school
+/// when no other school on the slate owns that tag.
+pub(crate) fn campus_tag_fits(team: &Team, tag: &str, games: &[Game]) -> bool {
+    let Some(want) = campus_token(tag) else {
+        return true;
+    };
+    match team_campus_tag(team) {
+        Some(have) => have == want,
+        None if is_state_tag(&want) && !school_is_campus_name(team) => false,
+        None => !other_owns(games, team, &want),
+    }
+}
+
+fn followed_by_campus(tw: &TitleWords, base: &[String]) -> Vec<String> {
     tw.words
         .windows(base.len())
         .enumerate()
@@ -372,23 +617,32 @@ fn followed_by_campus<'a>(tw: &'a TitleWords, base: &[String]) -> Vec<&'a str> {
                 return None;
             }
             let next = tw.words.get(i + base.len())?;
-            is_campus_word(next).then_some(next.as_str())
+            campus_token(next)
         })
         .collect()
+}
+
+fn team_match_base(team: &Team) -> Vec<String> {
+    let key = team_base_key(team);
+    if key.is_empty() {
+        words(campus_base(&team.name))
+    } else {
+        key.split_whitespace().map(str::to_string).collect()
+    }
 }
 
 /// The title puts a different campus tag on this school's base ("Ember (ER)" is not "Ember (CW)").
 /// An agreeing mention keeps the title: the two campuses can play each other.
 fn contradicts(tw: &TitleWords, team: &Team) -> bool {
-    let Some(tag) = campus_tag(&team.name) else {
+    let Some(tag) = team_campus_tag(team) else {
         return false;
     };
-    let base = words(campus_base(&team.name));
+    let base = team_match_base(team);
     if base.is_empty() {
         return false;
     }
     let tags = followed_by_campus(tw, &base);
-    tags.iter().any(|t| *t != tag) && !tags.iter().any(|t| *t == tag)
+    tags.iter().any(|t| t != &tag) && !tags.iter().any(|t| t == &tag)
 }
 
 fn hint_contradicts(hint: &str, game: &Game) -> bool {
@@ -397,17 +651,23 @@ fn hint_contradicts(hint: &str, game: &Game) -> bool {
 }
 
 /// Base name immediately followed by this school's campus tag, in parentheses or not.
-fn tag_in_title(tw: &TitleWords, name: &str) -> bool {
-    let Some(tag) = campus_tag(name) else {
+fn tag_in_title(tw: &TitleWords, team: &Team) -> bool {
+    let Some(tag) = team_campus_tag(team) else {
         return false;
     };
-    let base = words(campus_base(name));
+    let base = team_match_base(team);
     let letters: usize = base.iter().map(|t| t.len()).sum::<usize>() + tag.len();
     if base.is_empty() || letters < name_letter_min(&base) {
         return false;
     }
     tw.words.windows(base.len()).enumerate().any(|(i, w)| {
-        w == base.as_slice() && tw.words.get(i + base.len()).is_some_and(|n| n == &tag)
+        w == base.as_slice()
+            && tw
+                .words
+                .get(i + base.len())
+                .and_then(|n| campus_token(n))
+                .as_deref()
+                == Some(tag.as_str())
     })
 }
 
@@ -417,21 +677,18 @@ fn closes_name(tw: &TitleWords, next_i: usize, next: &str, games: &[Game], team:
         return true;
     }
     let paren = tw.paren.get(next_i).copied().unwrap_or(false);
-    let glued = tw.glued.get(next_i).copied().unwrap_or(false);
-    if !is_campus_word(next) {
+    let Some(tag) = campus_token(next) else {
         return paren;
-    }
-    if !(paren || glued) {
-        return false;
-    }
-    !other_owns(games, team, next)
+    };
+    // "Miami FL" and "Miami (FL)" both put the state on the school.
+    campus_tag_fits(team, &tag, games)
 }
 
 /// The school name, ended by versus / the end of the title / a parenthetical.
 /// A campus tag in parentheses or after a dash ("Ember (ER)", "Ember-ER") still names
 /// the untagged school, unless another school on the slate owns that tag.
 fn untagged_in_title(tw: &TitleWords, team: &Team, games: &[Game]) -> bool {
-    if campus_tag(&team.name).is_some() {
+    if team_campus_tag(team).is_some() {
         return false;
     }
     let base = words(&team.name);
@@ -470,7 +727,7 @@ fn team_acronyms(team: &Team) -> Acronyms {
     if abbr.len() >= 2 && !NAME_SEPS.contains(&abbr.as_str()) {
         strong.push(abbr);
     }
-    if let Some(tag) = campus_tag(&team.name) {
+    if let Some(tag) = team_campus_tag(team) {
         if !strong.contains(&tag) {
             strong.push(tag);
         }
@@ -602,6 +859,33 @@ fn alias_acronym(alias: &str) -> Option<String> {
     }
 }
 
+/// Title names a shorter school whose name is the start of this one ("Ohio" vs Ohio State).
+fn names_shorter_sibling(tw: &TitleWords, team: &Team, games: &[Game]) -> bool {
+    let mine = words(if team.short_name.trim().is_empty() {
+        campus_base(&team.name)
+    } else {
+        team.short_name.trim()
+    });
+    if mine.len() < 2 {
+        return false;
+    }
+    games.iter().any(|g| {
+        [&g.away, &g.home].into_iter().any(|other| {
+            if other.id == team.id {
+                return false;
+            }
+            let theirs = words(if other.short_name.trim().is_empty() {
+                campus_base(&other.name)
+            } else {
+                other.short_name.trim()
+            });
+            theirs.len() < mine.len()
+                && mine.starts_with(&theirs)
+                && tokens_match(&tw.words, &theirs, 4)
+        })
+    })
+}
+
 fn name_hit(hints: &[&str], team: &Team, games: &[Game]) -> NameHit {
     let acronyms = team_acronyms(team);
     let nick = team.short_name.trim();
@@ -625,14 +909,20 @@ fn name_hit(hints: &[&str], team: &Team, games: &[Game]) -> NameHit {
     };
     for h in hints {
         let tw = tokenize(h);
-        if tag_in_title(&tw, &team.name) {
+        if names_shorter_sibling(&tw, team, games) {
+            continue;
+        }
+        if tag_in_title(&tw, team) {
             hit.name = true;
             hit.tags = hit.tags.saturating_add(1);
         } else if untagged_in_title(&tw, team, games) {
             hit.name = true;
         }
-        if name_prefix_match(&tw.words, &team.name) {
-            hit.prefix = true;
+        if team_campus_tag(team).is_none()
+            && (name_prefix_match(&tw.words, &team.name)
+                || name_prefix_match(&tw.words, campus_base(&team.name)))
+        {
+            hit.prefix = prefix_not_other_school(&tw, team, games);
         }
         if acronyms
             .strong
@@ -651,7 +941,7 @@ fn name_hit(hints: &[&str], team: &Team, games: &[Game]) -> NameHit {
                 }
             } else {
                 let stand_in = alias_stand_in(alias);
-                if tag_in_title(&tw, alias) || untagged_in_title(&tw, &stand_in, games) {
+                if tag_in_title(&tw, &stand_in) || untagged_in_title(&tw, &stand_in, games) {
                     hit.name = true;
                 }
                 if name_prefix_match(&tw.words, alias) {
@@ -659,7 +949,10 @@ fn name_hit(hints: &[&str], team: &Team, games: &[Game]) -> NameHit {
                 }
             }
         }
-        if nick.len() >= 4 && !nick.eq_ignore_ascii_case(&team.name) && token_eq(h, nick) {
+        if nick.len() >= 4
+            && !nick.eq_ignore_ascii_case(&team.name)
+            && nick_in_title(&tw, nick, team, games)
+        {
             hit.nick = true;
         }
     }
@@ -675,6 +968,11 @@ fn team_name_score(hints: &[String], game: &Game, games: &[Game]) -> (u8, u8) {
         .iter()
         .map(String::as_str)
         .filter(|h| !hint_contradicts(h, game))
+        .filter(|h| {
+            let tw = tokenize(h);
+            !names_shorter_sibling(&tw, &game.away, games)
+                && !names_shorter_sibling(&tw, &game.home, games)
+        })
         .collect();
     let away = name_hit(&usable, &game.away, games);
     let home = name_hit(&usable, &game.home, games);
@@ -2206,5 +2504,172 @@ mod tests {
         };
         assert_eq!(match_score(&tuner, &g("1", "Ch 12")), 0);
         assert!(match_score(&tuner, &g("1", "Ch 2")) >= 2);
+    }
+
+    fn espn_team(id: &str, abbr: &str, name: &str, short: &str, location: &str) -> Team {
+        let mut t = team(abbr, name);
+        t.id = id.into();
+        t.short_name = short.into();
+        t.location = location.into();
+        t
+    }
+
+    fn miami_fl_game() -> Game {
+        let mut g = game("mia-ttu");
+        g.away = espn_team(
+            "2641",
+            "TTU",
+            "Texas Tech Red Raiders",
+            "Texas Tech",
+            "Texas Tech",
+        );
+        g.home = espn_team("2390", "MIA", "Miami Hurricanes", "Miami", "Miami");
+        g
+    }
+
+    fn miami_oh_game() -> Game {
+        let mut g = game("moh-del");
+        g.away = espn_team("48", "DEL", "Delaware Blue Hens", "Delaware", "Delaware");
+        g.home = espn_team(
+            "193",
+            "M-OH",
+            "Miami (OH) RedHawks",
+            "Miami OH",
+            "Miami (OH)",
+        );
+        g
+    }
+
+    fn ohio_game() -> Game {
+        let mut g = game("ohio-ndsu");
+        g.away = espn_team("195", "OHIO", "Ohio Bobcats", "Ohio", "Ohio");
+        g.home = espn_team(
+            "2449",
+            "NDSU",
+            "North Dakota State Bison",
+            "N Dakota St",
+            "North Dakota State",
+        );
+        g
+    }
+
+    fn ohio_state_game() -> Game {
+        let mut g = game("osu-mich");
+        g.away = espn_team("130", "MICH", "Michigan Wolverines", "Michigan", "Michigan");
+        g.home = espn_team(
+            "194",
+            "OSU",
+            "Ohio State Buckeyes",
+            "Ohio State",
+            "Ohio State",
+        );
+        g
+    }
+
+    #[test]
+    fn miami_fl_and_ohio_stream_titles_match_the_right_schools() {
+        let fl = miami_fl_game();
+        let oh = miami_oh_game();
+        let bobcats = ohio_game();
+        let buckeyes = ohio_state_game();
+        let board = [fl.clone(), oh.clone(), bobcats.clone(), buckeyes.clone()];
+
+        let title = "Miami (FL) vs Texas Tech";
+        let blob = "Miami (FL) vs Texas Tech Miami (FL) vs Texas Tech LIVE NOW";
+        assert!(
+            text_matches_game(title, &fl),
+            "addon title should name Miami FL, score {}",
+            match_rank(&src("s", title, Some(title)), &fl, &board).points
+        );
+        assert!(fits_game(&src("s", blob, Some(title)), &fl, &board));
+        assert!(!fits_game(&src("s", blob, Some(title)), &oh, &board));
+
+        let oh_title = "Miami (OH) vs Delaware";
+        assert!(text_matches_game(oh_title, &oh));
+        assert!(fits_game(&src("s", oh_title, None), &oh, &board));
+        assert!(!fits_game(&src("s", oh_title, None), &fl, &board));
+        assert!(!text_matches_game(oh_title, &fl));
+
+        assert!(text_matches_game("Miami OH vs Delaware", &oh));
+        assert!(!text_matches_game("Miami OH vs Delaware", &fl));
+        assert!(text_matches_game("Miami Florida vs Texas Tech", &fl));
+        assert!(!text_matches_game("Miami Florida vs Texas Tech", &oh));
+
+        assert!(fits_game(
+            &src("s", "Ohio vs North Dakota State", None),
+            &bobcats,
+            &board
+        ));
+        assert!(!fits_game(
+            &src("s", "Ohio vs North Dakota State", None),
+            &buckeyes,
+            &board
+        ));
+        assert!(fits_game(
+            &src("s", "Ohio State vs Michigan", None),
+            &buckeyes,
+            &board
+        ));
+        assert!(!fits_game(
+            &src("s", "Ohio State vs Michigan", None),
+            &bobcats,
+            &board
+        ));
+        // The campus tag has to beat a shared nickname when the other school is named too.
+        assert!(!fits_game(
+            &src("s", "Miami (OH) vs Texas Tech", None),
+            &fl,
+            &board
+        ));
+        assert!(!fits_game(
+            &src("s", "Ohio vs Michigan", None),
+            &buckeyes,
+            &board
+        ));
+        assert!(fits_game(
+            &src("s", "Ohio vs Michigan", None),
+            &bobcats,
+            &board
+        ));
+
+        // Tonight's board also has the Dolphins, whose location is Miami.
+        let mut dolphins = game("mia-gb");
+        dolphins.sport = crate::model::Sport::ProFootball;
+        dolphins.away = espn_team("15", "MIA", "Miami Dolphins", "Dolphins", "Miami");
+        dolphins.home = espn_team("9", "GB", "Green Bay Packers", "Packers", "Green Bay");
+        let mixed = [
+            fl.clone(),
+            oh.clone(),
+            bobcats.clone(),
+            buckeyes.clone(),
+            dolphins.clone(),
+        ];
+        assert!(fits_game(&src("s", blob, Some(title)), &fl, &mixed));
+        assert!(!fits_game(&src("s", blob, Some(title)), &dolphins, &mixed));
+        assert!(!fits_game(
+            &src("s", "Miami (OH) vs Delaware", None),
+            &fl,
+            &mixed
+        ));
+        assert!(fits_game(
+            &src("s", "Miami (OH) vs Delaware", None),
+            &oh,
+            &mixed
+        ));
+        assert!(!fits_game(
+            &src("s", "Miami Heat vs Sacramento Kings", None),
+            &fl,
+            &mixed
+        ));
+        assert!(fits_game(
+            &src("s", "Ohio State vs Mississippi Valley State", None),
+            &buckeyes,
+            &mixed
+        ));
+        assert!(!fits_game(
+            &src("s", "Ohio State vs Mississippi Valley State", None),
+            &bobcats,
+            &mixed
+        ));
     }
 }

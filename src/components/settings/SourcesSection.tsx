@@ -1093,10 +1093,20 @@ function ChannelsView({
       onError(errText(x));
     }
   };
-  const ql = q.trim().toLowerCase();
-  const shown = rows.filter(
-    (r) => (group == null || r.group === group) && (!ql || r.name.toLowerCase().includes(ql)),
-  );
+  const ql = q
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  const shown = rows.filter((r) => {
+    if (group != null && r.group !== group) return false;
+    if (!ql) return true;
+    const name = r.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+    return ql.split(/\s+/).every((w) => name.includes(w));
+  });
   const allSel = shown.length > 0 && shown.every((r) => sel.has(r.id));
   return (
     <>

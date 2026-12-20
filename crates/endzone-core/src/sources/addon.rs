@@ -42,6 +42,40 @@ pub struct CatalogDecl {
     pub id: String,
     #[serde(default)]
     pub name: Option<String>,
+    /// Catalog extras the add-on declared (`search`, `skip`). Not shown in Settings.
+    #[serde(default, skip_serializing)]
+    pub extra: Vec<CatalogExtra>,
+    /// Older manifests list extras as plain names.
+    #[serde(default, skip_serializing, rename = "extraSupported")]
+    pub extra_supported: Vec<String>,
+}
+
+/// One catalog extra. Manifests send either `"search"` or `{ "name": "search" }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CatalogExtra {
+    Name(String),
+    Named { name: String },
+}
+
+impl CatalogDecl {
+    /// True when this catalog answers `search=`.
+    pub fn supports_search(&self) -> bool {
+        self.extra.iter().any(|e| e.name() == "search")
+            || self
+                .extra_supported
+                .iter()
+                .any(|n| n.eq_ignore_ascii_case("search"))
+    }
+}
+
+impl CatalogExtra {
+    fn name(&self) -> &str {
+        match self {
+            Self::Name(n) => n,
+            Self::Named { name } => name,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -545,6 +579,20 @@ impl AddonClient {
         HttpRequest::get(CallKind::Addon, path)
     }
 
+    /// Catalog search. Add-ons that declare the `search` extra answer this path.
+    pub fn catalog_search(&self, kind: &str, catalog_id: &str, query: &str) -> HttpRequest {
+        HttpRequest::get(
+            CallKind::Addon,
+            format!(
+                "{}/catalog/{}/{}/search={}.json",
+                self.base,
+                seg(kind),
+                seg(catalog_id),
+                seg(query)
+            ),
+        )
+    }
+
     pub fn meta_request(&self, kind: &str, id: &str) -> HttpRequest {
         HttpRequest::get(
             CallKind::Addon,
@@ -781,6 +829,8 @@ mod tests {
             kind: kind.into(),
             id: id.into(),
             name: None,
+            extra: Vec::new(),
+            extra_supported: Vec::new(),
         }
     }
 
@@ -891,6 +941,10 @@ mod tests {
             "https://addons.example.net/my-channels/catalog/tv/example-live/skip=100.json"
         );
         assert_eq!(
+            c.catalog_search("sport", "sports_live", "Miami FL").url,
+            "https://addons.example.net/my-channels/catalog/sport/sports_live/search=Miami%20FL.json"
+        );
+        assert_eq!(
             c.catalog_request("sport", "example-live").url,
             "https://addons.example.net/my-channels/catalog/sport/example-live.json"
         );
@@ -941,10 +995,25 @@ mod tests {
         assert_eq!(s.catalogs.len(), 1);
         assert_eq!(s.catalogs[0].kind, "sport");
         assert_eq!(s.catalogs[0].id, "example-live");
+        assert!(!s.catalogs[0].supports_search());
         assert!(!is_listable_type("movie"));
         assert!(!is_listable_type("series"));
         assert!(!is_listable_type("../secret"));
         assert!(is_listable_type("channel"));
+        let searchable = parse_manifest(
+            r#"{
+            "id": "org.example.sport",
+            "name": "Example Sport",
+            "resources": ["catalog", "stream"],
+            "types": ["sport"],
+            "catalogs": [
+                { "type": "sport", "id": "sports_live", "name": "Live Now",
+                  "extra": [{ "name": "search" }, { "name": "skip" }] }
+            ]
+        }"#,
+        )
+        .unwrap();
+        assert!(searchable.catalogs[0].supports_search());
     }
 
     #[test]

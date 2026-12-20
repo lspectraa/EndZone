@@ -103,6 +103,47 @@ describe('matchGame', () => {
     expect(matchScore('Elm', tiny)).toBe(0);
   });
 
+  it('matches Miami (FL) and Ohio stream titles to the right schools', () => {
+    const team = (id: string, abbr: string, name: string, shortName: string) => ({
+      id,
+      abbr,
+      name,
+      color: '#123456',
+      rank: null,
+      shortName,
+    });
+    const fl = game({
+      id: 'fl',
+      sport: 'college_football',
+      away: team('ttu', 'TTU', 'Texas Tech Red Raiders', 'Texas Tech'),
+      home: team('mia', 'MIA', 'Miami Hurricanes', 'Miami'),
+    });
+    const oh = game({
+      id: 'oh',
+      sport: 'college_football',
+      away: team('del', 'DEL', 'Delaware Blue Hens', 'Delaware'),
+      home: team('moh', 'M-OH', 'Miami (OH) RedHawks', 'Miami OH'),
+    });
+    const bobcats = game({
+      id: 'ohio',
+      sport: 'college_football',
+      away: team('ohio', 'OHIO', 'Ohio Bobcats', 'Ohio'),
+      home: team('ndsu', 'NDSU', 'North Dakota State Bison', 'N Dakota St'),
+    });
+    const buckeyes = game({
+      id: 'osu',
+      sport: 'college_football',
+      away: team('mich', 'MICH', 'Michigan Wolverines', 'Michigan'),
+      home: team('osu', 'OSU', 'Ohio State Buckeyes', 'Ohio State'),
+    });
+    const board = [fl, oh, bobcats, buckeyes];
+    expect(matchGame('Miami (FL) vs Texas Tech', board)?.id).toBe('fl');
+    expect(matchGame('Miami (OH) vs Delaware', board)?.id).toBe('oh');
+    expect(matchGame('Ohio vs North Dakota State', board)?.id).toBe('ohio');
+    expect(matchGame('Ohio State vs Michigan', board)?.id).toBe('osu');
+    expect(matchGame('Ohio State vs Mississippi Valley State', board)?.id).toBe('osu');
+  });
+
   it('matches school acronyms and falls back to one school', () => {
     const both = game({
       id: 'both',
