@@ -641,6 +641,7 @@ struct EventSeason {
 impl EventSeason {
     fn season_type(&self) -> Option<crate::model::SeasonType> {
         match self.kind? {
+            1 => Some(crate::model::SeasonType::Preseason),
             2 => Some(crate::model::SeasonType::Regular),
             3 => Some(crate::model::SeasonType::Postseason),
             _ => None,
@@ -661,7 +662,7 @@ struct Competition {
     situation: Option<EspnSituation>,
     #[serde(default)]
     broadcasts: Vec<EspnBroadcast>,
-    /// "Game 2" on the second game of a doubleheader.
+    /// "Game 2" on the second game of a doubleheader, "World Series - Game 2" on a title series.
     #[serde(default)]
     notes: Vec<Note>,
     /// Soccer: goals and cards so far, each with the team it went to.
@@ -709,6 +710,17 @@ struct EspnDetail {
 struct Note {
     #[serde(default)]
     headline: Option<String>,
+}
+
+/// Longest event headline kept on a game. Every saved board holds a copy; a longer one is not a
+/// headline.
+const NOTE_MAX_LEN: usize = 200;
+
+impl Note {
+    fn text(&self) -> Option<String> {
+        let t = self.headline.as_deref()?.trim();
+        (!t.is_empty() && t.len() <= NOTE_MAX_LEN).then(|| t.to_string())
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -1976,6 +1988,7 @@ impl DataAdapter for EspnAdapter {
                 }
             }
             let pregame = pregame_from_odds(&ev.id, sport, &home.abbr, &away.abbr, &comp.odds);
+            let note = comp.notes.iter().find_map(Note::text);
             games.push(Game {
                 id: ev.id,
                 sport,
@@ -2007,6 +2020,7 @@ impl DataAdapter for EspnAdapter {
                 starts_at,
                 baseball,
                 season_type,
+                note,
                 soccer,
                 team_stats: stats,
                 league: board_league.clone(),
@@ -2322,6 +2336,8 @@ mod tests {
         use crate::model::SeasonType;
         assert_eq!(kind(r#"{"type":"3"}"#), Some(SeasonType::Postseason));
         assert_eq!(kind(r#"{"type":3.0}"#), Some(SeasonType::Postseason));
+        assert_eq!(kind(r#"{"type":2}"#), Some(SeasonType::Regular));
+        assert_eq!(kind(r#"{"type":1}"#), Some(SeasonType::Preseason));
         assert_eq!(kind(r#"{"type":999}"#), None);
         assert_eq!(kind(r#"{"type":null}"#), None);
     }
@@ -3372,7 +3388,10 @@ mod tests {
             "stoppage on the HT display is not still being played"
         );
         assert_eq!(ht.home.conference.as_deref(), Some("Premier League"));
-        assert_eq!(ht.season_type, None, "the soccer season id is not 2 or 3");
+        assert_eq!(
+            ht.season_type, None,
+            "the soccer season id is not 1, 2 or 3"
+        );
         assert_eq!(ht.pitch().unwrap().yellow, [1, 2]);
         assert!(rows(ht).contains(&("Yellow cards", "1", "2")));
         let ft = gid(&epl, "401878748");
@@ -3483,6 +3502,38 @@ mod tests {
             d.doubleheader_game, None,
             "a series note on one game is not a doubleheader"
         );
+    }
+
+    #[test]
+    fn a_board_note_and_season_type_stay_on_the_game() {
+        use crate::model::SeasonType;
+        let mlb = &board(REC_MLB, Sport::Baseball)[0];
+        assert_eq!(mlb.note.as_deref(), Some("World Series - Game 2"));
+        assert_eq!(mlb.season_type, Some(SeasonType::Postseason));
+        // A conference title game is still the regular season on this feed.
+        let cfb = board(REC_CFB, Sport::CollegeFootball);
+        let title = gid(&cfb, "401869533");
+        assert_eq!(
+            title.note.as_deref(),
+            Some("Edward Jones Big 12 Championship")
+        );
+        assert_eq!(title.season_type, Some(SeasonType::Regular));
+
+        let note = |headline: &str| {
+            let body = format!(
+                r#"{{"events":[{{"id":"1","competitions":[{{"notes":[{{}},{{"headline":"{headline}"}}],"competitors":[
+                    {{"homeAway":"home","score":"0","team":{{"id":"1","abbreviation":"LKS","displayName":"Lakeshire"}}}},
+                    {{"homeAway":"away","score":"0","team":{{"id":"2","abbreviation":"ERU","displayName":"Ember Ridge"}}}}
+                ]}}]}}]}}"#
+            );
+            board(&body, Sport::Hockey)[0].note.clone()
+        };
+        assert_eq!(
+            note(" Round 1 - Game 7 ").as_deref(),
+            Some("Round 1 - Game 7")
+        );
+        assert_eq!(note("  "), None);
+        assert_eq!(note(&"x".repeat(NOTE_MAX_LEN + 1)), None);
     }
 
     #[test]

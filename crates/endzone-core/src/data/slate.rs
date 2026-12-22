@@ -9,6 +9,11 @@ use crate::model::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
+/// How recently a game must have been seen on for its first final board to say when it ended.
+/// Past this (the app was closed, asleep or offline) the end is unknown. The slowest poll
+/// setting is 2 minutes.
+const END_SEEN_WITHIN_MS: Millis = 10 * 60 * 1000;
+
 /// Something that happened on the slate, observed at engine time `at`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -95,6 +100,8 @@ struct GameTrack {
     wp: Vec<(Millis, f32)>,
     /// When the game was first seen as final, so a long-finished game can be dropped.
     final_since: Option<Millis>,
+    /// When the game ended, when that was watched (see [`Slate::ended_at`]).
+    ended_at: Option<Millis>,
     last_score_at: Option<Millis>,
     /// Engine time of the latest play or scoreboard-implied snap.
     last_activity_at: Option<Millis>,
@@ -343,6 +350,24 @@ impl Slate {
         self.tracks.get(id).and_then(|t| t.last_activity_at)
     }
 
+    /// When the game ended: its first final board, if the game was still on shortly before that.
+    /// `None` while it is on, and for a game that was already over when the app started (the
+    /// feed has no end time, so a guess would call an old final new).
+    pub fn ended_at(&self, id: &str) -> Option<Millis> {
+        self.tracks.get(id).and_then(|t| t.ended_at)
+    }
+
+    /// The newest saved board has the game on, and is recent enough to date an end by.
+    fn seen_on(&self, id: &str, now: Millis) -> bool {
+        self.history
+            .get(id)
+            .and_then(|h| h.last())
+            .is_some_and(|s| {
+                (s.game.status.is_live() || s.game.status == GameStatus::Intermission)
+                    && now.saturating_sub(s.at) <= END_SEEN_WITHIN_MS
+            })
+    }
+
     pub fn apply_pregame(&mut self, rows: &[Pregame]) {
         for r in rows {
             if let Some(g) = self.games.get_mut(&r.game_id) {
@@ -478,12 +503,17 @@ impl Slate {
                 }
             }
             let status = g.status;
+            let was_on = self.seen_on(&id, now);
             self.games.insert(id.clone(), g);
             let track = self.tracks.entry(id.clone()).or_default();
             if status == crate::model::GameStatus::Final {
-                track.final_since.get_or_insert(now);
+                if track.final_since.is_none() {
+                    track.final_since = Some(now);
+                    track.ended_at = was_on.then_some(now);
+                }
             } else {
                 track.final_since = None;
+                track.ended_at = None;
             }
             self.remember(&id, now);
         }
@@ -1123,5 +1153,56 @@ mod tests {
         g.starts_at = None;
         s.apply_scoreboard(1_000, vec![g]);
         assert_eq!(s.game("g1").unwrap().starts_at, Some(1_700_000_000_000));
+    }
+
+    #[test]
+    fn a_game_ended_when_its_final_board_followed_a_live_one() {
+        let with = |status: GameStatus| {
+            let mut g = game("g1");
+            g.status = status;
+            vec![g]
+        };
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, with(GameStatus::InProgress));
+        assert_eq!(s.ended_at("g1"), None, "still on");
+        s.apply_scoreboard(15_000, with(GameStatus::Final));
+        assert_eq!(s.ended_at("g1"), Some(15_000));
+        s.apply_scoreboard(600_000, with(GameStatus::Final));
+        assert_eq!(s.ended_at("g1"), Some(15_000), "later finals keep the end");
+        // A corrected board puts the game back on; the next final is the end.
+        s.apply_scoreboard(615_000, with(GameStatus::Intermission));
+        assert_eq!(s.ended_at("g1"), None);
+        s.apply_scoreboard(630_000, with(GameStatus::Final));
+        assert_eq!(s.ended_at("g1"), Some(630_000));
+        assert_eq!(s.ended_at("nope"), None);
+    }
+
+    #[test]
+    fn an_end_nobody_watched_is_unknown() {
+        let with = |status: GameStatus| {
+            let mut g = game("g1");
+            g.status = status;
+            vec![g]
+        };
+        // Already over when the app started.
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, with(GameStatus::Final));
+        s.apply_scoreboard(15_000, with(GameStatus::Final));
+        assert_eq!(s.ended_at("g1"), None);
+        // Scheduled on the last board seen.
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, with(GameStatus::Scheduled));
+        s.apply_scoreboard(15_000, with(GameStatus::Final));
+        assert_eq!(s.ended_at("g1"), None);
+        // The app slept through the end of the game.
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, with(GameStatus::InProgress));
+        s.apply_scoreboard(END_SEEN_WITHIN_MS + 1, with(GameStatus::Final));
+        assert_eq!(s.ended_at("g1"), None);
+        // A few missed polls are not a gap.
+        let mut s = Slate::new();
+        s.apply_scoreboard(0, with(GameStatus::Halftime));
+        s.apply_scoreboard(END_SEEN_WITHIN_MS, with(GameStatus::Final));
+        assert_eq!(s.ended_at("g1"), Some(END_SEEN_WITHIN_MS));
     }
 }

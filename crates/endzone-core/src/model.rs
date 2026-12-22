@@ -567,19 +567,22 @@ pub struct WinProbPoint {
     pub home: f32,
 }
 
-/// Regular season or postseason, when a feed says (ESPN scoreboards carry `season.type`).
-/// Drives the director's playoff multiplier.
+/// Preseason, regular season or postseason, when a feed says (ESPN scoreboards carry
+/// `season.type`). Drives the director's playoff multiplier and the ranking's stakes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SeasonType {
+    Preseason,
     Regular,
     Postseason,
 }
 
 impl SeasonType {
-    /// Parse a feed label ("regular", "postseason", "post"). Anything else is unknown.
+    /// Parse a feed label ("preseason", "regular", "postseason", "post"). Anything else is
+    /// unknown.
     pub fn from_label(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
+            "preseason" | "pre" => Some(SeasonType::Preseason),
             "regular" => Some(SeasonType::Regular),
             "postseason" | "post" | "playoffs" | "playoff" => Some(SeasonType::Postseason),
             _ => None,
@@ -702,9 +705,13 @@ pub struct Game {
     /// Inning half, outs, count and runners. Only baseball games carry this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseball: Option<BaseballState>,
-    /// Regular season or postseason, when the scoreboard says.
+    /// Preseason, regular season or postseason, when the scoreboard says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub season_type: Option<SeasonType>,
+    /// The headline the board puts on the event ("World Series - Game 2"). The ranking reads the
+    /// title round from it. None on most games.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// Stoppage time and cards. Only soccer games carry this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soccer: Option<SoccerState>,
@@ -1074,6 +1081,7 @@ pub(crate) mod test_support {
             starts_at: None,
             baseball: None,
             season_type: None,
+            note: None,
             soccer: None,
             team_stats: Vec::new(),
             league: None,
