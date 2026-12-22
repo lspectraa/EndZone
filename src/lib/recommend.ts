@@ -120,9 +120,9 @@ export function inRankOrder(games: readonly GameView[]): GameView[] {
 }
 
 /**
- * The game to lead with: the first one on offer in the core's order. There is no floor here, so
- * a favorite team's rout can lead. When no game has a place (an older snapshot, the browser
- * preview), it is the top recommendation.
+ * The game to lead with: the first one on offer in the core's order. When no game has a place
+ * (an older snapshot, the browser preview), it is the top recommendation. ADR-017: there is no
+ * floor here, so a favorite team's rout can lead. See docs/adrs/017-top-game-ranking.md.
  */
 export function topGame(games: GameView[]): GameView | null {
   const first = inRankOrder(games).find(onOffer);

@@ -204,3 +204,32 @@ development and testing. It stays off the tiles and the game cards.
 A stream still behind the feed hides it, value and factors (they rise as a game gets close).
 Open: should the sheet also show it for a game with no tile (the director
 only scores tiled games today)?
+
+## Top-game ranking: stubs and questions (ez-019, 2026-12-22)
+
+The ranking (ADR-017) uses the formulas and numbers of Spectra's spec. These inputs are in no feed or
+setting yet. Each keeps the spec's neutral value; none is guessed.
+
+| Stub | Default today | To complete it |
+|---|---|---|
+| Playoff implications (`Stage::PlayoffImplications`) | Never set. The game counts as regular season (0.30, not 0.70) | Standings or seeding on the game |
+| Penalty kick, empty net, late power play (`SpecialEvent`) | Never active | Those fields from a soccer or hockey board |
+| When a game ended (`Slate::ended_at`) | Known only when the app saw the game on in the 10 minutes before its first final board. Any other final has no place | An end time in the feed |
+| The title round (`title_round` in `ranking.json`) | A postseason game whose headline has the league's phrase. Only "World Series" has been seen on a recorded board. A phrase that does not match leaves the game at postseason (0.85, not 1.00) | Check each phrase on that league's title board |
+| Strength of a pro team (`unranked_norm`) | 0.5, the spec's value for a team with no rank | Standings or a power rating |
+| Leagues watched lately (×1.10) | None | A watch history |
+| Sports to ignore (×0.80) | None | A setting |
+| Tennis and other sports | In the config and the tests only | A board |
+
+Spectra has not decided these:
+
+| Question | Shipped default |
+|---|---|
+| Does a conference title game have playoff implications? | No. ESPN sends it as regular season, so it counts as that |
+| A starred team's game is at halftime or in a commercial. Does it keep the lead? | No. The best game in play leads until it is back |
+| A starred team's game that starts within 3 hours gets +0.80, so the spec's order can put it above a live game. Does it lead on Live? | No. A game that is on leads |
+| With favorite sports picked, the app polls only those. Every game then gets ×1.30 and the diversity pass never acts. Is that right? | Yes. The spec never penalizes a followed league |
+| How fast does the diversity penalty grow? | 0.05 for the fourth game in a row, 0.10 for the fifth, and so on |
+| How long does a red card count? | The rest of the match |
+| Global scores every 15 or every 30 seconds? | 15 (`refresh_secs`) |
+| Tune the numbers without a new build? | Not yet. `ranking.json` is built into the app, so a change ships with the next release |

@@ -361,8 +361,9 @@ impl Slate {
     }
 
     /// When the game ended: its first final board, if the game was still on shortly before that.
-    /// `None` while it is on, and for a game that was already over when the app started (the
-    /// feed has no end time, so a guess would call an old final new).
+    /// `None` while it is on, and for a game that was already over when the app started.
+    /// ADR-017: the feed has no end time, and a guess would call an old final new. See
+    /// docs/adrs/017-top-game-ranking.md.
     pub fn ended_at(&self, id: &str) -> Option<Millis> {
         self.tracks.get(id).and_then(|t| t.ended_at)
     }

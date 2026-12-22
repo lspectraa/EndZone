@@ -112,9 +112,9 @@ export function Home({
 }) {
   const sum = liveSummary(snap.games);
   const ft = snap.tiles.find((t) => t.index === snap.featured);
-  // The featured tile leads while it plays a stream. With scores and no streams the tiles only
-  // hold the first few games of the board, so the top game leads instead: one that is on, else
-  // the best of today's (ez-019).
+  // ADR-017: the featured tile leads while it plays a stream. With scores and no streams the
+  // tiles only hold the first few games of the board, so the top game leads instead: one that is
+  // on, else the best of today's. See docs/adrs/017-top-game-ranking.md.
   const today = inRankOrder(snap.games.filter((g) => showsOnBoard(g, snap.now)));
   const top = topGame(today);
   const hero =

@@ -129,8 +129,9 @@ export interface GameView {
   /** The league's short name the feed sent with the board (ESPN). Absent when it sent none. */
   league?: string | null;
   /**
-   * Place in the core's top-game order, 1 first (ez-019). Absent for a game with no place
-   * (postponed, long over) and on older snapshots.
+   * Place in the core's top-game order, 1 first. Absent for a game with no place (postponed,
+   * long over) and on older snapshots. ADR-017: a place, not a score. See
+   * docs/adrs/017-top-game-ranking.md.
    */
   topRank?: number | null;
 }

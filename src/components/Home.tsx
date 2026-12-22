@@ -168,6 +168,7 @@ export function Home({
   const pool = heroPool(games, active, favorites, now);
   const playing = open.filter((t) => t.sourceId || t.label);
   const liveGames = withStatus(pool, 'live');
+  // ADR-017: the core's order picks the lead. See docs/adrs/017-top-game-ranking.md.
   const top = topGame(liveGames);
   const hero = pickHero(inRankOrder(liveGames), playing, top ? [top] : []);
   const detail = useGameDetail(bridge, hero?.game.id ?? null, detailRev);

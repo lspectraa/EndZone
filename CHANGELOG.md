@@ -2,6 +2,22 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Top-game ranking (ez-019, 2026-12-22)
+
+- **One order for every sport.** The core ranks the day's games by how close and how late a live
+  game is, what is at stake, and how soon a game starts or how long ago it ended. Your teams' games
+  move up. With no favorite sports picked, a long run of one league is broken up when another game
+  is close behind. The old order looked only at the score gap, with a small bump for a ranked team.
+- **The game at the top of Live.** When the featured tile has no stream, the top-ranked game in
+  play leads. A favorite team's game leads even when it is one-sided.
+- **Worth a look** follows the same order. Routs still stay off it.
+- **Phone.** With scores and no streams, the game at the top used to come from the few score-only
+  tiles. Now it is the top-ranked game of the day, one that is on before one that is not. The
+  director's line under it shows only when it is about that game.
+- **No spoilers.** A game on a delayed stream is ranked by the score that stream has reached.
+- **Tuning.** Every weight is in `crates/endzone-core/src/ranking/ranking.json` (ADR-017). What the
+  feeds do not have, and the defaults still open, are in `docs/OPEN_QUESTIONS.md`.
+
 ## [Unreleased] — Mac updater manifest (2026-12-17)
 
 - **Mac update check.** Release builds now bundle the `.app` as well as the DMG, which is what

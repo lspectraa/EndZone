@@ -25,6 +25,7 @@ I/O. A React 19 UI renders snapshots and sends commands. Design records are in [
 │  data/      ESPN adapter (opt-in, every sport), slate, polling budget         │
 │  breaks/    hybrid break FSM + scorebug matcher (NCC, black/silence)          │
 │  director/  situations → FeatureScore → filter/rank/hysteresis → captions     │
+│  ranking/   top games: global score (15 s cache) + the user → a place each    │
 │  engine.rs  one tick: data → breaks → director → UiSnapshot                   │
 │  session.rs prefs → EngineConfig, sources ↔ tiles, LivePoller, civil date    │
 │  sources/   URL rules, add-on client, tuner/M3U, auto-match, mpv args         │
@@ -50,9 +51,10 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   Timing values (5–120 s, `BudgetConfig::SCOREBOARD_INTERVAL` / `PLAYS_INTERVAL`), applied to
   the running poller. A 401, 403 or 429 still backs off and retries.
 - **Engine** (`engine::Engine`): ingest scoreboard, plays and win probability, then `tick(now)`.
-  A tick runs the break detector per tile, then the director, and returns a `UiSnapshot`. That
-  snapshot is the whole UI state: games, tiles, caption, dwell, the director's score list,
-  toasts, news and clips. Live mode, demo mode and replay all drive this same type (ADR-009).
+  A tick runs the break detector per tile, then the director, gives each game its place in the
+  top-game order, and returns a `UiSnapshot`. That snapshot is the whole UI state: games, tiles,
+  caption, dwell, the director's score list, toasts, news and clips. Live mode, demo mode and
+  replay all drive this same type (ADR-009).
 - **Director** (ADR-010, which supersedes ADR-006, amended by ADR-011). Each tile gets a
   `FeatureScore` (SPEC v1.1):
 
@@ -118,6 +120,15 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - Missing inputs are named stubs (ADR-010): leverage index (approximated), win probability
     when the feed has none (estimated, tension only), series stakes, hockey strength and empty
     net, onside kicks. The watermark detector is no longer a stub (ADR-011).
+- **Top-game ranking** (`ranking/`, ADR-017): which games Home shows first, with every sport on
+  one 0 to 1 scale. The director picks the featured tile; this orders the day's games.
+  - Global score, kept for 15 s: excitement (how close, how late, the sport's special moments),
+    stakes (stage, poll ranks, an upset) and freshness (live, starting soon, just over).
+  - On every snapshot: the best 50 games plus the user's own, weighed by followed leagues and
+    favorite teams, with long runs of a league the user does not follow broken up. The result is
+    `GameView.topRank`.
+  - `ranking/feed.rs` fills the inputs from the board the stream is showing, so the order never
+    gives a score away. `ranking/ranking.json` holds every number.
 - **Break detector** (ADR-007). It is a per-tile LIVE → LIKELY → BREAK state machine. Inputs:
   - stoppage priors from the play feed
   - "no snap" timers
@@ -276,7 +287,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
 - **Live.** The Endline LIVE title, a sport-themed hero (team-colour split, motif, situation
   bar, logo slots, big scores) beside a stat-only story, then On the multiview, a sideways
   channel grid, Worth a look, Your teams and all games. One filter bar drives the hero, the
-  channels and the games. The director's order is not shown as a score.
+  channels and the games. The hero is the featured tile's game while that tile plays a stream,
+  else the core's top game; Worth a look follows the same order (`GameView.topRank`, ADR-017).
+  The director's order is not shown as a score.
 - **Home by league (Blitz ez-009).** Group by League (desktop default) puts ★ Your teams first, then
   one section per league in `LEAGUE_ORDER` (`src/lib/sportTabs.ts`). A league's name is the one
   its feed sent (`GameView.league`, from the ESPN scoreboard's league abbreviation), else

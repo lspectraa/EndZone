@@ -1,7 +1,10 @@
 //! Every number the ranking uses (spec sections 4 to 7), read from `ranking.json`.
 //!
-//! Tune the ranking by editing that file; no Rust changes. It is built into the app, so a change
-//! ships with the next build. A missing, misspelled or unknown key fails the config tests.
+//! Tune the ranking by editing that file; no Rust changes. A missing, misspelled or unknown key
+//! fails the config tests.
+//!
+//! ADR-017: the file is built into the app, so a change ships with the next build. See
+//! docs/adrs/017-top-game-ranking.md.
 
 use super::{SpecialEvent, SportId, Stage};
 use serde::{Deserialize, Serialize};
