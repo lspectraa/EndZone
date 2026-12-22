@@ -43,8 +43,8 @@ desktop and the phone share it, and the tick already is a background worker with
    picture has reached. While its score is still hidden, it has no excitement. So the order never
    gives a score away.
 5. **The numbers are in `ranking.json`.** Every weight and constant of the spec, plus the phrases
-   that name a title round. The file is built into the app: tuning needs no Rust change, but it
-   ships with a build, because there is no server to send it.
+   that name a title round. The file is built into the app, so a change ships with a build: there
+   is no server to send it. A test pins the spec's numbers, so a retune changes that test too.
 6. **Nothing is guessed.** An input no feed has keeps the spec's neutral value.
 7. **The hero follows the order, with no floor.** It is still the featured tile's game while that
    tile plays a stream. Otherwise the top game leads, even a starred team's rout. As before, a game
