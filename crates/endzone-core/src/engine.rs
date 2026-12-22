@@ -24,8 +24,10 @@ use crate::model::{
     SourceKind, Sport, Team, Tile, WinProbPoint,
 };
 use crate::news::NewsCard;
+use crate::ranking::feed::{game_input, Shown};
+use crate::ranking::{RankingConfig, SlateKey, TopGames, UserProfile};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -40,6 +42,12 @@ pub enum EngineMode {
 pub struct EngineConfig {
     pub director: DirectorConfig,
     pub breaks: BreakConfig,
+    /// The top-game ranking's numbers (`ranking.json`).
+    #[serde(default)]
+    pub ranking: RankingConfig,
+    /// Whose order the ranking is: the user's teams and leagues.
+    #[serde(default)]
+    pub user: UserProfile,
 }
 
 /// How a tile is shown in the sources table and which player it needs.
@@ -108,6 +116,11 @@ pub struct GameView {
     /// The league's short name from the feed, for Home's league chips. Absent when it sent none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub league: Option<String>,
+    /// Place in the top-game order, 1 first. Absent for a game with no place: postponed, over
+    /// for an hour, or not a candidate. ADR-017: a place, not a score, because the app shows no
+    /// ranking numbers. See docs/adrs/017-top-game-ranking.md.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_rank: Option<u16>,
 }
 
 /// Optional situation numbers on a [`GameView`]. Each field is present only when the feed sent
@@ -528,6 +541,8 @@ pub struct Engine {
     sample_rates: SampleRates,
     /// The league mark each sport's scoreboard sent, for sport-level news thumbnails (ez-012).
     league_marks: BTreeMap<Sport, LeagueMark>,
+    /// The top-game order, with its cached global scores (ez-019).
+    top_games: TopGames,
 }
 
 /// Field position label from the scoreboard's view ("IWS 4", "GBU 38", "50").
@@ -742,6 +757,7 @@ impl Engine {
             auto_layout: AutoLayout::default(),
             sample_rates: SampleRates::default(),
             league_marks: BTreeMap::new(),
+            top_games: TopGames::new(cfg.ranking, cfg.user),
         }
     }
 
@@ -1848,36 +1864,19 @@ impl Engine {
             .iter()
             .filter_map(|t| Some((t.game_id.as_deref()?, t.index)))
             .collect();
-        // A tile shows the scoreboard from `now - delay`. A poll at time T is on the
-        // stream at T + delay. Until that moment the score and the down stay off the view.
         let live_games: Vec<Game> = self.slate.games().cloned().collect();
-        let games: Vec<GameView> = live_games
+        let mut games: Vec<GameView> = live_games
             .iter()
             .map(|live| {
-                let delay = self
-                    .tiles
-                    .iter()
-                    .find(|t| t.game_id.as_deref() == Some(live.id.as_str()))
-                    .map(|t| self.stream_delay(t))
-                    .unwrap_or(0);
-                let board = board_for_stream(&self.slate, &live.id, delay, now);
-                let score_pending = delay > 0 && board.is_none();
-                let g = board.unwrap_or(live);
+                let shown = self.shown(live, now);
+                let (g, score_pending) = (shown.game, shown.score_pending);
                 GameView {
                     id: g.id.clone(),
                     home: g.home.clone(),
                     away: g.away.clone(),
                     home_score: if score_pending { 0 } else { g.home_score },
                     away_score: if score_pending { 0 } else { g.away_score },
-                    status: if score_pending
-                        && matches!(
-                            g.status,
-                            GameStatus::Halftime | GameStatus::Intermission | GameStatus::Final
-                        ) {
-                        GameStatus::InProgress
-                    } else {
-                        g.status
-                    },
+                    status: shown.status,
                     period: g.period,
                     clock_secs: if score_pending { 0 } else { g.clock_secs },
                     clock_label: if score_pending {
@@ -1935,9 +1934,11 @@ impl Engine {
                             .collect()
                     },
                     league: g.league.clone(),
+                    top_rank: None,
                 }
             })
             .collect();
+        self.place_games(now, &mut games);
 
         let tiles: Vec<TileView> = self
             .tiles
@@ -2095,6 +2096,64 @@ impl Engine {
         snap
     }
 
+    /// What the screen shows of a game. A tile shows the scoreboard from `now - delay`: a poll at
+    /// time T is on the stream at T + delay. Until that moment the score and the down stay off
+    /// the view.
+    fn shown<'a>(&'a self, live: &'a Game, now: Millis) -> Shown<'a> {
+        let delay = self
+            .tiles
+            .iter()
+            .find(|t| t.game_id.as_deref() == Some(live.id.as_str()))
+            .map(|t| self.stream_delay(t))
+            .unwrap_or(0);
+        let board = board_for_stream(&self.slate, &live.id, delay, now);
+        let score_pending = delay > 0 && board.is_none();
+        let game = board.unwrap_or(live);
+        let status = if score_pending
+            && matches!(
+                game.status,
+                GameStatus::Halftime | GameStatus::Intermission | GameStatus::Final
+            ) {
+            GameStatus::InProgress
+        } else {
+            game.status
+        };
+        Shown {
+            game,
+            status,
+            score_pending,
+            at: now.saturating_sub(delay),
+        }
+    }
+
+    /// Give each game its place in the top-game order (ez-019). The global scores are computed
+    /// again only when they are due; the user's part runs every time.
+    /// ADR-017: this tick is the spec's background worker. See docs/adrs/017-top-game-ranking.md.
+    fn place_games(&mut self, now: Millis, games: &mut [GameView]) {
+        let shown: Vec<Shown<'_>> = self.slate.games().map(|g| self.shown(g, now)).collect();
+        let slate: Vec<SlateKey> = shown.iter().filter_map(|s| s.key(now)).collect();
+        if !self.top_games.is_current(now, &slate) {
+            let inputs = shown
+                .iter()
+                .filter_map(|s| {
+                    let cfg = self.top_games.config();
+                    game_input(s, &self.slate, &self.director.cfg, cfg)
+                })
+                .collect();
+            self.top_games.score(now, slate, inputs);
+        }
+        let places: HashMap<&str, u16> = self
+            .top_games
+            .rank(now)
+            .iter()
+            .zip(1..)
+            .map(|(r, place)| (r.game.game_id.as_str(), place))
+            .collect();
+        for g in games {
+            g.top_rank = places.get(g.id.as_str()).copied();
+        }
+    }
+
     /// Rank the tiles whose picture the engine reads by FeatureScore and give each its sampling
     /// interval ([`crate::director::sampling`], ez-006). On the phone only the tiles on its
     /// screens decode, so only they are ranked. The featured, pinned and heard tiles always
@@ -2149,6 +2208,8 @@ impl Engine {
             ..cfg.director.clone()
         };
         self.detector.cfg = cfg.breaks.clone();
+        self.top_games
+            .configure(cfg.ranking.clone(), cfg.user.clone());
     }
 
     /// Mode label for the top bar (demo vs live).
@@ -5050,6 +5111,129 @@ mod tests {
             !b.score_pending,
             "a tile with no delay shows the live board"
         );
+    }
+
+    /// The games with a place, best first.
+    fn top_games(s: &UiSnapshot) -> Vec<&str> {
+        let mut placed: Vec<(u16, &str)> = s
+            .games
+            .iter()
+            .filter_map(|g| Some((g.top_rank?, g.id.as_str())))
+            .collect();
+        placed.sort_unstable();
+        placed.into_iter().map(|(_, id)| id).collect()
+    }
+
+    /// A tied game at `period`, `clock_secs`, with the home side at `wp`.
+    fn tied(id: &str, period: u8, clock_secs: u32, wp: f32) -> Game {
+        Game {
+            period,
+            clock_secs,
+            win_prob: Some(WinProb::new(wp)),
+            ..game(id)
+        }
+    }
+
+    #[test]
+    fn every_game_in_the_running_carries_its_place() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let with = |id: &str, status: GameStatus| Game { status, ..game(id) };
+        e.ingest_scoreboard(
+            0,
+            vec![
+                with("soon", GameStatus::Scheduled),
+                tied("early", 1, 600, 0.5),
+                with("off", GameStatus::Postponed),
+                with("over", GameStatus::Final),
+                tied("late", 4, 300, 0.5),
+            ],
+        );
+        let s = e.tick(0);
+        // A game that was over at launch has no known end, so it is not a recent final.
+        assert_eq!(top_games(&s), ["late", "early", "soon"]);
+        let json = serde_json::to_value(&s).unwrap();
+        assert_eq!(json["games"][4]["topRank"], 1);
+        assert!(json["games"][2].get("topRank").is_none());
+        // An older snapshot has no places and still loads.
+        let mut old = json["games"][4].clone();
+        old.as_object_mut().unwrap().remove("topRank");
+        let old: GameView = serde_json::from_value(old).unwrap();
+        assert_eq!(old.top_rank, None);
+    }
+
+    #[test]
+    fn the_order_moves_on_the_refresh_and_at_once_for_a_new_game() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        e.ingest_scoreboard(0, vec![tied("a", 4, 300, 0.5), tied("b", 2, 900, 0.5)]);
+        assert_eq!(top_games(&e.tick(0)), ["a", "b"]);
+        // `a` is decided. The global scores are 5 seconds old, so the order holds.
+        e.ingest_scoreboard(5_000, vec![tied("a", 4, 290, 0.99)]);
+        assert_eq!(top_games(&e.tick(5_000)), ["a", "b"]);
+        assert_eq!(top_games(&e.tick(14_999)), ["a", "b"]);
+        assert_eq!(top_games(&e.tick(15_000)), ["b", "a"]);
+        // A new game does not wait for the next refresh.
+        e.ingest_scoreboard(16_000, vec![tied("c", 5, 900, 0.5)]);
+        assert_eq!(top_games(&e.tick(16_000)), ["c", "b", "a"]);
+    }
+
+    #[test]
+    fn a_new_favorite_leads_on_the_next_tick() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut mine = tied("mine", 2, 900, 0.9);
+        mine.home.id = "42".into();
+        e.ingest_scoreboard(0, vec![mine, tied("close", 4, 60, 0.5)]);
+        assert_eq!(top_games(&e.tick(0)), ["close", "mine"]);
+        // Starred in Settings, the way the app saves it.
+        let starred = |sport: &str| {
+            let prefs = crate::session::Prefs {
+                favorite_teams: vec![crate::session::FavoriteTeam {
+                    id: "42".into(),
+                    name: "Ironwood State".into(),
+                    abbr: "IWS".into(),
+                    sport: sport.into(),
+                }],
+                ..Default::default()
+            };
+            prefs.engine_config()
+        };
+        e.apply_config(&starred("college_football"));
+        assert_eq!(top_games(&e.tick(1_000)), ["mine", "close"]);
+        // The same number in another league is another team.
+        e.apply_config(&starred("hockey"));
+        assert_eq!(top_games(&e.tick(2_000)), ["close", "mine"]);
+    }
+
+    #[test]
+    fn the_order_follows_the_delayed_picture_not_the_feed() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut t = tile(0, "a");
+        t.delay_ms = 30_000;
+        e.set_tiles(vec![t], BTreeMap::new());
+        e.ingest_scoreboard(0, vec![tied("a", 4, 120, 0.5), tied("b", 3, 900, 0.5)]);
+        // Nothing of `a` has reached the picture, so its thriller is not given away.
+        assert_eq!(top_games(&e.tick(0)), ["b", "a"]);
+        assert_eq!(top_games(&e.tick(29_999)), ["b", "a"]);
+        assert_eq!(top_games(&e.tick(30_000)), ["a", "b"]);
+        // The feed has it decided at 40 s. The picture gets there at 70 s.
+        e.ingest_scoreboard(40_000, vec![tied("a", 4, 60, 0.99)]);
+        assert_eq!(top_games(&e.tick(46_000)), ["a", "b"]);
+        assert_eq!(top_games(&e.tick(69_000)), ["a", "b"]);
+        assert_eq!(top_games(&e.tick(85_000)), ["b", "a"]);
+    }
+
+    #[test]
+    fn a_watched_final_keeps_a_place_for_an_hour() {
+        const MIN: Millis = 60_000;
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let over = |id: &str| Game {
+            status: GameStatus::Final,
+            ..tied(id, 4, 0, 1.0)
+        };
+        e.ingest_scoreboard(0, vec![tied("a", 4, 5, 0.9), tied("b", 1, 900, 0.5)]);
+        e.ingest_scoreboard(MIN, vec![over("a"), over("missed")]);
+        assert_eq!(top_games(&e.tick(MIN)), ["b", "a"]);
+        assert_eq!(top_games(&e.tick(61 * MIN)), ["b", "a"]);
+        assert_eq!(top_games(&e.tick(62 * MIN)), ["b"]);
     }
 
     /// A college basketball provider tile (0) and a decoded soccer stream (1) at

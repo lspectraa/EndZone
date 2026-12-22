@@ -17,6 +17,7 @@ use crate::http::HttpRequest;
 use crate::model::{
     DetectionMode, Game, GameId, GameStatus, Millis, Source, Sport, Tile, MAX_STREAM_DELAY_MS,
 };
+use crate::ranking::UserProfile;
 use crate::sources::{self, SourceList, MAX_TILES};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -605,6 +606,20 @@ impl Prefs {
         d.latency.default_stream_delay_ms =
             LatencyConfig::DEFAULT_DELAY.clamp(self.default_stream_delay_ms);
         d.auto_layout.settle_ms = AutoLayoutConfig::SETTLE.clamp(self.auto_layout_settle_ms);
+        // ADR-017: a followed league is one the user asked for, as a favorite sport or a typed
+        // scoreboard. With neither, every league counts the same. What was watched lately and
+        // which sports to ignore have no source yet. See docs/adrs/017-top-game-ranking.md.
+        cfg.user = UserProfile {
+            favorite_team_ids: d.favorite_teams.iter().map(|t| t.key.clone()).collect(),
+            followed_league_ids: d
+                .favorite_sports
+                .iter()
+                .copied()
+                .chain(self.espn_paths().into_iter().map(|(sport, _)| sport))
+                .map(|sport| sport.favorite_id().to_string())
+                .collect(),
+            ..UserProfile::default()
+        };
         cfg
     }
 
@@ -1951,6 +1966,44 @@ mod tests {
             c.director.priorities,
             DirectorConfig::default().priorities,
             "priority scores untouched"
+        );
+    }
+
+    #[test]
+    fn the_ranking_knows_the_users_teams_and_leagues() {
+        let team = |id: &str, sport: &str| FavoriteTeam {
+            id: id.into(),
+            name: "Lakeshire".into(),
+            abbr: "LKS".into(),
+            sport: sport.into(),
+        };
+        let p = Prefs {
+            // A favorite with no board of its own is not a league the ranking can meet.
+            favorite_sports: vec!["hockey".into(), "womens_soccer".into()],
+            favorite_teams: vec![team("7", "pro_football"), team("9", "")],
+            espn_sport_paths: vec![EspnSportPath {
+                sport: "soccer".into(),
+                path: "pitch/club".into(),
+            }],
+            ..Prefs::default()
+        };
+        let user = p.engine_config().user;
+        assert_eq!(
+            user,
+            UserProfile {
+                favorite_team_ids: BTreeSet::from(["pro_football:7".to_string()]),
+                followed_league_ids: BTreeSet::from(["hockey".to_string(), "soccer".to_string()]),
+                ..UserProfile::default()
+            }
+        );
+        // The key is the one the board's teams get.
+        assert!(user
+            .favorite_team_ids
+            .contains(&crate::ranking::feed::team_key(Sport::ProFootball, "7")));
+        // Nothing picked: every league counts the same.
+        assert_eq!(
+            Prefs::default().engine_config().user,
+            UserProfile::default()
         );
     }
 
