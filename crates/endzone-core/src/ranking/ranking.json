@@ -1,0 +1,108 @@
+{
+  "refresh_secs": 15,
+  "candidate_limit": 50,
+  "weights": {
+    "default": { "excitement": 0.50, "stakes": 0.30, "freshness": 0.20 },
+    "upcoming": { "excitement": 0.00, "stakes": 0.65, "freshness": 0.35 }
+  },
+  "excitement": {
+    "base": 0.25,
+    "progress": 0.75,
+    "overtime_progress": 1.25,
+    "event_bonus_cap": 0.25,
+    "max": 1.2
+  },
+  "stakes": {
+    "stage_weight": 0.50,
+    "quality_weight": 0.35,
+    "upset_weight": 0.15,
+    "upset_after_progress": 0.5,
+    "unranked_norm": 0.5,
+    "poll_size": 25,
+    "stages": {
+      "preseason": 0.10,
+      "regular": 0.30,
+      "playoff_implications": 0.70,
+      "postseason": 0.85,
+      "championship": 1.00
+    }
+  },
+  "freshness": {
+    "live": 1.0,
+    "soon": 0.60,
+    "soon_min": 15,
+    "later": 0.15,
+    "later_min": 360,
+    "beyond": 0.10,
+    "final_start": 0.50,
+    "final_decay_min": 20,
+    "final_window_min": 60
+  },
+  "personal": {
+    "followed_league": 1.30,
+    "recent_league": 1.10,
+    "ignored_sport": 0.80,
+    "favorite_live": 1.50,
+    "favorite_upcoming": 0.80,
+    "favorite_upcoming_min": 180,
+    "favorite_final": 0.50,
+    "favorite_final_min": 60
+  },
+  "diversity": { "max_run": 3, "penalty": 0.05 },
+  "sports": {
+    "nfl": {
+      "total_regulation": 60,
+      "close_margin": 8.0,
+      "event_bonus": { "red_zone_late": 0.15, "two_min_drill": 0.10 },
+      "title_round": ["Super Bowl"]
+    },
+    "cfb": {
+      "total_regulation": 60,
+      "close_margin": 8.0,
+      "event_bonus": { "red_zone_late": 0.15, "two_min_drill": 0.10 },
+      "title_round": ["National Championship"]
+    },
+    "nba": {
+      "total_regulation": 48,
+      "close_margin": 9.0,
+      "event_bonus": { "lead_change_final_2m": 0.15 },
+      "title_round": ["NBA Finals"]
+    },
+    "cbb": {
+      "total_regulation": 40,
+      "close_margin": 9.0,
+      "event_bonus": { "lead_change_final_2m": 0.15 },
+      "title_round": ["National Championship"]
+    },
+    "soccer": {
+      "total_regulation": 90,
+      "close_margin": 1.2,
+      "event_bonus": { "penalty_kick": 0.20, "red_card": 0.10, "stoppage_time": 0.10 },
+      "title_round": []
+    },
+    "nhl": {
+      "total_regulation": 60,
+      "close_margin": 1.5,
+      "event_bonus": { "empty_net": 0.15, "late_power_play": 0.10 },
+      "title_round": ["Stanley Cup Final"]
+    },
+    "mlb": {
+      "total_regulation": 54,
+      "close_margin": 2.5,
+      "event_bonus": { "bases_loaded": 0.15, "no_hitter_watch": 0.20 },
+      "title_round": ["World Series"]
+    },
+    "tennis": {
+      "total_regulation": null,
+      "close_margin": 1.0,
+      "event_bonus": { "match_point": 0.20, "final_set_tiebreak": 0.20 },
+      "title_round": []
+    },
+    "other": {
+      "total_regulation": 1.0,
+      "close_margin": 1.0,
+      "event_bonus": { "custom": 0.10 },
+      "title_round": []
+    }
+  }
+}

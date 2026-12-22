@@ -1,8 +1,8 @@
 //! EndZone core library.
 //!
 //! Pure Rust: no Tauri, webview or network dependencies. Everything that makes
-//! a decision (director, break detector, source parsing, polling budget) lives
-//! here so it can be unit tested and replayed deterministically.
+//! a decision (director, top-game ranking, break detector, source parsing, polling
+//! budget) lives here so it can be unit tested and replayed deterministically.
 
 pub mod breaks;
 pub mod data;
@@ -17,6 +17,7 @@ pub mod http;
 pub mod media;
 pub mod model;
 pub mod news;
+pub mod ranking;
 pub mod replay;
 pub mod secret;
 pub mod session;

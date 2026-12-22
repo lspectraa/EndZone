@@ -227,6 +227,16 @@ impl Slate {
             .map(|s| &s.game)
     }
 
+    /// The saved boards up to `at`, oldest first.
+    pub fn boards_as_of(&self, id: &str, at: Millis) -> impl Iterator<Item = &Game> {
+        self.history
+            .get(id)
+            .into_iter()
+            .flatten()
+            .take_while(move |s| s.at <= at)
+            .map(|s| &s.game)
+    }
+
     /// The last in-progress board at or before `at`. A stream whose clock is still
     /// running shows this after the feed has gone to a break or a final.
     pub fn playing_as_of(&self, id: &str, at: Millis) -> Option<&Game> {
