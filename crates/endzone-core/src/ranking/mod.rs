@@ -395,13 +395,25 @@ fn spread_leagues<'a>(
 }
 
 /// What must not wait for the next global pass: a game that appeared, started or ended, and one
-/// whose stream began or stopped showing an older board.
+/// whose picture went back to an older board.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlateKey {
     pub game_id: GameId,
     pub status: Phase,
-    pub delayed: bool,
     pub score_pending: bool,
+    /// The moment of the feed the picture has reached.
+    pub at: Millis,
+}
+
+impl SlateKey {
+    /// Scores made for `self` still stand for `shown`. When a stream's delay grows by more than
+    /// the time that passed, they come from a board its picture has not reached.
+    fn stands_for(&self, shown: &Self) -> bool {
+        self.game_id == shown.game_id
+            && self.status == shown.status
+            && self.score_pending == shown.score_pending
+            && self.at <= shown.at
+    }
 }
 
 /// The ranking: its numbers, the user, and the cached global layer.
@@ -441,7 +453,8 @@ impl TopGames {
         let refresh_ms = self.cfg.refresh_secs * 1000;
         self.scored_at
             .is_some_and(|at| now >= at && now - at < refresh_ms)
-            && self.slate == slate
+            && self.slate.len() == slate.len()
+            && self.slate.iter().zip(slate).all(|(k, s)| k.stands_for(s))
     }
 
     /// The global layer: score every active, upcoming and recently finished game.

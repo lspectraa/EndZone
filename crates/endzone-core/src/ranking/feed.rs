@@ -1,9 +1,9 @@
 //! From EndZone's scoreboard to the spec's Game object (spec section 3).
 //!
-//! What no feed carries keeps the spec's neutral value and is never guessed: penalty kicks, empty
-//! nets, power plays and playoff implications (docs/OPEN_QUESTIONS.md). Late, two minutes, one
-//! score and the no-hit watch are the director's own thresholds, so they mean one thing in the
-//! app.
+//! ADR-017: what no feed carries keeps the spec's neutral value and is never guessed: penalty
+//! kicks, empty nets, power plays and playoff implications (docs/OPEN_QUESTIONS.md). Late, two
+//! minutes, one score and the no-hit watch are the director's own thresholds, so they mean one
+//! thing in the app. See docs/adrs/017-top-game-ranking.md.
 
 use super::config::{SportRules, StakesConfig};
 use super::{
@@ -29,12 +29,12 @@ pub struct Shown<'a> {
 
 impl Shown<'_> {
     /// `None` when the game is not ranked.
-    pub fn key(&self, now: Millis) -> Option<SlateKey> {
+    pub fn key(&self) -> Option<SlateKey> {
         Some(SlateKey {
             game_id: self.game.id.clone(),
             status: Phase::of(self.status)?,
-            delayed: self.at < now,
             score_pending: self.score_pending,
+            at: self.at,
         })
     }
 }
@@ -367,7 +367,7 @@ mod tests {
             score_pending: false,
             at: 0,
         };
-        assert_eq!(shown.key(0), None);
+        assert_eq!(shown.key(), None);
         let (director, cfg) = (DirectorConfig::default(), RankingConfig::default());
         assert_eq!(game_input(&shown, &Slate::new(), &director, &cfg), None);
     }

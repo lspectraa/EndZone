@@ -860,8 +860,8 @@ fn key(id: &str) -> SlateKey {
     SlateKey {
         game_id: id.into(),
         status: Phase::Live,
-        delayed: false,
         score_pending: false,
+        at: NOW,
     }
 }
 
@@ -876,12 +876,20 @@ fn global_scores_are_kept_until_the_refresh_or_a_slate_change() {
     assert!(!top.is_current(NOW + 15_000, &slate));
     // The clock went back (the demo loop starts again).
     assert!(!top.is_current(NOW - 1, &slate));
-    // A new game, a game that ended, and a stream that fell behind do not wait.
+    // The picture moves on with the clock.
+    let later = SlateKey {
+        at: NOW + 5_000,
+        ..key("a")
+    };
+    assert!(top.is_current(NOW + 5_000, &[later]));
+    // A new game, one that is gone, one that ended, and a picture that went back do not wait.
     assert!(!top.is_current(NOW, &[key("a"), key("b")]));
+    assert!(!top.is_current(NOW, &[]));
+    assert!(!top.is_current(NOW, &[key("b")]));
     for change in [
         |k: &mut SlateKey| k.status = Phase::Final,
-        |k: &mut SlateKey| k.delayed = true,
         |k: &mut SlateKey| k.score_pending = true,
+        |k: &mut SlateKey| k.at -= 1,
     ] {
         let mut k = key("a");
         change(&mut k);

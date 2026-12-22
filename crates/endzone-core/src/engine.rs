@@ -2131,7 +2131,7 @@ impl Engine {
     /// ADR-017: this tick is the spec's background worker. See docs/adrs/017-top-game-ranking.md.
     fn place_games(&mut self, now: Millis, games: &mut [GameView]) {
         let shown: Vec<Shown<'_>> = self.slate.games().map(|g| self.shown(g, now)).collect();
-        let slate: Vec<SlateKey> = shown.iter().filter_map(|s| s.key(now)).collect();
+        let slate: Vec<SlateKey> = shown.iter().filter_map(Shown::key).collect();
         if !self.top_games.is_current(now, &slate) {
             let inputs = shown
                 .iter()
@@ -5219,6 +5219,22 @@ mod tests {
         assert_eq!(top_games(&e.tick(46_000)), ["a", "b"]);
         assert_eq!(top_games(&e.tick(69_000)), ["a", "b"]);
         assert_eq!(top_games(&e.tick(85_000)), ["b", "a"]);
+    }
+
+    #[test]
+    fn a_stream_further_behind_takes_the_order_back_at_once() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut t = tile(0, "a");
+        t.delay_ms = 10_000;
+        e.set_tiles(vec![t], BTreeMap::new());
+        e.ingest_scoreboard(0, vec![tied("a", 4, 600, 0.99), tied("b", 3, 900, 0.5)]);
+        e.ingest_scoreboard(40_000, vec![tied("a", 4, 60, 0.5)]);
+        assert_eq!(top_games(&e.tick(50_000)), ["a", "b"]);
+        // The stream turns out to be 30 s behind: its picture has not reached the comeback.
+        e.tiles[0].delay_ms = 30_000;
+        assert_eq!(top_games(&e.tick(51_000)), ["b", "a"]);
+        assert_eq!(top_games(&e.tick(65_999)), ["b", "a"]);
+        assert_eq!(top_games(&e.tick(81_000)), ["a", "b"]);
     }
 
     #[test]
