@@ -1,5 +1,5 @@
 import { baseballGame, game } from '../test/fixtures';
-import { breakNotice, recommendGames } from './recommend';
+import { breakNotice, inRankOrder, recommendGames, topGame } from './recommend';
 
 const team = (abbr: string, name: string, rank: number | null = null) => ({
   id: abbr.toLowerCase(),
@@ -145,6 +145,49 @@ describe('recommendGames', () => {
     ]);
     expect(picks).toHaveLength(1);
     expect(picks[0]?.reason).toMatch(/One score/);
+  });
+});
+
+// The core sends each game's place in its top-game order (ez-019). 1 leads.
+describe('the core order', () => {
+  const on = (id: string, topRank: number | null, awayScore = 14, homeScore = 14) =>
+    game(id, { status: 'in_progress', topRank, awayScore, homeScore, redZone: false, homeWp: null });
+  const ids = (games: readonly { id: string }[]) => games.map((g) => g.id);
+
+  it('orders the picks, whatever the closeness on the board says', () => {
+    const picks = recommendGames([on('tied', 3), on('field-goal', 1, 17, 14), on('touchdown', 2, 21, 14)]);
+    expect(ids(picks.map((p) => p.game))).toEqual(['field-goal', 'touchdown', 'tied']);
+  });
+
+  it('keeps a rout off the picks and puts a game without a place last', () => {
+    const picks = recommendGames([on('no-place', null), on('rout', 1, 45, 3), on('placed', 7, 17, 14)]);
+    expect(ids(picks.map((p) => p.game))).toEqual(['placed', 'no-place']);
+  });
+
+  it('leads with the best-placed game, even a rout', () => {
+    expect(topGame([on('tied', 2), on('rout', 1, 45, 3)])?.id).toBe('rout');
+  });
+
+  it('does not lead with a commercial, an unconfirmed return or a break', () => {
+    const games = [
+      { ...on('ad', 1), breakState: 'break' as const },
+      { ...on('back', 2), returnConfirmed: false },
+      { ...on('half', 3), status: 'halftime' as const },
+      on('live', 4),
+    ];
+    expect(topGame(games)?.id).toBe('live');
+    expect(topGame(games.slice(0, 3))).toBeNull();
+  });
+
+  it('leads with the top pick when no game has a place', () => {
+    expect(topGame([on('close', null, 17, 14), on('tied', null)])?.id).toBe('tied');
+    expect(topGame([on('rout', null, 45, 3)])).toBeNull();
+  });
+
+  it('sorts by place and leaves the rest as they came', () => {
+    const board = [on('x', null), on('b', 2), on('y', null), on('a', 1)];
+    expect(ids(inRankOrder(board))).toEqual(['a', 'b', 'x', 'y']);
+    expect(ids(board)).toEqual(['x', 'b', 'y', 'a']);
   });
 });
 

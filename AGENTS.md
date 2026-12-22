@@ -61,7 +61,8 @@ game's place, never counts toward the layout and never plays sound.
 
 - `crates/endzone-core` — models, data adapters (request descriptors + JSON parsing), polling
   budget, director (every tunable in `director/config.rs`; timing bounds next to their config as
-  `MsBounds`), break detector, scorebug matcher, watermark reader (learns the broadcaster's mark
+  `MsBounds`), top-game ranking (`ranking/`, every number in `ranking/ranking.json`), break
+  detector, scorebug matcher, watermark reader (learns the broadcaster's mark
   from the stream at runtime), sources (URL validation, add-on client, M3U, tuner lineup,
   auto-match), news (RSS/Atom parser, sanitizer, dedup, relevance, ranking, store, schedule; the
   built-in feed table), game detail (ESPN summary box score, leaders, scoring timeline), demo

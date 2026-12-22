@@ -68,12 +68,12 @@ reads these and ignores the rest.
 | `broadcasts[].names` | e.g. `["CBS"]`, `["SEC Network"]` | Broadcast labels. `geoBroadcasts` is a parallel list and is not read. |
 | `situation` | See each sport. | Down, distance, yards to go, red zone, possession team id, and `lastPlay.probability.homeWinPercentage` (0–1) when those keys exist. |
 | `competitions[].odds` | Often present: provider name, `details`, `spread`, `overUnder`, moneylines. Sometimes `[null]`. | The first usable row fills `Game.pregame` for the Upset alert. `spread` is the home point spread (negative = home favoured) and is kept for football and basketball captions. A moneyline (structured, or a `details` token with \|n\| ≥ 100) sets the win probability and is devigged when both sides have one. A null or unreadable row leaves no favorite. |
-| `season.type` | US sports: number 2 regular, 3 postseason. Soccer: a season id such as 14308, not 2 or 3. | 2 and 3 only. Soccer stays unset, so playoff stakes do not apply to a cup. |
+| `season.type` | US sports: number 2 regular, 3 postseason. Soccer: a season id such as 14308, not 2 or 3. | 2 and 3, plus 1 for preseason (ez-019; no recorded board has one yet). Soccer stays unset, so playoff stakes do not apply to a cup. |
 | `season.year` | 2026 for football, 2027 for the 2026-27 college basketball season. | Not used to build the request. |
 | `competitions[].details[]` | Soccer events (cards, goals). | Yellow and red flags, with the team id. Not read for other sports. |
 | `competitors[].statistics[]` | `name` + `displayValue`. | A short list, and only once the game has started and has not been postponed. See below. |
 | `competitors[].hits` / `errors` | Baseball. | Hits and errors. |
-| Notes | A headline such as "World Series - Game 2". | A doubleheader number only when two games share the same two teams. One series note does not set it. |
+| Notes | A headline such as "World Series - Game 2". A conference title game has one too ("Edward Jones Big 12 Championship"), with season type 2. | A doubleheader number only when two games share the same two teams. One series note does not set it. The first headline is also kept as `Game.note`: on a postseason game, the top-game ranking looks for the title round in it (ADR-017). |
 
 `timeValid` sits on the competition and is often missing on the event. Only an explicit `false`
 blanks the start time.

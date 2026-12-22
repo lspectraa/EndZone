@@ -315,6 +315,49 @@ describe('Home', () => {
     expect(within(rec).queryAllByText('CWT')).toHaveLength(0);
   });
 
+  // `topRank` is the core's top-game order (ez-019).
+  describe('the top-game order', () => {
+    const names = (abbr: string, away: string, home: string) => ({
+      away: { id: abbr, abbr, name: away, color: '#123456', rank: null },
+      home: { id: `${abbr}-h`, abbr: `${abbr}H`, name: home, color: '#654321', rank: null },
+      redZone: false,
+    });
+    const slate = [
+      game('tied', { ...names('CWT', 'Coldwater Tech', 'Ironwood State'), awayScore: 14, homeScore: 14 }),
+      game('close', { ...names('ER', 'Ember Ridge', 'Lakeshire'), awayScore: 20, homeScore: 17 }),
+      game('rout', { ...names('GBU', 'Granite Bluff', 'Marrow Valley'), awayScore: 45, homeScore: 3 }),
+    ];
+    const ranked = (places: number[]) => slate.map((g, i) => ({ ...g, topRank: places[i] }));
+
+    it('leads with the first game and lists the next close ones in order', () => {
+      render(<Home games={ranked([3, 2, 1])} onPlay={noop} onWatch={noop} />);
+      expect(screen.getByRole('article', { name: 'Top pick: Granite Bluff at Marrow Valley' })).toBeVisible();
+      const picks = within(screen.getByRole('region', { name: 'Worth a look' })).getAllByRole('checkbox');
+      expect(picks.map((c) => c.getAttribute('aria-label'))).toEqual([
+        'Select Ember Ridge at Lakeshire',
+        'Select Coldwater Tech at Ironwood State',
+      ]);
+    });
+
+    it('keeps the program tile in front of the order', () => {
+      render(
+        <Home
+          games={ranked([1, 2, 3])}
+          open={[{ index: 0, gameId: 'close', sourceId: 's1', label: 'HLS stream', featured: true }]}
+          onPlay={noop}
+          onWatch={noop}
+        />,
+      );
+      expect(screen.getByRole('article', { name: 'On program: Ember Ridge at Lakeshire' })).toBeVisible();
+    });
+
+    it('leads with the best-placed game while every game is in a break', () => {
+      const paused = ranked([3, 1, 2]).map((g) => ({ ...g, status: 'halftime' as const }));
+      render(<Home games={paused} onPlay={noop} onWatch={noop} />);
+      expect(screen.getByRole('article', { name: 'Top pick: Ember Ridge at Lakeshire' })).toBeVisible();
+    });
+  });
+
   it('puts Worth a look above Headlines and drops the New chip', () => {
     render(
       <Home
@@ -1061,13 +1104,7 @@ describe('Home', () => {
     });
 
     it('keeps off-season leagues off the home chips and game list', () => {
-      render(
-        <Home
-          games={[game('g1', { status: 'in_progress' })]}
-          onPlay={noop}
-          onWatch={noop}
-        />,
-      );
+      render(<Home games={[game('g1', { status: 'in_progress' })]} onPlay={noop} onWatch={noop} />);
       expect(screen.queryByRole('note', { name: 'MLB: off-season' })).toBeNull();
       expect(screen.queryByRole('region', { name: 'MLB: off-season' })).toBeNull();
       expect(screen.queryByText(/off-season/)).toBeNull();

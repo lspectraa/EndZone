@@ -19,7 +19,8 @@ const LIVE: ReadonlySet<GameView['status']> = new Set(['in_progress', 'halftime'
 
 /**
  * The featured-game hero: the game on the program tile when it is on the board, else the top
- * recommendation, else the first game that is on. Finals and games not started never lead.
+ * recommendation, else the first game that is on, in the order `board` is given (the callers
+ * pass the core's top-game order). Finals and games not started never lead.
  */
 export function pickHero(board: GameView[], tiles: HeroTile[], recommended: GameView[]): HeroPick | null {
   const live = board.filter((g) => LIVE.has(g.status));
