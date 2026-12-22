@@ -1,7 +1,7 @@
 import type { GameView, Sport } from '../types';
 
 /**
- * A game worth putting on. The scoreboard orders live games by how close they are.
+ * A game worth putting on. The core's top-game ranking orders them (`topRank`).
  * The director's FeatureScore chooses the featured tile; this list does not.
  */
 export interface Recommended {
@@ -106,11 +106,35 @@ function onOffer(game: GameView): boolean {
   return true;
 }
 
+/** Sorts a game with no place after every game that has one. */
+const UNPLACED = Number.MAX_SAFE_INTEGER;
+
+const place = (game: GameView): number => game.topRank ?? UNPLACED;
+
 /**
- * Live games to offer first. A tied or one-score game leads. A ranked team gets a
- * small bump and does not lead on its own. A commercial, and a game that just came
- * back until its next commercial check, stay off the list. Games already on a tile
- * are left out.
+ * ADR-017: the core ranks the games; the UI only reads the order. Games without a place keep
+ * their own order at the end. See docs/adrs/017-top-game-ranking.md.
+ */
+export function inRankOrder(games: readonly GameView[]): GameView[] {
+  return [...games].sort((a, b) => place(a) - place(b));
+}
+
+/**
+ * The game to lead with: the first one on offer in the core's order. There is no floor here, so
+ * a favorite team's rout can lead. When no game has a place (an older snapshot, the browser
+ * preview), it is the top recommendation.
+ */
+export function topGame(games: GameView[]): GameView | null {
+  const first = inRankOrder(games).find(onOffer);
+  if (first?.topRank != null) return first;
+  return recommendGames(games, new Set(), 1)[0]?.game ?? null;
+}
+
+/**
+ * Live games to offer first, in the core's order (`topRank`). Without places, a tied or
+ * one-score game leads and a ranked team gets a small bump. A rout, a commercial, and a game
+ * that just came back until its next commercial check stay off the list. Games already on a
+ * tile are left out.
  */
 export function recommendGames(
   games: GameView[],
@@ -121,7 +145,7 @@ export function recommendGames(
     .filter((g) => onOffer(g) && !exclude.has(g.id))
     .map((game) => ({ game, score: interest(game) }))
     .filter((row) => row.score >= FLOOR)
-    .sort((a, b) => b.score - a.score || a.game.id.localeCompare(b.game.id));
+    .sort((a, b) => place(a.game) - place(b.game) || b.score - a.score || a.game.id.localeCompare(b.game.id));
   return ranked.slice(0, limit).map((row) => {
     const margin = Math.abs(row.game.awayScore - row.game.homeScore);
     return { game: row.game, reason: reasonFor(row.game, margin, oneScore(row.game.sport)) };

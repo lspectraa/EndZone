@@ -21,7 +21,7 @@ import {
   saveLiveView,
   savePinned,
 } from '../lib/livePrefs';
-import { recommendGames } from '../lib/recommend';
+import { inRankOrder, recommendGames, topGame } from '../lib/recommend';
 import { leagueChips, visibleTabs } from '../lib/sportTabs';
 import { useGameDetail } from '../lib/useGameDetail';
 import { HeadlineRows } from './news/HeadlineRows';
@@ -168,8 +168,8 @@ export function Home({
   const pool = heroPool(games, active, favorites, now);
   const playing = open.filter((t) => t.sourceId || t.label);
   const liveGames = withStatus(pool, 'live');
-  const top = recommendGames(liveGames, new Set(), 1).map((r) => r.game);
-  const hero = pickHero(liveGames, playing, top);
+  const top = topGame(liveGames);
+  const hero = pickHero(inRankOrder(liveGames), playing, top ? [top] : []);
   const detail = useGameDetail(bridge, hero?.game.id ?? null, detailRev);
   const picks = recommendGames(liveGames, new Set(hero ? [hero.game.id] : []), WORTH_A_LOOK_MAX);
   const summary = liveSummary(base);

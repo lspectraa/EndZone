@@ -128,6 +128,11 @@ export interface GameView {
   teamStats?: [string, string, string][];
   /** The league's short name the feed sent with the board (ESPN). Absent when it sent none. */
   league?: string | null;
+  /**
+   * Place in the core's top-game order, 1 first (ez-019). Absent for a game with no place
+   * (postponed, long over) and on older snapshots.
+   */
+  topRank?: number | null;
 }
 
 /** Optional situation numbers. Each field is shown only when the feed sent it. */

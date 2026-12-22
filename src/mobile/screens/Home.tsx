@@ -6,8 +6,9 @@ import { SituationBar } from '../../components/SituationBar';
 import { TeamLogo } from '../../components/TeamLogo';
 import { MarqueeArt } from '../../components/live/MarqueeArt';
 import { BACK, useBackLayer } from '../../lib/backStack';
+import { showsOnBoard } from '../../lib/boards';
 import type { FavoriteTeam } from '../../lib/favorites';
-import { liveSummary } from '../../lib/hero';
+import { liveSummary, pickHero } from '../../lib/hero';
 import { matchup, wpPercents } from '../../lib/format';
 import { WORTH_A_LOOK_MAX } from '../../lib/liveConfig';
 import {
@@ -19,7 +20,7 @@ import {
   type LiveFilters,
 } from '../../lib/liveFilters';
 import { loadLiveView, loadPinned, PHONE_VIEW_DEFAULTS, saveLiveView, savePinned } from '../../lib/livePrefs';
-import { recommendGames } from '../../lib/recommend';
+import { inRankOrder, recommendGames, topGame } from '../../lib/recommend';
 import { visibleTabs } from '../../lib/sportTabs';
 import { themeFor } from '../../lib/sportTheme';
 import { PHONE_BOARD } from '../../lib/thumb/sizes';
@@ -111,7 +112,16 @@ export function Home({
 }) {
   const sum = liveSummary(snap.games);
   const ft = snap.tiles.find((t) => t.index === snap.featured);
-  const hero = gameFor(snap, ft) ?? snap.games.find((g) => g.status === 'in_progress') ?? snap.games[0];
+  // The featured tile leads while it plays a stream. With scores and no streams the tiles only
+  // hold the first few games of the board, so the top game leads instead: one that is on, else
+  // the best of today's (ez-019).
+  const today = inRankOrder(snap.games.filter((g) => showsOnBoard(g, snap.now)));
+  const top = topGame(today);
+  const hero =
+    (ft?.source ? gameFor(snap, ft) : undefined) ??
+    pickHero(today, [], top ? [top] : [])?.game ??
+    today[0] ??
+    snap.games[0];
   const live = snap.games.filter(
     (g) => g.status !== 'scheduled' && g.status !== 'final' && g.status !== 'postponed',
   );
@@ -288,54 +298,54 @@ export function Home({
       )}
       {shown.length > 0 && (
         <section className="m-onmv" aria-labelledby="m-onmv-h">
-        <h2 id="m-onmv-h" className="m-cardh">
-          On the multiview <small>{shown.length} playing</small>
-        </h2>
-        <ul className="m-hsc">
-          {shown.map((i) => {
-            const t = snap.tiles.find((x) => x.index === i);
-            if (!t) return null;
-            const g = gameFor(snap, t);
-            const name = g ? scoreLine(g) : (t.source?.label ?? `Tile ${i + 1}`);
-            return (
-              <li key={i} className={`m-mini${t.featured ? ' pgm' : ''}`}>
-                <button type="button" className="m-mini-b" onClick={() => onTile(i)}>
-                  <span className="n">
-                    {i + 1}
-                    {t.featured ? <em>PGM</em> : null}
-                    {t.audible ? <em className="am">Audio</em> : null}
-                  </span>
-                  {g ? (
-                    <span className="lgs" aria-hidden="true">
-                      <TeamLogo team={g.away} size={22} />
-                      <TeamLogo team={g.home} size={22} />
+          <h2 id="m-onmv-h" className="m-cardh">
+            On the multiview <small>{shown.length} playing</small>
+          </h2>
+          <ul className="m-hsc">
+            {shown.map((i) => {
+              const t = snap.tiles.find((x) => x.index === i);
+              if (!t) return null;
+              const g = gameFor(snap, t);
+              const name = g ? scoreLine(g) : (t.source?.label ?? `Tile ${i + 1}`);
+              return (
+                <li key={i} className={`m-mini${t.featured ? ' pgm' : ''}`}>
+                  <button type="button" className="m-mini-b" onClick={() => onTile(i)}>
+                    <span className="n">
+                      {i + 1}
+                      {t.featured ? <em>PGM</em> : null}
+                      {t.audible ? <em className="am">Audio</em> : null}
                     </span>
-                  ) : null}
-                  <b>{name}</b>
-                  <small>{statusLine(g, t, snap.now)}</small>
-                </button>
-                <span className="m-mini-a">
-                  <button
-                    type="button"
-                    className="m-btn xs"
-                    aria-label={`Show tile ${i + 1}, ${name}`}
-                    onClick={() => (onShow ?? onTile)(i)}
-                  >
-                    Show
+                    {g ? (
+                      <span className="lgs" aria-hidden="true">
+                        <TeamLogo team={g.away} size={22} />
+                        <TeamLogo team={g.home} size={22} />
+                      </span>
+                    ) : null}
+                    <b>{name}</b>
+                    <small>{statusLine(g, t, snap.now)}</small>
                   </button>
-                  <button
-                    type="button"
-                    className="m-btn xs ghost"
-                    aria-label={`Remove tile ${i + 1}, ${name}`}
-                    onClick={() => onRemoveTile?.(i)}
-                  >
-                    Remove
-                  </button>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+                  <span className="m-mini-a">
+                    <button
+                      type="button"
+                      className="m-btn xs"
+                      aria-label={`Show tile ${i + 1}, ${name}`}
+                      onClick={() => (onShow ?? onTile)(i)}
+                    >
+                      Show
+                    </button>
+                    <button
+                      type="button"
+                      className="m-btn xs ghost"
+                      aria-label={`Remove tile ${i + 1}, ${name}`}
+                      onClick={() => onRemoveTile?.(i)}
+                    >
+                      Remove
+                    </button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
         </section>
       )}
       {snap.scores.length > 0 && (
@@ -445,7 +455,9 @@ export function Home({
 function HeroCard({ g, snap }: { g: GameView; snap: UiSnapshot }) {
   const wp = wpPercents(g);
   const hide = g.status === 'scheduled' || !!g.scorePending;
-  const cap = snap.caption;
+  // The caption is about the featured tile's game, which is not always this one.
+  const featured = snap.tiles.find((x) => x.index === snap.featured);
+  const cap = featured?.gameId === g.id ? snap.caption : null;
   const t = snap.tiles.find((x) => x.gameId === g.id);
   const theme = themeFor(g.sport);
   const style = { ['--ca' as string]: g.away.color, ['--ch' as string]: g.home.color } as CSSProperties;
