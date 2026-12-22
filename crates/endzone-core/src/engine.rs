@@ -117,8 +117,8 @@ pub struct GameView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub league: Option<String>,
     /// Place in the top-game order, 1 first. Absent for a game with no place: postponed, over
-    /// for an hour, or not a candidate. ADR-017: a place, not a score, because the app shows no
-    /// ranking numbers. See docs/adrs/017-top-game-ranking.md.
+    /// for an hour, or not a candidate. ADR-017: a place, not a score, because the UI only needs
+    /// the order. See docs/adrs/017-top-game-ranking.md.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top_rank: Option<u16>,
 }

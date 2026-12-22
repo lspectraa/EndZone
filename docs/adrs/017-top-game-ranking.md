@@ -37,8 +37,8 @@ desktop and the phone share it, and the tick already is a background worker with
 2. **Personal layer.** Every snapshot takes the best 50 games plus the user's own, applies the
    multipliers, the boosts and the diversity pass, and writes each game's place
    (`GameView.topRank`, 1 first). The UI sorts by it and takes what fits.
-3. **A place, not a score.** The app shows places and reasons, not the director's numbers
-   (2026-12-15), and Home's sport and conference chips can filter the list and keep the order.
+3. **A place, not a score.** The UI only needs the order: Home's sport and conference chips can
+   filter the list and keep it. The score stays in the core, so no screen can rank another way.
 4. **Ranked by what the stream shows.** A game on a delayed stream is scored from the board its
    picture has reached. While its score is still hidden, it has no excitement. So the order never
    gives a score away.

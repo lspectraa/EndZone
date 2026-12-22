@@ -231,5 +231,6 @@ Spectra has not decided these:
 | With favorite sports picked, the app polls only those. Every game then gets ×1.30 and the diversity pass never acts. Is that right? | Yes. The spec never penalizes a followed league |
 | How fast does the diversity penalty grow? | 0.05 for the fourth game in a row, 0.10 for the fifth, and so on |
 | How long does a red card count? | The rest of the match |
+| Show the ranking's score somewhere, like the director's in the side panel? | No. Only the place reaches the UI |
 | Global scores every 15 or every 30 seconds? | 15 (`refresh_secs`) |
 | Tune the numbers without a new build? | Not yet. `ranking.json` is built into the app, so a change ships with the next release |
