@@ -138,8 +138,9 @@ describe('dayLists', () => {
     const games = Array.from({ length: 5 }, (_, i) => soon(`g${i}`, at(19), { topRank: 5 - i }));
     const [evening] = dayLists(games, NOON, 3);
     expect(evening!.games.map((g) => g.id)).toEqual(['g4', 'g3', 'g2']);
-    expect(dayListCount(evening!)).toBe('3 of 5');
-    expect(dayListCount(dayLists(games, NOON, 5)[0]!)).toBe('5');
+    expect(dayListCount(evening!)).toBe('3 of 5 games');
+    expect(dayListCount(dayLists(games, NOON, 5)[0]!)).toBe('5 games');
+    expect(dayListCount(dayLists(games.slice(0, 1), NOON, 5)[0]!)).toBe('1 game');
   });
 
   it('lists a repeated game once, in the best place it has', () => {

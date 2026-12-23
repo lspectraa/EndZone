@@ -67,11 +67,11 @@ describe('Recommended today on the desktop Live page', () => {
   it('lists the best games for now and each later part of the day, in the core’s order', () => {
     render(page(DAY));
     expect(shown()).toEqual([
-      ['On now 2', ['live1', 'live2']],
-      ['This afternoon 1', ['four']],
-      ['This evening 2', ['seven', 'six']],
-      ['Late night 1', ['nine']],
-      ['Time TBD 1', ['tbd']],
+      ['On now 2 games', ['live1', 'live2']],
+      ['This afternoon 1 game', ['four']],
+      ['This evening 2 games', ['seven', 'six']],
+      ['Late night 1 game', ['nine']],
+      ['Time TBD 1 game', ['tbd']],
     ]);
     const first = within(list('This evening')).getAllByRole('listitem')[0]!;
     expect(within(first).getAllByText(kickoffLabel(at(19))).length).toBeGreaterThan(0);
@@ -94,7 +94,7 @@ describe('Recommended today on the desktop Live page', () => {
       'Select a away at a home',
       'Select c away at c home',
     ]);
-    expect(shown()).toEqual([['On now 3', ['b', 'a', 'c']]]);
+    expect(shown()).toEqual([['On now 3 games', ['b', 'a', 'c']]]);
   });
 
   it('is not there, nor its jump link, when nothing is on or still to come', () => {
@@ -123,9 +123,9 @@ describe('Recommended today on the desktop Live page', () => {
   it('follows a game from its start time to live to final', () => {
     const g = (over: Partial<GameView> = {}) => [soon('four', at(16), over)];
     const { rerender } = render(page(g()));
-    expect(shown()).toEqual([['This afternoon 1', ['four']]]);
+    expect(shown()).toEqual([['This afternoon 1 game', ['four']]]);
     rerender(page(g({ status: 'in_progress', period: 1 })));
-    expect(shown()).toEqual([['On now 1', ['four']]]);
+    expect(shown()).toEqual([['On now 1 game', ['four']]]);
     rerender(page(g({ status: 'final', topRank: 1 })));
     expect(section()).toBeNull();
   });
@@ -137,15 +137,15 @@ describe('Recommended today on the desktop Live page', () => {
     expect(cards).toHaveLength(DAY_LIST_CAP.desktop);
     expect(cards[0]).toHaveAccessibleName('g0 away at g0 home');
     expect(
-      screen.getByRole('heading', { name: `This evening ${DAY_LIST_CAP.desktop} of ${n}` }),
+      screen.getByRole('heading', { name: `This evening ${DAY_LIST_CAP.desktop} of ${n} games` }),
     ).toBeVisible();
   });
 
   it('renders by start time when the snapshot has no places (the browser preview)', () => {
     render(page([soon('seven', at(19)), named('b'), named('a'), soon('six', at(18))]));
     expect(shown()).toEqual([
-      ['On now 2', ['a', 'b']],
-      ['This evening 2', ['six', 'seven']],
+      ['On now 2 games', ['a', 'b']],
+      ['This evening 2 games', ['six', 'seven']],
     ]);
   });
 
@@ -156,9 +156,9 @@ describe('Recommended today on the desktop Live page', () => {
       soon('seven', at(19), { topRank: 5 }),
     ];
     const { rerender } = render(page(games(1), { favorites }));
-    expect(shown()).toEqual([['This evening 2', ['six', 'seven']]]);
+    expect(shown()).toEqual([['This evening 2 games', ['six', 'seven']]]);
     rerender(page(games(8), { favorites }));
-    expect(shown()).toEqual([['This evening 2', ['seven', 'six']]]);
+    expect(shown()).toEqual([['This evening 2 games', ['seven', 'six']]]);
   });
 
   it('follows the sport, status and conference chips', async () => {
@@ -168,22 +168,22 @@ describe('Recommended today on the desktop Live page', () => {
 
     await pick(user, 'Status', /^Later/);
     expect(shown().map(([title]) => title)).toEqual([
-      'This afternoon 1',
-      'This evening 3',
-      'Late night 1',
-      'Time TBD 1',
+      'This afternoon 1 game',
+      'This evening 3 games',
+      'Late night 1 game',
+      'Time TBD 1 game',
     ]);
     await pick(user, 'Status', /^Live/);
-    expect(shown()).toEqual([['On now 2', ['live1', 'live2']]]);
+    expect(shown()).toEqual([['On now 2 games', ['live1', 'live2']]]);
     await pick(user, 'Status', /^Final/);
     expect(section()).toBeNull();
 
     await pick(user, 'Status', /^All/);
     await pick(user, 'League or conference', /^Lakes$/);
-    expect(shown()).toEqual([['This evening 1', ['lake']]]);
+    expect(shown()).toEqual([['This evening 1 game', ['lake']]]);
     await pick(user, 'League or conference', /^All$/);
     await pick(user, 'Sport', /^NBA, /);
-    expect(shown()).toEqual([['This evening 1', ['seven']]]);
+    expect(shown()).toEqual([['This evening 1 game', ['seven']]]);
   });
 
   it('collapses, and stays collapsed next time', async () => {

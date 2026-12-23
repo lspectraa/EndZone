@@ -2,6 +2,18 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Recommended today (ez-021, 2026-12-23)
+
+- **The best games for each part of the day.** Live has a new section, Recommended today, on desktop
+  and on the phone: On now, then This morning, This afternoon, This evening and Late night by local
+  start time, and Time TBD for a game with no start time yet. A part with no games is hidden.
+- **The same order as the top game.** Each list follows the top-game ranking (ez-019), so your
+  teams' games move up here too. A list shows up to 6 games on desktop and 4 on the phone, and says
+  when there are more. All games still has every one.
+- **Only what you can still watch.** Finals, postponed games and games their scoreboard dropped are
+  not listed. The day runs to 06:00, so a game after midnight belongs to the night before.
+- **Sport, status and conference chips** filter the lists. The desktop section can be collapsed.
+
 ## [Unreleased] — Add at game start (ez-020, 2026-12-23)
 
 - **Add at game start.** Open a game that has not started and press Add at game start. When it

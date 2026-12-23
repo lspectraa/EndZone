@@ -75,10 +75,10 @@ describe('Recommended today on the phone', () => {
   it('lists the best games for now and each later part of the day, in the core’s order', () => {
     render(page(DAY));
     expect(shown()).toEqual([
-      ['On now 2', ['LIVE1', 'LIVE2']],
-      ['This evening 2', ['SEVEN', 'SIX']],
-      ['Late night 1', ['NINE']],
-      ['Time TBD 1', ['TBD']],
+      ['On now 2 games', ['LIVE1', 'LIVE2']],
+      ['This evening 2 games', ['SEVEN', 'SIX']],
+      ['Late night 1 game', ['NINE']],
+      ['Time TBD 1 game', ['TBD']],
     ]);
     const after = (id: string) =>
       section()!.compareDocumentPosition(document.getElementById(id)!) & Node.DOCUMENT_POSITION_FOLLOWING;
@@ -105,11 +105,11 @@ describe('Recommended today on the phone', () => {
     ];
     const { rerender } = render(page(games, { now: at(0, 40, 24) }));
     expect(shown()).toEqual([
-      ['On now 1', ['ON']],
-      ['Late night 1', ['LATE']],
+      ['On now 1 game', ['ON']],
+      ['Late night 1 game', ['LATE']],
     ]);
     rerender(page([games[1]!], { now: at(6, 0, 24) }));
-    expect(shown()).toEqual([['This afternoon 1', ['NOON']]]);
+    expect(shown()).toEqual([['This afternoon 1 game', ['NOON']]]);
   });
 
   it('is not there, nor its jump link, when nothing is on or still to come', () => {
@@ -127,19 +127,19 @@ describe('Recommended today on the phone', () => {
     const n = DAY_LIST_CAP.phone + 2;
     render(page(Array.from({ length: n }, (_, i) => soon(`g${i}`, at(20, 30 - i)))));
     const first = Array.from({ length: DAY_LIST_CAP.phone }, (_, i) => `G${n - 1 - i}`);
-    expect(shown()).toEqual([[`This evening ${DAY_LIST_CAP.phone} of ${n}`, first]]);
+    expect(shown()).toEqual([[`This evening ${DAY_LIST_CAP.phone} of ${n} games`, first]]);
   });
 
   it('follows the sport and status chips', async () => {
     const user = userEvent.setup();
     render(page(DAY));
     await pick(user, 'Status', /^Live/);
-    expect(shown()).toEqual([['On now 2', ['LIVE1', 'LIVE2']]]);
+    expect(shown()).toEqual([['On now 2 games', ['LIVE1', 'LIVE2']]]);
     await pick(user, 'Status', /^Final/);
     expect(section()).toBeNull();
     await pick(user, 'Status', /^All/);
     await pick(user, 'Sport', /^NHL$/);
-    expect(shown()).toEqual([['This evening 1', ['SEVEN']]]);
+    expect(shown()).toEqual([['This evening 1 game', ['SEVEN']]]);
   });
 
   it('a card finds a stream, selects, stars and opens the sheet like the other cards', async () => {

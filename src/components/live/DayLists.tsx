@@ -42,8 +42,8 @@ export function DayLists({
         const looks = rowLooks(list.games.map((g) => g.id));
         return (
           <section key={list.id} className="home-league" aria-labelledby={`day-${list.id}`}>
-            <h3 id={`day-${list.id}`}>
-              {list.title} <span>{dayListCount(list)}</span>
+            <h3 id={`day-${list.id}`} className="lg-h">
+              <b className="lg-slab">{list.title}</b> <span>{dayListCount(list)}</span>
             </h3>
             <CardRow>
               {list.games.map((game, i) => (

@@ -84,7 +84,8 @@ export function dayLists(games: readonly GameView[], now: number, cap: number): 
   });
 }
 
-/** Beside a list's title: how many games, or how many of them the cap shows. */
+/** Beside a list's title: "5 games", or "6 of 8 games" when the cap leaves some out. */
 export function dayListCount(list: DayList): string {
-  return list.games.length < list.total ? `${list.games.length} of ${list.total}` : `${list.total}`;
+  const shown = list.games.length < list.total ? `${list.games.length} of ` : '';
+  return `${shown}${list.total} ${list.total === 1 ? 'game' : 'games'}`;
 }
