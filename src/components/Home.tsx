@@ -23,6 +23,7 @@ import {
 } from '../lib/livePrefs';
 import { inRankOrder, recommendGames, topGame } from '../lib/recommend';
 import { leagueChips, visibleTabs } from '../lib/sportTabs';
+import type { StartAdds } from '../lib/useAddAtStart';
 import { useGameDetail } from '../lib/useGameDetail';
 import { HeadlineRows } from './news/HeadlineRows';
 import { Hero } from './Hero';
@@ -72,6 +73,7 @@ export function Home({
   bridge = null,
   detailRev = 0,
   triggers = null,
+  startAdds = null,
 }: {
   games: GameView[];
   /** Tiles that already have a stream. */
@@ -109,6 +111,8 @@ export function Home({
    * buttons (LT adds, RT clears; `data-pad-trigger`), shown on them.
    */
   triggers?: { add: string; clear: string } | null;
+  /** Add at game start (ez-020): the choice for each game that has not started. */
+  startAdds?: StartAdds | null;
 }) {
   useEffect(() => {
     onTitlePlayed?.();
@@ -209,6 +213,10 @@ export function Home({
     ? (channels.find((ch) => (sheet.broadcasts ?? []).some((name) => name === ch.name)) ?? null)
     : null;
 
+  // The sheet keeps the game it opened with; the start option follows the game on the board.
+  const sheetNow = sheet ? (games.find((g) => g.id === sheet.id) ?? sheet) : null;
+  const sheetOpen = sheet != null && playing.some((t) => t.gameId === sheet.id);
+
   const sportBoard = slate(games, { ...active, conf: 'all', status: 'all' }, favorites, now);
   const sections: Record<LiveSectionId, ReactNode> = {
     multiview:
@@ -308,6 +316,7 @@ export function Home({
           onToggleSelect={toggle}
           onToggleTeam={onToggleTeam}
           onOpen={setSheet}
+          startAdds={startAdds}
         />
       </Section>
     ),
@@ -345,6 +354,7 @@ export function Home({
           onGoWatch={onWatch}
           onToggleTeam={onToggleTeam}
           onOpen={setSheet}
+          startAdds={startAdds}
           filtered={gamesFiltered}
           onClear={() => writeView({ ...view, sport: 'all', status: 'all', conf: 'all' })}
         />
@@ -485,11 +495,13 @@ export function Home({
       {sheet ? (
         <GameSheet
           game={sheet}
-          watching={playing.some((t) => t.gameId === sheet.id)}
+          watching={sheetOpen}
           pending={pendingId === sheet.id}
           channel={sheetChannel}
           pinned={sheetChannel != null && pinned.includes(channelKey(sheetChannel))}
           scores={scores}
+          atStart={sheetNow ? (startAdds?.option(sheetNow, sheetOpen) ?? null) : null}
+          atStartNote={sheetOpen ? null : (startAdds?.note(sheet.id) ?? null)}
           onClose={() => setSheet(null)}
           onPlay={play1}
           onGoWatch={onWatch}

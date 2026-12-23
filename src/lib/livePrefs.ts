@@ -6,6 +6,7 @@ const KEYS = {
   collapsed: 'endzone.live.collapsed',
   view: 'endzone.live.view',
   pinned: 'endzone.channels.pinned',
+  addAtStart: 'endzone.live.addAtStart',
 } as const;
 
 export type Density = 'cards' | 'rows';
@@ -101,4 +102,15 @@ export function loadPinned(): string[] {
 
 export function savePinned(ids: readonly string[]) {
   write(KEYS.pinned, JSON.stringify([...ids]));
+}
+
+/** Ids of the games marked Add at game start (ez-020). */
+export function loadAddAtStart(): readonly string[] {
+  const v = parseJson<unknown>(read(KEYS.addAtStart));
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.filter((x): x is string => typeof x === 'string' && x !== ''))];
+}
+
+export function saveAddAtStart(ids: readonly string[]) {
+  write(KEYS.addAtStart, ids.length > 0 ? JSON.stringify(ids) : null);
 }

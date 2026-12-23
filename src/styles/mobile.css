@@ -2517,6 +2517,18 @@ li.m-mini {
 .m-gsheet-stars {
   flex-wrap: wrap;
 }
+.m-gsheet-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  margin: 8px 0;
+}
+.m-gsheet-start small {
+  flex: 1 1 200px;
+  color: var(--mut);
+  font: 600 12px/1.35 var(--f-ui);
+}
 
 /* ---------- settings ---------- */
 .m-srcrow,
@@ -3765,6 +3777,9 @@ li.m-mini {
 }
 .m-tv-names > span {
   min-width: 0;
+}
+.m-tv-start {
+  margin-top: 6px;
 }
 .m-tv-f {
   display: flex;

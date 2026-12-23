@@ -1,8 +1,10 @@
 import type { Bridge } from '../bridge';
 import { DirectorScore } from '../components/live/DirectorScore';
 import { matchName, sportIdOf, starred } from '../components/live/bits';
+import { ADD_AT_START } from '../lib/addAtStart';
 import type { FavoriteTeam } from '../lib/favorites';
 import { directorScoreFor } from '../lib/directorScore';
+import type { StartOption } from '../lib/useAddAtStart';
 import { useGameDetail } from '../lib/useGameDetail';
 import type { GameView, NewsCard, UiSnapshot } from '../types';
 import { GameNumbersTabs } from './GameNumbersTabs';
@@ -17,6 +19,8 @@ export function PhoneGameSheet({
   headlines = [],
   favorites = [],
   onToggleTeam,
+  atStart = null,
+  atStartNote = null,
   onClose,
 }: {
   game: GameView;
@@ -26,6 +30,10 @@ export function PhoneGameSheet({
   favorites?: readonly FavoriteTeam[];
   /** Star or unstar a team (as on the desktop's game cards). */
   onToggleTeam?: (team: FavoriteTeam) => void;
+  /** Add at game start (ez-020). Null: not offered for this game. */
+  atStart?: StartOption | null;
+  /** Why the game was not added when it started. */
+  atStartNote?: string | null;
   onClose: () => void;
 }) {
   const sportId = sportIdOf(game);
@@ -42,6 +50,22 @@ export function PhoneGameSheet({
     >
       <div className="m-card">
         <p className="m-gsheet-where">{where}</p>
+        {atStart && (
+          <div className="m-gsheet-start">
+            <button
+              type="button"
+              className={`m-btn sm${atStart.on ? ' pri' : ''}`}
+              aria-pressed={atStart.on}
+              aria-describedby="m-game-start"
+              onClick={atStart.toggle}
+            >
+              <Icon name={atStart.on ? 'check' : 'plus'} />
+              {ADD_AT_START.label}
+            </button>
+            <small id="m-game-start">{atStart.on ? ADD_AT_START.on : ADD_AT_START.off}</small>
+          </div>
+        )}
+        {atStartNote && <p className="m-gsheet-where">{atStartNote}</p>}
         {onToggleTeam && (
           <div className="m-row2 m-gsheet-stars">
             {[game.away, game.home].map((t) => {

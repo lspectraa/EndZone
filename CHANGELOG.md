@@ -2,6 +2,18 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Add at game start (ez-020, 2026-12-23)
+
+- **Add at game start.** Open a game that has not started and press Add at game start. When it
+  starts, its stream opens in a free tile. It works for every sport, on desktop and on the phone.
+  On desktop it is also in the game's right-click menu. Press it again to undo.
+- **Marked games say so.** Their cards and rows show "Adds at start". The choice is kept when the
+  app restarts. A game that is already on by then is added; one that is over is not.
+- **It does not take over.** The page, the featured tile, the audio and the layout stay as they are.
+  If every tile is busy nothing is replaced: a toast says so, and so does the game's sheet.
+- **No stream yet.** If none is found at the start time, the app looks once more when play begins,
+  then stops.
+
 ## [Unreleased] — Top-game ranking fixes (ez-024, 2026-12-23)
 
 - **A close live game no longer loses the top spot to a blowout.** Several games about to start in

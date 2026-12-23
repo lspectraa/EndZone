@@ -1,5 +1,6 @@
 import type { GameView } from '../../types';
 import type { FavoriteTeam } from '../../lib/favorites';
+import type { StartAdds } from '../../lib/useAddAtStart';
 import { rowLooks } from '../../lib/thumb/looks';
 import type { OpenTile } from './bits';
 import { gameForTeam } from './bits';
@@ -19,6 +20,7 @@ export function YourTeams({
   onToggleSelect,
   onToggleTeam,
   onOpen,
+  startAdds = null,
 }: {
   favorites: readonly FavoriteTeam[];
   games: readonly GameView[];
@@ -32,6 +34,7 @@ export function YourTeams({
   onToggleSelect: (game: GameView) => void;
   onToggleTeam?: (team: FavoriteTeam) => void;
   onOpen: (game: GameView) => void;
+  startAdds?: StartAdds | null;
 }) {
   if (favorites.length === 0)
     return <p className="card-note">Star a team on a game card to follow it here.</p>;
@@ -63,6 +66,7 @@ export function YourTeams({
           onGoWatch={onGoWatch}
           onToggleTeam={onToggleTeam}
           onOpen={onOpen}
+          startAdds={startAdds}
         />
       ))}
     </CardRow>

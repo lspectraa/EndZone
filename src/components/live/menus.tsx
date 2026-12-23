@@ -1,12 +1,14 @@
 import type { GameView } from '../../types';
+import { ADD_AT_START } from '../../lib/addAtStart';
 import type { FavoriteTeam } from '../../lib/favorites';
-import { CheckIcon, DetailsIcon, EyeIcon, PlayIcon, StarIcon } from '../icons';
+import type { StartOption } from '../../lib/useAddAtStart';
+import { CheckIcon, CloseIcon, DetailsIcon, EyeIcon, PlayIcon, StarIcon } from '../icons';
 import type { MenuItem, MenuSpec } from '../useItemMenu';
 import { matchName, sportIdOf, starred } from './bits';
 
 /**
- * A game card's menu (`ItemMenu`): watch (or back to its tile), select for the multiview, a star
- * for each team, details. The stars are here for a controller, which doesn't stop on them
+ * A game card's menu (`ItemMenu`): watch (or back to its tile), select for the multiview, add at
+ * game start, a star for each team, details. The stars are here for a controller, which doesn't stop on them
  * (`padSkip`).
  */
 export function gameMenu(o: {
@@ -22,6 +24,8 @@ export function gameMenu(o: {
   onToggleSelect?: (game: GameView) => void;
   onToggleTeam?: (team: FavoriteTeam) => void;
   onOpen?: (game: GameView) => void;
+  /** Add at game start, when this game is offered it. */
+  atStart?: StartOption | null;
 }): MenuSpec {
   const g = o.game;
   const sportId = sportIdOf(g);
@@ -36,6 +40,12 @@ export function gameMenu(o: {
       label: o.selected ? 'Unselect' : 'Select for the multiview',
       icon: <CheckIcon />,
       onSelect: () => onToggleSelect(g),
+    });
+  if (o.atStart)
+    items.push({
+      label: o.atStart.on ? ADD_AT_START.undo : ADD_AT_START.label,
+      icon: o.atStart.on ? <CloseIcon /> : <CheckIcon />,
+      onSelect: o.atStart.toggle,
     });
   if (onToggleTeam)
     for (const t of [g.away, g.home]) {

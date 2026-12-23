@@ -299,6 +299,18 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   `LEAGUE_FALLBACK_NAMES` (`src/lib/liveConfig.ts`). Followed leagues (`followedTabs`: favorite
   sports and extra scoreboards, plus the college board while no sport is picked, as that is what
   the ESPN adapter polls) with no games today show an "off" chip and a collapsed strip.
+- **Add at game start (ez-020).** A scheduled game's sheet (desktop and phone) and its right-click
+  menu (desktop) offer it while `WATCH_LATER_AUTO_ADD` is on. The rules are in
+  `src/lib/addAtStart.ts`; `src/lib/useAddAtStart.ts` runs them on each snapshot, for `App` and
+  `MobileApp`. The marked ids are saved under `endzone.live.addAtStart`. A game starts when its
+  status leaves scheduled or its start time passes. It then opens once, in a free tile. The limit is
+  the picked layout's tile count on desktop (8 on Auto) and the core's screen count on the phone.
+  When none is free a toast says so. The add never features a tile, moves the audio, changes the
+  page or replaces a tile. When no stream is found at the start time there is one more search when
+  play begins. The mark goes after that, and when the game is added, found every tile busy, is
+  final or postponed, or is missing from a working live feed for 10 minutes.
+  `src/lib/gameOpener.ts` keeps one stream search per game, so Watch, Find and this never open the
+  same game twice.
 - **First-run setup (Blitz ez-007).** `src/components/Setup.tsx` and `src/lib/setup.ts`: nine
   steps over the app (back layer `BACK.setup`, under Settings so Menu can open Settings over it).
   It reuses the Settings controls (score source, ESPN personal-use switch, favorite teams, the

@@ -71,7 +71,7 @@ export const SPORT_TAB_NAMES = {
 
 export const WORTH_A_LOOK_MAX = 3;
 
-/** (h) Offer "Add at kickoff" next to "Remind me". */
+/** (h) Offer "Add at game start" on a game that has not started (ez-020, `useAddAtStart`). */
 export const WATCH_LATER_AUTO_ADD = true;
 
 /** Opaque-pixel luminance cutoffs from the v8 logo recipe. */

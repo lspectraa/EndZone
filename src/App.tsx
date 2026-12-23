@@ -26,11 +26,21 @@ import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { useAppUpdate } from './updater/useAppUpdate';
 import { setReducedMotion } from './players/demoField';
 import type { CapturedFrame } from './players';
+import { freeTiles } from './lib/addAtStart';
 import { showsOnHome } from './lib/boards';
+import { gameOpener } from './lib/gameOpener';
+import { useAddAtStart } from './lib/useAddAtStart';
 import { useLinearChannels } from './lib/useLinearChannels';
 import { gameOff, matchup } from './lib/format';
 import { gameLeagueName } from './lib/sportTabs';
-import { autoBoard, isNamedLayout, layoutInfo, nextLayout, type NamedLayout } from './lib/slots';
+import {
+  autoBoard,
+  isNamedLayout,
+  layoutInfo,
+  MAX_DESKTOP_TILES,
+  nextLayout,
+  type NamedLayout,
+} from './lib/slots';
 import { useDockTab } from './lib/dockTab';
 import { useConnectQuiet } from './lib/connectQuiet';
 import { dockAfterExit } from './lib/fullscreen';
@@ -526,6 +536,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   snapRef.current = snap;
   // News thumbnails read team colours, logos and league marks from the snapshot (ez-012).
   useEffect(() => publishNewsArt(snap), [snap]);
+  const opener = useMemo(() => gameOpener(bridge), [bridge]);
   const findingRef = useRef(false);
   const queued = useRef<GameView[][]>([]);
   const play = useCallback(
@@ -553,8 +564,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
             }
             setPendingId(g.id);
             try {
-              const tile = await bridge.watchGame(g.id);
-              const mapped = await bridge.command({ type: 'map_tile', tile, game_id: g.id });
+              const { tile, mapped } = await opener.open(g.id);
               if (!mapped.ok) {
                 toast(mapped.message ?? `Could not open ${matchup(g)}`);
                 continue;
@@ -575,7 +585,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         setPendingId(null);
       }
     },
-    [bridge, send, toast],
+    [opener, send, toast],
   );
 
   const watchChannel = useCallback(
@@ -610,6 +620,14 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const layout: NamedLayout =
     layoutPref ??
     autoBoard(snap?.tiles ?? [], snap?.featured ?? null, [], snap?.autoStyle, snap?.autoOn).layout;
+  /** Add at game start (ez-020): a free tile of the picked layout. Auto grows up to the whole board. */
+  const startAdds = useAddAtStart({
+    snap,
+    opener,
+    free: (s, placed) =>
+      freeTiles(s.tiles, placed, layoutPref ? layoutInfo(layoutPref).tiles : MAX_DESKTOP_TILES),
+    toast,
+  });
   const setLayout = useCallback(
     (id: NamedLayout | 'auto') => {
       setMenu(null);
@@ -768,8 +786,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     async (gameId: string, replacing: number, final: boolean): Promise<number | null> => {
       const g = snapRef.current?.games.find((x) => x.id === gameId);
       try {
-        const tile = await bridge.watchGame(gameId);
-        const mapped = await bridge.command({ type: 'map_tile', tile, game_id: gameId });
+        const { tile, mapped } = await opener.open(gameId);
         if (!mapped.ok) {
           toast(mapped.message ?? `Could not open ${g ? matchup(g) : 'that game'}`);
           return null;
@@ -782,7 +799,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         return null;
       }
     },
-    [bridge, removeTile, toast],
+    [opener, removeTile, toast],
   );
   const openSwap = useCallback((tile: number, anchor: DOMRect | null, liveOnly: boolean) => {
     setMenu(null);
@@ -1230,6 +1247,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           channels={channels}
           onPlay={(list) => void play(list)}
           onWatchChannel={(ch) => void watchChannel(ch)}
+          startAdds={startAdds}
           onToggleTeam={
             settingsReady
               ? (team: FavoriteTeam) => {

@@ -1,5 +1,7 @@
 import type { GameView } from '../../types';
+import { ADD_AT_START } from '../../lib/addAtStart';
 import type { FavoriteTeam } from '../../lib/favorites';
+import type { StartAdds } from '../../lib/useAddAtStart';
 import { SelectMark } from '../Hero';
 import { TeamLogo } from '../TeamLogo';
 import { useItemMenu } from '../useItemMenu';
@@ -30,6 +32,7 @@ export function GameRow({
   onGoWatch,
   onToggleTeam,
   onOpen,
+  startAdds = null,
 }: {
   game: GameView;
   tile: OpenTile | undefined;
@@ -41,12 +44,14 @@ export function GameRow({
   onGoWatch: () => void;
   onToggleTeam?: (team: FavoriteTeam) => void;
   onOpen: (game: GameView) => void;
+  startAdds?: StartAdds | null;
 }) {
   const title = matchName(game);
   const hide = !!game.scorePending;
   const over = game.status === 'final' || game.status === 'postponed';
   const upcoming = game.status === 'scheduled';
   const sportId = sportIdOf(game);
+  const atStart = startAdds?.option(game, tile != null) ?? null;
   const menuProps = useItemMenu();
   const build = () =>
     gameMenu({
@@ -61,6 +66,7 @@ export function GameRow({
       onToggleSelect,
       onToggleTeam,
       onOpen,
+      atStart,
     });
   return (
     <div role="row" className="grow" style={teamVars(game)} {...menuProps(build)}>
@@ -73,6 +79,7 @@ export function GameRow({
         <span>{game.home.abbr}</span>
         <TeamLogo team={game.home} size={22} />
         <small>{statusWord(game.status)}</small>
+        {atStart?.on ? <small className="mq-start">{ADD_AT_START.tag}</small> : null}
       </button>
       <span>
         <Star

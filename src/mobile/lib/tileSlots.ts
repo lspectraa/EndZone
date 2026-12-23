@@ -1,4 +1,6 @@
 import type { Command, Promotion, SlotGuard, SlotsView, TileView } from '../../types';
+import { freeTiles } from '../../lib/addAtStart';
+import { MAX_DESKTOP_TILES } from '../../lib/slots';
 
 /**
  * The phone's screens, seen from the UI. The decisions (which four tiles play, protection, break
@@ -152,4 +154,20 @@ export function batchRoom(
   if (!view) return MAX_MOBILE_TILES;
   const kept = view.order.filter((t) => view.pins.includes(t) || isRequired(audioTile, featured, t));
   return Math.max(0, view.capacity - kept.length);
+}
+
+/**
+ * Screens free for Add at game start (ez-020): empty ones only, since that never replaces a game.
+ * `placed`: tiles just filled that are not on screen yet. The board behind the screens (the core's
+ * `sources::MAX_TILES`) needs a free tile too. Null until the core sends the phone's screens.
+ */
+export function freeScreens(
+  view: SlotsView | null | undefined,
+  tiles: readonly TileView[],
+  placed: ReadonlySet<number>,
+): number | null {
+  if (!view) return null;
+  const coming = [...placed].filter((t) => !view.order.includes(t)).length;
+  const screens = view.capacity - view.order.length - coming;
+  return Math.max(0, Math.min(screens, freeTiles(tiles, placed, MAX_DESKTOP_TILES)));
 }

@@ -2787,6 +2787,12 @@ html.ez-pad .gc.marquee:focus {
   color: var(--ink-2);
   font: 600 12px/1.35 var(--f-ui);
 }
+/* Add at game start (ez-020), on a card's sub line and on a row. */
+.mq-start {
+  margin-left: 6px;
+  color: var(--amber, #ffb547);
+  font-weight: 800;
+}
 .mq-reason {
   margin-right: 6px;
   color: var(--tally, #ff5247);
@@ -2812,8 +2818,10 @@ html.ez-pad .gc.marquee:focus {
 }
 .gc.marquee:hover .mq-rest,
 .gc.marquee:hover .mq-reason,
+.gc.marquee:hover .mq-start,
 .gc.marquee:focus-within .mq-rest,
-.gc.marquee:focus-within .mq-reason {
+.gc.marquee:focus-within .mq-reason,
+.gc.marquee:focus-within .mq-start {
   visibility: hidden;
 }
 .mq-hints {
