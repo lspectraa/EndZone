@@ -58,8 +58,10 @@ import { ControlsSheet, PictureSheet, SlabMenu, SwapSheet, type SlabItem } from 
 import { Icon } from './parts';
 import { LandscapeRail } from './LandscapeRail';
 import { MobileHeadlineFiller } from './MobileHeadlineFiller';
+import type { OpenClip } from '../lib/clips';
 import { splitCards } from '../lib/stageFill';
 import { autoPresence } from '../lib/slots';
+import { ClipSheet } from './ClipSheet';
 import { FeedStatusSheet, NewsSheet } from './NewsSheet';
 import { Home } from './screens/Home';
 import { Feeds } from './screens/Feeds';
@@ -227,6 +229,8 @@ export function MobileApp({
   const [hintBox, setHintBox] = useState<HintAnchor | null>(null);
   const [feedsOpen, setFeedsOpen] = useState(preview.feeds);
   const [storyId, setStoryId] = useState<string | null>(null);
+  /** The clip playing in the sheet (ez-022). */
+  const [clip, setClip] = useState<OpenClip | null>(null);
   const [feedStatus, setFeedStatus] = useState(false);
   // As on the desktop, the News filters outlive the page (Feeds, other tabs).
   const [newsFilters, setNewsFilters] = useState<PhoneNewsFilters>({
@@ -235,6 +239,9 @@ export function MobileApp({
     team: 'any',
   });
   const [docHidden, setDocHidden] = useState(typeof document !== 'undefined' && document.hidden);
+  // While a clip plays the game is silent, so two sounds never mix. The mute setting is not
+  // touched. In the background the clip is paused, and the game can be heard again.
+  const clipSounds = clip != null && !docHidden;
   /** Closed captions on the heard stream, for this session (as the desktop's CC button). */
   const [captions, setCaptions] = useState(false);
   /** Each wall tile's crop, read once when its stream comes on (the desktop rule). */
@@ -428,6 +435,12 @@ export function MobileApp({
   useEffect(() => {
     if (sessionUp) focusMemo.current = ownChange(focusMemo.current, performance.now());
   }, [sessionUp, listening]);
+  const clipSounded = useRef(clipSounds);
+  useEffect(() => {
+    if (clipSounded.current === clipSounds) return;
+    clipSounded.current = clipSounds;
+    focusMemo.current = ownChange(focusMemo.current, performance.now());
+  }, [clipSounds]);
   const native = useNativeMedia({
     media,
     session: {
@@ -441,6 +454,8 @@ export function MobileApp({
     onMute: (m) => setMaster({ masterMuted: m }),
     onStop: () => setMaster({ masterMuted: true }),
     onFocus: (state: FocusState) => {
+      // A clip starts whenever its video has loaded, and the WebView takes the speaker for it then.
+      if (clipSounds) focusMemo.current = ownChange(focusMemo.current, performance.now());
       const r = onFocus(state, focusMemo.current, performance.now(), settingsRef.current.masterMuted);
       focusMemo.current = r.memo;
       if (r.action === 'mute') setMaster({ masterMuted: true });
@@ -474,6 +489,10 @@ export function MobileApp({
     BACK.settings,
   );
   useBackLayer(storyId != null, () => setStoryId(null), BACK.gameSheet);
+  useBackLayer(clip != null, () => setClip(null), BACK.gameSheet);
+  useEffect(() => {
+    if (view === 'pip') setClip(null);
+  }, [view]);
   // Only over News: leaving the tab (nav, rail, a story's Watch) drops it.
   const feedStatusShown = feedStatus && tab === 'news' && !feedsOpen;
   useBackLayer(feedStatusShown, () => setFeedStatus(false), BACK.gameSheet);
@@ -738,6 +757,11 @@ export function MobileApp({
     setOverlay(null);
     setSettingsOpen(true);
     setPage('sources');
+  }, []);
+  const openClipSettings = useCallback(() => {
+    setClip(null);
+    setSettingsOpen(true);
+    setPage('news');
   }, []);
   /** Mute this tile (`clear_audio`), or listen to it; the desktop's Mute/Unmute and audio chip. */
   const toggleAudio = useCallback(
@@ -1331,7 +1355,7 @@ export function MobileApp({
             listening,
             now: snap.now,
             masterVolume: settings.masterVolume,
-            masterMuted: settings.masterMuted,
+            masterMuted: settings.masterMuted || clipSounds,
             sampleMs,
             maxHeight,
             directorOn: snap.directorOn,
@@ -1458,6 +1482,7 @@ export function MobileApp({
           onTab={(next) => {
             setFeedsOpen(false);
             setStoryId(null);
+            setClip(null);
             setTab(next);
           }}
         />
@@ -1494,6 +1519,8 @@ export function MobileApp({
                 setTab('news');
                 setFeedsOpen(false);
               }}
+              onPlayClip={(id) => setClip({ clips: snap.clips, id })}
+              onClipSettings={openClipSettings}
               bridge={bridge}
               channels={channels}
               slotScores={slotScores}
@@ -1559,6 +1586,25 @@ export function MobileApp({
         />
       )}
 
+      {clip && (
+        <ClipSheet
+          open={clip}
+          demo={snap.mode === 'demo'}
+          volume={settings.masterVolume}
+          muted={settings.masterMuted}
+          now={snap.now}
+          onSelect={(id) => setClip((cur) => cur && { ...cur, id })}
+          onClose={() => setClip(null)}
+          onOutside={(url) =>
+            void bridge.openExternal(url).then(
+              () => setClip(null),
+              (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
+            )
+          }
+          onSettings={openClipSettings}
+        />
+      )}
+
       {feedStatusShown && (
         <FeedStatusSheet
           bridge={bridge}
@@ -1590,6 +1636,7 @@ export function MobileApp({
             setTab(t);
             setFeedsOpen(false);
             setStoryId(null);
+            setClip(null);
             setSettingsOpen(false);
             setPage(null);
             autoHide.poke();

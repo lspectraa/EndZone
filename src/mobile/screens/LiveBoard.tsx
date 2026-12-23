@@ -3,7 +3,9 @@ import { TeamLogo } from '../../components/TeamLogo';
 import { channelAbbr, matchName, sportIdOf, starred } from '../../components/live/bits';
 import { MarqueeArt } from '../../components/live/MarqueeArt';
 import type { ChannelRow } from '../../components/live/ChannelGrid';
+import { ClipArt } from '../../components/clips/ClipArt';
 import { ADD_AT_START } from '../../lib/addAtStart';
+import { CLIP_TEXT, clipLine, clipName, type ClipStrip } from '../../lib/clips';
 import { dayListCount, type DayList } from '../../lib/dayLists';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { kickoffLabel } from '../../lib/format';
@@ -16,7 +18,7 @@ import { rowLooks } from '../../lib/thumb/looks';
 import { PHONE_ART } from '../../lib/thumb/sizes';
 import { useRowScroll } from '../../lib/useRowScroll';
 import type { LeagueTab, SportTab } from '../../lib/sportTabs';
-import type { GameView, LinearChannel, TileView, UiSnapshot } from '../../types';
+import type { Clip, GameView, LinearChannel, TileView, UiSnapshot } from '../../types';
 import { Icon } from '../parts';
 import { selectable, statusLine, unplayable, UNPLAYABLE_TEXT } from '../lib/view';
 
@@ -142,10 +144,12 @@ function StarBtn({ team, g, c }: { team: GameView['home']; g: GameView; c: LiveC
 // ---------------------------------------------------------------------------------------------
 
 const JUMP_TODAY = 'm-sec-today';
+const JUMP_CLIPS = 'm-sec-clips';
 const JUMPS: { id: string; label: string }[] = [
   { id: 'm-sec-worth', label: 'Worth a look' },
   { id: 'm-sec-teams', label: 'Your teams' },
   { id: JUMP_TODAY, label: RECOMMENDED_TODAY.title },
+  { id: JUMP_CLIPS, label: CLIP_TEXT.title },
   { id: 'm-sec-games', label: 'All games' },
   { id: 'm-sec-channels', label: 'Channels' },
 ];
@@ -163,6 +167,7 @@ export function PhoneFilterBar({
   counts,
   conferences,
   today = false,
+  clips = false,
   onChange,
   onJump,
 }: {
@@ -172,6 +177,8 @@ export function PhoneFilterBar({
   conferences: readonly string[];
   /** Recommended today is on the page, so its jump link has somewhere to go. */
   today?: boolean;
+  /** The Clips section is on the page. */
+  clips?: boolean;
   onChange: (next: LiveFilters) => void;
   onJump: (id: string) => void;
 }) {
@@ -228,7 +235,7 @@ export function PhoneFilterBar({
       </section>
       {/* Under the sticky chips, so the bar stays two rows high while it is stuck. */}
       <nav className="m-fbar-jump" aria-label="Jump to a section">
-        {JUMPS.filter((j) => today || j.id !== JUMP_TODAY).map((j) => (
+        {JUMPS.filter((j) => (today || j.id !== JUMP_TODAY) && (clips || j.id !== JUMP_CLIPS)).map((j) => (
           <button key={j.id} type="button" onClick={() => onJump(j.id)}>
             {j.label}
           </button>
@@ -468,6 +475,66 @@ export function PhoneDayLists({ lists, c }: { lists: readonly DayList[]; c: Live
           </section>
         );
       })}
+    </section>
+  );
+}
+
+/** Clips (ez-022): one sideways row of cards. A tap opens the player sheet. */
+export function PhoneClips({
+  strip,
+  clips,
+  games,
+  now,
+  onPlay,
+  onSettings,
+}: {
+  strip: ClipStrip;
+  clips: readonly Clip[];
+  games: readonly GameView[];
+  now: number;
+  onPlay: (id: string) => void;
+  /** Settings › News & clips. */
+  onSettings: () => void;
+}) {
+  if (strip === 'hidden') return null;
+  const looks = rowLooks(clips.map((c) => c.id));
+  return (
+    <section className="m-lsec" id="m-sec-clips" aria-labelledby="m-clips-h">
+      <h2 id="m-clips-h" className="m-cardh">
+        {CLIP_TEXT.title} {strip === 'list' ? <small>{CLIP_TEXT.phoneNote}</small> : null}
+      </h2>
+      {strip === 'list' ? (
+        <PhoneCardRow>
+          {clips.map((clip, i) => (
+            <li key={clip.id} className="m-tv">
+              <button
+                type="button"
+                className="m-clip"
+                aria-label={clipName(clip)}
+                onClick={() => onPlay(clip.id)}
+              >
+                <ClipArt
+                  clip={clip}
+                  game={games.find((g) => g.id === clip.gameId)}
+                  width={PHONE_ART.w}
+                  look={looks[i]}
+                />
+                <span className="clip-title">{clip.title}</span>
+                <small className="clip-sub">{clipLine(clip, now)}</small>
+              </button>
+            </li>
+          ))}
+        </PhoneCardRow>
+      ) : (
+        <div className="m-lnote">
+          <p>{strip === 'no_key' ? CLIP_TEXT.noKey : CLIP_TEXT.empty}</p>
+          {strip === 'no_key' ? (
+            <button type="button" className="m-btn sm" onClick={onSettings}>
+              {CLIP_TEXT.settings}
+            </button>
+          ) : null}
+        </div>
+      )}
     </section>
   );
 }

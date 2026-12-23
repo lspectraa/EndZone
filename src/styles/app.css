@@ -953,8 +953,7 @@ sup {
   padding: 14px;
   gap: 18px;
 }
-.rail h2,
-.clips-sec h2 {
+.rail h2 {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -1022,8 +1021,7 @@ sup {
   padding: 4px 8px;
   font-size: 11px;
 }
-.rail h2 span,
-.clips-sec h2 span {
+.rail h2 span {
   font-weight: 400;
   letter-spacing: 0.04em;
   text-transform: none;
@@ -1153,103 +1151,7 @@ sup {
   font-family: var(--f-num);
 }
 
-/* ---------- clips ---------- */
-.clips-sec {
-  grid-area: clips;
-  min-width: 0;
-  overflow: hidden;
-  padding: 10px 12px;
-  border-top: 1px solid var(--line);
-  background: var(--chrome);
-}
-.cliprow {
-  display: flex;
-  gap: 10px;
-  overflow: hidden;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.clip {
-  flex: none;
-  width: 262px;
-  display: grid;
-  grid-template-columns: auto 1fr;
-  grid-template-rows: auto auto;
-  column-gap: 10px;
-  color: inherit;
-  text-decoration: none;
-  align-items: center;
-  background: none;
-  border: 0;
-  padding: 0;
-  text-align: left;
-}
-.clip .th {
-  grid-row: 1 / 3;
-  position: relative;
-  display: block;
-  width: 124px;
-  height: 70px;
-  border-radius: var(--r);
-  overflow: hidden;
-  background: linear-gradient(135deg, var(--ca), var(--ch));
-}
-.clip .th::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background:
-    repeating-linear-gradient(100deg, rgba(255, 255, 255, 0.13) 0 2px, transparent 2px 14px),
-    linear-gradient(transparent 55%, rgba(0, 0, 0, 0.55));
-}
-.clip .pl {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.6);
-  color: #fff;
-  display: grid;
-  place-items: center;
-  z-index: 1;
-}
-.clip .pl svg {
-  width: 14px;
-  height: 14px;
-}
-.clip .du {
-  position: absolute;
-  right: 4px;
-  bottom: 4px;
-  font-family: var(--f-num);
-  font-size: 10px;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.72);
-  padding: 0 4px;
-  border-radius: 2px;
-  z-index: 1;
-}
-.clip .ct {
-  font-size: 12px;
-  font-weight: 600;
-  align-self: end;
-  line-height: 1.25;
-  color: var(--ink-2);
-}
-.clip .cs {
-  font-size: 11px;
-  color: var(--mut);
-  align-self: start;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* ---------- dialogs (sources, settings, clip player) ---------- */
+/* ---------- dialogs (sources, settings) ---------- */
 .scrim {
   position: fixed;
   inset: 0;
@@ -1706,14 +1608,6 @@ sup {
   background: var(--acc);
   color: var(--on-acc);
   font-weight: 600;
-}
-.clip-player iframe {
-  display: block;
-  width: 640px;
-  height: 360px;
-  min-width: 200px;
-  min-height: 200px;
-  border: 0;
 }
 
 /* ---------- reduced motion ---------- */

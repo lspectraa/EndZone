@@ -1,13 +1,16 @@
 import type { Ref } from 'react';
+import { CLIP_TEXT } from '../../lib/clips';
 import type { LiveFilters } from '../../lib/liveFilters';
 import { RECOMMENDED_TODAY } from '../../lib/liveConfig';
 import type { LeagueChip } from '../../lib/sportTabs';
 
 const JUMP_TODAY = 'sec-today';
+const JUMP_CLIPS = 'sec-clips';
 const JUMPS: { id: string; label: string }[] = [
   { id: 'sec-worth', label: 'Worth a look' },
   { id: 'sec-teams', label: 'Your teams' },
   { id: JUMP_TODAY, label: RECOMMENDED_TODAY.title },
+  { id: JUMP_CLIPS, label: CLIP_TEXT.title },
   { id: 'sec-games', label: 'All games' },
   { id: 'sec-channels', label: 'Channels' },
 ];
@@ -33,6 +36,7 @@ export function FilterBar({
   counts,
   conferences,
   today = false,
+  clips = false,
   onChange,
   onJump,
 }: {
@@ -45,6 +49,8 @@ export function FilterBar({
   conferences: readonly string[];
   /** Recommended today is on the page, so its jump link has somewhere to go. */
   today?: boolean;
+  /** The Clips section is on the page. */
+  clips?: boolean;
   onChange: (next: LiveFilters) => void;
   onJump: (id: string) => void;
 }) {
@@ -103,7 +109,7 @@ export function FilterBar({
         ))}
       </div>
       <nav aria-label="Jump to a section">
-        {JUMPS.filter((j) => today || j.id !== JUMP_TODAY).map((j) => (
+        {JUMPS.filter((j) => (today || j.id !== JUMP_TODAY) && (clips || j.id !== JUMP_CLIPS)).map((j) => (
           <button key={j.id} type="button" onClick={() => onJump(j.id)}>
             {j.label}
           </button>

@@ -18,6 +18,7 @@ describe('live page flags', () => {
       'worth',
       'teams',
       'today',
+      'clips',
       'missed',
       'games',
       'channels',
