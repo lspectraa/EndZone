@@ -184,6 +184,14 @@ describe('the core order', () => {
     expect(topGame([on('rout', null, 45, 3)])).toBeNull();
   });
 
+  it('does not offer a game its boards dropped, with or without another game on', () => {
+    const stuck = { ...on('stuck', null), offBoard: true };
+    expect(topGame([stuck])).toBeNull();
+    expect(recommendGames([stuck])).toEqual([]);
+    expect(topGame([stuck, on('close', null, 17, 14)])?.id).toBe('close');
+    expect(ids(recommendGames([stuck, on('close', 1, 17, 14)]).map((p) => p.game))).toEqual(['close']);
+  });
+
   it('sorts by place and leaves the rest as they came', () => {
     const board = [on('x', null), on('b', 2), on('y', null), on('a', 1)];
     expect(ids(inRankOrder(board))).toEqual(['a', 'b', 'x', 'y']);

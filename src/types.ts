@@ -134,6 +134,11 @@ export interface GameView {
    * docs/adrs/017-top-game-ranking.md.
    */
   topRank?: number | null;
+  /**
+   * The game is not over, but its sport's scoreboards dropped it a while ago, so its score and
+   * clock are stuck. It is not offered as a game to watch. Absent when false and on older snapshots.
+   */
+  offBoard?: boolean;
 }
 
 /** Optional situation numbers. Each field is shown only when the feed sent it. */

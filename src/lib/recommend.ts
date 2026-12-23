@@ -98,9 +98,10 @@ function interest(game: GameView): number {
   return closeness(margin, unit) + rankBonus(game);
 }
 
-/** In play, not in a commercial, and not waiting on the second return check. */
+/** In play on a current board, not in a commercial, and not waiting on the second return check. */
 function onOffer(game: GameView): boolean {
   if (game.status !== 'in_progress') return false;
+  if (game.offBoard) return false;
   if (game.breakState === 'break') return false;
   if (game.returnConfirmed === false) return false;
   return true;

@@ -19,6 +19,13 @@ describe('pickHero', () => {
     expect(pickHero([a, b], [{ index: 0, gameId: 'a' }], [])).toEqual({ game: a, tile: 1, program: false });
   });
 
+  it('leads with a game its boards dropped only from the program tile', () => {
+    const stuck = game('stuck', { status: 'in_progress', offBoard: true });
+    expect(pickHero([stuck], [], [])).toBeNull();
+    expect(pickHero([stuck, a], [], [])?.game.id).toBe('a');
+    expect(pickHero([stuck, a], [{ index: 0, gameId: 'stuck', featured: true }], [a])?.game.id).toBe('stuck');
+  });
+
   it('never leads with a final, and is empty when nothing is on', () => {
     expect(pickHero([fin], [{ index: 0, gameId: 'f', featured: true }], [fin])).toBeNull();
     expect(pickHero([fin, a], [{ index: 0, gameId: 'f', featured: true }], [])?.game.id).toBe('a');

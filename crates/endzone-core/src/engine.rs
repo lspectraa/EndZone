@@ -121,6 +121,14 @@ pub struct GameView {
     /// the order. See docs/adrs/017-top-game-ranking.md.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top_rank: Option<u16>,
+    /// The game is not over, but its sport's boards dropped it a while ago ([`Slate::off_board`]).
+    /// Its score is stuck, so Home does not offer it. Absent when false and on older snapshots.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub off_board: bool,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 /// Optional situation numbers on a [`GameView`]. Each field is present only when the feed sent
@@ -902,6 +910,12 @@ impl Engine {
         let ev = self.slate.apply_scoreboard(now, games);
         self.slate.prune(now);
         self.route(&ev);
+    }
+
+    /// The current scoreboard for `sport` was read, even with no games on it
+    /// ([`Slate::note_board`]). Games it keeps leaving out lose their place in the top-game order.
+    pub fn note_board(&mut self, sport: Sport, now: Millis) {
+        self.slate.note_board(sport, now);
     }
 
     pub fn ingest_plays(&mut self, now: Millis, game_id: &str, up: PlaysUpdate) {
@@ -1935,6 +1949,7 @@ impl Engine {
                     },
                     league: g.league.clone(),
                     top_rank: None,
+                    off_board: self.slate.off_board(&g.id),
                 }
             })
             .collect();
@@ -2127,10 +2142,16 @@ impl Engine {
     }
 
     /// Give each game its place in the top-game order (ez-019). The global scores are computed
-    /// again only when they are due; the user's part runs every time.
+    /// again only when they are due; the user's part runs every time. A game its boards dropped
+    /// has no place. It leaves the slate keys too, so the order changes at once.
     /// ADR-017: this tick is the spec's background worker. See docs/adrs/017-top-game-ranking.md.
     fn place_games(&mut self, now: Millis, games: &mut [GameView]) {
-        let shown: Vec<Shown<'_>> = self.slate.games().map(|g| self.shown(g, now)).collect();
+        let shown: Vec<Shown<'_>> = self
+            .slate
+            .games()
+            .filter(|g| !self.slate.off_board(&g.id))
+            .map(|g| self.shown(g, now))
+            .collect();
         let slate: Vec<SlateKey> = shown.iter().filter_map(Shown::key).collect();
         if !self.top_games.is_current(now, &slate) {
             let inputs = shown
@@ -5250,6 +5271,97 @@ mod tests {
         assert_eq!(top_games(&e.tick(MIN)), ["b", "a"]);
         assert_eq!(top_games(&e.tick(61 * MIN)), ["b", "a"]);
         assert_eq!(top_games(&e.tick(62 * MIN)), ["b"]);
+    }
+
+    // ---- A game its boards dropped (Dec 22 audit E2) ----
+
+    const TEN_MIN: Millis = 10 * 60_000;
+
+    /// A current board for the sport of [`tied`] games, the way the poller feeds one in.
+    fn board(e: &mut Engine, now: Millis, games: Vec<Game>) {
+        e.ingest_scoreboard(now, games);
+        e.note_board(Sport::CollegeFootball, now);
+    }
+
+    fn off_board<'a>(s: &'a UiSnapshot, id: &str) -> Option<&'a GameView> {
+        s.games.iter().find(|g| g.id == id && g.off_board)
+    }
+
+    #[test]
+    fn a_game_newer_boards_left_out_loses_its_place() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let (a, b) = (|| tied("a", 4, 120, 0.5), || tied("b", 2, 900, 0.5));
+        let soon = || Game {
+            status: GameStatus::Scheduled,
+            ..game("soon")
+        };
+        board(&mut e, 0, vec![a(), b(), soon()]);
+        assert_eq!(top_games(&e.tick(0)), ["a", "b", "soon"]);
+        // The next boards have only `b`. A few odd boards do not drop a game.
+        board(&mut e, 15_000, vec![b()]);
+        assert_eq!(top_games(&e.tick(15_000)), ["a", "b", "soon"]);
+        board(&mut e, TEN_MIN, vec![b()]);
+        let s = e.tick(TEN_MIN);
+        assert_eq!(top_games(&s), ["a", "b", "soon"]);
+        assert!(off_board(&s, "a").is_none());
+        // Past ten minutes it is gone at once, without waiting for the 15 s refresh.
+        board(&mut e, TEN_MIN + 1_000, vec![b()]);
+        let s = e.tick(TEN_MIN + 1_000);
+        assert_eq!(top_games(&s), ["b"]);
+        assert!(off_board(&s, "a").is_some() && off_board(&s, "soon").is_some());
+        assert!(off_board(&s, "b").is_none());
+        // It is still on the slate, and a board that has it again gives the place back.
+        board(&mut e, TEN_MIN + 2_000, vec![a(), b()]);
+        let s = e.tick(TEN_MIN + 2_000);
+        assert_eq!(top_games(&s), ["a", "b"]);
+        assert!(off_board(&s, "a").is_none());
+    }
+
+    #[test]
+    fn without_newer_boards_every_game_keeps_its_place() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        board(
+            &mut e,
+            0,
+            vec![tied("a", 4, 120, 0.5), tied("b", 2, 900, 0.5)],
+        );
+        // Offline for an hour: nothing left the games out.
+        assert_eq!(top_games(&e.tick(6 * TEN_MIN)), ["a", "b"]);
+        // Another sport's boards say nothing about these.
+        e.note_board(Sport::Basketball, 6 * TEN_MIN);
+        assert_eq!(top_games(&e.tick(6 * TEN_MIN)), ["a", "b"]);
+        // A board with no games on it does.
+        board(&mut e, 6 * TEN_MIN, vec![]);
+        assert!(top_games(&e.tick(6 * TEN_MIN)).is_empty());
+    }
+
+    #[test]
+    fn a_final_the_next_board_does_not_have_keeps_its_hour() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let b = || tied("b", 1, 900, 0.5);
+        board(&mut e, 0, vec![tied("a", 4, 5, 0.9), b()]);
+        let over = Game {
+            status: GameStatus::Final,
+            ..tied("a", 4, 0, 1.0)
+        };
+        board(&mut e, 60_000, vec![over, b()]);
+        board(&mut e, 3 * TEN_MIN, vec![b()]);
+        let s = e.tick(3 * TEN_MIN);
+        assert_eq!(top_games(&s), ["b", "a"]);
+        assert!(off_board(&s, "a").is_none(), "it is over, not stuck");
+    }
+
+    #[test]
+    fn off_board_is_absent_until_true_and_older_snapshots_load() {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        board(&mut e, 0, vec![tied("a", 4, 120, 0.5)]);
+        let json = serde_json::to_value(e.tick(0)).unwrap();
+        assert!(json["games"][0].get("offBoard").is_none());
+        let old: GameView = serde_json::from_value(json["games"][0].clone()).unwrap();
+        assert!(!old.off_board);
+        board(&mut e, 2 * TEN_MIN, vec![]);
+        let json = serde_json::to_value(e.tick(2 * TEN_MIN)).unwrap();
+        assert_eq!(json["games"][0]["offBoard"], true);
     }
 
     /// A college basketball provider tile (0) and a decoded soccer stream (1) at
