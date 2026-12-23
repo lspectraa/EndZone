@@ -9,7 +9,9 @@ import { Dialog } from '../components/Dialog';
 import { SettingsPanel } from '../components/SettingsPanel';
 import type { SectionId } from '../components/settings/parts';
 import { useConnectQuiet } from '../lib/connectQuiet';
+import { busyText } from '../lib/addAtStart';
 import { matchup } from '../lib/format';
+import { gameOpener } from '../lib/gameOpener';
 import { loadPicture, pictureKey, pictureLabel, savePicture, type PictureMode } from '../lib/picture';
 import type { Quality } from '../lib/multiview';
 import { COMMERCIAL_CHECK_METER, timingMs } from '../lib/settingsControls';
@@ -17,11 +19,13 @@ import { webPlayable, type CapturedFrame } from '../players';
 import type { Command, GameView, LinearChannel, Settings, TileView, UiSnapshot } from '../types';
 import { favoriteKey, type FavoriteTeam } from '../lib/favorites';
 import { useLinearChannels } from '../lib/useLinearChannels';
+import { useAddAtStart } from '../lib/useAddAtStart';
 import { useAppUpdate } from '../updater/useAppUpdate';
 import { capacityFor, currentNet, loadPrefs, savePrefs, type MobilePrefs, type NetKind } from './lib/prefs';
 import {
   batchRoom,
   displayOrder,
+  freeScreens,
   guardOf,
   handoffTarget,
   isRequired,
@@ -97,6 +101,8 @@ interface PendingAdd {
   gameId: string;
   /** The screen it takes (Swap), or null for a free or the weakest screen. */
   replace: number | null;
+  /** Add at game start: it takes an empty screen only and never replaces a game. */
+  freeOnly?: boolean;
   /** Engine time the stream was found. */
   at: number;
 }
@@ -781,12 +787,12 @@ export function MobileApp({
     },
     [bridge, toast],
   );
+  const opener = useMemo(() => gameOpener(bridge), [bridge]);
   const watchGame = useCallback(
     async (g: GameView, then: (tile: number) => void) => {
       setPendingId(g.id);
       try {
-        const tile = await bridge.watchGame(g.id);
-        const mapped = await bridge.command({ type: 'map_tile', tile, game_id: g.id });
+        const { tile, mapped } = await opener.open(g.id);
         if (!mapped.ok) toast(mapped.message ?? `Could not open ${matchup(g)}`);
         else then(tile);
       } catch (e) {
@@ -795,7 +801,7 @@ export function MobileApp({
         setPendingId(null);
       }
     },
-    [bridge, toast],
+    [opener, toast],
   );
   // Found streams go on screen once the engine shows them (several after a batch add). One goes
   // on only while its tile still carries the game it was found for; it lapses after
@@ -803,10 +809,18 @@ export function MobileApp({
   // jumps on screen later (2026-12-12 audit E4).
   const [pendingAdds, setPendingAdds] = useState<PendingAdd[]>([]);
   const setPendingAdd = useCallback(
-    (tile: number, gameId: string, replace: number | null) =>
-      setPendingAdds((cur) => [...cur, { tile, gameId, replace, at: snapRef.current?.now ?? 0 }]),
+    (tile: number, gameId: string, replace: number | null, freeOnly = false) =>
+      setPendingAdds((cur) => [...cur, { tile, gameId, replace, freeOnly, at: snapRef.current?.now ?? 0 }]),
     [],
   );
+  /** Add at game start (ez-020): empty screens only. A full phone gets a toast. */
+  const startAdds = useAddAtStart({
+    snap,
+    opener,
+    free: (s, placed) => freeScreens(s.slots, s.tiles, placed),
+    toast,
+    onAdded: (g, tile) => setPendingAdd(tile, g.id, null, true),
+  });
   useEffect(() => {
     if (!snap || pendingAdds.length === 0) return;
     const ready: PendingAdd[] = [];
@@ -824,8 +838,18 @@ export function MobileApp({
     setPendingAdds(waiting);
     if (!slots || ready.length === 0) return;
     void (async () => {
+      let empty = slots.capacity - slots.order.length;
       for (const p of ready) {
         if (slots.order.includes(p.tile)) continue;
+        // Find was pressed for the same game meanwhile: that request puts it on screen.
+        if (p.freeOnly && ready.some((r) => r.tile === p.tile && !r.freeOnly)) continue;
+        if (p.freeOnly && empty <= 0) {
+          // Another game took the screen while this stream was being found. It waits off screen.
+          const g = snap.games.find((x) => x.id === p.gameId);
+          if (g) toast(busyText([g]));
+          continue;
+        }
+        if (p.replace == null) empty -= 1;
         await send(
           p.replace != null
             ? { type: 'swap_slot', outgoing: p.replace, incoming: p.tile }
@@ -1477,6 +1501,7 @@ export function MobileApp({
               room={batchRoom(slots, snap.audioTile, snap.featured)}
               onFull={(room) => toast(fitText(room))}
               onToggleTeam={toggleTeam}
+              startAdds={startAdds}
               onWatchChannel={(ch) => void watchChannel(ch)}
               onShow={(tile) => {
                 if (snap.featured !== tile) void send({ type: 'feature', tile });

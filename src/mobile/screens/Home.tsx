@@ -8,6 +8,7 @@ import { MarqueeArt } from '../../components/live/MarqueeArt';
 import { BACK, useBackLayer } from '../../lib/backStack';
 import { showsOnBoard } from '../../lib/boards';
 import type { FavoriteTeam } from '../../lib/favorites';
+import type { StartAdds } from '../../lib/useAddAtStart';
 import { liveSummary, pickHero } from '../../lib/hero';
 import { matchup, wpPercents } from '../../lib/format';
 import { WORTH_A_LOOK_MAX } from '../../lib/liveConfig';
@@ -72,6 +73,7 @@ export function Home({
   onRemoveTile,
   onQueuePick,
   onDataSettings,
+  startAdds = null,
 }: {
   snap: UiSnapshot;
   settings: Settings;
@@ -109,6 +111,8 @@ export function Home({
   onQueuePick?: (tile: number) => void;
   /** The data banner's Open settings (Settings › Data). */
   onDataSettings?: () => void;
+  /** Add at game start (ez-020): the choice for each game that has not started. */
+  startAdds?: StartAdds | null;
 }) {
   const sum = liveSummary(snap.games);
   const ft = snap.tiles.find((t) => t.index === snap.featured);
@@ -161,6 +165,8 @@ export function Home({
     else if (full) onFull?.(room);
     else setPicked((cur) => [...cur, g.id]);
   };
+  const isOpen = (g: GameView) => snap.tiles.some((t) => t.gameId === g.id && t.source);
+  const atStart = (g: GameView) => startAdds?.option(g, isOpen(g)) ?? null;
   const ctx: LiveCtx = {
     snap,
     shown,
@@ -168,6 +174,7 @@ export function Home({
     selected: new Set(picked),
     full,
     favorites,
+    addsAtStart: (g) => atStart(g)?.on === true,
     a: {
       onAdd,
       onFind,
@@ -445,6 +452,8 @@ export function Home({
           headlines={snap.news}
           favorites={favorites}
           onToggleTeam={onToggleTeam}
+          atStart={atStart(sheetGame)}
+          atStartNote={isOpen(sheetGame) ? null : (startAdds?.note(sheetGame.id) ?? null)}
           onClose={() => setSheet(null)}
         />
       ) : null}

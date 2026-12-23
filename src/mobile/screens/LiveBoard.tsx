@@ -3,6 +3,7 @@ import { TeamLogo } from '../../components/TeamLogo';
 import { channelAbbr, matchName, sportIdOf, starred } from '../../components/live/bits';
 import { MarqueeArt } from '../../components/live/MarqueeArt';
 import type { ChannelRow } from '../../components/live/ChannelGrid';
+import { ADD_AT_START } from '../../lib/addAtStart';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { kickoffLabel } from '../../lib/format';
 import { capGroup, groupBy, groupControlLabel, type GroupMode } from '../../lib/groupGames';
@@ -37,6 +38,8 @@ export interface LiveCtx {
   /** The selection already fills every free screen, so no other game can be picked. */
   full?: boolean;
   favorites: readonly FavoriteTeam[];
+  /** Marked Add at game start (ez-020). */
+  addsAtStart?: (g: GameView) => boolean;
   a: LiveActions;
 }
 
@@ -628,6 +631,7 @@ function PhoneGameRow({ g, c }: { g: GameView; c: LiveCtx }) {
       <span className="m-grow-st">
         <b>{g.status === 'scheduled' ? kickoffLabel(g.startsAt) : statusLine(g, tile, c.snap.now)}</b>
         {tag && <span className={`m-tag${tag === 'Break' ? ' ghost' : ''}`}>{tag}</span>}
+        {c.addsAtStart?.(g) && <span className="m-tag am">{ADD_AT_START.tag}</span>}
       </span>
       <GameAction g={g} c={c} />
     </li>
@@ -654,6 +658,7 @@ function PhoneGameCard({ g, c, col, look }: { g: GameView; c: LiveCtx; col: numb
           <span>{g.home.name}</span>
         </span>
       </p>
+      {c.addsAtStart?.(g) && <span className="m-tag am m-tv-start">{ADD_AT_START.tag}</span>}
       <div className="m-tv-f">
         <SelectBox g={g} c={c} />
         <StarBtn team={g.away} g={g} c={c} />
