@@ -52,7 +52,7 @@ const DAY = [
   soon('seven', at(19), { topRank: 3, sport: 'basketball' }),
   soon('six', at(18), { topRank: 7 }),
   soon('four', at(16), { topRank: 8 }),
-  soon('tbd', null, { topRank: 11 }),
+  soon('tbd', null, { topRank: 11, sport: 'soccer' }),
   soon('dropped', at(19), { offBoard: true }),
   named('ppd', { status: 'postponed' }),
 ];

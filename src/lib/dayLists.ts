@@ -1,5 +1,5 @@
 import type { GameView } from '../types';
-import { showsOnBoard } from './boards';
+import { isFootball, showsOnBoard } from './boards';
 import { DAY_WINDOW_STARTS, DAY_WINDOW_TITLES, type DayWindowId } from './liveConfig';
 import { statusOf } from './liveFilters';
 import { inRankOrder } from './recommend';
@@ -48,7 +48,8 @@ export function dayWindow(game: GameView, now: number): DayWindowId | null {
     case 'live':
       return 'now';
     case 'later':
-      if (game.startsAt == null) return 'tbd';
+      // A football board is a week, so with no start time the game may be on another day.
+      if (game.startsAt == null) return isFootball(game.sport) ? null : 'tbd';
       if (game.startsAt >= dayEnd(now)) return null;
       // Late to start: it is still to come, so a part of the day that has passed never comes back.
       return partOfDay(Math.max(game.startsAt, now));

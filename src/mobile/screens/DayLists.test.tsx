@@ -64,7 +64,7 @@ const DAY = [
   soon('nine', at(21, 30), { topRank: 9 }),
   soon('seven', at(19), { topRank: 3, sport: 'hockey' }),
   soon('six', at(18), { topRank: 7 }),
-  soon('tbd', null),
+  soon('tbd', null, { sport: 'soccer' }),
   soon('dropped', at(19), { offBoard: true }),
   named('ppd', { status: 'postponed' }),
 ];

@@ -6,7 +6,8 @@ All notable changes to EndZone. Dates are UTC.
 
 - **The best games for each part of the day.** Live has a new section, Recommended today, on desktop
   and on the phone: On now, then This morning, This afternoon, This evening and Late night by local
-  start time, and Time TBD for a game with no start time yet. A part with no games is hidden.
+  start time, and Time TBD for a game with no start time yet. A part with no games is hidden. A
+  football game with no start time is not listed, because it may be on another day of the week.
 - **The same order as the top game.** Each list follows the top-game ranking (ez-019), so your
   teams' games move up here too. A list shows up to 6 games on desktop and 4 on the phone, and says
   when there are more. All games still has every one.

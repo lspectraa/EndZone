@@ -298,7 +298,8 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   (every live status) and the later parts of the day by local start time. It only groups; the order
   inside each part is `topRank`. Hours, titles and caps are in `src/lib/liveConfig.ts`. The day ends
   at 06:00 local, as the core's midnight carry-over does. Finals, postponed games and `offBoard`
-  games are left out, and an empty part is hidden.
+  games are left out, and an empty part is hidden. With no start time, a game is under Time TBD,
+  except football: its board is a week, so the game may be on another day and is not listed.
 - **Home by league (Blitz ez-009).** Group by League (desktop default) puts ★ Your teams first, then
   one section per league in `LEAGUE_ORDER` (`src/lib/sportTabs.ts`). A league's name is the one
   its feed sent (`GameView.league`, from the ESPN scoreboard's league abbreviation), else

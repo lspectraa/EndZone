@@ -60,10 +60,20 @@ describe('dayWindow: which part of the day', () => {
     expect(dayWindow(g, at(17, 5))).toBe('evening');
   });
 
-  it('a game with no start time has its own part', () => {
-    expect(dayWindow(soon('g', null), NOON)).toBe('tbd');
-    expect(dayWindow(on('g', { startsAt: null }), NOON)).toBe('now');
-  });
+  it.each<Sport>(['basketball', 'college_basketball', 'hockey', 'baseball', 'soccer'])(
+    '%s with no start time has its own part: its board is one day',
+    (sport) => {
+      expect(dayWindow(soon('g', null, { sport }), NOON)).toBe('tbd');
+    },
+  );
+
+  it.each<Sport | undefined>(['college_football', 'pro_football', undefined])(
+    '%s with no start time is left out: its board is a week, so it may be another day',
+    (sport) => {
+      expect(dayWindow(soon('g', null, { sport }), NOON)).toBeNull();
+      expect(dayWindow(on('g', { startsAt: null, sport }), NOON)).toBe('now');
+    },
+  );
 
   it('lists no final, no postponed or canceled game, and none its scoreboard dropped', () => {
     expect(dayWindow(on('g', { status: 'final', topRank: 1 }), NOON)).toBeNull();
@@ -76,7 +86,7 @@ describe('dayWindow: which part of the day', () => {
 describe('dayLists', () => {
   it('lists the parts of the day in time order and leaves out the empty ones', () => {
     const games = [
-      soon('tbd', null),
+      soon('tbd', null, { sport: 'soccer' }),
       soon('late', at(22)),
       soon('evening', at(19)),
       on('live'),
