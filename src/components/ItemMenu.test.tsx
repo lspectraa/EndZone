@@ -12,9 +12,11 @@ const channels: LinearChannel[] = [
   { id: 'b', type: 'linear', name: 'Beta Net', description: '', manifestUrl: 'https://example.invalid/b' },
 ];
 
-/** The game card in All games (the hero shows the same game). */
+/** The game card in All games (the hero and Recommended today show the same game). */
 const card = () =>
-  screen.getByRole('button', { name: 'Open Coldwater Tech at Ironwood State' }).closest('li')!;
+  within(screen.getByRole('region', { name: 'All games' }))
+    .getByRole('button', { name: 'Open Coldwater Tech at Ironwood State' })
+    .closest('li')!;
 const menu = () => screen.queryByRole('menu');
 const items = () =>
   within(menu()!)

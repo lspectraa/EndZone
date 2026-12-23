@@ -1,11 +1,12 @@
 /** Live page product calls (open with Spectra). Mockup defaults. Flip here only. */
-export type LiveSectionId = 'multiview' | 'channels' | 'worth' | 'teams' | 'missed' | 'games';
+export type LiveSectionId = 'multiview' | 'channels' | 'worth' | 'teams' | 'today' | 'missed' | 'games';
 
 /** Order under the hero. Channels sit last. Swap entries to flip. */
 export const LIVE_SECTION_ORDER: readonly LiveSectionId[] = [
   'multiview',
   'worth',
   'teams',
+  'today',
   'missed',
   'games',
   'channels',
@@ -70,6 +71,33 @@ export const SPORT_TAB_NAMES = {
 } as const;
 
 export const WORTH_A_LOOK_MAX = 3;
+
+/** Recommended today (ez-021, `dayLists`): the section's name and the line beside it. */
+export const RECOMMENDED_TODAY = {
+  title: 'Recommended today',
+  note: 'The best games on now and later today.',
+  phoneNote: 'on now and later',
+} as const;
+
+/** The parts of the day, in the order they are listed. */
+export const DAY_WINDOW_TITLES = {
+  now: 'On now',
+  morning: 'This morning',
+  afternoon: 'This afternoon',
+  evening: 'This evening',
+  late: 'Late night',
+  tbd: 'Time TBD',
+} as const;
+export type DayWindowId = keyof typeof DAY_WINDOW_TITLES;
+
+/**
+ * Local hour each part of the day starts. Late night runs past midnight to `morning`, which is
+ * also when the core stops reading last night's boards (ez-024).
+ */
+export const DAY_WINDOW_STARTS = { morning: 6, afternoon: 12, evening: 17, late: 21 } as const;
+
+/** Most games in one part of the day: about a row of cards. All games has the rest. */
+export const DAY_LIST_CAP = { desktop: 6, phone: 4 } as const;
 
 /** (h) Offer "Add at game start" on a game that has not started (ez-020, `useAddAtStart`). */
 export const WATCH_LATER_AUTO_ADD = true;

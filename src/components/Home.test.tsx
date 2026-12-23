@@ -173,7 +173,8 @@ describe('Home', () => {
         onToggleTeam={onToggle}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Favorite Coldwater Tech' }));
+    const games = screen.getByRole('region', { name: 'All games' });
+    await user.click(within(games).getByRole('button', { name: 'Favorite Coldwater Tech' }));
     expect(onToggle).toHaveBeenCalledWith({
       id: 'cwt',
       name: 'Coldwater Tech',
@@ -207,7 +208,8 @@ describe('Home', () => {
     const lakes = screen.getAllByRole('button', { name: 'Unfavorite Lakeshire' });
     expect(lakes.length).toBeGreaterThan(0);
     for (const star of lakes) expect(star).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Favorite Harbor Point' })).toHaveAttribute(
+    const games = screen.getByRole('region', { name: 'All games' });
+    expect(within(games).getByRole('button', { name: 'Favorite Harbor Point' })).toHaveAttribute(
       'aria-pressed',
       'false',
     );
@@ -553,8 +555,8 @@ describe('Home', () => {
     );
     const when = kickoffLabel(startsAt);
     const cards = screen.getAllByRole('listitem').filter((el) => el.classList.contains('home-card'));
-    // The starred row and the league row each show the game.
-    expect(cards).toHaveLength(2);
+    // The starred row, Recommended today and the league row each show the game.
+    expect(cards).toHaveLength(3);
     const card = cards[0]!;
     expect(card).toHaveClass('home-card', 'is-soon');
     expect(within(card).getAllByText('Tonight').length).toBeGreaterThan(0);
@@ -587,7 +589,8 @@ describe('Home', () => {
         onWatch={noop}
       />,
     );
-    expect(screen.getByText('Delayed')).toHaveClass('is-paused');
+    const games = screen.getByRole('region', { name: 'All games' });
+    expect(within(games).getByText('Delayed')).toHaveClass('is-paused');
     expect(screen.queryByText('Postponed')).toBeNull();
   });
 
@@ -833,7 +836,7 @@ describe('Home', () => {
       }),
     );
     render(<Home games={games} onPlay={noop} onWatch={noop} />);
-    expect(document.querySelectorAll('.home-card')).toHaveLength(GAME_LIST_CAP.desktopCards);
+    expect(document.querySelectorAll('#sec-games .home-card')).toHaveLength(GAME_LIST_CAP.desktopCards);
     const more = screen.getByRole('button', { name: /Show 2 more · NCAA Football/ });
     expect(more).toHaveClass('fbtn', 'gmore');
     await user.click(more);
