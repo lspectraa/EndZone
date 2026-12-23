@@ -3,8 +3,8 @@
 
 use super::PlaysUpdate;
 use crate::model::{
-    Game, GameId, GameStatus, InningHalf, Millis, Play, PlayType, Pregame, Side, WinProbPoint,
-    MAX_STREAM_DELAY_MS,
+    Game, GameId, GameStatus, InningHalf, Millis, Play, PlayType, Pregame, Side, Sport,
+    WinProbPoint, MAX_STREAM_DELAY_MS,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -13,6 +13,10 @@ use std::collections::{BTreeMap, HashMap};
 /// Past this (the app was closed, asleep or offline) the end is unknown. The slowest poll
 /// setting is 2 minutes.
 const END_SEEN_WITHIN_MS: Millis = 10 * 60 * 1000;
+
+/// How long a sport's boards can leave an unfinished game out before its last score is too old to
+/// go by (ez-024). Several polls at the slowest setting (2 minutes), so one odd board is not enough.
+const OFF_BOARD_AFTER_MS: Millis = 10 * 60 * 1000;
 
 /// Something that happened on the slate, observed at engine time `at`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -95,6 +99,8 @@ impl SlateEvent {
 
 #[derive(Debug, Clone, Default)]
 struct GameTrack {
+    /// When a scoreboard last had this game on it.
+    on_board_at: Option<Millis>,
     plays: Vec<Play>,
     /// Home WP after each play, stamped with the play's time.
     wp: Vec<(Millis, f32)>,
@@ -135,6 +141,8 @@ pub struct Slate {
     tracks: HashMap<GameId, GameTrack>,
     /// Scoreboard pictures, oldest first, kept for [`MAX_STREAM_DELAY_MS`].
     history: HashMap<GameId, Vec<GameSample>>,
+    /// When each sport's current board was last read (see [`Slate::note_board`]).
+    boards_at: BTreeMap<Sport, Millis>,
 }
 
 /// Summary of the most recent score in a game, for "Just scored" captions and the director's
@@ -379,6 +387,40 @@ impl Slate {
             })
     }
 
+    /// The current board for `sport` was read. One with no games counts too: it left every game
+    /// out. Yesterday's board does not, because it leaves out today's games.
+    pub fn note_board(&mut self, sport: Sport, now: Millis) {
+        self.boards_at.insert(sport, now);
+    }
+
+    /// How long the sport's boards have left an unfinished game out. It runs to the newest board,
+    /// not to the clock, so a game does not go missing while the app is offline.
+    fn missing_for(&self, id: &str) -> Millis {
+        let Some(g) = self.games.get(id) else {
+            return 0;
+        };
+        if matches!(g.status, GameStatus::Final | GameStatus::Postponed) {
+            return 0;
+        }
+        let seen = self.tracks.get(id).and_then(|t| t.on_board_at);
+        match (self.boards_at.get(&g.sport), seen) {
+            (Some(board), Some(seen)) => board.saturating_sub(seen),
+            _ => 0,
+        }
+    }
+
+    /// The sport's newest board does not have this unfinished game, and nothing newer does.
+    pub fn left_out(&self, id: &str) -> bool {
+        self.missing_for(id) > 0
+    }
+
+    /// An unfinished game its sport's boards dropped a while ago. Its score and clock are stuck at
+    /// the last board that had it, so it must not lead (ez-024).
+    /// ADR-017: such a game has no place. See docs/adrs/017-top-game-ranking.md.
+    pub fn off_board(&self, id: &str) -> bool {
+        self.missing_for(id) > OFF_BOARD_AFTER_MS
+    }
+
     pub fn apply_pregame(&mut self, rows: &[Pregame]) {
         for r in rows {
             if let Some(g) = self.games.get_mut(&r.game_id) {
@@ -517,6 +559,7 @@ impl Slate {
             let was_on = self.seen_on(&id, now);
             self.games.insert(id.clone(), g);
             let track = self.tracks.entry(id.clone()).or_default();
+            track.on_board_at = Some(now);
             if status == crate::model::GameStatus::Final {
                 if track.final_since.is_none() {
                     track.final_since = Some(now);

@@ -146,9 +146,10 @@ pub struct PersonalConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DiversityConfig {
-    /// Games in a row from one league before the penalty starts.
+    /// Games in a row from one league, in one phase, before the penalty starts.
     pub max_run: usize,
-    /// Taken off per game past `max_run`: one step for the 4th in a row, two for the 5th.
+    /// How close another league's game must be to go first, per game past `max_run`: one step for
+    /// the 4th in a row, two for the 5th.
     pub penalty: f64,
 }
 

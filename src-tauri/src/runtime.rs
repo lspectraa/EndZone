@@ -16,7 +16,7 @@ use endzone_core::model::{CatalogTeam, Game, GameStatus, Millis, Situation, Spor
 use endzone_core::news::schedule::{self, FeedState, SchedulePolicy};
 use endzone_core::news::store::{NewsPage, NewsQuery, NewsStore, RankCtx};
 use endzone_core::news::{self, FeedRun, FeedStatusView, ItemFeed, NewsCard};
-use endzone_core::session::{self, slate_query_at, LivePoller, PollTarget};
+use endzone_core::session::{self, previous_day_at, slate_query_at, LivePoller, PollTarget};
 use endzone_core::sources::addon::{self, AcceptedStream, StreamTriage};
 use endzone_core::sources::entries::FallbackStep;
 #[cfg(test)]
@@ -32,6 +32,11 @@ pub use entries::{CheckTarget, EntryChange, Held, SaveRequest};
 /// after midnight UTC and leave the stream unmatched.
 fn local_slate_query(unix_ms: Millis) -> endzone_core::data::SlateQuery {
     slate_query_at(unix_ms, local_offset_secs())
+}
+
+/// The local day before that one. A game that passes midnight is only on its board (ez-024).
+fn local_previous_day(unix_ms: Millis) -> session::PreviousDay {
+    previous_day_at(unix_ms, local_offset_secs())
 }
 
 /// Windows reports bias as minutes to add to local time to get UTC.
@@ -2250,6 +2255,7 @@ impl Runtime {
             .as_mut()
             .map(|p| {
                 p.query = local_slate_query(now);
+                p.previous_day = Some(local_previous_day(now));
                 p.due(now, engine)
             })
             .unwrap_or_default()
@@ -2397,9 +2403,10 @@ impl Runtime {
                 Some(p) => {
                     let r = p.ingest_response(engine, now, t, &host, body.as_deref());
                     // Scoreboard failures and feed-wide ones (offline, rate limit, refused key)
-                    // are on the status line; a single play-by-play page failing is not.
+                    // are on the status line; a single play-by-play page failing is not. One for
+                    // yesterday's board stays quiet: the next round asks again.
                     feed_reported = r.is_err()
-                        && (matches!(t, PollTarget::Scoreboard(_))
+                        && (matches!(t, PollTarget::Scoreboard(_) | PollTarget::PreviousDay(_))
                             || body.as_ref().err().is_some_and(FetchFailure::is_global));
                     r
                 }
@@ -2462,7 +2469,10 @@ impl Runtime {
                 }
             }
         }
-        if matches!(job.kind, JobKind::Data(PollTarget::Scoreboard(_))) {
+        if matches!(
+            job.kind,
+            JobKind::Data(PollTarget::Scoreboard(_) | PollTarget::PreviousDay(_))
+        ) {
             self.remap_if_needed(now);
         }
     }
@@ -3460,6 +3470,66 @@ mod tests {
         assert!(snap.toasts.iter().any(|t| t.text.starts_with("Data:")));
         let file = std::fs::read_to_string(d.join(crate::settings::FILE_NAME)).unwrap();
         assert!(file.contains("yt-key-not-real-1234"), "stored locally");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn last_nights_boards_are_read_after_local_midnight() {
+        let (mut r, d) = rt("midnight");
+        espn_on(&mut r);
+        // The next midnight on this machine's clock.
+        let day: i64 = 86_400_000;
+        let offset = local_offset_secs() * 1000;
+        let midnight = ((NOW as i64 + offset).div_euclid(day) + 1) * day - offset;
+        let now = midnight as Millis + 60_000;
+        let last_night = |jobs: &[Job]| -> Vec<Job> {
+            jobs.iter()
+                .filter(|j| matches!(j.kind, JobKind::Data(PollTarget::PreviousDay(_))))
+                .cloned()
+                .collect()
+        };
+        let jobs = last_night(&r.due_jobs(now));
+        assert_eq!(jobs.len(), 5, "every board that is one day");
+        let date = local_slate_query(now - 120_000).date.unwrap();
+        assert!(jobs
+            .iter()
+            .all(|j| j.request.url.contains(&format!("dates={date}"))));
+        let nba = jobs
+            .iter()
+            .find(|j| {
+                matches!(
+                    j.kind,
+                    JobKind::Data(PollTarget::PreviousDay(Sport::Basketball))
+                )
+            })
+            .unwrap();
+        // One that fails is asked for again. It is no toast and no status line.
+        r.ingest(
+            now,
+            nba,
+            Err(FetchFailure::Server {
+                host: "site.example.org".into(),
+                status: 503,
+            }),
+        );
+        let snap = r.tick(now + 1_000);
+        assert_eq!(snap.data_status, None);
+        assert!(snap.toasts.iter().all(|t| !t.text.starts_with("Data:")));
+        // A game still going on it reaches the score tiles.
+        let body = r#"{"events":[{"id":"late","competitions":[{
+            "status":{"period":4,"displayClock":"2:00","type":{"name":"STATUS_IN_PROGRESS","state":"in"}},
+            "competitors":[
+                {"homeAway":"home","score":"100","team":{"id":"1","abbreviation":"HOM","displayName":"Home"}},
+                {"homeAway":"away","score":"100","team":{"id":"2","abbreviation":"AWY","displayName":"Away"}}]}]}]}"#;
+        r.ingest(now, nba, Ok(body.into()));
+        let snap = r.tick(now + 2_000);
+        assert!(snap
+            .tiles
+            .iter()
+            .any(|t| t.game_id.as_deref() == Some("late")));
+        // By the afternoon there is nothing to ask yesterday's boards.
+        r.ingest(now, nba, Ok(r#"{"events":[]}"#.into()));
+        assert!(last_night(&r.due_jobs(now + 15 * 3_600_000)).is_empty());
         let _ = std::fs::remove_dir_all(d);
     }
 

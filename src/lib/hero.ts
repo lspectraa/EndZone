@@ -20,7 +20,8 @@ const LIVE: ReadonlySet<GameView['status']> = new Set(['in_progress', 'halftime'
 /**
  * The featured-game hero: the game on the program tile when it is on the board, else the top
  * recommendation, else the first game that is on, in the order `board` is given (the callers
- * pass the core's top-game order). Finals and games not started never lead.
+ * pass the core's top-game order). Finals and games not started never lead. A game its boards
+ * dropped (`offBoard`) leads only from the program tile.
  */
 export function pickHero(board: GameView[], tiles: HeroTile[], recommended: GameView[]): HeroPick | null {
   const live = board.filter((g) => LIVE.has(g.status));
@@ -34,7 +35,8 @@ export function pickHero(board: GameView[], tiles: HeroTile[], recommended: Game
   if (onProgram) return at(onProgram);
   const top = recommended.find((g) => live.some((l) => l.id === g.id));
   if (top) return at(top);
-  const first = live.find((g) => g.status === 'in_progress') ?? live[0];
+  const current = live.filter((g) => !g.offBoard);
+  const first = current.find((g) => g.status === 'in_progress') ?? current[0];
   return first ? at(first) : null;
 }
 

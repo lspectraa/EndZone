@@ -347,22 +347,25 @@ pub struct Ranked<'a> {
     pub game: &'a GameInput,
     /// The spec's FinalScore.
     pub score: f64,
-    /// What the diversity pass took off.
-    pub penalty: f64,
 }
 
 impl Ranked<'_> {
     /// Best first. Equal scores go by game id, so the order never flickers.
     fn order(&self, other: &Self) -> Ordering {
-        (other.score - other.penalty)
-            .total_cmp(&(self.score - self.penalty))
+        other
+            .score
+            .total_cmp(&self.score)
             .then_with(|| self.game.game_id.cmp(&other.game.game_id))
     }
 }
 
-/// Spec 7: past three games in a row from a league the user does not follow, the next one loses
-/// a step per game past three and goes back into the sorted rest. It stays where it was when it
-/// still beats everything there.
+/// Spec 7: past three games in a row from a league the user does not follow, the next one gives way
+/// to a game from another league that is close behind it: within one step for the fourth in a row,
+/// two for the fifth. The other game moves up, so games from one league keep their own order. With
+/// nothing that close, the run goes on.
+///
+/// Each phase has its own run. Live, upcoming and finished games are different lists on screen, so
+/// a run of games about to start must not cost a live game its place.
 fn spread_leagues<'a>(
     sorted: Vec<Ranked<'a>>,
     user: &UserProfile,
@@ -370,28 +373,45 @@ fn spread_leagues<'a>(
 ) -> Vec<Ranked<'a>> {
     let mut rest: VecDeque<Ranked<'a>> = sorted.into();
     let mut out: Vec<Ranked<'a>> = Vec::with_capacity(rest.len());
-    while let Some(mut next) = rest.pop_front() {
-        if user.follows(next.game) {
-            out.push(next);
-            continue;
+    // Every pass moves one game to `out`, so this ends.
+    while let Some(next) = rest.pop_front() {
+        match gives_way_to(&next, &out, &rest, user, cfg).and_then(|at| rest.remove(at)) {
+            Some(other) => {
+                rest.push_front(next);
+                out.push(other);
+            }
+            None => out.push(next),
         }
-        let run = out
-            .iter()
-            .rev()
-            .take_while(|g| g.game.league_id == next.game.league_id)
-            .count();
-        let extra = (run + 1).saturating_sub(cfg.max_run);
-        let penalty = cfg.penalty * extra as f64;
-        // Already paid for this place in the run (or a longer one).
-        if penalty <= next.penalty {
-            out.push(next);
-            continue;
-        }
-        next.penalty = penalty;
-        let at = rest.partition_point(|g| g.order(&next) == Ordering::Less);
-        rest.insert(at, next);
     }
     out
+}
+
+/// The place in `rest` of the game that goes before `next`, when `next` would make a run too long.
+fn gives_way_to(
+    next: &Ranked<'_>,
+    out: &[Ranked<'_>],
+    rest: &VecDeque<Ranked<'_>>,
+    user: &UserProfile,
+    cfg: &DiversityConfig,
+) -> Option<usize> {
+    if user.follows(next.game) {
+        return None;
+    }
+    let same_phase = |g: &Ranked<'_>| g.game.status == next.game.status;
+    let same_league = |g: &Ranked<'_>| g.game.league_id == next.game.league_id;
+    let run = out
+        .iter()
+        .rev()
+        .filter(|g| same_phase(g))
+        .take_while(|g| same_league(g))
+        .count();
+    let extra = (run + 1).saturating_sub(cfg.max_run);
+    if extra == 0 {
+        return None;
+    }
+    let reach = next.score - cfg.penalty * extra as f64;
+    rest.iter()
+        .position(|g| same_phase(g) && !same_league(g) && g.score > reach)
 }
 
 /// What must not wait for the next global pass: a game that appeared, started or ended, and one
@@ -491,7 +511,6 @@ impl TopGames {
             .map(|(_, (game, global))| Ranked {
                 game,
                 score: final_score(game, *global, &self.user, now, &self.cfg),
-                penalty: 0.0,
             })
             .collect();
         games.sort_by(Ranked::order);

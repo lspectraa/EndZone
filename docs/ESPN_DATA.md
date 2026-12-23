@@ -28,6 +28,16 @@ built-in path a test has turned off.
 `?sport=basketball` on the header returns 400. Football and basketball share the default header.
 Soccer and hockey need `?sport=soccer` and `?sport=hockey`.
 
+### A game that passes midnight
+
+`dates` is the machine's local date. From local midnight the app asks for the new date, and a game
+that started before it is only on the old one. So each scoreboard round also asks the dated boards
+(not football) for the previous date until 06:00 local. After 06:00 it asks a sport's old board only
+while that board has a game on, or once when a game the app was following is missing from today's
+board (the app was asleep at 06:00). Only games still to finish, and games already on the slate, are
+taken from it: last night's finals do not fill an app opened after midnight (ez-024). That ESPN
+groups a date by US Eastern time is not confirmed; nothing here depends on it.
+
 ### College basketball asks for the division
 
 Group 50 is "NCAA Division I" (the 2026-27 regular season's group record). Group 51 is
