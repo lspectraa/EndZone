@@ -289,10 +289,17 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   a new token set. Fonts are bundled under `src/assets/fonts/` (SIL OFL).
 - **Live.** The Endline LIVE title, a sport-themed hero (team-colour split, motif, situation
   bar, logo slots, big scores) beside a stat-only story, then On the multiview, a sideways
-  channel grid, Worth a look, Your teams and all games. One filter bar drives the hero, the
-  channels and the games. The hero is the featured tile's game while that tile plays a stream,
-  else the core's top game; Worth a look follows the same order (`GameView.topRank`, ADR-017).
+  channel grid, Worth a look, Your teams, Recommended today and all games. One filter bar drives
+  the hero, the channels, Recommended today and the games. The hero is the featured tile's game
+  while that tile plays a stream, else the core's top game; Worth a look and Recommended today
+  follow the same order (`GameView.topRank`, ADR-017).
   The director's order is not shown as a score.
+- **Recommended today (ez-021).** `dayLists` (`src/lib/dayLists.ts`) splits today's board into On now
+  (every live status) and the later parts of the day by local start time. It only groups; the order
+  inside each part is `topRank`. Hours, titles and caps are in `src/lib/liveConfig.ts`. The day ends
+  at 06:00 local, as the core's midnight carry-over does. Finals, postponed games and `offBoard`
+  games are left out, and an empty part is hidden. With no start time, a game is under Time TBD,
+  except football: its board is a week, so the game may be on another day and is not listed.
 - **Home by league (Blitz ez-009).** Group by League (desktop default) puts ★ Your teams first, then
   one section per league in `LEAGUE_ORDER` (`src/lib/sportTabs.ts`). A league's name is the one
   its feed sent (`GameView.league`, from the ESPN scoreboard's league abbreviation), else

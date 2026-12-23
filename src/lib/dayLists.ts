@@ -1,0 +1,92 @@
+import type { GameView } from '../types';
+import { isFootball, showsOnBoard } from './boards';
+import { DAY_WINDOW_STARTS, DAY_WINDOW_TITLES, type DayWindowId } from './liveConfig';
+import { statusOf } from './liveFilters';
+import { inRankOrder } from './recommend';
+
+/**
+ * Recommended today (ez-021): the best games for each part of the day. The order is the core's
+ * (`topRank`, ADR-017, docs/adrs/017-top-game-ranking.md); this file only splits the day.
+ */
+
+/** One part of the day with its best games, in the core's order. */
+export interface DayList {
+  id: DayWindowId;
+  title: string;
+  games: GameView[];
+  /** Games in this part of the day before the cap. */
+  total: number;
+}
+
+const WINDOWS = Object.keys(DAY_WINDOW_TITLES) as DayWindowId[];
+
+/**
+ * When the day `now` is in ends: the next local 06:00 after its evening. Before 06:00 it is still
+ * the night before, the same hour the core stops reading last night's boards (ez-024).
+ */
+function dayEnd(now: number): number {
+  const d = new Date(now);
+  const next = d.getHours() < DAY_WINDOW_STARTS.morning ? 0 : 1;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + next, DAY_WINDOW_STARTS.morning).getTime();
+}
+
+function partOfDay(ms: number): DayWindowId {
+  const hour = new Date(ms).getHours();
+  if (hour < DAY_WINDOW_STARTS.morning || hour >= DAY_WINDOW_STARTS.late) return 'late';
+  if (hour >= DAY_WINDOW_STARTS.evening) return 'evening';
+  if (hour >= DAY_WINDOW_STARTS.afternoon) return 'afternoon';
+  return 'morning';
+}
+
+/**
+ * The part of the day a game is listed under, or null when it is not one to watch now or later
+ * today: over, postponed, dropped by its scoreboard, or on another day.
+ */
+export function dayWindow(game: GameView, now: number): DayWindowId | null {
+  if (game.offBoard || !showsOnBoard(game, now)) return null;
+  switch (statusOf(game)) {
+    case 'live':
+      return 'now';
+    case 'later':
+      // A football board is a week, so with no start time the game may be on another day.
+      if (game.startsAt == null) return isFootball(game.sport) ? null : 'tbd';
+      if (game.startsAt >= dayEnd(now)) return null;
+      // Late to start: it is still to come, so a part of the day that has passed never comes back.
+      return partOfDay(Math.max(game.startsAt, now));
+    case 'final':
+      return null;
+  }
+}
+
+/** Games with no place keep this order: start time, no start time last, then id. */
+function byStart(a: GameView, b: GameView): number {
+  const start = (g: GameView) => g.startsAt ?? Number.MAX_SAFE_INTEGER;
+  return start(a) - start(b) || a.id.localeCompare(b.id);
+}
+
+/**
+ * The day's lists in time order, each capped at `cap`. A part of the day with no game is left out.
+ * The feed's game id is the same on every board, so a repeated id is one game.
+ */
+export function dayLists(games: readonly GameView[], now: number, cap: number): DayList[] {
+  const byWindow = new Map<DayWindowId, GameView[]>();
+  const seen = new Set<string>();
+  for (const game of inRankOrder([...games].sort(byStart))) {
+    const id = dayWindow(game, now);
+    if (!id || seen.has(game.id)) continue;
+    seen.add(game.id);
+    const list = byWindow.get(id);
+    if (list) list.push(game);
+    else byWindow.set(id, [game]);
+  }
+  return WINDOWS.flatMap((id) => {
+    const list = byWindow.get(id);
+    return list ? [{ id, title: DAY_WINDOW_TITLES[id], games: list.slice(0, cap), total: list.length }] : [];
+  });
+}
+
+/** Beside a list's title: "5 games", or "6 of 8 games" when the cap leaves some out. */
+export function dayListCount(list: DayList): string {
+  const shown = list.games.length < list.total ? `${list.games.length} of ` : '';
+  return `${shown}${list.total} ${list.total === 1 ? 'game' : 'games'}`;
+}

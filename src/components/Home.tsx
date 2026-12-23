@@ -3,7 +3,14 @@ import type { Bridge } from '../bridge/types';
 import type { EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '../types';
 import type { FavoriteTeam } from '../lib/favorites';
 import { liveSummary, pickHero } from '../lib/hero';
-import { LIVE_SECTION_ORDER, WORTH_A_LOOK_MAX, type LiveSectionId } from '../lib/liveConfig';
+import { dayLists } from '../lib/dayLists';
+import {
+  DAY_LIST_CAP,
+  LIVE_SECTION_ORDER,
+  RECOMMENDED_TODAY,
+  WORTH_A_LOOK_MAX,
+  type LiveSectionId,
+} from '../lib/liveConfig';
 import {
   confChips,
   heroPool,
@@ -32,6 +39,7 @@ import { stadiumPlace } from './live/GameNumbers';
 import { StatsPanel } from './live/StatsPanel';
 import { TeamLogo } from './TeamLogo';
 import { ChannelGrid, channelRows } from './live/ChannelGrid';
+import { DayLists } from './live/DayLists';
 import { FilterBar } from './live/FilterBar';
 import { GameSheet } from './live/GameSheet';
 import { GamesList, type GamesView } from './live/GamesList';
@@ -177,6 +185,7 @@ export function Home({
   const hero = pickHero(inRankOrder(liveGames), playing, top ? [top] : []);
   const detail = useGameDetail(bridge, hero?.game.id ?? null, detailRev);
   const picks = recommendGames(liveGames, new Set(hero ? [hero.game.id] : []), WORTH_A_LOOK_MAX);
+  const todayLists = dayLists(listed, now, DAY_LIST_CAP.desktop);
   const summary = liveSummary(base);
   const soon = base.filter((g) => g.status === 'scheduled').length;
   const extra = [summary.line2, soon > 0 ? `${soon} upcoming` : null]
@@ -320,6 +329,33 @@ export function Home({
         />
       </Section>
     ),
+    today:
+      todayLists.length === 0 ? null : (
+        <Section
+          key="today"
+          id="sec-today"
+          headingId="home-today-t"
+          title={RECOMMENDED_TODAY.title}
+          note={RECOMMENDED_TODAY.note}
+          collapsed={isCollapsed('today')}
+          onToggle={() => toggleSection('today')}
+        >
+          <DayLists
+            lists={todayLists}
+            favorites={favorites}
+            tiles={playing}
+            pendingId={pendingId}
+            selected={selected}
+            now={now}
+            onPlay={play1}
+            onGoWatch={onWatch}
+            onToggleSelect={toggle}
+            onToggleTeam={onToggleTeam}
+            onOpen={setSheet}
+            startAdds={startAdds}
+          />
+        </Section>
+      ),
     missed: null,
     games: (
       <Section
@@ -380,6 +416,7 @@ export function Home({
         filters={active}
         counts={counts}
         conferences={confChips(sportBoard, sport)}
+        today={todayLists.length > 0}
         onChange={(next) => writeView({ ...view, ...next })}
         onJump={jump}
       />

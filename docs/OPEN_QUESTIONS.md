@@ -234,3 +234,16 @@ Spectra has not decided these:
 | Show the ranking's score somewhere, like the director's in the side panel? | No. Only the place reaches the UI |
 | Global scores every 15 or every 30 seconds? | 15 (`refresh_secs`) |
 | Tune the numbers without a new build? | Not yet. `ranking.json` is built into the app, so a change ships with the next release |
+
+## Recommended today: defaults to confirm (ez-021, 2026-12-23)
+
+There was no design for these lists, so Spectra has not decided these. The hours and
+the caps are constants in `src/lib/liveConfig.ts`.
+
+| Question | Shipped default |
+|---|---|
+| When does each part of the day start? | Morning 06:00, afternoon 12:00, evening 17:00, late night 21:00 to 06:00, local time |
+| How many games in each list? | 6 on desktop, 4 on the phone |
+| Where does the section go? | After Your teams, before All games |
+| Show games that just ended? | No. The lists are what to watch now and later; finals are in All games |
+| Repeat the game at the top of Live under On now? | Yes, so the list is the full order |

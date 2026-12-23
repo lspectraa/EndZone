@@ -4,10 +4,11 @@ import { channelAbbr, matchName, sportIdOf, starred } from '../../components/liv
 import { MarqueeArt } from '../../components/live/MarqueeArt';
 import type { ChannelRow } from '../../components/live/ChannelGrid';
 import { ADD_AT_START } from '../../lib/addAtStart';
+import { dayListCount, type DayList } from '../../lib/dayLists';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { kickoffLabel } from '../../lib/format';
 import { capGroup, groupBy, groupControlLabel, type GroupMode } from '../../lib/groupGames';
-import { GAME_LIST_CAP, SPORT_TAB_LABELS } from '../../lib/liveConfig';
+import { GAME_LIST_CAP, RECOMMENDED_TODAY, SPORT_TAB_LABELS } from '../../lib/liveConfig';
 import type { LiveFilters } from '../../lib/liveFilters';
 import type { Density } from '../../lib/livePrefs';
 import type { Recommended } from '../../lib/recommend';
@@ -140,9 +141,11 @@ function StarBtn({ team, g, c }: { team: GameView['home']; g: GameView; c: LiveC
 // Filter bar: sport tabs, status and league/conference chips, jump links (portrait only; S10).
 // ---------------------------------------------------------------------------------------------
 
+const JUMP_TODAY = 'm-sec-today';
 const JUMPS: { id: string; label: string }[] = [
   { id: 'm-sec-worth', label: 'Worth a look' },
   { id: 'm-sec-teams', label: 'Your teams' },
+  { id: JUMP_TODAY, label: RECOMMENDED_TODAY.title },
   { id: 'm-sec-games', label: 'All games' },
   { id: 'm-sec-channels', label: 'Channels' },
 ];
@@ -159,6 +162,7 @@ export function PhoneFilterBar({
   filters,
   counts,
   conferences,
+  today = false,
   onChange,
   onJump,
 }: {
@@ -166,6 +170,8 @@ export function PhoneFilterBar({
   filters: LiveFilters;
   counts: { all: number; live: number; later: number; final: number };
   conferences: readonly string[];
+  /** Recommended today is on the page, so its jump link has somewhere to go. */
+  today?: boolean;
   onChange: (next: LiveFilters) => void;
   onJump: (id: string) => void;
 }) {
@@ -222,7 +228,7 @@ export function PhoneFilterBar({
       </section>
       {/* Under the sticky chips, so the bar stays two rows high while it is stuck. */}
       <nav className="m-fbar-jump" aria-label="Jump to a section">
-        {JUMPS.map((j) => (
+        {JUMPS.filter((j) => today || j.id !== JUMP_TODAY).map((j) => (
           <button key={j.id} type="button" onClick={() => onJump(j.id)}>
             {j.label}
           </button>
@@ -339,7 +345,7 @@ export function PhoneChannels({
 }
 
 // ---------------------------------------------------------------------------------------------
-// Worth a look · Your teams
+// Worth a look · Your teams · Recommended today
 // ---------------------------------------------------------------------------------------------
 
 function MiniTeams({ g }: { g: GameView }) {
@@ -435,6 +441,33 @@ export function PhoneYourTeams({ games, c }: { games: readonly GameView[]; c: Li
           ))}
         </PhoneCardRow>
       ) : null}
+    </section>
+  );
+}
+
+/** Recommended today (ez-021): one sideways row of cards for each part of the day. */
+export function PhoneDayLists({ lists, c }: { lists: readonly DayList[]; c: LiveCtx }) {
+  if (lists.length === 0) return null;
+  return (
+    <section className="m-lsec" id="m-sec-today" aria-labelledby="m-today-h">
+      <h2 id="m-today-h" className="m-cardh">
+        {RECOMMENDED_TODAY.title} <small>{RECOMMENDED_TODAY.phoneNote}</small>
+      </h2>
+      {lists.map((list) => {
+        const looks = rowLooks(list.games.map((g) => g.id));
+        return (
+          <section key={list.id} className="m-gsec" aria-label={list.title}>
+            <h3 className="m-gsec-h">
+              {list.title} <small>{dayListCount(list)}</small>
+            </h3>
+            <PhoneCardRow>
+              {list.games.map((g, i) => (
+                <PhoneGameCard key={g.id} g={g} c={c} col={i} look={looks[i] ?? 0} />
+              ))}
+            </PhoneCardRow>
+          </section>
+        );
+      })}
     </section>
   );
 }

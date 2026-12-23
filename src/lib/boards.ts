@@ -109,7 +109,7 @@ function stillAhead(game: GameView, now: number): boolean {
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** College and pro football. A snapshot with no sport is college football. */
-function isFootball(sport: GameView['sport']): boolean {
+export function isFootball(sport: GameView['sport']): boolean {
   return sport == null || sport === 'college_football' || sport === 'pro_football';
 }
 

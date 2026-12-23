@@ -1,10 +1,13 @@
 import type { Ref } from 'react';
 import type { LiveFilters } from '../../lib/liveFilters';
+import { RECOMMENDED_TODAY } from '../../lib/liveConfig';
 import type { LeagueChip } from '../../lib/sportTabs';
 
+const JUMP_TODAY = 'sec-today';
 const JUMPS: { id: string; label: string }[] = [
   { id: 'sec-worth', label: 'Worth a look' },
   { id: 'sec-teams', label: 'Your teams' },
+  { id: JUMP_TODAY, label: RECOMMENDED_TODAY.title },
   { id: 'sec-games', label: 'All games' },
   { id: 'sec-channels', label: 'Channels' },
 ];
@@ -29,6 +32,7 @@ export function FilterBar({
   filters,
   counts,
   conferences,
+  today = false,
   onChange,
   onJump,
 }: {
@@ -39,6 +43,8 @@ export function FilterBar({
   filters: LiveFilters;
   counts: { all: number; live: number; later: number; final: number };
   conferences: readonly string[];
+  /** Recommended today is on the page, so its jump link has somewhere to go. */
+  today?: boolean;
   onChange: (next: LiveFilters) => void;
   onJump: (id: string) => void;
 }) {
@@ -97,7 +103,7 @@ export function FilterBar({
         ))}
       </div>
       <nav aria-label="Jump to a section">
-        {JUMPS.map((j) => (
+        {JUMPS.filter((j) => today || j.id !== JUMP_TODAY).map((j) => (
           <button key={j.id} type="button" onClick={() => onJump(j.id)}>
             {j.label}
           </button>

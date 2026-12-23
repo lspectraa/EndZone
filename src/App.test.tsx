@@ -73,7 +73,10 @@ describe('App shell', () => {
     await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
     expect(screen.queryByRole('region', { name: 'Live scores' })).not.toBeInTheDocument();
     expect(document.querySelector('.app')).toHaveClass('ticker-off');
-    expect(screen.getByRole('button', { name: 'Show live scores' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Show live scores' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
   });
 
   it('hides the director panel so the grid uses the full width', async () => {
@@ -248,7 +251,8 @@ describe('keyboard map', () => {
     const { bridge, user } = await setup();
     const nav = screen.getByRole('navigation', { name: 'Screens' });
     await user.click(within(nav).getByRole('button', { name: 'Live' }));
-    await user.click(screen.getByRole('button', { name: 'Open Coldwater Tech at Ironwood State' }));
+    const games = screen.getByRole('region', { name: 'All games' });
+    await user.click(within(games).getByRole('button', { name: 'Open Coldwater Tech at Ironwood State' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     vi.mocked(bridge.saveSettings).mockClear();
     await user.keyboard('m');

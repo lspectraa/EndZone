@@ -506,7 +506,8 @@ describe('MobileApp', () => {
   it('shows the director’s reason in the phone game sheet, and never a score', async () => {
     const { user, nav } = await setup();
     expect(screen.queryByText('Director score')).toBeNull();
-    await user.click(screen.getByRole('button', { name: /Details for BBB–HOM/ }));
+    const games = screen.getByRole('region', { name: /All games/ });
+    await user.click(within(games).getByRole('button', { name: /Details for BBB–HOM/ }));
     const sheet = screen.getByRole('dialog', { name: 'Away 1 at Home 1' });
     const block = within(sheet).getByRole('region', { name: 'Director' });
     expect(block.querySelector('.dscore-v b')).not.toHaveTextContent(/70/);
@@ -555,7 +556,8 @@ describe('MobileApp', () => {
     expect(backGesture()).toBe(true);
     expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Details for BBB–HOM/ }));
+    const games = screen.getByRole('region', { name: /All games/ });
+    await user.click(within(games).getByRole('button', { name: /Details for BBB–HOM/ }));
     expect(screen.getByRole('dialog', { name: 'Away 1 at Home 1' })).toBeInTheDocument();
     expect(backGesture()).toBe(true);
     expect(screen.queryByRole('dialog', { name: 'Away 1 at Home 1' })).not.toBeInTheDocument();

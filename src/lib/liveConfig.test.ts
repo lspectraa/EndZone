@@ -13,7 +13,15 @@ import {
 
 describe('live page flags', () => {
   it('defaults match the v8 mockup', () => {
-    expect(LIVE_SECTION_ORDER).toEqual(['multiview', 'worth', 'teams', 'missed', 'games', 'channels']);
+    expect(LIVE_SECTION_ORDER).toEqual([
+      'multiview',
+      'worth',
+      'teams',
+      'today',
+      'missed',
+      'games',
+      'channels',
+    ]);
     expect(MISSED_COLLAPSED_BY_DEFAULT).toEqual({ desktop: true, phone: true });
     expect(STATUS_CHIP_FILTERS_HERO).toBe(false);
     expect(CHANNEL_SCHEDULE_SOURCE).toBe('games_feed');
