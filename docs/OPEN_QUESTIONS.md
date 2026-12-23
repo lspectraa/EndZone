@@ -188,10 +188,10 @@ in `src/lib/liveConfig.ts`. Flip the flag; don't fork the screen.
 | e | Desktop "Show N more" caps | `GAME_LIST_CAP` | 8 cards, 8 rows. Phone 4 and 6 |
 | f | Section order under the hero | `LIVE_SECTION_ORDER` | multiview, channels, worth, teams, missed, games. The hero stays under the filter bar |
 | g | Sport tab labels | `SPORT_TAB_LABELS` | All, CFB, Pro FB, CBB, Pro BB, Hockey, Soccer, Baseball |
-| h | Add at kickoff | `WATCH_LATER_AUTO_ADD` | on, beside Remind me. Uses a free tile. If every tile is busy, a toast; it does not replace a busy tile and it does not join tile 5 |
+| h | Add at kickoff. On the page since ez-020 as **Add at game start**, for every sport | `WATCH_LATER_AUTO_ADD` | on. Uses a free tile. If every tile is busy, a toast; it does not replace a busy tile and it does not join tile 5. Remind me, which the mockup shows beside it, is not built |
 
-What you missed, the alert rules and Add at kickoff are not on the page yet. The flags are in
-place so those sections can follow the same defaults. The College BB and Soccer tabs appear on
+What you missed and the alert rules are not on the page yet. The flags are in place so those
+sections can follow the same defaults. The College BB and Soccer tabs appear on
 days those games exist (2026-12-06), like every other sport's tab.
 
 ## Director score in the game sheet (decided 2026-12-06)

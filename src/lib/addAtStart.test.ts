@@ -125,5 +125,8 @@ describe('messages', () => {
     expect(notAddedText(g, 'No stream', true)).toBe(
       'CWT–IWS not added · No stream · one more try when play begins',
     );
+    expect(notAddedText(g, 'Add a stream in Sources.', true)).toBe(
+      'CWT–IWS not added · Add a stream in Sources · one more try when play begins',
+    );
   });
 });

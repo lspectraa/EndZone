@@ -100,5 +100,6 @@ export function busyText(games: readonly GameView[]): string {
 
 /** `again`: play has not begun, so one more search follows when it does. */
 export function notAddedText(game: GameView, why: string, again: boolean): string {
-  return `${matchup(game)} not added · ${why}${again ? ' · one more try when play begins' : ''}`;
+  const reason = why.replace(/\.$/, '');
+  return `${matchup(game)} not added · ${reason}${again ? ' · one more try when play begins' : ''}`;
 }
