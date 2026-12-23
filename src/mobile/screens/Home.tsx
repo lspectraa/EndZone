@@ -7,11 +7,12 @@ import { TeamLogo } from '../../components/TeamLogo';
 import { MarqueeArt } from '../../components/live/MarqueeArt';
 import { BACK, useBackLayer } from '../../lib/backStack';
 import { showsOnBoard } from '../../lib/boards';
+import { dayLists } from '../../lib/dayLists';
 import type { FavoriteTeam } from '../../lib/favorites';
 import type { StartAdds } from '../../lib/useAddAtStart';
 import { liveSummary, pickHero } from '../../lib/hero';
 import { matchup, wpPercents } from '../../lib/format';
-import { WORTH_A_LOOK_MAX } from '../../lib/liveConfig';
+import { DAY_LIST_CAP, WORTH_A_LOOK_MAX } from '../../lib/liveConfig';
 import {
   confChips,
   heroPool,
@@ -35,6 +36,7 @@ import { reveal } from '../lib/reveal';
 import {
   PhoneAllGames,
   PhoneChannels,
+  PhoneDayLists,
   PhoneFilterBar,
   PhoneWorth,
   PhoneYourTeams,
@@ -149,6 +151,7 @@ export function Home({
   const listed = withStatus(base, active.status);
   const pool = withStatus(heroPool(snap.games, active, favorites, now), 'live');
   const picks = recommendGames(pool, new Set(hero ? [hero.id] : []), WORTH_A_LOOK_MAX);
+  const todayLists = dayLists(listed, now, DAY_LIST_CAP.phone);
   const narrowed = active.sport !== 'all' || active.conf !== 'all';
   const rows = channelRows(channels, base, active.status, narrowed, pinned, pinnedOnly);
   const filtered = active.sport !== 'all' || active.status !== 'all' || active.conf !== 'all';
@@ -254,6 +257,7 @@ export function Home({
           slate(snap.games, { ...active, conf: 'all', status: 'all' }, favorites, now),
           sport,
         )}
+        today={todayLists.length > 0}
         onChange={(next) => writeView({ ...view, ...next })}
         onJump={jump}
       />
@@ -368,6 +372,7 @@ export function Home({
       )}
       <PhoneWorth picks={picks} c={ctx} />
       <PhoneYourTeams games={snap.games} c={ctx} />
+      <PhoneDayLists lists={todayLists} c={ctx} />
       <PhoneAllGames
         games={listed}
         view={{ group: view.group, density: view.density, mineFirst: view.mineFirst }}
