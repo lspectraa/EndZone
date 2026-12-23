@@ -653,7 +653,6 @@ fn spread(user: &UserProfile, rows: &[(&str, f64)]) -> Vec<String> {
         .map(|(game, (_, score))| Ranked {
             game,
             score: *score,
-            penalty: 0.0,
         })
         .collect();
     spread_leagues(sorted, user, &cfg().diversity)
@@ -673,7 +672,7 @@ fn a_fourth_game_in_a_row_gives_way_to_a_close_one_from_another_league() {
         ("b", 0.84),
     ];
     let nobody = UserProfile::default();
-    // a4 drops to 0.82 and a5 to 0.81, both under b1.
+    // b1 is within a step of a4, so it goes first. a4 and a5 then start a new run.
     assert_eq!(spread(&nobody, &rows), ["a1", "a2", "a3", "b1", "a4", "a5"]);
     // Following the league turns it off.
     assert_eq!(
@@ -722,8 +721,8 @@ fn the_penalty_grows_with_the_run_and_is_not_charged_twice() {
         spread(&nobody, &rows),
         ["a1", "a2", "a3", "a4", "a5", "a6", "b1"]
     );
-    // After b1 breaks the run, a4 and a5 start a new one: they keep the step they paid (0.82
-    // and 0.81) and pay no more, so they stay ahead of c1.
+    // b1 breaks the run. a4 and a5 start a new one that is too short to give way, so they stay
+    // ahead of c1.
     let rows = [
         ("a", 0.90),
         ("a", 0.89),
@@ -737,6 +736,154 @@ fn the_penalty_grows_with_the_run_and_is_not_charged_twice() {
         spread(&nobody, &rows),
         ["a1", "a2", "a3", "b1", "a4", "a5", "c1"]
     );
+}
+
+/// Dec 22 audit E3: a5 went before a4, because a4 moved down and a5 was then placed in full.
+#[test]
+fn a_league_keeps_its_own_order_when_another_game_moves_up() {
+    let nobody = UserProfile::default();
+    let rows = [
+        ("a", 0.90),
+        ("a", 0.89),
+        ("a", 0.88),
+        ("a", 0.87),
+        ("b", 0.86),
+        ("a", 0.85),
+    ];
+    assert_eq!(spread(&nobody, &rows), ["a1", "a2", "a3", "b1", "a4", "a5"]);
+    // Two long runs side by side: each gives way in turn, and neither league is shuffled.
+    let rows = [
+        ("a", 0.90),
+        ("a", 0.90),
+        ("a", 0.90),
+        ("a", 0.90),
+        ("a", 0.90),
+        ("b", 0.88),
+        ("b", 0.88),
+        ("c", 0.87),
+    ];
+    assert_eq!(
+        spread(&nobody, &rows),
+        ["a1", "a2", "a3", "b1", "a4", "a5", "b2", "c1"]
+    );
+}
+
+#[test]
+fn a_game_exactly_one_step_behind_does_not_move_up() {
+    // Halves and quarters, so the step is exact.
+    let cfg = DiversityConfig {
+        max_run: 1,
+        penalty: 0.25,
+    };
+    let games = [
+        live("a1", SportId::Other, "a"),
+        live("a2", SportId::Other, "a"),
+        live("b1", SportId::Other, "b"),
+    ];
+    let order = |b: f64| -> Vec<&str> {
+        let sorted = games
+            .iter()
+            .zip([1.0, 1.0, b])
+            .map(|(game, score)| Ranked { game, score })
+            .collect();
+        spread_leagues(sorted, &UserProfile::default(), &cfg)
+            .iter()
+            .map(|r| r.game.game_id.as_str())
+            .collect()
+    };
+    assert_eq!(order(0.75), ["a1", "a2", "b1"]);
+    assert_eq!(order(0.875), ["a1", "b1", "a2"]);
+    assert!(spread(&UserProfile::default(), &[]).is_empty());
+}
+
+/// Dec 22 audit E1: five games about to start took 0.15 off a close live game, so a rout led.
+#[test]
+fn upcoming_games_do_not_count_toward_a_live_run() {
+    let mut games: Vec<GameInput> = (1..=5)
+        .map(|i| upcoming(&format!("soon{i}"), "cbb", 10))
+        .collect();
+    games.push(scored(
+        played(live("close", SportId::Cbb, "cbb"), 10.0),
+        34.0,
+        30.0,
+    ));
+    games.push(scored(
+        played(live("rout", SportId::Nba, "nba"), 40.0),
+        110.0,
+        70.0,
+    ));
+    let in_play = |user: &UserProfile| -> Vec<String> {
+        order(user, games.clone())
+            .into_iter()
+            .filter(|id| !id.starts_with("soon"))
+            .collect()
+    };
+    assert_eq!(in_play(&UserProfile::default()), ["close", "rout"]);
+    // Following a league that is not on the board, or the close game's own, changes nothing.
+    assert_eq!(in_play(&follows(&["nhl"])), ["close", "rout"]);
+    assert_eq!(in_play(&follows(&["cbb"])), ["close", "rout"]);
+}
+
+/// The ids in this phase, in the order this user sees them.
+fn order_in(user: &UserProfile, games: &[GameInput], phase: Phase) -> Vec<String> {
+    let ids: Vec<&str> = games
+        .iter()
+        .filter(|g| g.status == phase)
+        .map(|g| g.game_id.as_str())
+        .collect();
+    order(user, games.to_vec())
+        .into_iter()
+        .filter(|id| ids.contains(&id.as_str()))
+        .collect()
+}
+
+#[test]
+fn each_phase_has_its_own_run() {
+    let nobody = UserProfile::default();
+    // Four of one league and one close behind from another, in every phase at once. The start,
+    // the end and the clock are what puts them in this order.
+    let mut games = Vec::new();
+    for i in 1..=4u8 {
+        games.push(played(
+            live(&format!("on-a{i}"), SportId::Nba, "nba"),
+            20.0 - f64::from(i),
+        ));
+        games.push(upcoming(&format!("soon-a{i}"), "nba", 15 + i64::from(i)));
+        games.push(finished(&format!("done-a{i}"), "nba", Millis::from(i)));
+    }
+    games.push(played(live("on-b1", SportId::Nba, "nhl"), 15.0));
+    games.push(upcoming("soon-b1", "nhl", 21));
+    games.push(finished("done-b1", "nhl", 5));
+    for (phase, name) in [
+        (Phase::Live, "on"),
+        (Phase::Upcoming, "soon"),
+        (Phase::Final, "done"),
+    ] {
+        let want = |ids: [&str; 5]| ids.map(|id| format!("{name}-{id}"));
+        // The run is broken up inside each phase, by that phase's own games.
+        assert_eq!(
+            order_in(&nobody, &games, phase),
+            want(["a1", "a2", "a3", "b1", "a4"]),
+            "{name}"
+        );
+        // A followed league keeps its run.
+        assert_eq!(
+            order_in(&follows(&["nba"]), &games, phase),
+            want(["a1", "a2", "a3", "a4", "b1"]),
+            "{name}, followed"
+        );
+        // Each phase comes out the same with the other two gone.
+        let alone: Vec<GameInput> = games
+            .iter()
+            .filter(|g| g.status == phase)
+            .cloned()
+            .collect();
+        assert_eq!(
+            order_in(&nobody, &games, phase),
+            order(&nobody, alone),
+            "{name}, alone"
+        );
+    }
 }
 
 #[test]

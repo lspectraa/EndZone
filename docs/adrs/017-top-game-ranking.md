@@ -73,7 +73,10 @@ desktop and the phone share it, and the tick already is a background worker with
 ### How the spec was read where it leaves room
 
 - The diversity penalty is 0.05 for the fourth game in a row from one league, 0.10 for the fifth,
-  and so on. A game that moves down keeps the penalty it paid and does not pay it again.
+  and so on. A game from another league that is closer behind than that goes first. It moves up, and
+  the fourth game comes right after it, so games from one league keep their own order.
+- A run counts only games in the same phase (live, upcoming or final). They are different lists on
+  screen: games about to start must not cost a live game its place (ez-024).
 - A final keeps the live weights with E at 0. The spec re-weighs only upcoming games.
 - A final leaves the order after 60 minutes, when its freshness and boost are both 0.
 - Equal scores go by game id, so the order does not flicker.
