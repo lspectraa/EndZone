@@ -2,6 +2,23 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Clips play in the app (ez-022, 2026-12-23)
+
+- **Clips on Live.** Highlights from your clip playlists (Settings › News & clips) are on the Live page
+  again, on desktop and on the phone, after Recommended today. Each card has the title, the channel, its
+  age, and its length when the feed gives one. The desktop section can be collapsed.
+- **They play here.** A clip opens in the official YouTube player over the page, with Pause, Previous,
+  Next, Close and Open in browser. The keyboard, a controller and Android's Back all work.
+- **One sound at a time.** Live tiles are silent while a clip is open, and their sound is back when it
+  closes. The clip follows the app's volume and mute. On the phone a clip pauses when you leave the app.
+- **No blank player.** A clip that can't play here (removed, not allowed outside YouTube, offline, no
+  answer from the player) says why and offers the browser. Demo clips have no video and say so.
+- **Nothing to set up, nothing shown.** With no playlists there is no section. Playlists without a video
+  API key show a note with a button to the setting.
+- **Better clips in the list.** Private, deleted and unplayable videos are left out, the newest clips come
+  first whichever playlist they are from, and a clip's age is when it was published, not when the app
+  found it.
+
 ## [Unreleased] — Recommended today (ez-021, 2026-12-23)
 
 - **The best games for each part of the day.** Live has a new section, Recommended today, on desktop

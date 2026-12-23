@@ -177,6 +177,15 @@ While a controller is the input, the small toggles the menu has are no stops: th
 team stars (`data-pad-skip`). The keyboard and the mouse still reach them. The Select boxes stay
 stops, and A ticks them.
 
+## Clips on the Live page
+
+A clip card is one stop, like a game card: Enter or A plays it. The player is a dialog with its own
+buttons (Pause, Previous, Next, Open in browser, Close), because focus navigation can't reach the
+buttons inside YouTube's frame. Focus starts on Pause, B or Esc closes the clip and focus goes back to
+the card. LT and RT change the app's volume, which the clip follows. After a mouse click inside the
+video the keyboard belongs to YouTube's player, so Esc reaches the app again only once focus is back on
+one of the dialog's buttons.
+
 ## Back (B / Esc)
 
 There is one back handler (`src/lib/backStack.ts`, shared with Android's back gesture). Each open
