@@ -1,5 +1,6 @@
 import type { GameView } from '../../types';
 import type { FavoriteTeam } from '../../lib/favorites';
+import type { StartAdds } from '../../lib/useAddAtStart';
 import { GAME_LIST_CAP } from '../../lib/liveConfig';
 import { capGroup, groupBy, groupControlLabel, type GameGroup, type GroupMode } from '../../lib/groupGames';
 import { statusOf } from '../../lib/liveFilters';
@@ -79,6 +80,7 @@ export function GamesList({
   onClear,
   filtered,
   offSeason = [],
+  startAdds = null,
 }: {
   games: readonly GameView[];
   view: GamesView;
@@ -100,6 +102,7 @@ export function GamesList({
   filtered: boolean;
   /** Followed leagues with no games today: collapsed strips in League mode. */
   offSeason?: readonly LeagueTab[];
+  startAdds?: StartAdds | null;
 }) {
   // League is the first level (Blitz ez-009). Conference grouping stays when games carry one;
   // without conferences it would only repeat League.
@@ -200,6 +203,7 @@ export function GamesList({
                     onGoWatch={onGoWatch}
                     onToggleTeam={onToggleTeam}
                     onOpen={onOpen}
+                    startAdds={startAdds}
                   />
                 ))}
                 {rest > 0 ? (
@@ -245,6 +249,7 @@ export function GamesList({
                     onGoWatch={onGoWatch}
                     onToggleTeam={onToggleTeam}
                     onOpen={onOpen}
+                    startAdds={startAdds}
                   />
                 ))}
               </CardRow>

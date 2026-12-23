@@ -1,10 +1,12 @@
 import type { KeyboardEvent } from 'react';
 import type { GameView } from '../../types';
+import { ADD_AT_START } from '../../lib/addAtStart';
 import type { FavoriteTeam } from '../../lib/favorites';
 import { padSkip } from '../../lib/input/focusNav';
 import { cardLine } from '../../lib/thumb/copy';
 import { paintGame } from '../../lib/thumb/paint';
 import { DESK_ART } from '../../lib/thumb/sizes';
+import type { StartAdds } from '../../lib/useAddAtStart';
 import { SelectMark } from '../Hero';
 import { useItemMenu } from '../useItemMenu';
 import { MenuButton } from '../MenuButton';
@@ -28,6 +30,7 @@ export function GameCard({
   onGoWatch,
   onToggleTeam,
   onOpen,
+  startAdds = null,
 }: {
   game: GameView;
   tile: OpenTile | undefined;
@@ -46,6 +49,7 @@ export function GameCard({
   onGoWatch: () => void;
   onToggleTeam?: (team: FavoriteTeam) => void;
   onOpen: (game: GameView) => void;
+  startAdds?: StartAdds | null;
 }) {
   const over = game.status === 'final' || game.status === 'postponed';
   const upcoming = game.status === 'scheduled';
@@ -55,6 +59,7 @@ export function GameCard({
   const tone = over ? ' is-final' : paused ? ' is-paused' : upcoming ? ' is-soon' : '';
   const line = cardLine(game, now);
   const paint = paintGame(game, art.w, art.h, look);
+  const atStart = startAdds?.option(game, tile != null) ?? null;
   const menuProps = useItemMenu();
   const build = () =>
     gameMenu({
@@ -69,6 +74,7 @@ export function GameCard({
       onToggleSelect,
       onToggleTeam,
       onOpen,
+      atStart,
     });
   const menu = menuProps(build);
   const act = () => {
@@ -131,6 +137,7 @@ export function GameCard({
               </>
             ) : null}
           </span>
+          {atStart?.on ? <span className="mq-start">{ADD_AT_START.tag}</span> : null}
           <span className="mq-hover" {...padSkip}>
             {!over ? (
               <WatchButton

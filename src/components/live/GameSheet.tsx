@@ -1,12 +1,14 @@
 import type { GameView, LinearChannel, TileScore } from '../../types';
+import { ADD_AT_START } from '../../lib/addAtStart';
 import { directorScoreFor } from '../../lib/directorScore';
+import type { StartOption } from '../../lib/useAddAtStart';
 import { Dialog } from '../Dialog';
 import { BACK } from '../../lib/backStack';
 import { PinIcon, PinOutlineIcon } from '../icons';
 import { matchName, statusWord } from './bits';
 import { DirectorScore } from './DirectorScore';
 
-/** The game drawer. Catch me up and Watch later arrive with the later sections. */
+/** The game drawer. Catch me up arrives with a later section. */
 export function GameSheet({
   game,
   watching,
@@ -18,6 +20,8 @@ export function GameSheet({
   onGoWatch,
   onPin,
   scores = [],
+  atStart = null,
+  atStartNote = null,
 }: {
   game: GameView;
   watching: boolean;
@@ -30,6 +34,10 @@ export function GameSheet({
   onPin: (() => void) | null;
   /** The snapshot's director rows. The sheet shows the score with its factors. */
   scores?: readonly TileScore[];
+  /** Add at game start (ez-020). Null: not offered for this game. */
+  atStart?: StartOption | null;
+  /** Why the game was not added when it started. */
+  atStartNote?: string | null;
 }) {
   const title = matchName(game);
   return (
@@ -45,6 +53,21 @@ export function GameSheet({
           {pending ? 'Finding a stream' : 'Watch'}
         </button>
       )}
+      {atStart ? (
+        <>
+          <button
+            type="button"
+            className={`fbtn${atStart.on ? ' on' : ''}`}
+            aria-pressed={atStart.on}
+            aria-describedby="game-sheet-start"
+            onClick={atStart.toggle}
+          >
+            {ADD_AT_START.label}
+          </button>
+          <p id="game-sheet-start">{atStart.on ? ADD_AT_START.on : ADD_AT_START.off}</p>
+        </>
+      ) : null}
+      {atStartNote ? <p>{atStartNote}</p> : null}
       {channel ? (
         <p>
           {channel.name}
