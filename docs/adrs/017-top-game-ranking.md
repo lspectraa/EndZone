@@ -80,13 +80,18 @@ desktop and the phone share it, and the tick already is a background worker with
 - A final keeps the live weights with E at 0. The spec re-weighs only upcoming games.
 - A final leaves the order after 60 minutes, when its freshness and boost are both 0.
 - Equal scores go by game id, so the order does not flicker.
+- A live or upcoming game that its sport's boards have left out for more than 10 minutes has no
+  place (ez-024): its score is stuck at the last board that had it. The 10 minutes run to that
+  sport's newest board, not to the clock, so being offline does not empty the order. The UI does not
+  offer such a game either (`GameView.offBoard`).
 
 ## Code anchors
 
 - `crates/endzone-core/src/ranking/mod.rs` — the module: why it is here
 - `crates/endzone-core/src/ranking/config.rs` — the numbers and where to tune them
 - `crates/endzone-core/src/ranking/feed.rs` — where each input comes from
-- `crates/endzone-core/src/data/slate.rs` — `ended_at`: an end nobody saw is unknown
+- `crates/endzone-core/src/data/slate.rs` — `ended_at`: an end nobody saw is unknown; `off_board`:
+  a game its boards dropped has no place
 - `crates/endzone-core/src/engine.rs` — `GameView::top_rank` and `place_games`
 - `crates/endzone-core/src/session.rs` — `Prefs::engine_config`: whose teams and leagues
 - `src/types.ts` — `GameView.topRank`

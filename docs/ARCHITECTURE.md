@@ -49,7 +49,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   zone, close and late, just scored in the last 2 min, or a director FeatureScore ≥ 50), capped
   at 3 games. ESPN does not charge for calls, so the intervals do not stretch. Both intervals are Settings →
   Timing values (5–120 s, `BudgetConfig::SCOREBOARD_INTERVAL` / `PLAYS_INTERVAL`), applied to
-  the running poller. A 401, 403 or 429 still backs off and retries.
+  the running poller. A 401, 403 or 429 still backs off and retries. From local midnight to 06:00
+  the one-day boards (all but football) are also read for the previous date, and after that while a
+  game on them is still going (`PollTarget::PreviousDay`, ez-024).
 - **Engine** (`engine::Engine`): ingest scoreboard, plays and win probability, then `tick(now)`.
   A tick runs the break detector per tile, then the director, gives each game its place in the
   top-game order, and returns a `UiSnapshot`. That snapshot is the whole UI state: games, tiles,
@@ -125,8 +127,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   - Global score, kept for 15 s: excitement (how close, how late, the sport's special moments),
     stakes (stage, poll ranks, an upset) and freshness (live, starting soon, just over).
   - On every snapshot: the best 50 games plus the user's own, weighed by followed leagues and
-    favorite teams, with long runs of a league the user does not follow broken up. The result is
-    `GameView.topRank`.
+    favorite teams, with long runs of a league the user does not follow broken up (live, upcoming
+    and final games each have their own runs). The result is `GameView.topRank`.
+  - A game its sport's boards dropped more than 10 minutes ago has no place (`Slate::off_board`).
   - `ranking/feed.rs` fills the inputs from the board the stream is showing, so the order never
     gives a score away. `ranking/ranking.json` holds every number.
 - **Break detector** (ADR-007). It is a per-tile LIVE → LIKELY → BREAK state machine. Inputs:

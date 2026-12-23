@@ -17,7 +17,7 @@ use crate::http::HttpRequest;
 use crate::model::{
     DetectionMode, Game, GameId, GameStatus, Millis, Source, Sport, Tile, MAX_STREAM_DELAY_MS,
 };
-use crate::ranking::UserProfile;
+use crate::ranking::{Phase, UserProfile};
 use crate::sources::{self, SourceList, MAX_TILES};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1105,6 +1105,9 @@ pub fn auto_map(tiles: &mut [Tile], sources: &[Source], games: &[Game]) {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PollTarget {
     Scoreboard(Sport),
+    /// The board for yesterday's date (ez-024). Today's board does not have a game that started
+    /// before local midnight and is still going.
+    PreviousDay(Sport),
     Pregame,
     Plays(GameId),
     WinProb(GameId),
@@ -1120,6 +1123,31 @@ pub struct PollJob {
     pub request: HttpRequest,
 }
 
+/// Yesterday, in the machine's local time ([`previous_day_at`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviousDay {
+    pub query: SlateQuery,
+    /// It is still before [`PREVIOUS_DAY_UNTIL_MS`].
+    pub early: bool,
+}
+
+/// The local time until which yesterday's boards are always read: 06:00. After it, a board is
+/// read only while it has a game on.
+const PREVIOUS_DAY_UNTIL_MS: u64 = 6 * 60 * 60 * 1000;
+
+/// What yesterday's board for one sport said when it was last read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PreviousBoard {
+    date: Option<String>,
+    /// A game on it was still going.
+    on: bool,
+}
+
+/// In play, or in a halftime, an intermission or a delay.
+fn is_on(g: &Game) -> bool {
+    Phase::of(g.status) == Some(Phase::Live)
+}
+
 /// Live data loop: the shell calls [`LivePoller::due`] about once a second, executes the
 /// requests, and passes bodies to [`LivePoller::ingest`]. Call volume follows the polling
 /// budget (scoreboard every 15 s, play-by-play only for high-leverage games).
@@ -1127,6 +1155,9 @@ pub struct LivePoller {
     adapter: Box<dyn DataAdapter>,
     planner: PollPlanner,
     pub query: SlateQuery,
+    /// Set by the shell with [`LivePoller::query`]. `None` reads today's boards only.
+    pub previous_day: Option<PreviousDay>,
+    previous_boards: BTreeMap<Sport, PreviousBoard>,
     pregame_due: bool,
     last_scoreboard_games: usize,
     /// Latest game count from each sport's scoreboard. An empty one doesn't hide the others.
@@ -1153,6 +1184,8 @@ impl LivePoller {
             adapter,
             planner: PollPlanner::new(BudgetConfig::default()),
             query,
+            previous_day: None,
+            previous_boards: BTreeMap::new(),
             pregame_due: true,
             last_scoreboard_games: 0,
             scoreboard_counts: BTreeMap::new(),
@@ -1216,6 +1249,7 @@ impl LivePoller {
                     request,
                 });
             }
+            jobs.extend(self.previous_day_jobs(engine));
         }
         for request in self.adapter.take_discovery(now) {
             let url = request.url.clone();
@@ -1259,6 +1293,41 @@ impl LivePoller {
         jobs
     }
 
+    /// Yesterday's boards to read in this scoreboard round.
+    fn previous_day_jobs(&self, engine: &Engine) -> Vec<PollJob> {
+        let Some(day) = &self.previous_day else {
+            return vec![];
+        };
+        self.adapter
+            .scoreboard_requests(&day.query)
+            .into_iter()
+            .filter(|(sport, _)| self.wants_previous_day(*sport, day, engine))
+            .map(|(sport, request)| PollJob {
+                target: PollTarget::PreviousDay(sport),
+                request,
+            })
+            .collect()
+    }
+
+    fn wants_previous_day(&self, sport: Sport, day: &PreviousDay, engine: &Engine) -> bool {
+        // A football board is a week, so today's request still has last night's games.
+        if sport.is_football() {
+            return false;
+        }
+        if day.early {
+            return true;
+        }
+        match self.previous_boards.get(&sport) {
+            Some(board) if board.date == day.query.date => board.on,
+            // Not read since midnight: the app was asleep or offline until after 06:00. Ask when a
+            // game it was following is not on today's board.
+            _ => engine
+                .slate
+                .games()
+                .any(|g| g.sport == sport && is_on(g) && engine.slate.left_out(&g.id)),
+        }
+    }
+
     /// Feed a finished request back in: a body is parsed and applied, a failure goes to the feed
     /// health (which backs off polling and sets the status line). Returns a short, non-secret
     /// error for anything that went wrong.
@@ -1300,6 +1369,27 @@ impl LivePoller {
                 }
             };
         }
+        // Yesterday's board is an extra. A failure here must not mark the feed unhealthy, and an
+        // answer must not clear a status today's boards set. Only a rate limit counts: the host
+        // asked for fewer requests.
+        if matches!(target, PollTarget::PreviousDay(_)) {
+            return match response {
+                Ok(body) => {
+                    self.ingest(engine, now, target, body)
+                        .map_err(|_| unreadable(host))?;
+                    if still_playing(engine) {
+                        self.health.set_empty_slate(false);
+                    }
+                    Ok(())
+                }
+                Err(f) => {
+                    if matches!(f, FetchFailure::RateLimited { .. }) {
+                        self.health.record_failure(now, f, false);
+                    }
+                    Err(f.to_string())
+                }
+            };
+        }
         // Whichever sport leads the round, not a fixed one: with favourites set, the college
         // board may not be polled at all.
         let primary = matches!(target, PollTarget::Scoreboard(s) if Some(*s) == self.lead_board);
@@ -1313,8 +1403,10 @@ impl LivePoller {
                     self.health.record_ok(now);
                     if matches!(target, PollTarget::Scoreboard(_)) {
                         // The total over every board, so one sport's empty day doesn't say
-                        // there are no games.
-                        self.health.set_empty_slate(self.last_scoreboard_games == 0);
+                        // there are no games. A game from last night can still be on.
+                        self.health.set_empty_slate(
+                            self.last_scoreboard_games == 0 && !still_playing(engine),
+                        );
                     }
                     Ok(())
                 }
@@ -1335,7 +1427,7 @@ impl LivePoller {
                     }
                     // The parse error can quote the body; keep it out of messages.
                     let _ = e;
-                    Err(format!("{host} sent a response EndZone couldn't read"))
+                    Err(unreadable(host))
                 }
             },
         }
@@ -1357,6 +1449,7 @@ impl LivePoller {
                     g.sport = *sport;
                 }
                 engine.ingest_scoreboard(now, games);
+                engine.note_board(*sport, now);
                 self.scoreboard_counts.insert(*sport, n);
                 let due = self
                     .league_mark_checked
@@ -1369,6 +1462,30 @@ impl LivePoller {
                     }
                 }
                 self.last_scoreboard_games = self.scoreboard_counts.values().sum();
+            }
+            PollTarget::PreviousDay(sport) => {
+                let mut games = self.adapter.parse_scoreboard_for(body, *sport)?;
+                for g in &mut games {
+                    g.sport = *sport;
+                }
+                self.previous_boards.insert(
+                    *sport,
+                    PreviousBoard {
+                        date: self
+                            .previous_day
+                            .as_ref()
+                            .and_then(|d| d.query.date.clone()),
+                        on: games.iter().any(is_on),
+                    },
+                );
+                // Only what is still to finish, and how the games already here ended. An app opened
+                // after midnight must not fill up with last night's finals.
+                games.retain(|g| {
+                    is_on(g)
+                        || g.status == GameStatus::Scheduled
+                        || engine.slate.game(&g.id).is_some()
+                });
+                engine.ingest_scoreboard(now, games);
             }
             PollTarget::Pregame => {
                 let rows = self.adapter.parse_pregame(body)?;
@@ -1398,6 +1515,21 @@ impl LivePoller {
     }
 }
 
+/// The message for a body the adapter rejected. It names the host and never quotes the body.
+fn unreadable(host: &str) -> String {
+    format!("{host} sent a response EndZone couldn't read")
+}
+
+/// A game is on, by a board that still has it.
+fn still_playing(engine: &Engine) -> bool {
+    engine
+        .slate
+        .games()
+        .any(|g| is_on(g) && !engine.slate.off_board(&g.id))
+}
+
+const DAY_MS: u64 = 86_400_000;
+
 /// Civil date (UTC) for a Unix time in ms: `(year, month, day)`. Pure arithmetic so the core
 /// never reads the clock; the shell passes the time in.
 pub fn civil_date(unix_ms: u64) -> (i32, u32, u32) {
@@ -1417,8 +1549,22 @@ pub fn civil_date(unix_ms: u64) -> (i32, u32, u32) {
 /// Slate query for "today" (season year rolls over in February; week left to the API).
 /// `offset_secs` is local time minus UTC (US Mountain in winter is −7 hours).
 pub fn slate_query_at(unix_ms: u64, offset_secs: i64) -> SlateQuery {
+    slate_query_for(local_ms(unix_ms, offset_secs))
+}
+
+/// The day before [`slate_query_at`]'s, for [`LivePoller::previous_day`].
+pub fn previous_day_at(unix_ms: u64, offset_secs: i64) -> PreviousDay {
+    let local = local_ms(unix_ms, offset_secs);
+    PreviousDay {
+        query: slate_query_for(local.saturating_sub(DAY_MS)),
+        early: local % DAY_MS < PREVIOUS_DAY_UNTIL_MS,
+    }
+}
+
+/// Unix time moved by the local offset, so UTC arithmetic gives the local date and time of day.
+fn local_ms(unix_ms: u64, offset_secs: i64) -> u64 {
     let shifted = (unix_ms as i64).saturating_add(offset_secs.saturating_mul(1000));
-    slate_query_for(shifted.max(0) as u64)
+    shifted.max(0) as u64
 }
 
 pub fn slate_query_for(unix_ms: u64) -> SlateQuery {
@@ -2756,6 +2902,365 @@ mod tests {
             odd.default_stream_delay_ms, 180_000,
             "huge clamps to the max"
         );
+    }
+
+    // ---- A game that passes local midnight (Dec 22 audit E2) ----
+
+    const HOUR: Millis = 3_600_000;
+    /// 2026-12-23 00:00 in UTC-5.
+    const MIDNIGHT: Millis = 1_798_002_000_000;
+    const EASTERN: i64 = -5 * 3600;
+    const HOST: &str = "site.example.org";
+    const NBA: PollTarget = PollTarget::Scoreboard(Sport::Basketball);
+    const LAST_NIGHT: PollTarget = PollTarget::PreviousDay(Sport::Basketball);
+
+    /// A pro basketball board of `(id, status name, state)` games, tied 100-100 in the 4th.
+    fn nba(rows: &[(&str, &str, &str)]) -> String {
+        let events: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|(id, name, state)| {
+                let side = |n: u8, home_away: &str| {
+                    serde_json::json!({
+                        "homeAway": home_away, "score": "100",
+                        "team": {"id": format!("{id}{n}"), "abbreviation": format!("T{n}"),
+                                 "displayName": format!("Team {n}")}
+                    })
+                };
+                serde_json::json!({
+                    "id": id, "date": "2026-12-23T03:30Z",
+                    "competitions": [{
+                        "status": {"period": 4, "displayClock": "2:00",
+                                   "type": {"name": name, "state": state}},
+                        "competitors": [side(1, "home"), side(2, "away")]
+                    }]
+                })
+            })
+            .collect();
+        serde_json::json!({ "events": events }).to_string()
+    }
+
+    const ON: (&str, &str) = ("STATUS_IN_PROGRESS", "in");
+    const OVER: (&str, &str) = ("STATUS_FINAL", "post");
+
+    fn late(status: (&'static str, &'static str)) -> String {
+        nba(&[("late", status.0, status.1)])
+    }
+
+    /// The poller the way the shell runs it: both dates set from the clock before every round.
+    fn due_at(p: &mut LivePoller, engine: &Engine, now: Millis) -> Vec<PollJob> {
+        p.query = slate_query_at(now, EASTERN);
+        p.previous_day = Some(previous_day_at(now, EASTERN));
+        p.due(now, engine)
+    }
+
+    /// The dates asked for, per kind of board for this sport.
+    fn asked(jobs: &[PollJob], sport: Sport) -> (Vec<&str>, Vec<&str>) {
+        let of = |want: PollTarget| -> Vec<&str> {
+            jobs.iter()
+                .filter(|j| j.target == want)
+                .map(|j| {
+                    let (_, date) = j.request.url.split_once("dates=").unwrap_or(("", "week"));
+                    date.split('&').next().unwrap_or(date)
+                })
+                .collect()
+        };
+        (
+            of(PollTarget::Scoreboard(sport)),
+            of(PollTarget::PreviousDay(sport)),
+        )
+    }
+
+    fn feed(p: &mut LivePoller, e: &mut Engine, now: Millis, target: &PollTarget, body: &str) {
+        p.ingest_response(e, now, target, HOST, Ok(body)).unwrap();
+    }
+
+    /// An app that has followed a live game up to a minute before midnight.
+    fn late_game() -> (LivePoller, Engine) {
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
+        let now = MIDNIGHT - 60_000;
+        let jobs = due_at(&mut p, &e, now);
+        assert_eq!(
+            asked(&jobs, Sport::Basketball),
+            (vec!["20261222"], vec![]),
+            "the evening asks for one date"
+        );
+        feed(&mut p, &mut e, now, &NBA, &late(ON));
+        (p, e)
+    }
+
+    fn status(e: &Engine, id: &str) -> Option<GameStatus> {
+        e.slate.game(id).map(|g| g.status)
+    }
+
+    fn leader(e: &mut Engine, now: Millis) -> Option<String> {
+        let snap = e.tick(now);
+        let first = snap.games.into_iter().find(|g| g.top_rank == Some(1))?;
+        Some(first.id)
+    }
+
+    #[test]
+    fn the_previous_day_is_the_local_one_and_early_ends_at_six() {
+        let at = |ms: Millis| previous_day_at(ms, EASTERN);
+        assert_eq!(at(MIDNIGHT).query.date.as_deref(), Some("20261222"));
+        assert_eq!(at(MIDNIGHT - 1).query.date.as_deref(), Some("20261221"));
+        assert!(at(MIDNIGHT).early && at(MIDNIGHT + 6 * HOUR - 1).early);
+        assert!(!at(MIDNIGHT + 6 * HOUR).early && !at(MIDNIGHT - 1).early);
+        // The same moment is 06:00 in UTC+1, on the same date.
+        assert_eq!(
+            previous_day_at(MIDNIGHT, 3600).query.date.as_deref(),
+            Some("20261222")
+        );
+        assert!(!previous_day_at(MIDNIGHT, 3600).early);
+        // 2027-01-01 00:30 UTC: yesterday is in the old year, and the season stays.
+        let new_year = previous_day_at(1_798_763_400_000, 0);
+        assert_eq!(new_year.query.date.as_deref(), Some("20261231"));
+        assert_eq!(new_year.query.year, 2026);
+    }
+
+    #[test]
+    fn after_midnight_both_dates_are_asked_for_and_football_once() {
+        let (mut p, e) = late_game();
+        let jobs = due_at(&mut p, &e, MIDNIGHT + 1_000);
+        for sport in [
+            Sport::Basketball,
+            Sport::CollegeBasketball,
+            Sport::Hockey,
+            Sport::Baseball,
+            Sport::Soccer,
+        ] {
+            assert_eq!(
+                asked(&jobs, sport),
+                (vec!["20261223"], vec!["20261222"]),
+                "{sport:?}"
+            );
+        }
+        for sport in [Sport::CollegeFootball, Sport::ProFootball] {
+            assert_eq!(asked(&jobs, sport), (vec!["week"], vec![]), "{sport:?}");
+        }
+        // They follow the scoreboard interval. They do not add rounds of their own.
+        let between = due_at(&mut p, &e, MIDNIGHT + 2_000);
+        assert_eq!(asked(&between, Sport::Basketball), (vec![], vec![]));
+        // A poller that was never told yesterday's date asks for today only.
+        let mut plain = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
+        assert!(plain
+            .due(MIDNIGHT, &e)
+            .iter()
+            .all(|j| !matches!(j.target, PollTarget::PreviousDay(_))));
+    }
+
+    #[test]
+    fn a_game_that_passes_midnight_plays_on_and_ends() {
+        let (mut p, mut e) = late_game();
+        let today = nba(&[("next", "STATUS_SCHEDULED", "pre")]);
+        // It goes on well past midnight. Both dates come in, and it keeps its place.
+        for min in [1, 30, 59] {
+            let now = MIDNIGHT + min * 60_000;
+            due_at(&mut p, &e, now);
+            feed(&mut p, &mut e, now, &NBA, &today);
+            feed(&mut p, &mut e, now, &LAST_NIGHT, &late(ON));
+            assert_eq!(leader(&mut e, now).as_deref(), Some("late"), "{min} min");
+        }
+        let end = MIDNIGHT + HOUR;
+        due_at(&mut p, &e, end);
+        feed(&mut p, &mut e, end, &NBA, &today);
+        feed(&mut p, &mut e, end, &LAST_NIGHT, &late(OVER));
+        assert_eq!(status(&e, "late"), Some(GameStatus::Final));
+        assert_eq!(e.slate.ended_at("late"), Some(end));
+        assert_eq!(leader(&mut e, end).as_deref(), Some("next"));
+        // Before 06:00 the old date is still read. After it, not with everything over.
+        let jobs = due_at(&mut p, &e, MIDNIGHT + 6 * HOUR - 1);
+        assert_eq!(asked(&jobs, Sport::Basketball).1, ["20261222"]);
+        let jobs = due_at(&mut p, &e, MIDNIGHT + 6 * HOUR + 15_000);
+        assert_eq!(
+            asked(&jobs, Sport::Basketball),
+            (vec!["20261223"], vec![]),
+            "nothing left on the old board"
+        );
+    }
+
+    #[test]
+    fn after_six_the_old_date_is_read_only_while_a_game_is_on() {
+        let (mut p, mut e) = late_game();
+        let mut now = MIDNIGHT + 6 * HOUR - 60_000;
+        due_at(&mut p, &e, now);
+        feed(&mut p, &mut e, now, &LAST_NIGHT, &late(ON));
+        now = MIDNIGHT + 6 * HOUR;
+        let jobs = due_at(&mut p, &e, now);
+        assert_eq!(asked(&jobs, Sport::Basketball).1, ["20261222"]);
+        assert!(
+            asked(&jobs, Sport::Hockey).1.is_empty(),
+            "a sport with nothing on is done"
+        );
+        // A halftime, an intermission or a delay is still on.
+        feed(
+            &mut p,
+            &mut e,
+            now,
+            &LAST_NIGHT,
+            &late(("STATUS_END_PERIOD", "in")),
+        );
+        assert_eq!(status(&e, "late"), Some(GameStatus::Intermission));
+        now += 15_000;
+        let jobs = due_at(&mut p, &e, now);
+        assert_eq!(asked(&jobs, Sport::Basketball).1, ["20261222"]);
+        feed(&mut p, &mut e, now, &LAST_NIGHT, &late(OVER));
+        now += 15_000;
+        let jobs = due_at(&mut p, &e, now);
+        assert!(asked(&jobs, Sport::Basketball).1.is_empty());
+    }
+
+    #[test]
+    fn an_app_asleep_past_six_still_asks_how_its_game_ended() {
+        let (mut p, mut e) = late_game();
+        // The laptop slept from 23:59 to 08:00. Today's board shows the game was left behind.
+        let mut now = MIDNIGHT + 8 * HOUR;
+        assert!(asked(&due_at(&mut p, &e, now), Sport::Basketball)
+            .1
+            .is_empty());
+        feed(&mut p, &mut e, now, &NBA, &nba(&[]));
+        now += 15_000;
+        let jobs = due_at(&mut p, &e, now);
+        assert_eq!(asked(&jobs, Sport::Basketball).1, ["20261222"]);
+        assert!(asked(&jobs, Sport::Hockey).1.is_empty());
+        feed(&mut p, &mut e, now, &LAST_NIGHT, &late(OVER));
+        assert_eq!(status(&e, "late"), Some(GameStatus::Final));
+        now += 15_000;
+        assert!(asked(&due_at(&mut p, &e, now), Sport::Basketball)
+            .1
+            .is_empty());
+
+        // Asleep for two nights: that board does not have the game either. Asked once, not forever.
+        let (mut p, mut e) = late_game();
+        let mut now = MIDNIGHT + 32 * HOUR;
+        due_at(&mut p, &e, now);
+        feed(&mut p, &mut e, now, &NBA, &nba(&[]));
+        now += 15_000;
+        let jobs = due_at(&mut p, &e, now);
+        assert_eq!(asked(&jobs, Sport::Basketball).1, ["20261223"]);
+        feed(&mut p, &mut e, now, &LAST_NIGHT, &nba(&[]));
+        now += 15_000;
+        assert!(asked(&due_at(&mut p, &e, now), Sport::Basketball)
+            .1
+            .is_empty());
+        assert_eq!(leader(&mut e, now), None, "and it does not lead meanwhile");
+    }
+
+    #[test]
+    fn an_app_opened_after_midnight_gets_only_what_is_still_to_finish() {
+        let last_night = nba(&[
+            ("over", OVER.0, OVER.1),
+            ("late", ON.0, ON.1),
+            ("tonight", "STATUS_SCHEDULED", "pre"),
+        ]);
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
+        let now = MIDNIGHT + HOUR / 2;
+        due_at(&mut p, &e, now);
+        feed(&mut p, &mut e, now, &LAST_NIGHT, &last_night);
+        assert_eq!(status(&e, "over"), None, "last night's finals stay away");
+        assert_eq!(status(&e, "late"), Some(GameStatus::InProgress));
+        assert_eq!(status(&e, "tonight"), Some(GameStatus::Scheduled));
+        assert!(e.slate.games().all(|g| g.sport == Sport::Basketball));
+        // A game that was called off last night is not news either.
+        let soccer = PollTarget::PreviousDay(Sport::Soccer);
+        let off = nba(&[("off", "STATUS_POSTPONED", "post")]);
+        feed(&mut p, &mut e, now, &soccer, &off);
+        assert_eq!(status(&e, "off"), None);
+        // Opened in the afternoon, yesterday is not asked for at all.
+        let e = Engine::new(EngineMode::Live, EngineConfig::default());
+        let mut p = LivePoller::new(Box::new(EspnAdapter::new(true)), slate_query_for(0));
+        let jobs = due_at(&mut p, &e, MIDNIGHT + 15 * HOUR);
+        assert!(jobs
+            .iter()
+            .all(|j| !matches!(j.target, PollTarget::PreviousDay(_))));
+    }
+
+    #[test]
+    fn the_previous_days_board_does_not_decide_the_feeds_health() {
+        use crate::health::DataStatusKind;
+        let (mut p, mut e) = late_game();
+        let now = MIDNIGHT + 1_000;
+        due_at(&mut p, &e, now);
+        let kind = |p: &LivePoller| p.health.status(now).map(|s| s.kind);
+        let h = || HOST.to_string();
+        for failure in [
+            FetchFailure::Server {
+                host: h(),
+                status: 503,
+            },
+            FetchFailure::Timeout { host: h() },
+            FetchFailure::Offline { host: h() },
+        ] {
+            assert!(p
+                .ingest_response(&mut e, now, &LAST_NIGHT, HOST, Err(&failure))
+                .is_err());
+            assert_eq!(kind(&p), None, "{failure:?}");
+            assert!(p.health.can_poll(now));
+        }
+        let err = p
+            .ingest_response(&mut e, now, &LAST_NIGHT, HOST, Ok("{\"secret"))
+            .unwrap_err();
+        assert!(err.contains(HOST) && !err.contains("secret"), "{err}");
+        assert_eq!(kind(&p), None);
+        assert_eq!(status(&e, "late"), Some(GameStatus::InProgress));
+        // Nor does an answer clear what today's boards said.
+        let lead = PollTarget::Scoreboard(Sport::CollegeFootball);
+        let down = FetchFailure::Server {
+            host: h(),
+            status: 503,
+        };
+        let _ = p.ingest_response(&mut e, now, &lead, HOST, Err(&down));
+        feed(&mut p, &mut e, now, &LAST_NIGHT, &late(ON));
+        assert_eq!(kind(&p), Some(DataStatusKind::AdapterError));
+        // A rate limit is the host asking for fewer requests, whichever board it answers.
+        p.health.record_ok(now);
+        let limit = FetchFailure::RateLimited {
+            host: h(),
+            retry_after_s: Some(60),
+        };
+        let _ = p.ingest_response(&mut e, now, &LAST_NIGHT, HOST, Err(&limit));
+        assert_eq!(kind(&p), Some(DataStatusKind::RateLimited));
+        assert!(!p.health.can_poll(now + 59_000));
+    }
+
+    #[test]
+    fn an_empty_new_day_is_not_empty_while_last_nights_game_is_on() {
+        use crate::health::DataStatusKind;
+        let (mut p, mut e) = late_game();
+        let kind = |p: &LivePoller, now| p.health.status(now).map(|s| s.kind);
+        let mut now = MIDNIGHT + 1_000;
+        due_at(&mut p, &e, now);
+        // Today's empty board can come in before last night's.
+        feed(&mut p, &mut e, now, &NBA, &nba(&[]));
+        assert_eq!(kind(&p, now), None);
+        feed(&mut p, &mut e, now, &LAST_NIGHT, &late(ON));
+        assert_eq!(kind(&p, now), None);
+        // Once it ends, the new day has no games yet.
+        now += 15_000;
+        feed(&mut p, &mut e, now, &LAST_NIGHT, &late(OVER));
+        feed(&mut p, &mut e, now, &NBA, &nba(&[]));
+        assert_eq!(kind(&p, now), Some(DataStatusKind::NoGames));
+        // A game found on last night's board takes the note back.
+        feed(&mut p, &mut e, now, &LAST_NIGHT, &late(ON));
+        assert_eq!(kind(&p, now), None);
+    }
+
+    #[test]
+    fn a_game_no_board_has_any_more_does_not_lead() {
+        // Last night's board cannot be read, so the game stays as it was at 23:59.
+        let (mut p, mut e) = late_game();
+        let today = nba(&[("next", "STATUS_SCHEDULED", "pre")]);
+        let mut now = MIDNIGHT + 9 * 60_000;
+        feed(&mut p, &mut e, now, &NBA, &today);
+        assert_eq!(leader(&mut e, now).as_deref(), Some("late"));
+        now = MIDNIGHT + 10 * 60_000;
+        feed(&mut p, &mut e, now, &NBA, &today);
+        assert_eq!(leader(&mut e, now).as_deref(), Some("next"));
+        // An empty board counts too: the poller knows its sport.
+        let (mut p, mut e) = late_game();
+        feed(&mut p, &mut e, now, &NBA, &nba(&[]));
+        assert_eq!(leader(&mut e, now), None);
     }
 
     #[test]

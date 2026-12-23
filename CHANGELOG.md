@@ -2,6 +2,19 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — Top-game ranking fixes (ez-024, 2026-12-23)
+
+- **A close live game no longer loses the top spot to a blowout.** Several games about to start in
+  one league pushed that league's live game down. Now only games in the same state (live, upcoming
+  or final) count toward a long run. A run is broken up by moving a close game from another league
+  up, so games from one league always keep their own order.
+- **Games that pass midnight finish.** The app moved to the new date's scoreboard at local midnight,
+  so an NBA, college basketball, NHL, MLB or soccer game still going then stuck at its last score
+  and could lead Live for hours. The app now keeps reading the previous date's boards until 06:00,
+  and longer while a game there is still on.
+- **A stuck game never leads.** An unfinished game that its league's scoreboard has dropped for more
+  than 10 minutes loses its place, and Live does not offer it.
+
 ## [Unreleased] — Top-game ranking (ez-019, 2026-12-22)
 
 - **One order for every sport.** The core ranks the day's games by how close and how late a live
