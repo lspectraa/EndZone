@@ -3394,6 +3394,77 @@ mod tests {
     }
 
     #[test]
+    fn clip_playlists_reach_the_snapshot_and_the_key_stays_in_its_header() {
+        const KEY: &str = "yt-key-not-real-1234";
+        fn clip_jobs(r: &mut Runtime, now: Millis) -> Vec<Job> {
+            r.due_jobs(now)
+                .into_iter()
+                .filter(|j| matches!(j.kind, JobKind::Clips))
+                .collect()
+        }
+        let (mut r, d) = rt("clips");
+        espn_on(&mut r);
+        r.save_settings(
+            NOW,
+            &serde_json::json!({"clipPlaylists": ["PLfictional-one", "PLfictional-two"]}),
+        )
+        .unwrap();
+        assert!(clip_jobs(&mut r, NOW).is_empty(), "no key, no request");
+        r.set_secret(SecretKind::Youtube, KEY).unwrap();
+        let jobs = clip_jobs(&mut r, NOW);
+        assert_eq!(jobs.len(), 2);
+        for j in &jobs {
+            assert!(!j.request.url.contains(KEY));
+            assert!(!format!("{j:?}").contains(KEY));
+        }
+
+        let row = |id: &str, date: &str| {
+            format!(
+                r#"{{"snippet":{{"title":"Clip {id}","publishedAt":"{date}","channelTitle":"Placeholder channel","resourceId":{{"videoId":"{id}"}}}}}}"#
+            )
+        };
+        let body = |rows: &[String]| format!(r#"{{"items":[{}]}}"#, rows.join(","));
+        r.ingest(
+            NOW,
+            &jobs[0],
+            Ok(body(&[
+                row("newest", "2026-11-14T12:00:00Z"),
+                row("bad/id", "2026-11-14T11:00:00Z"),
+            ])),
+        );
+        r.ingest(
+            NOW,
+            &jobs[1],
+            Ok(body(&[row("older", "2026-11-13T12:00:00Z")])),
+        );
+        let snap = r.tick(NOW + 1_000);
+        let ids: Vec<&str> = snap.clips.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["newest", "older"]);
+
+        // A refused key: the message names the feed, never the key.
+        r.ingest(
+            NOW + 2_000,
+            &jobs[0],
+            Err(FetchFailure::Unauthorized {
+                host: "video.example.org".into(),
+                status: 403,
+            }),
+        );
+        let snap = r.tick(NOW + 3_000);
+        assert_eq!(snap.clips.len(), 2, "a failed poll keeps the clips");
+        assert!(!serde_json::to_string(&snap).unwrap().contains(KEY));
+
+        // Changing the playlists drops clips from the old ones.
+        r.save_settings(
+            NOW + 4_000,
+            &serde_json::json!({"clipPlaylists": ["PLfictional-two"]}),
+        )
+        .unwrap();
+        assert!(r.tick(NOW + 5_000).clips.is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
     fn espn_adapter_starts_live_polling_and_keys_stay_out_of_messages() {
         let (mut r, d) = rt("espn-live");
         assert!(
