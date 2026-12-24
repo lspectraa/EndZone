@@ -1,0 +1,277 @@
+/*
+ * The Live page's dynamic background (ez-026, AB-2 · Multi-plane architectural depth). From the
+ * back: near-black, at most two sport layers that fade into each other, then grain and a scrim for
+ * the text. In a layer: floodlights and edge glow, the far architecture, the light rig, the field.
+ * Only opacity and transform ever change. Colours are the --bgd-* tokens.
+ * main.tsx imports this before app.css, so the reduced-motion block there has the last word.
+ */
+.bgd {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  contain: strict;
+  pointer-events: none;
+  background: var(--bgd-base);
+  --bgd-fade: 520ms;
+  --bgd-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  /* How far the planes move with the page (`--scroll`, set by Backdrop.tsx) before they rest. */
+  --bgd-far-k: -0.015;
+  --bgd-far-max: -9px;
+  --bgd-rig-k: -0.04;
+  --bgd-rig-max: -24px;
+}
+/* The side panel has no position of its own, so the backdrop would paint over it. */
+.bgd ~ .rail {
+  position: relative;
+}
+/* Phone: half the movement, and under the page's own amber band (`.m-page::before`, at -1). */
+.m-page .bgd {
+  z-index: -2;
+  --bgd-far-k: -0.0075;
+  --bgd-far-max: -4.5px;
+  --bgd-rig-k: -0.02;
+  --bgd-rig-max: -12px;
+}
+
+.bgd-layer,
+.bgd-light,
+.bgd-plane,
+.bgd-veil {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------- a sport layer: fades, and is hidden once it has faded out ---------- */
+.bgd-layer {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--bgd-fade) var(--bgd-ease),
+    visibility 0s linear var(--bgd-fade);
+  /* a live game under the lights */
+  --warm: var(--bgd-warm);
+  --cool: var(--bgd-cool);
+  --top: transparent;
+  --band: var(--bgd-band);
+  --edge-away: var(--bgd-edge-away);
+  --edge-home: var(--bgd-edge-home);
+  --cone-left: var(--bgd-cone-warm);
+  --cone-end: var(--bgd-cone-warm);
+  --cone: 0.15;
+  --cone-right: 0.15;
+  --lamp: var(--bgd-lamp);
+  --lit: 0.85;
+  --lit-far: 0.7;
+  --haze: 0.045;
+  --field: 0.15;
+  color: var(--bgd-turf);
+}
+.bgd-layer[data-on] {
+  opacity: 1;
+  visibility: inherit;
+  transition-delay: 0s;
+  will-change: opacity;
+}
+.bgd-layer[data-sport='hoops'] {
+  /* arena beams from the right */
+  --cone-right: 0.225;
+  color: var(--bgd-court);
+}
+.bgd-layer[data-sport='hockey'] {
+  --warm: var(--bgd-ice-warm);
+  --cool: var(--bgd-ice-cool);
+  --top: var(--bgd-ice-top);
+  --cone-left: var(--bgd-cone-ice);
+  --field: 0.1875;
+  color: var(--bgd-rink);
+}
+.bgd-layer[data-sport='soccer'] {
+  --field: 0.1875;
+}
+.bgd-layer[data-sport='baseball'] {
+  --field: 0.1875;
+  color: var(--bgd-diamond);
+}
+.bgd-layer[data-state='pregame'] {
+  --band: var(--bgd-band-pregame);
+  --cone-end: var(--bgd-cone-pregame);
+  --cone: 0.1;
+  --cone-right: 0.1;
+  --lamp: var(--bgd-lamp-pregame);
+  --haze: 0.032;
+  --field: 0.08;
+}
+.bgd-layer[data-state='pregame']:not([data-sport='hockey']) {
+  --warm: var(--bgd-warm-pregame);
+  --cone-left: var(--bgd-cone-pregame);
+}
+.bgd-layer[data-state='quiet'] {
+  --warm: var(--bgd-warm-quiet);
+  --cool: var(--bgd-cool-quiet);
+  --top: transparent;
+  --band: var(--bgd-band-quiet);
+  --edge-away: var(--bgd-edge-quiet);
+  --edge-home: var(--bgd-edge-quiet);
+  --cone: 0.03;
+  --cone-right: 0.03;
+  --lit: 0.25;
+  --lit-far: 0.2;
+  --haze: 0.01;
+  --field: 0.03;
+}
+
+/* ---------- floodlights over near-black, and the two teams at the edges ---------- */
+.bgd-light {
+  background:
+    radial-gradient(520px 680px at -6% 38%, var(--edge-away), transparent 62%),
+    radial-gradient(520px 680px at 106% 34%, var(--edge-home), transparent 62%),
+    radial-gradient(900px 420px at 16% -10%, var(--warm), transparent 60%),
+    radial-gradient(700px 380px at 64% -14%, var(--cool), transparent 60%),
+    radial-gradient(1200px 260px at 50% -6%, var(--top), transparent 70%),
+    linear-gradient(115deg, transparent 0 62%, var(--band) 62% 70%, transparent 70%);
+}
+
+/* ---------- the drawn planes ---------- */
+.bgd-plane {
+  display: block;
+  overflow: visible;
+  fill: none;
+  stroke: none;
+}
+.bgd-far {
+  transform: translate3d(0, clamp(var(--bgd-far-max), calc(var(--scroll, 0px) * var(--bgd-far-k)), 0px), 0);
+}
+.bgd-rig {
+  transform: translate3d(0, clamp(var(--bgd-rig-max), calc(var(--scroll, 0px) * var(--bgd-rig-k)), 0px), 0);
+}
+.bgd-layer[data-on] :is(.bgd-far, .bgd-rig) {
+  will-change: transform;
+}
+
+/* far: towers, upper deck, roof or trusses, markers on the horizon */
+.bgd-tower {
+  opacity: 0.85;
+  fill: var(--bgd-tower);
+}
+.bgd-tower-head {
+  fill: var(--bgd-tower-head);
+}
+.bgd-tower-lamps {
+  stroke: var(--bgd-lamp-far);
+  stroke-width: 5;
+  opacity: var(--lit-far);
+}
+.bgd-bowl {
+  fill: var(--bgd-bowl);
+  opacity: 0.95;
+}
+.bgd-rim {
+  stroke: var(--bgd-bowl-rim);
+  stroke-width: 2.5;
+  opacity: 0.75;
+}
+.bgd-tier {
+  stroke: var(--bgd-bowl-tier);
+  stroke-width: 1.5;
+  opacity: 0.8;
+}
+.bgd-seats {
+  stroke: var(--bgd-seats);
+  stroke-width: 1.4;
+  opacity: 0.9;
+}
+.bgd-roof {
+  fill: var(--bgd-roof);
+  opacity: 0.97;
+}
+.bgd-roof-rim {
+  stroke: var(--bgd-roof-rim);
+  stroke-width: 2;
+}
+.bgd-truss {
+  stroke: var(--bgd-truss);
+  opacity: 0.9;
+}
+.bgd-mark {
+  font: 700 34px var(--f-disp);
+  text-anchor: middle;
+  fill: var(--bgd-turf);
+  opacity: 0.26;
+}
+/* Center court and center ice are one quiet line in the floor's own tone, as in the locked pictures. */
+.bgd-mark.is-floor {
+  font-size: 30px;
+  fill: currentColor;
+  opacity: 0.18;
+}
+
+/* rig: light cones and lamps */
+.bgd-cone-l stop {
+  stop-color: var(--cone-left);
+  stop-opacity: calc(var(--cone) * 1.6);
+}
+.bgd-cone-r stop {
+  stop-color: var(--bgd-cone-cool);
+  stop-opacity: var(--cone-right);
+}
+.bgd-cone-l stop + stop {
+  stop-color: var(--cone-end);
+}
+.bgd-cone-l stop + stop,
+.bgd-cone-r stop + stop {
+  stop-opacity: 0;
+}
+.bgd-lamps {
+  stroke: var(--lamp);
+  stroke-width: 5;
+  opacity: var(--lit);
+}
+.bgd-lamps + .bgd-lamps {
+  opacity: calc(var(--lit) - 0.15);
+}
+.bgd-mast {
+  fill: var(--bgd-mast);
+  opacity: 0.9;
+}
+
+/* field: a haze on the horizon, then the lines in the layer's own tone */
+.bgd-haze {
+  fill: var(--cone-end);
+  opacity: var(--haze);
+}
+.bgd-field {
+  stroke: currentColor;
+  opacity: var(--field);
+}
+.bgd-solid {
+  fill: currentColor;
+  stroke: none;
+}
+.bgd-blue {
+  stroke: var(--bgd-rink-blue);
+}
+.bgd-red {
+  stroke: var(--bgd-rink-red);
+}
+
+/* ---------- grain, and the scrim that keeps text on the page readable ---------- */
+.bgd-veil {
+  background:
+    radial-gradient(
+      ellipse 64% 70% at 48% 42%,
+      var(--bgd-scrim-1),
+      var(--bgd-scrim-2) 70%,
+      var(--bgd-scrim-0)
+    ),
+    linear-gradient(
+      180deg,
+      var(--bgd-scrim-0) 0 10%,
+      var(--bgd-scrim-3) 30%,
+      var(--bgd-scrim-4) 60%,
+      var(--bgd-scrim-0) 100%
+    ),
+    var(--grain);
+}

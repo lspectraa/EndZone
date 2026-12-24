@@ -1638,6 +1638,21 @@ sup {
   .bug .dia rect {
     transition: none;
   }
+  /* The Live page's background (backdrop.css): sports swap at once and no plane moves. */
+  .bgd-layer {
+    transition: none;
+  }
+  .bgd-far,
+  .bgd-rig {
+    transform: none;
+  }
+}
+.rm .bgd-layer {
+  transition: none;
+}
+.rm .bgd-far,
+.rm .bgd-rig {
+  transform: none;
 }
 .rm .track {
   animation: none;

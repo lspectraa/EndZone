@@ -1,11 +1,13 @@
-import { useState, type CSSProperties } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import type { Bridge } from '../../bridge';
+import { Backdrop } from '../../components/Backdrop';
 import { channelRows } from '../../components/live/ChannelGrid';
 import { HeadlineRows } from '../../components/news/HeadlineRows';
 import { MatchupSummary } from '../../components/live/MatchupSections';
 import { SituationBar } from '../../components/SituationBar';
 import { TeamLogo } from '../../components/TeamLogo';
 import { MarqueeArt } from '../../components/live/MarqueeArt';
+import { pageScene, sceneAttrs, sceneOf } from '../../lib/backdrop';
 import { BACK, useBackLayer } from '../../lib/backStack';
 import { showsOnBoard } from '../../lib/boards';
 import { dayLists } from '../../lib/dayLists';
@@ -132,6 +134,7 @@ export function Home({
   /** Watch a Recommended today list in the multiview (ez-027). */
   follow?: PhoneFollow | null;
 }) {
+  const pageRef = useRef<HTMLDivElement>(null);
   const sum = liveSummary(snap.games);
   const ft = snap.tiles.find((t) => t.index === snap.featured);
   // ADR-017: the featured tile leads while it plays a stream. With scores and no streams the
@@ -167,6 +170,7 @@ export function Home({
   const sport = tabs.includes(view.sport) ? view.sport : 'all';
   const active: LiveFilters = { sport, status: view.status, conf: view.conf };
   const base = slate(snap.games, active, favorites, now);
+  const sportBoard = slate(snap.games, { ...active, conf: 'all', status: 'all' }, favorites, now);
   const counts = statusCounts(base);
   const listed = withStatus(base, active.status);
   const pool = withStatus(heroPool(snap.games, active, favorites, now), 'live');
@@ -220,7 +224,18 @@ export function Home({
     reveal(document.getElementById(id), 'start', !rm);
   };
   return (
-    <div className="m-page-in m-home">
+    <div ref={pageRef} className="m-page-in m-home">
+      {settings.dynamicBackground && (
+        <Backdrop
+          page={pageRef}
+          top={pageScene(
+            hero,
+            sport === 'all' ? null : sportBoard,
+            snap.tiles.filter((t) => t.source),
+          )}
+          locked={sport !== 'all'}
+        />
+      )}
       <div className="m-tab">
         <span className="m-wm" aria-label="EndZone">
           <Icon name="goal" />
@@ -279,10 +294,7 @@ export function Home({
         tabs={tabs}
         filters={active}
         counts={counts}
-        conferences={confChips(
-          slate(snap.games, { ...active, conf: 'all', status: 'all' }, favorites, now),
-          sport,
-        )}
+        conferences={confChips(sportBoard, sport)}
         today={todayLists.length > 0}
         clips={strip !== 'hidden'}
         onChange={(next) => writeView({ ...view, ...next })}
@@ -523,7 +535,12 @@ function HeroCard({ g, snap, detail }: { g: GameView; snap: UiSnapshot; detail: 
   const theme = themeFor(g.sport);
   const style = { ['--ca' as string]: g.away.color, ['--ch' as string]: g.home.color } as CSSProperties;
   return (
-    <article className={`m-hero billboard sp-${theme}`} style={style} aria-label={`Featured: ${matchup(g)}`}>
+    <article
+      className={`m-hero billboard sp-${theme}`}
+      style={style}
+      aria-label={`Featured: ${matchup(g)}`}
+      {...sceneAttrs(sceneOf(g))}
+    >
       <div className="bb-copy">
         <p className="bb-match" aria-hidden="true">
           <b>{g.away.abbr}</b>

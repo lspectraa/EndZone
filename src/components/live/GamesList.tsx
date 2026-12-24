@@ -1,6 +1,7 @@
 import type { GameView } from '../../types';
 import type { FavoriteTeam } from '../../lib/favorites';
 import type { StartAdds } from '../../lib/useAddAtStart';
+import { listAttrs } from '../../lib/backdrop';
 import { GAME_LIST_CAP } from '../../lib/liveConfig';
 import { capGroup, groupBy, groupControlLabel, type GameGroup, type GroupMode } from '../../lib/groupGames';
 import { statusOf } from '../../lib/liveFilters';
@@ -188,7 +189,7 @@ export function GamesList({
               ? capGroup(g.games, cap, open)
               : { shown: g.games, rest: 0 };
             return (
-              <div key={g.key} role="rowgroup">
+              <div key={g.key} role="rowgroup" {...listAttrs(g.games, tiles)}>
                 <GroupHead g={g} />
                 {shown.map((game) => (
                   <GameRow
@@ -230,7 +231,7 @@ export function GamesList({
           const hid = `grp-${g.key.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
           const looks = rowLooks(shown.map((game) => game.id));
           return (
-            <section key={g.key} className="home-league" aria-labelledby={hid}>
+            <section key={g.key} className="home-league" aria-labelledby={hid} {...listAttrs(g.games, tiles)}>
               <GroupHead g={g} id={hid} />
               <CardRow>
                 {shown.map((game, i) => (
