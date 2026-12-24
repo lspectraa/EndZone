@@ -306,6 +306,7 @@ export function Dock({
   onMute,
   onVolume,
   onControls,
+  onUse,
   hidden,
 }: {
   volume: number;
@@ -313,10 +314,20 @@ export function Dock({
   onMute: () => void;
   onVolume: (v: number) => void;
   onControls: () => void;
+  /** Any touch or key on the bar: it stays while it is used. */
+  onUse: () => void;
   hidden: boolean;
 }) {
   return (
-    <div className="m-dock" data-hidden={hidden ? '1' : undefined} inert={hidden ? true : undefined}>
+    <div
+      className="m-dock"
+      data-hidden={hidden ? '1' : undefined}
+      inert={hidden ? true : undefined}
+      onPointerDown={onUse}
+      onPointerMove={onUse}
+      onPointerUp={onUse}
+      onKeyDown={onUse}
+    >
       <button
         type="button"
         className={`m-ib${muted ? ' on' : ''}`}

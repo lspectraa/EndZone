@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { game, liveBrk, tile } from '../test/fixtures';
 import type { TileView } from '../types';
@@ -156,5 +156,61 @@ describe('MobileTile', () => {
   it('carries the Picture choice for the crop rules', () => {
     const { container } = render(<MobileTile {...props(tile(0, 'g1'), { crop: '43' })} />);
     expect(container.querySelector('.m-tile')).toHaveAttribute('data-crop', '43');
+  });
+
+  it('letting go after touch and hold does not press what the hold opened (ez-025)', () => {
+    vi.useFakeTimers();
+    try {
+      const pressed = vi.fn();
+      const onLongPress = vi.fn();
+      render(
+        <>
+          <MobileTile {...props(tile(0, 'g1'), { onLongPress })} />
+          <button type="button" onClick={pressed}>
+            In the menu
+          </button>
+        </>,
+      );
+      const picture = screen.getByRole('button', { name: /^Tile 1:/ });
+      const item = screen.getByRole('button', { name: 'In the menu' });
+      const hold = () => {
+        fireEvent.pointerDown(picture);
+        act(() => vi.advanceTimersByTime(500));
+      };
+      hold();
+      expect(onLongPress).toHaveBeenCalledWith(0);
+      // The menu is under the finger now: the release and its click land there.
+      fireEvent.pointerUp(item);
+      fireEvent.click(item, { detail: 1 });
+      expect(pressed).not.toHaveBeenCalled();
+      // The next press is a real one,
+      fireEvent.pointerDown(item);
+      fireEvent.click(item, { detail: 1 });
+      expect(pressed).toHaveBeenCalledTimes(1);
+      // also when the phone sent no click after the hold, and for a key.
+      hold();
+      fireEvent.pointerUp(item);
+      fireEvent.click(item, { detail: 0 });
+      expect(pressed).toHaveBeenCalledTimes(2);
+      fireEvent.pointerDown(item);
+      fireEvent.click(item, { detail: 1 });
+      expect(pressed).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a hold on a tile that leaves meanwhile opens nothing (ez-025)', () => {
+    vi.useFakeTimers();
+    try {
+      const onLongPress = vi.fn();
+      const { unmount } = render(<MobileTile {...props(tile(0, 'g1'), { onLongPress })} />);
+      fireEvent.pointerDown(screen.getByRole('button', { name: /^Tile 1:/ }));
+      unmount();
+      vi.advanceTimersByTime(1_000);
+      expect(onLongPress).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

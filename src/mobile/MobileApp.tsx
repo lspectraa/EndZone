@@ -1745,6 +1745,7 @@ export function MobileApp({
           onMute={toggleMute}
           onVolume={setVolume}
           onControls={() => setOverlay({ kind: 'controls' })}
+          onUse={showChrome}
           hidden={!dockShown || overlay != null}
         />
       )}

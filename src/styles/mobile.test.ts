@@ -133,3 +133,14 @@ describe('phone stylesheet: News (ez-025)', () => {
     expect(rule(phone, '.m-feedadd').bottom).toBe(`-${pad}`);
   });
 });
+
+describe('phone stylesheet: the volume bar (ez-025)', () => {
+  it('can be hit anywhere in 48 px, looks 28 px high, and lets the page scroll', () => {
+    const box = rule(phone, '.m-meter');
+    expect(box.height).toBe('var(--m-hit)');
+    expect(box['touch-action']).toBe('pan-y');
+    // The cut corners belong to the bar: on the box they would cut the touch area too.
+    expect(box['clip-path']).toBeUndefined();
+    expect(rule(phone, '.m-meter-bar')).toMatchObject({ height: '28px', 'clip-path': 'var(--shard)' });
+  });
+});

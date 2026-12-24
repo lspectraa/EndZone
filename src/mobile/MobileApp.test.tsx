@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -1890,5 +1890,26 @@ describe('MobileApp phone audit (ez-025)', () => {
     vi.mocked(bridge.saveSettings).mockRejectedValue(new Error('Settings could not be saved'));
     await user.click(screen.getAllByRole('switch', { name: /^On: / })[0]!);
     expect(lane()).toHaveTextContent('Settings could not be saved');
+  });
+
+  it('the control bar stays while it is used: 4 s run from the last touch on it', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    await user.click(screen.getByRole('button', { name: /^Tile 1:/ }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const away = () => dock()?.getAttribute('data-hidden') === '1';
+      const mute = screen.getByRole('button', { name: 'Mute all streams' });
+      act(() => void fireEvent.pointerDown(mute));
+      act(() => vi.advanceTimersByTime(3_000));
+      // A volume drag: the finger is still on the bar.
+      act(() => void fireEvent.pointerMove(screen.getByRole('slider', { name: /EndZone volume/ })));
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(away()).toBe(false);
+      act(() => vi.advanceTimersByTime(1_000));
+      expect(away()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

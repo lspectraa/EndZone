@@ -489,18 +489,24 @@
   text-transform: uppercase;
 }
 
-/* meter (master volume) */
+/* meter (master volume): a 28 px bar in a box a finger can hit. A scroll may start on it. */
 .m-meter {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  height: var(--m-hit);
+  min-width: 80px;
+  touch-action: pan-y;
+  cursor: pointer;
+}
+.m-meter-bar {
   position: relative;
   flex: 1;
   height: 28px;
-  min-width: 80px;
   background: var(--surf-3);
   clip-path: var(--shard);
-  touch-action: none;
-  cursor: pointer;
 }
-.m-meter::after {
+.m-meter-bar::after {
   content: '';
   position: absolute;
   inset: 0;

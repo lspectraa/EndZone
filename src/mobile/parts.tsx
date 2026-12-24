@@ -231,7 +231,13 @@ export function Segmented<T extends string | number>({
   );
 }
 
-/** Segmented amber meter (0–100), drag or arrow keys. */
+/** How far a finger goes sideways before it is a drag. */
+const DRAG_SLOP = 6;
+
+/**
+ * Segmented amber meter (0–100): drag, tap or arrow keys. On a touch screen the page may still scroll
+ * from it, so a finger only sets the level once it goes sideways or lifts.
+ */
 export function Meter({
   label,
   value,
@@ -248,6 +254,8 @@ export function Meter({
   className?: string;
 }) {
   const track = useRef<HTMLDivElement>(null);
+  /** A finger that has not moved sideways: it can still turn out to be a scroll, so nothing is set. */
+  const undecided = useRef<{ x: number; y: number } | null>(null);
   const at = (x: number) => {
     const r = track.current?.getBoundingClientRect();
     if (!r || r.width <= 0) return value;
@@ -255,11 +263,24 @@ export function Meter({
   };
   const down = (e: PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    onChange(at(e.clientX));
+    if (e.pointerType === 'touch') undecided.current = { x: e.clientX, y: e.clientY };
+    else onChange(at(e.clientX));
   };
   const move = (e: PointerEvent<HTMLDivElement>) => {
     if (e.buttons === 0 && e.pointerType === 'mouse') return;
-    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) onChange(at(e.clientX));
+    if (!e.currentTarget.hasPointerCapture?.(e.pointerId)) return;
+    const from = undecided.current;
+    if (from) {
+      const dx = Math.abs(e.clientX - from.x);
+      if (dx < DRAG_SLOP || dx < Math.abs(e.clientY - from.y)) return;
+      undecided.current = null;
+    }
+    onChange(at(e.clientX));
+  };
+  const up = (e: PointerEvent<HTMLDivElement>) => {
+    if (!undecided.current) return;
+    undecided.current = null;
+    onChange(at(e.clientX)); // a tap
   };
   const key = (e: KeyboardEvent) => {
     const map: Record<string, number> = {
@@ -291,9 +312,14 @@ export function Meter({
       aria-valuetext={muted ? `${value}, muted` : String(value)}
       onPointerDown={down}
       onPointerMove={move}
+      onPointerUp={up}
+      // The page took the touch to scroll.
+      onPointerCancel={() => (undecided.current = null)}
       onKeyDown={key}
     >
-      <span className="m-meter-fill" style={{ width: `${value}%` }} />
+      <span className="m-meter-bar">
+        <span className="m-meter-fill" style={{ width: `${value}%` }} />
+      </span>
     </div>
   );
 }
