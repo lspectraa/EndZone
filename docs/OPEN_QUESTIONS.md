@@ -279,3 +279,42 @@ Not possible without a wider change, so not done:
 - **Direct video files.** No clip feed the app reads gives a playable official address, so there is no
   `<video>` path for clips.
 - **Clip lengths.** The playlist request does not include them. A second request per poll would.
+
+## Watch a recommended list in multiview: defaults to confirm (ez-027, 2026-12-23)
+
+Spectra asked to "make sure the user can select the list to watch in the multiview, and that the
+multiview will update dynamically as new games on the recommended list start." There was no design, so
+Spectra has not decided these. The rules are in `src/lib/followList.ts` and `src/lib/useFollowList.ts`,
+and the words are in `FOLLOW_TEXT` there.
+
+| Question | Shipped default |
+|---|---|
+| Where is a list picked? | Watch in multiview on each Recommended today list, desktop and phone. On the multiview: the control bar's List button or `L` on desktop, Controls › Recommended list on the phone |
+| What does the page do then? | It goes to the multiview at once, even if nothing on the list has started |
+| Do the page's chips count? | Sport and conference do: what the row shows is what is followed, and the name says so ("On now · NHL"). The multiview's own picker always covers every sport |
+| Which games are on the list? | On now: the row as shown, so it moves with the ranking. A later part of the day: its row, plus its games that have started, because the page moves those to On now |
+| How many tiles does it fill? | As many as the row has games: 6 on desktop, 4 on the phone, and never past the picked layout. A game that starts while the list is followed may use any other free tile |
+| Which games go first? | The top-game order (ez-019) |
+| What if every tile is in use when a game starts? | It takes the tile of the lowest-ranked game the list opened, if it ranks above it. Otherwise it waits for a free tile. A change of rank alone never closes a game |
+| Which tiles are never taken? | Ones the user opened, pinned or kept, the main game, the one being heard, and finals |
+| What about ended games? | The usual five-minute countdown, or Keep watching. The next game on the list gets the tile after it closes |
+| The user closes a list game | It stays closed until another list is picked. The next game on the list may use the tile |
+| The user pins or keeps a list game | The tile is theirs from then on |
+| Which way does a tile close? | Its stream leaves the tile and stays in Sources |
+| How is it shown? | A bar over the desktop grid and a strip over the phone's: Following, the list's name, how many games are on, why others are not, and the next start. The row on Live says Watching. The bar hides in game fullscreen; the strip hides sideways |
+| Stop | The bar, the strip, the row on Live, Off in the picker, or Controls on the phone. Every tile stays on |
+| Switch to another list | The old list's games stay until the new one needs their tiles, then go first |
+| Stop or a switch while a stream is being found | No tile closes for that game, and nothing is said about it. If it is found it stays on: as the user's after Stop, as the old list's after a switch |
+| A full board of eight, and no stream for the new game | The game that closed for it goes back on, after Stop too. It does not close for that game again |
+| How long does it last? | Across restarts, until 06:00 local time, when the day's lists start over. The tiles stay on |
+| A game with no stream | It is passed over and tried again every five minutes. The bar counts it; a message shows only for a game that has just started |
+| No data connection | Nothing is opened or closed until it is back |
+| Beside Add at game start (ez-020)? | The marked game comes first. A tile stays free for it once it is due, and with every tile in use the list gives one up |
+| A game that goes on while the app is closed | It opens on a free tile at the next launch; it does not replace one |
+
+Limits:
+
+- **Saved playlist and tuner streams** open by themselves on a free tile while their game is on (as
+  before). If the list gives up a tile with one of those, the shell may put it straight back. The list
+  then leaves it alone.
+- **A controller button.** Every button is taken, so a controller uses the bar and the List button.

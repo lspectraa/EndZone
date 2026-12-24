@@ -180,11 +180,7 @@ describe('Stage', () => {
     render(
       <Stage
         {...base}
-        tiles={[
-          live,
-          tile(1, 'g1'),
-          tile(2, 'g2', { brk: { ...live.brk, state: 'break', muted: true } }),
-        ]}
+        tiles={[live, tile(1, 'g1'), tile(2, 'g2', { brk: { ...live.brk, state: 'break', muted: true } })]}
         games={[]}
         featured={0}
         layoutAuto
@@ -239,6 +235,37 @@ describe('Stage', () => {
     expect(document.querySelector('[data-filler]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Go to Home' }));
     expect(onHome).toHaveBeenCalled();
+  });
+
+  it('fits the grid to the page when the first game opens on the No games on page', () => {
+    const size = (name: 'clientWidth' | 'clientHeight', px: number) =>
+      vi.spyOn(HTMLElement.prototype, name, 'get').mockReturnValue(px);
+    const spies = [size('clientWidth', 640), size('clientHeight', 360)];
+    try {
+      const s = snapshot();
+      const props = { ...base, layout: 'focus' as const, games: s.games, onHome: () => undefined };
+      const { rerender } = render(
+        <Stage
+          {...props}
+          tiles={[]}
+          featured={null}
+          board={{ kind: 'noGames', parked: 0, firstRun: false }}
+        />,
+      );
+      rerender(
+        <Stage
+          {...props}
+          tiles={[s.tiles[0]!]}
+          featured={0}
+          board={{ kind: 'games', parked: 0, firstRun: false }}
+        />,
+      );
+      const shown = document.querySelector<HTMLElement>('[data-tile="0"]')!;
+      expect(shown.style.width).toBe('640px');
+      expect(shown.style.height).toBe('360px');
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
   });
 
   it('last final closing leads to no games on', () => {

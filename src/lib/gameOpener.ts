@@ -12,7 +12,17 @@ export interface GameOpener {
   open: (gameId: string) => Promise<Opened>;
   /** A search for this game is running. */
   busy: (gameId: string) => boolean;
+  /** Any search is running: it will take a tile. */
+  searching: () => boolean;
+  /**
+   * Games opened a moment ago, with the tile each one took. `shown`: the snapshot has this game up,
+   * so it is not on its way any more.
+   */
+  landed: (shown: (gameId: string) => boolean) => ReadonlyMap<string, number>;
 }
+
+/** The snapshot shows a filled tile within a second or two. */
+const LANDED_MS = 10_000;
 
 /**
  * Opens a game on a tile. Watch, the pickers and Add at game start share one, so two of them on the
@@ -20,13 +30,20 @@ export interface GameOpener {
  */
 export function gameOpener(bridge: Pick<Bridge, 'watchGame' | 'command'>): GameOpener {
   const running = new Map<string, Promise<Opened>>();
+  const recent = new Map<string, { tile: number; at: number }>();
   const start = async (gameId: string): Promise<Opened> => {
     const tile = await bridge.watchGame(gameId);
     const mapped = await bridge.command({ type: 'map_tile', tile, game_id: gameId });
+    recent.set(gameId, { tile, at: Date.now() });
     return { tile, mapped };
   };
   return {
     busy: (gameId) => running.has(gameId),
+    searching: () => running.size > 0,
+    landed: (shown) => {
+      for (const [id, x] of recent) if (shown(id) || Date.now() - x.at > LANDED_MS) recent.delete(id);
+      return new Map([...recent].map(([id, x]) => [id, x.tile]));
+    },
     open: (gameId) => {
       const joined = running.get(gameId);
       if (joined) return joined;

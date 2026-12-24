@@ -1,4 +1,5 @@
-import type { LiveSectionId } from './liveConfig';
+import type { FollowedList } from './followList';
+import { DAY_WINDOW_TITLES, type LiveSectionId } from './liveConfig';
 import type { SportTab } from './sportTabs';
 
 /** Persisted Live-page choices. Same try/catch pattern as the desktop view prefs. */
@@ -7,6 +8,7 @@ const KEYS = {
   view: 'endzone.live.view',
   pinned: 'endzone.channels.pinned',
   addAtStart: 'endzone.live.addAtStart',
+  followList: 'endzone.live.followList',
 } as const;
 
 export type Density = 'cards' | 'rows';
@@ -104,13 +106,39 @@ export function savePinned(ids: readonly string[]) {
   write(KEYS.pinned, JSON.stringify([...ids]));
 }
 
-/** Ids of the games marked Add at game start (ez-020). */
-export function loadAddAtStart(): readonly string[] {
-  const v = parseJson<unknown>(read(KEYS.addAtStart));
+/** Unique, non-empty strings; anything else in a saved list is dropped. */
+function idList(v: unknown): string[] {
   if (!Array.isArray(v)) return [];
   return [...new Set(v.filter((x): x is string => typeof x === 'string' && x !== ''))];
 }
 
+/** Ids of the games marked Add at game start (ez-020). */
+export function loadAddAtStart(): readonly string[] {
+  return idList(parseJson<unknown>(read(KEYS.addAtStart)));
+}
+
 export function saveAddAtStart(ids: readonly string[]) {
   write(KEYS.addAtStart, ids.length > 0 ? JSON.stringify(ids) : null);
+}
+
+/** The Recommended today list the multiview follows (ez-027), or null. */
+export function loadFollowList(): FollowedList | null {
+  const v = parseJson<Partial<FollowedList>>(read(KEYS.followList));
+  if (!v || typeof v !== 'object') return null;
+  if (!v.list || !Object.hasOwn(DAY_WINDOW_TITLES, v.list)) return null;
+  if (!v.sport || !SPORTS.includes(v.sport) || typeof v.until !== 'number') return null;
+  return {
+    list: v.list,
+    sport: v.sport,
+    conf: typeof v.conf === 'string' && v.conf !== '' ? v.conf : 'all',
+    until: v.until,
+    games: idList(v.games),
+    opened: idList(v.opened),
+    left: idList(v.left),
+    off: idList(v.off),
+  };
+}
+
+export function saveFollowList(followed: FollowedList | null) {
+  write(KEYS.followList, followed && JSON.stringify(followed));
 }

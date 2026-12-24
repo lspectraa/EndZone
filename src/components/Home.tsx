@@ -31,7 +31,9 @@ import {
 } from '../lib/livePrefs';
 import { inRankOrder, recommendGames, topGame } from '../lib/recommend';
 import { leagueChips, visibleTabs } from '../lib/sportTabs';
+import type { ListScope } from '../lib/followList';
 import type { StartAdds } from '../lib/useAddAtStart';
+import type { ListFollow } from '../lib/useFollowList';
 import { useGameDetail } from '../lib/useGameDetail';
 import { ClipCards } from './clips/ClipCards';
 import { HeadlineRows } from './news/HeadlineRows';
@@ -88,6 +90,8 @@ export function Home({
   detailRev = 0,
   triggers = null,
   startAdds = null,
+  follow = null,
+  onFollow,
 }: {
   games: GameView[];
   /** Tiles that already have a stream. */
@@ -133,6 +137,9 @@ export function Home({
   triggers?: { add: string; clear: string } | null;
   /** Add at game start (ez-020): the choice for each game that has not started. */
   startAdds?: StartAdds | null;
+  /** Watch a Recommended today list in the multiview (ez-027). */
+  follow?: ListFollow | null;
+  onFollow?: (scope: ListScope) => void;
 }) {
   useEffect(() => {
     onTitlePlayed?.();
@@ -365,6 +372,10 @@ export function Home({
             onToggleTeam={onToggleTeam}
             onOpen={setSheet}
             startAdds={startAdds}
+            follow={follow}
+            sport={active.sport}
+            conf={active.conf}
+            onFollow={onFollow}
           />
         </Section>
       ),

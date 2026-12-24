@@ -1,0 +1,443 @@
+import { act, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from './App';
+import type { Bridge } from './bridge';
+import { NoNativeMedia } from './bridge/mobileNative';
+import { MobileApp } from './mobile/MobileApp';
+import { game, mockBridge, slotsView, snapshot, tile } from './test/fixtures';
+import type { Command, GameView, UiSnapshot } from './types';
+
+/** Watch a Recommended today list in the multiview (ez-027), through both whole apps. */
+
+const KEY = 'endzone.live.followList';
+const MARKS = 'endzone.live.addAtStart';
+/** Local 6:00 PM on Wed Dec 23, 2026: evening, and far from every edge of a part of the day. */
+const T0 = new Date(2026, 11, 23, 18).getTime();
+const SEVEN = new Date(2026, 11, 23, 19).getTime();
+
+const live = (id: string, topRank: number, over: Partial<GameView> = {}): GameView =>
+  game(id, {
+    sport: 'hockey',
+    away: { id, abbr: id.toUpperCase(), name: `${id} away`, color: '#2b6cb0', rank: null },
+    home: { id: `${id}h`, abbr: 'HOM', name: `${id} home`, color: '#b02b4f', rank: null },
+    startsAt: T0 - 60_000,
+    redZone: false,
+    topRank,
+    ...over,
+  });
+const later = (id: string, topRank: number, over: Partial<GameView> = {}) =>
+  live(id, topRank, { status: 'scheduled', period: 0, clockLabel: 'PRE', startsAt: SEVEN, ...over });
+
+/** A shell with eight tiles, and the phone's four screens when `phone`. */
+class Shell {
+  readonly bridge: Bridge;
+  games: GameView[];
+  tiles = new Map<number, string>();
+  screens: number[] = [];
+  over: Partial<UiSnapshot> = {};
+  private send: (s: UiSnapshot) => void = () => undefined;
+  private readonly phone: boolean;
+
+  constructor(games: GameView[], { phone = false, on = [] as string[] } = {}) {
+    this.phone = phone;
+    this.games = games;
+    on.forEach((id, i) => {
+      this.tiles.set(i, id);
+      if (i < 4) this.screens.push(i);
+    });
+    this.bridge = mockBridge();
+    (this.bridge as { subscribe: Bridge['subscribe'] }).subscribe = (cb) => {
+      this.send = cb;
+      cb(this.view());
+      return () => undefined;
+    };
+    vi.mocked(this.bridge.watchGame).mockImplementation(async (id) => {
+      for (const [i, g] of this.tiles) if (g === id) return i;
+      const free = [0, 1, 2, 3, 4, 5, 6, 7].find((i) => !this.tiles.has(i));
+      if (free == null) throw new Error('All 8 tiles are in use');
+      this.tiles.set(free, id);
+      return free;
+    });
+    const drop = (i: number) => {
+      this.tiles.delete(i);
+      this.screens = this.screens.filter((x) => x !== i);
+      return Promise.resolve({ sources: [], tiles: [] });
+    };
+    vi.mocked(this.bridge.assignSource).mockImplementation(drop);
+    vi.mocked(this.bridge.removeSource).mockImplementation((id) => drop(Number(id.slice(1))));
+    vi.mocked(this.bridge.command).mockImplementation(async (c: Command) => {
+      if (c.type === 'add_slot' && this.screens.length < 4) this.screens.push(c.tile);
+      if (c.type === 'remove_slot') this.screens = this.screens.filter((x) => x !== c.tile);
+      return { ok: true, message: null };
+    });
+  }
+
+  view(): UiSnapshot {
+    const on = [...this.tiles].sort(([a], [b]) => a - b);
+    const first = on[0]?.[0] ?? null;
+    return {
+      ...snapshot(),
+      mode: 'live',
+      now: Date.now(),
+      games: this.games,
+      tiles: on.map(([i, id]) => {
+        const t = tile(i, id, { featured: i === first, audible: i === first });
+        return { ...t, source: { ...t.source!, id: `s${i}` } };
+      }),
+      featured: first,
+      audioTile: first,
+      scores: [],
+      slots: this.phone
+        ? slotsView([], this.screens, {
+            candidates: on.map(([i]) => ({ tile: i, score: 50, phase: 'live', since: 0, keptFinal: false })),
+          })
+        : null,
+      ...this.over,
+    };
+  }
+
+  /** The next snapshot, and what the app does with it. */
+  async push(games?: GameView[]) {
+    if (games) this.games = games;
+    act(() => this.send(this.view()));
+    await act(async () => {
+      for (let i = 0; i < 40; i += 1) await Promise.resolve();
+    });
+  }
+
+  on() {
+    return [...this.tiles].sort(([a], [b]) => a - b).map(([, id]) => id);
+  }
+  onScreen() {
+    return this.screens.map((i) => this.tiles.get(i));
+  }
+  commands() {
+    return vi
+      .mocked(this.bridge.command)
+      .mock.calls.map(([c]) => c.type)
+      .filter((t) => t !== 'set_slots');
+  }
+}
+
+const today = () => screen.getByRole('region', { name: /^Recommended today/ });
+const row = (name: string) => within(today()).getByRole('region', { name: new RegExp(`^${name}`) });
+const followed = () => screen.queryByRole('region', { name: 'Recommended list' });
+const words = (el: HTMLElement | null) => el?.textContent.replace(/\u202f/g, ' ');
+
+async function desktop(shell: Shell) {
+  const user = userEvent.setup();
+  const view = render(<App bridge={shell.bridge} />);
+  await screen.findByRole('main', { name: 'Scoreboard' });
+  return { user, view };
+}
+async function phone(shell: Shell) {
+  const user = userEvent.setup();
+  const view = render(<MobileApp bridge={shell.bridge} media={new NoNativeMedia()} />);
+  await screen.findByRole('navigation', { name: 'Main' });
+  return { user, view };
+}
+const onMultiview = () => screen.queryByRole('main', { name: 'Multiview grid' }) != null;
+const phoneTab = (name: RegExp) =>
+  within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name });
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: T0 });
+  localStorage.clear();
+});
+afterEach(() => vi.useRealTimers());
+
+const DAY = [live('a', 1), live('b', 2), later('c', 3), live('nba', 4, { sport: 'basketball' })];
+
+describe('Watch a list on the desktop', () => {
+  it('from On now: opens its games in rank order, shows the bar, and adds a game as it starts', async () => {
+    const shell = new Shell(DAY);
+    const { user } = await desktop(shell);
+    await user.click(within(row('On now')).getByRole('button', { name: 'Watch in multiview: On now' }));
+    await shell.push();
+    expect(onMultiview()).toBe(true);
+    expect(shell.on()).toEqual(['a', 'b', 'nba']);
+    expect(words(followed())).toContain('FollowingOn now3 games on');
+    // It opens streams and maps them. Nothing is featured, pinned or heard.
+    expect(new Set(shell.commands())).toEqual(new Set(['map_tile']));
+
+    await shell.push([live('a', 1), live('b', 2), live('c', 3), DAY[3]!]);
+    await shell.push();
+    expect(shell.on()).toEqual(['a', 'b', 'nba', 'c']);
+    expect(words(followed())).toContain('4 games on');
+    expect(screen.getByText('C–HOM started · tile 4')).toBeInTheDocument();
+  });
+
+  it('from This evening: waits on the multiview, then opens each game when it starts', async () => {
+    const shell = new Shell(DAY);
+    const { user } = await desktop(shell);
+    await user.click(within(row('This evening')).getByRole('button', { name: /^Watch in multiview/ }));
+    expect(onMultiview()).toBe(true);
+    expect(shell.on()).toEqual([]);
+    expect(words(followed())).toContain('This eveningNone on yet · next 7:00 PM');
+    await shell.push([live('a', 1), live('b', 2), live('c', 3)]);
+    await shell.push();
+    expect(shell.on()).toEqual(['c']);
+    expect(words(followed())).toContain('1 game on');
+  });
+
+  it('follows what the row shows: the page’s sport chip narrows the list', async () => {
+    localStorage.setItem('endzone.live.view', JSON.stringify({ sport: 'pbb' }));
+    const shell = new Shell(DAY);
+    const { user } = await desktop(shell);
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    await shell.push();
+    expect(shell.on()).toEqual(['nba']);
+    expect(words(followed())).toContain('On now · NBA');
+  });
+
+  it('the row says it is being watched, goes back to it, and stops with the games left on', async () => {
+    const shell = new Shell(DAY);
+    const { user } = await desktop(shell);
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    await shell.push();
+    await user.click(screen.getByRole('button', { name: 'Live' }));
+    expect(within(row('This evening')).getByRole('button', { name: /^Watch in multiview/ })).toBeVisible();
+    await user.click(
+      within(row('On now')).getByRole('button', { name: 'Watching On now, go to the multiview' }),
+    );
+    expect(onMultiview()).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Live' }));
+    await user.click(within(row('On now')).getByRole('button', { name: 'Stop following On now' }));
+    expect(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ })).toBeVisible();
+    await shell.push([live('a', 1), live('b', 2), live('c', 3), DAY[3]!]);
+    expect(shell.on()).toEqual(['a', 'b', 'nba']);
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('switches and stops from the bar', async () => {
+    const shell = new Shell(DAY);
+    const { user } = await desktop(shell);
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    await shell.push();
+    await user.click(within(followed()!).getByRole('button', { name: 'Switch list' }));
+    const menu = screen.getByRole('dialog', { name: 'Recommended list' });
+    expect(
+      within(menu)
+        .getAllByRole('radio')
+        .map((r) => words(r)),
+    ).toEqual(['Offyou pick the games', 'On now3 games', 'This evening1 game · from 7:00 PM']);
+    expect(within(menu).getByRole('radio', { name: /^On now/ })).toBeChecked();
+    await user.click(within(menu).getByRole('radio', { name: /^This evening/ }));
+    expect(screen.queryByRole('dialog', { name: 'Recommended list' })).toBeNull();
+    expect(words(followed())).toContain('This evening');
+    // The old list's games stay on while there is room.
+    expect(shell.on()).toEqual(['a', 'b', 'nba']);
+    await user.click(within(followed()!).getByRole('button', { name: 'Stop following This evening' }));
+    expect(followed()).toBeNull();
+    expect(shell.on()).toEqual(['a', 'b', 'nba']);
+  });
+
+  it('is picked with L and the arrow keys, from the control bar’s List menu', async () => {
+    const shell = new Shell(DAY, { on: ['b'] });
+    const { user } = await desktop(shell);
+    // Not a key on the other pages.
+    await user.keyboard('l');
+    await user.click(screen.getByRole('button', { name: 'Multiview' }));
+    expect(screen.queryByRole('dialog', { name: 'Recommended list' })).toBeNull();
+    const button = screen.getByRole('button', { name: 'Recommended list: Off' });
+    expect(button).toHaveAttribute('aria-keyshortcuts', 'L');
+    await user.keyboard('l');
+    expect(screen.getByRole('radio', { name: /^Off/ })).toHaveFocus();
+    await user.keyboard('{ArrowDown}{Enter}');
+    await shell.push();
+    expect(shell.on()).toEqual(['b', 'a', 'nba']);
+    expect(screen.getByRole('button', { name: 'Recommended list: On now' })).toBeInTheDocument();
+    await user.keyboard('l');
+    expect(within(followed()!).getByRole('radio', { name: /^On now/ })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Recommended list' })).toBeNull();
+    expect(followed()).not.toBeNull();
+  });
+
+  it('offers the lists with no game on the multiview, and closes on a press elsewhere', async () => {
+    const shell = new Shell(DAY);
+    const { user } = await desktop(shell);
+    await user.click(screen.getByRole('button', { name: 'Multiview' }));
+    expect(followed()).toBeNull();
+    await user.keyboard('l');
+    expect(words(followed())).toContain('No list followed');
+    await user.click(screen.getByRole('heading', { name: /No games/ }));
+    expect(followed()).toBeNull();
+  });
+
+  it('keeps a picked layout’s size, and a game closed from its tile stays closed', async () => {
+    localStorage.setItem('endzone.layout', 'quad');
+    const shell = new Shell([...DAY, live('d', 5), live('e', 6)], { on: ['mine'] });
+    const { user } = await desktop(shell);
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    await shell.push();
+    expect(shell.on()).toEqual(['mine', 'a', 'b', 'nba']);
+    expect(words(followed())).toContain('3 of 5 games on · 2 waiting for a tile');
+    // Remove in the side panel, on the tile with the game b.
+    const panel = document.querySelector<HTMLElement>('.rail')!;
+    await user.click(within(panel).getAllByRole('button', { name: /^Remove/ })[2]!);
+    await shell.push();
+    await shell.push();
+    expect(shell.on()).toEqual(['mine', 'a', 'd', 'nba']);
+    expect(shell.bridge.removeSource).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the bar in game fullscreen, with the rest of the app’s chrome', async () => {
+    const shell = new Shell(DAY);
+    const { user } = await desktop(shell);
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    await shell.push();
+    await user.keyboard('f');
+    expect(followed()).toBeNull();
+    // L still opens the picker, from the control bar.
+    await user.keyboard('l');
+    const bar = screen.getByRole('region', { name: 'Player controls' });
+    expect(within(bar).getByRole('radio', { name: /^On now/ })).toBeChecked();
+    await user.keyboard('{Escape}');
+    await shell.push([live('a', 1), live('b', 2), live('c', 3), DAY[3]!]);
+    expect(shell.on()).toContain('c');
+  });
+
+  it('goes on after a reload', async () => {
+    const shell = new Shell(DAY);
+    const { user, view } = await desktop(shell);
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    await shell.push();
+    view.unmount();
+    const again = new Shell([live('a', 1), live('b', 2), live('c', 3), DAY[3]!], { on: shell.on() });
+    await desktop(again);
+    expect(within(row('On now')).getByRole('button', { name: /^Watching On now/ })).toBeInTheDocument();
+    await again.push();
+    expect(again.on()).toEqual(['a', 'b', 'nba', 'c']);
+  });
+
+  it('changes nothing until a list is picked', async () => {
+    const shell = new Shell(DAY, { on: ['a'] });
+    const { user } = await desktop(shell);
+    await user.click(screen.getByRole('button', { name: 'Multiview' }));
+    await shell.push([live('a', 1), live('b', 2), live('c', 3)]);
+    expect(followed()).toBeNull();
+    expect(shell.bridge.watchGame).not.toHaveBeenCalled();
+    expect(shell.bridge.assignSource).not.toHaveBeenCalled();
+  });
+});
+
+describe('Watch a list on the phone', () => {
+  it('from On now: fills the free screens in rank order, with the strip over the wall', async () => {
+    const games = [...DAY, live('d', 5), live('e', 6)];
+    const shell = new Shell(games, { phone: true, on: ['mine'] });
+    const { user } = await phone(shell);
+    await user.click(within(row('On now')).getByRole('button', { name: 'Watch in multiview: On now' }));
+    expect(phoneTab(/Multiview/)).toHaveAttribute('aria-current', 'page');
+    await shell.push();
+    await shell.push();
+    // The row shows four games; three screens are free. "mine" is not touched.
+    expect(shell.onScreen()).toEqual(['mine', 'a', 'b', 'nba']);
+    await shell.push();
+    expect(words(followed())).toContain('Following On now3 of 4 games on · 1 waiting for a tile');
+    expect(shell.commands().filter((c) => c !== 'map_tile')).toEqual(['add_slot', 'add_slot', 'add_slot']);
+  });
+
+  it('a game that starts takes the screen of the lowest-ranked list game', async () => {
+    const shell = new Shell([...DAY, live('d', 5)], { phone: true });
+    const { user } = await phone(shell);
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    for (let i = 0; i < 3; i += 1) await shell.push();
+    expect(shell.onScreen()).toEqual(['a', 'b', 'nba', 'd']);
+    await shell.push([live('a', 1), live('b', 2), live('c', 3), DAY[3]!, live('d', 5)]);
+    for (let i = 0; i < 3; i += 1) await shell.push();
+    expect(shell.onScreen()).toEqual(['a', 'b', 'nba', 'c']);
+  });
+
+  it('waits for the old game to leave the screen, when the engine takes a moment', async () => {
+    const shell = new Shell([...DAY, live('d', 5)], { phone: true });
+    const { user } = await phone(shell);
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    for (let i = 0; i < 3; i += 1) await shell.push();
+    await shell.push([live('a', 1), live('b', 2), live('c', 3), DAY[3]!, live('d', 5)]);
+    // "c" has a stream, and "d" is still on screen in this snapshot.
+    shell.over = { slots: { ...shell.view().slots!, order: [0, 1, 2, 3] } };
+    await shell.push();
+    shell.over = {};
+    for (let i = 0; i < 2; i += 1) await shell.push();
+    expect(shell.onScreen()).toEqual(['a', 'b', 'nba', 'c']);
+  });
+
+  it('a game taken off the screen stays off, and the next one takes its place', async () => {
+    const shell = new Shell([live('a', 1), live('b', 2), live('d', 3), live('e', 4), live('f', 5)], {
+      phone: true,
+    });
+    const { user } = await phone(shell);
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    for (let i = 0; i < 3; i += 1) await shell.push();
+    expect(shell.onScreen()).toEqual(['a', 'b', 'd', 'e']);
+    // The bench row's menu, on tile 4.
+    await user.click(screen.getByRole('button', { name: 'More for tile 4, E–HOM' }));
+    await user.click(await screen.findByRole('button', { name: /^Remove/ }));
+    // "f" is on the list once "e" has ended.
+    await shell.push([live('a', 1), live('b', 2), live('d', 3), live('f', 4), live('e', 5)]);
+    for (let i = 0; i < 3; i += 1) await shell.push();
+    expect(shell.onScreen()).toEqual(['a', 'b', 'd', 'f']);
+  });
+
+  it('switches from the strip and stops from Controls, with the games left on', async () => {
+    const shell = new Shell(DAY, { phone: true });
+    const { user } = await phone(shell);
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    for (let i = 0; i < 3; i += 1) await shell.push();
+    await user.click(within(followed()!).getByRole('button', { name: 'Switch list' }));
+    const sheet = screen.getByRole('dialog', { name: 'Recommended list' });
+    expect(within(sheet).getByRole('radio', { name: /^On now/ })).toBeChecked();
+    await user.click(within(sheet).getByRole('radio', { name: /^This evening/ }));
+    expect(words(followed())).toContain('This evening');
+    await user.click(within(followed()!).getByRole('button', { name: /^Stop/ }));
+    expect(followed()).toBeNull();
+    expect(shell.onScreen()).toEqual(['a', 'b', 'nba']);
+  });
+
+  it('the row says it is being watched; a list is picked from Controls too', async () => {
+    const shell = new Shell(DAY, { phone: true, on: ['a'] });
+    const { user } = await phone(shell);
+    await user.click(phoneTab(/Multiview/));
+    await user.click(screen.getByRole('button', { name: /Controls/ }));
+    const card = screen.getByText('Recommended list').closest<HTMLElement>('.m-card')!;
+    expect(card).toHaveTextContent('No list followed');
+    await user.click(within(card).getByRole('button', { name: 'Choose a list' }));
+    await user.click(screen.getByRole('radio', { name: /^On now/ }));
+    for (let i = 0; i < 3; i += 1) await shell.push();
+    expect(shell.onScreen()).toEqual(['a', 'b', 'nba']);
+    await user.click(phoneTab(/Live/));
+    expect(within(row('On now')).getByRole('button', { name: /^Watching On now/ })).toBeInTheDocument();
+    await user.click(within(row('On now')).getByRole('button', { name: 'Stop following On now' }));
+    expect(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ })).toBeInTheDocument();
+  });
+});
+
+describe('Add at game start (ez-020) beside a followed list', () => {
+  const full = [live('a', 1), live('b', 2), live('d', 3), live('e', 4)];
+
+  it.each([
+    ['desktop', false],
+    ['phone', true],
+  ])('%s: a marked game still opens at its start, on a tile the list gives up', async (_, isPhone) => {
+    localStorage.setItem(MARKS, '["mark"]');
+    localStorage.setItem('endzone.layout', 'quad');
+    const shell = new Shell([...full, later('mark', 9)], { phone: isPhone });
+    const { user } = await (isPhone ? phone(shell) : desktop(shell));
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    for (let i = 0; i < 3; i += 1) await shell.push();
+    expect(shell.on()).toEqual(['a', 'b', 'd', 'e']);
+    await shell.push([...full, live('mark', 9)]);
+    for (let i = 0; i < 4; i += 1) await shell.push();
+    expect(shell.on()).toEqual(['a', 'b', 'd', 'mark']);
+    expect(localStorage.getItem(MARKS)).toBeNull();
+    if (isPhone) {
+      expect(shell.onScreen()).toEqual(['a', 'b', 'd', 'mark']);
+      return;
+    }
+    // Added by its own mark, not by the list. The phone shows one toast at a time.
+    expect(screen.getAllByText(/^MARK–HOM added · tile \d$/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/every tile is busy/)).toBeNull();
+  });
+});

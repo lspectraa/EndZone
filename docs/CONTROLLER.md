@@ -177,6 +177,14 @@ While a controller is the input, the small toggles the menu has are no stops: th
 team stars (`data-pad-skip`). The keyboard and the mouse still reach them. The Select boxes stay
 stops, and A ticks them.
 
+## Following a list on the multiview
+
+Watch in multiview, Watching and Stop on each Recommended today list are ordinary stops. On the
+multiview, Up from the top row of tiles reaches the bar over the grid (Switch list, Stop) while a list
+is followed. **L** opens the list picker there, or from the control bar's List button when nothing is
+followed. Focus starts on the current choice, Up and Down move, Enter or A picks, and Esc or B closes it
+and puts focus back. Off is the first choice. A controller has no button of its own for it.
+
 ## Clips on the Live page
 
 A clip card is one stop, like a game card: Enter or A plays it. The player is a dialog with its own

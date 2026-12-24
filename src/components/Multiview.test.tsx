@@ -5,6 +5,7 @@ import { DOCK_IDLE_MS, controlBarFromH, useDockState } from '../lib/useDockState
 import { tileSize } from '../lib/multiview';
 import { LAYOUT_GROUPS, layoutInfo } from '../lib/slots';
 import { game, liveBrk, tile } from '../test/fixtures';
+import type { ListFollow } from '../lib/useFollowList';
 import type { DockProps } from './Dock';
 
 // A fake player that records the gain the tile applies.
@@ -338,7 +339,15 @@ describe('Control bar', () => {
   });
 
   it('every bound control names its key, and the shortcuts sheet lists the same keys (Dec7-E4)', () => {
-    const p = dockProps();
+    const follow: ListFollow = {
+      followed: null,
+      start: vi.fn(),
+      stop: vi.fn(),
+      takeOff: vi.fn(),
+      choices: () => [],
+      spare: () => null,
+    };
+    const p = { ...dockProps(), follow };
     const { unmount } = render(
       <>
         <Dock {...p} />
@@ -353,6 +362,7 @@ describe('Control bar', () => {
       [dock, 'Score sync: half a second later', KEY.syncLater],
       [dock, 'Mute all', KEY.mute],
       [dock, /^Layout:/, KEY.layout],
+      [dock, /^Recommended list:/, KEY.list],
       [dock, /^Quality/, KEY.quality],
       [dock, 'Closed captions', KEY.captions],
       [dock, 'Pop out audio tile', KEY.popOut],

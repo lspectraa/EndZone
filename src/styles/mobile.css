@@ -554,6 +554,54 @@
   margin-top: 10px;
 }
 
+/* ---------- the followed list (ez-027): a line over the wall ---------- */
+.m-stage {
+  --m-follow-h: 56px;
+}
+.m-follow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--m-follow-h);
+  padding: 0 var(--m-pad);
+  border-bottom: 1px solid var(--amber-line);
+}
+.m-follow-t {
+  flex: 1;
+  min-width: 0;
+}
+.m-follow-t p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-follow-t span {
+  font: 800 10px var(--f-num);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+.m-follow-t b,
+.m-listname {
+  font: 900 17px/1.1 var(--f-disp);
+  text-transform: uppercase;
+}
+.m-listname {
+  margin: 0;
+}
+.m-follow-t small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.m-listhint {
+  margin: 12px var(--m-pad);
+}
+
 /* ---------- the wall ---------- */
 .m-wall {
   display: grid;
@@ -584,6 +632,16 @@
   grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
   padding: 0;
+}
+.m-stage[data-follow='1'] .m-wall[data-view='single'] {
+  height: calc(100% - var(--m-follow-h));
+}
+/* None of the list's games are on yet: "No games on" goes under the line, not below an empty wall. */
+.m-stage[data-follow='1'] .m-wall[data-view='single']:has(+ .nogames) {
+  height: 0;
+}
+.m-stage[data-follow='1'] .nogames.phone {
+  min-height: calc(100% - var(--m-follow-h));
 }
 .m-wall[data-view='single'] .m-tile.r-main {
   aspect-ratio: auto;
@@ -2028,6 +2086,12 @@ li.m-mini {
 }
 .m-gsec-h small {
   color: var(--mut);
+}
+/* A recommended list's multiview action, under its title (ez-027). */
+.m-gsec-a {
+  display: flex;
+  gap: 8px;
+  margin: 0 var(--m-pad) 6px;
 }
 .m-gsec ul {
   list-style: none;

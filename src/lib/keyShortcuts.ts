@@ -9,6 +9,7 @@ export const KEY = {
   syncLater: '.',
   mute: 'M',
   layout: 'G',
+  list: 'L',
   director: 'D',
   quality: 'Q',
   captions: 'C',

@@ -19,7 +19,9 @@ import { webPlayable, type CapturedFrame } from '../players';
 import type { Command, GameView, LinearChannel, Settings, TileView, UiSnapshot } from '../types';
 import { favoriteKey, type FavoriteTeam } from '../lib/favorites';
 import { useLinearChannels } from '../lib/useLinearChannels';
+import { DAY_LIST_CAP } from '../lib/liveConfig';
 import { useAddAtStart } from '../lib/useAddAtStart';
+import { useFollowList, type ListFollow } from '../lib/useFollowList';
 import { useAppUpdate } from '../updater/useAppUpdate';
 import { capacityFor, currentNet, loadPrefs, savePrefs, type MobilePrefs, type NetKind } from './lib/prefs';
 import {
@@ -54,7 +56,7 @@ import {
   UNPLAYABLE_TEXT,
 } from './lib/view';
 import type { TileRole } from './MobileTile';
-import { ControlsSheet, PictureSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
+import { ControlsSheet, ListSheet, PictureSheet, SlabMenu, SwapSheet, type SlabItem } from './overlays';
 import { Icon } from './parts';
 import { LandscapeRail } from './LandscapeRail';
 import { MobileHeadlineFiller } from './MobileHeadlineFiller';
@@ -64,6 +66,7 @@ import { autoPresence } from '../lib/slots';
 import { ClipSheet } from './ClipSheet';
 import { FeedStatusSheet, NewsSheet } from './NewsSheet';
 import { Home } from './screens/Home';
+import { FollowStrip } from './FollowStrip';
 import { Feeds } from './screens/Feeds';
 import { News, type PhoneNewsFilters } from './screens/News';
 import { DirectorPage, PhonePage, SettingsList, type SettingsPage } from './screens/Settings';
@@ -88,6 +91,8 @@ type Overlay =
   | { kind: 'controls'; tile?: number }
   | { kind: 'slab'; tile: number }
   | { kind: 'picture'; tile: number }
+  /** Watch a Recommended today list (ez-027). */
+  | { kind: 'list' }
   | { kind: 'swap'; tile: number | null; liveOnly: boolean }
   | null;
 
@@ -105,6 +110,8 @@ interface PendingAdd {
   replace: number | null;
   /** Add at game start: it takes an empty screen only and never replaces a game. */
   freeOnly?: boolean;
+  /** The followed list (ez-027): another of its games is leaving the screen this one takes. */
+  waits?: boolean;
   /** Engine time the stream was found. */
   at: number;
 }
@@ -674,9 +681,12 @@ export function MobileApp({
     toast(`Tile ${leaving.current + 1} is still leaving · try again in a moment`);
     return true;
   }, [toast]);
+  const followRef = useRef<ListFollow | null>(null);
   const removeFromScreen = useCallback(
     (tile: number) => {
       const s = snapRef.current;
+      const leaves = s?.tiles.find((t) => t.index === tile)?.gameId;
+      if (leaves) followRef.current?.takeOff(leaves);
       // A stream that won't play can be the program and the audio tile. Listing it unplayable
       // takes it off and the next game fills the screen.
       if (brokenRef.current.has(tile)) {
@@ -833,18 +843,36 @@ export function MobileApp({
   // jumps on screen later (2026-12-12 audit E4).
   const [pendingAdds, setPendingAdds] = useState<PendingAdd[]>([]);
   const setPendingAdd = useCallback(
-    (tile: number, gameId: string, replace: number | null, freeOnly = false) =>
-      setPendingAdds((cur) => [...cur, { tile, gameId, replace, freeOnly, at: snapRef.current?.now ?? 0 }]),
+    (tile: number, gameId: string, replace: number | null, freeOnly = false, waits = false) =>
+      setPendingAdds((cur) => [
+        ...cur,
+        { tile, gameId, replace, freeOnly, waits, at: snapRef.current?.now ?? 0 },
+      ]),
     [],
   );
   /** Add at game start (ez-020): empty screens only. A full phone gets a toast. */
+  const freeHere = (s: UiSnapshot, placed: ReadonlySet<number>) => freeScreens(s.slots, s.tiles, placed);
   const startAdds = useAddAtStart({
     snap,
     opener,
-    free: (s, placed) => freeScreens(s.slots, s.tiles, placed),
+    free: (s, placed) => (followRef.current ? followRef.current.spare(s, placed) : freeHere(s, placed)),
     toast,
     onAdded: (g, tile) => setPendingAdd(tile, g.id, null, true),
   });
+  /** Watch a Recommended today list (ez-027), on the same screens. */
+  const follow = useFollowList({
+    snap,
+    bridge,
+    opener,
+    favorites: settings.favoriteTeams,
+    cap: DAY_LIST_CAP.phone,
+    clock: (s) => s.now,
+    free: freeHere,
+    startAdds,
+    toast,
+    onAdded: (gameId, tile) => setPendingAdd(tile, gameId, null, true, true),
+  });
+  followRef.current = follow;
   useEffect(() => {
     if (!snap || pendingAdds.length === 0) return;
     const ready: PendingAdd[] = [];
@@ -855,6 +883,8 @@ export function MobileApp({
       const ours = t != null && t.gameId === p.gameId;
       const why = ours && t.source ? whyUnplayable(t) : null;
       if (why) toast(`Tile ${p.tile + 1} can't play here · ${UNPLAYABLE_TEXT[why]}`);
+      else if (p.waits && slots && slots.order.length >= slots.capacity && !slots.order.includes(p.tile))
+        waiting.push(p);
       else if (ours && slots?.candidates.some((c) => c.tile === p.tile)) ready.push(p);
       else waiting.push(p);
     }
@@ -1287,6 +1317,8 @@ export function MobileApp({
   const dockShown = (view === 'player' || (view === 'mv' && tab === 'multiview')) && chromeUp;
   const appStyle = {} as CSSProperties;
 
+  /** Over the upright wall. Sideways the games fill the screen, and the controls sheet has it. */
+  const followShown = view === 'mv' && !landscapeWatch && follow.followed != null;
   return (
     <div
       className="m-app"
@@ -1303,6 +1335,7 @@ export function MobileApp({
     >
       <main
         className="m-stage"
+        data-follow={followShown ? '1' : undefined}
         aria-label={view === 'player' ? 'Player' : 'Multiview'}
         aria-hidden={covered ? true : undefined}
         inert={covered ? true : undefined}
@@ -1347,6 +1380,14 @@ export function MobileApp({
             )}
           </div>
         ) : null}
+        {followShown && follow.followed && (
+          <FollowStrip
+            label={follow.followed.label}
+            status={follow.followed.status}
+            onSwitch={() => setOverlay({ kind: 'list' })}
+            onStop={follow.stop}
+          />
+        )}
         <Wall
           key="wall"
           view={view === 'mv' ? wallView(layout) : view}
@@ -1529,6 +1570,14 @@ export function MobileApp({
               onFull={(room) => toast(fitText(room))}
               onToggleTeam={toggleTeam}
               startAdds={startAdds}
+              follow={{
+                list: follow,
+                onWatch: (scope) => {
+                  follow.start(scope);
+                  setTab('multiview');
+                },
+                onGoWatch: () => setTab('multiview'),
+              }}
               onWatchChannel={(ch) => void watchChannel(ch)}
               onShow={(tile) => {
                 if (snap.featured !== tile) void send({ type: 'feature', tile });
@@ -1665,6 +1714,19 @@ export function MobileApp({
           onFollow={(tile, on) => void send({ type: 'set_delay_follow', tile, on })}
           onLayout={(l) => setPrefs({ layout: l })}
           onQuality={setQuality}
+          follow={follow}
+          onList={() => setOverlay({ kind: 'list' })}
+        />
+      )}
+      {overlay?.kind === 'list' && (
+        <ListSheet
+          follow={follow}
+          onClose={() => setOverlay(null)}
+          onPick={(scope) => {
+            setOverlay(null);
+            if (scope) follow.start(scope);
+            else follow.stop();
+          }}
         />
       )}
       {overlay?.kind === 'slab' && slabTile && (
