@@ -20,8 +20,8 @@ The whole phone app was checked, upright and sideways. Nothing here was tried on
   were numbers.
 - **Settings fits the phone.** No page scrolls sideways, no line runs through the text, and Stream delay has
   buttons, because its dial only answered a keyboard.
-- **Easier to use by touch.** Small buttons take presses over at least 44 px. A scroll that starts on the
-  volume bar scrolls, and leaves the volume alone. The control bar stays while you use it.
+- **Easier to use by touch.** Small buttons take presses over about 44 px, a little past their edges. A scroll
+  that starts on the volume bar scrolls, and leaves the volume alone. The control bar stays while you use it.
 - **Live.** Game cards are one height, with nothing over the logos. No "Tied 0–0" before a game starts, and
   no tray that says 0 on screen. Sideways, the headlines are beside the top game.
 - **Multiview.** The final plate on a small tile no longer covers the score or gets cut off. Sideways, a
