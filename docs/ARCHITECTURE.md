@@ -328,6 +328,16 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   final or postponed, or is missing from a working live feed for 10 minutes.
   `src/lib/gameOpener.ts` keeps one stream search per game, so Watch, Find and this never open the
   same game twice.
+- **Watch a list in the multiview (ez-027).** Each Recommended today list has the action on desktop
+  and phone, and the multiview has its own picker (the control bar's List button and `L`; Controls on
+  the phone). The rules are pure functions in `src/lib/followList.ts`: `refreshList` keeps the list's
+  games and which tiles are the list's own, and `nextMove` picks the next game to open or the tile to
+  give up. `src/lib/useFollowList.ts` runs them on each snapshot, one search at a time, for `App` and
+  `MobileApp`. It opens streams with the same `gameOpener` as Watch and frees a tile with
+  `assignSource(tile, null)`, so a saved stream is never deleted. It only ever frees a tile it filled.
+  Like Add at game start it never features a tile, moves the audio or changes the layout. The followed
+  list is saved under `endzone.live.followList` and ends at the next 06:00. The two features share
+  tiles: a marked game comes first (`spare`).
 - **First-run setup (Blitz ez-007).** `src/components/Setup.tsx` and `src/lib/setup.ts`: nine
   steps over the app (back layer `BACK.setup`, under Settings so Menu can open Settings over it).
   It reuses the Settings controls (score source, ESPN personal-use switch, favorite teams, the
