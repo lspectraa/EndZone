@@ -448,6 +448,7 @@ each. The others came up while building. Spectra has not decided any of them.
 | Can it be turned off, or toned down? | On or off, in Settings › Breaks & display › Dynamic background. It starts on. Off is exactly the background from before. There is no intensity slider |
 | Whose colours are at the edges? | The two teams of the featured game in the section you are looking at. At the top of the page, the top event's |
 | What makes it change? | The section in the middle of the window: the top event, then each group in All games. The sections between those two keep the top event's |
+| When exactly does it change? | When the next group fills more of the middle fifth of the window than the one before it, as the spec's text says. In the locked scroll picture for basketball it has already changed 87 px earlier |
 | Hockey | The cool arena light with rigs overhead, as drawn |
 | The marks on the horizon | Kept as drawn. Yard numbers, HALFWAY and the outfield distances are off-white at 26% and lean. CENTER COURT and CENTER ICE are smaller, upright and in the floor's colour at 18%; the spec's text has one style for all |
 | Battery saver on the phone | Only the system's reduced-motion setting is followed. The app does not read battery saver itself |
@@ -466,5 +467,8 @@ Open:
   background would then differ from the heading next to it.
 - **In a very tall window** the last group may never reach the middle, so its sport does not show at the
   bottom of the page. Should the end of the page always belong to the last group?
+- **Small text on a line of the drawing.** The average behind every text keeps its limit (4.5:1, or 3:1 for
+  headings). Where one bright line crosses a small label, like the edge of the roof behind "DEMO SLATE", the
+  contrast on the line itself is lower, as in the locked pictures. Should the lines be fainter there?
 - **Not tried on a phone:** how smooth it is, what it costs in battery and heat, and whether the phone's power
   saving also asks for reduced motion (`docs/android.md`, items 39 to 42).
