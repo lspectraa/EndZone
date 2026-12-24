@@ -1339,6 +1339,23 @@ describe('MobileApp updates (TM2 banner and Settings › Updates)', () => {
     expect(within(nav).getByRole('button', { name: /Live/ })).toHaveAttribute('aria-current', 'page');
   });
 
+  it('the player says so too when its last game leaves, and Go to Home leaves the player (ez-025)', async () => {
+    const { user, nav, push } = await setup(five(T0, [100], { order: [0] }));
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    screen.getByRole('button', { name: /^Tile 1:/ }).focus();
+    await user.keyboard('{Enter}{Enter}');
+    const player = await screen.findByRole('main', { name: 'Player' });
+    expect(within(player).queryByRole('heading', { name: /No games/ })).toBeNull();
+    push(five(T0 + 1_000, [100], { order: [] }));
+    expect(within(player).getByRole('heading', { name: /No games on right now/i })).toBeInTheDocument();
+    expect(player.querySelector('.m-ptab-t small')).toHaveTextContent(/^director on$/);
+    await user.click(within(player).getByRole('button', { name: 'Go to Home' }));
+    expect(screen.queryByRole('main', { name: 'Player' })).toBeNull();
+    expect(
+      within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /Live/ }),
+    ).toHaveAttribute('aria-current', 'page');
+  });
+
   it('TapHint › portrait pill sits below the wall', async () => {
     const previous = `${window.location.pathname}${window.location.search}`;
     window.history.replaceState({}, '', `${window.location.pathname}?tab=multiview&hint=1`);

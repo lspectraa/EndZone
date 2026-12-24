@@ -1332,7 +1332,6 @@ export function MobileApp({
     >
       <main
         className="m-stage"
-        data-follow={view === 'mv' && !landscapeWatch && follow.followed ? '1' : undefined}
         aria-label={view === 'player' ? 'Player' : 'Multiview'}
         aria-hidden={covered ? true : undefined}
         inert={covered ? true : undefined}
@@ -1361,8 +1360,8 @@ export function MobileApp({
             <div className="m-ptab-t">
               <h1>{pt ? tileName(pt, gameFor(snap, pt)) : 'Player'}</h1>
               <small>
-                {pt ? `Tile ${pt.index + 1}` : ''}
-                {pt?.featured ? ' · program' : ''} · director {snap.directorOn ? 'on' : 'off'}
+                {pt ? `Tile ${pt.index + 1}${pt.featured ? ' · program' : ''} · ` : ''}
+                director {snap.directorOn ? 'on' : 'off'}
               </small>
             </div>
             {native.available && native.pipSupported && (
@@ -1447,12 +1446,15 @@ export function MobileApp({
             <GridRows order={order} snap={snap} listening={listening} a={rowActions} />
           )}
         </Wall>
-        {view === 'mv' && shown.length === 0 && (
+        {view !== 'pip' && shown.length === 0 && (
           <NoGamesOn
             variant={landscape ? 'landscape' : 'phone'}
             parked={snap.games.filter((g) => g.status === 'halftime').length}
             firstRun={sourceCount === 0}
-            onHome={() => setTab('home')}
+            onHome={() => {
+              setPlayer(false);
+              setTab('home');
+            }}
             cause={noGamesCause}
           />
         )}

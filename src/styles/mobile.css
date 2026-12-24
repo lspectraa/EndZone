@@ -601,9 +601,12 @@
   align-items: stretch;
   padding: 0;
 }
-/* None of the followed list's games are on yet: "No games on" fills the stage, not below an empty wall. */
-.m-stage[data-follow='1'] .m-wall[data-view='single']:has(+ .nogames) {
+/* Nothing is on: "No games on" fills the stage, not below an empty wall, and scrolls if it must. */
+.m-wall[data-view='single']:has(+ .nogames) {
   height: 0;
+}
+.m-stage:has(.m-wall[data-view='single'] + .nogames) {
+  overflow-y: auto;
 }
 .m-wall[data-view='single'] .m-tile.r-main {
   aspect-ratio: auto;
