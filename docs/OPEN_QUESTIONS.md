@@ -331,6 +331,7 @@ a page has, and in what order, is `PAGE_PARTS` in `src/lib/matchup.ts`; the word
 | And while anything is on? | As before: a game that is on leads. A final never leads |
 | What does the top event show before the start? | "Up next", the start day and time where the score goes, records, the channel, then a short matchup: recent results, season stats (5 on desktop, 3 on the phone), the betting line, the weather, and injuries (2 names a team, then a count) or the season series |
 | Its actions | The same as a live hero's, plus Add at game start, and Full matchup, which opens the page |
+| Which click opens the page? | A card's title, a row, Details in a game's menu, and Full matchup on an upcoming top event. A click on a card's picture still plays the game, as before. On the phone, Catch me up under the top event opens its page |
 | Tabs or sections on the page? | Sections on one scrolling page, two columns on desktop. The phone keeps its BOX, LEADERS and SCORING tabs for the numbers |
 | The page before the start | Recent results, season stats, season leaders; beside them the line, weather, injuries, series and the director score |
 | The page once the game is on | The score, the situation, win probability, the line score, team stats, leaders and scoring first. Under them the matchup without the season leaders |
@@ -370,4 +371,6 @@ Open or not done:
   steady field for them.
 - **The live hero's numbers beside a delayed stream.** The hero hides the score then but its stat panel
   still updates, as it did before ez-023. The page hides both. Should the hero as well?
+- **A click on a card's picture, or on the live top event.** On desktop the picture plays the game, and the
+  live top event opens its page only from its menu. Should either open the page instead?
 - **A page that opens in its own route.** It is still a dialog over Live, so Back returns to the same spot.
