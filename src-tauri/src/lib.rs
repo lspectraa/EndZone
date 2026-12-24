@@ -2137,7 +2137,6 @@ fn refresh_meter(app: &AppHandle, state: &AppState, now: Millis) {
         return;
     };
     let handle = Arc::clone(&media.0);
-    drop(media);
     let Ok(v) = handle.run_mobile_plugin::<serde_json::Value>("isMetered", serde_json::json!({}))
     else {
         state.lock().note_meter_failed(now);

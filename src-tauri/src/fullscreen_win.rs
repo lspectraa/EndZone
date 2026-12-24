@@ -4,6 +4,9 @@
 //! leaves only a window this session fullscreened. A window that started fullscreen is left
 //! alone. Android is not granted this command.
 
+// The phone keeps the shared parts but has no window to use them on.
+#![cfg_attr(not(desktop), allow(dead_code))]
+
 use serde::Serialize;
 #[cfg(desktop)]
 use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, Position, Size};
