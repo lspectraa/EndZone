@@ -31,6 +31,7 @@ import type {
   TileView,
   UiSnapshot,
 } from '../types';
+import { fictionalDetail } from './demoDetail';
 import { DemoSources, detectDemo } from './demoSources';
 import { BridgeError, DEFAULT_SETTINGS, validateHttpUrl, type Bridge } from './types';
 import { clampSettings } from '../lib/settingsControls';
@@ -118,8 +119,7 @@ export function audibleTile(
   kept: boolean,
   main = false,
 ): boolean {
-  const quiet =
-    t.brk.state === 'break' || t.brk.state === 'halftime' || t.brk.state === 'intermission';
+  const quiet = t.brk.state === 'break' || t.brk.state === 'halftime' || t.brk.state === 'intermission';
   const keptFinal = t.brk.state === 'final' && kept;
   return t.index === audioTile && (!t.brk.muted || keptFinal || (main && !quiet));
 }
@@ -232,6 +232,8 @@ export interface PreviewParams {
   nogames: boolean;
   /** `slate=multi`: append fictional games in other sports. */
   slate: boolean;
+  /** `upnext=1`: nothing has started yet, so the top event is a game coming up (ez-023). */
+  upnext: boolean;
   /** `channels=demo`: a fictional linear lineup for the channel grid. */
   channels: boolean;
   /** `sources=demo`: Settings › Sources starts with placeholder entries (one failing). */
@@ -294,6 +296,7 @@ export function previewParams(search: string): PreviewParams {
     finalCountdown: q.get('final') === 'countdown',
     nogames: q.get('nogames') === '1',
     slate: q.get('slate') === 'multi',
+    upnext: q.get('upnext') === '1',
     channels: q.get('channels') === 'demo',
     sources: q.get('sources') === 'demo',
     slowChecks: q.get('checks') === 'slow',
@@ -436,6 +439,13 @@ function withPreview(s: UiSnapshot, p: PreviewParams): UiSnapshot {
     );
   }
   if (p.slate) games = [...games, ...multiSlateGames(s.now)];
+  if (p.upnext) {
+    // On today's clock: the desktop's lists drop a start time that has passed.
+    const now = Date.now();
+    games = games.map((g, i) => notStarted(g, now + (2 + (i % 3)) * 60 * 60 * 1000));
+    tiles = tiles.map((t) => ({ ...t, source: null }));
+    return { ...s, now, games, tiles, scores: [], caption: null };
+  }
   let slots = s.slots;
   if (p.fill) {
     const keep = tiles
@@ -498,6 +508,27 @@ function side(
   conference: string | null = null,
 ): GameView['away'] {
   return { id, abbr, name, color, rank, conference };
+}
+
+/** The same game before its start. */
+function notStarted(g: GameView, startsAt: number): GameView {
+  return {
+    ...g,
+    status: 'scheduled',
+    breakState: 'live',
+    awayScore: 0,
+    homeScore: 0,
+    period: 0,
+    clockSecs: 0,
+    clockLabel: '',
+    situationLabel: '',
+    possession: null,
+    homeWp: null,
+    redZone: false,
+    startsAt,
+    detail: null,
+    teamStats: [],
+  };
 }
 
 /** Fictional games so a multi-sport Live page can be screenshotted. Names are made up. */
@@ -1315,9 +1346,9 @@ export class BrowserBridge implements Bridge {
   }
 
   async gameDetail(gameId: string): Promise<GameDetail | null> {
-    const game = (this.frames[this.i]?.games ?? []).find((row) => row.id === gameId);
-    if (!game) return null;
-    return fictionalDetail(game);
+    const frame = this.current();
+    const game = frame?.games.find((row) => row.id === gameId);
+    return frame && game ? fictionalDetail(game, frame.now) : null;
   }
 
   async openExternal(url: string): Promise<void> {
@@ -1340,40 +1371,4 @@ export class BrowserBridge implements Bridge {
       fullscreen: typeof document !== 'undefined' && document.fullscreenElement != null,
     };
   }
-}
-
-/** A small made-up summary so the demo stats panel has something to draw. */
-function fictionalDetail(g: GameView): GameDetail | null {
-  const sport = g.sport ?? 'college_football';
-  if (sport === 'baseball' || sport === 'soccer') return null;
-  const hockey = sport === 'hockey';
-  const labels = hockey ? ['1', '2', '3'] : ['1', '2', '3', '4'];
-  const line = (team: GameView['away'], total: number) => ({
-    teamId: team.id,
-    abbr: team.abbr,
-    periods: labels.map(() => '0'),
-    total: String(total),
-  });
-  return {
-    gameId: g.id,
-    sport,
-    fetchedAt: 0,
-    final: g.status === 'final',
-    periodLabels: labels,
-    linescore: [line(g.away, g.awayScore), line(g.home, g.homeScore)],
-    teamStats: [
-      {
-        key: 'totalYards',
-        label: hockey ? 'Shots' : 'Total yards',
-        away: String(g.awayScore * 10),
-        home: String(g.homeScore * 10),
-        awayV: g.awayScore * 10,
-        homeV: g.homeScore * 10,
-        lowerIsBetter: false,
-      },
-    ],
-    leaders: [],
-    timeline: { kind: 'none' },
-    venue: null,
-  };
 }

@@ -177,7 +177,7 @@ export interface RosterTeam {
   logo?: string | null;
 }
 
-/** ESPN summary for "The game in numbers". Absent in the demo and until a panel asks. */
+/** The game page's facts: the ESPN summary and what the scoreboard has. Absent until a page asks. */
 export interface GameDetail {
   gameId: string;
   sport: Sport;
@@ -189,6 +189,62 @@ export interface GameDetail {
   leaders: LeaderRow[];
   timeline: GameTimeline;
   venue: VenueLine | null;
+  /** Records, form, season stats, injuries, the line and the weather (ez-023). Absent when none. */
+  matchup?: Matchup | null;
+}
+
+/** Pregame matchup info (core `matchup.rs`). Pairs are away, then home. Each part can be missing. */
+export interface Matchup {
+  records: [TeamRecord | null, TeamRecord | null];
+  /** Newest first. */
+  form: [FormGame[], FormGame[]];
+  seasonStats: StatRow[];
+  seasonLeaders: LeaderRow[];
+  /** Null when the feed sends no injury report for this game. */
+  injuries: [Injury[], Injury[]] | null;
+  line: BettingLine | null;
+  weather: Weather | null;
+  series: { label: string; text: string } | null;
+  /** The game's own name ("Harbor Bowl"). */
+  note: string | null;
+}
+
+export interface TeamRecord {
+  overall: string;
+  /** "5-1 home", "4-2 away" or "36 pts". */
+  split?: string | null;
+}
+
+export interface FormGame {
+  /** `W`, `L`, `D` or `T`. */
+  result: string;
+  score: string | null;
+  opponent: string | null;
+  at: number | null;
+}
+
+export interface Injury {
+  name: string;
+  pos: string | null;
+  status: string;
+  part: string | null;
+}
+
+export interface BettingLine {
+  source: string | null;
+  /** Home spread. Negative: the home team is favoured. */
+  spread: number | null;
+  total: number | null;
+  awayPrice: number | null;
+  homePrice: number | null;
+  drawPrice: number | null;
+}
+
+export interface Weather {
+  sky: string | null;
+  tempF: number | null;
+  gustMph: number | null;
+  precipPct: number | null;
 }
 
 export interface LineRow {

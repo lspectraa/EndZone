@@ -1,4 +1,5 @@
 import type { GameDetail, GameTimeline, NewsCard, StatRow } from '../../types';
+import { hasTimeline } from '../../lib/matchup';
 
 function share(row: StatRow): number {
   const a = row.awayV ?? 0;
@@ -82,8 +83,21 @@ function TimelineBlock({ timeline }: { timeline: GameTimeline }) {
               <span className="gn-when">
                 {goal.period} {goal.clock}
               </span>
-              <span>{goal.text}</span>
-              <span className="gn-score">{goal.strength}</span>
+              <span>
+                {goal.text}
+                {goal.strength ? (
+                  <>
+                    {' '}
+                    <b className="gn-str">{goal.strength}</b>
+                  </>
+                ) : null}
+              </span>
+              {/* A shootout is not in the running score. */}
+              {goal.period === 'SO' ? null : (
+                <span className="gn-score">
+                  {goal.away}–{goal.home}
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -97,6 +111,17 @@ function TimelineBlock({ timeline }: { timeline: GameTimeline }) {
   }
 }
 
+/** The newest headline tied to this game. */
+export function GameStory({ gameId, headlines }: { gameId: string; headlines: readonly NewsCard[] }) {
+  const story = headlines.find((card) => card.gameId === gameId);
+  return story ? (
+    <p className="gn-story">
+      <span className="gn-story-k">Headlines for this game</span>
+      <span>{story.headline}</span>
+    </p>
+  ) : null;
+}
+
 /**
  * Box score, leaders and the scoring timeline from one ESPN summary, in the three columns of the
  * SC1 frame. In the demo, or before a summary arrives, there is none and nothing shows.
@@ -106,46 +131,49 @@ export function GameNumbers({
   headlines = [],
 }: {
   detail: GameDetail | null;
-  headlines?: NewsCard[];
+  headlines?: readonly NewsCard[];
 }) {
   if (!detail) return null;
   const [away, home] = detail.linescore;
-  const story = headlines.find((card) => card.gameId === detail.gameId);
-  const third = timelineTitle(detail.timeline);
+  // A summary can have stats and no line score yet.
+  const lined = detail.periodLabels.length > 0 || detail.linescore.some((row) => row.total !== '');
+  const third = hasTimeline(detail) ? timelineTitle(detail.timeline) : null;
   return (
     <div className="gn">
       <header className="gn-h">
         <h3>The game in numbers</h3>
       </header>
       <div className="gn-cols">
-        <section className="gn-col">
-          <h4>Box score</h4>
-          <table>
-            <caption className="sr-only">Linescore</caption>
-            <thead>
-              <tr>
-                <th scope="col">Team</th>
-                {detail.periodLabels.map((label) => (
-                  <th key={label} scope="col">
-                    {label}
-                  </th>
-                ))}
-                <th scope="col">T</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[away, home].map((row) => (
-                <tr key={row.teamId}>
-                  <th scope="row">{row.abbr}</th>
-                  {row.periods.map((cell, i) => (
-                    <td key={`${row.teamId}-${detail.periodLabels[i] ?? i}`}>{cell}</td>
+        {lined && (
+          <section className="gn-col">
+            <h4>Box score</h4>
+            <table>
+              <caption className="sr-only">Linescore</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Team</th>
+                  {detail.periodLabels.map((label) => (
+                    <th key={label} scope="col">
+                      {label}
+                    </th>
                   ))}
-                  <td className="gn-total">{row.total}</td>
+                  <th scope="col">T</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+              </thead>
+              <tbody>
+                {[away, home].map((row) => (
+                  <tr key={row.teamId}>
+                    <th scope="row">{row.abbr}</th>
+                    {row.periods.map((cell, i) => (
+                      <td key={`${row.teamId}-${detail.periodLabels[i] ?? i}`}>{cell}</td>
+                    ))}
+                    <td className="gn-total">{row.total}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
         {detail.teamStats.length > 0 && (
           <section className="gn-col gn-bars">
             <h4>Team stats</h4>
@@ -188,12 +216,7 @@ export function GameNumbers({
           </section>
         ) : null}
       </div>
-      {story ? (
-        <p className="gn-story">
-          <span className="gn-story-k">Headlines for this game</span>
-          <span>{story.headline}</span>
-        </p>
-      ) : null}
+      <GameStory gameId={detail.gameId} headlines={headlines} />
     </div>
   );
 }

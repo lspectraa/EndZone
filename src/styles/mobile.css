@@ -3865,15 +3865,6 @@ li.m-mini {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 12px;
 }
-.m-app[data-rail='1'] .m-gsheet .m-sheet-scroll {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  column-gap: 12px;
-}
-.m-app[data-rail='1'] .m-gsheet .m-gtabs {
-  grid-column: 2;
-  grid-row: 1 / span 3;
-}
 .m-app[data-landscape='1'] .m-hintbar {
   left: var(--hint-x, 50%);
   top: var(--hint-y, auto);

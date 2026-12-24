@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from 'react';
 import type { Bridge } from '../../bridge';
 import { channelRows } from '../../components/live/ChannelGrid';
 import { HeadlineRows } from '../../components/news/HeadlineRows';
+import { MatchupSummary } from '../../components/live/MatchupSections';
 import { SituationBar } from '../../components/SituationBar';
 import { TeamLogo } from '../../components/TeamLogo';
 import { MarqueeArt } from '../../components/live/MarqueeArt';
@@ -24,17 +25,20 @@ import {
 } from '../../lib/liveFilters';
 import { loadLiveView, loadPinned, PHONE_VIEW_DEFAULTS, saveLiveView, savePinned } from '../../lib/livePrefs';
 import { inRankOrder, recommendGames, topGame } from '../../lib/recommend';
+import { startParts } from '../../lib/matchup';
 import { visibleTabs } from '../../lib/sportTabs';
 import { themeFor } from '../../lib/sportTheme';
 import { PHONE_BOARD } from '../../lib/thumb/sizes';
+import { useGameDetail } from '../../lib/useGameDetail';
 import { StoryRotator } from '../StoryRotator';
-import type { GameView, LinearChannel, Settings, UiSnapshot } from '../../types';
+import type { GameDetail, GameView, LinearChannel, Settings, UiSnapshot } from '../../types';
 import { PhoneGameSheet } from '../GameSheet';
 import { DirectorQueue } from '../stage';
 import { Icon, PageHead } from '../parts';
 import { gameFor, scoreLine, selectable, statusLine } from '../lib/view';
 import { reveal } from '../lib/reveal';
 import {
+  GameAction,
   PhoneAllGames,
   PhoneChannels,
   PhoneClips,
@@ -152,6 +156,10 @@ export function Home({
   const [sheet, setSheet] = useState<string | null>(null);
   const sheetGame = sheet ? snap.games.find((g) => g.id === sheet) : undefined;
   useBackLayer(sheetGame != null, () => setSheet(null), BACK.gameSheet);
+  // The hero asks only for a game still to start; once it is on, the card is the score (ez-023).
+  // The sheet has a summary of its own, so the hero waits while it is open.
+  const heroNext = hero?.status === 'scheduled' ? hero.id : null;
+  const heroDetail = useGameDetail(bridge, heroNext, snap.detailRev ?? 0, sheetGame != null);
   const favorites = settings.favoriteTeams;
   const now = snap.now;
   const tabs = visibleTabs(snap.games, now);
@@ -287,7 +295,7 @@ export function Home({
           {sum.line2 ? <small>{sum.line2}</small> : null}
         </span>
       </p>
-      {hero && <HeroCard g={hero} snap={snap} />}
+      {hero && <HeroCard g={hero} snap={snap} detail={heroDetail} />}
       <div className="m-cta">
         <button type="button" className="m-btn pri" onClick={onWatch} disabled={shown.length === 0}>
           <Icon name="watch" />
@@ -485,9 +493,13 @@ export function Home({
           game={sheetGame}
           snap={snap}
           bridge={bridge}
+          held={sheetGame.id === heroNext ? heroDetail : null}
           headlines={snap.news}
           favorites={favorites}
           onToggleTeam={onToggleTeam}
+          action={
+            sheetGame.status === 'final' && !isOpen(sheetGame) ? null : <GameAction g={sheetGame} c={ctx} />
+          }
           atStart={atStart(sheetGame)}
           atStartNote={isOpen(sheetGame) ? null : (startAdds?.note(sheetGame.id) ?? null)}
           onClose={() => setSheet(null)}
@@ -497,9 +509,11 @@ export function Home({
   );
 }
 
-function HeroCard({ g, snap }: { g: GameView; snap: UiSnapshot }) {
+function HeroCard({ g, snap, detail }: { g: GameView; snap: UiSnapshot; detail: GameDetail | null }) {
   const wp = wpPercents(g);
-  const hide = g.status === 'scheduled' || !!g.scorePending;
+  const upcoming = g.status === 'scheduled';
+  const start = upcoming ? startParts(g, snap.now) : null;
+  const hide = upcoming || !!g.scorePending;
   // The caption is about the featured tile's game, which is not always this one.
   const featured = snap.tiles.find((x) => x.index === snap.featured);
   const cap = featured?.gameId === g.id ? snap.caption : null;
@@ -514,21 +528,35 @@ function HeroCard({ g, snap }: { g: GameView; snap: UiSnapshot }) {
           <span>at</span>
           <b>{g.home.abbr}</b>
         </p>
-        <div className="bb-score">
-          <b>{hide ? '–' : g.awayScore}</b>
-          <span className="bb-dash">–</span>
-          <b>{hide ? '–' : g.homeScore}</b>
-        </div>
+        {start ? (
+          <time className="bb-start" dateTime={new Date(g.startsAt ?? 0).toISOString()}>
+            {start.day ? <small>{start.day}</small> : null}
+            {start.time}
+          </time>
+        ) : upcoming ? null : (
+          <div className="bb-score">
+            <b>{hide ? '–' : g.awayScore}</b>
+            <span className="bb-dash">–</span>
+            <b>{hide ? '–' : g.homeScore}</b>
+          </div>
+        )}
         <p className="bb-names">
-          <span>{g.away.name}</span>
-          <span>{g.home.name}</span>
+          {[g.away, g.home].map((team, i) => {
+            const record = upcoming ? detail?.matchup?.records[i]?.overall : null;
+            return (
+              <span key={team.id}>
+                {team.name}
+                {record ? <b className="bb-rec"> {record}</b> : null}
+              </span>
+            );
+          })}
         </p>
         <div className="m-hero-tags">
           {g.redZone && <span className="m-tag">Red zone</span>}
           {cap && <span className="m-tag paper">{cap.reasonLabel}</span>}
           <span className="m-hero-clk">{statusLine(g, t, snap.now)}</span>
         </div>
-        <SituationBar game={g} mob />
+        {upcoming ? null : <SituationBar game={g} mob />}
         {cap && <p className="m-hero-cap">{cap.headline}</p>}
         {wp && (
           <div
@@ -547,6 +575,7 @@ function HeroCard({ g, snap }: { g: GameView; snap: UiSnapshot }) {
           </div>
         )}
       </div>
+      {upcoming ? <MatchupSummary game={g} matchup={detail?.matchup} phone /> : null}
       <div className="bb-art">
         <MarqueeArt game={g} width={PHONE_BOARD.w} height={PHONE_BOARD.h} chrome={false} />
       </div>

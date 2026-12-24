@@ -20,8 +20,8 @@ const LIVE: ReadonlySet<GameView['status']> = new Set(['in_progress', 'halftime'
 /**
  * The featured-game hero: the game on the program tile when it is on the board, else the top
  * recommendation, else the first game that is on, in the order `board` is given (the callers
- * pass the core's top-game order). Finals and games not started never lead. A game its boards
- * dropped (`offBoard`) leads only from the program tile.
+ * pass the core's top-game order). Finals never lead, and a game not started only when nothing is
+ * on (`upcomingHero`). A game its boards dropped (`offBoard`) leads only from the program tile.
  */
 export function pickHero(board: GameView[], tiles: HeroTile[], recommended: GameView[]): HeroPick | null {
   const live = board.filter((g) => LIVE.has(g.status));
@@ -38,6 +38,21 @@ export function pickHero(board: GameView[], tiles: HeroTile[], recommended: Game
   const current = live.filter((g) => !g.offBoard);
   const first = current.find((g) => g.status === 'in_progress') ?? current[0];
   return first ? at(first) : null;
+}
+
+/**
+ * The top event while nothing is on (ez-023): the best game of the next day that has any, in the
+ * order `board` is given (the core's top-game order). A bigger game later in the week waits its
+ * turn. It leads with its matchup, not a score.
+ */
+export function upcomingHero(board: readonly GameView[], tiles: readonly HeroTile[]): HeroPick | null {
+  const ahead = board.filter((g) => g.status === 'scheduled' && !g.offBoard);
+  const starts = ahead.map((g) => g.startsAt).filter((at): at is number => at != null);
+  const day = starts.length > 0 ? new Date(Math.min(...starts)).toDateString() : null;
+  const game = ahead.find((g) => day == null || new Date(g.startsAt ?? NaN).toDateString() === day);
+  if (!game) return null;
+  const t = tiles.find((x) => x.gameId === game.id);
+  return { game, tile: t ? t.index + 1 : null, program: t?.featured === true };
 }
 
 /**
