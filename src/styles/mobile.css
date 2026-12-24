@@ -636,6 +636,13 @@
 .m-stage[data-follow='1'] .m-wall[data-view='single'] {
   height: calc(100% - var(--m-follow-h));
 }
+/* None of the list's games are on yet: "No games on" goes under the line, not below an empty wall. */
+.m-stage[data-follow='1'] .m-wall[data-view='single']:has(+ .nogames) {
+  height: 0;
+}
+.m-stage[data-follow='1'] .nogames.phone {
+  min-height: calc(100% - var(--m-follow-h));
+}
 .m-wall[data-view='single'] .m-tile.r-main {
   aspect-ratio: auto;
   min-height: 0;
