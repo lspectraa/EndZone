@@ -17,6 +17,10 @@ are stripped. What each field did is in `docs/ESPN_DATA.md`.
   `baseball-scoreboard.json`, `college-basketball-scoreboard.json` and `soccer-scoreboard.json`
   (one synthetic board per sport; the soccer league name is made up). `recorded/` holds the
   trimmed live boards.
+  `pregame-*.json` are synthetic summaries of a game that has not started, one per sport, with
+  the parts that sport's feed sends, and `pregame-malformed.json` has every part broken.
+  `scoreboard-pregame.json` is a board with records, a line and a forecast. `final-soccer.json`
+  and `final-baseball.json` are synthetic finals. The teams, players and prices are made up.
 - `addon/`, `tuner/`, `m3u/` — source fixtures using `example.org`/`example.com` hosts.
 - `replay/` — the synthetic Saturday slate used by the replay harness, and `baseline.json`, the
   24-seed eval baseline the regression gate compares against (see `docs/EVAL.md`).

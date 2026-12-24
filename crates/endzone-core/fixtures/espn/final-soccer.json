@@ -1,0 +1,345 @@
+{
+  "header": {
+    "competitions": [
+      {
+        "date": "2026-12-20T15:00Z",
+        "competitors": [
+          {
+            "id": "42",
+            "homeAway": "home",
+            "team": {
+              "id": "42",
+              "abbreviation": "HPU",
+              "displayName": "Harbor Point United"
+            },
+            "record": [
+              {
+                "type": "total",
+                "summary": "12-3-2",
+                "displayValue": "12-3-2"
+              },
+              {
+                "type": "points",
+                "summary": "39",
+                "displayValue": "39"
+              }
+            ],
+            "score": "2",
+            "linescores": [
+              {
+                "displayValue": "1"
+              },
+              {
+                "displayValue": "1"
+              }
+            ]
+          },
+          {
+            "id": "41",
+            "homeAway": "away",
+            "team": {
+              "id": "41",
+              "abbreviation": "SAM",
+              "displayName": "Saltmarsh Athletic"
+            },
+            "record": [
+              {
+                "type": "total",
+                "summary": "4-8-5",
+                "displayValue": "4-8-5"
+              },
+              {
+                "type": "points",
+                "summary": "19",
+                "displayValue": "19"
+              }
+            ],
+            "score": "1",
+            "linescores": [
+              {
+                "displayValue": "0"
+              },
+              {
+                "displayValue": "1"
+              }
+            ]
+          }
+        ],
+        "status": {
+          "type": {
+            "state": "post",
+            "completed": true,
+            "description": "Final"
+          }
+        }
+      }
+    ]
+  },
+  "boxscore": {
+    "teams": [
+      {
+        "team": {
+          "id": "42"
+        },
+        "homeAway": "home",
+        "statistics": [
+          {
+            "name": "possessionPct",
+            "displayValue": "58.8"
+          },
+          {
+            "name": "totalShots",
+            "displayValue": "15"
+          },
+          {
+            "name": "shotsOnTarget",
+            "displayValue": "6"
+          },
+          {
+            "name": "wonCorners",
+            "displayValue": "8"
+          },
+          {
+            "name": "foulsCommitted",
+            "displayValue": "9"
+          },
+          {
+            "name": "offsides",
+            "displayValue": "3"
+          },
+          {
+            "name": "yellowCards",
+            "displayValue": "1"
+          },
+          {
+            "name": "redCards",
+            "displayValue": "0"
+          },
+          {
+            "name": "saves",
+            "displayValue": "1"
+          }
+        ]
+      },
+      {
+        "team": {
+          "id": "41"
+        },
+        "homeAway": "away",
+        "statistics": [
+          {
+            "name": "possessionPct",
+            "displayValue": "41.2"
+          },
+          {
+            "name": "totalShots",
+            "displayValue": "7"
+          },
+          {
+            "name": "shotsOnTarget",
+            "displayValue": "3"
+          },
+          {
+            "name": "wonCorners",
+            "displayValue": "2"
+          },
+          {
+            "name": "foulsCommitted",
+            "displayValue": "11"
+          },
+          {
+            "name": "offsides",
+            "displayValue": "1"
+          },
+          {
+            "name": "yellowCards",
+            "displayValue": "2"
+          },
+          {
+            "name": "redCards",
+            "displayValue": "0"
+          },
+          {
+            "name": "saves",
+            "displayValue": "4"
+          }
+        ]
+      }
+    ]
+  },
+  "leaders": [
+    {
+      "team": {
+        "id": "42"
+      },
+      "leaders": [
+        {
+          "name": "totalShots",
+          "displayName": "totalShots",
+          "leaders": [
+            {
+              "displayValue": "5",
+              "athlete": {
+                "displayName": "Nils Net",
+                "position": {
+                  "abbreviation": "F"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "team": {
+        "id": "41"
+      },
+      "leaders": [
+        {
+          "name": "totalShots",
+          "displayName": "totalShots",
+          "leaders": [
+            {
+              "displayValue": "3",
+              "athlete": {
+                "displayName": "Tom Tap",
+                "position": {
+                  "abbreviation": "F"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "keyEvents": [
+    {
+      "type": {
+        "text": "Kickoff"
+      },
+      "text": "First half begins.",
+      "scoringPlay": false,
+      "period": {
+        "number": 1
+      },
+      "clock": {
+        "displayValue": ""
+      }
+    },
+    {
+      "type": {
+        "text": "Goal"
+      },
+      "text": "Goal! Nils Net Goal.",
+      "shortText": "Nils Net Goal",
+      "period": {
+        "number": 1
+      },
+      "clock": {
+        "displayValue": "23'"
+      },
+      "scoringPlay": true,
+      "shootout": false,
+      "team": {
+        "id": "42"
+      }
+    },
+    {
+      "type": {
+        "text": "Yellow Card"
+      },
+      "text": "Yellow card.",
+      "scoringPlay": false,
+      "team": {
+        "id": "41"
+      },
+      "clock": {
+        "displayValue": "40'"
+      }
+    },
+    {
+      "type": {
+        "text": "Goal - Header"
+      },
+      "text": "Goal! Tom Tap Goal - Header.",
+      "shortText": "Tom Tap Goal - Header",
+      "period": {
+        "number": 2
+      },
+      "clock": {
+        "displayValue": "58'"
+      },
+      "scoringPlay": true,
+      "shootout": false,
+      "team": {
+        "id": "41"
+      }
+    },
+    {
+      "type": {
+        "text": "Penalty - Scored"
+      },
+      "text": "Goal! Wim Wing Penalty - Scored.",
+      "shortText": "Wim Wing Penalty - Scored",
+      "period": {
+        "number": 2
+      },
+      "clock": {
+        "displayValue": "90'+3'"
+      },
+      "scoringPlay": true,
+      "shootout": false,
+      "team": {
+        "id": "42"
+      }
+    }
+  ],
+  "lastFiveGames": [
+    {
+      "team": {
+        "id": "42"
+      },
+      "events": [
+        {
+          "id": "42-0",
+          "atVs": "@",
+          "gameDate": "2026-12-13T15:00Z",
+          "score": "1-1",
+          "gameResult": "D",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "DWC"
+          }
+        }
+      ]
+    },
+    {
+      "team": {
+        "id": "41"
+      },
+      "events": [
+        {
+          "id": "41-0",
+          "atVs": "@",
+          "gameDate": "2026-12-14T15:00Z",
+          "score": "2-0",
+          "gameResult": "L",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "KFU"
+          }
+        }
+      ]
+    }
+  ],
+  "gameInfo": {
+    "venue": {
+      "fullName": "Harbor Ground",
+      "address": {
+        "city": "Harbor Point"
+      }
+    },
+    "attendance": 18204
+  }
+}

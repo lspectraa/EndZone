@@ -1,0 +1,461 @@
+{
+  "header": {
+    "competitions": [
+      {
+        "date": "2026-11-21T20:30Z",
+        "competitors": [
+          {
+            "id": "12",
+            "homeAway": "home",
+            "team": {
+              "id": "12",
+              "abbreviation": "IWS",
+              "displayName": "Ironwood State"
+            },
+            "record": [
+              {
+                "type": "total",
+                "summary": "6-4",
+                "displayValue": "6-4"
+              },
+              {
+                "type": "home",
+                "summary": "4-1",
+                "displayValue": "4-1"
+              },
+              {
+                "type": "road",
+                "summary": "2-3",
+                "displayValue": "2-3"
+              }
+            ]
+          },
+          {
+            "id": "11",
+            "homeAway": "away",
+            "team": {
+              "id": "11",
+              "abbreviation": "CWT",
+              "displayName": "Coldwater Tech"
+            },
+            "record": [
+              {
+                "type": "total",
+                "summary": "9-1",
+                "displayValue": "9-1"
+              },
+              {
+                "type": "home",
+                "summary": "5-0",
+                "displayValue": "5-0"
+              },
+              {
+                "type": "road",
+                "summary": "4-1",
+                "displayValue": "4-1"
+              }
+            ]
+          }
+        ],
+        "status": {
+          "type": {
+            "state": "pre",
+            "completed": false,
+            "description": "Scheduled"
+          }
+        }
+      }
+    ],
+    "gameNote": "Harbor Bowl"
+  },
+  "boxscore": {
+    "teams": [
+      {
+        "team": {
+          "id": "11"
+        },
+        "homeAway": "away",
+        "statistics": [
+          {
+            "name": "totalPointsPerGame",
+            "displayValue": "31.4"
+          },
+          {
+            "name": "totalPointsPerGameAllowed",
+            "displayValue": "17.2"
+          },
+          {
+            "name": "yardsPerGame",
+            "displayValue": "428.6"
+          },
+          {
+            "name": "yardsPerGameAllowed",
+            "displayValue": "301.9"
+          },
+          {
+            "name": "passingYardsPerGame",
+            "displayValue": "262.1"
+          },
+          {
+            "name": "rushingYardsPerGame",
+            "displayValue": "166.5"
+          },
+          {
+            "name": "passingYardsPerGameAllowed",
+            "displayValue": "190.2"
+          },
+          {
+            "name": "rushingYardsPerGameAllowed",
+            "displayValue": "111.7"
+          }
+        ]
+      },
+      {
+        "team": {
+          "id": "12"
+        },
+        "homeAway": "home",
+        "statistics": [
+          {
+            "name": "totalPointsPerGame",
+            "displayValue": "24.8"
+          },
+          {
+            "name": "totalPointsPerGameAllowed",
+            "displayValue": "22.5"
+          },
+          {
+            "name": "yardsPerGame",
+            "displayValue": "371.0"
+          },
+          {
+            "name": "yardsPerGameAllowed",
+            "displayValue": "355.4"
+          },
+          {
+            "name": "passingYardsPerGame",
+            "displayValue": "201.7"
+          },
+          {
+            "name": "rushingYardsPerGame",
+            "displayValue": "169.3"
+          },
+          {
+            "name": "passingYardsPerGameAllowed",
+            "displayValue": "221.8"
+          },
+          {
+            "name": "rushingYardsPerGameAllowed",
+            "displayValue": "133.6"
+          }
+        ]
+      }
+    ]
+  },
+  "leaders": [
+    {
+      "team": {
+        "id": "12"
+      },
+      "leaders": [
+        {
+          "name": "passingYards",
+          "displayName": "passingYards",
+          "leaders": [
+            {
+              "displayValue": "151/248, 1,902 YDS, 14 TD, 7 INT",
+              "athlete": {
+                "displayName": "Sam Spiral",
+                "position": {
+                  "abbreviation": "QB"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "rushingYards",
+          "displayName": "rushingYards",
+          "leaders": [
+            {
+              "displayValue": "188 CAR, 911 YDS, 9 TD",
+              "athlete": {
+                "displayName": "Ray Rush",
+                "position": {
+                  "abbreviation": "RB"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "receivingYards",
+          "displayName": "receivingYards",
+          "leaders": [
+            {
+              "displayValue": "44 REC, 601 YDS, 4 TD",
+              "athlete": {
+                "displayName": "Cal Catch",
+                "position": {
+                  "abbreviation": "WR"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "team": {
+        "id": "11"
+      },
+      "leaders": [
+        {
+          "name": "passingYards",
+          "displayName": "passingYards",
+          "leaders": [
+            {
+              "displayValue": "204/301, 2,688 YDS, 25 TD, 5 INT",
+              "athlete": {
+                "displayName": "Alex Arm",
+                "position": {
+                  "abbreviation": "QB"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "rushingYards",
+          "displayName": "rushingYards",
+          "leaders": [
+            {
+              "displayValue": "140 CAR, 803 YDS, 8 TD",
+              "athlete": {
+                "displayName": "Bo Burst",
+                "position": {
+                  "abbreviation": "RB"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "receivingYards",
+          "displayName": "receivingYards",
+          "leaders": [
+            {
+              "displayValue": "61 REC, 940 YDS, 10 TD",
+              "athlete": {
+                "displayName": "Wes Wide",
+                "position": {
+                  "abbreviation": "WR"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "lastFiveGames": [
+    {
+      "team": {
+        "id": "12"
+      },
+      "events": [
+        {
+          "id": "12-0",
+          "atVs": "@",
+          "gameDate": "2016-10-15T18:00Z",
+          "score": "41-10",
+          "gameResult": "L",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "OLD"
+          }
+        },
+        {
+          "id": "12-1",
+          "atVs": "vs",
+          "gameDate": "2026-10-24T18:00Z",
+          "score": "24-20",
+          "gameResult": "W",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "TAM"
+          }
+        },
+        {
+          "id": "12-2",
+          "atVs": "@",
+          "gameDate": "2026-10-31T18:00Z",
+          "score": "30-27 OT",
+          "gameResult": "L",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "LKS"
+          }
+        },
+        {
+          "id": "12-3",
+          "atVs": "vs",
+          "gameDate": "2026-11-14T18:00Z",
+          "score": "28-14",
+          "gameResult": "W",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "CGS"
+          }
+        }
+      ]
+    },
+    {
+      "team": {
+        "id": "11"
+      },
+      "events": [
+        {
+          "id": "11-0",
+          "atVs": "vs",
+          "gameDate": "2026-10-10T18:00Z",
+          "score": "35-10",
+          "gameResult": "W",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "KFU"
+          }
+        },
+        {
+          "id": "11-1",
+          "atVs": "@",
+          "gameDate": "2026-10-17T18:00Z",
+          "score": "27-24",
+          "gameResult": "W",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "FMU"
+          }
+        },
+        {
+          "id": "11-2",
+          "atVs": "@",
+          "gameDate": "2026-10-24T18:00Z",
+          "score": "21-17",
+          "gameResult": "L",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "JFS"
+          }
+        },
+        {
+          "id": "11-3",
+          "atVs": "vs",
+          "gameDate": "2026-10-31T18:00Z",
+          "score": "42-7",
+          "gameResult": "W",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "DWC"
+          }
+        },
+        {
+          "id": "11-4",
+          "atVs": "vs",
+          "gameDate": "2026-11-14T18:00Z",
+          "score": "31-13",
+          "gameResult": "W",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "HPU"
+          }
+        }
+      ]
+    }
+  ],
+  "injuries": [
+    {
+      "team": {
+        "id": "12"
+      },
+      "injuries": [
+        {
+          "status": "Out",
+          "athlete": {
+            "displayName": "Pat Placeholder",
+            "position": {
+              "abbreviation": "LT"
+            }
+          },
+          "details": {
+            "type": "Knee"
+          }
+        }
+      ]
+    },
+    {
+      "team": {
+        "id": "11"
+      },
+      "injuries": [
+        {
+          "status": "Questionable",
+          "athlete": {
+            "displayName": "Drew Demo",
+            "position": {
+              "abbreviation": "CB"
+            }
+          },
+          "details": {
+            "type": "Hamstring"
+          }
+        },
+        {
+          "status": "Injured Reserve",
+          "athlete": {
+            "displayName": "Lee Listed",
+            "position": {
+              "abbreviation": "TE"
+            }
+          },
+          "details": {
+            "type": "Not Specified"
+          }
+        }
+      ]
+    }
+  ],
+  "pickcenter": [
+    {
+      "provider": {
+        "id": "1",
+        "name": "Example Book",
+        "displayName": "Example Sportsbook",
+        "priority": 1
+      },
+      "overUnder": 48.5,
+      "spread": 6.5,
+      "awayTeamOdds": {
+        "moneyLine": -240
+      },
+      "homeTeamOdds": {
+        "moneyLine": 198
+      }
+    }
+  ],
+  "gameInfo": {
+    "venue": {
+      "fullName": "Ironwood Field",
+      "address": {
+        "city": "Ironwood",
+        "state": "ZZ"
+      }
+    },
+    "weather": {
+      "temperature": 41,
+      "gust": 18,
+      "precipitation": 35,
+      "conditionId": "12"
+    }
+  }
+}

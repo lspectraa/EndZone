@@ -1,0 +1,162 @@
+{
+  "header": {
+    "competitions": [
+      {
+        "date": "2026-07-18T23:05Z",
+        "competitors": [
+          {
+            "id": "52",
+            "homeAway": "home",
+            "team": {
+              "id": "52",
+              "abbreviation": "CGS",
+              "displayName": "Cinder Gap"
+            },
+            "record": [
+              {
+                "type": "total",
+                "summary": "51-44",
+                "displayValue": "51-44"
+              },
+              {
+                "type": "home",
+                "summary": "29-18",
+                "displayValue": "29-18"
+              },
+              {
+                "type": "road",
+                "summary": "22-26",
+                "displayValue": "22-26"
+              }
+            ]
+          },
+          {
+            "id": "51",
+            "homeAway": "away",
+            "team": {
+              "id": "51",
+              "abbreviation": "FMU",
+              "displayName": "Fenwick Moor"
+            },
+            "record": [
+              {
+                "type": "total",
+                "summary": "58-37",
+                "displayValue": "58-37"
+              },
+              {
+                "type": "home",
+                "summary": "31-15",
+                "displayValue": "31-15"
+              },
+              {
+                "type": "road",
+                "summary": "27-22",
+                "displayValue": "27-22"
+              }
+            ]
+          }
+        ],
+        "status": {
+          "type": {
+            "state": "pre",
+            "completed": false,
+            "description": "Scheduled"
+          }
+        }
+      }
+    ]
+  },
+  "boxscore": {
+    "teams": [
+      {
+        "team": {
+          "id": "51"
+        },
+        "homeAway": "away",
+        "statistics": []
+      },
+      {
+        "team": {
+          "id": "52"
+        },
+        "homeAway": "home"
+      }
+    ]
+  },
+  "leaders": [],
+  "injuries": [
+    {
+      "team": {
+        "id": "51"
+      },
+      "injuries": [
+        {
+          "status": "15-Day-IL",
+          "athlete": {
+            "displayName": "Moe Mound",
+            "position": {
+              "abbreviation": "SP"
+            }
+          },
+          "details": {
+            "type": "Elbow"
+          }
+        }
+      ]
+    },
+    {
+      "team": {
+        "id": "52"
+      },
+      "injuries": [
+        {
+          "status": "Out",
+          "athlete": {
+            "displayName": "Dig Dugout",
+            "position": {
+              "abbreviation": "SS"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "pickcenter": [
+    {
+      "provider": {
+        "id": "1",
+        "name": "Example Book",
+        "displayName": "Example Sportsbook",
+        "priority": 1
+      },
+      "overUnder": 8.5,
+      "spread": 1.5,
+      "awayTeamOdds": {
+        "moneyLine": -128
+      },
+      "homeTeamOdds": {
+        "moneyLine": 108
+      }
+    }
+  ],
+  "seasonseries": [
+    {
+      "type": "current",
+      "summary": "Series starts 7/17"
+    },
+    {
+      "type": "season",
+      "summary": "FMU leads series 4-2"
+    }
+  ],
+  "gameInfo": {
+    "venue": {
+      "fullName": "Cinder Gap Park",
+      "address": {
+        "city": "Cinder Gap",
+        "state": "ZZ"
+      }
+    }
+  }
+}

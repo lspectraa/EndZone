@@ -1,0 +1,375 @@
+{
+  "header": {
+    "competitions": [
+      {
+        "date": "2026-12-24T01:00Z",
+        "competitors": [
+          {
+            "id": "22",
+            "homeAway": "home",
+            "team": {
+              "id": "22",
+              "abbreviation": "LKS",
+              "displayName": "Lakeshire"
+            },
+            "record": [
+              {
+                "type": "total",
+                "summary": "20-8",
+                "displayValue": "20-8"
+              },
+              {
+                "type": "home",
+                "summary": "12-2",
+                "displayValue": "12-2"
+              },
+              {
+                "type": "road",
+                "summary": "8-6",
+                "displayValue": "8-6"
+              }
+            ]
+          },
+          {
+            "id": "21",
+            "homeAway": "away",
+            "team": {
+              "id": "21",
+              "abbreviation": "ERU",
+              "displayName": "Ember Ridge"
+            },
+            "record": [
+              {
+                "type": "total",
+                "summary": "15-13",
+                "displayValue": "15-13"
+              },
+              {
+                "type": "home",
+                "summary": "9-5",
+                "displayValue": "9-5"
+              },
+              {
+                "type": "road",
+                "summary": "6-8",
+                "displayValue": "6-8"
+              }
+            ]
+          }
+        ],
+        "status": {
+          "type": {
+            "state": "pre",
+            "completed": false,
+            "description": "Scheduled"
+          }
+        }
+      }
+    ]
+  },
+  "boxscore": {
+    "teams": [
+      {
+        "team": {
+          "id": "21"
+        },
+        "homeAway": "away",
+        "statistics": [
+          {
+            "name": "avgPoints",
+            "displayValue": "112.4"
+          },
+          {
+            "name": "avgPointsAgainst",
+            "displayValue": "109.8"
+          },
+          {
+            "name": "fieldGoalPct",
+            "displayValue": "47.1"
+          },
+          {
+            "name": "threePointFieldGoalPct",
+            "displayValue": "35.8"
+          },
+          {
+            "name": "avgRebounds",
+            "displayValue": "43.0"
+          },
+          {
+            "name": "avgAssists",
+            "displayValue": "25.7"
+          },
+          {
+            "name": "avgTotalTurnovers",
+            "displayValue": "13.9"
+          },
+          {
+            "name": "Last Ten Games",
+            "displayValue": "6-4"
+          }
+        ]
+      },
+      {
+        "team": {
+          "id": "22"
+        },
+        "homeAway": "home",
+        "statistics": [
+          {
+            "name": "avgPoints",
+            "displayValue": "118.9"
+          },
+          {
+            "name": "avgPointsAgainst",
+            "displayValue": "111.0"
+          },
+          {
+            "name": "fieldGoalPct",
+            "displayValue": "49.0"
+          },
+          {
+            "name": "threePointFieldGoalPct",
+            "displayValue": "37.4"
+          },
+          {
+            "name": "avgRebounds",
+            "displayValue": "44.6"
+          },
+          {
+            "name": "avgAssists",
+            "displayValue": "28.1"
+          },
+          {
+            "name": "avgTotalTurnovers",
+            "displayValue": "12.2"
+          },
+          {
+            "name": "Last Ten Games",
+            "displayValue": "8-2"
+          }
+        ]
+      }
+    ]
+  },
+  "leaders": [
+    {
+      "team": {
+        "id": "22"
+      },
+      "leaders": [
+        {
+          "name": "pointsPerGame",
+          "displayName": "pointsPerGame",
+          "leaders": [
+            {
+              "displayValue": "27.3",
+              "athlete": {
+                "displayName": "Hal Hoop",
+                "position": {
+                  "abbreviation": "G"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "reboundsPerGame",
+          "displayName": "reboundsPerGame",
+          "leaders": [
+            {
+              "displayValue": "11.8",
+              "athlete": {
+                "displayName": "Gus Glass",
+                "position": {
+                  "abbreviation": "C"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "assistsPerGame",
+          "displayName": "assistsPerGame",
+          "leaders": [
+            {
+              "displayValue": "8.4",
+              "athlete": {
+                "displayName": "Dee Dime",
+                "position": {
+                  "abbreviation": "G"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "team": {
+        "id": "21"
+      },
+      "leaders": [
+        {
+          "name": "pointsPerGame",
+          "displayName": "pointsPerGame",
+          "leaders": [
+            {
+              "displayValue": "22.6",
+              "athlete": {
+                "displayName": "Bo Bucket",
+                "position": {
+                  "abbreviation": "F"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "reboundsPerGame",
+          "displayName": "reboundsPerGame",
+          "leaders": [
+            {
+              "displayValue": "9.1",
+              "athlete": {
+                "displayName": "Bo Bucket",
+                "position": {
+                  "abbreviation": "F"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "assistsPerGame",
+          "displayName": "assistsPerGame",
+          "leaders": [
+            {
+              "displayValue": "6.0",
+              "athlete": {
+                "displayName": "Pip Pass",
+                "position": {
+                  "abbreviation": "G"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "lastFiveGames": [
+    {
+      "team": {
+        "id": "22"
+      },
+      "events": [
+        {
+          "id": "22-0",
+          "atVs": "vs",
+          "gameDate": "2026-12-19T01:00Z",
+          "score": "121-110",
+          "gameResult": "W",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "TAM"
+          }
+        },
+        {
+          "id": "22-1",
+          "atVs": "@",
+          "gameDate": "2026-12-21T01:00Z",
+          "score": "101-99",
+          "gameResult": "L",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "PLC"
+          }
+        }
+      ]
+    },
+    {
+      "team": {
+        "id": "21"
+      },
+      "events": [
+        {
+          "id": "21-0",
+          "atVs": "@",
+          "gameDate": "2026-12-18T01:00Z",
+          "score": "119-104",
+          "gameResult": "L",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "GBU"
+          }
+        },
+        {
+          "id": "21-1",
+          "atVs": "vs",
+          "gameDate": "2026-12-22T01:00Z",
+          "score": "115-113 OT",
+          "gameResult": "W",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "MVU"
+          }
+        }
+      ]
+    }
+  ],
+  "injuries": [
+    {
+      "team": {
+        "id": "21"
+      },
+      "injuries": [
+        {
+          "status": "Day-To-Day",
+          "athlete": {
+            "displayName": "Quinn Quad",
+            "position": {
+              "abbreviation": "G"
+            }
+          },
+          "details": {
+            "type": "Quadriceps"
+          }
+        }
+      ]
+    }
+  ],
+  "pickcenter": [
+    {
+      "provider": {
+        "id": "1",
+        "name": "Example Book",
+        "displayName": "Example Sportsbook",
+        "priority": 1
+      },
+      "overUnder": 229.5,
+      "spread": -5.5,
+      "awayTeamOdds": {
+        "moneyLine": 185
+      },
+      "homeTeamOdds": {
+        "moneyLine": -225
+      }
+    }
+  ],
+  "seasonseries": [
+    {
+      "type": "season",
+      "title": "Regular Season Series",
+      "summary": "LKS leads series 2-1"
+    }
+  ],
+  "gameInfo": {
+    "venue": {
+      "fullName": "Lakeshire Arena",
+      "address": {
+        "city": "Lakeshire",
+        "state": "ZZ"
+      }
+    }
+  }
+}

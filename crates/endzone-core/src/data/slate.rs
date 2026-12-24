@@ -449,6 +449,11 @@ impl Slate {
                 if g.starts_at.is_none() {
                     g.starts_at = prev.starts_at;
                 }
+                if let Some(old) = &prev.matchup_info {
+                    let started = g.status != GameStatus::Scheduled;
+                    let now = g.matchup_info.take().unwrap_or_default();
+                    g.matchup_info = Some(Box::new(now.after(old, started)));
+                }
                 for side in [Side::Home, Side::Away] {
                     if g.score(side) > prev.score(side) {
                         let points = g.score(side) - prev.score(side);

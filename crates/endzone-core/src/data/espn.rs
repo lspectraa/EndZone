@@ -34,6 +34,7 @@ use super::parse::{
 };
 use super::{AdapterKind, DataAdapter, DataError, PlaysUpdate, SlateQuery};
 use crate::http::{encode_query, CallKind, HttpRequest};
+use crate::matchup::{self, BoardMatchup};
 use crate::model::{
     BaseballState, Broadcast, CatalogTeam, Game, GameStatus, InningHalf, Play, Pregame, Side,
     Situation, SoccerState, Sport, Team, TeamStat, WinProb, WinProbPoint,
@@ -630,6 +631,9 @@ struct Event {
     season: Option<EventSeason>,
     #[serde(default)]
     competitions: Vec<Competition>,
+    /// The forecast, for a game with one.
+    #[serde(default)]
+    weather: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -650,6 +654,7 @@ impl EventSeason {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Competition {
     /// Present when the event itself has no `date`.
     #[serde(default)]
@@ -669,8 +674,14 @@ struct Competition {
     #[serde(default, deserialize_with = "skip_bad")]
     details: Vec<EspnDetail>,
     /// Pregame prices. A null entry is dropped; a missing list is no odds.
+    /// Kept as sent: the upset alert and the matchup page read different parts of a row.
     #[serde(default, deserialize_with = "skip_bad")]
-    odds: Vec<EspnOdds>,
+    odds: Vec<serde_json::Value>,
+    /// Read for `indoor` only.
+    #[serde(default)]
+    venue: Option<serde_json::Value>,
+    #[serde(default)]
+    neutral_site: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1130,6 +1141,9 @@ struct Competitor {
     /// Team stats (college basketball, soccer). A bad entry is skipped.
     #[serde(default, deserialize_with = "skip_bad")]
     statistics: Vec<EspnStat>,
+    /// Season record: overall, at home, away.
+    #[serde(default)]
+    records: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1699,10 +1713,35 @@ fn pregame_from_odds(
     sport: Sport,
     home_abbr: &str,
     away_abbr: &str,
-    odds: &[EspnOdds],
+    odds: &[serde_json::Value],
 ) -> Option<Pregame> {
     odds.iter()
-        .find_map(|row| one_odds(game_id, sport, home_abbr, away_abbr, row))
+        .filter_map(|row| EspnOdds::deserialize(row).ok())
+        .find_map(|row| one_odds(game_id, sport, home_abbr, away_abbr, &row))
+}
+
+/// What the board has for the game page's matchup. `None` when it has none of it.
+fn matchup_info(
+    comp: &Competition,
+    away: &Competitor,
+    home: &Competitor,
+    weather: Option<&serde_json::Value>,
+) -> Option<Box<BoardMatchup>> {
+    let neutral = comp
+        .neutral_site
+        .as_ref()
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let info = BoardMatchup {
+        records: [
+            matchup::record_of(away.records.as_ref(), Side::Away, neutral),
+            matchup::record_of(home.records.as_ref(), Side::Home, neutral),
+        ],
+        line: matchup::line_of(&comp.odds),
+        weather: matchup::weather_of(weather),
+        outdoors: matchup::is_outdoors(comp.venue.as_ref()),
+    };
+    (info != BoardMatchup::default()).then(|| Box::new(info))
 }
 
 fn one_odds(
@@ -1988,6 +2027,7 @@ impl DataAdapter for EspnAdapter {
                 }
             }
             let pregame = pregame_from_odds(&ev.id, sport, &home.abbr, &away.abbr, &comp.odds);
+            let matchup_info = matchup_info(&comp, ac, hc, ev.weather.as_ref());
             let note = comp.notes.iter().find_map(Note::text);
             games.push(Game {
                 id: ev.id,
@@ -2024,6 +2064,7 @@ impl DataAdapter for EspnAdapter {
                 soccer,
                 team_stats: stats,
                 league: board_league.clone(),
+                matchup_info,
             });
         }
         number_doubleheaders(&mut games, &dh);
@@ -2377,6 +2418,40 @@ mod tests {
             .into_iter()
             .next()
             .expect("one game")
+    }
+
+    #[test]
+    fn a_board_carries_records_the_line_and_an_outdoor_forecast() {
+        let games = EspnAdapter::new(true)
+            .parse_scoreboard_for(
+                include_str!("../../fixtures/espn/scoreboard-pregame.json"),
+                Sport::CollegeFootball,
+            )
+            .unwrap();
+        assert_eq!(games.len(), 3);
+        let p1 = games[0].matchup_info.as_ref().unwrap();
+        let away = p1.records[0].as_ref().unwrap();
+        assert_eq!(
+            (&*away.overall, away.split.as_deref()),
+            ("9-1", Some("4-1 away"))
+        );
+        let line = p1.line.as_ref().unwrap();
+        assert_eq!((line.spread, line.total), (Some(6.5), Some(48.5)));
+        assert_eq!((line.away_price, line.home_price), (Some(-240), Some(198)));
+        assert!(p1.outdoors);
+        let sky = p1.weather.as_ref().unwrap().sky.as_deref();
+        assert_eq!(sky, Some("Mostly cloudy"));
+        // The upset alert still reads the same row its own way.
+        assert_eq!(games[0].pregame.as_ref().unwrap().spread, Some(6.5));
+        // A dome on a neutral field: no home record, and the page drops the forecast.
+        let p2 = games[1].matchup_info.as_ref().unwrap();
+        assert_eq!(p2.records[1].as_ref().unwrap().split, None);
+        assert!(!p2.outdoors);
+        let page = crate::detail::GameDetail::from_board(&games[1], 0).unwrap();
+        assert_eq!(page.matchup.unwrap().weather, None);
+        // Every field malformed: the game is still on the board, with no matchup.
+        assert_eq!(games[2].matchup_info, None);
+        assert_eq!(games[2].pregame, None);
     }
 
     #[test]

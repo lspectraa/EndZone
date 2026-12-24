@@ -723,6 +723,10 @@ pub struct Game {
     /// abbreviation). Home's league chips show it. None when the feed has none (the demo).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub league: Option<String>,
+    /// Records, the line and the forecast as the board has them (ez-023). Only the game page
+    /// reads this. None when the board has none of it (the demo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matchup_info: Option<Box<crate::matchup::BoardMatchup>>,
 }
 
 impl Game {
@@ -1085,6 +1089,7 @@ pub(crate) mod test_support {
             soccer: None,
             team_stats: Vec::new(),
             league: None,
+            matchup_info: None,
         }
     }
 

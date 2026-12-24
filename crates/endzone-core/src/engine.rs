@@ -930,10 +930,12 @@ impl Engine {
     }
 
     /// Store one game's summary stats. An unchanged body does not bump [`UiSnapshot::detail_rev`].
+    /// What only the pregame summary had (recent results, season stats) stays after the start.
     pub fn set_detail(&mut self, mut detail: crate::detail::GameDetail, now: Millis) {
         detail.fetched_at = now;
         let id = detail.game_id.clone();
         if let Some(old) = self.details.get(&id) {
+            detail.keep_pregame(old);
             let mut prev = old.clone();
             prev.fetched_at = detail.fetched_at;
             if prev == detail {
@@ -946,6 +948,18 @@ impl Engine {
 
     pub fn detail(&self, game_id: &str) -> Option<&crate::detail::GameDetail> {
         self.details.get(game_id)
+    }
+
+    /// The game page's facts: the summary, with its matchup's gaps filled from the scoreboard.
+    /// Before a summary arrives, only what the board has. `None` when neither has anything.
+    pub fn game_page(&self, game_id: &str, now: Millis) -> Option<crate::detail::GameDetail> {
+        let game = self.slate.game(game_id);
+        match (self.details.get(game_id), game) {
+            (Some(detail), Some(game)) => Some(detail.clone().with_board(game)),
+            (Some(detail), None) => Some(detail.clone()),
+            (None, Some(game)) => crate::detail::GameDetail::from_board(game, now),
+            (None, None) => None,
+        }
     }
 
     pub fn detail_rev(&self) -> u64 {
@@ -5849,6 +5863,72 @@ mod tests {
             before.tiles.iter().map(|t| t.index).collect::<Vec<_>>(),
             after.tiles.iter().map(|t| t.index).collect::<Vec<_>>()
         );
+    }
+
+    /// What the pregame summary alone has stays on the page once the game is on.
+    #[test]
+    fn the_game_page_keeps_the_pregame_part_after_the_start() {
+        use crate::data::{espn::EspnAdapter, DataAdapter};
+        let board = |state: &str| {
+            let body = include_str!("../fixtures/espn/scoreboard-pregame.json")
+                .replace("STATUS_SCHEDULED", "")
+                .replace("\"state\": \"pre\"", &format!("\"state\": \"{state}\""));
+            EspnAdapter::new(true)
+                .parse_scoreboard_for(&body, Sport::CollegeFootball)
+                .unwrap()
+        };
+        let summary = |body: &str| {
+            crate::detail::parse_game_detail("p1", Sport::CollegeFootball, 0, body).unwrap()
+        };
+        let pre_body = include_str!("../fixtures/espn/pregame-football.json");
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        assert!(e.game_page("p1", 1_000).is_none());
+        e.ingest_scoreboard(1_000, board("pre"));
+        // The board alone: records, the line and the sky.
+        let page = e.game_page("p1", 1_000).unwrap();
+        assert_eq!(page.linescore[0].abbr, "CWT");
+        assert!(page.matchup.as_ref().unwrap().form[0].is_empty());
+        assert!(
+            e.game_page("p3", 1_000).is_none(),
+            "a board with none of it"
+        );
+
+        e.set_detail(summary(pre_body), 2_000);
+        let rev = e.detail_rev();
+        let m = e.game_page("p1", 2_000).unwrap().matchup.unwrap();
+        assert_eq!(m.form[0].len(), 5);
+        // Words from the board, the wind from the summary.
+        let w = m.weather.as_ref().unwrap();
+        assert_eq!(
+            (w.sky.as_deref(), w.gust_mph),
+            (Some("Mostly cloudy"), Some(18))
+        );
+
+        // Kickoff: the odds leave the board, and the summary drops form and season stats.
+        let mut live = board("in");
+        for g in &mut live {
+            if let Some(b) = g.matchup_info.as_mut() {
+                b.line = None;
+            }
+        }
+        e.ingest_scoreboard(3_000, live);
+        let mut v: serde_json::Value = serde_json::from_str(pre_body).unwrap();
+        v["header"]["competitions"][0]["status"]["type"]["state"] = "in".into();
+        for part in ["lastFiveGames", "pickcenter", "leaders"] {
+            v[part] = serde_json::Value::Null;
+        }
+        v["boxscore"]["teams"] = serde_json::json!([]);
+        e.set_detail(summary(&v.to_string()), 3_000);
+        assert_ne!(e.detail_rev(), rev);
+        let m = e.game_page("p1", 3_000).unwrap().matchup.unwrap();
+        assert_eq!(m.form[0].len(), 5);
+        assert_eq!(m.season_stats.len(), 8);
+        assert_eq!(m.season_leaders.len(), 3);
+        assert_eq!(m.line.unwrap().spread, Some(6.5), "the pregame line stays");
+        // The same body again is not a change.
+        let rev = e.detail_rev();
+        e.set_detail(summary(&v.to_string()), 4_000);
+        assert_eq!(e.detail_rev(), rev);
     }
 
     #[test]

@@ -1,0 +1,103 @@
+{
+  "header": {
+    "competitions": [
+      {
+        "date": 20261121,
+        "competitors": [
+          {
+            "id": "12",
+            "homeAway": "home",
+            "team": {
+              "id": "12",
+              "abbreviation": "IWS",
+              "displayName": "Ironwood State"
+            },
+            "record": "9-1"
+          },
+          {
+            "id": "11",
+            "homeAway": "away",
+            "team": {
+              "id": "11",
+              "abbreviation": "CWT",
+              "displayName": "Coldwater Tech"
+            },
+            "record": "9-1"
+          }
+        ],
+        "status": {
+          "type": {
+            "state": "pre",
+            "completed": false,
+            "description": "Scheduled"
+          }
+        },
+        "neutralSite": "yes"
+      }
+    ],
+    "gameNote": [
+      "Harbor Bowl"
+    ]
+  },
+  "boxscore": {
+    "teams": []
+  },
+  "lastFiveGames": {
+    "not": "a list"
+  },
+  "injuries": [
+    null,
+    7,
+    {
+      "team": {
+        "id": "11"
+      },
+      "injuries": "none"
+    },
+    {
+      "team": null,
+      "injuries": []
+    },
+    {
+      "team": {
+        "id": "12"
+      },
+      "injuries": [
+        {
+          "status": null,
+          "athlete": {
+            "displayName": "No Status"
+          }
+        },
+        {
+          "status": "Out",
+          "athlete": null
+        }
+      ]
+    }
+  ],
+  "pickcenter": [
+    null,
+    {
+      "spread": "n/a",
+      "overUnder": null,
+      "homeTeamOdds": []
+    }
+  ],
+  "gameInfo": {
+    "venue": {
+      "fullName": "Ironwood Field",
+      "address": {
+        "city": "Ironwood",
+        "state": "ZZ"
+      }
+    },
+    "weather": {
+      "temperature": "warm",
+      "gust": -4,
+      "precipitation": 900,
+      "conditionId": 12
+    }
+  },
+  "seasonseries": "none"
+}

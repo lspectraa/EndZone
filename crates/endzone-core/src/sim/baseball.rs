@@ -683,6 +683,7 @@ fn scheduled_game(spec: &BaseballGameSpec) -> Game {
         soccer: None,
         team_stats: Vec::new(),
         league: None,
+        matchup_info: None,
     }
 }
 

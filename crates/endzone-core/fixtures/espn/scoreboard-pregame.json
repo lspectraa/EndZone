@@ -1,0 +1,232 @@
+{
+  "events": [
+    {
+      "id": "p1",
+      "date": "2026-11-21T20:30Z",
+      "competitions": [
+        {
+          "status": {
+            "period": 0,
+            "displayClock": "0:00",
+            "type": {
+              "state": "pre",
+              "name": "STATUS_SCHEDULED"
+            }
+          },
+          "competitors": [
+            {
+              "homeAway": "home",
+              "score": "0",
+              "team": {
+                "id": "12",
+                "abbreviation": "IWS",
+                "displayName": "Ironwood State"
+              },
+              "records": [
+                {
+                  "type": "total",
+                  "summary": "6-4"
+                },
+                {
+                  "type": "homerecord",
+                  "summary": "4-1"
+                },
+                {
+                  "type": "awayrecord",
+                  "summary": "2-3"
+                }
+              ]
+            },
+            {
+              "homeAway": "away",
+              "score": "0",
+              "team": {
+                "id": "11",
+                "abbreviation": "CWT",
+                "displayName": "Coldwater Tech"
+              },
+              "records": [
+                {
+                  "type": "total",
+                  "summary": "9-1"
+                },
+                {
+                  "type": "homerecord",
+                  "summary": "5-0"
+                },
+                {
+                  "type": "awayrecord",
+                  "summary": "4-1"
+                }
+              ]
+            }
+          ],
+          "venue": {
+            "fullName": "Ironwood Field",
+            "indoor": false
+          },
+          "neutralSite": false,
+          "odds": [
+            {
+              "provider": {
+                "name": "Example Book"
+              },
+              "details": "CWT -6.5",
+              "spread": 6.5,
+              "overUnder": 48.5,
+              "homeTeamOdds": {
+                "favorite": false
+              },
+              "awayTeamOdds": {
+                "favorite": true
+              },
+              "moneyline": {
+                "home": {
+                  "close": {
+                    "odds": "+198"
+                  }
+                },
+                "away": {
+                  "close": {
+                    "odds": "-240"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "weather": {
+        "displayValue": "Mostly cloudy",
+        "temperature": 43,
+        "conditionId": "6"
+      }
+    },
+    {
+      "id": "p2",
+      "date": "2026-11-21T20:30Z",
+      "competitions": [
+        {
+          "status": {
+            "period": 0,
+            "displayClock": "0:00",
+            "type": {
+              "state": "pre",
+              "name": "STATUS_SCHEDULED"
+            }
+          },
+          "competitors": [
+            {
+              "homeAway": "home",
+              "score": "0",
+              "team": {
+                "id": "14",
+                "abbreviation": "PLC",
+                "displayName": "Prairie Lantern"
+              },
+              "records": [
+                {
+                  "type": "total",
+                  "summary": "8-2"
+                },
+                {
+                  "type": "homerecord",
+                  "summary": "5-0"
+                },
+                {
+                  "type": "awayrecord",
+                  "summary": "3-2"
+                }
+              ]
+            },
+            {
+              "homeAway": "away",
+              "score": "0",
+              "team": {
+                "id": "13",
+                "abbreviation": "TAM",
+                "displayName": "Tamarack"
+              },
+              "records": [
+                {
+                  "type": "total",
+                  "summary": "5-5"
+                },
+                {
+                  "type": "homerecord",
+                  "summary": "3-2"
+                },
+                {
+                  "type": "awayrecord",
+                  "summary": "2-3"
+                }
+              ]
+            }
+          ],
+          "venue": {
+            "fullName": "Lantern Dome",
+            "indoor": true
+          },
+          "neutralSite": true
+        }
+      ],
+      "weather": {
+        "displayValue": "Sunny",
+        "temperature": 70
+      }
+    },
+    {
+      "id": "p3",
+      "date": "2026-11-21T20:30Z",
+      "competitions": [
+        {
+          "status": {
+            "period": 0,
+            "displayClock": "0:00",
+            "type": {
+              "state": "pre",
+              "name": "STATUS_SCHEDULED"
+            }
+          },
+          "competitors": [
+            {
+              "homeAway": "home",
+              "team": {
+                "id": "16",
+                "abbreviation": "KFU",
+                "displayName": "Kestrel Falls"
+              },
+              "records": [
+                null,
+                {
+                  "type": "total"
+                }
+              ]
+            },
+            {
+              "homeAway": "away",
+              "team": {
+                "id": "15",
+                "abbreviation": "DWC",
+                "displayName": "Driftwood College"
+              },
+              "records": "5-5"
+            }
+          ],
+          "venue": "Kestrel Field",
+          "neutralSite": 4,
+          "odds": [
+            null,
+            {
+              "spread": "even"
+            },
+            {
+              "homeTeamOdds": 7
+            }
+          ]
+        }
+      ],
+      "weather": []
+    }
+  ]
+}

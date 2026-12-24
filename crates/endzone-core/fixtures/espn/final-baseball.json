@@ -1,0 +1,312 @@
+{
+  "header": {
+    "competitions": [
+      {
+        "date": "2026-07-18T23:05Z",
+        "competitors": [
+          {
+            "id": "52",
+            "homeAway": "home",
+            "team": {
+              "id": "52",
+              "abbreviation": "CGS",
+              "displayName": "Cinder Gap"
+            },
+            "record": [
+              {
+                "type": "total",
+                "summary": "52-44",
+                "displayValue": "52-44"
+              },
+              {
+                "type": "home",
+                "summary": "30-18",
+                "displayValue": "30-18"
+              }
+            ],
+            "score": "3",
+            "linescores": [
+              {
+                "displayValue": "0"
+              },
+              {
+                "displayValue": "2"
+              },
+              {
+                "displayValue": "0"
+              },
+              {
+                "displayValue": "0"
+              },
+              {
+                "displayValue": "1"
+              },
+              {
+                "displayValue": "0"
+              },
+              {
+                "displayValue": "0"
+              },
+              {
+                "displayValue": "0"
+              }
+            ]
+          },
+          {
+            "id": "51",
+            "homeAway": "away",
+            "team": {
+              "id": "51",
+              "abbreviation": "FMU",
+              "displayName": "Fenwick Moor"
+            },
+            "record": [
+              {
+                "type": "total",
+                "summary": "58-38",
+                "displayValue": "58-38"
+              },
+              {
+                "type": "road",
+                "summary": "27-23",
+                "displayValue": "27-23"
+              }
+            ],
+            "score": "1",
+            "linescores": [
+              {
+                "displayValue": "0"
+              },
+              {
+                "displayValue": "0"
+              },
+              {
+                "displayValue": "0"
+              },
+              {
+                "displayValue": "1"
+              },
+              {
+                "displayValue": "0"
+              },
+              {
+                "displayValue": "0"
+              },
+              {
+                "displayValue": "0"
+              },
+              {
+                "displayValue": "0"
+              },
+              {
+                "displayValue": "0"
+              }
+            ]
+          }
+        ],
+        "status": {
+          "type": {
+            "state": "post",
+            "completed": true,
+            "description": "Final"
+          }
+        }
+      }
+    ]
+  },
+  "boxscore": {
+    "teams": [
+      {
+        "team": {
+          "id": "51"
+        },
+        "homeAway": "away",
+        "statistics": [
+          {
+            "name": "batting",
+            "stats": [
+              {
+                "name": "hits",
+                "displayValue": "6"
+              },
+              {
+                "name": "homeRuns",
+                "displayValue": "0"
+              },
+              {
+                "name": "walks",
+                "displayValue": "2"
+              },
+              {
+                "name": "strikeouts",
+                "displayValue": "9"
+              },
+              {
+                "name": "stolenBases",
+                "displayValue": "1"
+              }
+            ]
+          },
+          {
+            "name": "pitching",
+            "stats": [
+              {
+                "name": "hits",
+                "displayValue": "8"
+              },
+              {
+                "name": "strikeouts",
+                "displayValue": "99"
+              }
+            ]
+          },
+          {
+            "name": "fielding",
+            "stats": [
+              {
+                "name": "errors",
+                "displayValue": "1"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "team": {
+          "id": "52"
+        },
+        "homeAway": "home",
+        "statistics": [
+          {
+            "name": "batting",
+            "stats": [
+              {
+                "name": "hits",
+                "displayValue": "8"
+              },
+              {
+                "name": "homeRuns",
+                "displayValue": "1"
+              },
+              {
+                "name": "walks",
+                "displayValue": "3"
+              },
+              {
+                "name": "strikeouts",
+                "displayValue": "7"
+              },
+              {
+                "name": "stolenBases",
+                "displayValue": "0"
+              }
+            ]
+          },
+          {
+            "name": "pitching",
+            "stats": [
+              {
+                "name": "hits",
+                "displayValue": "6"
+              },
+              {
+                "name": "strikeouts",
+                "displayValue": "99"
+              }
+            ]
+          },
+          {
+            "name": "fielding",
+            "stats": [
+              {
+                "name": "errors",
+                "displayValue": "0"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "leaders": [],
+  "plays": [
+    {
+      "type": {
+        "text": "Play Result"
+      },
+      "text": "Struck out swinging.",
+      "period": {
+        "type": "Top",
+        "number": 1,
+        "displayValue": "1st Inning"
+      },
+      "awayScore": 0,
+      "homeScore": 0,
+      "scoringPlay": false
+    },
+    {
+      "type": {
+        "text": "Play Result"
+      },
+      "text": "Dugout homered to left, Bunt scored.",
+      "period": {
+        "type": "Bottom",
+        "number": 2,
+        "displayValue": "2nd Inning"
+      },
+      "awayScore": 0,
+      "homeScore": 2,
+      "scoringPlay": true,
+      "scoreValue": 1,
+      "team": {
+        "id": "52"
+      }
+    },
+    {
+      "type": {
+        "text": "Play Result"
+      },
+      "text": "Slider singled to center, Steal scored.",
+      "period": {
+        "type": "Top",
+        "number": 4,
+        "displayValue": "4th Inning"
+      },
+      "awayScore": 1,
+      "homeScore": 2,
+      "scoringPlay": true,
+      "scoreValue": 1,
+      "team": {
+        "id": "51"
+      }
+    },
+    {
+      "type": {
+        "text": "Play Result"
+      },
+      "text": "Bunt doubled to right, Dugout scored.",
+      "period": {
+        "type": "Bottom",
+        "number": 5,
+        "displayValue": "5th Inning"
+      },
+      "awayScore": 1,
+      "homeScore": 3,
+      "scoringPlay": true,
+      "scoreValue": 1,
+      "team": {
+        "id": "52"
+      }
+    }
+  ],
+  "gameInfo": {
+    "venue": {
+      "fullName": "Cinder Gap Park",
+      "address": {
+        "city": "Cinder Gap",
+        "state": "ZZ"
+      }
+    },
+    "attendance": 21877
+  }
+}

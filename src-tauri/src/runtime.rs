@@ -21,7 +21,7 @@ use endzone_core::sources::addon::{self, AcceptedStream, StreamTriage};
 use endzone_core::sources::entries::FallbackStep;
 #[cfg(test)]
 use endzone_core::sources::lineup::Channel;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -105,23 +105,24 @@ pub enum JobKind {
         feed_id: String,
     },
     Clips,
-    /// ESPN summary for a basketball or hockey game whose stats panel is open.
+    /// ESPN summary for a game whose page or stats panel is open.
     Detail {
         game_id: String,
     },
 }
 
-/// How long one open stats panel keeps a summary poll alive.
+/// How long one open game page or stats panel keeps a summary poll alive.
 const DETAIL_LEASE_MS: Millis = 150_000;
 const DETAIL_DESKTOP_MS: Millis = 60_000;
 const DETAIL_PHONE_WIFI_MS: Millis = 120_000;
 const DETAIL_METERED_MS: Millis = 180_000;
+/// Before a game starts its summary barely moves: injuries, the line, the forecast (ez-023).
+const DETAIL_PREGAME_MS: Millis = 10 * 60_000;
 
 /// One summary poll. Opening another game replaces it.
 struct DetailLease {
     game_id: String,
     until: Millis,
-    next_at: Millis,
     /// A final summary is fetched once and then served from the cache.
     fetched_final: bool,
 }
@@ -212,6 +213,9 @@ pub struct Runtime {
     meter_checked_at: Millis,
     /// Summary poll for the open stats panel. None until `game_detail` asks.
     detail_lease: Option<DetailLease>,
+    /// When each game's summary was last asked for, by an open page or the plays poll (the same
+    /// body), so going back to a page does not ask again early.
+    summary_asked: HashMap<String, Millis>,
     /// Android Wi-Fi cadence (120 s). Desktop stays at 60 s. Metered is separate.
     detail_on_phone: bool,
     /// Last board signature relevance was computed against.
@@ -326,6 +330,7 @@ impl Runtime {
             schedule_policy: SchedulePolicy::DESKTOP,
             meter_checked_at: 0,
             detail_lease: None,
+            summary_asked: HashMap::new(),
             detail_on_phone: cfg!(target_os = "android"),
             news_board: String::new(),
             news_teams: Vec::new(),
@@ -2280,6 +2285,11 @@ impl Runtime {
                 }
             }
         }
+        for job in &jobs {
+            if let JobKind::Data(PollTarget::Plays(id)) = &job.kind {
+                self.summary_asked.insert(id.clone(), now);
+            }
+        }
         if let Some(job) = self.due_detail(now) {
             jobs.push(job);
         }
@@ -2287,47 +2297,41 @@ impl Runtime {
         jobs
     }
 
-    /// Cached summary, and a 150 s lease for basketball and hockey.
-    /// Football is already filled by the plays fetch. Without a data adapter (the demo, or
-    /// ESPN before its notice is acknowledged) this returns nothing and schedules nothing.
+    /// What the game page shows: the cached summary with its gaps filled from the scoreboard, or
+    /// the scoreboard's part alone. Asking also takes or renews a 150 s lease that keeps the
+    /// summary coming. Without a data adapter (ESPN before its notice is acknowledged) this
+    /// returns nothing and schedules nothing. The demo returns its fictional matchup.
     pub fn game_detail(
         &mut self,
         now: Millis,
         game_id: &str,
     ) -> Option<endzone_core::detail::GameDetail> {
-        let (sport, cached) = {
-            let Mode::Live {
+        let page = match &self.mode {
+            Mode::Demo { driver, .. } => {
+                let game = driver.engine().slate.game(game_id)?;
+                return endzone_core::demo::game_page(game, now);
+            }
+            Mode::Live {
                 engine,
                 poller: Some(_),
-            } = &self.mode
-            else {
-                return None;
-            };
-            let game = engine.slate.game(game_id)?;
-            (game.sport, engine.detail(game_id).cloned())
+            } => {
+                engine.slate.game(game_id)?;
+                engine.game_page(game_id, now)
+            }
+            Mode::Live { .. } => return None,
         };
-        if matches!(
-            sport,
-            Sport::Basketball | Sport::CollegeBasketball | Sport::Hockey
-        ) {
-            let same = self
-                .detail_lease
-                .as_ref()
-                .is_some_and(|l| l.game_id == game_id);
-            if same {
-                if let Some(lease) = self.detail_lease.as_mut() {
-                    lease.until = now.saturating_add(DETAIL_LEASE_MS);
-                }
-            } else {
+        let until = now.saturating_add(DETAIL_LEASE_MS);
+        match self.detail_lease.as_mut() {
+            Some(lease) if lease.game_id == game_id => lease.until = until,
+            _ => {
                 self.detail_lease = Some(DetailLease {
                     game_id: game_id.to_string(),
-                    until: now.saturating_add(DETAIL_LEASE_MS),
-                    next_at: now,
+                    until,
                     fetched_final: false,
                 });
             }
         }
-        cached
+        page
     }
 
     fn detail_interval(&self) -> Option<Millis> {
@@ -2347,19 +2351,12 @@ impl Runtime {
     }
 
     fn due_detail(&mut self, now: Millis) -> Option<Job> {
-        let (game_id, until, next_at, fetched_final) = {
-            let lease = self.detail_lease.as_ref()?;
-            (
-                lease.game_id.clone(),
-                lease.until,
-                lease.next_at,
-                lease.fetched_final,
-            )
-        };
-        if fetched_final || now >= until || now < next_at {
+        let lease = self.detail_lease.as_ref()?;
+        if lease.fetched_final || now >= lease.until {
             return None;
         }
-        let interval = self.detail_interval()?;
+        let game_id = lease.game_id.clone();
+        let mut interval = self.detail_interval()?;
         let generation = self.data_generation;
         let request = {
             let Mode::Live {
@@ -2369,15 +2366,22 @@ impl Runtime {
             else {
                 return None;
             };
-            let sport = engine.slate.game(&game_id)?.sport;
-            if matches!(sport, Sport::CollegeFootball | Sport::ProFootball) {
+            let game = engine.slate.game(&game_id)?;
+            let waiting = matches!(game.status, GameStatus::Scheduled | GameStatus::Postponed);
+            match engine.detail(&game_id) {
+                Some(d) if d.pre && waiting => interval = interval.max(DETAIL_PREGAME_MS),
+                Some(d) if d.final_ && !waiting => return None,
+                _ => {}
+            }
+            let asked = self.summary_asked.get(&game_id);
+            if asked.is_some_and(|at| now < at.saturating_add(interval)) {
                 return None;
             }
-            poller.detail_request(&game_id, sport)?
+            poller.detail_request(&game_id, game.sport)?
         };
-        if let Some(lease) = self.detail_lease.as_mut() {
-            lease.next_at = now.saturating_add(interval);
-        }
+        self.summary_asked
+            .retain(|_, at| now < at.saturating_add(DETAIL_PREGAME_MS));
+        self.summary_asked.insert(game_id.clone(), now);
         Some(Job {
             kind: JobKind::Detail { game_id },
             request,
@@ -2995,6 +2999,7 @@ impl Runtime {
                 soccer: None,
                 team_stats: Vec::new(),
                 league: None,
+                matchup_info: None,
             })
             .collect()
     }
@@ -4315,6 +4320,7 @@ mod tests {
             soccer: None,
             team_stats: Vec::new(),
             league: None,
+            matchup_info: None,
         };
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![game]);
@@ -4384,6 +4390,7 @@ mod tests {
             soccer: None,
             team_stats: Vec::new(),
             league: None,
+            matchup_info: None,
         };
         if let Mode::Live { engine, .. } = &mut r.mode {
             engine.ingest_scoreboard(NOW, vec![game]);
@@ -4481,6 +4488,7 @@ mod tests {
             soccer: None,
             team_stats: Vec::new(),
             league: None,
+            matchup_info: None,
         }
     }
 
@@ -5401,11 +5409,9 @@ mod tests {
             detail_jobs(&r.due_jobs(NOW)).is_empty(),
             "football comes from the plays fetch"
         );
+        // Every sport has a game page (ez-023), so soccer asks for its summary too.
         assert!(r.game_detail(NOW, "sc").is_none());
-        assert!(
-            detail_jobs(&r.due_jobs(NOW)).is_empty(),
-            "soccer has no summary panel"
-        );
+        assert_eq!(detail_jobs(&r.due_jobs(NOW)), vec!["sc".to_string()]);
         assert!(r.game_detail(NOW, "bb").is_none());
         let jobs = r.due_jobs(NOW);
         assert_eq!(detail_jobs(&jobs), vec!["bb".to_string()]);
@@ -5547,6 +5553,95 @@ mod tests {
         r.game_detail(NOW, "bb");
         r.game_detail(NOW, "hk");
         assert_eq!(detail_jobs(&r.due_jobs(NOW)), vec!["hk".to_string()]);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    fn summary_job(jobs: Vec<Job>) -> Job {
+        jobs.into_iter()
+            .find(|j| matches!(j.kind, JobKind::Detail { .. }))
+            .expect("a summary job")
+    }
+
+    #[test]
+    fn a_pregame_page_asks_every_ten_minutes_until_the_start() {
+        let pre = include_str!("../../crates/endzone-core/fixtures/espn/pregame-basketball.json");
+        let (mut r, d) = espn_live("detail-pregame");
+        let game = |status| with_sport("bb", Sport::Basketball, status);
+        on_board(&mut r, vec![game(GameStatus::Scheduled)]);
+        assert!(r.game_detail(NOW, "bb").is_none());
+        let job = summary_job(r.due_jobs(NOW));
+        // A failed fetch is asked for again at the usual pace.
+        let failed = FetchFailure::Server {
+            host: "stats.example".into(),
+            status: 500,
+        };
+        r.ingest(NOW, &job, Err(failed));
+        r.game_detail(NOW + 60_000, "bb");
+        let job = summary_job(r.due_jobs(NOW + 60_000));
+        r.ingest(NOW + 60_000, &job, Ok(pre.to_string()));
+        let page = r.game_detail(NOW + 60_000, "bb").unwrap();
+        assert!(page.team_stats.is_empty() && page.matchup.is_some());
+        let mut t = NOW + 60_000;
+        while t < NOW + 60_000 + 9 * 60_000 {
+            t += 60_000;
+            r.game_detail(t, "bb");
+            assert!(detail_jobs(&r.due_jobs(t)).is_empty(), "quiet at {t}");
+        }
+        t += 60_000;
+        r.game_detail(t, "bb");
+        let job = summary_job(r.due_jobs(t));
+        r.ingest(t, &job, Ok(pre.to_string()));
+        // Tip-off: the pregame summary is stale, so the live pace applies at once.
+        on_board(&mut r, vec![game(GameStatus::InProgress)]);
+        r.game_detail(t + 60_000, "bb");
+        assert_eq!(detail_jobs(&r.due_jobs(t + 60_000)), vec!["bb".to_string()]);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn going_back_to_a_page_does_not_ask_early() {
+        let (mut r, d) = espn_live("detail-return");
+        on_board(
+            &mut r,
+            vec![
+                with_sport("bb", Sport::Basketball, GameStatus::InProgress),
+                with_sport("hk", Sport::Hockey, GameStatus::InProgress),
+            ],
+        );
+        r.game_detail(NOW, "bb");
+        assert_eq!(detail_jobs(&r.due_jobs(NOW)), vec!["bb".to_string()]);
+        r.game_detail(NOW + 5_000, "hk");
+        assert_eq!(
+            detail_jobs(&r.due_jobs(NOW + 5_000)),
+            vec!["hk".to_string()]
+        );
+        r.game_detail(NOW + 10_000, "bb");
+        assert!(detail_jobs(&r.due_jobs(NOW + 10_000)).is_empty());
+        assert_eq!(
+            detail_jobs(&r.due_jobs(NOW + 60_000)),
+            vec!["bb".to_string()]
+        );
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_football_page_asks_only_when_the_plays_poll_does_not_cover_it() {
+        let (mut r, d) = espn_live("detail-football");
+        on_board(&mut r, vec![football("fb", GameStatus::Scheduled)]);
+        r.game_detail(NOW, "fb");
+        assert_eq!(
+            detail_jobs(&r.due_jobs(NOW)),
+            vec!["fb".to_string()],
+            "no plays are polled before kickoff"
+        );
+        // Live, the plays poll fetches the same body, so the page adds nothing.
+        on_board(&mut r, vec![football("fb", GameStatus::InProgress)]);
+        let mut t = NOW + 60_000;
+        while t < NOW + 6 * 60_000 {
+            r.game_detail(t, "fb");
+            assert!(detail_jobs(&r.due_jobs(t)).is_empty(), "covered at {t}");
+            t += 10_000;
+        }
         let _ = std::fs::remove_dir_all(d);
     }
 
