@@ -87,7 +87,8 @@ interface Props extends TileActions {
 const FALLBACK = { w: 1416, h: 700 };
 const GAP = 8;
 
-function useAreaSize(ref: React.RefObject<HTMLElement | null>) {
+/** `shown`: the grid is drawn. It is not while no game is on, and is measured once it is back. */
+function useAreaSize(ref: React.RefObject<HTMLElement | null>, shown: boolean) {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -101,7 +102,7 @@ function useAreaSize(ref: React.RefObject<HTMLElement | null>) {
     );
     ro.observe(el);
     return () => ro.disconnect();
-  }, [ref]);
+  }, [ref, shown]);
   return size;
 }
 
@@ -113,7 +114,7 @@ export function Stage(p: Props) {
   const pending = useRef<{ tile: number; at: number } | null>(null);
   const [, bump] = useState(0);
   const [safe, setSafe] = useState<Record<number, number>>({});
-  const measured = useAreaSize(area);
+  const measured = useAreaSize(area, p.board?.kind !== 'noGames');
   const box = measured ?? FALLBACK;
   const noGamesCause = useNoGamesCause(
     p.board?.kind === 'noGames',
