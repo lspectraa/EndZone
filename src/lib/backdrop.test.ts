@@ -76,9 +76,14 @@ describe('slate state', () => {
 
 describe('edge glow colour', () => {
   it('is the team’s own colour, as in the locked pictures', () => {
-    for (const color of ['#e05a7a', '#5aa0e0', '#e07a3d', '#2e7d4f', '#5aa8e0', '#d0584f', '#ffffff']) {
+    for (const color of ['#e05a7a', '#5aa0e0', '#e07a3d', '#2e7d4f', '#5aa8e0', '#d0584f']) {
       expect(glowColor(team({ color }))).toBe(color);
     }
+  });
+
+  it('tones white down, so text on the glow stays readable', () => {
+    expect(glowColor(team({ color: '#ffffff' }))).toBe('#bababa');
+    expect(glowColor(team({ color: '#fff200' }))).toBe('#c9be00');
   });
 
   it('brightens a colour too dark to show, and keeps its hue', () => {
@@ -87,7 +92,7 @@ describe('edge glow colour', () => {
   });
 
   it('is the second colour of a team in black', () => {
-    expect(glowColor(team({ color: '#000000', alternateColor: '#fdb71a' }))).toBe('#fdb71a');
+    expect(glowColor(team({ color: '#000000', alternateColor: '#d0584f' }))).toBe('#d0584f');
     expect(glowColor(team({ color: '#000000' }))).toBeNull();
     expect(glowColor(team({ color: '#000000', alternateColor: '#070707' }))).toBeNull();
   });
@@ -272,65 +277,61 @@ describe('which section the background follows', () => {
 
 describe('one picture into the next', () => {
   const scene = (sport: BackdropSport): BackdropScene => ({ sport, state: 'live', away: null, home: null });
-  const sports = (v: BackdropView) => v.layers.map((l) => l.scene.sport);
-  const lit = (v: BackdropView) => v.layers.find((l) => l.id === v.on)?.scene.sport;
-  const settled = (v: BackdropView) => (id: number) => (id === v.on ? 1 : 0);
+  /** Lower first, the one that is on marked. */
+  const read = (v: BackdropView) => v.layers.map((l) => l.scene.sport + (l.id === v.on ? '*' : ''));
+  const done = () => 1;
+  const start = firstView(scene('football'));
 
   it('starts with one layer', () => {
-    const v = firstView(scene('football'));
-    expect(sports(v)).toEqual(['football']);
-    expect(lit(v)).toBe('football');
+    expect(read(start)).toEqual(['football*']);
   });
 
   it('does nothing for the scene that is on', () => {
-    const v = firstView(scene('football'));
-    expect(showScene(v, { ...scene('football') }, settled(v))).toBe(v);
+    expect(showScene(start, { ...scene('football') }, done)).toBe(start);
   });
 
-  it('puts the next scene over the one it takes over from', () => {
-    const a = firstView(scene('football'));
-    const b = showScene(a, scene('hoops'), settled(a));
-    expect(sports(b)).toEqual(['football', 'hoops']);
-    expect(lit(b)).toBe('hoops');
-    const c = showScene(b, scene('hockey'), settled(b));
-    expect(sports(c)).toEqual(['hoops', 'hockey']);
-    expect(lit(c)).toBe('hockey');
+  it('brings the next scene in over the one on screen', () => {
+    const hoops = showScene(start, scene('hoops'), () => NaN);
+    expect(read(hoops)).toEqual(['football', 'hoops*']);
+    expect(read(showScene(hoops, scene('hockey'), done))).toEqual(['hoops', 'hockey*']);
   });
 
   it('turns a fade around instead of starting a third layer', () => {
-    const a = firstView(scene('football'));
-    const b = showScene(a, scene('hoops'), settled(a));
-    const back = showScene(b, scene('football'), () => 0.5);
-    expect(back.layers).toBe(b.layers);
-    expect(lit(back)).toBe('football');
+    const hoops = showScene(start, scene('hoops'), () => NaN);
+    const back = showScene(hoops, scene('football'), () => 0.5);
+    expect(back.layers).toBe(hoops.layers);
+    expect(read(back)).toEqual(['football*', 'hoops']);
+    // Turned back for good, the one it left is no part of the next hand-over.
+    expect(read(showScene(back, scene('hockey'), () => 0))).toEqual(['football', 'hockey*']);
   });
 
-  it('keeps the brighter layer when a third scene comes in the middle of a fade', () => {
-    const a = firstView(scene('football'));
-    const b = showScene(a, scene('hoops'), settled(a));
-    const early = showScene(b, scene('hockey'), (id) => (id === b.on ? 0.2 : 0.8));
-    expect(sports(early)).toEqual(['football', 'hockey']);
-    const late = showScene(b, scene('hockey'), (id) => (id === b.on ? 0.9 : 0.1));
-    expect(sports(late)).toEqual(['hoops', 'hockey']);
-    // Level, or no opacity to read: the one that was coming in.
-    expect(sports(showScene(b, scene('hockey'), () => NaN))).toEqual(['hoops', 'hockey']);
+  it('comes in over whichever there is more of when a fade is cut short', () => {
+    const hoops = showScene(start, scene('hoops'), () => NaN);
+    expect(read(showScene(hoops, scene('hockey'), () => 0.2))).toEqual(['football', 'hockey*']);
+    expect(read(showScene(hoops, scene('hockey'), () => 0.9))).toEqual(['hoops', 'hockey*']);
+  });
+
+  it('takes the one that is on when the opacity cannot be read', () => {
+    const hoops = showScene(start, scene('hoops'), () => NaN);
+    expect(read(showScene(hoops, scene('hockey'), () => NaN))).toEqual(['hoops', 'hockey*']);
+    const back = showScene(hoops, scene('football'), () => NaN);
+    expect(read(showScene(back, scene('hockey'), () => NaN))).toEqual(['football', 'hockey*']);
   });
 
   it('never has more than two layers, and always the wanted one on', () => {
     const all: BackdropSport[] = ['football', 'hoops', 'hockey', 'soccer', 'baseball', 'neutral'];
-    let v = firstView(scene('football'));
+    let v = start;
     for (let i = 1; i < 400; i += 1) {
       const next = all[(i * i * 7 + i * 3) % all.length] ?? 'football';
-      v = showScene(v, scene(next), (id) => ((id * 31 + i * 17) % 10) / 10);
+      v = showScene(v, scene(next), () => ((i * 17) % 10) / 10);
       expect(v.layers.length).toBeLessThanOrEqual(2);
       expect(new Set(v.layers.map((l) => l.id)).size).toBe(v.layers.length);
-      expect(lit(v)).toBe(next);
+      expect(read(v)).toContain(`${next}*`);
     }
   });
 
   it('counts new team colours as a new scene', () => {
     const a = firstView(sceneOf(on('g')));
-    const b = showScene(a, sceneOf(on('g', { away: blue, home: rose })), settled(a));
-    expect(b.layers).toHaveLength(2);
+    expect(showScene(a, sceneOf(on('g', { away: blue, home: rose })), done).layers).toHaveLength(2);
   });
 });

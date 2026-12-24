@@ -12,7 +12,6 @@
   overflow: hidden;
   contain: strict;
   pointer-events: none;
-  background: var(--bgd-base);
   --bgd-fade: 520ms;
   --bgd-ease: cubic-bezier(0.4, 0, 0.2, 1);
   /* How far the planes move with the page (`--scroll`, set by Backdrop.tsx) before they rest. */
@@ -44,13 +43,14 @@
   height: 100%;
 }
 
-/* ---------- a sport layer: fades, and is hidden once it has faded out ---------- */
+/*
+ * A sport layer. The upper one fades in over the lower one, which stays as it is until it is
+ * covered, so the light never dips on the way. Whichever is off is then hidden.
+ */
 .bgd-layer {
-  opacity: 0;
   visibility: hidden;
-  transition:
-    opacity var(--bgd-fade) var(--bgd-ease),
-    visibility 0s linear var(--bgd-fade);
+  transition: visibility 0s linear var(--bgd-fade);
+  will-change: opacity;
   /* a live game under the lights */
   --warm: var(--bgd-warm);
   --cool: var(--bgd-cool);
@@ -69,11 +69,16 @@
   --field: 0.15;
   color: var(--bgd-turf);
 }
+.bgd-layer + .bgd-layer {
+  opacity: 0;
+  transition:
+    opacity var(--bgd-fade) var(--bgd-ease),
+    visibility 0s linear var(--bgd-fade);
+}
 .bgd-layer[data-on] {
   opacity: 1;
   visibility: inherit;
   transition-delay: 0s;
-  will-change: opacity;
 }
 .bgd-layer[data-sport='hoops'] {
   /* arena beams from the right */
@@ -131,7 +136,7 @@
     radial-gradient(900px 420px at 16% -10%, var(--warm), transparent 60%),
     radial-gradient(700px 380px at 64% -14%, var(--cool), transparent 60%),
     radial-gradient(1200px 260px at 50% -6%, var(--top), transparent 70%),
-    linear-gradient(115deg, transparent 0 62%, var(--band) 62% 70%, transparent 70%);
+    linear-gradient(115deg, transparent 0 62%, var(--band) 62% 70%, transparent 70%), var(--bgd-base);
 }
 
 /* ---------- the drawn planes ---------- */
@@ -147,7 +152,8 @@
 .bgd-rig {
   transform: translate3d(0, clamp(var(--bgd-rig-max), calc(var(--scroll, 0px) * var(--bgd-rig-k)), 0px), 0);
 }
-.bgd-layer[data-on] :is(.bgd-far, .bgd-rig) {
+.bgd-far,
+.bgd-rig {
   will-change: transform;
 }
 

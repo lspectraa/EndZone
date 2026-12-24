@@ -34,17 +34,21 @@ function edge(hex: string | null): string | undefined {
   return rgb ? `rgba(${rgb.join(', ')}, ${EDGE_ALPHA})` : undefined;
 }
 
-/** One sport's picture. It fades when `on` changes (backdrop.css). */
-const Layer = memo(function Layer({ id, scene, on }: BackdropLayer & { on: boolean }) {
+/**
+ * One sport's picture. `on` turns it on or off, and backdrop.css does the rest: the upper layer
+ * fades, the lower one stays until it is covered. `under` is the layer over this one, if any.
+ */
+const Layer = memo(function Layer({ id, scene, on }: BackdropLayer & { on: boolean; under?: number }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Every time, not only when `on` changes: with a new layer over it, the lower one's wait to be
+  // hidden starts again. Reading the style in between is what gives a transition its start.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    // A fade needs a style to start from, so a new layer is measured before it is turned on. The
-    // page's first layer is not: it is there with the page.
-    if (id > 0) void getComputedStyle(el).opacity;
+    el.toggleAttribute('data-on', !on);
+    void getComputedStyle(el).opacity;
     el.toggleAttribute('data-on', on);
-  }, [id, on]);
+  });
   const edges = { '--edge-away': edge(scene.away), '--edge-home': edge(scene.home) } as CSSProperties;
   return (
     <div
@@ -118,9 +122,9 @@ export function Backdrop({
           )
         ];
       section.current = at ?? null;
-      const next = showScene(shown.current, at ? readScene(at) : top, (id) => {
-        const el = root.current?.querySelector(`[data-layer="${id}"]`);
-        return el ? Number(getComputedStyle(el).opacity) : 0;
+      const next = showScene(shown.current, at ? readScene(at) : top, () => {
+        const upper = root.current?.querySelector('.bgd-layer + .bgd-layer');
+        return upper ? parseFloat(getComputedStyle(upper).opacity) : NaN;
       });
       if (next === shown.current) return;
       shown.current = next;
@@ -165,8 +169,8 @@ export function Backdrop({
 
   return (
     <div ref={root} className="bgd" aria-hidden="true">
-      {view.layers.map((layer) => (
-        <Layer key={layer.id} {...layer} on={layer.id === view.on} />
+      {view.layers.map((layer, i) => (
+        <Layer key={layer.id} {...layer} on={layer.id === view.on} under={view.layers[i + 1]?.id} />
       ))}
       <div className="bgd-veil" />
     </div>

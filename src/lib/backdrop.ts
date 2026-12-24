@@ -2,7 +2,7 @@ import type { GameView, Sport, Team } from '../types';
 import { pickHero, upcomingHero, type HeroTile } from './hero';
 import { statusOf } from './liveFilters';
 import { inRankOrder, topGame } from './recommend';
-import { hexBytes, toHex } from './thumb/colors';
+import { hexBytes, luminance, toHex } from './thumb/colors';
 
 /**
  * The Live page's dynamic background (ez-026, AB-2 "Multi-plane architectural depth"): what it
@@ -63,21 +63,25 @@ function slateState(game: GameView): SlateState {
 const GLOW_MIN = 125;
 /** With no channel over this a colour is as good as black: there is no hue to brighten. */
 const NEAR_BLACK = 48;
+/** Relative luminance. A lighter glow (white, mostly) takes small text on it under 4.5:1. */
+const GLOW_LIGHTEST = 0.5;
 
 /**
  * A team's colour for the edge glow, or null when the feed has none. Plenty of teams wear navy,
  * maroon or black, which would not show at the glow's 22% on near-black. A dark colour is
  * brightened to the darkest one in the locked pictures, hue kept; black gives way to the team's
- * second colour.
+ * second colour. White is toned down, so the page stays readable on it.
  */
 export function glowColor(team: Team): string | null {
   if (team.colorMissing) return null;
   for (const hex of [team.color, team.alternateColor]) {
     const rgb = hex ? hexBytes(hex) : null;
     const brightest = rgb ? Math.max(...rgb) : 0;
-    if (!rgb || brightest < NEAR_BLACK) continue;
-    const lift = Math.max(1, GLOW_MIN / brightest);
-    return toHex(rgb.map((v) => v * lift));
+    if (!hex || !rgb || brightest < NEAR_BLACK) continue;
+    const light = luminance(hex);
+    const level =
+      light > GLOW_LIGHTEST ? (GLOW_LIGHTEST / light) ** (1 / 2.2) : Math.max(1, GLOW_MIN / brightest);
+    return toHex(rgb.map((v) => v * level));
   }
   return null;
 }
@@ -187,9 +191,12 @@ export interface BackdropLayer {
   scene: BackdropScene;
 }
 
-/** Never more than two layers: the one that is on, and the one it took over from. */
+/**
+ * Never more than two layers, in paint order. The upper one fades in over the lower one, and out
+ * again when the page turns back.
+ */
 export interface BackdropView {
-  layers: readonly BackdropLayer[];
+  layers: readonly [BackdropLayer] | readonly [BackdropLayer, BackdropLayer];
   /** The id of the layer that is on. */
   on: number;
 }
@@ -199,21 +206,22 @@ export function firstView(scene: BackdropScene): BackdropView {
 }
 
 /**
- * Turn a scene on. Going back to the layer that is fading out turns that one around. A third scene
- * in the middle of a fade takes the place of the fainter layer, so what is on screen fades on from
- * where it is. `opacity` is a layer's opacity right now.
+ * Turn a scene on. One that has a layer already only needs that one turned on: a fade turns around
+ * where it is. Any other comes in over the layer that is on screen now, which in the middle of a
+ * fade is the one there is more of. `upperOpacity` is how far the upper one is in, 0 to 1 (NaN if
+ * that cannot be read).
  */
 export function showScene(
   view: BackdropView,
   scene: BackdropScene,
-  opacity: (id: number) => number,
+  upperOpacity: () => number,
 ): BackdropView {
   const ready = view.layers.find((l) => sameScene(l.scene, scene));
   if (ready) return ready.id === view.on ? view : { ...view, on: ready.id };
-  const stays = view.layers.reduce((a, b) => {
-    const [on, off] = a.id === view.on ? [a, b] : [b, a];
-    return opacity(off.id) > opacity(on.id) ? off : on;
-  });
-  const id = Math.max(...view.layers.map((l) => l.id)) + 1;
+  const lower = view.layers[0];
+  const upper = view.layers.length === 2 ? view.layers[1] : lower;
+  const how = upperOpacity();
+  const stays = (Number.isNaN(how) ? upper.id === view.on : how >= 0.5) ? upper : lower;
+  const id = Math.max(lower.id, upper.id) + 1;
   return { layers: [stays, { id, scene }], on: id };
 }

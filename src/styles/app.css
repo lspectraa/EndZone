@@ -1639,7 +1639,7 @@ sup {
     transition: none;
   }
   /* The Live page's background (backdrop.css): sports swap at once and no plane moves. */
-  .bgd-layer {
+  .bgd .bgd-layer {
     transition: none;
   }
   .bgd-far,
