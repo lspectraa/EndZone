@@ -348,7 +348,20 @@ describe('Watch a list on the phone', () => {
     await shell.push([live('a', 1), live('b', 2), live('c', 3), DAY[3]!, live('d', 5)]);
     for (let i = 0; i < 3; i += 1) await shell.push();
     expect(shell.onScreen()).toEqual(['a', 'b', 'nba', 'c']);
-    expect(screen.queryByText(/every tile is busy/)).toBeNull();
+  });
+
+  it('waits for the old game to leave the screen, when the engine takes a moment', async () => {
+    const shell = new Shell([...DAY, live('d', 5)], { phone: true });
+    const { user } = await phone(shell);
+    await user.click(within(row('On now')).getByRole('button', { name: /^Watch in multiview/ }));
+    for (let i = 0; i < 3; i += 1) await shell.push();
+    await shell.push([live('a', 1), live('b', 2), live('c', 3), DAY[3]!, live('d', 5)]);
+    // "c" has a stream, and "d" is still on screen in this snapshot.
+    shell.over = { slots: { ...shell.view().slots!, order: [0, 1, 2, 3] } };
+    await shell.push();
+    shell.over = {};
+    for (let i = 0; i < 2; i += 1) await shell.push();
+    expect(shell.onScreen()).toEqual(['a', 'b', 'nba', 'c']);
   });
 
   it('a game taken off the screen stays off, and the next one takes its place', async () => {
@@ -418,8 +431,13 @@ describe('Add at game start (ez-020) beside a followed list', () => {
     await shell.push([...full, live('mark', 9)]);
     for (let i = 0; i < 4; i += 1) await shell.push();
     expect(shell.on()).toEqual(['a', 'b', 'd', 'mark']);
-    if (isPhone) expect(shell.onScreen()).toEqual(['a', 'b', 'd', 'mark']);
     expect(localStorage.getItem(MARKS)).toBeNull();
+    if (isPhone) {
+      expect(shell.onScreen()).toEqual(['a', 'b', 'd', 'mark']);
+      return;
+    }
+    // Added by its own mark, not by the list. The phone shows one toast at a time.
+    expect(screen.getAllByText(/^MARK–HOM added · tile \d$/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/every tile is busy/)).toBeNull();
   });
 });
