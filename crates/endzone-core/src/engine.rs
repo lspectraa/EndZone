@@ -1184,11 +1184,14 @@ impl Engine {
         self.news_rev = self.news_rev.wrapping_add(1);
     }
 
+    /// Add one highlight clip. The list stays newest first, so one busy playlist can't push out
+    /// newer clips from another. Of two clips with the same time, the later one added leads.
     pub fn add_clip(&mut self, clip: Clip) {
         if self.clips.iter().any(|c| c.id == clip.id) {
             return;
         }
-        self.clips.push_front(clip);
+        let pos = self.clips.iter().take_while(|c| c.at > clip.at).count();
+        self.clips.insert(pos, clip);
         self.clips.truncate(MAX_CLIPS);
     }
 
@@ -2360,6 +2363,42 @@ mod tests {
             detection: DetectionMode::DataAndScorebug,
             ..Tile::new(i)
         }
+    }
+
+    fn clip(id: &str, at: Millis) -> Clip {
+        Clip {
+            id: id.into(),
+            title: format!("Clip {id}"),
+            duration_secs: 0,
+            game_id: None,
+            channel: "Placeholder channel".into(),
+            video_id: Some(id.into()),
+            url: None,
+            at,
+        }
+    }
+
+    #[test]
+    fn clips_stay_newest_first_whatever_order_playlists_arrive_in() {
+        let ids = |e: &Engine| e.clips.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+        let mut e = Engine::new(EngineMode::Live, EngineConfig::default());
+        // One playlist of new clips, then one of old clips that would fill the list alone.
+        for i in 0..4 {
+            e.add_clip(clip(&format!("new-{i}"), 1_000 + i));
+        }
+        for i in 0..MAX_CLIPS as u64 {
+            e.add_clip(clip(&format!("old-{i}"), i));
+        }
+        assert_eq!(e.clips.len(), MAX_CLIPS);
+        assert_eq!(ids(&e)[..5], ["new-3", "new-2", "new-1", "new-0", "old-11"]);
+        // Older than everything in a full list: not kept. Already listed: not added twice.
+        e.add_clip(clip("ancient", 0));
+        e.add_clip(clip("new-3", 1_003));
+        assert_eq!(e.clips.len(), MAX_CLIPS);
+        assert!(!ids(&e).contains(&"ancient".to_string()));
+        // Same time: the later one added leads.
+        e.add_clip(clip("tie", 1_003));
+        assert_eq!(ids(&e)[..2], ["tie", "new-3"]);
     }
 
     fn engine() -> Engine {

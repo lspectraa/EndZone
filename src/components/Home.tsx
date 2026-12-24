@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Bridge } from '../bridge/types';
-import type { EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '../types';
+import type { Clip, EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '../types';
 import type { FavoriteTeam } from '../lib/favorites';
+import { CLIP_TEXT, type ClipStrip } from '../lib/clips';
 import { liveSummary, pickHero } from '../lib/hero';
 import { dayLists } from '../lib/dayLists';
 import {
@@ -32,6 +33,7 @@ import { inRankOrder, recommendGames, topGame } from '../lib/recommend';
 import { leagueChips, visibleTabs } from '../lib/sportTabs';
 import type { StartAdds } from '../lib/useAddAtStart';
 import { useGameDetail } from '../lib/useGameDetail';
+import { ClipCards } from './clips/ClipCards';
 import { HeadlineRows } from './news/HeadlineRows';
 import { Hero } from './Hero';
 import { ItemMenuHost } from './ItemMenu';
@@ -78,6 +80,10 @@ export function Home({
   newsOnLive = true,
   onOpenNews,
   onAllNews,
+  clips = [],
+  clipStrip = 'hidden',
+  onPlayClip,
+  onClipSettings,
   bridge = null,
   detailRev = 0,
   triggers = null,
@@ -112,6 +118,12 @@ export function Home({
   newsOnLive?: boolean;
   onOpenNews?: (id: string) => void;
   onAllNews?: () => void;
+  /** Highlight clips, newest first (ez-022). The page's game filters don't narrow them. */
+  clips?: readonly Clip[];
+  clipStrip?: ClipStrip;
+  onPlayClip?: (id: string) => void;
+  /** Settings › News & clips. */
+  onClipSettings?: () => void;
   bridge?: Bridge | null;
   detailRev?: number;
   /**
@@ -356,6 +368,27 @@ export function Home({
           />
         </Section>
       ),
+    clips:
+      clipStrip === 'hidden' ? null : (
+        <Section
+          key="clips"
+          id="sec-clips"
+          headingId="home-clips-t"
+          title={CLIP_TEXT.title}
+          note={clipStrip === 'list' ? CLIP_TEXT.note : undefined}
+          collapsed={isCollapsed('clips')}
+          onToggle={() => toggleSection('clips')}
+        >
+          <ClipCards
+            strip={clipStrip}
+            clips={clips}
+            games={games}
+            now={newsAt ?? now}
+            onPlay={(id) => onPlayClip?.(id)}
+            onSettings={() => onClipSettings?.()}
+          />
+        </Section>
+      ),
     missed: null,
     games: (
       <Section
@@ -417,6 +450,7 @@ export function Home({
         counts={counts}
         conferences={confChips(sportBoard, sport)}
         today={todayLists.length > 0}
+        clips={clipStrip !== 'hidden'}
         onChange={(next) => writeView({ ...view, ...next })}
         onJump={jump}
       />

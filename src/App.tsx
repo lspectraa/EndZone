@@ -18,6 +18,8 @@ import { Toasts, type ToastItem } from './components/Toasts';
 import { DEFAULT_NEWS_FILTERS, type NewsFilterState } from './components/news/NewsFilters';
 import { FeedsPage } from './components/news/FeedsPage';
 import { NewsPage } from './components/news/NewsPage';
+import { ClipPlayer } from './components/clips/ClipPlayer';
+import { clipStrip, type OpenClip } from './lib/clips';
 import { NewsSummary } from './components/news/NewsSummary';
 import { TopBar, type AppScreen } from './components/TopBar';
 import { useTitlebarPlatform, useWindowChrome } from './lib/titlebar';
@@ -140,6 +142,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   });
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [summaryId, setSummaryId] = useState<string | null>(null);
+  // The clip playing over the page (ez-022). While one is open the live tiles are silent.
+  const [clip, setClip] = useState<OpenClip | null>(null);
   const [newsFilters, setNewsFilters] = useState<NewsFilterState>(DEFAULT_NEWS_FILTERS);
   const channels = useLinearChannels(bridge, settings.savedAddons, true);
   const [railOpen, setRailOpen] = useState(() => {
@@ -375,6 +379,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     () =>
       throughWipe(() => {
         returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setClip(null);
         setSettingsTab('data');
         setPanel('settings');
       }),
@@ -384,7 +389,18 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     () =>
       throughWipe(() => {
         returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setClip(null);
         setSettingsTab('src');
+        setPanel('settings');
+      }),
+    [throughWipe],
+  );
+  const openClipSettings = useCallback(
+    () =>
+      throughWipe(() => {
+        returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setClip(null);
+        setSettingsTab('news');
         setPanel('settings');
       }),
     [throughWipe],
@@ -975,7 +991,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   // runs first), / . score sync, R retry · D, B, N, K keep watching, S sources · Q, C, P, F, ?.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (panel || sheet || liveSheet || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (panel || sheet || liveSheet || clip || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey)
+        return;
       if (isTyping(e.target)) return;
       if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
       if (/^[1-8]$/.test(e.key)) {
@@ -1055,6 +1072,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     panel,
     sheet,
     liveSheet,
+    clip,
     menu,
     snap,
     send,
@@ -1292,6 +1310,15 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           detailRev={snap.detailRev ?? 0}
           onOpenNews={setSummaryId}
           onAllNews={() => setScreen('news')}
+          clips={snap.clips}
+          clipStrip={clipStrip({
+            clips: snap.clips,
+            mode: snap.mode,
+            playlists: settings.clipPlaylists,
+            keyHint: settings.youtubeKeyHint,
+          })}
+          onPlayClip={(id) => setClip({ clips: snap.clips, id })}
+          onClipSettings={openClipSettings}
         />
       ) : snap ? (
         <Stage
@@ -1320,7 +1347,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onHome={() => setScreen('home')}
           audioTile={snap.audioTile}
           masterVolume={settings.masterVolume}
-          masterMuted={settings.masterMuted}
+          masterMuted={settings.masterMuted || clip != null}
           quality={quality}
           captions={cc}
           popOut={popOut}
@@ -1446,6 +1473,24 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           openNews={(id) => {
             void bridge.openNews(id);
           }}
+        />
+      )}
+      {clip && snap && (
+        <ClipPlayer
+          open={clip}
+          demo={snap.mode === 'demo'}
+          volume={settings.masterVolume}
+          muted={settings.masterMuted}
+          now={snap.now}
+          onSelect={(id) => setClip((cur) => cur && { ...cur, id })}
+          onClose={() => setClip(null)}
+          onOutside={(url) =>
+            void bridge.openExternal(url).then(
+              () => setClip(null),
+              (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
+            )
+          }
+          onSettings={openClipSettings}
         />
       )}
       {setupStep != null && (

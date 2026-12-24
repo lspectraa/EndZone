@@ -178,9 +178,12 @@ worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';
   the scheme handler only answers 32-hex-digit keys, sends `X-Content-Type-Options: nosniff`
   and re-sniffs the file. The UI's `safeLogoSrc` only accepts those local URLs (and inline
   `data:image/…` for the browser demo's generated placeholders).
-- **Only the privacy-enhanced video embed can be framed.** Both embeds also carry
-  `sandbox="allow-scripts allow-same-origin allow-presentation"`, which blocks popups,
+- **Only the privacy-enhanced video embed can be framed.** The tile embeds and the clip player also
+  carry `sandbox="allow-scripts allow-same-origin allow-presentation"`, which blocks popups,
   top-level navigation and forms.
+- **The clip player talks to its frame** (`src/lib/clipPlayer.ts`). It reads a message only when it comes
+  from `https://www.youtube-nocookie.com` and from the frame it opened, and takes only the player's
+  state and an error code from it. It sends only to that origin: play, pause, mute and volume.
 - **The one broad allowance:** `media-src` and `connect-src` allow `http:` and `https:`.
   Streams are on hosts the user chooses, and hls.js fetches playlists and segments with
   XHR/fetch. Tuners on the LAN are plain http.

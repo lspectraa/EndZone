@@ -1,5 +1,6 @@
 /** Live page product calls (open with Spectra). Mockup defaults. Flip here only. */
-export type LiveSectionId = 'multiview' | 'channels' | 'worth' | 'teams' | 'today' | 'missed' | 'games';
+export type LiveSectionId =
+  'multiview' | 'channels' | 'worth' | 'teams' | 'today' | 'clips' | 'missed' | 'games';
 
 /** Order under the hero. Channels sit last. Swap entries to flip. */
 export const LIVE_SECTION_ORDER: readonly LiveSectionId[] = [
@@ -7,6 +8,7 @@ export const LIVE_SECTION_ORDER: readonly LiveSectionId[] = [
   'worth',
   'teams',
   'today',
+  'clips',
   'missed',
   'games',
   'channels',

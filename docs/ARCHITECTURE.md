@@ -289,7 +289,7 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   a new token set. Fonts are bundled under `src/assets/fonts/` (SIL OFL).
 - **Live.** The Endline LIVE title, a sport-themed hero (team-colour split, motif, situation
   bar, logo slots, big scores) beside a stat-only story, then On the multiview, a sideways
-  channel grid, Worth a look, Your teams, Recommended today and all games. One filter bar drives
+  channel grid, Worth a look, Your teams, Recommended today, Clips and all games. One filter bar drives
   the hero, the channels, Recommended today and the games. The hero is the featured tile's game
   while that tile plays a stream, else the core's top game; Worth a look and Recommended today
   follow the same order (`GameView.topRank`, ADR-017).
@@ -300,6 +300,16 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   at 06:00 local, as the core's midnight carry-over does. Finals, postponed games and `offBoard`
   games are left out, and an empty part is hidden. With no start time, a game is under Time TBD,
   except football: its board is a week, so the game may be on another day and is not listed.
+- **Clips (ez-022).** The shell polls the clip playlists every 15 minutes in live mode, with the video
+  API key in a header. `media.rs` keeps rows with a valid video id, and `Engine::add_clip` keeps the
+  12 newest. `clipStrip` (`src/lib/clips.ts`) decides what Live shows: cards, a note that the key is
+  missing, a note that nothing came yet, or no section. `ClipPlayer` (`src/components/clips/`, a dialog
+  on the desktop, `ClipSheet` on the phone) plays one clip in the privacy-enhanced YouTube embed. The
+  content policy does not allow YouTube's own player script, so `src/lib/clipPlayer.ts` exchanges the
+  same `postMessage` messages with the frame: state, errors, play, pause and volume. No answer for 20 s
+  counts as a failure. A failed clip shows the reason and Open in browser in place of the frame. While
+  a clip is open the apps pass `masterMuted` to the live tiles; the saved mute does not change. Card
+  art is the news thumbnail painter's, because remote images are not allowed.
 - **Home by league (Blitz ez-009).** Group by League (desktop default) puts ★ Your teams first, then
   one section per league in `LEAGUE_ORDER` (`src/lib/sportTabs.ts`). A league's name is the one
   its feed sent (`GameView.league`, from the ESPN scoreboard's league abbreviation), else
@@ -508,7 +518,7 @@ repo-wide name denylist) were removed on 2026-11-28. Agents must not re-add them
 | Never play/bypass DRM | Provider windows only (`externalUrl`), data-only detection, no frame capture; DRM tuner channels are refused (`SourceList::add_channel`) |
 | ESPN-only data; user keys local, never logged | `Secret` redaction, sensitive headers, scrubbed error toasts, `settings.json` 0600 outside the repo; `.env*` and settings files git-ignored |
 | ESPN opt-in, personal use only | `Prefs::patched` rejects enabling it without the acknowledgement; the label and notice say "personal use only" |
-| News shows what feeds provide, never bodies; clips embed or link out | `news/` keeps headline, plain-text teaser, picture (through `ezimg:`), date, author and categories; the parser skips `content:encoded` and Atom `content`; articles open through `open_news` with the stored URL. Clips: embed ids only; one autoplaying embed, ≥ 200×200 |
+| News shows what feeds provide, never bodies; clips embed or link out | `news/` keeps headline, plain-text teaser, picture (through `ezimg:`), date, author and categories; the parser skips `content:encoded` and Atom `content`; articles open through `open_news` with the stored URL. Clips: embed ids only, checked by `video_id_ok` in the core and `videoIdOk` in the UI; one autoplaying embed, ≥ 200×200 |
 | No live network in tests | Tests parse files in `crates/endzone-core/fixtures/`; shell tests use temp dirs and fixture bodies |
 | CI: one Linux workflow, PR-only | `.github/workflows/ci.yml` |
 | Releases: tag `v*` or manual only, draft release, `--locked` builds | `.github/workflows/publish.yml`; `release_config_tests.rs` pins its triggers, secrets and versions |

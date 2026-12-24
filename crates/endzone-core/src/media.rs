@@ -3,7 +3,9 @@
 
 use crate::http::{CallKind, Header, HttpRequest};
 use crate::model::{GameId, Millis};
+use crate::news::date;
 use crate::secret::Secret;
+use crate::sources::addon::video_id_ok;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -19,6 +21,7 @@ pub struct Clip {
     pub video_id: Option<String>,
     /// Link-out URL.
     pub url: Option<String>,
+    /// When the clip was published to its playlist, or when it was first seen.
     pub at: Millis,
 }
 
@@ -37,9 +40,24 @@ struct PlaylistItem {
 #[serde(rename_all = "camelCase")]
 struct Snippet {
     title: String,
+    /// When the item was added to the playlist (RFC 3339).
+    #[serde(default)]
+    published_at: Option<String>,
+    /// Owner of the playlist.
     #[serde(default)]
     channel_title: Option<String>,
+    /// Owner of the video. Missing for private and deleted videos.
+    #[serde(default)]
+    video_owner_channel_title: Option<String>,
     resource_id: ResourceId,
+}
+
+impl Snippet {
+    /// A playlist keeps a row for a video that was made private or deleted. It can't play.
+    fn is_gone(&self) -> bool {
+        self.video_owner_channel_title.is_none()
+            && matches!(self.title.as_str(), "Private video" | "Deleted video")
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -71,21 +89,33 @@ pub fn uploads_playlist_id(channel_id: &str) -> Option<String> {
 }
 
 /// Parse a video-platform `playlistItems` response into clips (embed + link-out only).
+/// Rows without a usable video id are dropped, so every clip can be embedded. `at` is the
+/// poll time, used when a row has no usable date.
 pub fn parse_playlist_items(body: &str, at: Millis) -> Result<Vec<Clip>, serde_json::Error> {
     let p: PlaylistItems = serde_json::from_str(body)?;
     Ok(p.items
         .into_iter()
         .filter_map(|it| {
-            let vid = it.snippet.resource_id.video_id?;
+            let snippet = it.snippet;
+            if snippet.is_gone() {
+                return None;
+            }
+            let vid = snippet.resource_id.video_id.filter(|v| video_id_ok(v))?;
             Some(Clip {
                 id: vid.clone(),
-                title: it.snippet.title,
+                title: snippet.title,
                 duration_secs: 0,
                 game_id: None,
-                channel: it.snippet.channel_title.unwrap_or_default(),
+                channel: snippet
+                    .video_owner_channel_title
+                    .or(snippet.channel_title)
+                    .unwrap_or_default(),
                 url: Some(format!("https://www.youtube.com/watch?v={vid}")),
                 video_id: Some(vid),
-                at,
+                at: snippet
+                    .published_at
+                    .and_then(|d| date::resolve(&d, at))
+                    .unwrap_or(at),
             })
         })
         .collect())
@@ -111,5 +141,68 @@ mod tests {
         let clips = parse_playlist_items(body, 0).unwrap();
         assert_eq!(clips.len(), 1);
         assert_eq!(clips[0].video_id.as_deref(), Some("abcDEF12345"));
+    }
+
+    const POLLED_AT: Millis = 1_794_679_200_000;
+
+    fn one(snippet: &str) -> Vec<Clip> {
+        parse_playlist_items(
+            &format!(r#"{{"items":[{{"snippet":{snippet}}}]}}"#),
+            POLLED_AT,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_video_id_that_cannot_go_in_an_embed_url_is_dropped() {
+        for bad in ["", "abc/../x", "abc?autoplay=1", "a b", "a\\u0022b", "é"] {
+            let clips = one(&format!(
+                r#"{{"title":"Clip","resourceId":{{"videoId":"{bad}"}}}}"#
+            ));
+            assert!(clips.is_empty(), "kept {bad:?}");
+        }
+        let long = "a".repeat(65);
+        assert!(one(&format!(
+            r#"{{"title":"Clip","resourceId":{{"videoId":"{long}"}}}}"#
+        ))
+        .is_empty());
+        let ok = one(r#"{"title":"Clip","resourceId":{"videoId":"a-B_9"}}"#);
+        assert_eq!(ok[0].video_id.as_deref(), Some("a-B_9"));
+        assert_eq!(
+            ok[0].url.as_deref(),
+            Some("https://www.youtube.com/watch?v=a-B_9")
+        );
+    }
+
+    #[test]
+    fn private_and_deleted_rows_are_dropped() {
+        for gone in ["Private video", "Deleted video"] {
+            let row = format!(
+                r#"{{"title":"{gone}","channelTitle":"Placeholder channel","resourceId":{{"videoId":"abcDEF12345"}}}}"#
+            );
+            assert!(one(&row).is_empty(), "kept {gone}");
+        }
+        // A real video can carry that title. It still has an owner.
+        let real = one(
+            r#"{"title":"Private video","videoOwnerChannelTitle":"Placeholder channel","resourceId":{"videoId":"abcDEF12345"}}"#,
+        );
+        assert_eq!(real.len(), 1);
+    }
+
+    #[test]
+    fn a_clip_carries_its_publish_time_and_the_channel_that_made_it() {
+        let c = &one(
+            r#"{"title":"Clip","publishedAt":"2026-11-14T12:00:00Z","channelTitle":"Playlist owner","videoOwnerChannelTitle":"Placeholder channel","resourceId":{"videoId":"abcDEF12345"}}"#,
+        )[0];
+        assert_eq!(c.at, 1_794_657_600_000);
+        assert_eq!(c.channel, "Placeholder channel");
+        // No date, a broken date, or one far in the future: the poll time.
+        for date in ["", "yesterday", "2031-01-01T00:00:00Z"] {
+            let c = &one(&format!(
+                r#"{{"title":"Clip","publishedAt":"{date}","channelTitle":"Playlist owner","resourceId":{{"videoId":"abcDEF12345"}}}}"#
+            ))[0];
+            assert_eq!(c.at, POLLED_AT, "{date:?}");
+            assert_eq!(c.channel, "Playlist owner");
+        }
     }
 }

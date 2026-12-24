@@ -513,6 +513,55 @@ describe('Tile stream errors', () => {
     globalThis.ResizeObserver = Original;
   });
 
+  it('plays an embed in the tile, muted and never by itself', () => {
+    const Original = globalThis.ResizeObserver;
+    class Large implements ResizeObserver {
+      cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+      }
+      observe(): void {
+        this.cb([{ contentRect: { width: 640, height: 360 } } as ResizeObserverEntry], this);
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    globalThis.ResizeObserver = Large;
+    render(
+      <Tile
+        tile={tile(0, 'g1', {
+          source: {
+            label: 'Clip',
+            typeLabel: 'Video embed',
+            detail: '',
+            kind: { kind: 'video_embed', video_id: 'abcdefghijk' },
+          },
+        })}
+        game={game('g1')}
+        caption={null}
+        dwell={null}
+        captionDelayed={false}
+        useMpvForTuners={false}
+        onPin={noop}
+        onFeature={noop}
+        onToggleMute={noop}
+        onRemove={noop}
+        onKeep={noop}
+        onBack={noop}
+        onNotBreak={noop}
+        onOpenProvider={noop}
+        onFocusTile={noop}
+      />,
+    );
+    const frame = screen.getByTitle('Tile 1 video embed');
+    expect(frame).toHaveAttribute(
+      'src',
+      'https://www.youtube-nocookie.com/embed/abcdefghijk?mute=1&controls=1',
+    );
+    expect(frame).toHaveAttribute('allow', 'encrypted-media; picture-in-picture');
+    globalThis.ResizeObserver = Original;
+  });
+
   it('escape closes the tile menu and does not pin', () => {
     const onPin = vi.fn();
     render(

@@ -10,6 +10,7 @@ import { showsOnBoard } from '../../lib/boards';
 import { dayLists } from '../../lib/dayLists';
 import type { FavoriteTeam } from '../../lib/favorites';
 import type { StartAdds } from '../../lib/useAddAtStart';
+import { clipStrip } from '../../lib/clips';
 import { liveSummary, pickHero } from '../../lib/hero';
 import { matchup, wpPercents } from '../../lib/format';
 import { DAY_LIST_CAP, WORTH_A_LOOK_MAX } from '../../lib/liveConfig';
@@ -36,6 +37,7 @@ import { reveal } from '../lib/reveal';
 import {
   PhoneAllGames,
   PhoneChannels,
+  PhoneClips,
   PhoneDayLists,
   PhoneFilterBar,
   PhoneWorth,
@@ -63,6 +65,8 @@ export function Home({
   onFind,
   onOpenNews,
   onAllNews,
+  onPlayClip,
+  onClipSettings,
   bridge = null,
   channels = [],
   slotScores = new Map(),
@@ -94,6 +98,9 @@ export function Home({
   onFind: (g: GameView) => void;
   onOpenNews?: (id: string) => void;
   onAllNews?: () => void;
+  onPlayClip?: (id: string) => void;
+  /** Settings › News & clips. */
+  onClipSettings?: () => void;
   bridge?: Bridge | null;
   /** Linear networks from a saved add-on (Channels). */
   channels?: LinearChannel[];
@@ -152,6 +159,12 @@ export function Home({
   const pool = withStatus(heroPool(snap.games, active, favorites, now), 'live');
   const picks = recommendGames(pool, new Set(hero ? [hero.id] : []), WORTH_A_LOOK_MAX);
   const todayLists = dayLists(listed, now, DAY_LIST_CAP.phone);
+  const strip = clipStrip({
+    clips: snap.clips,
+    mode: snap.mode,
+    playlists: settings.clipPlaylists,
+    keyHint: settings.youtubeKeyHint,
+  });
   const narrowed = active.sport !== 'all' || active.conf !== 'all';
   const rows = channelRows(channels, base, active.status, narrowed, pinned, pinnedOnly);
   const filtered = active.sport !== 'all' || active.status !== 'all' || active.conf !== 'all';
@@ -258,6 +271,7 @@ export function Home({
           sport,
         )}
         today={todayLists.length > 0}
+        clips={strip !== 'hidden'}
         onChange={(next) => writeView({ ...view, ...next })}
         onJump={jump}
       />
@@ -373,6 +387,14 @@ export function Home({
       <PhoneWorth picks={picks} c={ctx} />
       <PhoneYourTeams games={snap.games} c={ctx} />
       <PhoneDayLists lists={todayLists} c={ctx} />
+      <PhoneClips
+        strip={strip}
+        clips={snap.clips}
+        games={snap.games}
+        now={now}
+        onPlay={(id) => onPlayClip?.(id)}
+        onSettings={() => onClipSettings?.()}
+      />
       <PhoneAllGames
         games={listed}
         view={{ group: view.group, density: view.density, mineFirst: view.mineFirst }}

@@ -247,3 +247,35 @@ the caps are constants in `src/lib/liveConfig.ts`.
 | Where does the section go? | After Your teams, before All games |
 | Show games that just ended? | No. The lists are what to watch now and later; finals are in All games |
 | Repeat the game at the top of Live under On now? | Yes, so the list is the full order |
+
+## Clips in the app: defaults to confirm (ez-022, 2026-12-23)
+
+Spectra asked for clips to play in the app, "likely using youtube or some other similar method". There was
+no design, so Spectra has not decided these. The section's place is in `src/lib/liveConfig.ts`; its words
+are in `src/lib/clips.ts`.
+
+| Question | Shipped default |
+|---|---|
+| Where does the section go? | After Recommended today, before All games, on desktop and phone. No clips in a game's sheet: playlist clips don't say which game they are from |
+| Do the sport, status and conference chips filter clips? | No, for the same reason |
+| Does a clip start by itself when it is opened? | Yes, with sound, because the user just pressed it. It starts muted when the app is muted |
+| Does the next clip start when one ends? | No. YouTube's end screen shows; Next is one press away |
+| What happens to live sound? | Live tiles are silent while a clip is open, and return when it closes. The saved mute does not change. A provider's own window can't be muted by the app |
+| And in the background on the phone? | The clip pauses and the game can be heard again. Picture-in-picture closes the clip |
+| What if a clip can't play? | The reason, Try again when that can help, and Open in browser. It never opens the browser by itself |
+| How long to wait for YouTube's player? | 20 seconds without any answer |
+| Clips and spoilers? | Titles show as the feed has them. A highlight's title can give away a score that a delayed stream has not shown yet |
+
+Not possible without a wider change, so not done:
+
+- **Real video thumbnails.** They are remote images, and the content policy allows only local ones. It
+  would take a cached scheme like `ezimg:`, or `https://i.ytimg.com` in `img-src`. Cards use the app's own
+  art.
+- **YouTube's own player script.** `script-src 'self'` blocks it. The app uses the same messages without
+  it. They are not a documented interface: if YouTube changes them, clips fall back to Open in browser.
+- **macOS and Linux builds.** There the app's page has no web address, and YouTube refuses an embed that
+  gets no referrer (error 153). If a real build shows that, clips there offer the browser, and a fix
+  needs the page served over http, a change to the Tauri config. Not tested on a device.
+- **Direct video files.** No clip feed the app reads gives a playable official address, so there is no
+  `<video>` path for clips.
+- **Clip lengths.** The playlist request does not include them. A second request per poll would.
