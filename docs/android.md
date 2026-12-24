@@ -17,7 +17,7 @@ tiles, a Player view, background audio and picture-in-picture. Decisions are in
 | Tiles | Up to 4 playing (fewer on mobile data, see Settings › Phone) | Up to 8 |
 | Layouts | 1 + 3 (program + bench) and 2 × 2 | Eight named layouts |
 | Director | Same engine. The core's slot layer picks which 4 tiles are on screen: by FeatureScore, a swap must beat the weakest screen by the director's switch margin (12 by default, Settings › Director), a new tile stays at least 20 s, a screen in a commercial, at halftime or in a delay keeps its place for 3 min (30 s just after a commercial until the return is confirmed), pinned tiles and the tile you hear are never taken off, big-moment cuts (ADR-011) come on at once. Every director change shows a toast with **Keep** (puts the old game back and holds that choice) | Director picks the featured tile |
-| Live page | The desktop's Live page in one column: sport tabs, status and league/conference chips (Top 25, My teams) and jump links (hidden sideways, as decided in S10), Catch me up, On the multiview with Show and Remove, the director's queue, Channels from a saved add-on (pin, Watch), Worth a look, Your teams, Recommended today (the best games for each part of the day), Clips (play in a sheet; paused in the background, closed by picture-in-picture), All games (group by league, status, conference when a game has one, or start time; cards or rows; your teams first; Clear filters), the game page (matchup before the start, numbers once it is on), stars on game cards and on the game page, and select several games to add them together | Same |
+| Live page | The desktop's Live page in one column: sport tabs, status and league/conference chips (Top 25, My teams) and jump links (hidden sideways, as decided in S10), Catch me up, On the multiview with Show and Remove, the director's queue, Channels from a saved add-on (pin, Watch), Worth a look, Your teams, Recommended today (the best games for each part of the day), Clips (play in a sheet; paused in the background, closed by picture-in-picture), All games (group by league, status, conference when a game has one, or start time; cards or rows; your teams first; Clear filters), the game page (matchup before the start, numbers once it is on), stars on game cards and on the game page, select several games to add them together, and the background that follows the games (it moves half as far as on the desktop) | Same |
 | News and feeds | The desktop's News page in one column: counts, sport tabs, publisher chips, favourite-team pills and an Any team list, Show more past the first 60 stories, the stale and all-off notices, a Feed status sheet (the desktop's Your feeds aside) and "N feeds need attention" opening Manage feeds. Manage feeds has the failing-feed band with Fix it, Check all and Where stories show (Headlines on Live, Fill spare multiview tiles, Pictures on mobile data). Reorder is Move up/down in each row's menu (no drag) | Same, plus drag to reorder; no Pictures on mobile data |
 | Audio | One EndZone volume + mute on top of the phone's media volume (side keys, Bluetooth) | Master volume + mute |
 | Background | Keeps playing with the screen off or in another app (media notification with Mute/Unmute and Stop) — **needs a device test** | n/a |
@@ -368,6 +368,17 @@ Added with the auto updater (Dec 6; not run on a device yet):
 25. Settings › Updates › **Check for updates** says "You are on the latest version (vX)." when
     current, and "Could not check for updates. …" in airplane mode (the launch check stays
     silent offline).
+
+Added with the dynamic background (ez-026, 2026-12-24; not run on a device yet):
+
+39. Live: scroll from the top to the last game, slowly and then fast, upright and sideways. The
+    background changes with the games, scrolling stays smooth and the text stays easy to read.
+40. With animations turned off in the phone's accessibility settings, the background changes at once
+    and does not move with the page.
+41. With power saving on: note whether the phone also asks apps for reduced motion. The app follows
+    only that.
+42. Battery and heat: Live open for 10 minutes with Settings › Breaks & display › Dynamic background
+    on, then off. Compare the battery drop.
 
 - **`adb devices` is empty:** another cable/port, accept the USB prompt, or *Revoke USB
   debugging authorizations* and plug in again.

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Bridge } from '../bridge/types';
 import type { Clip, EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '../types';
+import { pageScene, sceneAttrs, sceneOf } from '../lib/backdrop';
 import type { FavoriteTeam } from '../lib/favorites';
 import { CLIP_TEXT, type ClipStrip } from '../lib/clips';
 import { liveSummary, pickHero, upcomingHero } from '../lib/hero';
@@ -36,6 +37,7 @@ import type { ListScope } from '../lib/followList';
 import type { StartAdds } from '../lib/useAddAtStart';
 import type { ListFollow } from '../lib/useFollowList';
 import { useGameDetail } from '../lib/useGameDetail';
+import { Backdrop } from './Backdrop';
 import { ClipCards } from './clips/ClipCards';
 import { HeadlineRows } from './news/HeadlineRows';
 import { Hero } from './Hero';
@@ -103,6 +105,7 @@ export function Home({
   startAdds = null,
   follow = null,
   onFollow,
+  dynamicBackground = true,
 }: {
   games: GameView[];
   /** Tiles that already have a stream. */
@@ -151,6 +154,8 @@ export function Home({
   /** Watch a Recommended today list in the multiview (ez-027). */
   follow?: ListFollow | null;
   onFollow?: (scope: ListScope) => void;
+  /** Settings › Dynamic background (ez-026). Off leaves the app's still one. */
+  dynamicBackground?: boolean;
 }) {
   useEffect(() => {
     onTitlePlayed?.();
@@ -480,7 +485,7 @@ export function Home({
         onJump={jump}
       />
       {hero ? (
-        <div className="st-top">
+        <div className="st-top" {...sceneAttrs(sceneOf(hero.game))}>
           <div className="feat-wrap rise d1">
             <div className="hero-card">
               <Hero
@@ -630,5 +635,16 @@ export function Home({
       ) : null}
     </main>
   );
-  return <ItemMenuHost>{page}</ItemMenuHost>;
+  return (
+    <>
+      {dynamicBackground && (
+        <Backdrop
+          page={mainRef}
+          top={pageScene(hero?.game, sportBoard, sport !== 'all', playing)}
+          locked={sport !== 'all'}
+        />
+      )}
+      <ItemMenuHost>{page}</ItemMenuHost>
+    </>
+  );
 }

@@ -61,24 +61,9 @@ import type { PadAction } from './lib/input/gamepad';
 import { glyphFor } from './lib/input/activeInput';
 import { ControllerHints } from './components/ControllerHints';
 import { usePlaybackLife } from './lib/usePlaybackLife';
+import { usePrefersReducedMotion } from './lib/useReducedMotion';
 import type { Command, DisplayMode, GameView, LinearChannel, Settings, UiSnapshot } from './types';
 import { publishNewsArt } from './lib/newsArtStore';
-
-function usePrefersReducedMotion(): boolean {
-  const query =
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(prefers-reduced-motion: reduce)')
-      : null;
-  const forced = typeof location !== 'undefined' && new URLSearchParams(location.search).get('rm') === '1';
-  const [rm, setRm] = useState<boolean>(forced || !!query?.matches);
-  useEffect(() => {
-    if (!query || forced) return;
-    const on = () => setRm(query.matches);
-    query.addEventListener?.('change', on);
-    return () => query.removeEventListener?.('change', on);
-  }, [query, forced]);
-  return rm;
-}
 
 /** Wipe timing (mockup: 0.62 s shard pass, screen swaps at 0.3 s, gone by 0.72 s). */
 const WIPE_MID_MS = 300;
@@ -1359,6 +1344,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           news={snap.news}
           newsAt={snap.now}
           newsOnLive={settings.newsOnLive}
+          dynamicBackground={settings.dynamicBackground}
           triggers={
             input.active === 'pad'
               ? {

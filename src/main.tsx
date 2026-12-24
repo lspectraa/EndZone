@@ -6,6 +6,7 @@ import { applyTitlebarDataset } from './lib/titlebar';
 import { isMobileUi } from './mobile/boot';
 import './styles/fonts.css';
 import './theme/tokens.css';
+import './styles/backdrop.css';
 import './styles/app.css';
 import './styles/floodlight.css';
 import './styles/multiview.css';

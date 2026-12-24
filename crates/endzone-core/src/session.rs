@@ -183,6 +183,8 @@ pub struct Prefs {
     pub news_images_on_metered: bool,
     pub clip_playlists: Vec<String>,
     pub use_mpv_for_tuners: bool,
+    /// The Live page's background follows the games on it (ez-026). Off is the still one.
+    pub dynamic_background: bool,
     /// Manifests the user saved in Settings › Sources (kept in step with the add-on entries).
     /// Never shipped with the app.
     pub saved_addons: Vec<SavedAddon>,
@@ -285,6 +287,7 @@ impl Default for Prefs {
             news_images_on_metered: false,
             clip_playlists: vec![],
             use_mpv_for_tuners: false,
+            dynamic_background: true,
             saved_addons: vec![],
             favorite_sports: vec![],
             favorite_teams: vec![],
@@ -2113,6 +2116,20 @@ mod tests {
             DirectorConfig::default().priorities,
             "priority scores untouched"
         );
+    }
+
+    #[test]
+    fn the_dynamic_background_is_on_until_the_user_turns_it_off() {
+        assert!(Prefs::default().dynamic_background);
+        // Older settings files without the key keep the default.
+        let old: Prefs = serde_json::from_str(r#"{"masterVolume": 5}"#).unwrap();
+        assert!(old.dynamic_background);
+        let off = old
+            .patched(&serde_json::json!({ "dynamicBackground": false }))
+            .unwrap();
+        assert!(!off.dynamic_background);
+        let saved = serde_json::to_value(&off).unwrap();
+        assert_eq!(saved["dynamicBackground"], false);
     }
 
     #[test]

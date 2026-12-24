@@ -238,6 +238,57 @@
   --field-num: rgba(255, 255, 255, 0.85);
   --field-plate: rgba(5, 6, 8, 0.9);
   --field-rz: rgba(255, 82, 71, 0.32);
+  /* ez-026 AB-2 · the Live page's dynamic background. Locked colours from the round 3 drawing.
+     Floodlights over near-black, by slate state; `ice` is hockey's arena light. */
+  --bgd-base: #07080a;
+  --bgd-warm: rgba(255, 196, 110, 0.17);
+  --bgd-warm-pregame: rgba(255, 196, 110, 0.136);
+  --bgd-warm-quiet: rgba(255, 196, 110, 0.0595);
+  --bgd-cool: rgba(170, 210, 255, 0.07);
+  --bgd-cool-quiet: rgba(170, 210, 255, 0.021);
+  --bgd-ice-warm: rgba(190, 220, 255, 0.13);
+  --bgd-ice-warm-quiet: rgba(190, 220, 255, 0.0455);
+  --bgd-ice-cool: rgba(170, 210, 255, 0.12);
+  --bgd-ice-top: rgba(200, 228, 255, 0.07);
+  --bgd-band: rgba(255, 181, 71, 0.06);
+  --bgd-band-pregame: rgba(255, 181, 71, 0.041);
+  --bgd-band-quiet: rgba(255, 181, 71, 0.024);
+  /* edge glow with no team colours: amber, or grey on a quiet night (a live game's are its teams') */
+  --bgd-edge-away: rgba(217, 154, 69, 0.13);
+  --bgd-edge-home: rgba(232, 173, 94, 0.13);
+  --bgd-edge-quiet: rgba(58, 58, 56, 0.05);
+  /* light cones and lamps */
+  --bgd-cone-warm: #ffc46e;
+  --bgd-cone-pregame: #ffbf5e;
+  --bgd-cone-ice: #d6e8ff;
+  --bgd-cone-cool: #cfe2ff;
+  --bgd-lamp: #fff3d6;
+  --bgd-lamp-pregame: #ffe2b0;
+  --bgd-lamp-far: #fff1d2;
+  --bgd-mast: #1a1c22;
+  /* far plane: towers, upper deck, roof */
+  --bgd-tower: #15171c;
+  --bgd-tower-head: #262a32;
+  --bgd-bowl: #171a21;
+  --bgd-bowl-rim: #5a5f6b;
+  --bgd-bowl-tier: #343842;
+  --bgd-seats: #3a3e48;
+  --bgd-roof: #15181e;
+  --bgd-roof-rim: #4a4f5a;
+  --bgd-truss: #1c1f25;
+  /* field lines, by sport */
+  --bgd-turf: #f3efe6;
+  --bgd-court: #ffb48a;
+  --bgd-rink: #dcecff;
+  --bgd-rink-blue: #7fb8ff;
+  --bgd-rink-red: #ff6a62;
+  --bgd-diamond: #f1e6cf;
+  /* scrim under the page's text: centre, its edge, then the band behind the filters and headings */
+  --bgd-scrim-0: rgba(7, 8, 10, 0);
+  --bgd-scrim-1: rgba(7, 8, 10, 0.22);
+  --bgd-scrim-2: rgba(7, 8, 10, 0.06);
+  --bgd-scrim-3: rgba(7, 8, 10, 0.14);
+  --bgd-scrim-4: rgba(7, 8, 10, 0.08);
   --monogram-ink: #fff;
   /* type */
   --f-ui: 'EZ Geist', 'Geist', 'Inter', system-ui, sans-serif;

@@ -426,8 +426,8 @@ answer. A few needed a choice, and Spectra has not decided these.
 
 Open:
 
-- **Settings › Breaks & display on the phone** only has "Use mpv for MPEG-TS tuner streams", which does nothing
-  on Android. Should the phone leave the section out?
+- **"Use mpv for MPEG-TS tuner streams" on the phone** (Settings › Breaks & display) does nothing on Android.
+  Should the phone leave it out? The section itself stays: since ez-026 it also has Dynamic background.
 - **The text of Stream delay** says "you can also nudge it on the tile itself". On the phone that is Score sync
   in Controls. Should the phone have its own words?
 - **The desktop has some of the same gaps.** Two quick changes in Manage feeds undo each other and a refused one
@@ -436,3 +436,40 @@ Open:
   Live; the delay dial can't be turned with a mouse. They were left alone here. Should they be fixed too?
 - **The phone's keyboard.** Whether it covers the field you type in could not be checked without a phone. The
   Android project doesn't say how the window should resize.
+
+## Dynamic background: defaults to confirm (ez-026, 2026-12-24)
+
+Spectra locked the look ("AB-2 · Multi-plane architectural depth") and asked for a background that differs by
+sport and changes while the home page scrolls. The spec left the first seven rows open and gave a default for
+each. The others came up while building. Spectra has not decided any of them.
+
+| Question | Shipped default |
+|---|---|
+| Can it be turned off, or toned down? | On or off, in Settings › Breaks & display › Dynamic background. It starts on. Off is exactly the background from before. There is no intensity slider |
+| Whose colours are at the edges? | The two teams of the featured game in the section you are looking at. At the top of the page, the top event's |
+| What makes it change? | The section in the middle of the window: the top event, then each group in All games. The sections between those two keep the top event's |
+| Hockey | The cool arena light with rigs overhead, as drawn |
+| The marks on the horizon | Kept as drawn. Yard numbers, HALFWAY and the outfield distances are off-white at 26% and lean. CENTER COURT and CENTER ICE are smaller, upright and in the floor's colour at 18%; the spec's text has one style for all |
+| Battery saver on the phone | Only the system's reduced-motion setting is followed. The app does not read battery saver itself |
+| Multiview, News and Manage feeds | The still background, as before |
+| When exactly does it change? | When the next group fills more of the middle fifth of the window than the one before it, as the spec's text says. In the locked scroll picture for basketball it has already changed 87 px earlier |
+| The phone opens All games by status, not by league | The background follows the top game of each group, so it changes sport less often than on the desktop. Group by League goes league by league |
+| Games that are all over, and a day with none | The quiet look, lamps dimmed to 25%, on the field of the sport that was played. With no games at all it is a football field |
+| A team in navy, maroon or black | Brightened until it shows at the glow's 22%, with the same hue. Black uses the team's second colour |
+| A team in white | Toned down to a light grey, so small text on it keeps 4.5:1 |
+| No team colour in the feed | Amber on that side |
+| A sport the app does not know | The stadium without a field, amber on both sides |
+| Film grain | The app's own, as the spec asks. The locked pictures have none, so the app is evenly about 2% lighter than they are |
+
+Open:
+
+- **Should the phone go league by league however its list is grouped?** That is closer to the request, but the
+  background would then differ from the heading next to it.
+- **In a very tall window** the last group may never reach the middle, so its sport does not show at the
+  bottom of the page. Should the end of the page always belong to the last group?
+- **Small text on a line of the drawing.** Going by the average behind it, no text falls under its limit (4.5:1,
+  or 3:1 for headings) because of the background. Where one bright line crosses a small label, like the edge
+  of the roof behind "DEMO SLATE", the contrast on the line itself is lower, as in the locked pictures. Should
+  the lines be fainter there?
+- **Not tried on a phone:** how smooth it is, what it costs in battery and heat, and whether the phone's power
+  saving also asks for reduced motion (`docs/android.md`, items 39 to 42).

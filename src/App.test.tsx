@@ -2,13 +2,14 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { App } from './App';
+import { DEFAULT_SETTINGS } from './bridge';
 import { mockBridge, snapshot } from './test/fixtures';
 import type { SourcesState } from './types';
 
-async function setup(snap = snapshot()) {
+async function setup(snap = snapshot(), settings = DEFAULT_SETTINGS) {
   localStorage.removeItem('endzone.rail');
   localStorage.removeItem('endzone.liveBanner');
-  const bridge = mockBridge(snap);
+  const bridge = mockBridge(snap, settings);
   const user = userEvent.setup();
   render(<App bridge={bridge} />);
   await waitFor(() => expect(bridge.getSettings).toHaveBeenCalled());
@@ -174,6 +175,39 @@ describe('App shell', () => {
     await user.click(screen.getByRole('button', { name: /Quarry Hill wins/ }));
     expect(await screen.findByRole('dialog', { name: 'Story' })).toBeInTheDocument();
     expect(bridge.openNews).not.toHaveBeenCalled();
+  });
+});
+
+describe('dynamic background (ez-026)', () => {
+  const screens = () => screen.getByRole('navigation', { name: 'Screens' });
+
+  it('is behind the Live page only', async () => {
+    const { user } = await setup();
+    expect(document.querySelector('.bgd')).toBeNull();
+    await user.click(within(screens()).getByRole('button', { name: 'Live' }));
+    // Before the page, so the page is painted over it.
+    expect(document.querySelector('.bgd')?.compareDocumentPosition(screen.getByRole('main'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    await user.click(within(screens()).getByRole('button', { name: 'News' }));
+    expect(document.querySelector('.bgd')).toBeNull();
+  });
+
+  it('goes as soon as Settings turns it off', async () => {
+    const { user } = await setup();
+    await user.click(within(screens()).getByRole('button', { name: 'Live' }));
+    expect(document.querySelector('.bgd')).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(await screen.findByRole('tab', { name: /Breaks & display/ }));
+    await user.click(screen.getByRole('switch', { name: 'Dynamic background' }));
+    await waitFor(() => expect(document.querySelector('.bgd')).toBeNull());
+  });
+
+  it('stays off for someone who turned it off', async () => {
+    const { user } = await setup(snapshot(), { ...DEFAULT_SETTINGS, dynamicBackground: false });
+    await user.click(within(screens()).getByRole('button', { name: 'Live' }));
+    expect(screen.getByRole('main')).toHaveClass('home');
+    expect(document.querySelector('.bgd')).toBeNull();
   });
 });
 

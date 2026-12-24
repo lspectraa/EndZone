@@ -152,6 +152,7 @@ export const DEFAULT_SETTINGS: Settings = {
   clipPlaylists: [],
   youtubeKeyHint: 'not set',
   useMpvForTuners: false,
+  dynamicBackground: true,
   savedAddons: [],
   favoriteSports: [],
   favoriteTeams: [],

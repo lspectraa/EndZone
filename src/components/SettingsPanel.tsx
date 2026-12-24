@@ -19,6 +19,7 @@ import {
   type FavoriteTeam,
 } from '../lib/favorites';
 import { Dialog } from './Dialog';
+import { BACKDROP_TEXT } from '../lib/backdrop';
 import { BACK } from '../lib/backStack';
 import { Heading, KickerLine } from './Heading';
 import { TeamLogo } from './TeamLogo';
@@ -905,6 +906,12 @@ export function SettingsPanel({
               description="Experimental · opens a separate window"
               checked={s.useMpvForTuners}
               onChange={(on) => void save({ useMpvForTuners: on })}
+            />
+            <BigSwitch
+              label={BACKDROP_TEXT.setting}
+              description={BACKDROP_TEXT.settingNote}
+              checked={s.dynamicBackground}
+              onChange={(on) => void save({ dynamicBackground: on })}
             />
           </Box>
         </div>

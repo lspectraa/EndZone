@@ -5,6 +5,7 @@ import { MarqueeArt } from '../../components/live/MarqueeArt';
 import type { ChannelRow } from '../../components/live/ChannelGrid';
 import { ClipArt } from '../../components/clips/ClipArt';
 import { ADD_AT_START } from '../../lib/addAtStart';
+import { listAttrs } from '../../lib/backdrop';
 import { CLIP_TEXT, clipLine, clipName, type ClipStrip } from '../../lib/clips';
 import { dayListCount, type DayList } from '../../lib/dayLists';
 import type { FavoriteTeam } from '../../lib/favorites';
@@ -651,6 +652,7 @@ export function PhoneAllGames({
     now: c.snap.now,
     offSeason,
   });
+  const playing = c.snap.tiles.filter((t) => t.source);
   const cap = view.density === 'rows' ? GAME_LIST_CAP.phoneRows : GAME_LIST_CAP.phoneCards;
   const modes: { id: GroupMode; label: string }[] = [
     { id: 'league', label: 'League' },
@@ -738,7 +740,7 @@ export function PhoneAllGames({
         const looks = rowLooks(shown.map((g) => g.id));
         const cards = view.density === 'cards';
         return (
-          <section key={grp.key} className="m-gsec" aria-label={grp.title}>
+          <section key={grp.key} className="m-gsec" aria-label={grp.title} {...listAttrs(grp.games, playing)}>
             <h3 className="m-gsec-h">
               {grp.title} <small>{grp.games.length}</small>
             </h3>
