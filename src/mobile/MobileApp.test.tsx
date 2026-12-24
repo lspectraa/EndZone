@@ -1576,6 +1576,10 @@ describe('MobileApp phone audit (ez-025)', () => {
     const { user, nav, push } = await setup();
     await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // In steps, as time passes: in one jump the next message's own time would only start at its end.
+    const pass = (ms: number) => {
+      for (let t = 0; t < ms; t += 500) act(() => vi.advanceTimersByTime(500));
+    };
     try {
       // On screen before the Keep message comes: seen, so it does not come back later.
       push({ ...five(T0 + 24_000, [100, 70, 50, 40, 10]), ...engineSays(1, 'Tile 2 is back') });
@@ -1583,11 +1587,15 @@ describe('MobileApp phone audit (ez-025)', () => {
       push(promoted(engineSays(2, 'Tile 3 is back')));
       expect(screen.getByText(/^Director: EEE–HOM in/)).toBeInTheDocument();
       expect(screen.queryByText('Tile 3 is back')).toBeNull();
-      act(() => vi.advanceTimersByTime(8_000));
+      pass(7_500);
+      expect(screen.getByText(/^Director: EEE–HOM in/)).toBeInTheDocument();
+      pass(500);
       expect(screen.queryByText(/^Director:/)).toBeNull();
       expect(screen.queryByText('Tile 2 is back')).toBeNull();
       expect(screen.getByText('Tile 3 is back')).toBeInTheDocument();
-      act(() => vi.advanceTimersByTime(3_500));
+      pass(3_000);
+      expect(screen.getByText('Tile 3 is back')).toBeInTheDocument();
+      pass(500);
       expect(screen.queryByText('Tile 3 is back')).toBeNull();
     } finally {
       vi.useRealTimers();
