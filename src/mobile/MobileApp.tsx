@@ -1946,6 +1946,7 @@ export function MobileApp({
           tiles={snap.tiles}
           initialTab={settingsSection}
           closeLabel="Settings"
+          touch
           onChange={(s) => {
             settingsRef.current = s;
             setSettings(s);

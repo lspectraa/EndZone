@@ -519,11 +519,117 @@ describe('SettingsPanel', () => {
       expect(screen.getByRole('slider', { name: 'Delay for tile 2' })).toBeInTheDocument();
     });
 
+    it('on a phone, buttons make the steps the keys make (ez-025)', async () => {
+      const onNudgeDelay = vi.fn();
+      const { user } = open(DEFAULT_SETTINGS, {
+        tiles: tiles(),
+        onNudgeDelay,
+        touch: true,
+        initialTab: 'delay',
+      });
+      const knob = screen.getByRole('slider', { name: 'Delay for tile 1' });
+      const steps = within(screen.getByRole('group', { name: 'Change the delay for tile 1' }));
+      const step = (name: string) => steps.getByRole('button', { name });
+      expect(steps.getAllByRole('button').map((b) => b.textContent)).toEqual([
+        '−5 s',
+        '−0.5 s',
+        '+0.5 s',
+        '+5 s',
+      ]);
+      await user.click(step('+0.5 s'));
+      expect(onNudgeDelay).toHaveBeenLastCalledWith(0, 500);
+      await user.click(step('+5 s'));
+      expect(onNudgeDelay).toHaveBeenLastCalledWith(0, 5000);
+      expect(knob).toHaveAttribute('aria-valuenow', '11.5');
+      await user.click(step('−0.5 s'));
+      expect(onNudgeDelay).toHaveBeenLastCalledWith(0, -500);
+      await user.click(step('−5 s'));
+      await user.click(step('−5 s'));
+      // One second was left: it stops at 0, and there is nothing more to take away.
+      await user.click(step('−5 s'));
+      expect(onNudgeDelay).toHaveBeenLastCalledWith(0, -1000);
+      expect(knob).toHaveAttribute('aria-valuenow', '0');
+      expect(step('−5 s')).toBeDisabled();
+      expect(step('−0.5 s')).toBeDisabled();
+      expect(step('+0.5 s')).toBeEnabled();
+    });
+
+    it('the buttons wait while the tile follows its picture (ez-025)', async () => {
+      const onNudgeDelay = vi.fn();
+      const ts = tiles().map((t) => ({ ...t, delayLocked: false }));
+      const { user } = open(DEFAULT_SETTINGS, { tiles: ts, onNudgeDelay, touch: true, initialTab: 'delay' });
+      const steps = within(screen.getByRole('group', { name: 'Change the delay for tile 1' }));
+      for (const b of steps.getAllByRole('button')) expect(b).toBeDisabled();
+      await user.click(screen.getByRole('switch', { name: 'Follow picture (auto)' }));
+      for (const b of steps.getAllByRole('button')) expect(b).toBeEnabled();
+    });
+
+    it('the desktop keeps the dial, its keys and their text as they were (ez-025)', () => {
+      open(DEFAULT_SETTINGS, { tiles: tiles(), initialTab: 'delay' });
+      expect(screen.queryByRole('group', { name: /Change the delay/ })).toBeNull();
+      expect(document.querySelector('.knobwrap .desc')?.textContent).toBe(
+        'Stepped dial, 0.5 s detents; the arc shows 0–60 s and longer delays read m:ss (up to 10 min). ' +
+          '←/→ nudge 0.5 s, PgUp/PgDn 5 s, Home resets to 0.',
+      );
+      cleanup();
+      open(DEFAULT_SETTINGS, { initialTab: 'time' });
+      expect([...document.querySelectorAll('.set-stage .hint')].map((h) => h.textContent)).toEqual(
+        expect.arrayContaining([
+          '←/→ step 0.25 s, PgUp/PgDn 1 s.',
+          '←/→ step 1 s, PgUp/PgDn 5 s. 0 cuts without holding.',
+        ]),
+      );
+    });
+
     it('says so when no tile has a stream', async () => {
       const { user } = open(DEFAULT_SETTINGS, { tiles: [] });
       await user.click(tab('Stream delay'));
       expect(screen.getByText(/No tile has a stream yet/)).toBeInTheDocument();
       expect(screen.queryByRole('slider')).toBeNull();
+    });
+  });
+
+  describe('the open section’s tab on a phone (ez-025)', () => {
+    // The row of tabs is 344 px wide and each tab 100 px. jsdom does no layout of its own.
+    const ROW = { left: 16, right: 360 };
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        const row = this.parentElement;
+        if (this.getAttribute('role') !== 'tab' || !row)
+          return new DOMRect(ROW.left, 0, ROW.right - ROW.left);
+        const left = ROW.left + [...row.children].indexOf(this) * 100 - row.scrollLeft;
+        return new DOMRect(left, 0, 100, 44);
+      });
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    const shown = (name: string) => {
+      const { left, right } = tab(name).getBoundingClientRect();
+      return left >= ROW.left && right <= ROW.right;
+    };
+
+    it('is in view whole, also when half of it already was', async () => {
+      const { user } = open(DEFAULT_SETTINGS, { touch: true, initialTab: 'news' });
+      expect(shown('News & clips')).toBe(true);
+      await user.click(tab('Data'));
+      expect(shown('Data')).toBe(true);
+      cleanup();
+      // The fourth tab ends 56 px past the edge: a browser takes that for "in view".
+      const again = open(DEFAULT_SETTINGS, { touch: true });
+      expect(shown('Director')).toBe(false);
+      await again.user.click(tab('Director'));
+      expect(shown('Director')).toBe(true);
+      // Some of the next one shows, so the row looks like it goes on.
+      expect(tab('Baseball').getBoundingClientRect().left).toBeLessThan(ROW.right);
+    });
+
+    it('is left to the browser on the desktop', async () => {
+      const { user } = open(DEFAULT_SETTINGS, { initialTab: 'news' });
+      expect(screen.getByRole('tablist').scrollLeft).toBe(0);
+      await user.click(tab('Timing'));
+      expect(screen.getByRole('tablist').scrollLeft).toBe(0);
     });
   });
 

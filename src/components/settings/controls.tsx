@@ -206,7 +206,10 @@ export function Meter({
         >
           +{step}
         </button>
-        <span className="hint">{spec.hint}</span>
+        <span className="hint">
+          <span className="set-keys">{spec.keys}</span>
+          {spec.hint ? ` ${spec.hint}` : null}
+        </span>
       </div>
     </>
   );
@@ -252,17 +255,20 @@ function KnobSvg({ seconds }: { seconds: number }) {
 
 /**
  * Delay for one tile (role slider): ←/→ 0.5 s, PgUp/PgDn 5 s, Home back to 0. `onNudge` gets the
- * change in ms (the shell's `nudge_delay`). Disabled while the tile follows its picture.
+ * change in ms (the shell's `nudge_delay`). Disabled while the tile follows its picture. `steps`:
+ * the same steps as buttons, for a phone, which has no keys.
  */
 export function Knob({
   tileLabel,
   delayMs,
   disabled,
+  steps = false,
   onNudge,
 }: {
   tileLabel: string;
   delayMs: number;
   disabled: boolean;
+  steps?: boolean;
   onNudge: (deltaMs: number) => void;
 }) {
   const nudgeTo = (target: number) => {
@@ -280,7 +286,7 @@ export function Knob({
     else nudgeTo(0);
   };
   const s = delayMs / 1000;
-  return (
+  const dial = (
     <div
       className="knob-ctl"
       role="slider"
@@ -299,5 +305,25 @@ export function Knob({
         <small>{tileLabel.toUpperCase()}</small>
       </div>
     </div>
+  );
+  if (!steps) return dial;
+  return (
+    <>
+      {dial}
+      <div className="inrow knob-steps" role="group" aria-label={`Change the delay for ${tileLabel}`}>
+        {[-5000, -500, 500, 5000].map((d) => (
+          <button
+            key={d}
+            type="button"
+            className="fbtn sm"
+            disabled={disabled || (d < 0 ? delayMs <= 0 : delayMs >= DELAY_MAX_MS)}
+            onClick={() => nudgeTo(delayMs + d)}
+          >
+            {d < 0 ? '−' : '+'}
+            {Math.abs(d) / 1000} s
+          </button>
+        ))}
+      </div>
+    </>
   );
 }

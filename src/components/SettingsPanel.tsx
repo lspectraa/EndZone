@@ -60,6 +60,8 @@ interface Props {
   initialTab?: SectionId;
   /** Where the back button returns to (the phone UI returns to its Settings list). */
   closeLabel?: string;
+  /** On a phone: buttons for the delay dial, which only answers keys, and the open tab in view. */
+  touch?: boolean;
   onChange: (s: Settings) => void;
   onClose: () => void;
   /** Opens Manage feeds (the news list lives there, not in this panel). */
@@ -351,15 +353,20 @@ function TimingMeter({
   );
 }
 
+/** How much of the next section's tab stays in view on the phone (px). */
+const TAB_PEEK = 48;
+
 /** One tile's delay: tile radios, the knob and the follow-picture switch. */
 function StreamDelay({
   tiles,
   games,
+  touch,
   onNudgeDelay,
   onFollowPicture,
 }: {
   tiles: TileView[];
   games: GameView[];
+  touch: boolean;
   onNudgeDelay?: Props['onNudgeDelay'];
   onFollowPicture?: Props['onFollowPicture'];
 }) {
@@ -425,6 +432,7 @@ function StreamDelay({
           tileLabel={`tile ${tile.index + 1}`}
           delayMs={delayMs}
           disabled={following}
+          steps={touch}
           onNudge={(d) => {
             setShown({ tile: tile.index, ms: delayMs + d, follow: false });
             onNudgeDelay?.(tile.index, d);
@@ -432,8 +440,8 @@ function StreamDelay({
         />
         <div>
           <p className="desc">
-            Stepped dial, 0.5 s detents; the arc shows 0–60 s and longer delays read m:ss (up to 10 min). ←/→
-            nudge 0.5 s, PgUp/PgDn 5 s, Home resets to 0.
+            Stepped dial, 0.5 s detents; the arc shows 0–60 s and longer delays read m:ss (up to 10 min).{' '}
+            <span className="set-keys">←/→ nudge 0.5 s, PgUp/PgDn 5 s, Home resets to 0.</span>
           </p>
           <BigSwitch
             label="Follow picture (auto)"
@@ -465,6 +473,7 @@ export function SettingsPanel({
   reducedMotion = false,
   initialTab = 'data',
   closeLabel = 'Live',
+  touch = false,
   onChange,
   onClose,
   onManageFeeds,
@@ -534,6 +543,17 @@ export function SettingsPanel({
   const [enter] = useState(!reducedMotion);
   const [panelKey, setPanelKey] = useState(0);
   const tabRefs = useRef<Partial<Record<SectionId, HTMLButtonElement | null>>>({});
+  // On the phone the sections are a row that scrolls sideways. A browser leaves a tab that is partly
+  // in view where it is, so bring the open one in whole, with some of its neighbour.
+  useEffect(() => {
+    const el = touch ? tabRefs.current[tab] : null;
+    const row = el?.parentElement;
+    if (!el || !row) return;
+    const at = el.getBoundingClientRect();
+    const view = row.getBoundingClientRect();
+    if (at.right + TAB_PEEK > view.right) row.scrollLeft += at.right + TAB_PEEK - view.right;
+    else if (at.left - TAB_PEEK < view.left) row.scrollLeft -= view.left - at.left + TAB_PEEK;
+  }, [touch, tab]);
 
   const save = async (patch: Partial<Settings>) => {
     setErr(null);
@@ -901,6 +921,7 @@ export function SettingsPanel({
             <StreamDelay
               tiles={tiles}
               games={games}
+              touch={touch}
               onNudgeDelay={onNudgeDelay}
               onFollowPicture={onFollowPicture}
             />

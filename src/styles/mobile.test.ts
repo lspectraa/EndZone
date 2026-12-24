@@ -260,3 +260,64 @@ describe('phone stylesheet: Live (ez-025)', () => {
     });
   });
 });
+
+describe('phone stylesheet: Settings (ez-025)', () => {
+  const SET = "[data-ui='mobile'] .m-app .set-screen";
+  const SIDEWAYS = "[data-ui='mobile'] .m-app:is([data-rail='1'], [data-landscape='1']) .set-screen";
+  const settings = read('settings.css');
+
+  it('no desktop line runs through the text or past the edge, where the page would scroll sideways', () => {
+    // Both are there on the desktop: beside the menu, and after a section's title.
+    expect(rule(settings, '.set-screen::after').content).toBe("''");
+    expect(rule(read('app.css'), '.eh .ln::after').content).toBe("''");
+    expect(rule(phone, `${SET}::after`).display).toBe('none');
+    expect(rule(phone, `${SET} .ph-head .eh .ln::after`).display).toBe('none');
+  });
+
+  it('leaves out the desktop menu’s numbers and the keys', () => {
+    for (const part of ['.set-menu button .n', '.ph-head .kick', '.set-keys'])
+      expect(rule(phone, `${SET} ${part}`).display, part).toBe('none');
+  });
+
+  it('the delay dial has the page’s width, and its text beside it only sideways', () => {
+    expect(rule(phone, `${SET} .knobwrap`)['grid-template-columns']).toBe('minmax(0, 1fr)');
+    expect(rule(phone, `${SIDEWAYS} .knobwrap`)['grid-template-columns']).toBe('270px minmax(0, 1fr)');
+  });
+
+  it('sideways, the way back and the sections share one line', () => {
+    expect(rule(phone, `${SIDEWAYS} .set-side`)['flex-direction']).toBe('row');
+  });
+
+  it.each([
+    ['.fbtn', 'min-height'],
+    ['.inp', 'height'],
+    ['.chips button', 'height'],
+    ['.rm-btn', 'min-height'],
+    ['.bigsw', 'height'],
+    ['.src-sw', 'height'],
+    ['.src-ib', 'height'],
+  ])('%s takes presses over at least 44 px', (control, size) => {
+    const look = rule(phone, `${SET} ${control}`);
+    // A border is outside the box a touch area is measured from.
+    const border = control === '.src-ib' ? 2 : 0;
+    const area = parseFloat(rule(phone, `${SET} ${control}::after`).inset ?? '0');
+    expect(parseFloat(look[size] ?? '0') - border - 2 * area).toBeGreaterThanOrEqual(44);
+  });
+
+  it('the switches draw their shape behind the button, with room for the focus ring', () => {
+    for (const sw of ['.bigsw', '.src-sw']) {
+      expect(rule(settings, `.set-screen ${sw}`)['clip-path'], sw).toMatch(/^polygon/);
+      // Clipping the button would clip its touch area with it.
+      expect(rule(phone, `${SET} ${sw}`)['clip-path'], sw).toBe('none');
+      // styles/controller.css draws its ring in the same ::before, with three classes, one element
+      // and the ::before: without `button` that would win, and leave a ring with no switch in it.
+      expect(rule(phone, `${SET} button${sw}::before`), sw).toMatchObject({
+        'clip-path': 'none',
+        transform: 'skewX(-15deg)',
+      });
+    }
+    expect(rule(phone, `${SET} button:is(.bigsw, .src-sw):focus-visible::before`).outline).toBe(
+      'var(--ring-w) solid var(--focus)',
+    );
+  });
+});

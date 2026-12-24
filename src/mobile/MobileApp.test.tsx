@@ -1912,4 +1912,19 @@ describe('MobileApp phone audit (ez-025)', () => {
       vi.useRealTimers();
     }
   });
+
+  it('Settings › Stream delay can be set by touch', async () => {
+    const { user, bridge } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: /Stream delay/ }),
+    );
+    const steps = await screen.findByRole('group', { name: 'Change the delay for tile 1' });
+    const later = within(steps).getByRole('button', { name: '+5 s' });
+    // The delay follows the picture until the switch hands it over. The dial itself answers keys only.
+    expect(later).toBeDisabled();
+    await user.click(screen.getByRole('switch', { name: 'Follow picture (auto)' }));
+    await user.click(later);
+    expect(commands(bridge)).toContainEqual({ type: 'nudge_delay', tile: 0, delta_ms: 5_000 });
+  });
 });
