@@ -14,7 +14,7 @@
   pointer-events: none;
   --bgd-fade: 520ms;
   --bgd-ease: cubic-bezier(0.4, 0, 0.2, 1);
-  /* How far the planes move with the page (`--scroll`, set by Backdrop.tsx) before they rest. */
+  /* How far the planes move with the page before they rest: `--scroll`, on `.bgd-sports`. */
   --bgd-far-k: -0.015;
   --bgd-far-max: -9px;
   --bgd-rig-k: -0.04;
@@ -33,6 +33,7 @@
   --bgd-rig-max: -12px;
 }
 
+.bgd-sports,
 .bgd-layer,
 .bgd-light,
 .bgd-plane,
@@ -155,6 +156,13 @@
 .bgd-far,
 .bgd-rig {
   will-change: transform;
+}
+/*
+ * `--scroll` changes on every frame of a scroll, so it reaches the planes and nothing else. If the
+ * light's gradients inherited it, or the veil's grain, the browser would draw them again each time.
+ */
+.bgd-plane > * {
+  --scroll: 0px;
 }
 
 /* far: towers, upper deck, roof or trusses, markers on the horizon */

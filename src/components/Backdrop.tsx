@@ -85,6 +85,7 @@ export function Backdrop({
   /** One league is picked: `top` stays wherever the page is scrolled. */
   locked?: boolean;
 }) {
+  /** The sport layers. It carries `--scroll`, which the veil must not see (backdrop.css). */
   const root = useRef<HTMLDivElement>(null);
   const still = usePrefersReducedMotion();
   const [view, setView] = useState(() => firstView(top));
@@ -168,10 +169,12 @@ export function Backdrop({
   }, [page, still]);
 
   return (
-    <div ref={root} className="bgd" aria-hidden="true">
-      {view.layers.map((layer, i) => (
-        <Layer key={layer.id} {...layer} on={layer.id === view.on} under={view.layers[i + 1]?.id} />
-      ))}
+    <div className="bgd" aria-hidden="true">
+      <div ref={root} className="bgd-sports">
+        {view.layers.map((layer, i) => (
+          <Layer key={layer.id} {...layer} on={layer.id === view.on} under={view.layers[i + 1]?.id} />
+        ))}
+      </div>
       <div className="bgd-veil" />
     </div>
   );
