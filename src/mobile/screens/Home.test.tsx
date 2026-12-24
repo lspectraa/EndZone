@@ -68,12 +68,6 @@ describe('phone Home: the featured game', () => {
     const hero = show(snapshot({ games, tiles }));
     expect(hero).toHaveAccessibleName(/BBB/);
     expect(within(hero).queryByText('Two-minute drill')).toBeNull();
-    const worth = screen.getByRole('region', { name: /Worth a look/ });
-    expect(
-      within(worth)
-        .getAllByText(/^Details for /)
-        .map((el) => el.textContent),
-    ).toEqual(['Details for CCC away at CCC home', 'Details for AAA away at AAA home']);
   });
 
   it('is a game that is on, ahead of an upcoming game with a better place', () => {

@@ -292,11 +292,11 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   a new token set. Fonts are bundled under `src/assets/fonts/` (SIL OFL).
 - **Live.** The Endline LIVE title, a sport-themed hero (team-colour split, motif, situation
   bar, logo slots, big scores) beside a stat-only story, then On the multiview, a sideways
-  channel grid, Worth a look, Your teams, Recommended today, Clips and all games. One filter bar drives
+  channel grid, Your teams, Recommended today, Clips and all games. One filter bar drives
   the hero, the channels, Recommended today and the games. The hero is the featured tile's game
   while that tile plays a stream, else the core's top game, else, with nothing on, the best game of
-  the next day that has any, with its matchup (ez-023); Worth a look and Recommended today
-  follow the same order (`GameView.topRank`, ADR-017).
+  the next day that has any, with its matchup (ez-023); Recommended today follows the same order
+  (`GameView.topRank`, ADR-017).
   The director's order is not shown as a score.
 - **Recommended today (ez-021).** `dayLists` (`src/lib/dayLists.ts`) splits today's board into On now
   (every live status) and the later parts of the day by local start time. It only groups; the order

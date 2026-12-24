@@ -181,12 +181,12 @@ in `src/lib/liveConfig.ts`. Flip the flag; don't fork the screen.
 
 | | Question | Flag | Mockup default |
 |---|---|---|---|
-| a | Worth a look sits above Your teams | `LIVE_SECTION_ORDER` | worth, then teams |
+| a | Worth a look sits above Your teams | - | **Closed 2026-12-24 (ez-029).** Spectra had the section removed: Recommended today (ez-021) covers it |
 | b | What you missed starts collapsed on desktop | `MISSED_COLLAPSED_BY_DEFAULT` | collapsed on desktop and phone. A saved toggle still wins |
 | c | The status chip does not change the hero | `STATUS_CHIP_FILTERS_HERO` | `false`. Sport and conference still filter the hero |
 | d | A channel's Live and Next rows come from today's games | `CHANNEL_SCHEDULE_SOURCE` | `games_feed`, matched on `GameView.broadcasts`. `off` hides the rows |
 | e | Desktop "Show N more" caps | `GAME_LIST_CAP` | 8 cards, 8 rows. Phone 4 and 6 |
-| f | Section order under the hero | `LIVE_SECTION_ORDER` | multiview, channels, worth, teams, missed, games. The hero stays under the filter bar |
+| f | Section order under the hero | `LIVE_SECTION_ORDER` | multiview, channels, teams, missed, games. The hero stays under the filter bar |
 | g | Sport tab labels | `SPORT_TAB_LABELS` | All, CFB, Pro FB, CBB, Pro BB, Hockey, Soccer, Baseball |
 | h | Add at kickoff. On the page since ez-020 as **Add at game start**, for every sport | `WATCH_LATER_AUTO_ADD` | on. Uses a free tile. If every tile is busy, a toast; it does not replace a busy tile and it does not join tile 5. Remind me, which the mockup shows beside it, is not built |
 

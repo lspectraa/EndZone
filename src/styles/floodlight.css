@@ -1097,89 +1097,6 @@
   font-size: 12.5px;
   padding-bottom: 4px;
 }
-/* ----- picks ----- */
-.recs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 26px;
-}
-.rec {
-  position: relative;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 6px 10px;
-  padding: 14px 14px 12px;
-  background: var(--surf);
-  border: 1px solid var(--line);
-  clip-path: var(--cut);
-  overflow: hidden;
-  isolation: isolate;
-  transition: transform calc(var(--k) * 0.25s) var(--ease);
-}
-.rec::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  top: 0;
-  bottom: 0;
-  left: -20%;
-  width: 56%;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--a) 40%, transparent), transparent);
-  transform: skewX(-18deg);
-}
-.rec:hover,
-.rec:focus-within {
-  transform: translateY(-3px);
-}
-.rec .why {
-  grid-column: 1 / -1;
-  min-height: 24px;
-}
-.rec .rows {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.rec .ln {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font: 900 22px/1 var(--f-disp);
-}
-.rec .ln .n {
-  font: 800 22px var(--f-num);
-  margin-left: auto;
-  min-width: 30px;
-  text-align: right;
-}
-.rec .ln.trail {
-  color: var(--mut);
-}
-.rec small {
-  grid-column: 1 / -1;
-  color: var(--mut);
-  font: 500 11.5px var(--f-num);
-}
-.rec .act {
-  grid-row: 2;
-  grid-column: 2;
-  align-self: end;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-}
-.rec.is-picked {
-  background: var(--paper);
-  color: var(--on-paper);
-}
-.rec.is-picked .ln.trail,
-.rec.is-picked small,
-.rec.is-picked .sel {
-  color: var(--on-paper-mut);
-}
-
 /* ----- all games ----- */
 .note-in {
   font-size: 12px;
@@ -1496,22 +1413,16 @@
   border-color: var(--ink);
 }
 .gc.is-picked .sel:hover,
-.gc.is-picked .sel:focus-within,
-.rec.is-picked .sel:hover,
-.rec.is-picked .sel:focus-within {
+.gc.is-picked .sel:focus-within {
   color: var(--on-paper-amber);
 }
 .gc.is-picked .sel:hover input,
-.gc.is-picked .sel:focus-within input,
-.rec.is-picked .sel:hover input,
-.rec.is-picked .sel:focus-within input {
+.gc.is-picked .sel:focus-within input {
   border-color: var(--on-paper-amber);
   background: transparent;
 }
 .gc.is-picked .sel:hover input:checked,
-.gc.is-picked .sel:focus-within input:checked,
-.rec.is-picked .sel:hover input:checked,
-.rec.is-picked .sel:focus-within input:checked {
+.gc.is-picked .sel:focus-within input:checked {
   background: var(--amber);
   border-color: var(--shadow-hard);
 }

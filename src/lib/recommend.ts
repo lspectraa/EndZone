@@ -1,17 +1,7 @@
 import type { GameView, Sport } from '../types';
 
-/**
- * A game worth putting on. The core's top-game ranking orders them (`topRank`).
- * The director's FeatureScore chooses the featured tile; this list does not.
- */
-export interface Recommended {
-  game: GameView;
-  /** Short, from the scoreboard only. */
-  reason: string;
-}
-
+/** Below this a game is a rout, and it leads only by its place in the core's order. */
 const FLOOR = 24;
-const LIMIT = 4;
 
 /** Points that count as one score. Baseball, hockey and soccer treat a single run or goal that way. */
 function oneScore(sport: Sport | undefined): number {
@@ -121,36 +111,20 @@ export function inRankOrder(games: readonly GameView[]): GameView[] {
 }
 
 /**
- * The game to lead with: the first one on offer in the core's order. When no game has a place
- * (an older snapshot, the browser preview), it is the top recommendation. ADR-017: there is no
- * floor here, so a favorite team's rout can lead. See docs/adrs/017-top-game-ranking.md.
+ * The game to lead with: the first one on offer in the core's order. ADR-017: there is no floor
+ * here, so a favorite team's rout can lead. See docs/adrs/017-top-game-ranking.md. When no game has
+ * a place (an older snapshot, the browser preview), the closest one leads, a ranked team gets a
+ * small bump, and a rout does not lead.
  */
 export function topGame(games: GameView[]): GameView | null {
-  const first = inRankOrder(games).find(onOffer);
+  const offered = inRankOrder(games).filter(onOffer);
+  const first = offered[0];
   if (first?.topRank != null) return first;
-  return recommendGames(games, new Set(), 1)[0]?.game ?? null;
-}
-
-/**
- * Live games to offer first, in the core's order (`topRank`). Without places, a tied or
- * one-score game leads and a ranked team gets a small bump. A rout, a commercial, and a game
- * that just came back until its next commercial check stay off the list. Games already on a
- * tile are left out.
- */
-export function recommendGames(
-  games: GameView[],
-  exclude: ReadonlySet<string> = new Set(),
-  limit = LIMIT,
-): Recommended[] {
-  const ranked = games
-    .filter((g) => onOffer(g) && !exclude.has(g.id))
+  const [best] = offered
     .map((game) => ({ game, score: interest(game) }))
     .filter((row) => row.score >= FLOOR)
-    .sort((a, b) => place(a.game) - place(b.game) || b.score - a.score || a.game.id.localeCompare(b.game.id));
-  return ranked.slice(0, limit).map((row) => {
-    const margin = Math.abs(row.game.awayScore - row.game.homeScore);
-    return { game: row.game, reason: reasonFor(row.game, margin, oneScore(row.game.sport)) };
-  });
+    .sort((a, b) => b.score - a.score || a.game.id.localeCompare(b.game.id));
+  return best?.game ?? null;
 }
 
 /** Told when Watch is pressed on a game that is not actually in play. */

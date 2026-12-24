@@ -15,7 +15,6 @@ import { capGroup, groupBy, groupControlLabel, type GroupMode } from '../../lib/
 import { GAME_LIST_CAP, RECOMMENDED_TODAY, SPORT_TAB_LABELS } from '../../lib/liveConfig';
 import type { LiveFilters } from '../../lib/liveFilters';
 import type { Density } from '../../lib/livePrefs';
-import type { Recommended } from '../../lib/recommend';
 import { rowLooks } from '../../lib/thumb/looks';
 import { PHONE_ART } from '../../lib/thumb/sizes';
 import type { ListFollow } from '../../lib/useFollowList';
@@ -149,7 +148,6 @@ function StarBtn({ team, g, c }: { team: GameView['home']; g: GameView; c: LiveC
 const JUMP_TODAY = 'm-sec-today';
 const JUMP_CLIPS = 'm-sec-clips';
 const JUMPS: { id: string; label: string }[] = [
-  { id: 'm-sec-worth', label: 'Worth a look' },
   { id: 'm-sec-teams', label: 'Your teams' },
   { id: JUMP_TODAY, label: RECOMMENDED_TODAY.title },
   { id: JUMP_CLIPS, label: CLIP_TEXT.title },
@@ -355,55 +353,8 @@ export function PhoneChannels({
 }
 
 // ---------------------------------------------------------------------------------------------
-// Worth a look · Your teams · Recommended today
+// Your teams · Recommended today
 // ---------------------------------------------------------------------------------------------
-
-function MiniTeams({ g }: { g: GameView }) {
-  const held = !!g.scorePending || g.status === 'scheduled';
-  const ln = (t: GameView['home'], n: number, o: number) => (
-    <span className={`ln${!held && n < o ? ' trail' : ''}`}>
-      <TeamLogo team={t} size={22} />
-      <b>{t.abbr}</b>
-      <s>{held ? '–' : n}</s>
-    </span>
-  );
-  return (
-    <span className="m-wteams">
-      {ln(g.away, g.awayScore, g.homeScore)}
-      {ln(g.home, g.homeScore, g.awayScore)}
-    </span>
-  );
-}
-
-export function PhoneWorth({ picks, c }: { picks: readonly Recommended[]; c: LiveCtx }) {
-  if (picks.length === 0) return null;
-  return (
-    <section className="m-lsec" id="m-sec-worth" aria-labelledby="m-worth-h">
-      <h2 id="m-worth-h" className="m-cardh">
-        Worth a look <small>close games and ranked matchups</small>
-      </h2>
-      <ul className="m-worth">
-        {picks.map(({ game: g, reason }) => (
-          <li key={g.id} className={c.selected.has(g.id) ? 'picked' : undefined}>
-            <div className="m-worth-h">
-              {reason ? <span className="m-tag am">{reason}</span> : <span />}
-              <SelectBox g={g} c={c} />
-            </div>
-            <button type="button" className="m-worth-b" onClick={() => c.a.onDetails(g)}>
-              <MiniTeams g={g} />
-              <small>
-                {g.scorePending ? '' : g.clockLabel}
-                {!g.scorePending && g.situationLabel ? ` · ${g.situationLabel}` : ''}
-              </small>
-              <span className="sr-only">Details for {matchName(g)}</span>
-            </button>
-            <GameAction g={g} c={c} />
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 function gameForTeam(team: FavoriteTeam, games: readonly GameView[]): GameView | undefined {
   return games.find((g) => {
