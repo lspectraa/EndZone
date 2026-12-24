@@ -151,7 +151,7 @@ pub struct Leader {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Timeline {
     ScoringPlays {
         plays: Vec<ScoringPlay>,
@@ -1693,6 +1693,21 @@ mod tests {
         );
         assert_eq!(d.linescore[0].abbr, "BOS");
         assert_eq!(d.linescore[1].abbr, "DET");
+    }
+
+    /// The UI reads camelCase names (`src/types.ts`), the fields inside a timeline too.
+    #[test]
+    fn timeline_fields_reach_the_ui_in_camel_case() {
+        let runs = Timeline::Runs {
+            runs: Vec::new(),
+            lead_changes: 7,
+            ties: 3,
+        };
+        let sent = serde_json::to_value(&runs).unwrap();
+        assert_eq!(
+            sent,
+            serde_json::json!({ "kind": "runs", "runs": [], "leadChanges": 7, "ties": 3 })
+        );
     }
 
     #[test]
