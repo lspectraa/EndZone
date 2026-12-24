@@ -2,6 +2,18 @@
 
 All notable changes to EndZone. Dates are UTC.
 
+## [Unreleased] — A background that follows what is on (ez-026, 2026-12-24)
+
+- **The Live page has a stadium behind it:** floodlights, the upper deck, and a field or court drawn for the
+  sport. Football, basketball, hockey, soccer and baseball each have their own. The two teams' colours glow
+  softly at the left and right edges. A game still to come is warmer and dimmer, and a quiet night is nearly dark.
+- **It changes as you scroll.** The page starts on the top event. When another league's games reach the middle
+  of the window, the background fades to their sport. With one league picked it stays on that league.
+- **Some depth.** The stands and the lights move a little as you start to scroll, half as much on the phone.
+  With reduced motion on nothing moves, and the sport changes at once.
+- **Settings › Breaks & display › Dynamic background** turns it off, which leaves the background as it was.
+- Multiview, News and Settings look the same as before.
+
 ## [Unreleased] — Phone bug audit and polish (ez-025, 2026-12-24)
 
 The whole phone app was checked, upright and sideways. Nothing here was tried on a real phone yet.

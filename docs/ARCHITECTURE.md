@@ -318,6 +318,21 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   `LEAGUE_FALLBACK_NAMES` (`src/lib/liveConfig.ts`). Followed leagues (`followedTabs`: favorite
   sports and extra scoreboards, plus the college board while no sport is picked, as that is what
   the ESPN adapter polls) with no games today show an "off" chip and a collapsed strip.
+- **Dynamic background (ez-026).** The picture behind the Live page, on desktop and phone, in
+  inline SVG and CSS. `src/lib/backdrop.ts` has the rules and no DOM: a game gives a scene (sport,
+  slate state, two edge colours), `featuredGame` picks the game a list stands for by the hero's own
+  rule, and `showScene` keeps it to two layers. The hero and every group in All games say what they
+  are about with `data-bg-*` (`sceneAttrs`, `listAttrs`). `src/components/Backdrop.tsx` watches
+  them with one IntersectionObserver on the middle fifth of the window: the section with most of it
+  wins, and a near tie keeps the current one. The new layer fades in over the old one, which is
+  hidden once it is covered. With one league picked there is no observer. `BackdropArt.tsx` draws
+  the three planes. The strengths are in `src/styles/backdrop.css`, the colours are the `--bgd-*`
+  tokens, and the reduced-motion rules are in `app.css`, which loads after it. The scroll position
+  (`--scroll`) is on the sport layers only and stops at the planes, because the browser draws
+  anything with a gradient or the grain again when it inherits a new one. `glowColor` changes a
+  team's colour in two cases: a dark one is brightened until it shows, and white is toned down so
+  small text keeps 4.5:1. `Settings.dynamicBackground` (core `Prefs::dynamic_background`, on by
+  default) turns it off, and then nothing of it is rendered.
 - **Add at game start (ez-020).** A scheduled game's sheet (desktop and phone) and its right-click
   menu (desktop) offer it while `WATCH_LATER_AUTO_ADD` is on. The rules are in
   `src/lib/addAtStart.ts`; `src/lib/useAddAtStart.ts` runs them on each snapshot, for `App` and
