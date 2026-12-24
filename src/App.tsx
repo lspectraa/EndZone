@@ -3,6 +3,7 @@ import { createBridge, DEFAULT_SETTINGS, type Bridge } from './bridge';
 import { previewParams } from './bridge/browser';
 import { Dock, DockStrip, type AudioReadout, type DockMenu } from './components/Dock';
 import { FeedStatus } from './components/FeedStatus';
+import { FollowBar } from './components/FollowBar';
 import type { Quality } from './lib/multiview';
 import { Home } from './components/Home';
 import { Rail } from './components/Rail';
@@ -31,7 +32,10 @@ import type { CapturedFrame } from './players';
 import { freeTiles } from './lib/addAtStart';
 import { showsOnHome } from './lib/boards';
 import { gameOpener } from './lib/gameOpener';
+import type { ListScope } from './lib/followList';
+import { DAY_LIST_CAP } from './lib/liveConfig';
 import { useAddAtStart } from './lib/useAddAtStart';
+import { useFollowList, type ListFollow } from './lib/useFollowList';
 import { useLinearChannels } from './lib/useLinearChannels';
 import { gameOff, matchup } from './lib/format';
 import { gameLeagueName } from './lib/sportTabs';
@@ -260,7 +264,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   const gameFullscreen = gameLayout && screen === 'watch';
   const dock = useDockState({
     autoHide: !frozen,
-    menuOpen: menu != null || sheet || swap != null,
+    menuOpen: (menu != null && menu !== 'follow') || sheet || swap != null,
     overlay: gameFullscreen,
   });
   const dockMemory = useRef<{ collapsed: boolean; up: boolean } | null>(null);
@@ -637,13 +641,33 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     layoutPref ??
     autoBoard(snap?.tiles ?? [], snap?.featured ?? null, [], snap?.autoStyle, snap?.autoOn).layout;
   /** Add at game start (ez-020): a free tile of the picked layout. Auto grows up to the whole board. */
+  const freeHere = (s: UiSnapshot, placed: ReadonlySet<number>) =>
+    freeTiles(s.tiles, placed, layoutPref ? layoutInfo(layoutPref).tiles : MAX_DESKTOP_TILES);
+  const followRef = useRef<ListFollow | null>(null);
   const startAdds = useAddAtStart({
     snap,
     opener,
-    free: (s, placed) =>
-      freeTiles(s.tiles, placed, layoutPref ? layoutInfo(layoutPref).tiles : MAX_DESKTOP_TILES),
+    free: (s, placed) => (followRef.current ? followRef.current.spare(s, placed) : freeHere(s, placed)),
     toast,
   });
+  /** Watch a Recommended today list (ez-027), on the same tiles. */
+  const follow = useFollowList({
+    snap,
+    bridge,
+    opener,
+    favorites: settings.favoriteTeams,
+    cap: DAY_LIST_CAP.desktop,
+    clock: () => Date.now(),
+    free: freeHere,
+    startAdds,
+    toast,
+  });
+  followRef.current = follow;
+  const pickList = (scope: ListScope | null) => {
+    setMenu(null);
+    if (scope) follow.start(scope);
+    else follow.stop();
+  };
   const setLayout = useCallback(
     (id: NamedLayout | 'auto') => {
       setMenu(null);
@@ -823,7 +847,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   }, []);
   const openMenu = useCallback(
     (m: DockMenu) => {
-      if (m && !dock.up) {
+      if (m && m !== 'follow' && !dock.up) {
         if (gameFullscreen) dock.poke();
         else dock.setCollapsed(false);
       }
@@ -831,6 +855,10 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     },
     [dock, gameFullscreen],
   );
+
+  const board = multiviewState(snap?.tiles ?? [], sourceCount);
+  const listMenuAt = useRef<'list' | 'follow'>('list');
+  listMenuAt.current = follow.followed || board.kind === 'noGames' ? 'follow' : 'list';
 
   const syncIndex = selected ?? snap?.featured ?? null;
   const syncTile = snap?.tiles.find((t) => t.index === syncIndex) ?? null;
@@ -1037,7 +1065,12 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
         }
       } else if (k === '?') setSheet(true);
       else if (k === 'q') openMenu(menu === 'quality' ? null : 'quality');
-      else if (k === 'c') setCc((on) => !on);
+      else if (k === 'l') {
+        if (screen !== 'watch') return;
+        // Under the follow bar while it shows. With no games on there is no control bar either.
+        const at = listMenuAt.current;
+        openMenu(menu === at ? null : at);
+      } else if (k === 'c') setCc((on) => !on);
       else if (k === 'p') setPopOut((on) => !on);
       else if (k === 'f') {
         rememberFullscreenFocus();
@@ -1099,6 +1132,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     openSwap,
     syncIndex,
     openSources,
+    screen,
   ]);
 
   const audio: AudioReadout = (() => {
@@ -1147,6 +1181,8 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     onLayout: setLayout,
     menu,
     onMenu: openMenu,
+    follow,
+    onList: pickList,
     directorOn: snap?.directorOn ?? true,
     onDirector: () => snap && void send({ type: 'set_director', on: !snap.directorOn }),
     quality,
@@ -1176,6 +1212,9 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
   useEffect(() => {
     document.documentElement.classList.toggle('ez-pad', input.active === 'pad');
   }, [input.active]);
+  /** Hidden in game fullscreen, with the rest of the app's chrome. */
+  const followBar =
+    screen === 'watch' && snap != null && !gameFullscreen && (follow.followed != null || menu === 'follow');
   const toasts: ToastItem[] = [
     ...localToasts,
     ...(snap?.toasts ?? []).map((t) => ({ id: `e-${t.id}`, text: t.text })),
@@ -1185,7 +1224,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
     <div
       className={`app${rm ? ' rm' : ''}${railOpen ? '' : ' rail-off'}${
         screen === 'watch' && !liveBanner ? ' ticker-off' : ''
-      }${input.active === 'pad' ? ' nav-pad' : ''}${hintsOn ? ' hints-on' : ''}`}
+      }${followBar ? ' has-follow' : ''}${input.active === 'pad' ? ' nav-pad' : ''}${hintsOn ? ' hints-on' : ''}`}
       data-theme="floodlight"
       data-fullscreen={gameFullscreen ? '1' : undefined}
       data-app-fullscreen={appFullscreen ? '1' : undefined}
@@ -1215,6 +1254,14 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           games={games.filter((g) => showsOnHome(g))}
           featuredGame={featuredTile?.gameId ?? null}
           reducedMotion={rm}
+        />
+      )}
+      {followBar && (
+        <FollowBar
+          follow={follow}
+          open={menu === 'follow'}
+          onMenu={(on) => openMenu(on ? 'follow' : null)}
+          onPick={pickList}
         />
       )}
       {screen === 'feeds' ? (
@@ -1266,6 +1313,11 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           onPlay={(list) => void play(list)}
           onWatchChannel={(ch) => void watchChannel(ch)}
           startAdds={startAdds}
+          follow={follow}
+          onFollow={(scope) => {
+            follow.start(scope);
+            setScreen('watch');
+          }}
           onToggleTeam={
             settingsReady
               ? (team: FavoriteTeam) => {
@@ -1343,7 +1395,7 @@ export function App({ bridge: injected }: { bridge?: Bridge }) {
           news={snap.news}
           newsFill={settings.newsFillTiles}
           onOpenNews={setSummaryId}
-          board={multiviewState(snap.tiles, sourceCount)}
+          board={board}
           onHome={() => setScreen('home')}
           audioTile={snap.audioTile}
           masterVolume={settings.masterVolume}

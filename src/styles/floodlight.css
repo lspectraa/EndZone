@@ -2295,6 +2295,17 @@
   background: var(--amber);
   transform: skewX(-14deg);
 }
+/* A recommended list's header, with its multiview action beside the title (ez-027). */
+.day-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 14px 0 8px;
+}
+.glist .day-h h3 {
+  margin: 0;
+}
 .glist .lg-h > span {
   font: 700 12px var(--f-num);
   letter-spacing: 0.08em;

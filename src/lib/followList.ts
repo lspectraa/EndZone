@@ -65,6 +65,13 @@ export function listNow(
 
 const ids = (games: readonly GameView[]) => games.map((g) => g.id);
 
+/** The game has a stream the user can see. On the phone a stream can also wait off screen. */
+export function isUp(snap: Pick<UiSnapshot, 'tiles' | 'slots'>, gameId: string): boolean {
+  return snap.tiles.some(
+    (t) => t.gameId === gameId && t.source != null && (!snap.slots || snap.slots.order.includes(t.index)),
+  );
+}
+
 /** Start following. The games the list before it opened stay until this one needs their tiles. */
 export function followList(
   scope: ListScope,
@@ -154,7 +161,7 @@ export interface MoveInput {
   snap: UiSnapshot;
   /** Tiles free for one more game; null while that is not known. */
   free: (snap: UiSnapshot, placed: ReadonlySet<number>) => number | null;
-  /** Games just opened, with their tiles, which the snapshot may not show yet. */
+  /** Games just opened, with their tiles, which are not up in the snapshot yet. */
   landed: ReadonlyMap<string, number>;
   /** Games whose tile was just given up, which the snapshot may still show on it. */
   dropped: ReadonlySet<string>;
@@ -225,7 +232,9 @@ export function nextMove(m: MoveInput): ListMove | null {
   if (free == null) return null;
   if (owed > free) return givesUp[0] ? { add: null, drop: givesUp[0].tile } : null;
 
-  const held = f.opened.filter((id) => on(id) && phase(byId.get(id)) === 'on').length;
+  const held = f.opened.filter(
+    (id) => (isUp(snap, id) || m.landed.has(id)) && phase(byId.get(id)) === 'on',
+  ).length;
   const waiting = inRankOrder(
     snap.games.filter(
       (g) =>
@@ -270,6 +279,7 @@ export const FOLLOW_TEXT = {
   title: 'Recommended list',
   short: 'List',
   none: 'No list followed',
+  on: 'On',
   off: 'Off',
   offNote: 'you pick the games',
   noLists: 'No recommended games today yet.',
@@ -286,7 +296,7 @@ function times(n: number): string {
  */
 export function followStatus(
   f: FollowedList,
-  snap: Pick<UiSnapshot, 'games' | 'tiles' | 'now'>,
+  snap: Pick<UiSnapshot, 'games' | 'tiles' | 'slots' | 'now'>,
   noStream: readonly string[],
   /** Streams are being found now. */
   opening: boolean,
@@ -295,7 +305,7 @@ export function followStatus(
 ): string {
   const mine = snap.games.filter((g) => f.games.includes(g.id) && !f.off.includes(g.id));
   const live = mine.filter((g) => startPhase(g, snap.now) === 'on');
-  const shut = live.filter((g) => !isOpen(snap.tiles, g.id));
+  const shut = live.filter((g) => !isUp(snap, g.id));
   const missed = shut.filter((g) => noStream.includes(g.id)).length;
   const starts = mine
     .filter((g) => ['waiting', 'due'].includes(startPhase(g, snap.now)))

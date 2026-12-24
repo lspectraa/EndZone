@@ -1,15 +1,16 @@
-import {
-  useRef,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
-} from 'react';
+import { useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { QUALITIES, type Quality } from '../lib/multiview';
 import { LAYOUT_GROUPS, layoutInfo, type NamedLayout } from '../lib/slots';
 import { KEY } from '../lib/keyShortcuts';
+import { onRadioKeys } from '../lib/radioKeys';
+import { FOLLOW_TEXT, type ListScope } from '../lib/followList';
+import type { ListFollow } from '../lib/useFollowList';
 import { KickerLine } from './Heading';
+import { ListMenu } from './ListMenu';
 import { CaptionsIcon, ChevronIcon, FullscreenIcon, MuteIcon, PopOutIcon, SpeakerIcon } from './icons';
 
-export type DockMenu = 'layout' | 'quality' | null;
+/** `list` opens over the control bar's List button; `follow` is the same picker under the follow bar. */
+export type DockMenu = 'layout' | 'quality' | 'list' | 'follow' | null;
 
 /** Which tile is heard, for the collapsed tab's status. */
 export interface AudioReadout {
@@ -63,6 +64,9 @@ export interface DockProps {
   onLayout: (id: NamedLayout | 'auto') => void;
   menu: DockMenu;
   onMenu: (m: DockMenu) => void;
+  /** Watch a Recommended today list (ez-027). */
+  follow?: ListFollow | null;
+  onList?: (scope: ListScope | null) => void;
   directorOn: boolean;
   onDirector: () => void;
   quality: Quality;
@@ -96,22 +100,6 @@ function Tip({ text }: { text: string }) {
       {text}
     </span>
   );
-}
-
-/** Roving focus inside a radiogroup: arrows move focus, Enter/Space/click picks. */
-function onRadioKeys(e: ReactKeyboardEvent<HTMLElement>) {
-  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
-  const group = e.currentTarget;
-  const items = [...group.querySelectorAll<HTMLElement>('[role="radio"]')];
-  const at = items.indexOf(document.activeElement as HTMLElement);
-  let next = at;
-  if (e.key === 'Home') next = 0;
-  else if (e.key === 'End') next = items.length - 1;
-  else next = (at + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-  e.preventDefault();
-  e.stopPropagation();
-  items.forEach((b, j) => (b.tabIndex = j === next ? 0 : -1));
-  items[next]?.focus();
 }
 
 export function LayoutMenu({
@@ -432,6 +420,38 @@ export function Dock(p: DockProps) {
           />
         )}
       </div>
+      {p.follow && (
+        <div className="grp fgrp">
+          <span className="gl">{FOLLOW_TEXT.short}</span>
+          <button
+            type="button"
+            className="db listbtn"
+            aria-expanded={p.menu === 'list'}
+            aria-controls="listmenu"
+            aria-haspopup="dialog"
+            aria-label={
+              p.follow.followed
+                ? `${FOLLOW_TEXT.title}: ${p.follow.followed.label}`
+                : `${FOLLOW_TEXT.title}: ${FOLLOW_TEXT.off}`
+            }
+            aria-keyshortcuts={KEY.list}
+            onClick={() => p.onMenu(p.menu === 'list' ? null : 'list')}
+          >
+            <span>{p.follow.followed ? FOLLOW_TEXT.on : FOLLOW_TEXT.off}</span>
+            <span className="car" aria-hidden="true">
+              ▾
+            </span>
+            <Tip text={FOLLOW_TEXT.title} />
+          </button>
+          {p.menu === 'list' && (
+            <ListMenu
+              choices={p.follow.choices()}
+              followed={p.follow.followed?.scope ?? null}
+              onPick={(scope) => p.onList?.(scope)}
+            />
+          )}
+        </div>
+      )}
       <div className="grp">
         <span className="gl">Director</span>
         <button

@@ -43,6 +43,7 @@ import {
   PhoneWorth,
   PhoneYourTeams,
   type LiveCtx,
+  type PhoneFollow,
 } from './LiveBoard';
 
 const ADAPTER: Record<Settings['dataAdapter'], string> = { demo: 'sample slate', espn: 'ESPN' };
@@ -80,6 +81,7 @@ export function Home({
   onQueuePick,
   onDataSettings,
   startAdds = null,
+  follow = null,
 }: {
   snap: UiSnapshot;
   settings: Settings;
@@ -122,6 +124,8 @@ export function Home({
   onDataSettings?: () => void;
   /** Add at game start (ez-020): the choice for each game that has not started. */
   startAdds?: StartAdds | null;
+  /** Watch a Recommended today list in the multiview (ez-027). */
+  follow?: PhoneFollow | null;
 }) {
   const sum = liveSummary(snap.games);
   const ft = snap.tiles.find((t) => t.index === snap.featured);
@@ -386,7 +390,12 @@ export function Home({
       )}
       <PhoneWorth picks={picks} c={ctx} />
       <PhoneYourTeams games={snap.games} c={ctx} />
-      <PhoneDayLists lists={todayLists} c={ctx} />
+      <PhoneDayLists
+        lists={todayLists}
+        c={ctx}
+        follow={follow}
+        chips={{ sport: active.sport, conf: active.conf }}
+      />
       <PhoneClips
         strip={strip}
         clips={snap.clips}

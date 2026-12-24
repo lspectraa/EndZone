@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { TeamLogo } from '../components/TeamLogo';
+import { FOLLOW_TEXT, sameScope, type ListScope } from '../lib/followList';
 import { QUALITIES, type Quality } from '../lib/multiview';
 import { PICTURE_MODES, pictureHint, pictureLabel, type PictureMode } from '../lib/picture';
+import type { ListFollow } from '../lib/useFollowList';
 import type { GameView, Settings, TileView, UiSnapshot } from '../types';
 import { Icon, Meter, Segmented, Sheet, Switch, type IconName } from './parts';
 import type { NativeView } from './lib/useNativeMedia';
@@ -27,6 +29,8 @@ export function ControlsSheet({
   onLayout,
   onQuality,
   onCaptions,
+  follow = null,
+  onList,
 }: {
   snap: UiSnapshot;
   settings: Settings;
@@ -46,6 +50,9 @@ export function ControlsSheet({
   onLayout: (l: LayoutChoice) => void;
   onQuality: (q: Quality) => void;
   onCaptions: (on: boolean) => void;
+  /** Watch a Recommended today list (ez-027). `onList` opens the picker. */
+  follow?: ListFollow | null;
+  onList?: () => void;
 }) {
   const lt = snap.tiles.find((t) => t.index === listening);
   const lg = gameFor(snap, lt);
@@ -160,6 +167,30 @@ export function ControlsSheet({
         />
       </div>
       {syncTile == null && sync}
+      {follow && (
+        <div className="m-card" data-card="list">
+          <div className="m-card-h">
+            <b>{FOLLOW_TEXT.title}</b>
+            <small>{follow.followed ? follow.followed.status : FOLLOW_TEXT.none}</small>
+          </div>
+          {follow.followed && <p className="m-listname">{follow.followed.label}</p>}
+          <div className="m-row2">
+            <button type="button" className="m-btn sm" onClick={onList}>
+              {follow.followed ? FOLLOW_TEXT.switch : FOLLOW_TEXT.choose}
+            </button>
+            {follow.followed && (
+              <button
+                type="button"
+                className="m-btn sm"
+                aria-label={`${FOLLOW_TEXT.stop} following ${follow.followed.label}`}
+                onClick={follow.stop}
+              >
+                {FOLLOW_TEXT.stop}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       <div className="m-card">
         <div className="m-card-h">
           <b>Layout</b>
@@ -480,6 +511,42 @@ export function PictureSheet({
         ))}
       </div>
       <p className="m-hint">Remembered for this stream, and used for the next one you open.</p>
+    </Sheet>
+  );
+}
+
+/** Which Recommended today list the multiview follows (ez-027): one of the day's lists, or none. */
+export function ListSheet({
+  follow,
+  onPick,
+  onClose,
+}: {
+  follow: ListFollow;
+  /** Null stops following. */
+  onPick: (scope: ListScope | null) => void;
+  onClose: () => void;
+}) {
+  const now = follow.followed?.scope ?? null;
+  const lists = follow.choices();
+  const row = (scope: ListScope | null, label: string, detail: string) => {
+    const on = scope == null ? now == null : now != null && sameScope(scope, now);
+    return (
+      <button key={label} type="button" role="radio" aria-checked={on} onClick={() => onPick(scope)}>
+        <span className="t">
+          <b>{label}</b>
+          <small>{detail}</small>
+        </span>
+        {on && <Icon name="check" />}
+      </button>
+    );
+  };
+  return (
+    <Sheet id="m-list" title={FOLLOW_TEXT.title} kicker={FOLLOW_TEXT.watch} onClose={onClose}>
+      <div className="m-picks m-radio" role="radiogroup" aria-label={FOLLOW_TEXT.title}>
+        {row(null, FOLLOW_TEXT.off, FOLLOW_TEXT.offNote)}
+        {lists.map((c) => row(c.scope, c.label, c.detail))}
+      </div>
+      <p className="m-hint m-listhint">{lists.length === 0 ? FOLLOW_TEXT.noLists : FOLLOW_TEXT.hint}</p>
     </Sheet>
   );
 }

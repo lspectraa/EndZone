@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mockBridge, tile } from '../test/fixtures';
+import { mockBridge } from '../test/fixtures';
 import { gameOpener } from './gameOpener';
 
 describe('gameOpener', () => {
@@ -51,14 +51,14 @@ describe('gameOpener', () => {
     await g;
     await opener.open('h');
     expect(opener.searching()).toBe(false);
-    expect([...opener.landed([])]).toEqual([
+    expect([...opener.landed(() => false)]).toEqual([
       ['g', 2],
       ['h', 3],
     ]);
-    expect([...opener.landed([tile(2, 'g')])]).toEqual([['h', 3]]);
+    expect([...opener.landed((id) => id === 'g')]).toEqual([['h', 3]]);
     // Closed again: it is not on its way any more.
-    expect([...opener.landed([])]).toEqual([['h', 3]]);
+    expect([...opener.landed(() => false)]).toEqual([['h', 3]]);
     vi.advanceTimersByTime(10_001);
-    expect(opener.landed([]).size).toBe(0);
+    expect(opener.landed(() => false).size).toBe(0);
   });
 });

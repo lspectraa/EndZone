@@ -7,6 +7,7 @@ import type { FavoriteTeam } from './favorites';
 import {
   followList,
   followStatus,
+  isUp,
   listChoices,
   listLabel,
   listNow,
@@ -38,6 +39,8 @@ export interface ListFollow {
   start: (scope: ListScope) => void;
   /** Stop following. Every tile stays, and is the user's from here. */
   stop: () => void;
+  /** The user took this game off the screen while its stream stays on the board (the phone). */
+  takeOff: (gameId: string) => void;
   /** The lists on offer, for the multiview's own picker. */
   choices: () => ListChoice[];
   /**
@@ -132,7 +135,7 @@ export function useFollowList({
     for (const [id, since] of dropped.current)
       if (!isOpen(s.tiles, id) || s.now - since > DROPPED_MS || s.now < since) dropped.current.delete(id);
     // A stream that another game took back never showed this one: the same as no stream.
-    const landed = o.landed(s.tiles);
+    const landed = o.landed((id) => isUp(s, id));
     for (const id of asked.current) {
       if (!isOpen(s.tiles, id) && landed.has(id)) continue;
       asked.current.delete(id);
@@ -180,7 +183,7 @@ export function useFollowList({
       follow: f,
       snap: s,
       free: room,
-      landed: o.landed(s.tiles),
+      landed: o.landed((id) => isUp(s, id)),
       dropped: new Set(dropped.current.keys()),
       started: started.current,
       failed: new Set(failed.current.keys()),
@@ -234,10 +237,9 @@ export function useFollowList({
           continue;
         }
         setOpening(true);
-        const { opener: o } = latest.current;
         const justStarted = started.current.has(add.id);
         // Open first, so a game with no stream costs nothing. A full board has to close first.
-        const full = freeTiles(s.tiles, new Set(o.landed(s.tiles).values()), MAX_DESKTOP_TILES) === 0;
+        const full = freeTiles(s.tiles, new Set(input(s, scope).landed.values()), MAX_DESKTOP_TILES) === 0;
         try {
           if (full) await giveUp();
           const tile = await open(add.id, scope);
@@ -291,6 +293,22 @@ export function useFollowList({
     latest.current.toast(`Stopped following ${listLabel(f)} · its games stay on`);
   }, [forget, write]);
 
+  const takeOff = useCallback(
+    (gameId: string) => {
+      const f = followRef.current;
+      if (!f || f.off.includes(gameId)) return;
+      if (![...f.games, ...f.opened, ...f.left].includes(gameId)) return;
+      const others = (id: string) => id !== gameId;
+      write({
+        ...f,
+        opened: f.opened.filter(others),
+        left: f.left.filter(others),
+        off: [...f.off, gameId],
+      });
+    },
+    [write],
+  );
+
   return {
     followed:
       follow && snap
@@ -302,11 +320,12 @@ export function useFollowList({
         : null,
     start,
     stop,
+    takeOff,
     choices: () => (snap ? listChoices(snap.games, clock(snap), cap, follow) : []),
     spare: (s, placed) => {
       const f = followRef.current;
       if (!f) return free(s, placed);
-      const n = free(s, new Set([...placed, ...opener.landed(s.tiles).values()]));
+      const n = free(s, new Set([...placed, ...input(s, f).landed.values()]));
       if (n == null) return null;
       const left = Math.max(0, n - (searching.current ? 1 : 0));
       return left === 0 && makesRoom(input(s, f)) ? null : left;

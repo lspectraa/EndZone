@@ -1,6 +1,5 @@
 import type { Bridge } from '../bridge/types';
-import type { CommandResult, TileView } from '../types';
-import { isOpen } from './addAtStart';
+import type { CommandResult } from '../types';
 
 export interface Opened {
   tile: number;
@@ -15,8 +14,11 @@ export interface GameOpener {
   busy: (gameId: string) => boolean;
   /** Any search is running: it will take a tile. */
   searching: () => boolean;
-  /** Games opened a moment ago that no snapshot has shown on a tile yet, with the tile each one took. */
-  landed: (tiles: readonly TileView[]) => ReadonlyMap<string, number>;
+  /**
+   * Games opened a moment ago, with the tile each one took. `shown`: the snapshot has this game up,
+   * so it is not on its way any more.
+   */
+  landed: (shown: (gameId: string) => boolean) => ReadonlyMap<string, number>;
 }
 
 /** The snapshot shows a filled tile within a second or two. */
@@ -38,8 +40,8 @@ export function gameOpener(bridge: Pick<Bridge, 'watchGame' | 'command'>): GameO
   return {
     busy: (gameId) => running.has(gameId),
     searching: () => running.size > 0,
-    landed: (tiles) => {
-      for (const [id, x] of recent) if (isOpen(tiles, id) || Date.now() - x.at > LANDED_MS) recent.delete(id);
+    landed: (shown) => {
+      for (const [id, x] of recent) if (shown(id) || Date.now() - x.at > LANDED_MS) recent.delete(id);
       return new Map([...recent].map(([id, x]) => [id, x.tile]));
     },
     open: (gameId) => {

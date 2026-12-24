@@ -13,6 +13,7 @@ const GROUPS: [string, Row[]][] = [
       [['Z'], 'Make the focused tile main', true],
       [['W'], 'Swap the game on the focused tile', true],
       [['G'], 'Next layout (1 → 8 tiles)', true],
+      [['L'], 'Watch a recommended list: choose, switch or stop', true],
       [['Esc'], 'Back: close a menu, unpin, the page before'],
       [['Menu', 'Shift+F10'], 'A card’s or tile’s menu (also a right-click, the ⋮ button, or hold A)', true],
     ],

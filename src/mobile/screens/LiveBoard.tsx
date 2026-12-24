@@ -8,6 +8,7 @@ import { ADD_AT_START } from '../../lib/addAtStart';
 import { CLIP_TEXT, clipLine, clipName, type ClipStrip } from '../../lib/clips';
 import { dayListCount, type DayList } from '../../lib/dayLists';
 import type { FavoriteTeam } from '../../lib/favorites';
+import { FOLLOW_TEXT, sameScope, type ListScope } from '../../lib/followList';
 import { kickoffLabel } from '../../lib/format';
 import { capGroup, groupBy, groupControlLabel, type GroupMode } from '../../lib/groupGames';
 import { GAME_LIST_CAP, RECOMMENDED_TODAY, SPORT_TAB_LABELS } from '../../lib/liveConfig';
@@ -16,6 +17,7 @@ import type { Density } from '../../lib/livePrefs';
 import type { Recommended } from '../../lib/recommend';
 import { rowLooks } from '../../lib/thumb/looks';
 import { PHONE_ART } from '../../lib/thumb/sizes';
+import type { ListFollow } from '../../lib/useFollowList';
 import { useRowScroll } from '../../lib/useRowScroll';
 import type { LeagueTab, SportTab } from '../../lib/sportTabs';
 import type { Clip, GameView, LinearChannel, TileView, UiSnapshot } from '../../types';
@@ -452,8 +454,70 @@ export function PhoneYourTeams({ games, c }: { games: readonly GameView[]; c: Li
   );
 }
 
+export interface PhoneFollow {
+  list: ListFollow;
+  onWatch: (scope: ListScope) => void;
+  onGoWatch: () => void;
+}
+
+/** Under a list's title: watch it in the multiview, or go to it and stop while it is followed. */
+function FollowRow({
+  scope,
+  title,
+  list,
+  onWatch,
+  onGoWatch,
+}: PhoneFollow & { scope: ListScope; title: string }) {
+  const on = list.followed != null && sameScope(list.followed.scope, scope);
+  return (
+    <div className="m-gsec-a">
+      {on ? (
+        <>
+          <button
+            type="button"
+            className="m-btn sm pri"
+            aria-label={`${FOLLOW_TEXT.watching} ${title}, go to the multiview`}
+            onClick={onGoWatch}
+          >
+            {FOLLOW_TEXT.watching}
+          </button>
+          <button
+            type="button"
+            className="m-btn sm"
+            aria-label={`${FOLLOW_TEXT.stop} following ${title}`}
+            onClick={list.stop}
+          >
+            {FOLLOW_TEXT.stop}
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="m-btn sm"
+          aria-label={`${FOLLOW_TEXT.watch}: ${title}`}
+          onClick={() => onWatch(scope)}
+        >
+          {FOLLOW_TEXT.watch}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Recommended today (ez-021): one sideways row of cards for each part of the day. */
-export function PhoneDayLists({ lists, c }: { lists: readonly DayList[]; c: LiveCtx }) {
+export function PhoneDayLists({
+  lists,
+  c,
+  follow = null,
+  chips = { sport: 'all', conf: 'all' },
+}: {
+  lists: readonly DayList[];
+  c: LiveCtx;
+  /** Watch a list in the multiview (ez-027). */
+  follow?: PhoneFollow | null;
+  /** The page's sport and conference chips. */
+  chips?: Pick<ListScope, 'sport' | 'conf'>;
+}) {
   if (lists.length === 0) return null;
   return (
     <section className="m-lsec" id="m-sec-today" aria-labelledby="m-today-h">
@@ -467,6 +531,7 @@ export function PhoneDayLists({ lists, c }: { lists: readonly DayList[]; c: Live
             <h3 className="m-gsec-h">
               {list.title} <small>{dayListCount(list)}</small>
             </h3>
+            {follow && <FollowRow scope={{ list: list.id, ...chips }} title={list.title} {...follow} />}
             <PhoneCardRow>
               {list.games.map((g, i) => (
                 <PhoneGameCard key={g.id} g={g} c={c} col={i} look={looks[i] ?? 0} />
