@@ -339,7 +339,9 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   `assignSource(tile, null)`, so a saved stream is never deleted. It only ever frees a tile it filled.
   Like Add at game start it never features a tile, moves the audio or changes the layout. The followed
   list is saved under `endzone.live.followList` and ends at the next 06:00. The two features share
-  tiles: a marked game comes first (`spare`).
+  tiles: a marked game comes first (`spare`). Its status, Switch list and Stop take no room from the
+  video (ez-031): on desktop they are the first section of the side panel (`FollowPanel` in `Rail`), on
+  the phone the first card in Controls.
 - **First-run setup (Blitz ez-007).** `src/components/Setup.tsx` and `src/lib/setup.ts`: nine
   steps over the app (back layer `BACK.setup`, under Settings so Menu can open Settings over it).
   It reuses the Settings controls (score source, ESPN personal-use switch, favorite teams, the

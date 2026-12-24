@@ -301,8 +301,8 @@ and the words are in `FOLLOW_TEXT` there.
 | The user closes a list game | It stays closed until another list is picked. The next game on the list may use the tile |
 | The user pins or keeps a list game | The tile is theirs from then on |
 | Which way does a tile close? | Its stream leaves the tile and stays in Sources |
-| How is it shown? | A bar over the desktop grid and a strip over the phone's: Following, the list's name, how many games are on, why others are not, and the next start. The row on Live says Watching. The bar hides in game fullscreen; the strip hides sideways |
-| Stop | The bar, the strip, the row on Live, Off in the picker, or Controls on the phone. Every tile stays on |
+| How is it shown? | A bar over the desktop grid and a strip over the phone's: Following, the list's name, how many games are on, why others are not, and the next start. The row on Live says Watching. The bar hides in game fullscreen; the strip hides sideways. **ez-031 moved the bar into the side panel and the strip into Controls** |
+| Stop | The bar, the strip, the row on Live, Off in the picker, or Controls on the phone. Every tile stays on. **Since ez-031 the bar's Stop is in the side panel and the strip's is in Controls** |
 | Switch to another list | The old list's games stay until the new one needs their tiles, then go first |
 | Stop or a switch while a stream is being found | No tile closes for that game, and nothing is said about it. If it is found it stays on: as the user's after Stop, as the old list's after a switch |
 | A full board of eight, and no stream for the new game | The game that closed for it goes back on, after Stop too. It does not close for that game again |
@@ -374,3 +374,32 @@ Open or not done:
 - **A click on a card's picture, or on the live top event.** On desktop the picture plays the game, and the
   live top event opens its page only from its menu. Should either open the page instead?
 - **A page that opens in its own route.** It is still a dialog over Live, so Back returns to the same spot.
+
+## The followed list in the side panel: defaults to confirm (ez-031, 2026-12-23)
+
+Spectra asked to "move the control of switching or turning off lists to the panel so it doesnt take up
+space on the multiview". There was no design, so Spectra has not decided these. Following a list works as
+before (ez-027); only where its status and controls are has changed. The words are still in `FOLLOW_TEXT`
+in `src/lib/followList.ts`.
+
+| Question | Shipped default |
+|---|---|
+| What is left over the video? | Nothing. The grid and the phone's wall are the size they are with no list followed. Short messages still show, such as "Following On now" |
+| Where is it on desktop? | First in the side panel, above On the grid: "Recommended list · Following", the list's name, the status, Switch list and Stop. A long status wraps |
+| On every page? | Only on the Multiview. On Live, the list's own row has Watching and Stop |
+| And with no list followed? | The panel is as it was before. The control bar's List button picks one |
+| Where does Switch list open? | Inside the panel, under the buttons, so it covers no video. The control bar's List menu still opens over its button |
+| What if the panel is hidden? | `L` or the control bar's List button opens the same choices there, and Off stops. The name and status show once the panel is back (the Panel button, or View on a controller) |
+| Hidden, with no games on? | There is no control bar then, so `L` shows the panel while the picker is open, then hides it again. The choice to hide the panel is not changed |
+| In game fullscreen? | The panel is hidden there, as before. `L` opens the control bar's List menu |
+| Keyboard and controller | Right from the tiles reaches the panel. Up from the first stream in it goes to Switch list, and Right from there to Stop. After Stop, focus goes to the next control in the panel |
+| Where is it on the phone? | The one Recommended list card in Controls. It was the fourth card with a list or without; now it is the first. Opened from a tile's Score sync, that card is still on top |
+| Phone sideways? | The same card in the same sheet, first and in view |
+| Wording | Unchanged: Following, Switch list, Choose a list, Stop, No list followed |
+
+Open:
+
+- **One more tap on the phone.** Switch list and Stop were on the multiview; now they are behind Controls,
+  and nothing there says a list is followed. Should the Controls button have a mark while one is?
+- **The panel hidden on desktop.** The control bar's List button says On, but its name and status need the
+  panel. Is that enough?
