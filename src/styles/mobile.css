@@ -2138,6 +2138,7 @@ li.m-mini {
   scrollbar-width: none;
 }
 .m-chips button {
+  position: relative;
   flex: 0 0 auto;
   min-height: 40px;
   padding: 0 14px;
@@ -2145,6 +2146,12 @@ li.m-mini {
   background: var(--surf);
   font: 700 12.5px var(--f-ui);
   color: var(--ink-2);
+}
+/* Presses count in the row's own space below too. */
+.m-chips button::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 -6px;
 }
 .m-chips button[aria-pressed='true'] {
   background: var(--amber);
