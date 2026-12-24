@@ -1184,6 +1184,13 @@ describe('Home', () => {
       expect(made[1]?.seen.size).toBe(4);
     });
 
+    it('keeps the sport of games that are over', () => {
+      render(<Home games={games.filter((g) => g.id === 'nhl')} onPlay={noop} onWatch={noop} />);
+      expect(document.querySelector('.st-top')).toBeNull();
+      expect(lit()).toHaveAttribute('data-sport', 'hockey');
+      expect(lit()).toHaveAttribute('data-state', 'quiet');
+    });
+
     it('is a quiet field with no games, and is not there at all when turned off', () => {
       const { rerender } = render(<Home games={[]} onPlay={noop} onWatch={noop} />);
       expect(lit()).toHaveAttribute('data-sport', 'football');

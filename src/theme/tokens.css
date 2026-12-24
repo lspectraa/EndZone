@@ -243,10 +243,11 @@
   --bgd-base: #07080a;
   --bgd-warm: rgba(255, 196, 110, 0.17);
   --bgd-warm-pregame: rgba(255, 196, 110, 0.136);
-  --bgd-warm-quiet: rgba(255, 196, 110, 0.06);
+  --bgd-warm-quiet: rgba(255, 196, 110, 0.0595);
   --bgd-cool: rgba(170, 210, 255, 0.07);
   --bgd-cool-quiet: rgba(170, 210, 255, 0.021);
   --bgd-ice-warm: rgba(190, 220, 255, 0.13);
+  --bgd-ice-warm-quiet: rgba(190, 220, 255, 0.0455);
   --bgd-ice-cool: rgba(170, 210, 255, 0.12);
   --bgd-ice-top: rgba(200, 228, 255, 0.07);
   --bgd-band: rgba(255, 181, 71, 0.06);

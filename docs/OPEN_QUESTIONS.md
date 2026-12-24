@@ -453,10 +453,11 @@ each. The others came up while building. Spectra has not decided any of them.
 | Battery saver on the phone | Only the system's reduced-motion setting is followed. The app does not read battery saver itself |
 | Multiview, News and Manage feeds | The still background, as before |
 | The phone opens All games by status, not by league | The background follows the top game of each group, so it changes sport less often than on the desktop. Group by League goes league by league |
-| A group whose games are all over, and a day with no games | The quiet look, lamps dimmed to 25%. With no games at all it is a football field |
+| Games that are all over, and a day with none | The quiet look, lamps dimmed to 25%, on the field of the sport that was played. With no games at all it is a football field |
 | A team in navy, maroon or black | Brightened until it shows at the glow's 22%, with the same hue. Black uses the team's second colour |
 | A team in white | Toned down to a light grey, so small text on it keeps 4.5:1 |
-| No team colour in the feed, or a sport the app does not know | Amber on that side; the stadium without a field |
+| No team colour in the feed | Amber on that side |
+| A sport the app does not know | The stadium without a field, amber on both sides |
 | Film grain | The app's own, as the spec asks. The locked pictures have none, so the app is evenly about 2% lighter than they are |
 
 Open:

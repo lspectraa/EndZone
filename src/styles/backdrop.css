@@ -62,7 +62,7 @@
   --cone-left: var(--bgd-cone-warm);
   --cone-end: var(--bgd-cone-warm);
   --cone: 0.15;
-  --cone-right: 0.15;
+  --cone-right: var(--cone);
   --lamp: var(--bgd-lamp);
   --lit: 0.85;
   --lit-far: 0.7;
@@ -83,7 +83,7 @@
 }
 .bgd-layer[data-sport='hoops'] {
   /* arena beams from the right */
-  --cone-right: 0.225;
+  --cone-right: calc(var(--cone) * 1.5);
   color: var(--bgd-court);
 }
 .bgd-layer[data-sport='hockey'] {
@@ -105,7 +105,6 @@
   --band: var(--bgd-band-pregame);
   --cone-end: var(--bgd-cone-pregame);
   --cone: 0.1;
-  --cone-right: 0.1;
   --lamp: var(--bgd-lamp-pregame);
   --haze: 0.032;
   --field: 0.08;
@@ -122,11 +121,13 @@
   --edge-away: var(--bgd-edge-quiet);
   --edge-home: var(--bgd-edge-quiet);
   --cone: 0.03;
-  --cone-right: 0.03;
   --lit: 0.25;
   --lit-far: 0.2;
   --haze: 0.01;
   --field: 0.03;
+}
+.bgd-layer[data-sport='hockey'][data-state='quiet'] {
+  --warm: var(--bgd-ice-warm-quiet);
 }
 
 /* ---------- floodlights over near-black, and the two teams at the edges ---------- */

@@ -230,7 +230,8 @@ export function Home({
           page={pageRef}
           top={pageScene(
             hero,
-            sport === 'all' ? null : sportBoard,
+            sportBoard,
+            sport !== 'all',
             snap.tiles.filter((t) => t.source),
           )}
           locked={sport !== 'all'}

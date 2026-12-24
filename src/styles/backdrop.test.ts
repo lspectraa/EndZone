@@ -99,6 +99,19 @@ describe('the dynamic background’s stylesheet', () => {
     for (const sport of ['hockey', 'soccer', 'baseball']) {
       expect(rule(css, `.bgd-layer[data-sport='${sport}']`)['--field']).toBe('0.1875');
     }
+    // An arena's beams from the right are half as strong again, whatever the state's strength is.
+    expect(rule(css, '.bgd-layer')['--cone-right']).toBe('var(--cone)');
+    expect(rule(css, ".bgd-layer[data-sport='hoops']")['--cone-right']).toBe('calc(var(--cone) * 1.5)');
+    expect(css.match(/--cone-right:/g)).toHaveLength(2);
+    // The light from the top left: 80% before a game, 35% on a quiet night. A rink's is cool.
+    expect(alpha(token('--bgd-warm'))).toBe(0.17);
+    expect(alpha(token('--bgd-warm-pregame'))).toBeCloseTo(0.17 * 0.8, 5);
+    expect(alpha(token('--bgd-warm-quiet'))).toBeCloseTo(0.17 * 0.35, 5);
+    expect(token('--bgd-ice-warm')).toBe('rgba(190, 220, 255, 0.13)');
+    expect(alpha(token('--bgd-ice-warm-quiet'))).toBeCloseTo(0.13 * 0.35, 5);
+    expect(rule(css, ".bgd-layer[data-sport='hockey'][data-state='quiet']")['--warm']).toBe(
+      'var(--bgd-ice-warm-quiet)',
+    );
     // A quiet or pregame slate of any sport is dimmer than its live one: those rules come later.
     expect(css.indexOf("[data-state='pregame'] {")).toBeGreaterThan(css.indexOf("[data-sport='baseball'] {"));
     expect(css.indexOf("[data-state='quiet'] {")).toBeGreaterThan(css.indexOf("[data-state='pregame'] {"));

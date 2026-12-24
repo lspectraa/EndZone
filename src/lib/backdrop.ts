@@ -17,7 +17,7 @@ export const BACKDROP_TEXT = {
   settingNote: 'Live page · follows the sport and the teams as you scroll',
 };
 
-/** Whose field is drawn. `neutral` is the stadium with no field: a sport this build does not know. */
+/** Whose field is drawn. `neutral`, a sport this build does not know, is the stadium with no field and amber edges. */
 export type BackdropSport = 'football' | 'hoops' | 'hockey' | 'soccer' | 'baseball' | 'neutral';
 
 /** How lit it is: a game is on, one is coming up, or neither. */
@@ -89,13 +89,14 @@ export function glowColor(team: Team): string | null {
 /** The picture for a game. With no game at all it is a football field on a quiet night. */
 export function sceneOf(game: GameView | null | undefined): BackdropScene {
   if (!game) return { sport: 'football', state: 'quiet', away: null, home: null };
+  const sport = backdropSport(game.sport);
   const state = slateState(game);
-  const live = state === 'live';
+  const colored = state === 'live' && sport !== 'neutral';
   return {
-    sport: backdropSport(game.sport),
+    sport,
     state,
-    away: live ? glowColor(game.away) : null,
-    home: live ? glowColor(game.home) : null,
+    away: colored ? glowColor(game.away) : null,
+    home: colored ? glowColor(game.home) : null,
   };
 }
 
@@ -111,16 +112,17 @@ export function featuredGame(games: readonly GameView[], tiles: readonly HeroTil
 }
 
 /**
- * The picture for the top of the page: its top event. With one league picked it is that league's
- * (`league` is its games today), and the page keeps it wherever it is scrolled.
+ * The picture for the top of the page: its top event, or the best of today's games (`board`) once
+ * they are all over. With one league `picked`, `board` is that league's, and the page keeps its
+ * picture wherever it is scrolled.
  */
 export function pageScene(
   hero: GameView | null | undefined,
-  league: readonly GameView[] | null,
+  board: readonly GameView[],
+  picked: boolean,
   tiles: readonly HeroTile[],
 ): BackdropScene {
-  if (!league || (hero && league.includes(hero))) return sceneOf(hero);
-  return sceneOf(featuredGame(league, tiles));
+  return sceneOf(hero && (!picked || board.includes(hero)) ? hero : featuredGame(board, tiles));
 }
 
 function sameScene(a: BackdropScene, b: BackdropScene): boolean {

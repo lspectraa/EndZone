@@ -72,6 +72,11 @@ describe('slate state', () => {
     expect(sceneOf(on('g', { status: 'scheduled' }))).toMatchObject({ away: null, home: null });
     expect(sceneOf(on('g', { status: 'final' }))).toMatchObject({ away: null, home: null });
   });
+
+  it('is neutral at the edges too for a sport this build does not know', () => {
+    const scene = sceneOf(on('g', { sport: 'lacrosse' as Sport }));
+    expect(scene).toEqual({ sport: 'neutral', state: 'live', away: null, home: null });
+  });
 });
 
 describe('edge glow colour', () => {
@@ -136,22 +141,25 @@ describe('the top of the page', () => {
   const cfb = on('cfb');
   const nba = on('nba', { sport: 'basketball' });
 
+  const over = on('over', { sport: 'hockey', status: 'final' });
+
   it('is the top event', () => {
-    expect(pageScene(cfb, null, [])).toEqual(sceneOf(cfb));
-    expect(pageScene(null, null, [])).toEqual(sceneOf(null));
+    expect(pageScene(cfb, [nba], false, [])).toEqual(sceneOf(cfb));
+  });
+
+  it('keeps the sport of today’s games once they are over, and is a football field without any', () => {
+    expect(pageScene(null, [over], false, [])).toEqual(sceneOf(over));
+    expect(pageScene(null, [], false, [])).toEqual(sceneOf(null));
   });
 
   it('is the picked league’s, whatever leads the page', () => {
-    expect(pageScene(cfb, [nba], []).sport).toBe('hoops');
-    expect(pageScene(null, [on('f', { sport: 'hockey', status: 'final' })], [])).toMatchObject({
-      sport: 'hockey',
-      state: 'quiet',
-    });
+    expect(pageScene(cfb, [nba], true, []).sport).toBe('hoops');
+    expect(pageScene(null, [over], true, [])).toMatchObject({ sport: 'hockey', state: 'quiet' });
   });
 
   it('is the top event when it is in the picked league', () => {
     const top = on('top', { sport: 'basketball', topRank: 1, away: blue, home: rose });
-    expect(pageScene(nba, [top, nba], [])).toEqual(sceneOf(nba));
+    expect(pageScene(nba, [top, nba], true, [])).toEqual(sceneOf(nba));
   });
 });
 

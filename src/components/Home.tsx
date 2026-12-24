@@ -640,7 +640,7 @@ export function Home({
       {dynamicBackground && (
         <Backdrop
           page={mainRef}
-          top={pageScene(hero?.game, sport === 'all' ? null : sportBoard, playing)}
+          top={pageScene(hero?.game, sportBoard, sport !== 'all', playing)}
           locked={sport !== 'all'}
         />
       )}
