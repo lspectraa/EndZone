@@ -9,8 +9,8 @@ import {
   type NativeMedia,
 } from '../bridge/mobileNative';
 import { breakdown, game, mockBridge, slotsView, snapshot, tile } from '../test/fixtures';
-import { type Bridge } from '../bridge';
-import type { SlotsView, TileScore, UiSnapshot } from '../types';
+import { DEFAULT_SETTINGS, type Bridge } from '../bridge';
+import type { NewsPage, NewsView, SlotsView, TileScore, UiSnapshot } from '../types';
 import { hintAnchor } from './lib/hintAnchor';
 import { PREFS_KEY } from './lib/prefs';
 import { MobileApp } from './MobileApp';
@@ -1705,5 +1705,160 @@ describe('MobileApp phone audit (ez-025)', () => {
     expect(dock()).not.toHaveAttribute('data-hidden');
     expect(hint()).toBeNull();
     void user;
+  });
+
+  /** A story whose article can't be opened. */
+  const story = (over: Partial<NewsView> = {}): NewsView => ({
+    id: 'n1',
+    feedId: 'espn-ncf',
+    source: 'ESPN',
+    builtin: true,
+    headline: 'A saved headline',
+    teaser: null,
+    author: null,
+    categories: [],
+    via: null,
+    at: 1,
+    atFromFeed: true,
+    firstSeen: 1,
+    url: 'https://news.example.org/a',
+    image: null,
+    sport: 'college_football',
+    teams: [],
+    gameId: null,
+    alsoIn: [],
+    yourTeam: false,
+    onTile: null,
+    ...over,
+  });
+  const newsPage = (items: NewsView[]): NewsPage => ({
+    items,
+    rev: 1,
+    counts: { stories: items.length, feedsOn: 1, forYourTeams: 0 },
+    updatedAt: 1,
+    failing: 0,
+    stale: false,
+  });
+
+  it('an article that can’t be opened says why', async () => {
+    const { bridge, user } = await setup();
+    vi.mocked(bridge.getNews).mockResolvedValue(newsPage([story()]));
+    vi.mocked(bridge.openNews).mockRejectedValue(new Error('No app can open this link'));
+    await user.click(
+      within(screen.getByRole('region', { name: 'Headlines' })).getByRole('button', { name: /walk-on QB/ }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Open article' }));
+    expect(await screen.findByText('No app can open this link')).toBeInTheDocument();
+  });
+
+  it('a refused Keep watching shows only the reason, and moves no sound', async () => {
+    const s = five(T0, [100, 70, 50, 40, 10]);
+    s.tiles[0] = { ...s.tiles[0]!, hadAudio: true, brk: { ...s.tiles[0]!.brk, state: 'final' } };
+    const { bridge, user, nav } = await setup(s);
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    vi.mocked(bridge.command).mockImplementation(async (c) =>
+      c.type === 'keep_stream'
+        ? { ok: false, message: 'That stream has ended' }
+        : { ok: true, message: null },
+    );
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await act(async () => screen.getByRole('button', { name: /^Keep watching/ }).click());
+      expect(screen.getByText('That stream has ended')).toBeInTheDocument();
+      // One message shows at a time: the next one would come up when this one's time is over.
+      act(() => vi.advanceTimersByTime(3_500));
+      expect(document.querySelector('.m-toast')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(commands(bridge)).toContainEqual({ type: 'keep_stream', tile: 0 });
+    expect(commands(bridge).some((c) => c.type === 'set_audio_tile')).toBe(false);
+  });
+
+  it('Manage feeds from Settings opened over the player leaves the player', async () => {
+    const { user, nav } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    await user.dblClick(screen.getByRole('button', { name: /^Tile 1:/ }));
+    expect(app()).toHaveAttribute('data-view', 'player');
+    screen.getByRole('button', { name: /^Tile 1:/ }).focus();
+    await user.keyboard('{ContextMenu}');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^\d*Sources/ }));
+    expect(await screen.findByRole('heading', { level: 3, name: 'Sources' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /News & clips/ }));
+    await user.click(await screen.findByRole('button', { name: 'Manage feeds' }));
+    expect(app()).toHaveAttribute('data-view', 'mv');
+    expect(await screen.findByRole('heading', { name: 'Feeds' })).toBeInTheDocument();
+  });
+
+  it('two games being looked for are both marked until their own search ends', async () => {
+    const base = five(T0, [100, 70, 50, 40, 10]);
+    const off = ['NEW', 'OTH'].map((abbr) =>
+      game(abbr, {
+        away: { id: abbr, abbr, name: `${abbr} away`, color: '#123456', rank: null },
+        home: { id: `${abbr}-h`, abbr: 'HOM', name: `${abbr} home`, color: '#654321', rank: null },
+      }),
+    );
+    const { bridge, user } = await setup({ ...base, games: [...base.games.slice(0, 4), ...off] });
+    const done = new Map<string, (tile: number) => void>();
+    vi.mocked(bridge.watchGame).mockImplementation((id) => new Promise((r) => done.set(id, r)));
+    const games = within(screen.getByRole('region', { name: /All games/ }));
+    await user.click(games.getByRole('button', { name: 'Rows' }));
+    const find = (abbr: string) => games.getByRole('button', { name: `Find a stream for ${abbr}–HOM` });
+    await user.click(find('NEW'));
+    await user.click(find('OTH'));
+    expect(find('NEW')).toBeDisabled();
+    expect(find('OTH')).toBeDisabled();
+    await act(async () => done.get('NEW')?.(5));
+    expect(find('NEW')).toBeEnabled();
+    expect(find('OTH')).toBeDisabled();
+    await act(async () => done.get('OTH')?.(6));
+    expect(find('OTH')).toBeEnabled();
+  });
+
+  it('a save’s late reply never puts older settings back', async () => {
+    const { bridge, user, nav } = await setup();
+    const replies: (() => void)[] = [];
+    vi.mocked(bridge.saveSettings).mockImplementation(
+      (patch) => new Promise((r) => replies.push(() => r({ ...DEFAULT_SETTINGS, ...patch }))),
+    );
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: /Director/ }));
+    const margin = within(screen.getByRole('group', { name: 'Switch margin' }));
+    const larger = margin.getByRole('button', { name: 'Larger switch margin' });
+    await user.click(larger);
+    await user.click(larger);
+    expect(margin.getByText('16')).toBeInTheDocument();
+    // The first save's reply still says 14.
+    await act(async () => replies[0]?.());
+    expect(margin.getByText('16')).toBeInTheDocument();
+    await act(async () => replies[1]?.());
+    expect(margin.getByText('16')).toBeInTheDocument();
+    // A mute during a save: the mute is saved a moment later, so the reply still has the sound on.
+    await user.click(larger);
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    await user.click(screen.getByRole('button', { name: 'Mute all streams' }));
+    await act(async () => replies[2]?.());
+    expect(screen.getByRole('button', { name: 'Unmute all streams' })).toBeInTheDocument();
+  });
+
+  it('a team can be starred only once the saved list has loaded', async () => {
+    const { bridge } = pushBridge(five(T0, [100, 70, 50, 40, 10]));
+    let loaded: () => void = () => undefined;
+    const saved = [{ id: 'x', name: 'Saved team', abbr: 'SVD', sport: 'college_football' }];
+    vi.mocked(bridge.getSettings).mockReturnValue(
+      new Promise((r) => (loaded = () => r({ ...DEFAULT_SETTINGS, favoriteTeams: saved }))),
+    );
+    const user = userEvent.setup();
+    render(<MobileApp bridge={bridge} media={new NoNativeMedia()} />);
+    const star = () => screen.getAllByRole('button', { name: 'Favorite Away 1' })[0]!;
+    await user.click(star());
+    expect(bridge.saveSettings).not.toHaveBeenCalled();
+    await act(async () => loaded());
+    await user.click(star());
+    // The saved team stays in the list.
+    expect(bridge.saveSettings).toHaveBeenCalledWith({
+      favoriteTeams: [saved[0], expect.objectContaining({ id: 'a1' })],
+    });
   });
 });

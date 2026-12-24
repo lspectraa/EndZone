@@ -58,7 +58,7 @@ export function Home({
   settings,
   shown,
   sourceCount,
-  pendingId,
+  finding,
   onWatch,
   onMultiview,
   onSources,
@@ -91,7 +91,8 @@ export function Home({
   settings: Settings;
   shown: number[];
   sourceCount: number;
-  pendingId: string | null;
+  /** Games and channels whose stream is being found. */
+  finding: ReadonlySet<string>;
   onWatch: () => void;
   onMultiview: () => void;
   onSources: () => void;
@@ -198,7 +199,7 @@ export function Home({
   const ctx: LiveCtx = {
     snap,
     shown,
-    pendingId,
+    finding,
     selected: new Set(picked),
     full,
     favorites,
@@ -454,7 +455,7 @@ export function Home({
         rows={rows}
         pinned={pinned}
         pinnedOnly={pinnedOnly}
-        pendingId={pendingId}
+        finding={finding}
         onPin={(key) =>
           setPinned((cur) => {
             const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
@@ -478,7 +479,7 @@ export function Home({
           <button
             type="button"
             className="m-btn pri sm"
-            disabled={pendingId != null}
+            disabled={finding.size > 0}
             onClick={() => {
               onAddMany?.(chosen);
               setPicked([]);

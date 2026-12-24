@@ -242,7 +242,8 @@ export function MobileApp({
   const [infos, setInfos] = useState<LaneToast[]>([]);
   const [promoId, setPromoId] = useState<number | null>(null);
   const [sourceCount, setSourceCount] = useState(0);
-  const [pendingId, setPendingId] = useState<string | null>(null);
+  /** Games and channels whose stream is being found. There can be several at once. */
+  const [finding, setFinding] = useState<ReadonlySet<string>>(() => new Set());
   const [hint, setHint] = useState(preview.hint);
   const [hintBox, setHintBox] = useState<HintAnchor | null>(null);
   const [feedsOpen, setFeedsOpen] = useState(preview.feeds);
@@ -682,7 +683,7 @@ export function MobileApp({
       const s = snapRef.current;
       const t = s?.tiles.find((x) => x.index === tile);
       if (!t || t.brk.state !== 'final') return;
-      await send({ type: 'keep_stream', tile });
+      if (!(await send({ type: 'keep_stream', tile }))) return;
       if (t.hadAudio && !s?.directorOn) await send({ type: 'set_audio_tile', tile });
       toast(`Tile ${tile + 1} keeps playing`);
     },
@@ -854,25 +855,41 @@ export function MobileApp({
       return next;
     });
   }, []);
-  const setMargin = useCallback(
-    (v: number) => {
-      const next = { ...settingsRef.current, directorMargin: v };
-      settingsRef.current = next;
-      setSettings(next);
-      void bridge.saveSettings({ directorMargin: v }).then(
+  /** Show one setting's value now. */
+  const showSetting = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
+    settingsRef.current = { ...settingsRef.current, [key]: value };
+    setSettings(settingsRef.current);
+  }, []);
+  /**
+   * Save one setting, and show it at once. The reply holds every setting as it was at that save, and
+   * the user may have gone on since (the next margin tap, a volume drag that is saved later): only
+   * this setting is taken from it, and only while it is still the value that was sent.
+   */
+  const saveSetting = useCallback(
+    <K extends keyof Settings>(key: K, value: Settings[K]) => {
+      showSetting(key, value);
+      void bridge.saveSettings({ [key]: value }).then(
         (saved) => {
-          settingsRef.current = saved;
-          setSettings(saved);
+          if (settingsRef.current[key] === value) showSetting(key, saved[key]);
         },
         (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
       );
     },
-    [bridge, toast],
+    [bridge, showSetting, toast],
   );
+  const setMargin = useCallback((v: number) => saveSetting('directorMargin', v), [saveSetting]);
+  const markFinding = useCallback((id: string, on: boolean) => {
+    setFinding((cur) => {
+      const next = new Set(cur);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
   const opener = useMemo(() => gameOpener(bridge), [bridge]);
   const watchGame = useCallback(
     async (g: GameView, then: (tile: number) => void) => {
-      setPendingId(g.id);
+      markFinding(g.id, true);
       try {
         const { tile, mapped } = await opener.open(g.id);
         if (!mapped.ok) toast(mapped.message ?? `Could not open ${matchup(g)}`);
@@ -880,10 +897,10 @@ export function MobileApp({
       } catch (e) {
         toast(e instanceof Error ? e.message : `No stream for ${matchup(g)}`);
       } finally {
-        setPendingId(null);
+        markFinding(g.id, false);
       }
     },
-    [opener, toast],
+    [opener, toast, markFinding],
   );
   // Found streams go on screen once the engine shows them (several after a batch add). One goes
   // on only while its tile still carries the game it was found for; it lapses after
@@ -992,7 +1009,8 @@ export function MobileApp({
   /** A linear channel from a saved add-on; it becomes the program, as on the desktop. */
   const watchChannel = useCallback(
     async (ch: LinearChannel) => {
-      setPendingId(`ch:${ch.manifestUrl}:${ch.id}`);
+      const id = `ch:${ch.manifestUrl}:${ch.id}`;
+      markFinding(id, true);
       try {
         const tile = await bridge.watchChannel(ch.manifestUrl, ch.id, ch.type, ch.name);
         await send({ type: 'feature', tile });
@@ -1000,10 +1018,10 @@ export function MobileApp({
       } catch (e) {
         toast(e instanceof Error ? e.message : `No stream for ${ch.name}`);
       } finally {
-        setPendingId(null);
+        markFinding(id, false);
       }
     },
-    [bridge, send, toast],
+    [bridge, send, toast, markFinding],
   );
   /** Star a team on Live (the desktop's rule: at most 40). */
   const toggleTeam = useCallback(
@@ -1015,19 +1033,12 @@ export function MobileApp({
         toast('You can star up to 40 teams');
         return;
       }
-      const favoriteTeams = has ? cur.filter((t) => favoriteKey(t.sport, t.id) !== key) : [...cur, team];
-      const next = { ...settingsRef.current, favoriteTeams };
-      settingsRef.current = next;
-      setSettings(next);
-      void bridge.saveSettings({ favoriteTeams }).then(
-        (saved) => {
-          settingsRef.current = saved;
-          setSettings(saved);
-        },
-        (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
+      saveSetting(
+        'favoriteTeams',
+        has ? cur.filter((t) => favoriteKey(t.sport, t.id) !== key) : [...cur, team],
       );
     },
-    [bridge, toast],
+    [saveSetting, toast],
   );
   // Live (and its Channels list) shows only on the Home tab over the wall; off it, in the
   // player, in PiP or in the background nothing pulls the catalog (2026-12-12 audit E5).
@@ -1583,7 +1594,7 @@ export function MobileApp({
               settings={settings}
               shown={shown}
               sourceCount={sourceCount}
-              pendingId={pendingId}
+              finding={finding}
               onWatch={() => playerTile != null && openPlayer(playerTile)}
               onMultiview={() => setTab('multiview')}
               onSources={() => {
@@ -1614,7 +1625,8 @@ export function MobileApp({
               onAddMany={(games) => void addMany(games)}
               room={batchRoom(slots, snap.audioTile, snap.featured)}
               onFull={(room) => toast(fitText(room))}
-              onToggleTeam={toggleTeam}
+              // As on the desktop: a star before the settings have loaded would replace the saved list.
+              onToggleTeam={settingsReady ? toggleTeam : undefined}
               startAdds={startAdds}
               follow={{
                 list: follow,
@@ -1677,7 +1689,9 @@ export function MobileApp({
             if (game) void watchGame(game, (tile) => setPendingAdd(tile, game.id, null));
             setStoryId(null);
           }}
-          openNews={(id) => void bridge.openNews(id)}
+          openNews={(id) =>
+            void bridge.openNews(id).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e)))
+          }
         />
       )}
 
@@ -1899,9 +1913,10 @@ export function MobileApp({
                 net={net}
                 onPrefs={setPrefs}
                 onNewsImages={(newsImagesOnMetered) =>
-                  void bridge
-                    .saveSettings({ newsImagesOnMetered })
-                    .then(setSettings, (e: unknown) => toast(e instanceof Error ? e.message : String(e)))
+                  void bridge.saveSettings({ newsImagesOnMetered }).then(
+                    (saved) => showSetting('newsImagesOnMetered', saved.newsImagesOnMetered),
+                    (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
+                  )
                 }
                 onVolume={setVolume}
                 onMute={toggleMute}
@@ -1937,6 +1952,8 @@ export function MobileApp({
             setPage(null);
             setSettingsOpen(false);
             setStoryId(null);
+            // Settings can be open over the player; the News page is under it.
+            setPlayer(false);
             setTab('news');
             setFeedsOpen(true);
           }}
