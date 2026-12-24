@@ -1591,4 +1591,62 @@ describe('MobileApp phone audit (ez-025)', () => {
       vi.useRealTimers();
     }
   });
+
+  /** A phone that answers, with its events. `session()` is the last session the app asked for. */
+  async function onPhone() {
+    const sent: MediaCommand[] = [];
+    let emit: (e: NativeEvent) => void = () => undefined;
+    const media: NativeMedia = {
+      available: true,
+      lastError: null,
+      command: vi.fn(async (c: MediaCommand) => {
+        sent.push(c);
+        return parseNativeState({ pipSupported: true, systemVolume: 7, systemMax: 15 });
+      }),
+      subscribe: (f) => {
+        emit = f;
+        return () => undefined;
+      },
+    };
+    const { bridge, push } = pushBridge(five(T0, [100, 70, 50, 40, 10]));
+    const user = userEvent.setup();
+    render(<MobileApp bridge={bridge} media={media} />);
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    const session = () => sent.filter((c) => c.type === 'set_session').at(-1);
+    await waitFor(() => expect(session()).toMatchObject({ active: true, muted: false }));
+    const phone = async (...events: NativeEvent[]) => {
+      for (const e of events) await act(async () => emit(e));
+    };
+    return { bridge, push, user, nav, session, phone };
+  }
+  const CALL: NativeEvent = { type: 'focus', state: 'loss_transient' };
+  const CALL_OVER: NativeEvent = { type: 'focus', state: 'gain' };
+
+  it('the sound comes back after a call, unless the user muted meanwhile', async () => {
+    const { session, phone } = await onPhone();
+    await phone(CALL);
+    expect(session()).toMatchObject({ muted: true });
+    await phone(CALL_OVER);
+    expect(session()).toMatchObject({ muted: false });
+    // Mute in the notification during the call.
+    await phone(CALL, { type: 'media_action', action: 'mute' }, CALL_OVER);
+    expect(session()).toMatchObject({ active: true, muted: true });
+    await phone({ type: 'media_action', action: 'unmute' });
+    expect(session()).toMatchObject({ muted: false });
+    // Headphones pulled out during the call: the speaker stays quiet.
+    await phone(CALL, { type: 'noisy' }, CALL_OVER);
+    expect(session()).toMatchObject({ muted: true });
+  });
+
+  it('Stop ends the phone’s session, also during a call; the sound back on starts it again', async () => {
+    const { user, nav, session, phone } = await onPhone();
+    await phone(CALL, { type: 'media_action', action: 'stop' }, CALL_OVER);
+    expect(session()).toMatchObject({ active: false, muted: true });
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    await user.click(screen.getByRole('button', { name: 'Unmute all streams' }));
+    expect(session()).toMatchObject({ active: true, muted: false });
+    // Mute alone keeps the session, so the notification can unmute.
+    await user.click(screen.getByRole('button', { name: 'Mute all streams' }));
+    expect(session()).toMatchObject({ active: true, muted: true });
+  });
 });

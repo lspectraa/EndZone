@@ -436,7 +436,16 @@ export function MobileApp({
   const lt = snap?.tiles.find((t) => t.index === listening);
   const lg = snap ? gameFor(snap, lt) : undefined;
   const onScreen = !!lt && !!shownOrder?.includes(lt.index);
-  const sessionUp = onScreen && prefs.backgroundAudio;
+  /**
+   * Stop (the notification, or the picture-in-picture window closed) ends the phone's session until
+   * the sound is back on. Mute alone keeps it, so the notification can unmute.
+   */
+  const [stopped, setStopped] = useState(false);
+  useEffect(() => {
+    if (!settings.masterMuted) setStopped(false);
+  }, [settings.masterMuted]);
+  const background = prefs.backgroundAudio && !stopped;
+  const sessionUp = onScreen && background;
   // A session start or an audio move is our own doing: a focus loss right after it is the WebView.
   useEffect(() => {
     if (sessionUp) focusMemo.current = ownChange(focusMemo.current, performance.now());
@@ -455,10 +464,18 @@ export function MobileApp({
       subtitle: lt ? sessionLine(lg, lt) : '',
       muted: settings.masterMuted || !!lt?.brk.muted,
     },
-    background: prefs.backgroundAudio,
+    background,
     pipAllowed: prefs.autoPip,
-    onMute: (m) => setMaster({ masterMuted: m }),
-    onStop: () => setMaster({ masterMuted: true }),
+    // Muted by hand (or by pulling the headphones) during a call: the call's end must not undo it.
+    onMute: (m) => {
+      focusMemo.current = userMuteChanged(focusMemo.current);
+      setMaster({ masterMuted: m });
+    },
+    onStop: () => {
+      focusMemo.current = userMuteChanged(focusMemo.current);
+      setStopped(true);
+      setMaster({ masterMuted: true });
+    },
     onFocus: (state: FocusState) => {
       // A clip starts whenever its video has loaded, and the WebView takes the speaker for it then.
       if (clipSounds) focusMemo.current = ownChange(focusMemo.current, performance.now());

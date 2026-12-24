@@ -217,8 +217,11 @@ and `&feeds=failing` makes one feed fail, for the News and Manage feeds captures
   - `MainActivity`: side keys on `STREAM_MUSIC`; keeps the WebView running past `onPause` /
     `onStop` while background audio is on or in PiP (wry pauses it otherwise); PiP params
     (16:9, auto-enter on 12+, `onUserLeaveHint` before that); PiP changes switch the UI to the
-    PiP layout; closing the PiP window mutes.
-  - Focus: a call mutes and restores; another media app mutes; headphones out mutes.
+    PiP layout; closing the PiP window mutes and ends the session, as Stop does.
+  - Stop (notification) mutes and ends the session: the notification, the locks and background
+    playback go. Turning the sound back on in the app starts a new session. Mute keeps it.
+  - Focus: a call mutes and restores, unless you muted, pressed Stop or pulled the headphones
+    during it; another media app mutes; headphones out mutes.
 - **Scorebug OCR** (`ScorebugOcrPlugin.kt`, `src-tauri/src/ocr.rs`): the same bands as the
   desktop readers, read by ML Kit on a worker thread with a 3 s limit; a failed read falls back
   to the core reader; five failures rest the system read for a minute. ML Kit's words reach the
@@ -262,13 +265,16 @@ Run these on the phone before relying on the app; none of them has been run on a
 6. Background audio: with a game playing, (a) screen off and (b) switch to another app with
    Auto picture-in-picture off. Audio keeps going in both cases.
 7. Notification and media session: the notification shows the game and score; Mute / Unmute
-   and Stop work; the lock-screen controls and a headset's play/pause button mute and unmute.
+   work; the lock-screen controls and a headset's play/pause button mute and unmute. Stop mutes
+   and the notification goes away; Unmute in the app brings it back.
 8. Picture-in-picture: Home or swipe up with a game playing → a 16:9 window opens on its own;
-   Mute in PiP works; expanding returns to the Player; closing the PiP window mutes.
+   Mute in PiP works; expanding returns to the Player; closing the PiP window mutes and the
+   notification goes away. With Controls or Settings open, PiP still shows only the game.
 9. Volume: the side keys change the media volume (also in the background); Settings › Phone
    shows the phone level; EndZone volume and mute stay on top.
 10. Bluetooth: connecting a headset moves the sound to it; its buttons work (item 7);
-    disconnecting it or pulling wired headphones mutes. A phone call mutes, then sound comes back.
+    disconnecting it or pulling wired headphones mutes. A phone call mutes, then sound comes back
+    (it stays muted if you pressed Mute or Stop during the call).
 11. Scorebug OCR: real broadcasts' scorebugs are read (score sync follows the game; logcat
     shows no repeated ML Kit errors).
 12. Release build: `npm run android:build` (with your keystore) or `npm run
