@@ -177,6 +177,18 @@ While a controller is the input, the small toggles the menu has are no stops: th
 team stars (`data-pad-skip`). The keyboard and the mouse still reach them. The Select boxes stay
 stops, and A ticks them.
 
+## The game page on Live
+
+Details in a card's menu, a game's title, or Full matchup on an upcoming top event opens the game's page,
+a dialog. Focus starts on its first button, Watch, so A right after opening plays the game. Every section
+under the buttons is a stop, though A does nothing on it: the arrows and the D-pad go from one to the
+next, scroll it into view and cross between the two columns, so the whole page can be read without a
+mouse. Tab goes through them in reading order and each has a name for a screen reader. Up from the top
+row reaches Close. B, Esc, Close and a click outside close the page, and focus goes back to the game.
+
+On the phone page the BOX, LEADERS and SCORING tabs keep Left and Right, with Home and End; Up and Down
+leave them.
+
 ## Following a list on the multiview
 
 Watch in multiview, Watching and Stop on each Recommended today list are ordinary stops. On the
@@ -206,7 +218,7 @@ thing registers a layer with a priority, and back closes only the top one:
    In Steam Game Mode the window stays fullscreen, because under gamescope a window that leaves
    fullscreen renders small
 4. A pinned tile (unpin)
-5. The Live game sheet
+5. The game page on Live
 6. Feeds → News
 7. The page you came from (Live, Multiview or News)
 

@@ -1,6 +1,8 @@
-import { render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS } from '../../bridge';
+import { act, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SETTINGS, type Bridge } from '../../bridge';
+import { playedDetail, pregameDetail } from '../../test/details';
 import { game, snapshot, tile } from '../../test/fixtures';
 import type { GameView, UiSnapshot } from '../../types';
 import { Home } from './Home';
@@ -16,10 +18,11 @@ const at = (id: string, abbr: string, over: Partial<GameView>): GameView =>
     ...over,
   });
 
-function show(snap: UiSnapshot) {
+function show(snap: UiSnapshot, bridge: Bridge | null = null) {
   render(
     <Home
       snap={snap}
+      bridge={bridge}
       settings={DEFAULT_SETTINGS}
       shown={[]}
       sourceCount={0}
@@ -77,5 +80,51 @@ describe('phone Home: the featured game', () => {
     const over = at('over', 'AAA', { status: 'final', topRank: 2 });
     const soon = at('soon', 'BBB', { status: 'scheduled', startsAt: 1_600_000, topRank: 1 });
     expect(show(snapshot({ games: [over, soon], tiles: [] }))).toHaveAccessibleName(/BBB/);
+  });
+});
+
+describe('phone Home: the top event before it starts (ez-023)', () => {
+  beforeEach(() => localStorage.clear());
+  const soon = at('soon', 'DDD', {
+    status: 'scheduled',
+    startsAt: 1_000_000 + 3600_000,
+    clockLabel: '',
+    situationLabel: '',
+    homeWp: null,
+  });
+  const setup = async (g: GameView, detail = pregameDetail()) => {
+    const gameDetail = vi.fn((id: string) => Promise.resolve({ ...detail, gameId: id }));
+    const hero = show(snapshot({ games: [g], tiles: [] }), { gameDetail } as unknown as Bridge);
+    await act(async () => undefined);
+    return { hero, gameDetail };
+  };
+
+  it('has its start, records and matchup in the card', async () => {
+    const { hero } = await setup(soon);
+    expect(hero.querySelector('time.bb-start')).not.toBeNull();
+    expect(hero.querySelector('.bb-score, .sbar')).toBeNull();
+    expect(hero).toHaveTextContent('DDD away 9-3DDD home 8-4');
+    expect(within(hero).getByRole('heading', { name: 'Recent results' })).toBeInTheDocument();
+    expect(hero).toHaveTextContent('O/U 47.5');
+    expect(hero).toHaveTextContent('28°F · Light snow');
+  });
+
+  it('stays as it was for a game that is on, and asks for nothing', async () => {
+    const { hero, gameDetail } = await setup(at('on', 'EEE', {}), playedDetail());
+    expect(gameDetail).not.toHaveBeenCalled();
+    expect(hero.querySelector('.bb-score')).toHaveTextContent('17–20');
+    expect(hero.querySelector('time, .mu-sum')).toBeNull();
+    expect(hero).not.toHaveTextContent('9-3');
+  });
+
+  it('opens its page, which then has the summary to itself, with the list’s own Find', async () => {
+    const { gameDetail } = await setup(soon);
+    expect(gameDetail).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Catch me up' }));
+    const sheet = screen.getByRole('dialog', { name: 'DDD away at DDD home' });
+    // Its own answer is on its way; what the hero had is already there.
+    expect(within(sheet).getByRole('region', { name: 'Recent results' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Find a stream for DDD–HOM' })).toBeEnabled();
+    expect(gameDetail).toHaveBeenCalledTimes(2);
   });
 });

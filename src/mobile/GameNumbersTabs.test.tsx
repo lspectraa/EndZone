@@ -16,7 +16,15 @@ function detail(sport: GameDetail['sport'], timeline: GameDetail['timeline']): G
       { teamId: 'h', abbr: 'HME', periods: ['3'], total: '3' },
     ],
     teamStats: [
-      { key: 'yards', label: 'Total yards', away: '300', home: '200', awayV: 300, homeV: 200, lowerIsBetter: false },
+      {
+        key: 'yards',
+        label: 'Total yards',
+        away: '300',
+        home: '200',
+        awayV: 300,
+        homeV: 200,
+        lowerIsBetter: false,
+      },
     ],
     leaders: [
       {
@@ -53,16 +61,68 @@ describe('GameNumbersTabs', () => {
     expect(screen.getByText('Arm scores')).toBeInTheDocument();
 
     rerender(
-      <GameNumbersTabs
-        detail={detail('basketball', { kind: 'runs', runs: [], leadChanges: 4, ties: 0 })}
-      />,
+      <GameNumbersTabs detail={detail('basketball', { kind: 'runs', runs: [], leadChanges: 4, ties: 0 })} />,
     );
     expect(screen.getByRole('tab', { name: 'RUNS' })).toBeInTheDocument();
-    rerender(
+    rerender(<GameNumbersTabs detail={detail('hockey', { kind: 'goals', goals: [] })} />);
+    expect(screen.getByRole('tab', { name: 'GOALS' })).toBeInTheDocument();
+  });
+
+  it('has the numbers, not only the names', async () => {
+    const user = userEvent.setup();
+    render(
       <GameNumbersTabs
-        detail={detail('hockey', { kind: 'goals', goals: [] })}
+        detail={detail('hockey', {
+          kind: 'goals',
+          goals: [
+            { period: '2', clock: '8:41', teamId: 'a', text: 'Alex Arm', strength: 'PP', away: 1, home: 0 },
+            { period: 'SO', clock: '0:00', teamId: 'a', text: 'Blair Bell', strength: '', away: 1, home: 0 },
+          ],
+        })}
       />,
     );
-    expect(screen.getByRole('tab', { name: 'GOALS' })).toBeInTheDocument();
+    const panel = () => screen.getByRole('tabpanel');
+    expect(panel()).toHaveTextContent('300Total yards200');
+    expect(screen.getByRole('table')).toHaveTextContent('1TAWY77HME33');
+    await user.click(screen.getByRole('tab', { name: 'LEADERS' }));
+    expect(panel()).toHaveTextContent('Passing');
+    expect(panel()).toHaveTextContent('Alex Arm 200');
+    await user.click(screen.getByRole('tab', { name: 'GOALS' }));
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      '2 8:41Alex Arm PP1–0',
+      // A shootout is not in the running score.
+      'SO 0:00Blair Bell ',
+    ]);
+  });
+
+  it('moves between the tabs with the arrow keys, Home and End', async () => {
+    const user = userEvent.setup();
+    render(
+      <GameNumbersTabs detail={detail('basketball', { kind: 'runs', runs: [], leadChanges: 4, ties: 2 })} />,
+    );
+    const tab = (name: string) => screen.getByRole('tab', { name });
+    await user.tab();
+    expect(tab('BOX SCORE')).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(tab('LEADERS')).toHaveFocus();
+    expect(tab('LEADERS')).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{End}');
+    expect(tab('RUNS')).toHaveFocus();
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Lead changes 4 · Ties 2');
+    await user.keyboard('{ArrowRight}');
+    expect(tab('BOX SCORE')).toHaveFocus();
+    await user.keyboard('{ArrowLeft}{Home}');
+    expect(tab('BOX SCORE')).toHaveFocus();
+    // One tab stop for the row, then its panel.
+    await user.tab();
+    expect(screen.getByRole('tabpanel', { name: 'BOX SCORE' })).toHaveFocus();
+  });
+
+  it('has no tab for what the summary did not send, and nothing without numbers', () => {
+    const only = { ...detail('baseball', { kind: 'none' as const }), leaders: [] };
+    const { rerender, container } = render(<GameNumbersTabs detail={only} />);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['BOX SCORE']);
+    rerender(<GameNumbersTabs detail={{ ...only, periodLabels: [], teamStats: [] }} />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

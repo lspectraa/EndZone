@@ -14,6 +14,7 @@ pub mod engine;
 pub mod gamepad;
 pub mod health;
 pub mod http;
+pub mod matchup;
 pub mod media;
 pub mod model;
 pub mod news;

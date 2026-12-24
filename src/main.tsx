@@ -13,6 +13,7 @@ import './styles/settings.css';
 import './styles/setup.css';
 import './styles/news.css';
 import './styles/clips.css';
+import './styles/matchup.css';
 import './styles/controller.css';
 import './styles/titlebar.css';
 

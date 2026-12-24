@@ -1,0 +1,356 @@
+{
+  "header": {
+    "competitions": [
+      {
+        "date": "2026-12-24T00:00Z",
+        "competitors": [
+          {
+            "id": "32",
+            "homeAway": "home",
+            "team": {
+              "id": "32",
+              "abbreviation": "NLN",
+              "displayName": "Northline"
+            },
+            "record": [
+              {
+                "type": "total",
+                "summary": "17-13-4",
+                "displayValue": "17-13-4"
+              },
+              {
+                "type": "home",
+                "summary": "10-6-1",
+                "displayValue": "10-6-1"
+              },
+              {
+                "type": "road",
+                "summary": "7-7-3",
+                "displayValue": "7-7-3"
+              }
+            ]
+          },
+          {
+            "id": "31",
+            "homeAway": "away",
+            "team": {
+              "id": "31",
+              "abbreviation": "QHU",
+              "displayName": "Quarry Hill"
+            },
+            "record": [
+              {
+                "type": "total",
+                "summary": "22-9-3",
+                "displayValue": "22-9-3"
+              },
+              {
+                "type": "home",
+                "summary": "12-4-1",
+                "displayValue": "12-4-1"
+              },
+              {
+                "type": "road",
+                "summary": "10-5-2",
+                "displayValue": "10-5-2"
+              }
+            ]
+          }
+        ],
+        "status": {
+          "type": {
+            "state": "pre",
+            "completed": false,
+            "description": "Scheduled"
+          }
+        }
+      }
+    ]
+  },
+  "boxscore": {
+    "teams": [
+      {
+        "team": {
+          "id": "31"
+        },
+        "homeAway": "away",
+        "statistics": [
+          {
+            "name": "avgGoals",
+            "displayValue": "3.41"
+          },
+          {
+            "name": "avgGoalsAgainst",
+            "displayValue": "2.60"
+          },
+          {
+            "name": "powerPlayPct",
+            "displayValue": "24.1"
+          },
+          {
+            "name": "penaltyKillPct",
+            "displayValue": "82.7"
+          },
+          {
+            "name": "avgShots",
+            "displayValue": "31.2"
+          },
+          {
+            "name": "avgShotsAgainst",
+            "displayValue": "27.5"
+          }
+        ]
+      },
+      {
+        "team": {
+          "id": "32"
+        },
+        "homeAway": "home",
+        "statistics": [
+          {
+            "name": "avgGoals",
+            "displayValue": "2.87"
+          },
+          {
+            "name": "avgGoalsAgainst",
+            "displayValue": "3.05"
+          },
+          {
+            "name": "powerPlayPct",
+            "displayValue": "18.8"
+          },
+          {
+            "name": "penaltyKillPct",
+            "displayValue": "79.9"
+          },
+          {
+            "name": "avgShots",
+            "displayValue": "28.4"
+          },
+          {
+            "name": "avgShotsAgainst",
+            "displayValue": "30.3"
+          }
+        ]
+      }
+    ]
+  },
+  "leaders": [
+    {
+      "team": {
+        "id": "31"
+      },
+      "leaders": [
+        {
+          "name": "goals",
+          "displayName": "goals",
+          "leaders": [
+            {
+              "displayValue": "21",
+              "athlete": {
+                "displayName": "Ivo Ice",
+                "position": {
+                  "abbreviation": "LW"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "assists",
+          "displayName": "assists",
+          "leaders": [
+            {
+              "displayValue": "30",
+              "athlete": {
+                "displayName": "Pip Puck",
+                "position": {
+                  "abbreviation": "C"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "points",
+          "displayName": "points",
+          "leaders": [
+            {
+              "displayValue": "45",
+              "athlete": {
+                "displayName": "Pip Puck",
+                "position": {
+                  "abbreviation": "C"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "team": {
+        "id": "32"
+      },
+      "leaders": [
+        {
+          "name": "goals",
+          "displayName": "goals",
+          "leaders": [
+            {
+              "displayValue": "16",
+              "athlete": {
+                "displayName": "Stu Stick",
+                "position": {
+                  "abbreviation": "RW"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "assists",
+          "displayName": "assists",
+          "leaders": [
+            {
+              "displayValue": "22",
+              "athlete": {
+                "displayName": "Rin Rink",
+                "position": {
+                  "abbreviation": "D"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "points",
+          "displayName": "points",
+          "leaders": [
+            {
+              "displayValue": "33",
+              "athlete": {
+                "displayName": "Stu Stick",
+                "position": {
+                  "abbreviation": "RW"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "lastFiveGames": [
+    {
+      "team": {
+        "id": "32"
+      },
+      "events": [
+        {
+          "id": "32-0",
+          "atVs": "@",
+          "gameDate": "2026-12-20T00:00Z",
+          "score": "3-2 SO",
+          "gameResult": "L",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "ERU"
+          }
+        }
+      ]
+    },
+    {
+      "team": {
+        "id": "31"
+      },
+      "events": [
+        {
+          "id": "31-0",
+          "atVs": "vs",
+          "gameDate": "2026-12-19T00:00Z",
+          "score": "5-1",
+          "gameResult": "W",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "GBU"
+          }
+        },
+        {
+          "id": "31-1",
+          "atVs": "@",
+          "gameDate": "2026-12-21T00:00Z",
+          "score": "4-3 OT",
+          "gameResult": "W",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "JFS"
+          }
+        }
+      ]
+    }
+  ],
+  "injuries": [
+    {
+      "team": {
+        "id": "32"
+      },
+      "injuries": [
+        {
+          "status": "Injured Reserve",
+          "athlete": {
+            "displayName": "Kit Crease",
+            "position": {
+              "abbreviation": "G"
+            }
+          },
+          "details": {
+            "type": "Lower Body"
+          }
+        }
+      ]
+    },
+    {
+      "team": {
+        "id": "31"
+      },
+      "injuries": []
+    }
+  ],
+  "pickcenter": [
+    {
+      "provider": {
+        "id": "1",
+        "name": "Example Book",
+        "displayName": "Example Sportsbook",
+        "priority": 1
+      },
+      "overUnder": 6.0,
+      "spread": 1.5,
+      "awayTeamOdds": {
+        "moneyLine": -135
+      },
+      "homeTeamOdds": {
+        "moneyLine": 114
+      }
+    }
+  ],
+  "seasonseries": [
+    {
+      "type": "preseason",
+      "summary": "Series tied 1-1"
+    },
+    {
+      "type": "season",
+      "summary": "Series tied 1-1"
+    }
+  ],
+  "gameInfo": {
+    "venue": {
+      "fullName": "Northline Rink",
+      "address": {
+        "city": "Northline"
+      }
+    }
+  }
+}

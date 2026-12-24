@@ -3,7 +3,7 @@ import type { Bridge } from '../bridge/types';
 import type { Clip, EngineMode, GameView, LinearChannel, NewsCard, TileScore } from '../types';
 import type { FavoriteTeam } from '../lib/favorites';
 import { CLIP_TEXT, type ClipStrip } from '../lib/clips';
-import { liveSummary, pickHero } from '../lib/hero';
+import { liveSummary, pickHero, upcomingHero } from '../lib/hero';
 import { dayLists } from '../lib/dayLists';
 import {
   DAY_LIST_CAP,
@@ -29,6 +29,7 @@ import {
   saveLiveView,
   savePinned,
 } from '../lib/livePrefs';
+import { phaseOf } from '../lib/matchup';
 import { inRankOrder, recommendGames, topGame } from '../lib/recommend';
 import { leagueChips, visibleTabs } from '../lib/sportTabs';
 import type { ListScope } from '../lib/followList';
@@ -59,6 +60,16 @@ export type { OpenTile };
 
 function filtersOf(view: ReturnType<typeof loadLiveView>): LiveFilters {
   return { sport: view.sport, status: view.status, conf: view.conf };
+}
+
+/**
+ * The hero game whose summary the panel under it shows. A soccer or baseball game that is on keeps
+ * the scoreboard's short list there, as before ez-023; its full numbers are on its page.
+ */
+function heroAsks(game: GameView | undefined): string | undefined {
+  if (!game) return undefined;
+  const short = game.sport === 'soccer' || game.sport === 'baseball';
+  return short && phaseOf(game) !== 'pregame' ? undefined : game.id;
 }
 
 /** The Live page: one slate for the hero, the channels and the games. */
@@ -201,8 +212,11 @@ export function Home({
   const liveGames = withStatus(pool, 'live');
   // ADR-017: the core's order picks the lead. See docs/adrs/017-top-game-ranking.md.
   const top = topGame(liveGames);
-  const hero = pickHero(inRankOrder(liveGames), playing, top ? [top] : []);
-  const detail = useGameDetail(bridge, hero?.game.id ?? null, detailRev);
+  // With nothing on, the best game coming up leads with its matchup (ez-023).
+  const hero =
+    pickHero(inRankOrder(liveGames), playing, top ? [top] : []) ?? upcomingHero(inRankOrder(pool), playing);
+  // The sheet is a game page with a summary of its own; the hero stops asking while it is open.
+  const detail = useGameDetail(bridge, heroAsks(hero?.game) ?? null, detailRev, sheet != null);
   const picks = recommendGames(liveGames, new Set(hero ? [hero.game.id] : []), WORTH_A_LOOK_MAX);
   const todayLists = dayLists(listed, now, DAY_LIST_CAP.desktop);
   const summary = liveSummary(base);
@@ -241,7 +255,7 @@ export function Home({
     ? (channels.find((ch) => (sheet.broadcasts ?? []).some((name) => name === ch.name)) ?? null)
     : null;
 
-  // The sheet keeps the game it opened with; the start option follows the game on the board.
+  // The sheet opens on a game and then follows it on the board: its score, status and start option.
   const sheetNow = sheet ? (games.find((g) => g.id === sheet.id) ?? sheet) : null;
   const sheetOpen = sheet != null && playing.some((t) => t.gameId === sheet.id);
 
@@ -480,8 +494,16 @@ export function Home({
                 onToggleTeam={onToggleTeam}
                 onOpen={setSheet}
                 venue={stadiumPlace(detail)}
+                records={detail?.matchup?.records}
+                atStart={startAdds?.option(hero.game, hero.tile != null) ?? null}
+                now={now}
               />
-              <StatsPanel game={hero.game} detail={detail} headlines={news} />
+              <StatsPanel
+                game={hero.game}
+                detail={detail}
+                headlines={news}
+                onOpen={() => setSheet(hero.game)}
+              />
             </div>
           </div>
         </div>
@@ -574,16 +596,22 @@ export function Home({
           </button>
         </div>
       )}
-      {sheet ? (
+      {sheetNow ? (
         <GameSheet
-          game={sheet}
+          key={sheetNow.id}
+          game={sheetNow}
           watching={sheetOpen}
-          pending={pendingId === sheet.id}
+          pending={pendingId === sheetNow.id}
           channel={sheetChannel}
           pinned={sheetChannel != null && pinned.includes(channelKey(sheetChannel))}
           scores={scores}
-          atStart={sheetNow ? (startAdds?.option(sheetNow, sheetOpen) ?? null) : null}
-          atStartNote={sheetOpen ? null : (startAdds?.note(sheet.id) ?? null)}
+          atStart={startAdds?.option(sheetNow, sheetOpen) ?? null}
+          atStartNote={sheetOpen ? null : (startAdds?.note(sheetNow.id) ?? null)}
+          bridge={bridge}
+          detailRev={detailRev}
+          held={sheetNow.id === hero?.game.id ? detail : null}
+          headlines={news}
+          now={now}
           onClose={() => setSheet(null)}
           onPlay={play1}
           onGoWatch={onWatch}

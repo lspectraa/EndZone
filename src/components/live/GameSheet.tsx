@@ -1,14 +1,25 @@
-import type { GameView, LinearChannel, TileScore } from '../../types';
+import type { Bridge } from '../../bridge/types';
+import type { GameDetail, GameView, LinearChannel, NewsCard, TileScore } from '../../types';
 import { ADD_AT_START } from '../../lib/addAtStart';
 import { directorScoreFor } from '../../lib/directorScore';
+import { sportLabel } from '../../lib/format';
+import { MATCHUP_TEXT, partsOf, phaseOf } from '../../lib/matchup';
 import type { StartOption } from '../../lib/useAddAtStart';
+import { useGameDetail } from '../../lib/useGameDetail';
 import { Dialog } from '../Dialog';
 import { BACK } from '../../lib/backStack';
-import { PinIcon, PinOutlineIcon } from '../icons';
-import { matchName, statusWord } from './bits';
+import { CloseIcon, PinIcon, PinOutlineIcon } from '../icons';
+import { matchName, statusWord, teamVars } from './bits';
 import { DirectorScore } from './DirectorScore';
+import { GameStory } from './GameNumbers';
+import { MatchHead } from './MatchHead';
+import { MatchupParts } from './MatchupSections';
+import { StatsPanel } from './StatsPanel';
 
-/** The game drawer. Catch me up arrives with a later section. */
+/**
+ * The game page (ez-023), opened from any game on Live. Before the start it is the matchup; once
+ * the game is on or over, its numbers come first. Catch me up arrives with a later section.
+ */
 export function GameSheet({
   game,
   watching,
@@ -22,6 +33,11 @@ export function GameSheet({
   scores = [],
   atStart = null,
   atStartNote = null,
+  bridge = null,
+  detailRev = 0,
+  held = null,
+  headlines = [],
+  now = Date.now(),
 }: {
   game: GameView;
   watching: boolean;
@@ -38,23 +54,58 @@ export function GameSheet({
   atStart?: StartOption | null;
   /** Why the game was not added when it started. */
   atStartNote?: string | null;
+  bridge?: Bridge | null;
+  detailRev?: number;
+  /** What the page behind already has for this game, until the sheet's own answer. */
+  held?: GameDetail | null;
+  headlines?: readonly NewsCard[];
+  now?: number;
 }) {
   const title = matchName(game);
+  const detail = useGameDetail(bridge, game.id, detailRev) ?? held;
+  const phase = phaseOf(game);
+  const parts = partsOf(phase, detail?.matchup);
+  const columns = (
+    <>
+      <MatchupParts parts={parts.main} matchup={detail?.matchup} game={game} phase={phase} />
+      {phase === 'pregame' && parts.main.length + parts.side.length === 0 ? (
+        <p className="mu-none">{MATCHUP_TEXT.noPregame}</p>
+      ) : null}
+      {phase === 'pregame' ? <GameStory gameId={game.id} headlines={headlines} /> : null}
+    </>
+  );
   return (
-    <Dialog labelledBy="game-sheet-t" onClose={onClose} surface="panel live-sheet" backLayer={BACK.gameSheet}>
-      <h2 id="game-sheet-t">{title}</h2>
-      <p>{statusWord(game.status)}</p>
-      {watching ? (
-        <button type="button" className="fbtn pri" onClick={onGoWatch}>
-          Watching
+    <Dialog
+      labelledBy="game-sheet-t"
+      onClose={onClose}
+      surface="panel live-sheet"
+      backLayer={BACK.gameSheet}
+      initialFocus=".gp-act .fbtn.pri:not(:disabled)"
+    >
+      <header className="gp-top">
+        <p className="gp-kick">
+          <b data-phase={phase}>{statusWord(game.status)}</b>
+          <span>{sportLabel(game.sport)}</span>
+        </p>
+        <button type="button" className="fbtn sm icon" aria-label="Close" onClick={onClose}>
+          <CloseIcon />
         </button>
-      ) : (
-        <button type="button" className="fbtn pri" disabled={pending} onClick={() => onPlay(game)}>
-          {pending ? 'Finding a stream' : 'Watch'}
-        </button>
-      )}
-      {atStart ? (
-        <>
+      </header>
+      <h2 id="game-sheet-t" className="sr-only">
+        {title}
+      </h2>
+      <MatchHead game={game} detail={detail} now={now} />
+      <div className="gp-act">
+        {watching ? (
+          <button type="button" className="fbtn pri" onClick={onGoWatch}>
+            Watching
+          </button>
+        ) : (
+          <button type="button" className="fbtn pri" disabled={pending} onClick={() => onPlay(game)}>
+            {pending ? 'Finding a stream' : 'Watch'}
+          </button>
+        )}
+        {atStart ? (
           <button
             type="button"
             className={`fbtn${atStart.on ? ' on' : ''}`}
@@ -64,29 +115,47 @@ export function GameSheet({
           >
             {ADD_AT_START.label}
           </button>
-          <p id="game-sheet-start">{atStart.on ? ADD_AT_START.on : ADD_AT_START.off}</p>
-        </>
-      ) : null}
-      {atStartNote ? <p>{atStartNote}</p> : null}
-      {channel ? (
-        <p>
-          {channel.name}
-          {onPin ? (
-            <button
-              type="button"
-              className="fbtn sm pin icon"
-              aria-pressed={pinned}
-              aria-label={`${pinned ? 'Unpin' : 'Pin'} ${channel.name}`}
-              onClick={onPin}
-            >
-              {pinned ? <PinIcon /> : <PinOutlineIcon />}
-            </button>
-          ) : null}
-        </p>
-      ) : (
-        <p>{game.broadcasts?.[0] ?? 'No channel listed'}</p>
-      )}
-      <DirectorScore id="game-sheet-ds" view={directorScoreFor(scores, game)} />
+        ) : null}
+        {channel ? (
+          <p className="gp-chan">
+            {channel.name}
+            {onPin ? (
+              <button
+                type="button"
+                className="fbtn sm pin icon"
+                aria-pressed={pinned}
+                aria-label={`${pinned ? 'Unpin' : 'Pin'} ${channel.name}`}
+                onClick={onPin}
+              >
+                {pinned ? <PinIcon /> : <PinOutlineIcon />}
+              </button>
+            ) : null}
+          </p>
+        ) : (
+          <p className="gp-chan">{game.broadcasts?.[0] ?? 'No channel listed'}</p>
+        )}
+        {atStart ? (
+          <p id="game-sheet-start" className="gp-note">
+            {atStart.on ? ADD_AT_START.on : ADD_AT_START.off}
+          </p>
+        ) : null}
+        {atStartNote ? <p className="gp-note">{atStartNote}</p> : null}
+      </div>
+      <div className="gp-body" style={teamVars(game)}>
+        {/* Its numbers would give away a score the stream has not reached. */}
+        {phase !== 'pregame' && !game.scorePending ? (
+          <StatsPanel game={game} detail={detail} headlines={headlines} stop />
+        ) : null}
+        <div className="gp-cols">
+          <div className="gp-col">{columns}</div>
+          <div className="gp-col">
+            <MatchupParts parts={parts.side} matchup={detail?.matchup} game={game} phase={phase} />
+            <div className="mu-sec" tabIndex={0} role="group" aria-labelledby="game-sheet-ds">
+              <DirectorScore id="game-sheet-ds" view={directorScoreFor(scores, game)} />
+            </div>
+          </div>
+        </div>
+      </div>
     </Dialog>
   );
 }

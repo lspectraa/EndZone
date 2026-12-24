@@ -1945,9 +1945,9 @@ fn refresh_news(state: State<'_, AppState>, feed_id: Option<String>) -> Result<(
     state.lock().refresh_news(feed_id.as_deref())
 }
 
-/// Cached ESPN summary for the open stats panel. Renews a 150 s lease for basketball
-/// and hockey. Football is already filled by the plays fetch. The demo and an
-/// unacknowledged ESPN adapter return nothing.
+/// The open game page's facts: the cached ESPN summary and what the scoreboard has. Renews a
+/// 150 s lease that keeps the summary coming. The demo returns a fictional matchup, and an
+/// unacknowledged ESPN adapter returns nothing.
 #[tauri::command]
 fn game_detail(
     state: State<'_, AppState>,

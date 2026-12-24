@@ -215,4 +215,48 @@ describe('GameNumbers', () => {
     // No timeline in the summary: no empty third column.
     expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual(['Box score']);
   });
+
+  it('has the running score on goals, and none for a shootout', () => {
+    const goal = { teamId: 'a', text: 'Bell', strength: 'PP', away: 1, home: 0 };
+    render(
+      <GameNumbers
+        detail={detail({
+          sport: 'hockey',
+          teamStats: [],
+          timeline: {
+            kind: 'goals',
+            goals: [
+              { ...goal, period: '2', clock: '8:41' },
+              { ...goal, period: 'SO', clock: '0:00', strength: '' },
+            ],
+          },
+        })}
+      />,
+    );
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      '2 8:41Bell PP1–0',
+      'SO 0:00Bell',
+    ]);
+  });
+
+  it('leaves out a box score and a timeline with nothing in them', () => {
+    const blank = { periods: [], total: '' };
+    render(
+      <GameNumbers
+        detail={detail({
+          sport: 'soccer',
+          periodLabels: [],
+          linescore: [
+            { teamId: 'a', abbr: 'AWY', ...blank },
+            { teamId: 'h', abbr: 'HME', ...blank },
+          ],
+          teamStats: [
+            { key: 's', label: 'Shots', away: '3', home: '4', awayV: 3, homeV: 4, lowerIsBetter: false },
+          ],
+          timeline: { kind: 'goals', goals: [] },
+        })}
+      />,
+    );
+    expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual(['Team stats']);
+  });
 });

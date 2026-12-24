@@ -1,9 +1,11 @@
 //! Demo mode: a fictional slate replayed through the real engine with canvas field graphics in
 //! the UI. Fully usable with zero sources and no network. **Placeholder data only.**
 
+use crate::detail::{GameDetail, Leader, LeaderRow, StatRow, VenueLine};
 use crate::engine::{Command, CommandResult, Engine, EngineConfig, EngineMode, UiSnapshot};
+use crate::matchup::{BettingLine, BoardMatchup, FormGame, Injury, TeamRecord, Weather};
 use crate::media::Clip;
-use crate::model::{CatalogTeam, DetectionMode, Millis, PlayType, Side, Sport, Team};
+use crate::model::{CatalogTeam, DetectionMode, Game, Millis, PlayType, Side, Sport, Team};
 use crate::news::NewsCard;
 use crate::replay::{
     apply_event, engine_for, feed_stream_signals, tile_sources, Fixture, FixtureEvent,
@@ -340,6 +342,108 @@ pub const CLIPS: [(&str, u32, usize); 6] = [
     ("QHU 4th-down stuff at the 1", 33, 5),
     ("GBU fake punt, 22 yds", 29, 0),
 ];
+
+/// The game page for a demo game: a fictional matchup, and no box score because the demo has
+/// none. Every name is a placeholder and every number is made up from the team's place in
+/// [`teams`]. `None` for a game that is not on the demo slate.
+pub fn game_page(game: &Game, now: Millis) -> Option<GameDetail> {
+    let all: Vec<Team> = teams().into_iter().flat_map(|(a, h)| [a, h]).collect();
+    let place = |id: &str| all.iter().position(|t| t.id == id);
+    let (away, home) = (place(&game.away.id)?, place(&game.home.id)?);
+    let record = |t: usize, word: &str| {
+        let lost = t % 5;
+        Some(TeamRecord {
+            overall: format!("{}-{lost}", 11 - lost),
+            split: Some(format!("{}-{} {word}", 6 - lost.min(2), lost.min(2))),
+        })
+    };
+    let form = |t: usize| -> Vec<FormGame> {
+        (1..=5usize)
+            .map(|week| {
+                let won = (t + week) % 5 >= t % 5;
+                let (us, them) = (24 + (t + week) % 9, 13 + (t * week) % 8);
+                FormGame {
+                    result: if won { "W" } else { "L" }.into(),
+                    score: Some(format!("{us}-{them}")),
+                    opponent: Some(format!(
+                        "{} {}",
+                        if week % 2 == 0 { "vs" } else { "@" },
+                        all[(t + 2 * week + 1) % all.len()].abbr
+                    )),
+                    at: Some(now.saturating_sub(week as Millis * 7 * 24 * HOUR)),
+                }
+            })
+            .collect()
+    };
+    let stat = |key, label, lower, of: &dyn Fn(usize) -> f32| {
+        let cell = |t| format!("{:.1}", of(t));
+        StatRow::new(key, label, cell(away), cell(home), lower)
+    };
+    let leader = |name: &str, pos: &str, line: String| {
+        Some(Leader {
+            name: name.into(),
+            pos: Some(pos.into()),
+            line,
+        })
+    };
+    let injury = |name: &str, pos: &str, status: &str, part: &str| Injury {
+        name: name.into(),
+        pos: Some(pos.into()),
+        status: status.into(),
+        part: Some(part.into()),
+    };
+    let info = BoardMatchup {
+        records: [record(away, "away"), record(home, "home")],
+        line: Some(BettingLine {
+            source: Some("Example Sportsbook".into()),
+            spread: game.pregame.as_ref().and_then(|p| p.spread),
+            total: Some(47.5),
+            away_price: None,
+            home_price: None,
+            draw_price: None,
+        }),
+        weather: Some(Weather {
+            sky: Some("Partly cloudy".into()),
+            temp_f: Some(54),
+            gust_mph: Some(12),
+            precip_pct: Some(10),
+        }),
+        outdoors: true,
+    };
+    let mut board = game.clone();
+    board.matchup_info = Some(Box::new(info));
+    let mut page = GameDetail::from_board(&board, now)?;
+    if let Some(m) = page.matchup.as_mut() {
+        m.form = [form(away), form(home)];
+        m.season_stats = vec![
+            stat("totalPointsPerGame", "Points per game", false, &|t| {
+                22.0 + (t * 7 % 16) as f32
+            }),
+            stat("totalPointsPerGameAllowed", "Points allowed", true, &|t| {
+                16.5 + (t * 5 % 12) as f32
+            }),
+            stat("yardsPerGame", "Yards per game", false, &|t| {
+                340.0 + (t * 23 % 110) as f32
+            }),
+        ];
+        m.season_leaders = vec![LeaderRow {
+            key: "passingYards",
+            label: "Passing",
+            away: leader("Alex Arm", "QB", format!("{} YDS", 2100 + away * 37)),
+            home: leader("Sam Spiral", "QB", format!("{} YDS", 2100 + home * 37)),
+        }];
+        m.injuries = Some([
+            vec![injury("Pat Placeholder", "LT", "Questionable", "Ankle")],
+            vec![injury("Drew Demo", "WR", "Out", "Hamstring")],
+        ]);
+    }
+    page.venue = Some(VenueLine {
+        name: format!("{} Field", game.home.name),
+        place: String::new(),
+        attendance: None,
+    });
+    Some(page)
+}
 
 pub struct DemoDriver {
     fx: Fixture,
@@ -699,5 +803,24 @@ mod tests {
         let a = export_timeline(DEMO_SEED, 20, 5_000);
         assert_eq!(a.len(), 5);
         assert_eq!(a, export_timeline(DEMO_SEED, 20, 5_000));
+    }
+
+    #[test]
+    fn a_demo_game_has_a_fictional_matchup() {
+        let d = DemoDriver::new(DEMO_SEED, EngineConfig::default());
+        for g in d.engine().slate.games() {
+            let page = game_page(g, BASE + 400 * 24 * HOUR).expect("a page");
+            let m = page.matchup.unwrap();
+            assert!(m.records.iter().all(Option::is_some));
+            assert!(m.form.iter().all(|f| f.len() == 5));
+            assert_eq!(m.line.unwrap().spread, g.pregame.as_ref().unwrap().spread);
+            assert!(
+                page.team_stats.is_empty(),
+                "the demo has no box score to show"
+            );
+        }
+        let mut stranger = d.engine().slate.games().next().unwrap().clone();
+        stranger.home.id = "nobody".into();
+        assert!(game_page(&stranger, BASE).is_none());
     }
 }

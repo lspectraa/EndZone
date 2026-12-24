@@ -189,15 +189,15 @@ a score, and a note "World Series - Game 2". One game on the board, so it is not
 ## Summaries
 
 `GET {root}/{path}/summary?event={id}` is polled for football with the plays, and the same body
-now also fills `GameDetail` (box score, leaders, scoring plays, venue). For basketball and hockey
-it is fetched only while the stats panel is open (`game_detail` lease: 60 s desktop, 120 s phone
-on Wi-Fi, 180 s on mobile data in the foreground). Soccer and baseball are not wired in.
+now also fills `GameDetail` (box score, leaders, scoring plays, venue, matchup). For any other game
+it is fetched only while that game's page or stats panel is open (`game_detail` lease: 10 minutes
+before the start, then 60 s desktop, 120 s phone on Wi-Fi, 180 s on mobile data in the foreground).
 
 | Sport | Shape | Win probability | Used |
 |---|---|---|---|
 | College and pro football | `drives.previous[].plays[]` plus `winprobability[]` of `homeWinPercentage`, `tiePercentage`, `playId` | Present on the finals (197 and 178 plays) | Yes. The play's period, clock, type text, start down / distance / yards to the end zone, and the start team id match `SummaryPlay`. The header competitor `id` is the team id. |
 | College basketball | Flat `plays[]` (113), not drives. `winprobability` present. | Present | Detail only, on demand (box score, leaders; runs derived from scoring entries of `plays[]`). |
-| Soccer | `keyEvents`, commentary, box score, details. No `winprobability` key. | Absent | No |
+| Soccer | `keyEvents`, commentary, box score, details. No `winprobability` key. | Absent | Detail only, on demand (box score, leaders; goals from `keyEvents`). |
 | Pro basketball | `predictor`. `winprobability` was an empty list on a scheduled game. | Empty that day | Detail only, on demand (box score, leaders; runs derived from scoring entries of `plays[]`). |
 | Hockey | No `winprobability` key. | Absent | Detail only, on demand (goals with strength from `plays[]`; goalie saves). |
 
@@ -210,6 +210,35 @@ Keys `detail.rs` reads, confirmed against the trimmed fixtures recorded on 2026-
 | Football | `totalYards`, `netPassingYards`, `rushingYards`, `firstDowns`, `thirdDownEff`, `fourthDownEff`, `turnovers` (lower), `totalPenaltiesYards` (lower), `possessionTime`. No sacks row | passing, rushing, receiving | `scoringPlays` |
 | Basketball | `fieldGoalPct`, `threePointFieldGoalsMade-threePointFieldGoalsAttempted`, `freeThrowsMade-freeThrowsAttempted`, `totalRebounds`, `assists`, `turnovers` (lower), `steals`, `blocks`, `pointsInPaint`, `fastBreakPoints` | points, rebounds, assists | runs derived from scoring plays (8 or more, at most 2 against) |
 | Hockey | `shotsTotal`, power play as goals/opportunities, `faceoffPercent`, `hits`, `blockedShots`, `giveaways` (lower), `takeaways` | points, goals, assists, plus saves from the goalies block | goals, strength Even / PP / SH |
+
+### Before the start (ez-023)
+
+Probed 2026-12-23 with plain GETs. The fixtures `pregame-*.json`, `scoreboard-pregame.json`,
+`final-soccer.json` and `final-baseball.json` are synthetic: the shapes below with placeholder teams,
+people and numbers. `matchup.rs` reads them.
+
+| Data | Where | Sports | After the start |
+|---|---|---|---|
+| Records | Board `competitors[].records[]`, summary header `record[]`. `type` is `total`, `home` and `road` (college boards: `homerecord`, `awayrecord`). Soccer is W-D-L with a `points` row | All. MLB in season | Stays |
+| Recent results | `lastFiveGames[].events[]`, oldest first | All | Gone, except soccer |
+| Season stats | `boxscore.teams[].statistics` | Football, basketball, hockey, soccer | Becomes this game's |
+| Season leaders | `leaders[]` | Football, basketball, hockey, soccer | Becomes this game's |
+| Injuries | `injuries[]` | NFL, NBA, NHL, MLB | Stays |
+| Betting line | Board `odds[]`, summary `pickcenter[]` | Most games | The board drops it. `pickcenter` stays at the pregame line |
+| Weather | Board `weather`, summary `gameInfo.weather` | Football | Stays |
+| Series | `seasonseries[]` | NBA, NHL, MLB, soccer | Stays |
+
+- **The same keys mean two things.** Until `status.type.state` leaves `pre`, the box score and the
+  leaders are season numbers: a scheduled NBA game has a `fieldGoalPct`. `parse_game_detail` puts them in
+  the matchup, never in the box score.
+- **What goes away is kept.** The engine keeps the results, season stats and line it read before the
+  start. An app opened during the game never had them, so its page has no recent results.
+- **Domes send a forecast.** It is shown only when the board's `venue.indoor` is `false`.
+- **The sky's word moves.** It is `displayValue` before the start and `conditionId` during the game; the
+  other one is then a number.
+- **Old results.** One small school's last five games reached back to 2016, so results older than 120
+  days before the game are left out.
+- **Not checked:** a baseball summary in season. December's had an empty statistics group.
 
 The college basketball summary header has `timeoutsAvailable: false` and, per team, `fouls`
 (all zeros, `bonusState: "NONE"`), `timeoutsRemaining: 0` and `possession: false` while the
@@ -225,8 +254,9 @@ scoreboard's separate made and attempted counts. The app keeps reading the score
 | Clock | Real for every sport that was in progress or final | College basketball `1st half 10:09`. Soccer `18'`, `57'`, `103'`, `HALF`, `FINAL`, `PPD`. Finals in overtime still read `FINAL`; the period keeps the OT count. |
 | Score, rank, broadcast, dark logo | Present | Shown. Rank 99 is hidden. |
 | Conference chip | A number on US boards; a league abbreviation on soccer | Empty for college and pro US sports. Soccer can filter on the league abbreviation. |
+| Matchup | See "Before the start" | On the game page and on an upcoming top event. A missing part is left out. |
 | Stats panel and the story's stat line | Game lines for college and pro basketball once started, and for soccer once started | Field-goal percentage, threes, rebounds, assists, free throws; possession, shots, on target, corners, fouls, yellow cards. Scheduled, postponed, hockey, football and baseball say the feed has not sent them yet. |
 | Situation bar | Football situation was not live. College basketball has no possession. | No down and distance from this day's football. No "ball", shot clock, run or foul row from college basketball. |
 | Win probability | On the live college basketball last play, and on football summaries | The director can use the college basketball number. It is not printed as a caption. |
-| Odds | On most boards | Not shown. |
+| Odds | On most boards, before the start | The spread, total and prices, with the sportsbook's name, on the game page and on an upcoming top event (ez-023). "Pregame line" once the game starts. |
 | Director score | Computed in the core for a tiled game | Shown on the director panel and in the game sheet, with the reason and the factors. The missing college basketball possession means the last-shot factor will not appear for those games. |

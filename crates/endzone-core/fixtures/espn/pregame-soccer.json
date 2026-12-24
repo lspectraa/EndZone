@@ -1,0 +1,288 @@
+{
+  "header": {
+    "competitions": [
+      {
+        "date": "2026-12-26T15:00Z",
+        "competitors": [
+          {
+            "id": "42",
+            "homeAway": "home",
+            "team": {
+              "id": "42",
+              "abbreviation": "HPU",
+              "displayName": "Harbor Point United"
+            },
+            "record": [
+              {
+                "type": "total",
+                "summary": "11-3-2",
+                "displayValue": "11-3-2"
+              },
+              {
+                "type": "points",
+                "summary": "36",
+                "displayValue": "36"
+              }
+            ]
+          },
+          {
+            "id": "41",
+            "homeAway": "away",
+            "team": {
+              "id": "41",
+              "abbreviation": "SAM",
+              "displayName": "Saltmarsh Athletic"
+            },
+            "record": [
+              {
+                "type": "total",
+                "summary": "4-7-5",
+                "displayValue": "4-7-5"
+              },
+              {
+                "type": "points",
+                "summary": "19",
+                "displayValue": "19"
+              }
+            ]
+          }
+        ],
+        "status": {
+          "type": {
+            "state": "pre",
+            "completed": false,
+            "description": "Scheduled"
+          }
+        }
+      }
+    ]
+  },
+  "boxscore": {
+    "teams": [
+      {
+        "team": {
+          "id": "42"
+        },
+        "homeAway": "home",
+        "statistics": [
+          {
+            "name": "totalGoals",
+            "displayValue": "31"
+          },
+          {
+            "name": "goalsConceded",
+            "displayValue": "14"
+          },
+          {
+            "name": "goalDifference",
+            "displayValue": "17"
+          },
+          {
+            "name": "goalAssists",
+            "displayValue": "24"
+          }
+        ]
+      },
+      {
+        "team": {
+          "id": "41"
+        },
+        "homeAway": "away",
+        "statistics": [
+          {
+            "name": "totalGoals",
+            "displayValue": "18"
+          },
+          {
+            "name": "goalsConceded",
+            "displayValue": "22"
+          },
+          {
+            "name": "goalDifference",
+            "displayValue": "-4"
+          },
+          {
+            "name": "goalAssists",
+            "displayValue": "12"
+          }
+        ]
+      }
+    ]
+  },
+  "leaders": [
+    {
+      "team": {
+        "id": "42"
+      },
+      "leaders": [
+        {
+          "name": "goalsLeaders",
+          "displayName": "goalsLeaders",
+          "leaders": [
+            {
+              "displayValue": "Matches: 16, Goals: 12",
+              "mainStat": {
+                "value": "12",
+                "label": "x"
+              },
+              "athlete": {
+                "displayName": "Nils Net",
+                "position": {
+                  "abbreviation": "F"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "assistsLeaders",
+          "displayName": "assistsLeaders",
+          "leaders": [
+            {
+              "displayValue": "Matches: 15, Assists: 7",
+              "mainStat": {
+                "value": "7",
+                "label": "x"
+              },
+              "athlete": {
+                "displayName": "Wim Wing",
+                "position": {
+                  "abbreviation": "M"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "team": {
+        "id": "41"
+      },
+      "leaders": [
+        {
+          "name": "goalsLeaders",
+          "displayName": "goalsLeaders",
+          "leaders": [
+            {
+              "displayValue": "Matches: 14, Goals: 5",
+              "mainStat": {
+                "value": "5",
+                "label": "x"
+              },
+              "athlete": {
+                "displayName": "Tom Tap",
+                "position": {
+                  "abbreviation": "F"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "assistsLeaders",
+          "displayName": "assistsLeaders",
+          "leaders": [
+            {
+              "displayValue": "Matches: 16, Assists: 4",
+              "mainStat": {
+                "value": "4",
+                "label": "x"
+              },
+              "athlete": {
+                "displayName": "Cor Corner",
+                "position": {
+                  "abbreviation": "M"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "lastFiveGames": [
+    {
+      "team": {
+        "id": "42"
+      },
+      "events": [
+        {
+          "id": "42-0",
+          "atVs": "@",
+          "gameDate": "2026-12-13T15:00Z",
+          "score": "1-1",
+          "gameResult": "D",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "DWC"
+          }
+        },
+        {
+          "id": "42-1",
+          "atVs": "vs",
+          "gameDate": "2026-12-20T15:00Z",
+          "score": "3-0",
+          "gameResult": "W",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "TAM"
+          }
+        }
+      ]
+    },
+    {
+      "team": {
+        "id": "41"
+      },
+      "events": [
+        {
+          "id": "41-0",
+          "atVs": "@",
+          "gameDate": "2026-12-14T15:00Z",
+          "score": "2-0",
+          "gameResult": "L",
+          "opponent": {
+            "id": "9",
+            "abbreviation": "KFU"
+          }
+        }
+      ]
+    }
+  ],
+  "pickcenter": [
+    {
+      "provider": {
+        "id": "1",
+        "name": "Example Book",
+        "displayName": "Example Sportsbook",
+        "priority": 1
+      },
+      "overUnder": 2.5,
+      "spread": -1.5,
+      "awayTeamOdds": {
+        "moneyLine": 650
+      },
+      "homeTeamOdds": {
+        "moneyLine": -240
+      },
+      "drawOdds": {
+        "moneyLine": 360
+      }
+    }
+  ],
+  "seasonseries": [
+    {
+      "type": "head-to-head",
+      "summary": "HPU leads series 3-1-1"
+    }
+  ],
+  "gameInfo": {
+    "venue": {
+      "fullName": "Harbor Ground",
+      "address": {
+        "city": "Harbor Point"
+      }
+    }
+  }
+}

@@ -529,13 +529,12 @@ describe('Home', () => {
     ).toBeNull();
   });
 
-  it('lists an upcoming game with its start in local time', () => {
-    // Stay on this local day. Three hours ahead is tomorrow when the runner is near midnight,
-    // and the pill would say the weekday instead of Tonight.
-    const now = Date.now();
-    const end = new Date(now);
-    end.setHours(23, 59, 0, 0);
-    const startsAt = end.getTime() > now ? Math.min(now + 3 * 60 * 60 * 1000, end.getTime()) : now;
+  it('lists an upcoming game with its start in local time', ({ onTestFinished }) => {
+    // Noon in the runner's own zone. The day's lists end at 06:00 local time (`dayEnd`), so on the
+    // real clock a game three hours ahead is on another day from 03:00 to 06:00 and near midnight.
+    onTestFinished(() => void vi.useRealTimers());
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 2, 12) });
+    const startsAt = new Date(2026, 11, 2, 15).getTime();
     render(
       <Home
         games={[

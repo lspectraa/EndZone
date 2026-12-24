@@ -1,11 +1,14 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import type { GameView } from '../types';
+import type { GameDetail, GameView } from '../types';
+import { ADD_AT_START } from '../lib/addAtStart';
 import { sportLabel, wpPercents } from '../lib/format';
 import type { HeroPick } from '../lib/hero';
 import type { FavoriteTeam } from '../lib/favorites';
+import { MATCHUP_TEXT, startParts } from '../lib/matchup';
 import { gameReason } from '../lib/recommend';
 import { themeFor } from '../lib/sportTheme';
 import { BOARD_ART } from '../lib/thumb/sizes';
+import type { StartOption } from '../lib/useAddAtStart';
 import { SituationBar } from './SituationBar';
 import { SportIcon } from './SportIcon';
 import { useItemMenu } from './useItemMenu';
@@ -34,6 +37,12 @@ interface Props {
   onOpen?: (game: GameView) => void;
   /** Stadium and city, from the game summary. */
   venue?: string | null;
+  /** Each team's record going in, shown before the start (ez-023). */
+  records?: NonNullable<GameDetail['matchup']>['records'] | null;
+  /** Add at game start (ez-020), for a game that has not started. */
+  atStart?: StartOption | null;
+  /** The page clock, for the start time. */
+  now?: number;
 }
 
 /** Checkbox a home surface uses to add a game to the multiview batch. */
@@ -106,11 +115,11 @@ function useScoreFlash(game: GameView) {
 /**
  * Featured-game hero, drawn as in the Floodlight mockup: the court split diagonally in the two
  * teams' colours (from the data feed) with an amber slash, logo slots, huge scores, a callout, a
- * field strip and the win-probability bar.
+ * field strip and the win-probability bar. A game that has not started has its start time where
+ * the score goes (ez-023); the matchup is in the panel under it (`StatsPanel`).
  */
 export function Hero({
   pick,
-
   pending,
   selected = false,
   onPlay,
@@ -120,20 +129,28 @@ export function Hero({
   onToggleTeam,
   onOpen,
   venue = null,
+  records = null,
+  atStart = null,
+  now = Date.now(),
 }: Props) {
   const { game: g, tile, program } = pick;
   const menuProps = useItemMenu();
   const flash = useScoreFlash(g);
   const name = `${g.away.name} at ${g.home.name}`;
   const paused = pausedWord(g.status);
+  const upcoming = g.status === 'scheduled';
+  const start = upcoming ? startParts(g, now) : null;
   const hide = !!g.scorePending;
   const theme = themeFor(g.sport);
   const wp = hide ? null : wpPercents(g);
   const zone = hide ? null : g.redZone ? 'Red zone' : g.scoringPosition ? 'Scoring position' : null;
-  const reason = gameReason(g)
-    .split(' · ')
-    .filter((b) => b && b !== zone)
-    .join(' · ');
+  // A game that has not started is not "Tied".
+  const reason = upcoming
+    ? ''
+    : gameReason(g)
+        .split(' · ')
+        .filter((b) => b && b !== zone)
+        .join(' · ');
   const trail = (mine: number, theirs: number) => (!hide && mine < theirs ? ' trail' : '');
   const score = (side: Side) => {
     const n = side === 'away' ? g.awayScore : g.homeScore;
@@ -149,8 +166,13 @@ export function Hero({
     );
   };
   const style = { ['--a' as string]: g.away.color, ['--h' as string]: g.home.color } as CSSProperties;
-  const where = program && tile ? `On program · tile ${tile}` : tile ? `Top pick · tile ${tile}` : 'Top pick';
-  const callout = hide ? paused || '' : g.situationLabel.trim() || paused || g.clockLabel;
+  const lead = upcoming ? MATCHUP_TEXT.upNext : 'Top pick';
+  const where = program && tile ? `On program · tile ${tile}` : tile ? `${lead} · tile ${tile}` : lead;
+  const callout = upcoming
+    ? (g.broadcasts?.[0] ?? '')
+    : hide
+      ? paused || ''
+      : g.situationLabel.trim() || paused || g.clockLabel;
   const headingId = `hero-${g.id}`;
   return (
     <article
@@ -161,7 +183,7 @@ export function Hero({
       {...menuProps(() =>
         gameMenu({
           game: g,
-          live: true,
+          live: !upcoming,
           watching: tile != null,
           pending,
           selected,
@@ -171,12 +193,13 @@ export function Hero({
           onToggleSelect,
           onToggleTeam,
           onOpen,
+          atStart,
         }),
       )}
     >
       <div className="bb-copy">
         <h2 className="sr-only" id={headingId}>
-          {program ? 'On program' : 'Top pick'}: {name}
+          {program ? 'On program' : lead}: {name}
         </h2>
         <p className="bb-where">{where}</p>
         <p className="bb-match" aria-hidden="true">
@@ -184,14 +207,30 @@ export function Hero({
           <span>at</span>
           <b>{g.home.abbr}</b>
         </p>
-        <div className="bb-score">
-          {score('away')}
-          <span className="bb-dash">–</span>
-          {score('home')}
-        </div>
+        {upcoming ? (
+          start ? (
+            <time className="bb-start" dateTime={new Date(g.startsAt ?? 0).toISOString()}>
+              {start.day ? <small>{start.day}</small> : null}
+              {start.time}
+            </time>
+          ) : null
+        ) : (
+          <div className="bb-score">
+            {score('away')}
+            <span className="bb-dash">–</span>
+            {score('home')}
+          </div>
+        )}
         <p className="bb-names">
-          <span>{g.away.name}</span>
-          <span>{g.home.name}</span>
+          {[g.away, g.home].map((team, i) => {
+            const record = upcoming ? records?.[i]?.overall : null;
+            return (
+              <span key={team.id}>
+                {team.name}
+                {record ? <b className="bb-rec"> {record}</b> : null}
+              </span>
+            );
+          })}
         </p>
         {venue ? <p className="bb-venue">{venue}</p> : null}
         <div className="hd">
@@ -205,9 +244,9 @@ export function Hero({
           {JUST_SCORED_CHIP && flash.justScored && !hide ? (
             <span className="tag concept">Just scored</span>
           ) : null}
-          <span className="clk">{callout}</span>
+          {callout || !upcoming ? <span className="clk">{callout}</span> : null}
         </div>
-        <SituationBar game={g} />
+        {upcoming ? null : <SituationBar game={g} />}
         {wp ? (
           <div
             className="fwp"
@@ -246,6 +285,17 @@ export function Hero({
               {pending ? 'Finding a stream' : 'Watch'}
             </button>
           )}
+          {atStart ? (
+            <button
+              type="button"
+              className={`fbtn${atStart.on ? ' on' : ''}`}
+              aria-pressed={atStart.on}
+              title={atStart.on ? ADD_AT_START.on : ADD_AT_START.off}
+              onClick={atStart.toggle}
+            >
+              {ADD_AT_START.label}
+            </button>
+          ) : null}
         </div>
       </div>
       <div className="bb-art">
