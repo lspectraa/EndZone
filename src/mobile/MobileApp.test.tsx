@@ -1513,4 +1513,82 @@ describe('MobileApp phone audit (ez-025)', () => {
     expect(commands(bridge).filter((c) => c.type === 'its_back')).toHaveLength(2);
     expect(dock()).not.toHaveAttribute('data-hidden');
   });
+
+  const app = () => document.querySelector('.m-app');
+  const lane = () => document.querySelector('.m-lane');
+  /** The core promoted tile 5 over tile 4: the Keep message. */
+  const promoted = (over: Partial<UiSnapshot> = {}): UiSnapshot => ({
+    ...five(T0 + 25_000, [100, 70, 50, 40, 80], {
+      order: [0, 1, 2, 4],
+      last: { id: 7, at: T0 + 25_000, kind: 'margin', incoming: 4, outgoing: 3 },
+    }),
+    ...over,
+  });
+  const engineSays = (id: number, text: string) => ({ toasts: [{ id, kind: 'info' as const, text }] });
+
+  it('a refused command shows its message on top of the open Controls sheet, not under it', async () => {
+    const { user, nav, bridge } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    await user.click(screen.getByRole('button', { name: 'Controls' }));
+    vi.mocked(bridge.command).mockRejectedValue(new Error('The engine is busy'));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Controls' })).getByRole('switch', { name: /Director/ }),
+    );
+    expect(await screen.findByText('The engine is busy')).toBeInTheDocument();
+    expect(lane()).toHaveAttribute('data-over', '1');
+    // The band under the sheet stays closed, so the games do not move.
+    expect(app()).not.toHaveAttribute('data-toast');
+    await user.click(screen.getByRole('button', { name: 'Close controls' }));
+    expect(lane()).not.toHaveAttribute('data-over');
+    expect(app()).toHaveAttribute('data-toast', '1');
+  });
+
+  it('messages show over Settings and a story too', async () => {
+    const { user, nav, push } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    push({ ...five(T0 + 1_000, [100, 70, 50, 40, 10]), ...engineSays(1, 'Tile 2 is back') });
+    expect(within(lane() as HTMLElement).getByText('Tile 2 is back')).toBeInTheDocument();
+    expect(lane()).toHaveAttribute('data-over', '1');
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    expect(lane()).not.toHaveAttribute('data-over');
+    await user.click(within(nav).getByRole('button', { name: /Live/ }));
+    await user.click(
+      within(screen.getByRole('region', { name: 'Headlines' })).getByRole('button', { name: /walk-on QB/ }),
+    );
+    expect(await screen.findByRole('dialog', { name: 'Story' })).toBeInTheDocument();
+    expect(lane()).toHaveAttribute('data-over', '1');
+  });
+
+  it('the Keep message stays under a sheet, where its button can’t be hit by mistake', async () => {
+    const { user, nav, push } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    push(promoted());
+    expect(screen.getByRole('button', { name: 'Keep DDD' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Controls' }));
+    expect(screen.queryByRole('button', { name: 'Keep DDD' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Close controls' }));
+    expect(screen.getByRole('button', { name: 'Keep DDD' })).toBeInTheDocument();
+  });
+
+  it('a short message that arrives during a Keep message shows after it, once', async () => {
+    const { user, nav, push } = await setup();
+    await user.click(within(nav).getByRole('button', { name: /Multiview/ }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // On screen before the Keep message comes: seen, so it does not come back later.
+      push({ ...five(T0 + 24_000, [100, 70, 50, 40, 10]), ...engineSays(1, 'Tile 2 is back') });
+      expect(screen.getByText('Tile 2 is back')).toBeInTheDocument();
+      push(promoted(engineSays(2, 'Tile 3 is back')));
+      expect(screen.getByText(/^Director: EEE–HOM in/)).toBeInTheDocument();
+      expect(screen.queryByText('Tile 3 is back')).toBeNull();
+      act(() => vi.advanceTimersByTime(8_000));
+      expect(screen.queryByText(/^Director:/)).toBeNull();
+      expect(screen.queryByText('Tile 2 is back')).toBeNull();
+      expect(screen.getByText('Tile 3 is back')).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(3_500));
+      expect(screen.queryByText('Tile 3 is back')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

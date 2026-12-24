@@ -1035,12 +1035,20 @@ export function MobileApp({
         })()
       : null;
   const info = infos[0] ?? null;
+  // Under a sheet, a menu or Settings a message can't be seen, so the lane moves on top of it. The
+  // Keep message stays underneath: its button must not land where a sheet's own controls are.
+  const sheetUp = overlay != null || settingsOpen || storyId != null || clip != null || feedStatusShown;
+  const lanePromo = view === 'pip' || sheetUp ? null : promoToast;
+  const laneToast = view === 'pip' ? null : (lanePromo ?? info);
+  // A message that arrives during a Keep message waits for it; its time runs once it is on screen.
+  const infoWaits = lanePromo != null;
+  const infoSeen = useRef<string | null>(null);
   useEffect(() => {
-    if (!info) return;
+    if (!info || (infoWaits && infoSeen.current !== info.id)) return;
+    infoSeen.current = info.id;
     const id = window.setTimeout(() => setInfos((xs) => xs.filter((x) => x.id !== info.id)), INFO_TOAST_MS);
     return () => window.clearTimeout(id);
-  }, [info]);
-  const laneToast = view === 'pip' ? null : (promoToast ?? info);
+  }, [info, infoWaits]);
   const noGamesCause = useNoGamesCause(
     snap && shownOrder ? shownOrder.length === 0 : null,
     !!snap?.tiles.some((t) => t.closesAt != null),
@@ -1325,7 +1333,7 @@ export function MobileApp({
       data-covered={covered ? '1' : undefined}
       data-nav={navHidden ? undefined : '1'}
       data-dock={dockShown ? '1' : undefined}
-      data-toast={laneToast ? '1' : undefined}
+      data-toast={laneToast && !sheetUp ? '1' : undefined}
       data-landscape={landscapeWatch ? '1' : undefined}
       data-rail={showRail ? '1' : undefined}
       style={appStyle}
@@ -1664,7 +1672,7 @@ export function MobileApp({
           }}
         />
       )}
-      <ToastLane toast={laneToast} />
+      <ToastLane toast={laneToast} over={sheetUp} />
       {view !== 'pip' && (
         <Dock
           volume={settings.masterVolume}

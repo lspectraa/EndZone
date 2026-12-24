@@ -1648,6 +1648,12 @@
 .m-lane[data-on='1'] {
   pointer-events: auto;
 }
+/* Over a sheet, a menu or Settings, at the bottom of the screen. Presses go through to the sheet. */
+.m-lane[data-over='1'] {
+  bottom: var(--m-bot);
+  z-index: 130;
+  pointer-events: none;
+}
 .m-toast {
   display: flex;
   align-items: center;
@@ -3078,6 +3084,10 @@ li.m-mini {
 }
 
 /* ---------- PiP: only the listening tile ---------- */
+/* An open sheet, menu or Settings waits behind the small window and is back with the app. */
+.m-app[data-view='pip'] > :not(.m-stage) {
+  display: none;
+}
 .m-app[data-view='pip'] .m-stage {
   inset: 0;
   padding: 0;
@@ -3122,7 +3132,7 @@ li.m-mini {
   --m-lift: var(--over-s);
 }
 /* Messages sit above the bar, not behind it, and the final card above them. */
-.m-app[data-landscape='1'] .m-lane {
+.m-app[data-landscape='1'] .m-lane:not([data-over]) {
   bottom: calc(var(--m-bot) + var(--over-s));
 }
 .m-app[data-landscape='1'][data-toast='1'] .m-tile.r-main {

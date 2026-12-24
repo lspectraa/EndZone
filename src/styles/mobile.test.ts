@@ -79,9 +79,31 @@ describe('phone stylesheet: sideways playback (ez-025)', () => {
   });
 
   it('messages sit above the control bar, and the bar above the phone’s own', () => {
-    expect(rule(phone, `${LAND} .m-lane`).bottom).toBe('calc(var(--m-bot) + var(--over-s))');
+    expect(rule(phone, `${LAND} .m-lane:not([data-over])`).bottom).toBe('calc(var(--m-bot) + var(--over-s))');
     const dock = rule(phone, `${LAND} .m-dock`);
     expect(dock.height).toBe('calc(var(--m-dock-h) + var(--m-bot))');
     expect(dock['padding-bottom']).toBe('var(--m-bot)');
+  });
+});
+
+describe('phone stylesheet: messages and sheets (ez-025)', () => {
+  const z = (selector: string) => Number(rule(phone, selector)['z-index']);
+
+  it('with a sheet open the message lane is on top of it, and presses go through to the sheet', () => {
+    const over = rule(phone, ".m-lane[data-over='1']");
+    for (const surface of [
+      '.m-setsheet',
+      '.m-sheet',
+      '.m-slab',
+      "[data-ui='mobile'] .m-app .set-screen",
+      "[data-ui='mobile'] .m-app .panel",
+    ])
+      expect(Number(over['z-index']), surface).toBeGreaterThan(z(surface));
+    expect(over['pointer-events']).toBe('none');
+    expect(over.bottom).toBe('var(--m-bot)');
+  });
+
+  it('picture-in-picture shows the game only, whatever is open', () => {
+    expect(rule(phone, ".m-app[data-view='pip'] > :not(.m-stage)").display).toBe('none');
   });
 });
