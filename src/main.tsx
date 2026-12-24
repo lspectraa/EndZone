@@ -17,6 +17,7 @@ import './styles/clips.css';
 import './styles/matchup.css';
 import './styles/controller.css';
 import './styles/titlebar.css';
+import './styles/hover.css';
 
 blockNativeContextMenu();
 

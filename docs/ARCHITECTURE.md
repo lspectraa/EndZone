@@ -290,6 +290,10 @@ reads a file outside tests, or reads the clock. Time is passed in as `Millis`.
   set (`[data-theme='floodlight']`, layout in `src/styles/floodlight.css` and `settings.css`)
   over the Control Room defaults. Components use CSS custom properties only, so another look is
   a new token set. Fonts are bundled under `src/assets/fonts/` (SIL OFL).
+  Every button has a hover effect. The ones without a rule of their own get it from
+  `src/styles/hover.css`, and the phone's from the end of `mobile.css`, both only where the pointer
+  can hover, so a tap leaves nothing lit. `src/styles/hover.test.tsx` fails for a button that no
+  rule covers (ez-034).
 - **Live.** The Endline LIVE title, a sport-themed hero (team-colour split, motif, situation
   bar, logo slots, big scores) beside a stat-only story, then On the multiview, a sideways
   channel grid, Your teams, Recommended today, Clips and all games. One filter bar drives
